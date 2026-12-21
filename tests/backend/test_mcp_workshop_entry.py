@@ -75,47 +75,90 @@ def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path)
         assert out["result"]["isError"] is True
 
 
+ALL_READY = {name: {"ok": True, "detail": name} for name in
+             ("agentCli", "dialogueModel", "imageChannel", "blender", "appWindow", "signedIn")}
+
+
 class _Runtime:
-    def __init__(self):
+    def __init__(self, folder: Path):
+        self.folder = folder
         self.started: list[tuple[str, dict, str | None]] = []
+        self.cancelled: list[str] = []
+        self.details: dict[str, dict] = {}
+        self.outputs: dict[str, dict] = {}
 
     def start(self, domain, data, *, title=None):
         self.started.append((domain, data, title))
-        return {"run_id": f"{domain}-1"}
+        return {"run_id": f"{domain}-{len(self.started)}"}
 
     def summary(self, run):
-        return {"status": run["status"], "currentLabel": "check", "assetId": None, "error": None, "passed": None}
+        return {"status": run["status"], "currentLabel": "check", "assetId": run.get("asset"), "error": None,
+                "passed": None}
+
+    def tree_dir(self, run_id):
+        return self.folder / run_id
+
+    def detail(self, run_id):
+        return self.details[run_id]
+
+    def node_outputs(self, run_id, nodes):
+        return {n: self.outputs[n] for n in nodes if n in self.outputs}
+
+    def cancel(self, run_id):
+        self.cancelled.append(run_id)
 
 
 class _Records:
     def __init__(self):
-        self.runs: dict[str, dict] = {}
+        self.rows: dict[str, dict] = {}
         self.pending: list[dict] = []
+        self.feed: list[dict] = []
 
     def run(self, run_id):
-        return self.runs.get(run_id)
+        return self.rows.get(run_id)
+
+    def runs(self, project=None, domain=None, limit=50):
+        return [r for r in self.rows.values() if domain in (None, r["domain"])][:limit]
 
     def pending_interrupts(self, root):
         return self.pending
 
+    def events(self, root, after=0, limit=500):
+        return self.feed
+
 
 class _Services:
-    def __init__(self):
-        self.runtime, self.records = _Runtime(), _Records()
+    def __init__(self, store: Store, folder: Path):
+        self.store, self.runtime, self.records = store, _Runtime(folder), _Records()
+
+
+def _row(run_id: str, domain: str, status: str, created: float = 1.0, **extra) -> dict:
+    return {"run_id": run_id, "root_run_id": run_id, "domain": domain, "status": status, "title": run_id,
+            "created_at": created, **extra}
 
 
 @pytest.fixture
 def entry(tmp_path: Path, monkeypatch):
     store = Store(tmp_path / "data")
-    svc = _Services()
+    svc = _Services(store, tmp_path / "runs")
     monkeypatch.setattr(mcp_workflows, "_services", lambda _store: svc)
+    checks = {k: dict(v) for k, v in ALL_READY.items()}
+    monkeypatch.setattr(mcp_workflows, "environment", lambda _store: checks)
     turns: list[dict] = []
+    live: dict[str, dict] = {}
 
     def start_turn(_store, *, scope, prompt, context=None, **_):
+        turn = {"id": f"turn_{len(turns) + 1}", "scope": scope, "prompt": prompt, "status": "running",
+                "assetId": None, "error": None, "reply": "", "startedAt": 5.0 + len(turns), "events": []}
         turns.append({"scope": scope, "prompt": prompt, "context": context})
-        return {"id": "turn_1", "scope": scope, "status": "running", "assetId": None, "error": None, "reply": ""}
+        live[turn["id"]] = turn
+        return turn
 
     monkeypatch.setattr(agent_cli, "start_workshop_turn", start_turn)
+    monkeypatch.setattr(agent_cli, "get_live_turn", lambda tid, store=None: live.get(tid))
+    monkeypatch.setattr(agent_cli, "list_live_turns", lambda _store, scope=None, limit=50: [
+        t for t in live.values() if scope in (None, t["scope"])])
+    monkeypatch.setattr(agent_cli, "cancel_live_turn", lambda tid, store=None: live[tid].update(status="cancelled"))
     server = create_compact_mcp(store)
 
     def call(**args):
@@ -123,34 +166,51 @@ def entry(tmp_path: Path, monkeypatch):
         blocks = res[0] if isinstance(res, tuple) else res
         return json.loads(blocks[0].text)
 
-    return store, svc, turns, call
+    return store, svc, turns, live, checks, call
 
 
 def _png(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", (8, 8), "white").save(path)
     return path
 
 
-def test_list_names_each_workshop_and_its_input_box(entry) -> None:
-    _store, _svc, _turns, call = entry
+def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None:
+    _store, _svc, _turns, _live, checks, call = entry
+    checks["agentCli"] = {"ok": False, "detail": "No agent command line is installed."}
+    checks["blender"] = {"ok": False, "detail": "Blender not found."}
     out = call(action="list")
     assert out["ok"], out
+    assert out["data"]["environment"]["agentCli"]["ok"] is False
     rows = {row["workshop"]: row for row in out["data"]["workshops"]}
     assert set(rows) == {"model_3d", "vfx", "motion", "sfx", "ui", "scene"}
+    assert [m["needs"] for m in rows["model_3d"]["missing"]] == ["agentCli", "blender"]
+    # The effect designer runs on the agent command line or on a dialogue model: one of them is enough.
+    assert rows["vfx"]["ready"] is True and rows["motion"]["ready"] is False
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
     assert "workflow_pack" in rows["vfx"]["accepts"] and "workflow_pack" not in rows["motion"]["accepts"]
+    assert "target" in rows["sfx"]["accepts"] and "target" not in rows["ui"]["accepts"]
     assert out["data"]["workflowPacks"] == []  # signed out and offline: nothing listed, no error
 
 
+def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_path: Path) -> None:
+    store, svc, turns, _live, checks, call = entry
+    checks["agentCli"] = {"ok": False, "detail": "No agent command line is installed."}
+    out = call(action="run", workshop="motion", prompt="走路", attachments=[str(_png(tmp_path / "a.png"))])
+    assert not out["ok"] and out["error"]["code"] == "NOT_READY"
+    assert "No agent command line" in out["error"]["message"]
+    assert not turns and not svc.runtime.started
+    assert not (store.exports / "agent_attachments").exists()  # nothing staged for a refused run
+
+
 def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) -> None:
-    store, svc, turns, call = entry
-    svc.records.runs["vfx-1"] = {"run_id": "vfx-1", "root_run_id": "vfx-1", "domain": "vfx", "status": "running"}
+    store, svc, turns, _live, _checks, call = entry
+    svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
     ref = _png(tmp_path / "ref.png")
     out = call(action="run", workshop="vfx", prompt="一团地面爆炸", attachments=[str(ref)],
                workflow_pack="workflow.pixel_vfx")
     assert out["ok"], out
-    assert out["data"] == {"runId": "vfx-1", "workshop": "vfx", "status": "running", "step": "check",
-                           "assetId": None, "error": None}
+    assert out["data"]["runId"] == "vfx-1" and out["data"]["status"] == "running"
     domain, data, title = svc.runtime.started[0]
     assert domain == "vfx" and title == "一团地面爆炸"
     assert data["prompt"] == "一团地面爆炸" and data["workflowPack"] == "workflow.pixel_vfx"
@@ -160,8 +220,7 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     assert not turns
 
     # The model workshop's picture slot and box options; nothing else gets through.
-    svc.records.runs["model_3d-1"] = {"run_id": "model_3d-1", "root_run_id": "model_3d-1", "domain": "model_3d",
-                                      "status": "queued"}
+    svc.records.rows["model_3d-2"] = _row("model_3d-2", "model_3d", "queued")
     out = call(action="run", workshop="model_3d", image=str(ref), options={"engines": ["godot"], "platform": "mobile"})
     assert out["ok"], out
     _domain, data, title = svc.runtime.started[1]
@@ -174,16 +233,18 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     ({"workshop": "vfx", "prompt": "x", "options": {"cli": "codex"}}, "no option cli"),
     ({"workshop": "model_3d", "prompt": "x", "options": {"conceptPath": "/etc/passwd"}}, "no option conceptPath"),
     ({"workshop": "motion", "prompt": "x", "workflow_pack": "workflow.a"}, "takes no workflow pack"),
+    ({"workshop": "ui", "prompt": "x", "target": "doc-1"}, "selection in the app window"),
+    ({"workshop": "vfx", "prompt": "x", "target": "fx-1"}, "selection in the app window"),
 ])
 def test_run_refuses_what_the_input_box_does_not_have(entry, args, text) -> None:
-    _store, svc, turns, call = entry
+    _store, svc, turns, _live, _checks, call = entry
     out = call(action="run", **args)
     assert not out["ok"] and text in out["error"]["message"], out
     assert not svc.runtime.started and not turns
 
 
 def test_effect_box_takes_images_only(entry, tmp_path: Path) -> None:
-    _store, svc, _turns, call = entry
+    _store, svc, _turns, _live, _checks, call = entry
     clip = tmp_path / "ref.mp4"
     clip.write_bytes(b"\x00" * 16)
     out = call(action="run", workshop="vfx", prompt="x", attachments=[str(clip)])
@@ -191,40 +252,138 @@ def test_effect_box_takes_images_only(entry, tmp_path: Path) -> None:
     assert not svc.runtime.started
 
 
-def test_workshops_without_a_text_workflow_start_their_agent_turn(entry, tmp_path: Path) -> None:
-    _store, svc, turns, call = entry
+def test_agent_workshops_get_a_new_request_or_an_edit_of_the_named_asset(entry, tmp_path: Path) -> None:
+    _store, svc, turns, _live, _checks, call = entry
     clip = tmp_path / "walk.mp4"
     clip.write_bytes(b"\x00" * 16)
     out = call(action="run", workshop="motion", prompt="走路循环", attachments=[str(clip)])
     assert out["ok"], out
     assert out["data"]["runId"] == "turn_1" and out["data"]["status"] == "running"
-    assert turns[0]["scope"] == "motion" and turns[0]["prompt"] == "走路循环"
+    assert turns[0]["scope"] == "motion" and turns[0]["context"]["createNew"] is True
     assert turns[0]["context"]["attachments"][0]["kind"] == "video"
+
+    out = call(action="run", workshop="sfx", prompt="更重一点", target="sfx_asset_7")
+    assert out["ok"], out
+    assert turns[1]["context"] == {"assetId": "sfx_asset_7"}
+    # The director's box always works on the open scene; it has no separate new-request mode.
+    call(action="run", workshop="scene", prompt="镜头拉远")
+    assert turns[2]["context"] == {}
     assert not svc.runtime.started
 
 
-def test_status_reports_a_stop_for_the_person_and_keeps_workshops_apart(entry, monkeypatch) -> None:
-    _store, svc, _turns, call = entry
-    svc.records.runs["vfx-9"] = {"run_id": "vfx-9", "root_run_id": "vfx-9", "domain": "vfx", "status": "waiting_human"}
-    svc.records.pending = [{"payload": {"title": "效果确认", "summary": "看一下第 24 帧", "data": {"secret": 1}}}]
-    out = call(action="status", workshop="vfx", run_id="vfx-9")
-    assert out["data"]["status"] == "waiting_for_person"
-    assert out["data"]["waitingFor"] == [{"title": "效果确认", "summary": "看一下第 24 帧"}]
+def test_runs_lists_parallel_runs_of_every_kind_newest_first(entry) -> None:
+    _store, svc, _turns, _live, _checks, call = entry
+    svc.records.rows["model_3d-a"] = _row("model_3d-a", "model_3d", "running", created=1.0)
+    svc.records.rows["model_3d-b"] = _row("model_3d-b", "model_3d", "waiting_human", created=2.0)
+    svc.records.rows["motion-c"] = _row("motion-c", "motion", "completed", created=3.0, asset="m1")
+    call(action="run", workshop="sfx", prompt="剑挥动")
+    listed = call(action="runs")["data"]["runs"]
+    assert [r["runId"] for r in listed] == ["turn_1", "motion-c", "model_3d-b", "model_3d-a"]
+    assert {r["runId"]: r["status"] for r in listed}["model_3d-b"] == "waiting_for_person"
+    only = call(action="runs", workshop="model_3d")["data"]["runs"]
+    assert [r["runId"] for r in only] == ["model_3d-b", "model_3d-a"]
 
-    wrong = call(action="status", workshop="model_3d", run_id="vfx-9")
-    assert not wrong["ok"] and wrong["error"]["code"] == "HTTP_404"
 
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda tid, store=None: {
-        "id": tid, "scope": "sfx", "status": "completed", "assetId": "a1", "error": None, "reply": "做好了",
-        "events": [{"text": "internal"}], "toolLogs": ["internal"]})
-    done = call(action="status", workshop="sfx", run_id="turn_1")
-    assert done["data"] == {"runId": "turn_1", "workshop": "sfx", "status": "completed", "assetId": "a1",
-                            "error": None, "reply": "做好了"}
-    assert not call(action="status", workshop="ui", run_id="turn_1")["ok"]
+def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, tmp_path: Path) -> None:
+    _store, svc, _turns, _live, _checks, call = entry
+    run_id = "model_3d-9"
+    svc.records.rows[run_id] = _row(run_id, "model_3d", "waiting_human",
+                                    input={"cli": "codex", "workflowPack": "workflow.toon", "prompt": "p"})
+    folder = svc.runtime.tree_dir(run_id)
+    _png(folder / "parts" / "arm.png")
+    _png(folder / "review" / "front.png")
+    _png(folder / "views" / "sheet.png")
+    svc.records.pending = [{"payload": {"title": "四视图确认", "summary": "看一下手臂"}}]
+    svc.records.feed = [
+        {"kind": "node_start", "node_id": "views", "payload": {}, "ts": 1.0},
+        {"kind": "log", "node_id": "views", "payload": {"text": "画好了 4 张视图"}, "ts": 2.0},
+        {"kind": "node_error", "node_id": "build", "payload": {"message": "轮廓不符"}, "ts": 3.0},
+        {"kind": "spend", "node_id": "build", "payload": {"tokens": 10}, "ts": 3.5},
+    ]
+    svc.runtime.details[run_id] = {
+        "stages": [{"id": "draw", "label": "出图", "seconds": 12}, {"id": "build", "label": "建模", "seconds": None}],
+        "nodes": [
+            {"id": "views", "label": "四视图", "stage": "draw", "by": "ai", "status": "done", "seconds": 12, "times": 1,
+             "progress": None},
+            {"id": "build", "label": "建模", "stage": "build", "by": "ai", "status": "failed", "seconds": 3,
+             "times": 2, "progress": {"done": 1, "total": 2}},
+            {"id": "deliver", "label": "交付", "stage": "build", "by": "program", "status": "pending", "seconds": None,
+             "times": 0, "progress": None},
+        ],
+        "children": [{"title": "手臂", "status": "failed", "currentLabel": "建模", "error": "轮廓不符",
+                      "preview": "parts/arm.png"}],
+        "interrupts": [{"title": "四视图确认", "summary": "看一下手臂",
+                        "items": [{"label": "正面", "status": "warning", "imageUrl": "review/front.png"},
+                                  {"label": "越界", "imageUrl": "../../../etc/passwd"}]}],
+        "doubts": [{"componentId": "arm", "what": "手肘角度", "tried": 2, "tool": "x", "anchor": None}],
+        "spent": {"tokens": 1200.0}, "digest": None, "lastSeq": 4, "inputPicture": None,
+        "input": {"cli": "codex"}, "policy": {"mode": "auto"}, "history": [{"checkpointId": "c1"}],
+    }
+    svc.runtime.outputs["views"] = {"label": "四视图", "items": [
+        {"title": run_id, "files": [{"src": "views/sheet.png", "name": "sheet.png", "kind": "image", "key": "sheet"},
+                                    {"src": None, "name": "big.glb", "kind": "model", "key": "model"}],
+         "values": {"views": 4}}]}
+
+    out = call(action="status", run_id=run_id, detail=True)
+    assert out["ok"], out
+    d = out["data"]
+    assert d["status"] == "waiting_for_person"
+    assert [s["label"] for s in d["stages"]] == ["出图", "建模"]
+    assert d["stages"][1]["steps"][0] == {"label": "建模", "status": "failed", "by": "ai", "seconds": 3, "times": 2,
+                                          "parts": {"done": 1, "total": 2}}
+    assert d["parts"][0]["picture"] == str((folder / "parts" / "arm.png").resolve())
+    items = d["reviews"][0]["items"]
+    assert items[0]["picture"] == str((folder / "review" / "front.png").resolve())
+    assert items[1]["picture"] is None  # a path outside the run folder is never handed out
+    assert d["outputs"] == [{"step": "四视图", "part": run_id, "values": {"views": 4}, "files": [
+        {"name": "sheet.png", "kind": "image", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
+        {"name": "big.glb", "kind": "model", "key": "model", "path": None}]}]
+    assert [line["text"] for line in d["feed"]] == ["started: 四视图", "画好了 4 张视图", "建模 failed: 轮廓不符"]
+    assert d["feed"][2]["failed"] is True
+    assert d["doubts"] == [{"what": "手肘角度", "tried": 2, "part": "arm"}]
+    # The run's input (agent choice, workflow pack), policy and checkpoints are not part of what is shown.
+    text = json.dumps(d, ensure_ascii=False)
+    assert "codex" not in text and "workflow.toon" not in text and "checkpoint" not in text.lower()
+
+
+def test_status_finds_a_run_by_id_alone_and_cancel_stops_it(entry) -> None:
+    _store, svc, _turns, live, _checks, call = entry
+    svc.records.rows["vfx-9"] = _row("vfx-9", "vfx", "running")
+    assert call(action="status", run_id="vfx-9")["data"]["workshop"] == "vfx"
+    call(action="run", workshop="ui", prompt="背包界面")
+    live["turn_1"]["events"] = [{"text": "ui · batch_design …", "ok": None, "ts": 1.0}]
+    detail = call(action="status", run_id="turn_1", detail=True)["data"]
+    assert detail["workshop"] == "ui" and detail["feed"][0]["text"].startswith("ui ·")
+
+    assert call(action="cancel", run_id="vfx-9")["ok"] and svc.runtime.cancelled == ["vfx-9"]
+    assert call(action="cancel", run_id="turn_1")["data"]["status"] == "cancelled"
+    missing = call(action="status", run_id="nope")
+    assert not missing["ok"] and missing["error"]["code"] == "HTTP_404"
+    live["turn_9"] = {"id": "turn_9", "scope": "all", "status": "running"}  # a studio-agent chat, not a workshop's
+    assert not call(action="status", run_id="turn_9")["ok"]
+
+
+def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) -> None:
+    from core_daemon import production, vfx_model
+
+    store = Store(tmp_path / "data")
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, *a, **k: (_ for _ in ()).throw(
+        Problem(422, "no CLI", code="NO_AGENT_CLI")))
+    monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "m-1"})
+    monkeypatch.setattr(production, "find_blender_executable", lambda _store=None: tmp_path / "blender")
+    checks = mcp_workflows.environment(store)
+    assert checks["agentCli"] == {"ok": False, "detail": "no CLI"}
+    assert checks["dialogueModel"] == {"ok": True, "detail": "m-1"}
+    assert checks["blender"]["ok"] is True and checks["appWindow"]["ok"] is False
+    store.claim("window-1")  # the app window's command receiver polls
+    assert mcp_workflows.environment(store)["appWindow"]["ok"] is True
+    assert store.provider_worker()["online"] is False  # the window is not the desktop provider worker
+    assert [m["needs"] for m in mcp_workflows.missing("vfx", checks)] == []
+    assert [m["needs"] for m in mcp_workflows.missing("motion", checks)] == ["agentCli"]
 
 
 def test_missing_attachment_is_reported(entry, tmp_path: Path) -> None:
-    _store, _svc, _turns, call = entry
+    _store, _svc, _turns, _live, _checks, call = entry
     out = call(action="run", workshop="vfx", prompt="x", attachments=[str(tmp_path / "nope.png")])
     assert not out["ok"] and "nope.png" in out["error"]["message"]
 

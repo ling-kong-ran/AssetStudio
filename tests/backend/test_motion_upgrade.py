@@ -1,8 +1,9 @@
+import asyncio
 from pathlib import Path
 import numpy as np
 
 from core_daemon import motion_edit, motion_engine
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 
@@ -91,11 +92,22 @@ def test_a_pose_retarget_alignment_differs_from_unaligned(tmp_path: Path):
     assert dot < 0.96, f"Expected A-pose alignment to rotate rest arm meaningfully, got dot={dot}"
 
 
+def _tool_actions(mcp) -> dict[str, set]:
+    """Domain tool name -> the literals its `action` parameter accepts, as an MCP client would read them."""
+    def literals(prop):
+        found = set(prop.get("enum", [])) | ({prop["const"]} if "const" in prop else set())
+        for branch in prop.get("anyOf", []):
+            found |= literals(branch)
+        return found
+
+    return {t.name: literals(t.inputSchema["properties"]["action"]) for t in asyncio.run(mcp.list_tools())}
+
+
 def test_mcp_exposes_new_motion_tools(tmp_path: Path):
+    """The motion domain tool offers retarget, trim/loop, weapon attach and the quality audit as actions."""
     store = Store(tmp_path)
-    mcp = create_mcp(store)
-    names = {t.name for t in mcp._tool_manager._tools.values()}
-    assert {"retarget_motion", "trim_loop_motion", "attach_weapon_socket", "capture_motion_audit"}.issubset(names)
+    actions = _tool_actions(create_compact_mcp(store))
+    assert {"retarget", "trim_loop", "attach_weapon", "audit_quality"}.issubset(actions["motion"])
 
 
 def test_asset_categories_tags_and_delete_api(tmp_path):

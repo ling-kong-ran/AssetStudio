@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 from core_daemon import engine_projects, publish
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.mcp_server import create_mcp
 from core_daemon.store import Problem, Store
 
 
@@ -76,18 +75,18 @@ def test_mcp_publish_refuses_an_unapproved_folder_before_doing_anything(store: S
     out = compact(action="publish", asset_id="a1", target="unity", project_path=str(project), open_engine=True)
     assert not out["ok"] and "PROJECT_NOT_APPROVED" in json.dumps(out) and calls == []
 
-    legacy = create_mcp(store)
-    with pytest.raises(Exception, match="not an engine project folder"):
-        asyncio.run(legacy.call_tool("publish_model", {"asset_id": "a1", "target": "unity", "project_path": str(project)}))
-    assert calls == []
+    # A refusal must say the folder is not an engine project folder, and must not have published anything.
+    out = compact(action="publish", asset_id="a1", target="unity", project_path=str(project))
+    assert not out["ok"] and "not an engine project folder" in json.dumps(out) and calls == []
 
     engine_projects.approve(store, project)
     out = compact(action="publish", asset_id="a1", target="unity", project_path=str(project), open_engine=True)
     assert out["ok"] and calls and calls[0][1] == {"open_engine": True}
-    asyncio.run(legacy.call_tool("publish_model", {"asset_id": "a1", "target": "unity", "project_path": str(project)}))
+    assert compact(action="publish", asset_id="a1", target="unity", project_path=str(project))["ok"]
     assert len(calls) == 2
     # Without a path the app's own export folder is used, as before.
     assert compact(action="publish", asset_id="a1", target="unity")["ok"]
+    assert len(calls) == 3
 
 
 def test_the_ui_route_remembers_the_folder_it_publishes_to(store: Store, tmp_path: Path, monkeypatch) -> None:

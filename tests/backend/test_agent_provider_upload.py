@@ -9,7 +9,6 @@ import pytest
 
 from core_daemon import agent_cli
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.mcp_server import create_mcp
 from core_daemon.store import Problem, Store
 
 
@@ -60,6 +59,7 @@ def test_compact_upload_and_generate_web_are_confined(store: Store, tmp_path: Pa
         {"action": "act", "browser_action": "upload", "file_path": str(secret), "params": {"waitSeconds": 0}},
         {"action": "act", "browser_action": "upload", "params": {"filePath": str(secret), "waitSeconds": 0}},
         {"action": "generate_web", "file_path": str(secret), "params": {"waitSeconds": 0}},
+        {"action": "generate_web", "provider": "meshy", "file_path": str(secret), "params": {"waitSeconds": 0}},
     ):
         out = _call(mcp, **kwargs)
         assert not out["ok"], out
@@ -67,23 +67,6 @@ def test_compact_upload_and_generate_web_are_confined(store: Store, tmp_path: Pa
     for path in (job, export):
         out = _call(mcp, action="act", browser_action="upload", file_path=str(path), params={"waitSeconds": 0})
         assert out["ok"], out
-        out = _call(mcp, action="generate_web", file_path=str(path), params={"waitSeconds": 0})
-        assert out["ok"], out
-
-
-def test_legacy_server_upload_and_web_generation_are_confined(store: Store, tmp_path: Path) -> None:
-    secret, job, _export = _files(store, tmp_path)
-    mcp = create_mcp(store)
-
-    def call(name, **args):
-        return asyncio.run(mcp.call_tool(name, args))
-
-    for name, args in (
-        ("provider_browser_act", {"action": "upload", "file_path": str(secret), "wait_seconds": 0}),
-        ("generate_model_tripo_web", {"image_path": str(secret), "wait_seconds": 0}),
-        ("generate_model_meshy_web", {"image_path": str(secret), "wait_seconds": 0}),
-    ):
-        with pytest.raises(Exception, match="job directory"):
-            call(name, **args)
-    call("provider_browser_act", action="upload", file_path=str(job), wait_seconds=0)
-    call("generate_model_tripo_web", image_path=str(job), wait_seconds=0)
+        for provider in ("tripo", "meshy"):
+            out = _call(mcp, action="generate_web", provider=provider, file_path=str(path), params={"waitSeconds": 0})
+            assert out["ok"], out

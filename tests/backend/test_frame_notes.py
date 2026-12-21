@@ -13,7 +13,7 @@ import pytest
 
 from core_daemon import frame_notes
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 
@@ -26,8 +26,15 @@ NOTE_KEYS = {
 
 
 async def mcp_call(server, name, **arguments):
+    """Call a compact tool and return its envelope; failures keep ok=False for the caller to assert."""
     content = await server.call_tool(name, arguments)
-    return json.loads(content[0].text)
+    return json.loads((content[0] if isinstance(content, tuple) else content)[0].text)
+
+
+async def mcp_data(server, name, **arguments):
+    envelope = await mcp_call(server, name, **arguments)
+    assert envelope["ok"] is True, envelope
+    return envelope["data"]
 
 
 def make_capture_png(dimensions, mode="RGB"):
@@ -203,24 +210,25 @@ def test_note_stream_delivers_committed_changes_and_disconnects(tmp_path):
 
 def test_mcp_wait_and_list_follow_http_created_note(tmp_path):
     store = Store(tmp_path)
-    server = create_mcp(Store(tmp_path))
+    server = create_compact_mcp(Store(tmp_path))
     args = {"frame": 12, "comment": "Verify the first burst"}
+
+    async def notes(action, **kw):
+        data = await mcp_data(server, "frame_notes", action=action, **kw)
+        return data["notes"], data.get("timedOut")
+
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         async def wait_and_create():
-            assert await mcp_call(server, "list_frame_notes") == {"notes": []}
-            assert await mcp_call(server, "wait_for_frame_notes", timeout_seconds=0) == {
-                "notes": [], "timedOut": True,
-            }
-            pending = asyncio.create_task(mcp_call(server, "wait_for_frame_notes", timeout_seconds=10))
+            assert (await notes("list"))[0] == []
+            assert await notes("wait_open", timeout_seconds=0) == ([], True)
+            pending = asyncio.create_task(notes("wait_open", timeout_seconds=10))
             try:
                 finished, _ = await asyncio.wait({pending}, timeout=0.05)
                 assert not finished
                 note = client.post("/notes", json=args).json()["note"]
-                assert await asyncio.wait_for(pending, 4) == {"notes": [note], "timedOut": False}
-                assert await mcp_call(server, "list_frame_notes", status="open") == {"notes": [note]}
-                assert await mcp_call(server, "wait_for_frame_notes", timeout_seconds=0) == {
-                    "notes": [note], "timedOut": False,
-                }
+                assert await asyncio.wait_for(pending, 4) == ([note], False)
+                assert (await notes("list", status="open"))[0] == [note]
+                assert await notes("wait_open", timeout_seconds=0) == ([note], False)
             finally:
                 if not pending.done():
                     pending.cancel()
@@ -231,54 +239,69 @@ def test_mcp_wait_and_list_follow_http_created_note(tmp_path):
 
 def test_mcp_seek_and_report_queue_workspace_commands(tmp_path):
     store = Store(tmp_path)
-    server = create_mcp(store)
+    server = create_compact_mcp(store)
     note = frame_notes.create_note(store, frame=42, comment="Review flare", item_id="flare", layer_id="form0")
-    seek = asyncio.run(mcp_call(server, "seek_timeline", frame=42, item_id="flare", layer_id="form0",
-                                wait_seconds=0))
+    seek = asyncio.run(mcp_data(server, "scene", action="seek_timeline", frame=42, item_id="flare",
+                                params={"waitSeconds": 0}))["job"]
     assert seek["status"] == "queued"
     claimed = store.claim("ui")
     assert claimed["id"] == seek["id"]
-    assert claimed["command"] == {"type": "timeline.seek", "frame": 42, "itemId": "flare", "layerId": "form0"}
+    # The compact seek carries the frame and the focused item; it has no layer parameter.
+    assert claimed["command"] == {"type": "timeline.seek", "frame": 42, "itemId": "flare"}
     assert store.ack(claimed["id"], "ui", claimed["lease"], {"ok": True})["status"] == "succeeded"
 
-    report = asyncio.run(mcp_call(server, "report_note_progress", note_id=note["id"], status="in_progress",
-                                  step_message="Reading energy layer", before_revision="r1",
-                                  current_step=1, total_steps=2, wait_seconds=0))
-    assert report["ok"] is True and report["liveJob"]["status"] == "queued"
+    report = asyncio.run(mcp_data(server, "frame_notes", action="update_progress", note_id=note["id"],
+                                  status="in_progress", step_message="Reading energy layer", wait_seconds=0))
+    assert report["liveJob"]["status"] == "queued"
     stored = frame_notes.get_note(Store(tmp_path), note["id"])
     assert stored == report["note"]
-    assert stored["status"] == "in_progress" and stored["beforeRevision"] == "r1"
+    assert stored["status"] == "in_progress"
     assert stored["progress"] == stored["steps"][0]["message"] == "Reading energy layer"
     live = store.claim("ui")
     assert live["id"] == report["liveJob"]["id"]
-    assert live["command"] == {"type": "ai.live.status", "active": True, "noteId": note["id"],
+    assert live["command"] == {"type": "ai.live.status", "active": True, "noteId": note["id"], "scope": "vfx",
                                "frame": 42, "itemId": "flare", "layerId": "form0",
-                               "step": "Reading energy layer", "currentStep": 1, "totalSteps": 2}
-    done = asyncio.run(mcp_call(server, "report_note_progress", note_id=note["id"], status="resolved",
-                                step_message="Checked frame", after_revision="r2", reply="Looks good",
+                               "step": "Reading energy layer"}
+    done = asyncio.run(mcp_data(server, "frame_notes", action="update_progress", note_id=note["id"],
+                                status="resolved", step_message="Checked frame", reply="Looks good",
                                 wait_seconds=0))
-    assert done["note"]["beforeRevision"] == "r1" and done["note"]["afterRevision"] == "r2"
     assert done["note"]["reply"] == "Looks good" and len(done["note"]["steps"]) == 2
+    assert done["note"]["status"] == "resolved"
     assert store.claim("ui")["command"]["active"] is False
+
+
+def test_note_revisions_are_recorded_by_the_note_service(tmp_path):
+    # The compact frame_notes tool has no before/after revision parameters (the retired flat
+    # report_note_progress tool did), so the revision contract is checked on the service it called.
+    store = Store(tmp_path)
+    note = frame_notes.create_note(store, frame=42, comment="Review flare", item_id="flare", layer_id="form0")
+    frame_notes.update_note(store, note["id"], status="in_progress", progress="Reading energy layer",
+                            step_message="Reading energy layer", before_revision="r1")
+    done = frame_notes.update_note(store, note["id"], status="resolved", step_message="Checked frame",
+                                   after_revision="r2", reply="Looks good")
+    assert done["beforeRevision"] == "r1" and done["afterRevision"] == "r2"
+    assert frame_notes.get_note(Store(tmp_path), note["id"]) == done
 
 
 def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
     store = Store(tmp_path)
-    server = create_mcp(store)
+    server = create_compact_mcp(store)
     dimensions = (960, 480)
     png, url = make_capture_png(dimensions)
     assert len(url) > 1024 * 1024
     capture = {"frame": 32, "width": dimensions[0], "height": dimensions[1], "imageDataUrl": url}
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         async def capture_and_ack():
-            task = asyncio.create_task(mcp_call(server, "capture_viewport_frame", frame=32, item_id="smoke",
-                                                layer_id="form1", max_width=960, wait_seconds=10))
+            task = asyncio.create_task(mcp_data(server, "scene", action="capture_viewport", frame=32,
+                                                item_id="smoke",
+                                                params={"target": "vfx", "maxWidth": 960, "waitSeconds": 10,
+                                                        "includeDataUrl": True}))
             try:
                 async with asyncio.timeout(5):
                     while not (job := client.get("/commands/next?clientId=ui").json()["job"]):
                         await asyncio.sleep(0.02)
-                assert job["command"] == {"type": "viewport.capture", "frame": 32, "itemId": "smoke",
-                                          "layerId": "form1", "maxWidth": 960}
+                assert job["command"] == {"type": "viewport.capture", "target": "vfx", "frame": 32,
+                                          "itemId": "smoke", "maxWidth": 960}
                 completion = client.post(f"/commands/{job['id']}/complete",
                                          json={"clientId": "ui", "lease": job["lease"],
                                                "result": {"ok": True, "data": capture}})
@@ -288,7 +311,7 @@ def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
                 if not task.done():
                     task.cancel()
                     await asyncio.gather(task, return_exceptions=True)
-            assert result["ok"] is True and all(result[key] == value for key, value in capture.items())
+            assert all(result[key] == value for key, value in capture.items())
             path = Path(result["path"])
             assert path.parent == store.root / "captures" and re.fullmatch(r"frame_032_[0-9a-f]{8}\.png", path.name)
             assert path.read_bytes() == png
@@ -297,9 +320,11 @@ def test_mcp_capture_waits_for_ui_and_writes_actual_png(tmp_path):
                 image.verify()
 
         asyncio.run(capture_and_ack())
-        queued = asyncio.run(mcp_call(server, "capture_viewport_frame", wait_seconds=0))
+        # The compact capture always waits at least 10 s for the UI before answering with a pollable job.
+        queued = asyncio.run(mcp_data(server, "scene", action="capture_viewport"))["job"]
         assert queued["status"] == "queued"
-        assert asyncio.run(mcp_call(server, "command_status", command_id=queued["id"])) == queued
+        status = asyncio.run(mcp_data(server, "studio_info", action="command_status", command_id=queued["id"]))
+        assert status == queued
 
 
 @pytest.mark.parametrize("url", [

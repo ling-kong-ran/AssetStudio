@@ -57,9 +57,9 @@ def main():
             # this blocks if the MCP reader already holds the stdin stream lock.
             import scipy.ndimage  # noqa: F401
             import scipy.signal  # noqa: F401
-        from .mcp_server import create_mcp
+        from .mcp_compact import create_compact_mcp
         # Clients started this way are the user's own: they get the workshops' input-box entry (mcp_workflows).
-        server = create_mcp(store, surface="compact")
+        server = create_compact_mcp(store)
         if args.transport == "streamable-http":
             from contextlib import asynccontextmanager
             from fastapi import FastAPI

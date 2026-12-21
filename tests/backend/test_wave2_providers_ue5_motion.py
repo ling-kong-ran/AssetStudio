@@ -20,7 +20,7 @@ import pytest
 
 from core_daemon import commercial, motion_edit, motion_engine, providers
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.publish import bridge_scripts, editor_path
 from core_daemon.store import Problem, Store, file_digest, inspect_glb
 from glb_fixture import assert_glb_matches_except_licence, sample_glb
@@ -96,14 +96,11 @@ def test_provider_configuration_and_mcp_discovery(workspace, monkeypatch):
     assert invalid.status_code == 422 and TEST_KEY not in invalid.text
     assert entries(client.get("/production/providers"))["meshy_api"] == configured
 
-    mcp = create_mcp(store)
+    mcp = create_compact_mcp(store)
     tools = {t.name: t.inputSchema for t in asyncio.run(mcp.list_tools())}
-    provider = tools["generate_model"]["properties"]["provider"]
-    assert provider["default"] == "meshy_api"
-    # A single-value Literal can be emitted as JSON Schema const or a singleton enum.
-    assert provider.get("enum", [provider.get("const")]) == ["meshy_api"]
-    assert "unreal" in tools["publish_model"]["properties"]["target"]["enum"]
-    result = asyncio.run(mcp.call_tool("list_providers", {}))
+    assert "unreal" in schema_values(tools["assets"]["properties"]["target"])
+    assert "generate_model" in schema_values(tools["model_3d"]["properties"]["action"])
+    result = asyncio.run(mcp.call_tool("studio_info", {"action": "providers"}))
     assert configured["maskedKey"] in str(result) and TEST_KEY not in str(result)
 
     monkeypatch.setenv("MESHY_API_KEY", "msy_environment_override_5678")
@@ -111,6 +108,14 @@ def test_provider_configuration_and_mcp_discovery(workspace, monkeypatch):
     monkeypatch.delenv("MESHY_API_KEY")
     assert entries(client.get("/production/providers"))["meshy_api"]["configured"] is False
     assert "meshy_api" not in json.loads(config_path.read_text(encoding="utf-8"))
+
+
+def schema_values(prop):
+    """Every literal a JSON Schema property accepts, through anyOf/enum/const (optional parameters nest them)."""
+    found = list(prop.get("enum", [])) + ([prop["const"]] if "const" in prop else [])
+    for branch in prop.get("anyOf", []):
+        found += schema_values(branch)
+    return found
 
 
 @contextmanager
@@ -219,15 +224,20 @@ def test_meshy_rejects_invalid_download(workspace, monkeypatch):
 @pytest.mark.blender
 def test_mcp_generates_with_meshy_and_publishes_to_unreal(workspace, monkeypatch):
     store, _ = workspace
-    mcp = create_mcp(store)
+    mcp = create_compact_mcp(store)
     monkeypatch.setenv("MESHY_API_KEY", TEST_KEY)
+
+    def call(tool, **args):
+        res = asyncio.run(mcp.call_tool(tool, args))
+        envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+        assert envelope["ok"] is True, envelope
+        return envelope["data"]
+
     with meshy_server(monkeypatch, sample_glb()):
-        content = asyncio.run(mcp.call_tool("generate_model", {"prompt": "A bronze bell", "provider": "meshy_api"}))
-    asset = json.loads(content[0].text)
+        asset = call("model_3d", action="generate_model", prompt="A bronze bell", params={"provider": "meshy_api"})
     assert asset["source"] == "meshy"
     assert store.history(asset["id"])[0]["operation"]["previewTaskId"] == "preview-id"
-    content = asyncio.run(mcp.call_tool("publish_model", {"asset_id": asset["id"], "target": "unreal"}))
-    receipt = json.loads(content[0].text)
+    receipt = call("assets", action="publish", asset_id=asset["id"], target="unreal")
     assert receipt["mode"] == "ue5_bundle"
     assert receipt["licence"] == "non-commercial"
     assert file_digest(store.asset_path(asset["id"])) == asset["sha256"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import urllib.parse
 from contextlib import closing
 from copy import deepcopy
 
@@ -14,7 +15,7 @@ from fastapi.testclient import TestClient
 from cloud_fixture import _serve, make_cloud, preset_account, seed_vfx_preset
 from core_daemon import api, preset_store, scenes, studio_agent, vfx_library
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_workflows import app_run_params
 from core_daemon.store import Store
 from vfx_designs import synthetic
 
@@ -116,7 +117,7 @@ def test_a_paid_effect_is_placed_by_reference_and_no_result_or_job_carries_its_d
         MCP_CLIENT_INFO.reset(token)
 
 
-def test_the_studio_agent_and_the_legacy_tool_queue_references_too(buyer):
+def test_the_studio_agent_and_the_compact_tool_queue_references_too(buyer):
     commands: list[dict] = []
     logs: list[dict] = []
     answer = studio_agent._exec_tool(buyer, "add_vfx", {"assetId": "bought_drop", "scale": 2}, {}, commands, logs)
@@ -125,8 +126,13 @@ def test_the_studio_agent_and_the_legacy_tool_queue_references_too(buyer):
     free = studio_agent._exec_tool(buyer, "add_vfx", {"assetId": "free_flame"}, {}, [], [])
     assert FREE in json.dumps(free["queued"]["vfx"])
 
-    server = create_mcp(buyer)
-    asyncio.run(server.call_tool("add_vfx_to_scene", {"asset_id": "bought_drop", "wait_seconds": 0}))
+    server = create_compact_mcp(buyer)
+    token = as_mcp()
+    try:
+        placed = call(server, "vfx", action="add_to_scene", preset_id="bought_drop", params={"waitSeconds": 0})
+    finally:
+        MCP_CLIENT_INFO.reset(token)
+    assert placed["ok"], placed
     queued = buyer.claim("app")["command"]
     assert queued["originPreset"] == "vfx.bought_drop" and "vfx" not in queued
     assert PAID not in database_text(buyer)
@@ -169,7 +175,8 @@ def test_a_saved_scene_is_unsealed_for_the_interface_and_withheld_from_every_mcp
         finally:
             MCP_CLIENT_INFO.reset(token)
 
-    # The same over the MCP URL, app-started or not: the marker is keyed on the MCP call, not on run=app.
+    # The same over the MCP URL. An agent the app started (run=app with the daemon's key) reads the scene with the
+    # marker; any other client reaches only the workshop entry and gets no scene tool at all.
     app = api.create_app(buyer, "tok")
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
@@ -181,13 +188,18 @@ def test_a_saved_scene_is_unsealed_for_the_interface_and_withheld_from_every_mcp
         resp = client.post(url, headers=sess, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
             "name": "scene", "arguments": {"action": "get_saved", "scene_id": saved["id"]}}})
         data = next((json.loads(line[6:]) for line in resp.text.splitlines() if line.startswith("data: ")), None) or resp.json()
+        if data["result"].get("isError"):
+            return {"ok": False, "text": data["result"]["content"][0]["text"]}
         return json.loads(data["result"]["content"][0]["text"])
 
+    app_url = "/mcp?" + urllib.parse.urlencode(app_run_params())
     with TestClient(app, base_url="http://127.0.0.1:4178") as client:
+        out = over_http(client, app_url)
+        assert out["ok"], out
+        assert PAID not in json.dumps(out) and OWN in json.dumps(out)
         for url in ("/mcp", "/mcp?run=app"):
-            out = over_http(client, url)
-            assert out["ok"], out
-            assert PAID not in json.dumps(out) and OWN in json.dumps(out), url
+            refused = over_http(client, url)
+            assert refused == {"ok": False, "text": "Unknown tool: scene"}, url
         interface = client.get(f"/scenes/{saved['id']}", headers={"Authorization": "Bearer tok"}).json()
         assert PAID in json.dumps(interface["scene"]["scene"]["items"][0]["vfx"])
 

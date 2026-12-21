@@ -1,13 +1,25 @@
+import asyncio
 from fastapi.testclient import TestClient
 
 from core_daemon import sfx_master
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 
 TOKEN = "t" * 32
 HEADERS = {"Authorization": "Bearer " + TOKEN}
+
+
+def _tool_actions(mcp) -> dict[str, set]:
+    """Domain tool name -> the literals its `action` parameter accepts, as an MCP client would read them."""
+    def literals(prop):
+        found = set(prop.get("enum", [])) | ({prop["const"]} if "const" in prop else set())
+        for branch in prop.get("anyOf", []):
+            found |= literals(branch)
+        return found
+
+    return {t.name: literals(t.inputSchema["properties"]["action"]) for t in asyncio.run(mcp.list_tools())}
 
 
 def test_audio_generate_maps_descriptions_to_sound_classes(tmp_path, monkeypatch):
@@ -115,21 +127,14 @@ def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
         assert loaded_scene["audioCues"][0]["startFrame"] == 36
         assert loaded_scene["audioCues"][0]["soundClass"] == "land"
 
-        # Verify MCP server registers all new unified-scene & SFX tools
-        mcp = create_mcp(store)
-        tool_names = set(mcp._tool_manager._tools.keys())
-        for expected in (
-            "generate_sfx",
-            "list_audio",
-            "add_scene_actor",
-            "add_scene_audio",
-            "bind_vfx_socket",
-            "save_unified_scene",
-            "list_saved_scenes",
-            "load_saved_scene",
-            "retarget_motion",
+        # The compact MCP surface offers the unified-scene and SFX operations as domain-tool actions.
+        actions = _tool_actions(create_compact_mcp(store))
+        for tool, expected in (
+            ("sfx", {"synthesize", "list_library"}),
+            ("scene", {"add_actor", "add_audio", "bind_vfx_socket", "save", "list_saved", "load"}),
+            ("motion", {"retarget"}),
         ):
-            assert expected in tool_names, f"Missing MCP tool: {expected}"
+            assert expected.issubset(actions.get(tool, set())), f"{tool} is missing {expected - actions.get(tool, set())}"
 
         deleted = client.post(f"/scenes/{sc['id']}/delete")
         assert deleted.status_code == 200

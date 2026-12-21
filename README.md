@@ -169,7 +169,7 @@ Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudi
 
 ## 🤖 MCP & Agent CLI Integration
 
-AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops and what their boxes accept, `run` a request, and follow it with `status`. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`.agents/skills/`](./.agents/skills/) are used by the agents AssetStudio starts behind those input boxes.
+AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops, whether each is ready (agent CLI, Blender, models, image channel, app window) and what their boxes accept; `run` requests, several in parallel; `runs` to see every run, also those started in the app; `status` with `detail` for a run's steps, parts, review questions and intermediate files; `cancel` to stop one. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`.agents/skills/`](./.agents/skills/) are used by the agents AssetStudio starts behind those input boxes.
 
 <details>
 <summary><b>⚡ Claude Code / Cursor / Antigravity / Codex MCP Configuration</b></summary>

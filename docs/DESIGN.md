@@ -427,7 +427,7 @@ e:\code\assest_studio/
 │   │   │   └── provider-webview/   # Tripo/Meshy 受控内嵌网页操作与捕获面板
 │   └── core-daemon/                # Python FastAPI + FastMCP 核心守护进程与编排引擎
 │       ├── dag_engine/             # 参数化 DAG 调度、CAS 存储、Delta 合并与增量重算
-│       ├── mcp_server/             # 面向 AI Agent 暴露的全量强类型 MCP Tools
+│       ├── mcp_compact/            # MCP：外部 Agent 只得到各工坊输入框入口（workflow），工坊工具只给应用启动的 Agent
 │       ├── agents/                 # 内置多角色 Agent 与 VLM 视觉质检闭环逻辑
 │       ├── providers/              # ModelProviderAdapter 抽象层
 │       │   ├── tripo_web/          # Tripo 网页版 Playwright 受控会话桥接与选择器配置

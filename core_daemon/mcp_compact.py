@@ -6703,41 +6703,57 @@ def create_compact_mcp(
 
     @server.tool()
     async def workflow(
-        action: Literal["list", "run", "status"] = "list",
+        action: Literal["list", "run", "runs", "status", "cancel"] = "list",
         workshop: Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"] | None = None,
         prompt: str | None = None,
         attachments: list[str] | None = None,
         image: str | None = None,
         options: dict[str, Any] | None = None,
         workflow_pack: str | None = None,
+        target: str | None = None,
         run_id: str | None = None,
+        detail: bool = False,
         wait_seconds: float = 0.0,
+        limit: int = 30,
     ) -> dict[str, Any]:
-        """Use AssetStudio's workshops through their input boxes.
-        list: the workshops, what each input box accepts, and the workflow packs of the account.
-        run: submit a new request to one workshop's input box (prompt, optional local file paths as attachments, and
-        image, options and workflow_pack where the workshop lists them); returns a runId.
-        status: follow a run by workshop and run_id, waiting up to wait_seconds (max 30) while it is running.
-        A run that stops for a review waits for the person in the AssetStudio app."""
+        """Use AssetStudio's workshops through their input boxes and follow the runs.
+        list: the environment checks, each workshop with ready/missing and what its input box accepts, and the
+        account's workflow packs.
+        run: submit a request to one workshop's input box (prompt, optional local file paths as attachments, and image,
+        options, workflow_pack and target where the workshop lists them); returns a runId. Runs go on in parallel.
+        runs: every run, newest first, optionally of one workshop, including runs started in the app.
+        status: one run by run_id; detail=true adds its stages and steps, parts, review questions, intermediate files
+        per step, doubts, spend and the live feed. Waits up to wait_seconds (max 30) while the run is running.
+        cancel: stop a run. A run that stops for a review waits for the person in the AssetStudio app."""
         async def _run():
             if action == "list":
-                listed: dict[str, Any] = {"workshops": mcp_workflows.listing()}
+                checks = await asyncio.to_thread(mcp_workflows.environment, store)
+                listed: dict[str, Any] = {"environment": checks, "workshops": mcp_workflows.listing(checks)}
                 try:
                     listed["workflowPacks"] = await asyncio.to_thread(mcp_workflows.pack_listing)
                 except Problem as exc:
                     listed["workflowPacks"], listed["workflowPacksError"] = [], str(exc)
                 return _ok("workflow", action, listed)
-            if workshop is None:
-                return _err("workflow", action, "MISSING_ARGUMENT", "workshop is required.",
-                            "Call workflow(action='list') for the workshops.")
+            if action == "runs":
+                return _ok("workflow", action, {"runs": await asyncio.to_thread(mcp_workflows.runs, store, workshop, limit)})
             if action == "run":
-                started = await asyncio.to_thread(mcp_workflows.run, store, workshop, prompt, attachments, image,
-                                                options, workflow_pack)
+                if workshop is None:
+                    return _err("workflow", action, "MISSING_ARGUMENT", "workshop is required.",
+                                "Call workflow(action='list') for the workshops.")
+                try:
+                    started = await asyncio.to_thread(mcp_workflows.run, store, workshop, prompt, attachments, image,
+                                                    options, workflow_pack, target)
+                except mcp_workflows.NotReady as exc:
+                    return _err("workflow", action, "NOT_READY", str(exc),
+                                "The person sets this up in AssetStudio's settings; workflow(action='list') shows it.")
                 return _ok("workflow", action, started,
-                           "Follow it with workflow(action='status', workshop=..., run_id=..., wait_seconds=30).")
+                           "Follow it with workflow(action='status', run_id=..., wait_seconds=30).")
             if not run_id:
-                return _err("workflow", action, "MISSING_ARGUMENT", "run_id is required.")
-            return _ok("workflow", action, await mcp_workflows.wait_status(store, workshop, run_id, wait_seconds))
+                return _err("workflow", action, "MISSING_ARGUMENT", "run_id is required.",
+                            "workflow(action='runs') lists the runs.")
+            if action == "cancel":
+                return _ok("workflow", action, await asyncio.to_thread(mcp_workflows.cancel, store, run_id))
+            return _ok("workflow", action, await mcp_workflows.wait_status(store, run_id, wait_seconds, full=detail))
 
         return await _dispatch("workflow", action, _run)
 

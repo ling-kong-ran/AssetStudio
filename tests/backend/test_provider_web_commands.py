@@ -5,20 +5,27 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 
 @pytest.mark.parametrize("provider", ["tripo", "meshy"])
 def test_web_mcp_command_routing_and_lease(tmp_path, provider):
     store = Store(tmp_path / "store")
-    mcp = create_mcp(store)
+    mcp = create_compact_mcp(store)
     prompt = "一只碧玉兔子"
 
     def call(name, arguments):
-        return json.loads(asyncio.run(mcp.call_tool(name, arguments))[0].text)
+        res = asyncio.run(mcp.call_tool(name, arguments))
+        envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+        assert envelope["ok"] is True, envelope
+        return envelope["data"]
 
-    queued = call(f"generate_model_{provider}_web", {"prompt": prompt, "wait_seconds": 0})
+    def command_status(command_id):
+        return call("studio_info", {"action": "command_status", "command_id": command_id})
+
+    queued = call("provider_browser", {"action": "generate_web", "provider": provider, "prompt": prompt,
+                                       "params": {"waitSeconds": 0}})["job"]
     assert queued["status"] == "queued"
     job_id = queued["id"]
     status = f"/commands/{job_id}"
@@ -37,21 +44,24 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
         # A lost heartbeat can make the outcome unknown, never runnable a second time.
         with store.write() as db:
             db.execute("UPDATE jobs SET until=0 WHERE id=?", (job_id,))
-        assert call("command_status", {"command_id": job_id})["status"] == "outcome_unknown"
+        assert command_status(job_id)["status"] == "outcome_unknown"
         assert client.get(route).json() == {"job": None}
         assert client.post(status + "/renew", json=owner).status_code == 200
-        assert call("command_status", {"command_id": job_id})["status"] == "dispatched"
+        assert command_status(job_id)["status"] == "dispatched"
         result = {"ok": True, "jobId": job_id, "asset": {"id": "test-glb"}}
         completion = client.post(status + "/complete", json={**owner, "result": result})
         assert completion.status_code == 200
-        assert call("command_status", {"command_id": job_id}) == {
+        assert command_status(job_id) == {
             "id": job_id, "status": "succeeded", "result": result,
         }
         assert client.post(status + "/renew", json=owner).status_code == 409
 
 
 def test_list_providers_advertises_web_capabilities(tmp_path):
-    mcp = create_mcp(Store(tmp_path / "store"))
-    providers = json.loads(asyncio.run(mcp.call_tool("list_providers", {}))[0].text)["providers"]
+    mcp = create_compact_mcp(Store(tmp_path / "store"))
+    res = asyncio.run(mcp.call_tool("studio_info", {"action": "providers"}))
+    envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+    assert envelope["ok"] is True, envelope
+    providers = envelope["data"]["providers"]
     for capability in ("automation", "cookiePersistence"):
         assert {p["id"] for p in providers if p.get(capability) is True} == {"tripo_web", "meshy_web"}

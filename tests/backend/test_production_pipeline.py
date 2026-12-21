@@ -16,7 +16,7 @@ from core_daemon import motion_edit, planner
 from vfx_designs import synthetic
 from cloud_fixture import offline_licence
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 TOKEN = "test-token-for-asset-studio-0123456789"
@@ -231,8 +231,9 @@ def test_full_production_pipeline(preset_login):
             assert Path(published.json()["path"]).is_file()
 
         # 8. MCP server creation check
-        mcp = create_mcp(store)
-        assert mcp is not None
+        domain_tools = {"studio_info", "assets", "model_3d", "motion", "character_assembly", "vfx", "sfx",
+                        "ui", "scene", "frame_notes", "provider_browser"}
+        assert domain_tools.issubset({t.name for t in asyncio.run(create_compact_mcp(store).list_tools())})
         print("ALL E2E BACKEND CHECKS PASSED!")
 
 

@@ -31,6 +31,8 @@ LEASE_SECONDS = 60
 # When the desktop app's provider worker (desktop/providerCommands.cjs) last asked for a job, per store
 # root. It polls every 0.4 s while idle, so a few seconds of silence means the desktop app is not running.
 _PROVIDER_SEEN: dict[str, float] = {}
+# The same for the app window's command receiver (src/useCommandReceiver.ts, every 0.5 s while idle).
+_WORKSPACE_SEEN: dict[str, float] = {}
 # Commands only the desktop app's provider worker may claim.
 PROVIDER_COMMANDS = ("provider.automate", "provider.browser", "provider.login")
 _PROVIDER_COMMANDS_SQL = "(" + ",".join(f"'{name}'" for name in PROVIDER_COMMANDS) + ")"
@@ -1091,8 +1093,7 @@ class Store:
             return self.job_row(db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone())
 
     def claim(self, client: str, *, consumer: str = "workspace"):
-        if consumer == "provider":
-            _PROVIDER_SEEN[str(self.root)] = time.time()
+        (_PROVIDER_SEEN if consumer == "provider" else _WORKSPACE_SEEN)[str(self.root)] = time.time()
         with self.write() as db:
             old = db.execute(f"""
               SELECT id,body FROM jobs WHERE status='queued'
@@ -1119,13 +1120,20 @@ class Store:
     def provider_worker(self) -> dict:
         """Is the desktop app's provider worker connected? It stops polling while it runs a web
         generation, so a provider job it holds a live lease on also counts."""
+        return self._worker(_PROVIDER_SEEN, provider=True)
+
+    def workspace_window(self) -> dict:
+        """Is an app window taking workspace commands? Counted like the provider worker."""
+        return self._worker(_WORKSPACE_SEEN, provider=False)
+
+    def _worker(self, seen_at: dict[str, float], *, provider: bool) -> dict:
         now = time.time()
-        seen = _PROVIDER_SEEN.get(str(self.root), 0.0)
+        seen = seen_at.get(str(self.root), 0.0)
         with closing(self.connect()) as db:
             busy = db.execute(f"""
               SELECT COUNT(*) FROM jobs WHERE status='dispatched' AND until>?
-                AND json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL}
-            """, (now,)).fetchone()[0]
+                AND (json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL})=?
+            """, (now, provider)).fetchone()[0]
         return {"online": bool(busy) or now - seen < PROVIDER_SEEN_WINDOW_S, "busy": bool(busy),
                 "lastSeenS": round(now - seen, 1) if seen else None}
 

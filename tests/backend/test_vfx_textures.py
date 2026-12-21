@@ -16,7 +16,7 @@ import pytest
 from vfx_designs import synthetic
 from core_daemon import media, motion_edit, vfx_export
 from core_daemon.api import create_app
-from core_daemon.mcp_server import create_mcp
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from core_daemon.vfx_textures import generate_vfx_texture, process_texture_bytes
 
@@ -135,40 +135,49 @@ def test_texture_briefs_are_forwarded_verbatim(tmp_path, _global_provider_only):
 @pytest.mark.parametrize("operation", ["import", "generate", "clear"])
 def test_mcp_queues_layer_texture_command(tmp_path, operation):
     store = Store(tmp_path)
-    mcp = create_mcp(store)
-    tool = "set_vfx_layer_texture"
-    args = {"item_id": "effect-7", "layer_id": "form1", "wait_seconds": 0,
-            "strength": .65, "tile": 2.5, "alpha_from_luma": False}
+    mcp = create_compact_mcp(store)
+    # The compact vfx tool forwards alphaFromLuma but not strength/tile: those stay at their defaults here and
+    # the explicit values are covered by test_texture_api_auth_import_and_fetch on the shared texture service.
+    params = {"alphaFromLuma": False, "waitSeconds": 0}
+    args = {"action": "set_texture", "item_id": "effect-7", "layer_id": "form1", "params": params}
     if operation == "import":
         source = tmp_path / "noise.png"
         source.write_bytes(_noise_png())
-        args.update(image_path=str(source), label="颗粒")
+        params["imagePath"] = str(source)
+        args["name"] = "颗粒"
     elif operation == "generate":
-        tool = "generate_vfx_layer_texture"
-        args.update(prompt="剧毒浓雾", kind="mist", color="#8dff10")
+        args.update(action="generate_texture", prompt="剧毒浓雾")
+        params.update(kind="mist", color="#8dff10")
     else:
-        args["clear"] = True
+        params["clear"] = True
 
-    content = asyncio.run(mcp.call_tool(tool, args))
-    result = json.loads(content[0].text)
-    job, archive = result["job"], result["texture"]
+    content = asyncio.run(mcp.call_tool("vfx", args))
+    envelope = json.loads((content[0] if isinstance(content, tuple) else content)[0].text)
+    assert envelope["ok"] is True, envelope
+    job, summary = envelope["data"]["job"], envelope["data"]["texture"]
     assert job["status"] == "queued"
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        claimed = client.get("/commands/next", params={"clientId": "texture-test"}).json()["job"]
+        assert claimed["id"] == job["id"]
+        queued_texture = claimed["command"]["texture"]
+        # The result never carries the inline image; only the queued command does.
+        assert summary is None or "url" not in summary
         expected_texture = None
+        archive = None
         if operation == "clear":
-            assert archive is None
+            assert summary is None
         else:
-            expected_texture = {key: archive[key] for key in LAYER_FIELDS}
-            assert (archive["strength"], archive["tile"], archive["alphaFromLuma"]) == (.65, 2.5, False)
+            expected_texture = {key: queued_texture[key] for key in LAYER_FIELDS}
+            archive = {**summary, "url": queued_texture["url"]}
+            assert {key: archive[key] for key in LAYER_FIELDS} == expected_texture
+            assert (archive["strength"], archive["tile"], archive["alphaFromLuma"]) == (1.0, 1.0, False)
             png = _archived_png(client, archive)
             if operation == "import":
                 assert archive["label"] == "颗粒" and len(archive["url"]) > 1024 * 1024
                 with Image.open(source) as original, Image.open(BytesIO(png)) as processed:
                     assert original.tobytes() == processed.tobytes()
-        claimed = client.get("/commands/next", params={"clientId": "texture-test"}).json()["job"]
-        assert claimed["id"] == job["id"]
-        assert claimed["command"] == {"type": "vfx.layer.texture", "id": "effect-7",
-                                      "layerId": "form1", "texture": expected_texture}
+        assert claimed["command"] == {"type": "vfx.layer.texture", "id": "effect-7", "layerId": "form1",
+                                      "texture": expected_texture, "target": "vfx"}
         ack = client.post(f"/commands/{job['id']}/complete",
                           json={"clientId": "texture-test", "lease": claimed["lease"], "result": {"ok": True}})
         assert ack.status_code == 200 and ack.json()["status"] == "succeeded"
