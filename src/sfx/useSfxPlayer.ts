@@ -119,20 +119,21 @@ export function useSfxPlayer({ loopEnabled, onError }: { loopEnabled: boolean; o
       audioCtxRef.current = new Ctor();
     }
     if (audioCtxRef.current.state === "suspended") {
-      void audioCtxRef.current.resume().catch(() => {});
+      void audioCtxRef.current.resume().catch((err) => {
+        onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"));
+      });
     }
     return audioCtxRef.current;
-  }, []);
+  }, [onError, t]);
 
   const loadDecodedBuffer = useCallback(
-    async (clip: SfxRecord): Promise<AudioBuffer | null> => {
+    async (clip: SfxRecord, reportError = true): Promise<AudioBuffer | null> => {
       const key = clip.id;
       const cached = bufferMapRef.current.get(key);
       if (cached) return cached;
       const ctx = ensureAudioCtx();
       if (!ctx) return null;
       const playableUrl = toPlayableUrl(clip.url, clip.id);
-      void sceneAudioEngine.loadBuffer(playableUrl).catch(() => null);
       try {
         const route = toApiRoute(clip.url, clip.id);
         const raw = await apiBytes(route);
@@ -150,13 +151,16 @@ export function useSfxPlayer({ loopEnabled, onError }: { loopEnabled: boolean; o
             setPcmRev((r) => r + 1);
             return fallback;
           }
-        } catch {
-          // ignore
+        } catch (fallbackErr) {
+          if (reportError) {
+            onError?.(fallbackErr instanceof Error ? fallbackErr.message : t("音频解码或加载失败"));
+          }
+          return null;
         }
         return null;
       }
     },
-    [ensureAudioCtx],
+    [ensureAudioCtx, onError, t],
   );
 
   const playClip = useCallback(
@@ -170,7 +174,7 @@ export function useSfxPlayer({ loopEnabled, onError }: { loopEnabled: boolean; o
       const ctx = ensureAudioCtx();
       if (!ctx) return;
       const request = playRequest.current;
-      const buf = await loadDecodedBuffer(clip);
+      const buf = await loadDecodedBuffer(clip, false);
       if (playRequest.current !== request) return;
       if (!buf) {
         onError?.(t("音频解码或加载失败"));

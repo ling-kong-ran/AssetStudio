@@ -147,8 +147,8 @@ export function useEngineGenerate(prod: Production) {
           setAutomation(state);
         }
       })
-      .catch(() => {
-        // Tolerate unavailable automation state endpoint
+      .catch((err) => {
+        if (alive) prod.setError(messageOf(err));
       });
     return () => {
       alive = false;

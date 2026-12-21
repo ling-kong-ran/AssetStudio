@@ -337,7 +337,7 @@ export default function DirectorAssets() {
                     });
                     openContextMenu(e, [
                       { type: "header", label: t("音效 · {name}", { name: sfx.name }) },
-                      { label: t("立即试听"), icon: <Play size={13} />, onClick: () => void sceneAudioEngine.audition(sfx.url, 0.9) },
+                      { label: t("立即试听"), icon: <Play size={13} />, onClick: () => void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))) },
                       { label: t("插入时间轴 F{frame}", { frame: fNum(frame) }), icon: <Plus size={13} />, onClick: () => d.addSfxToTimeline(sfx, frame) },
                       ...(moveEntry ? [{ type: "divider" as const }, moveEntry] : []),
                       {
@@ -366,7 +366,7 @@ export default function DirectorAssets() {
                     <button
                       type="button"
                       className="ibtn cmp"
-                      onClick={() => void sceneAudioEngine.audition(sfx.url, 0.9)}
+                      onClick={() => void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")))}
                       title={t("试听")}
                       aria-label={t("试听")}
                     >

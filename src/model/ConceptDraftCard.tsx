@@ -69,16 +69,21 @@ export function useConceptDrafts(enabled = true) {
   const { revision } = useProjects();
   const [drafts, setDrafts] = useState<ConceptDraft[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await apiJson<{ drafts: ConceptDraft[] }>("/concept-drafts", { signal });
       if (!signal?.aborted && Array.isArray(res?.drafts)) {
         setDrafts(res.drafts);
+        setError("");
         setLoaded(true);
       }
-    } catch {
-      if (!signal?.aborted) setLoaded(true);
+    } catch (err) {
+      if (!signal?.aborted) {
+        setError(err instanceof Error ? err.message : String(err));
+        setLoaded(true);
+      }
     }
   }, []);
 
@@ -114,12 +119,13 @@ export function useConceptDrafts(enabled = true) {
     });
   }, []);
 
-  return { drafts, loaded, refresh, updateOne };
+  return { drafts, loaded, error, refresh, updateOne };
 }
 
 function useConceptRules() {
   const locale = getLocale();
   const [rules, setRules] = useState<ConceptRule[]>([]);
+  const [error, setError] = useState("");
   const loadedLocale = useRef<string>("");
 
   const ensureLoaded = useCallback(async () => {
@@ -129,9 +135,10 @@ function useConceptRules() {
       if (Array.isArray(res?.rules)) {
         loadedLocale.current = locale;
         setRules(res.rules);
+        setError("");
       }
-    } catch {
-      // Keep empty list if daemon unreachable
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   }, [locale, rules.length]);
 
@@ -139,10 +146,11 @@ function useConceptRules() {
     if (loadedLocale.current && loadedLocale.current !== locale) {
       loadedLocale.current = "";
       setRules([]);
+      setError("");
     }
   }, [locale]);
 
-  return { rules, ensureLoaded };
+  return { rules, error, ensureLoaded };
 }
 
 function useCandidateBlob(imageUrl: string | null) {
@@ -178,7 +186,7 @@ function useCandidateBlob(imageUrl: string | null) {
 
 export function ConceptRulesLink() {
   const t = useT();
-  const { rules, ensureLoaded } = useConceptRules();
+  const { rules, error: rulesError, ensureLoaded } = useConceptRules();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: 48, left: 24 });
   const btnRef = useRef<HTMLButtonElement>(null);
@@ -249,14 +257,18 @@ export function ConceptRulesLink() {
                 {t("关闭")}
               </button>
             </div>
-            <ul className="cdc-pop-list">
-              {rules.map((r) => (
-                <li key={r.id} className="cdc-pop-item">
-                  <span className="cdc-pop-rule-title">{r.title}</span>
-                  <span className="cdc-pop-rule-reason">{r.reason}</span>
-                </li>
-              ))}
-            </ul>
+            {rulesError ? (
+              <p className="cdc-error" role="alert">{rulesError}</p>
+            ) : (
+              <ul className="cdc-pop-list">
+                {rules.map((r) => (
+                  <li key={r.id} className="cdc-pop-item">
+                    <span className="cdc-pop-rule-title">{r.title}</span>
+                    <span className="cdc-pop-rule-reason">{r.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>,
           document.body,
         )}
@@ -276,7 +288,7 @@ function CandidateThumb({
   onSelect: () => void;
 }) {
   const t = useT();
-  const { src } = useCandidateBlob(candidate.imageUrl);
+  const { src, failed } = useCandidateBlob(candidate.imageUrl);
   return (
     <button
       type="button"
@@ -285,7 +297,7 @@ function CandidateThumb({
       aria-label={t("候选图 {index}", { index: String(index + 1) })}
       onClick={onSelect}
     >
-      {src ? <img src={src} alt={t("候选图 {index}", { index: String(index + 1) })} /> : null}
+      {src ? <img src={src} alt={t("候选图 {index}", { index: String(index + 1) })} /> : failed ? <span role="alert">{t("图像读取失败")}</span> : null}
     </button>
   );
 }
@@ -697,10 +709,11 @@ export default function ConceptDraftList({
   onOpenJob?: (jobId: string) => void;
   onSendFeedback?: (message: string) => void;
 }) {
-  const { drafts, updateOne } = useConceptDrafts(true);
-  if (drafts.length === 0) return null;
+  const { drafts, error, updateOne } = useConceptDrafts(true);
+  if (drafts.length === 0 && !error) return null;
   return (
     <div className={"cdc-list " + (variant === "stage" ? "is-stage" : "is-drawer")}>
+      {error && <p className="cdc-error" role="alert">{error}</p>}
       {drafts.map((draft) => (
         <ConceptDraftCard
           key={draft.id}

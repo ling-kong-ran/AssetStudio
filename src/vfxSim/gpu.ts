@@ -62,8 +62,11 @@ export async function openDevice(minDim = 0) {
     errors.push(message);
     console.error("WebGPU error: " + message);
   });
-  const lost = device.lost.then((l) => { throw new SimError(`WebGPU device lost: ${l.message}`); });
-  lost.catch(() => {});
+  void device.lost.then((l) => {
+    const message = `WebGPU device lost: ${l.message}`;
+    errors.push(message);
+    console.error(message);
+  });
   return {
     device,
     adapter: {

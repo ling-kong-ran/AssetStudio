@@ -149,7 +149,9 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
 
   useEffect(() => {
     let alive = true;
-    void loadDefinitions().then((all) => { if (alive) setDefinition(all.find((d) => d.domain === domain) ?? null); }).catch(() => {});
+    void loadDefinitions()
+      .then((all) => { if (alive) setDefinition(all.find((d) => d.domain === domain) ?? null); })
+      .catch((err) => { if (alive) setError(messageOf(err)); });
     return () => { alive = false; };
   }, [domain]);
 
@@ -222,7 +224,10 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
             setFollowId(next.id);
           }
           return;
-        } catch { await sleep(5000, ctl.signal); }
+        } catch {
+          if (!ctl.signal.aborted) setOffline(true);
+          await sleep(5000, ctl.signal);
+        }
       }
     })();
     return () => ctl.abort();
@@ -249,11 +254,14 @@ export function useWorkflow(domain: WorkflowDomain): WorkflowController {
       try {
         const d = await workflowApi.run(id);
         detailFails = 0;
-        if (alive()) { lastFetchAt = Date.now(); setRun(d); }
+        if (alive()) { lastFetchAt = Date.now(); setRun(d); setOffline(false); }
       } catch (err) {
         if (alive() && (err as { status?: number }).status === 404) { setRun(null); setFollowId(null); }
         // This may have been the last event for a long time: read again until the page shows it.
-        else if (alive() && !timer) timer = setTimeout(() => { timer = null; void fetchDetail(); }, backoff(detailFails++));
+        else if (alive()) {
+          setOffline(true);
+          if (!timer) timer = setTimeout(() => { timer = null; void fetchDetail(); }, backoff(detailFails++));
+        }
       } finally {
         inflight = false;
         if (again && alive()) { again = false; schedule(); }

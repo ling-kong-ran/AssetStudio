@@ -155,10 +155,11 @@ export default function McpPane({
       setActiveCalls(data.active ?? []);
       setClients(data.clients ?? []);
       setTotalCalls(data.totalCalls ?? 0);
-    } catch {
-      // ignore transient poll errors
+      setErr("");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : t("无法读取本地 MCP 服务状态"));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadInfo();

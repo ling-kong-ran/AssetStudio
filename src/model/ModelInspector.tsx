@@ -143,7 +143,10 @@ export default function ModelInspector({
         if (!controller.signal.aborted) setSources(data.available ? { id, files: data } : null);
       })
       .catch((error) => {
-        if (!controller.signal.aborted && error?.status === 409) delivery.onError?.(error);
+        if (!controller.signal.aborted) {
+          setSources(null);
+          delivery.onError?.(error);
+        }
       });
     return () => controller.abort();
   }, [id, versions.revisions.length]);

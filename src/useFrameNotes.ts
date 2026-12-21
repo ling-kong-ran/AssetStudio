@@ -70,8 +70,9 @@ export function useFrameNotes(pollFast: boolean, onError?: (message: string) => 
         setNotes(res.notes);
         setBackendReady(true);
       }
-    } catch {
+    } catch (err) {
       setBackendReady(false);
+      onErrorRef.current?.(err instanceof Error ? err.message : String(err));
     } finally {
       busyRef.current = false;
     }

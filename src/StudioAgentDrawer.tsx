@@ -130,16 +130,32 @@ export default function StudioAgentDrawer({
       pollRef.current = null;
     }
     if (activeTurn && activeTurn.status === "running") {
-      // Best-effort cleanup of the previous turn when clearing the conversation.
-      void cancelAgentTurn(activeTurn.id).catch(() => {});
+      void cancelAgentTurn(activeTurn.id).catch((err) => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e-cancel-${Date.now()}`,
+            role: "assistant",
+            content: t("停止执行失败：{message}", { message: err instanceof Error ? err.message : String(err) }),
+          },
+        ]);
+      });
     }
     setActiveTurn(null);
     setBusy(false);
     const oldSid = sessionIdRef.current;
     sessionIdRef.current = `as_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     setMessages((prev) => prev.slice(0, 1));
-    // Best-effort cleanup of the server-side session record being discarded.
-    void apiJson(`/production/ai/agent/session/${encodeURIComponent(oldSid)}`, { method: "DELETE" }).catch(() => {});
+    void apiJson(`/production/ai/agent/session/${encodeURIComponent(oldSid)}`, { method: "DELETE" }).catch((err) => {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-del-${Date.now()}`,
+          role: "assistant",
+          content: t("执行出错：{message}", { message: err instanceof Error ? err.message : String(err) }),
+        },
+      ]);
+    });
   }
 
   useEffect(() => {

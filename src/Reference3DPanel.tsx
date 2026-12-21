@@ -258,10 +258,12 @@ const TEXT = {
     get pos() { return { top: t("上部"), middle: t("中部"), bottom: t("下部"), left: t("左", { _: "position" }), center: t("中", { _: "position" }), right: t("右", { _: "position" }) }; },
 };
 
-function useAuthedImage(route?: string | null): string | null {
+function useAuthedImage(route?: string | null): { src: string | null; failed: boolean } {
   const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     setSrc(null);
+    setFailed(false);
     if (!route) return;
     let alive = true;
     let url: string | undefined;
@@ -271,17 +273,30 @@ function useAuthedImage(route?: string | null): string | null {
         url = URL.createObjectURL(new Blob([buf], { type: "image/png" }));
         setSrc(url);
       })
-      .catch(() => alive && setSrc(null));
+      .catch(() => {
+        if (alive) {
+          setSrc(null);
+          setFailed(true);
+        }
+      });
     return () => {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
   }, [route]);
-  return src;
+  return { src, failed };
 }
 
 function AuthedImg({ route, alt, className, onOpen }: { route?: string | null; alt: string; className?: string; onOpen?: (src: string) => void }) {
-  const src = useAuthedImage(route);
+  const t = useT();
+  const { src, failed } = useAuthedImage(route);
+  if (failed) {
+    return (
+      <div className={`r3d-img-ph ${className ?? ""}`} role="alert" aria-label={alt}>
+        <span>{t("图像读取失败")}</span>
+      </div>
+    );
+  }
   if (!src) {
     return (
       <div className={`r3d-img-ph ${className ?? ""}`} aria-label={alt}>
@@ -368,6 +383,7 @@ export default function Reference3DPanel({
   const [submitting, setSubmitting] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [jobs, setJobs] = useState<Reference3DJob[]>([]);
+  const [pollError, setPollError] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -453,9 +469,10 @@ export default function Reference3DPanel({
           }
           previousStages.current = new Map(fresh.map((j) => [j.id, j.stage]));
           setJobs(fresh);
+          setPollError("");
         }
-      } catch {
-        // Keep the current preview while the daemon restarts.
+      } catch (err) {
+        if (!cancelled) setPollError(err instanceof Error ? err.message : String(err));
       }
       if (!cancelled) timer = setTimeout(tick, hasActive ? 1700 : 3500);
     }
@@ -670,6 +687,11 @@ export default function Reference3DPanel({
 
   return (
     <div className="r3d-root">
+      {pollError && (
+        <div className="r3d-error" role="alert">
+          {pollError}
+        </div>
+      )}
       {pending && (
         <button type="button" className="r3d-secondary r3d-pending" onClick={() => setSelectedId(pending.id)}>
           <LayoutGrid size={14} />{tx.readyToReview} ({reviewJobs.length})

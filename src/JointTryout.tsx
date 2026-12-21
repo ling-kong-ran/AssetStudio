@@ -42,26 +42,43 @@ export type JointTryoutState = ReturnType<typeof useJointTryout>;
  * Joint try-out state for one asset: loads the checked joints, poses the viewer, tints colliding parts, and runs
  * the demo sweep. The dock, the stage callout, the parts list and the status line all read it.
  */
-export function useJointTryout(assetId: string | null, api: ViewerJointApi | null) {
+export function useJointTryout(
+  assetId: string | null,
+  api: ViewerJointApi | null,
+  onError?: (message: string) => void,
+) {
   const [joints, setJoints] = useState<CheckedJoint[]>([]);
+  const [error, setError] = useState<string>("");
   const [values, setValues] = useState<JointValues>({});
   const [demo, setDemo] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useEffect(() => {
     setJoints([]);
+    setError("");
     setValues({});
     setDemo(false);
     setSelected(null);
     if (!assetId) return;
     const ctrl = new AbortController();
     apiJson<{ joints?: CheckedJoint[] }>("/assets/" + encodeURIComponent(assetId) + "/joints", { signal: ctrl.signal })
-      .then((res) => { if (!ctrl.signal.aborted) setJoints(Array.isArray(res.joints) ? res.joints : []); })
-      // No joints route or no record: nothing to try out.
-      .catch(() => {});
+      .then((res) => {
+        if (!ctrl.signal.aborted) {
+          setJoints(Array.isArray(res.joints) ? res.joints : []);
+          setError("");
+        }
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        onErrorRef.current?.(msg);
+      });
     return () => ctrl.abort();
   }, [assetId]);
 
@@ -115,6 +132,7 @@ export function useJointTryout(assetId: string | null, api: ViewerJointApi | nul
   const byName = (name: string | null) => (name ? moving.find((j) => j.name === name) ?? null : null);
   return {
     moving,
+    error,
     values,
     valueOf,
     set,

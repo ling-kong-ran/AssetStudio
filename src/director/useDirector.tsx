@@ -585,7 +585,7 @@ export function useDirector(input: DirectorInput) {
       setSelectedActorId(null);
       setSelectedAudioId(createdId);
       revealInspector();
-      void sceneAudioEngine.audition(incomingSfx.url, 0.9);
+      void sceneAudioEngine.audition(incomingSfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
       onNotice?.(t("已将音效「{name}」插入至第 F{frame} 帧", { name: incomingSfx.name, frame: fNum(targetFrame) }));
     }
   }, [incomingSfx, frame, studio, onNotice, t, revealInspector]);
@@ -639,7 +639,7 @@ export function useDirector(input: DirectorInput) {
       try {
         createdId = isPresetId(assetId) ? await studio.addPreset(assetId, x, z, anchor) : studio.add(assetId, x, z, anchor);
       } catch (error) {
-        onNotice?.(presetErrorText(error));
+        onError?.(presetErrorText(error));
         return;
       }
       if (!createdId) return;
@@ -676,7 +676,7 @@ export function useDirector(input: DirectorInput) {
       });
       if (createdId) {
         selectAudio(createdId);
-        void sceneAudioEngine.audition(sfx.url, 0.9);
+        void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
         onNotice?.(t("已将音效「{name}」放置在 F{frame}", { name: sfx.name, frame: fNum(startFrame) }));
       }
     },
@@ -896,7 +896,7 @@ export function useDirector(input: DirectorInput) {
       });
       if (createdId) {
         selectAudio(createdId);
-        void sceneAudioEngine.audition(sfx.url, 0.9);
+        void sceneAudioEngine.audition(sfx.url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
         onNotice?.(t("已用「{name}」填充 F{frame} 的音效空位", { name: sfx.name, frame: fNum(cue.startFrame) }));
       }
     },
@@ -1079,7 +1079,7 @@ export function useDirector(input: DirectorInput) {
           studio.applyFoleyPlan({ clips: clipsToAdd, filledKeys: filled, openCues: open });
         }
         const added = clipsToAdd.length;
-        if (firstUrl) void sceneAudioEngine.audition(firstUrl, 0.9);
+        if (firstUrl) void sceneAudioEngine.audition(firstUrl, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
         if (added) void refreshSfxLibrary();
         onNotice?.(res.summary || (added ? t("已按时间线放置 {n} 条音效", { n: added }) : t("未找到可配音的动作或特效。")));
       } catch (err) {
@@ -1179,7 +1179,7 @@ export function useDirector(input: DirectorInput) {
           });
           if (!auditioned) {
             auditioned = true;
-            void sceneAudioEngine.audition(url, 0.9);
+            void sceneAudioEngine.audition(url, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
           }
           applied++;
         }
@@ -1623,7 +1623,7 @@ export function useDirector(input: DirectorInput) {
         {
           label: t("立即试听"),
           icon: <Play size={13} />,
-          onClick: () => void sceneAudioEngine.audition(clip.url, clip.volume),
+          onClick: () => void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败"))),
         },
         {
           label: t("对齐起始帧到播放头 (F{frame})", { frame: fNum(frame) }),

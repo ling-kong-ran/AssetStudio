@@ -320,7 +320,9 @@ export default function App() {
   // Keep top-bar credits and unlocked state current after unlocking from a preset list.
   useEffect(() => {
     const onChanged = () => {
-      void apiJson<CommercialStatus>("/production/commercial/status").then(setCommercialStatus).catch(() => {});
+      void apiJson<CommercialStatus>("/production/commercial/status")
+        .then(setCommercialStatus)
+        .catch((err) => reportErrorRef.current(err instanceof Error ? err.message : String(err)));
     };
     window.addEventListener("studio-presets-changed", onChanged);
     return () => window.removeEventListener("studio-presets-changed", onChanged);
@@ -414,7 +416,10 @@ export default function App() {
         const cur = r.providers?.find((p) => p.isActive || p.id === r.activeLlm);
         setActiveLlmLabel(cur ? cur.shortName : null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setActiveLlmLabel(null);
+        reportErrorRef.current(err instanceof Error ? err.message : String(err));
+      });
     const loadCli = () => {
       void apiJson<{
         activeCliLabel?: string | null;
@@ -443,13 +448,20 @@ export default function App() {
               .filter((x): x is { id: string; label: string; installed: boolean; configured: boolean } => x !== null),
           );
         })
-        .catch(() => {});
+        .catch((err) => {
+          setActiveCliLabel(null);
+          setAgentCliOptions([]);
+          reportErrorRef.current(err instanceof Error ? err.message : String(err));
+        });
     };
     loadCli();
     window.addEventListener("studio-agent-cli-updated", loadCli);
     void apiJson<CommercialStatus>("/production/commercial/status")
       .then((s) => setCommercialStatus(s))
-      .catch(() => {});
+      .catch((err) => {
+        setCommercialStatus(null);
+        reportErrorRef.current(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       window.removeEventListener("studio-agent-cli-updated", loadCli);
     };
@@ -657,6 +669,8 @@ export default function App() {
   // The caller says which notices are errors: notify() for progress and results, reportError() for failures.
   const notify=useCallback((text:string)=>postNotice(text,false),[postNotice]);
   const reportError=useCallback((text:string)=>postNotice(text,true),[postNotice]);
+  const reportErrorRef = useRef(reportError);
+  reportErrorRef.current = reportError;
   const frameNotes = useFrameNotes(notesOpen || Boolean(liveAi?.active), reportError);
   // A design that names a volume this account cannot load is drawn with the basic one; say so (src/vfxVolume.ts).
   useEffect(() => onVolumeNotice(notify), [notify]);
@@ -904,7 +918,11 @@ export default function App() {
           }
         }
       } catch {
-        // tolerate offline backend
+        // Backend offline: clear stale running HUD instead of freezing it on screen.
+        if (alive) {
+          clearTimeout(mcpLiveHideRef.current);
+          setMcpLiveHud(null);
+        }
       }
     };
     void syncMcpLive();
@@ -1138,7 +1156,8 @@ export default function App() {
       return;
     }
     const activeClips = isDirectorVisible ? sceneStudio.audioClips : [];
-    sceneAudioEngine.scheduleFromFrame(frameRef.current, activeClips);
+    const onAudioError = (err: Error) => reportError(err.message || t("音频解码或加载失败"));
+    sceneAudioEngine.scheduleFromFrame(frameRef.current, activeClips, onAudioError);
     let startTime: number | undefined;
     const startFrame = frameRef.current;
     let lastWrapped = 0;
@@ -1154,7 +1173,7 @@ export default function App() {
       const cycle = Math.floor(next / (LAST_FRAME + 1));
       if (cycle > lastWrapped) {
         lastWrapped = cycle;
-        sceneAudioEngine.scheduleFromFrame(0, activeClips);
+        sceneAudioEngine.scheduleFromFrame(0, activeClips, onAudioError);
       }
       showFrame(next % (LAST_FRAME + 1));
       raf = requestAnimationFrame(step);
@@ -1164,7 +1183,7 @@ export default function App() {
       cancelAnimationFrame(raf);
       sceneAudioEngine.stopTimeline();
     };
-  }, [playing, loop, showFrame, isDirectorVisible, sceneStudio.audioClips]);
+  }, [playing, loop, showFrame, isDirectorVisible, sceneStudio.audioClips, reportError, t]);
 
   const replaySeq = replay?.seq ?? 0;
   const replayId = replay?.id ?? "";
@@ -2008,7 +2027,7 @@ export default function App() {
                   onClick={()=>{
                     // The agent made or edited the effect; the workflow takes it from here (textures, check, bake).
                     startStudioRun("vfx", { prompt: tc(selected.name), graph: selected.vfx, kind: selected.kind, name: tc(selected.name), color: selected.color, category: selected.category })
-                      .catch((e) => notify(e instanceof Error ? e.message : t("特效审核没有开始")));
+                      .catch((e) => reportError(e instanceof Error ? e.message : t("特效审核没有开始")));
                   }}>{t("审核后烘焙")}</button>}
                 <div className="vfx-quick-publish">
                   <Send size={12} />
@@ -2330,7 +2349,9 @@ export default function App() {
                 if (selectedAudioId === id) setSelectedAudioId(null);
               }}
               onAuditionAudio={(clip) => {
-                void sceneAudioEngine.audition(clip.url, clip.volume);
+                void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => {
+                  reportError(err instanceof Error ? err.message : t("音频解码或加载失败"));
+                });
               }}
               onDispatchCommand={studio.dispatchCommand}
               onSelectLayer={(itemId, layerId) =>
@@ -2385,7 +2406,9 @@ export default function App() {
                 notify(t("已删除音效轨"));
               }}
               onAuditionAudio={(clip) => {
-                void sceneAudioEngine.audition(clip.url, clip.volume);
+                void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => {
+                  reportError(err instanceof Error ? err.message : t("音频解码或加载失败"));
+                });
               }}
               onBeginEdit={studio.beginEdit}
               onUpdatePreview={studio.updatePreview}

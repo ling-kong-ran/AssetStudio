@@ -19,7 +19,8 @@ import {
   type ItemPatch,
   type WorkspaceCommand,
 } from "./commandBus";
-import { apiJson, post } from "./coreApi";
+import { apiJson, errorCode, errorPayload, post } from "./coreApi";
+import { presetErrorText } from "./presets";
 import { loadPresetDesign, loadPresetPreview, presetFields, withPresetDesigns } from "./vfxPresets";
 import { t } from "./i18n";
 import {
@@ -129,8 +130,9 @@ export function useStudio(options?: UseStudioOptions) {
     try {
       const res = await apiJson<{ scenes: SavedSceneSummary[] }>("/scenes");
       setSavedScenes(res.scenes ?? []);
-    } catch {
-      // offline standalone mode
+      setLibraryError((cur) => (cur === saveError() ? cur : null));
+    } catch (err) {
+      setLibraryError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -173,8 +175,8 @@ export function useStudio(options?: UseStudioOptions) {
             }
           }
         }
-      } catch {
-        // offline standalone mode
+      } catch (err) {
+        if (alive) setLibraryError(err instanceof Error ? err.message : String(err));
       }
     })();
     return () => {
@@ -196,8 +198,21 @@ export function useStudio(options?: UseStudioOptions) {
         .then(({ graph }) => {
           bus.dispatchCommand({ type: "item.update", id: itemId, patch: { vfx: graph, unavailable: null } });
         })
-        .catch(() => {
-          // still unavailable; placeholder remains
+        .catch((err) => {
+          const msg = presetErrorText(err);
+          setLibraryError(msg);
+          bus.dispatchCommand({
+            type: "item.update",
+            id: itemId,
+            patch: {
+              unavailable: {
+                ...(errorPayload(err) ?? {}),
+                code: errorCode(err) ?? "UNAVAILABLE",
+                detail: msg,
+                assetId,
+              },
+            },
+          });
         });
     }
     window.addEventListener("studio-retry-vfx-item", onRetryVfx);

@@ -124,8 +124,8 @@ export default function AssetLibrary({
         }
       }
       window.dispatchEvent(new StorageEvent("storage", { key: srcKey }));
-    } catch {
-      // ignore storage failure
+    } catch (err) {
+      setAiErr(err instanceof Error ? err.message : t("移动失败"));
     }
   }
   const [query, setQuery] = useState("");
@@ -197,7 +197,7 @@ export default function AssetLibrary({
   }, [allAssets, customAssets, activeCategory, tagText]);
   const selectedTag = activeTag && tagCounts.has(activeTag) ? activeTag : null;
   const search = query.trim().toLocaleLowerCase();
-  const releases = useBakedVfx(onBakedVfx ? projectsSnap.selectedProjectId || projectsSnap.activeProjectId : undefined);
+  const { items: releases, error: bakedError } = useBakedVfx(onBakedVfx ? projectsSnap.selectedProjectId || projectsSnap.activeProjectId : undefined);
   const [shelf,setShelf] = useState<"baked"|"catalogue">("baked");
   const showBaked = !!(onBakedVfx && releases.length && shelf==="baked");
   const filteredReleases = releases.filter(row => !search ||
@@ -288,6 +288,7 @@ export default function AssetLibrary({
         </p>
       )}
       {presetNotice && <p className="asset-ai-err">{presetNotice}</p>}
+      {bakedError && <p className="asset-ai-err" role="alert">{bakedError}</p>}
       {aiErr && <p className="asset-ai-err">{aiErr}</p>}
       <div className="asset-library-filters">
         {onBakedVfx && releases.length>0 && (

@@ -742,7 +742,14 @@ export class WorkspaceBus {
   private write(next:BusState,required:boolean) {
     if(this.storage) {
       let current:string|null;
-      try { current=this.storage.getItem(this.draftKey); } catch { current=this.persisted; }
+      try {
+        current=this.storage.getItem(this.draftKey);
+      } catch {
+        this.error=t("草稿未写入本机存储，当前编辑仅保存在本次会话。");
+        if(required){this.publish();fail("PERSIST_FAILED",t("命令未提交。无法写入持久化修订与回执。"));}
+        this.state=next;this.publish();
+        return;
+      }
       if(current!==this.persisted) fail("STALE_WORKSPACE",t("本机草稿已被另一窗口更新，请重新读取后重试。"));
       try {
         const raw=serializeDraft(encode(next));this.storage.setItem(this.draftKey,raw);this.persisted=raw;this.error=null;

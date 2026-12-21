@@ -89,8 +89,9 @@ export function useWorkshopAgent({ scope, onCompleted, onError }: UseWorkshopAge
         if (snap.status !== "running") {
           await finalize(snap);
         }
-      } catch {
-        // transient poll error
+      } catch (err) {
+        stopPoll();
+        onErrorRef.current?.(err instanceof Error ? err.message : String(err));
       }
     };
     pollRef.current = window.setInterval(() => {
@@ -107,7 +108,9 @@ export function useWorkshopAgent({ scope, onCompleted, onError }: UseWorkshopAge
         .then((r) => {
           if (alive) setActiveCliLabel(r.activeCliLabel || r.activeCli || null);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (alive) setActiveCliLabel(null);
+        });
     };
     loadCli();
     window.addEventListener("studio-agent-cli-updated", loadCli);
@@ -134,7 +137,9 @@ export function useWorkshopAgent({ scope, onCompleted, onError }: UseWorkshopAge
           setOpen(false);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (alive) onErrorRef.current?.(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       alive = false;
     };

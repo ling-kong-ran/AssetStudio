@@ -195,11 +195,17 @@ export default function SettingsWindow({
           if (seq !== statusSeqRef.current) return;
           setStatus(fresh);
           onCommercialStatusChange(fresh);
-        } catch {
-          // cached status stays on screen when offline
+        } catch (err) {
+          if (seq !== statusSeqRef.current) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          setAccountNotice({ tone: "error", text: msg });
+          onError?.(msg);
         }
-      } catch {
-        // leave current state
+      } catch (err) {
+        if (seq !== statusSeqRef.current) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setAccountNotice({ tone: "error", text: msg });
+        onError?.(msg);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,7 +216,21 @@ export default function SettingsWindow({
     if (!open) return;
     const updates = nativeStudio()?.updates;
     if (!updates) return;
-    updates.getState().then(setUpdateState).catch(() => {});
+    updates.getState().then(setUpdateState).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      setUpdateState((prev) => ({
+        status: "error",
+        supported: prev?.supported ?? false,
+        installedVersion: prev?.installedVersion ?? "",
+        version: prev?.version ?? null,
+        percent: null,
+        url: prev?.url ?? null,
+        autoInstallOnQuit: prev?.autoInstallOnQuit ?? false,
+        lastCheckedAt: prev?.lastCheckedAt ?? null,
+        error: msg,
+      }));
+      onError?.(msg);
+    });
     return updates.onChange(setUpdateState);
   }, [open]);
 

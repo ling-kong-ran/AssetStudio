@@ -7844,7 +7844,12 @@
   "图像读取失败": {
     "text": "图像读取失败",
     "files": [
-      "src/Master3DStudioPanel.tsx"
+      "src/BakedVfx.tsx",
+      "src/Master3DStudioPanel.tsx",
+      "src/McpReviewModal.tsx",
+      "src/Reference3DPanel.tsx",
+      "src/model/ConceptDraftCard.tsx",
+      "src/workflow/ui.tsx"
     ]
   },
   "图层": {
@@ -20931,6 +20936,7 @@
   "移动失败": {
     "text": "移动失败",
     "files": [
+      "src/AssetLibrary.tsx",
       "src/projectMenu.tsx"
     ]
   },
@@ -26193,6 +26199,10 @@
   "音频解码或加载失败": {
     "text": "音频解码或加载失败",
     "files": [
+      "src/App.tsx",
+      "src/director/DirectorAssets.tsx",
+      "src/director/DirectorInspector.tsx",
+      "src/director/useDirector.tsx",
       "src/sfx/useSfxPlayer.ts"
     ]
   },

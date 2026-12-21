@@ -41,6 +41,7 @@ export function PaidExportNotice({
 }) {
   const t = useT();
   const [info, setInfo] = useState<PaidExportPreflight | null>(null);
+  const [error, setError] = useState<string>("");
   const key = useMemo(
     () =>
       JSON.stringify({
@@ -64,11 +65,13 @@ export function PaidExportNotice({
       Boolean(vfxItems && vfxItems.length > 0);
     if (!hasInput) {
       setInfo(null);
+      setError("");
       onPreflight?.(null);
       return () => {
         active = false;
       };
     }
+    setError("");
     void apiJson<PaidExportPreflight>(
       "/production/export/preflight",
       post({
@@ -81,11 +84,13 @@ export function PaidExportNotice({
       .then((res) => {
         if (!active) return;
         setInfo(res);
+        setError("");
         onPreflight?.(res);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setInfo(null);
+        setError(err instanceof Error ? err.message : String(err));
         onPreflight?.(null);
       });
     return () => {
@@ -93,6 +98,15 @@ export function PaidExportNotice({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+
+  if (error) {
+    return (
+      <div className={"banner warn as-paid-export-overage" + (className ? " " + className : "")} role="alert">
+        <AlertTriangle className="i sm" aria-hidden />
+        <span>{error}</span>
+      </div>
+    );
+  }
 
   if (!info || !info.willCostCredits || info.cost <= 0) return null;
 

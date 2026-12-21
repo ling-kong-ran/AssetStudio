@@ -186,7 +186,10 @@ export default function TouchUpStage({ target, tool: startTool = "part", part: s
   useEffect(() => {
     apiJson<{ joints?: CheckedJoint[] }>(`/assets/${encodeURIComponent(target.assetId)}/joints`)
       .then((r) => setChecked(Array.isArray(r.joints) ? r.joints : []))
-      .catch(() => setChecked([]));
+      .catch((err) => {
+        setChecked([]);
+        setNote(err instanceof Error ? err.message : String(err));
+      });
   }, [target.assetId]);
 
   // Layers that come from a file need their picture before they can be drawn.

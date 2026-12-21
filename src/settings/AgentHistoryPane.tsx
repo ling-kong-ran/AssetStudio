@@ -111,8 +111,17 @@ export default function AgentHistoryPane({
     if (!runningIdsKey) return;
     const ids = runningIdsKey.split(",");
     const timer = window.setInterval(() => {
-      void Promise.all(ids.map((id) => fetchAgentTurn(id).catch(() => null))).then((updated) => {
-        const byId = new Map(updated.filter((u): u is AgentLiveTurn => u !== null).map((u) => [u.id, u]));
+      void Promise.allSettled(ids.map((id) => fetchAgentTurn(id))).then((results) => {
+        const errors: string[] = [];
+        const updated: AgentLiveTurn[] = [];
+        for (const r of results) {
+          if (r.status === "fulfilled") updated.push(r.value);
+          else errors.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+        }
+        if (errors.length > 0) {
+          setNotice({ tone: "error", text: errors[0] });
+        }
+        const byId = new Map(updated.map((u) => [u.id, u]));
         if (byId.size === 0) return;
         let completedAsset = false;
         setTurns((prev) =>

@@ -297,7 +297,7 @@ function AudioInspector() {
         <Prop label={t("静音")} end>
           <Switch on={clip.muted} label={t("静音")} onChange={(muted) => studio.updateAudio(clip.id, { muted })} />
         </Prop>
-        <button type="button" className="btn btn-secondary has-icon block" onClick={() => void sceneAudioEngine.audition(clip.url, clip.volume)}>
+        <button type="button" className="btn btn-secondary has-icon block" onClick={() => void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => d.onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")))}>
           <Play className="i" aria-hidden />
           {t("试听音效")}
         </button>

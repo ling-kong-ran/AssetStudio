@@ -128,10 +128,10 @@ function DependencyRow({
     const timer = window.setInterval(() => {
       fetchEditorUpdateJob(job.id)
         .then((r) => setJob(r.job))
-        .catch(() => undefined);
+        .catch((err) => onNotice("error", err instanceof Error ? err.message : String(err)));
     }, 800);
     return () => window.clearInterval(timer);
-  }, [job]);
+  }, [job, onNotice]);
 
   useEffect(() => {
     if (job && job.state === "done" && doneFor.current !== job.id) {

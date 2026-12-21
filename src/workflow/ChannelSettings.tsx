@@ -57,7 +57,7 @@ export default function ChannelSettings() {
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([workflowApi.defaults(), workflowApi.channels(), workflowApi.definitions().catch(() => [])])
+    void Promise.all([workflowApi.defaults(), workflowApi.channels(), workflowApi.definitions()])
       .then(([d, c, all]) => { if (alive) { setForm(toForm(d, c)); setChannels(c); setDefs(all); } })
       .catch((err) => { if (alive) setNotice({ tone: "error", text: messageOf(err) }); });
     return () => { alive = false; };

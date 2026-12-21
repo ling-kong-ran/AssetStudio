@@ -19,9 +19,6 @@ class SceneAudioEngine {
     if (!this.ctx) {
       this.ctx = new Ctor();
     }
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
@@ -39,13 +36,11 @@ class SceneAudioEngine {
           headers["X-Studio-Client"] = "workspace";
         }
         const res = await fetch(url, { headers });
-        if (!res.ok) return null;
+        if (!res.ok) throw new Error(`Audio request failed (${res.status})`);
         const raw = await res.arrayBuffer();
         const decoded = await ctx.decodeAudioData(raw.slice(0));
         this.bufferCache.set(url, decoded);
         return decoded;
-      } catch {
-        return null;
       } finally {
         this.loading.delete(url);
       }
@@ -69,6 +64,9 @@ class SceneAudioEngine {
   async audition(url: string, volume = 0.85): Promise<void> {
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
     if (this.auditionSource) {
       try {
         this.auditionSource.stop();
@@ -93,10 +91,13 @@ class SceneAudioEngine {
     src.start(0);
   }
 
-  scheduleFromFrame(frame: number, clips: SceneAudioClip[]): void {
+  scheduleFromFrame(frame: number, clips: SceneAudioClip[], onError?: (err: Error) => void): void {
     this.stopTimeline();
     const ctx = this.ensureContext();
     if (!ctx || !clips.length) return;
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch((err) => onError?.(err instanceof Error ? err : new Error(String(err))));
+    }
     const playheadSec = frame / FPS;
     const anchorTime = ctx.currentTime + 0.015;
 
@@ -131,6 +132,8 @@ class SceneAudioEngine {
             this.activeSources.delete(src);
           }
         }
+      }).catch((err) => {
+        onError?.(err instanceof Error ? err : new Error(String(err)));
       });
     }
   }

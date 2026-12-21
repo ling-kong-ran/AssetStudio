@@ -339,7 +339,7 @@ function ComponentSheets({
         setResult(data);
         setError("");
       } catch (err) {
-        if (!stale && job.componentSetId) setError(err instanceof Error ? err.message : String(err));
+        if (!stale) setError(err instanceof Error ? err.message : String(err));
       } finally {
         if (running && !stale) timer = window.setTimeout(load, 2500);
       }
@@ -693,6 +693,7 @@ export default function Master3DStudioPanel({
   const [jobs, setJobs] = useState<AgentModelJob[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [jobsError, setJobsError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [logModal, setLogModal] = useState<{ jobId: string; content: string; loading: boolean } | null>(null);
@@ -710,6 +711,7 @@ export default function Master3DStudioPanel({
         }
       }
       setJobs(list);
+      setJobsError("");
       setActiveId((prev) => {
         const activeLauncher = list.find((j) => ACTIVE_STAGES.has(j.stage) && j.id.startsWith("am_"));
         const prevJob = prev ? list.find((j) => j.id === prev) : undefined;
@@ -723,8 +725,8 @@ export default function Master3DStudioPanel({
         if (prevJob) return prevJob.id;
         return list[0]?.id ?? null;
       });
-    } catch {
-      // ignore transient poll failures
+    } catch (err) {
+      setJobsError(err instanceof Error ? err.message : String(err));
     }
   }, []);
 
@@ -895,6 +897,12 @@ export default function Master3DStudioPanel({
           <RefreshCw size={14} className={loading ? "spin" : ""} />
         </button>
       </div>
+
+      {jobsError && (
+        <div role="alert" style={{ fontSize: 12, color: "#f87171", padding: "6px 10px", borderRadius: 8, background: "rgba(239,68,68,0.12)" }}>
+          {jobsError}
+        </div>
+      )}
 
       {activeJob ? (
         <div

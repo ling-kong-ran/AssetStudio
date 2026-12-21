@@ -401,7 +401,9 @@ export default function ModelStudio({
           }
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (alive) prod.setError(messageOf(err));
+      });
     const onFocusTurn = (e: Event) => {
       const detail = (e as CustomEvent<{ turn?: AgentLiveTurn; assetId?: string }>).detail;
       if (detail?.assetId) {
@@ -913,7 +915,7 @@ export default function ModelStudio({
     return raw.replace(/\.glb$/i, "").replace(/\s*·\s*R\d+$/i, "");
   }, [prod.assets, prod.selected]);
 
-  const tryout = useJointTryout(showingParent ? null : prod.selected, jointApi);
+  const tryout = useJointTryout(showingParent ? null : prod.selected, jointApi, prod.setError);
   const partNames = previewInfo?.parts ?? [];
   const shortPart = useMemo(() => shortNames(partNames), [partNames]);
   const selectedJoint = tryout.selected;
@@ -1133,8 +1135,13 @@ export default function ModelStudio({
         if (!alive) return;
         const parsed = res.exists && res.content ? parseAgentLogEvents(res.content) : [];
         setMasterJobEvents(parsed);
-      } catch {
-        // tolerate transient poll errors
+      } catch (err) {
+        if (alive) {
+          setMasterJobEvents((prev) => [
+            ...prev.filter((e) => e.seq !== -1),
+            { seq: -1, kind: "error", text: messageOf(err), ts: Date.now() / 1000 },
+          ]);
+        }
       }
     };
     void fetchLog();

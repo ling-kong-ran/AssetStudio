@@ -16,6 +16,7 @@ const RECENT_S = 24 * 3600;
 export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSummary) => void }) {
   const t = useT();
   const [runs, setRuns] = useState<WorkflowRunSummary[] | null>(null);
+  const [loadError, setLoadError] = useState<string>("");
 
   useEffect(() => {
     let alive = true;
@@ -23,8 +24,13 @@ export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSum
     const load = async () => {
       try {
         const got = await workflowApi.allRuns(150);
-        if (alive) setRuns(got);
-      } catch { /* the daemon is starting or gone: keep what was shown */ }
+        if (alive) {
+          setRuns(got);
+          setLoadError("");
+        }
+      } catch (err) {
+        if (alive) setLoadError(err instanceof Error ? err.message : String(err));
+      }
       if (alive) timer = setTimeout(load, POLL_MS);
     };
     void load();
@@ -53,6 +59,7 @@ export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSum
     onSelect: () => onOpen(r),
   });
   const entries: MenuEntry[] = [];
+  if (loadError) entries.push({ type: "label", label: loadError });
   if (active.length) entries.push({ type: "label", label: t("进行中") }, ...active.map(row));
   if (recent.length) {
     if (entries.length) entries.push({ type: "separator" });
@@ -64,11 +71,11 @@ export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSum
     <MenuButton
       className="cell shell-cell-workflow"
       label={t("工作流任务")}
-      title={t("工作流任务")}
+      title={loadError || t("工作流任务")}
       align="start"
       entries={entries}
     >
-      <span className={"dot " + (waiting.length ? "warn" : active.length ? "ok" : "")} />
+      <span className={"dot " + (loadError ? "bad" : waiting.length ? "warn" : active.length ? "ok" : "")} />
       <Workflow className="i xs" />
       <span className="shell-cell-workflow-text">{t("工作流")}</span>
       {active.length > 0 && <span className="num">{active.length}</span>}

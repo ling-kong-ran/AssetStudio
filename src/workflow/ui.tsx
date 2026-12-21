@@ -13,12 +13,17 @@ export const clock = (seconds: number) => {
 
 const blobs = new Map<string, Promise<string>>();
 /** An image the daemon serves behind the app's authorised request; data and blob URLs pass through. */
-export function useDaemonImage(path: string | undefined | null): string | null {
-  const [url, setUrl] = useState<string | null>(path && /^(data|blob):/.test(path) ? path : null);
+function useDaemonImageState(path: string | undefined | null): { url: string | null; failed: boolean } {
+  const [state, setState] = useState<{ path: string | null; url: string | null; failed: boolean }>(() => ({
+    path: path ?? null,
+    url: path && /^(data|blob):/.test(path) ? path : null,
+    failed: false,
+  }));
   useEffect(() => {
-    if (!path) { setUrl(null); return; }
-    if (/^(data|blob):/.test(path)) { setUrl(path); return; }
+    if (!path) { setState({ path: null, url: null, failed: false }); return; }
+    if (/^(data|blob):/.test(path)) { setState({ path, url: path, failed: false }); return; }
     let alive = true;
+    setState({ path, url: null, failed: false });
     let job = blobs.get(path);
     if (!job) {
       job = loadWorkflowFile(path.replace(/^\/__studio\/api/, "")).then((buf) => URL.createObjectURL(new Blob([buf])));
@@ -26,10 +31,17 @@ export function useDaemonImage(path: string | undefined | null): string | null {
       job.catch(() => blobs.delete(path));
       if (blobs.size > 80) blobs.delete(blobs.keys().next().value as string);
     }
-    job.then((u) => { if (alive) setUrl(u); }).catch(() => { if (alive) setUrl(null); });
+    job
+      .then((u) => { if (alive) setState({ path, url: u, failed: false }); })
+      .catch(() => { if (alive) setState({ path, url: null, failed: true }); });
     return () => { alive = false; };
   }, [path]);
-  return url;
+  if (!path || state.path !== path) return { url: null, failed: false };
+  return { url: state.url, failed: state.failed };
+}
+
+export function useDaemonImage(path: string | undefined | null): string | null {
+  return useDaemonImageState(path).url;
 }
 
 /**
@@ -43,7 +55,9 @@ export function runFileUrl(runId: string, ref: string | undefined | null): strin
 }
 
 export function DaemonImage({ src, alt, className }: { src?: string | null; alt: string; className?: string }) {
-  const url = useDaemonImage(src);
+  const t = useT();
+  const { url, failed } = useDaemonImageState(src);
+  if (failed) return <span role="alert" className={className}>{t("图像读取失败")}</span>;
   return url ? <img src={url} alt={alt} className={className} /> : null;
 }
 

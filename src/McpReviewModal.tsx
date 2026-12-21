@@ -40,10 +40,13 @@ function ReviewImage({
 }) {
   const t = useT();
   const [src, setSrc] = useState<string>("");
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     let objUrl = "";
+    setSrc("");
+    setFailed(false);
     apiBytes(url)
       .then((buf) => {
         if (!alive) return;
@@ -57,13 +60,20 @@ function ReviewImage({
         setSrc(objUrl);
       })
       .catch(() => {
-        if (alive) setSrc("");
+        if (alive) {
+          setSrc("");
+          setFailed(true);
+        }
       });
     return () => {
       alive = false;
       if (objUrl) URL.revokeObjectURL(objUrl);
     };
   }, [url]);
+
+  if (failed) {
+    return <div className="mcp-rev-img-loading" role="alert">{t("图像读取失败")}</div>;
+  }
 
   if (!src) {
     return <div className="mcp-rev-img-loading">{t("正在加载高清预览图…")}</div>;
