@@ -50,12 +50,13 @@ const rawBytesCache = new Map<string, Promise<ActorSource>>();
 async function actorSource(assetId: string): Promise<ActorSource> {
   const id = encodeURIComponent(assetId);
   const bytes = await apiBytes("/assets/" + id + "/file");
-  // Preserve characters as delivered. Only an animation-only GLB needs a body.
   const size = new DataView(bytes).getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, size)));
-  if (!json.meshes?.length && json.animations?.length === 1) {
-    const preview = await apiBytes("/production/motion/preview/" + id + "?mannequin=female");
-    return { bytes: preview, demoMannequin: true };
+  if (!json.meshes?.length && json.animations?.length) {
+    throw Object.assign(
+      new Error(t("该动作资产不含角色网格，请先在动作工坊重定向绑定角色")),
+      { code: "CHARACTER_BINDING_REQUIRED" },
+    );
   }
   return { bytes, demoMannequin: false };
 }
@@ -122,6 +123,9 @@ function unavailableFromError(err: unknown): ActorUnavailable {
   }
   if (code === "AUTH_REQUIRED" || code === "LICENCE_EXPIRED") {
     return { code, label: t("需登录"), action: "login", detail };
+  }
+  if (code === "CHARACTER_BINDING_REQUIRED") {
+    return { code, label: t("需绑定角色"), action: null, detail };
   }
   if (code === "PRESET_WITHDRAWN") {
     // Taken down by the publisher: nothing to retry, buy or sign in for.
@@ -239,13 +243,12 @@ export function createActorRuntime(
     },
 
     getSocketWorldPosition(actor, boneName, mode, sampleFrame, out) {
-      if (!runtime.loaded) {
-        out.set(actor.x, actor.y, actor.z);
-        return true;
-      }
       if (!boneName || boneName === "Root") {
         out.set(actor.x, actor.y, actor.z);
         return true;
+      }
+      if (!runtime.loaded) {
+        return false;
       }
       const bone = findMatchingBone(runtime.bones, boneName);
       if (!bone) {
@@ -293,6 +296,18 @@ export function createActorRuntime(
       runtime.bones.length = 0;
     },
   };
+
+  function markUnavailable(err: unknown) {
+    const info = unavailableFromError(err);
+    runtime.unavailable = info;
+    if (!runtime.loaded && !placeholderGroup) {
+      const ph = buildUnavailablePlaceholder();
+      placeholderGroup = ph.group;
+      meshes.push(ph.hitMesh);
+      root.add(ph.group);
+    }
+    onInvalidate();
+  }
 
   function load() {
     const seq = ++loadSeq;
@@ -386,22 +401,15 @@ export function createActorRuntime(
             });
             onInvalidate();
           },
-          () => {
-            // ignore malformed GLB silently in viewport
+          (err) => {
+            if (runtime.disposed || seq !== loadSeq) return;
+            markUnavailable(err instanceof Error ? err : new Error(t("模型无法读取")));
           },
         );
       })
       .catch((err) => {
         if (runtime.disposed || seq !== loadSeq) return;
-        const info = unavailableFromError(err);
-        runtime.unavailable = info;
-        if (!runtime.loaded) {
-          const ph = buildUnavailablePlaceholder();
-          placeholderGroup = ph.group;
-          meshes.push(ph.hitMesh);
-          root.add(ph.group);
-        }
-        onInvalidate();
+        markUnavailable(err);
       });
   }
 

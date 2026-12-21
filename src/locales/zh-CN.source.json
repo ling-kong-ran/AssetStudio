@@ -6236,12 +6236,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "加载武器预览模型失败": {
-    "text": "加载武器预览模型失败",
-    "files": [
-      "src/ModelViewer.tsx"
-    ]
-  },
   "加载能力渠道中…": {
     "text": "加载能力渠道中…",
     "files": [
@@ -17782,7 +17776,8 @@
   "模型无法读取": {
     "text": "模型无法读取",
     "files": [
-      "src/ModelViewer.tsx"
+      "src/ModelViewer.tsx",
+      "src/sceneActors.ts"
     ]
   },
   "模型生成底座": {
@@ -22301,12 +22296,6 @@
       "src/ProceduralModelDrawer.tsx"
     ]
   },
-  "自定义朝向": {
-    "text": "自定义朝向",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "自定义源定义不是列表。": {
     "text": "自定义源定义不是列表。",
     "files": [
@@ -22636,6 +22625,12 @@
   },
   "视口微调标注工具": {
     "text": "视口微调标注工具",
+    "files": [
+      "src/ModelViewer.tsx"
+    ]
+  },
+  "视口截帧失败": {
+    "text": "视口截帧失败",
     "files": [
       "src/ModelViewer.tsx"
     ]
@@ -23115,6 +23110,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": {
+    "text": "该动作资产不含角色网格，请先在动作工坊重定向绑定角色",
+    "files": [
+      "src/sceneActors.ts"
+    ]
+  },
   "该帧没有关键帧。": {
     "text": "该帧没有关键帧。",
     "files": [
@@ -23209,12 +23210,6 @@
   },
   "请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。": {
     "text": "请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
-  "请先明确选择武器资产、挂点骨骼与握持方式": {
-    "text": "请先明确选择武器资产、挂点骨骼与握持方式",
     "files": [
       "src/ModelStudio.tsx"
     ]
@@ -24777,22 +24772,10 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "选择挂点骨骼…": {
-    "text": "选择挂点骨骼…",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "选择接收项目…": {
     "text": "选择接收项目…",
     "files": [
       "src/settings/ProjectsPane.tsx"
-    ]
-  },
-  "选择握持方式…": {
-    "text": "选择握持方式…",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "选择本地 {engine} 工程目录": {
@@ -24814,12 +24797,6 @@
     "text": "选择模型后可在此查看版本历史。",
     "files": [
       "src/model/ModelInspector.tsx"
-    ]
-  },
-  "选择武器资产…": {
-    "text": "选择武器资产…",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "选择生成模式": {
@@ -25819,6 +25796,12 @@
     "files": [
       "src/Viewport.tsx",
       "src/presets.tsx",
+      "src/sceneActors.ts"
+    ]
+  },
+  "需绑定角色": {
+    "text": "需绑定角色",
+    "files": [
       "src/sceneActors.ts"
     ]
   },

@@ -511,6 +511,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     } catch {
+      // Capability probe: when WebGL is unavailable, report canvas2d wireframe status via hasWebGL/aria-label.
       canvas = document.createElement("canvas");
     }
     const ctx = renderer ? null : canvas.getContext("2d");
@@ -1299,7 +1300,8 @@ export default function ModelViewer(props: ModelViewerProps) {
               coordSpace: "gltf_yup",
             },
           };
-        } catch {
+        } catch (err) {
+          latest.current.onError?.(err instanceof Error ? err.message : t("视口截帧失败"));
           return null;
         }
       },
@@ -1392,6 +1394,10 @@ export default function ModelViewer(props: ModelViewerProps) {
     }
     const allStrokes = draftStroke ? [...snipStrokes, draftStroke] : snipStrokes;
     const img = new Image();
+    img.onerror = () => {
+      setSnipFrame(null);
+      latest.current.onError?.(t("视口截帧失败"));
+    };
     img.onload = () => {
       const maxDim = 1024;
       const scaleOut = Math.min(1, maxDim / Math.max(img.width, img.height));

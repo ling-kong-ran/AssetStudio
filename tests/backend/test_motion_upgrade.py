@@ -122,10 +122,11 @@ def _tool_actions(mcp) -> dict[str, set]:
 
 
 def test_mcp_exposes_new_motion_tools(tmp_path: Path):
-    """The motion domain tool offers retarget, trim/loop, weapon attach and the quality audit as actions."""
+    """The motion domain tool offers retarget, trim/loop and the quality audit as actions (weapon attach removed)."""
     store = Store(tmp_path)
     actions = _tool_actions(create_compact_mcp(store))
-    assert {"retarget", "trim_loop", "attach_weapon", "audit_quality"}.issubset(actions["motion"])
+    assert {"retarget", "trim_loop", "audit_quality"}.issubset(actions["motion"])
+    assert "attach_weapon" not in actions["motion"]
 
 
 def test_asset_categories_tags_and_delete_api(tmp_path):
@@ -246,7 +247,6 @@ def test_ik_solver_presets_blending_multiclip_and_assemblies(preset_login, tmp_p
             "name": "测试召唤师装配包",
             "rigAssetId": idle_res["asset"]["id"],
             "clips": [{"name": "Idle", "presetId": "staff_idle_breath"}],
-            "weapons": [{"boneName": "RightHand", "gripPreset": "staff_vertical"}],
             "tags": ["IK精解"],
         },
         headers=headers,

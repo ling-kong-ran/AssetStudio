@@ -4949,5 +4949,8 @@
   "选择握持方式…": "Sélectionner le mode de prise…",
   "选择武器资产…": "Sélectionner un asset d'arme…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Mappage de rig enregistré : {matched}/{total} os principaux alignés",
-  "骨骼跟随": "Suivi d'os"
+  "骨骼跟随": "Suivi d'os",
+  "视口截帧失败": "Échec de la capture d’image de la vue",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Cet actif d’animation ne contient aucun maillage de personnage ; recibler d’abord sur un personnage dans le Studio d’animation",
+  "需绑定角色": "Personnage requis"
 }

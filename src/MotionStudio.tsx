@@ -282,9 +282,17 @@ export default function MotionStudio({
   const [exportOpen, setExportOpen] = useState(false);
 
   useEffect(() => {
+    let alive = true;
     apiJson<AiEngineStatus>("/production/motion/ai-engines")
-      .then((res) => setAiEngines(res))
-      .catch(() => {});
+      .then((res) => {
+        if (alive) setAiEngines(res);
+      })
+      .catch((err) => {
+        if (alive) prod.setError(messageOf(err));
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Effect 1: when the selected clip / character / reload token changes, reset transient edits and load history + analysis.
@@ -315,8 +323,11 @@ export default function MotionStudio({
       .then((res) => {
         if (alive) setRevisions(res.revisions);
       })
-      .catch(() => {
-        if (alive) setRevisions([]);
+      .catch((err) => {
+        if (alive) {
+          setRevisions([]);
+          prod.setError(messageOf(err));
+        }
       });
     apiJson<{
       trajectories?: MotionAnalysisTrajectories;
@@ -358,11 +369,12 @@ export default function MotionStudio({
           setStyleRootMode(detected);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (alive) {
           setTrajectories(null);
           setContacts([]);
           setSourceKeyframes([]);
+          prod.setError(messageOf(err));
         }
       });
     return () => {
@@ -375,6 +387,11 @@ export default function MotionStudio({
   useEffect(() => {
     let alive = true;
     if (!prod.loaded && !prod.selected) return;
+    if (!previewPreset && !prod.selected) {
+      setBytes(null);
+      setPreviewLoading(false);
+      return;
+    }
     const hasSliderDiff =
       Math.abs(styleSpeed - 1) > 0.01 ||
       Math.abs(styleAmplitude - 1) > 0.01 ||
@@ -412,7 +429,7 @@ export default function MotionStudio({
           handQuery +
           "&antiClip=" +
           (antiClip ? "true" : "false")
-        : "/production/motion/preview/" + encodeURIComponent(prod.selected || "sample-walk-cycle") + previewQuery;
+        : "/production/motion/preview/" + encodeURIComponent(prod.selected!) + previewQuery;
       apiBytes(previewPath)
         .then((buf) => {
           if (alive) setBytes(buf);
@@ -465,11 +482,12 @@ export default function MotionStudio({
         setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
         setDraftSkeletonStandard(info.skeletonStandard || "");
       })
-      .catch(() => {
+      .catch((err) => {
         if (alive) {
           setRigMapInfo(null);
           setDraftBoneMap({});
           setDraftSkeletonStandard("");
+          prod.setError(messageOf(err));
         }
       });
     return () => {

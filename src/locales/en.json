@@ -4956,5 +4956,8 @@
   "选择握持方式…": "Select grip preset…",
   "选择武器资产…": "Select weapon asset…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Rig map saved: aligned {matched}/{total} core bones",
-  "骨骼跟随": "Bone follow"
+  "骨骼跟随": "Bone follow",
+  "视口截帧失败": "Failed to capture viewport frame",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "This motion asset has no character mesh; retarget it onto a character in Motion Studio first",
+  "需绑定角色": "Character required"
 }

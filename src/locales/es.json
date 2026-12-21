@@ -4949,5 +4949,8 @@
   "选择握持方式…": "Seleccionar tipo de agarre…",
   "选择武器资产…": "Seleccionar recurso de arma…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Mapa de rig guardado: {matched}/{total} huesos principales alineados",
-  "骨骼跟随": "Seguimiento de hueso"
+  "骨骼跟随": "Seguimiento de hueso",
+  "视口截帧失败": "No se pudo capturar el fotograma del visor",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Este recurso de movimiento no tiene malla de personaje; redirígelo primero a un personaje en el Estudio de Movimiento",
+  "需绑定角色": "Requiere personaje"
 }

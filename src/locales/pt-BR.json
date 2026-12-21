@@ -4938,5 +4938,8 @@
   "选择握持方式…": "Selecionar empunhadura…",
   "选择武器资产…": "Selecionar ativo de arma…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Mapa de rig salvo: {matched}/{total} ossos principais alinhados",
-  "骨骼跟随": "Seguir osso"
+  "骨骼跟随": "Seguir osso",
+  "视口截帧失败": "Falha ao capturar o quadro da viewport",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Este recurso de movimento não tem malha de personagem; redirecione-o primeiro para um personagem no Estúdio de Movimento",
+  "需绑定角色": "Requer personagem"
 }

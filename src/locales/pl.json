@@ -5091,5 +5091,8 @@
   "选择握持方式…": "Wybierz preset chwytu…",
   "选择武器资产…": "Wybierz zasób broni…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Zapisano mapę rigu: dopasowano {matched}/{total} głównych kości",
-  "骨骼跟随": "Śledzenie kości"
+  "骨骼跟随": "Śledzenie kości",
+  "视口截帧失败": "Nie udało się przechwycić klatki z widoku",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Ten zasób animacji nie zawiera siatki postaci; najpierw przeprowadź retargeting na postać w Studiu Animacji",
+  "需绑定角色": "Wymagana postać"
 }

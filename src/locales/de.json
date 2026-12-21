@@ -4968,5 +4968,8 @@
   "选择握持方式…": "Griff-Voreinstellung wählen…",
   "选择武器资产…": "Waffen-Asset wählen…",
   "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Rig-Zuordnung gespeichert: {matched}/{total} Kern-Bones zugeordnet",
-  "骨骼跟随": "Bone-Verfolgung"
+  "骨骼跟随": "Bone-Verfolgung",
+  "视口截帧失败": "Viewport-Frame konnte nicht aufgenommen werden",
+  "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Dieses Bewegungs-Asset enthält kein Charakter-Mesh; retargeten Sie es zuerst im Motion Studio auf einen Charakter",
+  "需绑定角色": "Charakter erforderlich"
 }
