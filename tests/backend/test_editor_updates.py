@@ -420,11 +420,15 @@ def test_cached_view_never_touches_the_network(tmp_path, monkeypatch):
     assert eu.get_update_status(Store(tmp_path / "core"))["godot"]["check"]["status"] == "unknown"
 
 
-def test_corrupt_cache_file_is_ignored(tmp_path, monkeypatch):
+def test_corrupt_cache_file_raises(tmp_path, monkeypatch):
+    from core_daemon.store import Problem
+
     store = Store(tmp_path / "core")
     (tmp_path / "core").mkdir(exist_ok=True)
     (tmp_path / "core" / "editor_latest.json").write_text("{not json", encoding="utf-8")
-    assert eu.cached_latest(store)["blender"]["status"] == "unknown"
+    with pytest.raises(Problem) as exc_info:
+        eu.cached_latest(store)
+    assert exc_info.value.status == 500
 
 
 def test_unexpected_parser_errors_do_not_escape(tmp_path, monkeypatch):

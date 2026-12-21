@@ -280,4 +280,7 @@ def test_a_fault_while_choosing_a_skill_leaves_the_tool_result_alone(monkeypatch
     monkeypatch.setattr(agent_skills, "resolve_stage_chapter", boom)
     res = {"ok": True, "nextHint": "go on"}
     assert agent_skills.SkillDeliveryTracker().attach("model_3d", "asset_preview", res)[:2] == (None, False)
-    assert res == {"ok": True, "nextHint": "go on"}
+    assert res["ok"] is True
+    assert res["nextHint"] == "go on"
+    assert "skill" not in res
+    assert any("skill attachment failed" in w and "AttributeError" in w for w in res.get("warnings") or [])

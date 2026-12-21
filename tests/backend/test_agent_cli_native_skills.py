@@ -122,30 +122,32 @@ def test_gemini_keeps_its_settings_next_to_skills(tmp_path: Path, fake_root: Pat
     assert (tmp_path / ".gemini" / "skills" / "assetstudio-sfx" / "SKILL.md").is_file()
 
 
-def test_missing_skills_root_does_not_fail_the_build(tmp_path: Path, monkeypatch) -> None:
+def test_missing_skills_root_raises(tmp_path: Path, monkeypatch) -> None:
+    from core_daemon.store import Problem
+
     monkeypatch.setattr(agent_skills, "skills_root", lambda: tmp_path / "does_not_exist")
     for cli in SUPPORTED:
         work = tmp_path / cli
         work.mkdir()
-        cmd, env, _cfg = _build(cli, work)
-        assert cmd and env["ASSETSTUDIO_JOB_DIR"] == str(work)
-        assert not (work / SUPPORTED[cli] / "assetstudio-vfx").exists()
+        with pytest.raises(Problem) as exc_info:
+            _build(cli, work)
+        assert exc_info.value.status == 500
 
 
-def test_skills_root_lookup_failure_does_not_fail_the_build(tmp_path: Path, monkeypatch) -> None:
+def test_skills_root_lookup_failure_propagates(tmp_path: Path, monkeypatch) -> None:
     def boom():
         raise RuntimeError("frozen layout")
 
     monkeypatch.setattr(agent_skills, "skills_root", boom)
-    cmd, _env, _cfg = _build("claude", tmp_path)
-    assert cmd
+    with pytest.raises(RuntimeError, match="frozen layout"):
+        _build("claude", tmp_path)
 
 
-def test_unwritable_target_does_not_fail_the_build(tmp_path: Path, fake_root: Path, monkeypatch) -> None:
+def test_unwritable_target_raises(tmp_path: Path, fake_root: Path, monkeypatch) -> None:
     # A plain file where the skills directory must go: mkdir fails on every platform, root or not.
     (tmp_path / ".claude").write_text("not a directory", encoding="utf-8")
-    cmd, _env, cfg = _build("claude", tmp_path)
-    assert cmd and cfg is not None and cfg.is_file()
+    with pytest.raises(OSError):
+        _build("claude", tmp_path)
 
     # A read-only directory (skipped where permissions are not enforced, e.g. running as root or on Windows).
     ro = tmp_path / "ro"
@@ -153,16 +155,16 @@ def test_unwritable_target_does_not_fail_the_build(tmp_path: Path, fake_root: Pa
     ro.chmod(stat.S_IRUSR | stat.S_IXUSR)
     try:
         if os.name != "nt" and not (hasattr(os, "geteuid") and os.geteuid() == 0):
-            assert agent_cli.install_native_skills("codex", ro) is None
+            with pytest.raises(OSError):
+                agent_cli.install_native_skills("codex", ro)
     finally:
         ro.chmod(stat.S_IRWXU)
 
 
-def test_copy_error_is_logged_not_raised(tmp_path: Path, fake_root: Path, monkeypatch, caplog) -> None:
+def test_copy_error_propagates(tmp_path: Path, fake_root: Path, monkeypatch) -> None:
     def fail(self, data):
         raise OSError("disk full")
 
     monkeypatch.setattr(Path, "write_bytes", fail)
-    with caplog.at_level("WARNING", logger=agent_cli.__name__):
-        assert agent_cli.install_native_skills("qwen", tmp_path) is None
-    assert "native skills not installed" in caplog.text
+    with pytest.raises(OSError, match="disk full"):
+        agent_cli.install_native_skills("qwen", tmp_path)

@@ -56,7 +56,7 @@ def test_claude_gets_only_the_provider_part_of_the_user_settings(tmp_path: Path,
     assert "bypassPermissions" not in cmd
 
 
-@pytest.mark.parametrize("content", [None, "not json", "[]", {"env": "x"}, {"env": {"ANTHROPIC_MODEL": {"a": 1}}}])
+@pytest.mark.parametrize("content", [None, {"env": "x"}, {"env": {"ANTHROPIC_MODEL": {"a": 1}}}])
 def test_claude_without_usable_user_settings_adds_nothing(tmp_path: Path, monkeypatch, content) -> None:
     if content is None:
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "missing"))
@@ -66,6 +66,18 @@ def test_claude_without_usable_user_settings_adds_nothing(tmp_path: Path, monkey
     assert "--settings" not in cmd
     assert not [k for k in env if k.startswith("ANTHROPIC_")]
     assert agent_cli.claude_user_provider_config() == ({}, {})
+
+
+@pytest.mark.parametrize("content", ["not json", "[]"])
+def test_claude_corrupt_user_settings_raises(tmp_path: Path, monkeypatch, content) -> None:
+    from core_daemon.store import Problem
+
+    _settings(tmp_path, monkeypatch, content)
+    with pytest.raises(Problem) as exc_info:
+        agent_cli.claude_user_provider_config()
+    assert exc_info.value.status == 500
+    with pytest.raises(Problem):
+        _build("claude", tmp_path / "job")
 
 
 def test_other_clis_do_not_read_the_claude_settings(tmp_path: Path, monkeypatch) -> None:
