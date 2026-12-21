@@ -63,7 +63,7 @@ def list_skills(*, include_external: bool = True, store: Any = None) -> list[dic
         chapters = sorted(
             p.stem for p in active_dir.glob("*.md") if p.name not in ("SKILL.md", "INDEX.md")
         )
-        version = int(resolved["version"]) if resolved is not None else 1
+        version = int(resolved["version"]) if resolved is not None else skill_store.bundled_skill_version(skill_id)
         source = str(resolved["source"]) if resolved is not None else "bundled"
         out.append({
             "name": meta.get("name") or skill_id,
@@ -92,7 +92,7 @@ def _resolve_chapter_base(
         source = str(resolved["source"])
     else:
         official_dir = skills_root() / skill_id
-        official_ver = 1
+        official_ver = skill_store.bundled_skill_version(skill_id)
         source = "bundled"
 
     target = official_dir / f"{chapter_id}.md"

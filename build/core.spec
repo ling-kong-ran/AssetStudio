@@ -13,13 +13,22 @@ embree_libs = [
     if lib.is_file() and (lib.suffix in (".dll", ".dylib") or ".so" in lib.name)
 ]
 skills_root = root / ".agents" / "skills"
+bundled_skills_override = root / ".cache" / "bundled-skills"
 # The VFX preview node needs exactly the same render modules as the editor.
 subprocess.run(["node", str(root / "scripts" / "build-vfx-review.mjs")], cwd=root, check=True)
 skill_datas = [
-    (str(d / "*.md"), f".agents/skills/{d.name}")
+    (
+        str(
+            (bundled_skills_override / d.name if (bundled_skills_override / d.name / "SKILL.md").is_file() else d)
+            / "*.md"
+        ),
+        f".agents/skills/{d.name}",
+    )
     for d in sorted(skills_root.iterdir())
     if d.is_dir() and (d.name.startswith("assetstudio-") or d.name == "provider-browser-3d") and (d / "SKILL.md").is_file()
 ]
+if (bundled_skills_override / "bundled_versions.json").is_file():
+    skill_datas.append((str(bundled_skills_override / "bundled_versions.json"), ".agents/skills"))
 datas = [
     (str(root / "bridges"), "bridges"),
     (str(root / "public" / "vfx" / "flow"), "public/vfx/flow"),

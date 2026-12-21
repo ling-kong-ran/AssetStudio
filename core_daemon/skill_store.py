@@ -149,7 +149,7 @@ def _atomic_write_text(target: Path, text: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".md-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
@@ -319,14 +319,32 @@ def _bundled_skill_dir(skill_id: str) -> Path | None:
     return d if d.is_dir() and (d / "SKILL.md").is_file() else None
 
 
+def bundled_skill_version(skill_id: str) -> int:
+    """Return the version baked into the bundled skills directory (defaults to 1)."""
+    from . import agent_skills
+
+    manifest_path = agent_skills.skills_root() / "bundled_versions.json"
+    if manifest_path.is_file():
+        try:
+            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                val = raw.get(skill_id)
+                if type(val) is int and val >= 1:
+                    return val
+        except (OSError, ValueError):
+            pass
+    return 1
+
+
 def resolve_official_skill(
     store: Store | None,
     skill_id: str,
     *,
     current_app_version: str | None = None,
 ) -> dict[str, Any] | None:
-    """Pick the newest installed official version valid for `current_app_version`, else bundled baseline v1."""
+    """Pick the newest installed official version newer than the bundled baseline, else bundled."""
     cur_v = current_app_version or skill_packages.app_version()
+    bundled_ver = bundled_skill_version(skill_id)
     best: dict[str, Any] | None = None
 
     if store is not None:
@@ -338,7 +356,7 @@ def resolve_official_skill(
                 if not ver_dir.is_dir() or not ver_dir.name.isdigit():
                     continue
                 ver = int(ver_dir.name)
-                if ver < 2 or ver in withdrawn:
+                if ver < 2 or ver <= bundled_ver or ver in withdrawn:
                     continue
                 sdir = ver_dir / skill_id
                 pkg_file = sdir / "package.json"
@@ -382,7 +400,7 @@ def resolve_official_skill(
     if bdir is not None:
         return {
             "skill": skill_id,
-            "version": 1,
+            "version": bundled_ver,
             "source": "bundled",
             "dir": bdir,
             "manifest": None,
@@ -421,13 +439,14 @@ def install_verified_package(
     staging = Path(tempfile.mkdtemp(dir=ver_root, prefix=f".stage-{skill_id}-"))
     try:
         for fname, content in sorted(files.items()):
-            (staging / fname).write_text(content, encoding="utf-8")
+            # Write exact UTF-8 bytes (preserving LF line endings on Windows so disk SHA-256 matches manifest).
+            (staging / fname).write_bytes(content.encode("utf-8"))
         pkg_record = {
             "envelope": envelope,
             "manifest": manifest,
             "installedAt": round(time.time(), 3),
         }
-        (staging / "package.json").write_text(json.dumps(pkg_record, ensure_ascii=False, indent=2), encoding="utf-8")
+        (staging / "package.json").write_bytes(json.dumps(pkg_record, ensure_ascii=False, indent=2).encode("utf-8"))
         with _LOCK:
             if target_dir.exists():
                 backup = ver_root / f".old-{skill_id}-{secrets.token_hex(4)}"

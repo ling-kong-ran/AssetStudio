@@ -92,6 +92,11 @@ export function freezeCore() {
   rmSync(cloudConfig, { force: true });
   run(python, ["scripts/write_cloud_client_config.py", "--from-env", "--out", cloudConfig]);
   const cloudUrl = existsSync(cloudConfig) ? JSON.parse(readFileSync(cloudConfig, "utf8")).cloudUrl : null;
+  if (cloudUrl) {
+    run(python, ["scripts/sync_published_skills_for_build.py", "--config", cloudConfig]);
+  } else {
+    rmSync(path.join(root, ".cache", "bundled-skills"), { recursive: true, force: true });
+  }
   run(python, [
     "-m",
     "PyInstaller",
