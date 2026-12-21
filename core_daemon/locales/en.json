@@ -1076,6 +1076,7 @@
   "展 UV": "Unwrap UVs",
   "峰值可见面积 {area}%": "Peak visible area {area}%",
   "峰值绘制 {n} 次 · 三角面 {m}": "Peak {n} draw calls · {m} triangles",
+  "工作流包无效：{message}": "Invalid workflow package: {message}",
   "工作流已取消，任务不再执行": "Workflow canceled; task will not run",
   "工作流执行出错": "Workflow execution error",
   "工作流输入必须是对象": "Workflow input must be an object",

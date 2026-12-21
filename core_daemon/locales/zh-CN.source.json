@@ -6714,6 +6714,15 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "工作流包无效：{message}": {
+    "text": "工作流包无效：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "core_daemon/workflow/packs.py"
+    ]
+  },
   "工作流已取消，任务不再执行": {
     "text": "工作流已取消，任务不再执行",
     "files": [

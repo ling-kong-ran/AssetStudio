@@ -388,7 +388,7 @@ async function setup(){
   }
   providerSessions=createProviderSessions({providers,userDataDir:configDir});
   if(!app.isPackaged){
-    const devCloudPath=path.join(__dirname,'dev-cloud.cjs');
+    const devCloudPath=path.join(root,'private','desktop','dev-cloud.cjs');
     if(fs.existsSync(devCloudPath)){
       devCloud=require(devCloudPath).createDevCloud({root,onUrlChange:()=>gateway?.restart()});
       devCloud.start();

@@ -1074,6 +1074,7 @@
   "展 UV": "UV aç",
   "峰值可见面积 {area}%": "En yüksek görünür alan %{area}",
   "峰值绘制 {n} 次 · 三角面 {m}": "En fazla {n} çizim çağrısı · {m} üçgen",
+  "工作流包无效：{message}": "Geçersiz iş akışı paketi: {message}",
   "工作流已取消，任务不再执行": "İş akışı iptal edildi; görev çalıştırılmayacak",
   "工作流执行出错": "İş akışı yürütme hatası",
   "工作流输入必须是对象": "İş akışı girişi bir nesne olmalıdır",

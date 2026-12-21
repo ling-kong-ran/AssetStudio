@@ -89,6 +89,7 @@ ROUTES = [
     ("GET", "/workflow/vfx/baked"),
     ("GET", "/workflow/providers"), ("POST", "/workflow/providers/tripo/check"),
     ("GET", "/workflow/definitions"), ("GET", "/workflow/defaults"), ("PUT", "/workflow/defaults"),
+    ("GET", "/workflow/packs"),
     ("GET", "/workflow/channels"), ("PUT", "/workflow/channels"), ("POST", "/workflow/channels/webhook/test"),
     ("POST", "/workflow/presence"), ("GET", "/workflow/desktop/pending"), ("POST", "/workflow/desktop/1/ack"),
     ("GET", "/workflow/runs"), ("POST", "/workflow/runs"), ("GET", "/workflow/runs/x"), ("DELETE", "/workflow/runs/x"),

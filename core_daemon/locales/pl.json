@@ -1142,6 +1142,7 @@
   "展 UV": "Rozłożenie UV",
   "峰值可见面积 {area}%": "Maksymalna widoczna powierzchnia {area}%",
   "峰值绘制 {n} 次 · 三角面 {m}": "Maks. {n} wywołań rysowania · {m} trójkątów",
+  "工作流包无效：{message}": "Nieprawidłowy pakiet przepływu pracy: {message}",
   "工作流已取消，任务不再执行": "Przepływ pracy został anulowany; zadanie nie zostanie uruchomione",
   "工作流执行出错": "Błąd wykonania przepływu pracy",
   "工作流输入必须是对象": "Dane wejściowe przepływu pracy muszą być obiektem",

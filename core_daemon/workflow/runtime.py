@@ -32,7 +32,7 @@ from langgraph.types import Command
 from .. import projects
 from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
-from . import files, gates, procs, registry
+from . import files, gates, packs, procs, registry
 from . import policy as policy_rules
 from .checkpointer import close_saver, delete_thread, open_saver
 from .types import (
@@ -744,7 +744,10 @@ class WorkflowRuntime:
         policy: dict[str, Any] | None = None, locale: str | None = None,
     ) -> dict[str, Any]:
         defn = registry.get(domain)
-        prepared = defn.prepare(self.store, dict(input)) if defn.prepare else dict(input)
+        given = packs.with_defaults(domain, dict(input))
+        prepared = defn.prepare(self.store, dict(given)) if defn.prepare else dict(given)
+        if given.get(packs.INPUT_KEY):
+            prepared[packs.INPUT_KEY] = given[packs.INPUT_KEY]
         chosen = policy_rules.clean_policy(
             policy if policy is not None else policy_rules.default_policy(self.records, domain), defn
         )

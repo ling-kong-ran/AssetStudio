@@ -7,7 +7,13 @@ const { createGateway, validRoute } = require('./desktop/service.cjs');
 
 function configure(server, watchBackend = false) {
   const root = process.cwd();
-  const gateway = createGateway({ root });
+  // Maintainers check the closed cloud out as private/; its dev cloud serves accounts and presets locally.
+  const devCloudPath = path.join(root, 'private', 'desktop', 'dev-cloud.cjs');
+  const devCloud = watchBackend && fs.existsSync(devCloudPath)
+    ? require(devCloudPath).createDevCloud({ root, onUrlChange: () => gateway.restart() })
+    : null;
+  const gateway = createGateway({ root, beforeStart: devCloud ? () => devCloud.ready() : undefined });
+  devCloud?.start();
   let watcher;
   let timer;
   if (watchBackend) {
@@ -54,6 +60,7 @@ function configure(server, watchBackend = false) {
     clearTimeout(timer);
     watcher?.close();
     gateway.close();
+    devCloud?.close();
   };
   process.once('exit', cleanup);
   server.httpServer?.once('close', () => {

@@ -187,7 +187,7 @@ def test_engines_derive_grains_and_trails():
     per-frame positions for them."""
     from core_daemon import vfx_native
 
-    forms = json.loads((Path(__file__).parents[2] / "tools/vfx_verify/forms.json").read_text("utf8"))
+    forms = json.loads((Path(__file__).parent / "data" / "vfx_forms.json").read_text("utf8"))
     for name, kinds in (("portal", {"motes"}), ("art_vortex", {"trail"})):
         item = {"id": name, "name": name, "kind": "rune", "color": forms[name]["color"], "graph": forms[name]["graph"]}
         for target in ("godot", "unity"):

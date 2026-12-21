@@ -83,3 +83,16 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
     check_tags(meta, i18n)
     if thumbnail is False:
         raise ValueError("a vfx preset needs thumb.png (python scripts/vfx_pack_asset.py renders it)")
+
+
+def check_workflow_pack(payload: bytes) -> dict:
+    """A workflow package (core_daemon/workflow/packs.py): its format, a built-in workflow it adapts, guidance only for
+    that workflow's nodes, input defaults. Returns the package."""
+    from .store import Problem
+    from .workflow import packs, registry
+
+    registry.load_builtin()
+    try:
+        return packs.parse(payload)
+    except Problem as exc:
+        raise ValueError(str(exc)) from None

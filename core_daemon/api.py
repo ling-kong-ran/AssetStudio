@@ -447,12 +447,9 @@ def create_app(
     @app.get("/health")
     def health():
         body: dict[str, Any] = {"ok": True, "service": "assetstudio-core", "version": 1, "mcp": {"transport": "streamable-http", "path": "/mcp", "schemaVersion": SCHEMA_VERSION}}
-        if cloud_mode and cloud_dev:
-            # client-only build: no cloud_assets server
-            body["devCloud"] = {
-                "dataDir": str(store.root.resolve()),
-                "publishedAssets": sum(cloud_assets.published_counts(store).values()),
-            }
+        dev_health = getattr(app.state, "cloud_dev_health", None)
+        if cloud_mode and cloud_dev and dev_health is not None:
+            body["devCloud"] = dev_health()
         return body
 
     @app.get("/mcp/info", dependencies=auth)
@@ -1111,14 +1108,30 @@ def create_app(
         )
         return {"ok": True, **exp}
 
-    from . import cloud_client, preset_store, skill_store
+    from . import cloud_client, cloud_gateway, skill_store
 
     app.include_router(cloud_client.create_local_router(), dependencies=auth)
-    preset_store.attach(store)
-    app.include_router(skill_store.create_local_router(), dependencies=auth)
-    from .workflow import api as workflow_api
-    app.include_router(workflow_api.create_router(store), dependencies=auth)
-    app.include_router(workflow_api.create_asset_router(store), dependencies=auth)
-    app.include_router(workflow_api.create_webhook_router(store))
+    if cloud_mode:
+        cloud_gateway.load_extension().mount(app, store)
+    else:
+        from . import preset_store
+        preset_store.attach(store)
+        app.include_router(skill_store.create_local_router(), dependencies=auth)
+        from .workflow import api as workflow_api
+        app.include_router(workflow_api.create_router(store), dependencies=auth)
+        app.include_router(workflow_api.create_asset_router(store), dependencies=auth)
+        app.include_router(workflow_api.create_webhook_router(store))
 
     return app
+
+
+# Paths the cloud answers from the network. Everything else (workspace routes, /mcp) exists only on a user's
+# own machine; a cloud behind a reverse proxy sees proxied requests as loopback, so they are refused outright.
+_CLOUD_SURFACE = ("/health", "/cloud/", "/ops/", "/public/", "/console/", "/icon.png", "/icon.svg", "/favicon.ico")
+
+
+def _cloud_guard(path: str) -> str | None:
+    """The path the cloud serves for `path` (the console's `/__studio/api` prefix removed), or None to refuse."""
+    if path.startswith("/__studio/api/"):
+        path = path[len("/__studio/api"):]
+    return path if path == "/health" or path.startswith(_CLOUD_SURFACE) else None

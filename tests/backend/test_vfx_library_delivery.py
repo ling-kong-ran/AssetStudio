@@ -699,8 +699,9 @@ def test_the_four_moments_of_a_thumbnail():
 
 
 @pytest.mark.skipif(not shutil.which("xvfb-run") or not shutil.which("node")
-                    or not list(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*")),
-                    reason="needs node, xvfb-run and the Playwright headless shell")
+                    or not list(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*"))
+                    or not (ROOT / "private" / "tools" / "vfx_verify" / "workshop" / "parity.mjs").is_file(),
+                    reason="needs node, xvfb-run, the Playwright headless shell and the private workshop renderer")
 def test_the_thumbnail_is_drawn_by_the_workshop_renderer(tmp_path):
     from render_vfx_thumb import render
 

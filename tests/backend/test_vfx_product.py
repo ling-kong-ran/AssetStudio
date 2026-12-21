@@ -1,6 +1,7 @@
 """Coverage for AI-first routing, a frozen evaluation protocol, and paid API delivery."""
 
 import io
+from pathlib import Path
 import json
 import zipfile
 from copy import deepcopy
@@ -69,7 +70,7 @@ def test_blind_suite_does_not_reuse_layers():
 
 def test_recorded_model_scores_reproduce_without_network():
     digest, cases = vfx_holdout.suite(vfx_holdout.SUITE)
-    path = vfx_holdout.ROOT / "docs/vfx-evidence/agy.json"
+    path = Path(__file__).resolve().parent / "data" / "agy.json"
     report = json.loads(path.read_text("utf8"))
     assert report["suite"] == digest
     complete = returned = 0

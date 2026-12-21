@@ -1,0 +1,162 @@
+import { test, type Page } from "@playwright/test";
+import { expect, openWorkshop, serveCatalogue, SLOW } from "./fixtures/vfxWorkshop";
+import { design } from "./fixtures/vfxDesigns";
+
+// The cloud preset library in the workshop (src/AssetLibrary.tsx): finished presets come from the cloud catalogue
+// (docs/PRESET_DELIVERY.md). The daemon's catalogue routes are served by the test, signed out and signed in, with the
+// states a preset can have for an account: ready, download, locked (credits or commercial licence), offline, login.
+
+test.use({ locale: "zh-CN" });
+test.beforeEach(({ page }) => page.setDefaultTimeout(60_000));
+
+const tile = (page: Page, name: string) => page.getByRole("button", { name: `添加${name}到场景` });
+const items = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") ?? '{"items":[]}').items);
+
+test("未登录：说明要登录，缩略图和名称仍可见，点用时说明原因且不放进场景", async ({ page }) => {
+  const catalogue = await serveCatalogue(page, {
+    signedIn: false,
+    presets: [
+      { slug: "free_shield", name: "免费护盾", state: "login" },
+      { slug: "paid_shield", name: "点数护盾", state: "login", tier: "credits", price: 10 },
+    ],
+  });
+  await openWorkshop(page);
+  const library = page.getByLabel("特效资产库");
+
+  // The public thumbnails and names are shown before anything is granted; each tile says it needs a login.
+  await expect(tile(page, "免费护盾")).toBeVisible();
+  await expect(tile(page, "点数护盾")).toBeVisible();
+  const picture = tile(page, "免费护盾").locator("img");
+  await expect(picture).toHaveAttribute("src", /\/production\/presets\/vfx\.free_shield\/thumbnail$/);
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
+  await expect(tile(page, "免费护盾")).toContainText("需登录");
+  await expect(tile(page, "点数护盾")).toContainText("需登录");
+  await expect(library.getByRole("button", { name: /解锁/ })).toHaveCount(0);
+
+  // Clicking a cloud preset plays it directly in the 3D viewport (previewOnly) without requiring login; exporting asks to sign in.
+  await tile(page, "免费护盾").click();
+  await expect(page.getByRole("button", { name: "选中轨道 免费护盾", exact: true })).toBeVisible({ timeout: SLOW });
+  expect(catalogue.designs).toEqual(["free_shield"]);
+  // Preview-only item does not persist plaintext vfx into localStorage.
+  await expect.poll(async () => (await items(page))[0]?.vfx).toBeUndefined();
+
+  await page.getByRole("button", { name: "下载源文件", exact: true }).click();
+  const loginDialog = page.getByRole("dialog", { name: "需要登录账号" });
+  await expect(loginDialog).toBeVisible();
+  await loginDialog.getByRole("button", { name: "前往登录", exact: true }).click();
+  await expect(page.locator(".sw-window")).toHaveAttribute("data-pane", "account");
+});
+
+test("登录后：各状态的标记和按钮，取设计放进场景，实例带着设计，导出不再看预设权限", async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const catalogue = await serveCatalogue(page, {
+    signedIn: true,
+    presets: [
+      { slug: "free_shield", name: "免费护盾", state: "download" },
+      { slug: "have_shield", name: "已下载护盾", state: "ready" },
+      { slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 },
+      { slug: "plan_shield", name: "商业护盾", state: "locked", tier: "plan" },
+      { slug: "far_shield", name: "离线护盾", state: "offline" },
+    ],
+  });
+  await openWorkshop(page);
+  const library = page.getByLabel("特效资产库");
+  await expect(tile(page, "免费护盾")).toBeVisible();
+  await expect(tile(page, "点数护盾")).toContainText("10 点");
+  await expect(tile(page, "商业护盾")).toContainText("商业授权");
+  await expect(tile(page, "离线护盾")).toContainText("离线未下载");
+  await expect(tile(page, "免费护盾")).not.toContainText("需登录");
+  await expect(library.getByRole("button", { name: "解锁 · 10 点" })).toBeVisible();
+  await expect(library.getByRole("button", { name: "需要商业授权" })).toBeVisible();
+  await expect(library.getByRole("button", { name: "免费 3" })).toBeVisible();
+  await expect(library.getByRole("button", { name: /点数精品 2/ })).toBeVisible();
+
+  // The credit filter keeps the two paid presets.
+  await library.getByRole("button", { name: /点数精品 2/ }).click();
+  await expect(library.locator(".asset-tile")).toHaveCount(2);
+  await library.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(library.locator(".asset-tile")).toHaveCount(5);
+
+  // Placing a preset fetches its design; the instance carries it.
+  await tile(page, "免费护盾").click();
+  await expect(page.getByRole("button", { name: "选中轨道 免费护盾", exact: true })).toBeVisible({ timeout: SLOW });
+  expect(catalogue.designs).toEqual(["free_shield"]);
+  await expect.poll(async () => (await items(page))[0]?.assetId).toBe("vfx.free_shield");
+  expect((await items(page))[0].vfx).toEqual(design("shield"));
+  await expect(page.getByText("显示全部", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("仅看当前", { exact: true })).toBeVisible();
+
+  // Offline preset still refuses with a reason.
+  await tile(page, "离线护盾").click();
+  await expect(page.getByText("当前离线，这个预设还没有下载到本机")).toBeVisible();
+  expect(await items(page)).toHaveLength(1);
+
+  // Engine export of the placed effect is not checked against the preset's licence: every target gives a package.
+  const format = page.getByLabel("特效交付格式");
+  for (const [target, name] of [["godot", "godot"], ["unity", "unity"], ["unreal", "unreal"]] as const) {
+    await format.selectOption("pack-" + target);
+    const request = page.waitForRequest("**/production/vfx/native/" + name);
+    const pack = page.waitForEvent("download", { timeout: SLOW });
+    await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
+    expect((await request).postDataJSON().items[0].graph).toEqual(design("shield"));
+    expect((await pack).suggestedFilename()).toMatch(new RegExp(`^AssetStudio-${name}-.+\\.zip$`));
+  }
+  expect(errors).toEqual([]);
+});
+
+test("点数预设：先确认价格，取消不扣点；确认后按云端价格解锁，列表刷新后可放进场景", async ({ page }) => {
+  const catalogue = await serveCatalogue(page, {
+    signedIn: true,
+    presets: [{ slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 }],
+  });
+  await openWorkshop(page);
+  const unlock = page.getByRole("button", { name: "解锁 · 10 点" });
+  await expect(unlock).toBeVisible();
+
+  // Declining the confirmation spends nothing.
+  page.once("dialog", (d) => {
+    expect(d.message()).toBe("用 10 点解锁「点数护盾」？（商业授权有效期内可用，续费自动恢复）");
+    void d.dismiss();
+  });
+  await unlock.click();
+  await expect(unlock).toBeEnabled();
+  expect(catalogue.unlocks).toEqual([]);
+
+  // Locked while still locked: clicking plays in 3D viewport as previewOnly, but exporting is blocked until unlocked.
+  await tile(page, "点数护盾").click();
+  await expect(page.getByRole("button", { name: "选中轨道 点数护盾", exact: true })).toBeVisible({ timeout: SLOW });
+  await page.getByRole("button", { name: "下载源文件", exact: true }).click();
+  await expect(page.getByText("预览特效不能保存或导出，请先解锁。")).toBeVisible();
+
+  page.once("dialog", (d) => void d.accept());
+  await unlock.click();
+  await expect(unlock).toHaveCount(0);
+  expect(catalogue.unlocks).toEqual([{ assetId: "vfx.paid_shield", body: { expectedCredits: 10 } }]);
+  await expect(tile(page, "点数护盾")).not.toContainText("10 点");
+  await tile(page, "点数护盾").click();
+  await expect(page.getByRole("button", { name: "选中轨道 点数护盾", exact: true })).toBeVisible({ timeout: SLOW });
+  // A paid design is not written into the scene file (src/useStudio.ts): the item names its preset, the design is drawn
+  // from memory while the licence lasts and needs the cloud again after a reload.
+  await expect.poll(async () => (await items(page))[0]?.originPreset).toBe("vfx.paid_shield");
+  expect((await items(page))[0].vfx).toBeUndefined();
+  await expect(page.locator(".timeline-subrow").filter({ hasText: "波纹" })).toHaveCount(1);
+});
+
+test("离线时说明哪些预设还能用", async ({ page }) => {
+  await serveCatalogue(page, {
+    signedIn: true,
+    online: false,
+    presets: [
+      { slug: "have_shield", name: "已下载护盾", state: "ready" },
+      { slug: "far_shield", name: "离线护盾", state: "offline" },
+    ],
+  });
+  await openWorkshop(page);
+  await expect(page.getByLabel("特效资产库")).toContainText("当前离线：仅已下载的免费预设可用，付费内容需要联网。");
+  await expect(page.getByLabel("特效资产库").getByRole("button", { name: "重试", exact: true }).first()).toBeVisible();
+  await tile(page, "已下载护盾").click();
+  await expect(page.getByRole("button", { name: "选中轨道 已下载护盾", exact: true })).toBeVisible({ timeout: SLOW });
+});

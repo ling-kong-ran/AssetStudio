@@ -90,7 +90,7 @@ def synthetic(name: str) -> dict[str, Any]:
 
 
 def form(key: str, kind: str) -> dict[str, Any]:
-    data = json.loads((REPO / "tools/vfx_verify/forms.json").read_text("utf8"))[key]
+    data = json.loads((REPO / "tests/backend/data/vfx_forms.json").read_text("utf8"))[key]
     return dict(name=key, kind=kind, category="战斗特效", color=data["color"], graph=data["graph"])
 
 

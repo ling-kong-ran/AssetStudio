@@ -1006,6 +1006,15 @@ def _audit_3d_interfaces() -> dict[str, Any]:
             })
 
     # 4. Winding / Inverted-Normal & Double-Sided Masking Audit
+    def _is_cutout_mask_material(mat) -> bool:
+        if mat is None:
+            return False
+        if str(getattr(mat, "blend_method", "")).upper() == "CLIP":
+            return True
+        if str(mat.get("alphaMode") or "").upper() == "MASK":
+            return True
+        return False
+
     for o in meshes:
         oe = o.evaluated_get(depsgraph)
         me = oe.to_mesh()
@@ -1018,7 +1027,10 @@ def _audit_3d_interfaces() -> dict[str, Any]:
             is_closed = all(len(e.link_faces) == 2 for e in bm.edges) if len(bm.edges) > 0 else False
             signed_vol = float(bm.calc_volume(signed=True)) if is_closed else 0.0
             bm.free()
-            has_double_sided = any((m is not None and not bool(getattr(m, "use_backface_culling", False))) for m in (o.data.materials or []))
+            has_double_sided = any(
+                (m is not None and not bool(getattr(m, "use_backface_culling", False)) and not _is_cutout_mask_material(m))
+                for m in (o.data.materials or [])
+            )
             if is_closed and signed_vol < -1e-5:
                 defects.append({
                     "zone": "3D_INTERFACE",
@@ -1461,11 +1473,11 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                     for backend in ("OPTIX", "CUDA", "HIP", "METAL"):
                         try:
                             cprefs.compute_device_type = backend
-                            cprefs.get_devices()
-                            gpu_devs = [d for d in cprefs.devices if d.type != "CPU"]
-                            if gpu_devs:
-                                for d in cprefs.devices:
-                                    d.use = (d.type != "CPU")
+                            # get_devices() probes every backend on each call; one backend at a time stays quick.
+                            devices = cprefs.get_devices_for_type(backend)
+                            if any(d.type == backend for d in devices):
+                                for d in devices:
+                                    d.use = (d.type == backend)
                                 scene.cycles.device = "GPU"
                                 _gpu_ok = True
                                 break

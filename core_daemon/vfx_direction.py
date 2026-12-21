@@ -34,6 +34,9 @@ def guide(store, *, spatial: bool):
     names = ("direction", "spatial" if spatial else "layers")
     chapters = [_chapter(store, name) for name in names]
     content = "\n\n".join(ch["content"].strip() for ch in chapters)
+    from .workflow import packs
+
+    content = packs.for_current_node(content)
     return content, {
         "chapters": [ch["canonical"] for ch in chapters],
         "versions": [ch["version"] for ch in chapters],

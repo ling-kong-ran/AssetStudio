@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping
 from ... import agent_cli, agent_skills, planner
 from ...i18n import tr
 from ...store import Problem
-from .. import gates
+from .. import gates, packs
 from . import json_splice
 
 logger = logging.getLogger(__name__)
@@ -194,7 +194,7 @@ def run_cli(
     if syntax_only:
         stage = "json_correction"
     elif stage:
-        guidance = agent_skills.workflow_guidance(store, stage, work_dir)
+        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, stage, work_dir))
         if guidance:
             instruction = guidance + "\n\n" + instruction
         # Some CLIs can only see the prompt and images. Pass validated documents as

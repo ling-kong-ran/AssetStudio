@@ -1079,6 +1079,7 @@
   "展 UV": "UV abwickeln",
   "峰值可见面积 {area}%": "Größte sichtbare Fläche {area}%",
   "峰值绘制 {n} 次 · 三角面 {m}": "Spitze {n} Draw Calls · {m} Dreiecke",
+  "工作流包无效：{message}": "Ungültiges Workflow-Paket: {message}",
   "工作流已取消，任务不再执行": "Workflow abgebrochen; Aufgabe wird nicht mehr ausgeführt",
   "工作流执行出错": "Fehler bei der Workflow-Ausführung",
   "工作流输入必须是对象": "Workflow-Eingabe muss ein Objekt sein",

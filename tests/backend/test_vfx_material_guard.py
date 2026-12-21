@@ -6,7 +6,7 @@ from core_daemon import planner
 from core_daemon.workflow.vfx_steps import steps
 
 
-ARCHIVE = Path(__file__).resolve().parents[2]/"docs/vfx-evidence/agy.json"
+ARCHIVE = Path(__file__).resolve().parent / "data" / "agy.json"
 
 
 def graphs():

@@ -17,7 +17,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .i18n import tr
 from .store import Problem, Store, default_root
@@ -502,6 +502,16 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
     }
 
 
+class CatalogueSource:
+    """What the cloud server attaches to its store (`store.catalogue_source`): the operator's prices and brand instead
+    of the built-in plan data, and its published catalogue as (published per family, paid per family)."""
+
+    def __init__(self, offer: Callable[[Store], tuple[dict[str, Any], dict[str, Any]]],
+                 counts: Callable[[Store], tuple[dict[str, int], dict[str, int]]]):
+        self.offer = offer
+        self.counts = counts
+
+
 def get_catalog_metrics(store: Store) -> dict[str, Any]:
     """Return dynamic catalog counts & download endpoints driven by backend libraries + admin/cloud catalog."""
     from . import model_library, motion_library
@@ -510,14 +520,11 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
     admin_overrides = state.get("adminMetrics") if isinstance(state.get("adminMetrics"), dict) else {}
 
     # Live counts from the catalogue (cloud presets: drops are presets with a `drop` block)
-    from .cloud_gateway import is_cloud_mode
-
-    if is_cloud_mode():
-        from . import cloud_assets
-
-        published = cloud_assets.published_counts(store)
+    source: CatalogueSource | None = getattr(store, "catalogue_source", None)
+    if source is not None:
+        published, paid = source.counts(store)
         motion_presets, model_presets = [None] * published.get("motion", 0), [None] * published.get("model", 0)
-        catalogue_vfx = published.get("vfx", 0), cloud_assets.published_paid_counts(store).get("vfx", 0)
+        catalogue_vfx = published.get("vfx", 0), paid.get("vfx", 0)
     else:
         from . import vfx_library
 
@@ -551,13 +558,16 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
             if isinstance(override.get(k), str) and override[k].strip():
                 downloads[k] = override[k].strip()
 
-    promo_pub = {
-        'plans': PRICING_PLANS,
-        'creditPacks': CREDIT_PACKS,
-        'hostedPrices': HOSTED_PRICES,
-        'activePaymentChannels': [],
-    }
-    brand_pub = {'productName': 'AssetStudio'}
+    if source is not None:
+        promo_pub, brand_pub = source.offer(store)
+    else:
+        promo_pub = {
+            'plans': PRICING_PLANS,
+            'creditPacks': CREDIT_PACKS,
+            'hostedPrices': HOSTED_PRICES,
+            'activePaymentChannels': [],
+        }
+        brand_pub = {'productName': 'AssetStudio'}
     source = "admin_override" if admin_overrides else "live_catalog"
     return {
         "source": source,

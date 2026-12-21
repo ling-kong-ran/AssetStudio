@@ -5,7 +5,7 @@
 
 A 2 by 2 strip of four moments at a three-quarter view: for a loop at 12, 38, 62 and 88 percent of its length, for a
 one-shot after the hit at 2 frames, and 25, 50 and 80 percent of the way to the end. The picture is drawn by
-tools/vfx_verify/workshop/parity.mjs (src/sceneEffect.ts -> createDesignView, the workshop's linear viewport mode, on
+private/tools/vfx_verify/workshop/parity.mjs, from the closed repository (src/sceneEffect.ts -> createDesignView, the workshop's linear viewport mode, on
 SwiftShader), so it needs node with esbuild and playwright, a Chromium, and a display: it starts itself under
 `xvfb-run -a` when that is installed (a DISPLAY that is set may be a dead one). parity.mjs finds the headless shell in ~/.cache/ms-playwright; point
 CHROMIUM at a browser build when it is somewhere else. A design that draws a gas volume from the content pack needs --pack; the
@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+PARITY = ROOT / "private" / "tools" / "vfx_verify" / "workshop" / "parity.mjs"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -83,7 +84,7 @@ def render(graph: dict, color: str, out: Path, *, pack: Path | None = None, size
     with tempfile.TemporaryDirectory(prefix="as-thumb-") as tmp:
         scratch = Path(tmp)
         (scratch / "cases.json").write_text(json.dumps(spec), encoding="utf-8")
-        command = ["node", str(ROOT / "tools/vfx_verify/workshop/parity.mjs"), f"--size={size}",
+        command = ["node", str(PARITY), f"--size={size}",
                    f"--out={scratch / 'out'}", f"--cases={scratch / 'cases.json'}", "--mode=linear"]
         volumes = _volumes_dir(graph, pack, scratch)
         if volumes:

@@ -14,3 +14,5 @@ __pycache__/
 release/
 .claude/worktrees/
 core_daemon/data/cloud_public_key.json
+# The closed cloud server, checked out here by maintainers (its own repository).
+/private/

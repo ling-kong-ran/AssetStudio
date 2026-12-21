@@ -25,7 +25,7 @@ from ..i18n import tr
 from ..store import Problem
 from . import applied_edits
 from . import policy as policy_rules
-from . import registry
+from . import packs, registry
 from .channels import settings as channel_settings
 from .channels.base import ChannelError, HITLChannelBus, check_token
 from .channels.desktop_os import DesktopOSChannel
@@ -351,6 +351,10 @@ def create_router(store) -> APIRouter:
         from .vfx_steps.library import baked_library
 
         return {"items": baked_library(store, records, projects.resolve_read_project(store))}
+
+    @router.get("/packs")
+    def list_packs(refresh: bool = False):
+        return {"packs": packs.catalog(refresh=refresh)}
 
     @router.get("/runs")
     def list_runs(domain: str | None = None, limit: int = 50):

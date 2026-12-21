@@ -1108,6 +1108,7 @@
   "展 UV": "Abrir UV",
   "峰值可见面积 {area}%": "Área visível máxima {area}%",
   "峰值绘制 {n} 次 · 三角面 {m}": "Pico de {n} chamadas de desenho · {m} triângulos",
+  "工作流包无效：{message}": "Pacote de fluxo de trabalho inválido: {message}",
   "工作流已取消，任务不再执行": "Fluxo de trabalho cancelado; a tarefa não será executada",
   "工作流执行出错": "Erro na execução do fluxo de trabalho",
   "工作流输入必须是对象": "A entrada do fluxo de trabalho deve ser um objeto",

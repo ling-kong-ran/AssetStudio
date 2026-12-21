@@ -1473,11 +1473,11 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                     for backend in ("OPTIX", "CUDA", "HIP", "METAL"):
                         try:
                             cprefs.compute_device_type = backend
-                            cprefs.get_devices()
-                            gpu_devs = [d for d in cprefs.devices if d.type != "CPU"]
-                            if gpu_devs:
-                                for d in cprefs.devices:
-                                    d.use = (d.type != "CPU")
+                            # get_devices() probes every backend on each call; one backend at a time stays quick.
+                            devices = cprefs.get_devices_for_type(backend)
+                            if any(d.type == backend for d in devices):
+                                for d in devices:
+                                    d.use = (d.type == backend)
                                 scene.cycles.device = "GPU"
                                 _gpu_ok = True
                                 break

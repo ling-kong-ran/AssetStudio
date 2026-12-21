@@ -12,7 +12,7 @@ import pytest
 
 from core_daemon import vfx_design, vfx_native
 
-DATA = Path(__file__).parents[2] / "docs/vfx-evidence/advection-replay.json"
+DATA = Path(__file__).parent / "data" / "advection-replay.json"
 CASES = json.loads(DATA.read_text(encoding="utf8"))["cases"]
 
 
