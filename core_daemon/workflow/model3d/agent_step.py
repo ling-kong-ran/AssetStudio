@@ -6,6 +6,7 @@ a model and its script. Both go through `run_cli`, which tests replace.
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import logging
@@ -298,11 +299,16 @@ def _stage_files(work_dir: Path, files: Mapping[str, Path]) -> None:
         shutil.copyfile(source, target)
 
 
-def _read_answer(work_dir: Path, reply: str) -> dict[str, Any]:
+def _answer_text(work_dir: Path, reply: str) -> str:
+    """The answer as the CLI delivered it: result.json when written, else the final message."""
     result = work_dir / "result.json"
     if result.is_file() and not result.is_symlink() and result.stat().st_size > 0:
-        return _unwrap(result.read_text(encoding="utf-8-sig", errors="replace"))
-    return _unwrap(reply)
+        return result.read_text(encoding="utf-8-sig", errors="replace")
+    return reply
+
+
+def _read_answer(work_dir: Path, reply: str) -> dict[str, Any]:
+    return _unwrap(_answer_text(work_dir, reply))
 
 
 def _accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
@@ -331,12 +337,32 @@ def ask_json(
     cli: str | None = None,
     fresh_reviewer: bool = False,
     output_schema: dict[str, Any] | None = None,
+    reuse: str | None = None,
 ) -> dict:
     """One short CLI session that may read `files` (copied under the given names) and must write result.json.
 
     `check` validates and normalises, raising ValueError(text); the text goes back to the model, at most twice.
+    With `reuse` (the caller's scope, such as a plan round), an answer that passed `check` is kept for this run
+    and returned again, checked anew, when the same request with the same files and schema is asked after a
+    later step of the node failed. A different request, scope, file or run asks the model.
     """
     ctx: Any = gates.context()
+    records = getattr(ctx, "records", None)
+    kept = None
+    if reuse is not None and records is not None:
+        digest = hashlib.sha256(json.dumps([instruction, output_schema], sort_keys=True, default=str).encode())
+        for label, source in sorted(files.items()):
+            digest.update(label.encode() + b"\0" + hashlib.sha256(Path(source).read_bytes()).digest())
+        kept = f"answer:{name}:{reuse}:{digest.hexdigest()}"
+        stored = records.once_get(ctx.run_id, kept)
+        if stored and stored["state"] == "done":
+            try:
+                result = check(stored["value"])
+            except ValueError as exc:
+                ctx.log(f"{name}: kept answer no longer passes ({str(exc)[:200]}), asking again")
+            else:
+                ctx.log(f"{name}: reusing the answer already accepted for this request")
+                return result
     chosen = pick_reviewer_cli(ctx.store, cli) if fresh_reviewer else cli
     work_dir = ctx.new_dir() / name
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -350,6 +376,7 @@ def ask_json(
     problem = ""
     correction = None
     active_schema = output_schema
+    original_check = check
     for attempt in range(MAX_REPEATS + 1):
         target = work_dir
         turn_schema = None if correction else active_schema
@@ -378,6 +405,8 @@ def ask_json(
             on_event=_event_sink(ctx),
             **cli_kwargs,
         )
+        # A refusal quotes the answer that was refused, also when it only went to result.json.
+        reply = _answer_text(target, reply)
         try:
             try:
                 data = _read_answer(target, reply)
@@ -395,7 +424,11 @@ def ask_json(
                 data = correction.apply(data, _unique_fields, _reject_constant)
                 correction = None
                 reply = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-            return check(data)
+            answer = json.loads(json.dumps(data)) if kept is not None else None  # check may edit data in place
+            result = check(data)
+            if kept is not None and check is original_check:
+                records.once_done(ctx.run_id, kept, answer)
+            return result
         except ValueError as exc:
             if correction:
                 # The patch was invalid. Preserve the original task and
@@ -403,7 +436,7 @@ def ask_json(
                 reply, correction = correction.document, None
                 ctx.log(f"{name}: separator correction rejected")
                 continue
-            problem = str(exc)[:600]
+            problem = str(exc)[:2000]
             ctx.log(f"{name}: answer refused ({attempt + 1}/{MAX_REPEATS + 1}): {problem}")
             if isinstance(exc, RepairAnswer):
                 prompt=exc.task+suffix

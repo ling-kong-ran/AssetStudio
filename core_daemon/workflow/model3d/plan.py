@@ -529,9 +529,16 @@ Return one JSON object with visibleKinds, targetLength, notes and a parts array.
 SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part types somebody planned for it:
 {listing}
 Look again for visible geometry absent from this inventory, including smaller structures.
-Do not repeat listed parts. Use the same part fields as the list: id, label, assembly, description, details, material, embedIn, thin, inferred, joint, cropBox, placements \
-(centerYUp, sizeYUp in metres, Y up, +Z front, ground y=0, centred on x=0 and z=0, rotationYDeg, mirrorX, \
-imageBox [left, top, right, bottom] in 0..1 for each clearly visible instance). \
+Do not repeat listed parts. Each missing part has these fields: id (letters, digits and underscores), label, \
+assembly, description and material as text; details as a list of 1 to 12 texts; embedIn and mountOn as lists of \
+part ids, listed or new ([] when none); inferred as a list of texts naming features the image does not show \
+([] when none); thin as true or false; cropBox as [left, top, right, bottom] in 0..1 or null; joint as null for a \
+part that does not move. A moving part's joint is {{"parent": part id, "type": "hinge", "slide" or "spin", \
+"axis": "X", "Y" or "Z", "range": [low, high] with low <= 0 <= high in degrees for hinge or metres for slide \
+(no range for spin), "origin": [x, y, z] on the axis (none for slide)}}. No other joint types exist; describe any \
+other motion in the description. placements is a list of {{"id", "centerYUp": [x, y, z], "sizeYUp": [x, y, z] \
+in metres, "rotationYDeg", "mirrorX", "imageBox": [left, top, right, bottom] in 0..1 for each clearly visible \
+instance}}, Y up, +Z front, ground y=0, centred on x=0 and z=0. \
 The model's longest side is {length} m. Remaining capacity: new part types <= {kinds}, new placements <= {copies} \
 in total. Prioritise the most important missing parts within both limits.
 Answer with ONE JSON object, no other text. Return a "missing" array, empty when complete."""
@@ -546,7 +553,7 @@ def _numbers(raw: Any, count: int, what: str) -> list[float]:
 
 
 def _text_list(raw: Any, what: str) -> list[str]:
-    if raw is None:
+    if raw is None or raw is False:  # "none" written as false
         return []
     if not isinstance(raw, list) or not all(isinstance(v, str) and v.strip() for v in raw):
         raise ValueError(f"{what} must be a list of non-empty strings")
@@ -633,6 +640,19 @@ def normalise_part(raw: Any) -> dict[str, Any]:
     return part
 
 
+def normalise_parts(rows: list[Any]) -> list[dict[str, Any]]:
+    """All parts checked; every refused part is reported together so one answer can fix them all."""
+    parts, problems = [], []
+    for row in rows:
+        try:
+            parts.append(normalise_part(row))
+        except ValueError as exc:
+            problems.append(str(exc))
+    if problems:
+        raise ValueError("; ".join(problems))
+    return parts
+
+
 def _check_bounds(parts: list[dict[str, Any]], length: float) -> None:
     limit = BOUNDS_FACTOR * length / 2
     for part in parts:
@@ -684,7 +704,7 @@ def check_split(raw: dict[str, Any]) -> dict[str, Any]:
     length = raw.get("targetLength")
     if not isinstance(length, (int, float)) or isinstance(length, bool) or not 0.001 <= length <= 10000:
         raise ValueError('"targetLength" must be the longest side of the model in metres')
-    parts = [normalise_part(p) for p in parts_raw]
+    parts = normalise_parts(parts_raw)
     counted = raw.get("visibleKinds")
     if not isinstance(counted, int) or isinstance(counted, bool) or counted < 1:
         raise ValueError('"visibleKinds" must be the number of different visible kinds you counted')
@@ -704,7 +724,7 @@ def _check_missing(length: float, existing: list[dict[str, Any]]):
         missing = raw.get("missing")
         if not isinstance(missing, list):
             raise ValueError('"missing" must be a list')
-        found = [normalise_part(p) for p in missing]
+        found = normalise_parts(missing)
         check_parts([*existing, *found], length)
         return {"missing": found}
 
@@ -785,6 +805,60 @@ MODULE_SPLIT_SCHEMA: dict[str, Any] = {
     },
 }
 
+_TEXTS: dict[str, Any] = {"type": "array", "items": {"type": "string", "minLength": 1}}
+_BOX: dict[str, Any] = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 4, "maxItems": 4}
+_XYZ: dict[str, Any] = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+
+# One part type as normalise_part and the joint declaration accept it.
+PART_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["id", "label", "description", "details", "placements"],
+    "properties": {
+        "id": {"type": "string", "pattern": _ID.pattern},
+        "label": {"type": "string"},
+        "assembly": {"type": "string"},
+        "description": {"type": "string", "minLength": 1},
+        "details": {**_TEXTS, "minItems": 1, "maxItems": 24},
+        "material": {"type": "string"},
+        "embedIn": {**_TEXTS, "description": "ids of other listed parts this part may intersect"},
+        "mountOn": {**_TEXTS, "description": "ids of other listed parts this part rests on"},
+        "thin": {"type": "boolean"},
+        "inferred": {**_TEXTS, "description": "features not visible in the image; [] when none"},
+        "primitive": {"anyOf": [{"type": "string", "enum": list(PRIMITIVES)}, {"type": "null"}]},
+        "cropSufficient": {"type": "boolean"},
+        "cropBox": {"anyOf": [_BOX, {"type": "null"}], "description": "[left, top, right, bottom] in 0..1"},
+        "joint": {
+            "description": "null for a fixed part; a moving part has one of these motions",
+            "anyOf": [
+                {"type": "null"},
+                {"type": "object", "required": ["parent", "type", "axis"], "additionalProperties": False, "properties": {
+                    "parent": {"type": "string", "description": "id of the part it moves on"},
+                    "type": {"type": "string", "enum": ["hinge", "slide", "spin"]},
+                    "axis": {"type": "string", "enum": ["X", "Y", "Z"]},
+                    "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2,
+                              "description": "[low, high] with low <= 0 <= high: degrees for hinge, metres for slide; "
+                                             "omitted for spin"},
+                    "origin": {**_XYZ, "description": "point on the axis in metres; omitted for slide"},
+                    "parents": {**_TEXTS, "description": "optional host part id per placement"},
+                }},
+            ],
+        },
+        "placements": {"type": "array", "minItems": 1, "items": {
+            "type": "object", "required": ["centerYUp", "sizeYUp"], "additionalProperties": False, "properties": {
+                "id": {"type": "string", "pattern": _ID.pattern},
+                "centerYUp": _XYZ,
+                "sizeYUp": {**_XYZ, "items": {"type": "number", "exclusiveMinimum": 0}},
+                "rotationYDeg": {"type": "number"},
+                "rotationXDeg": {"type": "number"},
+                "rotationZDeg": {"type": "number"},
+                "mirrorX": {"type": "boolean"},
+                "jointParent": {"type": "string"},
+                "imageBox": _BOX,
+            },
+        }},
+    },
+}
+
 SPLIT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["visibleKinds", "targetLength", "notes", "parts"],
@@ -793,7 +867,7 @@ SPLIT_SCHEMA: dict[str, Any] = {
         "visibleKinds": {"type": "integer", "minimum": 1},
         "targetLength": {"type": "number", "exclusiveMinimum": 0},
         "notes": {"type": "string"},
-        "parts": {"type": "array", "items": {"type": "object"}},
+        "parts": {"type": "array", "items": PART_SCHEMA},
     },
 }
 
@@ -811,7 +885,7 @@ SECOND_LOOK_SCHEMA: dict[str, Any] = {
     "type": "object",
     "required": ["missing"],
     "properties": {
-        "missing": {"type": "array", "items": {"type": "object"}},
+        "missing": {"type": "array", "items": PART_SCHEMA},
     },
     "additionalProperties": False,
 }
@@ -881,6 +955,11 @@ def _correct_placements(state: State, files: dict[str, Path]) -> dict:
     )
 
 
+def _plan_scope(state):
+    """The main inventory is kept per plan round: a retry after a failed second look reuses it, a new round asks."""
+    return f"round{int(state.get('planRound') or 0)}"
+
+
 def _module_split(state, files, limits):
     from .camera_lines import camera_prior
 
@@ -924,14 +1003,14 @@ def _module_split(state, files, limits):
         "split",
         module_plan.lead_request(capacity, prior, outline) + extra_note + "\nLimits: " + limits + "\n" + _feedback(state),
         files=files, check=check, cli=state.get("cli"),
-        output_schema=MODULE_SPLIT_SCHEMA,
+        output_schema=MODULE_SPLIT_SCHEMA, reuse=_plan_scope(state),
     )
 
 
 def _second_look_modules(state, files, parts, length, design):
     def check(raw):
         additions, details = module_plan.detail_additions(raw, parts, design)
-        extra = [normalise_part(row) for row in additions]
+        extra = normalise_parts(additions)
         check_parts([*parts, *extra], length)
         return {"extra": extra, "details": details}
 
@@ -987,7 +1066,7 @@ def split(state: State) -> dict[str, Any]:
             "split",
             SPLIT_PROMPT.format(limits=limits, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
             files=files, check=check_split, cli=state.get("cli"),
-            output_schema=SPLIT_SCHEMA,
+            output_schema=SPLIT_SCHEMA, reuse=_plan_scope(state),
         )
         if plan_asset_type and "assetType" not in plan:
             plan["assetType"] = plan_asset_type

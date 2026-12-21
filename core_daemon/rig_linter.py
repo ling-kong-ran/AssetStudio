@@ -166,6 +166,7 @@ if bleed_verts > 0:
 max_foot_drift = 0.0
 foot_drift_frames = []
 weapon_clip_frames = []
+sample_frames = []
 if armatures and end_f > start_f:
     arm = armatures[0]
     foot_bones = [
@@ -173,10 +174,8 @@ if armatures and end_f > start_f:
         if any(tok in pb.name.lower() for tok in ("foot", "toebase", "ankle"))
         and "end" not in pb.name.lower()
     ]
-    sample_step = max(1, (end_f - start_f) // 24)
-    sample_frames = list(range(start_f, end_f + 1, sample_step))
-    if end_f not in sample_frames:
-        sample_frames.append(end_f)
+    # Every integer frame: a contact that lasts one frame lies between any coarser samples.
+    sample_frames = list(range(start_f, end_f + 1))
     base_min_foot_z = None
     spine_bones = [pb for pb in arm.pose.bones if any(tok in pb.name.lower() for tok in ("spine", "chest"))]
     for f in sample_frames:
@@ -218,7 +217,7 @@ if foot_drift_frames:
     issues.append({
         "severity": "warning",
         "code": "FOOT_FLOAT_OR_SINK",
-        "message": f"检测到 {len(foot_drift_frames)} 个采样帧脚底浮空或穿地（最大偏移 {max_foot_drift / char_h * 100:.1f}% 身高，如 F{foot_drift_frames[0]}）",
+        "message": f"检测到 {len(foot_drift_frames)} 帧脚底浮空或穿地（最大偏移 {max_foot_drift / char_h * 100:.1f}% 身高，如 F{foot_drift_frames[0]}）",
         "autoFixable": True,
     })
 
@@ -259,6 +258,7 @@ report = {
     "charHeight": round(char_h, 3),
     "groundOffset": round(min_z, 4),
     "frameRange": [start_f, end_f],
+    "checkedFrames": len(sample_frames),
     "bleedVertexCount": bleed_verts,
     "bleedBones": sorted(bleed_bones),
     "strayHelperMeshes": helper_meshes,

@@ -793,3 +793,89 @@ def test_split_card_carries_size_qty_warnings_and_the_concept(store, tmp_path):
     assert request["items"][1]["meta"]["qty"] == 4
     assert request["data"]["referenceUrl"] == "concept.png"
     assert outside["data"]["referenceUrl"] == str((tmp_path / "other.png").resolve())
+
+
+class _Kept:
+    """The run's once records, in memory."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def once_get(self, run_id, key):
+        return self.rows.get((run_id, key))
+
+    def once_done(self, run_id, key, value):
+        self.rows[(run_id, key)] = {"state": "done", "value": json.loads(json.dumps(value))}
+
+
+def _bad_extra(pid):
+    return {"id": pid, "label": pid, "description": "a small fin", "details": ["fin"], "inferred": "back",
+            "placements": [{"centerYUp": [0, 1, 0], "sizeYUp": [0.2, 0.2, 0.2]}]}
+
+
+def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store, concept, monkeypatch, tmp_path):
+    first = fortress_parts()
+    first["parts"].pop(5)
+    first["visibleKinds"] = 13
+    kept = _Kept()
+    bad = answer({"missing": [_bad_extra("fin")]})
+    cli = install_cli(monkeypatch, [answer(first), bad, bad, bad])
+    with run_context(store) as ctx:
+        ctx.records = kept
+        with pytest.raises(Problem):
+            plan.split({"conceptPath": concept})
+    assert len(cli.calls) == 4
+    # The recovered node asks only the second look again.
+    cli = install_cli(monkeypatch, [answer({"missing": []})])
+    with run_context(store) as ctx:
+        ctx.records = kept
+        update = plan.split({"conceptPath": concept})
+    assert len(update["order"]) == 13 and len(cli.calls) == 1
+    assert "Look again" in cli.calls[0]["instruction"]
+    assert any("reusing" in line for line in ctx.logs)
+    # Another plan round or another concept image is a new request.
+    other = tmp_path / "other.png"
+    Image.new("RGB", (300, 200), (90, 60, 30)).save(other)
+    for state in ({"conceptPath": concept, "planRound": 1}, {"conceptPath": str(other)}):
+        cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
+        with run_context(store) as ctx:
+            ctx.records = kept
+            plan.split(state)
+        assert len(cli.calls) == 2 and "Look again" not in cli.calls[0]["instruction"]
+
+
+def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(store, concept, monkeypatch):
+    first = fortress_parts()
+    first["parts"].pop(5)
+    first["visibleKinds"] = 13
+    rejected = {"missing": [_bad_extra("fin"), {**_bad_extra("vane"), "inferred": [],
+                                                  "joint": {"parent": "wall", "type": "ball", "axis": "Y"}}]}
+
+    def to_file(instruction, work_dir):
+        (work_dir / "result.json").write_text(json.dumps(rejected), encoding="utf-8")
+        return "Done, the answer is in result.json."
+
+    cli = install_cli(monkeypatch, [answer(first), to_file, answer({"missing": []})])
+    with run_context(store):
+        plan.split({"conceptPath": concept})
+    retry = cli.calls[2]["instruction"]
+    assert "inferred of 'fin'" in retry and "joint of 'vane'" in retry
+    assert '"type": "ball"' in retry and "Done, the answer" not in retry
+
+
+def test_false_for_a_list_field_means_none():
+    part = plan.normalise_part({**_bad_extra("fin"), "inferred": False, "embedIn": False})
+    assert part["inferred"] == [] and part["embedIn"] == []
+    with pytest.raises(ValueError, match="inferred of 'fin'"):
+        plan.normalise_part({**_bad_extra("fin"), "inferred": True})
+
+
+def test_the_part_schema_names_the_motions_the_joint_check_accepts():
+    joint = plan.PART_SCHEMA["properties"]["joint"]["anyOf"][1]
+    assert joint["properties"]["type"]["enum"] == ["hinge", "slide", "spin"]
+    assert plan.SECOND_LOOK_SCHEMA["properties"]["missing"]["items"] is plan.PART_SCHEMA
+    assert plan.SPLIT_SCHEMA["properties"]["parts"]["items"] is plan.PART_SCHEMA
+    for motion in joint["properties"]["type"]["enum"]:
+        plan.normalise_part({**_bad_extra("fin"), "inferred": [], "joint": {"parent": "wall", "type": motion}})
+    with pytest.raises(ValueError):
+        plan.normalise_part({**_bad_extra("fin"), "inferred": [], "joint": {"parent": "wall", "type": "fixed"}})
