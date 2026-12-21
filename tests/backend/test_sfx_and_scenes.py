@@ -1,7 +1,7 @@
 import asyncio
 from fastapi.testclient import TestClient
 
-from core_daemon import sfx_master
+from core_daemon import planner, sfx_master
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
@@ -22,31 +22,46 @@ def _tool_actions(mcp) -> dict[str, set]:
     return {t.name: literals(t.inputSchema["properties"]["action"]) for t in asyncio.run(mcp.list_tools())}
 
 
-def test_audio_generate_maps_descriptions_to_sound_classes(tmp_path, monkeypatch):
+def test_audio_generate_explicit_and_planner_backed(tmp_path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
     store = Store(tmp_path)
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
-        for prompt, cat, expected in [
-            ("暗黑深渊召唤法阵咏唱", "sfx", "cast"),
-            ("窗户玻璃碎裂", "sfx", "shatter"),
-            ("骑士沉重的脚步", "sfx", "footstep"),
-            ("暗黑地牢低沉风声", "ambient", "ambience"),
+        for spec, cat in [
+            ({"soundClass": "cast", "material": "arcane", "weight": "medium", "prompt": "spell"}, "sfx"),
+            ({"soundClass": "shatter", "material": "glass", "weight": "medium", "prompt": "glass"}, "sfx"),
+            ({"soundClass": "footstep", "material": "stone", "weight": "heavy", "prompt": "step"}, "sfx"),
+            ({"soundClass": "ambience", "material": "wind", "weight": "medium", "prompt": "wind"}, "ambient"),
         ]:
-            res = client.post("/audio/generate", json={"prompt": prompt, "category": cat, "durationSec": 3.0})
+            res = client.post("/audio/generate", json={**spec, "category": cat, "durationSec": 3.0})
             assert res.status_code == 200, res.text
             clip = res.json()["audio"]
-            assert clip["soundClass"] == expected and clip["archetype"] == expected
+            assert clip["soundClass"] == spec["soundClass"] and clip["archetype"] == spec["soundClass"]
             assert len(clip["waveform"]) == 96 and clip["sampleRate"] == 48000
             wav_res = client.get(f"/audio/{clip['id']}/file")
             assert wav_res.status_code == 200 and wav_res.headers["content-type"] == "audio/wav"
             x, sr = sfx_master.read_wav(wav_res.content)
             assert sr == 48000 and len(x) > 1000
-            if expected == "ambience":
+            if spec["soundClass"] == "ambience":
                 assert clip["loop"] and abs(clip["durationSec"] - 3.0) < 0.01
 
-        unknown = client.post("/audio/generate", json={"prompt": "宇宙遐思", "category": "sfx"})
-        assert unknown.status_code == 422 and unknown.json()["code"] == "SFX_UNKNOWN_TEXT"
-        assert len(client.get("/audio").json()["audio"]) == 4
+        # Missing material or weight with explicit soundClass fails 422.
+        missing_mat = client.post("/audio/generate", json={"soundClass": "footstep", "weight": "heavy"})
+        assert missing_mat.status_code == 422 and missing_mat.json()["code"] == "SFX_UNKNOWN_MATERIAL"
+
+        # Free-text without soundClass calls planner.plan_sound; unavailable planner returns 503.
+        monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+        unavail = client.post("/audio/generate", json={"prompt": "some sound", "category": "sfx"})
+        assert unavail.status_code == 503
+
+        # With planner mocked, free-text produces the planner's structured sound spec regardless of prompt wording.
+        monkeypatch.setattr(
+            planner,
+            "plan_sound",
+            lambda prompt, **kw: {"soundClass": "pickup", "material": "coin", "weight": "light"},
+        )
+        planned = client.post("/audio/generate", json={"prompt": "anything at all", "category": "sfx"})
+        assert planned.status_code == 200 and planned.json()["audio"]["soundClass"] == "pickup"
+        assert len(client.get("/audio").json()["audio"]) == 5
 
 
 def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
@@ -100,7 +115,7 @@ def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
                     "material": "stone",
                     "weight": "heavy",
                     "name": "暗黑召唤师·落地",
-                    "reason": "匹配动作发力时刻",
+                    "reason": "显式声音配置",
                     "unfilledReason": "no_source",
                 }
             ],
@@ -127,11 +142,11 @@ def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
         assert loaded_scene["audioCues"][0]["startFrame"] == 36
         assert loaded_scene["audioCues"][0]["soundClass"] == "land"
 
-        # The compact MCP surface offers the unified-scene and SFX operations as domain-tool actions.
+        # The compact MCP surface offers the unified-scene (including direct apply_patches) and SFX actions.
         actions = _tool_actions(create_compact_mcp(store))
         for tool, expected in (
             ("sfx", {"synthesize", "list_library"}),
-            ("scene", {"add_actor", "add_audio", "bind_vfx_socket", "save", "list_saved", "load"}),
+            ("scene", {"add_actor", "add_audio", "bind_vfx_socket", "save", "list_saved", "load", "apply_patches"}),
             ("motion", {"retarget"}),
         ):
             assert expected.issubset(actions.get(tool, set())), f"{tool} is missing {expected - actions.get(tool, set())}"

@@ -84,33 +84,86 @@ def test_explicit_preset_and_sequence_tracks_without_keyword_splicing(tmp_path, 
         assert len([j for j in seq_analysis["joints"] if j["canonical"]]) >= 52
 
 
-def test_director_changes_only_identified_objects(tmp_path):
+def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
+    from core_daemon import planner
+
     store = Store(tmp_path)
-    payload = {
-        "frame": 36, "selectedItemId": "glow2", "selectedActorId": "B", "selectedAudioId": "bell",
+    scene = {
+        "durationFrames": 180,
         "actors": [{"id": "A", "name": "小林", "speed": 1.6}, {"id": "B", "name": "小明", "speed": 1}],
         "items": [{"id": "glow1", "name": "蓝光", "startFrame": 10},
                   {"id": "glow2", "name": "星环", "startFrame": 24, "scale": 2.5, "intensity": 0.8}],
         "audioClips": [{"id": "bell", "startFrame": 30, "volume": 1.1}],
     }
 
-    def edit(instruction, **overrides):
-        return scene_director.ai_edit_scene_frame(store, {**payload, "instruction": instruction, **overrides})
+    # Direct structured patch application (set, scale, shift)
+    res = scene_director.apply_scene_frame_patches(scene, 36, [
+        {"targetId": "glow2", "field": "intensity", "op": "scale", "value": 2.0},
+        {"targetId": "glow2", "field": "startFrame", "op": "shift", "value": -4},
+    ], store=store)
+    assert res["vfxPatches"] == [{"id": "glow2", "intensity": 1.6, "startFrame": 20}]
+    assert not res["actorPatches"] and not res["audioPatches"]
 
-    result = edit("把当前选中特效调亮一倍并提前 4 帧触发")
-    assert result["vfxPatches"] == [{"id": "glow2", "intensity": 1.6, "startFrame": 20}]
-    assert not result["actorPatches"] and not result["audioPatches"]
-    assert edit("将特效放大到 1.4 倍并微调至金橙色")["vfxPatches"] == [
-        {"id": "glow2", "scale": 1.4, "color": "#ffab31"},
-    ]
-    assert edit("只把小林的动作加速")["actorPatches"] == [{"id": "A", "playbackSpeed": 2.0}]
-    assert edit("将选中角色的播放速度设为 1.2 倍")["actorPatches"] == [{"id": "B", "playbackSpeed": 1.2}]
-    assert edit("音量降低 20%")["audioPatches"] == [{"id": "bell", "volume": 0.88}]
-    for text in ("请让画面更好看", "将镜头向左平移两米", "只把小红的动作加速", "特效提前50帧"):
+    res2 = scene_director.apply_scene_frame_patches(scene, 36, [
+        {"targetId": "glow2", "field": "scale", "op": "set", "value": 1.4},
+        {"targetId": "glow2", "field": "color", "op": "set", "value": "#ffab31"},
+        {"targetId": "A", "field": "playbackSpeed", "op": "scale", "value": 1.25},
+        {"targetId": "B", "field": "playbackSpeed", "op": "set", "value": 1.2},
+        {"targetId": "bell", "field": "volume", "op": "scale", "value": 0.8},
+    ], store=store)
+    assert res2["vfxPatches"] == [{"id": "glow2", "scale": 1.4, "color": "#ffab31"}]
+    assert res2["actorPatches"] == [{"id": "A", "playbackSpeed": 2.0}, {"id": "B", "playbackSpeed": 1.2}]
+    assert res2["audioPatches"] == [{"id": "bell", "volume": 0.88}]
+
+    # Unknown target id, field, op, out-of-range values, bad color, or missing durationFrames -> error.
+    for bad_patches in (
+        [{"targetId": "missing", "field": "scale", "op": "set", "value": 1.2}],
+        [{"targetId": "glow2", "field": "playbackSpeed", "op": "set", "value": 1.2}],
+        [{"targetId": "glow2", "field": "color", "op": "scale", "value": 2.0}],
+        [{"targetId": "glow2", "field": "color", "op": "set", "value": "红"}],
+        [{"targetId": "glow2", "field": "startFrame", "op": "shift", "value": -50}],
+        [{"targetId": "A", "field": "playbackSpeed", "op": "explode", "value": 2.0}],
+        [],
+    ):
         with pytest.raises(Problem):
-            edit(text)
-    with pytest.raises(Problem):
-        edit("把特效调亮", selectedItemId=None)
+            scene_director.apply_scene_frame_patches(scene, 36, bad_patches, store=store)
+
+    # Missing durationFrames is an error (no 180-frame default).
+    with pytest.raises(Problem) as bad_dur:
+        scene_director.apply_scene_frame_patches({**scene, "durationFrames": None}, 36, [
+            {"targetId": "glow2", "field": "scale", "op": "set", "value": 1.2},
+        ], store=store)
+    assert bad_dur.value.code == "SCENE_BAD_DURATION"
+
+    # Natural-language entry calls planner.plan_scene_edit; planner unavailable raises without fallback.
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    with pytest.raises(planner.PlannerUnavailableError):
+        scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make glow2 brighter"})
+
+    # Counterexample: with a fixed planner return, renaming a row or rewording the instruction gives the exact same patch result.
+    fixed_patches = [{"targetId": "glow2", "field": "scale", "op": "set", "value": 1.5}]
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **kw: list(fixed_patches))
+    out_a = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
+    renamed_scene = {**scene, "items": [scene["items"][0], {**scene["items"][1], "name": "UnrelatedLabel"}]}
+    out_b = scene_director.ai_edit_scene_frame(store, {**renamed_scene, "frame": 36, "instruction": "do not touch anything"})
+    assert out_a["vfxPatches"] == out_b["vfxPatches"] == [{"id": "glow2", "scale": 1.5}]
+
+    # A different planner return changes the patch result.
+    monkeypatch.setattr(
+        planner,
+        "plan_scene_edit",
+        lambda *a, **kw: [{"targetId": "glow1", "field": "intensity", "op": "set", "value": 0.4}],
+    )
+    out_c = scene_director.ai_edit_scene_frame(store, {**scene, "frame": 36, "instruction": "make it bigger"})
+    assert out_c["vfxPatches"] == [{"id": "glow1", "intensity": 0.4}]
+
+    # MCP direct structured apply_patches action works without invoking the planner.
+    server = create_compact_mcp(store)
+    mcp_res = mcp(server, "scene", "apply_patches", frame=36, params={
+        **scene,
+        "patches": [{"targetId": "bell", "field": "muted", "op": "set", "value": True}],
+    })
+    assert mcp_res["ok"] and mcp_res["data"]["audioPatches"] == [{"id": "bell", "muted": True}]
     assert not sfx_engine.list_audio(store)
 
 

@@ -1,10 +1,11 @@
-"""Sound classes, candidate sources and their choice, and auto-foley with and without sound sources."""
+"""Sound classes, explicit procedural/layering sources, selection, judge errors, and explicit auto-foley."""
 from __future__ import annotations
 
+import json
 import numpy as np
 import pytest
 
-from core_daemon import sfx_classes, sfx_engine as sfx, sfx_layering, sfx_master, sfx_sources
+from core_daemon import planner, sfx_classes, sfx_engine as sfx, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_sources
 from core_daemon.store import Problem, Store
 
 SR = 48000
@@ -23,39 +24,81 @@ def _tone_hit(f, decay, noise=0.0, length=0.5, seed=0):
 
 @pytest.fixture
 def dev_library(tmp_path, monkeypatch):
-    """A small source library of generated files named like the CC0 packs, indexed by the product indexer."""
+    """A small source library with an explicit tags.json sidecar manifest (never guessed from filenames)."""
     root = tmp_path / "devlib"
+    tags: dict[str, list[str]] = {}
     for i in range(3):
-        _write(root / "steps" / f"footstep_concrete_00{i}.wav", _tone_hit(160 + 20 * i, 0.02, 0.3, 0.15, i))
-        _write(root / "steps" / f"footstep_grass_00{i}.wav", _tone_hit(400, 0.03, 0.5, 0.2, i + 5))
-        _write(root / "impacts" / f"impactPunch_heavy_00{i}.wav", _tone_hit(90, 0.05, 0.4, 0.4, i + 9))
-        _write(root / "impacts" / f"impactSoft_heavy_00{i}.wav", _tone_hit(60, 0.06, 0.1, 0.4, i + 13))
-    _write(root / "misc" / "metalLatch.wav", _tone_hit(2400, 0.02, 0.6, 0.25, 21))
+        rel_stone = f"steps/clip_a_{i}.wav"
+        _write(root / rel_stone, _tone_hit(160 + 20 * i, 0.02, 0.3, 0.15, i))
+        tags[rel_stone] = ["footstep", "stone"]
+
+        rel_grass = f"steps/clip_b_{i}.wav"
+        _write(root / rel_grass, _tone_hit(400, 0.03, 0.5, 0.2, i + 5))
+        tags[rel_grass] = ["footstep", "grass"]
+
+        rel_punch = f"impacts/clip_c_{i}.wav"
+        _write(root / rel_punch, _tone_hit(90, 0.05, 0.4, 0.4, i + 9))
+        tags[rel_punch] = ["punch", "flesh", "heavy"]
+
+        rel_soft = f"impacts/clip_d_{i}.wav"
+        _write(root / rel_soft, _tone_hit(60, 0.06, 0.1, 0.4, i + 13))
+        tags[rel_soft] = ["soft", "thump", "heavy"]
+
+    rel_latch = "misc/clip_e.wav"
+    _write(root / rel_latch, _tone_hit(2400, 0.02, 0.6, 0.25, 21))
+    tags[rel_latch] = ["latch", "metal"]
+
+    (root / sfx_layering.TAGS_MANIFEST).write_text(json.dumps(tags, indent=2), encoding="utf-8")
     manifest = sfx_layering.index_directory(root)
     assert manifest["count"] == 13
-    step = next(e for e in manifest["entries"] if e["file"].endswith("footstep_concrete_000.wav"))
-    assert step["tags"] == ["footstep", "stone"] and step["class"] == "footstep" and step["lengthSec"] > 0
+    step = next(e for e in manifest["entries"] if e["file"] == "steps/clip_a_0.wav")
+    assert step["tags"] == ["footstep", "stone"] and step["lengthSec"] > 0
     monkeypatch.setenv(sfx_layering.LIBRARY_ENV, str(root))
     return root
 
 
-def test_classes_vocabulary_and_text_mapping():
+def test_classes_vocabulary_and_explicit_normalize():
     ids = [c["id"] for c in sfx_classes.list_classes()]
     assert len(ids) == len(set(ids)) == 14 and "footstep" in ids and "ambience" in ids
-    assert sfx_classes.classify("骑士在石板上沉重地走") == {"soundClass": "footstep", "material": "metal", "weight": "heavy"}
-    assert sfx_classes.classify("heavy greatsword cleave")["soundClass"] == "swing"
-    assert sfx_classes.classify("第24帧加一声烈焰爆裂") == {"soundClass": "cast", "material": "fire", "weight": "medium"}
-    assert sfx_classes.classify("one large explosion") == {"soundClass": "explosion", "material": "", "weight": "medium"}
-    assert sfx_classes.classify("火球术")["material"] == "fire"
-    assert sfx_classes.classify("宇宙遐思") is None
-    with pytest.raises(KeyError):
-        sfx_classes.normalize("preset_slash")
+    assert not hasattr(sfx_classes, "classify")
+    assert not hasattr(sfx_classes, "DEFAULT_CLASS")
+
+    assert sfx_classes.normalize("footstep", "stone", "heavy") == ("footstep", "stone", "heavy")
+    assert sfx_classes.normalize("explosion", "", "medium") == ("explosion", "", "medium")
+    assert sfx_classes.normalize("ui_click", None, "light") == ("ui_click", "", "light")
+
+    # Missing or unknown class, material, or weight raises with allowed values listed.
+    for bad_args, field in (
+        (("preset_slash", "blade", "medium"), "soundClass"),
+        (("footstep", None, "medium"), "material"),
+        (("footstep", "lava", "medium"), "material"),
+        (("explosion", "fire", "medium"), "material"),
+        (("footstep", "stone", None), "weight"),
+        (("footstep", "stone", "colossal"), "weight"),
+    ):
+        with pytest.raises(sfx_classes.InvalidSoundSpecError) as err:
+            sfx_classes.normalize(*bad_args)
+        assert err.value.field == field
 
 
-def test_recipe_source_renders_every_class_through_mastering_and_gate():
-    for cls in sfx_classes.SOUND_CLASSES:
-        cands, skipped = sfx_sources.candidates(cls, sources=("recipe",), seed=7, duration_sec=4.0)
-        assert not skipped and len(cands) == 1
+def test_index_directory_requires_explicit_tags_manifest(tmp_path):
+    root = tmp_path / "untagged"
+    _write(root / "footstep_grass_01.wav", _tone_hit(300, 0.02, 0.3, 0.15, 0))
+    with pytest.raises(ValueError, match="tags.json"):
+        sfx_layering.index_directory(root)
+
+    # Missing an entry for one WAV file also fails instead of guessing from filename.
+    (root / sfx_layering.TAGS_MANIFEST).write_text(json.dumps({}), encoding="utf-8")
+    with pytest.raises(ValueError, match="footstep_grass_01.wav"):
+        sfx_layering.index_directory(root)
+
+
+def test_recipe_source_renders_supported_combinations_and_rejects_unsupported():
+    # Every sound class has at least one supported procedural combination that passes mastering and gate.
+    for cls, spec in sfx_classes.SOUND_CLASSES.items():
+        mat = spec["materials"][0] if spec["materials"] else ""
+        cands, skipped = sfx_sources.candidates(cls, sources=("recipe",), material=mat, weight="medium", seed=7, duration_sec=4.0)
+        assert not skipped and len(cands) == 1, (cls, skipped)
         c = cands[0]
         m = c["master"]["after"]
         assert m["truePeakDb"] <= -1.0 and m["clippedSamples"] == 0, cls
@@ -64,6 +107,21 @@ def test_recipe_source_renders_every_class_through_mastering_and_gate():
         else:
             assert c["master"]["loop"]["pass"], cls
         assert c["layers"] and all(len(layer["waveform"]) == 64 for layer in c["layers"])
+
+    # Unsupported procedural combinations must fail explicitly rather than substituting another material/class.
+    for combo in (
+        ("footstep", "snow", "medium"),
+        ("footstep", "dirt", "medium"),
+        ("swing", "cloth", "medium"),
+        ("pickup", "item", "heavy"),
+        ("shot", "shotgun", "medium"),
+    ):
+        with pytest.raises(sfx_procedural.UnsupportedRecipeError) as err:
+            sfx_procedural.recipe_for(*combo)
+        assert combo[0] in str(err.value) and combo[1] in str(err.value)
+
+    # Rain ambience uses the pure "rain" recipe (not rain_thunder).
+    assert sfx_procedural.recipe_for("ambience", "rain", "medium") == "rain"
 
 
 def test_synthesize_variations_are_seeded_round_robin_takes(tmp_path, monkeypatch):
@@ -75,17 +133,31 @@ def test_synthesize_variations_are_seeded_round_robin_takes(tmp_path, monkeypatc
     assert len({sfx.get_audio_file(store, t["id"]).read_bytes() for t in takes}) == 4
     first = takes[0]
     assert first["engine"] == "recipe" and first["soundClass"] == "impact" and first["sampleRate"] == 48000
+    assert first["selection"]["selection"]["basis"] == "unjudged"
     x, sr = sfx_master.read_wav(sfx.get_audio_file(store, first["id"]))
     assert sr == 48000 and x.shape[1] == 1  # impacts are mono one-shots
     assert first["gate"]["measures"]["truePeakDb"] <= -1.0
     again = sfx.synthesize(store, sound_class="impact", material="flesh", weight="heavy", seed=11)["audio"]
     assert sfx.get_audio_file(store, again["id"]).read_bytes() == sfx.get_audio_file(store, first["id"]).read_bytes()
+
     with pytest.raises(Problem) as err:
-        sfx.synthesize(store, sound_class="weapon_light_slash")
+        sfx.synthesize(store, sound_class="weapon_light_slash", material="blade", weight="medium")
     assert err.value.status == 422 and err.value.code == "SFX_UNKNOWN_CLASS"
-    with pytest.raises(Problem) as err:
-        sfx.synthesize_from_text(store, prompt="宇宙遐思")
-    assert err.value.code == "SFX_UNKNOWN_TEXT"
+
+    with pytest.raises(Problem) as err_mat:
+        sfx.synthesize(store, sound_class="impact", material=None, weight="heavy")
+    assert err_mat.value.status == 422 and err_mat.value.code == "SFX_UNKNOWN_MATERIAL"
+
+    with pytest.raises(Problem) as err_wt:
+        sfx.synthesize(store, sound_class="impact", material="flesh", weight=None)
+    assert err_wt.value.status == 422 and err_wt.value.code == "SFX_UNKNOWN_WEIGHT"
+
+    # Counterexample: changing description/name with same structured input produces identical audio; changing structured input changes audio.
+    a1 = sfx.synthesize(store, sound_class="footstep", material="stone", weight="light", description="knight metal heavy", name="IronWalk", seed=5)["audio"]
+    a2 = sfx.synthesize(store, sound_class="footstep", material="stone", weight="light", description="soft feather whisper", name="Feather", seed=5)["audio"]
+    a3 = sfx.synthesize(store, sound_class="footstep", material="grass", weight="light", description="knight metal heavy", name="IronWalk", seed=5)["audio"]
+    assert sfx.get_audio_file(store, a1["id"]).read_bytes() == sfx.get_audio_file(store, a2["id"]).read_bytes()
+    assert sfx.get_audio_file(store, a1["id"]).read_bytes() != sfx.get_audio_file(store, a3["id"]).read_bytes()
 
 
 def test_no_source_is_an_honest_503(tmp_path, monkeypatch):
@@ -93,67 +165,137 @@ def test_no_source_is_an_honest_503(tmp_path, monkeypatch):
     store = Store(tmp_path)
     assert sfx.get_sfx_engine_status(store)["sources"] == []
     with pytest.raises(Problem) as err:
-        sfx.synthesize(store, sound_class="footstep")
+        sfx.synthesize(store, sound_class="footstep", material="stone", weight="medium")
     assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE"
     assert not sfx.list_audio(store)
 
 
-def test_layering_from_a_source_library(dev_library):
+def test_layering_from_a_source_library_without_substitution(dev_library):
     take = sfx_layering.render("impact", material="flesh", weight="heavy", seed=3)
     roles = [layer["role"] for layer in take["layers"]]
     assert roles[0] == "body" and "low" in roles
-    assert take["layers"][0]["source"].startswith("impacts/impactPunch_heavy")
-    assert take["reverb"] == "off"  # no impulse response in the library: no reverb, nothing synthetic instead
+    assert take["layers"][0]["source"].startswith("impacts/clip_c_")
+    assert take["reverb"] == "off"
     assert take["master"]["after"]["truePeakDb"] <= -1.0
     other = sfx_layering.render("impact", material="flesh", weight="heavy", seed=3, variation=1)
     assert other["layers"][0]["source"] != take["layers"][0]["source"] or other["layers"][0]["pitchSt"] != take["layers"][0]["pitchSt"]
     muted = sfx_layering.render("impact", material="flesh", weight="heavy", seed=3, layers={"low": {"enabled": False}})
     assert "low" not in [layer["role"] for layer in muted["layers"]]
-    with pytest.raises(sfx_layering.SourceUnavailable) as err:
-        sfx_layering.render("explosion", seed=1)
-    assert err.value.code == "no_sources"
+
+    # No material substitution: footstep:dirt must NOT reuse stone recordings.
+    for cls, mat in (("explosion", ""), ("footstep", "dirt"), ("footstep", "metal"), ("ambience", "rain")):
+        with pytest.raises(sfx_layering.SourceUnavailable) as err:
+            sfx_layering.render(cls, material=mat, weight="medium", seed=1)
+        assert err.value.code == "no_sources"
 
 
-def test_selection_by_preference_and_by_a_listening_judge(dev_library):
-    cands, skipped = sfx_sources.candidates("footstep", material="grass", seed=2)
+def test_selection_explicit_source_listening_judge_and_error_reporting(dev_library, monkeypatch):
+    assert not hasattr(sfx_sources, "PREFERENCE")
+    assert not hasattr(sfx_sources, "preference")
+
+    cands, skipped = sfx_sources.candidates("footstep", material="grass", weight="medium", seed=2)
     assert {c["source"] for c in cands} == {"recipe", "layered"} and not skipped
-    for c in cands:  # both pass the gate here, so only the preference decides
+    for c in cands:
         c["gate"] = {"pass": True, "failures": []}
-    best, how = sfx_sources.select(cands, "footstep", material="grass")
-    assert how["method"] == "preference" and best["source"] == sfx_sources.preference("footstep", "grass")[0] == "layered"
-    best, _ = sfx_sources.select(cands, "footstep", material="stone")
-    assert best["source"] == "recipe"
+
+    # Without judge or explicit source: uses recipe and reports basis="unjudged".
+    best, how = sfx_sources.select(cands, "footstep")
+    assert best["source"] == "recipe" and how["basis"] == "unjudged"
+
+    # Explicit source parameter selects recipe or library.
+    best_lib, how_lib = sfx_sources.select(cands, "footstep", source="library")
+    assert best_lib["source"] == "layered" and how_lib["method"] == "explicit" and how_lib["basis"] == "explicit"
+    best_rec, how_rec = sfx_sources.select(cands, "footstep", source="recipe")
+    assert best_rec["source"] == "recipe" and how_rec["method"] == "explicit"
+    with pytest.raises(ValueError, match="allowed"):
+        sfx_sources.select(cands, "footstep", source="invalid_source")
 
     def judge(scores):
         return lambda wavs, want: [{"usable": scores[w["source"]], "fit": 5, "realism": 5, "production": 5, "defects": []} for w in wavs]
 
-    best, how = sfx_sources.select(cands, "footstep", "one step on grass", judge({"recipe": 8, "layered": 5}), material="grass")
-    assert how["method"] == "judge" and best["source"] == "recipe"
-    # A one-point preference of the judge is within its measured noise: the preference stands.
-    best, _ = sfx_sources.select(cands, "footstep", "one step on grass", judge({"recipe": 6, "layered": 5}), material="grass")
-    assert best["source"] == "layered"
-    best, how = sfx_sources.select(cands, "footstep", "x", lambda wavs, want: 1 / 0, material="grass")
-    assert how["method"] == "preference"
+    # Judge selects highest usable score directly.
+    best_j, how_j = sfx_sources.select(cands, "footstep", "one step on grass", judge({"recipe": 5, "layered": 8}))
+    assert how_j["method"] == "judge" and how_j["basis"] == "judged" and best_j["source"] == "layered"
+    best_j2, _ = sfx_sources.select(cands, "footstep", "one step on grass", judge({"recipe": 7, "layered": 6}))
+    assert best_j2["source"] == "recipe"
+
+    # Judge exception is reported in the result, never swallowed.
+    best_err, how_err = sfx_sources.select(cands, "footstep", "x", lambda wavs, want: 1 / 0)
+    assert best_err["source"] == "recipe" and how_err["basis"] == "unjudged"
+    assert "ZeroDivisionError" in how_err["judgeError"]
+
+    # sfx_judge.resolve surfaces configuration errors instead of quietly returning None.
+    monkeypatch.setenv("ASSET_STUDIO_SFX_JUDGE", "model")
+    monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: (_ for _ in ()).throw(RuntimeError("bad key")))
+    fn, err_text = sfx_judge.resolve(None)
+    assert fn is None and "bad key" in (err_text or "")
+    st = sfx_judge.status(None)
+    assert st["available"] is False and "bad key" in st["error"]
 
 
-def test_auto_foley_plans_cues_without_sources_and_never_raises(tmp_path, monkeypatch):
+def test_auto_foley_uses_only_explicit_contacts_and_sound_specs(tmp_path, monkeypatch):
     monkeypatch.setenv(sfx.SOURCES_ENV, "")
     store = Store(tmp_path)
-    actor = {"id": "walker", "name": "Knight", "clipName": "Walk", "surface": "grass", "startFrame": 10, "durationFrames": 300}
-    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor, {"id": "a2", "name": "Mage", "clipName": "cast_spell",
-                                                                          "startFrame": 0, "durationFrames": 60}]})
-    steps = [c for c in plan["cues"] if c["soundClass"] == "footstep"]
-    assert len(steps) == 19 and steps[-1]["startFrame"] >= 290 and {c["timing"] for c in steps} == {"estimated"}
-    assert {c["material"] for c in steps} == {"grass"} and all(not c["filled"] for c in plan["cues"])
-    assert {c["unfilledReason"] for c in plan["cues"]} == {"no_source"} and plan["clips"] == []
-    assert any(c["soundClass"] == "cast" and c["startFrame"] == 8 for c in plan["cues"])
-    actor.update(contactFrames=[100, 4, 20, 100, 300, 310])
-    marked = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor]})["cues"]
-    assert [c["startFrame"] for c in marked] == [20, 100, 300] and all(c["timing"] == "contact" for c in marked)
-    actor["contactFrames"] = []
-    assert sfx.plan_auto_foley(store, {"actors": [actor]})["cues"] == []
+
+    # Empty scene -> empty plan (no hard-coded dungeon ambience).
     empty = sfx.plan_auto_foley(store, {})
-    assert empty["cues"][0]["soundClass"] == "ambience" and not empty["cues"][0]["filled"]
+    assert empty["cues"] == [] and empty["clips"] == []
+
+    # Actor with Walk/Knight name but NO contactFrames -> no footsteps, listed in notes.
+    no_contacts = sfx.plan_auto_foley(store, {
+        "fps": 30,
+        "actors": [{"id": "walker", "name": "Knight", "clipName": "Walk", "startFrame": 10, "durationFrames": 300}],
+    })
+    assert no_contacts["cues"] == [] and len(no_contacts["notes"]) == 1
+
+    # Actor with contacts but missing surface / footstepWeight -> no footsteps, listed in notes.
+    missing_fields = sfx.plan_auto_foley(store, {
+        "fps": 30,
+        "actors": [{"id": "walker", "name": "Knight", "startFrame": 10, "durationFrames": 300, "contactFrames": [20, 100]}],
+    })
+    assert missing_fields["cues"] == [] and "surface" in missing_fields["notes"][0] and "footstepWeight" in missing_fields["notes"][0]
+
+    # Actor with contacts and missing durationFrames -> no footsteps (no 60-frame default), listed in notes.
+    missing_dur = sfx.plan_auto_foley(store, {
+        "fps": 30,
+        "actors": [{"id": "walker", "name": "Knight", "surface": "grass", "footstepWeight": "light", "contactFrames": [20, 100]}],
+    })
+    assert missing_dur["cues"] == [] and "durationFrames" in missing_dur["notes"][0]
+
+    # Actor with explicit contacts, surface, footstepWeight, and durationFrames -> exact contact cues.
+    actor = {
+        "id": "walker",
+        "name": "TotallyUnrelatedName",
+        "clipName": "Idle_999",
+        "surface": "grass",
+        "footstepWeight": "heavy",
+        "startFrame": 10,
+        "durationFrames": 300,
+        "contactFrames": [100, 4, 20, 100, 300, 310],
+    }
+    mage = {
+        "id": "a2",
+        "name": "ActorTwo",
+        "startFrame": 5,
+        "durationFrames": 60,
+        "sound": {"soundClass": "cast", "material": "fire", "weight": "medium", "at": 8},
+    }
+    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor, mage]})
+    steps = [c for c in plan["cues"] if c["soundClass"] == "footstep"]
+    assert [c["startFrame"] for c in steps] == [20, 100, 300]
+    assert {c["timing"] for c in steps} == {"contact"}
+    assert {c["material"] for c in steps} == {"grass"}
+    assert {c["weight"] for c in steps} == {"heavy"}
+    assert all(not c["filled"] and c["unfilledReason"] == "no_source" for c in plan["cues"])
+    cast_cues = [c for c in plan["cues"] if c["soundClass"] == "cast"]
+    assert len(cast_cues) == 1 and cast_cues[0]["startFrame"] == 13
+
+    # Counterexample: renaming actor/clip does not alter cues when structured fields are unchanged.
+    renamed = sfx.plan_auto_foley(store, {"fps": 30, "actors": [{**actor, "name": "MetalRobot", "clipName": "RunFast"}]})
+    assert [(c["soundClass"], c["material"], c["weight"], c["startFrame"]) for c in renamed["cues"]] == [
+        (c["soundClass"], c["material"], c["weight"], c["startFrame"]) for c in steps
+    ]
+
     with pytest.raises(Problem):
         sfx.plan_auto_foley(store, {"actors": [{**actor, "contactFrames": [1.5]}]})
 
@@ -161,20 +303,35 @@ def test_auto_foley_plans_cues_without_sources_and_never_raises(tmp_path, monkey
 def test_auto_foley_fills_cues_with_round_robin_takes(tmp_path, monkeypatch):
     monkeypatch.setenv(sfx.SOURCES_ENV, "recipe")
     store = Store(tmp_path)
-    actor = {"id": "walker", "clipName": "Walk", "surface": "stone", "startFrame": 0, "durationFrames": 150}
-    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor], "vfxItems": [{"id": "v1", "name": "苍青剑气纵斩", "startFrame": 18}]})
+    actor = {
+        "id": "walker",
+        "surface": "stone",
+        "footstepWeight": "medium",
+        "startFrame": 0,
+        "durationFrames": 150,
+        "contactFrames": [10, 25, 40, 55, 70],
+    }
+    vfx_with_sound = {
+        "id": "v1",
+        "name": "FX_01",
+        "startFrame": 18,
+        "sound": {"soundClass": "swing", "material": "blade", "weight": "heavy"},
+    }
+    vfx_without_sound = {"id": "v2", "name": "苍青剑气纵斩", "startFrame": 30}
+    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor], "vfxItems": [vfx_with_sound, vfx_without_sound]})
     filled = [c for c in plan["cues"] if c["filled"]]
-    unfilled = [c for c in plan["cues"] if not c["filled"]]
-    assert {c["unfilledReason"] for c in unfilled} <= {"gate_failed"}
     assert len(plan["clips"]) == len(filled) and filled
     steps = [c for c in plan["clips"] if c["soundClass"] == "footstep"]
     assert len({c["assetId"] for c in steps}) == min(4, len(steps))
     assert any(c["soundClass"] == "swing" and c["startFrame"] == 18 for c in plan["cues"])
+    # VFX without explicit sound spec is skipped with a note even if its name contains sound keywords.
+    assert not any(c["linkedTargetId"] == "v2" for c in plan["cues"])
+    assert any("苍青剑气纵斩" in n for n in plan["notes"])
 
 
 def test_ambience_loops_default_12s_pass_seam_at_4_12_30s_and_do_not_tile():
     for mat in ("dungeon", "wind", "fire", "rain"):
-        default_cand = sfx_sources.candidates("ambience", sources=("recipe",), material=mat, seed=0)[0][0]
+        default_cand = sfx_sources.candidates("ambience", sources=("recipe",), material=mat, weight="medium", seed=0)[0][0]
         assert len(default_cand["audio"]) == 12 * SR
         assert default_cand["master"]["loop"]["pass"] and default_cand["gate"]["pass"]
         mono = default_cand["audio"].mean(axis=1)
@@ -186,7 +343,7 @@ def test_ambience_loops_default_12s_pass_seam_at_4_12_30s_and_do_not_tile():
 
         for dur in (4.0, 12.0, 30.0):
             for seed in (0, 7):
-                c = sfx_sources.candidates("ambience", sources=("recipe",), material=mat, seed=seed, duration_sec=dur)[0][0]
+                c = sfx_sources.candidates("ambience", sources=("recipe",), material=mat, weight="medium", seed=seed, duration_sec=dur)[0][0]
                 assert len(c["audio"]) == int(round(dur * SR))
                 assert c["master"]["loop"]["pass"], (mat, dur, seed, c["master"]["loop"])
                 assert c["gate"]["pass"], (mat, dur, seed, c["gate"]["failures"])
@@ -196,10 +353,48 @@ def test_auto_foley_leaves_cue_unfilled_when_loop_seam_fails(tmp_path, monkeypat
     monkeypatch.setenv(sfx.SOURCES_ENV, "recipe")
     monkeypatch.setattr(sfx_master, "loop_check", lambda y, sr: {"pass": False, "seamLevelDb": 9.0, "innerLevelP95Db": 1.0})
     store = Store(tmp_path)
-    plan = sfx.plan_auto_foley(store, {})
+    plan = sfx.plan_auto_foley(store, {
+        "fps": 30,
+        "vfxItems": [{
+            "id": "amb1",
+            "name": "RoomBed",
+            "startFrame": 0,
+            "durationFrames": 120,
+            "sound": {"soundClass": "ambience", "material": "dungeon", "weight": "medium"},
+        }],
+    })
     assert len(plan["cues"]) == 1 and not plan["cues"][0]["filled"]
     assert plan["cues"][0]["unfilledReason"] == "gate_failed" and plan["clips"] == []
     # Direct synthesize still archives the take and reports the loopSeam gate failure to the user.
-    rec = sfx.synthesize(store, sound_class="ambience", material="dungeon", seed=0, duration_sec=4.0)["audio"]
+    rec = sfx.synthesize(store, sound_class="ambience", material="dungeon", weight="medium", seed=0, duration_sec=4.0)["audio"]
     assert not rec["gate"]["pass"] and "loopSeam" in {f["code"] for f in rec["gate"]["failures"]}
 
+
+def test_generate_sfx_uses_planner_for_free_text_and_errors_when_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setenv(sfx.SOURCES_ENV, "recipe")
+    store = Store(tmp_path)
+
+    # Planner unavailable raises PlannerUnavailableError (no guessing fallback).
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    with pytest.raises(planner.PlannerUnavailableError):
+        sfx.generate_sfx(store, prompt="heavy stone footstep")
+
+    # With planner returning a fixed structured spec, rewording prompt keeps the same soundClass/material/weight.
+    monkeypatch.setattr(
+        planner,
+        "plan_sound",
+        lambda prompt, **kw: {"soundClass": "cast", "material": "ice", "weight": "light"},
+    )
+    a = sfx.generate_sfx(store, prompt="fire explosion")
+    b = sfx.generate_sfx(store, prompt="quiet whisper")
+    assert (a["soundClass"], a["material"], a["weight"]) == ("cast", "ice", "light")
+    assert (b["soundClass"], b["material"], b["weight"]) == ("cast", "ice", "light")
+
+    # Different planner return changes the output spec.
+    monkeypatch.setattr(
+        planner,
+        "plan_sound",
+        lambda prompt, **kw: {"soundClass": "pickup", "material": "coin", "weight": "medium"},
+    )
+    c = sfx.generate_sfx(store, prompt="fire explosion")
+    assert (c["soundClass"], c["material"], c["weight"]) == ("pickup", "coin", "medium")

@@ -1,4 +1,4 @@
-"""End-to-end routes: sound classes, synthesis, mastering, export, auto-foley, AI frame edit, bundle export, thumbnails."""
+"""End-to-end routes: sound classes, synthesis, mastering, export, auto-foley, structured frame edit, bundle export, thumbnails."""
 from __future__ import annotations
 
 import base64
@@ -9,8 +9,9 @@ import zipfile
 
 import numpy as np
 from fastapi.testclient import TestClient
+from vfx_designs import synthetic
 
-from core_daemon import sfx_master
+from core_daemon import planner, sfx_master
 from core_daemon.api import create_app
 from core_daemon.store import Store
 
@@ -55,10 +56,18 @@ def test_sound_classes_synthesis_variations_files_and_export(tmp_path: Path, mon
     x, sr = sfx_master.read_wav(wav.content)
     assert sr == 48000 and int.from_bytes(wav.content[34:36], "little") == 24
 
+    # Free-text synthesis uses planner.plan_sound; unavailable planner returns 503.
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    no_planner = client.post("/production/sfx/synthesize", headers=headers, json={"prompt": "金币叮当入袋"})
+    assert no_planner.status_code == 503
+
+    monkeypatch.setattr(
+        planner,
+        "plan_sound",
+        lambda prompt, **kw: {"soundClass": "pickup", "material": "coin", "weight": "medium"},
+    )
     by_text = client.post("/production/sfx/synthesize", headers=headers, json={"prompt": "金币叮当入袋", "seed": 2})
     assert by_text.status_code == 200 and by_text.json()["audio"]["soundClass"] == "pickup"
-    unknown = client.post("/production/sfx/synthesize", headers=headers, json={"prompt": "宇宙遐思"})
-    assert unknown.status_code == 422 and unknown.json()["code"] == "SFX_UNKNOWN_TEXT"
 
     ids = [v["id"] for v in data["variations"]]
     zipped = client.post("/production/sfx/export-set", headers=headers, json={"ids": ids, "name": "sword heavy"})
@@ -83,11 +92,18 @@ def test_no_sources_honest_state_and_import_mastering(tmp_path: Path, monkeypatc
     monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
     client, _store, headers = _make_client(tmp_path)
     assert client.get("/production/sfx/classes", headers=headers).json()["sources"] == []
-    res = client.post("/production/sfx/synthesize", headers=headers, json={"soundClass": "footstep"})
+    res = client.post(
+        "/production/sfx/synthesize",
+        headers=headers,
+        json={"soundClass": "footstep", "material": "stone", "weight": "medium"},
+    )
     assert res.status_code == 503 and res.json()["code"] == "SFX_NO_SOURCE"
 
     imported = client.post("/audio/import", headers=headers, json={"wavBase64": _wav_b64(), "name": "door hit"}).json()["audio"]
     assert imported["engine"] == "imported" and imported["sampleRate"] == 44100
+    # Mastering requires explicit soundClass (no guessing from imported name).
+    no_class = client.post(f"/production/sfx/{imported['id']}/master", headers=headers, json={})
+    assert no_class.status_code == 422
     mastered = client.post(f"/production/sfx/{imported['id']}/master", headers=headers, json={"soundClass": "impact"})
     assert mastered.status_code == 200, mastered.text
     out = mastered.json()
@@ -113,15 +129,34 @@ def test_auto_foley_ai_frame_edit_without_sources_keep_the_plan(tmp_path: Path, 
     monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "")
     client, _store, headers = _make_client(tmp_path)
     foley = client.post("/production/sfx/auto-foley", headers=headers, json={
-        "fps": 30, "actors": [{"id": "a1", "name": "圣殿骑士", "clipName": "Walk", "startFrame": 0, "durationFrames": 90}],
+        "fps": 30,
+        "actors": [{
+            "id": "a1",
+            "name": "圣殿骑士",
+            "clipName": "Walk",
+            "surface": "stone",
+            "footstepWeight": "heavy",
+            "contactFrames": [12, 36, 60],
+            "startFrame": 0,
+            "durationFrames": 90,
+        }],
     })
     assert foley.status_code == 200, foley.text
     fdata = foley.json()
-    assert fdata["clips"] == [] and fdata["cues"] and all(c["filled"] is False for c in fdata["cues"])
-    assert {c["soundClass"] for c in fdata["cues"]} == {"footstep"} and {c["material"] for c in fdata["cues"]} == {"metal"}
+    assert fdata["clips"] == [] and len(fdata["cues"]) == 3 and all(c["filled"] is False for c in fdata["cues"])
+    assert {c["soundClass"] for c in fdata["cues"]} == {"footstep"} and {c["material"] for c in fdata["cues"]} == {"stone"}
 
+    monkeypatch.setattr(
+        planner,
+        "plan_scene_edit",
+        lambda instruction, scene_summary, frame, selection_ids, **kw: [
+            {"addSound": {"soundClass": "impact", "material": "metal", "weight": "medium", "name": "金属格挡", "frame": 24}}
+        ],
+    )
     edit = client.post("/production/scene/ai-frame-edit", headers=headers, json={
-        "frame": 24, "instruction": "第24帧加一声金属格挡音效",
+        "frame": 24,
+        "durationFrames": 180,
+        "instruction": "add a metal clash at frame 24",
         "actors": [{"id": "a1", "name": "圣殿骑士", "playbackSpeed": 1.0}],
     })
     assert edit.status_code == 200, edit.text
@@ -136,25 +171,48 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
 
     foley = client.post("/production/sfx/auto-foley", headers=headers, json={
         "fps": 30,
-        "actors": [{"id": "a1", "name": "圣殿骑士", "clipName": "sword_slash", "startFrame": 0, "durationFrames": 60}],
-        "vfxItems": [{"id": "v1", "name": "苍青剑气纵斩", "startFrame": 18, "durationFrames": 45}],
+        "actors": [{
+            "id": "a1",
+            "name": "ActorA",
+            "startFrame": 0,
+            "durationFrames": 60,
+            "sound": {"soundClass": "swing", "material": "blade", "weight": "heavy", "at": 12},
+        }],
+        "vfxItems": [{
+            "id": "v1",
+            "name": "SlashVfx",
+            "startFrame": 18,
+            "durationFrames": 45,
+            "sound": {"soundClass": "swing", "material": "blade", "weight": "medium"},
+        }],
     })
     assert foley.status_code == 200
     fdata = foley.json()
     assert len(fdata["cues"]) == 2 and {c["soundClass"] for c in fdata["cues"]} == {"swing"}
     assert len(fdata["clips"]) == sum(c["filled"] for c in fdata["cues"])
 
+    monkeypatch.setattr(
+        planner,
+        "plan_scene_edit",
+        lambda instruction, scene_summary, frame, selection_ids, **kw: [
+            {"targetId": "v1", "field": "scale", "op": "set", "value": 1.4},
+            {"targetId": "v1", "field": "intensity", "op": "set", "value": 1.3},
+            {"targetId": "v1", "field": "startFrame", "op": "shift", "value": -2},
+            {"addSound": {"soundClass": "cast", "material": "fire", "weight": "medium", "name": "FlameBurst", "frame": 24}},
+        ],
+    )
     edit = client.post("/production/scene/ai-frame-edit", headers=headers, json={
         "frame": 24,
-        "instruction": "第24帧加一声烈焰爆裂音效，把苍青剑气放大调亮并提前2帧",
-        "actors": [{"id": "a1", "name": "圣殿骑士", "playbackSpeed": 1.0}],
-        "vfxItems": [{"id": "v1", "name": "苍青剑气纵斩", "startFrame": 18, "duration": 60, "scale": 1.0}],
+        "durationFrames": 180,
+        "instruction": "scale up v1, brighten it, move earlier by 2 frames, add fire cast at frame 24",
+        "actors": [{"id": "a1", "name": "ActorA", "playbackSpeed": 1.0}],
+        "vfxItems": [{"id": "v1", "name": "SlashVfx", "startFrame": 18, "durationFrames": 60, "scale": 1.0}],
         "audioClips": fdata["clips"],
     })
-    assert edit.status_code == 200
+    assert edit.status_code == 200, edit.text
     edata = edit.json()
     assert len(edata["audioToAdd"]) + len(edata["audioCues"]) == 1
-    assert edata["vfxPatches"][0]["scale"] > 1.0 and edata["vfxPatches"][0]["startFrame"] == 16
+    assert edata["vfxPatches"][0]["scale"] == 1.4 and edata["vfxPatches"][0]["startFrame"] == 16
     added = edata["audioToAdd"] or [{**fdata["clips"][0], "id": "aud-1", "startFrame": 24}]
 
     actor = _store.import_path(Path("bridges/mannequins/male_mannequin.glb").resolve())
@@ -162,6 +220,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
         "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "dusk",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
         "items": [{"id": "v1", "kind": "sparks", "name": "星光", "startFrame": 16,
+                   "graph": synthetic("strike")["graph"],
                    "socketBinding": {"actorId": "a1", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": added + [{"id": "cue-inline", "startFrame": 40, "filled": False, "soundClass": "land"}],
         "audioCues": [{"id": "cue-unfilled", "startFrame": 52, "soundClass": "footstep", "unfilledReason": "no_source"}],

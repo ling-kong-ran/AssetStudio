@@ -80,7 +80,9 @@ def test_compose_rejects_bad_references_before_save(library):
     for params in ({}, {"assetIds": ["unknown"]}, {"audioIds": ["missing"], "assetIds": [model["id"]]},
                    {"vfxIds": "rune"}, {"assetIds": [model["id"]], "target": "bad"},
                    {"items": [{"assetId": "rune", "socketBinding": {"actorId": "missing"}}]},
-                   {"actors": [{"assetId": model["id"], "clipIndex": 22}]}):
+                   {"actors": [{"assetId": model["id"], "clipIndex": 22}]},
+                   {"assetIds": [model["id"]], "cameraPreset": "drone_unknown"},
+                   {"audioClips": [{"audioId": _["id"], "category": "music"}]}):
         with pytest.raises(Problem):
             compose_scene(store, params)
     assert not scenes.list_scenes(store) and not list((store.root / "exports/scenes").glob("*"))

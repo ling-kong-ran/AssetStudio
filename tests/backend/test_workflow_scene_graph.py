@@ -251,13 +251,27 @@ def test_pure_judges_run_without_workflow_context():
     bad_state = {
         "frameChecks": {
             "passed": False,
-            "issues": [{"frame": 20, "frameId": "frame_020", "what": "特效「light」存在未绘制像素的图层：ring"}],
+            "issues": [{"code": "VFX_MISSING_LAYERS", "targetId": "light", "frame": 20, "frameId": "frame_020", "kind": "vfx", "what": "特效「light」存在未绘制像素的图层：ring"}],
         },
     }
     decision = steps.judge_review(bad_state)
     assert decision["action"] == "revise"
-    assert "frame_020" in decision["itemDecisions"]
-    assert "ring" in decision["itemDecisions"]["frame_020"]["note"]
+    assert "note" not in decision and "itemDecisions" not in decision
+    assert decision["issues"] == [{
+        "code": "VFX_MISSING_LAYERS",
+        "targetId": "light",
+        "frame": 20,
+        "frameId": "frame_020",
+        "kind": "vfx",
+        "message": "特效「light」存在未绘制像素的图层：ring",
+    }]
+
+    # A note without a frame is a whole-scene note (frame=None), not silently the first sampled frame.
+    whole_scene = steps._collect_pending_edits(
+        {"frames": [{"id": "frame_010", "frame": 10}, {"id": "frame_030", "frame": 30}]},
+        {"action": "revise", "note": "increase brightness across scene"},
+    )
+    assert whole_scene == [{"frameId": "", "frame": None, "instruction": "increase brightness across scene"}]
 
 
 # ------------------------------------------------------------------ end-to-end runtime tests
@@ -311,9 +325,21 @@ def test_key_mode_stops_only_at_review_gallery_and_approves(library):
     assert detail["doubts"] == []
 
 
-def test_revise_applies_ai_frame_edit_rerenders_and_persists(library):
+def test_revise_applies_ai_frame_edit_rerenders_and_persists(library, monkeypatch):
+    from core_daemon import planner
+
     store, model, audio = library
     captured_paths: list[list[str]] = []
+    seen_selections: list[dict[str, Any]] = []
+
+    def fake_plan(instruction, scene_summary, frame, selection_ids, **kw):
+        seen_selections.append(dict(selection_ids or {}))
+        return [
+            {"targetId": "light", "field": "scale", "op": "set", "value": 1.4},
+            {"targetId": "light", "field": "color", "op": "set", "value": "#ffab31"},
+        ]
+
+    monkeypatch.setattr(planner, "plan_scene_edit", fake_plan)
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
         req = item["payload"]
@@ -322,7 +348,7 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library):
             return {
                 "action": "revise",
                 "itemDecisions": {
-                    "frame_020": {"note": "将星环放大到 1.4 倍并调成金橙色"},
+                    "frame_020": {"note": "scale light to 1.4 and tint orange"},
                 },
             }
         return {"action": "approve"}
@@ -331,6 +357,8 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library):
 
     assert final["status"] == "completed", final.get("error")
     assert [it["node_id"] for it in interrupts] == ["review", "review"]
+    # edit_frames must NOT inject scene.selectedId when the note had no explicit selection.
+    assert seen_selections == [{}]
     assert len(captured_paths) == 2
     assert captured_paths[0] != captured_paths[1]
     assert all(Path(p).is_file() for group in captured_paths for p in group)
@@ -351,12 +379,21 @@ def test_revise_applies_ai_frame_edit_rerenders_and_persists(library):
     assert detail["doubts"] == []
 
 
-def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library):
+def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monkeypatch):
+    from core_daemon import planner
+
     store, model, audio = library
+    patches_by_round = iter([
+        [{"targetId": "marker", "field": "playbackSpeed", "op": "set", "value": 1.25}],
+        [{"targetId": "cue_a", "field": "volume", "op": "scale", "value": 0.8}],
+        [{"targetId": "light", "field": "scale", "op": "set", "value": 1.5}],
+    ])
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **kw: next(patches_by_round))
+
     notes_by_round = [
-        {"frame_000": {"note": "把石碑的角色动作加速"}},
-        {"frame_020": {"note": "音量降低 20%"}},
-        {"frame_060": {"note": "把星环放大到 1.5 倍"}},
+        {"frame_000": {"note": "speed up marker"}},
+        {"frame_020": {"note": "lower bell volume"}},
+        {"frame_060": {"note": "scale up light"}},
     ]
 
     def always_revise(item: dict[str, Any], count: int) -> dict[str, Any]:
@@ -387,8 +424,18 @@ def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library):
     assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.0)
 
 
-def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library):
+def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library, monkeypatch):
+    from core_daemon import planner
+
     store, model, audio = library
+    seen_issues: list[Any] = []
+
+    def plan_from_issues(instruction, scene_summary, frame, selection_ids, *, issues=None, **kw):
+        seen_issues.append((instruction, issues))
+        return [{"targetId": "broken_fx", "field": "intensity", "op": "set", "value": 1.2}]
+
+    monkeypatch.setattr(planner, "plan_scene_edit", plan_from_issues)
+
     broken_graph = copy.deepcopy(synthetic("shield")["graph"])
     # Make one visible layer draw zero pixels so existing `vfx_raster.review` reports it in `missing`.
     broken_graph["layers"][0]["nodes"][0]["params"]["opacity"] = 0.0
@@ -411,6 +458,9 @@ def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library):
 
     assert final["status"] == "completed", final.get("error")
     assert interrupts == []
+    # Automatic rework passed structured issues (not translated instruction text) to plan_scene_edit.
+    assert len(seen_issues) == 1 and seen_issues[0][0] == ""
+    assert seen_issues[0][1][0]["code"] == "VFX_MISSING_LAYERS" and seen_issues[0][1][0]["targetId"] == "broken_fx"
     by_id = {n["id"]: n for n in detail["nodes"]}
     assert by_id["sample"]["times"] == 2
     assert by_id["review"]["times"] == 2
@@ -480,8 +530,15 @@ def test_a_note_on_a_frame_the_review_did_not_show_fails_with_a_clear_reason(lib
 
 
 def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
+    from core_daemon import planner
+
     store, model, audio = library
     calls: list[int] = []
+    monkeypatch.setattr(
+        planner,
+        "plan_scene_edit",
+        lambda *a, **kw: [{"targetId": "light", "field": "scale", "op": "set", "value": 1.4}],
+    )
     real = scene_director.ai_edit_scene_frame
 
     def counted(store_, payload):
@@ -492,7 +549,7 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
 
     def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
         if count == 1:
-            return {"action": "revise", "itemDecisions": {"frame_020": {"note": "将星环放大到 1.4 倍"}}}
+            return {"action": "revise", "itemDecisions": {"frame_020": {"note": "scale light to 1.4"}}}
         return {"action": "approve"}
 
     final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)

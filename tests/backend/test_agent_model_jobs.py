@@ -578,6 +578,85 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(tmp_path: Path, m
     assert res["toolLogs"] and res["toolLogs"][0]["tool"] == "vfx"
 
 
+def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path, monkeypatch) -> None:
+    from core_daemon import agent_cli, ai_keys, studio_agent
+
+    store = Store(tmp_path / "data")
+    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
+    monkeypatch.setattr(ai_keys, "get_active_llm_config", lambda *a, **k: None)
+    monkeypatch.setattr(agent_cli, "list_cli_capabilities", lambda *a, **k: {"available": False})
+
+    # No provider/CLI configured -> AGENT_NOT_CONFIGURED (no local_fallback).
+    assert not hasattr(studio_agent, "_run_local_copilot_fallback")
+    assert not hasattr(studio_agent, "_COLOR_WORDS")
+    with pytest.raises(Problem) as err:
+        studio_agent.run_studio_agent(store, message="添加特效")
+    assert err.value.code == "AGENT_NOT_CONFIGURED"
+
+    # update_vfx_item / tune_vfx_node must NOT fall back to items[0] when id and selectedItemId are absent.
+    ctx_with_item = {"workspaceSummary": {"items": [{"id": "fx-first"}], "selectedItemId": None}}
+    commands, logs = [], []
+    upd = studio_agent._exec_tool(store, "update_vfx_item", {"scale": 2.0}, ctx_with_item, commands, logs)
+    assert upd["ok"] is False and not commands
+    tune = studio_agent._exec_tool(
+        store,
+        "tune_vfx_node",
+        {"layerId": "form0", "nodeId": "form0", "param": "opacity", "value": 0.5},
+        ctx_with_item,
+        commands,
+        logs,
+    )
+    assert tune["ok"] is False and not commands
+
+    # add_scene_actor requires an explicit valid role.
+    bad_actor = studio_agent._exec_tool(store, "add_scene_actor", {"assetId": "a1"}, {}, commands, logs)
+    assert bad_actor["ok"] is False and not commands
+    good_actor = studio_agent._exec_tool(store, "add_scene_actor", {"assetId": "a1", "role": "prop"}, {}, commands, logs)
+    assert good_actor["ok"] is True and commands[-1]["actor"]["role"] == "prop"
+
+    # generate_sfx requires explicit soundClass, material, and weight.
+    bad_sfx = studio_agent._exec_tool(store, "generate_sfx", {"prompt": "heavy step"}, {}, commands, logs)
+    assert bad_sfx["ok"] is False
+    good_sfx = studio_agent._exec_tool(
+        store,
+        "generate_sfx",
+        {"prompt": "step", "soundClass": "footstep", "material": "stone", "weight": "heavy"},
+        {},
+        commands,
+        logs,
+    )
+    assert good_sfx["ok"] is True and good_sfx["audio"]["id"]
+
+    # Unparseable tool-call JSON in OpenAI loop returns a tool error result instead of running with {}.
+    replies = iter([
+        {"choices": [{"message": {"role": "assistant", "tool_calls": [
+            {"id": "tc-1", "type": "function", "function": {"name": "add_scene_actor", "arguments": "{broken json"}}
+        ]}}]},
+        {"choices": [{"message": {"role": "assistant", "content": "noted"}}]},
+    ])
+    captured_payloads: list[dict] = []
+
+    def fake_post(url, headers, payload):
+        captured_payloads.append(json.loads(json.dumps(payload)))
+        return next(replies)
+
+    monkeypatch.setattr(studio_agent, "_http_post_json", fake_post)
+    loop_cmds, loop_logs = [], []
+    reply = studio_agent._run_openai_loop(
+        store,
+        {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"},
+        "place actor",
+        [],
+        {},
+        loop_cmds,
+        loop_logs,
+    )
+    assert reply == "noted" and not loop_cmds
+    assert loop_logs and loop_logs[0]["ok"] is False and "Invalid JSON" in loop_logs[0]["summary"]
+    tool_msg = [m for m in captured_payloads[1]["messages"] if m.get("role") == "tool"][0]
+    assert json.loads(tool_msg["content"])["ok"] is False
+
+
 def test_mcp_tool_scope_filtering_and_dispatch_guard(tmp_path: Path) -> None:
     from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 

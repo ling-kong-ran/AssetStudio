@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from core_daemon import sfx_engine, sfx_judge, sfx_master
+from core_daemon import planner, sfx_engine, sfx_judge, sfx_master
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import sfx as sfx_graph
@@ -108,7 +108,7 @@ def test_definition_loads_through_registry_and_compiles():
         registry.register(DEFN)
 
 
-def test_prepare_validates_and_normalizes_inputs(store: Store):
+def test_prepare_validates_and_normalizes_inputs(store: Store, monkeypatch: pytest.MonkeyPatch):
     by_class = DEFN.prepare(store, {"soundClass": "impact", "material": "metal", "weight": "heavy", "seed": 42})
     assert by_class["soundClass"] == "impact"
     assert by_class["material"] == "metal"
@@ -118,36 +118,59 @@ def test_prepare_validates_and_normalizes_inputs(store: Store):
     assert by_class["category"] == "sfx"
     assert by_class["seed"] == 42
 
-    by_text = DEFN.prepare(store, {"prompt": "骑士在石板上沉重地走", "format": "ogg", "variations": 2})
+    # Free text without soundClass calls planner.plan_sound; unavailable planner raises PlannerUnavailableError.
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    with pytest.raises(planner.PlannerUnavailableError):
+        DEFN.prepare(store, {"prompt": "heavy stone steps"})
+
+    monkeypatch.setattr(
+        planner,
+        "plan_sound",
+        lambda prompt, **kw: {"soundClass": "footstep", "material": "stone", "weight": "heavy"},
+    )
+    by_text = DEFN.prepare(store, {"prompt": "anything at all", "format": "ogg", "variations": 2})
     assert by_text["soundClass"] == "footstep"
+    assert by_text["material"] == "stone"
     assert by_text["weight"] == "heavy"
     assert by_text["format"] == "ogg"
     assert by_text["variations"] == 2
 
-    loop_in = DEFN.prepare(store, {"soundClass": "ambience", "material": "wind", "durationSec": 4.0})
+    loop_in = DEFN.prepare(store, {"soundClass": "ambience", "material": "wind", "weight": "medium", "durationSec": 4.0})
     assert loop_in["category"] == "ambient"
     assert loop_in["durationSec"] == 4.0
 
     for bad in (
         {},
         {"prompt": "   "},
-        {"prompt": "宇宙遐思"},
-        {"soundClass": "nonexistent_preset"},
-        {"soundClass": "impact", "variations": 0},
-        {"soundClass": "impact", "variations": 5},
-        {"soundClass": "impact", "variations": True},
-        {"soundClass": "impact", "durationSec": 0.05},
-        {"soundClass": "impact", "durationSec": 99.0},
-        {"soundClass": "impact", "durationSec": True},
-        {"soundClass": "impact", "seed": True},
-        {"soundClass": "impact", "category": "music"},
-        {"soundClass": "impact", "format": "mp3"},
-        {"soundClass": "impact", "params": "bright"},
-        {"soundClass": "impact", "layers": ["body"]},
+        {"soundClass": "nonexistent_preset", "material": "stone", "weight": "medium"},
+        {"soundClass": "impact", "weight": "medium"},
+        {"soundClass": "impact", "material": "metal"},
+        {"soundClass": "impact", "material": "lava", "weight": "medium"},
+        {"soundClass": "impact", "material": "metal", "weight": "giant"},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "variations": 0},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "variations": 5},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "variations": True},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "durationSec": 0.05},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "durationSec": 99.0},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "durationSec": True},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "seed": True},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "category": "music"},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "format": "mp3"},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "params": "bright"},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "layers": ["body"]},
+        {"soundClass": "impact", "material": "metal", "weight": "medium", "source": "magic"},
     ):
         with pytest.raises(Problem) as err:
             DEFN.prepare(store, bad)
         assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT", bad
+
+    # Design form exposes material and weight as select fields fed from the class's enum.
+    req = steps.review_design({"soundClass": "impact", "material": "metal", "weight": "heavy"})
+    fields = {f["id"]: f for f in req["data"]["fields"]}
+    assert fields["material"]["type"] == "select"
+    assert [o["id"] for o in fields["material"]["options"]] == ["flesh", "metal", "wood", "stone", "soft"]
+    assert fields["weight"]["type"] == "select"
+    assert [o["id"] for o in fields["weight"]["options"]] == ["light", "medium", "heavy"]
 
 
 def test_digest_reports_passed_and_unmet_reasons():
@@ -267,7 +290,16 @@ def test_pure_judges_run_without_workflow_context():
 # ---------------------------------------------------------------------------
 
 
-def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(runtime: WorkflowRuntime, store: Store):
+def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(
+    runtime: WorkflowRuntime,
+    store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        planner,
+        "plan_sound",
+        lambda prompt, **kw: {"soundClass": "swing", "material": "blade", "weight": "heavy"},
+    )
     run = runtime.start(
         "sfx",
         {"prompt": "重剑破风挥砍", "name": "Greatsword Cleave", "seed": 11},
@@ -302,7 +334,7 @@ def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(runtime: Work
     # Also verify OGG export through the full auto pipeline.
     ogg_run = runtime.start(
         "sfx",
-        {"soundClass": "pickup", "material": "coin", "variations": 2, "format": "ogg", "seed": 5},
+        {"soundClass": "pickup", "material": "coin", "weight": "medium", "variations": 2, "format": "ogg", "seed": 5},
         policy={"mode": "auto"},
     )
     ogg_done = finish(runtime, ogg_run["run_id"])
@@ -362,7 +394,7 @@ def test_key_mode_stops_only_at_audition_and_honors_picked_variant(runtime: Work
 def test_key_mode_revise_reruns_synthesize_and_caps_at_max_rework(runtime: WorkflowRuntime):
     run = runtime.start(
         "sfx",
-        {"soundClass": "footstep", "material": "stone", "variations": 3, "seed": 23},
+        {"soundClass": "footstep", "material": "stone", "weight": "medium", "variations": 3, "seed": 23},
         policy={"mode": "key", "maxRework": 2},
     )
     run_id = run["run_id"]
@@ -416,7 +448,7 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
 
     run_ok = runtime.start(
         "sfx",
-        {"soundClass": "impact", "material": "wood", "variations": 3, "seed": 31},
+        {"soundClass": "impact", "material": "wood", "weight": "medium", "variations": 3, "seed": 31},
         policy={"mode": "auto", "maxRework": 2},
     )
     done_ok = finish(runtime, run_ok["run_id"])
@@ -439,7 +471,7 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
     )
     run_low = runtime.start(
         "sfx",
-        {"soundClass": "impact", "material": "wood", "variations": 3, "seed": 41},
+        {"soundClass": "impact", "material": "wood", "weight": "medium", "variations": 3, "seed": 41},
         policy={"mode": "auto", "maxRework": 1},
     )
     done_low = finish(runtime, run_low["run_id"])
@@ -461,7 +493,7 @@ def test_auto_mode_reworks_when_technical_gate_fails_and_caps(
     )
     run = runtime.start(
         "sfx",
-        {"soundClass": "ambience", "material": "dungeon", "durationSec": 4.0, "variations": 2, "seed": 7},
+        {"soundClass": "ambience", "material": "dungeon", "weight": "medium", "durationSec": 4.0, "variations": 2, "seed": 7},
         policy={"mode": "auto", "maxRework": 1},
     )
     done = finish(runtime, run["run_id"])
@@ -475,7 +507,7 @@ def test_auto_mode_reworks_when_technical_gate_fails_and_caps(
 def test_every_mode_stops_at_design_audition_master_and_applies_design_edits(runtime: WorkflowRuntime):
     run = runtime.start(
         "sfx",
-        {"soundClass": "swing", "material": "blade", "variations": 3, "format": "wav", "seed": 9},
+        {"soundClass": "swing", "material": "blade", "weight": "medium", "variations": 3, "format": "wav", "seed": 9},
         policy={"mode": "every"},
     )
     run_id = run["run_id"]
