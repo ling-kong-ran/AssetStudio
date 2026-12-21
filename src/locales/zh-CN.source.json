@@ -89,12 +89,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "10K四边面": {
-    "text": "10K四边面",
-    "files": [
-      "src/coreApi.ts"
-    ]
-  },
   "3/4 电影主镜视角": {
     "text": "3/4 电影主镜视角",
     "files": [
@@ -2762,12 +2756,6 @@
     "text": "一键获取模型列表",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "三段施法": {
-    "text": "三段施法",
-    "files": [
-      "src/coreApi.ts"
     ]
   },
   "三视图一致": {
@@ -18653,12 +18641,6 @@
     "files": [
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "法杖握持": {
-    "text": "法杖握持",
-    "files": [
-      "src/coreApi.ts"
     ]
   },
   "法线": {

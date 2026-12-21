@@ -342,7 +342,7 @@ export const ASSET_CATEGORIES: readonly { id: AssetCategory; readonly label: str
 
 /** Suggested tags in the current language; a picked tag is stored as the user's own text. */
 export function quickAssetTags(): string[] {
-  return [t("已验收"), "Mixamo", "Tripo", t("三段施法"), t("法杖握持"), t("10K四边面"), t("待删")];
+  return [t("已验收"), t("待删")];
 }
 
 export function updateAssetMeta(

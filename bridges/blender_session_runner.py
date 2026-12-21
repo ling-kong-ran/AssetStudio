@@ -2545,7 +2545,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
       - 3-view Silhouette IoU
       - Semantic zone IoU from reference masks
       - Interior Edge F1 (precision + recall against eroded interior edges)
-      - Smooth Layer F Blue/Green Ruler Contracts
 
     Supports TWO modes:
       - Mode A (`transform_groups`): Instantly moves/scales/rotates named object groups in loaded scene.blend (<2ms!)
@@ -2571,7 +2570,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
     iso_lens_af = float(cam_ang_af.get("isoLens", 56.0))
     iso_dm_af = float(cam_ang_af.get("distanceMult", round(1.82 * (iso_lens_af / 45.0), 3)))
     include_iso_af = bool(spec.get("includeIso", True)) and ("mask_iso" in ref_data) and int((ref_data["mask_iso"] > 0).sum()) > 32
-    ref_rulers = list(spec.get("sideRulers") or [])
     max_evals = max(4, min(96, int(spec.get("maxEvals", 28))))
     script_path = spec.get("scriptPath")
     param_space = dict(spec.get("paramSpace") or {})
@@ -2693,18 +2691,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
     def _parse_side_value(raw_val: Any) -> float | None:
         if raw_val is None:
             return None
-        if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
-            if float(raw_val) == -1.0:
-                return -1.0
-            if float(raw_val) == 1.0:
-                return 1.0
-            return None
-        s = str(raw_val).strip().lower()
-        if s in ("left", "l", "-1"):
-            return -1.0
-        if s in ("right", "r", "1", "+1"):
-            return 1.0
-        return None
+        return {"left": -1.0, "right": 1.0}.get(raw_val)
 
     def _resolve_group_objects_and_sides(pname: str, cfg: dict) -> tuple[list[str], dict[str, float]]:
         if any(k in cfg for k in ("prefix", "prefixes", "match")):
@@ -2713,12 +2700,10 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 "('prefix'/'prefixes'/'match'); pass explicit 'objects', 'leftObjects'/'rightObjects'/'pairs', or 'asProps'."
             )
         explicit_objs = cfg.get("objects")
-        if explicit_objs is None:
-            explicit_objs = cfg.get("objectIds", cfg.get("object_ids"))
-        left_objs = cfg.get("leftObjects", cfg.get("left_objects")) or []
-        right_objs = cfg.get("rightObjects", cfg.get("right_objects")) or []
+        left_objs = cfg.get("leftObjects") or []
+        right_objs = cfg.get("rightObjects") or []
         pairs = cfg.get("pairs") or []
-        as_props = cfg.get("asProps", cfg.get("as_props"))
+        as_props = cfg.get("asProps")
 
         explicit_sides: dict[str, float] = {}
         matched_names: set[str] = set()
@@ -3079,7 +3064,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
             return out_rgb, out_m
 
         sil_list, zone_list, edge_list = [], [], []
-        ruler_pen = 0.0
         per_v: dict[str, dict] = {}
         for vk in ("top", "side", "front"):
             if vk == "top":
@@ -3168,92 +3152,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 e_f1 = 0.0
             edge_list.append(e_f1)
 
-            # Universal Layer F smooth percentile Blue/Green ruler check on SIDE view (for ALL discovered chromatic/dark zones!)
-            if vk == "side" and ref_rulers:
-                ys_s, xs_s = np.where(o_m)
-                if len(xs_s) > 40:
-                    sx0, sx1, sy0, sy1 = int(xs_s.min()), int(xs_s.max()), int(ys_s.min()), int(ys_s.max())
-                    sL = max(1.0, float(sx1 - sx0))
-                    for rr in ref_rulers:
-                        z_key = str(rr.get("zone") or "")
-                        o_zm = o_zone_map.get(z_key)
-                        if o_zm is None:
-                            continue
-                        u_pr = float(rr.get("uProbe", 0.5))
-                        px_c = max(sx0, min(sx1, int(round(sx0 + u_pr * sL))))
-                        band = o_zm[:, max(0, px_c - 3) : min(sz, px_c + 4)]
-                        by_idx = np.where(band.any(axis=1))[0]
-                        fg_col = np.where(o_m[:, px_c])[0]
-                        if len(by_idx) >= 3 and len(fg_col) >= 4:
-                            y_bot_p = float(np.percentile(by_idx, 95))
-                            y_top_p = float(np.percentile(by_idx, 5))
-                            z_bot = (sy1 - y_bot_p) / sL
-                            z_top = (sy1 - y_top_p) / sL
-                            fg_top = (sy1 - int(fg_col.min())) / sL
-                            fg_bot = (sy1 - int(fg_col.max())) / sL
-                            dz = abs(z_bot - float(rr.get("zoneBotZOverLen", z_bot)))
-                            if dz > 0.015:
-                                ruler_pen += 6.0 * ((dz - 0.015) / 0.018)
-                            r_ref = rr.get("upperToLowerRatio")
-                            if r_ref:
-                                if (z_bot - fg_bot) <= 0.005:
-                                    ruler_pen += 8.0
-                                else:
-                                    r_ren = (fg_top - z_bot) / max(0.005, z_bot - fg_bot)
-                                    rel = abs(r_ren - float(r_ref)) / max(0.1, float(r_ref))
-                                    if rel > 0.14:
-                                        ruler_pen += 6.0 * ((rel - 0.14) / 0.15)
-                            zh_ref = float(rr.get("zoneHeightOverLen", 0.0))
-                            if zh_ref > 0.025:
-                                zh_rel = abs((z_top - z_bot) - zh_ref) / zh_ref
-                                if zh_rel > 0.16:
-                                    ruler_pen += 5.5 * ((zh_rel - 0.16) / 0.16)
-                            # Seam & leading-edge slant alignment (prevents trading slant violations for +0.2% silhouette!)
-                            ur_rng = rr.get("uRange")
-                            if isinstance(ur_rng, (list, tuple)) and len(ur_rng) == 2:
-                                x_lo_z = max(sx0, int(round(sx0 + float(ur_rng[0]) * sL)))
-                                x_hi_z = min(sx1, int(round(sx0 + float(ur_rng[1]) * sL)))
-                                if x_hi_z > x_lo_z + 4:
-                                    sub_p = o_zm[:, x_lo_z : x_hi_z + 1]
-                                    pys_z, pxs_z = np.where(sub_p)
-                                    if len(pxs_z) >= 8:
-                                        # Lower-seam slant (GREEN) & leading-edge slant (BLUE)
-                                        ls_ref = rr.get("lowerSeamSlantDeg")
-                                        if ls_ref is not None:
-                                            xs_bot, ys_bot = [], []
-                                            for cx_l in range(sub_p.shape[1]):
-                                                col_y = np.where(sub_p[:, cx_l])[0]
-                                                if col_y.size > 0:
-                                                    xs_bot.append(float(cx_l))
-                                                    ys_bot.append(float(col_y.max()))
-                                            if len(xs_bot) >= 4:
-                                                xb_a = np.array(xs_bot, dtype=np.float64)
-                                                yb_a = np.array(ys_bot, dtype=np.float64)
-                                                slope_b = float(np.polyfit(xb_a, yb_a, 1)[0])
-                                                ang_b = math.degrees(math.atan2(slope_b, 1.0))
-                                                da_b = abs(ang_b - float(ls_ref))
-                                                if da_b > 9.0:
-                                                    ruler_pen += 4.5 * ((da_b - 9.0) / 14.0)
-                                        le_ref = rr.get("leadingEdgeSlantDeg")
-                                        if le_ref is not None:
-                                            ys_le, xs_le = [], []
-                                            for ry_l in np.unique(pys_z):
-                                                row_x = np.where(sub_p[ry_l, :])[0]
-                                                if row_x.size > 0:
-                                                    ys_le.append(float(ry_l))
-                                                    xs_le.append(float(row_x.min()))
-                                            if len(ys_le) >= 4:
-                                                yl_a = np.array(ys_le, dtype=np.float64)
-                                                xl_a = np.array(xs_le, dtype=np.float64)
-                                                if float(yl_a.max() - yl_a.min()) >= 3.0:
-                                                    slope_l = float(np.polyfit(yl_a, xl_a, 1)[0])
-                                                    ang_l = math.degrees(math.atan2(slope_l, 1.0))
-                                                    da_l = abs(ang_l - float(le_ref))
-                                                    if da_l > 11.0:
-                                                        ruler_pen += 4.0 * ((da_l - 11.0) / 15.0)
-                        else:
-                            ruler_pen += 8.0
-
             per_v[vk] = {"silIoU": round(sil_iou, 2), "zoneIoU": round(z_iou, 2), "edgeF1": round(e_f1, 2)}
 
         # Optional 4th view (ISO) silhouette alignment term so protruding sub-parts lock across all 4 views!
@@ -3290,14 +3188,11 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
         sil_avg = (0.76 * sil_ortho + 0.24 * iso_sil_val) if iso_sil_val is not None else sil_ortho
         zone_avg = float(np.mean(zone_list)) if zone_list else 0.0
         edge_avg = float(np.mean(edge_list)) if edge_list else 0.0
-        # Soft-saturating penalty keeps strong gradients across multiple ruler violations!
-        soft_pen = 64.0 * (1.0 - math.exp(-ruler_pen / 48.0))
-        total = max(0.0, 0.55 * sil_avg + 0.25 * zone_avg + 0.20 * edge_avg - soft_pen)
+        total = max(0.0, 0.55 * sil_avg + 0.25 * zone_avg + 0.20 * edge_avg)
         return round(total, 3), {
             "silAvg": round(sil_avg, 2),
             "zoneAvg": round(zone_avg, 2),
             "edgeAvg": round(edge_avg, 2),
-            "rulerPenalty": round(ruler_pen, 2),
             "perView": per_v,
         }
 
@@ -3316,7 +3211,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
         sc, met = _score_current_scene()
         eval_count += 1
         eval_cache[vk] = (sc, met)
-        history.append({"eval": eval_count, "score": sc, "rulerPenalty": met.get("rulerPenalty", 0.0), "params": {k: round(v, 4) for k, v in vec.items()}})
+        history.append({"eval": eval_count, "score": sc, "params": {k: round(v, 4) for k, v in vec.items()}})
         return sc, met
 
     try:
@@ -3344,11 +3239,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                         continue
                     cand[pname] = cand_val
                     sc, met = _eval(cand)
-                    # Stability Guard: never accept a tiny silhouette bump that regresses a clean/near-clean internal ruler!
-                    cur_rp = float(best_metrics.get("rulerPenalty", 0.0))
-                    cand_rp = float(met.get("rulerPenalty", 0.0))
-                    ruler_regressed = (cur_rp <= 4.5) and (cand_rp > cur_rp + 1.2)
-                    if (not ruler_regressed) and sc > best_score + 0.03:
+                    if sc > best_score + 0.03:
                         best_score = sc
                         best_vec = cand
                         best_metrics = met
@@ -3365,10 +3256,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                     pat[pname] = pv
                 if moved and _vec_key(pat) not in eval_cache:
                     sc, met = _eval(pat)
-                    cur_rp_p = float(best_metrics.get("rulerPenalty", 0.0))
-                    cand_rp_p = float(met.get("rulerPenalty", 0.0))
-                    ruler_reg_p = (cur_rp_p <= 4.5) and (cand_rp_p > cur_rp_p + 1.2)
-                    if (not ruler_reg_p) and sc > best_score + 0.03:
+                    if sc > best_score + 0.03:
                         best_score = sc
                         best_vec = pat
                         best_metrics = met
@@ -4333,8 +4221,6 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
     if not glb_p.is_file():
         raise FileNotFoundError(f"Base GLB not found: {glb_p}")
 
-    if "shipLen" in base_spec:
-        raise ValueError("base_glb_spec uses disallowed 'shipLen'; pass explicit 'targetLength'")
     raw_target_len = base_spec.get("targetLength")
     if raw_target_len is None or float(raw_target_len) <= 0.0:
         raise ValueError("base_glb_spec requires positive 'targetLength'")
@@ -4343,8 +4229,8 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
     raw_fwd = base_spec.get("forwardAxis")
     forward_axis: str | None = None
     forward_yaw_deg = 0.0
-    if raw_fwd is not None and str(raw_fwd).strip():
-        fwd_norm = str(raw_fwd).strip().lower()
+    if raw_fwd is not None:
+        fwd_norm = raw_fwd
         fwd_yaw_map = {"-y": 0.0, "+y": 180.0, "+x": -90.0, "-x": 90.0}
         if fwd_norm not in fwd_yaw_map:
             raise ValueError(f"base_glb_spec.forwardAxis must be one of ('-y', '+y', '+x', '-x'), got {raw_fwd!r}")
@@ -6320,9 +6206,7 @@ elif OP == "visual_hull_guide":
         bpy.ops.wm.open_mainfile(filepath=str(BLEND_PATH))
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-    if "ship_len" in REQ or "shipLen" in REQ:
-        raise ValueError("visual_hull_guide does not accept 'ship_len'/'shipLen'; pass explicit 'targetLength'")
-    raw_vh_len = REQ.get("targetLength", REQ.get("target_length"))
+    raw_vh_len = REQ.get("targetLength")
     vh_info = _build_visual_hull_guide(
         REQ.get("visual_hull_spec") or {},
         target_length=(float(raw_vh_len) if raw_vh_len is not None else None),
