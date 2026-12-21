@@ -1,4 +1,5 @@
-# Running the backend tests: python -m pytest tests/backend (add -n 4 --dist loadfile for parallel files).
+# Running the backend tests: python -m pytest tests/backend -n 4 (pytest.ini spreads tests one by one; -n is the
+# number of worker processes, about half the CPU cores leaves room for Blender). Maintainers add private/tests/backend.
 -r requirements.txt
 pytest>=9,<10
 pytest-xdist>=3.9,<4

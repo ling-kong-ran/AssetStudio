@@ -49,7 +49,20 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "blender: needs a local Blender executable; skipped when none is discoverable")
 
 
+def _group_shared_fixtures(items) -> None:
+    """With `-n N --dist loadgroup` tests spread over the workers one by one. A test that uses a fixture shared by
+    several tests (module, class or package scope: a built model, a running server) stays on one worker with the rest
+    of its module, so that fixture is made once."""
+    for item in items:
+        info = getattr(item, "_fixtureinfo", None)
+        if info is None:
+            continue
+        if any(defs and defs[-1].scope in ("module", "class", "package") for defs in info.name2fixturedefs.values()):
+            item.add_marker(pytest.mark.xdist_group(item.module.__name__))
+
+
 def pytest_collection_modifyitems(config, items):
+    _group_shared_fixtures(items)
     if has_blender():
         return
     skip = pytest.mark.skip(reason="Blender executable not available")
