@@ -245,7 +245,7 @@ def test_reference_concept_approve_survives_move(tmp_path: Path, monkeypatch: py
 
     seen_views: dict[str, str] = {}
 
-    def fake_reconstruct(_store, *, name, target_length, views, concept, edited_views=None):
+    def fake_reconstruct(_store, *, name, target_length, views, concept, edited_views=None, material_plan=None):
         seen_views.update(views)
         for vpath in views.values():
             assert Path(vpath).is_file()

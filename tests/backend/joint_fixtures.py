@@ -21,7 +21,7 @@ def write_glb(path, parts):
             shape = mesh.vert_properties[:, :3], mesh.tri_verts
         points = np.asarray(shape[0], float) - np.asarray(pivot, float)
         prim = {"attributes": {"POSITION": w.array(points, "VEC3", True)},
-                "material": w.material(name, color=_PALETTE[i % len(_PALETTE)], roughness=.6),
+                "material": w.material(name, color=_PALETTE[i % len(_PALETTE)], metallic=0.0, roughness=.6),
                 "indices": w.array(np.asarray(shape[1]).ravel(), "SCALAR")}
         meshes.append({"name": name, "primitives": [prim]})
         nodes.append({"name": name, "mesh": i, "translation": [float(v) for v in pivot]})

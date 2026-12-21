@@ -24,7 +24,14 @@ def _model(store, views, **options):
             "model_3d",
             {
                 "action": "build_game_asset",
-                "params": dict(views=views, resolution=40, budget=4000, max_passes=1, **options),
+                "params": dict(
+                    views=views,
+                    resolution=40,
+                    budget=4000,
+                    max_passes=1,
+                    material_plan={"metallic": 0.0, "roughness": 0.6},
+                    **options,
+                ),
             },
         )
     )

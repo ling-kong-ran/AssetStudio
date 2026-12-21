@@ -534,9 +534,15 @@ def test_mount_on_becomes_a_real_interface_not_an_embed_exemption():
     parts["post"]["mountOn"] = ["base"]
     for k, row in parts.items():
         row["label"] = k
-    manifest = plan.component_set({"components": parts, "order": list(parts)})
+    manifest = plan.component_set({"components": parts, "order": list(parts), "targetLength": 2.0})
     post = next(c for c in manifest["components"] if c["id"] == "post")
-    assert post["interfaces"] == [{"neighbourId": "base", "source": "declared"}]
+    assert len(post["interfaces"]) == 1
+    iface = post["interfaces"][0]
+    assert iface["neighbourId"] == "base" and iface["source"] == "declared"
+    assert iface["attachPointYUp"] == [0.7, 0.25, 0.0]
+    assert iface["attachNormalYUp"] == [-1.0, 0.0, 0.0]
+    assert iface["matingShape"] == "flat_seam"
+    assert iface["matingSizeM"] == [0.5, 0.2]
     assert post["embedIn"] == []
 
 

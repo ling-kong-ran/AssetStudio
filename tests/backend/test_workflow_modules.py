@@ -125,7 +125,7 @@ def test_split_recovers_record_locally_and_rechecks_every_member(tmp_path, monke
     assert original != broken
     cli = install_cli(monkeypatch, [broken])
     with run_context(FakeStore(tmp_path)):
-        recovered = plan._module_split({}, {"concept.png": image}, "")
+        recovered = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, "")
     assert recovered["parts"] == plan.check_split(module_plan.expand(module_plan.grouped(raw))[0])["parts"]
     assert len(cli.calls) == 1
 
@@ -142,7 +142,7 @@ def test_split_retries_only_refused_members_and_preserves_layout(tmp_path, monke
         json.dumps(raw), json.dumps({"replacements": {row[0]: row for row in fixed}})
     ])
     with run_context(FakeStore(tmp_path)):
-        result = plan._module_split({}, {"concept.png": image}, "")
+        result = plan._module_split({"assetType": "rigid_assembly"}, {"concept.png": image}, "")
     assert result["parts"] == plan.check_split(module_plan.expand(_plan())[0])["parts"]
     assert len(cli.calls) == 2
     retry = cli.calls[1]["instruction"]
@@ -176,7 +176,7 @@ def test_split_partial_correction_is_id_bound_and_validates_the_combination():
 def _jobs(tmp_path, monkeypatch):
     concept = tmp_path / "concept.png"
     Image.new("RGB", (128, 128), (130, 106, 64)).save(concept)
-    state = {"inputKind": "concept", "cli": "codex", "conceptPath": str(concept)}
+    state = {"inputKind": "concept", "assetType": "rigid_assembly", "cli": "codex", "conceptPath": str(concept)}
     planner = install_cli(monkeypatch, [json.dumps(_plan()), json.dumps({"details": {}, "missing": {}})])
     with run_context(FakeStore(tmp_path)):
         state.update(plan.split(state))
@@ -283,7 +283,7 @@ def test_inventory_scan_requires_regional_evidence_and_outer_edges(monkeypatch):
 def test_module_scope_and_rework(tmp_path, monkeypatch):
     state, jobs = _jobs(tmp_path, monkeypatch)
     assert len(jobs[0]["input"]["members"]) == 2
-    edited = plan.part_children({**state, "rebuild": ["cover"], "buildFeedback": {"cover": "thin edge"}})
+    edited = plan.part_children({**state, "rebuild": ["cover"], "buildFrom": "shape", "buildFeedback": {"cover": "thin edge"}})
     assert len(edited) == 1
     (job,) = edited
     assert job["key"] == "housing"
@@ -531,6 +531,7 @@ def test_revision_sees_failed_assembly_and_prior_unit_once(tmp_path, monkeypatch
         renders={"compare": str(compare)},
         reviewRound=1,
         rebuild=["case", "cover"],
+        buildFrom="shape",
         built={k: {"renders": {"sheet": str(unit)}} for k in ("case", "cover")},
     )
     (job,) = plan.part_children(state)

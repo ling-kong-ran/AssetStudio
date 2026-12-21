@@ -30,8 +30,8 @@ def test_edges_of_a_flat_print_are_insufficient():
 def test_embossed_region_follows_evidence_and_welds_into_original_node(tmp_path, x, y, size):
     rgb, mask = panel(x, y, size)
     model = _Assembly(np.array([1.0, 2.7, 1.8]))
-    end = model.material("End", color=[80, 80, 80])
-    side = model.material("Side", image=rgb, mask=mask)
+    end = model.material("End", color=[80, 80, 80], metallic=0.0, roughness=0.7)
+    side = model.material("Side", image=rgb, mask=mask, metallic=0.0, roughness=0.7)
     section = np.linspace(1, 0, 16)
     rings = np.asarray(
         [

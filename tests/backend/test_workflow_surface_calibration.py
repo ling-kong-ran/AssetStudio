@@ -118,7 +118,7 @@ def test_uv_rework_keeps_shape_and_authored_recipe():
     assert surface.route_partcheck({**state, **updated}) == "uv"
     assert surface.route_uv({**state, **updated}) == "maps"
     assert surface.route_uv({"unwrapped": {"error": "broken"}}) == "partcheck"
-    assert surface._budget({"platform": "mobile"})["texelDensity"] == 512
+    assert surface._budget({"platform": "mobile", "contract": {"budget": {"textureBudgetPx": 1024}}})["texelDensity"] == 512
 
 
 def test_engine_albedo_keeps_cutout_and_factor(tmp_path):

@@ -33,10 +33,11 @@ def _sloped_shell(start=0.20, observed=None):
         panel = (x < 0.18) & (z[:, None] >= observed) & (z[:, None] < observed + 0.08)
 
     model = _Assembly(np.array([width, length, height]))
-    surface = model.material("Panel", image=top, mask=plan)
-    edge = model.material("Rim", color=[140, 140, 140])
-    under = model.material("Lower", color=[85, 85, 85])
-    end = model.material("Forward", image=front, mask=frontal)
+    pbr = {"metallic": 0.0, "roughness": 0.7}
+    surface = model.material("Panel", image=top, mask=plan, **pbr)
+    edge = model.material("Rim", color=[140, 140, 140], **pbr)
+    under = model.material("Lower", color=[85, 85, 85], **pbr)
+    end = model.material("Forward", image=front, mask=frontal, **pbr)
     body = _body(
         model,
         top,
@@ -52,6 +53,7 @@ def _sloped_shell(start=0.20, observed=None):
         end,
         stations=101,
         front_panel=panel,
+        side_pbr=pbr,
     )
     return model, body
 
@@ -158,7 +160,8 @@ def test_wall_projection_preserves_handedness_visibility_and_fades_only_on_turn(
     visible[:16] = False
     lateral = np.ones(side.shape[:2], bool)
 
-    positive, negative = _wall_finishes(model, side, lateral, front, visible, section)
+    side_pbr = {"metallic": 0.0, "roughness": 0.7}
+    positive, negative = _wall_finishes(model, side, lateral, front, visible, section, side_pbr=side_pbr)
     right = _base_image(model, positive)
     left = _base_image(model, negative)
     np.testing.assert_array_equal(right[32, 1], front[32, -1])
@@ -171,5 +174,5 @@ def test_wall_projection_preserves_handedness_visibility_and_fades_only_on_turn(
         assert np.count_nonzero((contrast > 0) & (contrast < contrast.max())) > 8
 
     section[..., 0] = 0.9
-    for index in _wall_finishes(model, side, lateral, front, visible, section):
+    for index in _wall_finishes(model, side, lateral, front, visible, section, side_pbr=side_pbr):
         np.testing.assert_array_equal(_base_image(model, index), side)

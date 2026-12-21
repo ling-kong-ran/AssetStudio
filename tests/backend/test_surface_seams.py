@@ -23,7 +23,7 @@ def test_coplanar_uv_islands_are_checked_in_the_exported_model(tmp_path, split):
         changed = i and split
         stream = BytesIO()
         Image.new("RGB", (4, 4), "white" if changed else "black").save(stream, format="PNG")
-        paint = writer.material(str(i), texture=stream.getvalue())
+        paint = writer.material(str(i), texture=stream.getvalue(), metallic=0.0, roughness=0.7)
         normal = [0.6, 0, 0.8] if changed else [0, 0, 1]
         writer.primitive(
             np.array(points, float),
@@ -52,7 +52,7 @@ def test_only_same_material_colour_steps_warn_on_mixed_seams(tmp_path, same_mate
     stream = BytesIO()
     Image.fromarray(atlas).save(stream, format="PNG")
     # Equal names and image bytes do not make two glTF slots the same material.
-    paints = [writer.material("Paint", texture=stream.getvalue()) for _ in range(2)]
+    paints = [writer.material("Paint", texture=stream.getvalue(), metallic=0.0, roughness=0.7) for _ in range(2)]
     for i in range(6):
         same = i < 3
         for side, points in enumerate([

@@ -143,7 +143,7 @@ def test_mcp_queues_layer_texture_command(tmp_path, operation):
     if operation == "import":
         source = tmp_path / "noise.png"
         source.write_bytes(_noise_png())
-        params["imagePath"] = str(source)
+        params["image_path"] = str(source)
         args["name"] = "颗粒"
     elif operation == "generate":
         args.update(action="generate_texture", prompt="剧毒浓雾")
@@ -207,8 +207,8 @@ def textured_bake(tmp_path_factory):
                            "layerId": layer["id"], "alphaFromLuma": False, "tile": 1}
                 texture = _post_texture(client, "import", payload)
                 layer["texture"] = {key: texture[key] for key in LAYER_FIELDS}
-        items = [{"name": "Textured", "kind": "rune", "graph": graph},
-                 {"name": "Original", "kind": "rune", "graph": _rune()}]
+        items = [{"name": "Textured", "kind": "rune", "color": "#22ddff", "graph": graph},
+                 {"name": "Original", "kind": "rune", "color": "#22ddff", "graph": _rune()}]
         response = client.post("/production/vfx/bake", json={"name": "textured rune", "items": items})
         assert response.status_code == 200, response.text[:500]
         job_url = "/production/jobs/" + response.json()["jobId"]
@@ -308,7 +308,7 @@ def test_direct_scene_item_export_packs_vfx_graph(tmp_path):
     texture = {"url": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
     graph = _rune()
     graph["layers"][0]["texture"] = {**texture, "label": "test"}
-    doc = motion_edit._load_glb(vfx_export.compile_vfx([{"kind": "mist", "vfx": graph}], tmp_path / "mist.glb"))
+    doc = motion_edit._load_glb(vfx_export.compile_vfx([{"kind": "mist", "color": "#88aacc", "vfx": graph}], tmp_path / "mist.glb"))
     binding = doc.gltf["scenes"][0]["extras"]["assetStudioVfx"]["items"][0]["graph"]["layers"][0]["texture"]
     image = doc.gltf["images"][binding["image"]]
     view = doc.gltf["bufferViews"][image["bufferView"]]

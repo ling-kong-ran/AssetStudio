@@ -52,7 +52,7 @@ def test_alpha_hole_is_not_a_geometric_hole(tmp_path, monkeypatch):
     texture[4:12, 4:12, 3] = 0
     stream = BytesIO()
     Image.fromarray(texture).save(stream, format="PNG")
-    material = writer.material("Masked", texture=stream.getvalue())
+    material = writer.material("Masked", texture=stream.getvalue(), metallic=0.0, roughness=0.7)
     writer.materials[material]["alphaMode"] = "MASK"
     uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]])
     points = np.column_stack([uv, np.zeros(4)])
@@ -110,7 +110,7 @@ def test_expected_repeat_is_checked_on_untextured_geometry(tmp_path, monkeypatch
 def test_clay_exposes_parallel_depth_step_without_a_color_difference(tmp_path, monkeypatch):
     monkeypatch.setattr(inspection, "_SIZE", 128)
     writer = _GLB()
-    material = writer.material("Single finish", color=(70, 120, 90))
+    material = writer.material("Single finish", color=(70, 120, 90), metallic=0.0, roughness=0.7)
     for x, depth in ((-1, 0), (0, 0.3)):
         points = np.array([[x, 1, depth], [x, -1, depth], [x + 1, -1, depth], [x + 1, 1, depth]])
         writer.primitives.append(
@@ -134,7 +134,7 @@ def test_visible_coincident_materials_reported_but_not_covered_surfaces(tmp_path
     for i, (z, color) in enumerate([(0, (200, 50, 20)), (0, (22, 160, 90)), (.1, (100, 100, 100))]):
         points = np.array([[0, 0, z], [1, 0, z], [1, 1, z], [0, 1, z]])
         writer.primitives.append({
-            "material": writer.material(f"Layer{i}", color=color),
+            "material": writer.material(f"Layer{i}", color=color, metallic=0.0, roughness=0.7),
             "attributes": {"POSITION": writer.array(points, "VEC3", True)},
             "indices": writer.array(np.array([0, 1, 2, 0, 2, 3]), "SCALAR"),
         })

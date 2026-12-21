@@ -48,7 +48,7 @@ def test_color_does_not_change_flat_geometry_and_front_label_survives(tmp_path):
     for width in (32, 76):
         inputs = _labeled_box(width)
         measured = measure_parts(inputs, target_length=240, top_y_horiz=True)
-        blob, stats = component_loft(inputs, measured, 64)
+        blob, stats = component_loft(inputs, measured, 64, material_plan={"metallic": 0.0, "roughness": 0.6})
         assert stats["meshCount"] == 3
         path = tmp_path / f"{width}.glb"
         path.write_bytes(blob)

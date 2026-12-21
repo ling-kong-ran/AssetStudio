@@ -195,8 +195,15 @@ def test_fbx_pack_receipt_and_corruption(tmp_path):
     verified = fbx_artifact.stage(ctx, qa, "unity", "asset", stage)
     assert Path(verified["fbx"]).read_bytes() == path.read_bytes()
     assert not fbx_artifact.stage(ctx, qa, "godot", "asset", stage)
-    for name in ("lod0.glb", "lod1.glb", "lod2.glb", "colliders.json"):
-        (stage / name).write_bytes(b"model")
+    from stage_quality_helpers import make_box_mesh, write_glb_parts
+
+    pos, faces, normals, uvs = make_box_mesh((1.0, 1.0, 1.0), (0.0, 0.0, 0.0))
+    for name in ("lod0.glb", "lod1.glb", "lod2.glb"):
+        write_glb_parts(
+            stage / name,
+            [{"name": "body", "positions": pos, "faces": faces, "normals": normals, "uvs": uvs}],
+        )
+    (stage / "colliders.json").write_bytes(b"{}")
     target = tmp_path / "unity.zip"
     assert game_bundle.bundle_engines(
         stage, target, fbx=Path(verified["fbx"]), fbx_engine="unity", fbx_sha256=verified["fbxSha256"]

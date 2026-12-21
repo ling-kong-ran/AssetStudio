@@ -227,7 +227,7 @@ def test_side_view_is_explicit_and_right_alias_is_rejected(tmp_path):
     response = _mcp(
         server,
         "fidelity_score",
-        ref_4view_path=sheet,
+        ref_image_path=sheet,
         render_views=paths,
         construction_views=["front", "side", "top"],
     )
@@ -238,7 +238,7 @@ def test_side_view_is_explicit_and_right_alias_is_rejected(tmp_path):
     assert not _mcp(
         server,
         "fidelity_score",
-        ref_4view_path=sheet,
+        ref_image_path=sheet,
         render_views={"front": paths["front"], "right": paths["side"], "top": paths["top"]},
         construction_views=["front", "side", "top"],
     )["ok"]

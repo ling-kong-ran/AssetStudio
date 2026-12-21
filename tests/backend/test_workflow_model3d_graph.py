@@ -118,16 +118,21 @@ def concept(tmp_path):
 
 
 def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
-    ok = DEFN.prepare(store, {"conceptPath": concept, "maxTriangles": 9000, "name": " fort "})
+    ok = DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 9000, "name": " fort "})
     assert ok["inputKind"] == "concept" and ok["platform"] == "pc" and ok["engines"] == ["generic"]
     assert ok["budget"] == {"maxTriangles": 9000, "source": "user", "platform": "pc"} and ok["name"] == "fort"
-    assert DEFN.prepare(store, {"prompt": "an ice fort"})["inputKind"] == "text"
-    assert DEFN.prepare(store, {"sourceAssetId": "a", "parts": ["gate"]})["inputKind"] == "edit"
-    assert DEFN.prepare(store, {"sourceAssetId": "a"})["inputKind"] == "model"
+    assert DEFN.prepare(store, {"prompt": "an ice fort", "assetType": "rigid_assembly"})["inputKind"] == "text"
+    assert DEFN.prepare(store, {"sourceAssetId": "a", "parts": ["gate"], "assetType": "rigid_assembly"})["inputKind"] == "edit"
+    assert DEFN.prepare(store, {"sourceAssetId": "a", "assetType": "rigid_assembly"})["inputKind"] == "model"
     for bad in (
-        {}, {"conceptPath": str(tmp_path / "none.png")}, {"prompt": "x", "platform": "console"},
-        {"prompt": "x", "engines": ["quake"]}, {"prompt": "x", "maxTriangles": 12},
-        {"sourceAssetId": "a", "inputKind": "edit"}, {"inputKind": "sheet", "prompt": "x"}, {"inputKind": "nope"},
+        {}, {"prompt": "x"}, {"prompt": "x", "assetType": "nope"},
+        {"conceptPath": str(tmp_path / "none.png"), "assetType": "rigid_assembly"},
+        {"prompt": "x", "assetType": "rigid_assembly", "platform": "console"},
+        {"prompt": "x", "assetType": "rigid_assembly", "engines": ["quake"]},
+        {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 12},
+        {"sourceAssetId": "a", "inputKind": "edit", "assetType": "rigid_assembly"},
+        {"inputKind": "sheet", "prompt": "x", "assetType": "rigid_assembly"},
+        {"inputKind": "nope", "assetType": "rigid_assembly"},
     ):
         with pytest.raises(Problem) as err:
             DEFN.prepare(store, bad)
@@ -136,7 +141,7 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
     from io import BytesIO
     buf = BytesIO()
     Image.new("RGB", (32, 32)).save(buf, format="PNG")
-    stored = DEFN.prepare(store, {"imageBase64": base64.b64encode(buf.getvalue()).decode()})
+    stored = DEFN.prepare(store, {"imageBase64": base64.b64encode(buf.getvalue()).decode(), "assetType": "rigid_assembly"})
     assert Path(stored["conceptPath"]).is_file()
 
 
@@ -144,12 +149,12 @@ def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, mo
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text('model = "gpt-6.3-astra"\n[plugins]\nignored = true\n', encoding="utf-8")
     (store.root / "agent_cli_settings.json").write_text('{"preferredCli":"codex"}', encoding="utf-8")
-    data = DEFN.prepare(store, {"conceptPath": concept})
+    data = DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly"})
     assert data["cli"] == "codex" and data["cliModel"] == "gpt-6.3-astra"
     assert "plugins" not in data
-    assert "cliModel" not in DEFN.prepare(store, {"conceptPath": concept, "cli": "claude"})
+    assert "cliModel" not in DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly", "cli": "claude"})
     with pytest.raises(Problem):
-        DEFN.prepare(store, {"conceptPath": concept, "cli": "codex", "cliModel": "--invalid"})
+        DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly", "cli": "codex", "cliModel": "--invalid"})
 
 
 def test_digest():
@@ -234,7 +239,7 @@ def _run(store, concept, policy):
     registry.register(_fake_definition(concept))
     runtime = WorkflowRuntime.for_store(store)
     try:
-        run = runtime.start("model_3d", {"conceptPath": concept, "prompt": "fort"}, policy=policy)
+        run = runtime.start("model_3d", {"conceptPath": concept, "prompt": "fort", "assetType": "rigid_assembly"}, policy=policy)
         resolved = []
         deadline = time.time() + 90
         while time.time() < deadline:
@@ -295,7 +300,7 @@ def test_live_progress_only_counts_chosen_branch(store, concept, modular):
         main,nodes=tuple(node if n.id=="split" else n for n in main.nodes))}))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d",{"conceptPath":concept},
+        rid = runtime.start("model_3d",{"conceptPath":concept, "assetType": "rigid_assembly"},
                             policy={"mode":"custom","stops":{"split":True}})["run_id"]
         _wait(runtime,rid,lambda run:run["status"]=="waiting_human")
         detail = runtime.detail(rid)
@@ -326,7 +331,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(store, 
     monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d", {"conceptPath": concept, "maxTriangles": 1000},
+        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 1000},
                             policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
         _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
         detail = runtime.detail(rid)
@@ -357,7 +362,7 @@ def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):
     registry.register(_fake_definition(concept))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d", {"conceptPath": concept}, policy={"mode": "auto"})["run_id"]
+        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly"}, policy={"mode": "auto"})["run_id"]
         _wait(runtime, rid, lambda r: r["status"] == "completed")
         stages = {s["id"]: s["rerunNodeId"] for s in runtime.detail(rid)["stages"]}
         assert stages["sheets"] == "wait_sheets"

@@ -196,7 +196,7 @@ def test_colour_only_per_triangle_uv_does_not_lock_all_lower_lods(tmp_path):
 def test_far_lod_honours_texture_charts_and_tangent_usage(tmp_path, normal_map):
     source = tmp_path / "source.glb"
     writer = _GLB()
-    writer.material("Panel", texture=_image((103, 77, 194)))
+    writer.material("Panel", texture=_image((103, 77, 194)), metallic=0.0, roughness=0.7)
     y, x = np.mgrid[:10, :10]
     points = np.column_stack([x.ravel(), y.ravel(), 0.03 * np.cos(x.ravel())])
     a = np.arange(100).reshape(10, 10)[:-1, :-1].ravel()

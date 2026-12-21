@@ -55,7 +55,7 @@ def test_ambient_particles_take_the_layer_tone():
     def flash(tone):
         design = dict(version=1, frames=60, loop=False, radius=2.0, seed=17, surface="flow", spatial=True, event=10)
         graph = vfx_design.assemble(design, [
-            vfx_design.part("flare", motion="hit", size=2, tone=tone),
+            vfx_design.part("flare", motion="hit", size=2, tone=tone, atmosphere="flash"),
             vfx_design.part("flame", motion="billow", volume="blast"),
         ])
         item = {"id": "x", "name": "x", "kind": "shockwave", "color": "#ff6a1a", "graph": graph}

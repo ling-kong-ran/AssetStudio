@@ -190,7 +190,7 @@ def sample(tmp_path):
     return store, {
         "actors": [{"id": "walker", "assetId": rig["id"], "x": 3, "y": 1, "z": 2,
                     "startFrame": 12, "speed": 0.8, "clipIndex": 1}],
-        "items": [{"id": "glow", "kind": "sparks", "startFrame": 29, "graph": synthetic("strike")["graph"],
+        "items": [{"id": "glow", "kind": "sparks", "color": "#ffaa22", "startFrame": 29, "graph": synthetic("strike")["graph"],
                    "socketBinding": {"actorId": "walker", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": [{"id": "cue", "audioId": tone["id"], "startFrame": 35}],
         "durationFrames": 140, "fps": 30, "camera": {"position": [4, 3, 5], "fov": 35},

@@ -327,7 +327,7 @@ def test_voxel_carve_zero_smooth_preserves_sharp_corners() -> None:
     """Confirm carve_multiview_voxel_mesh with sdf_smooth_sigma=0 preserves crisp hard-surface corners."""
     sq = np.zeros((160, 160), dtype=bool)
     sq[30:130, 30:130] = True
-    views = {"top": sq, "side": sq, "front": sq}
+    views = {"top": sq, "right": sq, "front": sq}
 
     sharp = carve_multiview_voxel_mesh(views=views, resolution=48, target_extent=2.0, sdf_smooth_sigma=0.0)
     smooth = carve_multiview_voxel_mesh(views=views, resolution=48, target_extent=2.0, sdf_smooth_sigma=2.0)

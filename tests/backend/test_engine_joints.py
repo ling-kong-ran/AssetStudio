@@ -85,7 +85,7 @@ def _quat(q):
 
 def _fixture(path, nested=False):
     writer = _GLB()
-    writer.material("Paint", color=[150, 120, 90], roughness=.6)
+    writer.material("Paint", color=[150, 120, 90], metallic=0.0, roughness=.6)
     turn = _quat([0, 0, np.sin(np.pi / 18), np.cos(np.pi / 18)]) if nested else np.eye(3)
     meshes = [{"name": n, "primitives": [_box(writer, (np.subtract(c, p) @ turn) if n == "Barrel" else np.subtract(c, p), h)]}
               for n, (c, h, p) in PARTS.items()]

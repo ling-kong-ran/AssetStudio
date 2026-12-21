@@ -1532,7 +1532,7 @@ def test_a_person_at_the_partcheck_gate_decides(harness, tmp_path):
     try:
         glb = box_glb(tmp_path / "t.glb")  # opaque, but the recipe says ice
         state = part_state(
-            tmp_path, backend="blender", shape=good_shape(tmp_path), textured={"glbPath": str(glb)}, materials=ICE
+            tmp_path, backend="blender", shape=good_shape(tmp_path), textured={"glbPath": str(glb)}, materials=ICE, sheet={}
         )
         policy = {"mode": "custom", "stops": {"partcheck": True}, "maxRework": 2, "spendCap": {}}
         run_id = harness.runtime.start("model_3d", state, policy=policy)["run_id"]

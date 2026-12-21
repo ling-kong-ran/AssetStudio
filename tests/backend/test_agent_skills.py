@@ -157,7 +157,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     s1 = _call(server, "sfx", {"action": "list_classes"})
     assert s1["skill"]["name"] == "assetstudio-sfx"
     assert s1["skill"]["inlined"] is True
-    s2 = _call(server, "sfx", {"action": "synthesize", "sound_class": "ui_click"})
+    s2 = _call(server, "sfx", {"action": "synthesize", "sound_class": "ui_click", "weight": "light"})
     assert s2["skill"] == {"name": "assetstudio-sfx", "inlined": False}
     s3 = _call(server, "sfx", {"action": "auto_foley", "params": {"actors": [], "items": []}})
     assert s3["skill"]["name"] == "assetstudio-sfx/layering-and-foley"

@@ -10,9 +10,9 @@ from core_daemon.multiview_glb import _GLB
 from core_daemon.surface_materials import surface_material
 
 
-def _observe(image, mask=None, metallic=0.65, inferred=False):
+def _observe(image, mask=None, metallic=0.65, roughness=0.55, inferred=False):
     writer = _GLB()
-    index = surface_material(writer, "Sample", image=image, mask=mask, metallic=metallic, inferred=inferred)
+    index = surface_material(writer, "Sample", image=image, mask=mask, metallic=metallic, roughness=roughness, inferred=inferred)
     material = writer.materials[index]
     assert material["extras"]["surfaceSource"] == ("inferred" if inferred else "projected")
     pbr = material["pbrMetallicRoughness"]

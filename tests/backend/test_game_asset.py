@@ -37,7 +37,14 @@ def _call(store, **params):
 
 def test_game_roundtrip_single_publish_and_exact_master(tmp_path):
     store = Store(tmp_path / "store")
-    reply = _call(store, views=_inputs(tmp_path), resolution=32, method="visual_hull", budget=2400)
+    reply = _call(
+        store,
+        views=_inputs(tmp_path),
+        resolution=32,
+        method="visual_hull",
+        budget=2400,
+        material_plan={"metallic": 0.0, "roughness": 0.6},
+    )
     assert reply["ok"], reply
     data = reply["data"]
     folder = Path(data["reportPath"]).parent
@@ -61,7 +68,7 @@ def test_game_roundtrip_single_publish_and_exact_master(tmp_path):
         assert json.loads(project.read("colliders.json"))["colliders"][0]["points"]
         for entry in data["lods"]:
             assert hashlib.sha256(project.read(entry["file"])).hexdigest() == entry["sha256"]
-    derivative = build_game_asset(store, asset_id=data["asset"]["id"])
+    derivative = build_game_asset(store, asset_id=data["asset"]["id"], category="medium_prop")
     assert len(derivative["passes"]) == 1 and derivative["method"] == "byte_copy"
     assert Path(derivative["masterPath"]).read_bytes() == engine
     assert derivative["scores"]["structure"] is None
@@ -72,8 +79,15 @@ def test_existing_flat_named_glb_includes_editor_importers(tmp_path):
     from core_daemon.motion_edit import _load_glb, _dump_glb
 
     store = Store(tmp_path / "store")
-    generated = build_game_asset(store, views=_inputs(tmp_path), resolution=32, method="visual_hull",
-                                 budget=2400, max_passes=1)
+    generated = build_game_asset(
+        store,
+        views=_inputs(tmp_path),
+        resolution=32,
+        method="visual_hull",
+        budget=2400,
+        max_passes=1,
+        material_plan={"metallic": 0.0, "roughness": 0.6},
+    )
     doc = _load_glb(Path(generated["path"]))
     assert len(doc.gltf["nodes"]) == 1
     doc.gltf["nodes"][0]["name"] = "Outer_1"

@@ -92,9 +92,11 @@ OLD_GRAPH = {"version": 1, "layers": [{"id": "surface", "name": "表面", "visib
 
 @pytest.mark.parametrize("kind", sorted(vfx_export.KINDS))
 def test_a_kind_alone_gets_its_layered_design_and_an_old_fixed_layer_graph_is_refused(kind):
-    """Nothing in the product makes the old fixed-layer graphs any more: they are refused, not converted."""
-    design = vfx_export.design_of({"kind": kind})
-    assert design["design"]["frames"] > 0 and vfx_design.validate(deepcopy(design))["layers"]
+    """A kind without a layered design and an old fixed-layer graph are both refused; an explicit layered graph passes through."""
+    with pytest.raises(Problem) as missing_err:
+        vfx_export.design_of({"kind": kind})
+    assert missing_err.value.status == 422
+    design = synthetic("strike")["graph"]
     assert vfx_export.design_of({"kind": kind, "graph": design}) == design   # a design is used as it is
     with pytest.raises(Problem) as err:
         vfx_export.design_of({"kind": kind, "graph": deepcopy(OLD_GRAPH)})

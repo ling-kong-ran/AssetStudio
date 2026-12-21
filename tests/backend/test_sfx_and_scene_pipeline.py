@@ -230,7 +230,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     exp = client.post("/production/scene/export-bundle", headers=headers, json={
         "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "saltlake",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
-        "items": [{"id": "v1", "kind": "sparks", "name": "星光", "startFrame": 16,
+        "items": [{"id": "v1", "kind": "sparks", "name": "星光", "color": "#ffaa22", "startFrame": 16,
                    "graph": synthetic("strike")["graph"],
                    "socketBinding": {"actorId": "a1", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": added + [{"id": "cue-inline", "startFrame": 40, "filled": False, "soundClass": "land"}],

@@ -188,8 +188,9 @@ def test_the_agent_can_keep_an_earlier_build(store, monkeypatch, tmp_path):
         kept = Path(agent_step.build_glb("shape", "build it")["glbPath"])
     assert kept.read_bytes() == store.asset_path(good).read_bytes()
     monkeypatch.setattr(agent_step, "run_cli", leaves("output.glb", "build.py", choose="glb-nothing"))
-    with run_context(store):
-        assert Path(agent_step.build_glb("shape", "build it")["glbPath"]).read_bytes() == b"last"
+    with run_context(store), pytest.raises(Problem) as err:
+        agent_step.build_glb("shape", "build it")
+    assert err.value.status == 422
 
 
 # ---------------------------------------------------------------- how much runs at once

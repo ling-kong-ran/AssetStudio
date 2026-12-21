@@ -18,7 +18,7 @@ def _graph(parts, frames=60, loop=True, event=None):
 
 def test_neutral_tone_ignores_the_item_colour():
     graph = _graph([
-        vfx_design.part("mist", "radial", "updraft", count=3, size=0.8, opacity=0.5, tone="neutral"),
+        vfx_design.part("mist", "radial", "updraft", count=3, size=0.8, opacity=0.5, tone="neutral", volume="rise"),
         vfx_design.part("glow", tone="neutral"),
     ])
     red, blue = [1.0, 0.1, 0.02], [0.05, 0.2, 1.0]
@@ -33,7 +33,7 @@ def test_neutral_tone_ignores_the_item_colour():
 
 def test_char_tone_is_a_soot_darker_than_any_ground():
     graph = _graph([vfx_design.part("mist", tone="char"),
-                    vfx_design.part("mist", "radial", "updraft", count=3, size=0.8, opacity=0.5, tone="char")])
+                    vfx_design.part("mist", "radial", "updraft", count=3, size=0.8, opacity=0.5, tone="char", volume="rise")])
     for color in ([1.0, 0.1, 0.02], [0.05, 0.2, 1.0]):
         parts = list(vfx_design.sample(copy.deepcopy(graph), color))
         assert parts[0]["color"] == vfx_design.CHAR
@@ -76,7 +76,7 @@ def test_layer_placement_turns_and_lifts_everything_the_layer_draws(tmp_path):
     graph = _graph([
         vfx_design.part("coil", motion="orbit", size=1.0, spin=-1, tone="deep", place=place),
         vfx_design.part("wake", motion="orbit", size=1.5, spin=1, place=place),
-        vfx_design.part("flame", motion="burn", size=0.8, place={"lift": 0.4}),
+        vfx_design.part("flame", motion="burn", size=0.8, place={"lift": 0.4}, volume="rise"),
         vfx_design.part("star", "scatter", "wisp", count=12, size=0.06),
     ])
     item = {"id": "placed", "name": "placed", "kind": "vortex", "color": "#7b35d9", "graph": graph}
@@ -146,7 +146,7 @@ def test_a_wave_layer_is_a_plain_shock_ring_that_expands_at_its_speed():
     graph = _graph([
         vfx_design.part("wave", motion="wave", size=1.5),
         vfx_design.part("wave", motion="wave", size=1.5, speed=2),
-        vfx_design.part("mist", motion="wave", size=1.2, tone="neutral"),
+        vfx_design.part("mist", motion="wave", size=1.2, tone="neutral", atmosphere="dust"),
         vfx_design.part("flame", motion="billow", volume="blast"),
     ], frames=60, loop=False, event=10)
     roles = [vfx_atmosphere.role(l, graph) for l in graph["layers"]]

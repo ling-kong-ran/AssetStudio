@@ -58,9 +58,11 @@ def _build(tmp_path, monkeypatch):
     }
     state = {
         "name": "M",
+        "assetType": "rigid_assembly",
         "order": ["part"],
         "targetLength": 1.5,
         "inputKind": "concept",
+        "budget": {"category": "medium_prop"},
         "components": {"part": component},
         "modulePlan": {"titles": {"m": "Module"}},
         "built": {
@@ -174,12 +176,13 @@ def test_rederive_from_archived_sources_without_worker_files(tmp_path, monkeypat
     for platform in ("mobile", "pc"):
         x = {
             "inputKind": "model",
+            "assetType": "rigid_assembly",
             "sourceAssetId": key,
             "deriveFromMaster": True,
             "platform": platform,
             "name": "Derived",
             "engines": ["generic"],
-            "budget": {"source": "user", "maxTriangles": 2000, "category": "prop"},
+            "budget": {"source": "user", "maxTriangles": 2000, "category": "medium_prop"},
         }
         with run_context(Store(store.root)) as ctx:
             ctx.node_id = "restore_" + platform
@@ -258,7 +261,7 @@ def test_real_blender_archives_layered_structured_finishes(tmp_path, surface, fl
     design = tmp_path / "prototype.json"
     design.write_text(json.dumps(recipe), encoding="utf8")
     state = {
-        "name": "M", "order": ["part"], "targetLength": 1.5, "inputKind": "concept",
+        "name": "M", "assetType": "rigid_assembly", "order": ["part"], "targetLength": 1.5, "inputKind": "concept",
         "components": {"part": {"id": "part", "label": "Drum", "placements": [
             {"id": f"drum_{i}", "centerYUp": [i, 0.25, 0], "sizeYUp": recipe["size"], "rotationYDeg": 0}
             for i in (1, 2)]}},
