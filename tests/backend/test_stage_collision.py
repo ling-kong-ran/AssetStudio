@@ -15,6 +15,7 @@ from core_daemon.stage_quality import _collider_world_points, check_collision, l
 
 from stage_quality_helpers import (
     REAL_MODELS,
+    require_real_models,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -343,6 +344,7 @@ def test_stage_collision_fixtures_and_real_models():
     assert bud["passed"] is False
     assert "piece_and_vertex_budget" in {c["name"] for c in bud["checks"] if not c["passed"]}
 
+    require_real_models()
     assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
     # Real models (including the stall with its framed opening) must ALL pass collision quality!
     for model_name in ("stall", "robot", "boombox"):

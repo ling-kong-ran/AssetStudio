@@ -15,5 +15,5 @@
 ## 统一落地约定
 
 - 所有分阶段阈值集中配置在 `core_daemon/data/game_budgets.json` 的 `stageQuality` 节，由产品检查模块 `core_daemon/stage_quality.py` 与各阶段原有模块共同读取。
-- 实测真机模型固定取自 `/home/workspace/as-env/gemini-tasks/texture-work/runs/`：`stall/p6_now/model.glb`（大型场景摊位，2.5 m，15,308 面）、`robot/p5_now/model.glb`（可动机器人，1.0 m，7,448 面）与 `boombox/p6_now/model.glb`（小型道具，0.6 m，1,488 面）。
-- 分阶段测试位于 `tests/backend/test_stage_<stage>.py`，对应可视化审查图位于 `/home/workspace/as-env/gemini-tasks/texture-work/sheets_stage/<stage>.jpg`，由仓外脚本 `/home/workspace/as-env/tools/stage_quality/run.py` 统一重生成并输出 `summary.md`。
+- 实测真机模型固定取自 `$ASSET_STUDIO_STAGE_RUNS_DIR`（不在仓库里；未设置时相关测试跳过）：`stall/p6_now/model.glb`（大型场景摊位，2.5 m，15,308 面）、`robot/p5_now/model.glb`（可动机器人，1.0 m，7,448 面）与 `boombox/p6_now/model.glb`（小型道具，0.6 m，1,488 面）。
+- 分阶段测试位于 `tests/backend/test_stage_<stage>.py`，对应可视化审查图位于 `$ASSET_STUDIO_STAGE_SHEETS_DIR/<stage>.jpg`，由仓库外的脚本统一重生成并输出 `summary.md`。

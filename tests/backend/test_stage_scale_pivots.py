@@ -15,6 +15,7 @@ from core_daemon.store import Problem
 
 from stage_quality_helpers import (
     REAL_MODELS,
+    require_real_models,
     SHEETS_DIR,
     compose_contact_sheet,
     load_glb_world_parts,
@@ -290,6 +291,7 @@ def test_stage_scale_pivots_fixtures_and_real_models():
     assert len(bad_piv["metrics"]["pivotAxisViolations"]) == 1
 
     # All three real models are inspected
+    require_real_models()
     assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
 
 

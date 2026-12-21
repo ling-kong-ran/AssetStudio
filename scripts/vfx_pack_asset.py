@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns an authored preset directory into a content pack asset (family vfx).
 
-    python scripts/vfx_pack_asset.py /home/workspace/as-env/vfx_presets/<slug> --pack content
+    python scripts/vfx_pack_asset.py <authored-dir>/<slug> --pack content
         [--tier credits --price 10 --plan-free] [--thumb thumb.png] [--force]
 
 The directory is named by the slug (lowercase letters, digits, underscore and hyphen) and contains:

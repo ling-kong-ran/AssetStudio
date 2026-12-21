@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import tempfile
 import struct
 from pathlib import Path
 from typing import Any, Sequence
@@ -12,9 +13,11 @@ from typing import Any, Sequence
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-_LEGACY_ROOT = Path("/home/workspace/as-env/gemini-tasks/texture-work")
-SHEETS_DIR = Path(os.environ.get("ASSET_STUDIO_STAGE_SHEETS_DIR", _LEGACY_ROOT / "sheets_stage"))
-RUNS_DIR = Path(os.environ.get("ASSET_STUDIO_STAGE_RUNS_DIR", _LEGACY_ROOT / "runs"))
+# The real stage models are not part of the repository: point ASSET_STUDIO_STAGE_RUNS_DIR at them, or the tests that
+# need them are skipped. Review sheets go to ASSET_STUDIO_STAGE_SHEETS_DIR (default: the system temp directory).
+_SCRATCH = Path(tempfile.gettempdir()) / "assetstudio-stage"
+SHEETS_DIR = Path(os.environ.get("ASSET_STUDIO_STAGE_SHEETS_DIR", _SCRATCH / "sheets_stage"))
+RUNS_DIR = Path(os.environ.get("ASSET_STUDIO_STAGE_RUNS_DIR", _SCRATCH / "runs"))
 
 REAL_MODELS: dict[str, dict[str, Any]] = {
     "stall": {
@@ -535,6 +538,15 @@ def compose_contact_sheet(
             draw.text((pad, fy + li * 18), line, fill=(190, 198, 212), font=f_small)
 
     return sheet
+
+
+def require_real_models() -> None:
+    """Skip the rest of a test when the real stage models are not available on this machine."""
+    missing = [name for name, info in REAL_MODELS.items() if not info["path"].is_file()]
+    if missing:
+        import pytest
+
+        pytest.skip(f"Set ASSET_STUDIO_STAGE_RUNS_DIR to the real stage models (missing: {', '.join(missing)})")
 
 
 def save_sheet_jpg(img: Image.Image, path: Path, *, max_width: int = 1280, quality: int = 86) -> Path:

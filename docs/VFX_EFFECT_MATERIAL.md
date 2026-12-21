@@ -122,7 +122,7 @@ pass 的变换规则移植到 Python，用第 2 阶段同样的金标向量测�
 ## 试点结果（2026-12-15）
 
 工坊里新旧对照（9 个机位：eye/high/top + 仰角 15° 的六个方位）和工坊对 Godot 的对照图在
-`/home/workspace/as-env/vfx_flat/phase3/`：`old_vs_new_<case>.png`、`workshop_vs_godot_<case>.png`
+`<内部对照图>/vfx_flat/phase3/`：`old_vs_new_<case>.png`、`workshop_vs_godot_<case>.png`
 （case：portal、portal_core（只开 coil/halo/ring）、frost_spikes、frost_spikes_cluster（只开 ice））。
 
 Godot 4.7.2 Forward+（RTX 5090 D，4× MSAA，与工坊的线性输出、4× MSAA 一致）对工坊（effect 材质），
@@ -192,7 +192,7 @@ Godot 4.7.2 Forward+（RTX 5090 D，4× MSAA，与工坊的线性输出、4× MS
 | ground（地面法阵） | 2.8 | 13.3 | 环线、丝线和底色三项各乘不同噪声，只能保留一组乘积：细线连续，丝线的断续感变弱 |
 | gate / outer / cluster / throat / aura | 同试点 | | 见上表 |
 
-逐像素差含纹理错位，外观以对照图为准：`/home/workspace/as-env/vfx_flat/phase3b/old_vs_new_<case>.png`
+逐像素差含纹理错位，外观以对照图为准：`<内部对照图>/vfx_flat/phase3b/old_vs_new_<case>.png`
 （plasma_shield：透镜、护盾板、星芒；portal；frost_spikes：晶簇、霜花；art_vortex：吸积盘、飘带、碎石和拖尾、
 尘；art_crystal：单个冰晶、地面法阵）。后两个是改了图层的测试设计（`tools/vfx_verify/forms.json`），
 预设里没有直接用到这些角色。
@@ -237,7 +237,7 @@ GPU 对照（RTX 5090 D；Godot 4.7.2 Forward+ 4× MSAA；Unity 6000.3 Linear D3
 | art_crystal f46 | 2.2–2.7 / 2.5–3.0 | 1.3–1.9 / 1.7–2.1 | 0.997–0.998 / 0.995–0.998 | 0.950 / 0.950 / 0.952 |
 
 整套 frost_spikes 在试点时 Godot 是 6–9（霜花层还是面片），现在霜花也是网格，降到 2.5–3.9。
-art_vortex 的重合度 0.97–0.99 来自尘和星芒这类小贴片的边缘。图在 `/home/workspace/as-env/vfx_flat/phase3b/`：
+art_vortex 的重合度 0.97–0.99 来自尘和星芒这类小贴片的边缘。图在 `<内部对照图>/vfx_flat/phase3b/`：
 `workshop_vs_godot_<case>.png`、`workshop_vs_unity_<case>.png`。
 
 **Unity 重新导出**：同一标识符的包原地再导出（motion.json 里美术颜色改绿、门框权重和 gleamWidth 改动），再次 Build：
@@ -332,7 +332,7 @@ weights = named_weights({
 ```
 
 工坊里改了数据立即可见；四个运行时（工坊、Godot、Unity，以及 GLB/Unreal 的烘焙）读的都是同一份数据，
-不需要改着色器。这个例子在透镜球上渲染的效果见 `/home/workspace/as-env/vfx_flat/phase3b/new_look_ward.png`。
+不需要改着色器。这个例子在透镜球上渲染的效果见 `<内部对照图>/vfx_flat/phase3b/new_look_ward.png`。
 
 ## 第 3c 阶段
 
@@ -350,7 +350,7 @@ weights = named_weights({
 
 有了这两个设置，特征本身可以精确重建旧程序（闭式重建误差 2.0 / 1.7）；拟合再从旧程序自己的结构出发
 （`energy` = 纹理 × (条纹、环) 作为乘积 b，颜色取 b、b²、b³），误差从 20.7 / 8.2 降到 **1.75 / 1.26**。
-飘带随之从 10.7 / 9.5 降到 2.6 / 8.1。对照：`/home/workspace/as-env/vfx_flat/phase3c/old_vs_new_disc_zoom.png`
+飘带随之从 10.7 / 9.5 降到 2.6 / 8.1。对照：`<内部对照图>/vfx_flat/phase3c/old_vs_new_disc_zoom.png`
 （只开盘，放大）和 `old_vs_new_art_vortex.png`。
 
 ### 2. 火与烟的氛围粒子：引擎里按同一公式计算，不再有固定机位序列图
@@ -389,7 +389,7 @@ Unity 的渲染队列都按 4 × 序号 + 槽：0 光晕，1 美术网格，2 �
 | portal f14 / f72 | 2.0–6.7 | 2.6–4.0 | 0.986–0.998 / 0.989–0.998 | 0.505 / 0.505 / 0.503 |
 | art_vortex f43 / f100（吸积盘新外观） | 1.3–3.1 | 0.7–1.6 | 0.972–0.998 / 0.968–0.998 | 0.981 / 0.980 / 0.983 |
 
-图：`/home/workspace/as-env/vfx_flat/phase3c/workshop_vs_{godot,unity}_<case>.png`。过程中发现并修掉：被氛围粒子取代的
+图：`<内部对照图>/vfx_flat/phase3c/workshop_vs_{godot,unity}_<case>.png`。过程中发现并修掉：被氛围粒子取代的
 图层在引擎里还画着它的飘带和辉光（工坊不画）；碎石拖尾图层误标为不画面片而丢了飘带，进而让 Godot 的绘制循环
 在没有位姿的图层上出错，跳过了后面的尘和星芒（现在没有位姿的帧直接跳过）。
 

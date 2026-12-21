@@ -252,7 +252,7 @@ Godot 4.7.2 Forward+（4× MSAA）和 Unity 6000.3 Linear 对工坊线性视口�
 （comet_meteor、explosion、fissure_magma）、朴素冲击环与速度（shockwave 同一时刻三道环，explosion）、
 氛围粒子从上方的透视缩短和色调（explosion f13 的闪光）。数字在 `docs/vfx-evidence/preset-batches/`
 （`godot.json`、`unity.json`，修复前的两次在 `*_before_*.json`），对照图在
-`/home/workspace/as-env/vfx_flat/gpu_round5/`。效果像素平均差（0–255）、形状重合度、塌缩比：
+`<内部对照图>/vfx_flat/gpu_round5/`。效果像素平均差（0–255）、形状重合度、塌缩比：
 
 | case | engine | MAD six yaws | MAD eye/high/top | overlap (views) | collapse workshop / engine |
 |---|---|---|---|---|---|
