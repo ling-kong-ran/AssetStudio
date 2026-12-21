@@ -63,14 +63,13 @@ jobs:
         run: python -m pip install -r build/requirements.txt pytest
 
       - name: Full i18n gates & core test suites
+        shell: bash
+        env:
+          ASSET_STUDIO_PYTHON: python
         run: |
           npm run i18n:check
           python scripts/i18n_check.py
-          python -m pytest -q -rs -p no:cacheprovider \
-            tests/backend/test_motion_track_a.py \
-            tests/backend/test_vfx_track_b.py \
-            tests/backend/test_model3d_track_c.py \
-            tests/backend/test_phase3_cross_workshop.py
+          python -m pytest -q -rs -p no:cacheprovider tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py tests/backend/test_phase3_cross_workshop.py
 
   freeze:
     name: Frozen backend self-test (${{ matrix.os }})

@@ -913,6 +913,10 @@ def test_c3_organic_character_dispatch_category_and_rig_linter_handoff(tmp_path:
         [{"name": "Body", "positions": pos, "faces": faces, "normals": norms, "uvs": packed_uvs, "material": 0}],
         images_png=[make_checker_png(2048, 8)],
     )
+    # Stub Blender engineering import so this unit test runs cleanly on headless CI runners without Blender.
+    from core_daemon.workflow.model3d import engineering as _m3d_eng
+
+    monkeypatch.setattr(_m3d_eng, "imported", lambda *a, **kw: {})
     with run_context(store) as ctx:
         ctx.node_id = "arc"
         arc_out = ds.arc({"name": "Hero", "assetType": "organic_character", "bestAssembly": {"glbPath": str(char_glb)}})

@@ -52,6 +52,8 @@ export function buildEnv(extra = {}) {
   ]) {
     mkdirSync(env[key], { recursive: true });
   }
+  // Isolate electron-builder's extracted CJS helpers (e.g. icon-tool.js) from the repo's `"type": "module"`.
+  writeFileSync(path.join(env.ELECTRON_BUILDER_CACHE, "package.json"), '{"type":"commonjs"}\n');
   return env;
 }
 
