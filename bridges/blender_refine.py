@@ -1898,14 +1898,47 @@ def _verify_glb_binary(glb_path: str, expected_mesh_count: int, required_maps: d
     }
 
 
+def _safe_solver_triangles(mesh):
+    """Extract triangles for Quadriflow without letting quad diagonals collide into non-manifold edges."""
+    mesh.calc_loop_triangles()
+    xyz = np.empty(len(mesh.vertices) * 3, np.float32)
+    triangles = np.empty(len(mesh.loop_triangles) * 3, np.int32)
+    mesh.vertices.foreach_get('co', xyz)
+    mesh.loop_triangles.foreach_get('vertices', triangles)
+    tris = triangles.reshape(-1, 3)
+    if len(tris) and any(p.loop_total != 3 for p in mesh.polygons):
+        edges = np.stack((tris, np.roll(tris, -1, axis=1)), axis=-1).reshape(-1, 2)
+        _, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+        if np.any(counts > 2):
+            bm = bmesh.new()
+            try:
+                bm.from_mesh(mesh)
+                quads = [f for f in bm.faces if len(f.verts) == 4]
+                for f in quads:
+                    if not f.is_valid or len(f.verts) != 4:
+                        continue
+                    v0, v1, v2, v3 = f.verts
+                    if bm.edges.get((v0, v2)) is None:
+                        bmesh.utils.face_split(f, v0, v2)
+                    elif bm.edges.get((v1, v3)) is None:
+                        bmesh.utils.face_split(f, v1, v3)
+                    else:
+                        bmesh.ops.poke(bm, faces=[f])
+                ngons = [f for f in bm.faces if len(f.verts) > 3]
+                if ngons:
+                    bmesh.ops.triangulate(bm, faces=ngons)
+                bm.verts.index_update()
+                xyz = np.asarray([v.co[:] for v in bm.verts], dtype=np.float32).reshape(-1)
+                triangles = np.asarray([[v.index for v in f.verts] for f in bm.faces if len(f.verts) == 3], dtype=np.int32).reshape(-1)
+            finally:
+                bm.free()
+    return xyz, triangles
+
+
 def _solve_quad_field(obj, target, symmetry, sharp, voxel, cache=None):
     """Bound each native solver invocation and retain the conditioned surface for retry."""
     mesh = obj.data
-    mesh.calc_loop_triangles()
-    xyz = np.empty(len(mesh.vertices)*3, np.float32)
-    triangles = np.empty(len(mesh.loop_triangles)*3, np.int32)
-    mesh.vertices.foreach_get('co', xyz)
-    mesh.loop_triangles.foreach_get('vertices', triangles)
+    xyz, triangles = _safe_solver_triangles(mesh)
     # Only these arrays and the three solver options enter the child process.
     # Instance transforms, weights, materials and UVs remain object-local.
     import hashlib
@@ -1937,7 +1970,7 @@ def _solve_quad_field(obj, target, symmetry, sharp, voxel, cache=None):
                 with open(paths[1], 'wb'):
                     pass
                 try:
-                    proc = subprocess.run(cmd, capture_output=True, timeout=max(45., min(240., count/350)))
+                    proc = subprocess.run(cmd, capture_output=True, timeout=max(120., min(240., count/100)))
                 except subprocess.TimeoutExpired:
                     print(f"Quadriflow exceeded solve time at {count} faces on {obj.name}", flush=True)
                     continue

@@ -547,7 +547,7 @@ def deliver_session(
                         [str(preview_glb), str(cand_glb), json.dumps(refine_args, ensure_ascii=False)],
                         cwd=tmp_dir,
                         error_prefix=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
-                        timeout=240.0,
+                        timeout=480.0,
                     )
                     retopo_src = cand_raw_blend if cand_raw_blend.is_file() else cand_glb
                     if not retopo_src.is_file():
