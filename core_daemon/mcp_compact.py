@@ -6047,6 +6047,9 @@ def create_compact_mcp(
     async def sfx(
         action: Literal["status", "list_classes", "list_library", "synthesize", "auto_foley", "import_audio", "master_audio", "delete_audio"] = "list_classes",
         sound_class: str | None = None,
+        material: str | None = None,
+        weight: str | None = None,
+        source: Literal["recipe", "library"] | None = None,
         audio_id: str | None = None,
         prompt: str | None = None,
         category: str | None = None,
@@ -6056,9 +6059,9 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Synthesize, layer, plan auto-foley for, import, master, and manage game sound effects by sound class (no static presets).
-        Use to create one-shot or looping game audio with material/weight/variation control, generate an auto-foley cue plan for a scene, or master imported WAV files. Do not use to place audio clips on a scene timeline (use scene action='add_audio').
-        Actions: status (check active audio synthesis/layering sources), list_classes (list all 14 sound classes with materials, lengths, and loudness targets), list_library (browse archived clips by category, sound_class, or project), synthesize (render a sound_class or free-text prompt with material, weight, layers, and up to 4 round-robin variations), auto_foley (build a scene cue plan; cues without audio are marked filled=false), import_audio (archive a local WAV or base64 clip), master_audio (apply loudness and true-peak mastering for a class), delete_audio (remove a stored clip).
+        """Synthesize, layer, plan auto-foley for, import, master, and manage game sound effects by explicit sound class, material, and weight (no static presets).
+        Use to create one-shot or looping game audio with explicit sound_class/material/weight/variation control, generate an auto-foley cue plan from explicit contact frames and row sound specs, or master imported WAV files. Do not use to place audio clips on a scene timeline (use scene action='add_audio').
+        Actions: status (check active audio synthesis/layering sources), list_classes (list all 14 sound classes with materials, lengths, and loudness targets), list_library (browse archived clips by category, sound_class, or project), synthesize (render an explicit sound_class + material + weight with optional layers, source='recipe'|'library', and up to 4 round-robin variations; or plan from prompt via the configured planner), auto_foley (build a scene cue plan from explicit contactFrames/surface/footstepWeight and row sound specs), import_audio (archive a local WAV or base64 clip), master_audio (apply loudness and true-peak mastering for an explicit sound_class), delete_audio (remove a stored clip).
         Skill: assetstudio-sfx."""
         async def _run():
             p = dict(params or {})
@@ -6076,19 +6079,33 @@ def create_compact_mcp(
                     rows = [r for r in rows if r.get("soundClass") == sound_class]
                 return _ok("sfx", action, _paginate([_summarize_audio(r, detail) for r in rows], limit, offset))
             if action == "synthesize":
-                if not sound_class and not (prompt or "").strip():
-                    raise Problem(422, "Provide sound_class or prompt")
+                eff_mat = material if material is not None else p.get("material")
+                eff_wt = weight if weight is not None else p.get("weight")
+                eff_src = source if source is not None else p.get("source")
+                eff_cls = sound_class
+                clean_prompt = (prompt or "").strip()
+                if not eff_cls:
+                    if not clean_prompt:
+                        raise Problem(422, "Provide explicit sound_class, material, and weight (or a prompt when the planner is available)")
+                    from . import planner
+                    try:
+                        planned = await asyncio.to_thread(planner.plan_sound, clean_prompt, store=store)
+                    except planner.PlannerError as exc:
+                        status = 422 if isinstance(exc, planner.PlannerValidationError) else (
+                            503 if isinstance(exc, planner.PlannerUnavailableError) else 502
+                        )
+                        raise Problem(status, exc.user_message, code="SFX_PLAN") from exc
+                    eff_cls = planned["soundClass"]
+                    eff_mat = eff_mat if eff_mat is not None else planned["material"]
+                    eff_wt = eff_wt if eff_wt is not None else planned["weight"]
                 kwargs: dict[str, Any] = {
-                    "material": p.get("material"), "weight": p.get("weight"), "params": p.get("params"),
+                    "material": eff_mat, "weight": eff_wt, "source": eff_src, "params": p.get("params"),
                     "layers": p.get("layers"), "seed": p.get("seed"), "name": name, "category": category,
                     "variations": max(1, min(4, int(p.get("variations", 1)))),
                     "duration_sec": p.get("durationSec", p.get("duration_sec")),
                 }
-                if sound_class:
-                    res = await asyncio.to_thread(sfx_engine.synthesize, store, sound_class=sound_class,
-                                                  description=(prompt or "").strip(), **kwargs)
-                else:
-                    res = await asyncio.to_thread(sfx_engine.synthesize_from_text, store, prompt=prompt or "", **kwargs)
+                res = await asyncio.to_thread(sfx_engine.synthesize, store, sound_class=eff_cls,
+                                              description=clean_prompt, **kwargs)
                 if detail == "summary":
                     out = {
                         "engine": res.get("engine"),
@@ -6126,7 +6143,8 @@ def create_compact_mcp(
                 return _ok("sfx", action, {"audio": _summarize_audio(rec, detail)})
             if action == "master_audio":
                 aid = _require_str(audio_id, "audio_id")
-                res = await asyncio.to_thread(sfx_engine.master_audio, store, aid, sound_class)
+                cls = _require_str(sound_class, "sound_class")
+                res = await asyncio.to_thread(sfx_engine.master_audio, store, aid, cls)
                 if detail == "summary":
                     res = {**res, "audio": _summarize_audio(res["audio"], "summary")}
                 return _ok("sfx", action, res)
@@ -6158,6 +6176,7 @@ def create_compact_mcp(
             "set_environment",
             "set_camera",
             "ai_frame_edit",
+            "apply_patches",
             "export_bundle",
         ] = "list_saved",
         scene_id: str | None = None,
@@ -6174,7 +6193,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Compose, direct, preview, and export multi-asset 3D scenes combining models, characters, VFX, audio, environments, and cameras.
         Use for headless scene assembly and engine export (compose/export_bundle) or live Scene Director staging, timeline seeking, socket binding, and viewport capture. Do not use to create raw 3D models, motions, VFX graphs, or audio clips from scratch (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (headlessly build and optionally export a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips), list_saved (browse saved scenes), get_saved (fetch full scene payload), save (store or update a named scene), load (push a saved scene into the live viewport), delete (remove a saved scene), add_actor (place a model/character actor on timeline frames 0..179), add_audio (place a library audio clip on the timeline), bind_vfx_socket (attach a VFX item to an actor bone), seek_timeline (move playhead to frame 0..179), capture_viewport (save a local PNG screenshot of the live viewport), set_environment (switch scene lighting/sky preset), set_camera (apply camera preset), ai_frame_edit (AI-assisted single-frame scene edit), export_bundle (export scene package for Unity/Godot/Unreal).
+        Actions: compose (headlessly build and optionally export a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips), list_saved (browse saved scenes), get_saved (fetch full scene payload), save (store or update a named scene), load (push a saved scene into the live viewport), delete (remove a saved scene), add_actor (place a model/character actor on timeline frames 0..179), add_audio (place a library audio clip on the timeline), bind_vfx_socket (attach a VFX item to an actor bone), seek_timeline (move playhead to frame 0..179), capture_viewport (save a local PNG screenshot of the live viewport), set_environment (switch scene lighting/sky preset), set_camera (apply camera preset), ai_frame_edit (plan and apply structured scene patches from an instruction via planner.plan_scene_edit), apply_patches (directly validate and apply explicit structured patches: [{targetId, field, op, value}] or [{addSound: {soundClass, material, weight, name, frame}}]), export_bundle (export scene package for Unity/Godot/Unreal).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6291,7 +6310,7 @@ def create_compact_mcp(
                 cam = _require_str(p.get("preset") or p.get("camera") or name, "params.preset")
                 return _command_envelope("scene", action, await _run_command({"type": "scene.camera", "preset": cam}, wait_seconds=wait_seconds))
             if action == "ai_frame_edit":
-                from . import scene_director
+                from . import planner, scene_director
                 payload = dict(p)
                 if scene_id:
                     saved = scenes.get_scene(store, scene_id)
@@ -6302,7 +6321,33 @@ def create_compact_mcp(
                     payload["frame"] = int(frame)
                 if instruction:
                     payload["instruction"] = instruction
-                return _ok("scene", action, await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload))
+                try:
+                    res = await asyncio.to_thread(scene_director.ai_edit_scene_frame, store, payload)
+                except planner.PlannerError as exc:
+                    status = 422 if isinstance(exc, planner.PlannerValidationError) else (
+                        503 if isinstance(exc, planner.PlannerUnavailableError) else 502
+                    )
+                    raise Problem(status, exc.user_message, code="SCENE_EDIT_PLAN") from exc
+                return _ok("scene", action, res)
+            if action == "apply_patches":
+                from . import scene_director
+                payload = dict(p)
+                patches = payload.pop("patches", None)
+                if scene_id:
+                    saved = scenes.get_scene(store, scene_id)
+                    payload = {**saved["scene"], **payload}
+                target_frame = int(frame) if frame is not None else payload.get("frame")
+                return _ok(
+                    "scene",
+                    action,
+                    await asyncio.to_thread(
+                        scene_director.apply_scene_frame_patches,
+                        payload,
+                        target_frame,
+                        patches,
+                        store=store,
+                    ),
+                )
             if action == "export_bundle":
                 from . import scene_director
                 payload = dict(p)

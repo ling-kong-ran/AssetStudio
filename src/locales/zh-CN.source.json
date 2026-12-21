@@ -181,6 +181,12 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
+  "3D 模型角色 role 必须为 character、prop 或 environment。": {
+    "text": "3D 模型角色 role 必须为 character、prop 或 environment。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "3D 模型角色缺少有效的 assetId。": {
     "text": "3D 模型角色缺少有效的 assetId。",
     "files": [
@@ -13879,6 +13885,12 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）": {
+    "text": "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "拖方块改大小": {
     "text": "拖方块改大小",
     "files": [
@@ -16741,6 +16753,12 @@
       "src/shell/AppBar.tsx"
     ]
   },
+  "未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。": {
+    "text": "未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。",
+    "files": [
+      "src/StudioAgentDrawer.tsx"
+    ]
+  },
   "未配置更新源地址": {
     "text": "未配置更新源地址",
     "files": [
@@ -16817,12 +16835,6 @@
     "text": "本地动作库",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "本地快速指令": {
-    "text": "本地快速指令",
-    "files": [
-      "src/StudioAgentDrawer.tsx"
     ]
   },
   "本地服务已连接": {
@@ -25962,6 +25974,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "音效分类 category 必须为 sfx、ambient 或 voice。": {
+    "text": "音效分类 category 必须为 sfx、ambient 或 voice。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "音效属性必须是对象。": {
     "text": "音效属性必须是对象。",
     "files": [
@@ -26045,6 +26063,13 @@
     "text": "音效空位必须是对象。",
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "音效缺少有效的分类（category 需为 sfx、ambient 或 voice）": {
+    "text": "音效缺少有效的分类（category 需为 sfx、ambient 或 voice）",
+    "files": [
+      "src/director/model.ts",
+      "src/director/useDirector.tsx"
     ]
   },
   "音效轨道 · {name}": {

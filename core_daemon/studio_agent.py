@@ -5,12 +5,11 @@ Supports:
 - Anthropic Claude (/v1/messages)
 - Google Gemini (generateContent)
 - Local Ollama / LM Studio
-- Zero-Key Local Quick-Action fallback for common scene/model/motion edits before a key is set.
+- Local Agent CLI over MCP
 """
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 from urllib import error as url_error, request as url_request
 
@@ -19,7 +18,7 @@ try:
 except ImportError:
     httpx = None
 
-from . import ai_keys, motion_edit, motion_library, sfx_engine
+from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
 from .i18n import tr
 from .store import Problem, Store
 
@@ -133,7 +132,7 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
                 "rotation": {"type": "number"},
                 "startFrame": {"type": "integer"},
             },
-            "required": ["assetId"],
+            "required": ["assetId", "role"],
         },
     },
     {
@@ -184,16 +183,23 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
     },
     {
         "name": "generate_sfx",
-        "description": "按描述的声音类别（脚步、挥击、撞击、射击、爆炸、施法、蓄力、落地、翻滚、碎裂、机关、界面点击、拾取、环境循环）生成一条游戏音效并加入当前场景时间轴。",
+        "description": "按显式声音类别（soundClass）、材质（material）与轻重（weight）生成一条游戏音效并加入当前场景时间轴。",
         "parameters": {
             "type": "object",
             "properties": {
-                "prompt": {"type": "string"},
+                "prompt": {"type": "string", "description": "音效描述（供试听评审参考）"},
+                "soundClass": {"type": "string", "enum": list(sfx_classes.SOUND_CLASSES)},
+                "material": {
+                    "type": "string",
+                    "enum": sorted({""} | {m for spec in sfx_classes.SOUND_CLASSES.values() for m in spec["materials"]}),
+                    "description": "对应声音类别的材质；explosion 和 ui_click 传空字符串 \"\"",
+                },
+                "weight": {"type": "string", "enum": list(sfx_classes.WEIGHTS)},
                 "category": {"type": "string", "enum": ["sfx", "ambient", "voice"]},
                 "durationSec": {"type": "number"},
                 "startFrame": {"type": "integer"},
             },
-            "required": ["prompt"],
+            "required": ["prompt", "soundClass", "material", "weight"],
         },
     },
     {
@@ -307,11 +313,7 @@ def _exec_tool(
         if name == "update_vfx_item":
             target_id = str(args.get("id") or selected_item_id or "").strip()
             if not target_id:
-                items = summary.get("items") or []
-                if items:
-                    target_id = str(items[0].get("id") or "")
-            if not target_id:
-                return {"ok": False, "error": "场景中当前没有可修改的特效实例"}
+                return {"ok": False, "error": "缺少目标特效 id，且当前没有选中特效实例。"}
             patch = {k: v for k, v in args.items() if k != "id" and v is not None}
             cmd = {"type": "item.update", "id": target_id, "patch": patch}
             workspace_commands.append(cmd)
@@ -321,11 +323,7 @@ def _exec_tool(
         if name == "tune_vfx_node":
             target_id = str(args.get("id") or selected_item_id or "").strip()
             if not target_id:
-                items = summary.get("items") or []
-                if items:
-                    target_id = str(items[0].get("id") or "")
-            if not target_id:
-                return {"ok": False, "error": "未选中特效实例"}
+                return {"ok": False, "error": "缺少目标特效 id，且当前没有选中特效实例。"}
             cmd = {
                 "type": "vfx.node.update",
                 "id": target_id,
@@ -369,10 +367,13 @@ def _exec_tool(
             return {"ok": True, "job": {"id": job["id"], "name": job["name"], "stage": job["stage"]}}
 
         if name == "add_scene_actor":
+            role = str(args.get("role") or "").strip()
+            if role not in ("character", "prop", "environment"):
+                return {"ok": False, "error": "role is required and must be one of: character, prop, environment"}
             actor = {
                 "assetId": str(args["assetId"]),
                 "name": str(args.get("name") or tr("3D模型")),
-                "role": str(args.get("role") or "prop"),
+                "role": role,
                 "x": float(args.get("x", 0)),
                 "y": float(args.get("y", 0)),
                 "z": float(args.get("z", 0)),
@@ -429,10 +430,25 @@ def _exec_tool(
             return {"ok": True, "asset": {"id": archived["id"], "name": archived["name"]}}
 
         if name == "generate_sfx":
-            prompt = str(args["prompt"]).strip()
+            prompt = str(args.get("prompt") or "").strip()
+            sound_class = str(args.get("soundClass") or "").strip()
+            if not sound_class:
+                return {"ok": False, "error": f"soundClass is required; allowed: {', '.join(sfx_classes.SOUND_CLASSES)}"}
+            if "material" not in args:
+                return {"ok": False, "error": "material is required (use '' for explosion or ui_click)"}
+            if "weight" not in args:
+                return {"ok": False, "error": f"weight is required; allowed: {', '.join(sfx_classes.WEIGHTS)}"}
             cat = str(args.get("category") or "sfx")
             dur = float(args.get("durationSec", 2.2))
-            res = sfx_engine.generate_sfx(store, prompt=prompt, category=cat, duration_sec=dur)
+            res = sfx_engine.generate_sfx(
+                store,
+                prompt=prompt,
+                sound_class=sound_class,
+                material=args.get("material"),
+                weight=args.get("weight"),
+                category=cat,
+                duration_sec=dur,
+            )
             start_frame = int(args.get("startFrame", summary.get("frame", 0)))
             workspace_commands.append(
                 {
@@ -533,11 +549,45 @@ def _run_openai_loop(
         for tc in tool_calls:
             fn = tc.get("function") or {}
             tname = str(fn.get("name") or "")
-            raw_args = fn.get("arguments") or "{}"
-            try:
-                parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
-            except ValueError:
-                parsed = {}
+            raw_args = fn.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    parsed = json.loads(raw_args)
+                except ValueError as exc:
+                    err_msg = f"Invalid JSON arguments for tool {tname}: {exc}"
+                    tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.get("id") or tname,
+                            "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
+                        }
+                    )
+                    continue
+            elif isinstance(raw_args, dict):
+                parsed = dict(raw_args)
+            else:
+                err_msg = f"Tool {tname} arguments must be a JSON object"
+                tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.get("id") or tname,
+                        "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
+                    }
+                )
+                continue
+            if not isinstance(parsed, dict):
+                err_msg = f"Tool {tname} arguments must decode to a JSON object"
+                tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc.get("id") or tname,
+                        "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
+                    }
+                )
+                continue
             res = _exec_tool(store, tname, parsed, context, workspace_commands, tool_logs)
             messages.append(
                 {
@@ -656,102 +706,6 @@ def _run_gemini_loop(
     return tr("已执行完毕，请在 3D 视口查看效果。")
 
 
-_COLOR_WORDS = {
-    "金色": "#f5c542", "金": "#f5c542", "红色": "#ef4444", "红": "#ef4444", "猩红": "#dc2626",
-    "蓝色": "#38bdf8", "蓝": "#38bdf8", "冰蓝": "#67e8f9", "青色": "#2dd4bf", "青": "#2dd4bf",
-    "紫色": "#a855f7", "紫": "#a855f7", "绿色": "#4ade80", "绿": "#4ade80", "翠绿": "#22c55e",
-    "粉色": "#f472b6", "粉": "#f472b6", "橙色": "#fb923c", "橙": "#fb923c", "白色": "#f8fafc",
-}
-
-
-def _run_local_copilot_fallback(
-    store: Store,
-    message: str,
-    context: dict[str, Any],
-    workspace_commands: list[dict[str, Any]],
-    tool_logs: list[dict[str, Any]],
-) -> str:
-    """Zero-Key deterministic quick-action fallback so users can try the AI Drawer immediately."""
-    text = message.strip()
-    lower = text.lower()
-    did_anything = False
-    notes: list[str] = []
-
-    # 1. Clear/new scene
-    if any(k in text for k in ("清空场景", "新建空白场景", "重置场景")):
-        _exec_tool(store, "scene_control", {"action": "new_scene"}, context, workspace_commands, tool_logs)
-        notes.append(tr("已新建空白场景"))
-        did_anything = True
-
-    # 2. Check if user asks to start a 3D modeling task (requires 4-view sheet)
-    if any(k in text for k in ("建模", "生成模型", "做个模型", "造模")):
-        res = _exec_tool(
-            store,
-            "start_model_task",
-            {"prompt": text},
-            context,
-            workspace_commands,
-            tool_logs,
-        )
-        if res.get("ok"):
-            notes.append(tr("已启动 agent 建模任务「{name}」", name=res['job']['name']))
-            did_anything = True
-        elif res.get("code") == "NEEDS_SHEET":
-            notes.append(tr("需要一张四视图才能评分。请在 3D 模型工作室底部上传四视图后点击「生成」。"))
-            did_anything = True
-
-    # 3. Match built-in VFX from catalog brief
-    vfx_brief = context.get("vfxCatalogBrief") or []
-    if isinstance(vfx_brief, list) and any(k in text for k in ("加", "添加", "放", "特效", "生成")):
-        for v in vfx_brief:
-            vname = str(v.get("name") or "")
-            vid = str(v.get("id") or "")
-            if (vname and vname in text) or (vid and vid.lower() in lower):
-                add_args: dict[str, Any] = {"assetId": vid}
-                for cw, hx in _COLOR_WORDS.items():
-                    if cw in text:
-                        add_args["color"] = hx
-                        break
-                m_scale = re.search(r"(\d+(?:\.\d+)?)\s*倍", text)
-                if m_scale:
-                    add_args["scale"] = float(m_scale.group(1))
-                placed = _exec_tool(store, "add_vfx", add_args, context, workspace_commands, tool_logs)
-                # A preset asked for by name that the account cannot open now is reported with the preset store's
-                # reason; nothing else is added in its place.
-                notes.append(tr("已添加特效「{vname}」", vname=vname) if placed.get("ok") else str(placed.get("error") or ""))
-                did_anything = True
-                break
-
-    # 4. Recolor / rescale selected VFX
-    if not did_anything and any(k in text for k in ("改", "调", "变大", "变小", "颜色", "色")):
-        patch: dict[str, Any] = {}
-        for cw, hx in _COLOR_WORDS.items():
-            if cw in text:
-                patch["color"] = hx
-                break
-        if "变大" in text or "放大" in text:
-            patch["scale"] = 1.6
-        elif "变小" in text or "缩小" in text:
-            patch["scale"] = 0.65
-        if patch:
-            res = _exec_tool(store, "update_vfx_item", patch, context, workspace_commands, tool_logs)
-            if res.get("ok"):
-                notes.append(tr("已更新当前选中特效属性"))
-                did_anything = True
-
-    if did_anything:
-        return (
-            tr("已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。",
-               notes=tr("；", _="list separator").join(notes))
-        )
-    return (
-        tr("当前尚未检测到可用的本地 Agent 命令行或对话 API Key（本地快速指令暂未匹配到具体资产名称）。\n\n"
-        "你可以：\n"
-        "1. 点击上方 **「配置 AI 渠道」** 选择本机 Agent 命令行（Antigravity / Claude Code / Codex / 自定义 CLI 等）或填入自有 API Key，即可用自然语言操控 3D 建模、动作、特效、音效、UI 与场景；\n"
-        "2. 或先试用本地快速指令，例如：`添加苍青剑气纵斩特效`、`生成单手剑三连斩动作`。")
-    )
-
-
 def _build_local_cli_assistant_prompt(
     store: Store,
     message: str,
@@ -832,15 +786,11 @@ def run_studio_agent(
                 "toolLogs": res["toolLogs"],
             }
 
-        reply = _run_local_copilot_fallback(store, clean_msg, ctx, workspace_commands, tool_logs)
-        return {
-            "ok": True,
-            "mode": "local_fallback",
-            "provider": None,
-            "reply": reply,
-            "workspaceCommands": workspace_commands,
-            "toolLogs": tool_logs,
-        }
+        raise Problem(
+            503,
+            tr("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"),
+            code="AGENT_NOT_CONFIGURED",
+        )
 
     protocol = cfg["protocol"]
     if turn_id:
@@ -942,12 +892,14 @@ def start_studio_agent_turn(
 
     cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
     cli_caps = agent_cli.list_cli_capabilities(store) if cfg is None else {}
-    label = (
-        str(cfg["name"])
-        if cfg is not None
-        else str(cli_caps.get("activeCliLabel") or tr("本地快速指令"))
-    )
-    cli_id = str(cfg["id"]) if cfg is not None else str(cli_caps.get("activeCli") or "local")
+    if cfg is None and not (mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port)):
+        raise Problem(
+            503,
+            tr("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"),
+            code="AGENT_NOT_CONFIGURED",
+        )
+    label = str(cfg["name"]) if cfg is not None else str(cli_caps.get("activeCliLabel") or cli_caps.get("activeCli") or "CLI")
+    cli_id = str(cfg["id"]) if cfg is not None else str(cli_caps.get("activeCli") or "cli")
 
     retry_spec = {
         "kind": "global_assistant",

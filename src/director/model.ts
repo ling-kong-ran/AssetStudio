@@ -427,9 +427,11 @@ export function normalizeSfxEntry(raw: Record<string, unknown>): SfxLibraryEntry
       : typeof raw.duration_sec === "number" && Number.isFinite(raw.duration_sec)
         ? Math.max(0.25, raw.duration_sec)
         : 1.8;
-  const catRaw = String(raw.category ?? "sfx");
-  const category: AudioCategory =
-    catRaw === "ambient" || catRaw === "voice" ? catRaw : "sfx";
+  const catRaw = raw.category;
+  if (catRaw !== "sfx" && catRaw !== "ambient" && catRaw !== "voice") {
+    throw new Error(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+  }
+  const category: AudioCategory = catRaw;
   const waveform =
     Array.isArray(raw.waveform) && raw.waveform.length > 0
       ? raw.waveform.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0.4))

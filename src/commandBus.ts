@@ -264,7 +264,10 @@ export function normalizeActor(raw: unknown, idOverride?: string): SceneActor {
     fail("INVALID", t("3D 模型角色缺少有效的 assetId。"));
   }
   const id = idOverride || nameOf(raw.id) || `actor-${generateId().slice(0, 10)}`;
-  const role = ACTOR_ROLES.includes(raw.role as ActorRole) ? (raw.role as ActorRole) : "character";
+  if (!ACTOR_ROLES.includes(raw.role as ActorRole)) {
+    fail("INVALID", t("3D 模型角色 role 必须为 character、prop 或 environment。"));
+  }
+  const role = raw.role as ActorRole;
   return {
     id,
     assetId: raw.assetId.trim().slice(0, 160),
@@ -324,7 +327,10 @@ export function normalizeAudioClip(raw: unknown, idOverride?: string): SceneAudi
     fail("INVALID", t("音效轨道缺少有效的 audioId 或 url。"));
   }
   const id = idOverride || nameOf(raw.id) || `sfx-${generateId().slice(0, 10)}`;
-  const category = AUDIO_CATS.includes(raw.category as AudioCategory) ? (raw.category as AudioCategory) : "sfx";
+  if (!AUDIO_CATS.includes(raw.category as AudioCategory)) {
+    fail("INVALID", t("音效分类 category 必须为 sfx、ambient 或 voice。"));
+  }
+  const category = raw.category as AudioCategory;
   const waveform = Array.isArray(raw.waveform)
     ? raw.waveform.slice(0, 96).map((v) => clampNum(v, 0.05, 1, 0.3))
     : Array.from({ length: 32 }, () => 0.35);

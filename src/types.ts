@@ -28,6 +28,16 @@ export interface SocketBinding {
   mode: "follow" | "detach_at_start";
 }
 
+export interface RowSoundSpec {
+  soundClass: string;
+  material: string;
+  weight: "light" | "medium" | "heavy";
+  at?: number;
+  volume?: number;
+  durationSec?: number;
+  name?: string;
+}
+
 export interface SceneActor {
   id: string;
   assetId: string;
@@ -43,6 +53,9 @@ export interface SceneActor {
   startFrame: number;
   speed: number;
   loop: boolean;
+  surface?: string;
+  footstepWeight?: "light" | "medium" | "heavy";
+  sound?: RowSoundSpec;
 }
 
 export interface SceneAudioClip {
@@ -108,6 +121,7 @@ export interface SceneItem {
   startFrame: number;
   visible: boolean;
   rotation: number;
+  sound?: RowSoundSpec;
   vfx?: VfxGraph;
   originPreset?: string;
   previewOnly?: boolean;

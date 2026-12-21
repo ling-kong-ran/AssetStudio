@@ -328,16 +328,6 @@
       "core_daemon/flow_media/editor.py"
     ]
   },
-  "F{frame} 的指令「{text}」": {
-    "text": "F{frame} 的指令「{text}」",
-    "params": [
-      "frame",
-      "text"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "GLB 三角形引用了不存在的顶点": {
     "text": "GLB 三角形引用了不存在的顶点",
     "files": [
@@ -1386,6 +1376,24 @@
       "core_daemon/workflow/channels/settings.py"
     ]
   },
+  "addSound 缺少有效的 name 字段。": {
+    "text": "addSound 缺少有效的 name 字段。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "addSound 补丁格式无效。": {
+    "text": "addSound 补丁格式无效。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "addSound.frame 必须为整数帧号。": {
+    "text": "addSound.frame 必须为整数帧号。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "agent 已发起建模任务": {
     "text": "agent 已发起建模任务",
     "files": [
@@ -1672,6 +1680,12 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "patches 必须是非空数组。": {
+    "text": "patches 必须是非空数组。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "placements 必须为放置列表": {
     "text": "placements 必须为放置列表",
     "files": [
@@ -1757,6 +1771,24 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "sound.at 必须是非负整数帧号。": {
+    "text": "sound.at 必须是非负整数帧号。",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "sound.durationSec 必须是有效数值。": {
+    "text": "sound.durationSec 必须是有效数值。",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "sound.volume 须在 0 至 1.5 之间。": {
+    "text": "sound.volume 须在 0 至 1.5 之间。",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "strokes 必须是列表": {
     "text": "strokes 必须是列表",
     "files": [
@@ -1812,16 +1844,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "{actor}·{label}": {
-    "text": "{actor}·{label}",
-    "params": [
-      "actor",
-      "label"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "{actor}·脚步 #{n}": {
     "text": "{actor}·脚步 #{n}",
     "params": [
@@ -1829,6 +1851,15 @@
       "n"
     ],
     "plural": true,
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "{actor}·音效": {
+    "text": "{actor}·音效",
+    "params": [
+      "actor"
+    ],
     "files": [
       "core_daemon/sfx_engine.py"
     ]
@@ -2362,15 +2393,6 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "{label} ID 重复，请先修复场景。": {
-    "text": "{label} ID 重复，请先修复场景。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "{label} · 组件细节核对": {
@@ -3042,6 +3064,15 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "「{name}」的 sound 字段必须是对象。": {
+    "text": "「{name}」的 sound 字段必须是对象。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "「{name}」绑定的角色不存在。": {
     "text": "「{name}」绑定的角色不存在。",
     "params": [
@@ -3058,15 +3089,6 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
-    ]
-  },
-  "「{v_name}」认不出声音类别，已跳过。": {
-    "text": "「{v_name}」认不出声音类别，已跳过。",
-    "params": [
-      "v_name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "一次规划": {
@@ -3222,6 +3244,24 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "不支持的字段类型：{field}": {
+    "text": "不支持的字段类型：{field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "不支持的字段：{field}": {
+    "text": "不支持的字段：{field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "不支持的审批方式：{mode}": {
@@ -3544,16 +3584,6 @@
     "text": "不要文字、水印、边框或界面元素",
     "files": [
       "core_daemon/concept_guide.py"
-    ]
-  },
-  "与特效「{v_name}」起始帧 F{start_f} 同步": {
-    "text": "与特效「{v_name}」起始帧 F{start_f} 同步",
-    "params": [
-      "start_f",
-      "v_name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "中": {
@@ -4318,12 +4348,6 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "全局场景": {
-    "text": "全局场景",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "六个角度的图": {
     "text": "六个角度的图",
     "files": [
@@ -4962,24 +4986,6 @@
     "text": "动捕清洗参数无效",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
-    ]
-  },
-  "匹配到多个{label}，请只指定一个对象，或明确要求修改全部。": {
-    "text": "匹配到多个{label}，请只指定一个对象，或明确要求修改全部。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "匹配动作「{clip}」的发力时刻": {
-    "text": "匹配动作「{clip}」的发力时刻",
-    "params": [
-      "clip"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "单个设计最多同时使用 192 个实例": {
@@ -5878,6 +5884,16 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "在 F{frame} 添加音效「{name}」": {
+    "text": "在 F{frame} 添加音效「{name}」",
+    "params": [
+      "frame",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音": {
     "text": "在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音",
     "params": [
@@ -5940,6 +5956,18 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
+  "场景修改规划结果必须是 JSON 对象": {
+    "text": "场景修改规划结果必须是 JSON 对象",
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
+  "场景修改规划结果缺少有效的 patches 列表": {
+    "text": "场景修改规划结果缺少有效的 patches 列表",
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
   "场景包含非 JSON 数据。": {
     "text": "场景包含非 JSON 数据。",
     "files": [
@@ -5952,10 +5980,13 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "场景基础氛围底噪": {
-    "text": "场景基础氛围底噪",
+  "场景对象 ID 重复：{id}": {
+    "text": "场景对象 ID 重复：{id}",
+    "params": [
+      "id"
+    ],
     "files": [
-      "core_daemon/sfx_engine.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "场景工作流输入必须是对象": {
@@ -6027,6 +6058,12 @@
     "text": "场景编号必须是非空字符串",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "场景行缺少有效的 id。": {
+    "text": "场景行缺少有效的 id。",
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "场景验证": {
@@ -6304,6 +6341,44 @@
       "core_daemon/planner.py"
     ]
   },
+  "字段「{field}」不支持操作「{op}」（可选：{allowed}）。": {
+    "text": "字段「{field}」不支持操作「{op}」（可选：{allowed}）。",
+    "params": [
+      "allowed",
+      "field",
+      "op"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "字段「{field}」必须为布尔值。": {
+    "text": "字段「{field}」必须为布尔值。",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "字段「{field}」的数值必须为整数。": {
+    "text": "字段「{field}」的数值必须为整数。",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "字段「{field}」的数值无效。": {
+    "text": "字段「{field}」的数值无效。",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "存在网格父子关系或蒙皮，需在引擎中验证联动。": {
     "text": "存在网格父子关系或蒙皮，需在引擎中验证联动。",
     "files": [
@@ -6449,6 +6524,18 @@
     "text": "对话模型没有返回结果，可能不支持识图、超时或网络不通",
     "files": [
       "core_daemon/model_critic.py"
+    ]
+  },
+  "对象「{id}」（{kind}）不支持字段「{field}」（可选：{allowed}）。": {
+    "text": "对象「{id}」（{kind}）不支持字段「{field}」（可选：{allowed}）。",
+    "params": [
+      "allowed",
+      "field",
+      "id",
+      "kind"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "导入 {ext} 需要本机安装 Blender 自动转为 GLB，请在「设置 → 运行环境」配置 Blender 或先转为 GLB 后导入": {
@@ -6814,15 +6901,6 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "已启动 agent 建模任务「{name}」": {
-    "text": "已启动 agent 建模任务「{name}」",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "已启动 agent 建模任务：{name}": {
     "text": "已启动 agent 建模任务：{name}",
     "params": [
@@ -6949,15 +7027,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": {
-    "text": "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。",
-    "params": [
-      "notes"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "已完成：{title}": {
@@ -7122,12 +7191,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "已新建空白场景": {
-    "text": "已新建空白场景",
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动": {
     "text": "已暂停后续提交，完成 {n}/{total} 件，剩余 {left} 件未启动",
     "params": [
@@ -7138,12 +7201,6 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "已更新当前选中特效属性": {
-    "text": "已更新当前选中特效属性",
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "已有未经当前回执验证的同名 .blend 文件": {
@@ -7166,15 +7223,6 @@
     "text": "已核对单份输出与尺寸",
     "files": [
       "core_daemon/flow_media/editor.py"
-    ]
-  },
-  "已添加特效「{vname}」": {
-    "text": "已添加特效「{vname}」",
-    "params": [
-      "vname"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "已生成 {n} 块凸包碰撞体。": {
@@ -7617,22 +7665,10 @@
       "core_daemon/motion_mocap.py"
     ]
   },
-  "当前场景未检测到特定动作或特效，自动铺设氛围底噪": {
-    "text": "当前场景未检测到特定动作或特效，自动铺设氛围底噪",
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
   "当前场景没有可见的网格": {
     "text": "当前场景没有可见的网格",
     "files": [
       "core_daemon/engine_lods.py"
-    ]
-  },
-  "当前尚未检测到可用的本地 Agent 命令行或对话 API Key（本地快速指令暂未匹配到具体资产名称）。\n\n你可以：\n1. 点击上方 **「配置 AI 渠道」** 选择本机 Agent 命令行（Antigravity / Claude Code / Codex / 自定义 CLI 等）或填入自有 API Key，即可用自然语言操控 3D 建模、动作、特效、音效、UI 与场景；\n2. 或先试用本地快速指令，例如：`添加苍青剑气纵斩特效`、`生成单手剑三连斩动作`。": {
-    "text": "当前尚未检测到可用的本地 Agent 命令行或对话 API Key（本地快速指令暂未匹配到具体资产名称）。\n\n你可以：\n1. 点击上方 **「配置 AI 渠道」** 选择本机 Agent 命令行（Antigravity / Claude Code / Codex / 自定义 CLI 等）或填入自有 API Key，即可用自然语言操控 3D 建模、动作、特效、音效、UI 与场景；\n2. 或先试用本地快速指令，例如：`添加苍青剑气纵斩特效`、`生成单手剑三连斩动作`。",
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "当前工程为 {engine}，未执行此目标的导入验证": {
@@ -8107,6 +8143,15 @@
     ],
     "files": [
       "core_daemon/model_library.py"
+    ]
+  },
+  "找不到目标对象：{id}": {
+    "text": "找不到目标对象：{id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "找不到章节：{name}": {
@@ -8643,12 +8688,6 @@
       "core_daemon/workflow/bend.py"
     ]
   },
-  "改帧暂不支持相机指令，请使用舞台上方的机位控制。": {
-    "text": "改帧暂不支持相机指令，请使用舞台上方的机位控制。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "改用别的方式建": {
     "text": "改用别的方式建",
     "files": [
@@ -9095,6 +9134,16 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "无效的音频分类：{category}（可选：{allowed}）。": {
+    "text": "无效的音频分类：{category}（可选：{allowed}）。",
+    "params": [
+      "allowed",
+      "category"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
+    ]
+  },
   "无效的顶点通道 {key}": {
     "text": "无效的顶点通道 {key}",
     "params": [
@@ -9241,12 +9290,6 @@
     "text": "无法计算有效的局部凸碰撞体",
     "files": [
       "core_daemon/engine_lods.py"
-    ]
-  },
-  "无法识别修改内容，未更改场景。": {
-    "text": "无法识别修改内容，未更改场景。",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "无法读取「{name}」的网格尺寸。": {
@@ -9882,17 +9925,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "未知的声音类别：{name}": {
-    "text": "未知的声音类别：{name}",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py",
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
   "未知的特效类型": {
     "text": "未知的特效类型",
     "files": [
@@ -9912,6 +9944,16 @@
     ],
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "未知的相机预设：{preset}（可选：{allowed}）。": {
+    "text": "未知的相机预设：{preset}（可选：{allowed}）。",
+    "params": [
+      "allowed",
+      "preset"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "未知的设计参数": {
@@ -9942,12 +9984,6 @@
     "text": "未能调起 Unity Hub，已打开官方下载页",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "未识别修改指令。可指定特效亮度、缩放、角色速度或音量。": {
-    "text": "未识别修改指令。可指定特效亮度、缩放、角色速度或音量。",
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "未达到质量门槛": {
@@ -9993,6 +10029,12 @@
     "text": "未配置云端服务地址",
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。": {
+    "text": "未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。",
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "未配置本地 MoMask / HY-Motion 权重目录 (ASSET_STUDIO_LOCAL_T2M_DIR)": {
@@ -10111,12 +10153,6 @@
     "text": "本地创作者",
     "files": [
       "core_daemon/commercial.py"
-    ]
-  },
-  "本地快速指令": {
-    "text": "本地快速指令",
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "本地神经网络 T2M (MoMask / HY-Motion)": {
@@ -10291,15 +10327,6 @@
     "text": "核对结论",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "根据「{clip}」速度估算落脚点": {
-    "text": "根据「{clip}」速度估算落脚点",
-    "params": [
-      "clip"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "桌面版一直没有接这个任务": {
@@ -10834,6 +10861,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "每个 patch 必须是对象。": {
+    "text": "每个 patch 必须是对象。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "每个动作片段需要给出 assetId 或 presetId": {
     "text": "每个动作片段需要给出 assetId 或 presetId",
     "files": [
@@ -10896,20 +10929,6 @@
     "text": "没有一个零件建成，无法装配",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
-    ]
-  },
-  "没有从指令里认出要加什么声音，请写明声音（如脚步、挥砍、爆炸、点击）。": {
-    "text": "没有从指令里认出要加什么声音，请写明声音（如脚步、挥砍、爆炸、点击）。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "没有从描述里认出声音类别，请写明是什么声音（如脚步、挥砍、爆炸、点击）。": {
-    "text": "没有从描述里认出声音类别，请写明是什么声音（如脚步、挥砍、爆炸、点击）。",
-    "files": [
-      "core_daemon/sfx_engine.py",
-      "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
   "没有体检结果，请看画面": {
@@ -10990,16 +11009,6 @@
       "core_daemon/motion_library.py"
     ]
   },
-  "没有找到「{requested}」，未修改{label}。": {
-    "text": "没有找到「{requested}」，未修改{label}。",
-    "params": [
-      "label",
-      "requested"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "没有找到可用的高模母版": {
     "text": "没有找到可用的高模母版",
     "files": [
@@ -11029,15 +11038,6 @@
     "text": "没有指定角色，动作会套在内置人偶上审片",
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
-    ]
-  },
-  "没有有效的{label}可供编辑。": {
-    "text": "没有有效的{label}可供编辑。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
     ]
   },
   "没有概念图可以参照，这一件的四视图没有画": {
@@ -11265,6 +11265,12 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "添加音效需要可用的存储上下文。": {
+    "text": "添加音效需要可用的存储上下文。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "清单没问题": {
     "text": "清单没问题",
     "files": [
@@ -11445,7 +11451,6 @@
   "特效": {
     "text": "特效",
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/sfx_engine.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -11531,6 +11536,25 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "特效「{name}」在 F{frame} 的显式声音配置": {
+    "text": "特效「{name}」在 F{frame} 的显式声音配置",
+    "params": [
+      "frame",
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "特效「{v_name}」未指定声音配置（sound），已跳过。": {
+    "text": "特效「{v_name}」未指定声音配置（sound），已跳过。",
+    "params": [
+      "v_name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
     ]
   },
   "特效内嵌贴图范围无效": {
@@ -11891,6 +11915,16 @@
   "现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。": {
     "text": "现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。",
     "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "现在没有能生成「{name}」的音源（{detail}）。": {
+    "text": "现在没有能生成「{name}」的音源（{detail}）。",
+    "params": [
+      "detail",
       "name"
     ],
     "files": [
@@ -12507,12 +12541,6 @@
     "text": "离线模式，没有做模型评审",
     "files": [
       "core_daemon/model_critic.py"
-    ]
-  },
-  "移动": {
-    "text": "移动",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "程序检查全部通过。": {
@@ -13666,6 +13694,12 @@
       "core_daemon/publish.py"
     ]
   },
+  "缺少有效的场景总帧数（durationFrames，需为 1 至 1000000 的整数）。": {
+    "text": "缺少有效的场景总帧数（durationFrames，需为 1 至 1000000 的整数）。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "缺少概念图文件": {
     "text": "缺少概念图文件",
     "files": [
@@ -14105,6 +14139,12 @@
       "core_daemon/sfx_classes.py"
     ]
   },
+  "补丁必须包含 targetId、field、op、value 字段。": {
+    "text": "补丁必须包含 targetId、field、op、value 字段。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "装配": {
     "text": "装配",
     "files": [
@@ -14407,7 +14447,6 @@
   "角色": {
     "text": "角色",
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/sfx_engine.py"
     ]
   },
@@ -14419,6 +14458,44 @@
     ],
     "files": [
       "core_daemon/scene_compose.py"
+    ]
+  },
+  "角色「{name}」在 F{frame} 的显式声音配置": {
+    "text": "角色「{name}」在 F{frame} 的显式声音配置",
+    "params": [
+      "frame",
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。": {
+    "text": "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。",
+    "params": [
+      "fields",
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。": {
+    "text": "角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。": {
+    "text": "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
     ]
   },
   "角色事件列表必须是数组。": {
@@ -14755,15 +14832,6 @@
       "core_daemon/workflow/api.py"
     ]
   },
-  "请先选中要修改的{label}，或在指令中写出名称。": {
-    "text": "请先选中要修改的{label}，或在指令中写出名称。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "请先选择一个特效": {
     "text": "请先选择一个特效",
     "files": [
@@ -14879,12 +14947,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "请指定要移动的特效、角色或音频。": {
-    "text": "请指定要移动的特效、角色或音频。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "请指定需要重绘的材质槽位和描述": {
     "text": "请指定需要重绘的材质槽位和描述",
     "files": [
@@ -14915,6 +14977,18 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "请提供场景修改指令或结构化检查问题": {
+    "text": "请提供场景修改指令或结构化检查问题",
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
+  "请提供声音类别或音效描述提示词": {
+    "text": "请提供声音类别或音效描述提示词",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "请提供已有场景编号、场景数据，或至少一个模型、特效或音频": {
     "text": "请提供已有场景编号、场景数据，或至少一个模型、特效或音频",
     "files": [
@@ -14931,12 +15005,6 @@
     "text": "请提供至少一个模型、特效或音频 ID。",
     "files": [
       "core_daemon/scene_compose.py"
-    ]
-  },
-  "请提供音效描述提示词": {
-    "text": "请提供音效描述提示词",
-    "files": [
-      "core_daemon/sfx_engine.py"
     ]
   },
   "请核对原图清单，组件 id 忽略大小写后须唯一且不超过 32 件": {
@@ -15733,15 +15801,6 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "选中的{label}已不存在，请重新选择。": {
-    "text": "选中的{label}已不存在，请重新选择。",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "选中的部位不属于任何零件，请在视口里重新选择要返工的件": {
     "text": "选中的部位不属于任何零件，请在视口里重新选择要返工的件",
     "files": [
@@ -16215,12 +16274,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "需要一张四视图才能评分。请在 3D 模型工作室底部上传四视图后点击「生成」。": {
-    "text": "需要一张四视图才能评分。请在 3D 模型工作室底部上传四视图后点击「生成」。",
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "需要一张概念图": {
     "text": "需要一张概念图",
     "files": [
@@ -16417,14 +16470,23 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "音量": {
-    "text": "音量",
+  "音效规划结果必须是 JSON 对象": {
+    "text": "音效规划结果必须是 JSON 对象",
     "files": [
-      "core_daemon/scene_director.py"
+      "core_daemon/planner.py"
     ]
   },
-  "音频": {
-    "text": "音频",
+  "音效规划返回了无效的参数：{detail}": {
+    "text": "音效规划返回了无效的参数：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
+  "音量": {
+    "text": "音量",
     "files": [
       "core_daemon/scene_director.py"
     ]
@@ -16521,6 +16583,12 @@
     "text": "颜色值必须是 #RRGGBB 格式的字符串",
     "files": [
       "core_daemon/planner.py"
+    ]
+  },
+  "颜色必须为 #RRGGBB 十六进制格式。": {
+    "text": "颜色必须为 #RRGGBB 十六进制格式。",
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "颜色格式无效，请使用 #RRGGBB": {
@@ -16721,18 +16789,8 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "，其中 {n} 步按动作速度估算": {
-    "text": "，其中 {n} 步按动作速度估算",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "，跳过 {n} 个未识别的特效": {
-    "text": "，跳过 {n} 个未识别的特效",
+  "，另有 {n} 条提示": {
+    "text": "，另有 {n} 条提示",
     "params": [
       "n"
     ],
@@ -16746,8 +16804,7 @@
     "context": "list separator",
     "files": [
       "core_daemon/component_contracts.py",
-      "core_daemon/scene_director.py",
-      "core_daemon/studio_agent.py"
+      "core_daemon/scene_director.py"
     ]
   },
   "；未做斜视防掉分检查": {

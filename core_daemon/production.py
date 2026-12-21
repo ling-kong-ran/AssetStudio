@@ -2435,7 +2435,11 @@ async def inspect_model_endpoint(id: str, request: Request) -> dict[str, Any]:
 
 
 class SfxGenerateRequest(BaseModel):
-    prompt: str
+    prompt: str = ""
+    soundClass: Optional[str] = None
+    material: Optional[str] = None
+    weight: Optional[str] = None
+    source: Optional[Literal["recipe", "library"]] = None
     name: Optional[str] = None
     category: Literal["sfx", "ambient", "voice"] = "sfx"
     durationSec: float = 2.0
@@ -2462,14 +2466,27 @@ async def list_audio_endpoint(request: Request, project: str | None = None) -> d
 
 @router.post("/audio/generate")
 async def generate_audio_endpoint(body: SfxGenerateRequest, request: Request) -> dict[str, Any]:
-    clip = await run_in_threadpool(
-        sfx_engine.generate_sfx,
-        _get_store(request),
-        prompt=body.prompt,
-        name=body.name,
-        category=body.category,
-        duration_sec=body.durationSec,
-    )
+    try:
+        clip = await run_in_threadpool(
+            sfx_engine.generate_sfx,
+            _get_store(request),
+            prompt=body.prompt,
+            name=body.name,
+            category=body.category,
+            duration_sec=body.durationSec,
+            sound_class=body.soundClass,
+            material=body.material,
+            weight=body.weight,
+            source=body.source,
+        )
+    except PlannerValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.user_message) from exc
+    except PlannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=exc.user_message) from exc
+    except PlannerTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=exc.user_message) from exc
+    except PlannerError as exc:
+        raise HTTPException(status_code=502, detail=exc.user_message) from exc
     return {"ok": True, "audio": clip}
 
 
@@ -4058,6 +4075,7 @@ class SfxSynthesizeRequest(BaseModel):
     soundClass: str | None = Field(default=None, max_length=32)
     material: str | None = Field(default=None, max_length=32)
     weight: str | None = Field(default=None, max_length=16)
+    source: Literal["recipe", "library"] | None = None
     prompt: str = Field(default="", max_length=300)
     category: str = "sfx"
     durationSec: float | None = Field(default=None, ge=0.2, le=30.0)
@@ -4069,7 +4087,7 @@ class SfxSynthesizeRequest(BaseModel):
 
 
 class SfxMasterRequest(BaseModel):
-    soundClass: str | None = Field(default=None, max_length=32)
+    soundClass: str = Field(..., min_length=1, max_length=32)
 
 
 class SfxRenameRequest(BaseModel):
@@ -4106,17 +4124,36 @@ async def sfx_library_endpoint(request: Request, project: str | None = None) -> 
 
 @router.post("/production/sfx/synthesize")
 async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) -> dict[str, Any]:
-    from . import sfx_engine
+    from . import planner, sfx_engine
 
+    store = _get_store(request)
     kwargs = dict(params=body.params, layers=body.layers, seed=body.seed, variations=body.variations, name=body.name,
-                  duration_sec=body.durationSec, category=body.category)
+                  duration_sec=body.durationSec, category=body.category, source=body.source)
     if body.soundClass:
-        return await run_in_threadpool(sfx_engine.synthesize, _get_store(request), sound_class=body.soundClass,
+        return await run_in_threadpool(sfx_engine.synthesize, store, sound_class=body.soundClass,
                                        material=body.material, weight=body.weight, description=body.prompt.strip(), **kwargs)
-    if not body.prompt.strip():
+    clean_prompt = body.prompt.strip()
+    if not clean_prompt:
         raise HTTPException(status_code=422, detail=tr("请选择声音类别或描述要生成的声音"))
-    return await run_in_threadpool(sfx_engine.synthesize_from_text, _get_store(request), prompt=body.prompt,
-                                   material=body.material, weight=body.weight, **kwargs)
+    try:
+        planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
+    except PlannerValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.user_message) from exc
+    except PlannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=exc.user_message) from exc
+    except PlannerTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=exc.user_message) from exc
+    except PlannerError as exc:
+        raise HTTPException(status_code=502, detail=exc.user_message) from exc
+    return await run_in_threadpool(
+        sfx_engine.synthesize,
+        store,
+        sound_class=planned["soundClass"],
+        material=body.material if body.material is not None else planned["material"],
+        weight=body.weight if body.weight is not None else planned["weight"],
+        description=clean_prompt,
+        **kwargs,
+    )
 
 
 @router.get("/production/sfx/file/{audio_id}")
@@ -4175,6 +4212,14 @@ async def scene_ai_frame_edit_endpoint(payload: dict[str, Any], request: Request
         return await run_in_threadpool(scene_director.ai_edit_scene_frame, _get_store(request), payload)
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    except PlannerValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.user_message) from exc
+    except PlannerUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=exc.user_message) from exc
+    except PlannerTimeoutError as exc:
+        raise HTTPException(status_code=504, detail=exc.user_message) from exc
+    except PlannerError as exc:
+        raise HTTPException(status_code=502, detail=exc.user_message) from exc
 
 
 @router.post("/production/scene/export-bundle")

@@ -22,7 +22,7 @@ import {
   useAgentAttachments,
 } from "./agentAttachments";
 import { cancelAgentTurn, fetchAgentTurn, formatTurnElapsed, retryAgentTurn, type AgentLiveTurn } from "./agentTurn";
-import { apiJson, post } from "./coreApi";
+import { apiJson, errorCode, post } from "./coreApi";
 import { tc, useT } from "./i18n";
 import ConceptDraftList from "./model/ConceptDraftCard";
 
@@ -38,29 +38,29 @@ export interface AgentChatMessage {
   content: string;
   /** shown instead of content (content is what the agent receives) */
   display?: string;
-  mode?: "byok_llm" | "local_cli" | "local_fallback";
+  mode?: "byok_llm" | "local_cli";
   providerName?: string;
   toolLogs?: AgentToolLog[];
   canUndo?: boolean;
+  needsProviderConfig?: boolean;
   retryPrompt?: { text: string; display?: string; turnId?: string };
 }
 
 export interface AgentRunResult {
   ok: boolean;
-  mode: "byok_llm" | "local_cli" | "local_fallback";
+  mode: "byok_llm" | "local_cli";
   provider?: { id: string; name: string; model: string } | null;
   reply: string;
   workspaceCommands: Array<Record<string, unknown>>;
   toolLogs: AgentToolLog[];
 }
 
-// prompt is sent to the agent as-is (its local fallback matches Chinese keywords); label is what the user sees
 function quickPrompts(t: (s: string) => string): Array<{ prompt: string; label: string }> {
   return [
-    { prompt: "在原点生成古代符文石阶祭坛，并在旁边加两棵东方曲干樱花树与落樱飞瓣特效", label: t("在原点生成古代符文石阶祭坛，并在旁边加两棵东方曲干樱花树与落樱飞瓣特效") }, // i18n-ignore: prompt sent to the agent
-    { prompt: "添加苍青剑气纵斩特效，把颜色改成冰蓝色并放大到 1.4 倍", label: t("添加苍青剑气纵斩特效，把颜色改成冰蓝色并放大到 1.4 倍") }, // i18n-ignore: prompt sent to the agent
-    { prompt: "生成单手剑三连斩击 30FPS 动作并入库", label: t("生成单手剑三连斩击 30FPS 动作并入库") }, // i18n-ignore: prompt sent to the agent
-    { prompt: "生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景", label: t("生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景") }, // i18n-ignore: prompt sent to the agent
+    { prompt: "在原点生成古代符文石阶祭坛，并在旁边加两棵东方曲干樱花树与落樱飞瓣特效", label: t("在原点生成古代符文石阶祭坛，并在旁边加两棵东方曲干樱花树与落樱飞瓣特效") }, // i18n-ignore: example prompt
+    { prompt: "添加苍青剑气纵斩特效，把颜色改成冰蓝色并放大到 1.4 倍", label: t("添加苍青剑气纵斩特效，把颜色改成冰蓝色并放大到 1.4 倍") }, // i18n-ignore: example prompt
+    { prompt: "生成单手剑三连斩击 30FPS 动作并入库", label: t("生成单手剑三连斩击 30FPS 动作并入库") }, // i18n-ignore: example prompt
+    { prompt: "生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景", label: t("生成一款高度 1.5 倍的科幻能量传送门框模型并放入场景") }, // i18n-ignore: example prompt
   ];
 }
 
@@ -173,7 +173,7 @@ export default function StudioAgentDrawer({
         ? res.mode === "local_cli"
           ? `${res.provider.name} · MCP`
           : `${res.provider.name} · ${res.provider.model}`
-        : t("本地快速指令");
+        : undefined;
 
       setMessages((prev) => [
         ...prev,
@@ -338,12 +338,16 @@ export default function StudioAgentDrawer({
     } catch (err) {
       setActiveTurn(null);
       setBusy(false);
+      const needsProviderConfig = errorCode(err) === "AGENT_NOT_CONFIGURED";
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: "assistant",
-          content: t("执行出错：{message}", { message: err instanceof Error ? err.message : String(err) }),
+          content: needsProviderConfig
+            ? (err instanceof Error ? err.message : t("未配置可用的本地 Agent 命令行或对话 API Key，请先在「AI 渠道」中配置 Agent 或填入 API Key。"))
+            : t("执行出错：{message}", { message: err instanceof Error ? err.message : String(err) }),
+          needsProviderConfig,
           retryPrompt: { text, display },
         },
       ]);
@@ -457,6 +461,11 @@ export default function StudioAgentDrawer({
                   </div>
                 ))}
               </div>
+            )}
+            {m.needsProviderConfig && (
+              <button type="button" className="as-undo-chip" onClick={onOpenKeys}>
+                <KeyRound size={11} /> {t("配置 AI 渠道")}
+              </button>
             )}
             {m.canUndo && (
               <button type="button" className="as-undo-chip" onClick={onUndoLast}>

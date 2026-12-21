@@ -648,9 +648,6 @@ export function useDirector(input: DirectorInput) {
       }
       if (!createdId) return;
       const asset = allVfxAssets.find((a) => a.id === assetId);
-      if (frame > 48) {
-        studio.update(createdId, { startFrame: clampFrame(frame - 8) });
-      }
       selectVfx(createdId);
 
       let candidateActor: SceneActor | null = null;
@@ -760,7 +757,11 @@ export function useDirector(input: DirectorInput) {
           const fallbackName =
             cross && (cross.kind === "model" || cross.kind === "motion") ? cross.name : t("3D 模型");
           const fallbackRole =
-            cross && (cross.kind === "model" || cross.kind === "motion") ? cross.role ?? "character" : "character";
+            cross && (cross.kind === "model" || cross.kind === "motion") ? cross.role : undefined;
+          if (!fallbackRole) {
+            onError?.(t("拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）"));
+            return;
+          }
           const id = studio.addActor({ assetId: modelId, name: fallbackName, role: fallbackRole, x, y: 0, z });
           if (id) {
             selectActor(id);
@@ -775,13 +776,17 @@ export function useDirector(input: DirectorInput) {
         if (found) {
           addSfxToTimeline(found, frame);
         } else if (cross && cross.kind === "sfx") {
+          if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
+            onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+            return;
+          }
           addSfxToTimeline(
             {
               id: cross.id,
               name: cross.name,
               url: cross.url,
               durationSec: cross.durationSec || 1.6,
-              category: cross.category ?? "sfx",
+              category: cross.category,
               prompt: cross.prompt,
               waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
             },
@@ -832,13 +837,17 @@ export function useDirector(input: DirectorInput) {
         } else if (cross.kind === "vfx") {
           addVfxToStage(cross.id, x, z);
         } else if (cross.kind === "sfx") {
+          if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
+            onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+            return;
+          }
           addSfxToTimeline(
             {
               id: cross.id,
               name: cross.name,
               url: cross.url,
               durationSec: cross.durationSec || 1.6,
-              category: cross.category ?? "sfx",
+              category: cross.category,
               prompt: cross.prompt,
               waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
             },
@@ -854,13 +863,17 @@ export function useDirector(input: DirectorInput) {
       } else if (payload.kind === "vfx") {
         addVfxToStage(payload.id, x, z);
       } else if (payload.kind === "sfx" && payload.url) {
+        if (payload.category !== "sfx" && payload.category !== "ambient" && payload.category !== "voice") {
+          onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+          return;
+        }
         addSfxToTimeline(
           {
             id: payload.id,
             name: payload.name,
             url: payload.url,
             durationSec: payload.durationSec ?? 1.8,
-            category: payload.category ?? "sfx",
+            category: payload.category,
             waveform: payload.waveform ?? defaultWaveform(payload.id + payload.name),
           },
           frame,
@@ -898,12 +911,16 @@ export function useDirector(input: DirectorInput) {
     const cross = readStudioDrag(e);
     if (cross && cross.kind === "sfx") {
       clearActiveStudioDrag();
+      if (cross.category !== "sfx" && cross.category !== "ambient" && cross.category !== "voice") {
+        onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+        return null;
+      }
       return {
         id: cross.id,
         name: cross.name,
         url: cross.url,
         durationSec: cross.durationSec || 1.6,
-        category: cross.category ?? "sfx",
+        category: cross.category,
         prompt: cross.prompt,
         waveform: cross.waveform ?? defaultWaveform(cross.id + cross.name),
       };
@@ -913,12 +930,16 @@ export function useDirector(input: DirectorInput) {
     try {
       const payload = JSON.parse(raw) as DragPayload;
       if (payload.kind !== "sfx" || !payload.url) return null;
+      if (payload.category !== "sfx" && payload.category !== "ambient" && payload.category !== "voice") {
+        onError?.(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+        return null;
+      }
       return {
         id: payload.id,
         name: payload.name,
         url: payload.url,
         durationSec: payload.durationSec ?? 1.8,
-        category: payload.category ?? "sfx",
+        category: payload.category,
         waveform: payload.waveform ?? defaultWaveform(payload.id + payload.name),
       };
     } catch {
@@ -1143,6 +1164,9 @@ export function useDirector(input: DirectorInput) {
           if (!audioId || !url) continue;
           const sf =
             typeof raw.startFrame === "number" && Number.isFinite(raw.startFrame) ? clampFrame(raw.startFrame) : targetFrame;
+          if (raw.category !== "sfx" && raw.category !== "ambient" && raw.category !== "voice") {
+            throw new Error(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
+          }
           studio.addAudio({
             audioId,
             name: String(raw.name ?? t("F{frame} AI 配音", { frame: String(sf) })),
@@ -1152,7 +1176,7 @@ export function useDirector(input: DirectorInput) {
               typeof raw.durationSec === "number" && Number.isFinite(raw.durationSec) ? Math.max(0.25, raw.durationSec) : 1.6,
             volume: typeof raw.volume === "number" ? raw.volume : 0.9,
             muted: false,
-            category: raw.category ?? "sfx",
+            category: raw.category,
             prompt: raw.prompt,
             waveform: Array.isArray(raw.waveform) && raw.waveform.length > 0 ? raw.waveform : defaultWaveform(audioId),
           });

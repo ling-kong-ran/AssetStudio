@@ -23,7 +23,7 @@ import zipfile
 
 import numpy as np
 
-from . import sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources
+from . import planner, sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources
 from .i18n import tr
 from .store import Problem, Store
 
@@ -326,20 +326,25 @@ def _gate_summary(gate: dict[str, Any]) -> dict[str, Any]:
 def _check_class(sound_class: str, material: str | None, weight: str | None) -> tuple[str, str, str]:
     try:
         return sfx_classes.normalize(sound_class, material, weight)
-    except KeyError as exc:
-        raise Problem(422, tr("未知的声音类别：{name}", name=str(sound_class)[:32]), code="SFX_UNKNOWN_CLASS") from exc
+    except sfx_classes.InvalidSoundSpecError as exc:
+        raise Problem(422, str(exc), code=exc.code) from exc
 
 
-def render_class(sound_class: str, *, material: str = "", weight: str = "medium", params: dict[str, Any] | None = None,
+def render_class(sound_class: str, *, material: str = "", weight: str = "", params: dict[str, Any] | None = None,
                  layers: dict[str, Any] | None = None, seed: int = 0, variation: int = 0, duration_sec: float | None = None,
-                 description: str = "", judge=None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+                 description: str = "", judge=None, source: str | None = None,
+                 judge_error: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     """Best candidate for one take, or (None, info) when no source can render the class."""
+    try:
+        sfx_sources.normalize_source_choice(source)
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="SFX_UNKNOWN_SOURCE") from exc
     sources = enabled_sources()
     if not sources:
         return None, {"reason": "no_source", "skipped": {}}
     cands, skipped = sfx_sources.candidates(sound_class, sources=sources, material=material, weight=weight, params=params,
                                             layers=layers, seed=seed, variation=variation, duration_sec=duration_sec)
-    best, sel = sfx_sources.select(cands, sound_class, description, judge, material=material)
+    best, sel = sfx_sources.select(cands, sound_class, description, judge, source=source, judge_error=judge_error)
     info = {"selection": sel, "skipped": skipped, "candidates": [
         {"source": c["source"], "recipe": c.get("recipe", ""), "gate": c["gate"]["pass"],
          "failures": [f["code"] for f in c["gate"]["failures"]], "judge": c.get("judge")} for c in cands]}
@@ -351,7 +356,7 @@ def render_class(sound_class: str, *, material: str = "", weight: str = "medium"
 def synthesize(store: Store, *, sound_class: str, material: str | None = None, weight: str | None = None,
                params: dict[str, Any] | None = None, layers: dict[str, Any] | None = None, seed: int | None = None,
                variations: int = 1, name: str | None = None, duration_sec: float | None = None,
-               description: str = "", category: str | None = None) -> dict[str, Any]:
+               description: str = "", category: str | None = None, source: str | None = None) -> dict[str, Any]:
     """Render 1-4 takes (a round-robin set) of a sound class and archive the chosen candidate of each."""
     cid, mat, wt = _check_class(sound_class, material, weight)
     loop = sfx_classes.is_loop(cid)
@@ -364,24 +369,36 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
         hashlib.sha256(f"{cid}|{mat}|{wt}|{time.time_ns()}".encode()).digest()[:4], "big") & 0x7FFFFFFF
     from . import sfx_judge
 
-    judge = sfx_judge.available(store)
+    judge, judge_error = sfx_judge.resolve(store)
     want = description or f"{cid} {mat} {wt}".strip()
     p = sfx_layering.clamp_params(params)
     base_name = (name or "").strip() or sfx_classes.label(cid)
     results = []
     for i in range(count):
         best, info = render_class(cid, material=mat, weight=wt, params=p, layers=layers, seed=base_seed, variation=i,
-                                  duration_sec=duration_sec, description=want, judge=judge)
+                                  duration_sec=duration_sec, description=want, judge=judge, source=source,
+                                  judge_error=judge_error)
         if best is None:
+            detail = "; ".join(f"{k}: {v}" for k, v in (info.get("skipped") or {}).items())
+            if detail:
+                raise Problem(
+                    503,
+                    tr("现在没有能生成「{name}」的音源（{detail}）。", name=sfx_classes.label(cid), detail=detail),
+                    code="SFX_NO_SOURCE",
+                )
             raise Problem(503, tr("现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。", name=sfx_classes.label(cid)),
                           code="SFX_NO_SOURCE")
+        warnings = list(best["warnings"])
+        sel_judge_err = (info.get("selection") or {}).get("judgeError")
+        if sel_judge_err:
+            warnings.append(f"judge_error:{sel_judge_err}")
         rec = _persist(
             store, audio=best["audio"], sr=SAMPLE_RATE, name=base_name if count == 1 else f"{base_name} #{i + 1}",
             prompt=description, category=category if category in CATEGORIES else ("ambient" if loop else "sfx"),
             sound_class=cid, seed=base_seed + i, layers=best["layers"], params=p, loop=loop, tags=[cid, mat, wt],
             source=f"sfx_{best['source']}",
             render={"soundClass": cid, "material": mat, "weight": wt, "recipe": best.get("recipe", ""),
-                    "gate": _gate_summary(best["gate"]), "selection": info, "warnings": best["warnings"],
+                    "gate": _gate_summary(best["gate"]), "selection": info, "warnings": warnings,
                     "variation": i},
         )
         results.append(rec)
@@ -389,26 +406,40 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
             "roundRobin": sfx_master.round_robin_names(f"{cid}_{mat}" if mat else cid, len(results))}
 
 
-def synthesize_from_text(store: Store, *, prompt: str, **kwargs: Any) -> dict[str, Any]:
-    """A description picks the class, material and weight; unknown text is a user error, not a fallback."""
-    hit = sfx_classes.classify(prompt)
-    if hit is None:
-        raise Problem(422, tr("没有从描述里认出声音类别，请写明是什么声音（如脚步、挥砍、爆炸、点击）。"), code="SFX_UNKNOWN_TEXT")
-    return synthesize(store, sound_class=hit["soundClass"], material=kwargs.pop("material", None) or hit["material"],
-                      weight=kwargs.pop("weight", None) or hit["weight"], description=prompt.strip(), **kwargs)
-
-
-def generate_sfx(store: Store, *, prompt: str, name: str | None = None, category: AudioCategory = "sfx",
-                 duration_sec: float = 2.0) -> dict[str, Any]:
-    """Single clip from a description (/audio/generate, MCP and the studio agent)."""
-    clean = (prompt or "").strip()
-    if not clean:
-        raise Problem(422, tr("请提供音效描述提示词"))
+def generate_sfx(store: Store, *, prompt: str = "", name: str | None = None, category: AudioCategory = "sfx",
+                 duration_sec: float | None = 2.0, sound_class: str | None = None, material: str | None = None,
+                 weight: str | None = None, source: str | None = None) -> dict[str, Any]:
+    """Single clip from explicit soundClass/material/weight, or planned via planner.plan_sound when free text only."""
     if category not in CATEGORIES:
         raise Problem(422, tr("无效的音效分类"))
-    seed = int.from_bytes(hashlib.sha256(f"{clean}|{category}".encode("utf-8")).digest()[:4], "big") & 0x7FFFFFFF
-    return synthesize_from_text(store, prompt=clean, name=name or clean[:64], seed=seed, category=category,
-                                duration_sec=duration_sec if category == "ambient" else None)["audio"]
+    clean = (prompt or "").strip()
+    raw_class = str(sound_class or "").strip()
+    if raw_class:
+        cid, mat, wt = _check_class(raw_class, material, weight)
+    else:
+        if not clean:
+            raise Problem(422, tr("请提供声音类别或音效描述提示词"))
+        planned = planner.plan_sound(clean, store=store)
+        cid, mat, wt = _check_class(
+            planned["soundClass"],
+            material if material is not None else planned["material"],
+            weight if weight is not None else planned["weight"],
+        )
+    seed_basis = clean or f"{cid}|{mat}|{wt}"
+    seed = int.from_bytes(hashlib.sha256(f"{seed_basis}|{category}".encode("utf-8")).digest()[:4], "big") & 0x7FFFFFFF
+    use_dur = duration_sec if (category == "ambient" or sfx_classes.is_loop(cid)) else None
+    return synthesize(
+        store,
+        sound_class=cid,
+        material=mat,
+        weight=wt,
+        name=name or (clean[:64] if clean else sfx_classes.label(cid)),
+        seed=seed,
+        category=category,
+        duration_sec=use_dur,
+        description=clean,
+        source=source,
+    )["audio"]
 
 
 # ---------------------------------------------------------------------------
@@ -438,13 +469,13 @@ def import_audio(store: Store, *, wav_base64: str, name: str = "", category: Aud
 
 
 def master_audio(store: Store, audio_id: str, sound_class: str | None = None) -> dict[str, Any]:
-    """Explicit 母带处理 for any library sound: master to the class target, gate, archive as a new record."""
+    """Explicit 母带处理 for any library sound: master to the explicit class target, gate, archive as a new record."""
     entry = get_audio(store, audio_id)
-    cid = sound_class or entry.get("soundClass") or ""
-    if not cid:
-        guess = sfx_classes.classify(entry["name"])
-        cid = guess["soundClass"] if guess else sfx_classes.DEFAULT_CLASS
-    cid, _, _ = _check_class(cid, None, None)
+    raw_cid = str(sound_class if sound_class is not None else entry.get("soundClass") or "").strip()
+    try:
+        cid = sfx_classes.validate_class(raw_cid)
+    except sfx_classes.InvalidSoundSpecError as exc:
+        raise Problem(422, str(exc), code=exc.code) from exc
     x, sr = _read(audio_path(store, audio_id))
     y, report = sfx_master.master(x, sr, cid)
     gate = sfx_quality.check(y, SAMPLE_RATE, cid, measured=report["after"], loop_report=report.get("loop"))
@@ -493,62 +524,152 @@ def export_set(store: Store, audio_ids: list[str], base_name: str, fmt: str = "w
 
 
 # ---------------------------------------------------------------------------
-# Auto-foley: when a sound of which class is needed, then fill what the sources can
+# Auto-foley: explicit contact frames and explicit sound specs only
 # ---------------------------------------------------------------------------
 
-_SURFACES = ("water", "grass", "metal", "stone", "wood", "snow", "dirt", "carpet")
+def _explicit_event_offset(row: dict[str, Any]) -> int:
+    raw_ev = row.get("eventFrame")
+    if isinstance(raw_ev, int) and not isinstance(raw_ev, bool) and raw_ev >= 0:
+        return raw_ev
+    graph = row.get("vfx") or row.get("graph")
+    if isinstance(graph, dict):
+        design_ev = (graph.get("design") or {}).get("event")
+        if isinstance(design_ev, (int, float)) and not isinstance(design_ev, bool) and design_ev >= 0:
+            return int(round(design_ev))
+    return 0
 
 
-def _actor_cues(actor: dict[str, Any], fps: float) -> list[dict[str, Any]]:
+def _cue_from_sound_spec(
+    row: dict[str, Any],
+    *,
+    target_id: str,
+    target_name: str,
+    default_volume: float,
+    default_name: str,
+    reason_fn: Any,
+    fps: float,
+) -> dict[str, Any] | None:
+    spec = row.get("sound")
+    if spec is None:
+        return None
+    if not isinstance(spec, dict):
+        raise Problem(422, tr("「{name}」的 sound 字段必须是对象。", name=target_name), code="SFX_INVALID_SPEC")
+    cid, mat, wt = _check_class(spec.get("soundClass"), spec.get("material"), spec.get("weight"))
+    start_f = max(0, int(row.get("startFrame") or 0))
+    if "at" in spec and spec["at"] is not None:
+        raw_at = spec["at"]
+        if isinstance(raw_at, bool) or not isinstance(raw_at, int) or raw_at < 0:
+            raise Problem(422, tr("sound.at 必须是非负整数帧号。"), code="SFX_INVALID_SPEC")
+        cue_frame = start_f + raw_at
+    else:
+        raw_hit = row.get("hitFrame")
+        ev_offset = _explicit_event_offset(row)
+        if ev_offset > 0:
+            cue_frame = start_f + ev_offset
+        elif isinstance(raw_hit, int) and not isinstance(raw_hit, bool) and raw_hit >= 0:
+            cue_frame = raw_hit
+        else:
+            cue_frame = start_f
+    dur_sec: float | None = None
+    if spec.get("durationSec") is not None:
+        raw_d = spec["durationSec"]
+        if isinstance(raw_d, bool) or not isinstance(raw_d, (int, float)) or not math.isfinite(float(raw_d)):
+            raise Problem(422, tr("sound.durationSec 必须是有效数值。"), code="SFX_INVALID_SPEC")
+        dur_sec = float(raw_d)
+    elif sfx_classes.is_loop(cid):
+        raw_frames = row.get("durationFrames")
+        if isinstance(raw_frames, (int, float)) and not isinstance(raw_frames, bool) and float(raw_frames) > 0:
+            dur_sec = float(raw_frames) / fps
+    vol = default_volume
+    if spec.get("volume") is not None:
+        raw_v = spec["volume"]
+        if isinstance(raw_v, bool) or not isinstance(raw_v, (int, float)) or not (0.0 <= float(raw_v) <= 1.5):
+            raise Problem(422, tr("sound.volume 须在 0 至 1.5 之间。"), code="SFX_INVALID_SPEC")
+        vol = float(raw_v)
+    cue_name = str(spec.get("name") or "").strip()[:64] or default_name
+    return {
+        "soundClass": cid,
+        "material": mat,
+        "weight": wt,
+        "startFrame": cue_frame,
+        "volume": round(vol, 3),
+        "name": cue_name,
+        "linkedTargetId": target_id,
+        "linkedTargetName": target_name,
+        "reason": reason_fn(target_name, cue_frame),
+        "timing": "event",
+        "durationSec": dur_sec,
+    }
+
+
+def _actor_cues(actor: dict[str, Any], fps: float, notes: list[str]) -> list[dict[str, Any]]:
     a_id = str(actor.get("id") or "")
-    a_name = str(actor.get("name") or tr("角色"))
-    clip_name = str(actor.get("clipName") or "")
+    a_name = str(actor.get("name") or a_id or tr("角色"))
     start_f = max(0, int(actor.get("startFrame") or 0))
-    dur_f = max(1, int(actor.get("durationFrames") or 60))
-    text = f"{clip_name} {a_name} {actor.get('surface', '')}".casefold()
     contacts = actor.get("contactFrames")
-    explicit = isinstance(contacts, list)
-    if contacts is not None and (not explicit or any(type(frame) is not int for frame in contacts)):
+    if contacts is not None and (not isinstance(contacts, list) or any(type(frame) is not int for frame in contacts)):
         raise Problem(422, tr("contactFrames 应为场景绝对帧号的整数列表。"))
     link = {"linkedTargetId": a_id, "linkedTargetName": a_name}
-    if explicit or any(k in text for k in ("walk", "run", "jog", "sprint", "stride", "步", "走", "跑", "巡逻")):
-        is_run = any(k in text for k in ("run", "sprint", "跑", "冲刺"))
-        surface = str(actor.get("surface") or "").casefold()
-        if surface not in _SURFACES:
-            guess = sfx_classes.classify("step " + text) or {}
-            surface = guess.get("material") or "stone"
-        heavy = any(k in text for k in ("mech", "robot", "机甲", "机器", "knight", "armor", "骑士", "giant", "巨"))
-        if explicit:
-            steps = sorted({f for f in contacts if start_f <= f < start_f + dur_f})
+    cues: list[dict[str, Any]] = []
+
+    if contacts:
+        raw_dur = actor.get("durationFrames")
+        if raw_dur is None or isinstance(raw_dur, bool) or not isinstance(raw_dur, (int, float)) or int(raw_dur) <= 0:
+            notes.append(tr("角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。", name=a_name))
         else:
-            speed = max(0.1, min(5.0, float(actor.get("speed", 1))))
-            interval = max(1.0, fps * (0.36 if is_run else 0.52) / speed)
-            offset = min(round(fps * 0.13 / speed), dur_f - 1)
-            # Round absolute timestamps independently so cadence never accumulates frame error.
-            steps = []
-            for i in range(MAX_FOLEY_EVENTS + 1):
-                rel = offset + round(i * interval)
-                if rel >= dur_f:
-                    break
-                steps.append(start_f + rel)
-        return [{"soundClass": "footstep", "material": surface, "weight": "heavy" if heavy else "medium",
-                 "startFrame": f, "volume": round((0.66, 0.61, 0.64, 0.62)[i % 4], 3), "take": i % 4,
-                 "name": tr("{actor}·脚步 #{n}", actor=a_name, n=i + 1), **link,
-                 "reason": tr("脚部接触标记") if explicit else tr("根据「{clip}」速度估算落脚点", clip=clip_name or tr("移动")),
-                 "timing": "contact" if explicit else "estimated"} for i, f in enumerate(steps)]
-    hit = sfx_classes.classify(text)
-    if hit is None or hit["soundClass"] in ("footstep", "ambience", "ui_click", "pickup"):
-        return []
-    # Where in the action the sound lands: the force peak of a swing, a landing, a muzzle frame.
-    at = {"swing": 0.28, "impact": 0.3, "shot": 0.18, "cast": 0.14, "land": 0.62, "roll": 0.05, "charge": 0.05}
-    return [{**hit, "startFrame": start_f + int(round(dur_f * at.get(hit["soundClass"], 0.25))), "volume": 0.88,
-             "name": tr("{actor}·{label}", actor=a_name, label=sfx_classes.label(hit["soundClass"])), **link,
-             "reason": tr("匹配动作「{clip}」的发力时刻", clip=clip_name or sfx_classes.label(hit["soundClass"])),
-             "timing": "event", "durationSec": min(3.2, max(1.4, dur_f / fps)) if hit["soundClass"] == "cast" else None}]
+            dur_f = int(raw_dur)
+            steps = sorted({f for f in contacts if start_f <= f < start_f + dur_f})
+            if steps:
+                surface = str(actor.get("surface") or "").strip()
+                foot_weight = str(actor.get("footstepWeight") or "").strip()
+                missing: list[str] = []
+                valid_surfaces = sfx_classes.SOUND_CLASSES["footstep"]["materials"]
+                if surface not in valid_surfaces:
+                    missing.append(f"surface ({', '.join(valid_surfaces)})")
+                if foot_weight not in sfx_classes.WEIGHTS:
+                    missing.append(f"footstepWeight ({', '.join(sfx_classes.WEIGHTS)})")
+                if missing:
+                    notes.append(
+                        tr(
+                            "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。",
+                            name=a_name,
+                            fields="、".join(missing),
+                        )
+                    )
+                else:
+                    for i, f in enumerate(steps):
+                        cues.append({
+                            "soundClass": "footstep",
+                            "material": surface,
+                            "weight": foot_weight,
+                            "startFrame": f,
+                            "volume": round((0.66, 0.61, 0.64, 0.62)[i % 4], 3),
+                            "take": i % 4,
+                            "name": tr("{actor}·脚步 #{n}", actor=a_name, n=i + 1),
+                            **link,
+                            "reason": tr("脚部接触标记"),
+                            "timing": "contact",
+                        })
+
+    explicit_cue = _cue_from_sound_spec(
+        actor,
+        target_id=a_id,
+        target_name=a_name,
+        default_volume=0.88,
+        default_name=tr("{actor}·音效", actor=a_name),
+        reason_fn=lambda n, f: tr("角色「{name}」在 F{frame} 的显式声音配置", name=n, frame=f),
+        fps=fps,
+    )
+    if explicit_cue is not None:
+        cues.append(explicit_cue)
+    elif contacts is None:
+        notes.append(tr("角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。", name=a_name))
+
+    return cues
 
 
 def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
-    """The plan always comes back: every cue says when, which class and why; `filled` cues carry a sound."""
+    """Build a cue plan strictly from explicit contact frames and row sound specs; empty scene -> empty plan."""
     actors = payload.get("actors") or []
     vfx_items = payload.get("vfxItems") or payload.get("items") or []
     fps = max(12.0, min(120.0, float(payload.get("fps") or 30)))
@@ -556,26 +677,27 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
     notes: list[str] = []
     for actor in actors:
         if isinstance(actor, dict) and actor.get("visible") is not False:
-            cues += _actor_cues(actor, fps)
+            cues += _actor_cues(actor, fps, notes)
             if len(cues) > MAX_FOLEY_EVENTS:
                 raise Problem(422, tr("当前拟音超过 {max_events} 个事件，请按时间段分别生成。", max_events=MAX_FOLEY_EVENTS))
     for vfx in vfx_items:
         if not isinstance(vfx, dict):
             continue
-        v_name = str(vfx.get("name") or tr("特效"))
-        hit = sfx_classes.classify(f"{v_name} {vfx.get('kind', '')}")
-        if hit is None:
-            notes.append(tr("「{v_name}」认不出声音类别，已跳过。", v_name=v_name[:32]))
+        v_id = str(vfx.get("id") or "")
+        v_name = str(vfx.get("name") or v_id or tr("特效"))
+        cue = _cue_from_sound_spec(
+            vfx,
+            target_id=v_id,
+            target_name=v_name,
+            default_volume=0.92,
+            default_name=tr("特效·{name}", name=v_name[:22]),
+            reason_fn=lambda n, f: tr("特效「{name}」在 F{frame} 的显式声音配置", name=n, frame=f),
+            fps=fps,
+        )
+        if cue is None:
+            notes.append(tr("特效「{v_name}」未指定声音配置（sound），已跳过。", v_name=v_name[:32]))
             continue
-        start_f = max(0, int(vfx.get("startFrame") or 0))
-        cues.append({**hit, "startFrame": start_f, "volume": 0.92, "name": tr("特效·{name}", name=v_name[:22]),
-                     "linkedTargetId": str(vfx.get("id") or ""), "linkedTargetName": v_name, "timing": "event",
-                     "reason": tr("与特效「{v_name}」起始帧 F{start_f} 同步", v_name=v_name, start_f=start_f),
-                     "durationSec": min(3.6, max(0.75, max(12, int(vfx.get("durationFrames") or 45)) / fps))})
-    if not cues and not actors and not vfx_items:
-        cues.append({"soundClass": "ambience", "material": "dungeon", "weight": "medium", "startFrame": 0, "volume": 0.55,
-                     "name": tr("场景基础氛围底噪"), "linkedTargetId": "", "linkedTargetName": tr("全局场景"),
-                     "reason": tr("当前场景未检测到特定动作或特效，自动铺设氛围底噪"), "timing": "event", "durationSec": 12.0})
+        cues.append(cue)
     if len(cues) > MAX_FOLEY_EVENTS:
         raise Problem(422, tr("当前拟音超过 {max_events} 个事件，请按时间段分别生成。", max_events=MAX_FOLEY_EVENTS))
     cues.sort(key=lambda c: c["startFrame"])
@@ -608,18 +730,16 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
             continue
         cue.update(filled=True, assetId=got["id"])
         clips.append({"id": f"foley_{idx + 1}_{got['id'][:8]}", "assetId": got["id"], "name": cue["name"], "url": got["url"],
+                      "category": got["category"],
                       "startFrame": int(cue["startFrame"]), "durationSec": got["durationSec"], "volume": float(cue["volume"]),
                       "muted": False, "linkedTargetId": cue["linkedTargetId"], "linkedTargetName": cue["linkedTargetName"],
                       "reason": cue["reason"], "timing": cue.get("timing", "event"), "engine": got["engine"],
                       "soundClass": cue["soundClass"], "warnings": got["warnings"], "waveform": got["waveform"]})
     unfilled = sum(not c["filled"] for c in cues)
     summary = tr("已安排 {n} 个拟音点", n=len(cues))
-    estimated = sum(c.get("timing") == "estimated" for c in cues)
-    if estimated:
-        summary += tr("，其中 {n} 步按动作速度估算", n=estimated)
     if unfilled:
         summary += tr("，{n} 个还没有声音，已在音效轨标出空位", n=unfilled)
     if notes:
-        summary += tr("，跳过 {n} 个未识别的特效", n=len(notes))
-    return {"ok": True, "summary": summary, "warnings": notes, "clips": clips, "cues": cues,
+        summary += tr("，另有 {n} 条提示", n=len(notes))
+    return {"ok": True, "summary": summary, "warnings": notes, "notes": notes, "clips": clips, "cues": cues,
             "sources": list(sources)}

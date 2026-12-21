@@ -789,24 +789,21 @@ def judge_review(state: State) -> ResumeDecision:
     if checks.get("passed", True) and not issues:
         return {"action": "approve"}
 
-    item_decisions: dict[str, dict[str, Any]] = {}
-    notes: list[str] = []
+    structured: list[dict[str, Any]] = []
     for issue in issues:
-        what = str(issue.get("what") or "").strip()
-        if not what:
+        if not isinstance(issue, dict):
             continue
-        notes.append(what)
-        fid = str(issue.get("frameId") or "")
-        if fid:
-            existing = item_decisions.get(fid, {}).get("note", "")
-            item_decisions[fid] = {
-                "note": f"{existing}；{what}" if existing else what,
-                "frame": int(issue.get("frame") or 0),
-            }
+        structured.append({
+            "code": str(issue.get("code") or ""),
+            "targetId": str(issue.get("targetId") or ""),
+            "frame": int(issue.get("frame") or 0),
+            "frameId": str(issue.get("frameId") or ""),
+            "kind": str(issue.get("kind") or "scene"),
+            "message": str(issue.get("what") or issue.get("message") or "").strip(),
+        })
     return {
         "action": "revise",
-        "note": "；".join(notes),
-        "itemDecisions": item_decisions,
+        "issues": structured,  # type: ignore[typeddict-unknown-key]
     }
 
 
@@ -821,7 +818,8 @@ def _collect_pending_edits(state: State, decision: ResumeDecision) -> list[dict[
             if not isinstance(item_dec, dict):
                 continue
             note = str(item_dec.get("note") or "").strip()
-            if not note:
+            item_issues = item_dec.get("issues") if isinstance(item_dec.get("issues"), list) else []
+            if not note and not item_issues:
                 continue
             fid = str(frame_id)
             if fid not in by_id:
@@ -833,17 +831,35 @@ def _collect_pending_edits(state: State, decision: ResumeDecision) -> list[dict[
                 "frame": frame_num,
                 "instruction": note,
             }
+            if item_issues:
+                entry["issues"] = [dict(i) for i in item_issues if isinstance(i, dict)]
             for key in ("selectedItemId", "selectedActorId", "selectedAudioId"):
                 if item_dec.get(key):
                     entry[key] = str(item_dec[key])
             edits.append(entry)
 
     global_note = str(decision.get("note") or "").strip()
-    if not edits and global_note:
-        first = frames[0] if frames else {"id": "frame_000", "frame": 0}
+    raw_issues = decision.get("issues")  # type: ignore[typeddict-item]
+    structured_issues = [dict(i) for i in raw_issues if isinstance(i, dict)] if isinstance(raw_issues, list) else []
+    if structured_issues:
+        by_frame: dict[int | None, list[dict[str, Any]]] = {}
+        for iss in structured_issues:
+            fval = iss.get("frame")
+            fkey = int(fval) if isinstance(fval, int) and not isinstance(fval, bool) else None
+            by_frame.setdefault(fkey, []).append(iss)
+        for fkey, group in by_frame.items():
+            fid = str(group[0].get("frameId") or (f"frame_{fkey:03d}" if fkey is not None else ""))
+            edits.append({
+                "frameId": fid,
+                "frame": fkey,
+                "instruction": global_note,
+                "issues": group,
+            })
+    elif not edits and global_note:
+        # A note without a frame is a whole-scene note: pass frame=None to the planner.
         edits.append({
-            "frameId": str(first["id"]),
-            "frame": int(first["frame"]),
+            "frameId": "",
+            "frame": None,
             "instruction": global_note,
         })
     return edits
@@ -978,23 +994,24 @@ def _apply_edit_patches(scene: dict[str, Any], result: dict[str, Any]) -> None:
 
 
 def edit_frames(state: State) -> dict[str, Any]:
-    """Apply pending per-frame notes via `scene_director.ai_edit_scene_frame` and save the scene."""
+    """Apply pending frame/scene edits via `scene_director.ai_edit_scene_frame` and save the scene."""
     ctx: Any = gates.context()
     ctx.check_cancelled()
     pending = list(state.get("pendingEdits") or [])
     scene = copy.deepcopy(state.get("scene") or {})
     duration = max(1, int(scene.get("durationFrames") or 180))
-    item_ids = {row["id"] for row in scene.get("items") or [] if isinstance(row, dict) and row.get("id")}
 
     results: list[dict[str, Any]] = []
     any_changed = False
 
     for index, edit in enumerate(pending):
         ctx.check_cancelled()
-        frame = max(0, min(duration - 1, int(edit.get("frame") or 0)))
-        frame_id = str(edit.get("frameId") or f"frame_{frame:03d}")
+        raw_frame = edit.get("frame")
+        frame: int | None = None if raw_frame is None else max(0, min(duration - 1, int(raw_frame)))
+        frame_id = str(edit.get("frameId") or (f"frame_{frame:03d}" if frame is not None else "scene"))
         instruction = str(edit.get("instruction") or "").strip()
-        if not instruction:
+        edit_issues = [dict(i) for i in (edit.get("issues") or []) if isinstance(i, dict)]
+        if not instruction and not edit_issues:
             continue
         payload: dict[str, Any] = {
             "frame": frame,
@@ -1004,13 +1021,11 @@ def edit_frames(state: State) -> dict[str, Any]:
             "vfxItems": copy.deepcopy(scene.get("items") or []),
             "audioClips": copy.deepcopy(scene.get("audioClips") or []),
         }
-        has_explicit_selection = False
+        if edit_issues:
+            payload["issues"] = edit_issues
         for key in ("selectedItemId", "selectedActorId", "selectedAudioId"):
             if edit.get(key):
                 payload[key] = edit[key]
-                has_explicit_selection = True
-        if not has_explicit_selection and scene.get("selectedId") in item_ids:
-            payload["selectedItemId"] = scene["selectedId"]
 
         def ask(payload: dict[str, Any] = payload) -> dict[str, Any]:
             try:
@@ -1029,7 +1044,7 @@ def edit_frames(state: State) -> dict[str, Any]:
             try:
                 return ask()
             except Exception:
-                # The edit is resolved locally: a failure changed nothing and may run again.
+                # A failed edit changed nothing and may run again.
                 ctx.records.once_clear(ctx.run_id, key)
                 raise
 
@@ -1037,7 +1052,7 @@ def edit_frames(state: State) -> dict[str, Any]:
         edited = answer.get("edited")
         if edited is None:
             reason = answer["error"]
-            logger.warning("ai_edit_scene_frame rejected frame %d (%s): %s", frame, instruction, reason)
+            logger.warning("ai_edit_scene_frame rejected frame %s (%s): %s", frame, instruction or edit_issues, reason)
             ctx.tool("ai_edit_scene_frame", reason, ok=False)
             results.append({
                 "frameId": frame_id,
@@ -1050,7 +1065,7 @@ def edit_frames(state: State) -> dict[str, Any]:
 
         _apply_edit_patches(scene, edited)
         any_changed = True
-        ctx.tool("ai_edit_scene_frame", str(edited.get("summary") or instruction), ok=True)
+        ctx.tool("ai_edit_scene_frame", str(edited.get("summary") or instruction or frame_id), ok=True)
         results.append({
             "frameId": frame_id,
             "frame": frame,

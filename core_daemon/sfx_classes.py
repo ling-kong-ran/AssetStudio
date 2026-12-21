@@ -1,9 +1,8 @@
 """Sound classes: the fixed vocabulary of what a game sound is for, shared by auto-foley, the director,
-the quality gate, mastering and the layering engine. A sound request is a class plus an optional
-material and weight, never a preset."""
+the quality gate, mastering and the layering engine. A sound request is an explicit class, material and
+weight, never a preset or guessed from free text."""
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from .i18n import tr
@@ -46,7 +45,19 @@ SOUND_CLASSES: dict[str, dict[str, Any]] = {
                  "materials": ("dungeon", "fire", "wind", "rain"), "mono": False, "reverb": True, "loop": True},
 }
 WEIGHTS = ("light", "medium", "heavy")
-DEFAULT_CLASS = "impact"
+
+
+class InvalidSoundSpecError(ValueError):
+    """Raised when soundClass, material, or weight is missing or outside the allowed enum."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+        self.code = {
+            "soundClass": "SFX_UNKNOWN_CLASS",
+            "material": "SFX_UNKNOWN_MATERIAL",
+            "weight": "SFX_UNKNOWN_WEIGHT",
+        }.get(field, "SFX_INVALID_SPEC")
 
 
 def is_loop(sound_class: str) -> bool:
@@ -70,55 +81,36 @@ def list_classes() -> list[dict[str, Any]]:
              "lengthSec": list(c["length"]), "loudness": c["loudness"]} for cid, c in SOUND_CLASSES.items()]
 
 
-def normalize(sound_class: Any, material: Any = None, weight: Any = None) -> tuple[str, str, str]:
-    """Unknown values fall back to the class default instead of raising: cues come from free text."""
-    cid = str(sound_class or "")
+def validate_class(sound_class: Any) -> str:
+    cid = str(sound_class or "").strip()
     if cid not in SOUND_CLASSES:
-        raise KeyError(cid)
+        raise InvalidSoundSpecError(
+            "soundClass",
+            f"unknown soundClass {cid!r}; allowed: {', '.join(SOUND_CLASSES)}",
+        )
+    return cid
+
+
+def normalize(sound_class: Any, material: Any = None, weight: Any = None) -> tuple[str, str, str]:
+    """Validate explicit (soundClass, material, weight) against the fixed vocabulary."""
+    cid = validate_class(sound_class)
     mats = SOUND_CLASSES[cid]["materials"]
-    mat = str(material or "")
-    return cid, (mat if mat in mats else (mats[0] if mats else "")), (str(weight) if weight in WEIGHTS else "medium")
-
-
-# Ordered: the first rule whose pattern matches wins, so specific sources come before generic actions.
-# Material and weight words are read independently of the class rule.
-_CLASS_RULES: list[tuple[str, str]] = [
-    ("ambience", r"氛围|环境音|底噪|ambien|drone|篝火噼啪|雨声|风声"),
-    ("explosion", r"爆炸|轰炸|炸弹|explo|bomb|blast|陨石|meteor"),
-    ("shatter", r"玻璃|碎裂|破碎|冰碎|shatter|glass|smash"),
-    ("charge", r"充能|蓄力|charge|power.?up"),
-    ("shot", r"射击|开火|枪|狙|shoot|gun|rifle|pistol|sniper|laser|激光"),
-    ("cast", r"施法|法术|法阵|召唤|吟唱|魔法|咒|火球|烈焰|火焰|冰霜|寒冰|雷电|闪电|治疗|圣光|cast|spell|magic|summon|chant|fireball|frost|lightning|heal"),
-    ("impact", r"格挡|招架|金属碰撞|拳|踢|受击|打击|撞击|命中|重击|punch|kick|hit|impact|parry|clash|clang|thud"),
-    ("swing", r"挥|斩|砍|劈|剑|刀|刃|攻击|破风|slash|sword|cleave|blade|swing|swipe|whoosh|attack"),
-    ("land", r"跳|落地|着地|jump|land|leap"),
-    ("roll", r"翻滚|闪避|roll|dodge|flip"),
-    ("footstep", r"脚步|走|跑|步|巡逻|walk|run|jog|sprint|stride|step|foot"),
-    ("pickup", r"金币|硬币|拾取|拾起|宝石|coin|pickup|loot|gem"),
-    ("mechanism", r"机关|扳手|拉杆|开关|开锁|门闩|齿轮|lever|switch|latch|lock|gear|mechan"),
-    ("ui_click", r"点击|按钮|界面|菜单|click|button|\bui\b|menu|tap"),
-]
-_MATERIAL_RULES: list[tuple[str, str]] = [
-    ("water", r"水|puddle|water|splash"), ("grass", r"草|林|grass|forest|leaves"), ("snow", r"雪|snow"),
-    ("wood", r"木|wood|plank"), ("carpet", r"地毯|carpet"), ("dirt", r"泥|土|沙|gravel|dirt|sand"),
-    ("metal", r"金属|铁|钢|骑士|铠|甲板|机甲|机器|metal|steel|iron|knight|armor|mech|robot|clang|parry|clash"),
-    ("stone", r"石|stone|rock|concrete"), ("glass", r"玻璃|glass"), ("ice", r"冰|霜|ice|frost"),
-    ("fire", r"火|焰|fire|flame"), ("lightning", r"雷|电|lightning|thunder|shock"), ("holy", r"圣|治疗|holy|heal"),
-    ("flesh", r"拳|踢|受击|肉|punch|kick|body"), ("coin", r"金币|硬币|coin"), ("gem", r"宝石|gem"),
-    ("laser", r"激光|laser"), ("rifle", r"步枪|狙|rifle|sniper"), ("shotgun", r"霰弹|shotgun"),
-    ("dungeon", r"地牢|洞穴|dungeon|cave"), ("wind", r"风|wind"), ("rain", r"雨|rain"),
-]
-_HEAVY = r"重|巨|沉|大型|heavy|great|giant|huge|smash|cleave|mech|机甲"
-_LIGHT = r"轻|细|小|快|light|small|quick|dagger|匕首"
-
-
-def classify(text: str) -> dict[str, str] | None:
-    """Map a description, clip or effect name to a sound class. None when nothing matches."""
-    low = (text or "").casefold()
-    cid = next((c for c, pat in _CLASS_RULES if re.search(pat, low)), None)
-    if cid is None:
-        return None
-    mats = SOUND_CLASSES[cid]["materials"]
-    material = next((m for m, pat in _MATERIAL_RULES if m in mats and re.search(pat, low)), mats[0] if mats else "")
-    weight = "heavy" if re.search(_HEAVY, low) else "light" if re.search(_LIGHT, low) else "medium"
-    return {"soundClass": cid, "material": material, "weight": weight}
+    mat = "" if material is None else str(material).strip()
+    if mats:
+        if mat not in mats:
+            raise InvalidSoundSpecError(
+                "material",
+                f"invalid material {mat!r} for soundClass {cid!r}; allowed: {', '.join(mats)}",
+            )
+    elif mat:
+        raise InvalidSoundSpecError(
+            "material",
+            f"soundClass {cid!r} does not take a material (got {mat!r}); omit or pass empty string",
+        )
+    wt = "" if weight is None else str(weight).strip()
+    if wt not in WEIGHTS:
+        raise InvalidSoundSpecError(
+            "weight",
+            f"invalid weight {wt!r}; allowed: {', '.join(WEIGHTS)}",
+        )
+    return cid, mat, wt

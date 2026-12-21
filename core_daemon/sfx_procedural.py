@@ -11,10 +11,15 @@ from typing import Any
 import numpy as np
 from scipy import signal
 
-from .sfx_classes import SOUND_CLASSES, is_loop
+from . import sfx_classes
+from .sfx_classes import SOUND_CLASSES, WEIGHTS, is_loop
 
 SAMPLE_RATE = 44100
 LAYER_NAMES = ("onset", "body", "transient", "tail")
+
+
+class UnsupportedRecipeError(ValueError):
+    """Raised when no procedural recipe exists for the requested (soundClass, material, weight)."""
 
 def _one_pole_lowpass(x: np.ndarray, cutoff_hz: float, sr: int) -> np.ndarray:
     n = len(x)
@@ -320,6 +325,8 @@ def _gen_4layers(
     loop: bool = False,
     loop_period: float | None = None,
     warmup_s: float = 0.0,
+    material: str = "",
+    weight: str = "medium",
 ) -> dict[str, np.ndarray]:
     sr = SAMPLE_RATE
     n = max(1024, int(round(duration * sr)))
@@ -805,9 +812,9 @@ def _gen_4layers(
         elif flavor.startswith("land_") or flavor == "jump_land":
             # Realistic body landing: tightly damped sub-weight (consistent mass across seeds) + brown-noise body thud
             # + 2-foot micro-stagger (stays 1 event) + surface-specific contact texture + natural gear/cloth settle.
-            heavy = flavor.endswith("_heavy")
-            light = flavor.endswith("_light")
-            mat = "grass" if "grass" in flavor else "wood" if "wood" in flavor else "metal" if "metal" in flavor else "dirt" if "dirt" in flavor else "stone"
+            heavy = weight == "heavy"
+            light = weight == "light"
+            mat = material
             pink_l = _colored_noise(rng, n, 1.0)
             brown_l = _colored_noise(rng, n, 2.0)
             stagger = 0.015 if heavy else (0.008 if light else 0.011)
@@ -961,13 +968,13 @@ def _gen_4layers(
             body = _mk_lr(0.8 * rumble_l + flame_l, 0.8 * rumble_r + flame_r)
             transient = _mk_lr((0.9 * pop_l + 0.88 * spark_l) * fade, (0.9 * pop_r + 0.88 * spark_r) * fade)
             tail = _mk_lr(0.45 * flame_l + sizzle_l, 0.45 * flame_r + sizzle_r)
-        elif flavor == "rain_thunder":
+        elif flavor == "rain":
             ebb_l = 0.92 + 0.08 * np.sin(w1 * tp + ph1)
             ebb_r = 0.92 + 0.08 * np.sin(w1 * tp + ph1 + 0.5)
             sheet_l = bp(pink_l, pf(420), pf(6200), sr) * ebb_l * 0.34 * fade
             sheet_r = bp(pink_r, pf(450), pf(6500), sr) * ebb_r * 0.34 * fade
-            warm_l = bp(brown_l, pf(130), pf(420), sr) * ebb_l * 0.18 * fade
-            warm_r = bp(brown_r, pf(140), pf(450), sr) * ebb_r * 0.18 * fade
+            warm_l = bp(brown_l, pf(160), pf(460), sr) * ebb_l * 0.18 * fade
+            warm_r = bp(brown_r, pf(170), pf(490), sr) * ebb_r * 0.18 * fade
             if loop:
                 mid_l, mid_r = _periodic_grain_cloud(rng, np_len, max(200, int(L * 62)), (0.9, 2.8), (0.22, 0.72), sr, stereo=True, band=(pf(950), pf(3800)))
                 hi_l, hi_r = _periodic_grain_cloud(rng, np_len, max(290, int(L * 88)), (0.35, 1.3), (0.18, 0.62), sr, stereo=True, band=(pf(3400), pf(8800)))
@@ -985,13 +992,10 @@ def _gen_4layers(
                 pos = (idx + np.arange(gl)) % np_len
                 plop_l[pos] += plop * math.cos(pan * math.pi * 0.5)
                 plop_r[pos] += plop * math.sin(pan * math.pi * 0.5)
-            sky_mod = 0.82 + 0.18 * np.sin(w1 * tp + ph2)
-            sky_l = bp(brown_l, pf(42), pf(135), sr) * sky_mod * 0.28 * fade
-            sky_r = bp(brown_r, pf(46), pf(145), sr) * sky_mod * 0.28 * fade
             onset = _mk_lr(0.58 * sheet_l + 0.45 * warm_l, 0.58 * sheet_r + 0.45 * warm_r)
             body = _mk_lr(0.68 * sheet_l + 0.76 * mid_l + warm_l, 0.68 * sheet_r + 0.76 * mid_r + warm_r)
             transient = _mk_lr((0.86 * mid_l + 0.88 * hi_l + plop_l) * fade, (0.86 * mid_r + 0.88 * hi_r + plop_r) * fade)
-            tail = _mk_lr(sky_l + 0.32 * sheet_l, sky_r + 0.32 * sheet_r)
+            tail = _mk_lr(0.55 * warm_l + 0.36 * sheet_l, 0.55 * warm_r + 0.36 * sheet_r)
         elif flavor == "wild_wind":
             gust_l = 0.60 + 0.24 * np.sin(w1 * tp + ph1) + 0.12 * np.sin(2 * w1 * tp + ph2)
             gust_r = 0.60 + 0.24 * np.sin(w1 * tp + ph1 + 0.45) + 0.12 * np.sin(2 * w1 * tp + ph2 + 0.35)
@@ -1156,7 +1160,7 @@ RECIPES: dict[str, tuple[str, float, tuple[float, ...], tuple[float, ...]]] = {
     "dungeon_drone": ("ambient_loop", 12.0, (0.7, 0, 1.05, 0, 0.72, 0, 0.85, 0), (0.0, 50, 40, 42, 4)),
     "wild_wind": ("ambient_loop", 12.0, (0.85, 0, 1.1, 0, 0.42, 0, 0.75, 0), (0.0, 52, 42, 34, 4)),
     "campfire": ("ambient_loop", 12.0, (0.78, 0, 0.95, 0, 1.12, 0, 0.6, 0), (0.0, 58, 52, 14, 8)),
-    "rain_thunder": ("ambient_loop", 12.0, (0.72, 0, 1.0, 0, 0.95, 0, 0.75, 0), (0.0, 54, 46, 28, 4)),
+    "rain": ("ambient_loop", 12.0, (0.72, 0, 1.0, 0, 0.95, 0, 0.75, 0), (0.0, 54, 46, 28, 4)),
     "button_click": ("ui_feedback", 0.28, (0.4, 0, 0.95, 2, 1.15, 0, 0.35, 10), (2.0, 74, 84, 14, 4)),
     "hover_tick": ("ui_feedback", 0.24, (0.3, 0, 0.78, 0, 0.95, 0, 0.25, 8), (5.0, 80, 62, 12, 2)),
     "coin_pickup": ("ui_feedback", 0.78, (0.35, 0, 1.05, 6, 1.18, 0, 0.82, 35), (2.0, 88, 78, 34, 6)),
@@ -1164,44 +1168,89 @@ RECIPES: dict[str, tuple[str, float, tuple[float, ...], tuple[float, ...]]] = {
     "quest_unlock": ("ui_feedback", 1.25, (0.6, 0, 1.0, 15, 0.95, 10, 0.92, 50), (0.0, 76, 52, 54, 4)),
 }
 
-# (class, material, weight) -> recipe; "*" matches anything. The first match wins, most specific first.
-CLASS_RECIPES: list[tuple[str, str, str, str]] = [
-    ("footstep", "grass", "*", "step_grass"), ("footstep", "snow", "*", "step_grass"), ("footstep", "dirt", "*", "step_grass"),
-    ("footstep", "metal", "heavy", "mech_step"), ("footstep", "metal", "*", "step_metal"),
-    ("footstep", "water", "*", "step_water"), ("footstep", "*", "*", "step_stone"),
-    ("swing", "blunt", "*", "heavy_cleave"), ("swing", "cloth", "*", "roll_cloth"),
-    ("swing", "*", "heavy", "heavy_cleave"), ("swing", "*", "*", "light_slash"),
-    ("impact", "metal", "heavy", "armor_break"), ("impact", "metal", "*", "parry"),
-    ("impact", "wood", "*", "wood_crate"), ("impact", "stone", "*", "rock_crumble"), ("impact", "soft", "*", "heavy_thud"),
-    ("impact", "*", "*", "punch_hit"),
-    ("shot", "laser", "*", "laser_fire"), ("shot", "*", "heavy", "heavy_sniper"), ("shot", "rifle", "*", "heavy_sniper"),
-    ("shot", "*", "*", "single_shot"),
-    ("explosion", "*", "*", "big_explosion"),
-    ("cast", "fire", "light", "fireball_whoosh"), ("cast", "fire", "*", "fire_burst"), ("cast", "ice", "*", "frost_freeze"),
-    ("cast", "lightning", "*", "chain_lightning"), ("cast", "holy", "*", "holy_heal"),
-    ("cast", "arcane", "heavy", "void_vortex"), ("cast", "*", "*", "arcane_chant"),
-    ("charge", "arcane", "*", "arcane_chant"), ("charge", "*", "*", "energy_charge"),
-    ("land", "grass", "light", "land_grass_light"), ("land", "grass", "heavy", "land_grass_heavy"), ("land", "grass", "*", "land_grass"),
-    ("land", "stone", "light", "land_stone_light"), ("land", "stone", "heavy", "land_stone_heavy"), ("land", "stone", "*", "land_stone"),
-    ("land", "wood", "*", "land_wood"), ("land", "metal", "*", "land_metal"), ("land", "dirt", "*", "land_dirt"),
-    ("land", "*", "light", "land_stone_light"), ("land", "*", "heavy", "land_stone_heavy"), ("land", "*", "*", "land_stone"),
-    ("roll", "stone", "*", "roll_stone"), ("roll", "grass", "*", "roll_grass"), ("roll", "leather", "*", "roll_leather"), ("roll", "*", "*", "roll_cloth"),
-    ("shatter", "ice", "*", "ice_shatter"), ("shatter", "wood", "*", "wood_crate"), ("shatter", "stone", "*", "rock_crumble"),
-    ("shatter", "*", "*", "glass_shatter"),
-    ("mechanism", "wood", "*", "chest_unlock"), ("mechanism", "*", "heavy", "hydraulic_lift"),
-    ("mechanism", "*", "light", "pistol_reload"), ("mechanism", "*", "*", "lever_click"),
-    ("ui_click", "*", "light", "hover_tick"), ("ui_click", "*", "*", "button_click"),
-    ("pickup", "gem", "*", "quest_unlock"), ("pickup", "item", "heavy", "level_up"), ("pickup", "*", "*", "coin_pickup"),
-    ("ambience", "fire", "*", "campfire"), ("ambience", "wind", "*", "wild_wind"), ("ambience", "rain", "*", "rain_thunder"),
-    ("ambience", "*", "*", "dungeon_drone"),
-]
+def _expand_weights(
+    entries: list[tuple[str, str, tuple[str, ...], str]],
+) -> dict[tuple[str, str, str], str]:
+    table: dict[tuple[str, str, str], str] = {}
+    for cls, mat, weights, rid in entries:
+        for wt in weights:
+            table[(cls, mat, wt)] = rid
+    return table
 
 
-def recipe_for(sound_class: str, material: str = "", weight: str = "medium") -> str:
-    for cls, mat, wt, rid in CLASS_RECIPES:
-        if cls == sound_class and mat in ("*", material) and wt in ("*", weight):
-            return rid
-    raise KeyError(sound_class)
+# Exact (soundClass, material, weight) -> recipe lookup with no wildcard or cross-material substitution.
+CLASS_RECIPES: dict[tuple[str, str, str], str] = _expand_weights([
+    ("footstep", "stone", WEIGHTS, "step_stone"),
+    ("footstep", "grass", WEIGHTS, "step_grass"),
+    ("footstep", "metal", ("light", "medium"), "step_metal"),
+    ("footstep", "metal", ("heavy",), "mech_step"),
+    ("footstep", "water", WEIGHTS, "step_water"),
+    ("swing", "blade", ("light", "medium"), "light_slash"),
+    ("swing", "blade", ("heavy",), "heavy_cleave"),
+    ("swing", "blunt", WEIGHTS, "heavy_cleave"),
+    ("impact", "flesh", WEIGHTS, "punch_hit"),
+    ("impact", "metal", ("light", "medium"), "parry"),
+    ("impact", "metal", ("heavy",), "armor_break"),
+    ("impact", "wood", WEIGHTS, "wood_crate"),
+    ("impact", "stone", WEIGHTS, "rock_crumble"),
+    ("impact", "soft", WEIGHTS, "heavy_thud"),
+    ("shot", "pistol", WEIGHTS, "single_shot"),
+    ("shot", "rifle", WEIGHTS, "heavy_sniper"),
+    ("shot", "laser", WEIGHTS, "laser_fire"),
+    ("explosion", "", WEIGHTS, "big_explosion"),
+    ("cast", "fire", ("light",), "fireball_whoosh"),
+    ("cast", "fire", ("medium", "heavy"), "fire_burst"),
+    ("cast", "ice", WEIGHTS, "frost_freeze"),
+    ("cast", "lightning", WEIGHTS, "chain_lightning"),
+    ("cast", "holy", WEIGHTS, "holy_heal"),
+    ("cast", "arcane", ("light", "medium"), "arcane_chant"),
+    ("cast", "arcane", ("heavy",), "void_vortex"),
+    ("charge", "energy", WEIGHTS, "energy_charge"),
+    ("charge", "arcane", WEIGHTS, "arcane_chant"),
+    ("land", "grass", ("light",), "land_grass_light"),
+    ("land", "grass", ("medium",), "land_grass"),
+    ("land", "grass", ("heavy",), "land_grass_heavy"),
+    ("land", "stone", ("light",), "land_stone_light"),
+    ("land", "stone", ("medium",), "land_stone"),
+    ("land", "stone", ("heavy",), "land_stone_heavy"),
+    ("land", "wood", WEIGHTS, "land_wood"),
+    ("land", "metal", WEIGHTS, "land_metal"),
+    ("land", "dirt", WEIGHTS, "land_dirt"),
+    ("roll", "cloth", WEIGHTS, "roll_cloth"),
+    ("roll", "leather", WEIGHTS, "roll_leather"),
+    ("roll", "stone", WEIGHTS, "roll_stone"),
+    ("roll", "grass", WEIGHTS, "roll_grass"),
+    ("shatter", "glass", WEIGHTS, "glass_shatter"),
+    ("shatter", "ice", WEIGHTS, "ice_shatter"),
+    ("shatter", "wood", WEIGHTS, "wood_crate"),
+    ("shatter", "stone", WEIGHTS, "rock_crumble"),
+    ("mechanism", "wood", WEIGHTS, "chest_unlock"),
+    ("mechanism", "metal", ("light", "medium"), "lever_click"),
+    ("mechanism", "metal", ("heavy",), "hydraulic_lift"),
+    ("ui_click", "", ("light",), "hover_tick"),
+    ("ui_click", "", ("medium", "heavy"), "button_click"),
+    ("pickup", "coin", WEIGHTS, "coin_pickup"),
+    ("pickup", "gem", WEIGHTS, "quest_unlock"),
+    ("ambience", "dungeon", WEIGHTS, "dungeon_drone"),
+    ("ambience", "fire", WEIGHTS, "campfire"),
+    ("ambience", "wind", WEIGHTS, "wild_wind"),
+    ("ambience", "rain", WEIGHTS, "rain"),
+])
+
+
+def supported_combinations(sound_class: str) -> list[tuple[str, str]]:
+    return sorted({(mat, wt) for (cls, mat, wt) in CLASS_RECIPES if cls == sound_class})
+
+
+def recipe_for(sound_class: str, material: str = "", weight: str = "") -> str:
+    cid, mat, wt = sfx_classes.normalize(sound_class, material, weight)
+    rid = CLASS_RECIPES.get((cid, mat, wt))
+    if rid is None:
+        supported = ", ".join(f"({m or '-'}, {w})" for m, w in supported_combinations(cid))
+        raise UnsupportedRecipeError(
+            f"no procedural recipe for ({cid}, {mat or '-'}, {wt}); supported for {cid}: {supported}"
+        )
+    return rid
 
 
 def _tone(stereo: np.ndarray, brightness: float, sr: int) -> np.ndarray:
@@ -1216,25 +1265,26 @@ def _tone(stereo: np.ndarray, brightness: float, sr: int) -> np.ndarray:
     return np.stack([np.fft.irfft(np.fft.rfft(stereo[:, c]) * h, n=n) for c in range(stereo.shape[1])], axis=1)
 
 
-def render(sound_class: str, *, material: str = "", weight: str = "medium", params: dict[str, Any] | None = None,
+def render(sound_class: str, *, material: str = "", weight: str = "", params: dict[str, Any] | None = None,
            layers: dict[str, Any] | None = None, seed: int = 0, variation: int = 0,
            duration_sec: float | None = None) -> dict[str, Any]:
     """One take at 44.1 kHz, before mastering. Params are the shared knobs (weight, tightness, distance;
     brightness is applied by the shared finishing stage); `layers` overrides onset/body/transient/tail."""
-    rid = recipe_for(sound_class, material, weight)
+    cid, mat, wt = sfx_classes.normalize(sound_class, material, weight)
+    rid = recipe_for(cid, mat, wt)
     archetype, dur, lay, (pitch, bright, punch, reverb, grit) = RECIPES[rid]
     p = params or {}
     rng = np.random.default_rng([int(seed) & 0x7FFFFFFF, variation, 7])
-    loop = is_loop(sound_class)
+    loop = is_loop(cid)
     loop_len = float(duration_sec) if loop and duration_sec else min(dur, 12.0) if loop else None
     # The voices scale their envelopes with the length, so a one-shot is rendered inside its class range.
     # For loops, stems are generated at one exact period `loop_len`, then tiled before reverb/tone so t=0 and t=L match identically.
-    dur = loop_len if loop_len is not None else min(dur, SOUND_CLASSES[sound_class]["length"][1] * 0.9)
+    dur = loop_len if loop_len is not None else min(dur, SOUND_CLASSES[cid]["length"][1] * 0.9)
     tight = float(p.get("tightness", 50.0)) / 100
     pitch += -(float(p.get("weight", 50.0)) - 50) / 50 * 3.0 + (float(rng.uniform(-0.4, 0.4)) if variation else 0.0)
     punch = max(0.0, min(100.0, punch + (tight - 0.5) * 50))
-    reverb = (reverb + float(p.get("distance", 0.0)) * 0.4) if SOUND_CLASSES[sound_class].get("reverb") else 0.0
-    stems = _gen_4layers(archetype, rid, dur, 2.0 ** (pitch / 12.0), rng, loop=loop, loop_period=loop_len)
+    reverb = (reverb + float(p.get("distance", 0.0)) * 0.4) if SOUND_CLASSES[cid].get("reverb") else 0.0
+    stems = _gen_4layers(archetype, rid, dur, 2.0 ** (pitch / 12.0), rng, loop=loop, loop_period=loop_len, material=mat, weight=wt)
     n = stems["body"].shape[0]
     mix = np.zeros((n, 2))
     info = []

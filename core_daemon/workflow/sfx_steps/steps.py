@@ -17,7 +17,7 @@ import shutil
 from pathlib import Path
 from typing import Annotated, Any, Literal, Mapping, TypedDict
 
-from ... import sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality, sfx_sources
+from ... import planner, sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality, sfx_sources
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
@@ -86,6 +86,7 @@ class SfxState(TypedDict, total=False):
     seed: int | None
     params: dict[str, float]
     layers: dict[str, Any] | None
+    source: str | None
     format: Literal["wav", "ogg"]
     exportAll: bool
 
@@ -120,7 +121,7 @@ def _safe_stem(name: str) -> str:
     return sfx_master.round_robin_names(name or "sfx", 1)[0].removesuffix("_01") or "sfx"
 
 
-def _resolve_class_spec(state: Mapping[str, Any]) -> tuple[str, str, str]:
+def _resolve_class_spec(state: Mapping[str, Any], *, store: Any = None) -> tuple[str, str, str]:
     raw_class = str(state.get("soundClass") or "").strip()
     prompt = str(state.get("prompt") or "").strip()
     material = state.get("material")
@@ -128,20 +129,17 @@ def _resolve_class_spec(state: Mapping[str, Any]) -> tuple[str, str, str]:
     if not raw_class:
         if not prompt:
             raise Problem(422, tr("请选择声音类别或描述要生成的声音"), code="WORKFLOW_BAD_INPUT")
-        hit = sfx_classes.classify(prompt)
-        if hit is None:
-            raise Problem(
-                422,
-                tr("没有从描述里认出声音类别，请写明是什么声音（如脚步、挥砍、爆炸、点击）。"),
-                code="WORKFLOW_BAD_INPUT",
-            )
-        raw_class = hit["soundClass"]
-        material = material or hit["material"]
-        weight = weight or hit["weight"]
+        try:
+            planned = planner.plan_sound(prompt, store=store)
+        except planner.PlannerValidationError as exc:
+            raise Problem(422, exc.user_message, code="WORKFLOW_BAD_INPUT") from exc
+        raw_class = planned["soundClass"]
+        material = material if material is not None else planned["material"]
+        weight = weight if weight is not None else planned["weight"]
     try:
         return sfx_classes.normalize(raw_class, material, weight)
-    except KeyError as exc:
-        raise Problem(422, tr("未知的声音类别：{name}", name=raw_class[:32]), code="WORKFLOW_BAD_INPUT") from exc
+    except sfx_classes.InvalidSoundSpecError as exc:
+        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
 
 
 def _valid_judge_score(raw: Any) -> dict[str, Any] | None:
@@ -290,6 +288,10 @@ def _build_plan(
 ) -> dict[str, Any]:
     cls_info = sfx_classes.SOUND_CLASSES[cid]
     layering_spec = sfx_layering.recipe(cid, mat, wt)
+    try:
+        procedural_recipe: str | None = sfx_procedural.recipe_for(cid, mat, wt)
+    except sfx_procedural.UnsupportedRecipeError:
+        procedural_recipe = None
     return {
         "soundClass": cid,
         "classLabel": sfx_classes.label(cid),
@@ -302,7 +304,7 @@ def _build_plan(
         "lengthRangeSec": list(cls_info["length"]),
         "expectedEvents": cls_info["events"],
         "availableMaterials": list(cls_info["materials"]),
-        "proceduralRecipe": sfx_procedural.recipe_for(cid, mat, wt),
+        "proceduralRecipe": procedural_recipe,
         "proceduralLayers": list(sfx_procedural.LAYER_NAMES),
         "layerPlan": [
             {
@@ -314,7 +316,6 @@ def _build_plan(
             for layer in layering_spec["layers"]
         ],
         "enabledSources": list(sfx_engine.enabled_sources()),
-        "sourcePreference": list(sfx_sources.preference(cid, mat)),
         "variations": variations,
         "params": dict(params),
         "format": fmt,
@@ -337,9 +338,10 @@ def _apply_form_tweaks(state: Mapping[str, Any], form_values: Mapping[str, Any] 
     mat = form_values.get("material") if "material" in form_values else state.get("material")
     wt = raw_wt if wt_is_category else state.get("weight")
     if "soundClass" in form_values or "material" in form_values or wt_is_category:
-        if cid not in sfx_classes.SOUND_CLASSES:
-            raise Problem(422, tr("未知的声音类别：{name}", name=cid[:32]), code="WORKFLOW_BAD_INPUT")
-        cid, norm_mat, norm_wt = sfx_classes.normalize(cid, mat, wt)
+        try:
+            cid, norm_mat, norm_wt = sfx_classes.normalize(cid, mat, wt)
+        except sfx_classes.InvalidSoundSpecError as exc:
+            raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
         update.update(soundClass=cid, material=norm_mat, weight=norm_wt)
         if state.get("category") != "voice":
             update["category"] = "ambient" if sfx_classes.is_loop(cid) else "sfx"
@@ -485,12 +487,13 @@ def _collect_revise_note(decision: ResumeDecision) -> str:
 def design(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
-    cid, mat, wt = _resolve_class_spec(state)
+    cid, mat, wt = _resolve_class_spec(state, store=ctx.store)
     params = sfx_layering.clamp_params(state.get("params"))
     variations = max(MIN_VARIATIONS, min(MAX_VARIATIONS, int(state.get("variations") or DEFAULT_VARIATIONS)))
-    fmt = str(state.get("format") or "wav").strip().lower()
+    raw_fmt = state.get("format")
+    fmt = "wav" if raw_fmt is None or raw_fmt == "" else str(raw_fmt).strip().lower()
     if fmt not in EXPORT_FORMATS:
-        fmt = "wav"
+        raise Problem(422, tr("导出格式只能是 wav 或 ogg"), code="WORKFLOW_BAD_INPUT")
     loop = sfx_classes.is_loop(cid)
     category = state.get("category") if state.get("category") in sfx_engine.CATEGORIES else ("ambient" if loop else "sfx")
     name = str(state.get("name") or "").strip()[:64] or sfx_classes.label(cid)
@@ -520,13 +523,14 @@ def design(state: State) -> dict[str, Any]:
 
 def review_design(state: State) -> InterruptRequest:
     plan = state.get("plan") or {}
-    cid = str(state.get("soundClass") or plan.get("soundClass") or sfx_classes.DEFAULT_CLASS)
+    cid = str(state.get("soundClass") or plan.get("soundClass") or "").strip()
     mat = str(state.get("material") or plan.get("material") or "")
-    wt = str(state.get("weight") or plan.get("weight") or "medium")
+    wt = str(state.get("weight") or plan.get("weight") or "")
     params = sfx_layering.clamp_params(state.get("params"))
     variations = int(state.get("variations") or DEFAULT_VARIATIONS)
     fmt = str(state.get("format") or "wav")
     class_label = sfx_classes.label(cid) if cid in sfx_classes.SOUND_CLASSES else cid
+    available_materials = list(sfx_classes.SOUND_CLASSES[cid]["materials"]) if cid in sfx_classes.SOUND_CLASSES else []
 
     items = [
         {
@@ -548,11 +552,17 @@ def review_design(state: State) -> InterruptRequest:
             "value": cid,
             "options": [{"id": c["id"], "label": c["label"]} for c in sfx_classes.list_classes()],
         },
-        {"id": "material", "label": tr("材质"), "type": "text", "value": mat},
+        {
+            "id": "material",
+            "label": tr("材质"),
+            "type": "select",
+            "value": mat,
+            "options": [{"id": m, "label": m} for m in available_materials],
+        },
         {
             "id": "weight",
             "label": tr("轻重体量"),
-            "type": "segment",
+            "type": "select",
             "value": wt,
             "options": [
                 {"id": "light", "label": tr("轻")},
@@ -640,9 +650,7 @@ def synthesize(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     ctx.check_cancelled()
 
-    sound_class = str(state.get("soundClass") or "").strip()
-    material = state.get("material") or None
-    weight = state.get("weight") or None
+    sound_class, material, weight = _resolve_class_spec(state, store=ctx.store)
     prompt = str(state.get("prompt") or "").strip()
     feedback = str(state.get("feedback") or "").strip()
     description = f"{prompt} ({feedback})" if prompt and feedback else (prompt or feedback)
@@ -652,11 +660,15 @@ def synthesize(state: State) -> dict[str, Any]:
     duration_sec = state.get("durationSec")
     category = state.get("category") if state.get("category") in sfx_engine.CATEGORIES else None
     name = str(state.get("name") or "").strip() or None
+    source = state.get("source")
     round_no = int(state.get("round") or 0)
     base_seed = state.get("seed")
     effective_seed = ((int(base_seed) + round_no * 101) & 0x7FFFFFFF) if base_seed is not None else None
 
-    judge_enabled = sfx_judge.available(ctx.store) is not None
+    judge_fn, judge_error = sfx_judge.resolve(ctx.store)
+    judge_enabled = judge_fn is not None
+    if judge_error:
+        ctx.log(f"synthesize: listening judge error ({judge_error}); continuing unjudged")
     synth_kwargs: dict[str, Any] = {
         "params": params,
         "layers": layers,
@@ -665,24 +677,17 @@ def synthesize(state: State) -> dict[str, Any]:
         "name": name,
         "duration_sec": duration_sec,
         "category": category,
+        "source": source,
     }
-    ctx.tool("sfx_synthesize", f"{sound_class or prompt} x{variations} (round {round_no + 1})")
+    ctx.tool("sfx_synthesize", f"{sound_class} x{variations} (round {round_no + 1})")
 
     def _run_synthesize() -> dict[str, Any]:
-        if sound_class:
-            return sfx_engine.synthesize(
-                ctx.store,
-                sound_class=sound_class,
-                material=material,
-                weight=weight,
-                description=description,
-                **synth_kwargs,
-            )
-        return sfx_engine.synthesize_from_text(
+        return sfx_engine.synthesize(
             ctx.store,
-            prompt=description or prompt,
+            sound_class=sound_class,
             material=material,
             weight=weight,
+            description=description,
             **synth_kwargs,
         )
 
@@ -698,6 +703,7 @@ def synthesize(state: State) -> dict[str, Any]:
                 "seed": effective_seed,
                 "params": params,
                 "durationSec": duration_sec,
+                "source": source,
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -729,8 +735,8 @@ def synthesize(state: State) -> dict[str, Any]:
             "variation": idx,
             "name": str(rec.get("name") or f"#{idx + 1}"),
             "soundClass": str(rec.get("soundClass") or sound_class),
-            "material": str(rec.get("material") or material or ""),
-            "weight": str(rec.get("weight") or weight or "medium"),
+            "material": str(rec.get("material") if rec.get("material") is not None else material),
+            "weight": str(rec.get("weight") or weight),
             "engine": str(rec.get("engine") or ""),
             "source": str(rec.get("source") or ""),
             "seed": int(rec.get("seed") or 0),
@@ -747,8 +753,8 @@ def synthesize(state: State) -> dict[str, Any]:
         })
 
     resolved_class = variants[0]["soundClass"] if variants else sound_class
-    resolved_mat = variants[0]["material"] if variants else str(material or "")
-    resolved_wt = variants[0]["weight"] if variants else str(weight or "medium")
+    resolved_mat = variants[0]["material"] if variants else material
+    resolved_wt = variants[0]["weight"] if variants else weight
     ctx.log(f"synthesize: round={round_no + 1} produced {len(variants)} variants ({[v['id'] for v in variants]})")
     return {
         "soundClass": resolved_class,
@@ -806,14 +812,16 @@ def judge_synthesize(state: State) -> ResumeDecision:
 # ---------------------------------------------------------------------------
 
 
-def _run_judge_once(ctx: Any, variants: list[dict[str, Any]], want: str, round_no: int) -> list[dict[str, Any] | None]:
-    judge_fn = sfx_judge.available(ctx.store)
+def _run_judge_once(
+    ctx: Any, variants: list[dict[str, Any]], want: str, round_no: int
+) -> tuple[list[dict[str, Any] | None], str | None]:
+    judge_fn, resolve_err = sfx_judge.resolve(ctx.store)
     if judge_fn is None:
-        return [None] * len(variants)
+        return [None] * len(variants), resolve_err
     key_basis = f"{round_no}|{want}|" + ",".join(str(v["id"]) for v in variants)
     once_key = f"sfx_judge:{hashlib.sha256(key_basis.encode('utf-8')).hexdigest()[:20]}"
 
-    def _invoke() -> list[dict[str, Any] | None]:
+    def _invoke() -> dict[str, Any]:
         cands: list[dict[str, Any]] = []
         for v in variants:
             x, sr = sfx_master.read_wav(v["audioPath"])
@@ -824,20 +832,22 @@ def _run_judge_once(ctx: Any, variants: list[dict[str, Any]], want: str, round_n
             })
         try:
             got = judge_fn(cands, want)
-        except Exception:
+        except Exception as exc:
             logger.warning("sfx listening judge failed", exc_info=True)
-            return [None] * len(variants)
+            return {"scores": [None] * len(variants), "error": f"{type(exc).__name__}: {exc}"}
         if not isinstance(got, list) or len(got) != len(variants):
-            return [None] * len(variants)
-        return [_valid_judge_score(item) for item in got]
+            return {"scores": [None] * len(variants), "error": "judge returned malformed score list"}
+        return {"scores": [_valid_judge_score(item) for item in got], "error": None}
 
     ctx.tool("sfx_judge", f"{len(variants)} variants (round {round_no})")
     try:
-        return ctx.once(once_key, _invoke)
+        res = ctx.once(once_key, _invoke)
     except gates.Unsure:
-        result = _invoke()
-        ctx.records.once_done(ctx.run_id, once_key, result)
-        return result
+        res = _invoke()
+        ctx.records.once_done(ctx.run_id, once_key, res)
+    if isinstance(res, list):
+        return res, None
+    return list(res.get("scores") or [None] * len(variants)), res.get("error")
 
 
 def audition(state: State) -> dict[str, Any]:
@@ -848,7 +858,11 @@ def audition(state: State) -> dict[str, Any]:
     if not raw_variants:
         raise Problem(422, tr("没有可供试听的音效变体"), code="WORKFLOW_NO_VARIANTS")
 
-    sound_class = str(state.get("soundClass") or raw_variants[0].get("soundClass") or sfx_classes.DEFAULT_CLASS)
+    raw_class = str(state.get("soundClass") or raw_variants[0].get("soundClass") or "").strip()
+    try:
+        sound_class = sfx_classes.validate_class(raw_class)
+    except sfx_classes.InvalidSoundSpecError as exc:
+        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
     prompt = str(state.get("prompt") or "").strip()
     feedback = str(state.get("feedback") or "").strip()
     fallback_want = f"{sound_class} {state.get('material') or ''} {state.get('weight') or ''}".strip()
@@ -872,11 +886,18 @@ def audition(state: State) -> dict[str, Any]:
     # Call `sfx_judge` across variants only when configured and not already scored during `synthesize`.
     already_scored = any(_valid_judge_score(v.get("judge")) is not None for v in raw_variants)
     already_checked = all(bool(v.get("judgeChecked")) for v in raw_variants)
+    judge_error: str | None = None
     if not already_scored and not already_checked:
-        judged = _run_judge_once(ctx, raw_variants, want, round_no)
+        judged, judge_error = _run_judge_once(ctx, raw_variants, want, round_no)
         for v, score in zip(raw_variants, judged):
             v["judge"] = score
             v["judgeChecked"] = True
+            if judge_error:
+                warnings = list(v.get("warnings") or [])
+                warnings.append(f"judge_error:{judge_error}")
+                v["warnings"] = warnings
+        if judge_error:
+            ctx.log(f"audition: listening judge error ({judge_error}); continuing unjudged")
 
     scored_variants: list[SfxVariant] = []
     for v in raw_variants:
@@ -994,7 +1015,7 @@ def review_audition(state: State) -> InterruptRequest:
         "data": {
             "soundClass": sound_class,
             "material": state.get("material") or "",
-            "weight": state.get("weight") or "medium",
+            "weight": state.get("weight") or "",
             "params": state.get("params") or {},
             "recommendedId": recommended_id,
             "reworkCount": int(state.get("reworkCount") or 0),

@@ -14,24 +14,26 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import scenes, scene_runtime, sfx_classes, sfx_engine, vfx_export, vfx_native
+from . import planner, scenes, scene_runtime, sfx_classes, sfx_engine, vfx_export, vfx_native
 from .i18n import tr
 from .store import Problem, Store, inspect_glb, inspect_glb_bytes_meta, inspect_glb_meta
 
 
-_NUM = r"(?:\d+(?:\.\d+)?|[一二两三四五六七八九十])"
-_COLORS = {
-    "红": "#ff3940", "金橙": "#ffab31", "橙": "#ff761f", "金": "#ffd24b", "黄": "#ffdf37",
-    "绿": "#37dc86", "青": "#43e4da", "蓝": "#4292ff", "紫": "#9659ff",
+_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_PATCH_OPS = ("set", "scale", "shift")
+
+# (kind, field) -> (type_tag, allowed_ops, range_bounds_or_None, label_fn)
+_PATCH_FIELD_SPECS: dict[tuple[str, str], tuple[str, tuple[str, ...], tuple[float, float] | None, Any]] = {
+    ("vfx", "startFrame"): ("int", ("set", "shift"), None, lambda: tr("起始帧")),
+    ("vfx", "scale"): ("float", ("set", "scale", "shift"), (0.05, 10.0), lambda: tr("缩放")),
+    ("vfx", "intensity"): ("float", ("set", "scale", "shift"), (0.0, 2.0), lambda: tr("亮度")),
+    ("vfx", "color"): ("hex", ("set",), None, lambda: tr("颜色")),
+    ("actor", "startFrame"): ("int", ("set", "shift"), None, lambda: tr("起始帧")),
+    ("actor", "playbackSpeed"): ("float", ("set", "scale", "shift"), (0.1, 4.0), lambda: tr("播放速度")),
+    ("audio", "startFrame"): ("int", ("set", "shift"), None, lambda: tr("起始帧")),
+    ("audio", "volume"): ("float", ("set", "scale", "shift"), (0.0, 1.5), lambda: tr("音量")),
+    ("audio", "muted"): ("bool", ("set",), None, lambda: tr("静音")),
 }
-
-
-def _number(value: str) -> float:
-    if value == "两":
-        return 2.0
-    if value in "一二三四五六七八九十":
-        return float("一二三四五六七八九十".index(value) + 1)
-    return float(value)
 
 
 def _check_range(value: float, lower: float, upper: float, label: str) -> float:
@@ -40,170 +42,334 @@ def _check_range(value: float, lower: float, upper: float, label: str) -> float:
     return value
 
 
-def _amount(text: str, old: float, default_factor: float) -> float:
-    """Absolute '到 1.4 倍', proportional '增加 20%', incremental '调亮一倍'."""
-    match = re.search(rf"(到|至|为|设成|to\s+)?\s*({_NUM})\s*(倍|[%％]|x|×)", text, re.I)
-    if not match:
-        match = re.search(rf"(到|至|为|设成|to\s+)\s*({_NUM})()", text, re.I)
-    if not match:
-        return round(old * default_factor, 4)
-    amount = _number(match[2]) / (100 if match[3] in ("%", "％") else 1)
-    if match[1]:
-        return amount
-    if match[3] in ("%", "％") or re.search(r"(?:调亮|增强|增加|提高|加快|放大|降低|减少|缩小|变暗|调暗)\s*一倍", text):
-        return round(old * (1 + (-amount if default_factor < 1 else amount)), 4)
-    return round(old * amount, 4)
+def _require_duration_frames(scene: dict[str, Any]) -> int:
+    raw = scene.get("durationFrames")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1 or raw > 1_000_000:
+        raise Problem(422, tr("缺少有效的场景总帧数（durationFrames，需为 1 至 1000000 的整数）。"), code="SCENE_BAD_DURATION")
+    return raw
 
 
-def _targets(rows: list, selected: str | None, text: str, label: str, frame: int) -> list[dict]:
-    """Resolve an explicit reference, selection or unambiguous active item, in that order."""
-    if not rows or any(not isinstance(r, dict) or not r.get("id") for r in rows):
-        raise Problem(422, tr("没有有效的{label}可供编辑。", label=label))
-    if len({r["id"] for r in rows}) != len(rows):
-        raise Problem(422, tr("{label} ID 重复，请先修复场景。", label=label))
-    if re.search(r"所有|全部|每个|\ball\b", text, re.I):
-        return rows
-    named = [r for r in rows if (r.get("name") and str(r["name"]).lower() in text)
-             or re.search(rf"(?<![\w-]){re.escape(str(r['id']))}(?![\w-])", text, re.I)]
-    if len(named) == 1:
-        return named
-    if len(named) > 1:
-        raise Problem(422, tr("匹配到多个{label}，请只指定一个对象，或明确要求修改全部。", label=label))
-    requested = re.search(r"(?:把|将|让)([^，。、]{1,30}?)的(?:角色|动作|特效|音量|音效)", text)
-    if requested and not re.search("选中|当前|此处|这个|该帧", requested[1]):
-        raise Problem(422, tr("没有找到「{requested}」，未修改{label}。", requested=requested[1], label=label))
-    if selected:
-        match = [r for r in rows if r["id"] == selected]
-        if match:
-            return match
-        raise Problem(422, tr("选中的{label}已不存在，请重新选择。", label=label))
-    active = [r for r in rows if int(r.get("startFrame", 0)) <= frame
-              < int(r.get("startFrame", 0)) + int(r.get("durationFrames") or r.get("duration") or 180)]
-    if len(active) == 1 and not re.search("选中|selected", text, re.I):
-        return active
-    raise Problem(422, tr("请先选中要修改的{label}，或在指令中写出名称。", label=label))
+def summarize_scene_for_edit(scene: dict[str, Any]) -> dict[str, Any]:
+    """Structured summary of scene rows passed to planner.plan_scene_edit so the model targets by ID."""
+    duration = _require_duration_frames(scene)
+    vfx_rows = []
+    for row in scene.get("vfxItems") or scene.get("items") or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        start = int(row.get("startFrame") or 0)
+        row_dur = row.get("durationFrames")
+        end_frame = start + int(row_dur) - 1 if isinstance(row_dur, int) and not isinstance(row_dur, bool) and row_dur > 0 else None
+        vfx_rows.append({
+            "id": str(row["id"]),
+            "name": str(row.get("name") or ""),
+            "kind": str(row.get("kind") or ""),
+            "startFrame": start,
+            "endFrame": end_frame,
+            "scale": float(row.get("scale", 1.0)),
+            "intensity": float(row.get("intensity", 1.0)),
+            "color": str(row.get("color") or ""),
+            "visible": bool(row.get("visible", True)),
+        })
+    actor_rows = []
+    for row in scene.get("actors") or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        start = int(row.get("startFrame") or 0)
+        row_dur = row.get("durationFrames")
+        end_frame = start + int(row_dur) - 1 if isinstance(row_dur, int) and not isinstance(row_dur, bool) and row_dur > 0 else None
+        actor_rows.append({
+            "id": str(row["id"]),
+            "name": str(row.get("name") or ""),
+            "role": str(row.get("role") or ""),
+            "startFrame": start,
+            "endFrame": end_frame,
+            "playbackSpeed": float(row.get("speed", row.get("playbackSpeed", 1.0))),
+            "visible": bool(row.get("visible", True)),
+        })
+    audio_rows = []
+    for row in scene.get("audioClips") or []:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        start = int(row.get("startFrame") or 0)
+        audio_rows.append({
+            "id": str(row["id"]),
+            "name": str(row.get("name") or ""),
+            "category": str(row.get("category") or ""),
+            "startFrame": start,
+            "durationSec": row.get("durationSec"),
+            "volume": float(row.get("volume", 0.85)),
+            "muted": bool(row.get("muted", False)),
+        })
+    return {
+        "durationFrames": duration,
+        "fps": scene.get("fps"),
+        "vfxItems": vfx_rows,
+        "actors": actor_rows,
+        "audioClips": audio_rows,
+    }
 
 
-def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
-    """Resolve an instruction to targeted patches. No implicit changes on a miss."""
-    end = int(payload.get("durationFrames") or 180) - 1
-    frame = int(_check_range(int(payload.get("frame") or 0), 0, end, tr("帧号")))
-    text = str(payload.get("instruction") or "").strip().lower()
-    if not text:
-        raise Problem(422, tr("请输入该帧的修改指令。"))
-    if re.search(r"镜头|摄像机|相机|\bcamera\b", text):
-        raise Problem(422, tr("改帧暂不支持相机指令，请使用舞台上方的机位控制。"))
-    result = {"ok": True, "frame": frame, "vfxPatches": [], "audioPatches": [], "actorPatches": [], "audioToAdd": [],
-              "audioCues": []}
-    log: list[str] = []
-    shift = re.search(rf"(提前|前移|延后|推迟|后移|earlier by|delay by)\s*({_NUM})\s*(?:帧|frames?)?", text)
-    absolute = re.search(rf"(?:移到|移至|起始帧设为|开始于|定位到)\s*[f第]?\s*({_NUM})\s*帧?", text)
-    if (shift and not _number(shift[2]).is_integer()) or (absolute and not _number(absolute[1]).is_integer()):
-        raise Problem(422, tr("帧号必须为整数。"))
+def apply_scene_frame_patches(
+    scene: dict[str, Any],
+    frame: int | None,
+    patches: list[dict[str, Any]],
+    *,
+    store: Store | None = None,
+) -> dict[str, Any]:
+    """Validate and apply explicit structured patches against scene rows. No text guessing or fallbacks."""
+    duration = _require_duration_frames(scene)
+    end = duration - 1
+    if frame is not None:
+        if isinstance(frame, bool) or not isinstance(frame, int):
+            raise Problem(422, tr("帧号必须为整数。"), code="SCENE_BAD_FRAME")
+        frame = int(_check_range(frame, 0, end, tr("帧号")))
+    if not isinstance(patches, list) or not patches:
+        raise Problem(422, tr("patches 必须是非空数组。"), code="SCENE_BAD_PATCH")
 
-    def timing(row: dict, patch: dict) -> None:
-        if absolute:
-            start = int(_number(absolute[1]))
-        elif shift:
-            sign = -1 if shift[1] in ("提前", "前移", "earlier by") else 1
-            start = int(row.get("startFrame", 0)) + sign * int(_number(shift[2]))
+    vfx_rows = scene.get("vfxItems") if scene.get("vfxItems") is not None else (scene.get("items") or [])
+    actor_rows = scene.get("actors") or []
+    audio_rows = scene.get("audioClips") or []
+
+    indexed: dict[str, tuple[str, dict[str, Any]]] = {}
+    for kind, rows in (("vfx", vfx_rows), ("actor", actor_rows), ("audio", audio_rows)):
+        if not isinstance(rows, list):
+            raise Problem(422, tr("{kind} 数据格式无效。", kind=kind), code="SCENE_BAD_PATCH")
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("id"):
+                raise Problem(422, tr("场景行缺少有效的 id。"), code="SCENE_BAD_PATCH")
+            rid = str(row["id"])
+            if rid in indexed:
+                raise Problem(422, tr("场景对象 ID 重复：{id}", id=rid), code="SCENE_DUPLICATE_ID")
+            indexed[rid] = (kind, row)
+
+    # Track mutated values so sequential patches on the same target compose deterministically.
+    current_values: dict[tuple[str, str], Any] = {}
+    planned_updates: dict[str, tuple[str, dict[str, Any], dict[str, Any]]] = {}
+    planned_sounds: list[dict[str, Any]] = []
+    normalized_patches: list[dict[str, Any]] = []
+
+    def _current_val(kind: str, row: dict[str, Any], field: str) -> Any:
+        key = (str(row["id"]), field)
+        if key in current_values:
+            return current_values[key]
+        if field == "startFrame":
+            return int(row.get("startFrame", 0))
+        if field == "scale":
+            return float(row.get("scale", 1.0))
+        if field == "intensity":
+            return float(row.get("intensity", 1.0))
+        if field == "color":
+            return str(row.get("color", ""))
+        if field == "playbackSpeed":
+            return float(row.get("speed", row.get("playbackSpeed", 1.0)))
+        if field == "volume":
+            return float(row.get("volume", 0.85))
+        if field == "muted":
+            return bool(row.get("muted", False))
+        raise Problem(422, tr("不支持的字段：{field}", field=field), code="SCENE_BAD_PATCH_FIELD")
+
+    for patch in patches:
+        if not isinstance(patch, dict):
+            raise Problem(422, tr("每个 patch 必须是对象。"), code="SCENE_BAD_PATCH")
+
+        if "addSound" in patch:
+            if set(patch.keys()) != {"addSound"} or not isinstance(patch["addSound"], dict):
+                raise Problem(422, tr("addSound 补丁格式无效。"), code="SCENE_BAD_PATCH")
+            snd = patch["addSound"]
+            try:
+                cid, mat, wt = sfx_classes.normalize(snd.get("soundClass"), snd.get("material"), snd.get("weight"))
+            except sfx_classes.InvalidSoundSpecError as exc:
+                raise Problem(422, str(exc), code=exc.code) from exc
+            snd_name = str(snd.get("name") or "").strip()[:64]
+            if not snd_name:
+                raise Problem(422, tr("addSound 缺少有效的 name 字段。"), code="SCENE_BAD_PATCH")
+            raw_sf = snd.get("frame", frame)
+            if isinstance(raw_sf, bool) or not isinstance(raw_sf, int):
+                raise Problem(422, tr("addSound.frame 必须为整数帧号。"), code="SCENE_BAD_PATCH")
+            sf = int(_check_range(raw_sf, 0, end, tr("起始帧")))
+            desc = str(snd.get("description") or "").strip()[:300]
+            clean_snd = {"soundClass": cid, "material": mat, "weight": wt, "name": snd_name, "frame": sf, "description": desc}
+            planned_sounds.append(clean_snd)
+            normalized_patches.append({"addSound": {k: v for k, v in clean_snd.items() if k != "description" or v}})
+            continue
+
+        allowed_keys = {"targetId", "field", "op", "value"}
+        if set(patch.keys()) != allowed_keys:
+            raise Problem(
+                422,
+                tr("补丁必须包含 targetId、field、op、value 字段。"),
+                code="SCENE_BAD_PATCH",
+            )
+        target_id = str(patch.get("targetId") or "").strip()
+        if not target_id or target_id not in indexed:
+            raise Problem(422, tr("找不到目标对象：{id}", id=target_id or "<empty>"), code="SCENE_UNKNOWN_TARGET")
+        field = str(patch.get("field") or "").strip()
+        op = str(patch.get("op") or "").strip()
+        value = patch.get("value")
+        kind, row = indexed[target_id]
+
+        spec = _PATCH_FIELD_SPECS.get((kind, field))
+        if spec is None:
+            valid_fields = sorted(f for (k, f) in _PATCH_FIELD_SPECS if k == kind)
+            raise Problem(
+                422,
+                tr("对象「{id}」（{kind}）不支持字段「{field}」（可选：{allowed}）。", id=target_id, kind=kind, field=field, allowed=", ".join(valid_fields)),
+                code="SCENE_BAD_PATCH_FIELD",
+            )
+        type_tag, allowed_ops, bounds, label_fn = spec
+        if op not in _PATCH_OPS or op not in allowed_ops:
+            raise Problem(
+                422,
+                tr("字段「{field}」不支持操作「{op}」（可选：{allowed}）。", field=field, op=op, allowed=", ".join(allowed_ops)),
+                code="SCENE_BAD_PATCH_OP",
+            )
+
+        cur = _current_val(kind, row, field)
+        if type_tag == "int":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise Problem(422, tr("字段「{field}」的数值必须为整数。", field=field), code="SCENE_BAD_PATCH_VALUE")
+            new_val: Any = value if op == "set" else int(cur) + value
+            new_val = int(_check_range(new_val, 0, end, label_fn()))
+        elif type_tag == "float":
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+                raise Problem(422, tr("字段「{field}」的数值无效。", field=field), code="SCENE_BAD_PATCH_VALUE")
+            fval = float(value)
+            if op == "set":
+                new_val = round(fval, 4)
+            elif op == "scale":
+                new_val = round(float(cur) * fval, 4)
+            else:
+                new_val = round(float(cur) + fval, 4)
+            assert bounds is not None
+            new_val = _check_range(new_val, bounds[0], bounds[1], label_fn())
+        elif type_tag == "hex":
+            if not isinstance(value, str) or not _HEX_COLOR_RE.match(value.strip()):
+                raise Problem(422, tr("颜色必须为 #RRGGBB 十六进制格式。"), code="SCENE_BAD_PATCH_VALUE")
+            new_val = value.strip().lower()
+        elif type_tag == "bool":
+            if type(value) is not bool:
+                raise Problem(422, tr("字段「{field}」必须为布尔值。", field=field), code="SCENE_BAD_PATCH_VALUE")
+            new_val = value
         else:
-            return
-        patch["startFrame"] = int(_check_range(start, 0, end, tr("起始帧")))
+            raise Problem(422, tr("不支持的字段类型：{field}", field=field), code="SCENE_BAD_PATCH_FIELD")
 
-    def add(kind: str, row: dict, patch: dict) -> None:
-        if not patch:
-            raise Problem(422, tr("无法识别修改内容，未更改场景。"))
-        result[kind].append({"id": row["id"], **patch})
-        fields = {"startFrame": tr("起始帧"), "scale": tr("缩放"), "intensity": tr("亮度"), "volume": tr("音量"),
-                  "playbackSpeed": tr("播放速度"), "color": tr("颜色"), "muted": tr("静音")}
-        changes = tr("，", _="list separator").join(f"{fields[k]} {v}" for k, v in patch.items())
-        log.append(tr("「{name}」{changes}", name=row.get("name") or row["id"], changes=changes))
+        current_values[(target_id, field)] = new_val
+        if target_id not in planned_updates:
+            planned_updates[target_id] = (kind, row, {})
+        planned_updates[target_id][2][field] = new_val
+        normalized_patches.append({"targetId": target_id, "field": field, "op": op, "value": value})
 
-    new_sound = bool(re.search(r"(?:添加|加一|加个|加上|生成|来一|配一|补齐|补上|绑定|add\b|generate\b)", text)
-                     and re.search(r"音效|声音|声|拟音|\bsfx\b|\bsound\b", text))
-    audio = bool(re.search("声音|音效|音量|大声|小声|静音|volume|louder|quieter|mute|audio|sfx", text)) and not new_sound
-    actor = bool(re.search("动作|角色|加速|慢放|减速|倍速|播放速度|speed|faster|slower", text))
-    scale = re.search("放大|缩小|缩放|更宽|收窄|bigger|smaller|scale", text)
-    light = re.search("调亮|变亮|更亮|增强|亮度|调暗|变暗|减弱|bright|dim", text)
-    color = re.search(r"(?:改成|调成|变成|改为|调整为|调至|变为|换成|改到|颜色设为|色调为)\s*(#[a-f\d]{6}|金橙|[红橙金黄绿青蓝紫])", text)
-    vfx = bool(scale or light or color or re.search("特效|粒子|vfx", text))
-    if (shift or absolute) and not (vfx or audio or actor or new_sound):
-        selection = [key for key in ("selectedItemId", "selectedActorId", "selectedAudioId") if payload.get(key)]
-        if len(selection) != 1:
-            raise Problem(422, tr("请指定要移动的特效、角色或音频。"))
-        vfx, actor, audio = (key == selection[0] for key in ("selectedItemId", "selectedActorId", "selectedAudioId"))
+    result: dict[str, Any] = {
+        "ok": True,
+        "frame": frame,
+        "patches": normalized_patches,
+        "vfxPatches": [],
+        "audioPatches": [],
+        "actorPatches": [],
+        "audioToAdd": [],
+        "audioCues": [],
+    }
+    log: list[str] = []
+    field_labels = {
+        "startFrame": tr("起始帧"),
+        "scale": tr("缩放"),
+        "intensity": tr("亮度"),
+        "volume": tr("音量"),
+        "playbackSpeed": tr("播放速度"),
+        "color": tr("颜色"),
+        "muted": tr("静音"),
+    }
+    bucket_map = {"vfx": "vfxPatches", "actor": "actorPatches", "audio": "audioPatches"}
+    for target_id, (kind, row, patch_map) in planned_updates.items():
+        result[bucket_map[kind]].append({"id": target_id, **patch_map})
+        changes = tr("，", _="list separator").join(f"{field_labels[k]} {v}" for k, v in patch_map.items())
+        log.append(tr("「{name}」{changes}", name=row.get("name") or target_id, changes=changes))
 
-    if vfx:
-        rows = payload.get("vfxItems") or payload.get("items") or []
-        for row in _targets(rows, payload.get("selectedItemId"), text, tr("特效"), frame):
-            patch: dict = {}
-            if scale:
-                factor = 0.78 if scale[0] in ("缩小", "收窄", "smaller") else 1.28
-                value = _amount(text[scale.start():].split("并")[0], float(row.get("scale", 1)), factor)
-                patch["scale"] = _check_range(value, 0.05, 10, tr("缩放"))
-            if light:
-                factor = 0.75 if light[0] in ("变暗", "调暗", "减弱", "dim") else 1.35
-                value = _amount(text[light.start():].split("并")[0], float(row.get("intensity", 1)), factor)
-                patch["intensity"] = _check_range(value, 0, 2, tr("亮度"))
-            if color:
-                patch["color"] = _COLORS.get(color[1], color[1])
-            timing(row, patch)
-            add("vfxPatches", row, patch)
-
-    if actor:
-        for row in _targets(payload.get("actors") or [], payload.get("selectedActorId"), text, tr("角色"), frame):
-            patch = {}
-            if re.search("加速|快一点|慢放|减速|慢一点|倍速|播放速度|speed|faster|slower", text):
-                factor = 0.75 if re.search("慢|减速|slower", text) else 1.25
-                speed = float(row.get("speed", row.get("playbackSpeed", 1)))
-                patch["playbackSpeed"] = _check_range(_amount(text, speed, factor), 0.1, 4, tr("播放速度"))
-            timing(row, patch)
-            add("actorPatches", row, patch)
-
-    if audio:
-        for row in _targets(payload.get("audioClips") or [], payload.get("selectedAudioId"), text, tr("音频"), frame):
-            patch = {}
-            if re.search("静音|mute", text):
-                patch["muted"] = not bool(re.search("取消静音|解除静音|unmute", text))
-            elif re.search("音量|大声|更响|小声|调高|降低|volume|louder|quieter", text):
-                factor = 0.75 if re.search("小声|降低|调低|quieter", text) else 1.25
-                volume = _amount(text, float(row.get("volume", 0.85)), factor)
-                patch["volume"] = _check_range(volume, 0, 1.5, tr("音量"))
-            timing(row, patch)
-            add("audioPatches", row, patch)
-
-    # Render only after all requested edits pass validation. Without a sound that passes the gate the cue
-    # still comes back (class, frame, reason) so the director can mark the spot.
-    if new_sound:
-        clip = {"startFrame": frame}
-        if not vfx and not actor:
-            timing(clip, clip)
-        want = sfx_classes.classify(text)
-        if want is None:
-            raise Problem(422, tr("没有从指令里认出要加什么声音，请写明声音（如脚步、挥砍、爆炸、点击）。"), code="SFX_UNKNOWN_TEXT")
-        cue = {**clip, "id": f"cue-{uuid.uuid4().hex[:8]}", **want, "name": sfx_classes.label(want["soundClass"]),
-               "reason": tr("F{frame} 的指令「{text}」", frame=f"{clip['startFrame']:03d}", text=text[:40])}
+    # Synthesize sounds only after every patch in the batch has passed validation.
+    for snd in planned_sounds:
+        if store is None:
+            raise Problem(500, tr("添加音效需要可用的存储上下文。"), code="SCENE_STORE_REQUIRED")
+        sf = snd["frame"]
+        cue = {
+            "startFrame": sf,
+            "id": f"cue-{uuid.uuid4().hex[:8]}",
+            "soundClass": snd["soundClass"],
+            "material": snd["material"],
+            "weight": snd["weight"],
+            "name": snd["name"],
+            "reason": tr("在 F{frame} 添加音效「{name}」", frame=f"{sf:03d}", name=snd["name"]),
+        }
         try:
-            created = sfx_engine.synthesize(store, sound_class=want["soundClass"], material=want["material"],
-                                            weight=want["weight"], description=text, name=f"F{frame:03d} · {text[:16]}")["audio"]
+            created = sfx_engine.synthesize(
+                store,
+                sound_class=snd["soundClass"],
+                material=snd["material"],
+                weight=snd["weight"],
+                description=snd["description"],
+                name=snd["name"],
+            )["audio"]
         except Problem as exc:
             if exc.code != "SFX_NO_SOURCE":
                 raise
             created = None
         if created is not None and (created.get("gate") or {}).get("pass"):
             result["audioToAdd"].append({
-                **clip, "id": f"aud-{uuid.uuid4().hex[:8]}", "assetId": created["id"], "audioId": created["id"],
-                "name": created["name"], "url": created["url"], "durationSec": created["durationSec"],
-                "volume": 0.92, "muted": False, "waveform": created.get("waveform") or [],
+                "startFrame": sf,
+                "id": f"aud-{uuid.uuid4().hex[:8]}",
+                "assetId": created["id"],
+                "audioId": created["id"],
+                "name": created["name"],
+                "url": created["url"],
+                "durationSec": created["durationSec"],
+                "category": created["category"],
+                "volume": 0.92,
+                "muted": False,
+                "waveform": created.get("waveform") or [],
             })
-            log.append(tr("在 F{startFrame} 添加音效「{name}」", startFrame=f"{clip['startFrame']:03d}", name=created['name']))
+            log.append(tr("在 F{startFrame} 添加音效「{name}」", startFrame=f"{sf:03d}", name=created["name"]))
         else:
             result["audioCues"].append({**cue, "filled": False, "unfilledReason": "gate_failed" if created else "no_source"})
-            log.append(tr("在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音", startFrame=f"{clip['startFrame']:03d}", name=cue["name"]))
-    if not log:
-        raise Problem(422, tr("未识别修改指令。可指定特效亮度、缩放、角色速度或音量。"))
+            log.append(tr("在 F{startFrame} 标出「{name}」音效空位，还没有合格的声音", startFrame=f"{sf:03d}", name=cue["name"]))
+
     return {**result, "summary": tr("；", _="list separator").join(log)}
+
+
+def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
+    """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results."""
+    duration = _require_duration_frames(payload)
+    end = duration - 1
+    raw_frame = payload.get("frame")
+    if raw_frame is None:
+        frame: int | None = None
+    else:
+        if isinstance(raw_frame, bool) or not isinstance(raw_frame, int):
+            raise Problem(422, tr("帧号必须为整数。"), code="SCENE_BAD_FRAME")
+        frame = int(_check_range(raw_frame, 0, end, tr("帧号")))
+
+    if payload.get("patches") is not None:
+        return apply_scene_frame_patches(payload, frame, payload["patches"], store=store)
+
+    instruction = str(payload.get("instruction") or "").strip()
+    issues = payload.get("issues")
+    issue_list = [i for i in issues if isinstance(i, dict)] if isinstance(issues, list) else []
+    if not instruction and not issue_list:
+        raise Problem(422, tr("请输入该帧的修改指令。"), code="SCENE_EDIT_INPUT")
+
+    scene_summary = summarize_scene_for_edit(payload)
+    selection_ids = {
+        k: str(payload[k])
+        for k in ("selectedItemId", "selectedActorId", "selectedAudioId")
+        if payload.get(k)
+    }
+    patches = planner.plan_scene_edit(
+        instruction,
+        scene_summary,
+        frame,
+        selection_ids,
+        issues=issue_list or None,
+        store=store,
+    )
+    return apply_scene_frame_patches(payload, frame, patches, store=store)
 
 
 _CAMERAS = {
@@ -217,9 +383,20 @@ _CAMERAS = {
 def _camera(payload: dict) -> dict:
     value = payload.get("camera")
     camera = dict(value) if isinstance(value, dict) else {}
-    preset = str(camera.get("preset") or payload.get("cameraPreset") or (value if isinstance(value, str) else "director"))
-    position, target = _CAMERAS.get(preset, _CAMERAS["director"])
-    camera["preset"] = preset if preset in _CAMERAS else "director"
+    raw_preset = camera.get("preset")
+    if raw_preset is None:
+        raw_preset = payload.get("cameraPreset")
+    if raw_preset is None and isinstance(value, str):
+        raw_preset = value
+    preset = "director" if raw_preset is None or str(raw_preset).strip() == "" else str(raw_preset).strip()
+    if preset not in _CAMERAS:
+        raise Problem(
+            422,
+            tr("未知的相机预设：{preset}（可选：{allowed}）。", preset=preset, allowed=", ".join(_CAMERAS)),
+            code="SCENE_UNKNOWN_CAMERA",
+        )
+    position, target = _CAMERAS[preset]
+    camera["preset"] = preset
     camera["fov"] = _check_range(float(camera.get("fov", 38)), 1, 179, tr("相机视野"))
     for key, default in [("position", position), ("target", target)]:
         xyz = camera.get(key, default)

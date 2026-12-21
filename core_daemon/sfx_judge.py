@@ -1,12 +1,11 @@
 """Listening judge: a multimodal model hears the candidates for one sound and scores them blind.
 
 Opt-in through ASSET_STUDIO_SFX_JUDGE=model, because every generation then waits for a model call: the user's
-configured dialogue model judges when its protocol is Gemini (audio sent inline). Anything else, or any failure,
-means no judge: selection falls back to the gate and the source preference."""
+configured dialogue model judges when its protocol is Gemini (audio sent inline). Configuration or request
+errors are returned to the caller so the run can continue unjudged with a note."""
 from __future__ import annotations
 
 import base64
-import json
 import os
 from typing import Any
 
@@ -60,25 +59,34 @@ def _gemini(config: dict[str, Any]):
         status, response, _ = ai_keys._http_post_json(url, {"contents": [{"parts": parts}]},
                                                       {"x-goog-api-key": config.get("apiKey") or ""}, timeout=TIMEOUT)
         if not 200 <= status < 300:
-            return [None] * len(cands)
+            raise RuntimeError(f"listening judge HTTP {status}")
         text = "".join(p.get("text", "") for p in response["candidates"][0]["content"]["parts"])
         return _parse(planner._strip_fences_and_parse_json(text), names)
     return judge
 
 
 def available(store=None):
-    """The configured judge, or None."""
+    """The configured judge, or None when not enabled/configured."""
     mode = os.environ.get("ASSET_STUDIO_SFX_JUDGE", "").strip().lower()
-    try:
-        if mode == "model":
-            config = vfx_model.active(store)
-            if config and config.get("protocol") == "gemini":
-                return _gemini(config)
-    except Exception:
-        return None
+    if mode == "model":
+        config = vfx_model.active(store)
+        if config and config.get("protocol") == "gemini":
+            return _gemini(config)
     return None
+
+
+def resolve(store=None) -> tuple[Any | None, str | None]:
+    """Return (judge_callable_or_None, error_message_or_None) without silently dropping failures."""
+    try:
+        return available(store), None
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 def status(store=None) -> dict[str, Any]:
     mode = os.environ.get("ASSET_STUDIO_SFX_JUDGE", "").strip().lower()
-    return {"mode": mode or "off", "available": available(store) is not None}
+    fn, err = resolve(store)
+    out: dict[str, Any] = {"mode": mode or "off", "available": fn is not None}
+    if err:
+        out["error"] = err
+    return out

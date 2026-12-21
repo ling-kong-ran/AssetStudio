@@ -6,7 +6,7 @@ import math
 from types import ModuleType
 from typing import Any, Callable, Mapping
 
-from ... import sfx_classes, sfx_engine, sfx_layering
+from ... import planner, sfx_classes, sfx_engine, sfx_layering, sfx_sources
 from ...i18n import tr
 from ...store import Problem
 from .. import registry
@@ -137,20 +137,32 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     weight = data.get("weight")
 
     if raw_class:
-        if raw_class not in sfx_classes.SOUND_CLASSES:
-            raise _fail(tr("未知的声音类别：{name}", name=raw_class[:32]))
-        cid, norm_mat, norm_wt = sfx_classes.normalize(raw_class, material, weight)
+        try:
+            cid, norm_mat, norm_wt = sfx_classes.normalize(raw_class, material, weight)
+        except sfx_classes.InvalidSoundSpecError as exc:
+            raise _fail(str(exc)) from exc
     else:
         if not prompt:
             raise _fail(tr("请选择声音类别或描述要生成的声音"))
-        hit = sfx_classes.classify(prompt)
-        if hit is None:
-            raise _fail(tr("没有从描述里认出声音类别，请写明是什么声音（如脚步、挥砍、爆炸、点击）。"))
-        cid, norm_mat, norm_wt = sfx_classes.normalize(
-            hit["soundClass"],
-            material or hit["material"],
-            weight or hit["weight"],
-        )
+        try:
+            planned = planner.plan_sound(prompt, store=store)
+        except planner.PlannerValidationError as exc:
+            raise _fail(exc.user_message) from exc
+        try:
+            cid, norm_mat, norm_wt = sfx_classes.normalize(
+                planned["soundClass"],
+                material if material is not None else planned["material"],
+                weight if weight is not None else planned["weight"],
+            )
+        except sfx_classes.InvalidSoundSpecError as exc:
+            raise _fail(str(exc)) from exc
+
+    raw_source = data.get("source")
+    try:
+        sfx_sources.normalize_source_choice(raw_source)
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
+    source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
 
     raw_variations = data.get("variations")
     if raw_variations is None:
@@ -227,6 +239,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         params=params,
         layers=layers,
         format=fmt,
+        source=source,
         exportAll=bool(data.get("exportAll", False)),
     )
     return data

@@ -807,3 +807,105 @@ def plan_vfx(
     cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
     result.update(planner=cli, model=config["model"] if config else (vfx_model.plan_model() if cli == "agy" else cli))
     return result
+
+
+def plan_sound(
+    prompt: str,
+    *,
+    timeout: float = DEFAULT_PLANNER_TIMEOUT,
+    mode: str = "auto",
+    store: Any = None,
+) -> dict[str, str]:
+    """Ask the configured dialogue model to map a free-text sound description to (soundClass, material, weight)."""
+    from . import sfx_classes, vfx_direction, vfx_model
+
+    clean_prompt = validate_prompt(prompt)
+    vfx_direction.require_model(mode)
+    config = vfx_model.active(store)
+
+    vocab_lines = []
+    for cid, spec in sfx_classes.SOUND_CLASSES.items():
+        mats = ", ".join(spec["materials"]) if spec["materials"] else "(none; use empty string \"\")"
+        vocab_lines.append(f"- {cid}: materials=[{mats}]")
+    weights_csv = ", ".join(sfx_classes.WEIGHTS)
+    instruction = (
+        "You are a game sound designer selecting an explicit sound specification.\n"
+        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
+        "Output schema:\n"
+        "{\"soundClass\": \"<class>\", \"material\": \"<material or empty string>\", \"weight\": \"<weight>\"}\n"
+        "Allowed soundClass and material values:\n"
+        + "\n".join(vocab_lines)
+        + f"\nAllowed weight values: [{weights_csv}]\n"
+        f"Sound request: {clean_prompt}\n"
+        "Return strict JSON only."
+    )
+    raw = vfx_model.request(config, instruction, timeout=timeout, store=store)
+    if not isinstance(raw, Mapping):
+        raise PlannerValidationError(tr("音效规划结果必须是 JSON 对象"))
+    try:
+        cid, mat, wt = sfx_classes.normalize(raw.get("soundClass"), raw.get("material"), raw.get("weight"))
+    except sfx_classes.InvalidSoundSpecError as exc:
+        raise PlannerValidationError(tr("音效规划返回了无效的参数：{detail}", detail=str(exc)), str(exc)) from exc
+    return {"soundClass": cid, "material": mat, "weight": wt}
+
+
+def plan_scene_edit(
+    instruction: str,
+    scene_summary: Mapping[str, Any],
+    frame: int | None,
+    selection_ids: Mapping[str, Any] | None = None,
+    *,
+    issues: Sequence[Mapping[str, Any]] | None = None,
+    timeout: float = DEFAULT_PLANNER_TIMEOUT,
+    mode: str = "auto",
+    store: Any = None,
+) -> list[dict[str, Any]]:
+    """Ask the configured dialogue model to return structured scene edit patches."""
+    from . import sfx_classes, vfx_direction, vfx_model
+
+    clean_instruction = str(instruction or "").strip()
+    issue_list = [dict(i) for i in (issues or []) if isinstance(i, Mapping)]
+    if not clean_instruction and not issue_list:
+        raise PlannerValidationError(tr("请提供场景修改指令或结构化检查问题"))
+    if clean_instruction:
+        clean_instruction = validate_prompt(clean_instruction)
+    vfx_direction.require_model(mode)
+    config = vfx_model.active(store)
+
+    vocab_lines = []
+    for cid, spec in sfx_classes.SOUND_CLASSES.items():
+        mats = ", ".join(spec["materials"]) if spec["materials"] else "(none; use empty string \"\")"
+        vocab_lines.append(f"  - {cid}: materials=[{mats}]")
+    weights_csv = ", ".join(sfx_classes.WEIGHTS)
+    prompt_text = (
+        "You are a 3D scene director planner converting an edit request into structured scene patches.\n"
+        "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
+        "Output schema:\n"
+        "{\"patches\": [\n"
+        "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|playbackSpeed|volume|muted\", "
+        "\"op\": \"set|scale|shift\", \"value\": <number|string|boolean>},\n"
+        "  {\"addSound\": {\"soundClass\": \"<class>\", \"material\": \"<material or ''>\", \"weight\": \"<weight>\", "
+        "\"name\": \"<short name>\", \"frame\": <integer frame>}}\n"
+        "]}\n"
+        "Field rules:\n"
+        "- VFX rows support: startFrame (int, set/shift), scale (0.05..10, set/scale/shift), "
+        "intensity (0..2, set/scale/shift), color (#rrggbb, set).\n"
+        "- Actor rows support: startFrame (int, set/shift), playbackSpeed (0.1..4, set/scale/shift).\n"
+        "- Audio rows support: startFrame (int, set/shift), volume (0..1.5, set/scale/shift), muted (bool, set).\n"
+        "- Only target IDs that exist in scene_summary. For addSound, use these sound enums:\n"
+        + "\n".join(vocab_lines)
+        + f"\n  - weights: [{weights_csv}]\n"
+        + f"Scene summary:\n{json.dumps(dict(scene_summary), ensure_ascii=False)}\n"
+        + f"Target frame (null means whole scene): {json.dumps(frame)}\n"
+        + f"Explicit selection IDs: {json.dumps(dict(selection_ids or {}), ensure_ascii=False)}\n"
+        + (f"Structured review issues:\n{json.dumps(issue_list, ensure_ascii=False)}\n" if issue_list else "")
+        + (f"User instruction: {clean_instruction}\n" if clean_instruction else "")
+        + "Return strict JSON only."
+    )
+    raw = vfx_model.request(config, prompt_text, timeout=timeout, store=store)
+    if not isinstance(raw, Mapping):
+        raise PlannerValidationError(tr("场景修改规划结果必须是 JSON 对象"))
+    patches = raw.get("patches")
+    if not isinstance(patches, list) or not patches or any(not isinstance(p, Mapping) for p in patches):
+        raise PlannerValidationError(tr("场景修改规划结果缺少有效的 patches 列表"))
+    return [dict(p) for p in patches]

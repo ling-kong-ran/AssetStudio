@@ -18,17 +18,17 @@ import json
 import math
 import os
 from pathlib import Path
-import re
 from typing import Any
 
 import numpy as np
 from scipy import signal
 
-from . import sfx_master, sfx_quality
-from .sfx_classes import SOUND_CLASSES, classify, is_loop
+from . import sfx_classes, sfx_master, sfx_quality
+from .sfx_classes import SOUND_CLASSES, is_loop
 
 SR = sfx_master.MASTER_RATE
 MANIFEST = "manifest.json"
+TAGS_MANIFEST = "tags.json"
 LIBRARY_ENV = "ASSET_STUDIO_SFX_LIBRARY"
 DEFAULT_PARAMS = {"weight": 50.0, "brightness": 0.0, "tightness": 50.0, "distance": 0.0}
 PARAM_LIMITS = {"weight": (0.0, 100.0), "brightness": (-100.0, 100.0), "tightness": (0.0, 100.0), "distance": (0.0, 100.0)}
@@ -47,46 +47,6 @@ class SourceUnavailable(Exception):
 # Source library
 # ---------------------------------------------------------------------------
 
-# File-name words -> tags. Kenney/OGA names are camelCase or snake_case with a numeric suffix.
-_TAG_WORDS: dict[str, tuple[str, ...]] = {
-    "footstep": ("footstep",), "footsteps": ("footstep",), "step": ("footstep",),
-    "concrete": ("stone",), "stone": ("stone",), "stones": ("stone", "debris"), "grass": ("grass",), "snow": ("snow",),
-    "wood": ("wood",), "wooden": ("wood",), "plank": ("wood",), "carpet": ("carpet",),
-    "swish": ("whoosh",), "swishes": ("whoosh",), "whoosh": ("whoosh",), "sword": ("blade",), "blade": ("blade",),
-    "knife": ("blade",), "slice": ("blade",), "clash": ("clash", "metal"), "punch": ("punch", "flesh"),
-    "soft": ("soft", "thump"), "hit": ("hit",), "impact": ("impact",), "metal": ("metal",), "plate": ("metal", "plate"),
-    "bell": ("bell", "ring"), "tin": ("metal",), "mining": ("stone", "debris"), "glass": ("glass",),
-    "explosion": ("explosion",), "crunch": ("crunch",), "low": ("low",), "frequency": ("low",),
-    "spell": ("spell",), "fire": ("fire",), "thruster": ("fire", "roar"), "force": ("energy",), "field": ("energy",),
-    "engine": ("engine",), "circular": ("engine",), "laser": ("laser",), "shot": ("shot",), "pistol": ("shot", "pistol"),
-    "magnum": ("shot", "pistol"), "mosin": ("shot", "rifle"), "sks": ("shot", "rifle"), "cz": ("shot", "pistol"),
-    "shotty": ("shot", "shotgun"), "black": ("powder",), "powder": ("powder", "shot"), "click": ("click",),
-    "select": ("click",), "switch": ("click", "switch"), "tick": ("click",), "toggle": ("click",), "coins": ("coin",),
-    "coin": ("coin",), "gem": ("gem",), "latch": ("latch", "metal"), "lock": ("latch",), "creak": ("creak", "wood"),
-    "cloth": ("cloth",), "belt": ("leather",), "leather": ("leather",), "handle": ("handle",), "chain": ("chain", "metal"),
-    "ambience": ("ambience",), "splash": ("water",), "heavy": ("heavy",), "medium": ("medium",), "light": ("light",),
-    "large": ("heavy",), "small": ("light",), "draw": ("draw",), "item": ("item",), "pluck": ("pluck",),
-    "confirmation": ("ui", "confirm"), "error": ("ui", "error"), "back": ("ui",), "close": ("ui",), "open": ("ui",),
-    "drop": ("ui",), "glitch": ("ui", "glitch"), "maximize": ("ui",), "minimize": ("ui",), "question": ("ui",),
-    "scroll": ("ui",), "scratch": ("ui",), "bong": ("ui",), "door": ("door",), "slam": ("slam", "wood"),
-    "spring": ("spring",), "gong": ("bell", "ring"), "dishes": ("glass", "dishes"), "creature": ("creature",),
-}
-
-
-def _words(name: str) -> list[str]:
-    s = re.sub(r"([a-z])([A-Z])", r"\1 \2", name)
-    return [w for w in re.split(r"[^a-zA-Z]+", s.casefold()) if w]
-
-
-def tags_for(path: str) -> list[str]:
-    # Only the file name: pack folders ("impact-sounds") would tag every file in them. An interface pack
-    # is the exception, its "glass" or "switch" are UI sounds.
-    tags = {t for w in _words(Path(path).stem) for t in _TAG_WORDS.get(w, ())}
-    if any("interface" in part.casefold() for part in Path(path).parts[:-1]):
-        tags.add("ui")
-    return sorted(tags)
-
-
 def _features(x: np.ndarray, sr: int) -> dict[str, Any]:
     m = sfx_quality.measure(x, sr)
     if m.get("silent"):
@@ -98,8 +58,18 @@ def _features(x: np.ndarray, sr: int) -> dict[str, Any]:
 
 
 def index_directory(root: str | Path) -> dict[str, Any]:
-    """Write manifest.json for a directory of WAV files: tags from names, class guess, measured features."""
+    """Write manifest.json for a directory of WAV files using explicit tags from tags.json."""
     root = Path(root)
+    tags_path = root / TAGS_MANIFEST
+    if not tags_path.is_file():
+        raise ValueError(f"missing {TAGS_MANIFEST} in {root}")
+    try:
+        tag_map = json.loads(tags_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"invalid {TAGS_MANIFEST} in {root}: {exc}") from exc
+    if not isinstance(tag_map, dict):
+        raise ValueError(f"{TAGS_MANIFEST} must be a JSON object mapping relative file paths to tag lists")
+
     entries = []
     for p in sorted(root.rglob("*.wav")):
         rel = p.relative_to(root).as_posix()
@@ -110,11 +80,11 @@ def index_directory(root: str | Path) -> dict[str, Any]:
         f = _features(x, sr)
         if f.get("silent"):
             continue
-        tags = tags_for(rel)
-        guess = classify(" ".join(_words(Path(rel).stem))) or {}
-        weight = "heavy" if "heavy" in tags else "light" if "light" in tags else "medium"
-        entries.append({"id": hashlib.sha1(rel.encode()).hexdigest()[:12], "file": rel, "tags": tags,
-                        "class": guess.get("soundClass", ""), "material": guess.get("material", ""), "weight": weight, **f})
+        raw_tags = tag_map.get(rel)
+        if not isinstance(raw_tags, list) or not raw_tags or any(not isinstance(t, str) or not t.strip() for t in raw_tags):
+            raise ValueError(f"missing explicit tags in {TAGS_MANIFEST} for {rel}")
+        tags = sorted({t.strip() for t in raw_tags})
+        entries.append({"id": hashlib.sha1(rel.encode()).hexdigest()[:12], "file": rel, "tags": tags, **f})
     manifest = {"schema": "assetstudio.sfx_sources.v1", "count": len(entries), "entries": entries}
     (root / MANIFEST).write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return manifest
@@ -189,101 +159,106 @@ def _L(role, any_tags=(), *, all_tags=(), none=(), gain=0.0, pitch=0.0, jitter=0
 
 
 def recipe(sound_class: str, material: str, weight: str) -> dict[str, Any]:
-    """Layers, bus options and pitch policy for a class. Gains are relative to the anchor (first) layer."""
-    heavy, light = weight == "heavy", weight == "light"
+    """Layers, bus options and pitch policy for an explicit (class, material, weight). Gains are relative to the anchor."""
+    cid, mat, wt = sfx_classes.normalize(sound_class, material, weight)
+    heavy, light = wt == "heavy", wt == "light"
     w = 1.0 if heavy else -1.0 if light else 0.0
-    if sound_class == "swing":
-        # Listeners heard an added metallic ring on an air swing as a sword being drawn: no ring layer.
-        # A recorded blade swish is the body; plain swishes read as filtered noise.
-        layers = [_L("body", ("blade", "whoosh"), none=("ambience", "clash", "draw", "slice"), pitch=-3 * w,
-                     required=True, align="peak", prefer={"lengthSec": (0.08, 0.9), "tags": ("blade",)}, max_ms=800)]
+    if cid == "swing":
+        if mat == "blade":
+            body = _L("body", ("blade",), none=("ambience", "clash", "draw", "slice"), pitch=-3 * w,
+                      required=True, align="peak", prefer={"lengthSec": (0.08, 0.9), "tags": ("blade",)}, max_ms=800)
+        elif mat == "blunt":
+            body = _L("body", ("whoosh",), all_tags=("blunt",), none=("ambience", "clash", "draw", "slice"),
+                      pitch=-3 * w, required=True, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
+        else:  # cloth
+            body = _L("body", ("cloth",), all_tags=("swing", "cloth"), none=("ambience",),
+                      pitch=-3 * w, required=True, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
+        layers = [body]
         if heavy:
             layers += [_L("low", ("thump",), all_tags=("soft",), gain=-8, pitch=-4, lp=220, max_ms=260, align="peak"),
                        _L("air", ("whoosh",), none=("ambience",), gain=-11, pitch=-7, lp=2500, offset=45, align="peak",
                           prefer={"lengthSec": (0.08, 0.6)}, decay=True)]
         return {"layers": layers, "comp": False}
-    if sound_class == "impact":
-        if material == "metal":
-            # A good clash recording carries its own ring; layered plates and bells made it worse by ear.
+    if cid == "impact":
+        if mat == "metal":
             layers = [_L("body", ("clash",), required=True, pitch=-2 * w)]
             if heavy:
                 layers.append(_L("low", ("metal",), all_tags=("impact", "heavy"), gain=-10, lp=400, max_ms=300))
-        elif material in ("wood", "stone"):
-            tag = "wood" if material == "wood" else "stone"
-            layers = [_L("body", (tag,), all_tags=("impact",), required=True, pitch=-2 * w),
+        elif mat in ("wood", "stone"):
+            layers = [_L("body", (mat,), all_tags=("impact",), required=True, pitch=-2 * w),
                       _L("low", ("thump",), all_tags=("soft",), gain=-8 if heavy else -14, lp=250, max_ms=300)]
-        else:
+        elif mat == "flesh":
             layers = [_L("body", ("punch",), required=True, pitch=-2 * w,
                          prefer={"tags": ("heavy",) if heavy else ("medium",)}),
                       _L("low", ("thump",), all_tags=("soft",), gain=-4 if heavy else -9, lp=260, max_ms=350),
                       _L("crack", ("hit",), none=("impact",), gain=-12, hp=1800, max_ms=120),
                       _L("cloth", ("cloth",), gain=-18, hp=400, max_ms=250, decay=True)]
+        else:  # soft
+            layers = [_L("body", ("thump",), all_tags=("soft",), required=True, pitch=-2 * w),
+                      _L("cloth", ("cloth",), gain=-16, hp=400, max_ms=250, decay=True)]
         return {"layers": layers, "comp": False}
-    if sound_class == "explosion":
+    if cid == "explosion":
         return {"layers": [_L("body", ("crunch",), all_tags=("explosion",), required=True, pitch=-2 * w),
                            _L("low", ("low",), all_tags=("explosion",), gain=-3 if heavy else -7, lp=180, pitch=-2 * w),
                            _L("crack", ("explosion",), none=("crunch", "low"), gain=-6, hp=600),
                            _L("debris", ("debris",), gain=-14, offset=140, hp=300, decay=True)], "comp": True}
-    if sound_class == "cast":
-        tags = {"fire": ("fire",), "ice": ("glass",), "lightning": ("energy",), "holy": ("bell",)}.get(material, ("spell",))
-        return {"layers": [_L("body", ("spell",), all_tags=("fire",) if material == "fire" else (), required=True, pitch=-1.5 * w),
-                           _L("roar", ("roar",) if material == "fire" else tags, gain=-9, lp=6000, max_ms=900, decay=True),
-                           _L("tail", ("fire",) if material == "fire" else tags,
-                              none=("spell", "roar"), gain=-16, offset=120, max_ms=700, decay=True)], "comp": True}
-    if sound_class == "charge":
-        return {"layers": [_L("body", ("energy",), required=True, pitch=-2 * w),
+    if cid == "cast":
+        return {"layers": [_L("body", all_tags=("cast", mat), required=True, pitch=-1.5 * w),
+                           _L("roar", (mat,), all_tags=("roar",), gain=-9, lp=6000, max_ms=900, decay=True),
+                           _L("tail", (mat,), none=("cast", "roar"), gain=-16, offset=120, max_ms=700, decay=True)],
+                "comp": True}
+    if cid == "charge":
+        return {"layers": [_L("body", all_tags=("charge", mat), required=True, pitch=-2 * w),
                            _L("rise", ("engine",), gain=-8, max_ms=900, decay=False),
-                           _L("sparkle", ("spell",), none=("fire",), gain=-10, hp=1500, offset=250, decay=True)],
+                           _L("sparkle", (mat,), none=("charge",), gain=-10, hp=1500, offset=250, decay=True)],
                 "comp": True, "glide": ("rise", 0.75, 1.6)}
-    if sound_class in ("footstep", "land"):
-        surface = {"stone": "stone", "dirt": "stone", "metal": "stone", "water": "stone"}.get(material, material) or "stone"
-        layers = [_L("body", ("footstep",), all_tags=("footstep", surface) if surface in ("stone", "grass", "wood", "snow", "carpet") else ("footstep",),
-                     none=("ambience",), required=True, pitch=-1.5 * w, jitter=0.8,
-                     prefer={"lengthSec": (0.03, 0.30)}, max_ms=300 if sound_class == "footstep" else 600)]
-        if material == "metal":
-            layers.append(_L("ring", ("metal",), all_tags=("impact", "light"), gain=-12, hp=1200, max_ms=200, decay=True))
-        if material == "water":
-            layers.append(_L("splash", ("water",), gain=-6, max_ms=400, decay=True))
-        if heavy or sound_class == "land":
-            layers.append(_L("low", ("thump",), all_tags=("soft",), gain=-6 if sound_class == "land" else -12, lp=180,
+    if cid in ("footstep", "land"):
+        layers = [_L("body", all_tags=(cid, mat), none=("ambience",), required=True, pitch=-1.5 * w, jitter=0.8,
+                     prefer={"lengthSec": (0.03, 0.30)}, max_ms=300 if cid == "footstep" else 600)]
+        if heavy or cid == "land":
+            layers.append(_L("low", ("thump",), all_tags=("soft",), gain=-6 if cid == "land" else -12, lp=180,
                              pitch=-3, max_ms=250))
             layers.append(_L("gear", ("leather", "cloth"), gain=-20, hp=600, offset=15, max_ms=200, decay=True))
         return {"layers": layers, "comp": False}
-    if sound_class == "shot":
-        if material == "laser":
+    if cid == "shot":
+        if mat == "laser":
             return {"layers": [_L("body", ("laser",), required=True, pitch=-2 * w)], "comp": False}
-        return {"layers": [_L("body", ("shot",), none=("shotgun",) if material != "shotgun" else (), required=True,
-                              pitch=-2 * w, prefer={"lengthSec": (0.15, 2.5), "tags": ("rifle",) if heavy or material == "rifle" else ("pistol",)}),
+        return {"layers": [_L("body", all_tags=("shot", mat), required=True, pitch=-2 * w,
+                              prefer={"lengthSec": (0.15, 2.5)}),
                            _L("low", ("low",), all_tags=("explosion",), gain=-8 if heavy else -16, lp=140, max_ms=600, decay=True)],
                 "comp": False}
-    if sound_class == "ui_click":
+    if cid == "ui_click":
         return {"layers": [_L("body", ("click",), none=("chain", "latch"), required=True, jitter=0.4, max_ms=140,
                               prefer={"lengthSec": (0.01, 0.12)}),
                            _L("sparkle", ("glass",), none=("impact",), gain=-16, hp=4000, max_ms=120, decay=True)],
                 "comp": False}
-    if sound_class == "pickup":
-        return {"layers": [_L("body", ("coin",), required=True, jitter=0.5, max_ms=700, decay=True),
+    if cid == "pickup":
+        return {"layers": [_L("body", (mat,), required=True, jitter=0.5, max_ms=700, decay=True),
                            _L("sparkle", ("gem", "bell"), none=("impact",), gain=-10, hp=2500, max_ms=600, decay=True)],
                 "comp": False}
-    if sound_class == "shatter":
-        # Interface "glass" pings are UI sounds, not breaking glass.
-        return {"layers": [_L("hit", ("glass",), all_tags=("impact",), none=("ui",), required=True, pitch=-1.5 * w),
-                           _L("body", ("glass", "dishes"), none=("impact", "ui"), gain=-2, offset=6),
-                           _L("sparkle", ("dishes", "glass"), none=("impact", "ui"), gain=-12, hp=3000, offset=70)],
+    if cid == "shatter":
+        if mat == "glass":
+            return {"layers": [_L("hit", ("glass",), all_tags=("impact",), none=("ui",), required=True, pitch=-1.5 * w),
+                               _L("body", ("glass", "dishes"), none=("impact", "ui"), gain=-2, offset=6),
+                               _L("sparkle", ("dishes", "glass"), none=("impact", "ui"), gain=-12, hp=3000, offset=70)],
+                    "comp": False}
+        return {"layers": [_L("hit", all_tags=("shatter", mat), none=("ui",), required=True, pitch=-1.5 * w)],
                 "comp": False}
-    if sound_class == "mechanism":
-        # A UI click on top of a latch sounded boxy; only heavy levers get a low layer.
-        layers = [_L("body", ("latch",), required=True, pitch=-2 * w)]
-        if heavy:
-            layers.append(_L("low", ("metal",), all_tags=("impact", "heavy"), gain=-10, lp=400, max_ms=250))
+    if cid == "mechanism":
+        if mat == "metal":
+            layers = [_L("body", all_tags=("latch", "metal"), required=True, pitch=-2 * w)]
+            if heavy:
+                layers.append(_L("low", ("metal",), all_tags=("impact", "heavy"), gain=-10, lp=400, max_ms=250))
+        else:  # wood
+            layers = [_L("body", all_tags=("mechanism", "wood"), required=True, pitch=-2 * w)]
         return {"layers": layers, "comp": False}
-    if sound_class == "roll":
-        return {"layers": [_L("body", ("cloth",), required=True, jitter=0.8),
+    if cid == "roll":
+        return {"layers": [_L("body", all_tags=("roll", mat), required=True, jitter=0.8),
                            _L("gear", ("leather",), gain=-8, offset=60, decay=True)], "comp": False}
-    if sound_class == "ambience":
-        return {"layers": [_L("body", ("ambience",) if material == "dungeon" else ("fire",), required=True, jitter=0.0)],
+    if cid == "ambience":
+        return {"layers": [_L("body", all_tags=("ambience", mat), required=True, jitter=0.0)],
                 "comp": False}
-    raise KeyError(sound_class)
+    raise KeyError(cid)
 
 
 # ---------------------------------------------------------------------------
@@ -431,19 +406,16 @@ def clamp_params(params: dict[str, Any] | None) -> dict[str, float]:
     return out
 
 
-def render(sound_class: str, *, material: str = "", weight: str = "medium", params: dict[str, Any] | None = None,
+def render(sound_class: str, *, material: str = "", weight: str = "", params: dict[str, Any] | None = None,
            layers: dict[str, Any] | None = None, seed: int = 0, variation: int = 0, duration_sec: float | None = None,
            lib: SourceLibrary | None = None) -> dict[str, Any]:
     """One take. `layers` holds the user's per-role overrides: {"role": {"gainDb", "enabled", "offsetMs"}}."""
     lib = lib or library()
     if lib is None:
         raise SourceUnavailable("no_library")
-    if sound_class not in SOUND_CLASSES:
-        raise KeyError(sound_class)
+    cid, mat, eff_weight = sfx_classes.normalize(sound_class, material, weight)
     p = clamp_params(params)
-    # Weight is a knob too: it moves the request's weight class and the pitch of every layer.
-    eff_weight = weight if weight in ("light", "heavy") else ("heavy" if p["weight"] >= 75 else "light" if p["weight"] <= 25 else "medium")
-    rec = recipe(sound_class, material, eff_weight)
+    rec = recipe(cid, mat, eff_weight)
     rng = np.random.default_rng([int(seed) & 0x7FFFFFFF, variation])
     weight_st = -(p["weight"] - 50) / 50 * 2.5
     tight = p["tightness"] / 100
@@ -458,7 +430,7 @@ def render(sound_class: str, *, material: str = "", weight: str = "medium", para
         entry = _pick(lib, spec, eff_weight, rng, variation, used)
         if entry is None:
             if spec["required"]:
-                raise SourceUnavailable("no_sources", f"{sound_class}:{spec['role']}")
+                raise SourceUnavailable("no_sources", f"{cid}:{mat or '-'}:{spec['role']}")
             warnings.append(f"missing_layer:{spec['role']}")
             continue
         used.add(entry["id"])
@@ -491,14 +463,14 @@ def render(sound_class: str, *, material: str = "", weight: str = "medium", para
         placed.append({"role": spec["role"], "x": x * 10 ** (gain_db / 20), "align": _onset(x, spec["align"]),
                        "offsetMs": offset, "gainDb": round(gain_db, 2), "pitchSt": round(st, 2), "entry": entry})
     if not placed:
-        raise SourceUnavailable("no_sources", sound_class)
+        raise SourceUnavailable("no_sources", f"{cid}:{mat or '-'}")
     # Align every layer's transient (or peak, for swells) to the anchor's, then shift by its offset.
     anchor = placed[0]["align"]
     starts = [anchor - pl["align"] + int(pl["offsetMs"] * 0.001 * SR) for pl in placed]
     base = min(starts)
     starts = [s - base for s in starts]
     n = max(s + len(pl["x"]) for s, pl in zip(starts, placed))
-    loop = is_loop(sound_class)
+    loop = is_loop(cid)
     if loop and duration_sec:
         n = max(n, int(duration_sec * SR * 1.2))
     mix = np.zeros((n, 2))
@@ -520,8 +492,8 @@ def render(sound_class: str, *, material: str = "", weight: str = "medium", para
             ir = _stereo(sfx_master.resample(sfx_quality.as_frames(ir), ir_sr, SR))
             wet = signal.fftconvolve(mix, ir / (np.abs(ir).sum(axis=0) + 1e-9), axes=0)[: len(mix) + len(ir)]
             mix = np.vstack([mix, np.zeros((len(wet) - len(mix), 2))]) * (1 - dist * 0.5) + wet * dist * 0.5
-    out, report = sfx_master.master(mix, SR, sound_class, loop_len_s=duration_sec if loop else None)
-    gate = sfx_quality.check(out, SR, sound_class, measured=report["after"], loop_report=report.get("loop"))
+    out, report = sfx_master.master(mix, SR, cid, loop_len_s=duration_sec if loop else None)
+    gate = sfx_quality.check(out, SR, cid, measured=report["after"], loop_report=report.get("loop"))
     bars = 64
     layer_info = []
     for s, pl in zip(starts, placed):
@@ -536,7 +508,7 @@ def render(sound_class: str, *, material: str = "", weight: str = "medium", para
     top = max((li["peaks"].max() for li in layer_info), default=1.0) or 1.0
     for li in layer_info:
         li["waveform"] = [round(float(v / top), 3) for v in li.pop("peaks")]
-    return {"audio": out, "sampleRate": SR, "soundClass": sound_class, "material": material, "weight": eff_weight,
+    return {"audio": out, "sampleRate": SR, "soundClass": cid, "material": mat, "weight": eff_weight,
             "params": p, "seed": int(seed), "variation": variation, "layers": layer_info, "master": report,
             "gate": gate, "warnings": warnings, "reverb": "ir" if lib.find(all_tags=("ir",)) and dist > 0.3 else "off"}
 

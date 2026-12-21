@@ -1,10 +1,9 @@
 """Candidate sources for a requested sound class, and the choice between them.
 
-Each source (the procedural recipes, sample layering from a source library, later generative models)
-renders candidates; every candidate goes through the same finishing stage (brightness tilt, distance),
-mastering and the technical gate. A listening judge, when one is configured, scores the candidates against
-the request; without one the choice falls back to the gate and a fixed per-class source preference that
-records which source listeners preferred (blind test, December 2026)."""
+Each source (the procedural recipes, sample layering from a source library) renders candidates; every
+candidate goes through the same finishing stage (brightness tilt, distance), mastering and the technical
+gate. A listening judge, when configured, scores candidates against the request; otherwise an explicit
+caller source (`recipe` | `library`) selects, or the recipe source is used and reported as `unjudged`."""
 from __future__ import annotations
 
 from typing import Any, Callable
@@ -15,19 +14,8 @@ from . import sfx_layering, sfx_master, sfx_procedural, sfx_quality
 from .sfx_classes import SOUND_CLASSES, is_loop
 
 SOURCES = ("recipe", "layered")
-# Which source to prefer when nothing can listen, by "class:material" or "class". From blind listening rounds
-# (December 2026, CC0 development library, four listens per clip): the procedural recipes won where the
-# library only had thin or synthetic files (explosion, fire, gunshot, charge, UI click, coins, punches, stone
-# steps); recorded sources won for latches, metal clashes, breaking glass and grass steps. Swings were a tie.
-# Anything missing prefers the recipe, which always exists.
-PREFERENCE: dict[str, tuple[str, ...]] = {
-    "mechanism": ("layered", "recipe"), "impact:metal": ("layered", "recipe"), "shatter:glass": ("layered", "recipe"),
-    "footstep:grass": ("layered", "recipe"), "footstep:snow": ("layered", "recipe"), "footstep:wood": ("layered", "recipe"),
-    "footstep:carpet": ("layered", "recipe"),
-}
-# One judge call per candidate set disagreed with itself by up to 4 points on near-identical clips; it only
-# overrides the preference when it hears a clear difference.
-JUDGE_MARGIN = 2.0
+CALLER_SOURCES = ("recipe", "library")
+_SOURCE_MAP = {"recipe": "recipe", "library": "layered", "layered": "layered"}
 
 # A judge gets the candidates (each with "wav" bytes, "source", "soundClass") and the request text and returns
 # one score dict per candidate ({"usable": 1-10, "fit": 1-10, "defects": [...]}) or None where it could not hear.
@@ -70,6 +58,15 @@ def available_sources() -> tuple[str, ...]:
     return tuple(s for s in SOURCES if s != "layered" or sfx_layering.library() is not None)
 
 
+def normalize_source_choice(source: str | None) -> str | None:
+    if source is None or str(source).strip() == "":
+        return None
+    key = str(source).strip().lower()
+    if key not in _SOURCE_MAP:
+        raise ValueError(f"unknown source {source!r}; allowed: {', '.join(CALLER_SOURCES)}")
+    return _SOURCE_MAP[key]
+
+
 def candidates(sound_class: str, *, sources: tuple[str, ...] | None = None, **kw: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """One candidate per available source. Returns (candidates, {source: reason}) for sources that could not render."""
     if sound_class not in SOUND_CLASSES:
@@ -79,21 +76,32 @@ def candidates(sound_class: str, *, sources: tuple[str, ...] | None = None, **kw
         try:
             out.append(_render(source, sound_class, **kw))
         except sfx_layering.SourceUnavailable as exc:
-            skipped[source] = exc.code
+            skipped[source] = exc.detail or exc.code
+        except sfx_procedural.UnsupportedRecipeError as exc:
+            skipped[source] = str(exc)
     return out, skipped
 
 
-def preference(sound_class: str, material: str = "") -> tuple[str, ...]:
-    return PREFERENCE.get(f"{sound_class}:{material}") or PREFERENCE.get(sound_class) or ("recipe", "layered")
-
-
-def select(cands: list[dict[str, Any]], sound_class: str, description: str = "",
-           judge: Judge | None = None, material: str = "") -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Best candidate and how it was chosen: gate-passing candidates first, then the source preference; a judge
-    replaces the preferred candidate only when it scores another one at least JUDGE_MARGIN higher."""
+def select(
+    cands: list[dict[str, Any]],
+    sound_class: str,
+    description: str = "",
+    judge: Judge | None = None,
+    *,
+    source: str | None = None,
+    judge_error: str | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Best candidate and how it was chosen: gate-passing candidates first, then listening judge if
+    available, else explicit caller `source` (`recipe` | `library`), else recipe marked `unjudged`."""
+    preferred = normalize_source_choice(source)
     if not cands:
-        return None, {"method": "none"}
+        out: dict[str, Any] = {"method": "none", "basis": "unjudged"}
+        if judge_error:
+            out["judgeError"] = judge_error
+        return None, out
+
     scores: list[dict[str, Any] | None] = [None] * len(cands)
+    err = judge_error
     if judge is not None:
         try:
             wavs = [{"wav": sfx_master.encode_wav(c["audio"], sfx_master.MASTER_RATE, 16), "source": c["source"],
@@ -101,20 +109,60 @@ def select(cands: list[dict[str, Any]], sound_class: str, description: str = "",
             got = judge(wavs, description)
             if isinstance(got, list) and len(got) == len(cands):
                 scores = got
-        except Exception:
+            else:
+                err = "judge returned malformed score list"
+        except Exception as exc:
+            err = f"{type(exc).__name__}: {exc}"
             scores = [None] * len(cands)
-    pref = preference(sound_class, material)
-    order = sorted(range(len(cands)), key=lambda i: (not cands[i]["gate"]["pass"], len(cands[i]["gate"]["failures"]),
-                                                     pref.index(cands[i]["source"]) if cands[i]["source"] in pref else len(pref)))
+
     for i, s in enumerate(scores):
         cands[i]["judge"] = s
-    method = "preference"
-    usable = {i: float(s["usable"]) for i, s in enumerate(scores) if s}
-    if order[0] in usable:
-        rival = max((i for i in usable if cands[i]["gate"]["pass"] or not cands[order[0]]["gate"]["pass"]),
-                    key=lambda i: usable[i], default=order[0])
-        method = "judge"
-        if usable[rival] - usable[order[0]] >= JUDGE_MARGIN:
-            order.remove(rival)
-            order.insert(0, rival)
-    return cands[order[0]], {"method": method, "order": [cands[i]["source"] for i in order], "preference": list(pref)}
+
+    tie_order = (preferred, "recipe", "layered") if preferred else ("recipe", "layered")
+
+    def tie_rank(idx: int) -> int:
+        src = cands[idx]["source"]
+        return tie_order.index(src) if src in tie_order else len(tie_order)
+
+    usable = {i: float(s["usable"]) for i, s in enumerate(scores) if isinstance(s, dict) and s.get("usable") is not None}
+    if usable:
+        order = sorted(
+            range(len(cands)),
+            key=lambda i: (
+                not cands[i]["gate"]["pass"],
+                len(cands[i]["gate"]["failures"]),
+                -(usable[i] if i in usable else -1.0),
+                tie_rank(i),
+            ),
+        )
+        meta: dict[str, Any] = {"method": "judge", "basis": "judged", "order": [cands[i]["source"] for i in order]}
+    elif preferred is not None:
+        order = sorted(
+            range(len(cands)),
+            key=lambda i: (
+                cands[i]["source"] != preferred,
+                not cands[i]["gate"]["pass"],
+                len(cands[i]["gate"]["failures"]),
+                tie_rank(i),
+            ),
+        )
+        meta = {
+            "method": "explicit",
+            "basis": "unjudged" if err else "explicit",
+            "source": "library" if preferred == "layered" else preferred,
+            "order": [cands[i]["source"] for i in order],
+        }
+    else:
+        order = sorted(
+            range(len(cands)),
+            key=lambda i: (
+                not cands[i]["gate"]["pass"],
+                len(cands[i]["gate"]["failures"]),
+                tie_rank(i),
+            ),
+        )
+        meta = {"method": "recipe", "basis": "unjudged", "order": [cands[i]["source"] for i in order]}
+
+    if err:
+        meta["judgeError"] = err
+    return cands[order[0]], meta

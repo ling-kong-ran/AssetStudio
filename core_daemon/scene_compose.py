@@ -293,9 +293,15 @@ def _audio(store, row):
     clip = sfx_engine.get_audio(store, aid)
     sfx_engine.get_audio_file(store, aid)
     category = row.get("category", clip["category"])
+    if category not in sfx_engine.CATEGORIES:
+        raise Problem(
+            422,
+            tr("无效的音频分类：{category}（可选：{allowed}）。", category=str(category), allowed=", ".join(sfx_engine.CATEGORIES)),
+            code="SCENE_INVALID_AUDIO_CATEGORY",
+        )
     return {
         **_base(row, clip["name"]), "audioId": aid, "url": clip["url"], "durationSec": clip["durationSec"],
-        "category": category if category in ("ambient", "voice") else "sfx",
+        "category": category,
         "volume": _number(row.get("volume", .85), "volume", 0, 1.5), "muted": row.get("muted", False),
         "waveform": clip.get("waveform", [])[:96], "prompt": clip.get("prompt", "")[:240],
     }
