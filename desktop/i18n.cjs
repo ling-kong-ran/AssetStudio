@@ -96,10 +96,8 @@ function getLocale() {
 
 function save() {
   if (!saveFile) return;
-  try {
-    fs.mkdirSync(path.dirname(saveFile), {recursive: true});
-    fs.writeFileSync(saveFile, JSON.stringify({locale: current}) + '\n');
-  } catch { /* the choice then lasts for this run */ }
+  fs.mkdirSync(path.dirname(saveFile), {recursive: true});
+  fs.writeFileSync(saveFile, JSON.stringify({locale: current}) + '\n');
 }
 
 // Called by the renderer's requests and at start-up. Returns true when the language changed.
@@ -120,7 +118,19 @@ function init({userDataDir, systemLanguages} = {}) {
   saveFile = userDataDir ? path.join(userDataDir, 'locale.json') : null;
   let saved = null;
   if (saveFile) {
-    try { saved = normalizeLocale(JSON.parse(fs.readFileSync(saveFile, 'utf8')).locale); } catch { /* first run */ }
+    let raw = null;
+    try {
+      raw = fs.readFileSync(saveFile, 'utf8');
+    } catch (err) {
+      if (err?.code !== 'ENOENT') throw err;
+    }
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(`Invalid locale preference file: ${saveFile}`);
+      }
+      saved = normalizeLocale(parsed.locale);
+    }
   }
   current = saved ?? systemLocale(systemLanguages);
   return current;

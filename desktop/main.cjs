@@ -347,13 +347,12 @@ async function promptLibraryLocation({mode,missingPath,configDir,installDir}){
 }
 async function collectRunningTasks(){
   const tasks=[];
-  try{
-    const res=await gateway.request('/storage/tasks','GET');
-    if(res.ok){
-      const payload=await res.json();
-      if(Array.isArray(payload?.activeTasks))tasks.push(...payload.activeTasks);
-    }
-  }catch{}
+  const res=await gateway.request('/storage/tasks','GET');
+  if(!res.ok){
+    throw Error(`Failed to query active tasks (${res.status})`);
+  }
+  const payload=await res.json();
+  if(Array.isArray(payload?.activeTasks))tasks.push(...payload.activeTasks);
   for(const st of driver?.getAutomationState() || []){
     tasks.push({kind:'provider_command',id:st.jobId,label:t('供应商自动化 · {name}',{name:providers.get(st.provider)?.name || st.provider})});
   }
@@ -394,7 +393,7 @@ async function setup(){
       devCloud.start();
     }
   }
-  gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),beforeStart:devCloud?()=>devCloud.ready():undefined});
+  gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),onSecretError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},beforeStart:devCloud?()=>devCloud.ready():undefined});
   updates=createUpdates({app,configDir:app.getPath('userData'),onChange:s=>main?.webContents.send('studio:update-state',s)});
   browserUse=createProviderBrowserUse({getProviderView,showProviderWindow:automationWindow,allowed,providers,
     capture:wc=>Array.from(providerWindows.values()).find(record=>record.view.webContents===wc)?.page.capture() ?? null});
@@ -544,6 +543,7 @@ function startWorkflowNotifs(){
     getWindow:()=>main,
     openRun:openWorkflowRun,
     isSupported:()=>Notification.isSupported(),
+    onError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},
   });
 }
 function openStudio(){

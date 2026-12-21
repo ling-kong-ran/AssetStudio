@@ -51,14 +51,19 @@ function validateFeedUrl(raw) {
 
 function readChannelUrl(filePath) {
   if (!filePath) return null;
+  let raw;
   try {
-    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return data && typeof data === 'object' && typeof data.url === 'string'
-      ? validateFeedUrl(data.url)
-      : null;
-  } catch {
-    return null;
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return null;
+    throw err;
   }
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error(`Update channel file is invalid: ${filePath}`);
+  }
+  if (typeof data.url !== 'string' || !data.url.trim()) return null;
+  return validateFeedUrl(data.url);
 }
 
 function writeChannelUrl(filePath, url) {
@@ -90,11 +95,19 @@ function writeChannelUrl(filePath, url) {
 // macOS auto-update (Squirrel.Mac) only applies signed builds; package.mjs marks them in the bundled channel file.
 function bundledSigned() {
   if (!process.resourcesPath) return false;
+  const filePath = path.join(process.resourcesPath, BUNDLED_FILE);
+  let raw;
   try {
-    return JSON.parse(fs.readFileSync(path.join(process.resourcesPath, BUNDLED_FILE), 'utf8'))?.signed === true;
-  } catch {
-    return false;
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return false;
+    throw err;
   }
+  const data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error(`Bundled update channel file is invalid: ${filePath}`);
+  }
+  return data.signed === true;
 }
 
 // Windows NSIS installs, Linux AppImage and signed macOS builds can self-update;

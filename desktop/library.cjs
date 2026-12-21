@@ -75,13 +75,11 @@ function pointerPath(configDir) {
 function readPointer(configDir, fsImpl = fs) {
   const file = pointerPath(configDir);
   if (!fsImpl.existsSync(file)) return null;
-  try {
-    const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
-    if (raw && typeof raw.path === 'string' && raw.path.trim()) {
-      return { path: raw.path.trim(), updatedAt: raw.updatedAt || null };
-    }
-  } catch {}
-  return null;
+  const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.path !== 'string' || !raw.path.trim()) {
+    throw new Error(`Invalid library pointer file: ${file}`);
+  }
+  return { path: raw.path.trim(), updatedAt: raw.updatedAt || null };
 }
 
 function writePointer(configDir, libraryDir, fsImpl = fs, platform = process.platform) {
@@ -95,23 +93,27 @@ function writePointer(configDir, libraryDir, fsImpl = fs, platform = process.pla
 function readLibraryMeta(libraryDir, fsImpl = fs) {
   const file = path.join(libraryDir, LIBRARY_META_FILE);
   if (!fsImpl.existsSync(file)) return null;
-  try {
-    const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
-  } catch {}
-  return null;
+  const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`Invalid library metadata file: ${file}`);
+  }
+  return raw;
 }
 
 function isExistingLibrary(dir, fsImpl = fs) {
+  if (!fsImpl.existsSync(dir)) return false;
+  let st;
   try {
-    if (!fsImpl.existsSync(dir)) return false;
-    const st = fsImpl.statSync(dir);
-    if (!st.isDirectory()) return false;
-    const meta = readLibraryMeta(dir, fsImpl);
-    if (meta && (typeof meta.id === 'string' || Array.isArray(meta.previousRoots))) return true;
-    const catalog = path.join(dir, 'catalog.sqlite3');
-    if (fsImpl.existsSync(catalog) && fsImpl.statSync(catalog).isFile()) return true;
-  } catch {}
+    st = fsImpl.statSync(dir);
+  } catch (err) {
+    if (err?.code === 'ENOENT') return false;
+    throw err;
+  }
+  if (!st.isDirectory()) return false;
+  const meta = readLibraryMeta(dir, fsImpl);
+  if (meta && (typeof meta.id === 'string' || Array.isArray(meta.previousRoots))) return true;
+  const catalog = path.join(dir, 'catalog.sqlite3');
+  if (fsImpl.existsSync(catalog) && fsImpl.statSync(catalog).isFile()) return true;
   return false;
 }
 
@@ -854,11 +856,33 @@ async function moveLibrary({
           }
         }
       } catch {}
+      let restartError = null;
       if (daemonStopped) {
         try {
           await startDaemon(source);
-        } catch {}
+        } catch (restartErr) {
+          restartError = restartErr?.message || String(restartErr);
+        }
       }
+      const baseError = err?.message || String(err);
+      const fullError = restartError ? `${baseError} (${restartError})` : baseError;
+      emit({
+        phase: 'error',
+        copiedBytes: 0,
+        totalBytes: 0,
+        copiedFiles: 0,
+        totalFiles: 0,
+        currentFile: '',
+        canCancel: false,
+        error: fullError,
+        ...(restartError ? { restartError } : {}),
+      });
+      return {
+        ok: false,
+        code: err?.code || 'MOVE_FAILED',
+        message: fullError,
+        ...(restartError ? { restartError } : {}),
+      };
     }
     emit({
       phase: 'error',

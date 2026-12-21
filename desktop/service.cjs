@@ -29,9 +29,16 @@ const CORE_EXE = process.platform === 'win32' ? 'assetstudio-core.exe' : 'assets
 // (Electron safeStorage); the daemon prints changes as one marked line on stdout. Without `secrets`
 // the daemon keeps them in an owner-only file in its data directory.
 const SECRET_MARKER='@@assetstudio-secrets@@ ';
-function relaySecrets(proc,secrets){
-  let initial='{}';
-  try{const text=secrets.load();if(text&&typeof JSON.parse(text)==='object')initial=text;}catch(err){console.error('[service] Failed to load encrypted account secrets:',err);}
+function loadInitialSecrets(secrets){
+  const text=secrets.load();
+  if(text==null || text==='') return '{}';
+  const parsed=JSON.parse(text);
+  if(!parsed || typeof parsed!=='object' || Array.isArray(parsed)){
+    throw new Error('Encrypted account secrets payload is not a JSON object.');
+  }
+  return text;
+}
+function relaySecrets(proc,secrets,initial,onSecretError){
   proc.stdin.on('error',()=>{});
   proc.stdin.end(initial.replace(/\n/g,'')+'\n');
   let buffered='';
@@ -41,11 +48,17 @@ function relaySecrets(proc,secrets){
     while((nl=buffered.indexOf('\n'))>=0){
       const line=buffered.slice(0,nl);buffered=buffered.slice(nl+1);
       if(!line.startsWith(SECRET_MARKER))continue;
-      try{secrets.save(Buffer.from(line.slice(SECRET_MARKER.length).trim(),'base64').toString('utf8'));}catch(err){console.error('[service] Failed to save encrypted account secrets:',err);}
+      try{
+        secrets.save(Buffer.from(line.slice(SECRET_MARKER.length).trim(),'base64').toString('utf8'));
+      }catch(err){
+        const wrapped=err instanceof Error ? err : new Error(String(err));
+        if(typeof onSecretError==='function') onSecretError(wrapped);
+        else throw wrapped;
+      }
     }
   });
 }
-function createGateway({root,resources,dataDir,secrets,beforeStart}) {
+function createGateway({root,resources,dataDir,secrets,onSecretError,beforeStart}) {
   let data = dataDir || process.env.ASSET_STUDIO_DATA_DIR || (!resources ? path.join(root, '.cache', 'studio_core') : null);
   if (!data) throw Error(t('未指定资产库位置，请先选择资产库文件夹。'));
   let child, starting, closed = false, recentError = '';
@@ -74,9 +87,10 @@ function createGateway({root,resources,dataDir,secrets,beforeStart}) {
     const args = resources ? [] : ['-m','core_daemon'];
     const env={...process.env,PYTHONUTF8:'1'};
     if(secrets) env.ASSET_STUDIO_SECRET_CHANNEL='stdio'; else delete env.ASSET_STUDIO_SECRET_CHANNEL;
+    const initialSecrets = secrets ? loadInitialSecrets(secrets) : null;
     const proc = spawn(exe,[...args,'serve','--port',String(port),'--data-dir',data],{cwd:resources||root,windowsHide:true,stdio:secrets?['pipe','pipe','pipe']:['ignore','ignore','pipe'],env});
     child = proc;
-    if(secrets) relaySecrets(proc,secrets);
+    if(secrets) relaySecrets(proc,secrets,initialSecrets,onSecretError);
     proc.stderr.on('data', b => {recentError=(recentError+b.toString()).slice(-1800);});
     proc.on('error', e => {recentError=e.message;});
     proc.on('exit',() => {if(child===proc){child=undefined;starting=undefined;}});
@@ -137,4 +151,4 @@ function createGateway({root,resources,dataDir,secrets,beforeStart}) {
     return fetch(base+route,{method,body:method==='GET'||method==='DELETE'?undefined:body,headers,signal:signal?AbortSignal.any([signal,timeout]):timeout});
   },restart(){const old=child;child=undefined;starting=undefined;if(old){try{old.kill();}catch{}}},close(){closed=true;child?.kill();}};
 }
-module.exports={createGateway,validRoute,CORE_EXE};
+module.exports={createGateway,validRoute,loadInitialSecrets,relaySecrets,CORE_EXE};

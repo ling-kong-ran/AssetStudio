@@ -49,6 +49,7 @@ function startWorkflowNotifications({
   getWindow,
   openRun,
   isSupported,
+  onError,
   setTimer,
   clearTimer,
 }) {
@@ -260,9 +261,11 @@ function startWorkflowNotifications({
         domain: msg.domain ?? null,
       });
       if (result && typeof result.catch === 'function') {
-        result.catch(() => {});
+        result.catch((err) => { onError?.(err); });
       }
-    } catch { /* never throw from notification click */ }
+    } catch (err) {
+      onError?.(err);
+    }
   }
 
   function advanceLastId(id) {
