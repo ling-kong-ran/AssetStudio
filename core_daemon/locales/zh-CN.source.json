@@ -107,6 +107,12 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "AI 密钥配置文件格式无效": {
+    "text": "AI 密钥配置文件格式无效",
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "AI 建模任务 · {id}": {
     "text": "AI 建模任务 · {id}",
     "params": [
@@ -132,6 +138,21 @@
     "text": "API Key 长度无效",
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "Agent CLI 配置文件格式无效": {
+    "text": "Agent CLI 配置文件格式无效",
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": {
+    "text": "Agent CLI 配置项 componentParallelConcurrency 无效：{val}",
+    "params": [
+      "val"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
     ]
   },
   "Agent IK 关键帧编排": {
@@ -275,6 +296,25 @@
     ],
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "Claude 配置文件 {path} JSON 解析失败：{exc}": {
+    "text": "Claude 配置文件 {path} JSON 解析失败：{exc}",
+    "params": [
+      "exc",
+      "path"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "Claude 配置文件 {path} 格式无效": {
+    "text": "Claude 配置文件 {path} 格式无效",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
     ]
   },
   "Codex 贴图尚未生成：{reason}": {
@@ -1193,6 +1233,12 @@
     "text": "UI 套件",
     "files": [
       "core_daemon/ui_vector.py"
+    ]
+  },
+  "UI 工程索引文件格式无效": {
+    "text": "UI 工程索引文件格式无效",
+    "files": [
+      "core_daemon/projects.py"
     ]
   },
   "UI 文档缺少设计令牌 tokens": {
@@ -3739,6 +3785,15 @@
       "core_daemon/motion_t2m.py"
     ]
   },
+  "云端方案配置 perpetualAfterMonths 无效：{val}": {
+    "text": "云端方案配置 perpetualAfterMonths 无效：{val}",
+    "params": [
+      "val"
+    ],
+    "files": [
+      "core_daemon/commercial.py"
+    ]
+  },
   "云端暂时无法授权导出（HTTP {status}）": {
     "text": "云端暂时无法授权导出（HTTP {status}）",
     "params": [
@@ -3770,6 +3825,21 @@
     ],
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "云端构建配置格式损坏：{exc}": {
+    "text": "云端构建配置格式损坏：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
+  "云端构建配置格式无效": {
+    "text": "云端构建配置格式无效",
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "交付": {
@@ -4117,6 +4187,25 @@
       "core_daemon/component_contracts.py"
     ]
   },
+  "任务状态文件 {job_id} 格式损坏：{exc}": {
+    "text": "任务状态文件 {job_id} 格式损坏：{exc}",
+    "params": [
+      "exc",
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "任务状态文件 {job_id} 格式无效": {
+    "text": "任务状态文件 {job_id} 格式无效",
+    "params": [
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "任务超时时间需在 1 至 240 分钟之间": {
     "text": "任务超时时间需在 1 至 240 分钟之间",
     "files": [
@@ -4147,6 +4236,15 @@
   },
   "会话已初始化，Agent 开始分析任务…": {
     "text": "会话已初始化，Agent 开始分析任务…",
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "会话记录格式无效：{turn_id}": {
+    "text": "会话记录格式无效：{turn_id}",
+    "params": [
+      "turn_id"
+    ],
     "files": [
       "core_daemon/agent_cli.py"
     ]
@@ -4668,6 +4766,15 @@
     "text": "内嵌资源需要 base64 编码",
     "files": [
       "core_daemon/workflow/edits.py"
+    ]
+  },
+  "内置技能目录不存在：{root}": {
+    "text": "内置技能目录不存在：{root}",
+    "params": [
+      "root"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
     ]
   },
   "内置默认渠道不可删除，可使用「清除密钥」重置": {
@@ -5851,6 +5958,15 @@
     "text": "回执超过 8 MiB",
     "files": [
       "core_daemon/store.py"
+    ]
+  },
+  "固定授权公钥配置格式无效：{exc}": {
+    "text": "固定授权公钥配置格式无效：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "图像模型依据完整原图逐件生成。遮挡面为推断。轮廓一致性不能确认结构细节。": {
@@ -7046,6 +7162,21 @@
       "core_daemon/editors.py"
     ]
   },
+  "已保存的授权载荷无法解析：{exc}": {
+    "text": "已保存的授权载荷无法解析：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "已保存的授权载荷格式无效": {
+    "text": "已保存的授权载荷格式无效",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
   "已保留草稿和检查意见，未烘焙入库": {
     "text": "已保留草稿和检查意见，未烘焙入库",
     "files": [
@@ -7633,6 +7764,25 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "并行任务状态文件 {name} 已损坏：{err}": {
+    "text": "并行任务状态文件 {name} 已损坏：{err}",
+    "params": [
+      "err",
+      "name"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
+  "并行任务状态文件 {name} 格式无效": {
+    "text": "并行任务状态文件 {name} 格式无效",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
   "应用抽帧修改": {
     "text": "应用抽帧修改",
     "files": [
@@ -7904,6 +8054,12 @@
       "core_daemon/production.py"
     ]
   },
+  "当前用户无法解密已保存的 API Key，请重新配置": {
+    "text": "当前用户无法解密已保存的 API Key，请重新配置",
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "当前用户无法解密本机 Meshy 密钥，请重新配置": {
     "text": "当前用户无法解密本机 Meshy 密钥，请重新配置",
     "files": [
@@ -8131,6 +8287,12 @@
   },
   "打开 Epic Games Launcher": {
     "text": "打开 Epic Games Launcher",
+    "files": [
+      "core_daemon/editor_updates.py"
+    ]
+  },
+  "托管编辑器清单文件格式无效": {
+    "text": "托管编辑器清单文件格式无效",
     "files": [
       "core_daemon/editor_updates.py"
     ]
@@ -9459,6 +9621,15 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "无法使用本机 DPAPI 加密保存 API Key：{exc}": {
+    "text": "无法使用本机 DPAPI 加密保存 API Key：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "无法分离物体，请使用透明或纯色背景的概念图": {
     "text": "无法分离物体，请使用透明或纯色背景的概念图",
     "files": [
@@ -9574,6 +9745,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "无法获取付费导出配额：{exc}": {
+    "text": "无法获取付费导出配额：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/paid_export.py"
+    ]
+  },
   "无法获取官方校验和（{exc}），为安全起见已取消安装": {
     "text": "无法获取官方校验和（{exc}），为安全起见已取消安装",
     "params": [
@@ -9595,6 +9775,62 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "无法读取 AI 密钥配置文件：{exc}": {
+    "text": "无法读取 AI 密钥配置文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
+  "无法读取 Agent CLI 配置文件：{exc}": {
+    "text": "无法读取 Agent CLI 配置文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "无法读取 Claude 配置文件 {path}：{exc}": {
+    "text": "无法读取 Claude 配置文件 {path}：{exc}",
+    "params": [
+      "exc",
+      "path"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "无法读取 GLB 元数据：{name}": {
+    "text": "无法读取 GLB 元数据：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "无法读取 GLB 元数据：{name}（{exc}）": {
+    "text": "无法读取 GLB 元数据：{name}（{exc}）",
+    "params": [
+      "exc",
+      "name"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "无法读取 UI 工程索引文件：{exc}": {
+    "text": "无法读取 UI 工程索引文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/projects.py"
+    ]
+  },
   "无法读取「{name}」的网格尺寸。": {
     "text": "无法读取「{name}」的网格尺寸。",
     "params": [
@@ -9604,10 +9840,59 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "无法读取云端构建配置：{exc}": {
+    "text": "无法读取云端构建配置：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
+  "无法读取任务状态文件 {job_id}：{exc}": {
+    "text": "无法读取任务状态文件 {job_id}：{exc}",
+    "params": [
+      "exc",
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "无法读取会话记录 {turn_id}：{exc}": {
+    "text": "无法读取会话记录 {turn_id}：{exc}",
+    "params": [
+      "exc",
+      "turn_id"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
   "无法读取供应商配置文件": {
     "text": "无法读取供应商配置文件",
     "files": [
       "core_daemon/providers.py"
+    ]
+  },
+  "无法读取单图建模任务记录 {job_id}：{exc}": {
+    "text": "无法读取单图建模任务记录 {job_id}：{exc}",
+    "params": [
+      "exc",
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "无法读取参考图生成任务 {job_id}：{exc}": {
+    "text": "无法读取参考图生成任务 {job_id}：{exc}",
+    "params": [
+      "exc",
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/reference_jobs.py"
     ]
   },
   "无法读取参考图（支持 PNG / JPG / WebP）": {
@@ -9623,6 +9908,63 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "无法读取并行任务状态文件 {name}：{err}": {
+    "text": "无法读取并行任务状态文件 {name}：{err}",
+    "params": [
+      "err",
+      "name"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
+  "无法读取建模任务记录 {job_id}：{exc}": {
+    "text": "无法读取建模任务记录 {job_id}：{exc}",
+    "params": [
+      "exc",
+      "job_id"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "无法读取托管编辑器清单文件：{exc}": {
+    "text": "无法读取托管编辑器清单文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/editor_updates.py"
+    ]
+  },
+  "无法读取本地商业授权状态文件：{exc}": {
+    "text": "无法读取本地商业授权状态文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/commercial.py"
+    ]
+  },
+  "无法读取本地账号凭据文件：{exc}": {
+    "text": "无法读取本地账号凭据文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
+  "无法读取概念草图记录 {name}：{err}": {
+    "text": "无法读取概念草图记录 {name}：{err}",
+    "params": [
+      "err",
+      "name"
+    ],
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
   "无法读取模型文件：{path}": {
     "text": "无法读取模型文件：{path}",
     "params": [
@@ -9632,6 +9974,15 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "无法读取游戏预算配置文件：{exc}": {
+    "text": "无法读取游戏预算配置文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
   "无法读取生成视图 {key}": {
     "text": "无法读取生成视图 {key}",
     "params": [
@@ -9639,6 +9990,52 @@
     ],
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "无法读取编辑器版本缓存文件：{exc}": {
+    "text": "无法读取编辑器版本缓存文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/editor_updates.py"
+    ]
+  },
+  "无法读取编辑器配置文件：{exc}": {
+    "text": "无法读取编辑器配置文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/editors.py"
+    ]
+  },
+  "无法读取评分记录文件：{exc}": {
+    "text": "无法读取评分记录文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "无法读取远程 MCP 配置文件：{exc}": {
+    "text": "无法读取远程 MCP 配置文件：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/remote_mcp.py"
+    ]
+  },
+  "无法读取预设缓存文件 {name}：{exc}": {
+    "text": "无法读取预设缓存文件 {name}：{exc}",
+    "params": [
+      "exc",
+      "name"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "无法连接云端更新服务，请稍后重试": {
@@ -9793,6 +10190,12 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "更新检查请求必须为 JSON": {
+    "text": "更新检查请求必须为 JSON",
+    "files": [
+      "core_daemon/production.py"
     ]
   },
   "更新特效 {target_id} 属性": {
@@ -10510,10 +10913,40 @@
       "core_daemon/commercial.py"
     ]
   },
+  "本地商业授权状态文件格式无效": {
+    "text": "本地商业授权状态文件格式无效",
+    "files": [
+      "core_daemon/commercial.py"
+    ]
+  },
+  "本地已退出登录，但云端会话注销失败：{exc}": {
+    "text": "本地已退出登录，但云端会话注销失败：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
   "本地神经网络 T2M (MoMask / HY-Motion)": {
     "text": "本地神经网络 T2M (MoMask / HY-Motion)",
     "files": [
       "core_daemon/motion_t2m.py"
+    ]
+  },
+  "本地账号凭据文件格式损坏：{exc}": {
+    "text": "本地账号凭据文件格式损坏：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
+  "本地账号凭据文件格式无效": {
+    "text": "本地账号凭据文件格式无效",
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "本地重建": {
@@ -10772,6 +11205,12 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "检测本地 AGY CLI 沙箱支持超时": {
+    "text": "检测本地 AGY CLI 沙箱支持超时",
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
   "棱角微调需要指定 params.edge": {
     "text": "棱角微调需要指定 params.edge",
     "files": [
@@ -10848,6 +11287,25 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "概念草图记录 {name} 已损坏：{err}": {
+    "text": "概念草图记录 {name} 已损坏：{err}",
+    "params": [
+      "err",
+      "name"
+    ],
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
+  "概念草图记录 {name} 格式无效": {
+    "text": "概念草图记录 {name} 格式无效",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
   "槽位 {slot} 的材质图不能用；恢复运行会重新生成该槽位": {
     "text": "槽位 {slot} 的材质图不能用；恢复运行会重新生成该槽位",
     "params": [
@@ -10891,6 +11349,15 @@
     "text": "模型中没有可见网格",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "模型列表缓存保存失败：{exc}": {
+    "text": "模型列表缓存保存失败：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
     ]
   },
   "模型在{label}检查中未通过：{what}": {
@@ -11653,6 +12120,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "游戏预算配置文件格式无效": {
+    "text": "游戏预算配置文件格式无效",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
   "源模型文件缺失或校验失败，请重新导入": {
     "text": "源模型文件缺失或校验失败，请重新导入",
     "files": [
@@ -12184,6 +12657,27 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "独立复核未返回有效的 review.json 决策结果": {
+    "text": "独立复核未返回有效的 review.json 决策结果",
+    "files": [
+      "core_daemon/component_steps.py"
+    ]
+  },
+  "独立复核结果文件 review.json 无效：{err}": {
+    "text": "独立复核结果文件 review.json 无效：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/component_steps.py"
+    ]
+  },
+  "独立复核结果文件 review.json 格式无效": {
+    "text": "独立复核结果文件 review.json 格式无效",
+    "files": [
+      "core_daemon/component_steps.py"
     ]
   },
   "独立特写已被修改，请重新生成": {
@@ -13924,6 +14418,21 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "编辑器版本缓存文件格式损坏：{exc}": {
+    "text": "编辑器版本缓存文件格式损坏：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/editor_updates.py"
+    ]
+  },
+  "编辑器版本缓存文件格式无效": {
+    "text": "编辑器版本缓存文件格式无效",
+    "files": [
+      "core_daemon/editor_updates.py"
+    ]
+  },
   "编辑器返回 {returncode}: {value}": {
     "text": "编辑器返回 {returncode}: {value}",
     "params": [
@@ -13938,6 +14447,12 @@
     "text": "编辑器配置必须为 JSON",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "编辑器配置文件格式无效": {
+    "text": "编辑器配置文件格式无效",
+    "files": [
+      "core_daemon/editors.py"
     ]
   },
   "缩放": {
@@ -14559,6 +15074,15 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "获取付费导出配额失败（HTTP {status}）": {
+    "text": "获取付费导出配额失败（HTTP {status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "core_daemon/paid_export.py"
+    ]
+  },
   "获取动作": {
     "text": "获取动作",
     "files": [
@@ -14619,8 +15143,29 @@
       "core_daemon/component_build.py"
     ]
   },
+  "装配复核未返回有效的 assembly_result.json 决策结果": {
+    "text": "装配复核未返回有效的 assembly_result.json 决策结果",
+    "files": [
+      "core_daemon/component_parallel_assembly.py"
+    ]
+  },
   "装配复核未通过且未指定返工组件": {
     "text": "装配复核未通过且未指定返工组件",
+    "files": [
+      "core_daemon/component_parallel_assembly.py"
+    ]
+  },
+  "装配复核结果文件 assembly_result.json 无效：{err}": {
+    "text": "装配复核结果文件 assembly_result.json 无效：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/component_parallel_assembly.py"
+    ]
+  },
+  "装配复核结果文件 assembly_result.json 格式无效": {
+    "text": "装配复核结果文件 assembly_result.json 格式无效",
     "files": [
       "core_daemon/component_parallel_assembly.py"
     ]
@@ -15076,6 +15621,22 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "评分日志第 {line} 行格式无效：{exc}": {
+    "text": "评分日志第 {line} 行格式无效：{exc}",
+    "params": [
+      "exc",
+      "line"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "评分记录文件格式无效": {
+    "text": "评分记录文件格式无效",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "评审图渲染失败": {
@@ -15681,6 +16242,15 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "读取对话模型配置失败，没有做模型评审：{err}": {
+    "text": "读取对话模型配置失败，没有做模型评审：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/model_critic.py"
+    ]
+  },
   "调节特效节点 {nodeId}.{param}={value}": {
     "text": "调节特效节点 {nodeId}.{param}={value}",
     "params": [
@@ -16271,6 +16841,15 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "远程 MCP 地址监测异常：{detail}": {
+    "text": "远程 MCP 地址监测异常：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/remote_mcp.py"
+    ]
+  },
   "远程 MCP 监听启动失败": {
     "text": "远程 MCP 监听启动失败",
     "files": [
@@ -16288,6 +16867,12 @@
   },
   "远程 MCP 监听尚未启动": {
     "text": "远程 MCP 监听尚未启动",
+    "files": [
+      "core_daemon/remote_mcp.py"
+    ]
+  },
+  "远程 MCP 配置文件格式无效": {
+    "text": "远程 MCP 配置文件格式无效",
     "files": [
       "core_daemon/remote_mcp.py"
     ]
@@ -16497,6 +17082,15 @@
     "text": "部件边界、厚度和局部轴心由正交视图推断，未观测到的内部接触面也已封闭。",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "部分地址监听启动失败：{detail}": {
+    "text": "部分地址监听启动失败：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/remote_mcp.py"
     ]
   },
   "部分材质未能校准：{reason}": {
@@ -16769,6 +17363,15 @@
     "text": "附件超过 50 MiB 限制",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "附件路径无效：{path}": {
+    "text": "附件路径无效：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
     ]
   },
   "随机种子必须是整数": {
@@ -17055,6 +17658,21 @@
       "core_daemon/projects.py"
     ]
   },
+  "项目配置 JSON 损坏：{exc}": {
+    "text": "项目配置 JSON 损坏：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/projects.py"
+    ]
+  },
+  "项目配置格式无效": {
+    "text": "项目配置格式无效",
+    "files": [
+      "core_daemon/projects.py"
+    ]
+  },
   "预估最多同时激活 {n} 层 · 发射数量上限合计 {k}": {
     "text": "预估最多同时激活 {n} 层 · 发射数量上限合计 {k}",
     "params": [
@@ -17116,6 +17734,16 @@
     "files": [
       "core_daemon/preset_store.py",
       "core_daemon/vfx_library.py"
+    ]
+  },
+  "预设缓存文件 {name} 格式损坏：{exc}": {
+    "text": "预设缓存文件 {name} 格式损坏：{exc}",
+    "params": [
+      "exc",
+      "name"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "预设需要登录账号后才能使用，登录后会自动下载": {
