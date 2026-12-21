@@ -296,11 +296,8 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
             motion_category=motion_meta.get("motionCategory"),
         )
         motion_doc.copy_rig_profile(store, model_id, record["id"])
-        try:
-            store.update_asset_meta(record["id"], category="character_anim", tags=["IK动作"])
-            record["category"] = "character_anim"
-        except Problem:
-            logger.warning("could not tag retargeted motion %s", record["id"], exc_info=True)
+        store.update_asset_meta(record["id"], category="character_anim", tags=["IK动作"])
+        record["category"] = "character_anim"
         return record
 
     record = _once(ctx, f"retarget:{attempt}:{_inputs(motion['assetId'], model_id, options)}", make)

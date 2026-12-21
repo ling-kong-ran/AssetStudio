@@ -440,7 +440,7 @@ def resolve_stage_chapter(
     if tool == "motion":
         if action in ("list_presets", "generate_preset", "keyframe_build", "import_mocap", "extract_video"):
             return "assetstudio-motion"
-        if action in ("retarget", "apply_hand_pose", "get_rig_map", "update_rig_map", "attach_weapon", "diagnose_rig", "repair_rig"):
+        if action in ("retarget", "apply_hand_pose", "get_rig_map", "update_rig_map", "diagnose_rig", "repair_rig"):
             return "assetstudio-motion/retarget-and-rig"
         if action in ("analyze", "get_doc", "commit_doc", "edit_joint", "stylize", "mirror", "trim_loop", "blend_layers", "sequence", "audit_quality", "pack_clips", "export_pack"):
             return "assetstudio-motion/edit-and-export"

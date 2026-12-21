@@ -7,8 +7,8 @@ description: Use when generating, importing, retargeting, editing, diagnosing, o
 
 ## When to use
 - You need a skeletal character animation clip from cloud presets, explicit IK/FK keyframes, BVH/FBX/GLB mocap, or video pose extraction.
-- You need to retarget a motion clip onto a character GLB, solve 52-bone hand poses, fix a broken rig/bone map, edit curves/joints, attach a weapon, or pack/export multi-clip animations.
-- Do **not** use for rigid prop hinges/spins (use `assetstudio-joints`) or saving reusable rig+clips+weapons presets (use `assetstudio-character-assembly`).
+- You need to retarget a motion clip onto a character GLB, solve 52-bone hand poses, fix a broken rig/bone map, edit curves/joints, or pack/export multi-clip animations.
+- Do **not** use for rigid prop hinges/spins (use `assetstudio-joints`) or saving reusable rig+clips presets (use `assetstudio-character-assembly`).
 
 ## Steps
 1. **Create or import a base clip** (pick one):
@@ -18,11 +18,11 @@ description: Use when generating, importing, retargeting, editing, diagnosing, o
 2. **Inspect & fix target rig if retargeting**:
    - Check bone mapping via `motion(action="get_rig_map", target_model_id="<char_glb_id>")` and save fixes via `update_rig_map`.
    - Run `motion(action="diagnose_rig", asset_id="<glb_id>")` and `repair_rig` if needed.
-   - Retarget with `motion(action="retarget", asset_id="<motion_id>", target_model_id="<char_glb_id>", params={"groundFeet": true, "antiClip": true, "leftHandPose": "auto", "rightHandPose": "auto"})`.
+   - Retarget with `motion(action="retarget", asset_id="<motion_id>", target_model_id="<char_glb_id>", params={"groundFeet": true, "antiClip": true})` (optionally pass explicit `leftHandPose` / `rightHandPose` values such as `"fist"`, `"open_wave"`, `"relaxed"`, etc.).
 3. **Edit & refine**:
    - Inspect clip stats via `motion(action="analyze", asset_id="<id>")`.
    - Trim/loop (`trim_loop`), change pacing/posture/root motion (`stylize`), flip side (`mirror`), mask-blend upper/lower body (`blend_layers`), chain clips (`sequence`), or edit keyframes (`get_doc` -> `commit_doc` or `edit_joint`).
-   - Optionally solve finger poses (`apply_hand_pose`) or socket a weapon (`attach_weapon`).
+   - Optionally solve finger poses (`apply_hand_pose`).
 4. **Audit & export**:
    - Visual/linter check: `motion(action="audit_quality", asset_id="<id>", params={"numFrames": 12, "runLinter": true})`.
    - Multi-clip GLB or engine package: `motion(action="pack_clips", target_model_id="<char_id>", items=[...])` or `motion(action="export_pack", asset_id="<id>", params={"format": "glb", "skeletonStandard": "mixamo", "fps": 30, "rootMotionMode": "in_place"})`.
@@ -49,7 +49,7 @@ motion(action="export_pack", asset_id="glb-anim03", target_model_id="glb-hero01"
 
 ## Decisions that go wrong most often
 - **Retrying unavailable cloud presets**: `list_presets` shows cloud access; `AUTH_REQUIRED`, `NOT_ENTITLED`, `ONLINE_REQUIRED`, `OFFLINE_NOT_CACHED`, or `LICENCE_EXPIRED` mean stop and inform the user (or author custom keyframes with `keyframe_build`). Paid presets require an active Commercial subscription online.
-- **Passing unmapped custom skeletons straight to `retarget`**: always run `get_rig_map` first; if key bones are unmapped, call `update_rig_map` with `autoFill: true` plus explicit overrides.
+- **Passing unmapped custom skeletons straight to `retarget`**: always run `get_rig_map` first; if key bones are unmapped, call `update_rig_map` with an explicit `skeletonStandard` or explicit `boneMap`/`rigProfile` (confirming any `spatialProposal` entries manually).
 - **Wrong joint names in `keyframe_build`**: if a joint name fails validation, read the `allowed joints` list returned in the `HTTP_422` error and fix the names.
 - **Forgetting `rootMotionMode`**: specify `"in_place"` for gameplay locomotion controllers unless the engine explicitly consumes root motion.
 

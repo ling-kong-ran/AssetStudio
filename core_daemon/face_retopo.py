@@ -163,6 +163,7 @@ def detect_face_landmarks_for_glb(
     except Problem:
         raise
     except Exception as exc:
+        # Optional face-guide pass: failure reason is persisted to face_guide.json and surfaced in report["limitations"].
         guide = {"detected": False, "reason": f"Face guide unavailable ({type(exc).__name__}): {exc}"}
     (work_dir / "face_guide.json").write_text(json.dumps(guide, allow_nan=False), encoding="utf8")
     return guide

@@ -145,18 +145,17 @@ def flight_height(times: np.ndarray, support: list[tuple | None]) -> np.ndarray:
 
 
 def video_quality(blob: bytes) -> dict[str, Any] | None:
-    """Read a studio clip's embedded source report, tolerating older GLBs."""
+    """Read a studio clip's embedded optional sourceQuality report from GLB asset.extras."""
     if len(blob) < 20 or blob[:4] != b"glTF" or blob[16:20] != b"JSON":
         return None
-    size, = struct.unpack_from("<I",blob,12)
-    if size > min(len(blob)-20, 4*1024*1024):
+    size, = struct.unpack_from("<I", blob, 12)
+    if size > min(len(blob) - 20, 4 * 1024 * 1024):
         return None
-    try:
-        extras = json.loads(blob[20:20+size])["asset"]["extras"]
-        report = extras.get("sourceQuality")
-        return report if isinstance(report,dict) else None
-    except (ValueError, KeyError, AttributeError, TypeError):
-        return None
+    doc = json.loads(blob[20:20 + size])
+    asset = doc.get("asset") if isinstance(doc, dict) else None
+    extras = asset.get("extras") if isinstance(asset, dict) else None
+    report = extras.get("sourceQuality") if isinstance(extras, dict) else None
+    return report if isinstance(report, dict) else None
 
 
 def quality_summary(blob: bytes) -> dict[str, Any]:

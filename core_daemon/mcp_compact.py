@@ -1523,7 +1523,7 @@ def create_compact_mcp(
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
             "   Model and motion presets come from the account's cloud catalogue (three sample models work logged out). list_presets shows access "
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
-            "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, get_rig_map, update_rig_map, attach_weapon, diagnose_rig, repair_rig, audit_quality\n"
+            "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
             "5. `character_assembly`: list, save, delete, bake\n"
             "6. `vfx`: list_presets, plan (auto-kind), add_to_scene, update_item, unlock_preset, generate_texture, set_texture, bake_glb\n"
             "VFX plan accepts a text brief or an explicit plan with title, kind, color, category, design and parts. "
@@ -5322,7 +5322,6 @@ def create_compact_mcp(
             "edit_joint",
             "get_rig_map",
             "update_rig_map",
-            "attach_weapon",
             "diagnose_rig",
             "repair_rig",
             "audit_quality",
@@ -5342,10 +5341,10 @@ def create_compact_mcp(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Author, import, retarget, edit, diagnose, and export skeletal character animations for humanoid rigs.
-        Use to generate clips from presets, explicit IK/FK keyframes, mocap, or video, retarget clips onto a character GLB, fix rig/bone maps, edit joints or curves, attach weapons, or pack multi-clip exports. Do not use for rigid mechanical hinges/spins on static props (use model_3d action='joints') or for saving/baking reusable character presets (use character_assembly).
+        Use to generate clips from presets, explicit IK/FK keyframes, mocap, or video, retarget clips onto a character GLB, fix rig/bone maps, edit joints or curves, or pack multi-clip exports. Do not use for rigid mechanical hinges/spins on static props (use model_3d action='joints') or for saving/baking reusable character presets (use character_assembly).
         Actions:
         - Generate & import: list_presets (browse cloud CC0 motions), generate_preset (create clip from explicit preset_id), keyframe_build (build clip from explicit IK/FK poses at fps), import_mocap (import BVH/FBX/GLB mocap), extract_video (extract pose motion from video).
-        - Rig & retarget: retarget (52-bone retarget onto target_model_id), apply_hand_pose (solve left/right hand pose), get_rig_map/update_rig_map (inspect or save bone mapping), attach_weapon (bind weapon mesh to hand socket), diagnose_rig/repair_rig (lint and fix skeleton issues), audit_quality (render audit frames/video + linter).
+        - Rig & retarget: retarget (52-bone retarget onto target_model_id), apply_hand_pose (solve left/right hand pose), get_rig_map/update_rig_map (inspect or save bone mapping), diagnose_rig/repair_rig (lint and fix skeleton issues), audit_quality (render audit frames/video + linter).
         - Edit & pack: analyze (clip stats/duration), get_doc/commit_doc (read and bake keyframe curve doc), edit_joint (adjust single joint track), stylize (speed, amplitude, posture, root motion), mirror (flip left/right), trim_loop (trim and blend seamless loop), blend_layers (mask-blend overlay clip), sequence (chain clips with transitions), pack_clips (embed multiple clips on one rig GLB), export_pack (export engine motion package).
         Skill: assetstudio-motion."""
         async def _run():
@@ -5441,8 +5440,8 @@ def create_compact_mcp(
                             max_t = max(float(item.get("time", 0.0)) for item in poses_in if isinstance(item, dict))
                             if max_t > 0:
                                 raw_plan["duration"] = max_t
-                        except (TypeError, ValueError):
-                            pass
+                        except (TypeError, ValueError) as exc:
+                            raise Problem(422, f"FK pose has invalid time: {exc}") from exc
                     try:
                         plan = validate_motion_plan(raw_plan, allowed_joints=allowed, fallback_name=clean_name)
                     except PlannerValidationError as exc:
@@ -5807,15 +5806,12 @@ def create_compact_mcp(
                 clip_idx = max(0, int(p.get("clipIndex", p.get("clip_index", 0))))
                 source_plan: dict[str, Any] | None = None
                 source_mode: str | None = None
-                try:
-                    for rev in store.history(aid):
-                        op = rev.get("operation")
-                        if isinstance(op, dict) and isinstance(op.get("plan"), dict):
-                            source_plan = op["plan"]
-                            source_mode = "ik" if isinstance(source_plan.get("keyframes"), list) else "fk"
-                            break
-                except Exception:
-                    pass
+                for rev in store.history(aid):
+                    op = rev.get("operation")
+                    if isinstance(op, dict) and isinstance(op.get("plan"), dict):
+                        source_plan = op["plan"]
+                        source_mode = "ik" if isinstance(source_plan.get("keyframes"), list) else "fk"
+                        break
                 saved = motion_doc.load_doc(store, aid, clip_idx)
                 if saved is not None:
                     res_doc: dict[str, Any] = {"doc": saved.model_dump()}
@@ -5933,44 +5929,6 @@ def create_compact_mcp(
                     motion_edit.inspect_target_rig, store.asset_path(mid), store=store, asset_id=mid
                 )
                 return _ok("motion", action, {"modelId": mid, **info})
-            if action == "attach_weapon":
-                from . import motion_tools
-                char_id = _require_str(asset_id, "asset_id")
-                weapon_id = _require_str(
-                    str(target_model_id or p.get("weaponAssetId") or p.get("weaponId") or ""),
-                    "weaponAssetId",
-                )
-                grip_preset = _require_str(str(p.get("gripPreset") or p.get("grip_preset") or ""), "gripPreset")
-                bone_name = _require_str(str(p.get("boneName") or p.get("bone_name") or ""), "boneName")
-                raw_offset = p.get("offset")
-                if raw_offset is None:
-                    offset_vec = (float(p.get("offsetX", 0.0)), float(p.get("offsetY", 0.0)), float(p.get("offsetZ", 0.0)))
-                else:
-                    offset_vec = tuple(motion_tools._validate_vec3(raw_offset, "offset"))
-                raw_rot = p.get("rotationDeg")
-                if raw_rot is None:
-                    rot_vec = (float(p.get("rotX", 0.0)), float(p.get("rotY", 0.0)), float(p.get("rotZ", 0.0)))
-                else:
-                    rot_vec = tuple(motion_tools._validate_vec3(raw_rot, "rotationDeg"))
-                res = await asyncio.to_thread(
-                    motion_tools.attach_weapon_to_rig,
-                    store,
-                    char_id,
-                    weapon_asset_id=weapon_id,
-                    grip_preset=grip_preset,
-                    bone_name=bone_name,
-                    offset=offset_vec,
-                    rotation_deg=rot_vec,
-                    scale=float(p.get("scale", 1.0)),
-                    grip_fingers=bool(p.get("gripFingers", True)),
-                    auto_palm_center=bool(p.get("autoPalmCenter", True)),
-                    clean_skirt_arm_weights=bool(p.get("cleanSkirtArmWeights", False)),
-                    arm_vertex_groups=p.get("armVertexGroups"),
-                    lower_vertex_groups=p.get("lowerVertexGroups"),
-                    fallback_vertex_group=p.get("fallbackVertexGroup"),
-                    name=name,
-                )
-                return _ok("motion", action, res)
             if action == "diagnose_rig":
                 from . import rig_linter
                 aid = _require_str(asset_id, "asset_id")
@@ -6028,15 +5986,14 @@ def create_compact_mcp(
         name: str | None = None,
         rig_asset_id: str | None = None,
         clips: list[dict[str, Any]] | None = None,
-        weapons: list[dict[str, Any]] | None = None,
         tags: list[str] | None = None,
         replace_previous_bake: bool = True,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Save and bake reusable Character Assemblies that combine a rigged character GLB, motion clips, and socketed weapons into one game-ready multi-clip GLB.
+        """Save and bake reusable Character Assemblies that combine a rigged character GLB and motion clips into one game-ready multi-clip GLB.
         Use once a character rig and its retargeted motion clips exist and you want a single packaged character asset. Do not use to author or retarget individual motion clips (use motion) or to stage multiple actors, audio, and cameras (use scene).
-        Actions: list (paginated saved assemblies), save (create or update an assembly from rig_asset_id, clips, weapons, and tags), delete (remove an assembly record), bake (compile the assembly into an archived multi-clip GLB).
+        Actions: list (paginated saved assemblies), save (create or update an assembly from rig_asset_id, clips, and tags), delete (remove an assembly record), bake (compile the assembly into an archived multi-clip GLB).
         Skill: assetstudio-character-assembly."""
         async def _run():
             from . import assemblies
@@ -6047,7 +6004,7 @@ def create_compact_mcp(
                 nm = _require_str(name, "name")
                 rid = _require_str(rig_asset_id, "rig_asset_id")
                 rec = assemblies.save_assembly(
-                    store, name=nm, rig_asset_id=rid, clips=clips, weapons=weapons, tags=tags, assembly_id=assembly_id,
+                    store, name=nm, rig_asset_id=rid, clips=clips, tags=tags, assembly_id=assembly_id,
                 )
                 return _ok("character_assembly", action, {"assembly": rec})
             if action == "delete":

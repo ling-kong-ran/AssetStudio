@@ -1,13 +1,13 @@
-# Retargeting, Rig Maps & Weapons (`retarget-and-rig`)
+# Retargeting & Rig Maps (`retarget-and-rig`)
 
 ## 1. Inspect and repair the target skeleton first
 1. Check bone mapping:
    ```json
    motion(action="get_rig_map", target_model_id="<char_glb_id>")
    ```
-   If major bones (Hips, Spine, Left/Right Arm, ForeArm, Hand, UpLeg, Leg, Foot) are missing, save overrides:
+   If major bones (Hips, Spine, Left/Right Arm, ForeArm, Hand, UpLeg, Leg, Foot) are missing, save an explicit `skeletonStandard` or explicit `boneMap` overrides:
    ```json
-   motion(action="update_rig_map", target_model_id="<char_glb_id>", params={"autoFill": true, "boneMap": {"Hips": "pelvis", "RightHand": "hand_r"}})
+   motion(action="update_rig_map", target_model_id="<char_glb_id>", params={"boneMap": {"hips": "pelvis", "right_hand": "hand_r"}})
    ```
 2. Run the rig linter and auto-repair if issues appear:
    ```json
@@ -21,21 +21,8 @@ motion(action="retarget", asset_id="<motion_glb_id>", target_model_id="<char_glb
   "alignRestPose": true,
   "groundFeet": true,
   "loopBlendFrames": 6,
-  "leftHandPose": "auto",
-  "rightHandPose": "auto",
   "antiClip": true
 })
 ```
-- Use `leftHandPose` / `rightHandPose` (`"auto"`, `"fist"`, `"open"`, `"grip"`, `"point"`, `"relaxed"`) or run `motion(action="apply_hand_pose", asset_id="<retargeted_id>", params={"leftHandPose": "grip", "rightHandPose": "fist"})` afterward for 52-bone hand solving.
-
-## 3. Socket a weapon onto a bone
-```json
-motion(action="attach_weapon", asset_id="<char_or_anim_id>", target_model_id="<weapon_glb_id>", params={
-  "boneName": "RightHand",
-  "offsetX": 0.0, "offsetY": 0.04, "offsetZ": 0.0,
-  "rotX": -75.0, "rotY": 8.0, "rotZ": 10.0,
-  "scale": 1.0
-})
-```
-- If you do not have a custom weapon GLB yet, omit `target_model_id` and pass `params={"weaponPreset": "rune_staff"}`.
-- To bundle multiple clips + weapons into one reusable character preset, continue with `assetstudio-character-assembly`.
+- Omit `leftHandPose` / `rightHandPose` to keep source finger animation, pass an explicit preset (`"source"`, `"relaxed"`, `"fist"`, `"open_wave"`, `"sword_grip"`, `"staff_grip"`, `"shield_grip"`, `"gun_grip"`, `"cast_open"`, `"point"`), or run `motion(action="apply_hand_pose", asset_id="<retargeted_id>", params={"leftHandPose": "staff_grip", "rightHandPose": "fist"})` afterward for 52-bone hand solving.
+- To bundle multiple clips onto one reusable character preset, continue with `assetstudio-character-assembly`.

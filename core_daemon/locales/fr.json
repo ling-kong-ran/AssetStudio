@@ -2947,5 +2947,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "Il manque des slots de mappage de rig à l'asset {asset_id} : {slots}. Enregistrez un mappage de rig ou sélectionnez un standard de squelette.",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "L'asset {asset_id} nécessite un mappage de rig : {reason}. Enregistrez un mappage de rig ou sélectionnez un standard de squelette.",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "Échec du reciblage de l'aperçu ; configurez d'abord un mappage de rig ou sélectionnez un standard de squelette : {exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "L'aperçu nécessite de spécifier explicitement modelId ou mannequin (female / male)"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "L'aperçu nécessite de spécifier explicitement modelId ou mannequin (female / male)",
+  "变体参数 {key} 必须为有效数值": "Le paramètre de variante {key} doit être un nombre valide",
+  "变体参数 {key} 必须为有限数值": "Le paramètre de variante {key} doit être un nombre fini",
+  "无效的 Content-Length 请求头": "En-tête Content-Length invalide",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "L’image clé n°{idx} contient une articulation inconnue {joint}",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Le champ rotations de l’image clé n°{idx} doit être un objet"
 }

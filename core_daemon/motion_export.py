@@ -78,9 +78,11 @@ def _compute_bone_rename_map(
 ) -> dict[str, str]:
     """Map current GLB node/bone names to the requested target skeleton standard."""
     std = str(skeleton_standard or "source").strip().lower()
+    if std == "source":
+        return {}
     mapping = SKELETON_STANDARD_MAPS.get(std)
     if not mapping:
-        return {}
+        raise ValueError(f"Unsupported skeleton_standard: {skeleton_standard!r}")
     anims = doc.gltf.get("animations") or []
     anim = anims[clip_index] if 0 <= clip_index < len(anims) else {}
     animated = {

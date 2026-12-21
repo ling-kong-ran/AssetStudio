@@ -252,22 +252,6 @@ class MotionExportRequest(BaseModel):
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class MotionAttachWeaponRequest(BaseModel):
-    weaponId: str
-    gripPreset: str
-    boneName: str
-    offset: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
-    rotationDeg: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
-    scale: float = 1.0
-    gripFingers: bool = True
-    autoPalmCenter: bool = True
-    cleanSkirtArmWeights: bool = False
-    armVertexGroups: Optional[list[str]] = None
-    lowerVertexGroups: Optional[list[str]] = None
-    fallbackVertexGroup: Optional[str] = None
-    name: Optional[str] = None
-
-
 class MotionAuditRequest(BaseModel):
     numFrames: int = 12
     makeMp4: bool = True
@@ -302,7 +286,6 @@ class CharacterAssemblySaveRequest(BaseModel):
     name: str
     rigAssetId: str
     clips: list[dict[str, Any]] = Field(default_factory=list)
-    weapons: list[dict[str, Any]] = Field(default_factory=list)
     tags: list[str] = Field(default_factory=list)
     notes: str = ""
 
@@ -1403,10 +1386,11 @@ async def create_motion_video_job(
     content_length_raw = request.headers.get("content-length")
     if content_length_raw:
         try:
-            if int(content_length_raw) > MAX_VIDEO_BYTES:
-                raise HTTPException(status_code=413, detail=tr("视频文件超过 128 MiB 大小限制"))
-        except ValueError:
-            pass
+            content_length = int(content_length_raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=tr("无效的 Content-Length 请求头")) from exc
+        if content_length > MAX_VIDEO_BYTES:
+            raise HTTPException(status_code=413, detail=tr("视频文件超过 128 MiB 大小限制"))
 
     content_type = request.headers.get("content-type")
     ext = _infer_video_ext(name, content_type)
@@ -1598,11 +1582,8 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
         )
         motion_doc.copy_rig_profile(store, motionId, compiled["id"])
         if body.replaceSource and compiled.get("id") and compiled["id"] != motionId:
-            try:
-                migrated = body.model_copy(update={"assetId": compiled["id"], "replaceSource": False})
-                motion_doc.save_doc(store, migrated)
-            except Exception as exc:
-                logger.warning("Failed to migrate motion_doc to %s: %s", compiled["id"], exc)
+            migrated = body.model_copy(update={"assetId": compiled["id"], "replaceSource": False})
+            motion_doc.save_doc(store, migrated)
             _replace_source_if_requested(store, motionId, compiled, True)
         return compiled
 
@@ -1953,11 +1934,8 @@ async def create_motion_retarget_job(
                 motion_category=motion_meta.get("motionCategory"),
             )
             motion_doc.copy_rig_profile(store, model_id, rec["id"])
-            try:
-                store.update_asset_meta(rec["id"], category="character_anim", tags=["IK动作"])
-                rec["category"] = "character_anim"
-            except Exception:
-                pass
+            store.update_asset_meta(rec["id"], category="character_anim", tags=["IK动作"])
+            rec["category"] = "character_anim"
             return rec
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -2062,61 +2040,6 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return _submit_or_http(manager, "motion_trim", _run)
-
-
-@router.post("/production/motion/attach-weapon/{id}")
-async def create_motion_attach_weapon_job(
-    id: str, body: MotionAttachWeaponRequest, request: Request
-) -> dict[str, str]:
-    from core_daemon import motion_tools
-
-    store = _get_store(request)
-    manager = _get_manager(request)
-    asset_id = _validate_asset_id(id, tr("角色资产"))
-    _check_existing_asset(store, asset_id, tr("角色资产"))
-    weapon_id = _validate_asset_id(body.weaponId, tr("武器资产"))
-    _check_existing_asset(store, weapon_id, tr("武器资产"))
-    offset_v = motion_tools._validate_vec3(body.offset, "offset")
-    rot_v = motion_tools._validate_vec3(body.rotationDeg, "rotationDeg")
-    if body.gripPreset.strip().lower() not in motion_tools.ALLOWED_GRIP_PRESETS:
-        raise Problem(
-            422,
-            tr(
-                "无效的握持预设 {grip}，可选值：{allowed}",
-                grip=body.gripPreset,
-                allowed=", ".join(motion_tools.ALLOWED_GRIP_PRESETS),
-            ),
-            code="INVALID_GRIP_PRESET",
-        )
-    if not body.boneName.strip():
-        raise Problem(422, tr("请提供明确的目标挂载骨骼名称或骨架槽位（boneName）"), code="BONE_REQUIRED")
-
-    def _run() -> dict[str, Any]:
-        try:
-            res = motion_tools.attach_weapon_to_rig(
-                store,
-                asset_id,
-                weapon_asset_id=weapon_id,
-                grip_preset=body.gripPreset,
-                bone_name=body.boneName,
-                offset=offset_v,
-                rotation_deg=rot_v,
-                scale=max(0.05, min(10.0, float(body.scale))),
-                grip_fingers=bool(body.gripFingers),
-                auto_palm_center=bool(body.autoPalmCenter),
-                clean_skirt_arm_weights=bool(body.cleanSkirtArmWeights),
-                arm_vertex_groups=body.armVertexGroups,
-                lower_vertex_groups=body.lowerVertexGroups,
-                fallback_vertex_group=body.fallbackVertexGroup,
-                name=body.name,
-            )
-            return res["asset"]
-        except Problem:
-            raise
-        except Exception as exc:
-            raise ProductionError(tr("角色骨骼武器挂装失败"), str(exc)) from exc
-
-    return _submit_or_http(manager, "motion_attach_weapon", _run)
 
 
 @router.post("/production/motion/audit/{id}")
@@ -2973,7 +2896,6 @@ async def save_assembly_endpoint(body: CharacterAssemblySaveRequest, request: Re
         name=body.name,
         rig_asset_id=body.rigAssetId,
         clips=body.clips,
-        weapons=body.weapons,
         tags=body.tags,
         notes=body.notes,
         assembly_id=body.id,

@@ -175,6 +175,19 @@ def smpl_to_canonical_frames(
     limited: bool = False,
 ) -> VideoMocapResult:
     """Deterministically convert SMPL-22/SMPL-X trajectories to canonical JOINT_ORDER frames."""
+    if rot_format not in ("axis_angle", "quat_xyzw", "quat_wxyz"):
+        raise MocapBackendError(
+            f"Unsupported SMPL rot_format {rot_format!r}; allowed: axis_angle, quat_xyzw, quat_wxyz",
+            backend=engine,
+            status_code=422,
+        )
+    if up_axis not in ("y", "z"):
+        raise MocapBackendError(
+            f"Unsupported SMPL up_axis {up_axis!r}; allowed: y, z",
+            backend=engine,
+            status_code=422,
+        )
+
     t_arr = np.asarray(times, dtype=np.float64).reshape(-1)
     n = len(t_arr)
     if n == 0:
@@ -590,17 +603,29 @@ class GVHMRBackend:
             raw_fmt = payload.get("rot_format", "axis_angle")
             if isinstance(raw_fmt, np.ndarray):
                 raw_fmt = str(raw_fmt.item())
+            if raw_fmt not in ("axis_angle", "quat_xyzw", "quat_wxyz"):
+                raise MocapBackendError(
+                    f"GVHMR returned unsupported rot_format {raw_fmt!r}; allowed: axis_angle, quat_xyzw, quat_wxyz",
+                    backend=self.id,
+                    status_code=502,
+                )
             raw_up = payload.get("up_axis", "y")
             if isinstance(raw_up, np.ndarray):
                 raw_up = str(raw_up.item())
+            if raw_up not in ("y", "z"):
+                raise MocapBackendError(
+                    f"GVHMR returned unsupported up_axis {raw_up!r}; allowed: y, z",
+                    backend=self.id,
+                    status_code=502,
+                )
             return smpl_to_canonical_frames(
                 times,
                 np.asarray(payload["global_orient"], dtype=np.float64),
                 np.asarray(payload["body_pose"], dtype=np.float64),
                 np.asarray(payload["transl"], dtype=np.float64) if "transl" in payload else None,
                 source_fps=source_fps,
-                rot_format=raw_fmt if raw_fmt in ("axis_angle", "quat_xyzw", "quat_wxyz") else "axis_angle",
-                up_axis=raw_up if raw_up in ("y", "z") else "y",
+                rot_format=raw_fmt,
+                up_axis=raw_up,
                 foot_contacts=contacts or None,
                 confidence=conf,
                 engine="gvhmr",

@@ -311,7 +311,7 @@ def infer_category(name: str, source: str, operation, size: int, glb_meta: dict 
     is_outfit = any(tok in low for tok in ("独立服装", "bikini", "比基尼", "罩衫", "热裤", "outfit", "garment", "clothing"))
     is_weapon = any(tok in low for tok in ("sword", "staff", "weapon", "axe", "bow", "dagger", "rifle", "法杖", "武器"))
 
-    if op_kind in ("attach_weapon", "retarget", "trim_loop", "motion_edit") or op_kind.startswith("motion_"):
+    if op_kind in ("retarget", "trim_loop", "motion_edit") or op_kind.startswith("motion_"):
         if op_kind.endswith("_retarget"):
             return "character_anim"
         if glb_meta is not None:

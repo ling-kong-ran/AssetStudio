@@ -267,14 +267,16 @@ def _interp_vec3(times: np.ndarray, raw: list[np.ndarray | None], default: np.nd
     return out
 
 
-def _parse_vec3(val: Any) -> np.ndarray | None:
+def _parse_vec3(val: Any, *, field_name: str) -> np.ndarray:
     if not isinstance(val, (list, tuple)) or len(val) != 3:
-        return None
+        raise ValueError(tr("{field} 必须包含 3 个数值", field=field_name))
     try:
         nums = [float(x) for x in val]
-    except (TypeError, ValueError):
-        return None
-    return np.array(nums, dtype=np.float64) if all(math.isfinite(x) for x in nums) else None
+    except (TypeError, ValueError) as exc:
+        raise ValueError(tr("{field} 包含无效数值", field=field_name)) from exc
+    if not all(math.isfinite(x) for x in nums):
+        raise ValueError(tr("{field} 必须为有限数值", field=field_name))
+    return np.array(nums, dtype=np.float64)
 
 
 def _build_glb(name: str, times: np.ndarray, roots: np.ndarray, quats: dict[str, np.ndarray],
@@ -409,12 +411,23 @@ def text_motion_glb(plan: dict) -> bytes:
             raise ValueError(tr("第 {idx} 个关键帧缺少有效的 time 数值", idx=idx)) from exc
         if not math.isfinite(t) or t < -1e-6:
             raise ValueError(tr("第 {idx} 个关键帧的 time 必须为非负有限数值", idx=idx))
-        rots_in = p.get("rotations") if isinstance(p.get("rotations"), dict) else {}
+        raw_rots = p.get("rotations")
+        if raw_rots is None:
+            rots_in: dict[str, Any] = {}
+        elif isinstance(raw_rots, dict):
+            rots_in = raw_rots
+        else:
+            raise ValueError(tr("第 {idx} 个关键帧的 rotations 必须为字典对象", idx=idx))
         rots: dict[str, np.ndarray] = {}
-        for j in JOINT_ORDER:
-            v = _parse_vec3(rots_in.get(j))
-            if v is not None:
-                rots[j] = _q_from_euler_deg(float(v[0]), float(v[1]), float(v[2]))
+        for j, raw_v in rots_in.items():
+            if j not in JOINTS:
+                raise ValueError(
+                    tr("第 {idx} 个关键帧包含未知骨骼 {joint}", idx=idx, joint=str(j))
+                )
+            if raw_v is None:
+                continue
+            v = _parse_vec3(raw_v, field_name=f"poses[{idx}].rotations.{j}")
+            rots[j] = _q_from_euler_deg(float(v[0]), float(v[1]), float(v[2]))
         raw_ease = p.get("ease")
         ease_mode = "smooth" if raw_ease is None or str(raw_ease).strip() == "" else str(raw_ease).strip().lower()
         if ease_mode not in ("smooth", "snap_in", "snap_out", "linear"):
@@ -425,7 +438,9 @@ def text_motion_glb(plan: dict) -> bytes:
                     ease=ease_mode,
                 )
             )
-        parsed.append((max(0.0, t), idx, _parse_vec3(p.get("root")), rots, ease_mode))
+        raw_root = p.get("root")
+        root_vec = _parse_vec3(raw_root, field_name=f"poses[{idx}].root") if raw_root is not None else None
+        parsed.append((max(0.0, t), idx, root_vec, rots, ease_mode))
 
     parsed.sort(key=lambda item: (item[0], item[1]))
     k_times: list[float] = []

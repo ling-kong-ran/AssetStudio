@@ -3023,5 +3023,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "Zasobowi {asset_id} brakuje slotów mapy rigu: {slots}. Zapisz mapę rigu lub wybierz standard szkieletu.",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "Zasób {asset_id} wymaga mapy rigu: {reason}. Zapisz mapę rigu lub wybierz standard szkieletu.",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "Retargeting podglądu nie powiódł się; najpierw skonfiguruj mapę rigu lub wybierz standard szkieletu: {exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "Podgląd wymaga jawnego określenia modelId lub mannequin (female / male)"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "Podgląd wymaga jawnego określenia modelId lub mannequin (female / male)",
+  "变体参数 {key} 必须为有效数值": "Parametr wariantu {key} musi być prawidłową liczbą",
+  "变体参数 {key} 必须为有限数值": "Parametr wariantu {key} musi być liczbą skończoną",
+  "无效的 Content-Length 请求头": "Nieprawidłowy nagłówek Content-Length",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "Klatka kluczowa #{idx} zawiera nieznany staw {joint}",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Pole rotations klatki kluczowej #{idx} musi być obiektem"
 }

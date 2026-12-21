@@ -2584,5 +2584,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "資產 {asset_id} 缺少骨架映射槽位：{slots}。請儲存骨架映射或選擇骨架標準。",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "資產 {asset_id} 需要骨架映射：{reason}。請儲存骨架映射或選擇骨架標準。",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "預覽重新導向失敗，請先設定骨架映射或選擇骨架標準：{exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "預覽需要明確指定 modelId 或 mannequin（female / male）"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "預覽需要明確指定 modelId 或 mannequin（female / male）",
+  "变体参数 {key} 必须为有效数值": "變體參數 {key} 必須為有效數值",
+  "变体参数 {key} 必须为有限数值": "變體參數 {key} 必須為有限數值",
+  "无效的 Content-Length 请求头": "無效的 Content-Length 請求標頭",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "第 {idx} 個關鍵幀包含未知骨骼 {joint}",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "第 {idx} 個關鍵幀的 rotations 必須為字典物件"
 }

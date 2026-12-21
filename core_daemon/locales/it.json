@@ -2947,5 +2947,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "All'asset {asset_id} mancano gli slot della mappa rig: {slots}. Salva una mappa rig o seleziona uno standard scheletro.",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "L'asset {asset_id} richiede una mappa rig: {reason}. Salva una mappa rig o seleziona uno standard scheletro.",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "Retargeting anteprima non riuscito; configura prima una mappa rig o seleziona uno standard scheletro: {exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "L'anteprima richiede di specificare esplicitamente modelId o mannequin (female / male)"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "L'anteprima richiede di specificare esplicitamente modelId o mannequin (female / male)",
+  "变体参数 {key} 必须为有效数值": "Il parametro di variante {key} deve essere un numero valido",
+  "变体参数 {key} 必须为有限数值": "Il parametro di variante {key} deve essere un numero finito",
+  "无效的 Content-Length 请求头": "Intestazione Content-Length non valida",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "Il fotogramma chiave #{idx} contiene un’articolazione sconosciuta {joint}",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Il campo rotations del fotogramma chiave #{idx} deve essere un oggetto"
 }

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import math
 import struct
 import subprocess
 import tempfile
@@ -313,9 +314,22 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
             val = default
         if ptype == "integer":
             try:
-                num = int(round(float(val)))
-            except (TypeError, ValueError):
-                num = int(default)
+                raw_f = float(val)
+            except (TypeError, ValueError) as exc:
+                raise Problem(
+                    422,
+                    tr("变体参数 {key} 必须为有效数值", key=key),
+                    code="INVALID_VARIANT_PARAM",
+                    extra={"field": key, "value": val},
+                ) from exc
+            if not math.isfinite(raw_f):
+                raise Problem(
+                    422,
+                    tr("变体参数 {key} 必须为有限数值", key=key),
+                    code="INVALID_VARIANT_PARAM",
+                    extra={"field": key, "value": val},
+                )
+            num = int(round(raw_f))
             if key == "targetTris":
                 if num <= 0:
                     num = 0
@@ -330,8 +344,20 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
         else:
             try:
                 num_f = float(val)
-            except (TypeError, ValueError):
-                num_f = float(default)
+            except (TypeError, ValueError) as exc:
+                raise Problem(
+                    422,
+                    tr("变体参数 {key} 必须为有效数值", key=key),
+                    code="INVALID_VARIANT_PARAM",
+                    extra={"field": key, "value": val},
+                ) from exc
+            if not math.isfinite(num_f):
+                raise Problem(
+                    422,
+                    tr("变体参数 {key} 必须为有限数值", key=key),
+                    code="INVALID_VARIANT_PARAM",
+                    extra={"field": key, "value": val},
+                )
             if spec.get("min") is not None:
                 num_f = max(float(spec["min"]), num_f)
             if spec.get("max") is not None:

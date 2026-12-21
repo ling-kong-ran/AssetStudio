@@ -1,9 +1,8 @@
-"""Non-Destructive Character Assemblies (Character Card = Rig + Named Clips + Weapon Loadout).
+"""Non-Destructive Character Assemblies (Character Card = Rig + Named Clips).
 
 Eliminates the library clutter caused by saving dozens of intermediate GLB copies on every tweak:
-  - One Assembly record tracks the rigged base character, all animation clips (presets or assetIds),
-    and weapon socket loadouts (bone, gripPreset, weaponAssetId, offset, rotationDeg, scale).
-  - `bake_assembly` compiles the entire character into ONE clean game-ready multi-clip + armed GLB
+  - One Assembly record tracks the rigged base character and all animation clips (presets or assetIds).
+  - `bake_assembly` compiles the entire character into ONE clean game-ready multi-clip GLB
     and automatically replaces/cleans up stale previous bakes when `replacePreviousBake=True`!
 """
 from __future__ import annotations
@@ -14,7 +13,7 @@ import time
 import uuid
 from typing import Any
 
-from . import motion_library, motion_tools
+from . import motion_library
 from .store import Problem, Store
 
 
@@ -40,7 +39,6 @@ def _row_to_dict(row) -> dict[str, Any]:
         "rigAssetId": row["rig_asset_id"],
         "bakedAssetId": row["baked_asset_id"] or None,
         "clips": spec.get("clips") or [],
-        "weapons": spec.get("weapons") or [],
         "tags": spec.get("tags") or [],
         "notes": spec.get("notes") or "",
         "createdAt": row["created_at"],
@@ -74,7 +72,6 @@ def save_assembly(
     name: str,
     rig_asset_id: str,
     clips: list[dict[str, Any]] | None = None,
-    weapons: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str = "",
     assembly_id: str | None = None,
@@ -88,7 +85,6 @@ def save_assembly(
     aid = assembly_id or f"asm-{uuid.uuid4().hex[:10]}"
     spec = {
         "clips": clips or [],
-        "weapons": weapons or [],
         "tags": tags or [],
         "notes": notes or "",
     }
@@ -135,7 +131,7 @@ def bake_assembly(
     *,
     replace_previous_bake: bool = True,
 ) -> dict[str, Any]:
-    """Compile a non-destructive Character Assembly (Rig + Named Clips + Weapons) into ONE clean GLB!"""
+    """Compile a non-destructive Character Assembly (Rig + Named Clips) into ONE clean GLB!"""
     asm = get_assembly(store, assembly_id)
     prev_baked = asm.get("bakedAssetId")
     current_id = asm["rigAssetId"]
@@ -151,28 +147,6 @@ def bake_assembly(
             name=f"{asm['name']}_anim.glb",
         )
         current_id = packed["asset"]["id"]
-        if asm.get("weapons"):
-            intermediate_ids.append(current_id)
-
-    # 2) Attach each configured weapon socket (weaponAssetId, gripPreset, and boneName are all explicit)
-    weapons = asm.get("weapons") or []
-    for idx, w in enumerate(weapons):
-        attached = motion_tools.attach_weapon_to_rig(
-            store,
-            current_id,
-            weapon_asset_id=w.get("weaponAssetId") or "",
-            grip_preset=w.get("gripPreset") or "",
-            bone_name=w.get("boneName") or "",
-            offset=w.get("offset") if w.get("offset") is not None else [0.0, 0.0, 0.0],
-            rotation_deg=w.get("rotationDeg") if w.get("rotationDeg") is not None else [0.0, 0.0, 0.0],
-            scale=float(w.get("scale", 1.0)),
-            grip_fingers=bool(w.get("gripFingers", True)),
-            auto_palm_center=bool(w.get("autoPalmCenter", True)),
-            name=f"{asm['name']}.glb" if idx == len(weapons) - 1 else f"{asm['name']}_w{idx}.glb",
-        )
-        current_id = attached["asset"]["id"]
-        if idx < len(weapons) - 1:
-            intermediate_ids.append(current_id)
 
     # Empty assembly guard: never mutate the source rig asset metadata when nothing was baked!
     if current_id == asm["rigAssetId"]:
@@ -192,7 +166,6 @@ def bake_assembly(
         name=asm["name"],
         rig_asset_id=asm["rigAssetId"],
         clips=clips,
-        weapons=weapons,
         tags=asm.get("tags"),
         notes=asm.get("notes", ""),
         assembly_id=assembly_id,
@@ -207,15 +180,12 @@ def bake_assembly(
                 protected_ids.add(other["rigAssetId"])
             if other.get("bakedAssetId"):
                 protected_ids.add(other["bakedAssetId"])
-    try:
-        from . import scenes as _scenes
-        for sc_sum in _scenes.list_scenes(store):
-            sc_full = _scenes.get_scene(store, sc_sum["id"])
-            for actor in (sc_full.get("scene") or {}).get("actors", []):
-                if actor.get("assetId"):
-                    protected_ids.add(actor["assetId"])
-    except Exception:
-        pass
+    from . import scenes as _scenes
+    for sc_sum in _scenes.list_scenes(store):
+        sc_full = _scenes.get_scene(store, sc_sum["id"])
+        for actor in (sc_full.get("scene") or {}).get("actors", []):
+            if actor.get("assetId"):
+                protected_ids.add(actor["assetId"])
 
     cleanup = [i for i in intermediate_ids if i not in protected_ids]
     if replace_previous_bake and prev_baked and prev_baked not in protected_ids:

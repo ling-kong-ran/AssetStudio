@@ -1759,12 +1759,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "scale 必须为正有限数值": {
-    "text": "scale 必须为正有限数值",
-    "files": [
-      "core_daemon/motion_tools.py"
-    ]
-  },
   "seed 必须为非负的 31 位整数": {
     "text": "seed 必须为非负的 31 位整数",
     "files": [
@@ -1978,7 +1972,7 @@
       "field"
     ],
     "files": [
-      "core_daemon/motion_tools.py"
+      "core_daemon/motion_engine.py"
     ]
   },
   "{field} 各轴尺寸必须大于 0": {
@@ -1996,7 +1990,7 @@
       "field"
     ],
     "files": [
-      "core_daemon/motion_tools.py"
+      "core_daemon/motion_engine.py"
     ]
   },
   "{field} 必须包含 3 个数值": {
@@ -2005,7 +1999,7 @@
       "field"
     ],
     "files": [
-      "core_daemon/motion_tools.py"
+      "core_daemon/motion_engine.py"
     ]
   },
   "{field} 必须是非空字符串。": {
@@ -5367,6 +5361,24 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "变体参数 {key} 必须为有效数值": {
+    "text": "变体参数 {key} 必须为有效数值",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/model_library.py"
+    ]
+  },
+  "变体参数 {key} 必须为有限数值": {
+    "text": "变体参数 {key} 必须为有限数值",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/model_library.py"
+    ]
+  },
   "变体数量": {
     "text": "变体数量",
     "files": [
@@ -5604,12 +5616,6 @@
     "text": "启用自定义 Agent 命令行前请先填写可执行命令",
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "启用蒙皮权重清理时必须提供明确的 armVertexGroups 与 lowerVertexGroups 列表": {
-    "text": "启用蒙皮权重清理时必须提供明确的 armVertexGroups 与 lowerVertexGroups 列表",
-    "files": [
-      "core_daemon/motion_tools.py"
     ]
   },
   "命中帧": {
@@ -9063,6 +9069,12 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
+  "无效的 Content-Length 请求头": {
+    "text": "无效的 Content-Length 请求头",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "无效的 UE5 资源路径": {
     "text": "无效的 UE5 资源路径",
     "files": [
@@ -9197,17 +9209,6 @@
     ],
     "files": [
       "core_daemon/motion_edit.py"
-    ]
-  },
-  "无效的握持预设 {grip}，可选值：{allowed}": {
-    "text": "无效的握持预设 {grip}，可选值：{allowed}",
-    "params": [
-      "allowed",
-      "grip"
-    ],
-    "files": [
-      "core_daemon/motion_tools.py",
-      "core_daemon/production.py"
     ]
   },
   "无效的概念图草稿编号": {
@@ -10962,21 +10963,6 @@
       "core_daemon/frame_notes.py"
     ]
   },
-  "武器资产": {
-    "text": "武器资产",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "武器骨骼挂装失败: {tail}": {
-    "text": "武器骨骼挂装失败: {tail}",
-    "params": [
-      "tail"
-    ],
-    "files": [
-      "core_daemon/motion_tools.py"
-    ]
-  },
   "母带导出": {
     "text": "母带导出",
     "files": [
@@ -12553,12 +12539,6 @@
       "core_daemon/publish.py"
     ]
   },
-  "目标骨骼节点缺少名称": {
-    "text": "目标骨骼节点缺少名称",
-    "files": [
-      "core_daemon/motion_tools.py"
-    ]
-  },
   "直流偏移": {
     "text": "直流偏移",
     "files": [
@@ -12783,6 +12763,16 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": {
+    "text": "第 {idx} 个关键帧包含未知骨骼 {joint}",
+    "params": [
+      "idx",
+      "joint"
+    ],
+    "files": [
+      "core_daemon/motion_engine.py"
+    ]
+  },
   "第 {idx} 个关键帧必须为字典对象": {
     "text": "第 {idx} 个关键帧必须为字典对象",
     "params": [
@@ -12796,6 +12786,15 @@
     "text": "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear",
     "params": [
       "ease",
+      "idx"
+    ],
+    "files": [
+      "core_daemon/motion_engine.py"
+    ]
+  },
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": {
+    "text": "第 {idx} 个关键帧的 rotations 必须为字典对象",
+    "params": [
       "idx"
     ],
     "files": [
@@ -14770,12 +14769,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "角色骨骼武器挂装失败": {
-    "text": "角色骨骼武器挂装失败",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "解压后没有找到可执行文件，安装包结构异常": {
     "text": "解压后没有找到可执行文件，安装包结构异常",
     "files": [
@@ -15198,19 +15191,6 @@
     "text": "请提供已有场景编号、场景数据，或至少一个模型、特效或音频",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
-  "请提供明确的目标挂载骨骼名称或骨架槽位（boneName）": {
-    "text": "请提供明确的目标挂载骨骼名称或骨架槽位（boneName）",
-    "files": [
-      "core_daemon/motion_tools.py",
-      "core_daemon/production.py"
-    ]
-  },
-  "请提供有效的武器资产 ID（weaponId）": {
-    "text": "请提供有效的武器资产 ID（weaponId）",
-    "files": [
-      "core_daemon/motion_tools.py"
     ]
   },
   "请提供本地文件路径": {

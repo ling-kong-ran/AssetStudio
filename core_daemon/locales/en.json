@@ -2874,5 +2874,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "Asset {asset_id} is missing rig map slots: {slots}. Save a rig map or select a skeleton standard.",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "Asset {asset_id} requires a rig map: {reason}. Save a rig map or select a skeleton standard.",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "Preview retargeting failed; configure a rig map or select a skeleton standard first: {exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "Preview requires explicitly specifying modelId or mannequin (female / male)"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "Preview requires explicitly specifying modelId or mannequin (female / male)",
+  "变体参数 {key} 必须为有效数值": "Variant parameter {key} must be a valid number",
+  "变体参数 {key} 必须为有限数值": "Variant parameter {key} must be a finite number",
+  "无效的 Content-Length 请求头": "Invalid Content-Length header",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "Keyframe #{idx} contains unknown joint {joint}",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Keyframe #{idx} rotations must be a JSON object"
 }

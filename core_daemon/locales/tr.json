@@ -2871,5 +2871,10 @@
   "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": "{asset_id} varlığında eksik rig eşleme yuvaları var: {slots}. Bir rig eşlemesi kaydedin veya bir iskelet standardı seçin.",
   "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": "{asset_id} varlığı için rig eşlemesi gerekiyor: {reason}. Bir rig eşlemesi kaydedin veya bir iskelet standardı seçin.",
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": "Önizleme yeniden hedefleme başarısız; önce bir rig eşlemesi yapılandırın veya bir iskelet standardı seçin: {exc}",
-  "预览需要显式指定 modelId 或 mannequin（female / male）": "Önizleme için modelId veya mannequin (female / male) açıkça belirtilmelidir"
+  "预览需要显式指定 modelId 或 mannequin（female / male）": "Önizleme için modelId veya mannequin (female / male) açıkça belirtilmelidir",
+  "变体参数 {key} 必须为有效数值": "Varyant parametresi {key} geçerli bir sayı olmalıdır",
+  "变体参数 {key} 必须为有限数值": "Varyant parametresi {key} sonlu bir sayı olmalıdır",
+  "无效的 Content-Length 请求头": "Geçersiz Content-Length üst bilgisi",
+  "第 {idx} 个关键帧包含未知骨骼 {joint}": "#{idx} numaralı anahtar kare bilinmeyen {joint} eklemini içeriyor",
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "#{idx} numaralı anahtar karenin rotations alanı bir nesne olmalıdır"
 }

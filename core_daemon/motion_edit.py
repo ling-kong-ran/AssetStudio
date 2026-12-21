@@ -1505,7 +1505,10 @@ def resolve_rig_map(
         try:
             meta = store.asset(asset_id)
             asset_standard = str(meta.get("skeletonStandard") or "").strip() or None
-        except Problem:
+        except Problem as exc:
+            # Detached/unregistered asset IDs may still have a saved rig profile or explicit standard.
+            if exc.status != 404:
+                raise
             asset_standard = None
 
     # Merge saved profile with any explicit request-level bone_map / rig_profile overrides.
@@ -6144,6 +6147,11 @@ def clean_motion_clip(
     kinematic quality evaluations from ``motion_quality.evaluate_glb_kinematics``.
     """
     from . import motion_quality
+
+    if root_motion_mode not in ("world", "in_place", "root_motion"):
+        raise ValueError(
+            f"root_motion_mode must be 'world', 'in_place', or 'root_motion', got {root_motion_mode!r}"
+        )
 
     rig_kwargs = {
         "store": store,
