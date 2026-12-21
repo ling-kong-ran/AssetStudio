@@ -219,9 +219,18 @@ def test_export_by_scene_id_and_validation(sample):
         for key in ("actors", "vfxItems", "audioClips"):
             assert (base / doc[key][0]["bundlePath"]).is_file()
         if target == "godot":
+            assert doc["delivery"] == "godot_project"
             assert Path(data["projectPath"]).is_file() and (base / "main.tscn").is_file()
-        if target in ("unity", "unreal"):
-            assert doc["delivery"] == "manual_exchange" and data["warnings"]
+        elif target == "unity":
+            assert doc["delivery"] == "unity_scene_package"
+            assert (base / "Assets" / "Editor" / "AssembleAssetStudioScene.cs").is_file()
+            assert (base / "Assets" / "AssetStudio" / "StudioSceneTimeline.cs").is_file()
+        elif target == "unreal":
+            assert doc["delivery"] == "unreal_scene_package"
+            assert (base / "assemble_in_unreal.py").is_file()
+        elif target == "blender":
+            assert doc["delivery"] == "blender_script"
+            assert (base / "assemble_in_blender.py").is_file()
     for params in ({}, {"actors": [{"assetId": "glb-" + "f" * 64}]}, {"audioClips": [{"audioId": "missing"}]},
                    {"actors": scene["actors"], "items": [{"kind": "sparks", "previewOnly": True}]}):
         result = mcp(server, "scene", "export_bundle", params=params)
@@ -257,13 +266,19 @@ func check():
     var stage = load("res://main.tscn").instantiate()
     root.add_child(stage)
     stage.set_process(false)
+    if stage.tracks.size() < 1 or stage.native_effects.size() < 1 or stage.bindings.size() < 1 or stage.cues.size() < 1:
+        push_error("Unexpected stage counts: tracks=%d native_effects=%d bindings=%d cues=%d" % [
+            stage.tracks.size(), stage.native_effects.size(), stage.bindings.size(), stage.cues.size()])
+        quit(2)
+        return
     for f in [12, 28, 29, 34, 35]:
         stage.play_at(f / 30.0)
         var row := {"frame": f, "animation": stage.tracks[0].player.current_animation,
             "time": stage.tracks[0].player.current_animation_position,
             "position": stage.actors.walker.position == Vector3(3, 1, 2),
             "camera": stage.camera.fov, "socket": stage.bindings[0].bone,
-            "vfx": stage.tracks[1].node.visible, "sound": stage.cues[0].audio.playing}
+            "vfx": stage.native_effects[0].pivot.visible, "sound": stage.cues[0].audio.playing,
+            "failures": stage.failures}
         print("CHECK=" + JSON.stringify(row))
     stage.cues[0].audio.stop()
     stage.queue_free()
@@ -279,6 +294,7 @@ func check():
     rows = [json.loads(s[6:]) for s in run.stdout.splitlines() if s.startswith("CHECK=")]
     assert [r["frame"] for r in rows] == [12, 28, 29, 34, 35]
     for r in rows:
+        assert r["failures"] == []
         assert r["animation"] == "Run" and r["position"] and r["camera"] == 35 and r["socket"] >= 0
         assert r["time"] == pytest.approx((r["frame"] - 12) / 30 * 0.8)
         assert r["vfx"] == (r["frame"] >= 29)
