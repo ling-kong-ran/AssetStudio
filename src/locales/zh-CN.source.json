@@ -10038,13 +10038,6 @@
       "src/JointTryout.tsx"
     ]
   },
-  "展示": {
-    "text": "展示",
-    "files": [
-      "src/motion/MotionLibrary.tsx",
-      "src/motion/model.ts"
-    ]
-  },
   "属性": {
     "text": "属性",
     "files": [
@@ -16457,7 +16450,9 @@
     "text": "未分类",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/coreApi.ts"
+      "src/coreApi.ts",
+      "src/motion/MotionLibrary.tsx",
+      "src/motion/model.ts"
     ]
   },
   "未分类游戏": {
