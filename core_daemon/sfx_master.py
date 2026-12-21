@@ -134,7 +134,10 @@ def encode_ogg(audio: np.ndarray, sr: int, quality: int = 6) -> bytes | None:
         res = subprocess.run([exe, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-c:a", "libvorbis",
                               "-q:a", str(quality), str(dst)], capture_output=True, timeout=60,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return dst.read_bytes() if res.returncode == 0 and dst.is_file() else None
+        if res.returncode != 0 or not dst.is_file():
+            stderr = res.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"ffmpeg OGG encoding failed (exit {res.returncode}): {stderr or 'no output file'}")
+        return dst.read_bytes()
 
 
 def round_robin_names(base: str, count: int) -> list[str]:

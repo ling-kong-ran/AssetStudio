@@ -130,6 +130,7 @@ export default function StudioAgentDrawer({
       pollRef.current = null;
     }
     if (activeTurn && activeTurn.status === "running") {
+      // Best-effort cleanup of the previous turn when clearing the conversation.
       void cancelAgentTurn(activeTurn.id).catch(() => {});
     }
     setActiveTurn(null);
@@ -137,6 +138,7 @@ export default function StudioAgentDrawer({
     const oldSid = sessionIdRef.current;
     sessionIdRef.current = `as_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     setMessages((prev) => prev.slice(0, 1));
+    // Best-effort cleanup of the server-side session record being discarded.
     void apiJson(`/production/ai/agent/session/${encodeURIComponent(oldSid)}`, { method: "DELETE" }).catch(() => {});
   }
 
@@ -217,8 +219,15 @@ export default function StudioAgentDrawer({
     try {
       const stopped = await cancelAgentTurn(activeTurn.id);
       finalizeDrawerTurn(stopped);
-    } catch {
-      // keep polling
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `e-${Date.now()}`,
+          role: "assistant",
+          content: t("停止执行失败：{message}", { message: err instanceof Error ? err.message : String(err) }),
+        },
+      ]);
     }
   }
 
@@ -246,18 +255,38 @@ export default function StudioAgentDrawer({
                 setActiveTurn(latest);
               }
             })
-            .catch(() => {
+            .catch((err) => {
               if (pollRef.current !== null) {
                 window.clearInterval(pollRef.current);
                 pollRef.current = null;
               }
               setActiveTurn(null);
               setBusy(false);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: `e-${Date.now()}`,
+                  role: "assistant",
+                  content: t("执行出错：{message}", { message: err instanceof Error ? err.message : String(err) }),
+                  retryPrompt: retry,
+                },
+              ]);
             });
         }, 500);
         return;
-      } catch {
+      } catch (err) {
+        setActiveTurn(null);
         setBusy(false);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}`,
+            role: "assistant",
+            content: t("重试失败：{message}", { message: err instanceof Error ? err.message : String(err) }),
+            retryPrompt: { text: retry.text, display: retry.display },
+          },
+        ]);
+        return;
       }
     }
     await sendPrompt(retry.text, retry.display);

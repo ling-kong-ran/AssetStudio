@@ -2836,5 +2836,11 @@
     "other": ", {n} unrecognized effects skipped"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; the isometric score-drop check was not done"
+  "；未做斜视防掉分检查": "; the isometric score-drop check was not done",
+  "LLM 返回结果为空": "LLM returned an empty response",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "Failed to prepare VFX '{id}' for scene keyframe rendering: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Failed to load mesh for actor '{id}' during scene keyframe rendering: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Failed to render actors at scene frame {frame}: {reason}",
+  "无效的审核操作：{action}": "Invalid review action: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Unknown scene environment: {env} (allowed: {allowed})."
 }

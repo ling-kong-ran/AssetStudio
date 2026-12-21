@@ -2841,5 +2841,11 @@
     "other": ", {n} nicht erkannte Effekte übersprungen"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; Prüfung auf Iso-Bewertungsabfall wurde nicht durchgeführt"
+  "；未做斜视防掉分检查": "; Prüfung auf Iso-Bewertungsabfall wurde nicht durchgeführt",
+  "LLM 返回结果为空": "LLM hat eine leere Antwort zurückgegeben",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "VFX „{id}“ konnte nicht für das Szenen-Keyframe-Rendering vorbereitet werden: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Mesh für Akteur „{id}“ konnte beim Szenen-Keyframe-Rendering nicht geladen werden: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Akteure konnten bei Szenenframe {frame} nicht gerendert werden: {reason}",
+  "无效的审核操作：{action}": "Ungültige Prüfaktion: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Unbekannte Szenenumgebung: {env} (erlaubt: {allowed})."
 }

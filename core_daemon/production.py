@@ -4077,7 +4077,7 @@ class SfxSynthesizeRequest(BaseModel):
     weight: str | None = Field(default=None, max_length=16)
     source: Literal["recipe", "library"] | None = None
     prompt: str = Field(default="", max_length=300)
-    category: str = "sfx"
+    category: Literal["sfx", "ambient", "voice"] | None = None
     durationSec: float | None = Field(default=None, ge=0.2, le=30.0)
     params: dict[str, Any] | None = None
     layers: dict[str, Any] | None = None

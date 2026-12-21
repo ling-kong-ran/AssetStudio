@@ -456,35 +456,31 @@ export function useDirector(input: DirectorInput) {
     try {
       const res = await apiJson<{ assets?: ProductionAsset[] }>("/assets");
       setModels(Array.isArray(res.assets) ? res.assets : []);
-    } catch {
-      // keep current list in offline mode
+    } catch (err) {
+      setModels([]);
+      onError?.(err instanceof Error ? err.message : t("加载 3D 模型库失败"));
     } finally {
       setModelsLoading(false);
     }
-  }, []);
+  }, [onError, t]);
 
   const refreshSfxLibrary = useCallback(async () => {
     setSfxLoading(true);
     try {
-      let rawList: Record<string, unknown>[] = [];
-      try {
-        const res = await apiJson<{
-          audio?: Record<string, unknown>[];
-          items?: Record<string, unknown>[];
-          clips?: Record<string, unknown>[];
-          library?: Record<string, unknown>[];
-        }>("/production/sfx/library");
-        rawList = res.audio ?? res.items ?? res.clips ?? res.library ?? [];
-      } catch {
-        const fallback = await apiJson<{ audio?: Record<string, unknown>[] }>("/audio");
-        rawList = fallback.audio ?? [];
-      }
+      const res = await apiJson<{
+        audio?: Record<string, unknown>[];
+        items?: Record<string, unknown>[];
+        clips?: Record<string, unknown>[];
+        library?: Record<string, unknown>[];
+      }>("/production/sfx/library");
+      const rawList = res.audio ?? res.items ?? res.clips ?? res.library ?? [];
       const parsed = rawList
         .map(normalizeSfxEntry)
         .filter((x): x is SfxLibraryEntry => Boolean(x));
       setSfxLibrary(parsed);
-    } catch {
-      // offline fallback
+    } catch (err) {
+      setSfxLibrary([]);
+      onError?.(err instanceof Error ? err.message : t("加载音效库失败"));
     } finally {
       setSfxLoading(false);
     }
@@ -495,10 +491,11 @@ export function useDirector(input: DirectorInput) {
         apiJson<{ sources?: string[] }>("/production/sfx/status"),
       ]);
       setSfxClasses((status.sources ?? []).length ? (classRes.classes ?? []).map((c) => c.id) : []);
-    } catch {
+    } catch (err) {
       setSfxClasses([]);
+      onError?.(err instanceof Error ? err.message : t("加载音效分类失败"));
     }
-  }, []);
+  }, [onError, t]);
 
   useEffect(() => {
     void refreshModels();
@@ -880,7 +877,7 @@ export function useDirector(input: DirectorInput) {
         );
       }
     } catch {
-      // ignore malformed drop data
+      onError?.(t("拖放数据格式无效，无法添加到场景"));
     }
   };
 
@@ -943,6 +940,7 @@ export function useDirector(input: DirectorInput) {
         waveform: payload.waveform ?? defaultWaveform(payload.id + payload.name),
       };
     } catch {
+      onError?.(t("拖放的音效数据格式无效"));
       return null;
     }
   };
@@ -1897,7 +1895,7 @@ export function useDirector(input: DirectorInput) {
           return { ok: true, data: { environment: mapped } };
         }
         if (cmdType === "scene.camera") {
-          const raw = typeof detail.preset === "string" ? detail.preset.trim() : "";
+          const raw = typeof detail.preset === "string" ? detail.preset : "";
           const allowedCameras = CAMERA_PRESETS.map((c) => c.id);
           if (!allowedCameras.includes(raw as DirectorCameraPreset)) {
             return {

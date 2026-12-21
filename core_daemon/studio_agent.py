@@ -224,13 +224,9 @@ def _system_prompt(context: dict[str, Any]) -> str:
     vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
     # Presets this account can use right now (catalogue; logged out only the three sample models).
     motion_brief = [f"{p['id']}({p['name']})" for p in motion_library.list_motion_presets() if p["access"] == "granted"]
-    model_brief: list[str] = []
-    try:
-        from . import model_library
+    from . import model_library
 
-        model_brief = [f"{m['id']}({m['name']})" for m in model_library.list_model_presets() if m["access"] == "granted"]
-    except Exception:
-        pass
+    model_brief = [f"{m['id']}({m['name']})" for m in model_library.list_model_presets() if m["access"] == "granted"]
 
     return (
         "你是 AssetStudio 内置的全能 3D 游戏资产与演出 AI 助手。\n"
@@ -260,7 +256,9 @@ def _exec_tool(
 
     try:
         if name == "list_catalog":
-            scope = str(args.get("scope") or "all")
+            scope = str(args.get("scope") or "all").strip()
+            if scope not in ("all", "store", "motions", "models"):
+                return {"ok": False, "error": f"invalid scope {scope!r}; allowed: all, store, motions, models"}
             out: dict[str, Any] = {}
             if scope in ("all", "store"):
                 out["storeAssets"] = [
@@ -273,15 +271,12 @@ def _exec_tool(
                     for m in motion_library.list_motion_presets()
                 ]
             if scope in ("all", "models"):
-                try:
-                    from . import model_library
+                from . import model_library
 
-                    out["modelPresets"] = [
-                        {"id": m["id"], "name": m["name"], "category": m["category"]}
-                        for m in model_library.list_model_presets()
-                    ]
-                except Exception:
-                    out["modelPresets"] = []
+                out["modelPresets"] = [
+                    {"id": m["id"], "name": m["name"], "category": m["category"]}
+                    for m in model_library.list_model_presets()
+                ]
             tool_logs.append({"tool": name, "ok": True, "summary": tr("查询资产目录 ({scope})", scope=scope)})
             return out
 
@@ -438,7 +433,11 @@ def _exec_tool(
                 return {"ok": False, "error": "material is required (use '' for explosion or ui_click)"}
             if "weight" not in args:
                 return {"ok": False, "error": f"weight is required; allowed: {', '.join(sfx_classes.WEIGHTS)}"}
-            cat = str(args.get("category") or "sfx")
+            raw_cat = args.get("category")
+            if raw_cat is None or str(raw_cat).strip() == "":
+                cat: Any = "ambient" if sfx_classes.is_loop(sound_class) else "sfx"
+            else:
+                cat = str(raw_cat).strip()
             dur = float(args.get("durationSec", 2.2))
             res = sfx_engine.generate_sfx(
                 store,
@@ -470,21 +469,31 @@ def _exec_tool(
             return {"ok": True, "audio": {"id": res["id"], "name": res["name"]}}
 
         if name == "scene_control":
-            act = str(args.get("action") or "")
+            act = str(args.get("action") or "").strip()
             if act == "seek":
-                f = max(0, min(179, int(args.get("frame", 0))))
+                raw_frame = args.get("frame")
+                if raw_frame is None or isinstance(raw_frame, bool) or not isinstance(raw_frame, int):
+                    return {"ok": False, "error": "frame (integer) is required for scene_control seek"}
+                f = max(0, min(179, raw_frame))
                 workspace_commands.append({"type": "timeline.seek", "frame": f})
                 tool_logs.append({"tool": name, "ok": True, "summary": tr("跳转到第 {f} 帧", f=f)})
             elif act == "switch_tab":
-                tab = str(args.get("tab") or "scene")
+                tab = str(args.get("tab") or "").strip()
+                if tab not in ("scene", "model", "motion"):
+                    return {"ok": False, "error": f"invalid tab {tab!r}; allowed: scene, model, motion"}
                 workspace_commands.append({"type": "tab.switch", "tab": tab})
                 tool_logs.append({"tool": name, "ok": True, "summary": tr("切换到 {tab} 工坊", tab=tab)})
             elif act == "rename_scene":
-                workspace_commands.append({"type": "scene.rename", "name": str(args.get("name") or "未命名场景")})
+                scene_name = str(args.get("name") or "").strip()
+                if not scene_name:
+                    return {"ok": False, "error": "name is required for scene_control rename_scene"}
+                workspace_commands.append({"type": "scene.rename", "name": scene_name})
                 tool_logs.append({"tool": name, "ok": True, "summary": tr("重命名场景")})
             elif act == "new_scene":
                 workspace_commands.append({"type": "scene.new"})
                 tool_logs.append({"tool": name, "ok": True, "summary": tr("新建空白场景")})
+            else:
+                return {"ok": False, "error": f"unknown scene_control action {act!r}; allowed: seek, switch_tab, rename_scene, new_scene"}
             return {"ok": True}
 
         return {"ok": False, "error": f"未知工具：{name}"}
@@ -540,7 +549,7 @@ def _run_openai_loop(
         )
         choices = resp.get("choices") or []
         if not choices:
-            break
+            raise Problem(502, tr("LLM 返回结果为空"))
         msg = choices[0].get("message") or {}
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
@@ -691,7 +700,7 @@ def _run_gemini_loop(
         )
         cands = resp.get("candidates") or []
         if not cands:
-            break
+            raise Problem(502, tr("LLM 返回结果为空"))
         parts = (cands[0].get("content") or {}).get("parts") or []
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
         texts = [str(p.get("text") or "") for p in parts if "text" in p]

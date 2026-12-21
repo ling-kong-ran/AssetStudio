@@ -4770,5 +4770,18 @@
   "＋ 添加动作…": "+ Hareket ekle…",
   "，": ", ",
   "：四边面重拓扑、AI 五官布线、PBR 烘焙、减面 LOD 与骨架体检需要 Blender 4.2+（免费开源，装完即用）。": ": dörtgen yeniden topoloji, AI yüz kenar akışı, PBR pişirme, seyreltme LOD'ları ve iskelet kontrolleri için Blender 4.2+ gerekir (ücretsiz ve açık kaynaklıdır, kurulduktan hemen sonra kullanılabilir).",
-  "；": "; "
+  "；": "; ",
+  "停止执行失败：{message}": "Yürütme durdurulamadı: {message}",
+  "加载 3D 模型库失败": "3B model kitaplığı yüklenemedi",
+  "加载音效分类失败": "Ses sınıfları yüklenemedi",
+  "加载音效库失败": "Ses kitaplığı yüklenemedi",
+  "拖放数据格式无效，无法添加到场景": "Geçersiz sürükle-bırak verisi; sahneye eklenemedi",
+  "拖放的音效数据格式无效": "Bırakılan ses verisi biçimi geçersiz",
+  "角色 ID 重复。": "Yinelenen aktör kimliği.",
+  "角色列表格式无效。": "Geçersiz aktör listesi biçimi.",
+  "重试失败：{message}": "Yeniden deneme başarısız: {message}",
+  "音效 ID 重复。": "Yinelenen ses klibi kimliği.",
+  "音效列表格式无效。": "Geçersiz ses klibi listesi biçimi.",
+  "音效空位 ID 重复。": "Yinelenen ses işareti kimliği.",
+  "音效空位列表格式无效。": "Geçersiz ses işareti listesi biçimi."
 }

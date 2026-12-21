@@ -2908,5 +2908,11 @@
     "other": ", {n} effets non reconnus ignorés"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; le contrôle de baisse de score en vue isométrique n'a pas été effectué"
+  "；未做斜视防掉分检查": "; le contrôle de baisse de score en vue isométrique n'a pas été effectué",
+  "LLM 返回结果为空": "Le LLM a renvoyé une réponse vide",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "Échec de la préparation du VFX « {id} » pour le rendu des images clés : {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Échec du chargement du maillage de l'acteur « {id} » pour le rendu des images clés : {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Échec du rendu des acteurs à l'image {frame} de la scène : {reason}",
+  "无效的审核操作：{action}": "Action de révision invalide : {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Environnement de scène inconnu : {env} (autorisés : {allowed})."
 }

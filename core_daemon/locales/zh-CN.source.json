@@ -780,6 +780,12 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "LLM 返回结果为空": {
+    "text": "LLM 返回结果为空",
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "LOD 三角面预算需要正整数": {
     "text": "LOD 三角面预算需要正整数",
     "files": [
@@ -6001,6 +6007,26 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": {
+    "text": "场景抽帧准备特效「{id}」渲染失败：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "场景抽帧加载角色「{id}」网格失败：{reason}": {
+    "text": "场景抽帧加载角色「{id}」网格失败：{reason}",
+    "params": [
+      "id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
   "场景数据必须为对象": {
     "text": "场景数据必须为对象",
     "files": [
@@ -6052,6 +6078,16 @@
     "text": "场景没有非退化的三角面",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "场景第 {frame} 帧渲染角色失败：{reason}": {
+    "text": "场景第 {frame} 帧渲染角色失败：{reason}",
+    "params": [
+      "frame",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "场景编号必须是非空字符串": {
@@ -9019,6 +9055,16 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "无效的审核操作：{action}": {
+    "text": "无效的审核操作：{action}",
+    "params": [
+      "action"
+    ],
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py",
+      "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
   "无效的审核预览图路径": {
     "text": "无效的审核预览图路径",
     "files": [
@@ -9923,6 +9969,16 @@
     "text": "未知的四视图建模方式",
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "未知的场景环境：{env}（可选：{allowed}）。": {
+    "text": "未知的场景环境：{env}（可选：{allowed}）。",
+    "params": [
+      "allowed",
+      "env"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "未知的特效类型": {
@@ -11584,7 +11640,8 @@
   "特效品质档位仅支持 low、medium 或 high。": {
     "text": "特效品质档位仅支持 low、medium 或 high。",
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/scene_director.py"
     ]
   },
   "特效图 layers 数量超过上限": {

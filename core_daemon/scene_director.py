@@ -379,6 +379,33 @@ _CAMERAS = {
     "orbit": ([5.2, 2.8, 6.2], [0, 0.9, 0]),
 }
 
+ENVIRONMENTS = (
+    "studio",
+    "saltlake",
+    "aurora",
+    "desert",
+    "lava",
+    "rainstreet",
+    "starport",
+    "sanctum",
+)
+
+VFX_QUALITIES = ("low", "medium", "high")
+
+
+def _environment(payload: dict[str, Any]) -> str:
+    raw = payload.get("environment")
+    if raw is None or str(raw).strip() == "":
+        return "studio"
+    env = str(raw).strip().lower()
+    if env not in ENVIRONMENTS:
+        raise Problem(
+            422,
+            tr("未知的场景环境：{env}（可选：{allowed}）。", env=env, allowed=", ".join(ENVIRONMENTS)),
+            code="SCENE_UNKNOWN_ENVIRONMENT",
+        )
+    return env
+
 
 def _camera(payload: dict) -> dict:
     value = payload.get("camera")
@@ -596,6 +623,13 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     vfx_triggers: list[dict[str, Any]] = []
     max_sync_err = 0
     for item in items:
+        raw_quality = item.get("quality")
+        if raw_quality is not None and str(raw_quality).strip() != "":
+            item_quality = str(raw_quality).strip().lower()
+            if item_quality not in VFX_QUALITIES:
+                raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
+        else:
+            item_quality = "high"
         trig = item.get("triggerEvent")
         vfx_start = int(item.get("startFrame", 0))
         vfx_ev_off = int(item.get("eventFrame", 0)) if isinstance(item.get("eventFrame"), int) else 0
@@ -614,7 +648,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
                 "vfxStartFrame": vfx_start,
                 "vfxHitFrame": actual_hit,
                 "frameDelta": delta,
-                "quality": item.get("quality", "high"),
+                "quality": item_quality,
             })
         elif item.get("hitFrame") is not None:
             vfx_triggers.append({
@@ -626,7 +660,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
                 "vfxStartFrame": vfx_start,
                 "vfxHitFrame": int(item["hitFrame"]),
                 "frameDelta": 0,
-                "quality": item.get("quality", "high"),
+                "quality": item_quality,
             })
     combat_sync = {
         "actorEvents": actor_events,
@@ -636,12 +670,13 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     }
 
     camera = _camera(payload)
+    environment = _environment(payload)
     if camera["preset"] == "orbit":
         warnings.append(tr("已保存环绕机位的初始视角，未导出自动环绕轨迹。"))
     manifest = {
         "schema": "assetstudio.scene_bundle.v1", "sceneName": name, "targetEngine": target,
         **licence_fields, "licenceNotice": licence_line,
-        "fps": fps, "durationFrames": length, "environment": payload.get("environment", "studio"),
+        "fps": fps, "durationFrames": length, "environment": environment,
         "camera": camera, "actors": models, "vfxItems": items, "audioClips": audio,
         "combatSync": combat_sync,
         "audioLinks": payload.get("audioLinks", {}), "bindingModes": payload.get("bindingModes", {}),

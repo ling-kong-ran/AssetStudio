@@ -290,7 +290,12 @@ function applyActorPatch(base: SceneActor, raw: unknown): SceneActor {
   if (!isObject(raw)) fail("INVALID", t("模型属性必须是对象。"));
   const next = { ...base };
   if (raw.name !== undefined && nameOf(raw.name)) next.name = nameOf(raw.name);
-  if (ACTOR_ROLES.includes(raw.role as ActorRole)) next.role = raw.role as ActorRole;
+  if (raw.role !== undefined) {
+    if (!ACTOR_ROLES.includes(raw.role as ActorRole)) {
+      fail("INVALID", t("3D 模型角色 role 必须为 character、prop 或 environment。"));
+    }
+    next.role = raw.role as ActorRole;
+  }
   if (raw.x !== undefined) next.x = clampNum(raw.x, -1000, 1000, next.x);
   if (raw.y !== undefined) next.y = clampNum(raw.y, -1000, 1000, next.y);
   if (raw.z !== undefined) next.z = clampNum(raw.z, -1000, 1000, next.z);
@@ -306,18 +311,14 @@ function applyActorPatch(base: SceneActor, raw: unknown): SceneActor {
 
 export function readActors(raw: unknown): SceneActor[] {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) fail("INVALID", t("角色列表格式无效。"));
   const ids = new Set<string>();
   const out: SceneActor[] = [];
   for (const row of raw) {
-    try {
-      const a = normalizeActor(row);
-      if (ids.has(a.id)) continue;
-      ids.add(a.id);
-      out.push(a);
-    } catch {
-      // skip corrupt actor entry
-    }
+    const a = normalizeActor(row);
+    if (ids.has(a.id)) fail("INVALID", t("角色 ID 重复。"));
+    ids.add(a.id);
+    out.push(a);
   }
   return out;
 }
@@ -357,24 +358,25 @@ function applyAudioPatch(base: SceneAudioClip, raw: unknown): SceneAudioClip {
   if (raw.durationSec !== undefined) next.durationSec = clampNum(raw.durationSec, 0.1, 30, next.durationSec);
   if (raw.volume !== undefined) next.volume = clampNum(raw.volume, 0, 1.5, next.volume);
   if (typeof raw.muted === "boolean") next.muted = raw.muted;
-  if (AUDIO_CATS.includes(raw.category as AudioCategory)) next.category = raw.category as AudioCategory;
+  if (raw.category !== undefined) {
+    if (!AUDIO_CATS.includes(raw.category as AudioCategory)) {
+      fail("INVALID", t("音效分类 category 必须为 sfx、ambient 或 voice。"));
+    }
+    next.category = raw.category as AudioCategory;
+  }
   return next;
 }
 
 export function readAudioClips(raw: unknown): SceneAudioClip[] {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) fail("INVALID", t("音效列表格式无效。"));
   const ids = new Set<string>();
   const out: SceneAudioClip[] = [];
   for (const row of raw) {
-    try {
-      const c = normalizeAudioClip(row);
-      if (ids.has(c.id)) continue;
-      ids.add(c.id);
-      out.push(c);
-    } catch {
-      // skip corrupt clip
-    }
+    const c = normalizeAudioClip(row);
+    if (ids.has(c.id)) fail("INVALID", t("音效 ID 重复。"));
+    ids.add(c.id);
+    out.push(c);
   }
   return out;
 }
@@ -403,18 +405,14 @@ export function normalizeAudioCue(raw: unknown, idOverride?: string): SceneAudio
 
 export function readAudioCues(raw: unknown): SceneAudioCue[] {
   if (raw === undefined) return [];
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) fail("INVALID", t("音效空位列表格式无效。"));
   const ids = new Set<string>();
   const out: SceneAudioCue[] = [];
   for (const row of raw) {
-    try {
-      const c = normalizeAudioCue(row);
-      if (ids.has(c.id)) continue;
-      ids.add(c.id);
-      out.push(c);
-    } catch {
-      // skip corrupt cue
-    }
+    const c = normalizeAudioCue(row);
+    if (ids.has(c.id)) fail("INVALID", t("音效空位 ID 重复。"));
+    ids.add(c.id);
+    out.push(c);
   }
   return out.sort((a, b) => a.startFrame - b.startFrame);
 }

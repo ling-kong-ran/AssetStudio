@@ -449,7 +449,11 @@ def _run_existing_checks(
                         loaded = quality_render.load_scene(path)[0]
                         actor_meshes.append((start_f, _transform_primitives(loaded, actor)))
             except Exception as exc:
-                logger.warning("scene keyframe actor render load skipped for %s: %s", actor["id"], exc)
+                raise Problem(
+                    500,
+                    tr("场景抽帧加载角色「{id}」网格失败：{reason}", id=actor["id"], reason=str(exc)),
+                    code="SCENE_RENDER_FAILED",
+                ) from exc
 
     # Audio WAV checks (matching `scene_director._assemble`).
     valid_audio_count = 0
@@ -542,7 +546,11 @@ def _run_existing_checks(
                     "layers": layers,
                 })
             except Exception as exc:
-                logger.warning("scene keyframe vfx render prep skipped for %s: %s", item["id"], exc)
+                raise Problem(
+                    500,
+                    tr("场景抽帧准备特效「{id}」渲染失败：{reason}", id=item["id"], reason=str(exc)),
+                    code="SCENE_RENDER_FAILED",
+                ) from exc
 
     if not valid_actor_ids and drawable_vfx_count == 0 and valid_audio_count == 0:
         add_issue("SCENE_EMPTY", tr("场景没有可导出的模型、特效或音频。请先添加素材。"), kind="scene")
@@ -567,7 +575,11 @@ def _render_keyframe_png(
             fg = Image.fromarray(rendered.rgba, mode="RGBA")
             canvas = Image.alpha_composite(canvas.convert("RGBA"), fg).convert("RGB")
         except Exception as exc:
-            logger.warning("scene keyframe actor rasterization failed at frame %d: %s", frame, exc)
+            raise Problem(
+                500,
+                tr("场景第 {frame} 帧渲染角色失败：{reason}", frame=frame, reason=str(exc)),
+                code="SCENE_RENDER_FAILED",
+            ) from exc
 
     for fx in vfx_renderers:
         if frame < fx["startFrame"]:
@@ -870,7 +882,10 @@ def apply_review(state: State, decision: ResumeDecision) -> dict[str, Any]:
     ctx: Any = gates.context()
     max_rework = int(ctx.policy().get("maxRework", DEFAULT_MAX_REWORK))
     rework_count = int(state.get("reworkCount") or 0)
-    action = str(decision.get("action") or "approve")
+    raw_action = decision.get("action")
+    action = "approve" if raw_action is None or str(raw_action).strip() == "" else str(raw_action).strip()
+    if action not in ("approve", "revise"):
+        raise Problem(422, tr("无效的审核操作：{action}", action=action), code="WORKFLOW_BAD_INPUT")
     checks = state.get("frameChecks") or {}
 
     if action == "revise":

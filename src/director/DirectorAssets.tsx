@@ -9,7 +9,7 @@ import { sceneAudioEngine } from "../audioEngine";
 import { formatNumber, tc, tcName, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
 import { VFX_CATEGORIES } from "../library";
-import { presetName } from "../presets";
+import { presetErrorText, presetName } from "../presets";
 import { isPresetId, presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
 import { classLabel } from "../sfx/model";
@@ -246,17 +246,21 @@ export default function DirectorAssets() {
                             icon: <Link2 size={13} />,
                             onClick: () => {
                               void (isPresetId(asset.id)
-                                ? studio.addPreset(asset.id, firstActor.x, firstActor.z).catch(() => null)
+                                ? studio.addPreset(asset.id, firstActor.x, firstActor.z)
                                 : Promise.resolve(studio.add(asset.id, firstActor.x, firstActor.z))
-                              ).then((id) => {
-                                if (!id) return;
-                                studio.update(id, {
-                                  startFrame: frame,
-                                  socketBinding: { actorId: firstActor.id, boneName: "RightHand", mode: "follow" },
+                              )
+                                .then((id) => {
+                                  if (!id) return;
+                                  studio.update(id, {
+                                    startFrame: frame,
+                                    socketBinding: { actorId: firstActor.id, boneName: "RightHand", mode: "follow" },
+                                  });
+                                  d.selectVfx(id);
+                                  d.onNotice?.(t("已将「{item}」绑定到「{actor}」右手", { item: label, actor: tcName(firstActor.name) }));
+                                })
+                                .catch((error) => {
+                                  d.onNotice?.(presetErrorText(error));
                                 });
-                                d.selectVfx(id);
-                                d.onNotice?.(t("已将「{item}」绑定到「{actor}」右手", { item: label, actor: tcName(firstActor.name) }));
-                              });
                             },
                           },
                         ]

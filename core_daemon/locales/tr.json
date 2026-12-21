@@ -2832,5 +2832,11 @@
     "other": ", tanınmayan {n} efekt atlandı"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; izometrik puan düşüşü denetimi yapılmadı"
+  "；未做斜视防掉分检查": "; izometrik puan düşüşü denetimi yapılmadı",
+  "LLM 返回结果为空": "LLM boş yanıt döndürdü",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "Sahne anahtar kare oluşturma için '{id}' VFX hazırlığı başarısız: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Sahne anahtar kare oluşturma sırasında '{id}' aktör ağı yüklenemedi: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Sahne karesi {frame} için aktörler oluşturulamadı: {reason}",
+  "无效的审核操作：{action}": "Geçersiz inceleme eylemi: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Bilinmeyen sahne ortamı: {env} (izin verilenler: {allowed})."
 }

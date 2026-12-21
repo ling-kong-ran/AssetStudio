@@ -6138,7 +6138,13 @@ def create_compact_mcp(
                     b64, stem = await asyncio.to_thread(_read_bounded_b64)
                     nm = nm or stem
                 b64_clean = _require_str(b64, "params.filePath or params.wavBase64")
-                cat: Any = category if category in ("sfx", "ambient", "voice") else "sfx"
+                if category is not None and str(category).strip() != "":
+                    cat_str = str(category).strip()
+                    if cat_str not in sfx_engine.CATEGORIES:
+                        raise Problem(422, f"invalid category {cat_str!r}; allowed: {', '.join(sfx_engine.CATEGORIES)}")
+                    cat: Any = cat_str
+                else:
+                    cat = "sfx"
                 rec = await asyncio.to_thread(sfx_engine.import_audio, store, wav_base64=b64_clean, name=nm or "导入音效", category=cat)
                 return _ok("sfx", action, {"audio": _summarize_audio(rec, detail)})
             if action == "master_audio":
@@ -6227,13 +6233,16 @@ def create_compact_mcp(
                 return _ok("scene", action, scenes.delete_scene(store, sid))
             if action == "add_actor":
                 aid = _require_str(asset_id, "asset_id")
+                role = str(p.get("role") or "").strip()
+                if role not in ("character", "prop", "environment"):
+                    raise Problem(422, "params.role is required and must be one of: character, prop, environment")
                 rec = store.asset(aid)
                 cmd = {
                     "type": "actor.add",
                     "actor": {
                         "assetId": aid,
                         "name": name or rec["name"],
-                        "role": str(p.get("role", "character")),
+                        "role": role,
                         "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)), "z": float(p.get("z", 0.0)),
                         "rotation": float(p.get("rotation", 0.0)), "scale": float(p.get("scale", 1.0)),
                         "startFrame": max(0, min(179, int(p.get("startFrame", frame or 0)))),
@@ -6264,12 +6273,15 @@ def create_compact_mcp(
             if action == "bind_vfx_socket":
                 iid = _require_str(item_id, "item_id")
                 actor_id = p.get("actorId") or p.get("actor_id")
+                binding: dict[str, Any] | None = None
+                if actor_id:
+                    bone_name = _require_str(p.get("boneName"), "params.boneName")
+                    mode = str(p.get("mode", "follow")).strip()
+                    if mode not in ("follow", "detach_at_start"):
+                        raise Problem(422, f"invalid params.mode {mode!r}; allowed: follow, detach_at_start")
+                    binding = {"actorId": str(actor_id), "boneName": bone_name, "mode": mode}
                 patch = {
-                    "socketBinding": None if not actor_id else {
-                        "actorId": str(actor_id),
-                        "boneName": str(p.get("boneName", "RightHand")),
-                        "mode": str(p.get("mode", "follow")),
-                    },
+                    "socketBinding": binding,
                     "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)), "z": float(p.get("z", 0.0)),
                 }
                 return _command_envelope("scene", action, await _run_command({"type": "item.update", "id": iid, "patch": patch, "target": "scene"}, wait_seconds=wait_seconds))
@@ -6304,10 +6316,16 @@ def create_compact_mcp(
 
                 return _ok("scene", action, await asyncio.to_thread(_archive))
             if action == "set_environment":
-                env = _require_str(p.get("environment") or name, "params.environment")
+                from . import scene_director
+                env = _require_str(p.get("environment") or name, "params.environment").strip().lower()
+                if env not in scene_director.ENVIRONMENTS:
+                    raise Problem(422, f"unknown environment {env!r}; allowed: {', '.join(scene_director.ENVIRONMENTS)}")
                 return _command_envelope("scene", action, await _run_command({"type": "scene.environment", "environment": env}, wait_seconds=wait_seconds))
             if action == "set_camera":
-                cam = _require_str(p.get("preset") or p.get("camera") or name, "params.preset")
+                from . import scene_director
+                cam = _require_str(p.get("preset") or p.get("camera") or name, "params.preset").strip()
+                if cam not in scene_director._CAMERAS:
+                    raise Problem(422, f"unknown camera preset {cam!r}; allowed: {', '.join(scene_director._CAMERAS)}")
                 return _command_envelope("scene", action, await _run_command({"type": "scene.camera", "preset": cam}, wait_seconds=wait_seconds))
             if action == "ai_frame_edit":
                 from . import planner, scene_director

@@ -2908,5 +2908,11 @@
     "other": ", {n} effetti non riconosciuti ignorati"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; controllo calo punteggio in vista isometrica non eseguito"
+  "；未做斜视防掉分检查": "; controllo calo punteggio in vista isometrica non eseguito",
+  "LLM 返回结果为空": "Il modello LLM ha restituito una risposta vuota",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "Impossibile preparare il VFX '{id}' per il rendering dei fotogrammi chiave: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Impossibile caricare la mesh dell'attore '{id}' durante il rendering dei fotogrammi chiave: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Impossibile renderizzare gli attori al fotogramma {frame} della scena: {reason}",
+  "无效的审核操作：{action}": "Azione di revisione non valida: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Ambiente scena sconosciuto: {env} (consentiti: {allowed})."
 }

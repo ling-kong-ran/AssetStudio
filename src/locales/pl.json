@@ -5052,5 +5052,18 @@
   "＋ 添加动作…": "+ Dodaj ruch…",
   "，": ", ",
   "：四边面重拓扑、AI 五官布线、PBR 烘焙、减面 LOD 与骨架体检需要 Blender 4.2+（免费开源，装完即用）。": ": retopologia czworokątna, siatka rysów twarzy AI, wypalanie PBR, decymacja LOD i sprawdzanie szkieletu wymagają programu Blender 4.2+ (darmowy i open source, gotowy do użycia po instalacji).",
-  "；": "; "
+  "；": "; ",
+  "停止执行失败：{message}": "Nie udało się zatrzymać wykonywania: {message}",
+  "加载 3D 模型库失败": "Nie udało się wczytać biblioteki modeli 3D",
+  "加载音效分类失败": "Nie udało się wczytać klas dźwięków",
+  "加载音效库失败": "Nie udało się wczytać biblioteki dźwięków",
+  "拖放数据格式无效，无法添加到场景": "Nieprawidłowy format danych przeciągania; nie można dodać do sceny",
+  "拖放的音效数据格式无效": "Nieprawidłowy format upuszczonych danych audio",
+  "角色 ID 重复。": "Zduplikowany identyfikator aktora.",
+  "角色列表格式无效。": "Nieprawidłowy format listy aktorów.",
+  "重试失败：{message}": "Ponowna próba nie powiodła się: {message}",
+  "音效 ID 重复。": "Zduplikowany identyfikator klipu audio.",
+  "音效列表格式无效。": "Nieprawidłowy format listy klipów audio.",
+  "音效空位 ID 重复。": "Zduplikowany identyfikator znacznika audio.",
+  "音效空位列表格式无效。": "Nieprawidłowy format listy znaczników audio."
 }

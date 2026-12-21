@@ -37,8 +37,6 @@ MAX_FOLEY_EVENTS = 512
 SOURCES_ENV = "ASSET_STUDIO_SFX_SOURCES"
 ENGINE_OF_SOURCE = {
     "sfx_recipe": "recipe", "sfx_layered": "layered", "mastered": "mastered", "imported": "imported",
-    "sfx_4layer": "legacy", "ai_procedural": "legacy", "sfx_baked_master": "legacy",
-    "sfx_tangoflux": "legacy", "sfx_tangoflux_cpu": "legacy",
 }
 
 
@@ -84,7 +82,7 @@ def _ensure_schema(db) -> None:
             spectrum_json TEXT NOT NULL DEFAULT '[]',
             preset_id TEXT NOT NULL DEFAULT '',
             seed INTEGER NOT NULL DEFAULT 0,
-            layers_json TEXT NOT NULL DEFAULT '{}',
+            layers_json TEXT NOT NULL DEFAULT '[]',
             controls_json TEXT NOT NULL DEFAULT '{}',
             loop_flag INTEGER NOT NULL DEFAULT 0,
             tags_json TEXT NOT NULL DEFAULT '[]',
@@ -96,7 +94,7 @@ def _ensure_schema(db) -> None:
         ("spectrum_json", "TEXT NOT NULL DEFAULT '[]'"),
         ("preset_id", "TEXT NOT NULL DEFAULT ''"),
         ("seed", "INTEGER NOT NULL DEFAULT 0"),
-        ("layers_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ("layers_json", "TEXT NOT NULL DEFAULT '[]'"),
         ("controls_json", "TEXT NOT NULL DEFAULT '{}'"),
         ("loop_flag", "INTEGER NOT NULL DEFAULT 0"),
         ("tags_json", "TEXT NOT NULL DEFAULT '[]'"),
@@ -163,37 +161,26 @@ def _write_once(path: Path, data: bytes) -> None:
         try:
             os.link(staging, path)
         except FileExistsError:
+            # Content-addressed WAV already written by a concurrent render.
             pass
     finally:
         staging.unlink(missing_ok=True)
 
 
-def _safe_json_loads(raw: Any, fallback: Any) -> Any:
-    if not raw or not isinstance(raw, str):
-        return fallback
-    try:
-        return json.loads(raw)
-    except (ValueError, TypeError):
-        return fallback
-
-
-def _legacy_layers(layers: Any, waveforms: dict[str, Any]) -> list[dict[str, Any]]:
-    """Records from the removed four-layer engine stored a dict of gains and delays."""
-    if isinstance(layers, list):
-        return layers
-    out = []
-    for role, cfg in (layers or {}).items():
-        if isinstance(cfg, dict):
-            gain = max(1e-4, float(cfg.get("gain", 1.0) or 1e-4))
-            out.append({"role": role, "gainDb": round(20 * math.log10(gain), 2), "offsetMs": float(cfg.get("delayMs", 0.0)),
-                        "enabled": bool(cfg.get("enabled", True)), "waveform": waveforms.get(role, [])})
-    return out
+def _parse_json(raw: Any, default: Any) -> Any:
+    if raw is None or raw == "":
+        return default
+    if not isinstance(raw, str):
+        raise ValueError(f"expected JSON string in sfx_audio column, got {type(raw).__name__}")
+    return json.loads(raw)
 
 
 def _as_entry(row) -> dict[str, Any]:
     item = dict(row)
-    render = _safe_json_loads(item.pop("render_json", "{}"), {})
-    item["engine"] = ENGINE_OF_SOURCE.get(item["source"], "unknown")
+    render = _parse_json(item.pop("render_json", "{}"), {})
+    if item["source"] not in ENGINE_OF_SOURCE:
+        raise ValueError(f"unknown sfx_audio source {item['source']!r}")
+    item["engine"] = ENGINE_OF_SOURCE[item["source"]]
     item["soundClass"] = render.get("soundClass", "")
     item["material"] = render.get("material", "")
     item["weight"] = render.get("weight", "")
@@ -201,12 +188,15 @@ def _as_entry(row) -> dict[str, Any]:
     item["mastering"] = render.get("mastering")
     item["selection"] = render.get("selection")
     item["warnings"] = render.get("warnings", [])
-    item["waveform"] = _safe_json_loads(item.pop("waveform_json", "[]"), [])
-    item["spectrum"] = _safe_json_loads(item.pop("spectrum_json", "[]"), [])
-    item["layers"] = _legacy_layers(_safe_json_loads(item.pop("layers_json", "[]"), []), render.get("layerWaveforms") or {})
-    params = _safe_json_loads(item.pop("controls_json", "{}"), {})
+    item["waveform"] = _parse_json(item.pop("waveform_json", "[]"), [])
+    item["spectrum"] = _parse_json(item.pop("spectrum_json", "[]"), [])
+    layers = _parse_json(item.pop("layers_json", "[]"), [])
+    if not isinstance(layers, list):
+        raise ValueError("sfx_audio layers_json must be a JSON array")
+    item["layers"] = layers
+    params = _parse_json(item.pop("controls_json", "{}"), {})
     item["params"] = sfx_layering.clamp_params(params if "weight" in params else None)
-    item["tags"] = _safe_json_loads(item.pop("tags_json", "[]"), [])
+    item["tags"] = _parse_json(item.pop("tags_json", "[]"), [])
     item["durationSec"] = item.pop("duration_sec")
     item["sampleRate"] = item.pop("sample_rate")
     item["createdAt"] = item.pop("created_at")
@@ -339,6 +329,10 @@ def render_class(sound_class: str, *, material: str = "", weight: str = "", para
         sfx_sources.normalize_source_choice(source)
     except ValueError as exc:
         raise Problem(422, str(exc), code="SFX_UNKNOWN_SOURCE") from exc
+    try:
+        sfx_layering.clamp_params(params)
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="SFX_INVALID_PARAMS") from exc
     sources = enabled_sources()
     if not sources:
         return None, {"reason": "no_source", "skipped": {}}
@@ -360,6 +354,12 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
     """Render 1-4 takes (a round-robin set) of a sound class and archive the chosen candidate of each."""
     cid, mat, wt = _check_class(sound_class, material, weight)
     loop = sfx_classes.is_loop(cid)
+    if category is not None and str(category).strip() != "":
+        if category not in CATEGORIES:
+            raise Problem(422, tr("无效的音效分类"))
+        resolved_category = category
+    else:
+        resolved_category = "ambient" if loop else "sfx"
     if duration_sec is not None:
         if not math.isfinite(float(duration_sec)):
             raise Problem(422, tr("音效时长须在 {MIN_DURATION_SEC} 至 {MAX_DURATION_SEC} 秒之间", MIN_DURATION_SEC=MIN_DURATION_SEC, MAX_DURATION_SEC=MAX_DURATION_SEC))
@@ -371,7 +371,10 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
 
     judge, judge_error = sfx_judge.resolve(store)
     want = description or f"{cid} {mat} {wt}".strip()
-    p = sfx_layering.clamp_params(params)
+    try:
+        p = sfx_layering.clamp_params(params)
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="SFX_INVALID_PARAMS") from exc
     base_name = (name or "").strip() or sfx_classes.label(cid)
     results = []
     for i in range(count):
@@ -394,7 +397,7 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
             warnings.append(f"judge_error:{sel_judge_err}")
         rec = _persist(
             store, audio=best["audio"], sr=SAMPLE_RATE, name=base_name if count == 1 else f"{base_name} #{i + 1}",
-            prompt=description, category=category if category in CATEGORIES else ("ambient" if loop else "sfx"),
+            prompt=description, category=resolved_category,
             sound_class=cid, seed=base_seed + i, layers=best["layers"], params=p, loop=loop, tags=[cid, mat, wt],
             source=f"sfx_{best['source']}",
             render={"soundClass": cid, "material": mat, "weight": wt, "recipe": best.get("recipe", ""),
@@ -721,7 +724,9 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
                 rec = res["audio"]
                 takes[key] = rec if (rec.get("gate") or {}).get("pass") else ("gate_failed", rec)
             except Problem as exc:
-                takes[key] = ("no_source" if exc.code == "SFX_NO_SOURCE" else "error", None)
+                if exc.code != "SFX_NO_SOURCE":
+                    raise
+                takes[key] = ("no_source", None)
         got = takes[key]
         if isinstance(got, tuple):
             cue.update(filled=False, unfilledReason=got[0])

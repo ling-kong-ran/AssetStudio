@@ -4917,5 +4917,18 @@
   "＋ 添加动作…": "+ Add motion…",
   "，": ", ",
   "：四边面重拓扑、AI 五官布线、PBR 烘焙、减面 LOD 与骨架体检需要 Blender 4.2+（免费开源，装完即用）。": ": quad retopology, AI face edge flow, PBR baking, decimation LODs and skeleton checks need Blender 4.2+ (free and open source, ready to use once installed).",
-  "；": "; "
+  "；": "; ",
+  "停止执行失败：{message}": "Failed to stop execution: {message}",
+  "加载 3D 模型库失败": "Failed to load 3D model library",
+  "加载音效分类失败": "Failed to load sound classes",
+  "加载音效库失败": "Failed to load sound library",
+  "拖放数据格式无效，无法添加到场景": "Invalid drag-and-drop payload; could not add to scene",
+  "拖放的音效数据格式无效": "Invalid dropped audio payload",
+  "角色 ID 重复。": "Duplicate actor ID.",
+  "角色列表格式无效。": "Invalid actors list format.",
+  "重试失败：{message}": "Retry failed: {message}",
+  "音效 ID 重复。": "Duplicate audio clip ID.",
+  "音效列表格式无效。": "Invalid audio clips list format.",
+  "音效空位 ID 重复。": "Duplicate audio cue ID.",
+  "音效空位列表格式无效。": "Invalid audio cues list format."
 }

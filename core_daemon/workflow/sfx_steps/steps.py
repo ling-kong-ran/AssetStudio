@@ -346,7 +346,10 @@ def _apply_form_tweaks(state: Mapping[str, Any], form_values: Mapping[str, Any] 
         if state.get("category") != "voice":
             update["category"] = "ambient" if sfx_classes.is_loop(cid) else "sfx"
 
-    base_params = dict(sfx_layering.clamp_params(state.get("params")))
+    try:
+        base_params = dict(sfx_layering.clamp_params(state.get("params")))
+    except ValueError as exc:
+        raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
     if isinstance(form_values.get("params"), Mapping):
         base_params.update(form_values["params"])
     knob_changed = isinstance(form_values.get("params"), Mapping)
@@ -357,7 +360,10 @@ def _apply_form_tweaks(state: Mapping[str, Any], form_values: Mapping[str, Any] 
             base_params[knob] = form_values[knob]
             knob_changed = True
     if knob_changed:
-        update["params"] = sfx_layering.clamp_params(base_params)
+        try:
+            update["params"] = sfx_layering.clamp_params(base_params)
+        except ValueError as exc:
+            raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
 
     if "variations" in form_values and form_values["variations"] is not None:
         raw_v = form_values["variations"]
@@ -1046,7 +1052,10 @@ def apply_audition(state: State, decision: ResumeDecision) -> dict[str, Any]:
     round_no = int(state.get("round") or 1)
     rework_count = int(state.get("reworkCount") or 0)
     max_rework = int(ctx.policy().get("maxRework", DEFAULT_MAX_REWORK))
-    action = str(decision.get("action") or "approve")
+    raw_action = decision.get("action")
+    action = "approve" if raw_action is None or str(raw_action).strip() == "" else str(raw_action).strip()
+    if action not in ("approve", "revise", "replan"):
+        raise Problem(422, tr("无效的审核操作：{action}", action=action), code="WORKFLOW_BAD_INPUT")
 
     if action in ("revise", "replan"):
         note = _collect_revise_note(decision)

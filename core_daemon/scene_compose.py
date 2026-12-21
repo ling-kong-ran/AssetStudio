@@ -341,7 +341,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
         "name": title, "actors": actors, "items": items, "audioClips": audio,
         "selectedId": items[0]["id"] if items else None, "customAssets": [],
         "fps": fps, "durationFrames": length, "camera": camera,
-        "environment": params.get("environment", "studio"),
+        "environment": scene_director._environment(params),
     }
     try:
         encoded = json.dumps(scene, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

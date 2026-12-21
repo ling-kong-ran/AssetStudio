@@ -55,7 +55,7 @@ def _render(source: str, sound_class: str, **kw: Any) -> dict[str, Any]:
 
 
 def available_sources() -> tuple[str, ...]:
-    return tuple(s for s in SOURCES if s != "layered" or sfx_layering.library() is not None)
+    return tuple(s for s in SOURCES if s != "layered" or sfx_layering.library_manifest_exists())
 
 
 def normalize_source_choice(source: str | None) -> str | None:

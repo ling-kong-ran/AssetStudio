@@ -4929,5 +4929,18 @@
   "＋ 添加动作…": "+ Bewegung hinzufügen…",
   "，": ", ",
   "：四边面重拓扑、AI 五官布线、PBR 烘焙、减面 LOD 与骨架体检需要 Blender 4.2+（免费开源，装完即用）。": ": Quad-Retopologie, KI-Gesichts-Edge-Flow, PBR-Baking, Dezimierungs-LODs und Skelettprüfungen erfordern Blender 4.2+ (kostenlos und Open Source, sofort einsatzbereit).",
-  "；": "; "
+  "；": "; ",
+  "停止执行失败：{message}": "Ausführung konnte nicht gestoppt werden: {message}",
+  "加载 3D 模型库失败": "3D-Modellbibliothek konnte nicht geladen werden",
+  "加载音效分类失败": "Soundklassen konnten nicht geladen werden",
+  "加载音效库失败": "Soundbibliothek konnte nicht geladen werden",
+  "拖放数据格式无效，无法添加到场景": "Ungültiges Drag-and-Drop-Datenformat; konnte nicht zur Szene hinzugefügt werden",
+  "拖放的音效数据格式无效": "Ungültiges abgelegtes Audiodatenformat",
+  "角色 ID 重复。": "Doppelte Akteur-ID.",
+  "角色列表格式无效。": "Ungültiges Format der Akteurliste.",
+  "重试失败：{message}": "Wiederholung fehlgeschlagen: {message}",
+  "音效 ID 重复。": "Doppelte Audioclip-ID.",
+  "音效列表格式无效。": "Ungültiges Format der Audioclipliste.",
+  "音效空位 ID 重复。": "Doppelte Audio-Cue-ID.",
+  "音效空位列表格式无效。": "Ungültiges Format der Audio-Cue-Liste."
 }

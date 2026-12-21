@@ -167,8 +167,7 @@ export const STAGE_ENVIRONMENT_IDS: readonly StageEnvironmentId[] = ENVIRONMENT_
 
 export function parseEnvironmentId(raw: unknown): StageEnvironmentId | null {
   if (typeof raw !== "string") return null;
-  const id = raw.trim().toLowerCase();
-  return ENVIRONMENT_PRESETS.some((env) => env.id === id) ? (id as StageEnvironmentId) : null;
+  return ENVIRONMENT_PRESETS.some((env) => env.id === raw) ? (raw as StageEnvironmentId) : null;
 }
 
 export function normalizeEnvironmentId(raw: unknown): StageEnvironmentId {
@@ -348,6 +347,7 @@ export function readStoredMap<T>(key: string, fallback: T): T {
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
+    // Browser localStorage can be unavailable or contain corrupt UI preference JSON.
     return fallback;
   }
 }

@@ -75,8 +75,8 @@ def index_directory(root: str | Path) -> dict[str, Any]:
         rel = p.relative_to(root).as_posix()
         try:
             x, sr = sfx_master.read_wav(p)
-        except ValueError:
-            continue
+        except ValueError as exc:
+            raise ValueError(f"invalid WAV file {rel}: {exc}") from exc
         f = _features(x, sr)
         if f.get("silent"):
             continue
@@ -125,8 +125,13 @@ class DirectoryLibrary(SourceLibrary):
 _LIBRARY: tuple[str, SourceLibrary | None] | None = None
 
 
+def library_manifest_exists() -> bool:
+    root = os.environ.get(LIBRARY_ENV, "").strip()
+    return bool(root and (Path(root) / MANIFEST).is_file())
+
+
 def library() -> SourceLibrary | None:
-    """The configured source library, or None (the shipped state until the server library exists)."""
+    """The configured source library, or None when unconfigured. Raises SourceUnavailable if manifest is invalid."""
     global _LIBRARY
     root = os.environ.get(LIBRARY_ENV, "").strip()
     if _LIBRARY is not None and _LIBRARY[0] == root:
@@ -135,14 +140,17 @@ def library() -> SourceLibrary | None:
     if root and (Path(root) / MANIFEST).is_file():
         try:
             lib = DirectoryLibrary(Path(root))
-        except (OSError, ValueError):
-            lib = None
+        except (OSError, ValueError) as exc:
+            raise SourceUnavailable("invalid_library", str(exc)) from exc
     _LIBRARY = (root, lib)
     return lib
 
 
 def status() -> dict[str, Any]:
-    lib = library()
+    try:
+        lib = library()
+    except SourceUnavailable as exc:
+        return {"configured": False, "sources": 0, "name": "", "impulseResponses": 0, "error": exc.detail or exc.code}
     return {"configured": lib is not None, "sources": len(lib.entries) if lib else 0, "name": lib.name if lib else "",
             "impulseResponses": len(lib.find(all_tags=("ir",))) if lib else 0}
 
@@ -398,11 +406,21 @@ def _pick(lib: SourceLibrary, spec: dict[str, Any], weight: str, rng: np.random.
 
 def clamp_params(params: dict[str, Any] | None) -> dict[str, float]:
     out = dict(DEFAULT_PARAMS)
+    if not params:
+        return out
     for k, (lo, hi) in PARAM_LIMITS.items():
+        if k not in params or params[k] is None:
+            continue
+        raw = params[k]
+        if isinstance(raw, bool):
+            raise ValueError(f"invalid parameter {k!r}: expected finite number, got {raw!r}")
         try:
-            out[k] = float(min(hi, max(lo, float((params or {}).get(k, out[k])))))
-        except (TypeError, ValueError):
-            pass
+            val = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"invalid parameter {k!r}: expected finite number, got {raw!r}") from exc
+        if not math.isfinite(val):
+            raise ValueError(f"invalid parameter {k!r}: expected finite number, got {raw!r}")
+        out[k] = float(min(hi, max(lo, val)))
     return out
 
 

@@ -4448,6 +4448,15 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "停止执行失败：{message}": {
+    "text": "停止执行失败：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "src/StudioAgentDrawer.tsx"
+    ]
+  },
   "停止播放": {
     "text": "停止播放",
     "files": [
@@ -6172,6 +6181,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "加载 3D 模型库失败": {
+    "text": "加载 3D 模型库失败",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "加载 Poly Haven CC0 PBR 精品库…": {
     "text": "加载 Poly Haven CC0 PBR 精品库…",
     "files": [
@@ -6211,10 +6226,22 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "加载音效分类失败": {
+    "text": "加载音效分类失败",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "加载音效工坊失败": {
     "text": "加载音效工坊失败",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "加载音效库失败": {
+    "text": "加载音效库失败",
+    "files": [
+      "src/director/useDirector.tsx"
     ]
   },
   "动作": {
@@ -13887,6 +13914,18 @@
   },
   "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）": {
     "text": "拖拽的 3D 模型缺少有效的角色类型（role 需为 character、prop 或 environment）",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
+  "拖放数据格式无效，无法添加到场景": {
+    "text": "拖放数据格式无效，无法添加到场景",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
+  "拖放的音效数据格式无效": {
+    "text": "拖放的音效数据格式无效",
     "files": [
       "src/director/useDirector.tsx"
     ]
@@ -22697,6 +22736,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "角色 ID 重复。": {
+    "text": "角色 ID 重复。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "角色 · {name}": {
     "text": "角色 · {name}",
     "params": [
@@ -22722,6 +22767,12 @@
     "files": [
       "src/director/DirectorInspector.tsx",
       "src/director/DirectorOutline.tsx"
+    ]
+  },
+  "角色列表格式无效。": {
+    "text": "角色列表格式无效。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "角色动作": {
@@ -25438,6 +25489,15 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "重试失败：{message}": {
+    "text": "重试失败：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "src/StudioAgentDrawer.tsx"
+    ]
+  },
   "金属": {
     "text": "金属",
     "files": [
@@ -25964,6 +26024,12 @@
       "src/Timeline.tsx"
     ]
   },
+  "音效 ID 重复。": {
+    "text": "音效 ID 重复。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "音效 · {name}": {
     "text": "音效 · {name}",
     "params": [
@@ -25976,6 +26042,12 @@
   },
   "音效分类 category 必须为 sfx、ambient 或 voice。": {
     "text": "音效分类 category 必须为 sfx、ambient 或 voice。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
+  "音效列表格式无效。": {
+    "text": "音效列表格式无效。",
     "files": [
       "src/commandBus.ts"
     ]
@@ -26049,6 +26121,12 @@
       "src/commandBus.ts"
     ]
   },
+  "音效空位 ID 重复。": {
+    "text": "音效空位 ID 重复。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "音效空位 · {name} (F{frame})": {
     "text": "音效空位 · {name} (F{frame})",
     "params": [
@@ -26057,6 +26135,12 @@
     ],
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "音效空位列表格式无效。": {
+    "text": "音效空位列表格式无效。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "音效空位必须是对象。": {

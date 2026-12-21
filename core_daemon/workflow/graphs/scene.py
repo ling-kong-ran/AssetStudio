@@ -182,6 +182,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
     name = str(data.get("sceneName") or data.get("name") or "").strip()[:80]
     description = str(data.get("description") or "").strip()[:300]
+    from ... import scene_director
+
+    def _validate_env(raw_env: Any) -> str:
+        try:
+            return scene_director._environment({"environment": raw_env})
+        except Problem as exc:
+            raise _fail(str(exc)) from exc
 
     if raw_scene is not None:
         scene_items = raw_scene.get("items") if isinstance(raw_scene.get("items"), list) else raw_scene.get("vfxItems")
@@ -190,6 +197,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         if not scene_actors and not scene_items and not scene_audio:
             raise _fail(tr("场景数据至少需要包含一个模型、特效或音频"))
         resolved_name = name or str(raw_scene.get("name") or "").strip()[:80] or tr("新建场景")
+        resolved_env = _validate_env(data.get("environment") if data.get("environment") is not None else raw_scene.get("environment"))
         return {
             "sourceMode": "raw",
             "name": resolved_name,
@@ -200,13 +208,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             "scene": dict(raw_scene),
             "fps": fps,
             "durationFrames": duration,
-            "environment": str(data.get("environment") or raw_scene.get("environment") or "studio"),
+            "environment": resolved_env,
             "sampleFrames": sample_frames,
             "expectedCredits": expected_credits,
         }
 
     if saved_existing is not None:
         resolved_name = name or saved_existing["name"]
+        resolved_env = _validate_env(data.get("environment") if data.get("environment") is not None else base_scene.get("environment"))
         return {
             "sourceMode": "existing",
             "name": resolved_name,
@@ -216,7 +225,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             "sceneId": scene_id,
             "fps": fps,
             "durationFrames": duration,
-            "environment": str(data.get("environment") or base_scene.get("environment") or "studio"),
+            "environment": resolved_env,
             "sampleFrames": sample_frames,
             "expectedCredits": expected_credits,
         }
@@ -225,6 +234,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("请提供已有场景编号、场景数据，或至少一个模型、特效或音频"))
 
     resolved_name = name or tr("新建场景")
+    resolved_env = _validate_env(data.get("environment"))
     compose_params = {
         key: data[key]
         for key in (
@@ -235,7 +245,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     }
     compose_params["fps"] = fps
     compose_params["durationFrames"] = duration
-    compose_params.setdefault("environment", str(data.get("environment") or "studio"))
+    compose_params["environment"] = resolved_env
     if description:
         compose_params["description"] = description
 

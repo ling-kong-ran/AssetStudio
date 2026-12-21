@@ -218,7 +218,10 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     raw_params = data.get("params")
     if raw_params is not None and not isinstance(raw_params, Mapping):
         raise _fail(tr("音效参数必须是对象"))
-    params = sfx_layering.clamp_params(dict(raw_params) if isinstance(raw_params, Mapping) else None)
+    try:
+        params = sfx_layering.clamp_params(dict(raw_params) if isinstance(raw_params, Mapping) else None)
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
 
     raw_layers = data.get("layers")
     if raw_layers is not None and not isinstance(raw_layers, Mapping):

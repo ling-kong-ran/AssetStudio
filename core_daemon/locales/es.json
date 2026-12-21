@@ -2908,5 +2908,11 @@
     "other": ", se omitieron {n} efectos no reconocidos"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; no se realizó la comprobación isométrica de caída de puntuación"
+  "；未做斜视防掉分检查": "; no se realizó la comprobación isométrica de caída de puntuación",
+  "LLM 返回结果为空": "El LLM devolvió una respuesta vacía",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "No se pudo preparar el VFX «{id}» para renderizar fotogramas clave: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "No se pudo cargar la malla del actor «{id}» durante el renderizado de fotogramas clave: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Error al renderizar actores en el fotograma {frame} de la escena: {reason}",
+  "无效的审核操作：{action}": "Acción de revisión no válida: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Entorno de escena desconocido: {env} (permitidos: {allowed})."
 }

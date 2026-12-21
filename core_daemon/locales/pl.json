@@ -2984,5 +2984,11 @@
     "other": ", pominięto {n} nierozpoznanego efektu"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; nie wykonano sprawdzenia spadku oceny w widoku izometrycznym"
+  "；未做斜视防掉分检查": "; nie wykonano sprawdzenia spadku oceny w widoku izometrycznym",
+  "LLM 返回结果为空": "Model LLM zwrócił pustą odpowiedź",
+  "场景抽帧准备特效「{id}」渲染失败：{reason}": "Nie udało się przygotować VFX „{id}” do renderowania klatek kluczowych: {reason}",
+  "场景抽帧加载角色「{id}」网格失败：{reason}": "Nie udało się wczytać siatki aktora „{id}” podczas renderowania klatek kluczowych: {reason}",
+  "场景第 {frame} 帧渲染角色失败：{reason}": "Nie udało się wyrenderować aktorów w klatce {frame} sceny: {reason}",
+  "无效的审核操作：{action}": "Nieprawidłowa akcja przeglądu: {action}",
+  "未知的场景环境：{env}（可选：{allowed}）。": "Nieznane środowisko sceny: {env} (dozwolone: {allowed})."
 }
