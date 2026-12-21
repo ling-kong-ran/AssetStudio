@@ -269,6 +269,8 @@ function probeWritable(dirPath, fsImpl = fs, platform = process.platform) {
   }
 }
 
+const MAX_WINDOWS_LIBRARY_PATH = 100;
+
 function validateLibraryPath(
   targetPath,
   {
@@ -295,6 +297,19 @@ function validateLibraryPath(
     };
   }
   const resolved = pm.resolve(raw);
+
+  // Files sit up to about 150 characters below the library folder (workflow runs, exported components); Windows
+  // refuses paths over 260 characters, so a deeper folder would fail to save them.
+  if (platform === 'win32' && resolved.length > MAX_WINDOWS_LIBRARY_PATH) {
+    return {
+      ok: false,
+      code: 'PATH_TOO_LONG',
+      message: t('这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。', { max: MAX_WINDOWS_LIBRARY_PATH }),
+      resolvedPath: resolved,
+      isExistingLibrary: false,
+      freeBytes: null,
+    };
+  }
 
   if (installDir && (isSameOrSubpath(resolved, installDir, platform) || isSameOrSubpath(installDir, resolved, platform))) {
     return {

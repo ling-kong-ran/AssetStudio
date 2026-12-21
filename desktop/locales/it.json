@@ -102,5 +102,6 @@
   "选择资产库文件夹": "Scegli la cartella della libreria di asset",
   "重试": "Riprova",
   "{name} 还没有登录，任务没有开始": "Accesso a {name} non effettuato: l'operazione non è iniziata",
-  "供应商自动化任务已超时，停在：{stage}": "Timeout dell'operazione automatica del fornitore durante: {stage}"
+  "供应商自动化任务已超时，停在：{stage}": "Timeout dell'operazione automatica del fornitore durante: {stage}",
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Il percorso di questa cartella è troppo lungo (oltre {max} caratteri). Windows non può salvarvi i file più profondi della libreria; scegli un percorso più breve."
 }

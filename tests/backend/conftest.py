@@ -25,7 +25,26 @@ except ImportError:
     preset_login = pytest.fixture(name="preset_login")(_needs_cloud)
 
 
+def _short_windows_basetemp(config) -> None:
+    """Windows refuses paths over 260 characters, and the desktop shell refuses library folders deeper than 100
+    characters (desktop/library.cjs). Tests build libraries in their temp folders, so a deep system temp folder (a
+    sandbox, for example) is replaced by a short one when one can be created."""
+    if os.name != "nt" or config.option.basetemp or len(tempfile.gettempdir()) <= 60:
+        return
+    for root in (Path.home(), Path(os.environ.get("SystemDrive", "C:") + "\\")):
+        candidate = root / "ast-pytest"
+        try:
+            candidate.mkdir(exist_ok=True)
+            (candidate / ".probe").write_bytes(b"")
+            (candidate / ".probe").unlink()
+        except OSError:
+            continue
+        config.option.basetemp = str(candidate)
+        return
+
+
 def pytest_configure(config):
+    _short_windows_basetemp(config)
     os.environ.setdefault("ASSET_STUDIO_DATA_DIR", tempfile.mkdtemp(prefix="assetstudio-oss-tests-"))
     config.addinivalue_line("markers", "blender: needs a local Blender executable; skipped when none is discoverable")
 

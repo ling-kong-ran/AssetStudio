@@ -95,6 +95,13 @@ try {
     assert.equal(rInstall.ok, false);
     assert.equal(rInstall.code, "INSIDE_INSTALL_DIR");
 
+    // Windows refuses paths over 260 characters, and library files sit deep below the folder.
+    const rLong = lib.validateLibraryPath("C:\\" + "projects\\".repeat(12), { platform: "win32", statfsImpl: makeFakeStatfs(50 * GB) });
+    assert.equal(rLong.ok, false);
+    assert.equal(rLong.code, "PATH_TOO_LONG");
+    const rLongPosix = lib.validateLibraryPath("/" + "projects/".repeat(12), { platform: "linux", statfsImpl: makeFakeStatfs(50 * GB) });
+    assert.notEqual(rLongPosix.code, "PATH_TOO_LONG");
+
     const filePath = path.join(tmpRoot, "a-file.txt");
     fs.writeFileSync(filePath, "hello");
     const rFile = lib.validateLibraryPath(filePath, { statfsImpl: makeFakeStatfs(50 * GB) });

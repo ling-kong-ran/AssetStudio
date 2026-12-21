@@ -102,5 +102,6 @@
   "选择资产库文件夹": "Varlık kütüphanesi klasörünü seçin",
   "重试": "Yeniden dene",
   "{name} 还没有登录，任务没有开始": "{name} oturumu açık değil, görev başlatılmadı",
-  "供应商自动化任务已超时，停在：{stage}": "Sağlayıcı otomasyon görevi şu aşamada zaman aşımına uğradı: {stage}"
+  "供应商自动化任务已超时，停在：{stage}": "Sağlayıcı otomasyon görevi şu aşamada zaman aşımına uğradı: {stage}",
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Bu klasörün yolu çok uzun ({max} karakterden fazla). Windows kitaplığın derindeki dosyalarını oraya kaydedemez; daha kısa bir yol seçin."
 }

@@ -102,5 +102,6 @@
   "选择资产库文件夹": "Seleccionar carpeta de la biblioteca de recursos",
   "重试": "Reintentar",
   "{name} 还没有登录，任务没有开始": "No has iniciado sesión en {name}, así que la tarea no comenzó",
-  "供应商自动化任务已超时，停在：{stage}": "La tarea automatizada del proveedor agotó el tiempo de espera en: {stage}"
+  "供应商自动化任务已超时，停在：{stage}": "La tarea automatizada del proveedor agotó el tiempo de espera en: {stage}",
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "La ruta de esta carpeta es demasiado larga (más de {max} caracteres). Windows no puede guardar ahí los archivos más profundos de la biblioteca; elige una ruta más corta."
 }

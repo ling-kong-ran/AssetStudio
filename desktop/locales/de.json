@@ -102,5 +102,6 @@
   "选择资产库文件夹": "Ordner für Asset-Bibliothek wählen",
   "重试": "Erneut versuchen",
   "{name} 还没有登录，任务没有开始": "Nicht bei {name} angemeldet, der Auftrag wurde nicht gestartet",
-  "供应商自动化任务已超时，停在：{stage}": "Zeitüberschreitung beim Automatisierungsauftrag des Anbieters, zuletzt: {stage}"
+  "供应商自动化任务已超时，停在：{stage}": "Zeitüberschreitung beim Automatisierungsauftrag des Anbieters, zuletzt: {stage}",
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Der Pfad dieses Ordners ist zu lang (über {max} Zeichen). Windows kann tiefer liegende Dateien der Bibliothek dort nicht speichern; wählen Sie einen kürzeren Pfad."
 }
