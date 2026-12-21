@@ -307,19 +307,36 @@ def _references(page, paths):
             raise FlowError("attachment_unverified")
 
 
-def _set_resolution(page, req: MediaRequest, model: str):
+def _highest_tier(options) -> str | None:
+    """The largest native image tier among visible options ("4K" over "2K"); upscale options are not native."""
+    tiers = {}
+    for option in options.all():
+        label = " ".join((option.get_attribute("aria-label") or option.inner_text() or "").split())
+        match = re.match(r"^(\d+)K(?:\s|$)", label, re.IGNORECASE)
+        if option.is_visible() and match and not re.search(r"upscal|enhance|放大|升级|升頻", label, re.I):
+            tiers[int(match[1])] = f"{match[1]}K"
+    return tiers[max(tiers)] if tiers else None
+
+
+def _set_resolution(page, req: MediaRequest, model: str) -> str:
+    """Select the requested tier and return it; "max" selects the highest native image tier the model offers."""
     options = page.get_by_role("radio", name=re.compile(r"^\d+[Kp]", re.IGNORECASE))
     if first_visible(options) is not None:
-        _radio(page, req.resolution)
-        return
+        wanted = _highest_tier(options) if req.resolution == "max" else req.resolution
+        if not wanted:
+            raise FlowError("resolution_unverified")
+        _radio(page, wanted)
+        return wanted
+    if req.kind == "image" and req.resolution == "max" and model in ("nano-banana-2.1", "nano-banana-2-lite"):
+        return "1K"
     # Some native modes have no resolution setting. Never infer an upscale or
     # skip a visible selector. The downloaded file must still pass _verify.
     if req.kind == "image" and req.resolution == "1K" and model in ("nano-banana-2.1", "nano-banana-2-lite"):
-        return
+        return req.resolution
     if req.kind == "video" and model == "veo-3.1-lite" and req.resolution == "720p":
         control = re.compile(r"分辨率|解析度|resolution|\b\d{3,4}p\b|\b\dK\b", re.I)
         if first_visible(page.get_by_role("button", name=control)) is None:
-            return
+            return req.resolution
     raise FlowError("resolution_unverified")
 
 
@@ -362,7 +379,7 @@ def prepare(page, req: MediaRequest, progress=None) -> dict:
     else:
         _radio(page, req.aspect)
         _set_duration(page, req.seconds)
-    _set_resolution(page, req, model)
+    resolution = _set_resolution(page, req, model)
     _radio(page, "x1")
     if progress:
         progress(tr("已核对单份输出与尺寸"))
@@ -393,7 +410,7 @@ def prepare(page, req: MediaRequest, progress=None) -> dict:
     return {
         "model": model,
         "aspect": req.aspect,
-        "resolution": req.resolution,
+        "resolution": resolution,
         "count": 1,
         "credits": amount,
         "seconds": req.seconds,

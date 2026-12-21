@@ -12,7 +12,7 @@ import re
 import shutil
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
@@ -29,7 +29,7 @@ from .browser import FlowError
 from .config import _write_login, preferences
 
 _browser_lock = threading.Lock()
-LIMITS = {"image": 25 * 1024 * 1024, "video": 120 * 1024 * 1024}
+LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
 
 
 def _context(store):
@@ -54,7 +54,7 @@ def _verify(path, req) -> dict:
         try:
             with Image.open(path, formats=["PNG", "JPEG", "WEBP"]) as img:
                 w, h = img.size
-                if not 256 <= min(w, h) or max(w, h) > 8192 or w * h > 20000000 or getattr(img, "is_animated", False):
+                if not 256 <= min(w, h) or max(w, h) > 8192 or w * h > 8192 * 8192 or getattr(img, "is_animated", False):
                     raise FlowError("invalid_image")
                 mime = Image.MIME[img.format]
                 img.load()
@@ -74,7 +74,8 @@ def _verify(path, req) -> dict:
             mime = "video/mp4"
         finally:
             cap.release()
-    min_edge = {"1K": 768, "2K": 1536, "720p": 720}.get(req.resolution)
+    tier = re.fullmatch(r"(\d+)K", req.resolution)
+    min_edge = int(tier[1]) * 768 if tier else {"720p": 720}.get(req.resolution)
     if not min_edge or (max(w, h) if req.kind == "image" else min(w, h)) < min_edge:
         raise FlowError("unexpected_resolution")
     a, b = map(int, req.aspect.split(":"))
@@ -186,6 +187,9 @@ class Receipt:
 
     def run_browser(self, context):
         req, state = self.req, self.data
+        if req.resolution == "max" and (state.get("selection") or {}).get("resolution"):
+            # A resumed download uses the tier that was chosen and paid for, never a new choice.
+            req = replace(req, resolution=state["selection"]["resolution"])
         self.check()
         home = browser.lobby(context, stop=getattr(self.ctx, "cancel", None))
         identity = browser.account_fingerprint(home)
@@ -216,6 +220,7 @@ class Receipt:
                 raise FlowError("project_not_empty")
             self.log(tr("已打开 Flow 编辑器，正在核对模型与报价"))
             selection = editor.prepare(page, req, self.log)
+            req = replace(req, resolution=selection.get("resolution") or req.resolution)
             cost = selection["credits"]
             if self.ctx and cost:
                 limit = self.ctx.policy()["spendCap"].get("flowCredits")
@@ -385,11 +390,11 @@ def image(store: Store, prompt: str, *, size: str = "1024x1024", references=(), 
     w, h = (int(match[1]), int(match[2])) if match else (1024, 1024)
     options = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5")
     aspect = min(options, key=lambda s: abs(int(s.split(":")[0]) / int(s.split(":")[1]) - w / h))
-    # Only Nano Banana 3 draws at 2K. "auto" keeps whichever model the Flow page has selected, so a large picture
-    # names Nano Banana 3 explicitly instead of risking a 1K-only model.
+    # A large picture asks for the highest native tier the model offers on the Flow page ("max"). Only Nano Banana 3
+    # draws above 1K, and "auto" keeps whichever model the page has selected, so it names Nano Banana 3 explicitly.
     model, resolution = cfg.imageModel, "1K"
     if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
-        model, resolution = "nano-banana-3", "2K"
+        model, resolution = "nano-banana-3", "max"
     from .references import clean_image
 
     safe_files = tuple(clean_image(store, Path(path)) for path in (references or ()))

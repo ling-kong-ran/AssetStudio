@@ -17,7 +17,7 @@ from pathlib import Path
 from .. import agent_cli
 from ..i18n import tr
 from ..store import Problem
-from .references import clean_image
+from .references import GENERATED, clean_image
 
 
 def _error(reason):
@@ -172,7 +172,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
         if len(files) != 1:
             ctx.log(tr("本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材", n=len(files)))
             raise _error(tr("未找到唯一的原始图像"))
-        source = clean_image(ctx.store, files[0])
+        source = clean_image(ctx.store, files[0], **GENERATED)
         saved = ctx.new_dir() / "material.png"
         shutil.copyfile(source, saved)
         return saved

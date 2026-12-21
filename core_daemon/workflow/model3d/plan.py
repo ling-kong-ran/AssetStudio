@@ -40,7 +40,7 @@ def save_concept(source: Path | bytes, folder: Path, name: str = "concept.png") 
     """Store an input picture as a PNG of reasonable size in the run folder."""
     with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as im:
         image = im.convert("RGBA" if "A" in im.getbands() else "RGB")
-    image.thumbnail((2048, 2048))
+    image.thumbnail((4096, 4096))  # up to 4K: a concept drawn above 2K keeps its detail
     target = folder / name
     image.save(target)
     return target

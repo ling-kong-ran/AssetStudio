@@ -585,14 +585,65 @@ def test_diagnose_flow_offline_report_has_no_secrets(store):
 
 
 @pytest.mark.parametrize("chosen,size,model,resolution", [
-    ("auto", "2048x2048", "nano-banana-3", "2K"),
-    ("nano-banana-3", "2048x2048", "nano-banana-3", "2K"),
+    ("auto", "2048x2048", "nano-banana-3", "max"),
+    ("nano-banana-3", "2048x2048", "nano-banana-3", "max"),
     ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
     ("auto", "1024x1024", "auto", "1K"),
 ])
-def test_a_large_picture_asks_flow_for_2k_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
+def test_a_large_picture_asks_flow_for_its_highest_tier_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
     sent = []
     monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
     monkeypatch.setattr(provider, "generate", lambda store, req, task: sent.append(req) or "art")
     assert provider.image(Store(tmp_path), "a lantern", size=size) == "art"
     assert (sent[0].model, sent[0].resolution) == (model, resolution)
+
+
+class _Option:
+    def __init__(self, label, visible=True):
+        self.label, self.visible = label, visible
+
+    def get_attribute(self, name):
+        return self.label if name == "aria-label" else None
+
+    def inner_text(self):
+        return self.label
+
+    def is_visible(self):
+        return self.visible
+
+
+def test_the_highest_native_tier_is_chosen_and_upscales_are_not_native():
+    def options(*labels):
+        return SimpleNamespace(all=lambda: [_Option(x) if isinstance(x, str) else x for x in labels])
+
+    assert editor._highest_tier(options("1K", "2K", "4K")) == "4K"
+    assert editor._highest_tier(options("1K", "2K", "4K Upscale")) == "2K"
+    assert editor._highest_tier(options("1K", _Option("4K", visible=False), "2K")) == "2K"
+    assert editor._highest_tier(options("720p")) is None
+
+
+@pytest.mark.parametrize("tier,side,ok", [("4K", 4096, True), ("4K", 2048, False), ("2K", 2048, True), ("1K", 1024, True)])
+def test_a_download_must_reach_its_tier(tmp_path, tier, side, ok):
+    from PIL import Image
+
+    path = tmp_path / "x.png"
+    Image.new("RGB", (side, side), (90, 90, 90)).save(path)
+    req = editor.MediaRequest("image", "x", "nano-banana-3", "1:1", tier)
+    if ok:
+        assert provider._verify(path, req)["width"] == side
+    else:
+        with pytest.raises(editor.FlowError):
+            provider._verify(path, req)
+
+
+def test_a_generated_picture_keeps_its_size_but_a_reference_is_reduced(tmp_path):
+    from PIL import Image
+
+    big = tmp_path / "big.png"
+    Image.new("RGB", (4096, 4096), (10, 120, 200)).save(big)
+    store = Store(tmp_path / "store")
+    with Image.open(references.clean_image(store, big, **references.GENERATED)) as kept:
+        assert kept.size == (4096, 4096)
+    with Image.open(references.clean_image(store, big)) as reduced:
+        assert reduced.size == (2048, 2048)
+

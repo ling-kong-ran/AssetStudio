@@ -31,15 +31,22 @@ def archive_once(path: Path, data: bytes) -> None:
         staging.unlink(missing_ok=True)
 
 
-def clean_image(store, path: Path) -> Path:
+# A generated picture keeps the size the provider drew it at (Flow and agents decide their own upper limit).
+GENERATED = {"max_side": 8192, "max_bytes": 96 * 1024 * 1024, "max_pixels": 8192 * 8192}
+
+
+def clean_image(store, path: Path, *, max_side: int = 2048, max_bytes: int = 25 * 1024 * 1024,
+                max_pixels: int = 24_000_000) -> Path:
+    """`path` as a metadata-free PNG in the inputs archive. References sent to a provider are reduced to `max_side`;
+    generated pictures pass `GENERATED`."""
     try:
-        if not path.is_file() or not 0 < path.stat().st_size <= 25 * 1024 * 1024:
+        if not path.is_file() or not 0 < path.stat().st_size <= max_bytes:
             raise ValueError
         with Image.open(path, formats=["PNG", "JPEG", "WEBP", "BMP"]) as img:
-            if img.width * img.height > 24_000_000 or getattr(img, "is_animated", False):
+            if img.width * img.height > max_pixels or getattr(img, "is_animated", False):
                 raise ValueError
             pixels = ImageOps.exif_transpose(img).convert("RGBA")
-            pixels.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+            pixels.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
             pixels.info.clear()
             data = io.BytesIO()
             pixels.save(data, format="PNG")

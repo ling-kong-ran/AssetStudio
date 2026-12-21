@@ -100,7 +100,7 @@ def configured_image(store, prompt, refs=(), *, size=None, task=None, expected=N
 
 def image(ctx, prompt, refs, task, *, channel=None, size=None):
     """Resolve once and keep the same request key on recovery."""
-    from .flow_media.references import clean_image
+    from .flow_media.references import GENERATED, clean_image
 
     store = ctx.store
     channel = channel or image_route(store)
@@ -115,7 +115,7 @@ def image(ctx, prompt, refs, task, *, channel=None, size=None):
         result = configured_image(store, prompt, refs, size=size, task=task, expected=channel)
         target = ctx.new_dir() / "original.png"
         target.write_bytes(result["imageBytes"])
-        sanitized = clean_image(store, target)
+        sanitized = clean_image(store, target, **GENERATED)
         target.write_bytes(sanitized.read_bytes())
         return {"path": str(target), "media": result.get("media") or {
             "provider": result["channelName"], "model": result["model"]}}
