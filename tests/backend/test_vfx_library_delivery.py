@@ -650,26 +650,27 @@ def choose_row(store, **row):
     return compose_scene(store, {"items": [row]})
 
 
-def test_compose_chooses_a_preset_itself_and_falls_back_to_the_building_blocks_saying_so(client, designs):
-    choose = choose_row
-    own = choose(client, prompt="护盾", kind=designs["free_shield"]["kind"])
-    assert own["effects"] == [] and scene_items(client, own)[0]["vfx"] == designs["free_shield"]["graph"]
-    # The kind of a preset this account cannot open: the composer designs one itself and says so.
-    wanted = designs["credits_vortex"]["kind"]
-    same = [d for d in ("free_shield", "plan_rain", "credits_beam", "torch_camp") if designs[d]["kind"] == wanted]
-    if not same:  # no free preset of that kind: the fallback is what is checked
-        fallback = choose(client, prompt="一团旋转的能量", kind=wanted)
-        (note,) = fallback["effects"]
-        assert note["status"] == "designed" and note["code"] == "NO_PRESET" and note["message"] in fallback["warnings"]
-        (item,) = scene_items(client, fallback)
-        assert item["assetId"].startswith("designed.") and item["vfx"] and "unavailable" not in item
+def _fixed_design(monkeypatch):
+    from core_daemon import planner
+    from vfx_designs import synthetic
+
+    answer = {"name": "设计特效", "kind": "rune", "color": "#7fd0ff", "graph": synthetic("strike")["graph"], "planner": "fixed"}
+    monkeypatch.setattr(planner, "plan_vfx", lambda *a, **k: deepcopy(answer))
+    return answer
 
 
-def test_compose_signed_out_chooses_from_the_building_blocks_and_says_so(stranger):
+def test_compose_designs_a_described_effect_with_the_design_model(client, designs, monkeypatch):
+    answer = _fixed_design(monkeypatch)
+    # A description, not a preset id: the design model's graph goes into the scene; no preset is picked by its words.
+    described = choose_row(client, prompt="一团旋转的能量", kind=designs["credits_vortex"]["kind"])
+    (item,) = scene_items(client, described)
+    assert item["assetId"].startswith("designed.") and item["vfx"] == answer["graph"]
+
+
+def test_compose_signed_out_designs_from_a_description(stranger, monkeypatch):
+    answer = _fixed_design(monkeypatch)
     signed_out = choose_row(stranger, prompt="一圈法阵", kind="rune")
-    (note,) = signed_out["effects"]
-    assert note["status"] == "designed" and note["message"] in signed_out["warnings"]
-    assert scene_items(stranger, signed_out)[0]["vfx"]
+    assert scene_items(stranger, signed_out)[0]["vfx"] == answer["graph"]
 
 
 def test_the_agent_and_the_mcp_tool_place_an_explicit_preset_or_fail_with_the_store_code(client, designs):

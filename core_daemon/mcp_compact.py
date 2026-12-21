@@ -3251,11 +3251,13 @@ def create_compact_mcp(
                                 if not resolved_base_glb:
                                     return None
                                 from .blueprint_vision import _validate_forward_axis
+                                if p.get("target_length") is None:
+                                    raise Problem(422, "params.target_length (the asset's real-world length in metres) is required with a base model")
+                                target_len_b = _as_float(p["target_length"], 0.0, "target_length", lo=0.05, hi=500.0)
                                 spec: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
-                                    "targetLength": _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
-                                    # Size of the exported asset: the caller's real-world length, else the base model's own size.
-                                    "exportLength": (_as_float(raw_len_b, 2.0, "target_length", lo=0.05, hi=500.0) if (raw_len_b := p.get("target_length")) is not None else None),
+                                    "targetLength": target_len_b,
+                                    "exportLength": target_len_b,
                                     "zOrigin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                     "autoAlign": _as_bool(p.get("base_auto_align"), True),
                                     "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine"), True),

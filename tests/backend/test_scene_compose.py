@@ -88,7 +88,11 @@ def test_compose_rejects_bad_references_before_save(library):
     assert not scenes.list_scenes(store) and not list((store.root / "exports/scenes").glob("*"))
 
 
-def test_mcp_compose_and_read_back_without_ui(library):
+def test_mcp_compose_and_read_back_without_ui(library, monkeypatch):
+    from core_daemon import planner
+
+    # A fixed design-model answer: the composer's own effect comes from the model, never from the prompt text.
+    monkeypatch.setattr(planner, "plan_vfx", lambda *a, **k: {"name": "法阵", "kind": "rune", "color": "#7fd0ff", "graph": synthetic("strike")["graph"], "planner": "fixed"})
     store, model, audio = library
     server = create_compact_mcp(store)
 
@@ -111,9 +115,11 @@ def test_mcp_compose_and_read_back_without_ui(library):
     # A paid preset signed out is not an error either: the reference stays and is marked.
     paid = call("compose", params={"vfxIds": ["abyssal_ocean_bubbles"], "target": "godot"})
     assert paid["ok"] and paid["data"]["effects"][0]["status"] == "unavailable"
-    # An effect the composer chooses itself from a description is designed from the building blocks, and it says so.
+    # An effect described in words is designed by the design model: the scene holds that model's graph.
     chosen = call("compose", params={"items": [{"prompt": "一圈法阵", "kind": "rune"}], "target": "godot"})
-    assert chosen["ok"] and chosen["data"]["effects"][0]["status"] == "designed"
+    assert chosen["ok"] and chosen["data"]["counts"]["vfx"] == 1
+    (item,) = json.loads(Path(chosen["data"]["scenePath"]).read_text(encoding="utf-8"))["items"]
+    assert item["assetId"].startswith("designed.") and item["vfx"] == synthetic("strike")["graph"]
     assert len(scenes.list_scenes(store)) == 3
 
 

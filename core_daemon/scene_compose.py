@@ -177,13 +177,13 @@ def _effects(store, rows, actors):
 
     items, notes = [], []
     for row in rows:
-        graph = row.get("vfx", row.get("graph"))
+        graph = row.get("vfx")
         unavailable = None
         paid_origin = None
         if graph is not None:
-            aid = _text(row.get("assetId", row.get("kind")), tr("特效 assetId"))
+            aid = _text(row.get("assetId"), tr("特效 assetId"))
             preset = {"name": _text(row.get("name", aid), "name"), "kind": _text(row.get("kind"), "kind"),
-                      "color": _text(row.get("color", "#ffffff"), "color"), "category": row.get("category")}
+                      "color": _text(row.get("color"), "color"), "category": row.get("category")}
             paid_origin = row.get("originPreset")
         elif row.get("assetId") is None:
             if not row.get("prompt"):
@@ -205,7 +205,7 @@ def _effects(store, rows, actors):
                 unavailable = vfx_library.unavailable(aid, exc)
                 hint = next((r for r in vfx_library.presets() if r["assetId"] == unavailable["assetId"]), None) or {}
                 preset = {"name": hint.get("name") or aid, "kind": hint.get("kind") or row.get("kind"),
-                          "color": hint.get("color") or "#ffffff", "category": hint.get("category") or row.get("category")}
+                          "color": hint.get("color"), "category": hint.get("category") or row.get("category")}
                 paid_origin = unavailable["assetId"]
                 notes.append({"assetId": aid, "status": "unavailable", "code": unavailable["code"],
                               "reason": unavailable["detail"],

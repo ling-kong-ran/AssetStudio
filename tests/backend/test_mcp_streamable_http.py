@@ -91,6 +91,10 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
 def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     # Exercise the tool contract without invoking a configured external planner.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    from core_daemon import planner
+    from vfx_designs import synthetic
+
+    monkeypatch.setattr(planner, "plan_vfx", lambda *a, **k: {"name": "法阵", "kind": "rune", "color": "#7fd0ff", "graph": synthetic("strike")["graph"], "planner": "fixed"})
     store = Store(tmp_path)
     server = create_compact_mcp(store)
 
@@ -166,7 +170,7 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     empty = call("scene", {"action": "export_bundle", "params": {"target": "unity", "actors": [], "items": [], "audioClips": []}})
     assert empty["ok"] is False and empty["error"]["code"] == "HTTP_422"
     exp = call("scene", {"action": "export_bundle", "name": "Boss_Fight_Test",
-                         "params": {"target": "unity", "items": [{"id": "light1", "kind": "sparks"}]}})
+                         "params": {"target": "unity", "items": [{"id": "light1", "kind": "sparks", "color": "#ffd27f", "graph": synthetic("strike")["graph"]}]}})
     assert exp["ok"] is True
     assert exp["data"]["counts"] == {"models": 0, "vfx": 1, "audio": 0}
     assert "Boss_Fight_Test" in exp["data"]["bundleDir"]
