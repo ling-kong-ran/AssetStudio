@@ -119,10 +119,7 @@ def _owning_turn_finished(store: Store, turn_id: Any) -> bool:
     tid = str(turn_id or "").strip()
     if not tid:
         return False
-    try:
-        snap = agent_cli.get_live_turn(tid, store=store)
-    except Exception:
-        return True
+    snap = agent_cli.get_live_turn(tid, store=store)
     if snap is None:
         return True
     return str(snap.get("status") or "") != "running"
@@ -131,31 +128,29 @@ def _owning_turn_finished(store: Store, turn_id: Any) -> bool:
 def _is_single_asset_lock_live(folder: Path) -> bool:
     """True when `single_asset._editing` holds an active lock owned by a live process."""
     lock = folder / "active"
-    if not lock.is_file():
-        return False
     try:
-        pid = int(lock.read_text("ascii").strip())
-    except (ValueError, OSError):
+        raw_pid = lock.read_text("ascii").strip()
+    except FileNotFoundError:
         return False
-    try:
-        from .component_sheets import _owner_exited
+    pid = int(raw_pid)
+    from .component_sheets import _owner_exited
 
-        return not _owner_exited(pid)
-    except Exception:
-        return False
+    return not _owner_exited(pid)
 
 
 def _is_component_set_generating(store: Store, set_id: Any) -> bool:
     sid = str(set_id or "").strip()
     if not sid:
         return False
-    try:
-        from .component_sheets import _owner_exited, load_set
+    from .component_sheets import _owner_exited, load_set
 
+    try:
         data = load_set(store, sid)
-        return data.get("stage") == "generating" and not _owner_exited(data.get("ownerPid"))
-    except Exception:
-        return False
+    except Problem as exc:
+        if exc.status == 404:
+            return False
+        raise
+    return data.get("stage") == "generating" and not _owner_exited(data.get("ownerPid"))
 
 
 def _reconcile(store: Store, job: dict[str, Any]) -> dict[str, Any]:
@@ -388,18 +383,20 @@ def list_jobs(store: Store, limit: int = 30) -> list[dict[str, Any]]:
         f = d / "job.json"
         if d.is_dir() and _JOB_ID_RE.fullmatch(d.name) and f.is_file():
             try:
-                jobs.append(_decorate_job(_reconcile(store, json.loads(f.read_text(encoding="utf-8"))), store))
-            except Exception:
-                continue
+                raw_job = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise Problem(500, tr("无法读取建模任务记录 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+            jobs.append(_decorate_job(_reconcile(store, raw_job), store))
     sa_root = _single_assets_root(store)
     if sa_root.is_dir():
         for d in sa_root.iterdir():
             f = d / "job.json"
             if d.is_dir() and _SINGLE_JOB_ID_RE.fullmatch(d.name) and f.is_file():
                 try:
-                    jobs.append(_decorate_single_asset_job(store, d, json.loads(f.read_text(encoding="utf-8"))))
-                except Exception:
-                    continue
+                    raw_sa = json.loads(f.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise Problem(500, tr("无法读取单图建模任务记录 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+                jobs.append(_decorate_single_asset_job(store, d, raw_sa))
     jobs.sort(key=lambda j: float(j.get("createdAt") or 0), reverse=True)
     return jobs[: max(1, int(limit))]
 
@@ -453,8 +450,8 @@ def _tail_log(log_path: Path, n: int = 40) -> str:
     try:
         lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
         return "\n".join(lines[-n:])
-    except Exception:
-        return ""
+    except OSError as exc:
+        return f"[unable to read {log_path.name}: {exc}]"
 
 
 # ---------------------------------------------------------------------------
@@ -466,15 +463,12 @@ def _which_cli(name: str) -> str | None:
 
 
 def _image_generation_info(store: Store) -> dict[str, Any]:
-    try:
-        from . import ai_keys
+    from . import ai_keys
 
-        if hasattr(ai_keys, "get_image_generation_info"):
-            return dict(ai_keys.get_image_generation_info(store))
-        if hasattr(ai_keys, "is_image_generation_configured"):
-            return {"configured": bool(ai_keys.is_image_generation_configured(store))}
-    except Exception:
-        pass
+    if hasattr(ai_keys, "get_image_generation_info"):
+        return dict(ai_keys.get_image_generation_info(store))
+    if hasattr(ai_keys, "is_image_generation_configured"):
+        return {"configured": bool(ai_keys.is_image_generation_configured(store))}
     return {"configured": False, "source": "none"}
 
 
@@ -486,15 +480,21 @@ def capabilities(store: Store) -> dict[str, Any]:
     from .component_sheets import resolve_image_backend
 
     cli_caps = agent_cli.list_cli_capabilities(store, which_fn=_which_cli)
-    image_info = _image_generation_info(store)
     image_error: str | None = None
     try:
-        img_backend = resolve_image_backend(store)
+        image_info = _image_generation_info(store)
     except Problem as exc:
-        # The selected image channel is gone or has no key. That says nothing about the agent itself.
-        img_backend = None
         image_error = str(exc)
-        image_info = {**image_info, "reason": image_error}
+        image_info = {"configured": False, "source": "error", "reason": image_error}
+    img_backend = None
+    if image_error is None:
+        try:
+            img_backend = resolve_image_backend(store)
+        except Problem as exc:
+            # The selected image channel is gone or has no key. That says nothing about the agent itself.
+            img_backend = None
+            image_error = str(exc)
+            image_info = {**image_info, "reason": image_error}
     return {
         **cli_caps,
         "componentImageAvailable": img_backend is not None,
@@ -540,17 +540,11 @@ def _classify_four_view_sheet(ref_path: Path) -> tuple[bool, dict[str, Any]]:
     """
     from . import fidelity
 
-    try:
-        views = fidelity.load_reference_views(ref_path)
-    except Exception as exc:
-        return False, {"available": False, "reason": str(exc)}
+    views = fidelity.load_reference_views(ref_path)
     quad_px = {k: int(views[k][1].sum()) for k in ("iso", "top", "side", "front") if k in views}
     if len(quad_px) < 4 or any(cnt < 16 for cnt in quad_px.values()):
         return False, {"available": False, "reason": tr("参考图未包含完整的四格前景视图"), "quadrantPixels": quad_px}
-    try:
-        chk = fidelity.reference_check(ref_path)
-    except Exception as exc:
-        return False, {"available": False, "reason": str(exc)}
+    chk = fidelity.reference_check(ref_path)
     if not chk.get("available"):
         return False, chk
     ceiling = float(chk.get("geometryCeiling") or 0.0)
@@ -1308,12 +1302,15 @@ def cancel_job(store: Store, job_id: str) -> dict[str, Any]:
 
 def _load_game_budgets() -> dict[str, Any]:
     p = _budgets_path()
-    if p.is_file():
-        try:
-            return json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return {}
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取游戏预算配置文件：{exc}", exc=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("游戏预算配置文件格式无效"))
+    return data
 
 
 def _load_initial_skills() -> dict[str, Any]:
@@ -1572,17 +1569,21 @@ def load_server_score(session_dir: str | Path, score_id: str | None = None) -> d
             return None
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-        return data if isinstance(data, dict) and data.get("scoreId") else None
+        except (OSError, ValueError) as exc:
+            raise Problem(500, tr("无法读取评分记录文件：{exc}", exc=exc)) from exc
+        if not isinstance(data, dict) or not data.get("scoreId"):
+            raise Problem(500, tr("评分记录文件格式无效"))
+        return data
     log_p = sdir / _SCORE_LOG
     if not log_p.is_file():
         return None
-    for line in log_p.read_text(encoding="utf-8").splitlines():
+    for idx, line in enumerate(log_p.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
         try:
             rec = json.loads(line)
-        except Exception:
-            continue
+        except ValueError as exc:
+            raise Problem(500, tr("评分日志第 {line} 行格式无效：{exc}", line=idx, exc=exc)) from exc
         if isinstance(rec, dict) and rec.get("scoreId") == score_id:
             return rec
     return None
@@ -1719,37 +1720,34 @@ def attach_component_set(store: Store, task_id: str, parent: str | None, set_id:
         if data["stage"] == "review" and (data.get("missingComponents") or data.get("planChanges")):
             raw["message"] = tr("原图清单未完成，请核对缺件与细节变更")
         elif data["stage"] == "review" and not data.get("pendingReview"):
-            try:
-                from .component_contracts import (
-                    build_contracts_from_component_set,
-                    decide_parallel_mode,
-                    write_component_contracts,
-                )
+            from .component_contracts import (
+                build_contracts_from_component_set,
+                decide_parallel_mode,
+                write_component_contracts,
+            )
 
-                budget_cfg = (raw.get("input") or {}).get("budget") or {}
-                budget_cat = str(budget_cfg.get("category") or "").strip() or None
-                manifest = build_contracts_from_component_set(
-                    data,
-                    job_id=task_id,
-                    overall_budget=budget_cfg.get("maxTriangles"),
-                    platform=str(budget_cfg.get("platform") or "pc"),
-                    category=budget_cat,
-                    include_budget=bool(budget_cat),
-                    budgets_data=_load_game_budgets(),
-                )
-                cli_cfg = get_cli_settings(store)
-                override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
-                decision = decide_parallel_mode(
-                    manifest,
-                    setting_mode=cli_cfg["componentParallelMode"],
-                    job_mode_override=override,
-                    budgets=_load_game_budgets(),
-                )
-                write_component_contracts(_job_dir(store, task_id), manifest, decision=decision)
-                raw["parallelDecision"] = decision
-                raw.pop("parallelDecisionError", None)
-            except Exception as exc:
-                raw["parallelDecisionError"] = str(exc)
+            budget_cfg = (raw.get("input") or {}).get("budget") or {}
+            budget_cat = str(budget_cfg.get("category") or "").strip() or None
+            manifest = build_contracts_from_component_set(
+                data,
+                job_id=task_id,
+                overall_budget=budget_cfg.get("maxTriangles"),
+                platform=str(budget_cfg.get("platform") or "pc"),
+                category=budget_cat,
+                include_budget=bool(budget_cat),
+                budgets_data=_load_game_budgets(),
+            )
+            cli_cfg = get_cli_settings(store)
+            override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
+            decision = decide_parallel_mode(
+                manifest,
+                setting_mode=cli_cfg["componentParallelMode"],
+                job_mode_override=override,
+                budgets=_load_game_budgets(),
+            )
+            write_component_contracts(_job_dir(store, task_id), manifest, decision=decision)
+            raw["parallelDecision"] = decision
+            raw.pop("parallelDecisionError", None)
         _write(store, raw)
 
 

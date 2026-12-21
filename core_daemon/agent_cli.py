@@ -160,16 +160,13 @@ def _persist_turn_locked(turn: dict[str, Any]) -> None:
     store_root = turn.get("_storeRoot")
     if not store_root:
         return
-    try:
-        tdir = Path(store_root) / "agent_turns" / turn["id"]
-        tdir.mkdir(parents=True, exist_ok=True)
-        serializable = {k: v for k, v in turn.items() if not k.startswith("_")}
-        tmp = tdir / "turn.json.tmp"
-        dst = tdir / "turn.json"
-        tmp.write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, dst)
-    except Exception:
-        pass
+    tdir = Path(store_root) / "agent_turns" / turn["id"]
+    tdir.mkdir(parents=True, exist_ok=True)
+    serializable = {k: v for k, v in turn.items() if not k.startswith("_")}
+    tmp = tdir / "turn.json.tmp"
+    dst = tdir / "turn.json"
+    tmp.write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, dst)
 
 
 def _prune_persisted_completed(store: Store) -> None:
@@ -207,10 +204,10 @@ def _load_turn_from_disk_locked(store: Store, turn_id: str) -> dict[str, Any] | 
         return None
     try:
         data = json.loads(jp.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取会话记录 {turn_id}：{exc}", turn_id=turn_id, exc=exc)) from exc
     if not isinstance(data, dict) or data.get("id") != turn_id:
-        return None
+        raise Problem(500, tr("会话记录格式无效：{turn_id}", turn_id=turn_id))
     data["_storeRoot"] = str(store.root)
     if data.get("workDir"):
         data["workDir"] = str(store.resolve(data["workDir"]))
@@ -901,7 +898,10 @@ def _referenced_by_store(store: Store, folder: Path) -> list[str]:
     for path in candidates:
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
+        except FileNotFoundError:
+            continue
         except OSError:
+            hits.append(f"unreadable {path.relative_to(store.root)}")
             continue
         if any(n in text for n in needles):
             hits.append(str(path.relative_to(store.root)))
@@ -1010,10 +1010,11 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
         if p.is_file():
             try:
                 loaded = json.loads(p.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    data = loaded
-            except Exception:
-                data = {}
+            except (OSError, ValueError) as exc:
+                raise Problem(500, tr("无法读取 Agent CLI 配置文件：{exc}", exc=exc)) from exc
+            if not isinstance(loaded, dict):
+                raise Problem(500, tr("Agent CLI 配置文件格式无效"))
+            data = loaded
     pref = str(data.get("preferredCli") or "auto").strip().lower()
     if pref not in VALID_CLIS:
         pref = "auto"
@@ -1033,9 +1034,12 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
     if parallel_mode not in ("auto", "off"):
         parallel_mode = "off"
     raw_conc = data.get("componentParallelConcurrency")
-    try:
-        parallel_conc = max(1, min(8, int(raw_conc))) if raw_conc is not None else 3
-    except (TypeError, ValueError):
+    if raw_conc is not None:
+        try:
+            parallel_conc = max(1, min(8, int(raw_conc)))
+        except (TypeError, ValueError) as exc:
+            raise Problem(500, tr("Agent CLI 配置项 componentParallelConcurrency 无效：{val}", val=raw_conc)) from exc
+    else:
         parallel_conc = 3
     return {
         "preferredCli": pref,
@@ -1401,19 +1405,15 @@ def _agy_supports_sandbox(cli_exe: str) -> bool:
         cached = _AGY_SANDBOX_CACHE.get(key)
     if cached is not None:
         return cached
-    supported = False
-    try:
-        proc = subprocess.run(
-            wrap_executable(cli_exe, ["--help"]),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=10.0,
-            env=build_isolated_env(cli_name="antigravity"),
-        )
-        help_text = (proc.stdout + proc.stderr).decode("utf-8", errors="ignore")
-        supported = "--sandbox" in help_text
-    except Exception:
-        supported = False
+    proc = subprocess.run(
+        wrap_executable(cli_exe, ["--help"]),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=10.0,
+        env=build_isolated_env(cli_name="antigravity"),
+    )
+    help_text = (proc.stdout + proc.stderr).decode("utf-8", errors="ignore")
+    supported = "--sandbox" in help_text
     with _AGY_SANDBOX_CACHE_LOCK:
         _AGY_SANDBOX_CACHE[key] = supported
     return supported
@@ -1521,35 +1521,29 @@ def install_native_skills(cli_name: str, work_dir: Path) -> Path | None:
     """Copy the built-in skills into `work_dir` where `cli_name` discovers its own skills.
 
     Returns the destination directory, or None when the CLI has no verified location or nothing
-    was copied. Idempotent (a file is rewritten only when its bytes differ) and never raises:
-    a missing skills root (frozen build) or an unwritable directory is logged and the job goes on.
+    was copied. Idempotent (a file is rewritten only when its bytes differ).
     """
     rel = NATIVE_SKILLS_DIR_BY_CLI.get(str(cli_name or "").strip().lower())
     if not rel:
         return None
-    try:
-        from .agent_skills import skills_root
+    from .agent_skills import skills_root
 
-        root = skills_root()
-        if not root.is_dir():
-            _LOG.warning("built-in skills root missing, native skills not installed: %s", root)
-            return None
-        dest_root = Path(work_dir) / rel
-        copied = 0
-        for skill_dir in _native_skill_dirs(root):
-            for src in sorted(skill_dir.rglob("*")):
-                if not src.is_file() or src.is_symlink():
-                    continue
-                dst = dest_root / skill_dir.name / src.relative_to(skill_dir)
-                data = src.read_bytes()
-                if not (dst.is_file() and dst.read_bytes() == data):
-                    dst.parent.mkdir(parents=True, exist_ok=True)
-                    dst.write_bytes(data)
-                copied += 1
-        return dest_root if copied else None
-    except Exception as exc:  # a failed copy must never fail the job
-        _LOG.warning("native skills not installed for %s in %s: %s", cli_name, work_dir, exc)
-        return None
+    root = skills_root()
+    if not root.is_dir():
+        raise Problem(500, tr("内置技能目录不存在：{root}", root=root))
+    dest_root = Path(work_dir) / rel
+    copied = 0
+    for skill_dir in _native_skill_dirs(root):
+        for src in sorted(skill_dir.rglob("*")):
+            if not src.is_file() or src.is_symlink():
+                continue
+            dst = dest_root / skill_dir.name / src.relative_to(skill_dir)
+            data = src.read_bytes()
+            if not (dst.is_file() and dst.read_bytes() == data):
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(data)
+            copied += 1
+    return dest_root if copied else None
 
 
 CODEX_DISABLED_FEATURES: tuple[str, ...] = (
@@ -1616,12 +1610,19 @@ CLAUDE_PROVIDER_COMMAND_KEYS = ("apiKeyHelper", "awsAuthRefresh", "awsCredential
 def claude_user_provider_config() -> tuple[dict[str, str], dict[str, str]]:
     """`(env, commands)` the user's Claude settings file sets for the model provider, nothing else."""
     config_dir = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    settings_path = config_dir / "settings.json"
     try:
-        data = json.loads((config_dir / "settings.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw_text = settings_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}, {}
+    except OSError as exc:
+        raise Problem(500, tr("无法读取 Claude 配置文件 {path}：{exc}", path=settings_path, exc=exc)) from exc
+    try:
+        data = json.loads(raw_text)
+    except ValueError as exc:
+        raise Problem(500, tr("Claude 配置文件 {path} JSON 解析失败：{exc}", path=settings_path, exc=exc)) from exc
     if not isinstance(data, dict):
-        return {}, {}
+        raise Problem(500, tr("Claude 配置文件 {path} 格式无效", path=settings_path))
     raw_env = data.get("env") if isinstance(data.get("env"), dict) else {}
     env = {
         str(k): str(v)
@@ -2755,25 +2756,19 @@ _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
 
 def _snapshot_scope_items(store: Store, scope: str) -> set[str]:
     if scope == "sfx":
-        try:
-            from . import sfx_engine
+        from . import sfx_engine
 
-            return {str(it.get("id") or "") for it in sfx_engine.list_library(store) if it.get("id")}
-        except Exception:
-            return set()
+        return {str(it.get("id") or "") for it in sfx_engine.list_audio(store) if it.get("id")}
     return {a["id"] for a in store.list_assets()}
 
 
 def _detect_new_scope_item(store: Store, scope: str, before_ids: set[str]) -> str | None:
     if scope == "sfx":
-        try:
-            from . import sfx_engine
+        from . import sfx_engine
 
-            items = [it for it in sfx_engine.list_library(store) if it.get("id") and str(it["id"]) not in before_ids]
-            items.sort(key=lambda it: float(it.get("createdAt") or 0.0), reverse=True)
-            return str(items[0]["id"]) if items else None
-        except Exception:
-            return None
+        items = [it for it in sfx_engine.list_audio(store) if it.get("id") and str(it["id"]) not in before_ids]
+        items.sort(key=lambda it: float(it.get("createdAt") or 0.0), reverse=True)
+        return str(items[0]["id"]) if items else None
     after = [a for a in store.list_assets() if a["id"] not in before_ids]
     after.sort(key=lambda a: float(a.get("createdAt") or 0.0), reverse=True)
     return after[0]["id"] if after else None
@@ -2793,9 +2788,9 @@ def format_attachments_lines(store: Store, attachments: Any) -> list[str]:
             continue
         try:
             resolved = Path(raw_path).resolve()
-            if not any(resolved.is_relative_to(root) for root in roots):
-                continue
-        except Exception:
+        except (OSError, ValueError) as exc:
+            raise Problem(422, tr("附件路径无效：{path}", path=raw_path)) from exc
+        if not any(resolved.is_relative_to(root) for root in roots):
             continue
         if not resolved.is_file():
             continue

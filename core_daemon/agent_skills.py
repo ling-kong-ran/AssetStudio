@@ -279,10 +279,7 @@ def trim_for_inline(text: str, max_lines: int = MAX_INLINE_LINES) -> str:
 
 def extract_error_recovery(code: str, message: str = "", *, store: Any = None) -> tuple[str, str] | None:
     """Return `(ref, recovery_markdown)` for an error code from `reference-errors.md`."""
-    try:
-        _, _, _, raw = read_skill("assetstudio-modeling", "reference-errors", store=store, include_lessons=False)
-    except Problem:
-        return None
+    _, _, _, raw = read_skill("assetstudio-modeling", "reference-errors", store=store, include_lessons=False)
     _, body = parse_frontmatter(raw)
     sections: dict[str, str] = {}
     matches = list(_HEADING_RE.finditer(body))
@@ -643,11 +640,14 @@ class SkillDeliveryTracker:
         """
         try:
             return self._attach(tool, action, res, client_info, ctx=ctx)
-        except Exception:
-            # A skill is advice. A fault in choosing one must never turn a tool result into an error.
+        except Exception as exc:
+            # A skill is advice. Preserve the tool result, but always surface the attachment failure to the caller.
             logging.getLogger("core_daemon").exception("skill attachment failed for %s.%s", tool, action)
             if isinstance(res, dict):
                 res.pop("skill", None)
+                warnings = res.setdefault("warnings", [])
+                if isinstance(warnings, list):
+                    warnings.append(f"skill attachment failed for {tool}.{action}: {type(exc).__name__}: {exc}")
             return None, False, "session:default"
 
     def _attach(
@@ -680,8 +680,10 @@ class SkillDeliveryTracker:
                         skill=(chapter or "unattributed").split("/")[0],
                         error_codes=[err_code],
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    warnings = res.setdefault("warnings", [])
+                    if isinstance(warnings, list):
+                        warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
             if not found:
                 return None, False, scope_key
             ref, text = found
@@ -694,8 +696,10 @@ class SkillDeliveryTracker:
             if self._store is not None and signals:
                 try:
                     skill_store.record_outcome(self._store, job_key=scope_key, skill="assetstudio-project-brief", **signals)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    warnings = res.setdefault("warnings", [])
+                    if isinstance(warnings, list):
+                        warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
             return None, False, scope_key
 
         try:
@@ -706,7 +710,10 @@ class SkillDeliveryTracker:
                 include_lessons=inlined,
                 record_lesson_delivery=inlined,
             )
-        except Problem:
+        except Problem as exc:
+            warnings = res.setdefault("warnings", [])
+            if isinstance(warnings, list):
+                warnings.append(f"skill {ref} failed to load: {exc}")
             return None, False, scope_key
 
         canon = layer["canonical"]
@@ -735,6 +742,8 @@ class SkillDeliveryTracker:
                     lesson_ids=layer["lessonIds"] if inlined else [],
                     **signals,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                warnings = res.setdefault("warnings", [])
+                if isinstance(warnings, list):
+                    warnings.append(f"skill outcome recording failed: {type(exc).__name__}: {exc}")
         return canon, inlined, scope_key
