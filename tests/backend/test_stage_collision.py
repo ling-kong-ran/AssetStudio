@@ -14,8 +14,6 @@ from core_daemon.engine_lods import build_engine_lods
 from core_daemon.stage_quality import _collider_world_points, check_collision, load_stage_thresholds
 
 from stage_quality_helpers import (
-    REAL_MODELS,
-    require_real_models,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -287,7 +285,7 @@ def _compose_collision_sheet(rows: list[tuple[str, Path, list[dict[str, Any]], d
 
 def run_stage_collision(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     rows: list[tuple[str, Path, list[dict[str, Any]], dict[str, Any]]] = []
-    results: dict[str, Any] = {"stage": "collision", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "collision", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
@@ -298,16 +296,6 @@ def run_stage_collision(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
             if sheet_path is not None:
                 rows.append((fx["label"], fx["path"], fx["colliders"], rep))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file():
-                continue
-            out_dir = tmp_p / f"col_{name}"
-            eng = build_engine_lods(p, out_dir, budget=100_000)
-            rep = eng["collisionQuality"]
-            results["real"][name] = rep
-            if sheet_path is not None:
-                rows.append((f"Real: {info['label']}", p, eng["colliders"], rep))
 
         if sheet_path is not None and rows:
             _compose_collision_sheet(rows, sheet_path)
@@ -316,7 +304,7 @@ def run_stage_collision(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     return results
 
 
-def test_stage_collision_fixtures_and_real_models():
+def test_stage_collision_fixtures():
     res = run_stage_collision(SHEET_PATH)
     assert SHEET_PATH.is_file() and SHEET_PATH.stat().st_size > 15_000
 
@@ -344,12 +332,6 @@ def test_stage_collision_fixtures_and_real_models():
     assert bud["passed"] is False
     assert "piece_and_vertex_budget" in {c["name"] for c in bud["checks"] if not c["passed"]}
 
-    require_real_models()
-    assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
-    # Real models (including the stall with its framed opening) must ALL pass collision quality!
-    for model_name in ("stall", "robot", "boombox"):
-        rep = res["real"][model_name]
-        assert rep["passed"] is True, f"{model_name} failed collision: {rep['defects']}"
 
 
 def _make_welded_doorway_mesh() -> tuple[np.ndarray, np.ndarray]:

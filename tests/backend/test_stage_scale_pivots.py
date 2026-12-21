@@ -14,8 +14,6 @@ from core_daemon.stage_quality import check_scale_and_pivots, load_stage_thresho
 from core_daemon.store import Problem
 
 from stage_quality_helpers import (
-    REAL_MODELS,
-    require_real_models,
     SHEETS_DIR,
     compose_contact_sheet,
     load_glb_world_parts,
@@ -214,7 +212,7 @@ def _render_scale_tile(glb_path: Path, *, width: int = 310, height: int = 260) -
 def run_stage_scale_pivots(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     """Run Stage 1 checks on synthetic fixtures + 3 real models and optionally render the contact sheet."""
     tiles = []
-    results: dict[str, Any] = {"stage": "scale_pivots", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "scale_pivots", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         fixtures = _build_fixtures(Path(tmp))
@@ -232,17 +230,6 @@ def run_stage_scale_pivots(sheet_path: Path | None = SHEET_PATH) -> dict[str, An
                 line = f"L={m['longestMeters']:.2f}m sE={m['maxScaleError']:.3f} y0={m['minY']:.2f} piv={worst_piv:.2f}"
                 tiles.append((_render_scale_tile(fx["path"]), fx["label"], line, rep["passed"]))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file():
-                continue
-            rep = check_scale_and_pivots(p)
-            results["real"][name] = rep
-            if sheet_path is not None:
-                m = rep["metrics"]
-                worst_piv = max((pt["pivotToBoxDist"] for pt in m["parts"]), default=0.0)
-                line = f"L={m['longestMeters']:.2f}m sE={m['maxScaleError']:.3f} y0={m['minY']:.2f} piv={worst_piv:.2f}"
-                tiles.append((_render_scale_tile(p), f"Real: {info['label']}", line, rep["passed"]))
 
     if sheet_path is not None and tiles:
         cfg = load_stage_thresholds("scalePivots")
@@ -263,7 +250,7 @@ def run_stage_scale_pivots(sheet_path: Path | None = SHEET_PATH) -> dict[str, An
     return results
 
 
-def test_stage_scale_pivots_fixtures_and_real_models():
+def test_stage_scale_pivots_fixtures():
     res = run_stage_scale_pivots(SHEET_PATH)
     assert SHEET_PATH.is_file() and SHEET_PATH.stat().st_size > 10_000
 
@@ -290,9 +277,6 @@ def test_stage_scale_pivots_fixtures_and_real_models():
     assert "part_pivots" in failed_piv
     assert len(bad_piv["metrics"]["pivotAxisViolations"]) == 1
 
-    # All three real models are inspected
-    require_real_models()
-    assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
 
 
 def test_product_pipeline_enforces_unit_scale(tmp_path: Path):

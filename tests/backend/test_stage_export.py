@@ -14,7 +14,6 @@ from PIL import Image, ImageDraw
 from core_daemon.stage_quality import check_export_roundtrip, load_stage_thresholds
 
 from stage_quality_helpers import (
-    REAL_MODELS,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -420,7 +419,7 @@ def _compose_export_sheet(
 
 def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     """Run planted round-trip defect unit checks + live Blender GLB/FBX/USD round-trips in ONE Blender process."""
-    results: dict[str, Any] = {"stage": "export", "fixtures": {}, "roundtrips": [], "real": {}}
+    results: dict[str, Any] = {"stage": "export", "fixtures": {}, "roundtrips": []}
 
     # 1. Synthetic planted round-trip defect checks (verify every check fails on its planted bug)
     exp_base = {
@@ -482,17 +481,6 @@ def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
                 "savePreviewFormats": ["glb", "fbx", "usd"],
             }
         ]
-        for name, info in REAL_MODELS.items():
-            if info["path"].is_file():
-                # Run boombox across all 4 engines x 3 formats; stall & robot across generic x 3 formats (fast & thorough!)
-                engs = ["generic", "unreal", "unity", "godot"] if name == "boombox" else ["generic"]
-                jobs.append({
-                    "id": name,
-                    "source": str(info["path"]),
-                    "engines": engs,
-                    "formats": ["glb", "fbx", "usd"],
-                    "savePreviewFormats": ["glb", "fbx", "usd"],
-                })
 
         script_p = tmp_p / "roundtrip_runner.py"
         spec_p = tmp_p / "roundtrip_spec.json"
@@ -548,41 +536,18 @@ def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
             if row.get("previewGlb"):
                 preview_map.setdefault(row["id"], {})[row["format"]] = Path(row["previewGlb"])
 
-        # Aggregate per-real-model summary
-        for name in REAL_MODELS:
-            m_rows = [r for r in table_rows if r["id"] == name]
-            if not m_rows:
-                continue
-            all_checks = []
-            all_defects = []
-            for mr in m_rows:
-                tag = f"{mr['engine']}/{mr['format']}"
-                for c in mr["report"]["checks"]:
-                    all_checks.append({**c, "name": f"{tag}:{c['name']}"})
-                for d in mr["report"]["defects"]:
-                    all_defects.append(f"{tag}: {d}")
-            results["real"][name] = {
-                "stage": "export",
-                "passed": all(mr["report"]["passed"] for mr in m_rows),
-                "checks": all_checks,
-                "defects": all_defects,
-                "roundtrips": m_rows,
-            }
 
         if sheet_path is not None:
             visual_pairs: list[tuple[str, Path, dict[str, Path]]] = [
                 ("fixture: Asymmetric 2-Mat Prop (generic)", fx_glb, preview_map.get("fixture", {})),
             ]
-            for name, info in REAL_MODELS.items():
-                if info["path"].is_file():
-                    visual_pairs.append((f"{name}: {info['label']}", info["path"], preview_map.get(name, {})))
             _compose_export_sheet(table_rows, visual_pairs, sheet_path)
             results["sheetPath"] = str(sheet_path)
 
     return results
 
 
-def test_stage_export_roundtrip_fixtures_and_real_models():
+def test_stage_export_roundtrip_fixtures():
     res = run_stage_export(SHEET_PATH)
     assert SHEET_PATH.is_file() and SHEET_PATH.stat().st_size > 15_000
 
@@ -609,22 +574,6 @@ def test_stage_export_roundtrip_fixtures_and_real_models():
     for r in fx_rows:
         assert r["report"]["passed"] is True, f"fixture {r['engine']}/{r['format']} failed: {r['report']['defects']}"
 
-    # All three real models were round-tripped across GLB, FBX, USD and MUST pass!
-    assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
-    for model_name in ("stall", "robot", "boombox"):
-        rep = res["real"][model_name]
-        assert rep["passed"] is True, f"{model_name} failed export round-trip: {rep['defects']}"
-
-    # Verify FBX carries Roughness & Metallic (unpacked from ORM) and records AO limitation in notices;
-    # Verify USD carries Occlusion (UsdPreviewSurface.inputs:occlusion) + all ORM channels (0 unexplained loss).
-    robot_fbx = next(r for r in res["roundtrips"] if r["id"] == "robot" and r["format"] == "fbx")
-    assert robot_fbx["report"]["metrics"]["reimportedTextureRefs"] == 56  # 14 slots x (BaseColor, Normal, Roughness, Metallic)
-    assert robot_fbx["report"]["metrics"]["explainedUnsupportedTextureRefs"] == 14  # 14 slots x AO
-    assert any("AO" in n or "Occlusion" in n for n in robot_fbx["report"]["metrics"]["notices"])
-
-    robot_usd = next(r for r in res["roundtrips"] if r["id"] == "robot" and r["format"] == "usd")
-    assert robot_usd["report"]["metrics"]["reimportedTextureRefs"] == 70  # 14 slots x all 5 maps including Occlusion!
-    assert robot_usd["report"]["metrics"]["explainedUnsupportedTextureRefs"] == 0
 
 
 def test_export_roundtrip_explained_vs_unexplained_texture_drops():

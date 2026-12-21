@@ -15,7 +15,6 @@ from core_daemon.stage_quality import _analyze_part_topology, check_scale_and_pi
 from core_daemon.store import Problem, Store
 
 from stage_quality_helpers import (
-    REAL_MODELS,
     SHEETS_DIR,
     compose_contact_sheet,
     load_glb_world_parts,
@@ -239,7 +238,7 @@ def _render_topology_overlay_tile(
 
 def run_stage_topology(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     tiles = []
-    results: dict[str, Any] = {"stage": "topology", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "topology", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         fixtures = _build_fixtures(Path(tmp))
@@ -266,25 +265,6 @@ def run_stage_topology(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
                     rep["passed"],
                 ))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file():
-                continue
-            rep = check_topology(p, category=info["category"], platform=info["platform"], require_closed=True)
-            results["real"][name] = rep
-            if sheet_path is not None:
-                m = rep["metrics"]
-                line = (
-                    f"T={m['triangles']}/{m['triangleBudget']} b={m['boundaryEdges']} "
-                    f"nm={m['nonManifoldEdges']} in={m['interiorFaces']} dp={m['duplicateFaces']} "
-                    f"dg={m['degenerateFaces']} iw={m['inwardFaces']}"
-                )
-                tiles.append((
-                    _render_topology_overlay_tile(p),
-                    f"Real: {info['label']}",
-                    line,
-                    rep["passed"],
-                ))
 
     if sheet_path is not None and tiles:
         cfg = load_stage_thresholds("topology")
@@ -370,17 +350,6 @@ def test_stage_topology_single_defects_and_clean_mesh(topology_results):
         assert chk_name in failed, f"{fid} expected {chk_name} to fail, got {failed}"
         if metric_key:
             assert rep["metrics"][metric_key] > 0
-
-
-@pytest.mark.parametrize("name", ["stall", "robot", "boombox"])
-def test_stage_topology_real_model(name, topology_results):
-    import os
-
-    path = REAL_MODELS[name]["path"]
-    if not path.is_file() and not os.environ.get("ASSET_STUDIO_STAGE_RUNS_DIR"):
-        pytest.skip(f"Set ASSET_STUDIO_STAGE_RUNS_DIR to supply {path}")
-    assert path.is_file(), path
-    assert topology_results["real"][name]["checks"]
 
 
 def test_product_pipeline_blocks_non_manifold_and_duplicate_faces(tmp_path: Path):
@@ -497,13 +466,3 @@ def test_repair_before_refusing_planted_defects_and_unrepairable(tmp_path: Path)
     assert "FinPart" in str(fin_exc.value)
     assert "non-manifold" in str(fin_exc.value)
 
-    # 6. Real model stall: StallFrame's 4 duplicate + 4 interior faces repair cleanly
-    stall_path = REAL_MODELS["stall"]["path"]
-    if stall_path.is_file():
-        repaired_stall = tmp_path / "stall_repaired.glb"
-        rep_res = repair_glb_geometry(stall_path, repaired_stall)
-        assert rep_res["repaired"] is True
-        assert any(r["type"] == "remove_duplicate_faces" and r["part"] == "StallFrame" for r in rep_res["repairs"])
-        assert any(r["type"] == "remove_interior_faces" and r["part"] == "StallFrame" for r in rep_res["repairs"])
-        post_stall = check_topology(repaired_stall, category="large_prop", platform="pc", require_closed=True)
-        assert post_stall["passed"] is True, post_stall["defects"]

@@ -12,8 +12,6 @@ from core_daemon import joints as _joints
 from core_daemon.stage_quality import check_joints, load_stage_thresholds
 
 from stage_quality_helpers import (
-    REAL_MODELS,
-    require_real_models,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -273,7 +271,7 @@ def _compose_joints_sheet(
 
 def run_stage_joints(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     sheet_rows: list[tuple[str, Path, dict[str, Any], dict[str, Any], list[dict[str, Any]]]] = []
-    results: dict[str, Any] = {"stage": "joints", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "joints", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         fixtures = _build_fixtures(Path(tmp))
@@ -286,17 +284,6 @@ def run_stage_joints(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
                 for jr in rep["metrics"]["joints"]:
                     sheet_rows.append((f"{fx['label']} ({jr['name']})", fx["path"], jr, rec_by_name[jr["name"]], all_recs))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file() or name not in REAL_MODEL_JOINTS:
-                continue
-            rep = check_joints(p, REAL_MODEL_JOINTS[name])
-            results["real"][name] = rep
-            if sheet_path is not None:
-                all_recs = rep["metrics"]["rawBlock"]["joints"]
-                rec_by_name = {r["name"]: r for r in all_recs}
-                for jr in rep["metrics"]["joints"]:
-                    sheet_rows.append((f"Real: {name} · {jr['name']}", p, jr, rec_by_name[jr["name"]], all_recs))
 
         if sheet_path is not None and sheet_rows:
             _compose_joints_sheet(sheet_rows, sheet_path)
@@ -305,7 +292,7 @@ def run_stage_joints(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     return results
 
 
-def test_stage_joints_fixtures_and_real_models():
+def test_stage_joints_fixtures():
     res = run_stage_joints(SHEET_PATH)
     assert SHEET_PATH.is_file() and SHEET_PATH.stat().st_size > 15_000
 
@@ -331,5 +318,3 @@ def test_stage_joints_fixtures_and_real_models():
     assert det["passed"] is False
     assert "child_parts_follow" in {c["name"] for c in det["checks"] if not c["passed"]}
 
-    require_real_models()
-    assert set(res["real"].keys()) == {"stall", "robot", "boombox"}

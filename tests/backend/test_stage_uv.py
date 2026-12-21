@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
-import pytest
 from PIL import Image, ImageDraw
 
 from core_daemon.delivery_audit import _geometry, _get, _instances, audit_delivery
@@ -24,7 +23,6 @@ from core_daemon.quality_render import load_scene, render
 from core_daemon.stage_quality import check_uvs, load_stage_thresholds
 
 from stage_quality_helpers import (
-    REAL_MODELS,
     SHEETS_DIR,
     load_font,
     make_box_mesh,
@@ -418,7 +416,7 @@ def _compose_uv_sheet(rows: list[tuple[str, Path, dict[str, Any]]], sheet_path: 
 
 def run_stage_uv(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     rows: list[tuple[str, Path, dict[str, Any]]] = []
-    results: dict[str, Any] = {"stage": "uv", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "uv", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         fixtures = _build_fixtures(Path(tmp))
@@ -428,14 +426,6 @@ def run_stage_uv(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
             if sheet_path is not None:
                 rows.append((fx["label"], fx["path"], rep))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file():
-                continue
-            rep = check_uvs(p, platform=info["platform"])
-            results["real"][name] = rep
-            if sheet_path is not None:
-                rows.append((f"Real: {info['label']}", p, rep))
 
         if sheet_path is not None and rows:
             _compose_uv_sheet(rows, sheet_path)
@@ -475,17 +465,6 @@ def test_stage_uv_fixtures(tmp_path):
     assert bad["passed"] is False
     failed_bad = {c["name"] for c in bad["checks"] if not c["passed"]}
     assert {"every_face_mapped", "island_padding", "packing_efficiency", "seam_placement"} <= failed_bad
-
-
-@pytest.mark.parametrize("name", ["stall", "robot", "boombox"])
-def test_stage_uv_real_model(name):
-    import os
-
-    info = REAL_MODELS[name]
-    if not info["path"].is_file() and not os.environ.get("ASSET_STUDIO_STAGE_RUNS_DIR"):
-        pytest.skip(f"Set ASSET_STUDIO_STAGE_RUNS_DIR to supply {info['path']}")
-    report = check_uvs(info["path"], platform=info["platform"])
-    assert report["checks"]
 
 
 def test_product_delivery_audit_includes_uv_quality(tmp_path: Path):

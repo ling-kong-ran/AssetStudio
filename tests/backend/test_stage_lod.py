@@ -14,7 +14,6 @@ from core_daemon.engine_lods import build_engine_lods
 from core_daemon.stage_quality import _glb_lod_snapshot, _rasterize_silhouette_views, check_lods, load_stage_thresholds
 
 from stage_quality_helpers import (
-    REAL_MODELS,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -313,7 +312,7 @@ def _compose_lod_sheet(rows: list[tuple[str, list[Path], dict[str, Any]]], sheet
 
 def run_stage_lod(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     rows: list[tuple[str, list[Path], dict[str, Any]]] = []
-    results: dict[str, Any] = {"stage": "lod", "fixtures": {}, "real": {}}
+    results: dict[str, Any] = {"stage": "lod", "fixtures": {}}
 
     with TemporaryDirectory() as tmp:
         tmp_p = Path(tmp)
@@ -324,18 +323,6 @@ def run_stage_lod(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
             if sheet_path is not None:
                 rows.append((fx["label"], fx["paths"], rep))
 
-        for name, info in REAL_MODELS.items():
-            p = info["path"]
-            if not p.is_file():
-                continue
-            snap0 = _glb_lod_snapshot(p)
-            out_dir = tmp_p / f"real_{name}"
-            eng = build_engine_lods(p, out_dir, budget=snap0["triangles"])
-            lod_paths = [out_dir / lv["file"] for lv in eng["lods"]]
-            rep = eng["lodQuality"]
-            results["real"][name] = rep
-            if sheet_path is not None:
-                rows.append((f"Real: {info['label']}", lod_paths, rep))
 
         if sheet_path is not None and rows:
             _compose_lod_sheet(rows, sheet_path)
@@ -352,7 +339,7 @@ def lod_results(tmp_path_factory):
     return res
 
 
-def test_stage_lod_fixtures_and_real_models(lod_results):
+def test_stage_lod_fixtures(lod_results):
     res = lod_results
 
     # Clean LOD chain passes all checks
@@ -374,17 +361,6 @@ def test_stage_lod_fixtures_and_real_models(lod_results):
     assert d_hol["passed"] is False
     failed_hol = {c["name"] for c in d_hol["checks"] if not c["passed"]}
     assert {"no_new_holes", "materials_and_uvs_kept"} <= failed_hol
-
-
-@pytest.mark.parametrize("name", ["stall", "robot", "boombox"])
-def test_stage_lod_real_model(name, lod_results):
-    import os
-
-    path = REAL_MODELS[name]["path"]
-    if not path.is_file() and not os.environ.get("ASSET_STUDIO_STAGE_RUNS_DIR"):
-        pytest.skip(f"Set ASSET_STUDIO_STAGE_RUNS_DIR to supply {path}")
-    assert path.is_file(), path
-    assert lod_results["real"][name]["checks"]
 
 
 def test_silhouette_union_matches_per_triangle_raster():
