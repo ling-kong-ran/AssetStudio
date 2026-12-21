@@ -68,7 +68,7 @@ def run():
         assert stitch.called and original == geometry()
         print('BRANCH_RESULT ' + json.dumps(details))
         return
-    def truncated_field(obj, target, symmetry, sharp, voxel):
+    def truncated_field(obj, target, symmetry, sharp, voxel, cache=None):
         # Force the solver failure independent of changes to Blender's integer solver.
         stub = hand_mesh(True)
         stub.transform(Matrix.Scale(1000/.81,4))
@@ -85,10 +85,12 @@ def run():
     mesh.faces.ensure_lookup_table()
     tree = BVHTree.FromBMesh(mesh)
     samples = [obj.matrix_world @ v.co for v in high.vertices if v.co.x >= .08]
+    branch_samples = [obj.matrix_world @ v.co for v in high.vertices if v.co.x > .165 or v.co.y < -.085]
     pairs = [(a,b) for a,b in tree.overlap(tree)
              if a<b and not set(mesh.faces[a].verts).intersection(mesh.faces[b].verts)]
     print('BRANCH_RESULT '+json.dumps(dict(
         details=result, limitations=limitations, miss=max(tree.find_nearest(v)[3] for v in samples),
+        branch_miss=max(tree.find_nearest(v)[3] for v in branch_samples),
         boundary=sum(e.is_boundary for e in mesh.edges), nonmanifold=sum(not e.is_manifold for e in mesh.edges),
         intersections=len(pairs))))
     mesh.free()
