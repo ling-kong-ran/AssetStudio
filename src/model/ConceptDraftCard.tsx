@@ -753,8 +753,11 @@ export function ConceptUploadCheck({
           setCheck(res.check);
         }
       })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setCheck(null);
+      .catch((err) => {
+        if (!ctrl.signal.aborted) {
+          setCheck(null);
+          setError(err instanceof Error ? err.message : String(err));
+        }
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setChecking(false);

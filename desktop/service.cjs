@@ -31,7 +31,7 @@ const CORE_EXE = process.platform === 'win32' ? 'assetstudio-core.exe' : 'assets
 const SECRET_MARKER='@@assetstudio-secrets@@ ';
 function relaySecrets(proc,secrets){
   let initial='{}';
-  try{const text=secrets.load();if(text&&typeof JSON.parse(text)==='object')initial=text;}catch{}
+  try{const text=secrets.load();if(text&&typeof JSON.parse(text)==='object')initial=text;}catch(err){console.error('[service] Failed to load encrypted account secrets:',err);}
   proc.stdin.on('error',()=>{});
   proc.stdin.end(initial.replace(/\n/g,'')+'\n');
   let buffered='';
@@ -41,7 +41,7 @@ function relaySecrets(proc,secrets){
     while((nl=buffered.indexOf('\n'))>=0){
       const line=buffered.slice(0,nl);buffered=buffered.slice(nl+1);
       if(!line.startsWith(SECRET_MARKER))continue;
-      try{secrets.save(Buffer.from(line.slice(SECRET_MARKER.length).trim(),'base64').toString('utf8'));}catch{}
+      try{secrets.save(Buffer.from(line.slice(SECRET_MARKER.length).trim(),'base64').toString('utf8'));}catch(err){console.error('[service] Failed to save encrypted account secrets:',err);}
     }
   });
 }

@@ -178,21 +178,25 @@ export async function unlockPreset(p: PresetEntry): Promise<boolean> {
 export function usePresetList<T extends PresetEntry>(route: string) {
   const [presets, setPresets] = useState<T[]>([]);
   const [store, setStore] = useState<PresetStoreStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const reload = useCallback((force?: unknown) => {
     const url = force === true ? (route.includes("?") ? `${route}&refresh=1` : `${route}?refresh=1`) : route;
     apiJson<{ presets: T[]; store?: PresetStoreStatus }>(url)
       .then((res) => {
         setPresets(res.presets || []);
         setStore(res.store ?? null);
+        setError(null);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(presetErrorText(err));
+      });
   }, [route]);
   useEffect(() => {
     reload();
     window.addEventListener("studio-presets-changed", reload);
     return () => window.removeEventListener("studio-presets-changed", reload);
   }, [reload]);
-  return { presets, store, reload };
+  return { presets, store, error, reload };
 }
 
 /** Message for a preset error by its code, falling back to the daemon's message. */

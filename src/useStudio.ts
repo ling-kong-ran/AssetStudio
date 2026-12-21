@@ -384,7 +384,9 @@ export function useStudio(options?: UseStudioOptions) {
       }),
     )
       .then(() => refreshSavedScenes())
-      .catch(() => {});
+      .catch((err) => {
+        setLibraryError(err instanceof Error ? err.message : String(err));
+      });
     return saved.id;
   }
 

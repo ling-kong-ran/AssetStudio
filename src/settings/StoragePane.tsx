@@ -166,8 +166,9 @@ export default function StoragePane({
     setCancelling(true);
     try {
       await storageBridge.cancelMove();
-    } catch {
+    } catch (err) {
       setCancelling(false);
+      setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
     }
   }
 

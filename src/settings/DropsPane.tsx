@@ -82,13 +82,15 @@ export default function DropsPane({
     try {
       // The three families are cloud presets; an official drop is one that carries a `drop` block in its meta.
       const [modelsRes, motionsRes, vfxRes] = await Promise.all([
-        apiJson<{ presets: PresetEntry[] }>("/production/models/presets").catch(() => ({ presets: [] })),
-        apiJson<{ presets: PresetEntry[] }>("/production/motion/presets").catch(() => ({ presets: [] })),
-        apiJson<{ presets: VfxPreset[] }>(VFX_PRESETS_ROUTE).catch(() => ({ presets: [] as VfxPreset[] })),
+        apiJson<{ presets: PresetEntry[] }>("/production/models/presets"),
+        apiJson<{ presets: PresetEntry[] }>("/production/motion/presets"),
+        apiJson<{ presets: VfxPreset[] }>(VFX_PRESETS_ROUTE),
       ]);
       setModelPresets(modelsRes.presets ?? []);
       setMotionPresets(motionsRes.presets ?? []);
       setVfxPresets(vfxRes.presets ?? []);
+    } catch (err) {
+      setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setLoading(false);
     }

@@ -54,8 +54,7 @@ function fallbackChain(locale) {
 function catalog(locale) {
   let hit = catalogs.get(locale);
   if (!hit) {
-    try { hit = JSON.parse(fs.readFileSync(path.join(LOCALE_DIR, locale + '.json'), 'utf8')); }
-    catch { hit = {}; }
+    hit = JSON.parse(fs.readFileSync(path.join(LOCALE_DIR, locale + '.json'), 'utf8'));
     catalogs.set(locale, hit);
   }
   return hit;

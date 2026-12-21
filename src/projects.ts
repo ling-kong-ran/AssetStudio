@@ -55,6 +55,7 @@ export interface ProjectsSnapshot {
   selectedProjectId: string;
   loaded: boolean;
   loading: boolean;
+  error: string | null;
   /** Monotonic counter bumped whenever lists should refetch (switch or move). */
   revision: number;
 }
@@ -88,6 +89,7 @@ let state: ProjectsSnapshot = {
   selectedProjectId: readStoredSelection(),
   loaded: false,
   loading: false,
+  error: null,
   revision: 0,
 };
 
@@ -192,11 +194,15 @@ export async function refreshProjects(bumpRevision = false): Promise<ProjectsSna
         selectedProjectId: nextSelected,
         loaded: true,
         loading: false,
+        error: null,
         revision: bumpRevision ? state.revision + 1 : state.revision,
       });
       return state;
-    } catch {
-      updateState({ loading: false });
+    } catch (err) {
+      updateState({
+        loading: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
       return state;
     } finally {
       inflightLoad = null;
@@ -225,8 +231,16 @@ export async function selectProject(nextId: string): Promise<void> {
         method: "POST",
         body: "{}",
       });
-    } catch {
-      // local selection still applied; refresh will reconcile
+      updateState({ error: null });
+    } catch (err) {
+      const prevActive = prevId === ALL_PROJECTS_ID ? state.activeProjectId : prevId;
+      writeStoredSelection(prevId);
+      updateState({
+        selectedProjectId: prevId,
+        activeProjectId: prevActive,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return;
     }
   }
 

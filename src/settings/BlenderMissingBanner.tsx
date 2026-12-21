@@ -21,6 +21,7 @@ export function BlenderMissingBanner({
 }: BlenderMissingBannerProps) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const blender = status?.editors?.blender;
   if (!blender || blender.available) return null;
 
@@ -31,11 +32,12 @@ export function BlenderMissingBanner({
       return;
     }
     setBusy(true);
+    setErrorText(null);
     try {
       await configureEditor("blender", picked);
       await onRefresh();
-    } catch {
-      onOpenModal();
+    } catch (err) {
+      setErrorText(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -48,6 +50,7 @@ export function BlenderMissingBanner({
         <span>
           <strong>{t("未检测到本地 Blender")}</strong>
           {t("：四边面重拓扑、AI 五官布线、PBR 烘焙、减面 LOD 与骨架体检需要 Blender 4.2+（免费开源，装完即用）。")}
+          {errorText ? ` ${errorText}` : ""}
         </span>
       </div>
       <div className="env-missing-actions">

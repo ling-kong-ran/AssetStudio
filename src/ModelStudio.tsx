@@ -755,8 +755,11 @@ export default function ModelStudio({
       .then((res) => {
         if (alive) setRevisions(res.revisions);
       })
-      .catch(() => {
-        if (alive) setRevisions([]);
+      .catch((err) => {
+        if (alive) {
+          setRevisions([]);
+          prod.setError(messageOf(err));
+        }
       });
     return () => {
       alive = false;
@@ -777,8 +780,11 @@ export default function ModelStudio({
       .then((buf) => {
         if (alive) setOverlayBytes(buf);
       })
-      .catch(() => {
-        if (alive) setOverlayBytes(null);
+      .catch((err) => {
+        if (alive) {
+          setOverlayBytes(null);
+          prod.setError(messageOf(err));
+        }
       });
     return () => {
       alive = false;

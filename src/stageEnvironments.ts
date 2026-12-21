@@ -297,6 +297,7 @@ export function createStageEnvironmentController(
   darkroom: DarkroomStageRefs,
   renderer: THREE.WebGLRenderer | null,
   invalidate: () => void,
+  onError?: (error: unknown, id: ShowcaseId) => void,
 ): StageEnvironmentController {
   const root = new THREE.Group();
   root.name = "StageEnvironmentsRoot";
@@ -405,9 +406,12 @@ export function createStageEnvironmentController(
       }
     } catch (error) {
       if (token !== loadToken) return;
-      console.warn("stage environment failed to load, showing the studio", error);
       dropShowcase();
-      show("studio");
+      if (onError) {
+        onError(error, id);
+      } else {
+        throw error;
+      }
     }
     invalidate();
   }

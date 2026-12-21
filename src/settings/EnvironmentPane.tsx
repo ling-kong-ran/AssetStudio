@@ -6,7 +6,6 @@ import {
   chooseEditorExe,
   configureEditor,
   fetchEditorUpdateJob,
-  fetchEditorUpdates,
   nativeStudio,
   openExternalUrl,
   openProvider,
@@ -190,8 +189,8 @@ function DependencyRow({
     if (!job) return;
     try {
       setJob((await cancelEditorUpdateJob(job.id)).job);
-    } catch {
-      /* next poll reports real state */
+    } catch (err) {
+      onNotice("error", err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -501,12 +500,8 @@ export default function EnvironmentPane({
     setChecking(true);
     try {
       setUpdates((await checkEditorUpdates(refresh)).editors);
-    } catch {
-      try {
-        setUpdates((await fetchEditorUpdates()).editors);
-      } catch {
-        /* offline */
-      }
+    } catch (err) {
+      setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setChecking(false);
     }

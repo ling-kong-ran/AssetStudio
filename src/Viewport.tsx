@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import { previewAnchorAt } from "./anchor";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -63,6 +63,7 @@ interface ViewportProps {
   socketMarkers?: boolean;
   /** Filmic tone mapping and bloom (director stage). Read once when the viewport mounts. */
   bloom?: boolean;
+  onStageError?: (message: string) => void;
 }
 
 type GizmoAxis = "x" | "y" | "z" | "xz";
@@ -512,6 +513,7 @@ void main() {
 
 export default function Viewport(props: ViewportProps) {
   const container = useRef<HTMLDivElement>(null);
+  const [stageError, setStageError] = useState<string | null>(null);
   const latest = useRef(props);
   latest.current = props;
   const requestDraw = useRef<() => void>(() => {});
@@ -571,7 +573,12 @@ export default function Viewport(props: ViewportProps) {
       actorRimLight: stage.actorRimLight,
       defaultBg: stage.defaultBg,
       defaultFog: stage.defaultFog,
-    }, renderer, invalidate);
+    }, renderer, invalidate, (error, id) => {
+      const detail = error instanceof Error ? error.message : String(error);
+      const msg = `${id}: ${detail}`;
+      setStageError(msg);
+      latest.current.onStageError?.(msg);
+    });
     stage.scene.add(stageEnvController.root);
     let pmrem: THREE.PMREMGenerator | null = null;
     let envRT: THREE.WebGLRenderTarget | null = null;
@@ -1237,6 +1244,7 @@ export default function Viewport(props: ViewportProps) {
       stageEnvController.setCinematic(state.stageCinematic ?? true);
       if (nextEnv !== lastStageEnv) {
         lastStageEnv = nextEnv;
+        setStageError(null);
         stageEnvController.setPreset(nextEnv, state.grid);
       } else if (nextEnv !== "darkroom") {
         stageEnvController.setGridVisible(state.grid);
@@ -1680,6 +1688,16 @@ export default function Viewport(props: ViewportProps) {
       data-testid="scene-canvas"
       className="three-viewport"
       style={{ position: "absolute", inset: 0, overflow: "hidden" }}
-    />
+    >
+      {stageError && (
+        <div
+          className="banner error"
+          role="alert"
+          style={{ position: "absolute", top: 12, left: 12, right: 12, zIndex: 20, pointerEvents: "auto" }}
+        >
+          <span>{stageError}</span>
+        </div>
+      )}
+    </div>
   );
 }

@@ -100,9 +100,15 @@ export function DesignEditor({
     }
     let current = true;
     const look = () =>
-      void volumeNotices(graph).then((lines) => {
-        if (current) setMissing((was) => (was.join() === lines.join() ? was : lines));
-      });
+      void volumeNotices(graph)
+        .then((lines) => {
+          if (current) setMissing((was) => (was.join() === lines.join() ? was : lines));
+        })
+        .catch((err) => {
+          if (!current) return;
+          const msg = err instanceof Error ? err.message : String(err);
+          setMissing((was) => (was.length === 1 && was[0] === msg ? was : [msg]));
+        });
     look();
     const timer = setInterval(look, 6000);
     return () => {

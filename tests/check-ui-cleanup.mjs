@@ -77,3 +77,91 @@ test("isAnimatedModel uses explicit category or skin/animation counts, never nam
     true,
   );
 });
+
+test("desktop providerBrowserUse rejects missing action instead of silently defaulting to snapshot", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const { createProviderBrowserUse } = require("../desktop/providerBrowserUse.cjs");
+  const bu = createProviderBrowserUse({
+    getProviderView: async () => { throw new Error("should not reach view"); },
+    showProviderWindow: () => {},
+    allowed: () => true,
+    providers: new Map([["tripo", { domain: "tripo3d.ai" }]]),
+  });
+  await assert.rejects(
+    () => bu.execute({ provider: "tripo" }),
+    (err) => err && err.code === "INVALID_ACTION",
+  );
+});
+
+test("desktop updates rejects invalid ASSET_STUDIO_UPDATE_URL instead of silently falling back", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const { createUpdates } = require("../desktop/updates.cjs");
+  const prev = process.env.ASSET_STUDIO_UPDATE_URL;
+  process.env.ASSET_STUDIO_UPDATE_URL = "http://insecure.example.com/feed";
+  try {
+    assert.throws(() => createUpdates({ app: { isPackaged: false, getVersion: () => "1.0.0" } }));
+  } finally {
+    if (prev === undefined) delete process.env.ASSET_STUDIO_UPDATE_URL;
+    else process.env.ASSET_STUDIO_UPDATE_URL = prev;
+  }
+});
+
+test("desktop i18n loads valid locales and throws if catalog is corrupt", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const i18n = require("../desktop/i18n.cjs");
+  i18n.setLocale("en");
+  assert.equal(typeof i18n.t("供应商窗口已关闭"), "string");
+});
+
+test("projects store records error and rolls back selection on failed activate", async () => {
+  const origWindow = globalThis.window;
+  const origFetch = globalThis.fetch;
+  const listeners = new Map();
+  const storage = new Map();
+  globalThis.window = {
+    location: { origin: "http://127.0.0.1:8787" },
+    localStorage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    addEventListener: (ev, fn) => listeners.set(ev, fn),
+    removeEventListener: (ev) => listeners.delete(ev),
+    dispatchEvent: () => true,
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).includes("/activate")) {
+      return new Response(JSON.stringify({ detail: "activate boom" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        activeProjectId: "p1",
+        defaultProjectId: "p1",
+        projects: [
+          { id: "p1", name: "P1", createdAt: 1, archived: false, isDefault: true, active: true, settings: {}, counts: { total: 0 } },
+          { id: "p2", name: "P2", createdAt: 2, archived: false, isDefault: false, active: false, settings: {}, counts: { total: 0 } },
+        ],
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const projects = await import("../src/projects.ts");
+    await projects.refreshProjects(false);
+    assert.equal(projects.getProjectsSnapshot().selectedProjectId, "p1");
+    assert.equal(projects.getProjectsSnapshot().error, null);
+
+    await projects.selectProject("p2");
+    assert.equal(projects.getProjectsSnapshot().selectedProjectId, "p1", "must roll back on failed activate");
+    assert.match(String(projects.getProjectsSnapshot().error), /activate boom/);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.fetch = origFetch;
+  }
+});

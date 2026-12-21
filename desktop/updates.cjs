@@ -109,11 +109,8 @@ function platformSupportsUpdates() {
 function resolveInitialUrl(userFile) {
   const persisted = readChannelUrl(userFile);
   if (persisted) return persisted;
-  if (typeof process.env.ASSET_STUDIO_UPDATE_URL === 'string') {
-    try {
-      const envUrl = validateFeedUrl(process.env.ASSET_STUDIO_UPDATE_URL);
-      if (envUrl) return envUrl;
-    } catch {}
+  if (typeof process.env.ASSET_STUDIO_UPDATE_URL === 'string' && process.env.ASSET_STUDIO_UPDATE_URL.trim()) {
+    return validateFeedUrl(process.env.ASSET_STUDIO_UPDATE_URL);
   }
   return process.resourcesPath ? readChannelUrl(path.join(process.resourcesPath, BUNDLED_FILE)) : null;
 }

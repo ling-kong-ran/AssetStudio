@@ -145,7 +145,7 @@ let helpNotice=null;
 function askForHelp(kind,message){
   if(!main || main.isDestroyed() || main.isFocused() || !Notification.isSupported())return;
   helpNotice=new Notification({title:providers.get(kind).name,body:message || '',icon:appIcon});
-  helpNotice.on('click',()=>{void providerWindow(kind).catch(()=>{});});
+  helpNotice.on('click',()=>{void providerWindow(kind).catch((err)=>{dialog.showErrorBox(providers.get(kind).name,err instanceof Error?err.message:String(err));});});
   helpNotice.show();
 }
 // Automation works in the background: only a user who asked to watch gets the window, anyone else the icon.
@@ -208,7 +208,7 @@ function sealedAccountSecrets(dir){
   if(!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.()==='basic_text')return null;
   const file=path.join(dir,'account.sealed');
   return {
-    load(){try{return safeStorage.decryptString(fs.readFileSync(file));}catch{return null;}},
+    load(){if(!fs.existsSync(file))return null;return safeStorage.decryptString(fs.readFileSync(file));},
     save(text){const tmp=file+'.tmp';fs.writeFileSync(tmp,safeStorage.encryptString(text),{mode:0o600});fs.renameSync(tmp,file);},
   };
 }

@@ -648,7 +648,6 @@ export default function App() {
     },
     [],
   );
-  const frameNotes = useFrameNotes(notesOpen || Boolean(liveAi?.active));
 
   const postNotice = useCallback((text: string, error: boolean) => {
     clearTimeout(notifyTimer.current);
@@ -658,6 +657,7 @@ export default function App() {
   // The caller says which notices are errors: notify() for progress and results, reportError() for failures.
   const notify=useCallback((text:string)=>postNotice(text,false),[postNotice]);
   const reportError=useCallback((text:string)=>postNotice(text,true),[postNotice]);
+  const frameNotes = useFrameNotes(notesOpen || Boolean(liveAi?.active), reportError);
   // A design that names a volume this account cannot load is drawn with the basic one; say so (src/vfxVolume.ts).
   useEffect(() => onVolumeNotice(notify), [notify]);
   const showFrame = useCallback((next: number) => {
@@ -1727,7 +1727,9 @@ export default function App() {
             .then(() => {
               window.dispatchEvent(new CustomEvent("studio-agent-cli-updated"));
             })
-            .catch(() => {});
+            .catch((err) => {
+              reportError(err instanceof Error ? err.message : String(err));
+            });
         }}
         onToggleAgent={() => setAgentOpen((v) => !v)}
         locale={locale}
@@ -2061,6 +2063,7 @@ export default function App() {
                 selectedActorId={null}
                 focusedLayerId={activeFocusedLayerId}
                 frame={frame}
+                onStageError={reportError}
                 captureRef={captureRef}
                 onSelect={(id) => {
                   if (id) {

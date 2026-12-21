@@ -194,7 +194,10 @@ export default function TouchUpStage({ target, tool: startTool = "part", part: s
     for (const op of ops) {
       if (!op.layerPath || images.current.has(op.id)) continue;
       const path = op.layerPath;
-      editsApi.file(editsApi.layerUrl(path)).then((b) => createImageBitmap(new Blob([b], { type: "image/png" }))).then((img) => { images.current.set(op.id, img); setImageTick((n) => n + 1); }).catch(() => {});
+      editsApi.file(editsApi.layerUrl(path))
+        .then((b) => createImageBitmap(new Blob([b], { type: "image/png" })))
+        .then((img) => { images.current.set(op.id, img); setImageTick((n) => n + 1); })
+        .catch((err) => { setNote(err instanceof Error ? err.message : String(err)); });
     }
   }, [ops]);
 
@@ -227,14 +230,18 @@ export default function TouchUpStage({ target, tool: startTool = "part", part: s
   useEffect(() => {
     if (!viewer || tool !== "shape" || pickKind !== "edge" || !selected) { setEdges([]); return; }
     let gone = false;
-    editsApi.edges(target, selected).then((r) => { if (!gone) setEdges(r); }).catch(() => { if (!gone) setEdges([]); });
+    editsApi.edges(target, selected)
+      .then((r) => { if (!gone) setEdges(r); })
+      .catch((err) => { if (!gone) { setEdges([]); setNote(err instanceof Error ? err.message : String(err)); } });
     return () => { gone = true; };
   }, [viewer, tool, pickKind, selected, target]);
   useEffect(() => { viewer?.setEdges(tool === "shape" && pickKind === "edge" ? edges : [], edgeId); }, [viewer, tool, pickKind, edges, edgeId]);
   useEffect(() => { const e = edges.find((q) => q.id === edgeId); if (e) setEdgeStyle(e.recommended); }, [edgeId, edges]);
   useEffect(() => {
     let gone = false;
-    editsApi.bend(target).then((r) => { if (!gone) setJoints(r); }).catch(() => { if (!gone) setJoints([]); });
+    editsApi.bend(target)
+      .then((r) => { if (!gone) setJoints(r); })
+      .catch((err) => { if (!gone) { setJoints([]); setNote(err instanceof Error ? err.message : String(err)); } });
     return () => { gone = true; };
   }, [target]);
   useEffect(() => {

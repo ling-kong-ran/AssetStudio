@@ -175,7 +175,8 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
       const list = Array.isArray(res.items) ? res.items : [];
       setLibrary(list);
       return list;
-    } catch {
+    } catch (err) {
+      setRenderError(err instanceof Error ? err.message : String(err));
       return [];
     }
   }, []);

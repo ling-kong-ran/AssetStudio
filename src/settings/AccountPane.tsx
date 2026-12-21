@@ -121,8 +121,10 @@ export default function AccountPane({
       return;
     }
     const guard = { cancelled: false };
-    void loadDevices(guard).catch(() => {
-      if (!guard.cancelled) setDevices((cur) => cur ?? []);
+    void loadDevices(guard).catch((err) => {
+      if (!guard.cancelled) {
+        setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
+      }
     });
     return () => {
       guard.cancelled = true;
@@ -470,7 +472,9 @@ export default function AccountPane({
                       ? { tone: "warning", text: t("无法连接账号服务，请检查网络后重试") }
                       : { tone: "success", text: t("已同步账号状态") },
                 );
-                void loadDevices().catch(() => undefined);
+                void loadDevices().catch((err) => {
+                  setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
+                });
               })
             }
           >

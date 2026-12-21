@@ -179,13 +179,13 @@ function missingNotice(name: string, reason: MissingReason, basic: string) {
 
 // What the design shows now for each volume it names that this account cannot load, one line per volume.
 export async function volumeNotices(graph: VfxGraph): Promise<string[]> {
-  const all = await volumes().catch(() => undefined);
+  const all = await volumes();
   const lines = new Map<string, string>();
   for (const layer of graph.layers) {
     if (!layer.visible || !volumeLayer(layer)) continue;
     const name = volumeKind(layer),
-      info = all?.get(name);
-    if (!all || info?.state === "available" || lines.has(name)) continue;
+      info = all.get(name);
+    if (info?.state === "available" || lines.has(name)) continue;
     lines.set(
       name,
       missingNotice(

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiJson, post } from "./coreApi";
-import { projectDraftKey } from "./projects";
 
 export type FrameNoteStatus =
   | "open"
@@ -55,35 +54,12 @@ export interface UpdateFrameNoteInput {
   afterRevision?: string | null;
 }
 
-const LOCAL_KEY = "asset-studio.v1.frame-notes";
-
-function localKey(): string {
-  return projectDraftKey(LOCAL_KEY);
-}
-
-function readLocalNotes(): FrameNote[] {
-  try {
-    const raw = localStorage.getItem(localKey());
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocalNotes(notes: FrameNote[]) {
-  try {
-    localStorage.setItem(localKey(), JSON.stringify(notes));
-  } catch {
-    // ignore quota errors
-  }
-}
-
-export function useFrameNotes(pollFast: boolean) {
+export function useFrameNotes(pollFast: boolean, onError?: (message: string) => void) {
   const [notes, setNotes] = useState<FrameNote[]>([]);
   const [backendReady, setBackendReady] = useState(true);
   const busyRef = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const refresh = useCallback(async () => {
     if (busyRef.current) return;
@@ -96,7 +72,6 @@ export function useFrameNotes(pollFast: boolean) {
       }
     } catch {
       setBackendReady(false);
-      setNotes((prev) => (prev.length ? prev : readLocalNotes()));
     } finally {
       busyRef.current = false;
     }
@@ -135,36 +110,9 @@ export function useFrameNotes(pollFast: boolean) {
         setBackendReady(true);
         return res.note;
       }
-    } catch {
-      // Offline fallback for standalone web preview
-      const now = Date.now() / 1000;
-      const localNote: FrameNote = {
-        id: "note_" + Math.random().toString(16).slice(2, 14),
-        frame: input.frame,
-        itemId: input.itemId ?? null,
-        itemName: input.itemName ?? null,
-        layerId: input.layerId ?? null,
-        layerName: input.layerName ?? null,
-        comment: input.comment.trim(),
-        status: "open",
-        beforeRevision: input.beforeRevision ?? null,
-        afterRevision: null,
-        progress: null,
-        steps: [],
-        reply: null,
-        scope: input.scope ?? "vfx",
-        createdAt: now,
-        updatedAt: now,
-      };
-      setNotes((prev) => {
-        const next = [...prev, localNote].sort(
-          (a, b) => a.frame - b.frame || a.createdAt - b.createdAt,
-        );
-        writeLocalNotes(next);
-        return next;
-      });
+    } catch (err) {
       setBackendReady(false);
-      return localNote;
+      onErrorRef.current?.(err instanceof Error ? err.message : String(err));
     }
     return null;
   }, []);
@@ -182,33 +130,9 @@ export function useFrameNotes(pollFast: boolean) {
           );
           return res.note;
         }
-      } catch {
-        setNotes((prev) => {
-          const next = prev.map((n) => {
-            if (n.id !== id) return n;
-            const steps = patch.stepMessage
-              ? [...n.steps, { ts: Date.now() / 1000, message: patch.stepMessage }]
-              : n.steps;
-            return {
-              ...n,
-              status: patch.status ?? n.status,
-              progress: patch.progress !== undefined ? patch.progress : n.progress,
-              reply: patch.reply !== undefined ? patch.reply : n.reply,
-              beforeRevision:
-                patch.beforeRevision !== undefined
-                  ? patch.beforeRevision
-                  : n.beforeRevision,
-              afterRevision:
-                patch.afterRevision !== undefined
-                  ? patch.afterRevision
-                  : n.afterRevision,
-              steps,
-              updatedAt: Date.now() / 1000,
-            };
-          });
-          writeLocalNotes(next);
-          return next;
-        });
+      } catch (err) {
+        setBackendReady(false);
+        onErrorRef.current?.(err instanceof Error ? err.message : String(err));
       }
       return null;
     },
@@ -218,14 +142,11 @@ export function useFrameNotes(pollFast: boolean) {
   const deleteNote = useCallback(async (id: string) => {
     try {
       await apiJson(`/notes/${encodeURIComponent(id)}/delete`, post({}));
-    } catch {
-      // fall through to local removal
+      setNotes((prev) => prev.filter((n) => n.id !== id));
+    } catch (err) {
+      setBackendReady(false);
+      onErrorRef.current?.(err instanceof Error ? err.message : String(err));
     }
-    setNotes((prev) => {
-      const next = prev.filter((n) => n.id !== id);
-      writeLocalNotes(next);
-      return next;
-    });
   }, []);
 
   return {

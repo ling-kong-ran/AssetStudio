@@ -229,7 +229,9 @@ export default function AiKeyModal({
           setShowCustomCliForm(true);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        setStatusMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      });
   }, []);
 
   useEffect(() => {

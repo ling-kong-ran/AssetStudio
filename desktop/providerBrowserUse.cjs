@@ -320,7 +320,10 @@ function createProviderBrowserUse({getProviderView, showProviderWindow, capture,
 
   async function execute(command) {
     const provider = resolveProvider(command.provider);
-    const action = String(command.action || 'snapshot').toLowerCase();
+    const action = String(command.action || '').trim().toLowerCase();
+    if (!action) {
+      throw Object.assign(new Error('Missing required browser-use action'), {code: 'INVALID_ACTION'});
+    }
     const show = command.showWindow !== false;
     const {wc} = await ensureView(provider, show);
 
