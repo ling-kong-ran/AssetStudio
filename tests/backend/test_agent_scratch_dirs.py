@@ -29,8 +29,10 @@ def fake_tmp(tmp_path: Path, monkeypatch) -> Path:
 def _old(path: Path, hours: float = 5) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     stamp = time.time() - hours * 3600
+    # Windows has no utime without following links; the tree holds no links there.
+    nofollow = {"follow_symlinks": False} if os.utime in os.supports_follow_symlinks else {}
     for p in [path, *path.rglob("*")]:
-        os.utime(p, (stamp, stamp), follow_symlinks=False)
+        os.utime(p, (stamp, stamp), **nofollow)
     return path
 
 

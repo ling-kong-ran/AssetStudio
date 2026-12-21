@@ -13,6 +13,7 @@ from core_daemon.stage_quality import check_joints, load_stage_thresholds
 
 from stage_quality_helpers import (
     REAL_MODELS,
+    require_real_models,
     SHEETS_DIR,
     load_font,
     load_glb_world_parts,
@@ -330,4 +331,5 @@ def test_stage_joints_fixtures_and_real_models():
     assert det["passed"] is False
     assert "child_parts_follow" in {c["name"] for c in det["checks"] if not c["passed"]}
 
+    require_real_models()
     assert set(res["real"].keys()) == {"stall", "robot", "boombox"}
