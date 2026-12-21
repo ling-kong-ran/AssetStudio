@@ -157,20 +157,17 @@ def sanitize_name(value: Any, fallback: str, max_len: int = 60) -> str:
 
 
 def get_humanoid_joints() -> tuple[str, ...]:
-    try:
-        from core_daemon import motion_engine as _motion_engine
+    from core_daemon import motion_engine as _motion_engine
 
-        raw_joints = getattr(_motion_engine, "JOINTS", None)
-        if isinstance(raw_joints, Mapping):
-            items = [str(k) for k in raw_joints.keys() if isinstance(k, str) and k.strip()]
-            if items:
-                return tuple(items)
-        elif isinstance(raw_joints, (list, tuple, set, frozenset)):
-            items = [str(j) for j in raw_joints if isinstance(j, str) and j.strip()]
-            if items:
-                return tuple(items)
-    except Exception:
-        pass
+    raw_joints = getattr(_motion_engine, "JOINTS", None)
+    if isinstance(raw_joints, Mapping):
+        items = [str(k) for k in raw_joints.keys() if isinstance(k, str) and k.strip()]
+        if items:
+            return tuple(items)
+    elif isinstance(raw_joints, (list, tuple, set, frozenset)):
+        items = [str(j) for j in raw_joints if isinstance(j, str) and j.strip()]
+        if items:
+            return tuple(items)
     return STANDARD_HUMANOID_JOINTS
 
 
@@ -244,7 +241,13 @@ def run_subprocess_bounded(
     procs.started(proc.pid, str(cmd[0]))
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
+    reader_errors: list[BaseException] = []
+    reader_errors_lock = threading.Lock()
     result_seen = threading.Event()
+
+    def _record_reader_error(exc: BaseException) -> None:
+        with reader_errors_lock:
+            reader_errors.append(exc)
 
     def _read_stdout() -> None:
         assert proc.stdout is not None
@@ -263,17 +266,20 @@ def run_subprocess_bounded(
                     decoded = line.decode("utf-8", errors="replace")
                     try:
                         on_stdout_line(decoded)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        _record_reader_error(exc)
+                        break
                 if stop_on_result_event and b"result" in line:
                     try:
                         obj = json.loads(decoded if decoded is not None else line.decode("utf-8", errors="replace"))
                         if isinstance(obj, dict) and obj.get("event") == "result":
                             result_seen.set()
-                    except Exception:
+                    except ValueError:
                         pass
-        except Exception:
+        except (OSError, ValueError):
             pass
+        except Exception as exc:
+            _record_reader_error(exc)
         finally:
             try:
                 proc.stdout.close()
@@ -295,10 +301,13 @@ def run_subprocess_bounded(
                 if on_stderr_line is not None:
                     try:
                         on_stderr_line(chunk.decode("utf-8", errors="replace"))
-                    except Exception:
-                        pass
-        except Exception:
+                    except Exception as exc:
+                        _record_reader_error(exc)
+                        break
+        except (OSError, ValueError):
             pass
+        except Exception as exc:
+            _record_reader_error(exc)
         finally:
             try:
                 proc.stderr.close()
@@ -358,6 +367,9 @@ def run_subprocess_bounded(
             t_in.join(timeout=1.0)
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)
+
+    if reader_errors:
+        raise reader_errors[0]
 
     return (proc.returncode if proc.returncode is not None else -1, b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out)
 
@@ -442,21 +454,23 @@ def _supports_sandbox(agy_exe: Path) -> bool:
             return _SANDBOX_SUPPORT_CACHE[key]
 
     supported = False
-    try:
-        with tempfile.TemporaryDirectory(prefix="assetstudio_agy_probe_") as tmp_dir:
-            rc, out, err, timed_out = run_subprocess_bounded(
-                [str(agy_exe), "--help"],
-                cwd=Path(tmp_dir),
-                stdin_bytes=None,
-                timeout=10.0,
-                env=_build_isolated_env(),
-                max_output_bytes=256 * 1024,
+    with tempfile.TemporaryDirectory(prefix="assetstudio_agy_probe_") as tmp_dir:
+        rc, out, err, timed_out = run_subprocess_bounded(
+            [str(agy_exe), "--help"],
+            cwd=Path(tmp_dir),
+            stdin_bytes=None,
+            timeout=10.0,
+            env=_build_isolated_env(),
+            max_output_bytes=256 * 1024,
+        )
+        if timed_out:
+            raise PlannerUnavailableError(
+                tr("检测本地 AGY CLI 沙箱支持超时"),
+                "AGY CLI --help timed out while probing sandbox support",
             )
-            if not timed_out and rc in (0, 1, 2):
-                help_text = (out + b"\n" + err).decode("utf-8", errors="replace")
-                supported = bool(SANDBOX_FLAG_RE.search(help_text))
-    except Exception:
-        supported = False
+        if rc in (0, 1, 2):
+            help_text = (out + b"\n" + err).decode("utf-8", errors="replace")
+            supported = bool(SANDBOX_FLAG_RE.search(help_text))
 
     with _SANDBOX_CACHE_LOCK:
         _SANDBOX_SUPPORT_CACHE[key] = supported

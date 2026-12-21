@@ -85,11 +85,8 @@ print("MODEL_IMPORT_OK", flush=True)
 
 
 def is_glb_magic(path: Path) -> bool:
-    try:
-        with path.open("rb") as fh:
-            return fh.read(4) == b"glTF"
-    except OSError:
-        return False
+    with path.open("rb") as fh:
+        return fh.read(4) == b"glTF"
 
 
 def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = None) -> Path:

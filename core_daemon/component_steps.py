@@ -41,7 +41,7 @@ from .delivery_audit import audit_delivery
 from .i18n import tr
 from .local_reconstruction import reference_inputs
 from .motion_edit import _get_buffer_bytes, _load_glb
-from .store import Store
+from .store import Problem, Store
 
 StepHandler = Callable[[dict[str, Any]], dict[str, Any]]
 _STEP_HANDLERS: dict[str, StepHandler] = {}
@@ -285,9 +285,13 @@ register_step_handler("uv_material_check", _handle_uv_material_check)
 def _parse_review_json(work_dir: Path, output_text: str) -> dict[str, Any]:
     review_file = work_dir / "review.json"
     if review_file.is_file():
-        data = json.loads(review_file.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return data
+        try:
+            data = json.loads(review_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise Problem(422, tr("独立复核结果文件 review.json 无效：{err}", err=exc)) from exc
+        if not isinstance(data, dict):
+            raise Problem(422, tr("独立复核结果文件 review.json 格式无效"))
+        return data
     reply_text, _logs, _err = agent_cli.extract_output_text(output_text)
     for blob in (reply_text, output_text):
         text = str(blob or "").strip()
@@ -300,10 +304,9 @@ def _parse_review_json(work_dir: Path, output_text: str) -> dict[str, Any]:
                 data = json.loads(text[start : end + 1])
                 if isinstance(data, dict) and "accept" in data:
                     return data
-            except Exception:
+            except ValueError:
                 continue
-    # If the review CLI succeeded cleanly without writing review.json, treat as accepted with a note
-    return {"accept": True, "issues": [], "details": []}
+    raise Problem(422, tr("独立复核未返回有效的 review.json 决策结果"))
 
 
 def _run_fresh_step(

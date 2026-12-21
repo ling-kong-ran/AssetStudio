@@ -66,13 +66,19 @@ def state_path(job_dir: Path) -> Path:
 
 def load_parallel_state(job_dir: Path) -> dict[str, Any] | None:
     p = state_path(job_dir)
-    if not p.is_file():
-        return None
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except Exception:
+        raw = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise Problem(500, tr("无法读取并行任务状态文件 {name}：{err}", name=p.name, err=exc)) from exc
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        raise Problem(500, tr("并行任务状态文件 {name} 已损坏：{err}", name=p.name, err=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("并行任务状态文件 {name} 格式无效", name=p.name))
+    return data
 
 
 def save_parallel_state(job_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
@@ -692,8 +698,10 @@ def _is_verified_done(store: Store, row: dict[str, Any]) -> bool:
         return False
     try:
         store.asset(str(aid))
-    except Exception:
-        return False
+    except Problem as exc:
+        if exc.status == 404:
+            return False
+        raise
     return True
 
 

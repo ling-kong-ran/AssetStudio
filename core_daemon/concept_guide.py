@@ -165,17 +165,14 @@ def agent_guide() -> str:
 
 
 def active_project_brief(store: Any) -> str:
-    """Read the active project's style brief when available; never raises."""
+    """Read the active project's style brief when available."""
     if store is None:
         return ""
-    try:
-        from . import projects
+    from . import projects
 
-        pid = projects.resolve_write_project(store)
-        proj = projects.get_project(store, pid)
-        return str((proj.get("settings") or {}).get("brief") or "").strip()
-    except Exception:
-        return ""
+    pid = projects.resolve_write_project(store)
+    proj = projects.get_project(store, pid)
+    return str((proj.get("settings") or {}).get("brief") or "").strip()
 
 
 def _rule_sentences(background: str | None = None) -> str:
@@ -736,8 +733,14 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
         return [], {"used": False, "model": None, "reason": "offline_or_no_store"}
     try:
         config = vfx_model.active(store)
-    except Exception:
-        config = None
+    except Exception as exc:
+        return [], {
+            "used": False,
+            "model": None,
+            "reason": "config_error",
+            "error": f"{type(exc).__name__}: {exc}",
+            "seconds": round(time.monotonic() - start, 1),
+        }
     if not config:
         return [], {"used": False, "model": None, "reason": "no_vision_model"}
 

@@ -782,7 +782,12 @@ def _prepare_materials_for_export(
     }
 
 
-def _patch_usd_occlusion_maps(usd_path: Path, usd_occ_bindings: dict[str, dict]) -> int:
+def _patch_usd_occlusion_maps(
+    usd_path: Path,
+    usd_occ_bindings: dict[str, dict],
+    *,
+    notices: list[str] | None = None,
+) -> int:
     """Wire `UsdPreviewSurface.inputs:occlusion` on exported USD materials using OpenUSD (`pxr`).
 
     Reuses an existing ORM `UsdUVTexture` shader when present, or writes a standalone AO texture under
@@ -793,8 +798,11 @@ def _patch_usd_occlusion_maps(usd_path: Path, usd_occ_bindings: dict[str, dict])
         return 0
     try:
         from pxr import Sdf, Usd, UsdShade
-    except ImportError:  # Optional OpenUSD Python bindings inside Blender
-        return 0
+    except ImportError as exc:
+        msg = f"USD AO 通道绑定失败：当前 Blender 未提供 OpenUSD (pxr) Python 模块（{exc}）"
+        if notices is not None:
+            notices.append(msg)
+        raise RuntimeError(msg) from exc
 
     import re as _re
 
@@ -894,14 +902,14 @@ def _patch_usd_occlusion_maps(usd_path: Path, usd_occ_bindings: dict[str, dict])
     return patched
 
 
-def _inspect_usd_file_occlusion_materials(usd_path: Path) -> set[str]:
-    """Return normalized material names in `usd_path` whose `UsdPreviewSurface.inputs:occlusion` connects to a valid existing texture."""
+def _inspect_usd_file_occlusion_materials(usd_path: Path) -> set[str] | None:
+    """Return normalized material names in `usd_path` whose `UsdPreviewSurface.inputs:occlusion` connects to a valid existing texture, or None if `pxr` is unavailable."""
     if not usd_path.is_file():
         return set()
     try:
         from pxr import Usd, UsdShade
-    except ImportError:  # Optional OpenUSD Python bindings inside Blender
-        return set()
+    except ImportError:
+        return None
 
     import re as _re
 
@@ -1064,6 +1072,7 @@ def _verify_reimport(
     explained_unsupported_tex_refs: int = 0,
     explained_unsupported_maps: list[dict] | None = None,
     format_notices: list[str] | None = None,
+    usd_expected_occlusion_count: int = 0,
 ) -> dict:
     """Re-import an exported file in a fresh empty Blender scene and verify tris, scale, axes, names, materials, texture refs, and LOD count."""
     import math as _math
@@ -1120,11 +1129,17 @@ def _verify_reimport(
     re_norm_names = {_norm(n) for n in re_names}
     re_mat_names = sorted({s.material.name for o in visual_meshes for s in o.material_slots if s.material})
     re_tex_refs, re_tex_by_role = _count_object_texture_channels(visual_meshes)
+    notices_out = list(format_notices or [])
     if fmt == "usd":
         # Blender's USD importer drops UsdPreviewSurface.inputs:occlusion because Principled BSDF has no Occlusion input;
         # inspect the exported USD stage directly via OpenUSD to verify inputs:occlusion + its texture file survived.
         usd_occ_mats = _inspect_usd_file_occlusion_materials(file_path)
-        if usd_occ_mats:
+        if usd_occ_mats is None:
+            if usd_expected_occlusion_count > 0:
+                reasons.append("无法核验 USD occlusion 贴图绑定：当前 Blender 未提供 OpenUSD (pxr) Python 模块")
+            else:
+                notices_out.append("当前 Blender 未提供 OpenUSD (pxr) Python 模块，已跳过 USD occlusion 贴图核验")
+        elif usd_occ_mats:
             for o in visual_meshes:
                 for s in o.material_slots:
                     m = s.material
@@ -1198,7 +1213,7 @@ def _verify_reimport(
         "reimportedTextureChannels": re_tex_by_role,
         "explainedUnsupportedTextureRefs": int(explained_unsupported_tex_refs or 0),
         "explainedUnsupportedMaps": list(explained_unsupported_maps or []),
-        "notices": list(format_notices or []),
+        "notices": notices_out,
         "reimportedNodeScales": re_scales,
         "ngons": int(stats.get("ngons", 0)),
         "hasLodGroup": has_lod_group,
@@ -1438,7 +1453,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                         export_uvmaps=True,
                         export_normals=True,
                     )
-                    _patch_usd_occlusion_maps(out_file, prep_info["usdOcclusionBindings"])
+                    _patch_usd_occlusion_maps(out_file, prep_info["usdOcclusionBindings"], notices=prep_info["notices"])
                 elif fmt == "blend":
                     bpy.ops.wm.save_as_mainfile(filepath=str(out_file))
                 else:
@@ -1476,6 +1491,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                 explained_unsupported_tex_refs=prep_info["explainedUnsupportedCount"] if fmt in ("glb", "fbx", "usd", "blend") else 0,
                 explained_unsupported_maps=prep_info["explainedUnsupportedMaps"],
                 format_notices=prep_info["notices"],
+                usd_expected_occlusion_count=len(prep_info["usdOcclusionBindings"]) if fmt == "usd" else 0,
             )
             if not check.get("passed"):
                 any_failed = True

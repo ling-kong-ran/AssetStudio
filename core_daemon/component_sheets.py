@@ -1273,7 +1273,7 @@ def _record_generation_usage(folder, usage):
                         for field in ("seconds", "totalSeconds"):
                             usage[field] = round(usage[field] + seconds, 2)
                         break
-        except OSError:
+        except FileNotFoundError:
             continue
 
 
@@ -1296,8 +1296,12 @@ def _inherited_usage(store, parent):
             break
         try:
             prior = _read_manifest(_folder(store, ancestor) / "manifest.json")
-        except (OSError, ValueError, Problem):
+        except FileNotFoundError:
             break
+        except Problem as exc:
+            if exc.status == 404:
+                break
+            raise
         if prior.get("id") != ancestor or prior.get("sourceSha256") != parent.get("sourceSha256"):
             break
         parent = prior

@@ -1794,8 +1794,9 @@ def create_compact_mcp(
                     try:
                         with Image.open(dst) as im:
                             dims = f"{im.width}×{im.height}"
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        dst.unlink(missing_ok=True)
+                        raise Problem(422, f"Invalid review image '{fp.name}': {exc}") from exc
                     staged_imgs.append(
                         {
                             "label": label,
@@ -4134,9 +4135,15 @@ def create_compact_mcp(
                                     )
                                     if o_p.is_file():
                                         try:
-                                            return json.loads(o_p.read_text(encoding="utf-8"))
-                                        except Exception:
-                                            pass
+                                            parsed_out = json.loads(o_p.read_text(encoding="utf-8"))
+                                        except (OSError, ValueError) as exc:
+                                            return {
+                                                "ok": False,
+                                                "error": f"gpu_diff_opt({mode_g}) produced unreadable/corrupt JSON ({exc}); exit={proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}",
+                                            }
+                                        if not isinstance(parsed_out, dict):
+                                            return {"ok": False, "error": f"gpu_diff_opt({mode_g}) output JSON was not an object"}
+                                        return parsed_out
                                     return {"ok": False, "error": f"gpu_diff_opt({mode_g}) exit={proc.returncode}: {(proc.stderr or proc.stdout)[-400:]}"}
 
                                 def _fid_of(aud: dict[str, Any]) -> dict[str, Any]:
@@ -4284,6 +4291,7 @@ def create_compact_mcp(
                                         "fidelityOverall": _fid_of(r0_audit).get("overallScore"),
                                     }
                                 ]
+                                loop_warnings: list[str] = []
 
                                 def _accept_or_rollback(
                                     tag_step: str,
@@ -4392,6 +4400,10 @@ def create_compact_mcp(
                                                     if kept_g:
                                                         cam_angles = cand_cam
                                                         round_progressed = True
+                                                else:
+                                                    g_err = str(g_opt.get("error") or "gpu geometry optimization did not produce output vertices")
+                                                    round_history.append({"round": r_idx, "pass": f"r{r_idx}_gpu_geometry", "kept": False, "error": g_err})
+                                                    loop_warnings.append(f"r{r_idx}_gpu_geometry: {g_err}")
 
                                     # Pass A2: per-vertex orthographic silhouette fit (core_daemon.silhouette_fit, NumPy on CPU)
                                     if enable_vertex_fit and not vfit_blocked and not _reached(best_audit) and (deadline_ts - time.monotonic()) >= 60.0:
@@ -4530,6 +4542,10 @@ def create_compact_mcp(
                                                 if kept_p:
                                                     last_opt_pbr_maps = pbr_opt["maps"]
                                                     round_progressed = True
+                                            else:
+                                                p_err = str(pbr_opt.get("error") or "gpu inverse_pbr optimization did not produce maps")
+                                                round_history.append({"round": r_idx, "pass": f"r{r_idx}_gpu_inverse_pbr", "kept": False, "error": p_err})
+                                                loop_warnings.append(f"r{r_idx}_gpu_inverse_pbr: {p_err}")
 
                                     if not round_progressed:
                                         stalled_rounds += 1
@@ -4555,6 +4571,7 @@ def create_compact_mcp(
                                     "studioLightingEstimate": studio_lighting,
                                     "referenceRectification": rect_res_loop,
                                     "roundHistory": round_history,
+                                    **({"warnings": loop_warnings} if loop_warnings else {}),
                                     "captures": best_caps,
                                     "scene": best_scene,
                                 }
@@ -6799,11 +6816,19 @@ def create_compact_mcp(
         - Templates & styling: list_templates/apply_template/append_template (load or append built-in game UI kits), list_themes/apply_theme (browse or apply color/typography themes), list_icons (available vector icon IDs), set_tokens (update design tokens).
         - Editing & output: get_tree (inspect artboard node hierarchy), batch_design (apply atomic token/node/artboard operations), undo/redo (step document history), capture (render artboard screenshot), export (write SVG, Unity UIElements, UE5 UMG Python, Godot .tscn, or JSON).
         Skill: assetstudio-ui."""
-        async def _notify_ui_sync(rev: int) -> None:
+        async def _notify_ui_sync(rev: int) -> str | None:
             try:
-                await _run_command({"type": "ui.sync", "revision": rev}, wait_seconds=0.8)
-            except Exception:
-                pass
+                job = await _run_command({"type": "ui.sync", "revision": rev}, wait_seconds=0.8)
+            except Exception as exc:
+                return f"ui.sync failed: {exc}"
+            if isinstance(job, dict) and job.get("status") not in ("succeeded", None):
+                return f"ui.sync status={job.get('status')}: {job.get('error') or 'UI client did not acknowledge sync'}"
+            return None
+
+        def _with_sync_warning(payload: dict[str, Any], sync_warn: str | None) -> dict[str, Any]:
+            if sync_warn:
+                return {**payload, "syncWarning": sync_warn}
+            return payload
 
         async def _run():
             if action == "state":
@@ -6826,28 +6851,28 @@ def create_compact_mcp(
                     theme_id=th,
                     game_tag=game_tag or "",
                 )
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]}, sync_warn))
             if action == "switch_project":
                 pid = _require_str(project_id, "project_id")
                 res = await asyncio.to_thread(ui_vector.switch_project, store, pid)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"activeProjectId": res["activeProjectId"], "project": ui_vector.summarize_document(res["document"])})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"activeProjectId": res["activeProjectId"], "project": ui_vector.summarize_document(res["document"])}, sync_warn))
             if action == "duplicate_project":
                 pid = _require_str(project_id, "project_id")
                 res = await asyncio.to_thread(ui_vector.duplicate_project, store, pid, name=project_name)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"]), "totalProjects": res["total"]}, sync_warn))
             if action == "rename_project":
                 pid = _require_str(project_id, "project_id")
                 res = await asyncio.to_thread(ui_vector.rename_project, store, pid, name=project_name, game_tag=game_tag)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"project": ui_vector.summarize_document(res["document"])})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"project": ui_vector.summarize_document(res["document"])}, sync_warn))
             if action == "delete_project":
                 pid = _require_str(project_id, "project_id")
                 res = await asyncio.to_thread(ui_vector.delete_project, store, pid)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"deletedProjectId": pid, "activeProjectId": res["activeProjectId"], "totalProjects": res["total"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"deletedProjectId": pid, "activeProjectId": res["activeProjectId"], "totalProjects": res["total"]}, sync_warn))
             if action == "list_templates":
                 return _ok("ui", action, {"templates": list(ui_vector.UI_TEMPLATES.values())})
             if action == "list_themes":
@@ -6860,25 +6885,25 @@ def create_compact_mcp(
                 th = _require_str(theme_id, "theme_id")
                 res = await asyncio.to_thread(ui_vector.apply_template_to_project, store, tid, theme_id=th, project_id=project_id)
                 saved = res["document"]
-                await _notify_ui_sync(saved["revision"])
-                return _ok("ui", action, ui_vector.summarize_document(saved), next_hint="Use ui(action='capture') to visually verify or ui(action='export', export_format='ue5').")
+                sync_warn = await _notify_ui_sync(saved["revision"])
+                return _ok("ui", action, _with_sync_warning(ui_vector.summarize_document(saved), sync_warn), next_hint="Use ui(action='capture') to visually verify or ui(action='export', export_format='ue5').")
             if action == "append_template":
                 tid = _require_str(template_id, "template_id")
                 res = await asyncio.to_thread(ui_vector.append_template_to_project, store, tid, project_id=project_id)
                 saved = res["document"]
-                await _notify_ui_sync(saved["revision"])
-                return _ok("ui", action, {"addedArtboardIds": res["addedArtboardIds"], **ui_vector.summarize_document(saved)})
+                sync_warn = await _notify_ui_sync(saved["revision"])
+                return _ok("ui", action, _with_sync_warning({"addedArtboardIds": res["addedArtboardIds"], **ui_vector.summarize_document(saved)}, sync_warn))
             if action == "apply_theme":
                 th = _require_str(theme_id, "theme_id")
                 res = await asyncio.to_thread(ui_vector.apply_operations, store, [{"op": "apply_theme", "themeId": th}], project_id=project_id)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, ui_vector.summarize_document(res["document"]))
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning(ui_vector.summarize_document(res["document"]), sync_warn))
             if action == "set_tokens":
                 if not isinstance(tokens, dict) or not tokens:
                     raise Problem(422, "tokens must be a non-empty object")
                 res = await asyncio.to_thread(ui_vector.apply_operations, store, [{"op": "set_tokens", "tokens": tokens}], project_id=project_id)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"revision": res["document"]["revision"], "tokens": res["document"]["tokens"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"revision": res["document"]["revision"], "tokens": res["document"]["tokens"]}, sync_warn))
             if action == "get_tree":
                 doc = await asyncio.to_thread(ui_vector.load_document, store, project_id)
                 abs_list = doc.get("artboards") or []
@@ -6892,26 +6917,29 @@ def create_compact_mcp(
                 if not isinstance(operations, list) or not operations:
                     raise Problem(422, "operations must be a non-empty list of UI AST operations")
                 res = await asyncio.to_thread(ui_vector.apply_operations, store, operations, project_id=project_id)
-                await _notify_ui_sync(res["document"]["revision"])
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
                 return _ok(
                     "ui",
                     action,
-                    {
-                        "applied": res["applied"],
-                        "summary": ui_vector.summarize_document(res["document"]),
-                        "canUndo": res.get("canUndo", False),
-                        "canRedo": res.get("canRedo", False),
-                    },
+                    _with_sync_warning(
+                        {
+                            "applied": res["applied"],
+                            "summary": ui_vector.summarize_document(res["document"]),
+                            "canUndo": res.get("canUndo", False),
+                            "canRedo": res.get("canRedo", False),
+                        },
+                        sync_warn,
+                    ),
                     next_hint="Use ui(action='capture') to inspect visual layout or ui(action='export', export_format='svg'|'ue5'|'unity'|'godot').",
                 )
             if action == "undo":
                 res = await asyncio.to_thread(ui_vector.undo_project, store, project_id)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]}, sync_warn))
             if action == "redo":
                 res = await asyncio.to_thread(ui_vector.redo_project, store, project_id)
-                await _notify_ui_sync(res["document"]["revision"])
-                return _ok("ui", action, {"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]})
+                sync_warn = await _notify_ui_sync(res["document"]["revision"])
+                return _ok("ui", action, _with_sync_warning({"summary": ui_vector.summarize_document(res["document"]), "canUndo": res["canUndo"], "canRedo": res["canRedo"]}, sync_warn))
             if action == "capture":
                 cmd: dict[str, Any] = {"type": "ui.capture"}
                 if artboard_id:

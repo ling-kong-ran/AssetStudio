@@ -346,12 +346,15 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
     run_id = record["run_id"]
     d = svc.runtime.detail(run_id)
 
+    unresolved_files: list[dict[str, str]] = []
+
     def resolve(ref: Any) -> str | None:
         if not isinstance(ref, str) or not ref:
             return None
         try:
             return str(resolve_run_file(svc, record, ref))
-        except Problem:
+        except Problem as exc:
+            unresolved_files.append({"ref": ref, "error": str(exc)})
             return None
 
     labels = {node["id"]: node["label"] for node in d["nodes"]}
@@ -387,6 +390,7 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
         "stages": stages, "parts": parts, "reviews": reviews, "outputs": outputs,
         "doubts": [{"what": x.get("what"), "tried": x.get("tried"), "part": x.get("componentId")} for x in d["doubts"]],
         "spent": d["spent"], "digest": d.get("digest"), "feed": feed,
+        **({"unresolvedFiles": unresolved_files, "warnings": [f"unresolved file {u['ref']}: {u['error']}" for u in unresolved_files]} if unresolved_files else {}),
     }
 
 

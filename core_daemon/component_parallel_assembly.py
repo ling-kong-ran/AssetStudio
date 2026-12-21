@@ -485,9 +485,13 @@ def _build_assembly_instruction(manifest: dict[str, Any], iface_report: dict[str
 def _parse_assembly_result(work_dir: Path, output_text: str) -> dict[str, Any]:
     res_p = work_dir / "assembly_result.json"
     if res_p.is_file():
-        data = json.loads(res_p.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return data
+        try:
+            data = json.loads(res_p.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise Problem(422, tr("装配复核结果文件 assembly_result.json 无效：{err}", err=exc)) from exc
+        if not isinstance(data, dict):
+            raise Problem(422, tr("装配复核结果文件 assembly_result.json 格式无效"))
+        return data
     reply_text, _logs, _err = agent_cli.extract_output_text(output_text)
     for blob in (reply_text, output_text):
         text = str(blob or "").strip()
@@ -498,9 +502,9 @@ def _parse_assembly_result(work_dir: Path, output_text: str) -> dict[str, Any]:
                 data = json.loads(text[start : end + 1])
                 if isinstance(data, dict) and ("accept" in data or "send_back" in data):
                     return data
-            except Exception:
+            except ValueError:
                 continue
-    return {"accept": True, "notes": ""}
+    raise Problem(422, tr("装配复核未返回有效的 assembly_result.json 决策结果"))
 
 
 def _finalize_delivery(
@@ -714,7 +718,7 @@ def run_assembly_with_sendback(
                 if cid and cid in (state.get("components") or {}):
                     requested_sendbacks.setdefault(cid, []).append(msg)
 
-        accepted = agent_decision.get("accept", True) is not False and not requested_sendbacks
+        accepted = bool(iface_report.get("ok")) and agent_decision.get("accept", True) is not False and not requested_sendbacks
         if accepted:
             final_glb = asm_export_dir / "final_assembly.glb"
             shutil.copy2(candidate_glb, final_glb)
@@ -756,7 +760,12 @@ def run_assembly_with_sendback(
 
         # Need send-back to offending component(s) ONLY
         if not requested_sendbacks:
-            err = str(agent_decision.get("notes") or "").strip() or tr("装配复核未通过且未指定返工组件")
+            joint_warns = [str(w).strip() for w in ((iface_report.get("joints") or {}).get("warnings") or []) if str(w).strip()]
+            err = (
+                str(agent_decision.get("notes") or "").strip()
+                or ("; ".join(joint_warns) if joint_warns else "")
+                or tr("装配复核未通过且未指定返工组件")
+            )
             finished_at = round(time.time(), 3)
             with _STATE_LOCK:
                 state["assembly"].update(

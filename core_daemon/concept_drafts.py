@@ -87,10 +87,7 @@ def _decode_base64_image(raw: str) -> bytes:
 
 
 def _channel_configured(store: Store) -> dict[str, Any] | None:
-    try:
-        cfg = ai_keys.get_active_image_config(store)
-    except Exception:
-        return None
+    cfg = ai_keys.get_active_image_config(store)
     if not isinstance(cfg, dict):
         return None
     if cfg.get("protocol") not in ("mcp_image","google_flow") and not cfg.get("apiKey"):
@@ -208,12 +205,18 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     raw_rows: list[dict[str, Any]] = []
     for jf in base.glob("cd_*/draft.json"):
         try:
-            state = json.loads(jf.read_text(encoding="utf-8"))
-            if not isinstance(state, dict) or state.get("id") != jf.parent.name:
-                continue
-            raw_rows.append(state)
-        except (OSError, ValueError):
+            raw = jf.read_text(encoding="utf-8")
+        except FileNotFoundError:
             continue
+        except OSError as exc:
+            raise Problem(500, tr("无法读取概念草图记录 {name}：{err}", name=jf.parent.name, err=exc)) from exc
+        try:
+            state = json.loads(raw)
+        except ValueError as exc:
+            raise Problem(500, tr("概念草图记录 {name} 已损坏：{err}", name=jf.parent.name, err=exc)) from exc
+        if not isinstance(state, dict) or state.get("id") != jf.parent.name:
+            raise Problem(500, tr("概念草图记录 {name} 格式无效", name=jf.parent.name))
+        raw_rows.append(state)
     raw_rows.sort(key=lambda r: float(r.get("updatedAt") or r.get("createdAt") or 0), reverse=True)
     filtered = projects.filter_items(store, "concept_draft", raw_rows, id_key="id", project=project)
     out = []

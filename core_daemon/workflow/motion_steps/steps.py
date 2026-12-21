@@ -364,8 +364,14 @@ def audit(state: dict[str, Any]) -> dict[str, Any]:
     )
     linter = result.get("linter") or {}
     items = _frame_items(result, ctx.new_dir(), linter)
+    warnings = list(result.get("warnings") or [])
+    video_error = result.get("videoError")
+    for w in warnings:
+        ctx.log(f"audit: {w}")
     return {"audit": {
         "assetId": asset_id, "frames": items, "videoPath": result.get("videoPath"),
+        **({"videoError": video_error} if video_error else {}),
+        **({"warnings": warnings} if warnings else {}),
         "handSheetPath": result.get("handSheetPath"), "frontSheetPath": result["frontSheetPath"],
         "sideSheetPath": result["sideSheetPath"], "startFrame": result.get("startFrame"),
         "endFrame": result.get("endFrame"), "pass": linter.get("pass"), "healthScore": linter.get("healthScore"),
@@ -401,6 +407,8 @@ def review_audit(state: dict[str, Any]) -> InterruptRequest:
                     {"action": "revise", "label": tr("返工"), "style": "secondary"},
                     {"action": "abort", "label": tr("放弃"), "style": "danger"}],
         "data": {"videoPath": report.get("videoPath"), "handSheetPath": report.get("handSheetPath"),
+                 **({"videoError": report.get("videoError")} if report.get("videoError") else {}),
+                 **({"warnings": report.get("warnings")} if report.get("warnings") else {}),
                  "issues": report.get("issues") or [], "healthScore": score, "pass": verdict,
                  "round": int(state.get("round") or 0), "retarget": (state.get("rigged") or {}).get("params")},
     }

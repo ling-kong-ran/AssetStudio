@@ -371,43 +371,40 @@ def measure(
         or sum(len(p.indices) for ps in blocks.values() for p in ps) > (2_000_000 if high_poly else 200000)
     ):
         return {"status": "budget"}
-    try:
-        parts = {key: _Part(ps) for key, ps in sorted(blocks.items())}
-        lo = np.min([p.lo for p in parts.values()], axis=0)
-        hi = np.max([p.hi for p in parts.values()], axis=0)
-        extent = float(max(hi - lo))
-        tol = extent * 2e-6
-        nearest = {k: float("inf") for k in parts}
-        candidates = []
-        for (i, a), (j, b) in combinations(parts.items(), 2):
-            lower = np.linalg.norm(np.maximum(0, np.maximum(a.lo - b.hi, b.lo - a.hi)))
-            candidates.append((float(lower), i, j))
-        rows = []
-        status = "ready"
-        for lower, i, j in sorted(candidates):
-            if lower > max(extent * 0.025, nearest[i], nearest[j]):
-                continue
-            if time.monotonic() - started >= seconds:
-                status = "partial"
-                break
-            a,b=parts[i],parts[j]
-            session=_inspection.get()
-            if session is None:
-                row = _pair(a,b,tol)
-            else:
-                pair=(a.key,b.key,float(tol))
-                memo=session["pairs"]
-                if pair not in memo:
-                    memo[pair]=_pair(a,b,tol)
-                row=memo[pair]
-            d = row["distance"]
-            nearest[i] = min(nearest[i], d)
-            nearest[j] = min(nearest[j], d)
-            rows.append(dict(nodes=[i, j], **row))
-            if observed is not None:
-                observed[i, j] = rows[-1]
-    except (ImportError, ValueError, RuntimeError, OverflowError) as exc:
-        return {"status": "unavailable", "reason": type(exc).__name__}
+    parts = {key: _Part(ps) for key, ps in sorted(blocks.items())}
+    lo = np.min([p.lo for p in parts.values()], axis=0)
+    hi = np.max([p.hi for p in parts.values()], axis=0)
+    extent = float(max(hi - lo))
+    tol = extent * 2e-6
+    nearest = {k: float("inf") for k in parts}
+    candidates = []
+    for (i, a), (j, b) in combinations(parts.items(), 2):
+        lower = np.linalg.norm(np.maximum(0, np.maximum(a.lo - b.hi, b.lo - a.hi)))
+        candidates.append((float(lower), i, j))
+    rows = []
+    status = "ready"
+    for lower, i, j in sorted(candidates):
+        if lower > max(extent * 0.025, nearest[i], nearest[j]):
+            continue
+        if time.monotonic() - started >= seconds:
+            status = "partial"
+            break
+        a,b=parts[i],parts[j]
+        session=_inspection.get()
+        if session is None:
+            row = _pair(a,b,tol)
+        else:
+            pair=(a.key,b.key,float(tol))
+            memo=session["pairs"]
+            if pair not in memo:
+                memo[pair]=_pair(a,b,tol)
+            row=memo[pair]
+        d = row["distance"]
+        nearest[i] = min(nearest[i], d)
+        nearest[j] = min(nearest[j], d)
+        rows.append(dict(nodes=[i, j], **row))
+        if observed is not None:
+            observed[i, j] = rows[-1]
     contact = extent * 0.002
     rows = [
         r

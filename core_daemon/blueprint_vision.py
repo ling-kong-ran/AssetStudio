@@ -1829,6 +1829,7 @@ def _call_byok_vlm_critic(
     from urllib import request as url_request
 
     candidates: list[dict[str, str]] = []
+    byok_config_err: str | None = None
     try:
         from . import ai_keys
 
@@ -1856,8 +1857,8 @@ def _call_byok_vlm_critic(
                 "model": model,
                 "apiKey": key,
             })
-    except Exception:
-        pass
+    except Exception as exc:
+        byok_config_err = f"{type(exc).__name__}: {exc}"
 
     # Also honor direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
     env_specs = [
@@ -1878,6 +1879,8 @@ def _call_byok_vlm_critic(
             })
 
     if not candidates:
+        if byok_config_err:
+            return None, f"byok_config_error:{byok_config_err}"
         return None, "no_byok_vision_channel_configured"
 
     b64_imgs = [base64.b64encode(p.read_bytes()).decode("ascii") for p in image_paths if p.is_file()]

@@ -27,8 +27,11 @@ def image_route(store, *, allow_agent=True, cli=None):
     if allow_agent:
         try:
             selected = agent_cli.resolve_cli(store, cli)[0] if cli else agent_cli.resolve_cli(store)[0]
-        except Problem:
-            selected = None
+        except Problem as exc:
+            if exc.code in ("NO_AGENT_CLI", "AGENT_CLI_UNRESTRICTED"):
+                selected = None
+            else:
+                raise
         if selected == "codex":
             return "codex_image"
     return "default"

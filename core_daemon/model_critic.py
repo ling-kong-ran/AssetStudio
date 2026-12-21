@@ -99,8 +99,8 @@ def review(store, glb, concept):
         return unavailable(tr("离线模式，没有做模型评审"))
     try:
         config = vfx_model.active(store)
-    except Exception:
-        config = None
+    except Exception as exc:
+        return unavailable(tr("读取对话模型配置失败，没有做模型评审：{err}", err=exc))
     cli_label = None
     if not config:
         from . import agent_cli

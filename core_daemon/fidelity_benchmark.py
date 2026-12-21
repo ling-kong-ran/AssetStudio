@@ -41,9 +41,8 @@ DEFAULT_MODEL_IDS = ("portable_generator", "cannon_01", "treasure_chest", "stree
 @contextmanager
 def default_models() -> Iterator[list[Path]]:
     """The ground-truth GLBs as files named <id>.glb. Catalogue ones are private temporary copies for Blender,
-    removed when the block ends; one that cannot be had (logged out, offline) is a path that does not exist."""
+    removed when the block ends."""
     from . import model_library, preset_store
-    from .store import Problem
 
     with tempfile.TemporaryDirectory(prefix="as_bench_gt_") as tmp:
         out = []
@@ -52,13 +51,9 @@ def default_models() -> Iterator[list[Path]]:
                 out.append(model_library.BUILTIN_MODELS_DIR / f"{pid}.glb")
                 continue
             path = Path(tmp) / f"{pid}.glb"
-            try:
-                data = preset_store.open(f"model.{pid}")
-            except Problem as exc:
-                print(f"[fidelity-bench] {pid}: {exc.code} {exc}", flush=True)
-            else:
-                with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as dst:
-                    dst.write(data)
+            data = preset_store.open(f"model.{pid}")
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as dst:
+                dst.write(data)
             out.append(path)
         yield out
 
@@ -403,6 +398,9 @@ def fit_demo_markdown(models: list[dict[str, Any]]) -> str:
              "| model | perturbation | silhouette IoU | split geometry | split overall | legacy critic | 3D vertex error mean / p95 % |",
              "|---|---|---|---|---|---|---|"]
     for m in models:
+        if m.get("error"):
+            lines.append(f"| {m['model']} | FAILED | {m['error']} | | | | |")
+            continue
         for r in m["rows"]:
             b, a, f, ve = r["before"], r["after"], r["fit"], r["vertexError"]
             lines.append(f"| {m['model']} | {r['label']} | {f['meanIoUBefore']:.1f} -> {f['meanIoUAfter']:.1f} | {b['geometry']:.1f} -> {a['geometry']:.1f} | "
@@ -452,6 +450,10 @@ def to_markdown(report: dict[str, Any]) -> str:
         for name, vals in report["correlation"].items():
             lines.append(f"| {name} | {_fmt(vals.get('studio_withinModel'), 3)} | {_fmt(vals.get('concept_withinModel'), 3)} | "
                          f"{_fmt(vals.get('studio'), 3)} | {_fmt(vals.get('concept'), 3)} |")
+    if report.get("failed"):
+        lines += ["", "## Failed models", ""]
+        for m in report["failed"]:
+            lines.append(f"- `{m['model']}`: {m.get('error') or 'unknown error'}")
     return "\n".join(lines) + "\n"
 
 
@@ -532,16 +534,19 @@ def _run(args: argparse.Namespace, out_dir: Path, variants: list[dict[str, Any]]
         return 0
     if args.fit_demo:
         done = []
+        failed_count = 0
         for g in glbs:
             print(f"[fidelity-bench] fit demo {g.name} ...", flush=True)
             try:
                 done.append(fit_demo_model(g, out_dir, width=args.width, height=args.height, samples=args.samples))
             except Exception as exc:
+                failed_count += 1
                 print(f"[fidelity-bench] {g.name} failed: {exc}", flush=True)
+                done.append({"model": g.name, "error": str(exc), "rows": [], "seconds": 0})
             (out_dir / "fit_demo.json").write_text(json.dumps(done, indent=2, ensure_ascii=False), encoding="utf-8")
             (out_dir / "fit_demo.md").write_text(fit_demo_markdown(done), encoding="utf-8")
         print(f"[fidelity-bench] wrote {out_dir / 'fit_demo.md'}", flush=True)
-        return 0
+        return 1 if failed_count else 0
     models = []
     for g in glbs:
         print(f"[fidelity-bench] {g.name} ...", flush=True)
@@ -555,7 +560,7 @@ def _run(args: argparse.Namespace, out_dir: Path, variants: list[dict[str, Any]]
         (out_dir / "benchmark.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         (out_dir / "benchmark.md").write_text(to_markdown(report), encoding="utf-8")
     print(f"[fidelity-bench] wrote {out_dir / 'benchmark.md'}", flush=True)
-    return 0
+    return 1 if any(m.get("error") for m in models) else 0
 
 
 if __name__ == "__main__":
