@@ -1,0 +1,99 @@
+[
+  {
+    "id": "large_castle_door",
+    "polyhavenId": "large_castle_door",
+    "name": "城堡重型石木大门",
+    "group": "建筑类",
+    "storeCategory": "scene_prop",
+    "tags": ["城堡", "大门", "中世纪", "建筑"],
+    "description": "Poly Haven CC0 城堡重型拱券石木大门与铸铁门环，含高精度木纹与风化石材 PBR 贴图",
+    "dimensions": [2.01, 0.34, 2.96],
+    "joints": {
+      "large_castle_door_left": {
+        "type": "hinge",
+        "axis": [0, -1, 0],
+        "range": [0, 90],
+        "origin": [-0.9418, 0, -0.0155]
+      },
+      "large_castle_door_right": {
+        "type": "hinge",
+        "axis": "Y",
+        "range": [0, 90],
+        "origin": [0.94, 0, -0.0155]
+      }
+    }
+  },
+  {
+    "id": "treasure_chest",
+    "polyhavenId": "treasure_chest",
+    "name": "写实海盗铁箍宝箱",
+    "group": "场景类",
+    "storeCategory": "scene_prop",
+    "tags": ["场景道具", "宝箱", "海盗", "道具"],
+    "description": "Poly Haven CC0 做旧海盗木质铁箍宝箱，含精细铆钉、锈蚀金属与旧木纹 PBR 贴图",
+    "dimensions": [0.96, 0.52, 0.62],
+    "joints": {
+      "treasure_chest_lid": {
+        "type": "hinge",
+        "axis": [-1, 0, 0],
+        "range": [0, 110],
+        "origin": [0, 0.423, -0.2613]
+      },
+      "treasure_chest_handle_left": {
+        "type": "hinge",
+        "axis": [0, 0, -1],
+        "range": [0, 90],
+        "origin": [-0.4682, 0.2957, 0]
+      },
+      "treasure_chest_handle_right": {
+        "type": "hinge",
+        "axis": "Z",
+        "range": [0, 90],
+        "origin": [0.4682, 0.2957, 0]
+      }
+    }
+  },
+  {
+    "id": "cannon_01",
+    "polyhavenId": "cannon_01",
+    "name": "中世纪青铜古炮",
+    "group": "场景类",
+    "storeCategory": "scene_prop",
+    "tags": ["场景道具", "古炮", "青铜", "军事"],
+    "description": "Poly Haven CC0 战舰/要塞青铜古炮与重型木轮炮架，含铸铜氧化与木架 PBR 贴图",
+    "dimensions": [0.94, 2.3, 0.78],
+    "joints": {
+      "cannon_01_barrel": {
+        "type": "hinge",
+        "axis": [-1, 0, 0],
+        "range": [-2, 5],
+        "origin": [0, 0.6072, -0.0438]
+      },
+      "cannon_01_pusherblock": {
+        "type": "slide",
+        "axis": "Z",
+        "range": [-0.05, 0.1]
+      },
+      "cannon_01_wheel_01": {
+        "type": "spin",
+        "axis": "X",
+        "origin": [-0.374, 0.1508, 0.0033]
+      },
+      "cannon_01_wheel_02": {
+        "type": "spin",
+        "axis": "X",
+        "origin": [-0.374, 0.1507, -0.9291]
+      },
+      "cannon_01_wheel_03": {
+        "type": "spin",
+        "axis": "X",
+        "origin": [0.374, 0.1507, 0.0036]
+      },
+      "cannon_01_wheel_04": {
+        "type": "spin",
+        "axis": "X",
+        "origin": [0.374, 0.1509, -0.9283]
+      }
+    }
+  }
+]

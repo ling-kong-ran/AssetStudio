@@ -109,17 +109,24 @@ func load_model(row: Dictionary, effect: bool) -> void:
                     var skel_fx: Skeleton3D
                     var skels_fx := act_fx.find_children("*", "Skeleton3D", true, false)
                     var b_idx := -1
-                    var b_name: String = str(bind_fx.get("boneName", "Root"))
-                    if not skels_fx.is_empty():
-                        skel_fx = skels_fx[0] as Skeleton3D
-                        for bi in range(skel_fx.get_bone_count()):
-                            var can := str(skel_fx.get_bone_name(bi)).replace("_", "").to_lower()
-                            if can.ends_with(b_name.replace("_", "").to_lower()):
-                                b_idx = bi
-                                break
-                    bindings.append({"pivot": fx_pivot, "actor": act_fx, "skeleton": skel_fx, "bone": b_idx,
-                        "detach": bind_fx.get("mode", "follow") == "detach_at_start",
-                        "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
+                    var b_name: String = str(bind_fx.get("boneName", ""))
+                    if b_name == "Root":
+                        bindings.append({"pivot": fx_pivot, "actor": act_fx, "skeleton": skel_fx, "bone": -1,
+                            "detach": bind_fx.get("mode", "follow") == "detach_at_start",
+                            "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
+                    else:
+                        if not skels_fx.is_empty():
+                            skel_fx = skels_fx[0] as Skeleton3D
+                            for bi in range(skel_fx.get_bone_count()):
+                                if str(skel_fx.get_bone_name(bi)) == b_name:
+                                    b_idx = bi
+                                    break
+                        if b_idx < 0:
+                            push_error("Missing socket bone " + b_name + " on actor " + str(bind_fx.actorId))
+                        else:
+                            bindings.append({"pivot": fx_pivot, "actor": act_fx, "skeleton": skel_fx, "bone": b_idx,
+                                "detach": bind_fx.get("mode", "follow") == "detach_at_start",
+                                "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
                 native_effects.append({
                     "id": str(row.id), "pivot": fx_pivot, "node": fx_inst,
                     "start_frame": int(row.get("startFrame", 0)),
@@ -149,19 +156,24 @@ func load_model(row: Dictionary, effect: bool) -> void:
             var skeleton: Skeleton3D
             var skeletons := actor.find_children("*", "Skeleton3D", true, false)
             var bone := -1
-            var bone_name: String = str(binding.get("boneName", "Root"))
-            if not skeletons.is_empty():
-                skeleton = skeletons[0] as Skeleton3D
-                for i in range(skeleton.get_bone_count()):
-                    var canonical := str(skeleton.get_bone_name(i)).replace("_", "").to_lower()
-                    if canonical.ends_with(bone_name.replace("_", "").to_lower()):
-                        bone = i
-                        break
-            if bone < 0 and bone_name != "Root":
-                push_warning("Missing socket " + bone_name + ", using actor origin")
-            bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": bone,
-                "detach": binding.get("mode", "follow") == "detach_at_start",
-                "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
+            var bone_name: String = str(binding.get("boneName", ""))
+            if bone_name == "Root":
+                bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": -1,
+                    "detach": binding.get("mode", "follow") == "detach_at_start",
+                    "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
+            else:
+                if not skeletons.is_empty():
+                    skeleton = skeletons[0] as Skeleton3D
+                    for i in range(skeleton.get_bone_count()):
+                        if str(skeleton.get_bone_name(i)) == bone_name:
+                            bone = i
+                            break
+                if bone < 0:
+                    push_error("Missing socket bone " + bone_name + " on actor " + str(binding.actorId))
+                else:
+                    bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": bone,
+                        "detach": binding.get("mode", "follow") == "detach_at_start",
+                        "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
     var players := instance.find_children("*", "AnimationPlayer", true, false)
     var clip: String = str(row.get("clipName", ""))
     if players.is_empty():
@@ -169,12 +181,12 @@ func load_model(row: Dictionary, effect: bool) -> void:
             report("No animation player for " + str(row.id))
         return
     var player: AnimationPlayer = players[0]
-    if not player.has_animation(clip):
-        var available := player.get_animation_list()
-        if available.size() != 1:
-            report("Missing clip " + clip + " for " + str(row.id))
-            return
-        clip = available[0]
+    if not clip.is_empty() and not player.has_animation(clip):
+        push_error("Missing clip " + clip + " for " + str(row.id))
+        report("Missing clip " + clip + " for " + str(row.id))
+        return
+    if clip.is_empty():
+        return
     player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
     player.play(clip)
     tracks.append({"node": pivot, "player": player, "effect": effect,

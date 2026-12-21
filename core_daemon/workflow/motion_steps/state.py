@@ -24,6 +24,7 @@ class MotionState(TypedDict, total=False):
     rootMotionMode: str             # "auto" | "world" | "in_place" | "relative_hips"
     clean: bool | dict[str, Any] | None
     modelId: str | None             # the character to retarget onto; without it the motion is audited on the mannequin
+    mannequin: str | None           # explicit mannequin ("female" | "male") when auditing a meshless clip
     retarget: dict[str, Any]        # options of POST /production/motion/retarget
     clips: list[dict[str, Any]]     # more clips to pack with this one
     packName: str | None

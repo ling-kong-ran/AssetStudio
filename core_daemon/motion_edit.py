@@ -15,6 +15,7 @@ import numpy as np
 
 from .i18n import tr
 from .motion_doc import ContactInterval, MotionDocumentModel
+from .store import Problem
 
 GLB_MAGIC = 0x46546C67
 GLB_VERSION = 2
@@ -48,114 +49,6 @@ _UNSUPPORTED_EXT_TOKENS = (
     "draco",
     "compress",
 )
-
-_IGNORED_BONE_TOKENS = {
-    "end",
-    "nub",
-    "tip",
-    "ik",
-    "pole",
-    "target",
-    "twist",
-    "roll",
-    "helper",
-    "corrective",
-    "aim",
-    "ctrl",
-    "control",
-    "wgt",
-    "collider",
-    "spring",
-    "hair",
-    "skirt",
-    "bust",
-    "breast",
-    "eyeend",
-    "headtop",
-}
-
-_SIDED_BONE_ALIASES: dict[str, str] = {
-    "shoulder": "shoulder",
-    "clavicle": "shoulder",
-    "collar": "shoulder",
-    "upperarm": "upper_arm",
-    "uparm": "upper_arm",
-    "arm": "upper_arm",
-    "humerus": "upper_arm",
-    "bicep": "upper_arm",
-    "lowerarm": "lower_arm",
-    "forearm": "lower_arm",
-    "lowarm": "lower_arm",
-    "elbow": "lower_arm",
-    "ulna": "lower_arm",
-    "radius": "lower_arm",
-    "hand": "hand",
-    "wrist": "hand",
-    "palm": "hand",
-    "upleg": "upper_leg",
-    "upperleg": "upper_leg",
-    "thigh": "upper_leg",
-    "femur": "upper_leg",
-    "leg": "lower_leg",
-    "lowerleg": "lower_leg",
-    "lowleg": "lower_leg",
-    "shin": "lower_leg",
-    "calf": "lower_leg",
-    "knee": "lower_leg",
-    "tibia": "lower_leg",
-    "foot": "foot",
-    "ankle": "foot",
-    "toe": "toes",
-    "toes": "toes",
-    "toebase": "toes",
-    "toe0": "toes",
-    "toe1": "toes",
-    "toe01": "toes",
-    "ball": "toes",
-    "foottoe": "toes",
-    "eye": "eye",
-}
-
-_CENTER_BONE_ALIASES: dict[str, str] = {
-    "hips": "hips",
-    "hip": "hips",
-    "pelvis": "hips",
-    "cog": "hips",
-    "roothips": "hips",
-    "spine": "spine",
-    "spine0": "spine",
-    "spine01": "spine",
-    "abdomen": "spine",
-    "waist": "spine",
-    "lowerback": "spine",
-    "lowerspine": "spine",
-    "chest": "chest",
-    "spine1": "chest",
-    "spine02": "chest",
-    "thorax": "chest",
-    "midspine": "chest",
-    "upperchest": "upper_chest",
-    "spine2": "upper_chest",
-    "spine03": "upper_chest",
-    "upperspine": "upper_chest",
-    "neck": "neck",
-    "neck0": "neck",
-    "neck1": "neck",
-    "neck01": "neck",
-    "head": "head",
-    "skull": "head",
-    "cranium": "head",
-    "jaw": "jaw",
-}
-
-_FINGER_ALIASES: dict[str, str] = {
-    "thumb": "thumb",
-    "index": "index",
-    "middle": "middle",
-    "ring": "ring",
-    "little": "little",
-    "pinky": "little",
-}
 
 _VRM_TO_CANONICAL: dict[str, str] = {
     "hips": "hips",
@@ -218,6 +111,244 @@ _VRM_TO_CANONICAL: dict[str, str] = {
 }
 
 
+def _ue5_finger_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for side, suf in (("left", "l"), ("right", "r")):
+        for slot_f, bone_f in (("thumb", "thumb"), ("index", "index"), ("middle", "middle"), ("ring", "ring"), ("little", "pinky")):
+            for idx in (1, 2, 3):
+                out[f"{side}_{slot_f}_{idx}"] = f"{bone_f}_0{idx}_{suf}"
+    return out
+
+
+def _unity_finger_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for side, pfx in (("left", "Left"), ("right", "Right")):
+        for slot_f, bone_f in (("thumb", "Thumb"), ("index", "Index"), ("middle", "Middle"), ("ring", "Ring"), ("little", "Little")):
+            for idx, phal in ((1, "Proximal"), (2, "Intermediate"), (3, "Distal")):
+                out[f"{side}_{slot_f}_{idx}"] = f"{pfx}{bone_f}{phal}"
+    return out
+
+
+def _mixamo_finger_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for side, pfx in (("left", "mixamorig:LeftHand"), ("right", "mixamorig:RightHand")):
+        for slot_f, bone_f in (("thumb", "Thumb"), ("index", "Index"), ("middle", "Middle"), ("ring", "Ring"), ("little", "Pinky")):
+            for idx in (1, 2, 3):
+                out[f"{side}_{slot_f}_{idx}"] = f"{pfx}{bone_f}{idx}"
+    return out
+
+
+def _mannequin_finger_map() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for side, suf in (("left", "L"), ("right", "R")):
+        for idx in (1, 2, 3):
+            out[f"{side}_thumb_{idx}"] = f"thumb.0{idx}.{suf}"
+        for slot_f, bone_f in (("index", "f_index"), ("middle", "f_middle"), ("ring", "f_ring"), ("little", "f_pinky")):
+            for idx in (1, 2, 3):
+                out[f"{side}_{slot_f}_{idx}"] = f"{bone_f}.0{idx}.{suf}"
+    return out
+
+
+SKELETON_STANDARD_MAPS: dict[str, dict[str, str]] = {
+    "ue5": {
+        "hips": "pelvis",
+        "spine": "spine_01",
+        "chest": "spine_02",
+        "upper_chest": "spine_03",
+        "neck": "neck_01",
+        "head": "head",
+        "left_shoulder": "clavicle_l",
+        "left_upper_arm": "upperarm_l",
+        "left_lower_arm": "lowerarm_l",
+        "left_hand": "hand_l",
+        "right_shoulder": "clavicle_r",
+        "right_upper_arm": "upperarm_r",
+        "right_lower_arm": "lowerarm_r",
+        "right_hand": "hand_r",
+        "left_upper_leg": "thigh_l",
+        "left_lower_leg": "calf_l",
+        "left_foot": "foot_l",
+        "left_toes": "ball_l",
+        "right_upper_leg": "thigh_r",
+        "right_lower_leg": "calf_r",
+        "right_foot": "foot_r",
+        "right_toes": "ball_r",
+        **_ue5_finger_map(),
+    },
+    "unity": {
+        "hips": "Hips",
+        "spine": "Spine",
+        "chest": "Chest",
+        "upper_chest": "UpperChest",
+        "neck": "Neck",
+        "head": "Head",
+        "left_shoulder": "LeftShoulder",
+        "left_upper_arm": "LeftUpperArm",
+        "left_lower_arm": "LeftLowerArm",
+        "left_hand": "LeftHand",
+        "right_shoulder": "RightShoulder",
+        "right_upper_arm": "RightUpperArm",
+        "right_lower_arm": "RightLowerArm",
+        "right_hand": "RightHand",
+        "left_upper_leg": "LeftUpperLeg",
+        "left_lower_leg": "LeftLowerLeg",
+        "left_foot": "LeftFoot",
+        "left_toes": "LeftToes",
+        "right_upper_leg": "RightUpperLeg",
+        "right_lower_leg": "RightLowerLeg",
+        "right_foot": "RightFoot",
+        "right_toes": "RightToes",
+        **_unity_finger_map(),
+    },
+    "mixamo": {
+        "hips": "mixamorig:Hips",
+        "spine": "mixamorig:Spine",
+        "chest": "mixamorig:Spine1",
+        "upper_chest": "mixamorig:Spine2",
+        "neck": "mixamorig:Neck",
+        "head": "mixamorig:Head",
+        "left_shoulder": "mixamorig:LeftShoulder",
+        "left_upper_arm": "mixamorig:LeftArm",
+        "left_lower_arm": "mixamorig:LeftForeArm",
+        "left_hand": "mixamorig:LeftHand",
+        "right_shoulder": "mixamorig:RightShoulder",
+        "right_upper_arm": "mixamorig:RightArm",
+        "right_lower_arm": "mixamorig:RightForeArm",
+        "right_hand": "mixamorig:RightHand",
+        "left_upper_leg": "mixamorig:LeftUpLeg",
+        "left_lower_leg": "mixamorig:LeftLeg",
+        "left_foot": "mixamorig:LeftFoot",
+        "left_toes": "mixamorig:LeftToeBase",
+        "right_upper_leg": "mixamorig:RightUpLeg",
+        "right_lower_leg": "mixamorig:RightLeg",
+        "right_foot": "mixamorig:RightFoot",
+        "right_toes": "mixamorig:RightToeBase",
+        **_mixamo_finger_map(),
+    },
+    "assetstudio_engine": {
+        "hips": "Hips",
+        "spine": "Spine",
+        "chest": "Chest",
+        "neck": "Neck",
+        "head": "Head",
+        "left_upper_arm": "LeftUpperArm",
+        "left_lower_arm": "LeftLowerArm",
+        "left_hand": "LeftHand",
+        "right_upper_arm": "RightUpperArm",
+        "right_lower_arm": "RightLowerArm",
+        "right_hand": "RightHand",
+        "left_upper_leg": "LeftUpperLeg",
+        "left_lower_leg": "LeftLowerLeg",
+        "left_foot": "LeftFoot",
+        "right_upper_leg": "RightUpperLeg",
+        "right_lower_leg": "RightLowerLeg",
+        "right_foot": "RightFoot",
+    },
+    "assetstudio_mannequin": {
+        "hips": "Hips",
+        "spine": "Spine",
+        "chest": "Spine1",
+        "upper_chest": "Spine2",
+        "neck": "Neck",
+        "head": "Head",
+        "jaw": "jaw",
+        "left_shoulder": "LeftShoulder",
+        "left_upper_arm": "LeftArm",
+        "left_lower_arm": "LeftForeArm",
+        "left_hand": "LeftHand",
+        "right_shoulder": "RightShoulder",
+        "right_upper_arm": "RightArm",
+        "right_lower_arm": "RightForeArm",
+        "right_hand": "RightHand",
+        "left_upper_leg": "LeftUpLeg",
+        "left_lower_leg": "LeftLeg",
+        "left_foot": "LeftFoot",
+        "left_toes": "LeftToeBase",
+        "right_upper_leg": "RightUpLeg",
+        "right_lower_leg": "RightLeg",
+        "right_foot": "RightFoot",
+        "right_toes": "RightToeBase",
+        **_mannequin_finger_map(),
+    },
+    "quaternius_ual": {
+        "hips": "Hips",
+        "spine": "Spine",
+        "chest": "Spine1",
+        "upper_chest": "Spine2",
+        "neck": "Neck",
+        "head": "Head",
+        "left_shoulder": "LeftShoulder",
+        "left_upper_arm": "LeftUpperArm",
+        "left_lower_arm": "LeftLowerArm",
+        "left_hand": "LeftHand",
+        "right_shoulder": "RightShoulder",
+        "right_upper_arm": "RightUpperArm",
+        "right_lower_arm": "RightLowerArm",
+        "right_hand": "RightHand",
+        "left_upper_leg": "LeftUpperLeg",
+        "left_lower_leg": "LeftLowerLeg",
+        "left_foot": "LeftFoot",
+        "left_toes": "LeftToeBase",
+        "right_upper_leg": "RightUpperLeg",
+        "right_lower_leg": "RightLowerLeg",
+        "right_foot": "RightFoot",
+        "right_toes": "RightToeBase",
+        **_ue5_finger_map(),
+    },
+}
+
+KNOWN_SKELETON_STANDARDS: frozenset[str] = frozenset(SKELETON_STANDARD_MAPS.keys())
+
+_ENGINE_JOINT_TO_CANONICAL: dict[str, str] = {
+    bone: slot for slot, bone in SKELETON_STANDARD_MAPS["assetstudio_engine"].items()
+}
+
+
+@dataclass
+class ResolvedRigMap:
+    slot_map: dict[str, int]
+    direct_pairs: dict[str, str]
+    root_bone: str | None
+    chains: list[list[str]]
+    rig_type: str
+    skeleton_standard: str | None
+    source: str
+    vrm_detected: bool
+
+
+def raise_rig_map_required(
+    asset_id: str | None = None,
+    missing_slots: list[str] | tuple[str, ...] | None = None,
+    *,
+    reason: str | None = None,
+) -> Any:
+    missing = list(dict.fromkeys(str(s) for s in (missing_slots or []) if s))
+    aid = str(asset_id or "<unknown>")
+    if missing:
+        detail = tr(
+            "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。",
+            asset_id=aid,
+            slots=", ".join(missing),
+        )
+    elif reason:
+        detail = tr(
+            "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。",
+            asset_id=aid,
+            reason=reason,
+        )
+    else:
+        detail = tr(
+            "资产 {asset_id} 尚未配置骨架映射或骨架标准，请先保存骨架映射或选择骨架标准。",
+            asset_id=aid,
+        )
+    raise Problem(
+        422,
+        detail,
+        code="RIG_MAP_REQUIRED",
+        extra={"assetId": asset_id, "missingSlots": missing},
+    )
+
+
 @dataclass
 class _GLBDocument:
     gltf: dict[str, Any]
@@ -253,7 +384,7 @@ def _check_object_compression(obj: dict[str, Any], context: str) -> None:
 
 
 class GlbBytes(bytes):
-    """A GLB held in memory with the file stem it stands for (clip names infer hand poses from it)."""
+    """A GLB held in memory with an optional stem label."""
 
     def __new__(cls, data: bytes, stem: str = ""):
         obj = super().__new__(cls, data)
@@ -991,25 +1122,36 @@ def _select_animation(gltf: dict[str, Any], clip_index: int) -> dict[str, Any]:
     return clips[clip_index]
 
 
-def _clip_rig_map(gltf: dict[str, Any], anim: dict[str, Any]) -> dict[str, int]:
-    animated = {ch["target"]["node"] for ch in anim.get("channels", []) if "node" in ch["target"]}
-    return _build_canonical_rig_map(
-        gltf, list(range(len(gltf.get("nodes", [])))), animated, set(_collect_skin_joints(gltf))
-    )
-
-
 def _find_joint_node(
-    gltf: dict[str, Any], joint_name: str, primary_anim: dict[str, Any] | None
+    gltf: dict[str, Any],
+    joint_name: str,
+    primary_anim: dict[str, Any] | None,
+    *,
+    rig_map: dict[str, int] | None = None,
+    asset_id: str | None = None,
 ) -> int:
     nodes = gltf.get("nodes", [])
     matches = [i for i, node in enumerate(nodes) if node.get("name") == joint_name]
     if not matches:
-        canonical = _canonical_joint_name(joint_name)
-        if canonical:
-            idx = _clip_rig_map(gltf, primary_anim or {}).get(canonical)
-            if idx is not None:
-                return idx
-        raise ValueError(f"Joint {joint_name!r} not found in GLB nodes")
+        if rig_map and joint_name in rig_map:
+            return rig_map[joint_name]
+        skin_joints = _collect_skin_joints(gltf)
+        pool = skin_joints if skin_joints else list(range(len(nodes)))
+        available = [
+            str(nodes[i].get("name"))
+            for i in pool
+            if 0 <= i < len(nodes) and isinstance(nodes[i].get("name"), str) and nodes[i].get("name")
+        ]
+        raise Problem(
+            422,
+            tr(
+                "在骨骼中找不到 {joint}；可用骨骼：{bones}",
+                joint=joint_name,
+                bones=", ".join(available[:40]) or "<none>",
+            ),
+            code="BONE_NOT_FOUND",
+            extra={"assetId": asset_id, "bone": joint_name, "availableBones": available},
+        )
     if len(matches) == 1:
         return matches[0]
 
@@ -1025,17 +1167,27 @@ def _find_joint_node(
             if idx in animated_nodes:
                 return idx
 
-    skin_joints: set[int] = set()
+    skin_joints_set: set[int] = set()
     for skin in gltf.get("skins", []):
-        skin_joints.update(skin.get("joints", []))
+        skin_joints_set.update(skin.get("joints", []))
     for idx in matches:
-        if idx in skin_joints:
+        if idx in skin_joints_set:
             return idx
 
     return matches[0]
 
 
-def edit_motion(source: Path, params: dict[str, Any], clip_index: int = 0) -> bytes:
+def edit_motion(
+    source: Path | bytes,
+    params: dict[str, Any],
+    clip_index: int = 0,
+    *,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+) -> bytes:
     """Edit keyframe rotation and/or playback speed on a selected GLB2 animation.
 
     Parameters in ``params``:
@@ -1096,7 +1248,22 @@ def edit_motion(source: Path, params: dict[str, Any], clip_index: int = 0) -> by
     edited_quats: np.ndarray | None = None
 
     if joint_name and frame_idx is not None and new_quat is not None:
-        node_idx = _find_joint_node(doc.gltf, joint_name, primary_anim)
+        resolved = resolve_rig_map(
+            doc.gltf,
+            store=store,
+            asset_id=asset_id,
+            rig_profile=rig_profile,
+            bone_map=bone_map,
+            skeleton_standard=skeleton_standard,
+            allow_empty=True,
+        )
+        node_idx = _find_joint_node(
+            doc.gltf,
+            joint_name,
+            primary_anim,
+            rig_map=resolved.slot_map,
+            asset_id=asset_id,
+        )
         _ensure_node_trs(doc.gltf["nodes"][node_idx])
         key_time = float(frame_idx) / DEFAULT_FPS
 
@@ -1205,213 +1372,8 @@ def edit_motion(source: Path, params: dict[str, Any], clip_index: int = 0) -> by
 
 
 # ---------------------------------------------------------------------------
-# Canonical humanoid joint mapping for retargeting
+# Explicit rig map resolution (profile -> VRM -> explicit skeleton standard)
 # ---------------------------------------------------------------------------
-
-
-def _tokenize_bone_name(raw_name: str) -> list[str]:
-    name = raw_name.strip()
-    if not name:
-        return []
-    for sep in (":", "|", "/"):
-        if sep in name:
-            parts = [p for p in name.split(sep) if p]
-            if parts:
-                name = parts[-1]
-
-    lower = name.lower()
-    if lower.startswith(("j_sec_", "j_adj_", "j_opt_", "mch-", "mch_", "org-", "org_")):
-        return []
-
-    # Strip common rig/export prefixes.
-    name = re.sub(r"(?i)^mixamorig\d*[_\-\s]*", "", name)
-    name = re.sub(r"(?i)^valvebiped\.?", "", name)
-    name = re.sub(r"(?i)^j_bip_", "", name)
-    name = re.sub(r"(?i)^bip\d+[\s_\-\.]*", "", name)
-    name = re.sub(r"(?i)^cc_base_", "", name)
-    name = re.sub(r"(?i)^character\d*_", "", name)
-    name = re.sub(r"(?i)^(def|rig|bone|sk|chr|avatar|vrm|humanoid)[_\-\.]", "", name)
-
-    # Split CamelCase and letter/digit transitions.
-    name = re.sub(r"([a-z])([A-Z])", r"\1_\2", name)
-    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
-    name = re.sub(r"([a-zA-Z])(\d)", r"\1_\2", name)
-    name = re.sub(r"(\d)([a-zA-Z])", r"\1_\2", name)
-
-    raw_tokens = [tok.lower() for tok in re.split(r"[\s_\-\.\\]+", name) if tok]
-    return raw_tokens
-
-
-_CJK_EXACT_BONE_ALIASES: dict[str, str] = {
-    # Chinese humanoid bone names
-    "骨盆": "hips", "盆骨": "hips", "髋部": "hips", "胯部": "hips", "腰部": "hips",
-    "脊柱": "spine", "脊椎": "spine", "下背": "spine",
-    "胸": "chest", "胸腔": "chest", "胸部": "chest", "上背": "chest", "脊柱1": "chest",
-    "上胸": "upper_chest", "脊柱2": "upper_chest",
-    "颈": "neck", "颈部": "neck", "脖子": "neck",
-    "头": "head", "头部": "head",
-    "左肩": "left_shoulder", "左锁骨": "left_shoulder",
-    "左上臂": "left_upper_arm", "左大臂": "left_upper_arm", "左臂": "left_upper_arm",
-    "左前臂": "left_lower_arm", "左小臂": "left_lower_arm", "左肘": "left_lower_arm",
-    "左手": "left_hand", "左手掌": "left_hand", "左手腕": "left_hand",
-    "右肩": "right_shoulder", "右锁骨": "right_shoulder",
-    "右上臂": "right_upper_arm", "右大臂": "right_upper_arm", "右臂": "right_upper_arm",
-    "右前臂": "right_lower_arm", "右小臂": "right_lower_arm", "右肘": "right_lower_arm",
-    "右手": "right_hand", "右手掌": "right_hand", "右手腕": "right_hand",
-    "左大腿": "left_upper_leg", "左腿": "left_upper_leg",
-    "左小腿": "left_lower_leg", "左膝": "left_lower_leg",
-    "左脚": "left_foot", "左足": "left_foot", "左脚踝": "left_foot",
-    "右大腿": "right_upper_leg", "右腿": "right_upper_leg",
-    "右小腿": "right_lower_leg", "右膝": "right_lower_leg",
-    "右脚": "right_foot", "右足": "right_foot", "右脚踝": "right_foot",
-    # Japanese MMD / PMX bone names
-    "センター": "hips", "下半身": "hips", "腰": "hips",
-    "上半身": "spine", "上半身2": "chest", "首": "neck", "頭": "head",
-    "左肩": "left_shoulder", "左腕": "left_upper_arm", "左ひじ": "left_lower_arm", "左手首": "left_hand",
-    "右肩": "right_shoulder", "右腕": "right_upper_arm", "右ひじ": "right_lower_arm", "右手首": "right_hand",
-    "左足": "left_upper_leg", "左ひざ": "left_lower_leg", "左足首": "left_foot",
-    "右足": "right_upper_leg", "右ひざ": "right_lower_leg", "右足首": "right_foot",
-}
-
-
-def _canonical_joint_name(raw_name: str) -> str | None:
-    stripped = raw_name.strip()
-    if stripped in _CJK_EXACT_BONE_ALIASES:
-        return _CJK_EXACT_BONE_ALIASES[stripped]
-    tokens = _tokenize_bone_name(raw_name)
-    if not tokens:
-        return None
-
-    if any(tok in _IGNORED_BONE_TOKENS for tok in tokens):
-        return None
-
-    side: str | None = None
-    if tokens[0] in ("left", "l", "lt"):
-        side = "left"
-        tokens = tokens[1:]
-    elif tokens[0] in ("right", "r", "rt"):
-        side = "right"
-        tokens = tokens[1:]
-    elif tokens[-1] in ("left", "l", "lt"):
-        side = "left"
-        tokens = tokens[:-1]
-    elif tokens[-1] in ("right", "r", "rt"):
-        side = "right"
-        tokens = tokens[:-1]
-    elif tokens[0] == "c" and len(tokens) > 1:
-        tokens = tokens[1:]
-    else:
-        for idx, tok in enumerate(tokens):
-            if tok == "left":
-                side = "left"
-                tokens = tokens[:idx] + tokens[idx + 1 :]
-                break
-            if tok == "right":
-                side = "right"
-                tokens = tokens[:idx] + tokens[idx + 1 :]
-                break
-
-    if not tokens:
-        return None
-
-    # Finger bones (require side).
-    if side is not None:
-        finger_tokens = [t for t in tokens if t not in ("hand", "f", "finger")]
-        finger_name: str | None = None
-        finger_pos = -1
-        for idx, tok in enumerate(finger_tokens):
-            if tok in _FINGER_ALIASES:
-                finger_name = _FINGER_ALIASES[tok]
-                finger_pos = idx
-                break
-        if finger_name is not None:
-            rem = finger_tokens[:finger_pos] + finger_tokens[finger_pos + 1 :]
-            phalanx: int | None = None
-            for tok in rem:
-                if tok in ("1", "01", "001", "proximal", "metacarpal"):
-                    phalanx = 1
-                    break
-                if tok in ("2", "02", "002", "intermediate", "mid", "middle"):
-                    phalanx = 2
-                    break
-                if tok in ("3", "03", "003", "distal"):
-                    phalanx = 3
-                    break
-            if phalanx is not None:
-                return f"{side}_{finger_name}_{phalanx}"
-            return None
-
-    core = "".join(tokens)
-
-    # Non-humanoid numbered chains & creature limbs (tail, wing, ear, tentacle, horn, quadruped legs)
-    def _parse_chain_index(rem_tokens: list[str]) -> int | None:
-        for tok in reversed(rem_tokens):
-            if tok.isdigit():
-                val = int(tok)
-                if 0 <= val <= 32:
-                    return val if val >= 1 else 1
-        return None
-
-    if side is not None:
-        # Quadruped front/hind limb taxonomy (distinct from humanoid arm/leg)
-        limb_region: str | None = None
-        if tokens and tokens[0] in ("front", "fore"):
-            limb_region = "front"
-            rem_q = tokens[1:]
-        elif tokens and tokens[0] in ("back", "rear", "hind"):
-            limb_region = "hind"
-            rem_q = tokens[1:]
-        elif len(tokens) >= 2 and tokens[-1] in ("front", "fore"):
-            limb_region = "front"
-            rem_q = tokens[:-1]
-        elif len(tokens) >= 2 and tokens[-1] in ("back", "rear", "hind"):
-            limb_region = "hind"
-            rem_q = tokens[:-1]
-        else:
-            rem_q = []
-        if limb_region and rem_q:
-            q_core = "".join(rem_q)
-            if q_core in ("upperleg", "upleg", "thigh", "upperarm", "shoulder", "leg", "leg1", "leg01"):
-                return f"{side}_{limb_region}_upper_leg"
-            if q_core in ("lowerleg", "lowleg", "calf", "shin", "knee", "hock", "forearm", "leg2", "leg02"):
-                return f"{side}_{limb_region}_lower_leg"
-            if q_core in ("paw", "hoof", "foot", "ankle", "claw", "leg3", "leg03"):
-                return f"{side}_{limb_region}_paw"
-
-        # Sided auxiliary chains: wing, ear, horn, tentacle
-        for family in ("wing", "ear", "tentacle", "horn", "fin"):
-            if tokens[0] == family:
-                idx_val = _parse_chain_index(tokens[1:])
-                return f"{side}_{family}_{idx_val}" if idx_val is not None else f"{side}_{family}_1"
-
-        mapped = _SIDED_BONE_ALIASES.get(core)
-        if mapped is not None:
-            return f"{side}_{mapped}"
-        # Strip trailing single zero/one suffix (e.g. upperarm_01 -> upperarm),
-        # but NEVER strip numbered Rigify metacarpals like palm.01.L -> palm (not the wrist!).
-        if len(tokens) > 1 and tokens[-1] in ("0", "01", "1"):
-            base_core = "".join(tokens[:-1])
-            if base_core != "palm":
-                mapped = _SIDED_BONE_ALIASES.get(base_core)
-                if mapped is not None:
-                    return f"{side}_{mapped}"
-        return None
-
-    # Center non-humanoid chains: tail_1..N, jaw/muzzle/snout, tentacle_1..N
-    if tokens[0] in ("tail", "tentacle", "mane"):
-        idx_val = _parse_chain_index(tokens[1:])
-        return f"{tokens[0]}_{idx_val}" if idx_val is not None else f"{tokens[0]}_1"
-    if core in ("jaw", "muzzle", "snout", "beak"):
-        return core
-
-    mapped = _CENTER_BONE_ALIASES.get(core)
-    if mapped is not None:
-        return mapped
-    if core == "spine001":
-        return "chest"
-    if core == "spine002":
-        return "upper_chest"
-    return None
 
 
 def _extract_vrm_humanoid_map(gltf: dict[str, Any]) -> dict[str, int]:
@@ -1470,47 +1432,149 @@ def _extract_vrm_humanoid_map(gltf: dict[str, Any]) -> dict[str, int]:
     return out
 
 
-def _build_canonical_rig_map(
+def _match_standard_exact(
     gltf: dict[str, Any],
+    standard: str,
     candidate_nodes: list[int],
     preferred_nodes: set[int] | None = None,
-    secondary_nodes: set[int] | None = None,
 ) -> dict[str, int]:
+    """Match bone names using the exact-name table for an explicit skeleton standard."""
+    std_table = SKELETON_STANDARD_MAPS.get(standard)
+    if std_table is None:
+        raise Problem(
+            422,
+            tr(
+                "未知的骨架标准 {standard}，可选值：{allowed}",
+                standard=standard,
+                allowed=", ".join(sorted(KNOWN_SKELETON_STANDARDS)),
+            ),
+            code="INVALID_SKELETON_STANDARD",
+            extra={"skeletonStandard": standard, "allowed": sorted(KNOWN_SKELETON_STANDARDS)},
+        )
     nodes = gltf.get("nodes", [])
-    candidate_set = set(candidate_nodes)
     preferred = preferred_nodes or set()
-    secondary = secondary_nodes or set()
+    ordered = sorted(candidate_nodes, key=lambda idx: (0 if idx in preferred else 1, idx))
+    name_to_idx: dict[str, int] = {}
+    for idx in ordered:
+        if not (0 <= idx < len(nodes)):
+            continue
+        nm = nodes[idx].get("name")
+        if isinstance(nm, str) and nm and nm not in name_to_idx:
+            name_to_idx[nm] = idx
 
     result: dict[str, int] = {}
     used_nodes: set[int] = set()
-
-    vrm_map = _extract_vrm_humanoid_map(gltf)
-    for canon, node_idx in vrm_map.items():
-        if node_idx in candidate_set and node_idx not in used_nodes:
+    for canon, exact_bone in std_table.items():
+        node_idx = name_to_idx.get(exact_bone)
+        if node_idx is not None and node_idx not in used_nodes:
             result[canon] = node_idx
             used_nodes.add(node_idx)
-
-    # Order candidates so preferred nodes, and primary hand/wrist names over secondary 'palm' aliases, win ties.
-    def _cand_priority(idx: int) -> tuple[int, int, int]:
-        raw = str(nodes[idx].get("name") or "").lower()
-        is_secondary = 1 if ("palm" in raw and "hand" not in raw and "wrist" not in raw) else 0
-        priority = 0 if idx in preferred else 1 if idx in secondary else 2
-        return (priority, is_secondary, idx)
-
-    ordered = sorted(candidate_nodes, key=_cand_priority)
-    for node_idx in ordered:
-        if node_idx in used_nodes:
-            continue
-        name = nodes[node_idx].get("name")
-        if not isinstance(name, str) or not name.strip():
-            continue
-        canon = _canonical_joint_name(name)
-        if canon is None or canon in result:
-            continue
-        result[canon] = node_idx
-        used_nodes.add(node_idx)
-
     return result
+
+
+def resolve_rig_map(
+    gltf: dict[str, Any],
+    *,
+    candidate_nodes: list[int] | None = None,
+    preferred_nodes: set[int] | None = None,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+    required_slots: list[str] | tuple[str, ...] | None = None,
+    allow_empty: bool = False,
+) -> ResolvedRigMap:
+    """Resolve canonical slot -> node index in strict order:
+    1. saved / explicit rig profile (`RigProfileModel`),
+    2. glTF VRM humanoid extension,
+    3. explicit `skeletonStandard` exact-name table,
+    4. otherwise raise `RIG_MAP_REQUIRED`.
+    """
+    from . import motion_doc
+
+    nodes = gltf.get("nodes", [])
+    skin_joints = _collect_skin_joints(gltf)
+    candidates = list(candidate_nodes) if candidate_nodes is not None else (skin_joints or list(range(len(nodes))))
+    candidate_set = set(candidates)
+
+    saved_profile: dict[str, Any] | None = None
+    asset_standard: str | None = None
+    if store is not None and asset_id:
+        saved_profile = motion_doc.load_rig_profile(store, asset_id)
+        try:
+            meta = store.asset(asset_id)
+            asset_standard = str(meta.get("skeletonStandard") or "").strip() or None
+        except Problem:
+            asset_standard = None
+
+    # Merge saved profile with any explicit request-level bone_map / rig_profile overrides.
+    slot_overrides, direct_pairs, root_bone, chains, profile_rig_type, profile_standard = _extract_rig_profile_full(
+        saved_profile, bone_map, rig_profile
+    )
+    eff_standard = str(skeleton_standard or "").strip() or profile_standard or asset_standard or None
+
+    # Validate explicit skeleton standard before applying.
+    if eff_standard is not None and eff_standard not in SKELETON_STANDARD_MAPS:
+        raise Problem(
+            422,
+            tr(
+                "未知的骨架标准 {standard}，可选值：{allowed}",
+                standard=eff_standard,
+                allowed=", ".join(sorted(KNOWN_SKELETON_STANDARDS)),
+            ),
+            code="INVALID_SKELETON_STANDARD",
+            extra={"assetId": asset_id, "skeletonStandard": eff_standard, "allowed": sorted(KNOWN_SKELETON_STANDARDS)},
+        )
+
+    slot_map: dict[str, int] = {}
+    source = "none"
+
+    # Priority 3: explicit skeletonStandard exact-name table.
+    if eff_standard:
+        std_map = _match_standard_exact(gltf, eff_standard, candidates, preferred_nodes=preferred_nodes)
+        if std_map:
+            slot_map.update(std_map)
+            source = f"standard:{eff_standard}"
+
+    # Priority 2: glTF VRM humanoid protocol extension.
+    vrm_map = _extract_vrm_humanoid_map(gltf)
+    vrm_detected = bool(vrm_map)
+    if vrm_map:
+        for canon, node_idx in vrm_map.items():
+            if node_idx in candidate_set:
+                for k in [k for k, v in slot_map.items() if v == node_idx and k != canon]:
+                    del slot_map[k]
+                slot_map[canon] = node_idx
+        source = "vrm"
+
+    # Priority 1: saved / explicit rig profile overrides.
+    if slot_overrides:
+        slot_map = _apply_bone_map_overrides(gltf, slot_map, slot_overrides, allowed_nodes=candidate_set)
+        source = "profile"
+    elif direct_pairs or root_bone or chains:
+        source = "profile"
+
+    rig_type = profile_rig_type or ("humanoid" if vrm_detected else "unknown")
+
+    if not allow_empty:
+        if not slot_map and not direct_pairs:
+            raise_rig_map_required(asset_id, list(required_slots or ()))
+        if required_slots:
+            missing = [s for s in required_slots if s not in slot_map]
+            if missing:
+                raise_rig_map_required(asset_id, missing)
+
+    return ResolvedRigMap(
+        slot_map=slot_map,
+        direct_pairs=direct_pairs,
+        root_bone=root_bone,
+        chains=chains,
+        rig_type=rig_type,
+        skeleton_standard=eff_standard,
+        source=source,
+        vrm_detected=vrm_detected,
+    )
 
 
 def _compute_height_ratio(
@@ -1889,7 +1953,6 @@ def _compute_aligned_dst_world_qs(
 # ---------------------------------------------------------------------------
 
 HAND_POSE_PRESETS: tuple[str, ...] = (
-    "auto",
     "source",
     "relaxed",
     "fist",
@@ -1900,6 +1963,35 @@ HAND_POSE_PRESETS: tuple[str, ...] = (
     "bow_draw",
     "gun_trigger",
 )
+
+
+def validate_hand_pose(pose: str | None, field_name: str = "handPose") -> str | None:
+    """Validate an explicit hand pose preset. None/empty/'source' means leave fingers untouched."""
+    if pose is None:
+        return None
+    if not isinstance(pose, str):
+        raise Problem(
+            422,
+            tr("无效的手势参数 {field}，可选值：{allowed}", field=field_name, allowed=", ".join(HAND_POSE_PRESETS)),
+            code="INVALID_HAND_POSE",
+            extra={"field": field_name, "value": pose, "allowed": list(HAND_POSE_PRESETS)},
+        )
+    cleaned = pose.strip()
+    if not cleaned or cleaned == "source":
+        return None
+    if cleaned not in HAND_POSE_PRESETS:
+        raise Problem(
+            422,
+            tr(
+                "不支持的手势预设 {pose}（字段 {field}），可选值：{allowed}",
+                pose=cleaned,
+                field=field_name,
+                allowed=", ".join(HAND_POSE_PRESETS),
+            ),
+            code="INVALID_HAND_POSE",
+            extra={"field": field_name, "value": cleaned, "allowed": list(HAND_POSE_PRESETS)},
+        )
+    return cleaned
 
 # Per-preset anatomical finger curl targets (degrees from flat open hand):
 #   fingers: dict[finger -> (curl_1_deg, curl_2_deg, curl_3_deg, splay_deg)]
@@ -1978,41 +2070,6 @@ _HAND_POSE_SPECS: dict[str, dict[str, Any]] = {
         "thumb": (0.34, 0.40, 0.85, 28.0, 16.0, 14.0),
     },
 }
-
-
-def infer_default_hand_poses(motion_name: str, tags: list[str] | None = None) -> tuple[str, str]:
-    """Infer sensible ``(left_pose, right_pose)`` from motion name and optional tags."""
-    tokens = [str(motion_name or "")]
-    if tags:
-        tokens.extend(str(t) for t in tags if t)
-    text = " ".join(tokens).lower()
-
-    if any(k in text for k in ("punch", "box", "hook", "jab", "uppercut", "fist", "unarmed", "拳", "格斗", "刺拳", "摆拳")):
-        return ("fist", "fist")
-    if any(k in text for k in ("pistol", "gun", "handgun", "rifle", "reload", "shoot", "手枪", "枪", "射击", "换弹")):
-        if "spell" not in text and "magic" not in text and "fireball" not in text:
-            return ("weapon_grip", "gun_trigger")
-    if any(k in text for k in ("bow", "archery", "arrow", "弓", "射箭")):
-        return ("weapon_grip", "bow_draw")
-    if any(k in text for k in ("shield", "block", "parry", "盾", "格挡")):
-        return ("weapon_grip", "weapon_grip")
-    if any(k in text for k in ("greatsword", "heavy_combo", "heavy_greatsword", "spear", "polearm", "chop", "axe", "climb", "重剑", "大剑", "攀爬")):
-        return ("weapon_grip", "weapon_grip")
-    if any(k in text for k in ("sword", "blade", "melee", "slash", "dagger", "剑", "斩", "劈")):
-        return ("relaxed", "weapon_grip")
-    if any(k in text for k in ("spell", "cast", "magic", "fireball", "arcane", "summon", "vortex", "施法", "咏唱", "法术", "火球")):
-        return ("cast_claw", "cast_claw")
-    if any(k in text for k in ("staff", "wand", "法杖", "持杖")):
-        return ("cast_claw", "weapon_grip")
-    if any(k in text for k in ("wave", "greet", "hello", "招手", "挥手", "打招呼")):
-        return ("relaxed", "open_wave")
-    if any(k in text for k in ("point", "指")):
-        return ("relaxed", "point")
-    if any(k in text for k in ("swim", "push", "泳", "游泳")):
-        return ("open_wave", "open_wave")
-    if any(k in text for k in ("sprint", "roll", "翻滚", "冲刺")):
-        return ("fist", "fist")
-    return ("relaxed", "relaxed")
 
 
 def _compute_side_hand_pose_quats(
@@ -2226,17 +2283,16 @@ def apply_hand_poses(
     rot_tracks_by_node: dict[int, tuple[np.ndarray, np.ndarray, str]],
     default_times: np.ndarray,
     *,
-    left_pose: str = "relaxed",
-    right_pose: str = "relaxed",
+    left_pose: str | None = None,
+    right_pose: str | None = None,
 ) -> int:
     """Apply rest-pose-aware hand poses to finger tracks in-place. Returns count of finger bones posed."""
-    for label, p in (("left_hand_pose", left_pose), ("right_hand_pose", right_pose)):
-        if p not in HAND_POSE_PRESETS:
-            raise ValueError(f"Unsupported {label} {p!r}; expected one of {HAND_POSE_PRESETS}")
+    eff_l = validate_hand_pose(left_pose, "left_hand_pose")
+    eff_r = validate_hand_pose(right_pose, "right_hand_pose")
 
     posed = 0
-    for side, pose_name in (("left", left_pose), ("right", right_pose)):
-        if pose_name in ("source", "auto"):
+    for side, pose_name in (("left", eff_l), ("right", eff_r)):
+        if not pose_name:
             continue
         quats_by_node = _compute_side_hand_pose_quats(
             nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, pose_name
@@ -2255,16 +2311,30 @@ def apply_hand_poses(
 
 
 def apply_hand_pose_to_glb(
-    glb_path: Path,
-    left_pose: str = "relaxed",
-    right_pose: str = "relaxed",
+    glb_path: Path | bytes,
+    left_pose: str | None = None,
+    right_pose: str | None = None,
     *,
     clip_index: int = 0,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> bytes:
-    """Standalone helper: apply rest-pose-aware hand poses onto an animated (or static) GLB."""
-    for label, p in (("left_pose", left_pose), ("right_pose", right_pose)):
-        if p not in HAND_POSE_PRESETS:
-            raise ValueError(f"Unsupported {label} {p!r}; expected one of {HAND_POSE_PRESETS}")
+    """Standalone helper: apply explicit rest-pose-aware hand poses onto an animated (or static) GLB."""
+    eff_l = validate_hand_pose(left_pose, "left_pose")
+    eff_r = validate_hand_pose(right_pose, "right_pose")
+    if not eff_l and not eff_r:
+        raise Problem(
+            422,
+            tr(
+                "无效的手势参数 {field}，可选值：{allowed}",
+                field="left_pose/right_pose",
+                allowed=", ".join(HAND_POSE_PRESETS),
+            ),
+            code="INVALID_HAND_POSE",
+        )
 
     doc = _load_glb(glb_path)
     nodes = doc.gltf.get("nodes", [])
@@ -2274,24 +2344,31 @@ def apply_hand_pose_to_glb(
     parent_of, _, local_qs, world_qs, world_mats = _build_hierarchy(nodes)
     skin_joints = _collect_skin_joints(doc.gltf)
     candidates = skin_joints or list(range(len(nodes)))
-    rig_map = _build_canonical_rig_map(doc.gltf, candidates, preferred_nodes=set(skin_joints))
+    req_hands: list[str] = []
+    if eff_l:
+        req_hands.append("left_hand")
+    if eff_r:
+        req_hands.append("right_hand")
+    resolved = resolve_rig_map(
+        doc.gltf,
+        candidate_nodes=candidates,
+        preferred_nodes=set(skin_joints),
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        required_slots=req_hands,
+    )
+    rig_map = resolved.slot_map
 
     animations = doc.gltf.get("animations") or []
-    anim_name = _stem(glb_path) or "clip"
-    if animations:
-        anim = _select_animation(doc.gltf, clip_index)
-        anim_name = str(anim.get("name") or anim_name)
-    else:
-        anim = None
-
-    inferred_l, inferred_r = infer_default_hand_poses(anim_name)
-    eff_l = inferred_l if left_pose == "auto" else left_pose
-    eff_r = inferred_r if right_pose == "auto" else right_pose
+    anim = _select_animation(doc.gltf, clip_index) if animations else None
 
     if anim is None:
         # Static rigged GLB: pose rest nodes directly
         for side, p_name in (("left", eff_l), ("right", eff_r)):
-            if p_name == "source":
+            if not p_name:
                 continue
             quats_by_node = _compute_side_hand_pose_quats(
                 nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, p_name
@@ -2317,7 +2394,7 @@ def apply_hand_pose_to_glb(
     }
 
     for side, p_name in (("left", eff_l), ("right", eff_r)):
-        if p_name == "source":
+        if not p_name:
             continue
         quats_by_node = _compute_side_hand_pose_quats(
             nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, p_name
@@ -3817,55 +3894,27 @@ def _apply_bone_map_overrides(
     return out
 
 
-def _detect_skeleton_kind(
-    bone_names: list[str],
-    gltf: dict[str, Any],
-    *,
-    rig_map: dict[str, int] | None = None,
-) -> str:
-    exts = gltf.get("extensions") or {}
-    if "VRMC_vrm" in exts or "VRM" in exts:
-        return "vrm"
-    if rig_map:
-        keys = set(rig_map.keys())
-        has_quad = any("_front_" in k or "_hind_" in k for k in keys)
-        has_wing = any("_wing_" in k for k in keys)
-        has_humanoid_core = ("left_upper_arm" in keys and "left_upper_leg" in keys)
-        if has_quad and not has_humanoid_core:
-            return "quadruped"
-        if has_wing and not has_humanoid_core:
-            return "winged"
-    low = [b.lower() for b in bone_names]
-    if any("mixamorig" in b for b in low):
-        return "mixamo"
-    if any(b.startswith("j_bip_") for b in low):
-        return "vrm"
-    if any(b.startswith("def-") or ".l" in b or ".r" in b for b in low):
-        return "rigify"
-    if any(b in ("pelvis", "thigh_l", "upperarm_l", "calf_l") for b in low):
-        return "ue5"
-    if any(b in ("hips", "leftupperarm", "rightupperarm") for b in low):
-        return "humanoid"
-    return "custom"
-
-
-def _extract_rig_profile(
-    bone_map: dict[str, Any] | None,
-    rig_profile: dict[str, Any] | None = None,
-) -> tuple[dict[str, str], dict[str, str], str | None, list[list[str]], str | None]:
-    """Normalize flat bone_map and/or v2 rig_profile into (slot_map, direct_pairs, root_bone, chains, rig_type)."""
+def _extract_rig_profile_full(
+    *sources: dict[str, Any] | None,
+) -> tuple[dict[str, str], dict[str, str], str | None, list[list[str]], str | None, str | None]:
+    """Normalize flat bone_map and/or v2 rig_profile(s) into (slot_map, direct_pairs, root_bone, chains, rig_type, skeleton_standard)."""
     slot_map: dict[str, str] = {}
     direct_pairs: dict[str, str] = {}
     root_bone: str | None = None
     chains: list[list[str]] = []
     rig_type: str | None = None
+    skeleton_standard: str | None = None
 
-    for src in (bone_map, rig_profile):
+    for src in sources:
         if not isinstance(src, dict) or not src:
             continue
-        if src.get("version") == 2 or any(k in src for k in ("slotMap", "directPairs", "rootBone", "chains")):
-            if isinstance(src.get("rigType"), str):
-                rig_type = src["rigType"]
+        if src.get("version") == 2 or any(
+            k in src for k in ("slotMap", "directPairs", "rootBone", "chains", "skeletonStandard", "rigType")
+        ):
+            if isinstance(src.get("rigType"), str) and src["rigType"].strip():
+                rig_type = src["rigType"].strip()
+            if isinstance(src.get("skeletonStandard"), str) and src["skeletonStandard"].strip():
+                skeleton_standard = src["skeletonStandard"].strip()
             if isinstance(src.get("rootBone"), str) and src["rootBone"].strip():
                 root_bone = src["rootBone"].strip()
             if isinstance(src.get("slotMap"), dict):
@@ -3886,11 +3935,30 @@ def _extract_rig_profile(
             for k, v in src.items():
                 if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
                     slot_map[k.strip()] = v.strip()
+    return slot_map, direct_pairs, root_bone, chains, rig_type, skeleton_standard
+
+
+def _extract_rig_profile(
+    bone_map: dict[str, Any] | None,
+    rig_profile: dict[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, str], str | None, list[list[str]], str | None]:
+    slot_map, direct_pairs, root_bone, chains, rig_type, _ = _extract_rig_profile_full(bone_map, rig_profile)
     return slot_map, direct_pairs, root_bone, chains, rig_type
 
 
-def inspect_target_rig(glb_path: Path, saved_map: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Inspect a target rigged GLB and compute name-based, spatial auto-mapped, and effective bone maps."""
+def inspect_target_rig(
+    glb_path: Path | bytes,
+    saved_map: dict[str, Any] | None = None,
+    *,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    skeleton_standard: str | None = None,
+) -> dict[str, Any]:
+    """Inspect a target rigged GLB using its explicit rig profile, VRM extension, or skeleton standard.
+
+    Geometric spatial inference is returned strictly as a UI proposal (`spatialProposal` / `spatialSlots`)
+    and is never applied to `effectiveMap` without user confirmation.
+    """
     doc = _load_glb(glb_path)
     nodes = doc.gltf.get("nodes", [])
     skins = doc.gltf.get("skins", [])
@@ -3898,14 +3966,20 @@ def inspect_target_rig(glb_path: Path, saved_map: dict[str, Any] | None = None) 
     primary_joints = set(skins[0].get("joints", [])) if skins else set(skin_joints)
     candidates = skin_joints or list(range(len(nodes)))
 
-    slot_overrides, direct_pairs, root_bone, chains, saved_rig_type = _extract_rig_profile(saved_map)
-    name_map_idx = _build_canonical_rig_map(doc.gltf, candidates, preferred_nodes=primary_joints)
-    has_quad = any("_front_" in k or "_hind_" in k for k in name_map_idx)
-    if has_quad and "left_upper_arm" not in name_map_idx:
-        auto_map_idx, spatial_slots = dict(name_map_idx), []
-    else:
-        auto_map_idx, spatial_slots = _infer_spatial_rig_map(doc.gltf, candidates, name_map_idx)
-    effective_idx = _apply_bone_map_overrides(doc.gltf, auto_map_idx, slot_overrides, allowed_nodes=set(candidates))
+    resolved = resolve_rig_map(
+        doc.gltf,
+        candidate_nodes=candidates,
+        preferred_nodes=primary_joints,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=saved_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=True,
+    )
+    effective_idx = resolved.slot_map
+
+    # Spatial proposal for UI display only (never merged into effectiveMap).
+    spatial_full_idx, spatial_slots = _infer_spatial_rig_map(doc.gltf, candidates, effective_idx)
 
     def _name_of(idx: int) -> str:
         return str(nodes[idx].get("name") or f"Node_{idx}")
@@ -3937,28 +4011,35 @@ def inspect_target_rig(glb_path: Path, saved_map: dict[str, Any] | None = None) 
     ]
 
     target_bones = [_name_of(i) for i in candidates if 0 <= i < len(nodes)]
-    name_map = {k: _name_of(v) for k, v in name_map_idx.items()}
-    auto_map = {k: _name_of(v) for k, v in auto_map_idx.items()}
     effective_map = {k: _name_of(v) for k, v in effective_idx.items()}
+    spatial_proposal = {k: _name_of(spatial_full_idx[k]) for k in spatial_slots if k in spatial_full_idx}
+
+    slot_overrides, direct_pairs, root_bone, chains, saved_rig_type, _ = _extract_rig_profile_full(saved_map)
+    if store is not None and asset_id and saved_map is None:
+        from . import motion_doc
+        loaded_prof = motion_doc.load_rig_profile(store, asset_id)
+        if loaded_prof:
+            slot_overrides, direct_pairs, root_bone, chains, saved_rig_type, _ = _extract_rig_profile_full(loaded_prof)
 
     core_keys = [s["canonical"] for s in CORE_HUMANOID_SLOTS]
     core_set = set(core_keys)
     aux_slots = sorted(k for k in effective_map if k not in core_set)
     matched = [k for k in core_keys if k in effective_map]
     missing = [k for k in core_keys if k not in effective_map]
-    kind = _detect_skeleton_kind(target_bones, doc.gltf, rig_map=effective_idx)
-    rig_type = saved_rig_type or (kind if kind in ("quadruped", "winged") else ("humanoid" if len(matched) >= 6 else "custom"))
+    rig_type = saved_rig_type or ("humanoid" if resolved.vrm_detected else "unknown")
 
     return {
-        "skeletonKind": kind,
         "rigType": rig_type,
+        "skeletonStandard": resolved.skeleton_standard,
+        "availableStandards": sorted(KNOWN_SKELETON_STANDARDS),
+        "vrmDetected": resolved.vrm_detected,
+        "needsRigMap": not bool(effective_map or direct_pairs),
         "jointCount": len(target_bones),
         "targetBones": target_bones,
         "hierarchy": hierarchy,
         "slots": list(CORE_HUMANOID_SLOTS),
         "auxiliarySlots": aux_slots,
-        "nameMap": name_map,
-        "autoMap": auto_map,
+        "spatialProposal": spatial_proposal,
         "spatialSlots": spatial_slots,
         "savedMap": dict(slot_overrides),
         "directPairs": dict(direct_pairs),
@@ -3974,30 +4055,35 @@ def inspect_target_rig(glb_path: Path, saved_map: dict[str, Any] | None = None) 
 
 
 def retarget_motion(
-    source: Path,
-    model: Path,
+    source: Path | bytes,
+    model: Path | bytes,
     *,
     align_rest_pose: bool = True,
     ground_feet: bool = True,
     loop_blend_frames: int = 0,
     bone_map: dict[str, Any] | None = None,
-    left_hand_pose: str = "auto",
-    right_hand_pose: str = "auto",
+    left_hand_pose: str | None = None,
+    right_hand_pose: str | None = None,
     anti_clip: bool = True,
     socket_constraints: Sequence[Any] | None = None,
     rig_profile: dict[str, Any] | None = None,
+    store: Any | None = None,
+    source_asset_id: str | None = None,
+    target_asset_id: str | None = None,
+    source_rig_profile: dict[str, Any] | None = None,
+    source_skeleton_standard: str | None = None,
+    target_skeleton_standard: str | None = None,
 ) -> bytes:
-    """Retarget primary humanoid 52-bone rotation (+ root translation) animation onto target GLB.
+    """Retarget primary animation onto target GLB using explicit rig maps for both source and target.
 
     - ``align_rest_pose=True``: calibrates T-pose <-> A-pose limb & full 3D hand/finger alignment.
     - ``ground_feet=True``: keeps lowest foot/toe planted at rest floor while preserving jumps.
-    - ``left_hand_pose`` / ``right_hand_pose``: ``"auto"`` (infer from clip name), ``"source"``
-      (preserve source finger tracks), or any preset in ``HAND_POSE_PRESETS``.
+    - ``left_hand_pose`` / ``right_hand_pose``: explicit preset in ``HAND_POSE_PRESETS``, or
+      ``None``/``"source"`` to leave fingers untouched.
     - ``anti_clip=True``: smoothly deflects arms clear of the target rig's torso ellipsoid.
     """
-    for label, hp in (("left_hand_pose", left_hand_pose), ("right_hand_pose", right_hand_pose)):
-        if hp not in HAND_POSE_PRESETS:
-            raise ValueError(f"Unsupported {label} {hp!r}; expected one of {HAND_POSE_PRESETS}")
+    eff_left_hand = validate_hand_pose(left_hand_pose, "left_hand_pose")
+    eff_right_hand = validate_hand_pose(right_hand_pose, "right_hand_pose")
     src_doc = _load_glb(source)
     dst_doc = _load_glb(model)
 
@@ -4059,6 +4145,26 @@ def retarget_motion(
             "Source primary animation contains no rotation channels to retarget"
         )
 
+    primary_skin_joints = set(dst_skins[0].get("joints", []))
+    dst_resolved = resolve_rig_map(
+        dst_doc.gltf,
+        candidate_nodes=dst_skin_joints,
+        preferred_nodes=primary_skin_joints,
+        store=store,
+        asset_id=target_asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=target_skeleton_standard,
+        allow_empty=False,
+    )
+    dst_map = dst_resolved.slot_map
+    direct_pairs = dst_resolved.direct_pairs
+    explicit_root_bone = dst_resolved.root_bone
+    profile_rig_type = dst_resolved.rig_type
+    is_non_humanoid_profile = bool(
+        direct_pairs or (profile_rig_type not in ("humanoid", "unknown"))
+    )
+
     src_skin_joints = _collect_skin_joints(src_doc.gltf)
     src_candidate_nodes = list(
         dict.fromkeys(
@@ -4067,32 +4173,17 @@ def retarget_motion(
             + list(range(len(src_nodes)))
         )
     )
-    src_map = _build_canonical_rig_map(
+    src_resolved = resolve_rig_map(
         src_doc.gltf,
-        src_candidate_nodes,
+        candidate_nodes=src_candidate_nodes,
         preferred_nodes=set(src_rot_sampler_by_node.keys()),
+        store=store,
+        asset_id=source_asset_id,
+        rig_profile=source_rig_profile,
+        skeleton_standard=source_skeleton_standard,
+        allow_empty=bool(direct_pairs),
     )
-
-    slot_overrides, direct_pairs, explicit_root_bone, _profile_chains, profile_rig_type = _extract_rig_profile(
-        bone_map, rig_profile
-    )
-    is_non_humanoid_profile = bool(
-        direct_pairs or (profile_rig_type and profile_rig_type != "humanoid")
-    )
-
-    primary_skin_joints = set(dst_skins[0].get("joints", []))
-    dst_map = _build_canonical_rig_map(
-        dst_doc.gltf,
-        dst_skin_joints,
-        preferred_nodes=primary_skin_joints,
-    )
-    dst_has_quad = any("_front_" in k or "_hind_" in k for k in dst_map)
-    if len(dst_map) < 12 and not is_non_humanoid_profile and not dst_has_quad:
-        dst_map, _ = _infer_spatial_rig_map(dst_doc.gltf, dst_skin_joints, dst_map)
-    if slot_overrides:
-        dst_map = _apply_bone_map_overrides(
-            dst_doc.gltf, dst_map, slot_overrides, allowed_nodes=set(dst_skin_joints)
-        )
+    src_map = src_resolved.slot_map
 
     src_name_to_idx = {
         str(n.get("name")): idx
@@ -4123,7 +4214,7 @@ def retarget_motion(
         used_src_nodes.add(s_idx)
         used_dst_nodes.add(d_idx)
 
-    # Layer 2: canonical slot matching (humanoid + non-humanoid tail/wing/quadruped slots)
+    # Layer 2: explicit canonical slot matching
     for canon, src_idx in src_map.items():
         if src_idx not in src_rot_sampler_by_node:
             continue
@@ -4136,31 +4227,9 @@ def retarget_motion(
         used_src_nodes.add(src_idx)
         used_dst_nodes.add(dst_idx)
 
-    # Layer 3: exact normalized name match for custom/non-humanoid bones (when non-humanoid or supplemental)
-    dst_norm_to_idx = {
-        str(dst_nodes[idx].get("name") or "").strip().lower(): idx
-        for idx in dst_skin_joints
-        if isinstance(dst_nodes[idx].get("name"), str) and str(dst_nodes[idx].get("name")).strip()
-    }
-    if is_non_humanoid_profile or dst_has_quad or any(
-        k.startswith(("tail_", "tentacle_")) or "_wing_" in k for k in src_map
-    ):
-        for s_idx in src_rot_sampler_by_node:
-            if s_idx in used_src_nodes:
-                continue
-            s_nm = str(src_nodes[s_idx].get("name") or "").strip().lower()
-            if not s_nm or s_nm not in dst_norm_to_idx:
-                continue
-            d_idx = dst_norm_to_idx[s_nm]
-            if d_idx in used_dst_nodes:
-                continue
-            mapped_pairs.append((f"name:{s_nm}", s_idx, d_idx))
-            used_src_nodes.add(s_idx)
-            used_dst_nodes.add(d_idx)
-
     min_required = 1 if direct_pairs else (
         min(3, len(src_rot_sampler_by_node))
-        if (is_non_humanoid_profile or dst_has_quad)
+        if is_non_humanoid_profile
         else MIN_RETARGET_JOINTS
     )
     if len(mapped_pairs) < min_required:
@@ -4332,12 +4401,8 @@ def retarget_motion(
         rot_tracks_by_dst_node[dst_idx] = (times, dst_quats, interp)
         src_sampler_by_dst_node[dst_idx] = src_sampler_idx
 
-    # Resolve & apply rest-pose-aware 30-finger hand poses when target rig has finger bones
-    src_anim_label = f"{src_anim.get('name') or ''} {_stem(source)}"
-    inferred_l, inferred_r = infer_default_hand_poses(src_anim_label)
-    eff_left_hand = inferred_l if left_hand_pose == "auto" else left_hand_pose
-    eff_right_hand = inferred_r if right_hand_pose == "auto" else right_hand_pose
-    if eff_left_hand != "source" or eff_right_hand != "source":
+    # Apply explicit hand poses when requested; absent leaves fingers untouched.
+    if eff_left_hand or eff_right_hand:
         if first_times is not None and len(first_times) >= 2:
             hand_times = np.array([float(first_times[0]), float(first_times[-1])], dtype=np.float64)
         else:
@@ -4662,7 +4727,7 @@ def _sample_channel(doc: _GLBDocument, sampler: dict, path: str, query: np.ndarr
 
 
 def trim_and_loop_motion(
-    source: Path,
+    source: Path | bytes,
     *,
     start_frame: int = 0,
     end_frame: int | None = None,
@@ -4670,6 +4735,11 @@ def trim_and_loop_motion(
     fps: float = DEFAULT_FPS,
     clip_index: int = 0,
     preserve_root_motion: bool = False,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> bytes:
     """Trim the selected animation and optionally blend its tail into the first pose."""
     doc = _load_glb(source)
@@ -4706,8 +4776,20 @@ def trim_and_loop_motion(
 
     nodes = doc.gltf["nodes"]
     parents, _, _, _, rest = _build_hierarchy(nodes)
-    hips = _clip_rig_map(doc.gltf, anim).get("hips")
-    roots = {i for i in range(len(nodes)) if i not in parents} if hips is None else set()
+    animated_nodes = {ch["target"]["node"] for ch in channels if isinstance(ch.get("target"), dict) and "node" in ch["target"]}
+    resolved = resolve_rig_map(
+        doc.gltf,
+        candidate_nodes=list(range(len(nodes))),
+        preferred_nodes=animated_nodes,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        required_slots=("hips",),
+    )
+    hips: int | None = resolved.slot_map["hips"]
+    roots: set[int] = set()
     while hips is not None:
         roots.add(hips)
         hips = parents.get(hips)
@@ -4770,7 +4852,16 @@ def _mirror_canonical_name(canon: str) -> str:
     return canon
 
 
-def mirror_motion(source: Path, *, fps: float = DEFAULT_FPS) -> bytes:
+def mirror_motion(
+    source: Path | bytes,
+    *,
+    fps: float = DEFAULT_FPS,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+) -> bytes:
     """Mirror primary humanoid animation left<->right across the sagittal YZ plane in world space."""
     doc = _load_glb(source)
     animations = doc.gltf.get("animations")
@@ -4859,19 +4950,39 @@ def mirror_motion(source: Path, *, fps: float = DEFAULT_FPS) -> bytes:
         rest_inv = np.tile(_quat_conj(rest_world_qs[idx]), (n_frames, 1))
         src_world_deltas.append(_quat_normalize_batch(_quat_mul_batch(src_world_qs[idx], rest_inv)))
 
-    # Build left<->right canonical pairing.
+    # Build left<->right canonical pairing strictly from resolved rig map.
     animated_nodes = set(rot_tracks.keys()) | set(trans_tracks.keys()) | set(scale_tracks.keys())
     skin_joints = _collect_skin_joints(doc.gltf)
     candidate_nodes = sorted(set(skin_joints) | animated_nodes | set(range(num_nodes)))
-    canon_map = _build_canonical_rig_map(doc.gltf, candidate_nodes, preferred_nodes=animated_nodes)
+    resolved = resolve_rig_map(
+        doc.gltf,
+        candidate_nodes=candidate_nodes,
+        preferred_nodes=animated_nodes,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=False,
+    )
+    canon_map = resolved.slot_map
     node_to_canon = {node_idx: canon for canon, node_idx in canon_map.items()}
+
+    missing_pairs: list[str] = []
+    for canon in canon_map:
+        if canon.startswith(("left_", "right_")):
+            m_canon = _mirror_canonical_name(canon)
+            if m_canon not in canon_map:
+                missing_pairs.append(m_canon)
+    if missing_pairs:
+        raise_rig_map_required(asset_id, sorted(set(missing_pairs)))
 
     mirror_source_of: dict[int, int] = {}
     for idx in range(num_nodes):
         canon = node_to_canon.get(idx)
         if canon is not None:
             m_canon = _mirror_canonical_name(canon)
-            mirror_source_of[idx] = canon_map.get(m_canon, idx)
+            mirror_source_of[idx] = canon_map[m_canon] if canon.startswith(("left_", "right_")) else idx
         else:
             mirror_source_of[idx] = idx
 
@@ -4968,12 +5079,45 @@ def _animation_times(doc: _GLBDocument, anim: dict) -> np.ndarray:
 class _SampledClip:
     """Local tracks are sampled on demand. Only explicitly changed tracks are baked."""
 
-    def __init__(self, doc: _GLBDocument, clip_index: int, fps: float, limit: int | None = None):
+    def __init__(
+        self,
+        doc: _GLBDocument,
+        clip_index: int,
+        fps: float,
+        limit: int | None = None,
+        *,
+        store: Any | None = None,
+        asset_id: str | None = None,
+        rig_profile: dict[str, Any] | None = None,
+        bone_map: dict[str, Any] | None = None,
+        skeleton_standard: str | None = None,
+        required_slots: list[str] | tuple[str, ...] | None = None,
+        allow_empty: bool = False,
+    ):
         self.doc = doc
         self.anim = _select_animation(doc.gltf, clip_index)
         self.nodes = doc.gltf["nodes"]
+        self.asset_id = asset_id
         self.parents, self.local_t, self.local_q, _, self.rest_world = _build_hierarchy(self.nodes)
-        self.rig = _clip_rig_map(doc.gltf, self.anim)
+        animated = {
+            ch["target"]["node"]
+            for ch in self.anim.get("channels", [])
+            if isinstance(ch.get("target"), dict) and "node" in ch["target"]
+        }
+        resolved = resolve_rig_map(
+            doc.gltf,
+            candidate_nodes=list(range(len(self.nodes))),
+            preferred_nodes=animated,
+            store=store,
+            asset_id=asset_id,
+            rig_profile=rig_profile,
+            bone_map=bone_map,
+            skeleton_standard=skeleton_standard,
+            required_slots=required_slots,
+            allow_empty=allow_empty,
+        )
+        self.resolved_rig = resolved
+        self.rig = resolved.slot_map
         self.keys = _animation_times(doc, self.anim)
         self.duration = float(self.keys[-1])
         self.fps = fps
@@ -5139,8 +5283,28 @@ def _detect_contacts(clip: _SampledClip, positions: dict[str, np.ndarray]) -> li
     return contacts
 
 
-def analyze_motion_clip(glb_path: Path, *, clip_index: int = 0) -> dict[str, Any]:
-    clip = _SampledClip(_load_glb(glb_path), clip_index, DEFAULT_FPS, limit=360)
+def analyze_motion_clip(
+    glb_path: Path | bytes,
+    *,
+    clip_index: int = 0,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+) -> dict[str, Any]:
+    clip = _SampledClip(
+        _load_glb(glb_path),
+        clip_index,
+        DEFAULT_FPS,
+        limit=360,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=True,
+    )
     positions = _positions(clip, clip.world())
     com = _center_of_mass(positions)
     trajectories = {"com": com.tolist()}
@@ -5162,6 +5326,7 @@ def analyze_motion_clip(glb_path: Path, *, clip_index: int = 0) -> dict[str, Any
                        "parent": node_name(parent) if parent is not None else None})
     animations = clip.doc.gltf["animations"]
     frames = np.unique(np.rint(clip.keys * clip.fps).astype(np.int64))
+    rig_map_names = {slot: node_name(idx) for slot, idx in clip.rig.items()}
     return {
         "clipIndex": clip_index, "clipCount": len(animations),
         "clipNames": [a.get("name") or f"Clip {i + 1}" for i, a in enumerate(animations)],
@@ -5169,14 +5334,35 @@ def analyze_motion_clip(glb_path: Path, *, clip_index: int = 0) -> dict[str, Any
         "joints": joints, "keyframes": frames[(frames >= 0) & (frames < len(clip.times))].tolist(),
         "trajectories": trajectories, "contacts": [c.model_dump() for c in _detect_contacts(clip, positions)],
         "comGround": com[:, [0, 2]].tolist(),
+        "rigMap": rig_map_names,
+        "skeletonStandard": clip.resolved_rig.skeleton_standard,
+        "needsRigMap": not bool(clip.rig),
     }
 
 
 def default_motion_document(
-    glb_path: Path, asset_id: str, clip_index: int, fps: float = DEFAULT_FPS,
+    glb_path: Path | bytes,
+    asset_id: str,
+    clip_index: int,
+    fps: float = DEFAULT_FPS,
+    *,
+    store: Any | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> MotionDocumentModel:
     # Contacts used by the solver cover the complete clip, including beyond the preview window.
-    clip = _SampledClip(_load_glb(glb_path), clip_index, fps)
+    clip = _SampledClip(
+        _load_glb(glb_path),
+        clip_index,
+        fps,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=True,
+    )
     return MotionDocumentModel(assetId=asset_id, clipIndex=clip_index, fps=fps,
                                contacts=_detect_contacts(clip, _positions(clip, clip.world())))
 
@@ -5192,7 +5378,7 @@ def _apply_pose_keys(clip: _SampledClip, doc: MotionDocumentModel) -> None:
     for key in doc.overrides:
         if key.frame >= len(clip.times):
             raise ValueError(f"Pose frame {key.frame} exceeds the selected clip")
-        node = _find_joint_node(clip.doc.gltf, key.bone, clip.anim)
+        node = _find_joint_node(clip.doc.gltf, key.bone, clip.anim, rig_map=clip.rig, asset_id=clip.asset_id)
         for path in ("rotation", "translation"):
             value = getattr(key, path)
             if value is not None:
@@ -5226,9 +5412,21 @@ def _apply_pose_keys(clip: _SampledClip, doc: MotionDocumentModel) -> None:
 
 
 def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
+    required = ["hips"]
+    missing = [s for s in required if s not in clip.rig]
+    if not any(s in clip.rig for s in ("spine", "chest", "upper_chest", "head")):
+        missing.append("spine")
+    for contact in doc.contacts:
+        if contact.effector in ("left_foot", "right_foot") and contact.effector not in clip.rig:
+            missing.append(contact.effector)
+    if missing:
+        raise_rig_map_required(clip.asset_id or doc.assetId, missing)
+
     blend = doc.physicsBlend
     for name in ("spine", "chest", "upper_chest", "head"):
         node = clip.rig.get(name)
+        if node is None:
+            continue
         if (node, "rotation") not in clip.channels and (node, "rotation") not in clip.changed:
             continue
         source = clip.track(node, "rotation")
@@ -5238,9 +5436,7 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
         if not np.allclose(source, out, atol=1e-12, rtol=0):
             clip.set_track(node, "rotation", out)
 
-    hips = clip.rig.get("hips")
-    if hips is None:
-        return
+    hips = clip.rig["hips"]
     world = clip.world()
     positions = _positions(clip, world)
     contacts = doc.contacts
@@ -5301,9 +5497,30 @@ def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
     )
 
 
-def apply_motion_document(glb_path: Path, doc_payload: dict[str, Any]) -> bytes:
+def apply_motion_document(
+    glb_path: Path | bytes,
+    doc_payload: dict[str, Any],
+    *,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+) -> bytes:
     document = MotionDocumentModel.model_validate(doc_payload)
-    clip = _SampledClip(_load_glb(glb_path), document.clipIndex, document.fps)
+    eff_asset_id = asset_id or document.assetId
+    needs_rig = bool((document.autoPhysics and document.physicsBlend) or document.socketConstraints)
+    clip = _SampledClip(
+        _load_glb(glb_path),
+        document.clipIndex,
+        document.fps,
+        store=store,
+        asset_id=eff_asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=not needs_rig,
+    )
     _apply_pose_keys(clip, document)
     if document.autoPhysics and document.physicsBlend:
         _apply_physics(clip, document)
@@ -5400,18 +5617,58 @@ def _apply_world_rot_offset_to_node(
     clip.set_track(node_idx, "rotation", updated)
 
 
+class SequencedMotionBytes(GlbBytes):
+    """GLB bytes produced by `sequence_motions` with explicit sequencing mode metadata."""
+
+    mode: str
+    fingers_dropped: bool
+    skeleton_standard: str | None
+
+    def __new__(
+        cls,
+        data: bytes,
+        stem: str = "",
+        *,
+        mode: str = "lossless",
+        fingers_dropped: bool = False,
+        skeleton_standard: str | None = None,
+    ):
+        obj = super().__new__(cls, data, stem)
+        obj.mode = mode
+        obj.fingers_dropped = fingers_dropped
+        obj.skeleton_standard = skeleton_standard
+        return obj
+
+
 def _extract_canonical_tracks(
-    glb_path: Path,
+    glb_path: Path | bytes,
     clip_index: int = 0,
     speed: float = 1.0,
     fps: float = DEFAULT_FPS,
+    *,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Sample any humanoid GLB animation into canonical 17-joint motion_engine space at `fps`."""
+    """Sample a humanoid GLB animation into canonical 17-joint motion_engine space at `fps`."""
     from . import motion_engine
 
     spd = _parse_speed_param(speed)
     doc = _load_glb(glb_path)
-    clip = _SampledClip(doc, clip_index, fps)
+    required_slots = [_ENGINE_JOINT_TO_CANONICAL[j] for j in motion_engine.JOINT_ORDER]
+    clip = _SampledClip(
+        doc,
+        clip_index,
+        fps,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        required_slots=required_slots,
+    )
     parents, local_ts, local_qs, rest_world_qs, rest_world_mats = _build_hierarchy(clip.nodes)
 
     eff_dur = max(1.0 / fps, clip.duration / spd)
@@ -5434,108 +5691,59 @@ def _extract_canonical_tracks(
 
     quats: dict[str, np.ndarray] = {}
     for j_name in motion_engine.JOINT_ORDER:
-        canon = _canonical_joint_name(j_name)
-        node_idx = clip.rig.get(canon) if canon else None
-        if node_idx is not None:
-            q_track = _node_canon_delta(node_idx)
-            # Fold upper_chest onto Chest if source rig splits chest into two spine joints
-            if canon == "chest" and "upper_chest" in clip.rig:
-                uc_track = _node_canon_delta(clip.rig["upper_chest"])
-                q_track = _align_quat_hemisphere(_quat_mul_batch(q_track, uc_track))
-            quats[j_name] = q_track
-        else:
-            quats[j_name] = np.tile(np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64), (n_frames, 1))
+        canon = _ENGINE_JOINT_TO_CANONICAL[j_name]
+        node_idx = clip.rig[canon]
+        q_track = _node_canon_delta(node_idx)
+        # Fold upper_chest onto Chest if source rig splits chest into two spine joints
+        if canon == "chest" and "upper_chest" in clip.rig:
+            uc_track = _node_canon_delta(clip.rig["upper_chest"])
+            q_track = _align_quat_hemisphere(_quat_mul_batch(q_track, uc_track))
+        quats[j_name] = q_track
 
     # Extract canonical Hips root translation scaled to canonical 0.89m hip-to-foot height
-    hips_idx = clip.rig.get("hips")
+    hips_idx = clip.rig["hips"]
     roots = np.tile(motion_engine._HIPS_REST, (n_frames, 1))
-    if hips_idx is not None:
-        ch_t = clip.channels.get((hips_idx, "translation"))
-        if ch_t is not None:
-            raw_t = _sample_channel(doc, clip.anim["samplers"][ch_t["sampler"]], "translation", src_query)
-            p_idx = parents.get(hips_idx)
-            p_lin = rest_world_mats[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
-            world_delta = (p_lin @ (raw_t - local_ts[hips_idx]).T).T
+    ch_t = clip.channels.get((hips_idx, "translation"))
+    if ch_t is not None:
+        raw_t = _sample_channel(doc, clip.anim["samplers"][ch_t["sampler"]], "translation", src_query)
+        p_idx = parents.get(hips_idx)
+        p_lin = rest_world_mats[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
+        world_delta = (p_lin @ (raw_t - local_ts[hips_idx]).T).T
 
-            # Compute height ratio against canonical hip-to-foot height (0.94 - 0.05 = 0.89m)
-            foot_indices = [clip.rig[k] for k in ("left_foot", "right_foot") if k in clip.rig]
-            height_ratio = 1.0
-            if foot_indices:
-                hips_y = float(rest_world_mats[hips_idx][1, 3])
-                min_foot_y = min(float(rest_world_mats[fi][1, 3]) for fi in foot_indices)
-                span = hips_y - min_foot_y
-                if span > 0.05:
-                    height_ratio = 0.89 / span
-            roots = motion_engine._HIPS_REST + world_delta * height_ratio
+        # Compute height ratio against canonical hip-to-foot height (0.94 - 0.05 = 0.89m)
+        foot_indices = [clip.rig["left_foot"], clip.rig["right_foot"]]
+        height_ratio = 1.0
+        hips_y = float(rest_world_mats[hips_idx][1, 3])
+        min_foot_y = min(float(rest_world_mats[fi][1, 3]) for fi in foot_indices)
+        span = hips_y - min_foot_y
+        if span > 0.05:
+            height_ratio = 0.89 / span
+        roots = motion_engine._HIPS_REST + world_delta * height_ratio
 
     return roots, quats
 
 
-def sequence_library_clips(paths: list[Path], *, name: str, blend_frames: int = 8) -> bytes:
-    """Crossfade matching CC0 local tracks without reducing fingers and toes to a proxy rig."""
-    if not paths:
-        raise ValueError(tr("至少需要一个动作片段"))
-    fps = DEFAULT_FPS
-    sequence = _SampledClip(_load_glb(paths[0]), 0, fps)
-    tracks = {key: sequence.track(*key).copy() for key in sequence.channels}
-    hips = (sequence.rig["hips"], "translation")
-    previous_length = len(sequence.times)
-    for path in paths[1:]:
-        clip = _SampledClip(_load_glb(path), 0, fps)
-        if clip.nodes != sequence.nodes or clip.channels.keys() != tracks.keys():
-            raise ValueError(tr("动作库骨架或动画通道不一致，无法无损拼接"))
-        # Preserve at least the middle third of short clips between two fades.
-        overlap = min(blend_frames, previous_length // 3, len(clip.times) // 3)
-        u = np.arange(1, overlap + 1) / (overlap + 1)
-        weights = u * u * (3.0 - 2.0 * u)
-        for key, previous in tracks.items():
-            incoming = clip.track(*key)
-            if key == hips:
-                incoming = incoming.copy()
-                incoming[:, [0, 2]] += previous[-1, [0, 2]] - incoming[0, [0, 2]]
-            if overlap and key[1] == "rotation":
-                previous[-overlap:] = [
-                    _quat_slerp(a, b, float(w))
-                    for a, b, w in zip(previous[-overlap:], incoming[:overlap], weights)
-                ]
-            elif overlap:
-                previous[-overlap:] += weights[:, None] * (incoming[:overlap] - previous[-overlap:])
-            tracks[key] = np.concatenate((previous, incoming[overlap:]))
-        previous_length = len(clip.times)
-    sequence.times = np.arange(len(tracks[hips]), dtype=np.float64) / fps
-    sequence.anim["name"] = name
-    sequence.anim["samplers"] = []  # Every channel is rewritten on the new time grid.
-    for (node, path), track in tracks.items():
-        sequence.set_track(node, path, _align_quat_hemisphere(track) if path == "rotation" else track)
-    return sequence.bake()
-
-
 def _try_sequence_matching_skeleton(
-    items: list[tuple[Path, int, float, int]],
+    items: list[tuple[Path | bytes, int, float, int]],
     *,
     loop_blend_frames: int,
     name: str,
-) -> bytes | None:
+    rig_specs: list[dict[str, Any]] | None = None,
+) -> SequencedMotionBytes | None:
     """Losslessly crossfade clips that share the same full skeleton (e.g. 52-bone rigs)."""
     if not all(abs(float(speed) - 1.0) < 1e-4 for _, _, speed, _ in items):
         return None
     fps = DEFAULT_FPS
-    try:
-        sequence = _SampledClip(_load_glb(items[0][0]), int(items[0][1]), fps)
-    except Exception:
-        return None
-    if "hips" not in sequence.rig:
-        return None
+    spec0 = (rig_specs[0] if rig_specs and len(rig_specs) > 0 else {}) or {}
+    sequence = _SampledClip(_load_glb(items[0][0]), int(items[0][1]), fps, required_slots=("hips",), **spec0)
     hips = (sequence.rig["hips"], "translation")
     if hips not in sequence.channels:
         return None
     tracks = {key: sequence.track(*key).copy() for key in sequence.channels}
     previous_length = len(sequence.times)
-    for glb_path, clip_index, _speed, blend_frames in items[1:]:
-        try:
-            clip = _SampledClip(_load_glb(glb_path), int(clip_index), fps)
-        except Exception:
-            return None
+    for idx_i, (glb_path, clip_index, _speed, blend_frames) in enumerate(items[1:], start=1):
+        spec_i = (rig_specs[idx_i] if rig_specs and len(rig_specs) > idx_i else {}) or {}
+        clip = _SampledClip(_load_glb(glb_path), int(clip_index), fps, required_slots=("hips",), **spec_i)
         if clip.nodes != sequence.nodes or clip.channels.keys() != tracks.keys():
             return None
         overlap = min(max(0, int(blend_frames)), previous_length // 3, len(clip.times) // 3)
@@ -5572,20 +5780,32 @@ def _try_sequence_matching_skeleton(
                 else:
                     arr[pos] = (1.0 - w) * arr[pos] + w * arr[0]
     sequence.times = np.arange(total_frames, dtype=np.float64) / fps
-    sequence.anim["name"] = str(name or "Sequenced_Motion").strip() or "Sequenced_Motion"
+    clean_name = str(name or "Sequenced_Motion").strip() or "Sequenced_Motion"
+    sequence.anim["name"] = clean_name
     sequence.anim["samplers"] = []
     for (node, path), track in tracks.items():
         sequence.set_track(node, path, _align_quat_hemisphere(track) if path == "rotation" else track)
-    return sequence.bake()
+    return SequencedMotionBytes(
+        sequence.bake(),
+        clean_name,
+        mode="lossless",
+        fingers_dropped=False,
+        skeleton_standard=sequence.resolved_rig.skeleton_standard,
+    )
 
 
 def sequence_motions(
-    items: list[tuple[Path, int, float, int]],
+    items: list[tuple[Path | bytes, int, float, int]],
     *,
     loop_blend_frames: int = 0,
     name: str = "Sequenced_Motion",
-) -> bytes:
-    """Stitch multiple motion clips in sequence with smoothstep SLERP & hip continuity."""
+    rig_specs: list[dict[str, Any]] | None = None,
+) -> SequencedMotionBytes:
+    """Stitch multiple motion clips in sequence with smoothstep SLERP & hip continuity.
+
+    Returns `SequencedMotionBytes` whose `.mode` is `"lossless"` when clips share a skeleton
+    or `"proxy"` (with `.fingers_dropped = True`) when clips are normalized through the 17-joint proxy rig.
+    """
     from . import motion_engine
 
     if not items:
@@ -5595,7 +5815,9 @@ def sequence_motions(
         if len(item) != 4:
             raise ValueError(f"Item {idx} must be (glb_path, clip_index, speed, blend_frames)")
 
-    lossless = _try_sequence_matching_skeleton(items, loop_blend_frames=loop_blend_frames, name=name)
+    lossless = _try_sequence_matching_skeleton(
+        items, loop_blend_frames=loop_blend_frames, name=name, rig_specs=rig_specs
+    )
     if lossless is not None:
         return lossless
 
@@ -5605,7 +5827,8 @@ def sequence_motions(
 
     for idx, item in enumerate(items):
         glb_path, clip_index, speed, blend_frames = item
-        c_roots, c_quats = _extract_canonical_tracks(glb_path, int(clip_index), float(speed), fps=fps)
+        spec_i = (rig_specs[idx] if rig_specs and len(rig_specs) > idx else {}) or {}
+        c_roots, c_quats = _extract_canonical_tracks(glb_path, int(clip_index), float(speed), fps=fps, **spec_i)
 
         if out_roots is None or out_quats is None:
             out_roots = c_roots.copy()
@@ -5660,11 +5883,17 @@ def sequence_motions(
 
     times = np.arange(total_frames, dtype=np.float64) / fps
     clean_name = str(name or "Sequenced_Motion").strip() or "Sequenced_Motion"
-    return motion_engine._build_glb(clean_name, times, out_roots, out_quats)
+    return SequencedMotionBytes(
+        motion_engine._build_glb(clean_name, times, out_roots, out_quats),
+        clean_name,
+        mode="proxy",
+        fingers_dropped=True,
+        skeleton_standard="assetstudio_engine",
+    )
 
 
 def stylize_motion(
-    glb_path: Path,
+    glb_path: Path | bytes,
     *,
     speed: float = 1.0,
     amplitude: float = 1.0,
@@ -5672,6 +5901,11 @@ def stylize_motion(
     posture: float = 0.0,
     root_motion_mode: str = "in_place",
     clip_index: int = 0,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> bytes:
     """Apply commercial style modifiers (speed, amplitude, arm space, posture, root motion) to a clip."""
     spd = _parse_speed_param(speed)
@@ -5691,8 +5925,33 @@ def stylize_motion(
     if root_motion_mode not in ("in_place", "root_motion"):
         raise ValueError(f"root_motion_mode must be 'in_place' or 'root_motion', got {root_motion_mode!r}")
 
+    req_slots: list[str] = ["hips"]
+    if abs(arm_sp) > 1e-6:
+        req_slots.extend(["left_upper_arm", "right_upper_arm"])
+    if root_motion_mode == "root_motion":
+        req_slots.extend(["left_foot", "right_foot"])
+
     doc = _load_glb(glb_path)
-    clip = _SampledClip(doc, int(clip_index), DEFAULT_FPS)
+    clip = _SampledClip(
+        doc,
+        int(clip_index),
+        DEFAULT_FPS,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        required_slots=req_slots,
+    )
+    if abs(post) > 1e-6:
+        missing_post: list[str] = []
+        if not any(k in clip.rig for k in ("spine", "chest", "upper_chest")):
+            missing_post.append("spine")
+        if not any(k in clip.rig for k in ("neck", "head")):
+            missing_post.append("head")
+        if missing_post:
+            raise_rig_map_required(asset_id, missing_post)
+
     _, _, _, rest_world_qs, _ = _build_hierarchy(clip.nodes)
 
     # 1. Amplitude scaling on animated joint rotations (relative to geodesic mean pose)
@@ -5703,8 +5962,8 @@ def stylize_motion(
             q_mean = _geodesic_mean_quat(qs)
             scaled_qs = _scale_quat_deltas(q_mean, qs, amp)
             clip.set_track(node_idx, "rotation", scaled_qs)
-        hips_idx = clip.rig.get("hips")
-        if hips_idx is not None and (hips_idx, "translation") in clip.channels:
+        hips_idx = clip.rig["hips"]
+        if (hips_idx, "translation") in clip.channels:
             ht = clip.track(hips_idx, "translation").copy()
             y_mean = float(np.mean(ht[:, 1]))
             ht[:, 1] = y_mean + amp * (ht[:, 1] - y_mean)
@@ -5713,97 +5972,88 @@ def stylize_motion(
     # 2. Arm Space: outward Z-roll offset on upper arms so arms clear bulky armor/robes
     if abs(arm_sp) > 1e-6:
         for canon_name, sign in (("left_upper_arm", 1.0), ("right_upper_arm", -1.0)):
-            node_idx = clip.rig.get(canon_name)
-            if node_idx is not None:
-                q_delta = _euler_xyz_deg_to_quat(0.0, 0.0, sign * arm_sp * 22.0)
-                _apply_world_rot_offset_to_node(clip, rest_world_qs, node_idx, q_delta)
+            node_idx = clip.rig[canon_name]
+            q_delta = _euler_xyz_deg_to_quat(0.0, 0.0, sign * arm_sp * 22.0)
+            _apply_world_rot_offset_to_node(clip, rest_world_qs, node_idx, q_delta)
 
     # 3. Posture: spine/chest forward pitch (+X) + subtle head counter-pitch + hip crouch
     if abs(post) > 1e-6:
         total_pitch = post * 18.0
         spine_chain = [k for k in ("spine", "chest", "upper_chest") if k in clip.rig]
-        if spine_chain:
-            per_bone = total_pitch / float(len(spine_chain))
-            for b_name in spine_chain:
-                q_delta = _euler_xyz_deg_to_quat(per_bone, 0.0, 0.0)
-                _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
-        # Counter-pitch neck/head partially so gaze stays forward
+        per_bone = total_pitch / float(len(spine_chain))
+        for b_name in spine_chain:
+            q_delta = _euler_xyz_deg_to_quat(per_bone, 0.0, 0.0)
+            _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
         gaze_chain = [k for k in ("neck", "head") if k in clip.rig]
-        if gaze_chain:
-            counter = (-0.55 * total_pitch) / float(len(gaze_chain))
-            for b_name in gaze_chain:
-                q_delta = _euler_xyz_deg_to_quat(counter, 0.0, 0.0)
-                _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
-        hips_idx = clip.rig.get("hips")
-        if hips_idx is not None:
-            ht = clip.track(hips_idx, "translation").copy()
-            p_idx = clip.parents.get(hips_idx)
-            p_mat = clip.rest_world[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
-            p_inv = np.linalg.pinv(p_mat)
-            crouch_local = p_inv @ np.array([0.0, -post * 0.06, 0.0], dtype=np.float64)
-            ht = ht + crouch_local
-            clip.set_track(hips_idx, "translation", ht)
-
-    # 4. Root Motion Mode ("in_place" vs "root_motion")
-    hips_idx = clip.rig.get("hips")
-    if hips_idx is not None:
-        world = clip.world()
-        positions = _positions(clip, world)
-        hips_local = clip.track(hips_idx, "translation").copy()
+        counter = (-0.55 * total_pitch) / float(len(gaze_chain))
+        for b_name in gaze_chain:
+            q_delta = _euler_xyz_deg_to_quat(counter, 0.0, 0.0)
+            _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
+        hips_idx = clip.rig["hips"]
+        ht = clip.track(hips_idx, "translation").copy()
         p_idx = clip.parents.get(hips_idx)
         p_mat = clip.rest_world[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
         p_inv = np.linalg.pinv(p_mat)
-        w_hips = (p_mat @ hips_local.T).T
+        crouch_local = p_inv @ np.array([0.0, -post * 0.06, 0.0], dtype=np.float64)
+        ht = ht + crouch_local
+        clip.set_track(hips_idx, "translation", ht)
 
-        if root_motion_mode == "in_place":
-            if float(np.ptp(w_hips[:, 0]) + np.ptp(w_hips[:, 2])) > 1e-6:
-                w_hips[:, 0] = w_hips[0, 0]
-                w_hips[:, 2] = w_hips[0, 2]
+    # 4. Root Motion Mode ("in_place" vs "root_motion")
+    hips_idx = clip.rig["hips"]
+    world = clip.world()
+    positions = _positions(clip, world)
+    hips_local = clip.track(hips_idx, "translation").copy()
+    p_idx = clip.parents.get(hips_idx)
+    p_mat = clip.rest_world[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
+    p_inv = np.linalg.pinv(p_mat)
+    w_hips = (p_mat @ hips_local.T).T
+
+    if root_motion_mode == "in_place":
+        if float(np.ptp(w_hips[:, 0]) + np.ptp(w_hips[:, 2])) > 1e-6:
+            w_hips[:, 0] = w_hips[0, 0]
+            w_hips[:, 2] = w_hips[0, 2]
+            clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
+    else:
+        net_xz = float(np.linalg.norm(w_hips[-1, [0, 2]] - w_hips[0, [0, 2]]))
+        foot_keys = ["left_foot", "right_foot"]
+        if net_xz <= 0.25 and len(clip.times) >= 2:
+            n_f = len(clip.times)
+            contacts = _detect_contacts(clip, positions)
+            stance: dict[str, np.ndarray] = {k: np.zeros(n_f, dtype=bool) for k in foot_keys}
+            for c in contacts:
+                if c.effector in stance:
+                    lo = max(0, c.startFrame)
+                    hi = min(n_f, c.endFrame + 1)
+                    stance[c.effector][lo:hi] = True
+
+            steps = np.zeros((n_f, 2), dtype=np.float64)
+            valid_mask = np.zeros(n_f, dtype=bool)
+            hips_pos = positions["hips"]
+            for i in range(1, n_f):
+                active_deltas: list[np.ndarray] = []
+                for fk in foot_keys:
+                    if stance[fk][i - 1] and stance[fk][i]:
+                        rel_prev = positions[fk][i - 1, [0, 2]] - hips_pos[i - 1, [0, 2]]
+                        rel_curr = positions[fk][i, [0, 2]] - hips_pos[i, [0, 2]]
+                        active_deltas.append(-(rel_curr - rel_prev))
+                if active_deltas:
+                    steps[i] = np.mean(active_deltas, axis=0)
+                    valid_mask[i] = True
+
+            valid_idx = np.flatnonzero(valid_mask)
+            if len(valid_idx) > 0:
+                all_idx = np.arange(1, n_f)
+                for axis_i in (0, 1):
+                    steps[1:, axis_i] = np.interp(all_idx, valid_idx, steps[valid_idx, axis_i])
+                if n_f >= 4:
+                    for _ in range(2):
+                        sm = steps.copy()
+                        sm[1:-1] = 0.25 * steps[:-2] + 0.5 * steps[1:-1] + 0.25 * steps[2:]
+                        steps[1:] = sm[1:]
+                accum = np.cumsum(steps, axis=0)
+                w_hips[:, 0] = w_hips[0, 0] + accum[:, 0]
+                w_hips[:, 2] = w_hips[0, 2] + accum[:, 1]
                 clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
-        else:
-            # root_motion: preserve genuine world locomotion, or integrate treadmill stance velocity!
-            net_xz = float(np.linalg.norm(w_hips[-1, [0, 2]] - w_hips[0, [0, 2]]))
-            foot_keys = [k for k in ("left_foot", "right_foot") if k in positions]
-            if net_xz <= 0.25 and foot_keys and "hips" in positions and len(clip.times) >= 2:
-                n_f = len(clip.times)
-                contacts = _detect_contacts(clip, positions)
-                stance: dict[str, np.ndarray] = {k: np.zeros(n_f, dtype=bool) for k in foot_keys}
-                for c in contacts:
-                    if c.effector in stance:
-                        lo = max(0, c.startFrame)
-                        hi = min(n_f, c.endFrame + 1)
-                        stance[c.effector][lo:hi] = True
-
-                steps = np.zeros((n_f, 2), dtype=np.float64)
-                valid_mask = np.zeros(n_f, dtype=bool)
-                hips_pos = positions["hips"]
-                for i in range(1, n_f):
-                    active_deltas: list[np.ndarray] = []
-                    for fk in foot_keys:
-                        if stance[fk][i - 1] and stance[fk][i]:
-                            rel_prev = positions[fk][i - 1, [0, 2]] - hips_pos[i - 1, [0, 2]]
-                            rel_curr = positions[fk][i, [0, 2]] - hips_pos[i, [0, 2]]
-                            active_deltas.append(-(rel_curr - rel_prev))
-                    if active_deltas:
-                        steps[i] = np.mean(active_deltas, axis=0)
-                        valid_mask[i] = True
-
-                # Fill short flight phases smoothly from adjacent stance velocities
-                valid_idx = np.flatnonzero(valid_mask)
-                if len(valid_idx) > 0:
-                    all_idx = np.arange(1, n_f)
-                    for axis_i in (0, 1):
-                        steps[1:, axis_i] = np.interp(all_idx, valid_idx, steps[valid_idx, axis_i])
-                    # Gentle 3-tap smoothing on step velocity so stance handoffs are seamless
-                    if n_f >= 4:
-                        for _ in range(2):
-                            sm = steps.copy()
-                            sm[1:-1] = 0.25 * steps[:-2] + 0.5 * steps[1:-1] + 0.25 * steps[2:]
-                            steps[1:] = sm[1:]
-                    accum = np.cumsum(steps, axis=0)
-                    w_hips[:, 0] = w_hips[0, 0] + accum[:, 0]
-                    w_hips[:, 2] = w_hips[0, 2] + accum[:, 1]
-                    clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
 
     # 5. Speed scaling: divide timestamps for both edited tracks and untouched channels
     if abs(spd - 1.0) > 1e-6:
@@ -5882,6 +6132,11 @@ def clean_motion_clip(
     foot_contact_ik: bool = True,
     root_motion_mode: str = "world",
     loop_blend_frames: int = 0,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
     """Deterministic post-mocap cleaning pipeline: spike filtering, smoothing, foot-contact IK, loop blend.
 
@@ -5890,9 +6145,20 @@ def clean_motion_clip(
     """
     from . import motion_quality
 
+    rig_kwargs = {
+        "store": store,
+        "asset_id": asset_id,
+        "rig_profile": rig_profile,
+        "bone_map": bone_map,
+        "skeleton_standard": skeleton_standard,
+    }
+    req_slots = ["hips", "left_foot", "right_foot"]
+    if foot_contact_ik:
+        req_slots.extend(["left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg"])
+
     doc = _load_glb(source)
-    before = motion_quality.evaluate_glb_kinematics(doc, clip_index=clip_index, fps=fps)
-    clip = _SampledClip(doc, clip_index=clip_index, fps=fps)
+    before = motion_quality.evaluate_glb_kinematics(doc, clip_index=clip_index, fps=fps, **rig_kwargs)
+    clip = _SampledClip(doc, clip_index=clip_index, fps=fps, required_slots=req_slots, **rig_kwargs)
     n_frames = len(clip.times)
     spikes_fixed = 0
 
@@ -5930,8 +6196,8 @@ def clean_motion_clip(
 
     # 3) Root mode normalization + ground floor clamp + analytical 2-bone foot-contact IK
     contacts_locked = 0
-    hips = clip.rig.get("hips")
-    if hips is not None and n_frames >= 2:
+    hips = clip.rig["hips"]
+    if n_frames >= 2:
         if root_motion_mode == "in_place" and (hips, "translation") in clip.channels:
             ht = clip.track(hips, "translation").copy()
             ht[:, 0] = ht[0, 0]
@@ -5941,19 +6207,18 @@ def clean_motion_clip(
         world = clip.world()
         positions = _positions(clip, world)
         foot_keys = [k for k in ("left_foot", "right_foot", "left_toes", "right_toes") if k in clip.rig]
-        if foot_keys:
-            rest_floor = min(float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys)
-            min_y = np.min(np.stack([world[clip.rig[k]][:, 1, 3] for k in foot_keys], axis=0), axis=0)
-            pen_lift = np.maximum(0.0, rest_floor - min_y)
-            if np.any(pen_lift > 1e-4):
-                lift_w = np.zeros((n_frames, 3), dtype=np.float64)
-                lift_w[:, 1] = pen_lift
-                p = clip.parents.get(hips)
-                if p is not None:
-                    lift_local = (np.linalg.pinv(world[p][:, :3, :3]) @ lift_w[:, :, None])[:, :, 0]
-                else:
-                    lift_local = lift_w
-                clip.set_track(hips, "translation", clip.track(hips, "translation") + lift_local)
+        rest_floor = min(float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys)
+        min_y = np.min(np.stack([world[clip.rig[k]][:, 1, 3] for k in foot_keys], axis=0), axis=0)
+        pen_lift = np.maximum(0.0, rest_floor - min_y)
+        if np.any(pen_lift > 1e-4):
+            lift_w = np.zeros((n_frames, 3), dtype=np.float64)
+            lift_w[:, 1] = pen_lift
+            p = clip.parents.get(hips)
+            if p is not None:
+                lift_local = (np.linalg.pinv(world[p][:, :3, :3]) @ lift_w[:, :, None])[:, :, 0]
+            else:
+                lift_local = lift_w
+            clip.set_track(hips, "translation", clip.track(hips, "translation") + lift_local)
 
         if foot_contact_ik:
             world = clip.world()
@@ -5976,8 +6241,9 @@ def clean_motion_clip(
             end_frame=None,
             loop_blend_frames=loop_blend_frames,
             preserve_root_motion=(root_motion_mode in ("world", "root_motion")),
+            **rig_kwargs,
         )
-    after = motion_quality.evaluate_glb_kinematics(cleaned, clip_index=clip_index, fps=fps)
+    after = motion_quality.evaluate_glb_kinematics(cleaned, clip_index=clip_index, fps=fps, **rig_kwargs)
     return cleaned, {
         "before": before,
         "after": after,
@@ -5991,7 +6257,13 @@ Retarget_motion = retarget_motion
 
 __all__ = [
     "HAND_POSE_PRESETS",
-    "infer_default_hand_poses",
+    "KNOWN_SKELETON_STANDARDS",
+    "SKELETON_STANDARD_MAPS",
+    "ResolvedRigMap",
+    "SequencedMotionBytes",
+    "validate_hand_pose",
+    "resolve_rig_map",
+    "raise_rig_map_required",
     "apply_hand_poses",
     "apply_hand_pose_to_glb",
     "edit_motion",

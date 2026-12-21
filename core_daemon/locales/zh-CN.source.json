@@ -1759,6 +1759,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "scale 必须为正有限数值": {
+    "text": "scale 必须为正有限数值",
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
   "seed 必须为非负的 31 位整数": {
     "text": "seed 必须为非负的 31 位整数",
     "files": [
@@ -1966,6 +1972,15 @@
       "core_daemon/production.py"
     ]
   },
+  "{field} 包含无效数值": {
+    "text": "{field} 包含无效数值",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
   "{field} 各轴尺寸必须大于 0": {
     "text": "{field} 各轴尺寸必须大于 0",
     "params": [
@@ -1973,6 +1988,24 @@
     ],
     "files": [
       "core_daemon/component_contracts.py"
+    ]
+  },
+  "{field} 必须为有限数值": {
+    "text": "{field} 必须为有限数值",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
+  "{field} 必须包含 3 个数值": {
+    "text": "{field} 必须包含 3 个数值",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/motion_tools.py"
     ]
   },
   "{field} 必须是非空字符串。": {
@@ -2992,15 +3025,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "「{id}」只有动作，已用演示人偶装配，原动作未修改。": {
-    "text": "「{id}」只有动作，已用演示人偶装配，原动作未修改。",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
   "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。": {
     "text": "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
     "params": [
@@ -3011,13 +3035,21 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。": {
+    "text": "「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "「{id}」缺少可见网格，请先绑定角色并选择一个动作。": {
     "text": "「{id}」缺少可见网格，请先绑定角色并选择一个动作。",
     "params": [
       "id"
     ],
     "files": [
-      "core_daemon/scene_director.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
@@ -3366,6 +3398,17 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "不支持的手势预设 {pose}（字段 {field}），可选值：{allowed}": {
+    "text": "不支持的手势预设 {pose}（字段 {field}），可选值：{allowed}",
+    "params": [
+      "allowed",
+      "field",
+      "pose"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
+    ]
+  },
   "不支持的改法：{fix}": {
     "text": "不支持的改法：{fix}",
     "params": [
@@ -3471,6 +3514,16 @@
     "files": [
       "core_daemon/editor_updates.py",
       "core_daemon/editors.py"
+    ]
+  },
+  "不支持的融合遮罩 {mask}，可选值：{allowed}，或显式槽位列表 / chain:<slot>": {
+    "text": "不支持的融合遮罩 {mask}，可选值：{allowed}，或显式槽位列表 / chain:<slot>",
+    "params": [
+      "allowed",
+      "mask"
+    ],
+    "files": [
+      "core_daemon/motion_library.py"
     ]
   },
   "不支持的视频动捕后端：{backend}": {
@@ -4795,12 +4848,6 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
-  "动作库骨架或动画通道不一致，无法无损拼接": {
-    "text": "动作库骨架或动画通道不一致，无法无损拼接",
-    "files": [
-      "core_daemon/motion_edit.py"
-    ]
-  },
   "动作方案必须为字典对象（dict）": {
     "text": "动作方案必须为字典对象（dict）",
     "files": [
@@ -4847,6 +4894,15 @@
     "text": "动作片段",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "动作片段 {clip} 不包含有效动画通道": {
+    "text": "动作片段 {clip} 不包含有效动画通道",
+    "params": [
+      "clip"
+    ],
+    "files": [
+      "core_daemon/motion_library.py"
     ]
   },
   "动作生成引擎模块不可用": {
@@ -5550,6 +5606,12 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "启用蒙皮权重清理时必须提供明确的 armVertexGroups 与 lowerVertexGroups 列表": {
+    "text": "启用蒙皮权重清理时必须提供明确的 armVertexGroups 与 lowerVertexGroups 列表",
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
   "命中帧": {
     "text": "命中帧",
     "files": [
@@ -5930,6 +5992,16 @@
     "text": "在相同视角检查几何比例和部件间隙，核对参考相机俯角。",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "在骨骼中找不到 {joint}；可用骨骼：{bones}": {
+    "text": "在骨骼中找不到 {joint}；可用骨骼：{bones}",
+    "params": [
+      "bones",
+      "joint"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
     ]
   },
   "地表、主体、拖尾与烟雾": {
@@ -9015,6 +9087,16 @@
       "core_daemon/production.py"
     ]
   },
+  "无效的人偶参数 {gender}，仅支持 female 或 male": {
+    "text": "无效的人偶参数 {gender}，仅支持 female 或 male",
+    "params": [
+      "gender"
+    ],
+    "files": [
+      "core_daemon/production.py",
+      "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
   "无效的任务 ID": {
     "text": "无效的任务 ID",
     "files": [
@@ -9105,6 +9187,27 @@
     "text": "无效的建模任务编号",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "无效的手势参数 {field}，可选值：{allowed}": {
+    "text": "无效的手势参数 {field}，可选值：{allowed}",
+    "params": [
+      "allowed",
+      "field"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
+    ]
+  },
+  "无效的握持预设 {grip}，可选值：{allowed}": {
+    "text": "无效的握持预设 {grip}，可选值：{allowed}",
+    "params": [
+      "allowed",
+      "grip"
+    ],
+    "files": [
+      "core_daemon/motion_tools.py",
+      "core_daemon/production.py"
     ]
   },
   "无效的概念图草稿编号": {
@@ -10016,6 +10119,17 @@
     "text": "未知的设计参数",
     "files": [
       "core_daemon/vfx_design.py"
+    ]
+  },
+  "未知的骨架标准 {standard}，可选值：{allowed}": {
+    "text": "未知的骨架标准 {standard}，可选值：{allowed}",
+    "params": [
+      "allowed",
+      "standard"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py",
+      "core_daemon/production.py"
     ]
   },
   "未知组件参数 {field}": {
@@ -11057,12 +11171,6 @@
     "text": "没有可重做的操作",
     "files": [
       "core_daemon/ui_vector.py"
-    ]
-  },
-  "没有成功打包任何有效动作片段": {
-    "text": "没有成功打包任何有效动作片段",
-    "files": [
-      "core_daemon/motion_library.py"
     ]
   },
   "没有找到可用的高模母版": {
@@ -12445,6 +12553,12 @@
       "core_daemon/publish.py"
     ]
   },
+  "目标骨骼节点缺少名称": {
+    "text": "目标骨骼节点缺少名称",
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
   "直流偏移": {
     "text": "直流偏移",
     "files": [
@@ -12678,6 +12792,16 @@
       "core_daemon/motion_engine.py"
     ]
   },
+  "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear": {
+    "text": "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear",
+    "params": [
+      "ease",
+      "idx"
+    ],
+    "files": [
+      "core_daemon/motion_engine.py"
+    ]
+  },
   "第 {idx} 个关键帧的 time 必须为非负有限数值": {
     "text": "第 {idx} 个关键帧的 time 必须为非负有限数值",
     "params": [
@@ -12694,6 +12818,15 @@
     ],
     "files": [
       "core_daemon/motion_engine.py"
+    ]
+  },
+  "第 {index} 个动作片段必须提供 presetId 或 assetId": {
+    "text": "第 {index} 个动作片段必须提供 presetId 或 assetId",
+    "params": [
+      "index"
+    ],
+    "files": [
+      "core_daemon/motion_library.py"
     ]
   },
   "第 {index} 个动作资产": {
@@ -14111,6 +14244,12 @@
       "core_daemon/ai_keys.py"
     ]
   },
+  "自定义融合遮罩槽位列表不能为空": {
+    "text": "自定义融合遮罩槽位列表不能为空",
+    "files": [
+      "core_daemon/motion_library.py"
+    ]
+  },
   "自带特效方案时需要指定特效类型": {
     "text": "自带特效方案时需要指定特效类型",
     "files": [
@@ -14133,12 +14272,6 @@
     "text": "至少保留一份界面稿（可先新建另一份界面稿后再删除）",
     "files": [
       "core_daemon/ui_vector.py"
-    ]
-  },
-  "至少需要一个动作片段": {
-    "text": "至少需要一个动作片段",
-    "files": [
-      "core_daemon/motion_edit.py"
     ]
   },
   "节点停靠设置无效": {
@@ -14194,6 +14327,24 @@
     "text": "蓄力",
     "files": [
       "core_daemon/sfx_classes.py"
+    ]
+  },
+  "融合遮罩中包含目标骨架未映射的槽位：{slots}": {
+    "text": "融合遮罩中包含目标骨架未映射的槽位：{slots}",
+    "params": [
+      "slots"
+    ],
+    "files": [
+      "core_daemon/motion_library.py"
+    ]
+  },
+  "融合遮罩链根槽位 {slot} 未在基础骨架映射中定义": {
+    "text": "融合遮罩链根槽位 {slot} 未在基础骨架映射中定义",
+    "params": [
+      "slot"
+    ],
+    "files": [
+      "core_daemon/motion_library.py"
     ]
   },
   "补丁必须包含 targetId、field、op、value 字段。": {
@@ -14737,15 +14888,6 @@
       "core_daemon/concept_drafts.py"
     ]
   },
-  "该模型与当前动作骨骼暂未完全对齐，请点击右侧「一键智能骨骼映射」后再试：{exc}": {
-    "text": "该模型与当前动作骨骼暂未完全对齐，请点击右侧「一键智能骨骼映射」后再试：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "该版本已在应用目录中，直接启用": {
     "text": "该版本已在应用目录中，直接启用",
     "files": [
@@ -14762,6 +14904,12 @@
     "text": "该编辑器不支持应用内托管安装",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "该资产不含可见网格，审片需要显式指定 mannequin（female 或 male）": {
+    "text": "该资产不含可见网格，审片需要显式指定 mannequin（female 或 male）",
+    "files": [
+      "core_daemon/motion_tools.py"
     ]
   },
   "请上传一张完整概念图或整机四视图": {
@@ -15050,6 +15198,19 @@
     "text": "请提供已有场景编号、场景数据，或至少一个模型、特效或音频",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "请提供明确的目标挂载骨骼名称或骨架槽位（boneName）": {
+    "text": "请提供明确的目标挂载骨骼名称或骨架槽位（boneName）",
+    "files": [
+      "core_daemon/motion_tools.py",
+      "core_daemon/production.py"
+    ]
+  },
+  "请提供有效的武器资产 ID（weaponId）": {
+    "text": "请提供有效的武器资产 ID（weaponId）",
+    "files": [
+      "core_daemon/motion_tools.py"
     ]
   },
   "请提供本地文件路径": {
@@ -15430,6 +15591,72 @@
     "text": "资产",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "资产 {asset_id} 尚未配置骨架映射或骨架标准，请先保存骨架映射或选择骨架标准。": {
+    "text": "资产 {asset_id} 尚未配置骨架映射或骨架标准，请先保存骨架映射或选择骨架标准。",
+    "params": [
+      "asset_id"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
+    ]
+  },
+  "资产 {asset_id} 的骨架映射配置 JSON 无效": {
+    "text": "资产 {asset_id} 的骨架映射配置 JSON 无效",
+    "params": [
+      "asset_id"
+    ],
+    "files": [
+      "core_daemon/motion_doc.py"
+    ]
+  },
+  "资产 {asset_id} 的骨架映射配置校验失败：{reason}": {
+    "text": "资产 {asset_id} 的骨架映射配置校验失败：{reason}",
+    "params": [
+      "asset_id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/motion_doc.py"
+    ]
+  },
+  "资产 {asset_id} 的骨架映射配置格式无效": {
+    "text": "资产 {asset_id} 的骨架映射配置格式无效",
+    "params": [
+      "asset_id"
+    ],
+    "files": [
+      "core_daemon/motion_doc.py"
+    ]
+  },
+  "资产 {asset_id} 的骨架槽位映射包含非字符串键值": {
+    "text": "资产 {asset_id} 的骨架槽位映射包含非字符串键值",
+    "params": [
+      "asset_id"
+    ],
+    "files": [
+      "core_daemon/motion_doc.py"
+    ]
+  },
+  "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。": {
+    "text": "资产 {asset_id} 缺少骨架映射槽位：{slots}。请保存骨架映射或选择骨架标准。",
+    "params": [
+      "asset_id",
+      "slots"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
+    ]
+  },
+  "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。": {
+    "text": "资产 {asset_id} 需要骨架映射：{reason}。请保存骨架映射或选择骨架标准。",
+    "params": [
+      "asset_id",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/motion_edit.py"
     ]
   },
   "资产入库返回格式异常": {
@@ -16615,6 +16842,21 @@
     "text": "预览贴图、对照结果",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": {
+    "text": "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "预览需要显式指定 modelId 或 mannequin（female / male）": {
+    "text": "预览需要显式指定 modelId 或 mannequin（female / male）",
+    "files": [
+      "core_daemon/production.py"
     ]
   },
   "预设文件校验失败，已删除本地缓存，请重新下载": {

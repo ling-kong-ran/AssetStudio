@@ -388,6 +388,11 @@ def evaluate_glb_kinematics(
     contact_height_eps: float = 0.05,
     skating_speed_mps: float = 0.15,
     spike_deg_per_sec: float = 720.0,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    bone_map: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
 ) -> dict[str, Any]:
     """Compute physical kinematics metrics directly on any rigged or skeleton GLB."""
     from . import motion_edit
@@ -415,7 +420,17 @@ def evaluate_glb_kinematics(
             "angularSpikeCount": 0,
         }
 
-    clip = motion_edit._SampledClip(doc, clip_index=clip_index, fps=fps)
+    clip = motion_edit._SampledClip(
+        doc,
+        clip_index=clip_index,
+        fps=fps,
+        store=store,
+        asset_id=asset_id,
+        rig_profile=rig_profile,
+        bone_map=bone_map,
+        skeleton_standard=skeleton_standard,
+        allow_empty=False,
+    )
     world = clip.world()
 
     # Identify foot/paw contact effectors generically (humanoid + quadruped)
@@ -435,7 +450,6 @@ def evaluate_glb_kinematics(
             f_pos = world[clip.rig[f"{side}_foot"]][:, :3, 3].copy()
             if f"{side}_toes" in clip.rig:
                 t_pos = world[clip.rig[f"{side}_toes"]][:, :3, 3]
-                # Use min-Y sole elevation with ankle/toe midpoint XZ
                 f_pos[:, 1] = np.minimum(f_pos[:, 1], t_pos[:, 1])
             foot_positions[f"{side}_foot"] = f_pos
     for paw in ("left_front_paw", "right_front_paw", "left_hind_paw", "right_hind_paw"):
@@ -443,12 +457,13 @@ def evaluate_glb_kinematics(
             foot_positions[paw] = world[clip.rig[paw]][:, :3, 3].copy()
 
     root_idx = clip.rig.get("hips")
-    if root_idx is None:
-        # Fallback to highest ancestor with a translation track for non-humanoid rigs
-        trans_nodes = [n for (n, p) in clip.channels if p == "translation"]
-        if trans_nodes:
-            root_idx = trans_nodes[0]
-    roots = world[root_idx][:, :3, 3] if root_idx is not None else None
+    if root_idx is None and clip.resolved_rig.root_bone:
+        nodes = doc.gltf.get("nodes", [])
+        for i, n in enumerate(nodes):
+            if n.get("name") == clip.resolved_rig.root_bone:
+                root_idx = i
+                break
+    roots = world[root_idx][:, :3, 3] if root_idx is not None and root_idx in world else None
 
     quats: dict[str, np.ndarray] = {}
     nodes = doc.gltf.get("nodes", [])

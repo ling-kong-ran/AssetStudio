@@ -154,18 +154,17 @@ def bake_assembly(
         if asm.get("weapons"):
             intermediate_ids.append(current_id)
 
-    # 2) Attach each configured weapon socket with semantic grip preset + auto finger curling
+    # 2) Attach each configured weapon socket (weaponAssetId, gripPreset, and boneName are all explicit)
     weapons = asm.get("weapons") or []
     for idx, w in enumerate(weapons):
         attached = motion_tools.attach_weapon_to_rig(
             store,
             current_id,
-            weapon_asset_id=w.get("weaponAssetId") or None,
-            weapon_preset=w.get("weaponPreset") or "rune_staff",
-            grip_preset=w.get("gripPreset") or "staff_vertical",
-            bone_name=w.get("boneName") or "RightHand",
-            offset=w.get("offset") or [0.0, 0.0, 0.0],
-            rotation_deg=w.get("rotationDeg") or [0.0, 0.0, 0.0],
+            weapon_asset_id=w.get("weaponAssetId") or "",
+            grip_preset=w.get("gripPreset") or "",
+            bone_name=w.get("boneName") or "",
+            offset=w.get("offset") if w.get("offset") is not None else [0.0, 0.0, 0.0],
+            rotation_deg=w.get("rotationDeg") if w.get("rotationDeg") is not None else [0.0, 0.0, 0.0],
             scale=float(w.get("scale", 1.0)),
             grip_fingers=bool(w.get("gripFingers", True)),
             auto_palm_center=bool(w.get("autoPalmCenter", True)),

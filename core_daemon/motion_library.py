@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from . import motion_edit, motion_tools, preset_store
+from . import motion_doc, motion_edit, motion_tools, preset_store
 from .i18n import display_tags, tr
 from .store import Problem, Store
 
@@ -21,123 +21,35 @@ from .store import Problem, Store
 # Minimal Legacy IK Pose Helpers (kept for backward compatibility with
 # unmigrated callers such as test_motion_upgrade.py)
 # ---------------------------------------------------------------------------
-_FY = 0.05
-_IDLE_LF = [0.13, _FY, 0.08]
-_IDLE_RF = [-0.14, _FY, -0.06]
-
-
-def _staff_idle_pose(breath: float = 0.0) -> dict[str, Any]:
-    """Battle-ready staggered stance holding a vertical staff."""
-    return {
-        "crouch": 0.025 + 0.012 * breath,
-        "hip_shift": [-0.01 * breath, 0.01 + 0.008 * breath],
-        "hips_rot": [0, -10 + 2 * breath, 0],
-        "spine_rot": [2.0 + 1.5 * breath, -3, 0],
-        "chest_rot": [2.0 + 2.0 * breath, -3, 0],
-        "neck_rot": [-2.0 - breath, 6, 0],
-        "head_rot": [-2.0 - breath, 6, 0],
-        "left_foot_pos": _IDLE_LF,
-        "right_foot_pos": _IDLE_RF,
-        "right_hand": {
-            "pos": [-0.25, 1.13 + 0.018 * breath, 0.24],
-            "pole": [-0.30, 0.90, -0.32],
-            "grip_axis": [0.0, 0.995, 0.08],
-            "max_wrist_deg": 20.0,
-        },
-        "left_hand": {
-            "pos": [0.27, 0.95 + 0.015 * breath, 0.14],
-            "pole": [0.36, 0.90, -0.32],
-            "grip_axis": [0.0, 0.42, 0.91],
-            "max_wrist_deg": 16.0,
-        },
-    }
-
-
-def _casual_idle_pose(phase: float = 0.0, sway: float = 0.0) -> dict[str, Any]:
-    return {
-        "crouch": 0.015 + 0.008 * phase,
-        "hip_shift": [0.018 * sway, 0.005 * phase],
-        "hips_rot": [0.0, -4.0 + 3.0 * sway, -1.8 * sway],
-        "spine_rot": [1.0 + 1.2 * phase, 1.5 * sway, 1.0 * sway],
-        "chest_rot": [1.2 + 1.6 * phase, 2.0 * sway, 0.8 * sway],
-        "neck_rot": [-0.8 * phase, -2.5 * sway, 0.0],
-        "head_rot": [-1.0 * phase, -3.5 * sway, 1.2 * sway],
-        "left_foot_pos": [0.11, _FY, 0.03],
-        "right_foot_pos": [-0.11, _FY, -0.02],
-        "left_hand": {"pos": [0.23 + 0.01 * sway, 0.82 + 0.012 * phase, 0.04], "pole": [0.34, 1.00, -0.22]},
-        "right_hand": {"pos": [-0.23 + 0.01 * sway, 0.82 + 0.012 * phase, 0.04], "pole": [-0.34, 1.00, -0.22]},
-    }
-
-
-def _wave_pose(swing: float) -> dict[str, Any]:
-    return {
-        "crouch": 0.015, "hip_shift": [0.02, 0.01], "hips_rot": [0.0, -6.0, -2.0],
-        "spine_rot": [0.0, 2.0, 1.5], "chest_rot": [-1.5, 4.0, 2.0],
-        "neck_rot": [-1.0, 2.0, -2.0], "head_rot": [-2.0, 4.0, -4.0 + 2.0 * swing],
-        "left_foot_pos": [0.12, _FY, 0.04], "right_foot_pos": [-0.11, _FY, -0.02],
-        "right_hand": {"pos": [-0.30 - 0.11 * swing, 1.56 + 0.03 * abs(swing), 0.22], "pole": [-0.46, 1.20, -0.06]},
-        "left_hand": {"pos": [0.22, 0.84, 0.05], "pole": [0.34, 1.00, -0.20]},
-    }
-
-
-def _make_legacy_plan(name: str, duration: float, *, wave: bool = False) -> Any:
-    """Return a clean fallback IK plan builder for unmigrated callers that call `preset['build']()`."""
-    dur = max(1.2, float(duration))
-
-    def _builder() -> dict[str, Any]:
-        if wave:
-            return {
-                "name": name,
-                "fps": 30,
-                "duration": dur,
-                "keyframes": [
-                    {"time": 0.0, "pose": _casual_idle_pose(0.0, 0.0)},
-                    {"time": dur * 0.22, "ease": "smooth", "pose": _wave_pose(-0.8)},
-                    {"time": dur * 0.42, "ease": "smooth", "pose": _wave_pose(1.0)},
-                    {"time": dur * 0.62, "ease": "smooth", "pose": _wave_pose(-0.9)},
-                    {"time": dur * 0.80, "ease": "smooth", "pose": _wave_pose(0.8)},
-                    {"time": dur, "ease": "smooth", "pose": _casual_idle_pose(0.0, 0.0)},
-                ],
-            }
-        return {
-            "name": name,
-            "fps": 30,
-            "duration": dur,
-            "keyframes": [
-                {"time": 0.0, "pose": _casual_idle_pose(0.0, 0.0)},
-                {"time": dur * 0.5, "ease": "smooth", "pose": _casual_idle_pose(1.0, 0.6)},
-                {"time": dur, "ease": "smooth", "pose": _casual_idle_pose(0.0, 0.0)},
-            ],
-        }
-
-    return _builder
-
-
-def legacy_ik_plan(name: str, duration: float, *, wave: bool = False) -> dict[str, Any]:
-    """The plain IK keyframe plan older callers compiled with ik_solver (an idle sway, or a wave)."""
-    return _make_legacy_plan(name, duration, wave=wave)()
-
-
 # ---------------------------------------------------------------------------
-# 1. Motion presets: the cloud catalogue (Quaternius CC0 52-bone clips, official drops) through preset_store
+# 1. Motion presets: the cloud catalogue through preset_store
 # ---------------------------------------------------------------------------
 def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """A catalogue entry in the shape callers use. `name` and `tags` are the canonical Chinese values stored on
-    imported assets (hand poses are inferred from them); `i18n` carries the per-locale display text."""
+    """A catalogue entry in the shape callers use."""
     meta = entry.get("meta") or {}
     zh = (entry.get("i18n") or {}).get("zh-CN") or {}
+    raw_hp = meta.get("defaultHandPoses")
+    default_hand_poses = (
+        (str(raw_hp[0]), str(raw_hp[1]))
+        if isinstance(raw_hp, (list, tuple)) and len(raw_hp) == 2
+        else None
+    )
+    skel_std = str(meta.get("skeletonStandard") or "").strip() or None
+    mot_cat = str(meta.get("motionCategory") or "").strip() or None
     return {
         "id": entry["slug"],
         "assetId": entry["id"],
         "name": str(zh.get("name") or entry["slug"]),
         "category": meta.get("category") or "motion_clip",
+        "motionCategory": mot_cat,
+        "skeletonStandard": skel_std,
         "tags": list(meta.get("tags") or []),
         "duration": round(float(meta.get("duration") or 0.0), 3),
         "description": str(zh.get("description") or ""),
         "sourcePack": meta.get("sourcePack"),
         "sourceClip": meta.get("sourceClip") or entry["slug"],
         "license": meta.get("license") or "CC0-1.0",
-        "defaultHandPoses": tuple(meta.get("defaultHandPoses") or ("relaxed", "relaxed")),
+        "defaultHandPoses": default_hand_poses,
         "loop": bool(meta.get("loop", True)),
         "i18n": entry.get("i18n") or {},
         "tier": entry.get("tier", "free"),
@@ -170,32 +82,8 @@ def load_preset_glb_bytes(preset_id: str) -> bytes:
 
 
 def prepared_clip(preset_id: str) -> motion_edit.GlbBytes:
-    """The preset clip in memory. The talking loop of wave_greet gets the missing arm gesture added."""
-    data = load_preset_glb_bytes(preset_id)
-    if preset_id != "wave_greet":
-        return motion_edit.GlbBytes(data, preset_id)
-    clip = motion_edit._SampledClip(motion_edit._load_glb(data), 0, motion_edit.DEFAULT_FPS)
-    # Move the elbow out of the torso, then direct the forearm above it. Solve in
-    # parent space so that the wrist inherits the existing torso and shoulder motion.
-    phase = clip.times / clip.duration
-    ramp = np.clip(np.minimum(phase, 1.0 - phase) / 0.24, 0, 1)
-    envelope = ramp * ramp * (3 - 2 * ramp)
-    for joint, child in (("right_upper_arm", "right_lower_arm"), ("right_lower_arm", "right_hand")):
-        index = clip.rig[joint]
-        world = clip.world()
-        parent = world[clip.parents[index]][:, :3, :3]
-        direction = world[clip.rig[child]][:, :3, 3] - world[index][:, :3, 3]
-        rotations = clip.track(index, "rotation").copy()
-        for i, t in enumerate(phase):
-            target = (-0.76, -0.16, 0.61) if joint == "right_upper_arm" else (
-                0.48 * math.sin(2 * math.pi * (t - 0.24) * 4.5), 1.0, 0.22,
-            )
-            delta = motion_edit._quat_from_to(parent[i].T @ direction[i], parent[i].T @ target)
-            aimed = motion_edit._quat_mul(delta, rotations[i])
-            rotations[i] = motion_edit._quat_slerp(rotations[i], aimed, float(envelope[i]))
-        clip.set_track(index, "rotation", motion_edit._align_quat_hemisphere(rotations))
-    clip.anim["name"] = "Wave_Greet"
-    return motion_edit.GlbBytes(clip.bake(), "greeting")
+    """Return the catalogue clip bytes as stored."""
+    return motion_edit.GlbBytes(load_preset_glb_bytes(preset_id), preset_id)
 
 
 def list_motion_presets() -> list[dict[str, Any]]:
@@ -209,13 +97,15 @@ def list_motion_presets() -> list[dict[str, Any]]:
             "id": p["id"],
             "name": p["name"],
             "category": p["category"],
+            "motionCategory": p.get("motionCategory"),
+            "skeletonStandard": p.get("skeletonStandard"),
             "tags": p["tags"],
             "tagLabels": display_tags(p.get("i18n"), p["tags"]),
             "duration": round(float(p["duration"]), 2),
             "description": p["description"],
             "sourceClip": p["sourceClip"],
             "license": p["license"],
-            "defaultHandPoses": list(p["defaultHandPoses"]),
+            "defaultHandPoses": list(p["defaultHandPoses"]) if p.get("defaultHandPoses") else None,
             "loop": bool(p["loop"]),
             **{k: p[k] for k in ("assetId", "i18n", "tier", "price", "yourPrice", "access", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed", "progress", "planFree", "drop", "thumb")},
         }
@@ -228,20 +118,31 @@ def generate_preset_motion(
     preset_id: str,
     target_model_id: str | None = None,
     *,
-    left_hand_pose: str = "auto",
-    right_hand_pose: str = "auto",
+    left_hand_pose: str | None = None,
+    right_hand_pose: str | None = None,
     anti_clip: bool = True,
 ) -> dict[str, Any]:
-    """Import a catalogue CC0 motion clip (optionally retargeted onto `target_model_id`) as the user's asset."""
+    """Import a catalogue motion clip (optionally retargeted onto `target_model_id`) as the user's asset."""
     preset = get_motion_preset(preset_id)
-    default_l, default_r = preset["defaultHandPoses"]
-    eff_l = default_l if left_hand_pose == "auto" else left_hand_pose
-    eff_r = default_r if right_hand_pose == "auto" else right_hand_pose
+    cat_hp = preset.get("defaultHandPoses")
+    eff_l = (
+        motion_edit.validate_hand_pose(left_hand_pose, "left_hand_pose")
+        if left_hand_pose is not None
+        else (motion_edit.validate_hand_pose(cat_hp[0], "defaultHandPoses[0]") if cat_hp else None)
+    )
+    eff_r = (
+        motion_edit.validate_hand_pose(right_hand_pose, "right_hand_pose")
+        if right_hand_pose is not None
+        else (motion_edit.validate_hand_pose(cat_hp[1], "defaultHandPoses[1]") if cat_hp else None)
+    )
     loop_frames = 6 if preset.get("loop", True) else 0
     is_paid = preset_store.is_paid_tier(preset.get("tier"))
     origins = store.combined_origin_presets(target_model_id, extra=[preset["assetId"]] if is_paid else None)
     source = prepared_clip(preset_id)
+    src_std = preset.get("skeletonStandard")
+    mot_cat = preset.get("motionCategory")
     if target_model_id:
+        target_meta = store.asset(target_model_id)
         with store.open_asset_path(target_model_id) as target_path:
             retargeted = motion_edit.retarget_motion(
                 source,
@@ -252,8 +153,11 @@ def generate_preset_motion(
                 left_hand_pose=eff_l,
                 right_hand_pose=eff_r,
                 anti_clip=anti_clip,
+                store=store,
+                target_asset_id=target_model_id,
+                source_skeleton_standard=src_std,
             )
-        stem = Path(store.asset(target_model_id)["name"]).stem
+        stem = Path(target_meta["name"]).stem
         archived = store.import_bytes(
             retargeted,
             f"{stem}_{preset['name']}.glb",
@@ -273,11 +177,24 @@ def generate_preset_motion(
             category="character_anim",
             tags=list(dict.fromkeys(preset["tags"] + ["已重定向"])),
             origin_presets=origins or None,
+            skeleton_standard=target_meta.get("skeletonStandard"),
+            motion_category=mot_cat,
         )
+        motion_doc.copy_rig_profile(store, target_model_id, archived["id"])
         return {"ok": True, "asset": archived, "presetId": preset_id}
 
-    unmodified = eff_l == "source" and eff_r == "source" and preset_id != "wave_greet"
-    posed = bytes(source) if unmodified else motion_edit.apply_hand_pose_to_glb(source, eff_l, eff_r)
+    unmodified = not eff_l and not eff_r
+    posed = (
+        bytes(source)
+        if unmodified
+        else motion_edit.apply_hand_pose_to_glb(
+            source,
+            eff_l,
+            eff_r,
+            skeleton_standard=src_std,
+            asset_id=preset["assetId"],
+        )
+    )
     op_doc = {
         "kind": "cc0_preset",
         "presetId": preset_id,
@@ -295,6 +212,8 @@ def generate_preset_motion(
             operation=op_doc,
             category=preset["category"],
             tags=list(preset["tags"]),
+            skeleton_standard=src_std,
+            motion_category=mot_cat,
         )
     else:
         archived = store.import_bytes(
@@ -305,6 +224,8 @@ def generate_preset_motion(
             category=preset["category"],
             tags=list(preset["tags"]),
             origin_presets=origins or None,
+            skeleton_standard=src_std,
+            motion_category=mot_cat,
         )
     return {"ok": True, "asset": archived, "presetId": preset_id}
 
@@ -411,23 +332,98 @@ def import_mocap_file(store: Store, src_path: Path, name: str | None = None) -> 
 
 
 # ---------------------------------------------------------------------------
-# 3. Layered Motion Blending (Lower-Body Base + Upper-Body / Arm Action Mask)
+# 3. Layered Motion Blending (Explicit Canonical Slot Masks or Chain Roots)
 # ---------------------------------------------------------------------------
-_MASK_TOKENS: dict[str, tuple[str, ...]] = {
-    "upper_body": (
-        "spine", "chest", "neck", "head",
-        "shoulder", "clavicle", "arm", "forearm", "hand",
-        "thumb", "index", "middle", "ring", "pinky", "little",
-    ),
-    "right_arm": (
-        "rightshoulder", "rightclavicle", "rightarm", "rightupperarm",
-        "rightforearm", "rightlowerarm", "righthand",
-    ),
-    "left_arm": (
-        "leftshoulder", "leftclavicle", "leftarm", "leftupperarm",
-        "leftforearm", "leftlowerarm", "lefthand",
-    ),
+_FINGER_SLOTS: dict[str, tuple[str, ...]] = {
+    side: tuple(
+        f"{side}_{f}_{i}"
+        for f in ("thumb", "index", "middle", "ring", "little")
+        for i in (1, 2, 3)
+    )
+    for side in ("left", "right")
 }
+
+_BLEND_MASK_SLOTS: dict[str, frozenset[str] | None] = {
+    "full": None,  # None means all mapped slots
+    "upper_body": frozenset({
+        "spine", "chest", "upper_chest", "neck", "head", "jaw",
+        "left_shoulder", "left_upper_arm", "left_lower_arm", "left_hand",
+        "right_shoulder", "right_upper_arm", "right_lower_arm", "right_hand",
+        *_FINGER_SLOTS["left"],
+        *_FINGER_SLOTS["right"],
+    }),
+    "right_arm": frozenset({
+        "right_shoulder", "right_upper_arm", "right_lower_arm", "right_hand",
+        *_FINGER_SLOTS["right"],
+    }),
+    "left_arm": frozenset({
+        "left_shoulder", "left_upper_arm", "left_lower_arm", "left_hand",
+        *_FINGER_SLOTS["left"],
+    }),
+}
+
+
+def _resolve_blend_mask_slots(
+    mask: str | list[str] | tuple[str, ...],
+    base_map: dict[str, int],
+    base_parents: dict[int, int],
+) -> tuple[frozenset[str] | None, str]:
+    """Resolve a blend mask into an explicit canonical slot allow-set (or None for 'full')."""
+    if isinstance(mask, (list, tuple)):
+        explicit = frozenset(str(s).strip() for s in mask if isinstance(s, str) and str(s).strip())
+        if not explicit:
+            raise Problem(
+                422,
+                tr("自定义融合遮罩槽位列表不能为空"),
+                code="INVALID_BLEND_MASK",
+                extra={"mask": list(mask)},
+            )
+        unknown = sorted(s for s in explicit if s not in base_map)
+        if unknown:
+            raise Problem(
+                422,
+                tr("融合遮罩中包含目标骨架未映射的槽位：{slots}", slots=", ".join(unknown)),
+                code="INVALID_BLEND_MASK",
+                extra={"unknownSlots": unknown},
+            )
+        return explicit, "custom"
+
+    mask_key = str(mask or "").strip()
+    if mask_key in _BLEND_MASK_SLOTS:
+        return _BLEND_MASK_SLOTS[mask_key], mask_key
+
+    # Allow naming an explicit chain root canonical slot from the base rig map.
+    if mask_key.startswith("chain:"):
+        root_slot = mask_key[len("chain:"):].strip()
+        if root_slot not in base_map:
+            raise Problem(
+                422,
+                tr("融合遮罩链根槽位 {slot} 未在基础骨架映射中定义", slot=root_slot),
+                code="INVALID_BLEND_MASK",
+                extra={"mask": mask_key},
+            )
+        root_node = base_map[root_slot]
+        descendants: set[int] = {root_node}
+        changed = True
+        while changed:
+            changed = False
+            for child, parent in base_parents.items():
+                if parent in descendants and child not in descendants:
+                    descendants.add(child)
+                    changed = True
+        slots = frozenset(slot for slot, n_idx in base_map.items() if n_idx in descendants)
+        return slots, mask_key
+
+    raise Problem(
+        422,
+        tr(
+            "不支持的融合遮罩 {mask}，可选值：{allowed}，或显式槽位列表 / chain:<slot>",
+            mask=mask_key,
+            allowed=", ".join(sorted(_BLEND_MASK_SLOTS.keys())),
+        ),
+        code="INVALID_BLEND_MASK",
+        extra={"mask": mask_key, "allowed": sorted(_BLEND_MASK_SLOTS.keys())},
+    )
 
 
 def blend_motion_layers(
@@ -435,12 +431,12 @@ def blend_motion_layers(
     base_asset_id: str,
     overlay_asset_id: str,
     *,
-    mask: str = "upper_body",
+    mask: str | list[str] = "upper_body",
     weight: float = 1.0,
     clip_index: int = 0,
     name: str | None = None,
 ) -> dict[str, Any]:
-    """Blend an overlay clip onto a base clip on masked bones (e.g. walk lower-body + cast upper-body)."""
+    """Blend an overlay clip onto a base clip on explicit rig-map slots."""
     weight = float(np.clip(weight, 0.0, 1.0))
     base_doc = motion_edit._load_glb(store.read_asset_bytes(base_asset_id))
     ov_doc = motion_edit._load_glb(store.read_asset_bytes(overlay_asset_id))
@@ -450,10 +446,36 @@ def blend_motion_layers(
     # clip_index selects the destination. The overlay asset supplies its first clip.
     base_anim = motion_edit._select_animation(base_doc.gltf, clip_index)
     ov_anim = motion_edit._select_animation(ov_doc.gltf, 0)
-    base_map = motion_edit._clip_rig_map(base_doc.gltf, base_anim)
-    overlay_map = motion_edit._clip_rig_map(ov_doc.gltf, ov_anim)
-    _, _, base_rest, base_world, _ = motion_edit._build_hierarchy(base_doc.gltf["nodes"])
+    base_animated = {
+        ch["target"]["node"]
+        for ch in base_anim.get("channels", [])
+        if isinstance(ch.get("target"), dict) and "node" in ch["target"]
+    }
+    ov_animated = {
+        ch["target"]["node"]
+        for ch in ov_anim.get("channels", [])
+        if isinstance(ch.get("target"), dict) and "node" in ch["target"]
+    }
+    base_map = motion_edit.resolve_rig_map(
+        base_doc.gltf,
+        candidate_nodes=list(range(len(base_doc.gltf.get("nodes", [])))),
+        preferred_nodes=base_animated,
+        store=store,
+        asset_id=base_asset_id,
+        allow_empty=False,
+    ).slot_map
+    overlay_map = motion_edit.resolve_rig_map(
+        ov_doc.gltf,
+        candidate_nodes=list(range(len(ov_doc.gltf.get("nodes", [])))),
+        preferred_nodes=ov_animated,
+        store=store,
+        asset_id=overlay_asset_id,
+        allow_empty=False,
+    ).slot_map
+    base_parents, _, base_rest, base_world, _ = motion_edit._build_hierarchy(base_doc.gltf["nodes"])
     _, _, overlay_rest, overlay_world, _ = motion_edit._build_hierarchy(ov_doc.gltf["nodes"])
+
+    allowed_slots, mask_label = _resolve_blend_mask_slots(mask, base_map, base_parents)
 
     def rotations(anim):
         return {ch["target"]["node"]: ch for ch in anim["channels"] if ch["target"]["path"] == "rotation"}
@@ -472,14 +494,12 @@ def blend_motion_layers(
     if period > 0:
         query = np.where(query <= period, query, np.mod(query, period))
     time_acc = None
-    mask_tokens = _MASK_TOKENS.get(mask, ())
     blended_count = 0
     for canonical, node in base_map.items():
+        if allowed_slots is not None and canonical not in allowed_slots:
+            continue
         source = overlay_map.get(canonical)
         if source not in overlay_channels:
-            continue
-        raw_name = str(base_doc.gltf["nodes"][node].get("name", "")).lower().replace(":", "").replace("_", "")
-        if mask_tokens and not any(tok in canonical.replace("_", "") or tok in raw_name for tok in mask_tokens):
             continue
         blended_count += 1
         if weight == 0:
@@ -515,7 +535,7 @@ def blend_motion_layers(
 
     glb_bytes = motion_edit._dump_glb(base_doc)
     base_meta = store.asset(base_asset_id)
-    out_name = name or f"{Path(base_meta['name']).stem}_blend_{mask}.glb"
+    out_name = name or f"{Path(base_meta['name']).stem}_blend_{mask_label}.glb"
     if not out_name.lower().endswith(".glb"):
         out_name += ".glb"
     origins = store.combined_origin_presets(base_asset_id, overlay_asset_id)
@@ -524,16 +544,19 @@ def blend_motion_layers(
         out_name,
         source="motion",
         parent_id=base_asset_id,
-        operation={"kind": "layer_blend", "clipIndex": clip_index, "baseId": base_asset_id, "overlayId": overlay_asset_id, "mask": mask, "weight": weight},
+        operation={"kind": "layer_blend", "clipIndex": clip_index, "baseId": base_asset_id, "overlayId": overlay_asset_id, "mask": mask_label, "weight": weight},
         category=base_meta.get("category") or "character_anim",
-        tags=["分层融合", mask],
+        tags=["分层融合", mask_label],
         origin_presets=origins or None,
+        skeleton_standard=base_meta.get("skeletonStandard"),
+        motion_category=base_meta.get("motionCategory"),
     )
+    motion_doc.copy_rig_profile(store, base_asset_id, archived["id"])
     return {"ok": True, "asset": archived, "blendedBones": blended_count}
 
 
 # ---------------------------------------------------------------------------
-# 4. Multi-Clip GLB Packer (Pack Idle + Skill1 + Skill2 + Skill3 into ONE GLB!)
+# 4. Multi-Clip GLB Packer (Pack multiple retargeted clips into ONE GLB)
 # ---------------------------------------------------------------------------
 def pack_clips_into_glb(
     store: Store,
@@ -545,6 +568,7 @@ def pack_clips_into_glb(
     """Retarget and pack multiple named animation clips into a SINGLE multi-clip GLB (`animations[]`)."""
     if not clip_specs:
         raise Problem(422, tr("请至少提供一个要打包的动作片段"))
+    rig_meta = store.asset(rig_asset_id)
     rig_bytes = store.read_asset_bytes(rig_asset_id)
     out_doc = motion_edit._load_glb(rig_bytes)
     out_doc.gltf["animations"] = []
@@ -554,30 +578,36 @@ def pack_clips_into_glb(
     with store.open_asset_path(rig_asset_id) as rig_path:
         for idx, spec in enumerate(clip_specs):
             clip_name = str(spec.get("name") or f"Clip_{idx + 1}").strip()[:64]
-            left_hp = str(spec.get("leftHandPose") or "auto")
-            right_hp = str(spec.get("rightHandPose") or "auto")
+            raw_left = spec.get("leftHandPose")
+            raw_right = spec.get("rightHandPose")
+            left_hp = motion_edit.validate_hand_pose(raw_left, f"clips[{idx}].leftHandPose") if raw_left is not None else None
+            right_hp = motion_edit.validate_hand_pose(raw_right, f"clips[{idx}].rightHandPose") if raw_right is not None else None
             loop_frames = 6
-            preset = None
+            source_asset_id: str | None = None
+            source_skeleton_standard: str | None = None
             if spec.get("presetId"):
-                try:
-                    preset = get_motion_preset(str(spec["presetId"]))
-                except Problem as exc:
-                    if exc.code != "PRESET_NOT_FOUND":
-                        raise
-            if preset is not None:
+                preset = get_motion_preset(str(spec["presetId"]))
                 if preset_store.is_paid_tier(preset.get("tier")):
                     origins.add(preset["assetId"])
                 src_p = prepared_clip(preset["id"])
-                if left_hp == "auto":
-                    left_hp = preset["defaultHandPoses"][0]
-                if right_hp == "auto":
-                    right_hp = preset["defaultHandPoses"][1]
+                source_skeleton_standard = preset.get("skeletonStandard")
+                cat_hp = preset.get("defaultHandPoses")
+                if raw_left is None and cat_hp:
+                    left_hp = motion_edit.validate_hand_pose(cat_hp[0], f"clips[{idx}].defaultHandPoses[0]")
+                if raw_right is None and cat_hp:
+                    right_hp = motion_edit.validate_hand_pose(cat_hp[1], f"clips[{idx}].defaultHandPoses[1]")
                 loop_frames = 6 if preset.get("loop", True) else 0
             elif spec.get("assetId"):
-                origins.update(store.origin_presets(spec["assetId"]))
-                src_p = motion_edit.GlbBytes(store.read_asset_bytes(spec["assetId"]), str(spec["assetId"]))
+                source_asset_id = str(spec["assetId"])
+                origins.update(store.origin_presets(source_asset_id))
+                src_p = motion_edit.GlbBytes(store.read_asset_bytes(source_asset_id), source_asset_id)
             else:
-                continue
+                raise Problem(
+                    422,
+                    tr("第 {index} 个动作片段必须提供 presetId 或 assetId", index=idx + 1),
+                    code="INVALID_CLIP_SPEC",
+                    extra={"index": idx},
+                )
             retargeted_bytes = motion_edit.retarget_motion(
                 src_p,
                 rig_path,
@@ -587,10 +617,19 @@ def pack_clips_into_glb(
                 left_hand_pose=left_hp,
                 right_hand_pose=right_hp,
                 anti_clip=True,
+                store=store,
+                source_asset_id=source_asset_id,
+                source_skeleton_standard=source_skeleton_standard,
+                target_asset_id=rig_asset_id,
             )
             r_doc = motion_edit._load_glb(retargeted_bytes)
             if not r_doc.gltf.get("animations"):
-                continue
+                raise Problem(
+                    422,
+                    tr("动作片段 {clip} 不包含有效动画通道", clip=clip_name),
+                    code="EMPTY_MOTION_CLIP",
+                    extra={"clipName": clip_name, "index": idx},
+                )
             r_anim = r_doc.gltf["animations"][0]
             new_samplers = []
             new_channels = []
@@ -605,6 +644,13 @@ def pack_clips_into_glb(
                 s_idx = len(new_samplers)
                 new_samplers.append({"input": in_acc, "output": out_acc, "interpolation": samp.get("interpolation", "LINEAR")})
                 new_channels.append({"sampler": s_idx, "target": ch["target"]})
+            if not new_channels:
+                raise Problem(
+                    422,
+                    tr("动作片段 {clip} 不包含有效动画通道", clip=clip_name),
+                    code="EMPTY_MOTION_CLIP",
+                    extra={"clipName": clip_name, "index": idx},
+                )
             out_doc.gltf["animations"].append({
                 "name": clip_name,
                 "samplers": new_samplers,
@@ -612,10 +658,6 @@ def pack_clips_into_glb(
             })
             packed_names.append(clip_name)
 
-    if not packed_names:
-        raise Problem(422, tr("没有成功打包任何有效动作片段"))
-
-    rig_meta = store.asset(rig_asset_id)
     out_name = name or f"{Path(rig_meta['name']).stem}_multiclip.glb"
     if not out_name.lower().endswith(".glb"):
         out_name += ".glb"
@@ -628,5 +670,7 @@ def pack_clips_into_glb(
         category="character_anim",
         tags=["多Clip合集", "已重定向"],
         origin_presets=sorted(origins) or None,
+        skeleton_standard=rig_meta.get("skeletonStandard"),
     )
+    motion_doc.copy_rig_profile(store, rig_asset_id, archived["id"])
     return {"ok": True, "asset": archived, "clips": packed_names}

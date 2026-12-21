@@ -509,18 +509,13 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         meta = inspect_glb_bytes_meta(raw_bytes)
         if meta["mesh_count"]:
             output.write_bytes(export_auth.stamp_glb_bytes(raw_bytes, asset_id=asset_id))
-        elif meta["animation_count"] == 1:
-            from . import motion_edit
-            from .production import find_mannequin_glb
-            record = store.asset(asset_id)
-            left, right = motion_edit.infer_default_hand_poses(record["name"], record.get("tags") or [])
-            output.write_bytes(export_auth.stamp_glb_bytes(motion_edit.retarget_motion(
-                motion_edit.GlbBytes(raw_bytes, asset_id), find_mannequin_glb("female"), left_hand_pose=left, right_hand_pose=right,
-            ), asset_id=asset_id))
-            actor["demoMannequin"] = True
-            warnings.append(tr("「{id}」只有动作，已用演示人偶装配，原动作未修改。", id=actor['id']))
         else:
-            raise Problem(422, tr("「{id}」缺少可见网格，请先绑定角色并选择一个动作。", id=actor['id']))
+            raise Problem(
+                422,
+                tr("「{id}」缺少可见网格，请先将动作绑定到具体角色模型后再组装场景。", id=actor["id"]),
+                code="CHARACTER_BINDING_REQUIRED",
+                extra={"actorId": actor["id"], "assetId": asset_id},
+            )
         actor["clipName"] = _animation_name(output, actor["clipIndex"])
         models.append(actor)
 

@@ -15,6 +15,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ... import (
+    motion_doc,
     motion_edit,
     motion_library,
     motion_tools,
@@ -34,7 +35,7 @@ DEFAULT_MAX_REWORK = 2
 AUDIT_FRAMES = 12
 SHEET_COLUMNS = 4
 # Linter codes (core_daemon/rig_linter.py) and the existing step that can answer each of them.
-REPAIRABLE = frozenset({"STRAY_HELPER_MESH", "SKIRT_ARM_WEIGHT_BLEED"})
+REPAIRABLE = frozenset({"SKIRT_ARM_WEIGHT_BLEED"})
 CLEAN_FIXABLE = frozenset({"FOOT_SKATING", "GROUND_PENETRATION", "ANGULAR_VELOCITY_SPIKE"})
 RETARGET_FIXABLE = frozenset({"FOOT_FLOAT_OR_SINK", "WEAPON_TORSO_CLIP", "FOOT_SKATING", "GROUND_PENETRATION"})
 RETARGET_KEYS = (
@@ -42,8 +43,8 @@ RETARGET_KEYS = (
     "socketConstraints", "leftHandPose", "rightHandPose", "antiClip",
 )
 RETARGET_DEFAULTS: dict[str, Any] = {
-    "alignRestPose": True, "groundFeet": True, "loopBlendFrames": 0, "boneMap": None, "leftHandPose": "auto",
-    "rightHandPose": "auto", "antiClip": True,
+    "alignRestPose": True, "groundFeet": True, "loopBlendFrames": 0, "boneMap": None, "leftHandPose": None,
+    "rightHandPose": None, "antiClip": True,
 }
 
 
@@ -113,6 +114,8 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
                 source="motion",
                 operation=op,
                 category="motion_clip",
+                skeleton_standard=res.skeleton_standard,
+                motion_category=res.motion_category,
             )
 
         made = _once(ctx, f"source:{_digest_text(prompt, state.get('style'), provider, root_mode)}", _make_text)
@@ -197,6 +200,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
     loop_blend = max(0, int(opts.get("loopBlendFrames", 0)))
 
     def make() -> dict[str, Any]:
+        src_meta = store.asset(motion["assetId"])
         with store.open_asset_path(motion["assetId"]) as path:
             digest = file_digest(path)
             cleaned_bytes, report = motion_edit.clean_motion_clip(
@@ -206,10 +210,12 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
                 foot_contact_ik=foot_ik,
                 root_motion_mode=root_mode,
                 loop_blend_frames=loop_blend,
+                store=store,
+                asset_id=motion["assetId"],
             )
         out = ctx.new_dir() / "cleaned_motion.glb"
         out.write_bytes(cleaned_bytes)
-        stem = Path(str(store.asset(motion["assetId"]).get("name") or "motion")).stem
+        stem = Path(str(src_meta.get("name") or "motion")).stem
         record = production._import_asset(
             store,
             out,
@@ -227,7 +233,10 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
                 "after": report["after"],
             },
             origin_presets=store.combined_origin_presets(motion["assetId"]) or None,
+            skeleton_standard=src_meta.get("skeletonStandard"),
+            motion_category=src_meta.get("motionCategory"),
         )
+        motion_doc.copy_rig_profile(store, motion["assetId"], record["id"])
         return {"record": record, "report": report}
 
     key = f"clean:{_inputs(motion['assetId'], root_mode, max_ang, smooth_win, foot_ik, loop_blend)}"
@@ -259,17 +268,21 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
     ctx.check_cancelled()
 
     def make() -> dict[str, Any]:
+        model_meta = store.asset(model_id)
+        motion_meta = store.asset(motion["assetId"])
         with store.open_asset_path(motion["assetId"]) as motion_path, store.open_asset_path(model_id) as model_path:
             motion_sha, model_sha = file_digest(motion_path), file_digest(model_path)
             try:
                 data = production.retarget_motion_bytes(
                     store, motion["assetId"], model_id, motion_path, model_path, options)
+            except Problem:
+                raise
             except Exception as exc:
                 raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
         out = ctx.new_dir() / "retargeted_motion.glb"
         out.write_bytes(data)
-        model_stem = Path(str(store.asset(model_id).get("name") or "model")).stem
-        motion_stem = Path(str(store.asset(motion["assetId"]).get("name") or "motion")).stem
+        model_stem = Path(str(model_meta.get("name") or "model")).stem
+        motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
         record = production._import_asset(
             store, out, source="motion", parent_id=model_id, name=planner.sanitize_name(
                 f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60),
@@ -279,7 +292,10 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
                 "groundFeet": options["groundFeet"], "loopBlendFrames": max(0, int(options["loopBlendFrames"])),
             },
             origin_presets=store.combined_origin_presets(motion["assetId"], model_id) or None,
+            skeleton_standard=model_meta.get("skeletonStandard"),
+            motion_category=motion_meta.get("motionCategory"),
         )
+        motion_doc.copy_rig_profile(store, model_id, record["id"])
         try:
             store.update_asset_meta(record["id"], category="character_anim", tags=["IK动作"])
             record["category"] = "character_anim"
@@ -346,7 +362,9 @@ def audit(state: dict[str, Any]) -> dict[str, Any]:
     asset_id = state["rigged"]["assetId"]
     ctx.check_cancelled()
     result = motion_tools.render_motion_audit(
-        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, run_linter=True, fps=30)
+        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, run_linter=True, fps=30,
+        mannequin=state.get("mannequin"),
+    )
     linter = result.get("linter") or {}
     items = _frame_items(result, ctx.new_dir(), linter)
     return {"audit": {
@@ -392,14 +410,19 @@ def review_audit(state: dict[str, Any]) -> InterruptRequest:
 
 
 def plan_fix(state: dict[str, Any]) -> dict[str, Any] | None:
-    """The existing step that answers the audit's issues, or None when none of them has one."""
-    codes = {issue.get("code") for issue in (state.get("audit") or {}).get("issues") or []}
+    """Only plan repairs for auto-fixable issue codes explicitly named in the structured diagnosis."""
+    issues = (state.get("audit") or {}).get("issues") or []
+    fixable_codes = {
+        issue.get("code")
+        for issue in issues
+        if isinstance(issue, dict) and issue.get("autoFixable") is not False and issue.get("code")
+    }
     plan: dict[str, Any] = {}
-    if codes & REPAIRABLE and state.get("modelId") and not state.get("repaired"):
+    if fixable_codes & REPAIRABLE and state.get("modelId") and not state.get("repaired"):
         plan["repair"] = True
-    if codes & CLEAN_FIXABLE:
+    if fixable_codes & CLEAN_FIXABLE:
         plan["clean"] = True
-    if codes & RETARGET_FIXABLE:
+    if fixable_codes & RETARGET_FIXABLE:
         plan["retarget"] = _flipped_retarget(state)
     return plan or None
 
@@ -517,22 +540,28 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         motion = state["motion"]
 
         def run_clean() -> dict[str, Any]:
+            src_meta = store.asset(motion["assetId"])
             with store.open_asset_path(motion["assetId"]) as path:
                 digest = file_digest(path)
                 cleaned_bytes, report = motion_edit.clean_motion_clip(
                     path,
                     foot_contact_ik=True,
                     root_motion_mode="in_place" if state.get("rootMotionMode") == "in_place" else "world",
+                    store=store,
+                    asset_id=motion["assetId"],
                 )
             out = ctx.new_dir() / "cleaned_fix_motion.glb"
             out.write_bytes(cleaned_bytes)
-            stem = Path(str(store.asset(motion["assetId"]).get("name") or "motion")).stem
+            stem = Path(str(src_meta.get("name") or "motion")).stem
             rec = production._import_asset(
                 store, out, source="motion", parent_id=motion["assetId"],
                 name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
                 operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
                            "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"]},
+                skeleton_standard=src_meta.get("skeletonStandard"),
+                motion_category=src_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, motion["assetId"], rec["id"])
             return {"record": rec, "report": report}
 
         res = _once(ctx, f"fix:clean:{round_no}:{_inputs(motion['assetId'])}", run_clean)
@@ -543,25 +572,37 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         params = plan["edit"]
 
         def edit() -> dict[str, Any]:
+            src_meta = store.asset(motion["assetId"])
             with store.open_asset_path(motion["assetId"]) as path:
                 try:
-                    data = motion_edit.edit_motion(path, dict(params), clip_index=0)
+                    data = motion_edit.edit_motion(
+                        path, dict(params), clip_index=0, store=store, asset_id=motion["assetId"]
+                    )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作编辑处理失败，请检查骨骼与帧参数"), str(exc)) from exc
                 digest = file_digest(path)
             out = ctx.new_dir() / "edited_motion.glb"
             out.write_bytes(data)
-            stem = Path(str(store.asset(motion["assetId"]).get("name") or "motion")).stem
-            return production._import_asset(store, out, source="motion", parent_id=motion["assetId"], name=planner.sanitize_name(
+            stem = Path(str(src_meta.get("name") or "motion")).stem
+            rec = production._import_asset(store, out, source="motion", parent_id=motion["assetId"], name=planner.sanitize_name(
                 f"{stem}_edit", "edited_motion", max_len=60),
                 operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
-                           "params": params})
+                           "params": params},
+                skeleton_standard=src_meta.get("skeletonStandard"),
+                motion_category=src_meta.get("motionCategory"),
+            )
+            motion_doc.copy_rig_profile(store, motion["assetId"], rec["id"])
+            return rec
 
         update["motion"] = _asset(_once(ctx, f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
     if plan.get("repair") and state.get("modelId"):
         def repair() -> dict[str, Any]:
             try:
-                return rig_linter.repair_asset(store, state["modelId"])["asset"]
+                return rig_linter.repair_asset(store, state["modelId"], clean_skin_weights=True)["asset"]
+            except Problem:
+                raise
             except Exception as exc:
                 raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
 

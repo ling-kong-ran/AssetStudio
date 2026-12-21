@@ -8,7 +8,9 @@ import numpy as np
 from mathutils import Vector
 
 
-def head_bounds():
+def head_bounds(head_bone: str, neck_bone: str | None = None):
+    if not head_bone:
+        raise RuntimeError("Explicit head bone name is required for head_bounds")
     clouds, weighted = [], []
     for obj in bpy.context.scene.objects:
         if obj.type != 'MESH' or not len(obj.data.vertices):
@@ -18,33 +20,39 @@ def head_bounds():
         matrix = np.array(obj.matrix_world)
         points = points.reshape(-1, 3) @ matrix[:3, :3].T + matrix[:3, 3]
         clouds.append(points)
-        groups = {g.index: g.name.lower().split(':')[-1] for g in obj.vertex_groups}
-        heads = {i for i, name in groups.items() if name in ('head', 'mixamorighead')}
-        necks = {i for i, name in groups.items() if name in ('neck', 'mixamorigneck')}
+        groups = {g.index: g.name for g in obj.vertex_groups}
+        heads = {i for i, name in groups.items() if name == head_bone}
+        necks = {i for i, name in groups.items() if neck_bone and name == neck_bone}
         if heads:
             for indices, is_neck in ((heads, False), (necks, True)):
+                if not indices:
+                    continue
                 sample = points[[v.index for v in obj.data.vertices
                                  if any(g.group in indices and g.weight > .25 for g in v.groups)]]
                 if len(sample):
                     weighted.append(sample[sample[:, 2] >= np.median(sample[:, 2])] if is_neck else sample)
+    if not clouds:
+        raise RuntimeError("GLB contains no mesh vertices")
     all_points = np.concatenate(clouds)
-    if weighted:
-        head = np.concatenate(weighted)
-    else:
-        z = all_points[:, 2]
-        head = all_points[z >= z.min() + .76 * np.ptp(z)]
+    if not weighted:
+        raise RuntimeError(f"No mesh vertices weighted to head bone {head_bone!r}")
+    head = np.concatenate(weighted)
     return head.min(axis=0), head.max(axis=0), float(np.ptp(all_points, axis=0).max())
 
 
 def main():
-    source, folder = sys.argv[sys.argv.index('--') + 1:]
+    args = sys.argv[sys.argv.index('--') + 1:]
+    if len(args) < 3 or not args[2].strip():
+        raise RuntimeError("Usage: blender_face_views.py -- <source.glb> <work_dir> <head_bone> [neck_bone]")
+    source, folder, head_bone = args[0], args[1], args[2].strip()
+    neck_bone = args[3].strip() if len(args) >= 4 and args[3].strip() else None
     folder = Path(folder)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=source, disable_bone_shape=True)
     for rig in bpy.data.armatures:
         rig.pose_position = 'REST'
     bpy.context.view_layer.update()
-    low, high, span = head_bounds()
+    low, high, span = head_bounds(head_bone, neck_bone)
     center = Vector((high + low) / 2)
     # The unrigged top slice can include shoulder armour wider than the entire head.
     scale = max(high[2] - low[2], .0001) * 1.22

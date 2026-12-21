@@ -5359,28 +5359,36 @@ def create_compact_mcp(
             if action == "generate_preset":
                 from . import motion_library
                 pid = _require_str(preset_id, "preset_id")
+                raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
+                raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
                 res = await asyncio.to_thread(
                     motion_library.generate_preset_motion,
                     store,
                     pid,
                     target_model_id=target_model_id,
-                    left_hand_pose=str(p.get("leftHandPose", p.get("left_hand_pose", "auto"))),
-                    right_hand_pose=str(p.get("rightHandPose", p.get("right_hand_pose", "auto"))),
+                    left_hand_pose=None if raw_lp is None else str(raw_lp),
+                    right_hand_pose=None if raw_rp is None else str(raw_rp),
                     anti_clip=bool(p.get("antiClip", p.get("anti_clip", True))),
                 )
                 return _ok("motion", action, res)
             if action == "keyframe_build":
-                from . import ik_solver, motion_edit, motion_engine
+                from . import ik_solver, motion_doc, motion_edit, motion_engine
                 from .planner import PlannerValidationError, get_humanoid_joints, sanitize_name, validate_motion_plan
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
 
                 raw_plan = dict(p.get("plan") if isinstance(p.get("plan"), dict) else p)
-                if name and not raw_plan.get("name"):
-                    raw_plan["name"] = name
+                raw_clip_name = str(name or raw_plan.get("name") or "").strip()
+                if not raw_clip_name:
+                    raise Problem(
+                        422,
+                        "keyframe_build requires an explicit clip name (pass name or params.name)",
+                        code="CLIP_NAME_REQUIRED",
+                    )
+                raw_plan["name"] = raw_clip_name
                 if not raw_plan.get("fps"):
                     raw_plan["fps"] = 30
                 allowed = get_humanoid_joints()
-                fallback = sanitize_name(str(name or prompt or "custom_motion"), "custom_motion", max_len=36)
+                clean_name = sanitize_name(raw_clip_name, raw_clip_name, max_len=48)
                 use_ik = isinstance(raw_plan.get("keyframes"), list) and len(raw_plan.get("keyframes") or []) > 0
                 if use_ik:
                     kfs_in = raw_plan["keyframes"]
@@ -5395,16 +5403,21 @@ def create_compact_mcp(
                         pose_in = kf.get("pose") if isinstance(kf.get("pose"), dict) else {
                             k: v for k, v in kf.items() if k not in ("time", "ease")
                         }
-                        ease_v = str(kf.get("ease") or "smooth").strip().lower()
+                        raw_ease = kf.get("ease")
+                        ease_v = "smooth" if raw_ease is None or str(raw_ease).strip() == "" else str(raw_ease).strip().lower()
                         if ease_v not in ("smooth", "snap_in", "snap_out", "linear"):
-                            ease_v = "smooth"
+                            raise Problem(
+                                422,
+                                f"IK keyframe #{idx} has invalid ease {ease_v!r}; allowed: smooth, snap_in, snap_out, linear",
+                                code="INVALID_EASE",
+                            )
                         norm_kfs.append({"time": max(0.0, kf_t), "ease": ease_v, "pose": dict(pose_in)})
                     norm_kfs.sort(key=lambda item: item["time"])
                     max_t = max((item["time"] for item in norm_kfs), default=1.0)
                     dur_v = float(raw_plan.get("duration") or max(max_t, 0.2))
                     fps_v = max(1, min(120, int(round(float(raw_plan.get("fps") or 30)))))
                     plan = {
-                        "name": sanitize_name(str(raw_plan.get("name") or fallback), fallback, max_len=48),
+                        "name": clean_name,
                         "fps": fps_v,
                         "duration": max(0.1, min(120.0, dur_v)),
                         "keyframes": norm_kfs,
@@ -5413,6 +5426,16 @@ def create_compact_mcp(
                     build_mode = "ik"
                 else:
                     poses_in = raw_plan.get("poses")
+                    if isinstance(poses_in, list):
+                        for idx, pose_item in enumerate(poses_in):
+                            if isinstance(pose_item, dict) and pose_item.get("ease") is not None:
+                                ev = str(pose_item["ease"]).strip().lower()
+                                if ev and ev not in ("smooth", "snap_in", "snap_out", "linear"):
+                                    raise Problem(
+                                        422,
+                                        f"FK pose #{idx} has invalid ease {ev!r}; allowed: smooth, snap_in, snap_out, linear",
+                                        code="INVALID_EASE",
+                                    )
                     if not raw_plan.get("duration") and isinstance(poses_in, list) and poses_in:
                         try:
                             max_t = max(float(item.get("time", 0.0)) for item in poses_in if isinstance(item, dict))
@@ -5421,7 +5444,7 @@ def create_compact_mcp(
                         except (TypeError, ValueError):
                             pass
                     try:
-                        plan = validate_motion_plan(raw_plan, allowed_joints=allowed, fallback_name=fallback)
+                        plan = validate_motion_plan(raw_plan, allowed_joints=allowed, fallback_name=clean_name)
                     except PlannerValidationError as exc:
                         raise Problem(422, f"{exc} (allowed joints: {', '.join(allowed)})") from exc
                     pose_count = len(plan["poses"])
@@ -5437,17 +5460,28 @@ def create_compact_mcp(
                         )
                         out_path = _write_glb_result(glb_raw, tmp_dir / "motion.glb", "关键帧动作生成")
                         if target_model_id:
+                            target_meta = store.asset(target_model_id)
                             model_path = store.asset_path(target_model_id)
                             retargeted = motion_edit.retarget_motion(
-                                out_path, model_path, align_rest_pose=True, ground_feet=True, loop_blend_frames=6,
+                                out_path,
+                                model_path,
+                                align_rest_pose=True,
+                                ground_feet=True,
+                                loop_blend_frames=6,
+                                store=store,
+                                target_asset_id=target_model_id,
+                                source_skeleton_standard="assetstudio_engine",
                             )
                             out_path = _write_glb_result(retargeted, tmp_dir / "motion_retargeted.glb", "关键帧动作重定向")
+                            rec = _import_asset(
+                                store, out_path, source="mcp", parent_id=target_model_id,
+                                operation={"kind": "motion_keyframes_retarget", "mode": build_mode, "modelId": target_model_id, "plan": plan},
+                                name=f"{Path(target_meta['name']).stem}_{plan['name']}.glb",
+                                skeleton_standard=target_meta.get("skeletonStandard"),
+                            )
+                            motion_doc.copy_rig_profile(store, target_model_id, rec["id"])
                             return {
-                                "asset": _import_asset(
-                                    store, out_path, source="mcp", parent_id=target_model_id,
-                                    operation={"kind": "motion_keyframes_retarget", "mode": build_mode, "modelId": target_model_id, "plan": plan},
-                                    name=name or f"{Path(store.asset(target_model_id)['name']).stem}_{plan['name']}.glb",
-                                ),
+                                "asset": rec,
                                 "mode": build_mode,
                                 "duration": plan["duration"],
                                 "poseCount": pose_count,
@@ -5457,7 +5491,8 @@ def create_compact_mcp(
                             "asset": _import_asset(
                                 store, out_path, source="mcp", parent_id=asset_id,
                                 operation={"kind": "motion_keyframes_ik" if build_mode == "ik" else "motion_keyframes", "mode": build_mode, "plan": plan},
-                                name=name or plan["name"],
+                                name=plan["name"],
+                                skeleton_standard="assetstudio_engine",
                             ),
                             "mode": build_mode,
                             "duration": plan["duration"],
@@ -5483,7 +5518,7 @@ def create_compact_mcp(
                 )
                 return _ok("motion", action, {"asset": asset})
             if action == "retarget":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 mid = _require_str(asset_id, "asset_id")
                 tgt = _require_str(target_model_id, "target_model_id")
@@ -5491,61 +5526,86 @@ def create_compact_mcp(
                 def _do_retarget():
                     motion_path = store.asset_path(mid)
                     model_path = store.asset_path(tgt)
+                    target_meta = store.asset(tgt)
                     motion_meta = store.asset(mid)
-                    l_pose = str(p.get("leftHandPose", p.get("left_hand_pose", "auto")))
-                    r_pose = str(p.get("rightHandPose", p.get("right_hand_pose", "auto")))
-                    if l_pose == "auto" or r_pose == "auto":
-                        auto_l, auto_r = motion_edit.infer_default_hand_poses(str(motion_meta.get("name") or ""), list(motion_meta.get("tags") or []))
-                        l_pose = auto_l if l_pose == "auto" else l_pose
-                        r_pose = auto_r if r_pose == "auto" else r_pose
+                    raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
+                    raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
+                    l_pose = motion_edit.validate_hand_pose(raw_lp, "leftHandPose") if raw_lp is not None else None
+                    r_pose = motion_edit.validate_hand_pose(raw_rp, "rightHandPose") if raw_rp is not None else None
                     tmp_dir = _make_stage_tempdir(store, "mcp_retarget_")
                     try:
                         glb_bytes = motion_edit.retarget_motion(
-                            motion_path, model_path,
+                            motion_path,
+                            model_path,
                             align_rest_pose=bool(p.get("alignRestPose", True)),
                             ground_feet=bool(p.get("groundFeet", True)),
                             loop_blend_frames=max(0, int(p.get("loopBlendFrames", 0))),
+                            bone_map=p.get("boneMap"),
+                            rig_profile=p.get("rigProfile"),
                             left_hand_pose=l_pose,
                             right_hand_pose=r_pose,
                             anti_clip=bool(p.get("antiClip", True)),
+                            store=store,
+                            source_asset_id=mid,
+                            target_asset_id=tgt,
                         )
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted.glb", "动作重定向")
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=tgt,
                             operation={"kind": "retarget", "modelId": tgt, "motionId": mid, "leftHandPose": l_pose, "rightHandPose": r_pose},
-                            name=name or f"{store.asset(tgt)['name'].removesuffix('.glb')}_retargeted",
-                        )}
+                            name=name or f"{target_meta['name'].removesuffix('.glb')}_retargeted",
+                            skeleton_standard=target_meta.get("skeletonStandard"),
+                            motion_category=motion_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, tgt, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_do_retarget))
             if action == "apply_hand_pose":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 aid = _require_str(asset_id, "asset_id")
-                lp = str(p.get("leftHandPose", p.get("left_hand_pose", "fist")))
-                rp = str(p.get("rightHandPose", p.get("right_hand_pose", "fist")))
+                raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
+                raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
+                if raw_lp is None and raw_rp is None:
+                    raise Problem(
+                        422,
+                        f"apply_hand_pose requires explicit leftHandPose and/or rightHandPose; allowed: {', '.join(motion_edit.HAND_POSE_PRESETS)}",
+                        code="HAND_POSE_REQUIRED",
+                    )
+                lp = motion_edit.validate_hand_pose(raw_lp, "leftHandPose")
+                rp = motion_edit.validate_hand_pose(raw_rp, "rightHandPose")
 
                 def _hp():
+                    src_meta = store.asset(aid)
                     tmp_dir = _make_stage_tempdir(store, "mcp_handpose_")
                     try:
-                        glb_bytes = motion_edit.apply_hand_pose_to_glb(store.asset_path(aid), left_pose=lp, right_pose=rp)
+                        glb_bytes = motion_edit.apply_hand_pose_to_glb(
+                            store.asset_path(aid), left_pose=lp, right_pose=rp, store=store, asset_id=aid
+                        )
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "hand_pose.glb", "52骨手势求解")
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
                             operation={"kind": "hand_pose", "leftHandPose": lp, "rightHandPose": rp},
-                            name=name or f"{Path(str(store.asset(aid).get('name') or 'anim')).stem}_{lp}_{rp}",
-                        )}
+                            name=name or f"{Path(str(src_meta.get('name') or 'anim')).stem}_{lp or 'source'}_{rp or 'source'}",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_hp))
             if action == "stylize":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 aid = _require_str(asset_id, "asset_id")
 
                 def _sty():
+                    src_meta = store.asset(aid)
                     tmp_dir = _make_stage_tempdir(store, "mcp_stylize_")
                     try:
                         glb_bytes = motion_edit.stylize_motion(
@@ -5555,41 +5615,56 @@ def create_compact_mcp(
                             arm_space=float(p.get("armSpace", p.get("arm_space", 0.0))),
                             posture=float(p.get("posture", 0.0)),
                             root_motion_mode=str(p.get("rootMotionMode", p.get("root_motion_mode", "in_place"))),
+                            store=store,
+                            asset_id=aid,
                         )
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "stylized.glb", "动作风格化")
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
                             operation={"kind": "stylize", **p},
-                            name=name or f"{Path(str(store.asset(aid).get('name') or 'motion')).stem}_stylized",
-                        )}
+                            name=name or f"{Path(str(src_meta.get('name') or 'motion')).stem}_stylized",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_sty))
             if action == "mirror":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 aid = _require_str(asset_id, "asset_id")
 
                 def _mir():
+                    src_meta = store.asset(aid)
                     tmp_dir = _make_stage_tempdir(store, "mcp_mirror_")
                     try:
-                        out_path = _write_glb_result(motion_edit.mirror_motion(store.asset_path(aid)), tmp_dir / "mirrored.glb", "动作镜像")
-                        return {"asset": _import_asset(
+                        out_path = _write_glb_result(
+                            motion_edit.mirror_motion(store.asset_path(aid), store=store, asset_id=aid),
+                            tmp_dir / "mirrored.glb", "动作镜像",
+                        )
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
                             operation={"kind": "motion_mirror", "parentId": aid},
-                            name=name or f"{store.asset(aid)['name'].removesuffix('.glb')}_mirrored",
-                        )}
+                            name=name or f"{src_meta['name'].removesuffix('.glb')}_mirrored",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_mir))
             if action == "trim_loop":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 aid = _require_str(asset_id, "asset_id")
 
                 def _trim():
+                    src_meta = store.asset(aid)
                     tmp_dir = _make_stage_tempdir(store, "mcp_trim_")
                     try:
                         sf = max(0, int(p.get("startFrame", p.get("start_frame", 0))))
@@ -5597,14 +5672,25 @@ def create_compact_mcp(
                         ef = None if ef_raw is None else max(1, int(ef_raw))
                         lbf = max(0, int(p.get("loopBlendFrames", p.get("loop_blend_frames", 8))))
                         out_path = _write_glb_result(
-                            motion_edit.trim_and_loop_motion(store.asset_path(aid), start_frame=sf, end_frame=ef, loop_blend_frames=lbf),
+                            motion_edit.trim_and_loop_motion(
+                                store.asset_path(aid),
+                                start_frame=sf,
+                                end_frame=ef,
+                                loop_blend_frames=lbf,
+                                store=store,
+                                asset_id=aid,
+                            ),
                             tmp_dir / "trimmed.glb", "动作裁切",
                         )
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
                             operation={"kind": "motion_trim", "startFrame": sf, "endFrame": ef, "loopBlendFrames": lbf},
-                            name=name or f"{store.asset(aid)['name'].removesuffix('.glb')}_loop",
-                        )}
+                            name=name or f"{src_meta['name'].removesuffix('.glb')}_loop",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -5616,13 +5702,13 @@ def create_compact_mcp(
                 res = await asyncio.to_thread(
                     motion_library.blend_motion_layers,
                     store, base_id, ov_id,
-                    mask=str(p.get("mask", "upper_body")),
+                    mask=p.get("mask", "upper_body"),
                     weight=float(p.get("weight", 1.0)),
                     name=name,
                 )
                 return _ok("motion", action, res)
             if action == "sequence":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 seq_specs = list(items or p.get("clips") or [])
                 if not seq_specs:
@@ -5630,28 +5716,47 @@ def create_compact_mcp(
 
                 def _seq():
                     seq_tuples = []
+                    rig_specs = []
+                    first_cid = ""
                     for spec in seq_specs:
-                        cid = str(spec.get("assetId") or spec.get("motionId") or spec.get("id") or "")
+                        cid = _require_str(str(spec.get("assetId") or spec.get("motionId") or spec.get("id") or ""), "items[].assetId")
+                        if not first_cid:
+                            first_cid = cid
                         seq_tuples.append((
-                            store.asset_path(_require_str(cid, "items[].assetId")),
+                            store.asset_path(cid),
                             int(spec.get("clipIndex", 0)),
                             float(spec.get("speed", 1.0)),
                             int(spec.get("blendFrames", spec.get("transitionFrames", 8))),
                         ))
+                        rig_specs.append({"store": store, "asset_id": cid})
                     clip_name = name or "Sequenced_Motion"
                     glb_bytes = motion_edit.sequence_motions(
                         seq_tuples,
                         loop_blend_frames=int(p.get("loopBlendFrames", 0)),
                         name=clip_name,
+                        rig_specs=rig_specs,
                     )
                     tmp_dir = _make_stage_tempdir(store, "mcp_seq_")
                     try:
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "sequenced.glb", "动作序列拼接")
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=None,
-                            operation={"kind": "motion_sequence", "clipCount": len(seq_tuples)},
+                            operation={
+                                "kind": "motion_sequence",
+                                "clipCount": len(seq_tuples),
+                                "mode": glb_bytes.mode,
+                                "fingersDropped": glb_bytes.fingers_dropped,
+                            },
                             name=f"{clip_name}.glb",
-                        )}
+                            skeleton_standard=glb_bytes.skeleton_standard,
+                        )
+                        if glb_bytes.mode == "lossless" and first_cid:
+                            motion_doc.copy_rig_profile(store, first_cid, rec["id"])
+                        return {
+                            "asset": rec,
+                            "mode": glb_bytes.mode,
+                            "fingersDropped": glb_bytes.fingers_dropped,
+                        }
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -5674,7 +5779,7 @@ def create_compact_mcp(
                     store,
                     motion_ids=raw_ids,
                     fmt=str(p.get("format", "glb")),
-                    skeleton_standard=str(p.get("skeletonStandard", "mixamo")),
+                    skeleton_standard=str(p.get("skeletonStandard", "source")),
                     fps=int(p.get("fps", 30)),
                     root_motion_mode=str(p.get("rootMotionMode", "in_place")),
                     only_animation=bool(p.get("onlyAnimation", False)),
@@ -5685,7 +5790,17 @@ def create_compact_mcp(
             if action == "analyze":
                 from . import motion_edit
                 aid = _require_str(asset_id, "asset_id")
-                return _ok("motion", action, await asyncio.to_thread(motion_edit.analyze_motion_clip, store.asset_path(aid), clip_index=int(p.get("clipIndex", 0))))
+                return _ok(
+                    "motion",
+                    action,
+                    await asyncio.to_thread(
+                        motion_edit.analyze_motion_clip,
+                        store.asset_path(aid),
+                        clip_index=int(p.get("clipIndex", 0)),
+                        store=store,
+                        asset_id=aid,
+                    ),
+                )
             if action == "get_doc":
                 from . import motion_doc, motion_edit
                 aid = _require_str(asset_id, "asset_id")
@@ -5705,7 +5820,9 @@ def create_compact_mcp(
                 if saved is not None:
                     res_doc: dict[str, Any] = {"doc": saved.model_dump()}
                 else:
-                    doc_model = await asyncio.to_thread(motion_edit.default_motion_document, store.asset_path(aid), aid, clip_idx)
+                    doc_model = await asyncio.to_thread(
+                        motion_edit.default_motion_document, store.asset_path(aid), aid, clip_idx, store=store
+                    )
                     res_doc = {"doc": doc_model.model_dump()}
                 if source_plan is not None:
                     res_doc["sourcePlan"] = source_plan
@@ -5719,92 +5836,170 @@ def create_compact_mcp(
                 if not isinstance(doc_payload, dict) or not doc_payload:
                     raise Problem(422, "Provide params.doc motion document payload")
                 clip_idx = max(0, int(doc_payload.get("clipIndex", p.get("clipIndex", 0))))
-                # Always force document assetId to match outer asset_id to prevent cross-asset history corruption
                 doc_payload["assetId"] = aid
                 doc_payload["clipIndex"] = clip_idx
 
                 def _commit():
+                    src_meta = store.asset(aid)
                     src_path = store.asset_path(aid)
-                    # Compile BEFORE saving revision so invalid docs/clips never leave orphaned revisions
-                    glb_bytes = motion_edit.apply_motion_document(src_path, doc_payload)
+                    glb_bytes = motion_edit.apply_motion_document(src_path, doc_payload, store=store, asset_id=aid)
                     rev = motion_doc.save_doc(store, doc_payload)
                     tmp_dir = _make_stage_tempdir(store, "mcp_doc_")
                     try:
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "doc_commit.glb", "关键帧文档烘焙")
-                        return {
-                            "revision": rev,
-                            "asset": _import_asset(
-                                store, out_path, source="mcp", parent_id=aid,
-                                operation={"kind": "motion_doc_commit", "parentId": aid, "revision": rev},
-                                name=name or f"{store.asset(aid)['name'].removesuffix('.glb')}_edited",
-                            ),
-                        }
+                        rec = _import_asset(
+                            store, out_path, source="mcp", parent_id=aid,
+                            operation={"kind": "motion_doc_commit", "parentId": aid, "revision": rev},
+                            name=name or f"{src_meta['name'].removesuffix('.glb')}_edited",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"revision": rev, "asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_commit))
             if action == "edit_joint":
-                from . import motion_edit
+                from . import motion_doc, motion_edit
                 from .production import _import_asset, _make_stage_tempdir, _write_glb_result
                 aid = _require_str(asset_id, "asset_id")
 
                 def _ej():
-                    glb_bytes = motion_edit.edit_motion(store.asset_path(aid), p, clip_index=int(p.get("clipIndex", 0)))
+                    src_meta = store.asset(aid)
+                    glb_bytes = motion_edit.edit_motion(
+                        store.asset_path(aid), p, clip_index=int(p.get("clipIndex", 0)), store=store, asset_id=aid
+                    )
                     tmp_dir = _make_stage_tempdir(store, "mcp_joint_")
                     try:
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "joint_edit.glb", "关节编辑")
-                        return {"asset": _import_asset(
+                        rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
                             operation={"kind": "motion_edit", "params": p},
-                            name=name or f"{store.asset(aid)['name'].removesuffix('.glb')}_joint",
-                        )}
+                            name=name or f"{src_meta['name'].removesuffix('.glb')}_joint",
+                            skeleton_standard=src_meta.get("skeletonStandard"),
+                            motion_category=src_meta.get("motionCategory"),
+                        )
+                        motion_doc.copy_rig_profile(store, aid, rec["id"])
+                        return {"asset": rec}
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_ej))
             if action == "get_rig_map":
-                from . import motion_doc, motion_edit
+                from . import motion_edit
                 mid = _require_str(target_model_id or asset_id, "target_model_id")
-                saved = motion_doc.load_bone_map(store, mid)
-                info = await asyncio.to_thread(motion_edit.inspect_target_rig, store.asset_path(mid), saved_map=saved)
+                info = await asyncio.to_thread(
+                    motion_edit.inspect_target_rig, store.asset_path(mid), store=store, asset_id=mid
+                )
                 return _ok("motion", action, {"modelId": mid, **info})
             if action == "update_rig_map":
                 from . import motion_doc, motion_edit
                 mid = _require_str(target_model_id or asset_id, "target_model_id")
-                bone_map = dict(p.get("boneMap") or p)
-                if p.get("autoFill"):
-                    inspected = await asyncio.to_thread(motion_edit.inspect_target_rig, store.asset_path(mid))
-                    merged = dict(inspected["autoMap"])
-                    merged.update({k: v for k, v in bone_map.items() if k != "autoFill" and v})
-                    saved = motion_doc.save_bone_map(store, mid, merged)
-                else:
-                    saved = motion_doc.save_bone_map(store, mid, {k: v for k, v in bone_map.items() if k != "autoFill"})
-                info = await asyncio.to_thread(motion_edit.inspect_target_rig, store.asset_path(mid), saved_map=saved)
+                if "autoFill" in p and p.get("autoFill"):
+                    raise Problem(
+                        422,
+                        "Unsupported parameter autoFill; explicitly supply skeletonStandard or boneMap/rigProfile",
+                        code="AUTOFILL_UNSUPPORTED",
+                    )
+                skel_std_in = p.get("skeletonStandard", p.get("skeleton_standard"))
+                if skel_std_in is not None:
+                    cleaned_std = str(skel_std_in).strip()
+                    if cleaned_std and cleaned_std not in motion_edit.KNOWN_SKELETON_STANDARDS:
+                        raise Problem(
+                            422,
+                            f"Unknown skeletonStandard {cleaned_std!r}; allowed: {', '.join(sorted(motion_edit.KNOWN_SKELETON_STANDARDS))}",
+                            code="INVALID_SKELETON_STANDARD",
+                        )
+                    store.update_asset_meta(mid, skeleton_standard=cleaned_std)
+                if isinstance(p.get("rigProfile"), dict):
+                    motion_doc.save_bone_map(store, mid, dict(p["rigProfile"]))
+                elif p.get("version") == 2 or any(k in p for k in ("slotMap", "directPairs", "rootBone", "chains", "rigType")):
+                    profile_payload = {
+                        "version": 2,
+                        "rigType": p.get("rigType", "humanoid"),
+                        "skeletonStandard": (str(skel_std_in).strip() or None) if skel_std_in is not None else None,
+                        "rootBone": p.get("rootBone"),
+                        "slotMap": dict(p.get("slotMap") or p.get("boneMap") or {}),
+                        "directPairs": dict(p.get("directPairs") or {}),
+                        "chains": list(p.get("chains") or []),
+                    }
+                    motion_doc.save_bone_map(store, mid, profile_payload)
+                elif isinstance(p.get("boneMap"), dict):
+                    motion_doc.save_bone_map(store, mid, dict(p["boneMap"]))
+                elif skel_std_in is None:
+                    motion_doc.save_bone_map(store, mid, dict(p))
+                info = await asyncio.to_thread(
+                    motion_edit.inspect_target_rig, store.asset_path(mid), store=store, asset_id=mid
+                )
                 return _ok("motion", action, {"modelId": mid, **info})
             if action == "attach_weapon":
                 from . import motion_tools
                 char_id = _require_str(asset_id, "asset_id")
+                weapon_id = _require_str(
+                    str(target_model_id or p.get("weaponAssetId") or p.get("weaponId") or ""),
+                    "weaponAssetId",
+                )
+                grip_preset = _require_str(str(p.get("gripPreset") or p.get("grip_preset") or ""), "gripPreset")
+                bone_name = _require_str(str(p.get("boneName") or p.get("bone_name") or ""), "boneName")
+                raw_offset = p.get("offset")
+                if raw_offset is None:
+                    offset_vec = (float(p.get("offsetX", 0.0)), float(p.get("offsetY", 0.0)), float(p.get("offsetZ", 0.0)))
+                else:
+                    offset_vec = tuple(motion_tools._validate_vec3(raw_offset, "offset"))
+                raw_rot = p.get("rotationDeg")
+                if raw_rot is None:
+                    rot_vec = (float(p.get("rotX", 0.0)), float(p.get("rotY", 0.0)), float(p.get("rotZ", 0.0)))
+                else:
+                    rot_vec = tuple(motion_tools._validate_vec3(raw_rot, "rotationDeg"))
                 res = await asyncio.to_thread(
                     motion_tools.attach_weapon_to_rig,
                     store,
                     char_id,
-                    weapon_asset_id=target_model_id or p.get("weaponAssetId"),
-                    weapon_preset=str(p.get("weaponPreset", "rune_staff")),
-                    bone_name=str(p.get("boneName", "RightHand")),
-                    offset=(float(p.get("offsetX", 0.0)), float(p.get("offsetY", 0.04)), float(p.get("offsetZ", 0.0))),
-                    rotation_deg=(float(p.get("rotX", -75.0)), float(p.get("rotY", 8.0)), float(p.get("rotZ", 10.0))),
+                    weapon_asset_id=weapon_id,
+                    grip_preset=grip_preset,
+                    bone_name=bone_name,
+                    offset=offset_vec,
+                    rotation_deg=rot_vec,
                     scale=float(p.get("scale", 1.0)),
+                    grip_fingers=bool(p.get("gripFingers", True)),
+                    auto_palm_center=bool(p.get("autoPalmCenter", True)),
+                    clean_skirt_arm_weights=bool(p.get("cleanSkirtArmWeights", False)),
+                    arm_vertex_groups=p.get("armVertexGroups"),
+                    lower_vertex_groups=p.get("lowerVertexGroups"),
+                    fallback_vertex_group=p.get("fallbackVertexGroup"),
                     name=name,
                 )
                 return _ok("motion", action, res)
             if action == "diagnose_rig":
                 from . import rig_linter
                 aid = _require_str(asset_id, "asset_id")
-                return _ok("motion", action, await asyncio.to_thread(rig_linter.diagnose_asset, store, aid, fps=int(p.get("fps", 30))))
+                return _ok(
+                    "motion",
+                    action,
+                    await asyncio.to_thread(
+                        rig_linter.diagnose_asset,
+                        store,
+                        aid,
+                        fps=int(p.get("fps", 30)),
+                        mannequin=p.get("mannequin"),
+                    ),
+                )
             if action == "repair_rig":
                 from . import rig_linter
                 aid = _require_str(asset_id, "asset_id")
-                return _ok("motion", action, await asyncio.to_thread(rig_linter.repair_asset, store, aid, name=name))
+                return _ok(
+                    "motion",
+                    action,
+                    await asyncio.to_thread(
+                        rig_linter.repair_asset,
+                        store,
+                        aid,
+                        remove_mesh_names=p.get("removeMeshNames"),
+                        clean_skin_weights=bool(p.get("cleanSkinWeights", True)),
+                        name=name,
+                    ),
+                )
             if action == "audit_quality":
                 from . import motion_tools
                 aid = _require_str(asset_id, "asset_id")
@@ -5815,6 +6010,7 @@ def create_compact_mcp(
                     make_mp4=bool(p.get("makeMp4", True)),
                     include_hand_closeup=bool(p.get("includeHandCloseup", True)),
                     run_linter=bool(p.get("runLinter", True)),
+                    mannequin=p.get("mannequin"),
                 )
                 return _ok("motion", action, res)
             return _err("motion", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")

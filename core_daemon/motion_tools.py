@@ -1,16 +1,16 @@
 """Production-grade 3D motion QA & weapon-socket tooling backed by headless Blender + OpenCV.
 
 Provides:
-  1. ``attach_weapon_to_rig``: Parent any weapon/prop GLB (or built-in ``rune_staff`` preset)
-     onto a character's target bone (resolving Mixamo/Tripo/VRM/generic aliases) while keeping
-     all skins, animations, and PBR textures intact.
-  2. ``render_motion_audit``: Render VFX-free close-up Front-3/4 & Side-Profile 12-frame
-     contact sheets plus an optional 30 FPS side-by-side MP4 preview video so both humans
-     and AI agents can audit skinning, foot contact, and weapon clearance frame by frame.
+  1. ``attach_weapon_to_rig``: Parent an explicit weapon/prop GLB onto a character's exact bone
+     (or canonical slot resolved through the rig map) while keeping skins, animations, and PBR textures intact.
+  2. ``render_motion_audit``: Render VFX-free close-up Front-3/4 & Side-Profile contact sheets
+     plus an optional 30 FPS side-by-side MP4 preview video.
 """
 from __future__ import annotations
 
 import json
+import math
+import os
 import subprocess
 import tempfile
 import uuid
@@ -20,120 +20,94 @@ from typing import Any, Sequence
 from PIL import Image, ImageDraw
 
 from .i18n import tr
-from .store import Store
+from .store import Problem, Store
+
+
+ALLOWED_GRIP_PRESETS: tuple[str, ...] = (
+    "staff_vertical",
+    "sword_blade_up",
+    "dagger_reverse",
+    "wand_point",
+    "custom",
+)
+
+
+def _validate_vec3(value: Sequence[float] | None, field_name: str) -> list[float]:
+    if value is None:
+        return [0.0, 0.0, 0.0]
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise Problem(
+            422,
+            tr("{field} 必须包含 3 个数值", field=field_name),
+            code="INVALID_VECTOR3",
+            extra={"field": field_name},
+        )
+    out: list[float] = []
+    for item in value:
+        try:
+            f = float(item)
+        except (TypeError, ValueError) as exc:
+            raise Problem(
+                422,
+                tr("{field} 包含无效数值", field=field_name),
+                code="INVALID_VECTOR3",
+                extra={"field": field_name},
+            ) from exc
+        if not math.isfinite(f):
+            raise Problem(
+                422,
+                tr("{field} 必须为有限数值", field=field_name),
+                code="INVALID_VECTOR3",
+                extra={"field": field_name},
+            )
+        out.append(f)
+    return out
 
 
 _BLENDER_ATTACH_SCRIPT = r"""
 import json, math, sys
 from pathlib import Path
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
 
 cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.render.fps = int(cfg.get("fps", 30))
 bpy.ops.import_scene.gltf(filepath=cfg["characterPath"])
-# Strip stray unskinned glTF importer helper meshes (e.g. 2m Icosphere bone shape)
-for _o in list(bpy.context.scene.objects):
-    if _o.type == "MESH" and _o.parent is None and not any(m.type == "ARMATURE" for m in _o.modifiers):
-        if any(tok in _o.name.lower() for tok in ("icosphere", "bone", "shape")):
-            bpy.data.objects.remove(_o, do_unlink=True)
 
 armatures = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
 if not armatures:
     raise RuntimeError("Target character GLB has no Armature/skeleton to attach weapon to")
 arm = armatures[0]
 
-def match_bone(arm_obj, requested: str) -> str:
-    bones = [b.name for b in arm_obj.data.bones]
-    if requested in bones:
-        return requested
-    low = requested.lower().replace(":", "").replace("_", "").replace("-", "").replace(" ", "")
-    for b in bones:
-        bl = b.lower().replace(":", "").replace("_", "").replace("-", "").replace(" ", "")
-        if bl == low or bl.endswith(low):
-            return b
-    alias_map = {
-        "righthand": ["righthand", "handr", "rhand", "wristr", "mixamorigrighthand", "rightwrist"],
-        "lefthand": ["lefthand", "handl", "lhand", "wristl", "mixamoriglefthand", "leftwrist"],
-        "head": ["head", "mixamorighead"],
-        "chest": ["spine2", "chest", "upperchest", "spine1"],
-    }
-    for cand in alias_map.get(low, [low]):
-        for b in bones:
-            bl = b.lower().replace(":", "").replace("_", "").replace("-", "").replace(" ", "")
-            if cand in bl and not any(tok in bl for tok in ("thumb", "index", "middle", "ring", "pinky", "end", "tip")):
-                return b
-    raise RuntimeError(f"Bone {requested!r} not found in armature; available={bones[:25]}")
-
-target_bone = match_bone(arm, cfg["boneName"])
-
-def make_mat(name, base_rgba, emit_rgba, emit_strength, rough=0.28, metal=0.4):
-    mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = base_rgba
-    bsdf.inputs["Roughness"].default_value = rough
-    bsdf.inputs["Metallic"].default_value = metal
-    if "Emission Color" in bsdf.inputs:
-        bsdf.inputs["Emission Color"].default_value = emit_rgba
-        bsdf.inputs["Emission Strength"].default_value = emit_strength
-    return mat
+target_bone = str(cfg["boneName"])
+if target_bone not in arm.data.bones:
+    bones = [b.name for b in arm.data.bones]
+    raise RuntimeError(f"Bone {target_bone!r} not found in armature; available={bones[:25]}")
 
 existing = set(bpy.context.scene.objects)
-if cfg.get("weaponPath"):
-    bpy.ops.import_scene.gltf(filepath=cfg["weaponPath"])
-    new_meshes = [o for o in bpy.context.scene.objects if o not in existing and o.type == "MESH"]
-    if not new_meshes:
-        raise RuntimeError("Weapon GLB contains no meshes")
-    bpy.ops.object.select_all(action="DESELECT")
-    for m in new_meshes:
-        m.select_set(True)
-    bpy.context.view_layer.objects.active = new_meshes[0]
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    if len(new_meshes) > 1:
-        bpy.ops.object.join()
-    weapon = bpy.context.active_object
-    # Remove any imported empties/armatures from the weapon file
-    for obj in list(bpy.context.scene.objects):
-        if obj not in existing and obj != weapon:
-            bpy.data.objects.remove(obj, do_unlink=True)
-else:
-    # Procedural AAA dark-fantasy obsidian & glowing amethyst rune staff
-    mat_wood = make_mat("StaffObsidian", (0.04, 0.035, 0.06, 1.0), (0.02, 0.01, 0.05, 1.0), 0.25, 0.35, 0.72)
-    mat_metal = make_mat("StaffSilver", (0.32, 0.28, 0.38, 1.0), (0.14, 0.06, 0.28, 1.0), 0.4, 0.22, 0.92)
-    mat_gem = make_mat("StaffAmethyst", (0.72, 0.28, 1.0, 1.0), (0.88, 0.42, 1.0, 1.0), 6.5, 0.08, 0.05)
-    parts = []
-    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.015, depth=1.65, location=(0.0, 0.0, 0.16))
-    s = bpy.context.active_object
-    for poly in s.data.polygons:
-        poly.use_smooth = True
-    s.data.materials.append(mat_wood); parts.append(s)
-    for rz, rad in [(0.78, 0.030), (0.86, 0.038), (-0.58, 0.024)]:
-        bpy.ops.mesh.primitive_torus_add(major_radius=rad, minor_radius=0.008, location=(0.0, 0.0, rz))
-        r = bpy.context.active_object; r.data.materials.append(mat_metal); parts.append(r)
-    for ang_deg in (-65, 65, 180):
-        ang = math.radians(ang_deg)
-        bpy.ops.mesh.primitive_cone_add(
-            vertices=8, radius1=0.016, radius2=0.004, depth=0.20,
-            location=(math.cos(ang) * 0.054, math.sin(ang) * 0.054, 0.96),
-            rotation=(math.sin(ang) * 0.22, -math.cos(ang) * 0.22, 0.0),
-        )
-        p = bpy.context.active_object; p.data.materials.append(mat_metal); parts.append(p)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.066, location=(0.0, 0.0, 1.00))
-    g = bpy.context.active_object; g.scale = (0.85, 0.85, 1.35)
-    bpy.ops.object.transform_apply(scale=True); g.data.materials.append(mat_gem); parts.append(g)
-    bpy.ops.object.select_all(action="DESELECT")
-    for p in parts:
-        p.select_set(True)
-    bpy.context.view_layer.objects.active = parts[0]
+weapon_path = cfg.get("weaponPath")
+if not weapon_path:
+    raise RuntimeError("weaponPath is required")
+bpy.ops.import_scene.gltf(filepath=weapon_path)
+new_meshes = [o for o in bpy.context.scene.objects if o not in existing and o.type == "MESH"]
+if not new_meshes:
+    raise RuntimeError("Weapon GLB contains no meshes")
+bpy.ops.object.select_all(action="DESELECT")
+for m in new_meshes:
+    m.select_set(True)
+bpy.context.view_layer.objects.active = new_meshes[0]
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+if len(new_meshes) > 1:
     bpy.ops.object.join()
-    weapon = bpy.context.active_object
+weapon = bpy.context.active_object
+for obj in list(bpy.context.scene.objects):
+    if obj not in existing and obj != weapon:
+        bpy.data.objects.remove(obj, do_unlink=True)
 
 weapon.name = cfg.get("weaponName") or "Attached_Weapon"
 
-# Measure exact character body height in world space (prioritize skinned character meshes only,
-# ignoring any stray helper objects like glTF importer custom bone shapes / Icospheres!)
+# Measure skinned character body height for reference output
 deps = bpy.context.evaluated_depsgraph_get()
 all_existing_meshes = [o for o in existing if o.type == "MESH"]
 char_meshes = [o for o in all_existing_meshes if any(m.type == "ARMATURE" for m in o.modifiers)] or all_existing_meshes
@@ -146,65 +120,52 @@ for obj in char_meshes:
         char_zs.append((mw @ v.co).z)
     ev.to_mesh_clear()
 min_char_z = min(char_zs) if char_zs else 0.0
-char_h = (max(char_zs) - min_char_z) if char_zs else 1.8
+char_h = max(0.05, (max(char_zs) - min_char_z) if char_zs else 1.8)
 
-# Clean any stray hand/forearm/finger weights leaking onto lower robe skirt/hem (classic A-pose bleed)
-if cfg.get("cleanSkirtArmWeights", True):
-    hand_tokens = ("hand", "forearm", "lowerarm", "thumb", "index", "middle", "ring", "pinky", "wrist")
-    lower_tokens = ("hips", "upleg", "thigh", "leg", "calf", "shin", "foot", "pelvis", "skirt", "coat")
-    for obj in char_meshes:
-        if not obj.vertex_groups:
-            continue
-        arm_vgs = [
-            vg for vg in obj.vertex_groups
-            if any(tok in vg.name.lower() for tok in hand_tokens)
-        ]
-        if not arm_vgs:
-            continue
-        mw = obj.matrix_world
-        arm_vg_idx = {vg.index for vg in arm_vgs}
-        lower_vg_idx = {
-            vg.index for vg in obj.vertex_groups
-            if any(tok in vg.name.lower() for tok in lower_tokens)
-        }
-        fallback_vg = next((vg for vg in obj.vertex_groups if "hips" in vg.name.lower() or "upleg" in vg.name.lower()), None)
-        for v in obj.data.vertices:
-            wp = mw @ v.co
-            rel_h = (wp.z - min_char_z) / max(char_h, 1e-4)
-            v_groups = list(v.groups)
-            has_arm = any(g.group in arm_vg_idx and g.weight > 1e-4 for g in v_groups)
-            if not has_arm:
+# Optional weight cleanup using explicit vertex-group lists only
+if cfg.get("cleanSkirtArmWeights", False):
+    arm_vg_names = set(cfg.get("armVertexGroups") or [])
+    lower_vg_names = set(cfg.get("lowerVertexGroups") or [])
+    fallback_vg_name = cfg.get("fallbackVertexGroup")
+    hips_z_limit = None
+    hips_bone_name = cfg.get("hipsBoneName")
+    if hips_bone_name and hips_bone_name in arm.data.bones:
+        hips_z_limit = float((arm.matrix_world @ arm.data.bones[hips_bone_name].head_local).z)
+    if arm_vg_names and lower_vg_names:
+        for obj in char_meshes:
+            if not obj.vertex_groups:
                 continue
-            has_lower = any(g.group in lower_vg_idx and g.weight > 0.05 for g in v_groups)
-            # Only sanitize vertices that genuinely share lower-body (hips/leg/skirt) weights below waist
-            # — NEVER strip 100% pure hand vertices on naturally hanging or short-armed characters!
-            if rel_h < 0.56 and has_lower:
-                rem_total = sum(g.weight for g in v_groups if g.group not in arm_vg_idx)
-                for vg in arm_vgs:
-                    vg.remove([v.index])
-                if rem_total > 1e-5:
-                    for g in v.groups:
-                        g.weight /= rem_total
-                elif fallback_vg is not None:
-                    fallback_vg.add([v.index], 1.0, "REPLACE")
+            arm_vgs = [vg for vg in obj.vertex_groups if vg.name in arm_vg_names]
+            if not arm_vgs:
+                continue
+            arm_vg_idx = {vg.index for vg in arm_vgs}
+            lower_vg_idx = {vg.index for vg in obj.vertex_groups if vg.name in lower_vg_names}
+            if not lower_vg_idx:
+                continue
+            fallback_vg = obj.vertex_groups.get(fallback_vg_name) if fallback_vg_name else None
+            mw = obj.matrix_world
+            for v in obj.data.vertices:
+                wp = mw @ v.co
+                if hips_z_limit is not None and wp.z > hips_z_limit:
+                    continue
+                v_groups = list(v.groups)
+                if not any(g.group in arm_vg_idx and g.weight > 1e-4 for g in v_groups):
+                    continue
+                if any(g.group in lower_vg_idx and g.weight > 0.05 for g in v_groups):
+                    rem_total = sum(g.weight for g in v_groups if g.group not in arm_vg_idx)
+                    for vg in arm_vgs:
+                        vg.remove([v.index])
+                    if rem_total > 1e-5:
+                        for g in v.groups:
+                            g.weight /= rem_total
+                    elif fallback_vg is not None:
+                        fallback_vg.add([v.index], 1.0, "REPLACE")
 
-# Bake exact heroic world length directly into weapon mesh vertices (so node scale stays 1.0!)
-raw_pts = [v.co for v in weapon.data.vertices]
-raw_span = max(
-    max(p.x for p in raw_pts) - min(p.x for p in raw_pts),
-    max(p.y for p in raw_pts) - min(p.y for p in raw_pts),
-    max(p.z for p in raw_pts) - min(p.z for p in raw_pts),
-    1e-4,
-)
-scale_mode = str(cfg.get("scaleMode", "relative")).lower()
+# Preserve the weapon asset's own size multiplied only by the caller's explicit scale factor
 pb = arm.pose.bones[target_bone]
 bone_world_scale = max((arm.matrix_world @ pb.matrix).to_scale().length / math.sqrt(3.0), 1e-5)
-if scale_mode == "metric":
-    desired_len = raw_span * float(cfg.get("scale", 1.0))
-    mesh_scale = float(cfg.get("scale", 1.0)) / bone_world_scale
-else:
-    desired_len = (char_h * 1.18 if not cfg.get("weaponPath") else char_h * 0.65) * float(cfg.get("scale", 1.0))
-    mesh_scale = (desired_len / raw_span) / bone_world_scale
+explicit_scale = float(cfg.get("scale", 1.0))
+mesh_scale = explicit_scale / bone_world_scale
 for v in weapon.data.vertices:
     v.co *= mesh_scale
 weapon.data.update()
@@ -214,43 +175,39 @@ weapon.parent_type = "BONE"
 weapon.parent_bone = target_bone
 weapon.matrix_parent_inverse.identity()
 
-# Auto-curl fingers around actual weapon cylinder radius R & keyframe across the action
-# Exact circle-wrap geometry: for phalanx length L wrapping cylinder orbit radius R_orbit = R_shaft + r_skin,
-# joint bend angle theta = 2 * atan(L / (2 * R_orbit)) (~44-58 deg per joint instead of over-curling into a tight knot!)
-grip_applied = 0
-tb_low = target_bone.lower()
-side_prefix = "right" if ("right" in tb_low or tb_low.endswith("_r") or tb_low.endswith(".r")) else (
-    "left" if ("left" in tb_low or tb_low.endswith("_l") or tb_low.endswith(".l")) else ""
-)
-if cfg.get("gripFingers", True) and side_prefix and ("hand" in tb_low or "wrist" in tb_low):
-    # Measure actual baked weapon grip radius (cross-section half-width near origin z in [-0.15, 0.15])
-    mid_xy = [math.hypot(v.co.x, v.co.y) for v in weapon.data.vertices if abs(v.co.z) <= 0.15 * desired_len / bone_world_scale]
+# Curl explicit finger chains resolved from the rig map
+finger_chains = cfg.get("fingerChains") or {}
+hand_side = str(cfg.get("handSide") or "")
+if cfg.get("gripFingers", True) and hand_side in ("left", "right") and finger_chains:
+    raw_pts = [v.co for v in weapon.data.vertices]
+    raw_span = max(
+        max(p.x for p in raw_pts) - min(p.x for p in raw_pts),
+        max(p.y for p in raw_pts) - min(p.y for p in raw_pts),
+        max(p.z for p in raw_pts) - min(p.z for p in raw_pts),
+        1e-4,
+    )
+    mid_xy = [math.hypot(v.co.x, v.co.y) for v in weapon.data.vertices if abs(v.co.z) <= 0.15 * raw_span]
     shaft_r_world = (min(max(mid_xy) if mid_xy else 0.011 * char_h, 0.025 * char_h)) * bone_world_scale
     skin_r_world = 0.0065 * char_h
     orbit_r = max(0.014 * char_h, shaft_r_world + skin_r_world)
-    # Estimate typical finger phalanx length from Middle1->Middle2
-    m1_b = next((b for b in arm.data.bones if side_prefix in b.name.lower() and "middle1" in b.name.lower()), None)
-    m2_b = next((b for b in arm.data.bones if side_prefix in b.name.lower() and "middle2" in b.name.lower()), None)
+    mid_chain = finger_chains.get("middle") or []
+    m1_b = arm.data.bones.get(mid_chain[0]) if len(mid_chain) >= 1 and mid_chain[0] else None
+    m2_b = arm.data.bones.get(mid_chain[1]) if len(mid_chain) >= 2 and mid_chain[1] else None
     phalanx_len = ((m2_b.head_local - m1_b.head_local).length * bone_world_scale) if (m1_b and m2_b) else (0.016 * char_h)
     base_wrap_deg = max(36.0, min(62.0, math.degrees(2.0 * math.atan2(phalanx_len, 2.0 * orbit_r))))
     j1 = base_wrap_deg * 0.96
     j2 = base_wrap_deg * 1.18
     j3 = base_wrap_deg * 0.92
-    s_dir = 1.0 if side_prefix == "right" else -1.0
+    s_dir = 1.0 if hand_side == "right" else -1.0
     curl_table = {
-        "index":  [(1, (j1 * 0.94, 0, -3 * s_dir)), (2, (j2 * 0.96, 0, 0)), (3, (j3 * 0.95, 0, 0))],
-        "middle": [(1, (j1 * 1.00, 0, 0)),          (2, (j2 * 1.02, 0, 0)), (3, (j3 * 1.00, 0, 0))],
-        "ring":   [(1, (j1 * 1.04, 0, 3 * s_dir)),  (2, (j2 * 1.04, 0, 0)), (3, (j3 * 1.00, 0, 0))],
-        "pinky":  [(1, (j1 * 0.98, 0, 6 * s_dir)),  (2, (j2 * 0.98, 0, 0)), (3, (j3 * 0.95, 0, 0))],
-        "thumb":  [(1, (14, -18 * s_dir, 34 * s_dir)),
-                   (2, (-14, 0, 26 * s_dir)),
-                   (3, (-18, 0, 20 * s_dir))],
+        "index":  [(j1 * 0.94, 0, -3 * s_dir), (j2 * 0.96, 0, 0), (j3 * 0.95, 0, 0)],
+        "middle": [(j1 * 1.00, 0, 0),          (j2 * 1.02, 0, 0), (j3 * 1.00, 0, 0)],
+        "ring":   [(j1 * 1.04, 0, 3 * s_dir),  (j2 * 1.04, 0, 0), (j3 * 1.00, 0, 0)],
+        "little": [(j1 * 0.98, 0, 6 * s_dir),  (j2 * 0.98, 0, 0), (j3 * 0.95, 0, 0)],
+        "thumb":  [(14, -18 * s_dir, 34 * s_dir), (-14, 0, 26 * s_dir), (-18, 0, 20 * s_dir)],
     }
-    # Keyframe finger grip across ALL actions (important for multi-clip GLBs!)
-    all_actions = list(bpy.data.actions)
+    all_actions = list(bpy.data.actions) or [None]
     orig_action = arm.animation_data.action if arm.animation_data else None
-    if not all_actions:
-        all_actions = [None]
     for act in all_actions:
         if arm.animation_data and act is not None:
             arm.animation_data.action = act
@@ -258,134 +215,109 @@ if cfg.get("gripFingers", True) and side_prefix and ("hand" in tb_low or "wrist"
         if act is not None:
             fr = act.frame_range
             f_start, f_end = int(round(fr[0])), max(int(round(fr[1])), int(round(fr[0])) + 1)
-        for pbone in arm.pose.bones:
-            bn = pbone.name.lower()
-            if side_prefix not in bn:
-                continue
-            if "hand" not in bn and not any(f in bn for f in ("index", "middle", "ring", "pinky", "thumb")):
-                continue
-            for finger, joints in curl_table.items():
-                if finger not in bn:
+        for finger, deg_list in curl_table.items():
+            chain = finger_chains.get(finger) or []
+            for ph_idx, bname in enumerate(chain[:3]):
+                if not bname or bname not in arm.pose.bones:
                     continue
-                for idx, degs in joints:
-                    if str(idx) in bn.split(finger, 1)[1]:
-                        rx, ry, rz = (math.radians(d) for d in degs)
-                        q = Euler((rx, ry, rz), "XYZ").to_quaternion()
-                        pbone.rotation_mode = "QUATERNION"
-                        pbone.rotation_quaternion = q
-                        if act is not None:
-                            pbone.keyframe_insert(data_path="rotation_quaternion", frame=f_start)
-                            pbone.keyframe_insert(data_path="rotation_quaternion", frame=f_end)
-                        grip_applied += 1
-                        break
+                pbone = arm.pose.bones[bname]
+                rx, ry, rz = (math.radians(d) for d in deg_list[ph_idx])
+                q = Euler((rx, ry, rz), "XYZ").to_quaternion()
+                pbone.rotation_mode = "QUATERNION"
+                pbone.rotation_quaternion = q
+                if act is not None:
+                    pbone.keyframe_insert(data_path="rotation_quaternion", frame=f_start)
+                    pbone.keyframe_insert(data_path="rotation_quaternion", frame=f_end)
     if arm.animation_data and orig_action is not None:
         arm.animation_data.action = orig_action
 
-# Evaluate posed curled-finger ring to place the weapon shaft DEAD CENTER inside the enclosed finger loop!
 bpy.context.scene.frame_set(0)
 bpy.context.view_layer.update()
 
-from mathutils import Matrix
-off = cfg.get("offset", [0.0, 0.0, 0.0])
-rot = cfg.get("rotationDeg", [0.0, 0.0, 0.0])
-grip_preset = str(cfg.get("gripPreset") or "custom").lower()
-off_scale = (char_h / 1.8) / bone_world_scale
+off = cfg["offset"]
+rot = cfg["rotationDeg"]
+grip_preset = str(cfg["gripPreset"]).lower()
 palm_base = Vector((0.0, 0.0, 0.0))
 anat_rot_mat = None
-if cfg.get("autoPalmCenter", True) or grip_preset != "custom":
-    if side_prefix and "hand" in tb_low:
-        hb = arm.data.bones[target_bone]
-        hpb = arm.pose.bones[target_bone]
-        hm_inv = hb.matrix_local.inverted()
-        hpb_inv = hpb.matrix.inverted()
-        knuckles = []
-        posed_arc_pts = []
-        idx_k = None
-        mid_k = None
-        pnk_k = None
-        thumb_tip = None
-        for b in arm.data.bones:
-            bn = b.name.lower()
-            if side_prefix not in bn:
-                continue
-            p_hl = hm_inv @ b.head_local
-            if any(f"{fn}1" in bn for fn in ("index", "middle", "ring", "pinky")):
-                knuckles.append(p_hl)
-            if "index1" in bn:
-                idx_k = p_hl
-            elif "middle1" in bn:
-                mid_k = p_hl
-            elif "pinky1" in bn:
-                pnk_k = p_hl
-            if "thumb2" in bn or "thumb3" in bn:
-                thumb_tip = p_hl
-        # Collect actual POSED curled-finger arc vertices (Middle/Index/Ring phalanges 1..4) in hand-local space!
-        for pb_f in arm.pose.bones:
-            bn = pb_f.name.lower()
-            if side_prefix not in bn:
-                continue
-            if any(f"{fn}{k}" in bn for fn in ("index", "middle", "ring") for k in ("1", "2", "3", "4")):
-                posed_arc_pts.append(hpb_inv @ pb_f.head)
-        if knuckles:
-            avg_k = sum(knuckles, Vector((0.0, 0.0, 0.0))) / len(knuckles)
-            if cfg.get("autoPalmCenter", True):
-                if posed_arc_pts:
-                    # Exact enclosed center of the curled finger loop (between knuckle base, bent PIP, and curved fingertip!)
-                    ys = [p.y for p in posed_arc_pts]
-                    zs = [p.z for p in posed_arc_pts]
-                    # Center sits slightly inside the arc toward palm (0.44 from min->max Y, 0.50 from min->max Z)
-                    cx = avg_k.x
-                    cy = (min(ys) * 0.58 + max(ys) * 0.42) - hb.length
-                    cz = (min(zs) * 0.42 + max(zs) * 0.58)
-                    palm_base = Vector((cx, cy, cz))
-                else:
-                    palm_y = avg_k.y * 1.00 - hb.length
-                    palm_z = (thumb_tip.z * 0.52 if thumb_tip and abs(thumb_tip.z) > 1e-4 else hb.length * 0.65)
-                    palm_base = Vector((avg_k.x, palm_y, palm_z))
-            # Build skeleton-agnostic anatomical hand orthonormal basis (knuckle_axis, finger_dir, palm_normal)
-            if grip_preset != "custom" and idx_k is not None and pnk_k is not None:
-                knuckle_ax = (idx_k - pnk_k).normalized()  # Pinky -> Index/Thumb (fist shaft hole!)
-                finger_dir = (mid_k if mid_k is not None else avg_k).normalized()
-                # Orthogonalize finger_dir & palm_normal
-                palm_n = knuckle_ax.cross(finger_dir)
-                if palm_n.length < 1e-4:
-                    palm_n = Vector((0.0, 0.0, 1.0))
-                else:
-                    palm_n.normalize()
-                if thumb_tip is not None and palm_n.dot(thumb_tip) < 0:
-                    palm_n = -palm_n
-                finger_dir = palm_n.cross(knuckle_ax).normalized()
-                if grip_preset == "staff_vertical":
-                    # Weapon +Z runs cleanly through fist from pinky -> thumb (zero forearm clipping!)
-                    z_ax = knuckle_ax
-                    y_ax = finger_dir
-                    x_ax = y_ax.cross(z_ax).normalized()
-                    y_ax = z_ax.cross(x_ax).normalized()
-                elif grip_preset == "sword_blade_up":
-                    # Weapon +Z tilted +15 deg forward toward fingertips for natural sword strike line
-                    z_ax = (knuckle_ax * 0.96 + finger_dir * 0.28).normalized()
-                    y_ax = palm_n
-                    x_ax = y_ax.cross(z_ax).normalized()
-                    y_ax = z_ax.cross(x_ax).normalized()
-                elif grip_preset == "dagger_reverse":
-                    z_ax = -knuckle_ax
-                    y_ax = finger_dir
-                    x_ax = y_ax.cross(z_ax).normalized()
-                    y_ax = z_ax.cross(x_ax).normalized()
-                elif grip_preset == "wand_point":
-                    z_ax = (finger_dir * 0.92 + knuckle_ax * 0.38).normalized()
-                    y_ax = knuckle_ax
-                    x_ax = y_ax.cross(z_ax).normalized()
-                    y_ax = z_ax.cross(x_ax).normalized()
-                else:
-                    z_ax, y_ax, x_ax = knuckle_ax, finger_dir, finger_dir.cross(knuckle_ax).normalized()
-                anat_rot_mat = Matrix((
-                    (x_ax.x, y_ax.x, z_ax.x),
-                    (x_ax.y, y_ax.y, z_ax.y),
-                    (x_ax.z, y_ax.z, z_ax.z),
-                ))
+if (cfg.get("autoPalmCenter", True) or grip_preset != "custom") and finger_chains:
+    hb = arm.data.bones[target_bone]
+    hpb = arm.pose.bones[target_bone]
+    hm_inv = hb.matrix_local.inverted()
+    hpb_inv = hpb.matrix.inverted()
 
-weapon.location = palm_base + Vector((float(off[0]) * off_scale, float(off[1]) * off_scale, float(off[2]) * off_scale))
+    def _head_local(finger, idx):
+        chain = finger_chains.get(finger) or []
+        if idx < len(chain) and chain[idx] and chain[idx] in arm.data.bones:
+            return hm_inv @ arm.data.bones[chain[idx]].head_local
+        return None
+
+    idx_k = _head_local("index", 0)
+    mid_k = _head_local("middle", 0)
+    rng_k = _head_local("ring", 0)
+    pnk_k = _head_local("little", 0)
+    thumb_tip = _head_local("thumb", 2) or _head_local("thumb", 1)
+    knuckles = [p for p in (idx_k, mid_k, rng_k, pnk_k) if p is not None]
+
+    posed_arc_pts = []
+    for fn in ("index", "middle", "ring"):
+        for bname in (finger_chains.get(fn) or []):
+            if bname and bname in arm.pose.bones:
+                posed_arc_pts.append(hpb_inv @ arm.pose.bones[bname].head)
+
+    if knuckles:
+        avg_k = sum(knuckles, Vector((0.0, 0.0, 0.0))) / len(knuckles)
+        if cfg.get("autoPalmCenter", True):
+            if posed_arc_pts:
+                ys = [p.y for p in posed_arc_pts]
+                zs = [p.z for p in posed_arc_pts]
+                cx = avg_k.x
+                cy = (min(ys) * 0.58 + max(ys) * 0.42) - hb.length
+                cz = (min(zs) * 0.42 + max(zs) * 0.58)
+                palm_base = Vector((cx, cy, cz))
+            else:
+                palm_y = avg_k.y - hb.length
+                palm_z = (thumb_tip.z * 0.52 if thumb_tip and abs(thumb_tip.z) > 1e-4 else hb.length * 0.65)
+                palm_base = Vector((avg_k.x, palm_y, palm_z))
+        if grip_preset != "custom" and idx_k is not None and pnk_k is not None:
+            knuckle_ax = (idx_k - pnk_k).normalized()
+            finger_dir = (mid_k if mid_k is not None else avg_k).normalized()
+            palm_n = knuckle_ax.cross(finger_dir)
+            if palm_n.length < 1e-4:
+                palm_n = Vector((0.0, 0.0, 1.0))
+            else:
+                palm_n.normalize()
+            if thumb_tip is not None and palm_n.dot(thumb_tip) < 0:
+                palm_n = -palm_n
+            finger_dir = palm_n.cross(knuckle_ax).normalized()
+            if grip_preset == "staff_vertical":
+                z_ax = knuckle_ax
+                y_ax = finger_dir
+                x_ax = y_ax.cross(z_ax).normalized()
+                y_ax = z_ax.cross(x_ax).normalized()
+            elif grip_preset == "sword_blade_up":
+                z_ax = (knuckle_ax * 0.96 + finger_dir * 0.28).normalized()
+                y_ax = palm_n
+                x_ax = y_ax.cross(z_ax).normalized()
+                y_ax = z_ax.cross(x_ax).normalized()
+            elif grip_preset == "dagger_reverse":
+                z_ax = -knuckle_ax
+                y_ax = finger_dir
+                x_ax = y_ax.cross(z_ax).normalized()
+                y_ax = z_ax.cross(x_ax).normalized()
+            elif grip_preset == "wand_point":
+                z_ax = (finger_dir * 0.92 + knuckle_ax * 0.38).normalized()
+                y_ax = knuckle_ax
+                x_ax = y_ax.cross(z_ax).normalized()
+                y_ax = z_ax.cross(x_ax).normalized()
+            else:
+                raise RuntimeError(f"Unsupported gripPreset: {grip_preset!r}")
+            anat_rot_mat = Matrix((
+                (x_ax.x, y_ax.x, z_ax.x),
+                (x_ax.y, y_ax.y, z_ax.y),
+                (x_ax.z, y_ax.z, z_ax.z),
+            ))
+
+weapon.location = palm_base + Vector((float(off[0]) / bone_world_scale, float(off[1]) / bone_world_scale, float(off[2]) / bone_world_scale))
 fine_rot = Euler((math.radians(rot[0]), math.radians(rot[1]), math.radians(rot[2])), "XYZ").to_matrix()
 if anat_rot_mat is not None:
     weapon.rotation_euler = (anat_rot_mat @ fine_rot).to_euler("XYZ")
@@ -432,7 +364,6 @@ scene.display.shading.color_type = "TEXTURE"
 scene.world = bpy.data.worlds.new("AuditWorld")
 scene.world.color = (0.10, 0.11, 0.14)
 
-# Detect animation frame range
 start_f, end_f = 0, 60
 actions = list(bpy.data.actions)
 if actions:
@@ -441,7 +372,6 @@ if actions:
     end_f = max(start_f + 1, int(round(fr[1])))
 scene.frame_set(start_f)
 
-# Compute character body bounds (prioritize skinned character mesh so long weapons don't zoom out camera)
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
 body_meshes = [o for o in meshes if any(m.type == "ARMATURE" for m in o.modifiers)] or meshes
 pts = []
@@ -465,7 +395,6 @@ if pts:
 else:
     cx, cy, cz, min_z, h = 0.0, 0.0, 0.9, 0.0, 1.8
 
-# Add subtle reference floor plane right at min_z so any floating/sinking boots are immediately obvious!
 bpy.ops.mesh.primitive_plane_add(size=h * 3.5, location=(cx, cy, min_z - 0.002))
 floor = bpy.context.active_object
 floor_mat = bpy.data.materials.new("AuditFloor")
@@ -484,7 +413,6 @@ def aim_cam(loc: Vector):
     cam.location = loc
     cam.rotation_euler = (target - loc).to_track_quat("-Z", "Y").to_euler()
 
-# 1) Render 12 evenly spaced keyframes for Front-3/4 and Side-Profile contact sheets
 num_sheet = max(4, min(16, int(cfg.get("numFrames", 12))))
 sheet_frames = [
     int(round(start_f + (end_f - start_f) * i / max(1, num_sheet - 1)))
@@ -500,7 +428,6 @@ for i, f in enumerate(sheet_frames):
     scene.render.filepath = str(out_dir / f"side_{i:02d}_f{f:03d}.png")
     bpy.ops.render.render(write_still=True)
 
-# 2) Optionally render video frames (max 90 frames for snappy ~3s audit video)
 video_frames = []
 if cfg.get("makeMp4", True):
     total_span = max(1, end_f - start_f)
@@ -518,37 +445,35 @@ if cfg.get("makeMp4", True):
         bpy.ops.render.render(write_still=True)
         video_frames.append([f, str(pf), str(ps)])
 
-# 3) Optional 500% zoomed 4-angle hand-grip closeup tiles
+# Optional 4-frame evenly spaced hand close-up tiles using the explicit hand bone from rig map
 hand_frames = []
-if cfg.get("includeHandCloseup", True):
+hand_bone_name = cfg.get("handBoneName")
+if cfg.get("includeHandCloseup", True) and hand_bone_name:
     arms = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
-    if arms:
+    if arms and hand_bone_name in arms[0].pose.bones:
         arm = arms[0]
-        hand_pb = next(
-            (pb for pb in arm.pose.bones
-             if ("righthand" in pb.name.lower().replace(":", "").replace("_", "") or pb.name.lower().endswith("hand_r"))
-             and not any(t in pb.name.lower() for t in ("thumb", "index", "middle", "ring", "pinky"))),
-            None,
+        hand_pb = arm.pose.bones[hand_bone_name]
+        cam_data.lens = 75
+        span = max(1, end_f - start_f)
+        fractions = (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0)
+        offsets = (
+            Vector((-0.28 * h, -0.34 * h, 0.05 * h)),
+            Vector((0.24 * h, -0.32 * h, 0.06 * h)),
+            Vector((-0.30 * h, -0.32 * h, 0.06 * h)),
+            Vector((-0.30 * h, -0.32 * h, 0.05 * h)),
         )
-        if hand_pb is not None:
-            cam_data.lens = 75
-            span = max(1, end_f - start_f)
-            f_samples = [
-                (start_f, Vector((-0.28 * h, -0.34 * h, 0.05 * h)), f"F{start_f:03d} OUTER"),
-                (start_f, Vector((0.24 * h, -0.32 * h, 0.06 * h)), f"F{start_f:03d} PALM"),
-                (start_f + int(span * 0.14), Vector((-0.30 * h, -0.32 * h, 0.06 * h)), f"F{start_f + int(span * 0.14):03d} CAST1"),
-                (start_f + int(span * 0.80), Vector((-0.30 * h, -0.32 * h, 0.05 * h)), f"F{start_f + int(span * 0.80):03d} CAST3"),
-            ]
-            for h_idx, (hf, hoff, hlbl) in enumerate(f_samples):
-                scene.frame_set(hf)
-                hc = arm.matrix_world @ ((hand_pb.head + hand_pb.tail) * 0.5)
-                ht = hc + Vector((0.0, -0.02 * h, -0.02 * h))
-                cam.location = ht + hoff
-                cam.rotation_euler = (ht - cam.location).to_track_quat("-Z", "Y").to_euler()
-                hp = out_dir / f"hand_{h_idx:02d}.png"
-                scene.render.filepath = str(hp)
-                bpy.ops.render.render(write_still=True)
-                hand_frames.append([hlbl, str(hp)])
+        for h_idx, (frac, hoff) in enumerate(zip(fractions, offsets)):
+            hf = start_f + int(round(span * frac))
+            hlbl = f"F{hf:03d} ({int(round(frac * 100))}%)"
+            scene.frame_set(hf)
+            hc = arm.matrix_world @ ((hand_pb.head + hand_pb.tail) * 0.5)
+            ht = hc + Vector((0.0, -0.02 * h, -0.02 * h))
+            cam.location = ht + hoff
+            cam.rotation_euler = (ht - cam.location).to_track_quat("-Z", "Y").to_euler()
+            hp = out_dir / f"hand_{h_idx:02d}.png"
+            scene.render.filepath = str(hp)
+            bpy.ops.render.render(write_still=True)
+            hand_frames.append([hlbl, str(hp)])
 
 meta = {
     "ok": True,
@@ -586,38 +511,137 @@ def _stitch_contact_sheet(frame_paths: Sequence[Path], labels: Sequence[str], ou
         x = (idx % cols) * fw
         y = (idx // cols) * fh
         sheet.paste(im, (x, y))
-        draw.rectangle([x + 6, y + 6, x + 112, y + 30], fill=(12, 14, 20))
+        draw.rectangle([x + 6, y + 6, x + 132, y + 30], fill=(12, 14, 20))
         draw.text((x + 12, y + 12), lbl, fill=(255, 225, 130))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out_path)
     return out_path
 
 
+def _resolve_attach_rig_context(
+    store: Store,
+    character_asset_id: str,
+    char_path: Path,
+    requested_bone: str,
+) -> tuple[str, str, dict[str, list[str | None]], str | None]:
+    """Resolve exact bone name, hand side ('left'/'right'/''), rig-map finger chains, and hips bone."""
+    from . import motion_edit
+
+    doc = motion_edit._load_glb(char_path)
+    nodes = doc.gltf.get("nodes", [])
+    resolved = motion_edit.resolve_rig_map(
+        doc.gltf,
+        store=store,
+        asset_id=character_asset_id,
+        allow_empty=True,
+    )
+    slot_map = resolved.slot_map
+    anims = doc.gltf.get("animations") or []
+    primary_anim = anims[0] if anims else None
+    node_idx = motion_edit._find_joint_node(
+        doc.gltf,
+        requested_bone,
+        primary_anim,
+        rig_map=slot_map,
+        asset_id=character_asset_id,
+    )
+    exact_bone = str(nodes[node_idx].get("name") or "")
+    if not exact_bone:
+        raise Problem(422, tr("目标骨骼节点缺少名称"), code="BONE_NOT_FOUND")
+
+    node_to_slot = {v: k for k, v in slot_map.items()}
+    slot = node_to_slot.get(node_idx)
+    hand_side = "right" if slot == "right_hand" else ("left" if slot == "left_hand" else "")
+
+    def _bone_for_slot(s: str) -> str | None:
+        idx = slot_map.get(s)
+        if idx is None or not (0 <= idx < len(nodes)):
+            return None
+        nm = nodes[idx].get("name")
+        return str(nm) if isinstance(nm, str) and nm else None
+
+    finger_chains: dict[str, list[str | None]] = {}
+    if hand_side:
+        for finger in ("thumb", "index", "middle", "ring", "little"):
+            chain = [_bone_for_slot(f"{hand_side}_{finger}_{i}") for i in (1, 2, 3)]
+            if any(chain):
+                finger_chains[finger] = chain
+
+    hips_bone = _bone_for_slot("hips")
+    return exact_bone, hand_side, finger_chains, hips_bone
+
+
 def attach_weapon_to_rig(
     store: Store,
     character_asset_id: str,
     *,
-    weapon_asset_id: str | None = None,
-    weapon_preset: str = "rune_staff",
-    grip_preset: str = "staff_vertical",
-    bone_name: str = "RightHand",
+    weapon_asset_id: str,
+    grip_preset: str,
+    bone_name: str,
     offset: Sequence[float] = (0.0, 0.0, 0.0),
     rotation_deg: Sequence[float] = (0.0, 0.0, 0.0),
     scale: float = 1.0,
-    scale_mode: str = "relative",
     grip_fingers: bool = True,
     auto_palm_center: bool = True,
+    clean_skirt_arm_weights: bool = False,
+    arm_vertex_groups: Sequence[str] | None = None,
+    lower_vertex_groups: Sequence[str] | None = None,
+    fallback_vertex_group: str | None = None,
     name: str | None = None,
 ) -> dict[str, Any]:
-    """Attach an archived weapon GLB or procedural preset onto a rigged character's bone and archive the result."""
+    """Attach an archived weapon GLB onto a rigged character's exact bone (or rig-map slot)."""
     from contextlib import ExitStack
+    from . import motion_doc
 
-    blender = _find_blender_exe()
+    if not isinstance(weapon_asset_id, str) or not weapon_asset_id.strip():
+        raise Problem(
+            422,
+            tr("请提供有效的武器资产 ID（weaponId）"),
+            code="WEAPON_ASSET_REQUIRED",
+            extra={"field": "weaponId"},
+        )
+    if not isinstance(bone_name, str) or not bone_name.strip():
+        raise Problem(
+            422,
+            tr("请提供明确的目标挂载骨骼名称或骨架槽位（boneName）"),
+            code="BONE_REQUIRED",
+            extra={"field": "boneName"},
+        )
+    grip_clean = str(grip_preset or "").strip().lower()
+    if grip_clean not in ALLOWED_GRIP_PRESETS:
+        raise Problem(
+            422,
+            tr(
+                "无效的握持预设 {grip}，可选值：{allowed}",
+                grip=grip_preset,
+                allowed=", ".join(ALLOWED_GRIP_PRESETS),
+            ),
+            code="INVALID_GRIP_PRESET",
+            extra={"field": "gripPreset", "value": grip_preset, "allowed": list(ALLOWED_GRIP_PRESETS)},
+        )
+    offset_v = _validate_vec3(offset, "offset")
+    rot_v = _validate_vec3(rotation_deg, "rotationDeg")
+    scale_f = float(scale)
+    if not math.isfinite(scale_f) or scale_f <= 0.0:
+        raise Problem(422, tr("scale 必须为正有限数值"), code="INVALID_SCALE", extra={"field": "scale"})
+
+    if clean_skirt_arm_weights and (not arm_vertex_groups or not lower_vertex_groups):
+        raise Problem(
+            422,
+            tr("启用蒙皮权重清理时必须提供明确的 armVertexGroups 与 lowerVertexGroups 列表"),
+            code="VERTEX_GROUPS_REQUIRED",
+        )
+
+    blender = _find_blender_exe(store)
+    char_meta = store.asset(character_asset_id)
     origins = store.combined_origin_presets(character_asset_id, weapon_asset_id)
 
     with ExitStack() as stack:
         char_path = stack.enter_context(store.open_asset_path(character_asset_id))
-        weapon_path = stack.enter_context(store.open_asset_path(weapon_asset_id)) if weapon_asset_id else None
+        weapon_path = stack.enter_context(store.open_asset_path(weapon_asset_id))
+        exact_bone, hand_side, finger_chains, hips_bone = _resolve_attach_rig_context(
+            store, character_asset_id, char_path, bone_name.strip()
+        )
         tmp_str = stack.enter_context(tempfile.TemporaryDirectory(prefix="as_weapon_", dir=store.stage))
         tmp = Path(tmp_str)
         out_glb = tmp / "character_with_weapon.glb"
@@ -628,19 +652,25 @@ def attach_weapon_to_rig(
             json.dumps(
                 {
                     "characterPath": str(char_path),
-                    "weaponPath": str(weapon_path) if weapon_path else None,
-                    "weaponPreset": weapon_preset,
-                    "gripPreset": grip_preset,
-                    "weaponName": name or (weapon_preset if not weapon_path else weapon_path.stem),
-                    "boneName": bone_name,
-                    "offset": [float(offset[0]), float(offset[1]), float(offset[2])],
-                    "rotationDeg": [float(rotation_deg[0]), float(rotation_deg[1]), float(rotation_deg[2])],
-                    "scale": float(scale),
-                    "scaleMode": str(scale_mode or "relative"),
+                    "weaponPath": str(weapon_path),
+                    "gripPreset": grip_clean,
+                    "weaponName": name or weapon_path.stem,
+                    "boneName": exact_bone,
+                    "handSide": hand_side,
+                    "fingerChains": finger_chains,
+                    "hipsBoneName": hips_bone,
+                    "offset": offset_v,
+                    "rotationDeg": rot_v,
+                    "scale": scale_f,
                     "gripFingers": bool(grip_fingers),
                     "autoPalmCenter": bool(auto_palm_center),
+                    "cleanSkirtArmWeights": bool(clean_skirt_arm_weights),
+                    "armVertexGroups": list(arm_vertex_groups or []),
+                    "lowerVertexGroups": list(lower_vertex_groups or []),
+                    "fallbackVertexGroup": fallback_vertex_group,
                     "outPath": str(out_glb),
-                }
+                },
+                ensure_ascii=False,
             ),
             encoding="utf-8",
         )
@@ -655,7 +685,7 @@ def attach_weapon_to_rig(
             tail = (proc.stderr or proc.stdout or "")[-600:]
             raise RuntimeError(tr("武器骨骼挂装失败: {tail}", tail=tail))
 
-        out_name = (name or f"{store.asset(character_asset_id)['name'].removesuffix('.glb')}_weapon.glb")
+        out_name = name or f"{char_meta['name'].removesuffix('.glb')}_weapon.glb"
         if not out_name.lower().endswith(".glb"):
             out_name += ".glb"
         archived = store.import_path(
@@ -666,21 +696,34 @@ def attach_weapon_to_rig(
                 "kind": "attach_weapon",
                 "characterId": character_asset_id,
                 "weaponId": weapon_asset_id,
-                "weaponPreset": weapon_preset if not weapon_asset_id else None,
-                "gripPreset": grip_preset,
-                "boneName": bone_name,
-                "offset": list(offset),
-                "rotationDeg": list(rotation_deg),
-                "scale": float(scale),
+                "gripPreset": grip_clean,
+                "boneName": exact_bone,
+                "offset": offset_v,
+                "rotationDeg": rot_v,
+                "scale": scale_f,
             },
             name=out_name,
             origin_presets=origins or None,
+            skeleton_standard=char_meta.get("skeletonStandard"),
         )
-        return {"ok": True, "asset": archived, "boneName": bone_name, "gripPreset": grip_preset}
+        motion_doc.copy_rig_profile(store, character_asset_id, archived["id"])
+        return {"ok": True, "asset": archived, "boneName": exact_bone, "gripPreset": grip_clean}
 
 
-def resolve_audit_glb(store: Store, asset_id: str, tmp_dir: Path, *, mannequin: str = "female") -> Path:
-    """Return a renderable/auditable GLB path; retarget pure-skeleton motion_clips onto the built-in humanoid mannequin."""
+def resolve_audit_glb_with_rig(
+    store: Store,
+    asset_id: str,
+    tmp_dir: Path,
+    *,
+    mannequin: str | None = None,
+) -> tuple[Path, str | None, str | None]:
+    """Return `(glb_path, effective_asset_id, effective_skeleton_standard)` for auditing.
+
+    Pure-skeleton clips require an explicit `mannequin` (`'female'` or `'male'`) and retarget
+    without guessing hand poses; any retarget failure propagates as an error.
+    """
+    from . import motion_edit, production
+
     if store.is_protected(asset_id):
         glb_path = tmp_dir / f"audit_src_{asset_id[:20]}.glb"
         glb_path.write_bytes(store.read_asset_bytes(asset_id, purpose="internal"))
@@ -688,36 +731,41 @@ def resolve_audit_glb(store: Store, asset_id: str, tmp_dir: Path, *, mannequin: 
             os.chmod(glb_path, 0o600)
     else:
         glb_path = store.asset_path(asset_id)
-    try:
-        meta = store.asset(asset_id)
-    except Exception:
-        meta = {}
-    is_motion_clip = str(meta.get("category") or "").lower() == "motion_clip"
-    try:
-        from . import motion_edit, production
 
-        doc = motion_edit._load_glb(glb_path)
-        has_meshes = bool(doc.gltf.get("meshes"))
-        if is_motion_clip or not has_meshes:
-            mannequin_path = production.find_mannequin_glb(mannequin)
-            l_pose, r_pose = motion_edit.infer_default_hand_poses(
-                str(meta.get("name") or ""), list(meta.get("tags") or []),
+    meta = store.asset(asset_id)
+    is_motion_clip = str(meta.get("category") or "").lower() == "motion_clip"
+    doc = motion_edit._load_glb(glb_path)
+    has_meshes = bool(doc.gltf.get("meshes"))
+    if is_motion_clip or not has_meshes:
+        if not mannequin:
+            raise Problem(
+                422,
+                tr("该资产不含可见网格，审片需要显式指定 mannequin（female 或 male）"),
+                code="MANNEQUIN_REQUIRED",
+                extra={"assetId": asset_id, "allowed": ["female", "male"]},
             )
-            retargeted = motion_edit.retarget_motion(
-                glb_path,
-                mannequin_path,
-                align_rest_pose=True,
-                ground_feet=True,
-                loop_blend_frames=0,
-                left_hand_pose=l_pose,
-                right_hand_pose=r_pose,
-                anti_clip=True,
-            )
-            out_path = tmp_dir / "audit_mannequin.glb"
-            out_path.write_bytes(retargeted)
-            return out_path
-    except Exception:
-        pass
+        mannequin_path = production.find_mannequin_glb(mannequin)
+        retargeted = motion_edit.retarget_motion(
+            glb_path,
+            mannequin_path,
+            align_rest_pose=True,
+            ground_feet=True,
+            loop_blend_frames=0,
+            left_hand_pose=None,
+            right_hand_pose=None,
+            anti_clip=True,
+            store=store,
+            source_asset_id=asset_id,
+            target_skeleton_standard="assetstudio_mannequin",
+        )
+        out_path = tmp_dir / "audit_mannequin.glb"
+        out_path.write_bytes(retargeted)
+        return out_path, None, "assetstudio_mannequin"
+    return glb_path, asset_id, meta.get("skeletonStandard")
+
+
+def resolve_audit_glb(store: Store, asset_id: str, tmp_dir: Path, *, mannequin: str | None = None) -> Path:
+    glb_path, _, _ = resolve_audit_glb_with_rig(store, asset_id, tmp_dir, mannequin=mannequin)
     return glb_path
 
 
@@ -730,15 +778,38 @@ def render_motion_audit(
     include_hand_closeup: bool = True,
     run_linter: bool = False,
     fps: int = 30,
+    mannequin: str | None = None,
 ) -> dict[str, Any]:
-    """Render close-up Front-3/4 + Side-Profile + 500% Hand-Grip sheets, MP4 video, and optional Rig Linter."""
+    """Render close-up Front-3/4 + Side-Profile + optional hand-closeup sheets, MP4 video, and optional Rig Linter."""
+    from . import motion_edit
+
     blender = _find_blender_exe(store)
     audit_root = store.root / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
     audit_root.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage) as tmp_str:
         tmp = Path(tmp_str)
-        glb_path = resolve_audit_glb(store, asset_id, tmp)
+        glb_path, eff_asset_id, eff_standard = resolve_audit_glb_with_rig(
+            store, asset_id, tmp, mannequin=mannequin
+        )
+        hand_bone_name: str | None = None
+        if include_hand_closeup:
+            doc = motion_edit._load_glb(glb_path)
+            nodes = doc.gltf.get("nodes", [])
+            resolved = motion_edit.resolve_rig_map(
+                doc.gltf,
+                store=store,
+                asset_id=eff_asset_id,
+                skeleton_standard=eff_standard,
+                allow_empty=True,
+            )
+            h_idx = resolved.slot_map.get("right_hand")
+            if h_idx is None:
+                h_idx = resolved.slot_map.get("left_hand")
+            if h_idx is not None and 0 <= h_idx < len(nodes):
+                nm = nodes[h_idx].get("name")
+                hand_bone_name = str(nm) if isinstance(nm, str) and nm else None
+
         script_path = tmp / "audit.py"
         cfg_path = tmp / "cfg.json"
         frames_dir = tmp / "frames"
@@ -751,10 +822,12 @@ def render_motion_audit(
                     "numFrames": max(4, min(16, int(num_frames))),
                     "makeMp4": bool(make_mp4),
                     "includeHandCloseup": bool(include_hand_closeup),
+                    "handBoneName": hand_bone_name,
                     "fps": int(fps),
                     "frameWidth": 400,
                     "frameHeight": 400,
-                }
+                },
+                ensure_ascii=False,
             ),
             encoding="utf-8",
         )
@@ -830,7 +903,7 @@ def render_motion_audit(
     linter_report = None
     if run_linter:
         from . import rig_linter
-        linter_report = rig_linter.diagnose_asset(store, asset_id, fps=fps)
+        linter_report = rig_linter.diagnose_asset(store, asset_id, fps=fps, mannequin=mannequin)
 
     return {
         "ok": True,

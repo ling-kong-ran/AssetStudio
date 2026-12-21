@@ -7,7 +7,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, FiniteFloat, model_validator
 
-from .store import Store
+from .i18n import tr
+from .store import Problem, Store
 
 
 class PoseKeyOverride(BaseModel):
@@ -79,6 +80,7 @@ class SocketConstraint(BaseModel):
 class RigProfileModel(BaseModel):
     version: Literal[2] = 2
     rigType: Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"] = "humanoid"
+    skeletonStandard: str | None = None
     rootBone: str | None = None
     slotMap: dict[str, str] = Field(default_factory=dict)
     directPairs: dict[str, str] = Field(default_factory=dict)
@@ -121,6 +123,7 @@ def save_bone_map(store: Store, model_id: str, bone_map: dict[str, Any]) -> dict
         cleaned_payload: dict[str, Any] = {
             "version": 2,
             "rigType": profile.rigType,
+            "skeletonStandard": (profile.skeletonStandard or "").strip() or None,
             "rootBone": (profile.rootBone or "").strip() or None,
             "slotMap": {
                 str(k).strip(): str(v).strip()
@@ -163,7 +166,7 @@ def save_bone_map(store: Store, model_id: str, bone_map: dict[str, Any]) -> dict
 
 
 def load_rig_profile(store: Store, model_id: str) -> dict[str, Any] | None:
-    """Load saved v2 rig profile (or upgrade a legacy flat slot map into v2 shape)."""
+    """Load saved v2 rig profile. Raises INVALID_RIG_PROFILE if the stored payload is invalid."""
     import json
 
     with closing(_connect(store)) as db:
@@ -172,23 +175,42 @@ def load_rig_profile(store: Store, model_id: str) -> dict[str, Any] | None:
         return None
     try:
         parsed = json.loads(row[0])
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise Problem(
+            422,
+            tr("资产 {asset_id} 的骨架映射配置 JSON 无效", asset_id=model_id),
+            code="INVALID_RIG_PROFILE",
+            extra={"assetId": model_id},
+        ) from exc
     if not isinstance(parsed, dict):
-        return None
+        raise Problem(
+            422,
+            tr("资产 {asset_id} 的骨架映射配置格式无效", asset_id=model_id),
+            code="INVALID_RIG_PROFILE",
+            extra={"assetId": model_id},
+        )
     if parsed.get("version") == 2:
         try:
             return RigProfileModel.model_validate(parsed).model_dump()
-        except Exception:
-            return None
-    flat = {
-        str(k): str(v)
-        for k, v in parsed.items()
-        if isinstance(k, str) and isinstance(v, str) and v.strip()
-    }
+        except Exception as exc:
+            raise Problem(
+                422,
+                tr("资产 {asset_id} 的骨架映射配置校验失败：{reason}", asset_id=model_id, reason=str(exc)),
+                code="INVALID_RIG_PROFILE",
+                extra={"assetId": model_id},
+            ) from exc
+    if not all(isinstance(k, str) and isinstance(v, str) for k, v in parsed.items()):
+        raise Problem(
+            422,
+            tr("资产 {asset_id} 的骨架槽位映射包含非字符串键值", asset_id=model_id),
+            code="INVALID_RIG_PROFILE",
+            extra={"assetId": model_id},
+        )
+    flat = {k.strip(): v.strip() for k, v in parsed.items() if k.strip() and v.strip()}
     return {
         "version": 2,
         "rigType": "humanoid",
+        "skeletonStandard": None,
         "rootBone": None,
         "slotMap": flat,
         "directPairs": {},
@@ -197,32 +219,18 @@ def load_rig_profile(store: Store, model_id: str) -> dict[str, Any] | None:
 
 
 def load_bone_map(store: Store, model_id: str) -> dict[str, str]:
-    import json
-
-    with closing(_connect(store)) as db:
-        row = db.execute("SELECT payload FROM bone_maps WHERE model_id=?", (model_id,)).fetchone()
-    if not row:
+    profile = load_rig_profile(store, model_id)
+    if not profile:
         return {}
-    try:
-        parsed = json.loads(row[0])
-        if isinstance(parsed, dict):
-            if parsed.get("version") == 2:
-                slot_map = parsed.get("slotMap")
-                if isinstance(slot_map, dict):
-                    return {
-                        str(k): str(v)
-                        for k, v in slot_map.items()
-                        if isinstance(k, str) and isinstance(v, str) and v.strip()
-                    }
-                return {}
-            return {
-                str(k): str(v)
-                for k, v in parsed.items()
-                if isinstance(k, str) and isinstance(v, str) and v.strip()
-            }
-    except ValueError:
-        pass
-    return {}
+    return dict(profile.get("slotMap") or {})
+
+
+def copy_rig_profile(store: Store, src_model_id: str | None, dst_model_id: str) -> None:
+    if not src_model_id or src_model_id == dst_model_id:
+        return
+    profile = load_rig_profile(store, src_model_id)
+    if profile:
+        save_bone_map(store, dst_model_id, profile)
 
 
 def save_doc(store: Store, document: MotionDocumentModel | dict[str, Any]) -> int:

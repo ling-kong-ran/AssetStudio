@@ -60,6 +60,8 @@ class T2MResult:
     name: str
     provider: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    skeleton_standard: str | None = None
+    motion_category: str | None = None
 
 
 class TextToMotionAdapter(Protocol):
@@ -102,8 +104,11 @@ def _compile_structured_motion_payload(
                 provider=provider,
                 status_code=502,
             )
-        kin = motion_quality.evaluate_glb_kinematics(glb)
-        return glb, clip_name, {"kinematics": kin}
+        std = str(payload.get("skeletonStandard") or "").strip() or None
+        meta: dict[str, Any] = {"skeletonStandard": std}
+        if std is not None:
+            meta["kinematics"] = motion_quality.evaluate_glb_kinematics(glb, skeleton_standard=std)
+        return glb, clip_name, meta
 
     if "global_orient" in payload and "body_pose" in payload:
         fps = float(payload.get("fps", 30.0))
@@ -180,7 +185,7 @@ def _compile_structured_motion_payload(
         "kinematics": kin,
     }
     glb = motion_engine._build_glb(clip_name, t_arr, roots, quats, quality=quality)
-    return glb, clip_name, {"kinematics": kin}
+    return glb, clip_name, {"kinematics": kin, "skeletonStandard": "assetstudio_engine"}
 
 
 class AgentIKAdapter:
@@ -203,12 +208,16 @@ class AgentIKAdapter:
         if req.fps and req.fps > 0:
             plan = {**plan, "fps": float(req.fps)}
         glb = motion_engine.text_motion_glb(plan)
-        kin = motion_quality.evaluate_glb_kinematics(glb)
+        kin = motion_quality.evaluate_glb_kinematics(glb, skeleton_standard="assetstudio_engine")
+        raw_cat = plan.get("motionCategory") or plan.get("category")
+        motion_cat = str(raw_cat).strip() if isinstance(raw_cat, str) and raw_cat.strip() else None
         return T2MResult(
             glb_bytes=glb,
             name=str(plan.get("name") or "agent_ik_motion"),
             provider=self.id,
             metadata={"plan": plan, "kinematics": kin},
+            skeleton_standard="assetstudio_engine",
+            motion_category=motion_cat,
         )
 
 
@@ -312,12 +321,14 @@ class LocalNeuralT2MAdapter:
             if out_path.is_file():
                 raw = out_path.read_bytes()
                 if len(raw) >= 20 and raw[:4] == b"glTF":
-                    kin = motion_quality.evaluate_glb_kinematics(raw)
+                    std = str(req.extra.get("skeletonStandard") or "").strip() or None
+                    kin = motion_quality.evaluate_glb_kinematics(raw, skeleton_standard=std)
                     return T2MResult(
                         glb_bytes=raw,
                         name="local_neural_motion",
                         provider=self.id,
                         metadata={"kinematics": kin},
+                        skeleton_standard=std,
                     )
                 # Try JSON inside out_path if adapter wrote JSON to the given path
                 try:
@@ -335,7 +346,13 @@ class LocalNeuralT2MAdapter:
                     fallback_name="local_neural_motion",
                     root_motion_mode=req.root_motion_mode,
                 )
-                return T2MResult(glb_bytes=glb, name=name, provider=self.id, metadata=meta)
+                return T2MResult(
+                    glb_bytes=glb,
+                    name=name,
+                    provider=self.id,
+                    metadata=meta,
+                    skeleton_standard=meta.get("skeletonStandard"),
+                )
 
             for alt in (out_path.with_suffix(".json"), out_path.with_suffix(".npz")):
                 if alt.is_file():
@@ -350,7 +367,13 @@ class LocalNeuralT2MAdapter:
                         fallback_name="local_neural_motion",
                         root_motion_mode=req.root_motion_mode,
                     )
-                    return T2MResult(glb_bytes=glb, name=name, provider=self.id, metadata=meta)
+                    return T2MResult(
+                        glb_bytes=glb,
+                        name=name,
+                        provider=self.id,
+                        metadata=meta,
+                        skeleton_standard=meta.get("skeletonStandard"),
+                    )
 
             raise T2MProviderError(
                 "Local neural T2M completed without writing output GLB/JSON/NPZ",
@@ -434,12 +457,14 @@ class CloudAPIT2MAdapter:
         ctype = (resp.headers.get("content-type") or "").lower()
         raw = resp.content
         if "model/gltf-binary" in ctype or (len(raw) >= 20 and raw[:4] == b"glTF"):
-            kin = motion_quality.evaluate_glb_kinematics(raw)
+            std = str(resp.headers.get("x-skeleton-standard") or req.extra.get("skeletonStandard") or "").strip() or None
+            kin = motion_quality.evaluate_glb_kinematics(raw, skeleton_standard=std)
             return T2MResult(
                 glb_bytes=raw,
                 name="cloud_t2m_motion",
                 provider=self.id,
                 metadata={"endpoint": endpoint, "kinematics": kin},
+                skeleton_standard=std,
             )
 
         try:
@@ -469,6 +494,7 @@ class CloudAPIT2MAdapter:
             name=name,
             provider=self.id,
             metadata={**meta, "endpoint": endpoint},
+            skeleton_standard=meta.get("skeletonStandard"),
         )
 
 

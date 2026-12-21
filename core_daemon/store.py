@@ -393,6 +393,12 @@ def _format_asset_row(row) -> dict:
     if versions:
         d["originVersions"] = versions
     d["storageMode"] = mode
+    skel_std = str(d.pop("skeleton_standard", None) or "").strip()
+    if skel_std:
+        d["skeletonStandard"] = skel_std
+    motion_cat = str(d.pop("motion_category", None) or "").strip()
+    if motion_cat:
+        d["motionCategory"] = motion_cat
     return d
 
 
@@ -445,6 +451,10 @@ class Store:
                 db.execute("ALTER TABLE assets ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'plain'")
             if "workflow_only" not in cols:
                 db.execute("ALTER TABLE assets ADD COLUMN workflow_only INTEGER NOT NULL DEFAULT 0")
+            if "skeleton_standard" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN skeleton_standard TEXT NOT NULL DEFAULT ''")
+            if "motion_category" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN motion_category TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def _register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json):
@@ -578,6 +588,8 @@ class Store:
         operation=None,
         category: str | None = None,
         tags: list[str] | None = None,
+        skeleton_standard: str | None = None,
+        motion_category: str | None = None,
     ) -> dict:
         """Record an unmodified paid cloud preset in the library without writing a clear GLB to disk.
         Its bytes are loaded through preset_store.open(preset_asset_id) on every use."""
@@ -606,18 +618,25 @@ class Store:
             now = time.time()
             existing = db.execute("SELECT storage_mode FROM assets WHERE id=?", (ident,)).fetchone()
             was_new = existing is None
+            skel_std = str(skeleton_standard or "").strip()
+            mot_cat = str(motion_category or "").strip()
             if was_new:
                 db.execute(
-                    "INSERT INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,'preset_ref')",
-                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, "{}"),
+                    "INSERT INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,'preset_ref',?,?)",
+                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, "{}", skel_std, mot_cat),
                 )
                 projects.record_item_in_tx(db, "asset", ident, target_project)
-            elif existing["storage_mode"] != "preset_ref":
-                db.execute(
-                    "UPDATE assets SET origin_presets=?, origin_versions='{}', storage_mode='preset_ref' WHERE id=?",
-                    (origins_json, ident),
-                )
+            else:
+                if existing["storage_mode"] != "preset_ref":
+                    db.execute(
+                        "UPDATE assets SET origin_presets=?, origin_versions='{}', storage_mode='preset_ref' WHERE id=?",
+                        (origins_json, ident),
+                    )
+                if skel_std:
+                    db.execute("UPDATE assets SET skeleton_standard=? WHERE id=?", (skel_std, ident))
+                if mot_cat:
+                    db.execute("UPDATE assets SET motion_category=? WHERE id=?", (mot_cat, ident))
             (self.objects / (digest + ".glb")).unlink(missing_ok=True)
             db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
             db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
@@ -627,7 +646,8 @@ class Store:
 
     def add_staged(self, temp: Path, name: str, source: str, parent_id: str | None = None,
                    operation=None, category: str | None = None, tags: list[str] | None = None,
-                   origin_presets: Sequence[str] | None = None, *, _authoring=False):
+                   origin_presets: Sequence[str] | None = None, *, _authoring=False,
+                   skeleton_standard: str | None = None, motion_category: str | None = None):
         from . import preset_store, projects
 
         glb_meta = inspect_glb_meta(temp, authoring=_authoring)
@@ -670,16 +690,23 @@ class Store:
             was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
             origins_json = json.dumps(origins, ensure_ascii=False)
             versions_json = json.dumps(origin_versions, ensure_ascii=False)
+            skel_std = str(skeleton_standard or "").strip()
+            mot_cat = str(motion_category or "").strip()
             db.execute(
-                "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, mode),
+                "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, mode, skel_std, mot_cat),
             )
-            if not was_new and origins:
-                db.execute(
-                    "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
-                    (origins_json, versions_json, ident),
-                )
+            if not was_new:
+                if origins:
+                    db.execute(
+                        "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
+                        (origins_json, versions_json, ident),
+                    )
+                if skel_std:
+                    db.execute("UPDATE assets SET skeleton_standard=? WHERE id=?", (skel_std, ident))
+                if mot_cat:
+                    db.execute("UPDATE assets SET motion_category=? WHERE id=?", (mot_cat, ident))
             if was_new:
                 projects.record_item_in_tx(db, "asset", ident, target_project)
             db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
@@ -692,7 +719,8 @@ class Store:
     def import_path(self, path: Path, source: str = "local", parent_id: str | None = None,
                     operation=None, name: str | None = None,
                     category: str | None = None, tags: list[str] | None = None,
-                    origin_presets: Sequence[str] | None = None, *, _authoring=False):
+                    origin_presets: Sequence[str] | None = None, *, _authoring=False,
+                    skeleton_standard: str | None = None, motion_category: str | None = None):
         if _authoring and not path.resolve().is_relative_to((self.root / "workflow_runs").resolve()):
             raise Problem(422, tr("高模文件必须来自本地工作流"))
         if not path.is_file():
@@ -712,13 +740,15 @@ class Store:
                         raise Problem(413, tr("模型超过 128 MiB"))
                     target.write(block)
             return self.add_staged(temp, name or path.name, source, parent_id, operation,
-                                   category=category, tags=tags, origin_presets=origin_presets, _authoring=_authoring)
+                                   category=category, tags=tags, origin_presets=origin_presets, _authoring=_authoring,
+                                   skeleton_standard=skeleton_standard, motion_category=motion_category)
         finally:
             temp.unlink(missing_ok=True)
 
     def import_bytes(self, data: bytes, name: str, source: str = "local", parent_id: str | None = None,
                      operation=None, category: str | None = None, tags: list[str] | None = None,
-                     origin_presets: Sequence[str] | None = None):
+                     origin_presets: Sequence[str] | None = None,
+                     skeleton_standard: str | None = None, motion_category: str | None = None):
         """A GLB held in memory. Plain for free/local assets; encrypted in memory without touching disk in the clear
         when derived from a paid cloud preset."""
         from . import preset_store, projects
@@ -753,16 +783,22 @@ class Store:
                 was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
                 origins_json = json.dumps(origins, ensure_ascii=False)
                 versions_json = json.dumps(origin_versions, ensure_ascii=False)
+                skel_std = str(skeleton_standard or "").strip()
+                mot_cat = str(motion_category or "").strip()
                 db.execute(
-                    "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
-                    " VALUES(?,?,?,?,?,?,?,?,?,?,'encrypted')",
-                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json),
+                    "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,'encrypted',?,?)",
+                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, skel_std, mot_cat),
                 )
                 if not was_new:
                     db.execute(
                         "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
                         (origins_json, versions_json, ident),
                     )
+                    if skel_std:
+                        db.execute("UPDATE assets SET skeleton_standard=? WHERE id=?", (skel_std, ident))
+                    if mot_cat:
+                        db.execute("UPDATE assets SET motion_category=? WHERE id=?", (mot_cat, ident))
                 if was_new:
                     projects.record_item_in_tx(db, "asset", ident, target_project)
                 db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
@@ -775,7 +811,8 @@ class Store:
             temp = Path(target.name)
             target.write(data)
         try:
-            return self.add_staged(temp, name, source, parent_id, operation, category=category, tags=tags)
+            return self.add_staged(temp, name, source, parent_id, operation, category=category, tags=tags,
+                                   skeleton_standard=skeleton_standard, motion_category=motion_category)
         finally:
             temp.unlink(missing_ok=True)
 
@@ -812,7 +849,9 @@ class Store:
         return projects.filter_items(self, "asset", rows, project=project)
 
     def update_asset_meta(self, ident: str, *, name: str | None = None,
-                          category: str | None = None, tags: list[str] | None = None) -> dict:
+                          category: str | None = None, tags: list[str] | None = None,
+                          skeleton_standard: str | None = None,
+                          motion_category: str | None = None) -> dict:
         with self.write() as db:
             row = db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone()
             if not row:
@@ -825,9 +864,11 @@ class Store:
                 new_name = cleaned_name
             new_cat = row["category"] if category is None else normalize_category(category)
             new_tags = row["tags"] if tags is None else json.dumps(normalize_tags(tags), ensure_ascii=False)
+            new_skel = row["skeleton_standard"] if skeleton_standard is None else str(skeleton_standard).strip()
+            new_mcat = row["motion_category"] if motion_category is None else str(motion_category).strip()
             db.execute(
-                "UPDATE assets SET name=?, category=?, tags=? WHERE id=?",
-                (new_name, new_cat, new_tags, ident),
+                "UPDATE assets SET name=?, category=?, tags=?, skeleton_standard=?, motion_category=? WHERE id=?",
+                (new_name, new_cat, new_tags, new_skel, new_mcat, ident),
             )
             updated = _format_asset_row(db.execute("""
               SELECT assets.*, (SELECT id FROM revisions WHERE asset=assets.id

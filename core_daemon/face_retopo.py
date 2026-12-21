@@ -108,22 +108,60 @@ def _detect_views(folder, cameras):
     return best
 
 
-def detect_face_landmarks_for_glb(glb_path: Path, work_dir: Path, *,
-                                  blender_exe: Path | None = None) -> dict[str, Any]:
+def detect_face_landmarks_for_glb(
+    glb_path: Path,
+    work_dir: Path,
+    *,
+    blender_exe: Path | None = None,
+    head_bone: str | None = None,
+    neck_bone: str | None = None,
+    store: Any | None = None,
+    asset_id: str | None = None,
+    rig_profile: dict[str, Any] | None = None,
+    skeleton_standard: str | None = None,
+) -> dict[str, Any]:
+    from . import motion_edit
     from .production import find_blender_executable, find_bridge_script
+    from .store import Problem
 
     work_dir = Path(work_dir).resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
+    eff_head = (head_bone or "").strip() or None
+    eff_neck = (neck_bone or "").strip() or None
+    if eff_head is None and Path(glb_path).is_file():
+        doc = motion_edit._load_glb(glb_path)
+        resolved = motion_edit.resolve_rig_map(
+            doc.gltf,
+            store=store,
+            asset_id=asset_id,
+            rig_profile=rig_profile,
+            skeleton_standard=skeleton_standard,
+            required_slots=("head",),
+        )
+        nodes = doc.gltf.get("nodes", [])
+        eff_head = str(nodes[resolved.slot_map["head"]].get("name") or "")
+        if "neck" in resolved.slot_map:
+            eff_neck = str(nodes[resolved.slot_map["neck"]].get("name") or "") or None
+        if not eff_head:
+            motion_edit.raise_rig_map_required(asset_id, ["head"])
+
     try:
+        if not eff_head:
+            raise FileNotFoundError(f"GLB file not found: {glb_path}")
         helper = find_bridge_script("blender_refine.py").with_name("blender_face_views.py")
+        cli_args = [str(Path(glb_path).resolve()), str(work_dir), eff_head]
+        if eff_neck:
+            cli_args.append(eff_neck)
         proc = subprocess.run([str(blender_exe or find_blender_executable()), "--background",
                                "--factory-startup", "--python-exit-code", "1", "--python", str(helper),
-                               "--", str(Path(glb_path).resolve()), str(work_dir)],
+                               "--", *cli_args],
                               capture_output=True, timeout=150, cwd=work_dir)
         if proc.returncode:
             raise RuntimeError((proc.stderr or proc.stdout)[-700:].decode(errors="replace"))
         cameras = json.loads((work_dir / "face_cameras.json").read_text(encoding="utf8"))
         guide = _detect_views(work_dir, cameras)
+    except Problem:
+        raise
     except Exception as exc:
         guide = {"detected": False, "reason": f"Face guide unavailable ({type(exc).__name__}): {exc}"}
     (work_dir / "face_guide.json").write_text(json.dumps(guide, allow_nan=False), encoding="utf8")

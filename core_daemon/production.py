@@ -193,14 +193,18 @@ class MotionRetargetRequest(BaseModel):
     boneMap: Optional[dict[str, Any]] = None
     rigProfile: Optional[dict[str, Any]] = None
     socketConstraints: Optional[list[dict[str, Any]]] = None
-    leftHandPose: str = "auto"
-    rightHandPose: str = "auto"
+    leftHandPose: Optional[str] = None
+    rightHandPose: Optional[str] = None
     antiClip: bool = True
 
 
 class MotionBoneMapRequest(BaseModel):
     boneMap: dict[str, str] = Field(default_factory=dict)
-    autoFill: bool = False
+    skeletonStandard: Optional[str] = None
+    rigType: Optional[Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"]] = None
+    rootBone: Optional[str] = None
+    directPairs: Optional[dict[str, str]] = None
+    chains: Optional[list[list[str]]] = None
 
 
 class MotionTrimRequest(BaseModel):
@@ -249,15 +253,18 @@ class MotionExportRequest(BaseModel):
 
 
 class MotionAttachWeaponRequest(BaseModel):
-    weaponId: Optional[str] = None
-    weaponPreset: str = "rune_staff"
-    gripPreset: str = "staff_vertical"
-    boneName: str = "RightHand"
+    weaponId: str
+    gripPreset: str
+    boneName: str
     offset: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     rotationDeg: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0])
     scale: float = 1.0
     gripFingers: bool = True
     autoPalmCenter: bool = True
+    cleanSkirtArmWeights: bool = False
+    armVertexGroups: Optional[list[str]] = None
+    lowerVertexGroups: Optional[list[str]] = None
+    fallbackVertexGroup: Optional[str] = None
     name: Optional[str] = None
 
 
@@ -267,6 +274,7 @@ class MotionAuditRequest(BaseModel):
     includeHandCloseup: bool = True
     runLinter: bool = True
     fps: int = 30
+    mannequin: Optional[Literal["female", "male"]] = None
 
 
 class MotionPresetGenerateRequest(BaseModel):
@@ -278,7 +286,7 @@ class MotionBlendRequest(BaseModel):
     clipIndex: int = Field(default=0, ge=0)
     baseAssetId: str
     overlayAssetId: str
-    mask: Literal["upper_body", "right_arm", "left_arm", "full"] = "upper_body"
+    mask: Any = "upper_body"
     weight: float = 1.0
     name: Optional[str] = None
 
@@ -477,6 +485,8 @@ def _import_asset(
     operation: Mapping[str, Any],
     name: str,
     origin_presets: Sequence[str] | None = None,
+    skeleton_standard: str | None = None,
+    motion_category: str | None = None,
 ) -> dict[str, Any]:
     record = store.import_path(
         file_path,
@@ -485,6 +495,8 @@ def _import_asset(
         operation=dict(operation),
         name=name,
         origin_presets=origin_presets,
+        skeleton_standard=skeleton_standard,
+        motion_category=motion_category,
     )
     if not isinstance(record, Mapping):
         raise ProductionError(tr("资产入库返回格式异常"))
@@ -524,7 +536,14 @@ DEMO_WALK = {"name": "自然行走循环", "tags": ["CC0动捕", "52骨骼", "�
 
 
 def find_mannequin_glb(gender: str) -> Path:
-    clean = "male" if str(gender).strip().lower() == "male" else "female"
+    clean = str(gender or "").strip().lower()
+    if clean not in ("female", "male"):
+        raise Problem(
+            422,
+            tr("无效的人偶参数 {gender}，仅支持 female 或 male", gender=gender),
+            code="INVALID_MANNEQUIN",
+            extra={"field": "mannequin", "value": gender, "allowed": ["female", "male"]},
+        )
     return _bundled_mannequin_file(f"{clean}_mannequin.glb")
 
 
@@ -1004,10 +1023,14 @@ def _refine_timeout(args: dict) -> dict:
     return {}
 
 
-def _prepare_refine_payload(args: dict, source: Path, folder: Path) -> dict:
+def _prepare_refine_payload(
+    args: dict, source: Path, folder: Path, *, store: Any | None = None, asset_id: str | None = None
+) -> dict:
     if args["op"] == "quad_retopo" and args.get("faceRetopo"):
         from .face_retopo import detect_face_landmarks_for_glb
-        detect_face_landmarks_for_glb(source, folder, blender_exe=find_blender_executable())
+        detect_face_landmarks_for_glb(
+            source, folder, blender_exe=find_blender_executable(), store=store, asset_id=asset_id
+        )
         return {**args, "faceGuidePath": str(folder / "face_guide.json")}
     return args
 
@@ -1180,7 +1203,7 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
             with _open_existing_asset(store, asset_id, tr("源模型资产")) as source_path:
                 input_sha256 = _sha256_file(source_path)
                 output_glb_path = tmp_dir / "output.glb"
-                payload = _prepare_refine_payload(refine_args, source_path, tmp_dir)
+                payload = _prepare_refine_payload(refine_args, source_path, tmp_dir, store=store, asset_id=asset_id)
                 json_arg_str = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
                 stdout = _run_blender_script(
                     "blender_refine.py",
@@ -1260,9 +1283,17 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
             kin_meta = t2m_res.metadata.get("kinematics")
             if target_id:
                 from core_daemon import motion_edit
+                target_meta = store.asset(target_id)
                 with _open_existing_asset(store, target_id, tr("目标角色资产")) as target_path:
                     retargeted_bytes = motion_edit.retarget_motion(
-                        output_glb_path, target_path, align_rest_pose=True, ground_feet=True, loop_blend_frames=6,
+                        output_glb_path,
+                        target_path,
+                        align_rest_pose=True,
+                        ground_feet=True,
+                        loop_blend_frames=6,
+                        store=store,
+                        target_asset_id=target_id,
+                        source_skeleton_standard=t2m_res.skeleton_standard,
                     )
                 output_glb_path = _write_glb_result(retargeted_bytes, tmp_dir / "motion_retargeted.glb", tr("文本动作重定向"))
                 op_ret: dict[str, Any] = {
@@ -1275,14 +1306,18 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
                     op_ret["plan"] = plan_meta
                 if kin_meta is not None:
                     op_ret["kinematics"] = kin_meta
-                return _import_asset(
+                rec = _import_asset(
                     store,
                     output_glb_path,
                     source="motion",
                     parent_id=target_id,
                     operation=op_ret,
-                    name=f"{Path(store.asset(target_id)['name']).stem}_{t2m_res.name}.glb",
+                    name=f"{Path(target_meta['name']).stem}_{t2m_res.name}.glb",
+                    skeleton_standard=target_meta.get("skeletonStandard"),
+                    motion_category=t2m_res.motion_category,
                 )
+                motion_doc.copy_rig_profile(store, target_id, rec["id"])
+                return rec
             operation: dict[str, Any] = {
                 "kind": "motion_text",
                 "prompt": prompt,
@@ -1299,6 +1334,8 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
                 parent_id=None,
                 operation=operation,
                 name=t2m_res.name,
+                skeleton_standard=t2m_res.skeleton_standard,
+                motion_category=t2m_res.motion_category,
             )
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
@@ -1344,7 +1381,10 @@ def import_video_motion(
     try:
         out = _write_glb_result(data, tmp_dir / "video_motion.glb", tr("视频动作提取"))
         operation.update(motion_engine.motion_quality.quality_summary(data))
-        return _import_asset(store, out, source=source, parent_id=None, operation=operation, name=name)
+        return _import_asset(
+            store, out, source=source, parent_id=None, operation=operation, name=name,
+            skeleton_standard="assetstudio_engine",
+        )
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -1436,14 +1476,19 @@ async def create_motion_edit_job(id: str, body: MotionEditRequest, request: Requ
 
         tmp_dir = _make_stage_tempdir(store, "prod_motion_edit_")
         try:
+            src_meta = store.asset(asset_id)
             with _open_existing_asset(store, asset_id, tr("动作资产")) as source_path:
                 input_sha256 = _sha256_file(source_path)
                 try:
-                    glb_bytes = motion_edit.edit_motion(source_path, dict(params), clip_index=body.clipIndex)
+                    glb_bytes = motion_edit.edit_motion(
+                        source_path, dict(params), clip_index=body.clipIndex, store=store, asset_id=asset_id
+                    )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作编辑处理失败，请检查骨骼与帧参数"), str(exc)) from exc
             output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "edited_motion.glb", tr("动作编辑"))
-            out_name = sanitize_name(f"{Path(store.asset(asset_id)['name']).stem}_edit", "edited_motion", max_len=60)
+            out_name = sanitize_name(f"{Path(src_meta['name']).stem}_edit", "edited_motion", max_len=60)
             operation = {
                 "kind": "motion_edit",
                 "clipIndex": body.clipIndex,
@@ -1451,14 +1496,18 @@ async def create_motion_edit_job(id: str, body: MotionEditRequest, request: Requ
                 "inputSha256": input_sha256,
                 "params": params,
             }
-            return _import_asset(
+            rec = _import_asset(
                 store,
                 output_glb_path,
                 source="motion",
                 parent_id=asset_id,
                 operation=operation,
                 name=out_name,
+                skeleton_standard=src_meta.get("skeletonStandard"),
+                motion_category=src_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
+            return rec
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -1474,7 +1523,7 @@ async def analyze_motion_endpoint(motionId: str, request: Request, clipIndex: in
 
     def _analyze() -> dict:
         with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            return motion_edit.analyze_motion_clip(path, clip_index=clipIndex)
+            return motion_edit.analyze_motion_clip(path, clip_index=clipIndex, store=store, asset_id=motionId)
 
     try:
         return await run_in_threadpool(_analyze)
@@ -1494,7 +1543,7 @@ async def read_motion_document(motionId: str, request: Request, clipIndex: int =
 
     def _default_doc() -> motion_doc.MotionDocumentModel:
         with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            return motion_edit.default_motion_document(path, motionId, clipIndex)
+            return motion_edit.default_motion_document(path, motionId, clipIndex, store=store)
 
     try:
         return await run_in_threadpool(_default_doc)
@@ -1514,7 +1563,7 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
     def save_revision() -> int:
         with _open_existing_asset(store, motionId, tr("动作资产")) as path:
             if body.autoPhysics and "contacts" not in body.model_fields_set:
-                body.contacts = motion_edit.default_motion_document(path, motionId, body.clipIndex, body.fps).contacts
+                body.contacts = motion_edit.default_motion_document(path, motionId, body.clipIndex, body.fps, store=store).contacts
             else:
                 motion_edit._select_animation(motion_edit._load_glb(path).gltf, body.clipIndex)
         return motion_doc.save_doc(store, body)
@@ -1526,7 +1575,7 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
 
     def compile_revision() -> dict[str, Any]:
         with _open_existing_asset(store, motionId, tr("动作资产")) as path:
-            data = motion_edit.apply_motion_document(path, body.model_dump())
+            data = motion_edit.apply_motion_document(path, body.model_dump(), store=store, asset_id=motionId)
         source = store.asset(motionId)
         base_stem = _clean_motion_base_stem(source.get("name"), "motion")
         out_name = f"{base_stem}.glb" if body.replaceSource else f"{base_stem}_edited.glb"
@@ -1544,7 +1593,10 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
                 "revision": revision,
                 "replaceSource": bool(body.replaceSource),
             },
+            skeleton_standard=source.get("skeletonStandard"),
+            motion_category=source.get("motionCategory"),
         )
+        motion_doc.copy_rig_profile(store, motionId, compiled["id"])
         if body.replaceSource and compiled.get("id") and compiled["id"] != motionId:
             try:
                 migrated = body.model_copy(update={"assetId": compiled["id"], "replaceSource": False})
@@ -1559,7 +1611,7 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
 
 @router.get("/production/motion/rig-map/{modelId}")
 async def read_motion_rig_map(modelId: str, request: Request) -> dict[str, Any]:
-    """Inspect target rigged model skeleton and return auto + saved bone mapping."""
+    """Inspect target rigged model skeleton and return explicit saved/VRM/standard rig mapping plus spatial proposal."""
     from core_daemon import motion_edit
 
     store = _get_store(request)
@@ -1567,9 +1619,8 @@ async def read_motion_rig_map(modelId: str, request: Request) -> dict[str, Any]:
     _check_existing_asset(store, model_id, tr("目标模型资产"))
 
     def _inspect() -> dict[str, Any]:
-        saved = motion_doc.load_bone_map(store, model_id)
         with _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
-            info = motion_edit.inspect_target_rig(model_path, saved_map=saved)
+            info = motion_edit.inspect_target_rig(model_path, store=store, asset_id=model_id)
         return {"modelId": model_id, **info}
 
     try:
@@ -1580,7 +1631,7 @@ async def read_motion_rig_map(modelId: str, request: Request) -> dict[str, Any]:
 
 @router.post("/production/motion/rig-map/{modelId}")
 async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request: Request) -> dict[str, Any]:
-    """Save custom or one-click auto-inferred bone mapping for a target model."""
+    """Save explicit bone mapping and/or skeleton standard for a target model."""
     from core_daemon import motion_edit
 
     store = _get_store(request)
@@ -1588,15 +1639,59 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
     _check_existing_asset(store, model_id, tr("目标模型资产"))
 
     def _save() -> dict[str, Any]:
+        skel_std: str | None = None
+        if body.skeletonStandard is not None:
+            cleaned_std = body.skeletonStandard.strip()
+            if cleaned_std and cleaned_std not in motion_edit.KNOWN_SKELETON_STANDARDS:
+                raise Problem(
+                    422,
+                    tr(
+                        "未知的骨架标准 {standard}，可选值：{allowed}",
+                        standard=cleaned_std,
+                        allowed=", ".join(sorted(motion_edit.KNOWN_SKELETON_STANDARDS)),
+                    ),
+                    code="INVALID_SKELETON_STANDARD",
+                    extra={"skeletonStandard": cleaned_std, "allowed": sorted(motion_edit.KNOWN_SKELETON_STANDARDS)},
+                )
+            skel_std = cleaned_std
+            store.update_asset_meta(model_id, skeleton_standard=cleaned_std)
+
+        existing_profile = motion_doc.load_rig_profile(store, model_id)
+        has_v2_fields = any(
+            v is not None for v in (body.rigType, body.rootBone, body.directPairs, body.chains, body.skeletonStandard)
+        )
+        if has_v2_fields or existing_profile is not None:
+            payload = {
+                "version": 2,
+                "rigType": body.rigType or (existing_profile.get("rigType") if existing_profile else "humanoid"),
+                "skeletonStandard": (
+                    (skel_std or None)
+                    if body.skeletonStandard is not None
+                    else (existing_profile.get("skeletonStandard") if existing_profile else None)
+                ),
+                "rootBone": (
+                    body.rootBone
+                    if body.rootBone is not None
+                    else (existing_profile.get("rootBone") if existing_profile else None)
+                ),
+                "slotMap": dict(body.boneMap),
+                "directPairs": (
+                    dict(body.directPairs)
+                    if body.directPairs is not None
+                    else (dict(existing_profile.get("directPairs") or {}) if existing_profile else {})
+                ),
+                "chains": (
+                    list(body.chains)
+                    if body.chains is not None
+                    else (list(existing_profile.get("chains") or []) if existing_profile else [])
+                ),
+            }
+            motion_doc.save_bone_map(store, model_id, payload)
+        else:
+            motion_doc.save_bone_map(store, model_id, body.boneMap)
+
         with _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
-            if body.autoFill:
-                inspected = motion_edit.inspect_target_rig(model_path)
-                merged = dict(inspected["autoMap"])
-                merged.update({k: v for k, v in (body.boneMap or {}).items() if v})
-                saved = motion_doc.save_bone_map(store, model_id, merged)
-            else:
-                saved = motion_doc.save_bone_map(store, model_id, body.boneMap)
-            info = motion_edit.inspect_target_rig(model_path, saved_map=saved)
+            info = motion_edit.inspect_target_rig(model_path, store=store, asset_id=model_id)
         return {"modelId": model_id, **info}
 
     try:
@@ -1609,10 +1704,10 @@ async def save_motion_rig_map(modelId: str, body: MotionBoneMapRequest, request:
 async def preview_motion_on_mannequin(
     motionId: str,
     request: Request,
-    mannequin: Literal["female", "male"] = Query(default="female"),
+    mannequin: Optional[str] = Query(default=None),
     modelId: Optional[str] = Query(default=None),
-    leftHandPose: str = Query(default="auto"),
-    rightHandPose: str = Query(default="auto"),
+    leftHandPose: Optional[str] = Query(default=None),
+    rightHandPose: Optional[str] = Query(default=None),
     antiClip: bool = Query(default=True),
     speed: float = Query(default=1.0, ge=0.25, le=3.0),
     amplitude: float = Query(default=1.0, ge=0.3, le=1.8),
@@ -1620,11 +1715,23 @@ async def preview_motion_on_mannequin(
     posture: float = Query(default=0.0, ge=-0.5, le=0.5),
     rootMotionMode: Optional[Literal["in_place", "root_motion"]] = Query(default=None),
 ) -> Response:
-    """Retarget a pure motion_clip onto the built-in mannequin or any rigged 3D model with 52-bone
-    hand pose solving, live style/root-motion preview, torso anti-clipping, and disk caching (free/local assets
-    only; paid assets stay in memory)."""
+    """Retarget a motion clip onto an explicitly chosen mannequin (`female`/`male`) or rigged model."""
+    from core_daemon import motion_edit
+
     store = _get_store(request)
     target_model_id = _validate_asset_id(modelId, tr("目标模型资产")) if modelId else None
+    if target_model_id is None:
+        if not mannequin:
+            raise Problem(
+                422,
+                tr("预览需要显式指定 modelId 或 mannequin（female / male）"),
+                code="MANNEQUIN_REQUIRED",
+                extra={"allowed": ["female", "male"]},
+            )
+        find_mannequin_glb(mannequin)
+    eff_left_pose = motion_edit.validate_hand_pose(leftHandPose, "leftHandPose")
+    eff_right_pose = motion_edit.validate_hand_pose(rightHandPose, "rightHandPose")
+
     target_protected = False
     if target_model_id:
         target_protected = bool(_check_existing_asset(store, target_model_id, tr("目标模型资产")).get("protected"))
@@ -1641,13 +1748,9 @@ async def preview_motion_on_mannequin(
         or abs(float(posture)) > 0.01
     )
     needs_stylize = has_slider_style or (rootMotionMode is not None)
-    # Cache default & pure root-motion previews on disk; skip the disk for transient mid-drag slider combos and for
-    # protected assets.
     disk_cache = (not motion_protected) and (not target_protected) and (not has_slider_style)
 
     def _build_or_load() -> bytes:
-        from core_daemon import motion_edit
-
         with ExitStack() as stack:
             target_model_path: Path | bytes | None = (
                 (
@@ -1657,56 +1760,55 @@ async def preview_motion_on_mannequin(
                 )
                 if target_model_id else None
             )
+            is_demo = motionId == "sample-walk-cycle"
             motion_path: Path | bytes = (
                 find_demo_walk_glb()
-                if motionId == "sample-walk-cycle"
+                if is_demo
                 else (
                     motion_edit.GlbBytes(store.read_asset_bytes(motionId, purpose="internal"), motionId)
                     if motion_protected
                     else stack.enter_context(_open_existing_asset(store, motionId, tr("动作资产")))
                 )
             )
-            l_pose = leftHandPose if leftHandPose in motion_edit.HAND_POSE_PRESETS else "auto"
-            r_pose = rightHandPose if rightHandPose in motion_edit.HAND_POSE_PRESETS else "auto"
-            if l_pose == "auto" or r_pose == "auto":
-                auto_l, auto_r = motion_edit.infer_default_hand_poses(
-                    str(motion_meta.get("name") or ""), list(motion_meta.get("tags") or [])
-                )
-                if l_pose == "auto":
-                    l_pose = auto_l
-                if r_pose == "auto":
-                    r_pose = auto_r
             rm_sig = f"_{rootMotionMode}" if rootMotionMode is not None else ""
-            pose_sig = f"{l_pose}_{r_pose}_{'ac1' if antiClip else 'ac0'}{rm_sig}"
+            pose_sig = f"{eff_left_pose or 'none'}_{eff_right_pose or 'none'}_{'ac1' if antiClip else 'ac0'}{rm_sig}"
 
             m_hash = (_sha256_file(motion_path) if isinstance(motion_path, Path) else hashlib.sha256(motion_path).hexdigest())[:16]
             cache_dir = Path(store.root) / "production" / "mannequin_cache"
             if disk_cache:
                 cache_dir.mkdir(parents=True, exist_ok=True)
-            bone_map: dict[str, str] | None = None
+            saved_profile: dict[str, Any] | None = None
+            target_std: str | None = None
             if target_model_path is not None and target_model_id is not None:
-                bone_map = motion_doc.load_bone_map(store, target_model_id) or None
+                saved_profile = motion_doc.load_rig_profile(store, target_model_id)
+                t_meta = store.asset(target_model_id)
                 b_hash = (
                     _sha256_file(target_model_path)
                     if isinstance(target_model_path, Path)
                     else hashlib.sha256(target_model_path).hexdigest()
                 )[:12]
                 map_sig = hashlib.sha256(
-                    json.dumps(bone_map or {}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+                    json.dumps(
+                        {"profile": saved_profile or {}, "std": t_meta.get("skeletonStandard") or ""},
+                        sort_keys=True,
+                        ensure_ascii=False,
+                    ).encode("utf-8")
                 ).hexdigest()[:8]
                 target_path: Path | bytes = target_model_path
-                cache_file = cache_dir / f"v5_{m_hash}_model_{b_hash}_{map_sig}_{pose_sig}.glb"
+                cache_file = cache_dir / f"v6_{m_hash}_model_{b_hash}_{map_sig}_{pose_sig}.glb"
             else:
+                assert mannequin is not None
                 target_path = find_mannequin_glb(mannequin)
+                target_std = "assetstudio_mannequin"
                 b_hash = _sha256_file(target_path)[:8]
-                cache_file = cache_dir / f"v5_{m_hash}_{mannequin}_{b_hash}_{pose_sig}.glb"
+                cache_file = cache_dir / f"v6_{m_hash}_{mannequin}_{b_hash}_{pose_sig}.glb"
             if disk_cache and cache_file.is_file() and cache_file.stat().st_size > 1024:
                 return cache_file.read_bytes()
 
-            # Working files live in the store's staging directory and go away with the stack (never written for protected bytes).
+            src_asset_id = None if is_demo else motionId
+            src_std = "quaternius_ual" if is_demo else None
             effective_motion: Path | bytes = motion_path
             if needs_stylize:
-                # Preserve the clip's existing locomotion mode when only sliders (speed/amp/arm/posture) move.
                 styled_bytes = motion_edit.stylize_motion(
                     motion_path,
                     speed=float(speed),
@@ -1714,6 +1816,9 @@ async def preview_motion_on_mannequin(
                     arm_space=float(armSpace),
                     posture=float(posture),
                     root_motion_mode=rootMotionMode if rootMotionMode is not None else "root_motion",
+                    store=store if src_asset_id else None,
+                    asset_id=src_asset_id,
+                    skeleton_standard=src_std,
                 )
                 effective_motion = motion_edit.GlbBytes(styled_bytes, f"{motionId}_styled")
             try:
@@ -1723,19 +1828,24 @@ async def preview_motion_on_mannequin(
                     align_rest_pose=True,
                     ground_feet=True,
                     loop_blend_frames=0,
-                    bone_map=bone_map,
-                    left_hand_pose=l_pose,
-                    right_hand_pose=r_pose,
+                    rig_profile=saved_profile,
+                    left_hand_pose=eff_left_pose,
+                    right_hand_pose=eff_right_pose,
                     anti_clip=bool(antiClip),
+                    store=store,
+                    source_asset_id=src_asset_id,
+                    source_skeleton_standard=src_std,
+                    target_asset_id=target_model_id,
+                    target_skeleton_standard=target_std,
                 )
+            except Problem:
+                raise
             except Exception as exc:
                 logger.warning("Preview retarget failed for %s (model=%s): %s", motionId, target_model_id, exc)
-                if target_model_id is not None:
-                    raise HTTPException(
-                        status_code=422,
-                        detail=tr("该模型与当前动作骨骼暂未完全对齐，请点击右侧「一键智能骨骼映射」后再试：{exc}", exc=exc),
-                    ) from exc
-                return bytes(motion_path) if isinstance(motion_path, bytes) else motion_path.read_bytes()
+                raise HTTPException(
+                    status_code=422,
+                    detail=tr("预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}", exc=exc),
+                ) from exc
             if disk_cache:
                 folder = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=store.stage, prefix="motion_preview_")))
                 tmp_out = folder / "preview.glb"
@@ -1752,43 +1862,31 @@ async def preview_motion_on_mannequin(
 
 def retarget_motion_bytes(store: Any, motion_id: str, model_id: str, motion_path: Path, model_path: Path,
                           options: dict[str, Any]) -> bytes:
-    """Retarget a motion onto a model with its saved bone map/rig profile and hand poses; `options` is a retarget
-    request body. Shared by the retarget route and the motion workflow."""
+    """Retarget a motion onto a model with its saved rig profile and explicit hand poses."""
     from core_daemon import motion_edit
 
-    saved_profile = motion_doc.load_rig_profile(store, model_id)
     raw_bm = options.get("boneMap")
     explicit_profile = options.get("rigProfile")
-    if isinstance(raw_bm, dict) and raw_bm.get("version") == 2:
-        bone_map: Any = raw_bm
-    else:
-        bone_map = {**motion_doc.load_bone_map(store, model_id), **(raw_bm or {})}
-    effective_profile = explicit_profile or (
-        saved_profile if saved_profile and (saved_profile.get("directPairs") or saved_profile.get("rigType") != "humanoid" or saved_profile.get("rootBone")) else None
-    )
-    left = options.get("leftHandPose") if options.get("leftHandPose") in motion_edit.HAND_POSE_PRESETS else "auto"
-    right = options.get("rightHandPose") if options.get("rightHandPose") in motion_edit.HAND_POSE_PRESETS else "auto"
-    if "auto" in (left, right):
-        meta = store.asset(motion_id)
-        auto_left, auto_right = motion_edit.infer_default_hand_poses(
-            str(meta.get("name") or ""), list(meta.get("tags") or []))
-        left = auto_left if left == "auto" else left
-        right = auto_right if right == "auto" else right
+    left = motion_edit.validate_hand_pose(options.get("leftHandPose"), "leftHandPose")
+    right = motion_edit.validate_hand_pose(options.get("rightHandPose"), "rightHandPose")
     extra_kwargs: dict[str, Any] = {}
     if options.get("socketConstraints"):
         extra_kwargs["socket_constraints"] = options["socketConstraints"]
-    if effective_profile:
-        extra_kwargs["rig_profile"] = effective_profile
+    if explicit_profile:
+        extra_kwargs["rig_profile"] = explicit_profile
     return motion_edit.retarget_motion(
         motion_path,
         model_path,
         align_rest_pose=bool(options.get("alignRestPose")),
         ground_feet=bool(options.get("groundFeet")),
         loop_blend_frames=max(0, int(options.get("loopBlendFrames") or 0)),
-        bone_map=bone_map or None,
+        bone_map=raw_bm or None,
         left_hand_pose=left,
         right_hand_pose=right,
         anti_clip=bool(options.get("antiClip")),
+        store=store,
+        source_asset_id=motion_id,
+        target_asset_id=model_id,
         **extra_kwargs,
     )
 
@@ -1814,6 +1912,8 @@ async def create_motion_retarget_job(
 
         tmp_dir = _make_stage_tempdir(store, "prod_motion_retarget_")
         try:
+            model_meta = store.asset(model_id)
+            motion_meta = store.asset(motion_id)
             with _open_existing_asset(store, motion_id, tr("动作资产")) as motion_path, \
                     _open_existing_asset(store, model_id, tr("目标模型资产")) as model_path:
                 motion_sha256 = _sha256_file(motion_path)
@@ -1822,17 +1922,13 @@ async def create_motion_retarget_job(
                     glb_bytes = retarget_motion_bytes(
                         store, motion_id, model_id, motion_path, model_path, body.model_dump()
                     )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作重定向失败，请确认目标模型包含兼容骨骼"), str(exc)) from exc
             output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted_motion.glb", tr("动作重定向"))
-            try:
-                model_stem = Path(str(store.asset(model_id).get("name") or "model")).stem
-            except Exception:
-                model_stem = "model"
-            try:
-                motion_stem = Path(str(store.asset(motion_id).get("name") or "motion")).stem
-            except Exception:
-                motion_stem = "motion"
+            model_stem = Path(str(model_meta.get("name") or "model")).stem
+            motion_stem = Path(str(motion_meta.get("name") or "motion")).stem
             out_name = sanitize_name(f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60)
             operation = {
                 "kind": "motion_retarget",
@@ -1853,7 +1949,10 @@ async def create_motion_retarget_job(
                 operation=operation,
                 name=out_name,
                 origin_presets=store.combined_origin_presets(motion_id, model_id) or None,
+                skeleton_standard=model_meta.get("skeletonStandard"),
+                motion_category=motion_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, model_id, rec["id"])
             try:
                 store.update_asset_meta(rec["id"], category="character_anim", tags=["IK动作"])
                 rec["category"] = "character_anim"
@@ -1877,21 +1976,28 @@ async def create_motion_mirror_job(id: str, request: Request) -> dict[str, str]:
         from core_daemon import motion_edit
         tmp_dir = _make_stage_tempdir(store, "prod_motion_mirror_")
         try:
+            src_meta = store.asset(asset_id)
             with _open_existing_asset(store, asset_id, tr("动作资产")) as source_path:
                 try:
-                    glb_bytes = motion_edit.mirror_motion(source_path)
+                    glb_bytes = motion_edit.mirror_motion(source_path, store=store, asset_id=asset_id)
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作左右镜像失败"), str(exc)) from exc
             output_glb_path = _write_glb_result(glb_bytes, tmp_dir / "mirrored.glb", tr("动作左右镜像"))
-            src_name = Path(store.asset(asset_id)["name"]).stem
-            return _import_asset(
+            src_name = Path(src_meta["name"]).stem
+            rec = _import_asset(
                 store,
                 output_glb_path,
                 source="motion",
                 parent_id=asset_id,
                 operation={"kind": "motion_mirror", "parentId": asset_id},
                 name=f"{src_name}_mirrored.glb",
+                skeleton_standard=src_meta.get("skeletonStandard"),
+                motion_category=src_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
+            return rec
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -1918,7 +2024,11 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
                         clip_index=body.clipIndex,
                         preserve_root_motion=body.preserveRootMotion,
                         loop_blend_frames=max(0, int(body.loopBlendFrames)),
+                        store=store,
+                        asset_id=asset_id,
                     )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作裁切与循环混合失败"), str(exc)) from exc
             out_glb = _write_glb_result(glb_bytes, tmp_dir / "trimmed_motion.glb", tr("动作裁切"))
@@ -1942,7 +2052,10 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
                     "replaceSource": bool(body.replaceSource),
                 },
                 name=out_name,
+                skeleton_standard=source_meta.get("skeletonStandard"),
+                motion_category=source_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
             _replace_source_if_requested(store, asset_id, rec, bool(body.replaceSource))
             return rec
         finally:
@@ -1955,32 +2068,51 @@ async def create_motion_trim_job(id: str, body: MotionTrimRequest, request: Requ
 async def create_motion_attach_weapon_job(
     id: str, body: MotionAttachWeaponRequest, request: Request
 ) -> dict[str, str]:
+    from core_daemon import motion_tools
+
     store = _get_store(request)
     manager = _get_manager(request)
     asset_id = _validate_asset_id(id, tr("角色资产"))
     _check_existing_asset(store, asset_id, tr("角色资产"))
-    weapon_id = _validate_asset_id(body.weaponId, tr("武器资产")) if body.weaponId else None
-    if weapon_id:
-        _check_existing_asset(store, weapon_id, tr("武器资产"))
+    weapon_id = _validate_asset_id(body.weaponId, tr("武器资产"))
+    _check_existing_asset(store, weapon_id, tr("武器资产"))
+    offset_v = motion_tools._validate_vec3(body.offset, "offset")
+    rot_v = motion_tools._validate_vec3(body.rotationDeg, "rotationDeg")
+    if body.gripPreset.strip().lower() not in motion_tools.ALLOWED_GRIP_PRESETS:
+        raise Problem(
+            422,
+            tr(
+                "无效的握持预设 {grip}，可选值：{allowed}",
+                grip=body.gripPreset,
+                allowed=", ".join(motion_tools.ALLOWED_GRIP_PRESETS),
+            ),
+            code="INVALID_GRIP_PRESET",
+        )
+    if not body.boneName.strip():
+        raise Problem(422, tr("请提供明确的目标挂载骨骼名称或骨架槽位（boneName）"), code="BONE_REQUIRED")
 
     def _run() -> dict[str, Any]:
-        from core_daemon import motion_tools
         try:
             res = motion_tools.attach_weapon_to_rig(
                 store,
                 asset_id,
                 weapon_asset_id=weapon_id,
-                weapon_preset=body.weaponPreset or "rune_staff",
-                grip_preset=body.gripPreset or "staff_vertical",
-                bone_name=body.boneName or "RightHand",
-                offset=body.offset[:3] if len(body.offset) >= 3 else [0.0, 0.0, 0.0],
-                rotation_deg=body.rotationDeg[:3] if len(body.rotationDeg) >= 3 else [0.0, 0.0, 0.0],
+                grip_preset=body.gripPreset,
+                bone_name=body.boneName,
+                offset=offset_v,
+                rotation_deg=rot_v,
                 scale=max(0.05, min(10.0, float(body.scale))),
                 grip_fingers=bool(body.gripFingers),
                 auto_palm_center=bool(body.autoPalmCenter),
+                clean_skirt_arm_weights=bool(body.cleanSkirtArmWeights),
+                arm_vertex_groups=body.armVertexGroups,
+                lower_vertex_groups=body.lowerVertexGroups,
+                fallback_vertex_group=body.fallbackVertexGroup,
                 name=body.name,
             )
             return res["asset"]
+        except Problem:
+            raise
         except Exception as exc:
             raise ProductionError(tr("角色骨骼武器挂装失败"), str(exc)) from exc
 
@@ -2003,7 +2135,10 @@ async def run_motion_audit_endpoint(id: str, body: MotionAuditRequest, request: 
             include_hand_closeup=body.includeHandCloseup,
             run_linter=body.runLinter,
             fps=body.fps,
+            mannequin=body.mannequin,
         )
+    except Problem:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=tr("动作审片渲染失败: {exc}", exc=exc)) from exc
 
@@ -2553,42 +2688,44 @@ def list_motion_presets_endpoint(refresh: bool = False) -> dict[str, Any]:
 @router.get("/production/motion/presets/{preset_id}/preview")
 async def preview_motion_preset_endpoint(
     preset_id: str,
-    mannequin: Literal["female", "male"] = Query(default="female"),
-    leftHandPose: str = Query(default="auto"),
-    rightHandPose: str = Query(default="auto"),
+    mannequin: str = Query(...),
+    leftHandPose: Optional[str] = Query(default=None),
+    rightHandPose: Optional[str] = Query(default=None),
     antiClip: bool = Query(default=True),
 ) -> Response:
-    """Retarget a cloud motion preset onto the mannequin in memory for 3D viewport preview without login."""
+    """Retarget a cloud motion preset onto the explicitly selected mannequin in memory for 3D viewport preview."""
     from core_daemon import motion_edit, motion_library, preset_store
+
+    mannequin_path = find_mannequin_glb(mannequin)
+    explicit_l = motion_edit.validate_hand_pose(leftHandPose, "leftHandPose") if leftHandPose is not None else None
+    explicit_r = motion_edit.validate_hand_pose(rightHandPose, "rightHandPose") if rightHandPose is not None else None
 
     def _build() -> bytes:
         raw = preset_store.open_preview(f"motion.{preset_id}")
         rows = {p["id"]: p for p in motion_library.list_motion_presets()}
         meta = rows.get(preset_id) or {}
-        l_pose = leftHandPose if leftHandPose in motion_edit.HAND_POSE_PRESETS else "auto"
-        r_pose = rightHandPose if rightHandPose in motion_edit.HAND_POSE_PRESETS else "auto"
-        if l_pose == "auto" or r_pose == "auto":
-            defaults = list(meta.get("defaultHandPoses") or [])
-            if len(defaults) == 2:
-                if l_pose == "auto":
-                    l_pose = defaults[0]
-                if r_pose == "auto":
-                    r_pose = defaults[1]
-            else:
-                auto_l, auto_r = motion_edit.infer_default_hand_poses(str(meta.get("name") or preset_id), list(meta.get("tags") or []))
-                if l_pose == "auto":
-                    l_pose = auto_l
-                if r_pose == "auto":
-                    r_pose = auto_r
+        defaults = meta.get("defaultHandPoses")
+        l_pose = (
+            explicit_l
+            if leftHandPose is not None
+            else (motion_edit.validate_hand_pose(defaults[0], "defaultHandPoses[0]") if isinstance(defaults, (list, tuple)) and len(defaults) == 2 else None)
+        )
+        r_pose = (
+            explicit_r
+            if rightHandPose is not None
+            else (motion_edit.validate_hand_pose(defaults[1], "defaultHandPoses[1]") if isinstance(defaults, (list, tuple)) and len(defaults) == 2 else None)
+        )
         return motion_edit.retarget_motion(
             motion_edit.GlbBytes(raw, preset_id),
-            find_mannequin_glb(mannequin),
+            mannequin_path,
             align_rest_pose=True,
             ground_feet=True,
             loop_blend_frames=0,
             left_hand_pose=l_pose,
             right_hand_pose=r_pose,
             anti_clip=bool(antiClip),
+            source_skeleton_standard=meta.get("skeletonStandard"),
+            target_skeleton_standard="assetstudio_mannequin",
         )
 
     glb_bytes = await run_in_threadpool(_build)
@@ -2756,6 +2893,8 @@ async def blend_motion_endpoint(body: MotionBlendRequest, request: Request) -> d
             return motion_library.blend_motion_layers(
                 store, base_id, ov_id, mask=body.mask, weight=body.weight, name=body.name, clip_index=body.clipIndex
             )["asset"]
+        except Problem:
+            raise
         except Exception as exc:
             raise ProductionError(tr("分层动作融合失败"), str(exc)) from exc
 
@@ -2773,6 +2912,8 @@ async def pack_clips_endpoint(body: MotionPackClipsRequest, request: Request) ->
         from core_daemon import motion_library
         try:
             return motion_library.pack_clips_into_glb(store, rig_id, body.clips, name=body.name)["asset"]
+        except Problem:
+            raise
         except Exception as exc:
             raise ProductionError(tr("多 Clip 打包失败"), str(exc)) from exc
 
@@ -2780,13 +2921,19 @@ async def pack_clips_endpoint(body: MotionPackClipsRequest, request: Request) ->
 
 
 @router.post("/production/rig/diagnose/{id}")
-async def diagnose_rig_endpoint(id: str, request: Request) -> dict[str, Any]:
+async def diagnose_rig_endpoint(
+    id: str,
+    request: Request,
+    mannequin: Optional[Literal["female", "male"]] = Query(default=None),
+) -> dict[str, Any]:
     store = _get_store(request)
     asset_id = _validate_asset_id(id, tr("角色资产"))
     _check_existing_asset(store, asset_id, tr("角色资产"))
     from core_daemon import rig_linter
     try:
-        return await asyncio.to_thread(rig_linter.diagnose_asset, store, asset_id)
+        return await asyncio.to_thread(rig_linter.diagnose_asset, store, asset_id, mannequin=mannequin)
+    except Problem:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=tr("骨架蒙皮体检失败: {exc}", exc=exc)) from exc
 
@@ -2802,6 +2949,8 @@ async def repair_rig_endpoint(id: str, request: Request) -> dict[str, str]:
         from core_daemon import rig_linter
         try:
             return rig_linter.repair_asset(store, asset_id)["asset"]
+        except Problem:
+            raise
         except Exception as exc:
             raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
 
@@ -2847,6 +2996,8 @@ async def bake_assembly_endpoint(assembly_id: str, request: Request) -> dict[str
         from core_daemon import assemblies
         try:
             return assemblies.bake_assembly(store, assembly_id)["asset"]
+        except Problem:
+            raise
         except Exception as exc:
             raise ProductionError(tr("角色装配包烘焙失败"), str(exc)) from exc
 
@@ -2895,7 +3046,11 @@ async def stylize_motion_endpoint(
                         posture=posture,
                         root_motion_mode=body.rootMotionMode,
                         clip_index=body.clipIndex,
+                        store=store,
+                        asset_id=asset_id,
                     )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("动作风格化与根运动解算失败"), str(exc)) from exc
             out_glb = _write_glb_result(glb_bytes, tmp_dir / "stylized.glb", tr("动作风格化"))
@@ -2919,7 +3074,10 @@ async def stylize_motion_endpoint(
                     "replaceSource": bool(body.replaceSource),
                 },
                 name=out_name,
+                skeleton_standard=source_meta.get("skeletonStandard"),
+                motion_category=source_meta.get("motionCategory"),
             )
+            motion_doc.copy_rig_profile(store, asset_id, rec["id"])
             _replace_source_if_requested(store, asset_id, rec, bool(body.replaceSource))
             return rec
         finally:
@@ -2961,19 +3119,24 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
         try:
             with ExitStack() as stack:
                 seq_items: list[tuple[Path, int, float, int]] = []
+                rig_specs: list[dict[str, Any]] = []
                 for aid, cidx, spd, bf in validated_clips:
                     seq_items.append((stack.enter_context(_open_existing_asset(store, aid, tr("动作资产"))), cidx, spd, bf))
+                    rig_specs.append({"store": store, "asset_id": aid})
                 try:
                     glb_bytes = motion_edit.sequence_motions(
                         seq_items,
                         loop_blend_frames=loop_bf,
                         name=clip_name,
+                        rig_specs=rig_specs,
                     )
+                except Problem:
+                    raise
                 except Exception as exc:
                     raise ProductionError(tr("多段动作无缝串联失败"), str(exc)) from exc
             out_glb = _write_glb_result(glb_bytes, tmp_dir / "sequenced.glb", tr("多段动作串联"))
             origins = store.combined_origin_presets(*(a for a, _, _, _ in validated_clips))
-            return store.import_path(
+            rec = store.import_path(
                 out_glb,
                 source="motion",
                 parent_id=validated_clips[0][0],
@@ -2981,6 +3144,8 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
                 tags=["多段串联", "30FPS"],
                 operation={
                     "kind": "motion_sequence",
+                    "mode": glb_bytes.mode,
+                    "fingersDropped": glb_bytes.fingers_dropped,
                     "clips": [
                         {"assetId": a, "clipIndex": ci, "speed": sp, "blendFrames": bf}
                         for a, ci, sp, bf in validated_clips
@@ -2989,7 +3154,11 @@ async def sequence_motion_endpoint(body: MotionSequenceRequest, request: Request
                 },
                 name=f"{clip_name}.glb",
                 origin_presets=origins or None,
+                skeleton_standard=glb_bytes.skeleton_standard,
             )
+            if glb_bytes.mode == "lossless":
+                motion_doc.copy_rig_profile(store, validated_clips[0][0], rec["id"])
+            return {**rec, "mode": glb_bytes.mode, "fingersDropped": glb_bytes.fingers_dropped}
         finally:
             shutil.rmtree(tmp_dir, ignore_errors=True)
 

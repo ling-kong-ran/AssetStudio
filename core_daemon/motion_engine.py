@@ -415,9 +415,16 @@ def text_motion_glb(plan: dict) -> bytes:
             v = _parse_vec3(rots_in.get(j))
             if v is not None:
                 rots[j] = _q_from_euler_deg(float(v[0]), float(v[1]), float(v[2]))
-        ease_mode = str(p.get("ease") or "smooth").strip().lower()
+        raw_ease = p.get("ease")
+        ease_mode = "smooth" if raw_ease is None or str(raw_ease).strip() == "" else str(raw_ease).strip().lower()
         if ease_mode not in ("smooth", "snap_in", "snap_out", "linear"):
-            ease_mode = "smooth"
+            raise ValueError(
+                tr(
+                    "第 {idx} 个关键帧的 ease 值无效：{ease}，可选值：smooth, snap_in, snap_out, linear",
+                    idx=idx,
+                    ease=ease_mode,
+                )
+            )
         parsed.append((max(0.0, t), idx, _parse_vec3(p.get("root")), rots, ease_mode))
 
     parsed.sort(key=lambda item: (item[0], item[1]))

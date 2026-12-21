@@ -135,66 +135,28 @@ def _preset(
         "paramSchema": build_pbr_variant_schema(),
     }
 
-# ---------------------------------------------------------------------------
-# The three bundled samples: part-split, with joint declarations, usable logged out
-# ---------------------------------------------------------------------------
-_SAMPLE_LIST: list[dict[str, Any]] = [
-    _preset(
-        "large_castle_door",
-        "large_castle_door",
-        "城堡重型石木大门",
-        "建筑类",
-        "scene_prop",
-        ["城堡", "大门", "中世纪", "建筑"],
-        "Poly Haven CC0 城堡重型拱券石木大门与铸铁门环，含高精度木纹与风化石材 PBR 贴图",
-        [2.01, 0.34, 2.96],
-        # Each leaf turns on the three pintles of its jamb. The posts behind the leaves stop them, so both open to +Z.
-        # Axes point so that opening reads as a positive angle.
-        joints={
-            "large_castle_door_left": {"type": "hinge", "axis": [0, -1, 0], "range": [0, 90],
-                                       "origin": [-0.9418, 0, -0.0155]},
-            "large_castle_door_right": {"type": "hinge", "axis": "Y", "range": [0, 90], "origin": [0.94, 0, -0.0155]},
-        },
-    ),
-    _preset(
-        "treasure_chest",
-        "treasure_chest",
-        "写实海盗铁箍宝箱",
-        "场景类",
-        "scene_prop",
-        ["场景道具", "宝箱", "海盗", "道具"],
-        "Poly Haven CC0 做旧海盗木质铁箍宝箱，含精细铆钉、锈蚀金属与旧木纹 PBR 贴图",
-        [0.96, 0.52, 0.62],
-        # Lid on the rear edge where it meets the box, side bails on the staples through their eyes, opening positive.
-        # The lock is on the box.
-        joints={
-            "treasure_chest_lid": {"type": "hinge", "axis": [-1, 0, 0], "range": [0, 110], "origin": [0, 0.423, -0.2613]},
-            "treasure_chest_handle_left": {"type": "hinge", "axis": [0, 0, -1], "range": [0, 90],
-                                           "origin": [-0.4682, 0.2957, 0]},
-            "treasure_chest_handle_right": {"type": "hinge", "axis": "Z", "range": [0, 90], "origin": [0.4682, 0.2957, 0]},
-        },
-    ),
-    _preset(
-        "cannon_01",
-        "cannon_01",
-        "中世纪青铜古炮",
-        "场景类",
-        "scene_prop",
-        ["场景道具", "古炮", "青铜", "军事"],
-        "Poly Haven CC0 战舰/要塞青铜古炮与重型木轮炮架，含铸铜氧化与木架 PBR 贴图",
-        [0.94, 2.30, 0.78],
-        # Barrel pitches on its trunnions, positive raising the muzzle: the quoin under the breech stops it past 5 degrees
-        # up, the carriage bed past 2 down. The quoin slides on the stool; each truck turns on its axle.
-        joints={
-            "cannon_01_barrel": {"type": "hinge", "axis": [-1, 0, 0], "range": [-2, 5], "origin": [0, 0.6072, -0.0438]},
-            "cannon_01_pusherblock": {"type": "slide", "axis": "Z", "range": [-0.05, 0.1]},
-            "cannon_01_wheel_01": {"type": "spin", "axis": "X", "origin": [-0.374, 0.1508, 0.0033]},
-            "cannon_01_wheel_02": {"type": "spin", "axis": "X", "origin": [-0.374, 0.1507, -0.9291]},
-            "cannon_01_wheel_03": {"type": "spin", "axis": "X", "origin": [0.374, 0.1507, 0.0036]},
-            "cannon_01_wheel_04": {"type": "spin", "axis": "X", "origin": [0.374, 0.1509, -0.9283]},
-        },
-    ),
-]
+def _load_bundled_samples() -> list[dict[str, Any]]:
+    manifest_path = BUILTIN_MODELS_DIR / "manifest.json"
+    if not manifest_path.is_file():
+        return []
+    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+    return [
+        _preset(
+            item["id"],
+            item["polyhavenId"],
+            item["name"],
+            item["group"],
+            item["storeCategory"],
+            list(item.get("tags") or []),
+            item["description"],
+            list(item.get("dimensions") or []),
+            joints=item.get("joints"),
+        )
+        for item in entries
+    ]
+
+
+_SAMPLE_LIST: list[dict[str, Any]] = _load_bundled_samples()
 
 SAMPLE_MODEL_PRESETS: dict[str, dict[str, Any]] = {p["id"]: p for p in _SAMPLE_LIST}
 

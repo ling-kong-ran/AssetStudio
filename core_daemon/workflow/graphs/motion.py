@@ -125,6 +125,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         data["modelId"] = _asset(store, data["modelId"], tr("目标角色资产"))
     else:
         data["modelId"] = None
+    raw_mannequin = data.get("mannequin")
+    if raw_mannequin is not None and str(raw_mannequin).strip():
+        mq = str(raw_mannequin).strip().lower()
+        if mq not in ("female", "male"):
+            raise _fail(tr("无效的人偶参数 {gender}，仅支持 female 或 male", gender=str(raw_mannequin)))
+        data["mannequin"] = mq
+    else:
+        data["mannequin"] = None
     provider = str(data.get("provider") or "auto").strip().lower()
     if provider not in T2M_PROVIDERS:
         raise _fail(tr("不支持的动作生成通道：{provider}", provider=provider))

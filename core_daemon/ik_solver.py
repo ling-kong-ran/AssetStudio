@@ -315,23 +315,22 @@ def solve_semantic_ik_pose(spec: dict[str, Any]) -> tuple[np.ndarray, dict[str, 
     for b in ("Hips", "Spine", "Chest", "Neck", "Head"):
         fk_bone(b)
 
-    # 2) Real 2-Bone Leg IK (feet stay 100% planted & flat on floor during crouches and slams!)
+    # 2) Real 2-Bone Leg IK (only for legs with explicit foot targets; unspecified legs keep rest pose)
     l_up_len = float(np.linalg.norm(_REST_OFFSETS["LeftLowerLeg"]))
     l_lo_len = float(np.linalg.norm(_REST_OFFSETS["LeftFoot"]))
-    default_foot_y = float(rest_hip[1] + _REST_OFFSETS["LeftUpperLeg"][1] + _REST_OFFSETS["LeftLowerLeg"][1] + _REST_OFFSETS["LeftFoot"][1])
     hips_yaw_only = _quat_norm(np.array([0.0, world_q["Hips"][1], 0.0, world_q["Hips"][3]]))
-    for side, u_b, l_b, f_b, sign in [
-        ("left", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", 1.0),
-        ("right", "RightUpperLeg", "RightLowerLeg", "RightFoot", -1.0),
+    for side, u_b, l_b, f_b in [
+        ("left", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot"),
+        ("right", "RightUpperLeg", "RightLowerLeg", "RightFoot"),
     ]:
+        if spec.get(f"{side}_foot_pos") is None:
+            continue
         hip_j = world_pos["Hips"] + _quat_rotate(world_q["Hips"], _REST_OFFSETS[u_b])
-        default_ft = np.array([hx + sign * 0.11, default_foot_y + max(0.0, jump), hz], dtype=np.float64)
-        ft_target = np.array(spec.get(f"{side}_foot_pos", default_ft), dtype=np.float64)
-        knee_pole_local = np.array([sign * 0.05, -0.35, 0.65], dtype=np.float64)
+        ft_target = np.array(spec[f"{side}_foot_pos"], dtype=np.float64)
         knee_pole = (
             np.array(spec[f"{side}_knee_pole"], dtype=np.float64)
             if spec.get(f"{side}_knee_pole") is not None
-            else hip_j + _quat_rotate(hips_yaw_only, knee_pole_local)
+            else hip_j + _quat_rotate(hips_yaw_only, np.array([0.0, 0.0, 1.0], dtype=np.float64))
         )
         knee_pos, ankle_pos = solve_two_bone_ik(hip_j, l_up_len, l_lo_len, ft_target, knee_pole)
         du = _norm(knee_pos - hip_j)
@@ -343,7 +342,6 @@ def solve_semantic_ik_pose(spec: dict[str, Any]) -> tuple[np.ndarray, dict[str, 
             du,
             dl,
         )
-        # Keep foot flat (world rotation = identity yaw matching hips!)
         world_q[u_b] = q_u_w
         world_q[l_b] = q_l_w
         world_q[f_b] = hips_yaw_only
@@ -351,7 +349,7 @@ def solve_semantic_ik_pose(spec: dict[str, Any]) -> tuple[np.ndarray, dict[str, 
         local_q[l_b] = _quat_norm(_quat_mul(_quat_conj(q_u_w), q_l_w))
         local_q[f_b] = _quat_norm(_quat_mul(_quat_conj(q_l_w), hips_yaw_only))
 
-    # 3) Real 2-Bone Arm IK + Thumb-Up Neutral Forearm Twist + Straight Wrist Grip!
+    # 3) Real 2-Bone Arm IK (only for arms with explicit hand targets; unspecified arms keep rest pose)
     arm_up_len = float(np.linalg.norm(_REST_OFFSETS["RightLowerArm"]))
     arm_lo_len = float(np.linalg.norm(_REST_OFFSETS["RightHand"]))
     for side, u_b, l_b, h_b, rest_dir in [
@@ -360,23 +358,16 @@ def solve_semantic_ik_pose(spec: dict[str, Any]) -> tuple[np.ndarray, dict[str, 
     ]:
         arm_spec = spec.get(f"{side}_hand")
         if not arm_spec:
-            # Comfortable relaxed hanging default arm beside ribcage
-            if side == "right":
-                arm_spec = {
-                    "pos": [hx - 0.26, 0.96 - crouch * 0.5 + jump, hz + 0.24],
-                    "pole": [hx - 0.30, 0.82 - crouch * 0.5 + jump, hz - 0.35],
-                    "grip_axis": [0.0, 1.0, 0.08],
-                }
-            else:
-                arm_spec = {
-                    "pos": [hx + 0.27, 0.88 - crouch * 0.5 + jump, hz + 0.08],
-                    "pole": [hx + 0.34, 0.86 - crouch * 0.5 + jump, hz - 0.38],
-                    "grip_axis": [0.0, 0.35, 0.94],
-                }
+            continue
+        if not isinstance(arm_spec, dict) or arm_spec.get("pos") is None:
+            raise ValueError(f"{side}_hand requires an explicit 'pos' target")
         sh_pos = world_pos["Chest"] + _quat_rotate(world_q["Chest"], _REST_OFFSETS[u_b])
         target = np.array(arm_spec["pos"], dtype=np.float64)
-        default_pole = sh_pos + np.array([-0.14 if side == "right" else 0.14, -0.45, -0.38], dtype=np.float64)
-        pole = np.array(arm_spec.get("pole", default_pole), dtype=np.float64)
+        pole = (
+            np.array(arm_spec["pole"], dtype=np.float64)
+            if arm_spec.get("pole") is not None
+            else sh_pos + _quat_rotate(world_q["Chest"], np.array([0.0, 0.0, -1.0], dtype=np.float64))
+        )
         el_pos, wr_pos = solve_two_bone_ik(sh_pos, arm_up_len, arm_lo_len, target, pole)
         du = _norm(el_pos - sh_pos)
         dl = _norm(wr_pos - el_pos)
@@ -416,19 +407,21 @@ def solve_semantic_ik_pose(spec: dict[str, Any]) -> tuple[np.ndarray, dict[str, 
     return root_pos, local_q
 
 
+ALLOWED_EASE_MODES = ("smooth", "snap_in", "snap_out", "linear")
+
+
 def _ease_weight(u: float, mode: str = "smooth") -> float:
     u = float(np.clip(u, 0.0, 1.0))
     if mode == "linear":
         return u
     if mode == "snap_in":
-        # Explosive fast impact acceleration (great for staff slam / punch!)
         return u * u * u
     if mode == "snap_out":
-        # Fast burst out with crisp deceleration settle (great for recoil / spell release!)
         inv = 1.0 - u
         return 1.0 - inv * inv * inv
-    # Default cubic smoothstep ease-in-out
-    return u * u * (3.0 - 2.0 * u)
+    if mode == "smooth":
+        return u * u * (3.0 - 2.0 * u)
+    raise ValueError(f"Unsupported ease mode {mode!r}; expected one of {ALLOWED_EASE_MODES}")
 
 
 def _lerp_vec(a: Any, b: Any, al: float, default: list[float]) -> list[float]:
@@ -437,32 +430,51 @@ def _lerp_vec(a: Any, b: Any, al: float, default: list[float]) -> list[float]:
     return ((1.0 - al) * va + al * vb).tolist()
 
 
+def _rest_effector_world_pos(bone: str) -> list[float]:
+    pos = np.zeros(3, dtype=np.float64)
+    cur: str | None = bone
+    while cur is not None:
+        pos += _REST_OFFSETS[cur]
+        cur = _PARENTS[cur]
+    return pos.tolist()
+
+
 def _interp_hand_spec(ha: dict[str, Any] | None, hb: dict[str, Any] | None, al: float, side: str) -> dict[str, Any] | None:
     if ha is None and hb is None:
         return None
-    def_pos = [-0.24, 1.14, 0.24] if side == "right" else [0.27, 0.92, 0.08]
-    def_pole = [-0.28, 0.92, -0.32] if side == "right" else [0.34, 0.88, -0.35]
-    def_grip = [0.0, 0.995, 0.08] if side == "right" else [0.0, 0.35, 0.94]
+    hand_bone = "RightHand" if side == "right" else "LeftHand"
+    rest_pos = _rest_effector_world_pos(hand_bone)
     a = ha or {}
     b = hb or {}
     out: dict[str, Any] = {
-        "pos": _lerp_vec(a.get("pos"), b.get("pos"), al, def_pos),
-        "pole": _lerp_vec(a.get("pole"), b.get("pole"), al, def_pole),
+        "pos": _lerp_vec(a.get("pos"), b.get("pos"), al, rest_pos),
         "max_wrist_deg": (1.0 - al) * float(a.get("max_wrist_deg", 22.0)) + al * float(b.get("max_wrist_deg", 22.0)),
     }
+    pa = a.get("pole")
+    pb = b.get("pole")
+    if pa is not None and pb is not None:
+        out["pole"] = _lerp_vec(pa, pb, al, pa)
+    elif pa is not None:
+        out["pole"] = list(pa)
+    elif pb is not None:
+        out["pole"] = list(pb)
     ga = a.get("grip_axis")
     gb = b.get("grip_axis")
-    if ga is not None or gb is not None:
-        v = _norm((1.0 - al) * _norm(np.array(ga or def_grip, dtype=np.float64)) + al * _norm(np.array(gb or def_grip, dtype=np.float64)))
+    if ga is not None and gb is not None:
+        v = _norm((1.0 - al) * _norm(np.array(ga, dtype=np.float64)) + al * _norm(np.array(gb, dtype=np.float64)))
         out["grip_axis"] = v.tolist()
+    elif ga is not None:
+        out["grip_axis"] = _norm(np.array(ga, dtype=np.float64)).tolist()
+    elif gb is not None:
+        out["grip_axis"] = _norm(np.array(gb, dtype=np.float64)).tolist()
     return out
 
 
 def _interp_pose_spec(pa: dict[str, Any], pb: dict[str, Any], al: float, raw_u: float) -> dict[str, Any]:
-    """Interpolate semantic IK targets between two keyframes so IK is solved FRESH at EVERY output frame!
-    Guarantees 0.0 mm foot sink during crouches and natural parabolic foot-lift arcs during combat steps."""
-    rest_hip = _REST_OFFSETS["Hips"]
-    default_fy = float(rest_hip[1] + _REST_OFFSETS["LeftUpperLeg"][1] + _REST_OFFSETS["LeftLowerLeg"][1] + _REST_OFFSETS["LeftFoot"][1])
+    """Interpolate semantic IK targets between two keyframes so IK is solved FRESH at EVERY output frame!"""
+    left_rest_foot = _rest_effector_world_pos("LeftFoot")
+    right_rest_foot = _rest_effector_world_pos("RightFoot")
+    default_fy = float(left_rest_foot[1])
     spec: dict[str, Any] = {
         "crouch": (1.0 - al) * float(pa.get("crouch", 0.0)) + al * float(pb.get("crouch", 0.0)),
         "jump": (1.0 - al) * float(pa.get("jump", 0.0)) + al * float(pb.get("jump", 0.0)),
@@ -475,16 +487,14 @@ def _interp_pose_spec(pa: dict[str, Any], pb: dict[str, Any], al: float, raw_u: 
         hs = _interp_hand_spec(pa.get(f"{side}_hand"), pb.get(f"{side}_hand"), al, side)
         if hs is not None:
             spec[f"{side}_hand"] = hs
-    # Interpolate feet with automatic parabolic step-lift arc ONLY for deliberate forward/lateral
-    # combat steps (never on backward treadmill stance sweeps or when `no_auto_foot_lift` is set).
     auto_lift = not (pa.get("no_auto_foot_lift") or pb.get("no_auto_foot_lift"))
-    for fkey, def_f in (
-        ("left_foot_pos", [0.11, default_fy, 0.0]),
-        ("right_foot_pos", [-0.11, default_fy, 0.0]),
+    for fkey, rest_f in (
+        ("left_foot_pos", left_rest_foot),
+        ("right_foot_pos", right_rest_foot),
     ):
         if fkey in pa or fkey in pb:
-            fa = np.array(pa.get(fkey, def_f), dtype=np.float64)
-            fb = np.array(pb.get(fkey, def_f), dtype=np.float64)
+            fa = np.array(pa.get(fkey, rest_f), dtype=np.float64)
+            fb = np.array(pb.get(fkey, rest_f), dtype=np.float64)
             fp = (1.0 - al) * fa + al * fb
             horiz_dist = float(math.hypot(fb[0] - fa[0], fb[2] - fa[2]))
             is_backward_stance = (
@@ -496,6 +506,13 @@ def _interp_pose_spec(pa: dict[str, Any], pb: dict[str, Any], al: float, raw_u: 
                 lift = min(0.085, horiz_dist * 0.32) * math.sin(math.pi * raw_u)
                 fp[1] += lift
             spec[fkey] = fp.tolist()
+    for pkey in ("left_knee_pole", "right_knee_pole"):
+        if pkey in pa and pkey in pb:
+            spec[pkey] = _lerp_vec(pa[pkey], pb[pkey], al, pa[pkey])
+        elif pkey in pa:
+            spec[pkey] = list(pa[pkey])
+        elif pkey in pb:
+            spec[pkey] = list(pb[pkey])
     if "fk_overrides" in pa or "fk_overrides" in pb:
         oa = pa.get("fk_overrides") or {}
         ob = pb.get("fk_overrides") or {}

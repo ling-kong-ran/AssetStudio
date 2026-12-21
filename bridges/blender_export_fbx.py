@@ -205,13 +205,7 @@ def main() -> None:
     scene.render.fps = fps
     scene.render.fps_base = 1.0
 
-    bpy.ops.import_scene.gltf(filepath=input_glb)
-
-    # Strip stray unskinned glTF helper bone-shape meshes
-    for o in list(scene.objects):
-        if o.type == "MESH" and o.parent is None and not any(m.type == "ARMATURE" for m in o.modifiers):
-            if any(tok in o.name.lower() for tok in ("icosphere", "bone_shape")):
-                bpy.data.objects.remove(o, do_unlink=True)
+    bpy.ops.import_scene.gltf(filepath=input_glb, disable_bone_shape=True)
 
     armatures = [o for o in scene.objects if o.type == "ARMATURE"]
     renamed_count = 0
