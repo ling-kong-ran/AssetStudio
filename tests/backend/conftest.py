@@ -15,64 +15,7 @@ for entry in (PRIVATE, PRIVATE / "scripts", PRIVATE / "tests" / "backend"):
         sys.path.append(str(entry))
 
 try:
-    import cloud_server_fixture as _csf
     from cloud_server_fixture import preset_cloud, preset_logged_out, preset_login  # noqa: F401  (fixtures)
-
-    def _patch_cloud_server_fixture() -> None:
-        """Supply explicit skeletonStandard="quaternius_ual" when building the synthetic test pack from demo_walk_cycle."""
-        import json as _json
-        from core_daemon import motion_edit as _me
-
-        _orig_derive = _csf._derive_motion_glb
-        _orig_build = _csf.build_synthetic_pack
-
-        def _derive_with_standard(base_bytes, clip_name, *, frames=41, hip_y_profile="flat", hip_y_offset=0.0):
-            _orig_cls = _me._SampledClip
-
-            class _UALSampledClip(_orig_cls):
-                def __init__(self, doc, anim_index=0, fps=None, **kwargs):
-                    kwargs.setdefault("skeleton_standard", "quaternius_ual")
-                    super().__init__(doc, anim_index, fps, **kwargs)
-
-            _me._SampledClip = _UALSampledClip
-            try:
-                return _orig_derive(
-                    base_bytes,
-                    clip_name,
-                    frames=frames,
-                    hip_y_profile=hip_y_profile,
-                    hip_y_offset=hip_y_offset,
-                )
-            finally:
-                _me._SampledClip = _orig_cls
-
-        _TAG_TO_CATEGORY = {
-            "基础移动": "locomotion",
-            "近战格斗": "combat",
-            "施法远程": "magic",
-            "闪避受击": "combat",
-            "互动演绎": "emote",
-        }
-
-        def _build_with_motion_meta(root):
-            pack_dir = _orig_build(root)
-            motion_root = Path(pack_dir) / "motion"
-            if motion_root.is_dir():
-                for meta_path in motion_root.glob("*/meta.json"):
-                    doc = _json.loads(meta_path.read_text(encoding="utf-8"))
-                    meta = doc.setdefault("meta", {})
-                    meta.setdefault("skeletonStandard", "quaternius_ual")
-                    if "motionCategory" not in meta:
-                        tags = meta.get("tags") or []
-                        cat = next((_TAG_TO_CATEGORY[t] for t in tags if t in _TAG_TO_CATEGORY), "locomotion")
-                        meta["motionCategory"] = cat
-                    meta_path.write_text(_json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            return pack_dir
-
-        _csf._derive_motion_glb = _derive_with_standard
-        _csf.build_synthetic_pack = _build_with_motion_meta
-
-    _patch_cloud_server_fixture()
 except ImportError:
     def _needs_cloud():
         pytest.skip("needs the closed cloud server checked out as private/")

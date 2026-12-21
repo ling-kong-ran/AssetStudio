@@ -627,9 +627,15 @@ def validate_motion_plan(
     if len(deduped) < 2:
         raise PlannerValidationError(tr("动作关键姿态时间点重复过多，至少需要 2 个不同时间点"))
 
+    from .store import MOTION_CATEGORIES
+
+    category = raw.get("motionCategory")
+    if category not in MOTION_CATEGORIES:
+        raise PlannerValidationError(tr("动作分类无效，应为 {allowed} 之一", allowed=", ".join(MOTION_CATEGORIES)))
     plan_name = sanitize_name(raw.get("name"), fallback_name, max_len=60)
     return {
         "name": plan_name,
+        "motionCategory": category,
         "fps": fps,
         "duration": duration,
         "poses": deduped,
@@ -749,7 +755,7 @@ def plan_motion(
         "You are a humanoid skeletal animation planner. "
         "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
         "Output schema:\n"
-        "{\"name\": \"short name\", \"fps\": 30, \"duration\": 2.0, \"poses\": ["
+        "{\"name\": \"short name\", \"motionCategory\": \"locomotion|combat|interact\", \"fps\": 30, \"duration\": 2.0, \"poses\": ["
         "{\"time\": 0.0, \"root\": [x, y, z], \"rotations\": {\"Hips\": [rx, ry, rz]}}]}" + "\n"
         f"Constraints: fps must be 30; duration in [0.2, 20.0] seconds; 2 to 60 key poses ordered by time in [0, duration]; "
         f"root offsets in meters [-20, 20]; all rotations are local Euler angles in degrees [-360, 360]; "

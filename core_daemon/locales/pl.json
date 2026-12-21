@@ -3028,5 +3028,6 @@
   "变体参数 {key} 必须为有限数值": "Parametr wariantu {key} musi być liczbą skończoną",
   "无效的 Content-Length 请求头": "Nieprawidłowy nagłówek Content-Length",
   "第 {idx} 个关键帧包含未知骨骼 {joint}": "Klatka kluczowa #{idx} zawiera nieznany staw {joint}",
-  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Pole rotations klatki kluczowej #{idx} musi być obiektem"
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Pole rotations klatki kluczowej #{idx} musi być obiektem",
+  "动作分类无效，应为 {allowed} 之一": "Nieprawidłowa kategoria ruchu; oczekiwano jednej z: {allowed}"
 }

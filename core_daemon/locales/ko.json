@@ -2648,5 +2648,6 @@
   "变体参数 {key} 必须为有限数值": "변형 매개변수 {key}은(는) 유한한 숫자여야 합니다",
   "无效的 Content-Length 请求头": "유효하지 않은 Content-Length 헤더입니다",
   "第 {idx} 个关键帧包含未知骨骼 {joint}": "키프레임 #{idx}에 알 수 없는 본 {joint}이(가) 포함되어 있습니다",
-  "第 {idx} 个关键帧的 rotations 必须为字典对象": "키프레임 #{idx}의 rotations는 객체여야 합니다"
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "키프레임 #{idx}의 rotations는 객체여야 합니다",
+  "动作分类无效，应为 {allowed} 之一": "모션 분류가 올바르지 않습니다. {allowed} 중 하나여야 합니다"
 }

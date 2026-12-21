@@ -2879,5 +2879,6 @@
   "变体参数 {key} 必须为有限数值": "Variant parameter {key} must be a finite number",
   "无效的 Content-Length 请求头": "Invalid Content-Length header",
   "第 {idx} 个关键帧包含未知骨骼 {joint}": "Keyframe #{idx} contains unknown joint {joint}",
-  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Keyframe #{idx} rotations must be a JSON object"
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "Keyframe #{idx} rotations must be a JSON object",
+  "动作分类无效，应为 {allowed} 之一": "Invalid motion category; expected one of {allowed}"
 }

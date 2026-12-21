@@ -263,6 +263,20 @@ ASSET_CATEGORIES = (
 )
 
 
+MOTION_CATEGORIES = ("locomotion", "combat", "interact")
+
+
+def motion_fields(skeleton_standard: str | None, motion_category: str | None) -> tuple[str, str]:
+    """The explicit skeleton standard and motion category a producer records; unknown values are rejected."""
+    from .motion_edit import KNOWN_SKELETON_STANDARDS
+
+    if skeleton_standard and skeleton_standard not in KNOWN_SKELETON_STANDARDS:
+        raise ValueError(f"unknown skeletonStandard {skeleton_standard!r}; allowed: {', '.join(sorted(KNOWN_SKELETON_STANDARDS))}")
+    if motion_category and motion_category not in MOTION_CATEGORIES:
+        raise ValueError(f"unknown motionCategory {motion_category!r}; allowed: {', '.join(MOTION_CATEGORIES)}")
+    return skeleton_standard or "", motion_category or ""
+
+
 def normalize_category(raw: str | None) -> str:
     if raw is None:
         return ""
@@ -618,8 +632,7 @@ class Store:
             now = time.time()
             existing = db.execute("SELECT storage_mode FROM assets WHERE id=?", (ident,)).fetchone()
             was_new = existing is None
-            skel_std = str(skeleton_standard or "").strip()
-            mot_cat = str(motion_category or "").strip()
+            skel_std, mot_cat = motion_fields(skeleton_standard, motion_category)
             if was_new:
                 db.execute(
                     "INSERT INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
@@ -690,8 +703,7 @@ class Store:
             was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
             origins_json = json.dumps(origins, ensure_ascii=False)
             versions_json = json.dumps(origin_versions, ensure_ascii=False)
-            skel_std = str(skeleton_standard or "").strip()
-            mot_cat = str(motion_category or "").strip()
+            skel_std, mot_cat = motion_fields(skeleton_standard, motion_category)
             db.execute(
                 "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -783,8 +795,7 @@ class Store:
                 was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
                 origins_json = json.dumps(origins, ensure_ascii=False)
                 versions_json = json.dumps(origin_versions, ensure_ascii=False)
-                skel_std = str(skeleton_standard or "").strip()
-                mot_cat = str(motion_category or "").strip()
+                skel_std, mot_cat = motion_fields(skeleton_standard, motion_category)
                 db.execute(
                     "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode,skeleton_standard,motion_category)"
                     " VALUES(?,?,?,?,?,?,?,?,?,?,'encrypted',?,?)",

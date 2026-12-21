@@ -2952,5 +2952,6 @@
   "变体参数 {key} 必须为有限数值": "El parámetro de variante {key} debe ser un número finito",
   "无效的 Content-Length 请求头": "Encabezado Content-Length no válido",
   "第 {idx} 个关键帧包含未知骨骼 {joint}": "El fotograma clave #{idx} contiene una articulación desconocida {joint}",
-  "第 {idx} 个关键帧的 rotations 必须为字典对象": "El campo rotations del fotograma clave #{idx} debe ser un objeto"
+  "第 {idx} 个关键帧的 rotations 必须为字典对象": "El campo rotations del fotograma clave #{idx} debe ser un objeto",
+  "动作分类无效，应为 {allowed} 之一": "Categoría de movimiento no válida; se espera una de {allowed}"
 }

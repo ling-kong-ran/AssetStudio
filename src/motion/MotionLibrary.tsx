@@ -62,7 +62,6 @@ export default function MotionLibrary({
     ["locomotion", t("移动")],
     ["combat", t("战斗")],
     ["interact", t("互动")],
-    ["showcase", t("展示")],
     ["uncategorised", t("未分类")],
   ];
   return (

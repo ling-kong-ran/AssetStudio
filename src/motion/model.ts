@@ -2,7 +2,7 @@ import { t, tc, tcName } from "../i18n";
 import type { ProductionAsset } from "../useProduction";
 import type { PresetEntry } from "../presets";
 
-export type MotionCategory = "locomotion" | "combat" | "interact" | "showcase" | "uncategorised";
+export type MotionCategory = "locomotion" | "combat" | "interact" | "uncategorised";
 export type MotionCategoryFilter = "all" | MotionCategory;
 export type MotionGlyph = "walk" | "run" | "jump" | "combat" | "wave" | "pose" | "idle";
 
@@ -80,9 +80,6 @@ export function classifyMotion(asset: ProductionAsset): { bucket: MotionCategory
   }
   if (cat === "interact") {
     return { bucket: "interact", badge: t("互动"), glyph: "wave" };
-  }
-  if (cat === "showcase") {
-    return { bucket: "showcase", badge: t("展示"), glyph: "pose" };
   }
   return { bucket: "uncategorised", badge: t("未分类"), glyph: "idle" };
 }

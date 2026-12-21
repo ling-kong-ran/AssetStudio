@@ -185,6 +185,7 @@ def test_motion_ai_engine_status_and_explicit_planner_contract(tmp_path: Path, m
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "auto")
     plan_a = {
         "name": "explicit_a",
+        "motionCategory": "combat",
         "fps": 30,
         "duration": 1.2,
         "poses": [
@@ -194,6 +195,7 @@ def test_motion_ai_engine_status_and_explicit_planner_contract(tmp_path: Path, m
     }
     plan_b = {
         "name": "explicit_b",
+        "motionCategory": "combat",
         "fps": 30,
         "duration": 2.4,
         "poses": [

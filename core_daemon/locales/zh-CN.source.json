@@ -4806,6 +4806,15 @@
       "core_daemon/planner.py"
     ]
   },
+  "动作分类无效，应为 {allowed} 之一": {
+    "text": "动作分类无效，应为 {allowed} 之一",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/planner.py"
+    ]
+  },
   "动作审片渲染失败: {exc}": {
     "text": "动作审片渲染失败: {exc}",
     "params": [

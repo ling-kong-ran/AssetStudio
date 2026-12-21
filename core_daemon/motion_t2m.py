@@ -209,15 +209,13 @@ class AgentIKAdapter:
             plan = {**plan, "fps": float(req.fps)}
         glb = motion_engine.text_motion_glb(plan)
         kin = motion_quality.evaluate_glb_kinematics(glb, skeleton_standard="assetstudio_engine")
-        raw_cat = plan.get("motionCategory") or plan.get("category")
-        motion_cat = str(raw_cat).strip() if isinstance(raw_cat, str) and raw_cat.strip() else None
         return T2MResult(
             glb_bytes=glb,
             name=str(plan.get("name") or "agent_ik_motion"),
             provider=self.id,
             metadata={"plan": plan, "kinematics": kin},
             skeleton_standard="assetstudio_engine",
-            motion_category=motion_cat,
+            motion_category=plan["motionCategory"],
         )
 
 

@@ -469,7 +469,7 @@ def test_text_source_uses_model_planner_without_keyword_splicing(store, assets, 
 
     def fake_plan(prompt: str, *, joints=None, timeout=None, store=None) -> dict:
         calls.update(prompt=prompt, has_joints=bool(joints))
-        return {**_plan(1.0), "name": "planned_wave"}
+        return {**_plan(1.0), "name": "planned_wave", "motionCategory": "interact"}
 
     monkeypatch.setattr(planner, "plan_motion", fake_plan)
     final, _, _ = drive(store, {"prompt": "wave then bow", "modelId": assets["model"]}, {"mode": "auto"})
