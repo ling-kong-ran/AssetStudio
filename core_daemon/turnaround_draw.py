@@ -53,15 +53,9 @@ def redraw_view(store, view_path, concept_path, view_name, out, *, background="p
 
 def available(store):
     """Providers that look usable right now, in the order auto would try them."""
-    found = []
-    try:
-        from . import ai_keys
+    from . import ai_keys
 
-        if ai_keys.is_image_generation_configured(store):
-            found.append("channel")
-    except (Problem, OSError, KeyError, ValueError):
-        pass
-    return found
+    return ["channel"] if ai_keys.is_image_generation_configured(store) else []
 
 
 def draw(store, concept, text, out, provider="auto"):

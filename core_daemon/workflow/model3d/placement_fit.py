@@ -738,8 +738,8 @@ def resolve(state, report, ctx):
             raise ValueError("unreliable projection") from exc
         if aligned:
             return aligned
-    except (ImportError, ValueError, ArithmeticError, OSError):
-        pass
+    except (ImportError, ValueError, ArithmeticError, OSError) as exc:
+        ctx.log(f"placement_fit: combined alignment trial skipped ({str(exc)[:180]})")
     if not moves:
         return {}
     # When independent spans also need repair, check the combined candidate
@@ -751,7 +751,8 @@ def resolve(state, report, ctx):
     if assemble._initial_alignment(state) and state.get("targetLength"):
         try:
             divided = span_fit.repair(state, report, ctx, moves=moves, bodies=bodies)
-        except (ImportError, ValueError, ArithmeticError, OSError, Problem):
+        except (ImportError, ValueError, ArithmeticError, OSError, Problem) as exc:
+            ctx.log(f"placement_fit: combined span trial skipped ({str(exc)[:180]})")
             divided = {}
         if divided:
             return divided

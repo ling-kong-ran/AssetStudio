@@ -155,10 +155,10 @@ def _decode_image(store: Any, raw: str) -> str:
 def _codex_model() -> str | None:
     """Read just the model name, leaving Codex plugins, hooks and tools disabled."""
     home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    try:
-        model = tomllib.loads((home / "config.toml").read_text(encoding="utf-8-sig")).get("model")
-    except (OSError, ValueError):
+    config_path = home / "config.toml"
+    if not config_path.is_file():
         return None
+    model = tomllib.loads(config_path.read_text(encoding="utf-8-sig")).get("model")
     return model if isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model) else None
 
 

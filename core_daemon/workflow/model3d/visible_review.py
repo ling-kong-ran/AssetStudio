@@ -122,8 +122,14 @@ def measure(state, image):
         ids, _ = geo.trace(np.asarray(camera["target"]), rf.camera_values(camera), ref.size)
         return observe(geo, ids, ref, frame, assembly["owners"], (state.get("modulePlan") or {}).get("palette") or {})
     except (ImportError, ArithmeticError, ValueError, TypeError, KeyError, IndexError, OSError, Problem, cv2.error) as exc:
-        logger.warning("Local review unavailable: %s", str(exc)[:160])
-        return {}
+        reason = str(exc)[:160]
+        logger.warning("Local review unavailable: %s", reason)
+        from .. import gates
+        try:
+            gates.context().log(f"visible_review: local review unavailable ({reason})")
+        except RuntimeError:
+            pass
+        return {"unavailable": True, "reason": reason}
 
 
 def focus(row):

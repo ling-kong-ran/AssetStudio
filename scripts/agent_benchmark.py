@@ -422,12 +422,7 @@ def run_row_agent(
         deliv = job.get("deliverables") or {}
         lod0 = deliv.get("lod0") or {}
         asset_id = job.get("assetId")
-        cand_path = None
-        if asset_id and case.get("gtMeshNpz"):
-            try:
-                cand_path = store.asset_path(asset_id)
-            except Exception:
-                cand_path = None
+        cand_path = store.asset_path(asset_id) if (asset_id and case.get("gtMeshNpz")) else None
         err3d = _compute_3d_error(case.get("gtMeshNpz"), cand_path, work_dir)
         return {
             "case": case["id"],

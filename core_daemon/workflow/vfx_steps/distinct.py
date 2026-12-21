@@ -74,20 +74,16 @@ def _features(signal):
 def _read(path: Path, modified: int, size: int):
     if size > 32_000_000:
         return None
-    try:
-        with Image.open(path) as im:
-            if im.size != (360,360) or im.format != "WEBP" or getattr(im,"n_frames",1) > 240:
-                return None
-            return measure(ImageSequence.Iterator(im))
-    except (ValueError, OSError, EOFError):
-        return None
+    with Image.open(path) as im:
+        if im.size != (360,360) or im.format != "WEBP" or getattr(im,"n_frames",1) > 240:
+            return None
+        return measure(ImageSequence.Iterator(im))
 
 
 def captured(path: Path):
-    try:
-        stat = path.stat()
-    except OSError:
+    if not path.is_file():
         return None
+    stat = path.stat()
     return _read(path, stat.st_mtime_ns, stat.st_size)
 
 

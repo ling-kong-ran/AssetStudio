@@ -112,7 +112,7 @@ def _scan_usage(root: Path) -> tuple[int, dict[str, int]]:
                 continue
             try:
                 size = os.lstat(full).st_size
-            except OSError:
+            except FileNotFoundError:
                 continue
             rel_file = f"{rel_dir_posix}/{fname}" if rel_dir_posix else fname
             bucket = _classify_rel(rel_file)
@@ -129,108 +129,86 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
     # 1. Production job queue (video-to-motion, retarget, text-to-motion, refine, etc.)
     manager = getattr(getattr(app, "state", None), "_production_job_manager", None) if app is not None else None
     if manager is not None:
-        try:
-            with manager._lock:
-                active_ids = list(manager._active_ids)
-                for jid in active_ids:
-                    rec = manager._read_job_raw(jid) or {}
-                    kind = str(rec.get("kind") or "production")
-                    tasks.append({
-                        "kind": "production",
-                        "id": str(jid),
-                        "label": tr("生产任务 · {kind}", kind=kind),
-                    })
-        except Exception:
-            pass
+        with manager._lock:
+            active_ids = list(manager._active_ids)
+            for jid in active_ids:
+                rec = manager._read_job_raw(jid) or {}
+                kind = str(rec.get("kind") or "production")
+                tasks.append({
+                    "kind": "production",
+                    "id": str(jid),
+                    "label": tr("生产任务 · {kind}", kind=kind),
+                })
 
     # 2. Live Agent CLI turns
-    try:
-        from . import agent_cli
-        with agent_cli._LIVE_TURNS_LOCK:
-            for tid, turn in agent_cli._LIVE_TURNS.items():
-                if turn.get("status") != "running":
-                    continue
-                if turn.get("_storeRoot") not in (None, store_root_str):
-                    continue
-                label = str(turn.get("label") or turn.get("scope") or tid)
-                tasks.append({
-                    "kind": "agent_turn",
-                    "id": str(tid),
-                    "label": tr("Agent 会话 · {label}", label=label),
-                })
-    except Exception:
-        pass
+    from . import agent_cli
+    with agent_cli._LIVE_TURNS_LOCK:
+        for tid, turn in agent_cli._LIVE_TURNS.items():
+            if turn.get("status") != "running":
+                continue
+            if turn.get("_storeRoot") not in (None, store_root_str):
+                continue
+            label = str(turn.get("label") or turn.get("scope") or tid)
+            tasks.append({
+                "kind": "agent_turn",
+                "id": str(tid),
+                "label": tr("Agent 会话 · {label}", label=label),
+            })
 
     # 3. Active Agent 3D modeling jobs
-    try:
-        from . import agent_model_jobs
-        with agent_model_jobs._STATE_LOCK:
-            live_ids = sorted(set(agent_model_jobs._LIVE) | set(agent_model_jobs._ACTIVE_PROCS.keys()))
-        for jid in live_ids:
-            if not (store.root / "agent_model_jobs" / str(jid)).exists():
-                continue
-            tasks.append({
-                "kind": "model_job",
-                "id": str(jid),
-                "label": tr("AI 建模任务 · {id}", id=jid),
-            })
-    except Exception:
-        pass
+    from . import agent_model_jobs
+    with agent_model_jobs._STATE_LOCK:
+        live_ids = sorted(set(agent_model_jobs._LIVE) | set(agent_model_jobs._ACTIVE_PROCS.keys()))
+    for jid in live_ids:
+        if not (store.root / "agent_model_jobs" / str(jid)).exists():
+            continue
+        tasks.append({
+            "kind": "model_job",
+            "id": str(jid),
+            "label": tr("AI 建模任务 · {id}", id=jid),
+        })
 
     # 4. In-flight or queued provider commands in catalog.sqlite3
-    try:
-        now = time.time()
-        with closing(store.connect()) as db:
-            rows = db.execute(
-                """
-                SELECT id, status, body FROM jobs
-                WHERE (status='queued' OR (status='dispatched' AND until>?))
-                  AND json_extract(body, '$.type') IN ('provider.automate', 'provider.browser', 'provider.login')
-                ORDER BY created
-                """,
-                (now,),
-            ).fetchall()
-        for row in rows:
-            try:
-                body = json.loads(row["body"])
-                provider = str(body.get("provider") or body.get("type") or "provider")
-            except Exception:
-                provider = "provider"
-            tasks.append({
-                "kind": "provider_command",
-                "id": str(row["id"]),
-                "label": tr("供应商任务 · {provider}", provider=provider),
-            })
-    except Exception:
-        pass
+    now = time.time()
+    with closing(store.connect()) as db:
+        rows = db.execute(
+            """
+            SELECT id, status, body FROM jobs
+            WHERE (status='queued' OR (status='dispatched' AND until>?))
+              AND json_extract(body, '$.type') IN ('provider.automate', 'provider.browser', 'provider.login')
+            ORDER BY created
+            """,
+            (now,),
+        ).fetchall()
+    for row in rows:
+        body = json.loads(row["body"])
+        provider = str(body.get("provider") or body.get("type") or "provider")
+        tasks.append({
+            "kind": "provider_command",
+            "id": str(row["id"]),
+            "label": tr("供应商任务 · {provider}", provider=provider),
+        })
 
     # 5. Managed editor download / install jobs
-    try:
-        from . import editor_updates
-        with editor_updates._JOBS_LOCK:
-            for kind, jid in list(editor_updates._ACTIVE_JOB.items()):
-                if not jid:
-                    continue
-                tasks.append({
-                    "kind": "editor_install",
-                    "id": str(jid),
-                    "label": tr("编辑器安装 · {kind}", kind=kind),
-                })
-    except Exception:
-        pass
+    from . import editor_updates
+    with editor_updates._JOBS_LOCK:
+        for kind, jid in list(editor_updates._ACTIVE_JOB.items()):
+            if not jid:
+                continue
+            tasks.append({
+                "kind": "editor_install",
+                "id": str(jid),
+                "label": tr("编辑器安装 · {kind}", kind=kind),
+            })
 
     return tasks
 
 
 def storage_info(store: Store, app: Any = None) -> dict[str, Any]:
     total_bytes, buckets = _scan_usage(store.root)
-    try:
-        usage = shutil.disk_usage(store.root)
-        free_bytes = int(usage.free)
-        disk_total_bytes = int(usage.total)
-    except OSError:
-        free_bytes = 0
-        disk_total_bytes = 0
+    usage = shutil.disk_usage(store.root)
+    free_bytes = int(usage.free)
+    disk_total_bytes = int(usage.total)
     consumers = [
         {"id": "assets", "bytes": buckets["assets"]},
         {"id": "exports", "bytes": buckets["exports"]},
@@ -252,10 +230,11 @@ def storage_info(store: Store, app: Any = None) -> dict[str, Any]:
     }
 
 
-def _clear_dir_contents(target: Path, *, keep_dir: bool = True) -> int:
+def _clear_dir_contents(target: Path, *, keep_dir: bool = True) -> tuple[int, list[str]]:
     if not target.is_dir() or target.is_symlink():
-        return 0
+        return 0, []
     freed = 0
+    errors: list[str] = []
     for child in list(target.iterdir()):
         try:
             if child.is_symlink() or child.is_file():
@@ -270,18 +249,18 @@ def _clear_dir_contents(target: Path, *, keep_dir: bool = True) -> int:
                         if not os.path.islink(fp):
                             try:
                                 sub_bytes += os.lstat(fp).st_size
-                            except OSError:
+                            except FileNotFoundError:
                                 pass
                 shutil.rmtree(child, ignore_errors=False)
                 freed += sub_bytes
-        except OSError:
-            continue
-    if not keep_dir:
+        except OSError as exc:
+            errors.append(f"{child}: {exc}")
+    if not keep_dir and not errors:
         try:
             target.rmdir()
-        except OSError:
-            pass
-    return freed
+        except OSError as exc:
+            errors.append(f"{target}: {exc}")
+    return freed, errors
 
 
 def clear_caches(store: Store, app: Any = None) -> dict[str, Any]:
@@ -292,12 +271,17 @@ def clear_caches(store: Store, app: Any = None) -> dict[str, Any]:
     freed = 0
     cleared: list[str] = []
     skipped: list[str] = []
+    errors: list[str] = []
 
     for rel in ALWAYS_SAFE_CACHE_DIRS:
         target = store.root / rel
         if target.is_dir():
-            freed += _clear_dir_contents(target, keep_dir=True)
-            cleared.append(rel)
+            dir_freed, dir_errors = _clear_dir_contents(target, keep_dir=True)
+            freed += dir_freed
+            if dir_errors:
+                errors.extend(dir_errors)
+            else:
+                cleared.append(rel)
 
     for rel in TASK_GATED_CACHE_DIRS:
         if has_any_active:
@@ -305,8 +289,12 @@ def clear_caches(store: Store, app: Any = None) -> dict[str, Any]:
             continue
         target = store.root / rel
         if target.is_dir():
-            freed += _clear_dir_contents(target, keep_dir=True)
-            cleared.append(rel)
+            dir_freed, dir_errors = _clear_dir_contents(target, keep_dir=True)
+            freed += dir_freed
+            if dir_errors:
+                errors.extend(dir_errors)
+            else:
+                cleared.append(rel)
 
     for rel in EDITOR_GATED_CACHE_DIRS:
         if has_editor_active:
@@ -314,14 +302,19 @@ def clear_caches(store: Store, app: Any = None) -> dict[str, Any]:
             continue
         target = store.root / rel
         if target.is_dir():
-            freed += _clear_dir_contents(target, keep_dir=False)
-            cleared.append(rel)
+            dir_freed, dir_errors = _clear_dir_contents(target, keep_dir=False)
+            freed += dir_freed
+            if dir_errors:
+                errors.extend(dir_errors)
+            else:
+                cleared.append(rel)
 
     return {
-        "ok": True,
+        "ok": not errors,
         "freedBytes": freed,
         "cleared": cleared,
         "skipped": skipped,
+        **({"errors": errors} if errors else {}),
         "storage": storage_info(store, app=app),
     }
 

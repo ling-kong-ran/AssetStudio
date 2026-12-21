@@ -148,10 +148,10 @@ def read_pointer(config_dir: Path | None = None) -> Path | None:
         return None
     try:
         data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"Library pointer file unreadable ({target}): {exc}") from exc
     if not isinstance(data, dict):
-        return None
+        raise RuntimeError(f"Library pointer file corrupt ({target}): expected JSON object")
     raw = data.get("path")
     if isinstance(raw, str) and raw.strip():
         return Path(raw.strip())
@@ -204,12 +204,10 @@ def record_previous_root(library_root: Path, old_root: str | Path) -> dict:
     meta_path = root / "library.json"
     data: dict = {}
     if meta_path.is_file():
-        try:
-            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                data = loaded
-        except (OSError, ValueError):
-            data = {}
+        loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise ValueError(f"Library metadata corrupt ({meta_path}): expected JSON object")
+        data = loaded
     if not isinstance(data.get("id"), str) or not data["id"].strip():
         data["id"] = uuid.uuid4().hex
     if not isinstance(data.get("createdAt"), str):
@@ -317,37 +315,28 @@ def normalize_tags(raw) -> list[str]:
 def _parse_tags(raw: str | None) -> list[str]:
     if not raw:
         return []
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return [str(t) for t in parsed if isinstance(t, str) and t.strip()]
-    except (TypeError, ValueError):
-        pass
-    return []
+    parsed = json.loads(raw)
+    if not isinstance(parsed, list):
+        raise ValueError("assets.tags must be a JSON array")
+    return [str(t) for t in parsed if isinstance(t, str) and t.strip()]
 
 
 def _parse_origin_presets(raw: str | None) -> list[str]:
     if not raw:
         return []
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, list):
-            return sorted({str(p).strip() for p in parsed if isinstance(p, str) and p.strip()})
-    except (TypeError, ValueError):
-        pass
-    return []
+    parsed = json.loads(raw)
+    if not isinstance(parsed, list):
+        raise ValueError("assets.origin_presets must be a JSON array")
+    return sorted({str(p).strip() for p in parsed if isinstance(p, str) and p.strip()})
 
 
 def _parse_origin_versions(raw: str | None) -> dict[str, str]:
     if not raw:
         return {}
-    try:
-        parsed = json.loads(raw)
-        if isinstance(parsed, dict):
-            return {str(k): str(v) for k, v in parsed.items() if k and v}
-    except (TypeError, ValueError):
-        pass
-    return {}
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("assets.origin_versions must be a JSON object")
+    return {str(k): str(v) for k, v in parsed.items() if k and v}
 
 
 def _format_asset_row(row) -> dict:
@@ -450,26 +439,21 @@ class Store:
                 "createdAt": datetime.now(timezone.utc).isoformat(),
                 "previousRoots": [],
             }
-            try:
-                _write_json_atomic(meta_path, data)
-            except OSError:
-                pass
+            _write_json_atomic(meta_path, data)
         self._load_library_meta()
 
     def _load_library_meta(self) -> None:
         meta_path = self.root / "library.json"
-        try:
-            mtime = meta_path.stat().st_mtime
-        except OSError:
+        if not meta_path.is_file():
             self._meta_mtime = -1.0
             self._previous_roots = ()
             return
+        mtime = meta_path.stat().st_mtime
         if mtime == self._meta_mtime:
             return
-        try:
-            data = json.loads(meta_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Library metadata corrupt ({meta_path}): expected JSON object")
         if isinstance(data, dict):
             self.library_id = str(data.get("id") or self.library_id or "")
             raw_prev = data.get("previousRoots")
@@ -860,16 +844,24 @@ class Store:
                 from . import projects
                 projects.remove_items_in_tx(db, "asset", deleted)
         freed_bytes = 0
+        warnings: list[str] = []
         for sha in reclaim_shas:
             for ext in (".glb", ".asenc"):
                 blob = self.objects / (sha + ext)
                 if blob.is_file():
                     try:
-                        freed_bytes += blob.stat().st_size
+                        size = blob.stat().st_size
                         blob.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-        return {"ok": True, "deleted": deleted, "skipped": skipped, "freedBytes": freed_bytes}
+                        freed_bytes += size
+                    except OSError as exc:
+                        warnings.append(f"{blob.name}: {exc}")
+        return {
+            "ok": True,
+            "deleted": deleted,
+            "skipped": skipped,
+            "freedBytes": freed_bytes,
+            **({"warnings": warnings} if warnings else {}),
+        }
 
     def delete_asset(self, ident: str) -> dict:
         res = self.delete_assets([ident])
@@ -1067,12 +1059,9 @@ class Store:
             old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
             if old:
                 if sealed_hash is not None:
-                    try:
-                        old_doc = json.loads(old["body"])
-                        old_hash = ((old_doc.get("vfxProtected") or {}).get("plainHash")
-                                    if isinstance(old_doc, dict) else None)
-                    except (TypeError, ValueError):
-                        old_hash = None
+                    old_doc = json.loads(old["body"])
+                    old_hash = ((old_doc.get("vfxProtected") or {}).get("plainHash")
+                                if isinstance(old_doc, dict) else None)
                     if old_hash != sealed_hash:
                         raise Problem(409, tr("该命令 ID 已用于其他输入"))
                 elif old["body"] != body:

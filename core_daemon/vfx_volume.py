@@ -139,10 +139,7 @@ def delivered():
         if not isinstance(name, str) or name in bundled() or not isinstance(meta, dict):
             continue
         entry = {"file": name + ".png", **{k: meta[k] for k in ENTRY_KEYS if k in meta}, "asset": item["id"]}
-        try:
-            check_entry(name, entry)
-        except ValueError:
-            continue
+        check_entry(name, entry)
         out[name] = (entry, item)
     return out
 
@@ -188,9 +185,12 @@ def library():
             state = {
                 "AUTH_REQUIRED": "login",
                 "OFFLINE_NOT_CACHED": "offline",
+                "ONLINE_REQUIRED": "offline",
                 "LICENCE_EXPIRED": "licence",
                 "NOT_ENTITLED": "locked",
-            }.get(exc.code, "offline")
+            }.get(exc.code)
+            if state is None:
+                raise
         rows.append(
             {"name": name, "bundled": False, "state": state, "entry": entry, "i18n": item.get("i18n") or {}}
         )
@@ -323,8 +323,10 @@ def silent(graph):
         return []
     try:
         drawn = {t["id"] for t in tracks(graph, [1.0, 1.0, 1.0])}
-    except Exception:  # noqa: BLE001  a gas that is not available is reported elsewhere
-        return []
+    except Problem as exc:
+        if exc.code in {"AUTH_REQUIRED", "LICENCE_EXPIRED", "NOT_ENTITLED", "OFFLINE_NOT_CACHED", "ONLINE_REQUIRED", "PRESET_NOT_FOUND"}:
+            return []
+        raise
     return [l["id"] for l in graph["layers"] if l["visible"] and volume_layer(l) and l["id"] not in drawn]
 
 

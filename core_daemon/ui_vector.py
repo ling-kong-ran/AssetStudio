@@ -1326,18 +1326,20 @@ def _write_json_atomic(path: Path, data: Any) -> None:
 
 def _read_index_locked(store: Store) -> dict[str, Any]:
     idx_path = _index_path(store)
-    if idx_path.is_file():
-        try:
-            idx = json.loads(idx_path.read_text(encoding="utf-8"))
-            if isinstance(idx, dict) and isinstance(idx.get("order"), list) and idx["order"]:
-                valid = [pid for pid in idx["order"] if _project_path(store, pid).is_file()]
-                if valid:
-                    active = idx.get("activeProjectId")
-                    if active not in valid:
-                        active = valid[0]
-                    return {"activeProjectId": active, "order": valid}
-        except (OSError, ValueError):
-            pass
+    if not idx_path.is_file():
+        return {"activeProjectId": "", "order": []}
+    try:
+        idx = json.loads(idx_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Problem(500, f"Corrupted UI project index: {exc}") from exc
+    if not isinstance(idx, dict) or not isinstance(idx.get("order"), list):
+        raise Problem(500, "Corrupted UI project index: expected object with order list")
+    valid = [pid for pid in idx["order"] if _project_path(store, pid).is_file()]
+    if valid:
+        active = idx.get("activeProjectId")
+        if active not in valid:
+            active = valid[0]
+        return {"activeProjectId": active, "order": valid}
     return {"activeProjectId": "", "order": []}
 
 
@@ -1380,11 +1382,8 @@ def list_projects(store: Store, *, project: str | None = None) -> dict[str, Any]
         active_id = idx["activeProjectId"]
         items: list[dict[str, Any]] = []
         for pid in idx["order"]:
-            try:
-                doc = _load_project_locked(store, pid)
-                items.append(_project_card_meta(doc, active_id))
-            except Exception:
-                continue
+            doc = _load_project_locked(store, pid)
+            items.append(_project_card_meta(doc, active_id))
     filtered = studio_projects.filter_items(
         store, "ui_doc", items, id_key="projectId", project_key="studioProjectId", project=project
     )

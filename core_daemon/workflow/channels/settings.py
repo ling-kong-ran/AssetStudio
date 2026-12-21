@@ -40,10 +40,8 @@ def _fernet_for_root(root: Path, *, create: bool) -> Any:
     fd, tmp_name = tempfile.mkstemp(dir=root, prefix=".channel-key-", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as handle:
-            try:
+            if os.name != "nt":
                 os.chmod(tmp_name, 0o600)
-            except OSError:
-                pass
             handle.write(key)
             handle.flush()
             os.fsync(handle.fileno())
@@ -71,10 +69,19 @@ def _unprotect_secret_entry(root: Path, entry: Mapping[str, Any]) -> str | None:
 
     try:
         fernet = _fernet_for_root(root, create=False)
-        return fernet.decrypt(str(entry["fernetKey"]).encode("ascii")).decode("utf-8") if fernet else None
-    except (InvalidToken, ValueError):
-        logger.warning("the stored webhook secret cannot be decrypted")
-        return None
+        if fernet is None:
+            raise store_mod.Problem(
+                500,
+                "Stored webhook secret cannot be decrypted: key file missing",
+                code="CHANNEL_SECRET_UNREADABLE",
+            )
+        return fernet.decrypt(str(entry["fernetKey"]).encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError, OSError) as exc:
+        raise store_mod.Problem(
+            500,
+            f"Stored webhook secret cannot be decrypted: {exc}",
+            code="CHANNEL_SECRET_UNREADABLE",
+        ) from exc
 
 
 def _mask_secret(secret: str | None) -> str | None:
@@ -131,7 +138,14 @@ def _read_stored(records: Any) -> dict[str, Any]:
 
 
 def _public_shape(records: Any, stored: Mapping[str, Any]) -> dict[str, Any]:
-    secret = _unprotect_secret_entry(records.root, stored["webhook"].get("secretEntry"))
+    secret: str | None = None
+    secret_error: str | None = None
+    try:
+        secret = _unprotect_secret_entry(records.root, stored["webhook"].get("secretEntry"))
+    except store_mod.Problem as exc:
+        if exc.code != "CHANNEL_SECRET_UNREADABLE":
+            raise
+        secret_error = str(exc)
     return {
         "desktop": {
             "enabled": bool(stored["desktop"]["enabled"]),
@@ -141,6 +155,7 @@ def _public_shape(records: Any, stored: Mapping[str, Any]) -> dict[str, Any]:
             "enabled": bool(stored["webhook"]["enabled"]),
             "url": str(stored["webhook"]["url"]),
             "secretMasked": _mask_secret(secret),
+            **({"secretUnreadable": True, "secretError": secret_error} if secret_error else {}),
             "includePaths": bool(stored["webhook"]["includePaths"]),
         },
     }

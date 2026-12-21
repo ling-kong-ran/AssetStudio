@@ -170,8 +170,9 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
                     return {"unwrapped": {"glbPath": str(target), "report": saved}}
                 if gltf.get("textures") and set(_UV_BLOCKING) - valid == {"no_overlap"}:
                     options["repackOnly"] = True
-        except (Problem, ValueError, KeyError, IndexError):
-            logger.warning("Input UV audit unavailable for %s, trying Blender", source)
+        except (Problem, ValueError, KeyError, IndexError) as exc:
+            logger.warning("Input UV audit unavailable for %s, trying Blender: %s", source, exc)
+            ctx.log(f"uv: input UV audit unavailable ({str(exc)[:180]}), running Blender unwrap")
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
     error = _run_blender(

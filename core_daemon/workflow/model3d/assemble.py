@@ -691,6 +691,7 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                         hint = studio_light.estimate(inspector, Path(state["conceptPath"]), cam)
                     except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
                         logger.info("Using standard studio lighting: %s", str(exc)[:120])
+                        ctx.log(f"render: using standard studio lighting ({str(exc)[:120]})")
                     else:
                         if hint:
                             opts["studioKey"] = hint
@@ -710,7 +711,12 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                     with Image.open(source) as lit:
                         _on_white(np.asarray(lit.convert("RGBA"))).save(output)
                 except OSError as exc:
-                    logger.warning("Unreadable %s preview: %s", name, str(exc)[:240])
+                    msg = f"Unreadable {name} preview: {str(exc)[:240]}"
+                    logger.warning("%s", msg)
+                    ctx.log(f"render: {msg}")
+                    paths["lightingWarning"] = (
+                        f"{paths['lightingWarning']}; {msg}" if paths.get("lightingWarning") else msg
+                    )
                     source.unlink(missing_ok=True)
                     continue
                 if name == "concept":

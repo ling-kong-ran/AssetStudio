@@ -20,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
@@ -168,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     except skill_packages.PackageError as exc:
         print(f"sync_published_skills: cryptographic verification failed ({exc.code}): {exc.message}", file=sys.stderr)
         return 1
-    except Exception as exc:
+    except (URLError, TimeoutError, ConnectionError) as exc:
         if require:
             print(f"sync_published_skills: failed to fetch published skills: {exc}", file=sys.stderr)
             return 1

@@ -69,13 +69,8 @@ def resolve_settings(store: Any) -> dict[str, Any]:
     """{"configured", "apiKey", "baseUrl", "model"} from the app's Tripo channel."""
     from .ai_keys import get_decrypted_key, list_ai_providers
 
-    key = None
-    entry: dict[str, Any] = {}
-    try:
-        key = get_decrypted_key(store, PROVIDER_ID)
-        entry = next((p for p in list_ai_providers(store)["providers"] if p["id"] == PROVIDER_ID), {}) or {}
-    except Exception:
-        pass
+    key = get_decrypted_key(store, PROVIDER_ID)
+    entry = next((p for p in list_ai_providers(store)["providers"] if p["id"] == PROVIDER_ID), {}) or {}
     return {
         "configured": bool(key),
         "apiKey": key or None,

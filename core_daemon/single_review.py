@@ -80,96 +80,93 @@ def recent(store, limit=10, *, project: str | None = None):
     )
     items = []
     for path in paths:
-        try:
-            root = _folder(store, path.parent.name)
-            if root.resolve().parent != base.resolve():
-                continue
-            job = _public(_read(root))
-            if job["id"] != root.name:
-                continue
-            item = {
-                k: job[k]
-                for k in (
-                    "id",
-                    "stage",
-                    "name",
-                    "quality",
-                    "usage",
-                    "maxImageCalls",
-                    "timeBudget",
-                    "maxPreviews",
-                    "remainingSeconds",
-                    "elapsedSeconds",
-                    "overBudget",
-                    "triangleBudget",
-                )
-            }
-            item["selectedRevision"] = job.get("selectedRevision")
-            item["draftId"] = job.get("draftId")
-            item["conceptCheck"] = job.get("conceptCheck")
-            item["accepted"] = job.get("accepted", {}).get("revision")
-            # Jobs accepted before the review existed were only ever below the outline bar.
-            item["acceptedBelow"] = job.get("accepted", {}).get("below", ["outline"]) if item["accepted"] else []
-            sheet = job["turnaround"]
-            item["turnaround"] = {
-                "status": sheet["status"],
-                "source": sheet.get("source"),
-                "dimensions": sheet.get("dimensions"),
-                "consistency": {
-                    "consistent": sheet["consistency"]["consistent"],
-                    "trusted": sheet["consistency"].get("trusted", ["front", "side"]),
-                    "repairs": sheet["consistency"].get("repairs", []),
-                }
-                if sheet.get("consistency")
-                else None,
-            }
-            item["busy"] = (root / "active").exists()
-            item["downloads"] = [
-                k
-                for k, (key, _) in _DOWNLOADS.items()
-                if job.get("delivery", {}).get(key)
-            ]
-            item["revisions"] = []
-            for row in job["revisions"]:
-                check = row["check"]
-                compared = check.get("turnaround")
-                item["revisions"].append(
-                    {
-                        "revision": row["revision"],
-                        "asset": row["sourceAsset"],
-                        "triangles": check["triangles"],
-                        "meshCount": check["meshCount"],
-                        "buildSeconds": row.get("buildSeconds"),
-                        "views": {v: {k: compared["views"][v][k] for k in ("match", "iou")} for v in _VIEWS}
-                        if compared
-                        else None,
-                        "meanMatch": compared["meanMatch"] if compared else None,
-                        "ready": compared["ready"] if compared else None,
-                        "stale": row["revision"] in job["staleRevisions"],
-                        "trusted": compared["trustedViews"] if compared else [],
-                        "mesh": _clearance(check.get("assembly", {})),
-                        "review": {k: check["review"].get(k) for k in
-                                   ("available", "reason", "shape", "surface", "clean", "defects", "pass", "bar")}
-                        | {"reason": localize_reason(check["review"].get("reason"))}
-                        if check.get("review") else _not_run(check),
-                        "blockers": check["blockers"],
-                        "joints": _joints(check.get("joints")),
-                        "parts": list(row["inventory"]),
-                        "warnings": list(
-                            dict.fromkeys(
-                                check["warnings"]
-                                + (
-                                    job.get("delivery", {}).get("warnings", [])
-                                    if row["revision"] == job.get("selectedRevision")
-                                    else []
-                                )
-                            )
-                        ),
-                    }
-                )
-            items.append(item)
-        except (OSError, KeyError, Problem, json.JSONDecodeError):
+        root = _folder(store, path.parent.name)
+        if root.resolve().parent != base.resolve():
             continue
+        job = _public(_read(root))
+        if job["id"] != root.name:
+            continue
+        item = {
+            k: job[k]
+            for k in (
+                "id",
+                "stage",
+                "name",
+                "quality",
+                "usage",
+                "maxImageCalls",
+                "timeBudget",
+                "maxPreviews",
+                "remainingSeconds",
+                "elapsedSeconds",
+                "overBudget",
+                "triangleBudget",
+            )
+        }
+        item["selectedRevision"] = job.get("selectedRevision")
+        item["draftId"] = job.get("draftId")
+        item["conceptCheck"] = job.get("conceptCheck")
+        item["accepted"] = job.get("accepted", {}).get("revision")
+        # Jobs accepted before the review existed were only ever below the outline bar.
+        item["acceptedBelow"] = job.get("accepted", {}).get("below", ["outline"]) if item["accepted"] else []
+        sheet = job["turnaround"]
+        item["turnaround"] = {
+            "status": sheet["status"],
+            "source": sheet.get("source"),
+            "dimensions": sheet.get("dimensions"),
+            "consistency": {
+                "consistent": sheet["consistency"]["consistent"],
+                "trusted": sheet["consistency"].get("trusted", ["front", "side"]),
+                "repairs": sheet["consistency"].get("repairs", []),
+            }
+            if sheet.get("consistency")
+            else None,
+        }
+        item["busy"] = (root / "active").exists()
+        item["downloads"] = [
+            k
+            for k, (key, _) in _DOWNLOADS.items()
+            if job.get("delivery", {}).get(key)
+        ]
+        item["revisions"] = []
+        for row in job["revisions"]:
+            check = row["check"]
+            compared = check.get("turnaround")
+            item["revisions"].append(
+                {
+                    "revision": row["revision"],
+                    "asset": row["sourceAsset"],
+                    "triangles": check["triangles"],
+                    "meshCount": check["meshCount"],
+                    "buildSeconds": row.get("buildSeconds"),
+                    "views": {v: {k: compared["views"][v][k] for k in ("match", "iou")} for v in _VIEWS}
+                    if compared
+                    else None,
+                    "meanMatch": compared["meanMatch"] if compared else None,
+                    "ready": compared["ready"] if compared else None,
+                    "stale": row["revision"] in job["staleRevisions"],
+                    "trusted": compared["trustedViews"] if compared else [],
+                    "mesh": _clearance(check.get("assembly", {})),
+                    "review": {k: check["review"].get(k) for k in
+                               ("available", "reason", "shape", "surface", "clean", "defects", "pass", "bar")}
+                    | {"reason": localize_reason(check["review"].get("reason"))}
+                    if check.get("review") else _not_run(check),
+                    "blockers": check["blockers"],
+                    "joints": _joints(check.get("joints")),
+                    "parts": list(row["inventory"]),
+                    "warnings": list(
+                        dict.fromkeys(
+                            check["warnings"]
+                            + (
+                                job.get("delivery", {}).get("warnings", [])
+                                if row["revision"] == job.get("selectedRevision")
+                                else []
+                            )
+                        )
+                    ),
+                }
+            )
+        items.append(item)
     return projects.filter_items(store, "single_asset", items, project=project)[: max(1, int(limit))]
 
 

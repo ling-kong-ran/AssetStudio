@@ -61,12 +61,9 @@ def pinned_keys(data: Any) -> list[dict[str, str]]:
     return keys
 
 
-def fetch_skill_keys(url: str) -> dict[str, Any] | None:
-    try:
-        with urlopen(url + "/cloud/skills/keys", timeout=15) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except Exception:
-        return None
+def fetch_skill_keys(url: str) -> dict[str, Any]:
+    with urlopen(url + "/cloud/skills/keys", timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def write(out: Path, url: str, keys: list[dict[str, str]], skill_keys: list[dict[str, str]] | None = None) -> None:
@@ -97,7 +94,13 @@ def from_env(out: Path) -> int:
         source = url + "/cloud/licence/keys"
     print(f"licence keys from {source}")
     raw_skill_keys = os.getenv("ASSET_STUDIO_SKILL_KEYS", "").strip()
-    sk_data = json.loads(raw_skill_keys) if raw_skill_keys else fetch_skill_keys(url)
+    if raw_skill_keys:
+        try:
+            sk_data = json.loads(raw_skill_keys)
+        except ValueError as exc:
+            raise SystemExit(f"ASSET_STUDIO_SKILL_KEYS is not JSON: {exc}") from exc
+    else:
+        sk_data = None if raw_keys else fetch_skill_keys(url)
     sk_pinned = pinned_keys(sk_data) if sk_data and sk_data.get("keys") else None
     write(out, url, pinned_keys(data), skill_keys=sk_pinned)
     return 0

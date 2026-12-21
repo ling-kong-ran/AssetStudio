@@ -8,6 +8,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
+from ... import store as store_mod
 from ..types import ChannelMessage
 
 DEFAULT_POLL_WINDOW_S = 10.0
@@ -77,8 +78,8 @@ class DesktopOSChannel:
         if after is not None and str(after).strip() != "":
             try:
                 since = int(after)
-            except (ValueError, TypeError):
-                since = 0
+            except (ValueError, TypeError) as exc:
+                raise store_mod.Problem(422, f"Invalid cursor 'after': {after!r}", code="INVALID_CURSOR") from exc
         with self._lock:
             self._last_poll_at = self._now()
             out = [dict(item) for item in self._items if item["id"] > since]

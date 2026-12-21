@@ -44,7 +44,4 @@ def load_builtin() -> None:
 
     for info in pkgutil.iter_modules(graphs.__path__):
         name = f"{graphs.__name__}.{info.name}"
-        try:
-            importlib.import_module(name)
-        except Exception:
-            logger.exception("workflow graph module %s failed to load", name)
+        importlib.import_module(name)

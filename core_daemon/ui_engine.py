@@ -21,12 +21,13 @@ def _rgba(value):
     try:
         if isinstance(value,str) and value.startswith("rgba("):
             channels = list(map(float,value[5:-1].split(",")))
-            if len(channels) == 4:
-                channels[3] *= 255
-                return tuple(max(0,min(255,round(c))) for c in channels)
+            if len(channels) != 4:
+                raise ValueError(f"invalid rgba color: {value!r}")
+            channels[3] *= 255
+            return tuple(max(0,min(255,round(c))) for c in channels)
         return ImageColor.getcolor(str(value), "RGBA")
-    except (ValueError,OverflowError):
-        return (0,0,0,0)
+    except (ValueError,OverflowError) as exc:
+        raise Problem(422, f"Invalid UI color value: {value!r}") from exc
 
 
 def _controls(ab,tokens,files):

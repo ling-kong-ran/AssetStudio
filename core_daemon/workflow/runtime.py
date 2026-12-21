@@ -149,10 +149,7 @@ def _safe_name(text: str) -> str:
 def _iso_to_epoch(text: str | None) -> float:
     if not text:
         return 0.0
-    try:
-        return datetime.fromisoformat(text).timestamp()
-    except ValueError:
-        return 0.0
+    return datetime.fromisoformat(text).timestamp()
 
 
 class RunCtx:
@@ -378,8 +375,11 @@ class WorkflowRuntime:
             return
         try:
             getattr(self.bus, method)(*args)
-        except Exception:
+        except Exception as exc:
             logger.exception("notification bus %s failed", method)
+            run = args[0] if args and isinstance(args[0], dict) else None
+            if run and run.get("run_id"):
+                self._emit(str(run["run_id"]), "log", {"text": f"notification bus {method} failed: {str(exc)[:240]}"})
 
     # ------------------------------------------------------------ run state
 
@@ -482,8 +482,16 @@ class WorkflowRuntime:
                 job = jobs.pop(0)
             try:
                 self._run_job(run_id, job)
-            except Exception:
+            except Exception as exc:
                 logger.exception("workflow run %s crashed outside its node", run_id)
+                err_text = str(exc).strip() or type(exc).__name__
+                if self._set(run_id, "failed", expect=["running", "queued"], error=err_text[:500]):
+                    failed_run = self.records.run(run_id)
+                    if failed_run is not None:
+                        if failed_run.get("parent_run_id"):
+                            self._child_finished(failed_run)
+                        else:
+                            self._bus("finished", failed_run, "failed")
 
     def _run_job(self, run_id: str, job: _Job) -> None:
         run = self.records.run(run_id)
@@ -826,8 +834,14 @@ class WorkflowRuntime:
         except Problem as exc:
             if exc.status != 409:
                 raise
-        except Exception:
+        except Exception as exc:
             logger.exception("autopilot judge for %s failed", record["interrupt_id"])
+            self._emit(
+                run["run_id"],
+                "log",
+                {"text": f"autopilot judge failed for {record['interrupt_id']}: {str(exc)[:240]}"},
+                record.get("node_id"),
+            )
 
     def _signal_stop(self, ids: set[str]) -> None:
         with self._lock:

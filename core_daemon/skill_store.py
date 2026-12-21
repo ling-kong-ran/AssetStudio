@@ -14,6 +14,7 @@ import base64
 import difflib
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -54,6 +55,7 @@ CONTRADICT_MIN_JOBS = 2
 
 _LOCK = threading.RLock()
 _ACTIVE_JOBS: set[str] = set()
+logger = logging.getLogger(__name__)
 
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?。！？])\s+|(?<=[。！？])(?=\S)")
 
@@ -165,10 +167,11 @@ def read_settings(store: Store) -> dict[str, Any]:
         if target.is_file():
             try:
                 loaded = json.loads(target.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    data = loaded
-            except (OSError, ValueError):
-                data = {}
+            except (OSError, ValueError) as exc:
+                raise Problem(500, f"Skill settings unreadable ({target}): {exc}", code="SKILL_SETTINGS_CORRUPT") from exc
+            if not isinstance(loaded, dict):
+                raise Problem(500, f"Skill settings corrupt ({target}): expected JSON object", code="SKILL_SETTINGS_CORRUPT")
+            data = loaded
         changed = False
         if not isinstance(data.get("installationId"), str) or not data["installationId"].startswith("inst_"):
             data["installationId"] = "inst_" + secrets.token_hex(12)
@@ -222,19 +225,26 @@ def pinned_skill_keys(store: Store) -> dict[str, bytes]:
         if target.is_file():
             try:
                 loaded = json.loads(target.read_text(encoding="utf-8"))
-                keys = loaded.get("keys") if isinstance(loaded, dict) else []
-            except (OSError, ValueError):
-                keys = []
+            except (OSError, ValueError) as exc:
+                raise Problem(500, f"Pinned skill keys unreadable ({target}): {exc}", code="SKILL_KEYS_CORRUPT") from exc
+            if not isinstance(loaded, dict) or not isinstance(loaded.get("keys"), list):
+                raise Problem(500, f"Pinned skill keys corrupt ({target}): expected object with keys list", code="SKILL_KEYS_CORRUPT")
+            keys = loaded["keys"]
         else:
             keys = []
     out: dict[str, bytes] = {}
-    for item in keys if isinstance(keys, list) else []:
+    if not isinstance(keys, list):
+        raise Problem(500, "Configured skillKeys must be a JSON list", code="SKILL_KEYS_CORRUPT")
+    for item in keys:
+        if not isinstance(item, dict) or not item.get("kid") or not isinstance(item.get("publicKey"), str):
+            raise Problem(500, "Invalid skill key entry: missing kid or publicKey", code="SKILL_KEYS_CORRUPT")
         try:
             raw = base64.b64decode(item["publicKey"], validate=True)
-            if len(raw) == 32 and item.get("kid"):
-                out[str(item["kid"])] = raw
-        except (KeyError, TypeError, ValueError):
-            continue
+        except ValueError as exc:
+            raise Problem(500, f"Invalid base64 publicKey for skill key {item.get('kid')!r}", code="SKILL_KEYS_CORRUPT") from exc
+        if len(raw) != 32:
+            raise Problem(500, f"Invalid Ed25519 key length for skill key {item.get('kid')!r}", code="SKILL_KEYS_CORRUPT")
+        out[str(item["kid"])] = raw
     return out
 
 
@@ -248,24 +258,28 @@ def pin_skill_keys(store: Store, offered: Any) -> dict[str, bytes]:
         if target.is_file():
             try:
                 loaded = json.loads(target.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict) and isinstance(loaded.get("keys"), list):
-                    existing = [k for k in loaded["keys"] if isinstance(k, dict)]
-            except (OSError, ValueError):
-                existing = []
+            except (OSError, ValueError) as exc:
+                raise Problem(500, f"Pinned skill keys unreadable ({target}): {exc}", code="SKILL_KEYS_CORRUPT") from exc
+            if not isinstance(loaded, dict) or not isinstance(loaded.get("keys"), list):
+                raise Problem(500, f"Pinned skill keys corrupt ({target}): expected object with keys list", code="SKILL_KEYS_CORRUPT")
+            existing = [k for k in loaded["keys"] if isinstance(k, dict)]
         known = {k.get("kid") for k in existing}
         added: list[dict[str, str]] = []
         for item in offered:
             if not isinstance(item, dict):
-                continue
+                raise Problem(502, "Malformed skill key object from cloud", code="SKILL_KEYS_INVALID")
             kid = str(item.get("kid") or "")
             pub = str(item.get("publicKey") or "")
-            if not kid or not pub or kid in known:
+            if not kid or not pub:
+                raise Problem(502, "Malformed skill key from cloud: missing kid or publicKey", code="SKILL_KEYS_INVALID")
+            if kid in known:
                 continue
             try:
-                if len(base64.b64decode(pub, validate=True)) != 32:
-                    continue
-            except ValueError:
-                continue
+                raw_pub = base64.b64decode(pub, validate=True)
+            except ValueError as exc:
+                raise Problem(502, f"Malformed base64 publicKey for skill key {kid!r}", code="SKILL_KEYS_INVALID") from exc
+            if len(raw_pub) != 32:
+                raise Problem(502, f"Invalid Ed25519 key length for skill key {kid!r}", code="SKILL_KEYS_INVALID")
             added.append({"kid": kid, "publicKey": pub})
             known.add(kid)
         if added:
@@ -290,15 +304,12 @@ def has_running_job(store: Store) -> bool:
     with _LOCK:
         if _ACTIVE_JOBS:
             return True
-    try:
-        with closing(store.connect()) as db:
-            row = db.execute(
-                "SELECT 1 FROM jobs WHERE status IN ('queued', 'dispatched') LIMIT 1"
-            ).fetchone()
-            if row:
-                return True
-    except Exception:
-        pass
+    with closing(store.connect()) as db:
+        row = db.execute(
+            "SELECT 1 FROM jobs WHERE status IN ('queued', 'dispatched') LIMIT 1"
+        ).fetchone()
+        if row:
+            return True
     # Check active single-asset lock files
     sa_root = store.exports / "single_assets"
     if sa_root.is_dir():
@@ -325,14 +336,12 @@ def bundled_skill_version(skill_id: str) -> int:
 
     manifest_path = agent_skills.skills_root() / "bundled_versions.json"
     if manifest_path.is_file():
-        try:
-            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                val = raw.get(skill_id)
-                if type(val) is int and val >= 1:
-                    return val
-        except (OSError, ValueError):
-            pass
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            raise Problem(500, f"Invalid bundled_versions.json ({manifest_path}): expected JSON object", code="BUNDLED_VERSIONS_CORRUPT")
+        val = raw.get(skill_id)
+        if type(val) is int and val >= 1:
+            return val
     return 1
 
 
@@ -362,36 +371,32 @@ def resolve_official_skill(
                 pkg_file = sdir / "package.json"
                 if not pkg_file.is_file():
                     continue
-                try:
-                    pkg_meta = json.loads(pkg_file.read_text(encoding="utf-8"))
-                    manifest = pkg_meta.get("manifest") if isinstance(pkg_meta, dict) else None
-                    if not isinstance(manifest, dict) or manifest.get("skill") != skill_id or manifest.get("version") != ver:
-                        continue
-                    if not skill_packages.is_app_compatible(cur_v, manifest.get("minAppVersion"), manifest.get("maxAppVersion")):
-                        continue
-                    expected_files = manifest.get("files") or {}
-                    if not isinstance(expected_files, dict) or "SKILL.md" not in expected_files:
-                        continue
-                    # Quick integrity check on installed files so tampered disk copies fall back safely.
-                    ok = True
-                    for fname, fhash in expected_files.items():
-                        fpath = sdir / fname
-                        if not fpath.is_file() or hashlib.sha256(fpath.read_bytes()).hexdigest() != fhash:
-                            ok = False
-                            break
-                    if not ok:
-                        continue
-                    if best is None or ver > best["version"]:
-                        best = {
-                            "skill": skill_id,
-                            "version": ver,
-                            "source": "updated",
-                            "dir": sdir,
-                            "manifest": manifest,
-                            "installedAt": pkg_meta.get("installedAt"),
-                        }
-                except (OSError, ValueError, skill_packages.PackageError):
+                pkg_meta = json.loads(pkg_file.read_text(encoding="utf-8"))
+                manifest = pkg_meta.get("manifest") if isinstance(pkg_meta, dict) else None
+                if not isinstance(manifest, dict) or manifest.get("skill") != skill_id or manifest.get("version") != ver:
+                    raise Problem(500, f"Corrupted installed skill package metadata: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
+                if not skill_packages.is_app_compatible(cur_v, manifest.get("minAppVersion"), manifest.get("maxAppVersion")):
                     continue
+                expected_files = manifest.get("files") or {}
+                if not isinstance(expected_files, dict) or "SKILL.md" not in expected_files:
+                    raise Problem(500, f"Corrupted installed skill manifest files: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
+                for fname, fhash in expected_files.items():
+                    fpath = sdir / fname
+                    if not fpath.is_file() or hashlib.sha256(fpath.read_bytes()).hexdigest() != fhash:
+                        raise Problem(
+                            500,
+                            f"Installed skill file integrity check failed: {fpath}",
+                            code="SKILL_PACKAGE_TAMPERED",
+                        )
+                if best is None or ver > best["version"]:
+                    best = {
+                        "skill": skill_id,
+                        "version": ver,
+                        "source": "updated",
+                        "dir": sdir,
+                        "manifest": manifest,
+                        "installedAt": pkg_meta.get("installedAt"),
+                    }
 
     if best is not None:
         return best
@@ -495,12 +500,10 @@ def get_override(store: Store | None, skill_id: str, chapter_id: str) -> dict[st
         return None
     meta: dict[str, Any] = {}
     if meta_path.is_file():
-        try:
-            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                meta = loaded
-        except (OSError, ValueError):
-            meta = {}
+        loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, dict):
+            raise Problem(500, f"Corrupted skill override metadata: {meta_path}", code="SKILL_OVERRIDE_CORRUPT")
+        meta = loaded
     return {
         "content": md_path.read_text(encoding="utf-8"),
         "baseVersion": int(meta.get("baseVersion") or 1),
@@ -729,82 +732,76 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
     if clean_id.startswith("sa_"):
         sf = store.exports / "single_assets" / clean_id / "job.json"
         if sf.is_file():
-            try:
-                state = json.loads(sf.read_text(encoding="utf-8"))
-                revs = state.get("revisions") or []
-                matches: list[float] = []
-                for rev in revs:
-                    chk = rev.get("check") or {}
-                    ta = chk.get("turnaround") or {}
-                    views = ta.get("views") or {}
-                    vals = [
-                        float(v["match"])
-                        for v in views.values()
-                        if isinstance(v, dict) and isinstance(v.get("match"), (int, float))
-                    ]
-                    if vals:
-                        matches.append(round(sum(vals) / len(vals), 4))
-                last_chk = (revs[-1].get("check") or {}) if revs else {}
-                rv = last_chk.get("review") or {}
-                review_shape = float(rv["shape"]) if isinstance(rv.get("shape"), (int, float)) else None
-                review_pass = bool(rv.get("pass")) if "pass" in rv else None
-                delivered = state.get("stage") == "completed"
-                accepted = bool(state.get("accepted"))
-                outline_before = matches[0] if len(matches) >= 2 else None
-                outline_after = matches[-1] if matches else None
-                improved = bool(
-                    delivered
-                    or accepted
-                    or review_pass is True
-                    or (outline_before is not None and outline_after is not None and outline_after > outline_before + 0.01)
-                )
-                measured: dict[str, Any] = {
-                    "delivered": delivered,
-                    "previewsUsed": len(revs),
-                    "acceptedByUser": accepted,
-                }
-                if outline_before is not None:
-                    measured["outlineBefore"] = outline_before
-                if outline_after is not None:
-                    measured["outlineAfter"] = outline_after
-                if review_shape is not None:
-                    measured["reviewShape"] = review_shape
-                if review_pass is not None:
-                    measured["reviewPass"] = review_pass
-                return {
-                    "jobId": clean_id,
-                    "jobKind": "single_asset",
-                    "found": True,
-                    "supportsLesson": improved,
-                    "measured": measured,
-                }
-            except (OSError, ValueError, TypeError):
-                pass
+            state = json.loads(sf.read_text(encoding="utf-8"))
+            revs = state.get("revisions") or []
+            matches: list[float] = []
+            for rev in revs:
+                chk = rev.get("check") or {}
+                ta = chk.get("turnaround") or {}
+                views = ta.get("views") or {}
+                vals = [
+                    float(v["match"])
+                    for v in views.values()
+                    if isinstance(v, dict) and isinstance(v.get("match"), (int, float))
+                ]
+                if vals:
+                    matches.append(round(sum(vals) / len(vals), 4))
+            last_chk = (revs[-1].get("check") or {}) if revs else {}
+            rv = last_chk.get("review") or {}
+            review_shape = float(rv["shape"]) if isinstance(rv.get("shape"), (int, float)) else None
+            review_pass = bool(rv.get("pass")) if "pass" in rv else None
+            delivered = state.get("stage") == "completed"
+            accepted = bool(state.get("accepted"))
+            outline_before = matches[0] if len(matches) >= 2 else None
+            outline_after = matches[-1] if matches else None
+            improved = bool(
+                delivered
+                or accepted
+                or review_pass is True
+                or (outline_before is not None and outline_after is not None and outline_after > outline_before + 0.01)
+            )
+            measured: dict[str, Any] = {
+                "delivered": delivered,
+                "previewsUsed": len(revs),
+                "acceptedByUser": accepted,
+            }
+            if outline_before is not None:
+                measured["outlineBefore"] = outline_before
+            if outline_after is not None:
+                measured["outlineAfter"] = outline_after
+            if review_shape is not None:
+                measured["reviewShape"] = review_shape
+            if review_pass is not None:
+                measured["reviewPass"] = review_pass
+            return {
+                "jobId": clean_id,
+                "jobKind": "single_asset",
+                "found": True,
+                "supportsLesson": improved,
+                "measured": measured,
+            }
 
     # 2. Concept draft (`cd_*`)
     if clean_id.startswith("cd_"):
         df = store.root / "concept_drafts" / clean_id / "draft.json"
         if df.is_file():
-            try:
-                state = json.loads(df.read_text(encoding="utf-8"))
-                st = str(state.get("state") or "open")
-                approved = st == "approved"
-                measured = {
-                    "state": st,
-                    "rounds": len(state.get("rounds") or []),
-                    "approved": approved,
-                }
-                if state.get("declineNote"):
-                    measured["userNote"] = str(state["declineNote"])[:200]
-                return {
-                    "jobId": clean_id,
-                    "jobKind": "concept_draft",
-                    "found": True,
-                    "supportsLesson": approved,
-                    "measured": measured,
-                }
-            except (OSError, ValueError, TypeError):
-                pass
+            state = json.loads(df.read_text(encoding="utf-8"))
+            st = str(state.get("state") or "open")
+            approved = st == "approved"
+            measured = {
+                "state": st,
+                "rounds": len(state.get("rounds") or []),
+                "approved": approved,
+            }
+            if state.get("declineNote"):
+                measured["userNote"] = str(state["declineNote"])[:200]
+            return {
+                "jobId": clean_id,
+                "jobKind": "concept_draft",
+                "found": True,
+                "supportsLesson": approved,
+                "measured": measured,
+            }
 
     # 3. In-app MCP review (`rev_*`)
     if clean_id.startswith("rev_") and activity_log is not None and hasattr(activity_log, "get_review"):
@@ -866,11 +863,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
 # ---------------------------------------------------------------------------
 
 def _row_to_lesson(row, project_id: str) -> dict[str, Any]:
-    ev = {}
-    try:
-        ev = json.loads(row["evidence_json"] or "{}")
-    except ValueError:
-        ev = {}
+    ev = json.loads(row["evidence_json"] or "{}")
     sc = int(row["score_count"] or 0)
     mean_score = round(float(row["score_sum"] or 0.0) / sc, 4) if sc > 0 else None
     return {
@@ -1430,14 +1423,18 @@ def _public_cloud_get(path: str, *, timeout: float = 15.0) -> dict[str, Any]:
             res = client.get(base + path)
     except httpx.HTTPError as exc:
         raise Problem(503, tr("无法连接云端更新服务，请稍后重试"), code="CLOUD_UNREACHABLE") from exc
+    if res.status_code >= 400:
+        try:
+            err_data = res.json()
+        except ValueError:
+            err_data = {}
+        detail = err_data.get("detail") if isinstance(err_data, dict) else None
+        code = err_data.get("code") if isinstance(err_data, dict) else None
+        raise Problem(res.status_code, str(detail or tr("云端服务返回错误（HTTP {status}）", status=res.status_code)), code=code)
     try:
         data = res.json()
-    except ValueError:
-        data = {}
-    if res.status_code >= 400:
-        detail = data.get("detail") if isinstance(data, dict) else None
-        code = data.get("code") if isinstance(data, dict) else None
-        raise Problem(res.status_code, str(detail or tr("云端服务返回错误（HTTP {status}）", status=res.status_code)), code=code)
+    except ValueError as exc:
+        raise Problem(502, tr("云端服务返回了无效数据"), code="CLOUD_BAD_RESPONSE") from exc
     if not isinstance(data, dict):
         raise Problem(502, tr("云端服务返回了无效数据"), code="CLOUD_BAD_RESPONSE")
     return data
@@ -1559,8 +1556,16 @@ def start_background_update_check(store: Store) -> None:
     def _run() -> None:
         try:
             check_for_updates(store, force=False)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.exception("background skill update check failed")
+            update_settings(
+                store,
+                {
+                    "lastCheckAt": round(time.time(), 3),
+                    "lastCheckStatus": "error",
+                    "lastCheckError": str(exc)[:300],
+                },
+            )
 
     threading.Thread(target=_run, name="skill-update-check", daemon=True).start()
 

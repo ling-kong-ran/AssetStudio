@@ -122,10 +122,7 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
             "loggedIn": provider_login.check(store, provider, cancel=ctx.cancel) if can_submit else None,
             "keepsFailing": can_submit and provider_login.resting(store, provider),
         }
-    try:
-        agent = agent_cli.list_cli_capabilities(store).get("activeCliLabel")
-    except Problem:
-        agent = None
+    agent = agent_cli.list_cli_capabilities(store).get("activeCliLabel")
     available = ["blender"] + [
         p
         for p, row in providers.items()

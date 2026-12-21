@@ -49,14 +49,13 @@ def app_version() -> str:
     global _CACHED_APP_VERSION
     if _CACHED_APP_VERSION is None:
         pkg = Path(__file__).resolve().parent.parent / "package.json"
-        ver = "0.1.0"
         try:
             data = json.loads(pkg.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and isinstance(data.get("version"), str) and data["version"].strip():
-                ver = data["version"].strip()
-        except (OSError, ValueError):
-            pass
-        _CACHED_APP_VERSION = ver
+        except (OSError, ValueError) as exc:
+            raise PackageError("INVALID_APP_VERSION", f"Failed to read app version from {pkg}: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("version"), str) or not data["version"].strip():
+            raise PackageError("INVALID_APP_VERSION", f"Missing or invalid version in {pkg}")
+        _CACHED_APP_VERSION = data["version"].strip()
     return _CACHED_APP_VERSION
 
 
