@@ -3125,12 +3125,6 @@
       "src/MotionExportModal.tsx"
     ]
   },
-  "不叠穿": {
-    "text": "不叠穿",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "不合适…": {
     "text": "不合适…",
     "files": [
@@ -3607,12 +3601,6 @@
     "text": "从内容浏览器添加角色，或从动作工坊拖入动作",
     "files": [
       "src/director/DirectorTimeline.tsx"
-    ]
-  },
-  "从动作工坊选择动作，自动重定向到当前角色": {
-    "text": "从动作工坊选择动作，自动重定向到当前角色",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "从动作库选择或用文字编排。": {
@@ -5134,12 +5122,6 @@
     "text": "内置示例",
     "files": [
       "src/SampleModels.tsx"
-    ]
-  },
-  "内置紫晶符文法杖": {
-    "text": "内置紫晶符文法杖",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "内置组件": {
@@ -6697,12 +6679,6 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
-  "反手匕首": {
-    "text": "反手匕首",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "发声": {
     "text": "发声",
     "files": [
@@ -7005,12 +6981,6 @@
     "text": "叠加显示驱动骨骼",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "叠加服装加载失败": {
-    "text": "叠加服装加载失败",
-    "files": [
-      "src/ModelViewer.tsx"
     ]
   },
   "古炮": {
@@ -9144,12 +9114,6 @@
     "text": "实时调校",
     "files": [
       "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "实时预览": {
-    "text": "实时预览",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "实景舞台画质": {
@@ -14001,12 +13965,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "挂点骨骼": {
-    "text": "挂点骨骼",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "挂载": {
     "text": "挂载",
     "files": [
@@ -14481,12 +14439,6 @@
     ],
     "files": [
       "src/director/DirectorAssets.tsx"
-    ]
-  },
-  "握持方式": {
-    "text": "握持方式",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "握枪扳机": {
@@ -16423,12 +16375,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "服装试穿": {
-    "text": "服装试穿",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "朝向 Y ({deg}°)": {
     "text": "朝向 Y ({deg}°)",
     "params": [
@@ -18280,12 +18226,6 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
-  "正握单手剑": {
-    "text": "正握单手剑",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "正视": {
     "text": "正视",
     "files": [
@@ -18367,22 +18307,10 @@
       "src/coreApi.ts"
     ]
   },
-  "武器挂载": {
-    "text": "武器挂载",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "武器握持": {
     "text": "武器握持",
     "files": [
       "src/motion/model.ts"
-    ]
-  },
-  "武器模型": {
-    "text": "武器模型",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "母带与检查": {
@@ -18674,12 +18602,6 @@
     "files": [
       "src/workflow/WorkflowGraph.tsx",
       "src/workflow/WorkflowStepper.tsx"
-    ]
-  },
-  "法杖前指": {
-    "text": "法杖前指",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "法杖握持": {
@@ -19537,12 +19459,6 @@
     "text": "烘焙导出",
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "烘焙武器到角色": {
-    "text": "烘焙武器到角色",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "焊接距离 (m)": {
@@ -21214,12 +21130,6 @@
       "src/VfxComposer.tsx"
     ]
   },
-  "竖握长杖": {
-    "text": "竖握长杖",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "符合出图建议": {
     "text": "符合出图建议",
     "files": [
@@ -21779,24 +21689,6 @@
       "src/Inspector.tsx"
     ]
   },
-  "绑定动作": {
-    "text": "绑定动作",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
-  "绑定动作库动作至当前模型": {
-    "text": "绑定动作库动作至当前模型",
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
-  "绑定并预览": {
-    "text": "绑定并预览",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "绑定底模": {
     "text": "绑定底模",
     "files": [
@@ -21991,8 +21883,7 @@
     "text": "缩放",
     "files": [
       "src/Inspector.tsx",
-      "src/director/DirectorInspector.tsx",
-      "src/model/TryOnSection.tsx"
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "缩放时间轴": {
@@ -22213,12 +22104,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "脱下服装": {
-    "text": "脱下服装",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "脱离": {
     "text": "脱离",
     "files": [
@@ -22283,12 +22168,6 @@
     "text": "自动探测（优先已安装的 Agent）",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "自动握拳": {
-    "text": "自动握拳",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": {
@@ -22617,12 +22496,6 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "表情": {
-    "text": "表情",
-    "files": [
-      "src/model/TryOnSection.tsx"
-    ]
-  },
   "表面交叉": {
     "text": "表面交叉",
     "files": [
@@ -22895,12 +22768,6 @@
     ],
     "files": [
       "src/Timeline.tsx"
-    ]
-  },
-  "角色骨骼语义武器挂装": {
-    "text": "角色骨骼语义武器挂装",
-    "files": [
-      "src/ModelStudio.tsx"
     ]
   },
   "角色（含动作与挂点）": {
@@ -23198,12 +23065,6 @@
     "text": "试听音效",
     "files": [
       "src/director/DirectorInspector.tsx"
-    ]
-  },
-  "试穿与挂件": {
-    "text": "试穿与挂件",
-    "files": [
-      "src/model/ModelInspector.tsx"
     ]
   },
   "试转": {
@@ -24840,14 +24701,7 @@
   "选择动作…": {
     "text": "选择动作…",
     "files": [
-      "src/model/TryOnSection.tsx",
       "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "选择动作库中的动作": {
-    "text": "选择动作库中的动作",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "选择动作模板": {
@@ -24911,12 +24765,6 @@
     "text": "选择要分享的已验证经验",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "选择要叠穿的独立服装": {
-    "text": "选择要叠穿的独立服装",
-    "files": [
-      "src/model/TryOnSection.tsx"
     ]
   },
   "选择角色…": {
@@ -25490,8 +25338,7 @@
     "text": "重置",
     "files": [
       "src/AssetLibrary.tsx",
-      "src/Inspector.tsx",
-      "src/model/TryOnSection.tsx"
+      "src/Inspector.tsx"
     ]
   },
   "重置为 100% 原始尺寸": {

@@ -133,20 +133,11 @@ export interface ModelInfo {
   parts: string[];
   clips: string[];
   bones: string[];
-  morphs?: string[];
   clipDurations?: number[];
   /** Triangles stored for each part group (same keys as parts). */
   partTriangles?: Record<string, number>;
   /** Spacing of the ground grid in metres, when the model has a grid. */
   gridCell?: number;
-}
-export interface WeaponPreviewSpec {
-  enabled: boolean;
-  boneName: string;
-  gripPreset: "staff_vertical" | "sword_blade_up" | "dagger_reverse" | "wand_point" | "custom";
-  offset: [number, number, number];
-  rotationDeg: [number, number, number];
-  scale: number;
 }
 export interface ViewportVisualSnip {
   id: string;
@@ -185,10 +176,6 @@ export interface ViewerJointApi {
 
 interface ModelViewerProps {
   bytes: ArrayBuffer | null;
-  /** Optional modular outfit / accessory GLB overlaid cleanly on top of the base model. */
-  overlayBytes?: ArrayBuffer | null;
-  /** Live morph target (BlendShape) weights applied by target name. */
-  morphWeights?: Record<string, number>;
   /** Keep the camera fixed while comparing meshes in the same revision family. */
   framingGroup?: string;
   onInfo?: (info: ModelInfo) => void;
@@ -206,7 +193,6 @@ interface ModelViewerProps {
   onTimeChange?: (seconds: number) => void;
   showSkeleton?: boolean;
   showGroundGrid?: boolean;
-  weaponPreview?: WeaponPreviewSpec | null;
   mannequinMode?: MannequinMode;
   poseGizmo?: PoseGizmoOptions;
   poseResetToken?: number;
@@ -364,16 +350,8 @@ function collectInfo(asset: GLTF): ModelInfo {
   // Report the same groups that selection and highlighting actually target.
   const groups = getMeshGroupsByPart(asset.scene);
   const parts = Array.from(groups.keys()),
-    bones: string[] = [],
-    morphSet = new Set<string>();
+    bones: string[] = [];
   asset.scene.traverse((node) => {
-    if (node instanceof THREE.Mesh) {
-      if (node.morphTargetDictionary) {
-        for (const k of Object.keys(node.morphTargetDictionary)) {
-          morphSet.add(k);
-        }
-      }
-    }
     if (node instanceof THREE.Bone)
       bones.push(node.name || t("骨骼 {index}", { index: String(bones.length + 1) }));
   });
@@ -388,7 +366,6 @@ function collectInfo(asset: GLTF): ModelInfo {
     parts,
     partTriangles,
     bones,
-    morphs: Array.from(morphSet),
     clipDurations: asset.animations.map(clip => clip.duration),
     clips: asset.animations.map(
       (clip, index) => clip.name || t("动作 {index}", { index: String(index + 1) }),
@@ -450,7 +427,6 @@ function wireframe(
 
 type ViewerRuntime = {
   load: (bytes: ArrayBuffer | null) => void;
-  loadOverlay: (bytes: ArrayBuffer | null) => void;
   refresh: () => void;
   setInspection: (mode: InspectionMode) => void;
   setMannequinMode: (mode: MannequinMode) => void;
@@ -663,8 +639,6 @@ export default function ModelViewer(props: ModelViewerProps) {
       pending = false,
       raf = 0;
     let asset: GLTF | undefined,
-      overlayAsset: GLTF | undefined,
-      overlayTicket = 0,
       mixer: THREE.AnimationMixer | undefined,
       action: THREE.AnimationAction | undefined,
       skeletonHelper: THREE.SkeletonHelper | undefined,
@@ -775,13 +749,6 @@ export default function ModelViewer(props: ModelViewerProps) {
           onPoseCommit: (overrides) => latest.current.onPoseCommit?.(overrides),
         })
       : null;
-    const clearOverlay = () => {
-      if (overlayAsset) {
-        scene.remove(overlayAsset.scene);
-        releaseModel(overlayAsset);
-        overlayAsset = undefined;
-      }
-    };
     const applyMannequin = (mode: MannequinMode) => {
       removeMannequin?.();
       removeMannequin = undefined;
@@ -1011,94 +978,11 @@ export default function ModelViewer(props: ModelViewerProps) {
         poseController?.applyActiveOverridesToRig();
         poseController?.syncAfterFrame();
       }
-      if (asset && state.morphWeights) {
-        const mw = state.morphWeights;
-        asset.scene.traverse((node) => {
-          if (node instanceof THREE.Mesh && node.morphTargetDictionary && node.morphTargetInfluences) {
-            for (const [mName, mVal] of Object.entries(mw)) {
-              const mIdx = node.morphTargetDictionary[mName];
-              if (mIdx !== undefined) {
-                node.morphTargetInfluences[mIdx] = mVal;
-              }
-            }
-          }
-        });
-      }
       if (skeletonHelper) {
         skeletonHelper.visible = Boolean(state.showSkeleton);
       }
       if (groundGrid) {
         groundGrid.visible = Boolean(state.showGroundGrid);
-      }
-      // 60 FPS real-time 3D weapon socket preview attached directly to the target Bone
-      if (asset) {
-        const wp = state.weaponPreview;
-        let previewGroup = asset.scene.getObjectByName("__as_live_weapon_preview__") as THREE.Group | undefined;
-        if (wp?.enabled) {
-          let boneObj: THREE.Object3D | undefined;
-          const reqLow = (wp.boneName || "RightHand").toLowerCase().replace(/[:_\-\s]/g, "");
-          asset.scene.traverse((node) => {
-            if (!boneObj && node instanceof THREE.Bone) {
-              const nl = node.name.toLowerCase().replace(/[:_\-\s]/g, "");
-              if (nl === reqLow || nl.endsWith(reqLow)) boneObj = node;
-            }
-          });
-          if (boneObj) {
-            if (!previewGroup) {
-              previewGroup = new THREE.Group();
-              previewGroup.name = "__as_live_weapon_preview__";
-              const shaft = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.012, 0.014, 1.15, 12),
-                new THREE.MeshStandardMaterial({ color: 0x251b32, roughness: 0.35, metalness: 0.7 }),
-              );
-              shaft.position.set(0, 0.14, 0);
-              const gem = new THREE.Mesh(
-                new THREE.OctahedronGeometry(0.055, 1),
-                new THREE.MeshStandardMaterial({
-                  color: 0xb978ff,
-                  emissive: 0x9b4dff,
-                  emissiveIntensity: 1.6,
-                  roughness: 0.15,
-                }),
-              );
-              gem.position.set(0, 0.76, 0);
-              previewGroup.add(shaft, gem);
-            }
-            if (previewGroup.parent !== boneObj) {
-              boneObj.add(previewGroup);
-            }
-            // Use cached body-only reference height measured once at GLB load (eliminates positive feedback loop & per-frame Box3 walk!)
-            const charH = Math.max(0.3, Number(asset.scene.userData.__asBodyHeight) || 1.0);
-            const ws = new THREE.Vector3();
-            boneObj.getWorldScale(ws);
-            const invBoneScale = 1 / Math.max(0.001, (ws.x + ws.y + ws.z) / 3);
-            const s = (charH / 1.05) * Math.max(0.1, wp.scale || 1) * invBoneScale;
-            previewGroup.scale.setScalar(s);
-            previewGroup.position.set(
-              (wp.offset[0] || 0) * invBoneScale,
-              (0.065 * charH + (wp.offset[1] || 0)) * invBoneScale,
-              (0.018 * charH + (wp.offset[2] || 0)) * invBoneScale,
-            );
-            const baseRot: [number, number, number] =
-              wp.gripPreset === "staff_vertical"
-                ? [0, 0, -Math.PI / 2]
-                : wp.gripPreset === "sword_blade_up"
-                  ? [0, 0, -Math.PI * 0.42]
-                  : wp.gripPreset === "dagger_reverse"
-                    ? [0, 0, Math.PI / 2]
-                    : wp.gripPreset === "wand_point"
-                      ? [0, 0, 0]
-                      : [0, 0, 0];
-            previewGroup.rotation.set(
-              baseRot[0] + THREE.MathUtils.degToRad(wp.rotationDeg[0] || 0),
-              baseRot[1] + THREE.MathUtils.degToRad(wp.rotationDeg[1] || 0),
-              baseRot[2] + THREE.MathUtils.degToRad(wp.rotationDeg[2] || 0),
-            );
-            previewGroup.visible = true;
-          }
-        } else if (previewGroup) {
-          previewGroup.visible = false;
-        }
       }
       scene.updateMatrixWorld(true);
       camera.updateMatrixWorld();
@@ -1186,7 +1070,6 @@ export default function ModelViewer(props: ModelViewerProps) {
             const size = box.getSize(new THREE.Vector3());
             const center = box.getCenter(new THREE.Vector3());
             const radius = Math.max(0.5, size.length() * 0.55);
-            next.scene.userData.__asBodyHeight = Math.max(0.3, size.y || 1.0);
             const span = Math.max(2.4, Math.max(size.x, size.z) * 3.0);
             const [axisColor, lineColor] = stageGridColors();
             groundGrid = new THREE.GridHelper(span, 16, axisColor, lineColor);
@@ -1233,35 +1116,6 @@ export default function ModelViewer(props: ModelViewerProps) {
           setStatus(message);
           latest.current.onError?.(message);
           invalidate();
-        }
-      })();
-    }
-    function loadOverlay(overlayBytes: ArrayBuffer | null) {
-      const ticket = ++overlayTicket;
-      clearOverlay();
-      invalidate();
-      if (!overlayBytes) return;
-      void (async () => {
-        try {
-          validateSelfContained(overlayBytes);
-          const next = await loader.parseAsync(overlayBytes, "");
-          if (disposed || ticket !== overlayTicket) {
-            releaseModel(next);
-            return;
-          }
-          next.scene.traverse((node) => {
-            if (node instanceof THREE.Mesh) {
-              node.castShadow = true;
-              node.receiveShadow = true;
-            }
-          });
-          overlayAsset = next;
-          scene.add(next.scene);
-          invalidate();
-        } catch (err) {
-          if (!disposed && ticket === overlayTicket) {
-            latest.current.onError?.(err instanceof Error ? err.message : t("叠加服装加载失败"));
-          }
         }
       })();
     }
@@ -1385,7 +1239,6 @@ export default function ModelViewer(props: ModelViewerProps) {
 
     runtime.current = {
       load,
-      loadOverlay,
       refresh: invalidate,
       setInspection(mode) {
         applyInspection(mode);
@@ -1476,9 +1329,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       window.removeEventListener("pointerup", onPointerUp);
       disposed = true;
       generation++;
-      overlayTicket++;
       runtime.current = null;
-      clearOverlay();
       clear();
       collideMat.dispose();
       focusMat.dispose();
@@ -1498,7 +1349,6 @@ export default function ModelViewer(props: ModelViewerProps) {
     };
   }, []);
   useEffect(() => runtime.current?.load(props.bytes), [props.bytes]);
-  useEffect(() => runtime.current?.loadOverlay(props.overlayBytes ?? null), [props.overlayBytes]);
   useEffect(() => runtime.current?.setInspection(inspection), [inspection]);
   useEffect(() => runtime.current?.setMannequinMode(props.mannequinMode ?? "none"), [props.mannequinMode]);
   useEffect(() => runtime.current?.setPoseGizmo(props.poseGizmo), [props.poseGizmo]);
@@ -1645,8 +1495,6 @@ export default function ModelViewer(props: ModelViewerProps) {
       props.loopRange,
       props.showSkeleton,
       props.showGroundGrid,
-      props.weaponPreview,
-      props.morphWeights,
     ],
   );
   return (

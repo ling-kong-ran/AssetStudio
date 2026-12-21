@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
-  Loader2, PackageCheck, Shirt, Sparkles, Stethoscope, XCircle,
+  Loader2, PackageCheck, Sparkles, Stethoscope, XCircle,
 } from "lucide-react";
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
 import type { ModelInfo } from "../ModelViewer";
@@ -98,7 +98,6 @@ export default function ModelInspector({
   selectedParts,
   onSelectPart,
   tryout,
-  tryOn,
   delivery,
   inspect,
   versions,
@@ -118,7 +117,6 @@ export default function ModelInspector({
   selectedParts: string[];
   onSelectPart: (part: string, opts: { ctrl: boolean; shift: boolean }) => void;
   tryout: JointTryoutState;
-  tryOn: ReactNode | null;
   delivery: DeliveryState;
   inspect: { report: InspectReport | null; busy: boolean; run: () => void };
   versions: VersionsState;
@@ -204,7 +202,6 @@ export default function ModelInspector({
 
   const sectionIcons: Array<{ id: string; icon: ReactNode; label: string }> = [
     { id: "parts", icon: <Box className="i" />, label: t("部件") },
-    ...(tryOn ? [{ id: "tryon", icon: <Shirt className="i" />, label: t("试穿与挂件") }] : []),
     { id: "delivery", icon: <PackageCheck className="i" />, label: t("交付") },
     { id: "checks", icon: <CheckCircle2 className="i" />, label: t("交付检查") },
     { id: "versions", icon: <History className="i" />, label: t("版本") },
@@ -300,12 +297,6 @@ export default function ModelInspector({
                 {parts.length === 0 && <p className="section-note">{t("模型读取后在这里列出部件。")}</p>}
               </div>
             </Section>
-
-            {tryOn && (
-              <Section id="tryon" title={t("试穿与挂件")} collapsed={sections.collapsed("tryon")} onToggle={() => sections.toggle("tryon")}>
-                {tryOn}
-              </Section>
-            )}
 
             <Section
               id="delivery"

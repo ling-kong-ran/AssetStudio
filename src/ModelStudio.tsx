@@ -7,7 +7,7 @@ import AssetLibraryPanel from "./AssetLibraryPanel";
 import { readGameSpec, type GameSpec, type BudgetCategory } from "./ModelDelivery";
 import Master3DStudioPanel, { type AgentModelJob } from "./Master3DStudioPanel";
 import ConceptReview from "./ConceptReview";
-import ModelViewer, { MODEL_VIEWER_FOCAL_MM, type ModelInfo, type ViewerJointApi, type ViewportVisualSnip, type WeaponPreviewSpec } from "./ModelViewer";
+import ModelViewer, { MODEL_VIEWER_FOCAL_MM, type ModelInfo, type ViewerJointApi, type ViewportVisualSnip } from "./ModelViewer";
 import TryMotionDock, { jointReadout, shortNames, useJointTryout } from "./JointTryout";
 import SampleModels from "./SampleModels";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
@@ -36,7 +36,6 @@ import EngineDrawer, { isTerminalStage, stageLabel, useEngineGenerate } from "./
 import ImportDrawer, { MODEL_IMPORT_ACCEPT, useModelImport } from "./model/ImportDrawer";
 import PartsDrawerBody from "./model/PartsDrawer";
 import ModelInspector, { ENGINE_LABELS, type InspectReport } from "./model/ModelInspector";
-import TryOnSection from "./model/TryOnSection";
 import Composer from "./model/Composer";
 import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments, type AgentAttachmentPayload } from "./agentAttachments";
 import { cancelAgentTurn, fetchAgentTurn, listAgentTurns, parseAgentLogEvents, retryAgentTurn, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
@@ -235,17 +234,7 @@ export default function ModelStudio({
     targetTris: 0,
   });
   const [tunerBusy, setTunerBusy] = useState(false);
-  const [bindMotionId, setBindMotionId] = useState("");
   const [modelPlaying, setModelPlaying] = useState(true);
-  const [overlayOutfitId, setOverlayOutfitId] = useState("");
-  const [overlayBytes, setOverlayBytes] = useState<ArrayBuffer | null>(null);
-  const [morphWeights, setMorphWeights] = useState<Record<string, number>>({});
-  const [weaponBone, setWeaponBone] = useState("RightHand");
-  const [weaponAssetId, setWeaponAssetId] = useState("");
-  const [weaponGripPreset, setWeaponGripPreset] = useState<WeaponPreviewSpec["gripPreset"]>("staff_vertical");
-  const [weaponGripFingers, setWeaponGripFingers] = useState(true);
-  const [weaponLivePreview, setWeaponLivePreview] = useState(false);
-  const [weaponScale, setWeaponScale] = useState(1.0);
   const [viewportSelectedParts, setViewportSelectedParts] = useState<string[]>([]);
   const lastPartAnchorRef = useRef<string | null>(null);
   const [viewportSnips, setViewportSnips] = useState<ViewportVisualSnip[]>([]);
@@ -766,31 +755,6 @@ export default function ModelStudio({
     };
   }, [prod.selected]);
 
-  useEffect(() => {
-    setMorphWeights({});
-  }, [prod.selected]);
-
-  useEffect(() => {
-    if (!overlayOutfitId) {
-      setOverlayBytes(null);
-      return;
-    }
-    let alive = true;
-    apiBytes("/assets/" + encodeURIComponent(overlayOutfitId) + "/file")
-      .then((buf) => {
-        if (alive) setOverlayBytes(buf);
-      })
-      .catch((err) => {
-        if (alive) {
-          setOverlayBytes(null);
-          prod.setError(messageOf(err));
-        }
-      });
-    return () => {
-      alive = false;
-    };
-  }, [overlayOutfitId]);
-
   const revision = revisions.find(rev => rev.asset === prod.selected);
   const parent = revisions.find(rev => rev.id === revision?.parent);
   const parentId = parent?.asset;
@@ -1128,66 +1092,6 @@ export default function ModelStudio({
     );
   } : undefined;
 
-  const rigged = (previewInfo?.bones?.length ?? 0) > 0;
-  const morphs = previewInfo?.morphs ?? [];
-  const tryOn = previewInfo && (rigged || morphs.length > 0) ? (
-    <TryOnSection
-      bones={previewInfo.bones}
-      morphs={morphs}
-      outfits={prod.assets.filter((a) => a.id !== prod.selected && a.category === "scene_prop")}
-      outfitId={overlayOutfitId}
-      onOutfit={setOverlayOutfitId}
-      motions={prod.allAssets.filter((a) => a.category === "motion_clip")}
-      motionId={bindMotionId}
-      onMotion={setBindMotionId}
-      onBindMotion={() => {
-        if (!prod.selected || !bindMotionId) return;
-        void prod.start(
-          t("绑定动作库动作至当前模型"),
-          "/production/motion/retarget/" + encodeURIComponent(bindMotionId),
-          jsonPost({
-            modelId: prod.selected,
-            alignRestPose: true,
-            groundFeet: true,
-            loopBlendFrames: 6,
-          }),
-        );
-      }}
-      weapons={prod.allAssets.filter((a) => a.category === "weapon_prop")}
-      weapon={{ grip: weaponGripPreset, bone: weaponBone, assetId: weaponAssetId, scale: weaponScale, live: weaponLivePreview, fingers: weaponGripFingers }}
-      onWeapon={(patch) => {
-        if (patch.grip !== undefined) setWeaponGripPreset(patch.grip);
-        if (patch.bone !== undefined) setWeaponBone(patch.bone);
-        if (patch.assetId !== undefined) setWeaponAssetId(patch.assetId);
-        if (patch.scale !== undefined) setWeaponScale(patch.scale);
-        if (patch.live !== undefined) setWeaponLivePreview(patch.live);
-        if (patch.fingers !== undefined) setWeaponGripFingers(patch.fingers);
-      }}
-      onBakeWeapon={() => {
-        if (!prod.selected) return;
-        void prod.start(
-          t("角色骨骼语义武器挂装"),
-          "/production/motion/attach-weapon/" + encodeURIComponent(prod.selected),
-          jsonPost({
-            weaponId: weaponAssetId || null,
-            weaponPreset: "rune_staff",
-            gripPreset: weaponGripPreset,
-            gripFingers: weaponGripFingers,
-            autoPalmCenter: true,
-            boneName: weaponBone,
-            rotationDeg: [0, 0, 0],
-            scale: weaponScale,
-          }),
-        );
-      }}
-      morphWeights={morphWeights}
-      onMorph={(name, value) => setMorphWeights((prev) => ({ ...prev, [name]: value }))}
-      onResetMorphs={() => setMorphWeights({})}
-      busy={prod.busy}
-      hasSelection={!!prod.selected}
-    />
-  ) : null;
-
   // ---------- grid tracks ----------
   const showDock = tryout.moving.length > 0;
   const showComposer = true;
@@ -1442,20 +1346,6 @@ export default function ModelStudio({
       >
         <ModelViewer
               bytes={previewBytes}
-              overlayBytes={overlayBytes}
-              morphWeights={morphWeights}
-              weaponPreview={
-                weaponLivePreview && (previewInfo?.bones?.length ?? 0) > 0
-                  ? {
-                      enabled: true,
-                      boneName: weaponBone,
-                      gripPreset: weaponGripPreset,
-                      offset: [0, 0, 0],
-                      rotationDeg: [0, 0, 0],
-                      scale: weaponScale,
-                    }
-                  : null
-              }
               framingGroup={prod.selected}
               playing={modelPlaying}
               partSelectEnabled={Boolean(bytes)}
@@ -1480,8 +1370,6 @@ export default function ModelStudio({
                   setParentInfo(info);
                 } else {
                   setModelInfo(info);
-                  const hand = info.bones.find((b) => /righthand|hand_r|r_hand/i.test(b));
-                  if (hand) setWeaponBone(hand);
                 }
               }}
               onError={prod.setError}
@@ -1675,7 +1563,6 @@ export default function ModelStudio({
           selectedParts={viewportSelectedParts}
           onSelectPart={selectPart}
           tryout={tryout}
-          tryOn={tryOn}
           delivery={{
             fileName: selectedAssetName,
             onError: (e) => prod.setError(messageOf(e)),
