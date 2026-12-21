@@ -582,3 +582,17 @@ def test_diagnose_flow_offline_report_has_no_secrets(store):
     degraded = diag.collect_report(store, live=False)
     assert degraded["routing"]["activeImageProvider"] is None
     assert degraded["routing"]["imageSourceError"] == "MEDIA_SOURCE"
+
+
+@pytest.mark.parametrize("chosen,size,model,resolution", [
+    ("auto", "2048x2048", "nano-banana-3", "2K"),
+    ("nano-banana-3", "2048x2048", "nano-banana-3", "2K"),
+    ("nano-banana-2.1", "2048x2048", "nano-banana-2.1", "1K"),
+    ("auto", "1024x1024", "auto", "1K"),
+])
+def test_a_large_picture_asks_flow_for_2k_on_the_model_that_has_it(monkeypatch, tmp_path, chosen, size, model, resolution):
+    sent = []
+    monkeypatch.setattr(provider, "preferences", lambda store: config.Preferences(images=True, imageModel=chosen))
+    monkeypatch.setattr(provider, "generate", lambda store, req, task: sent.append(req) or "art")
+    assert provider.image(Store(tmp_path), "a lantern", size=size) == "art"
+    assert (sent[0].model, sent[0].resolution) == (model, resolution)

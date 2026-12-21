@@ -385,13 +385,17 @@ def image(store: Store, prompt: str, *, size: str = "1024x1024", references=(), 
     w, h = (int(match[1]), int(match[2])) if match else (1024, 1024)
     options = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5")
     aspect = min(options, key=lambda s: abs(int(s.split(":")[0]) / int(s.split(":")[1]) - w / h))
-    resolution = "2K" if max(w, h) > 1024 and cfg.imageModel == "nano-banana-3" else "1K"
+    # Only Nano Banana 3 draws at 2K. "auto" keeps whichever model the Flow page has selected, so a large picture
+    # names Nano Banana 3 explicitly instead of risking a 1K-only model.
+    model, resolution = cfg.imageModel, "1K"
+    if max(w, h) > 1024 and model in ("auto", "nano-banana-3"):
+        model, resolution = "nano-banana-3", "2K"
     from .references import clean_image
 
     safe_files = tuple(clean_image(store, Path(path)) for path in (references or ()))
     return generate(
         store,
-        editor.MediaRequest("image", prompt, cfg.imageModel, aspect, resolution, references=safe_files),
+        editor.MediaRequest("image", prompt, model, aspect, resolution, references=safe_files),
         task,
     )
 

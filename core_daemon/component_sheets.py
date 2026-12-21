@@ -263,7 +263,6 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
         store,
         sheet_prompt(prompt, has_draft=draft is not None, top_front=top_front),
         refs,
-        size="1024x1024",
     )
     calls += 1
     with Image.open(io.BytesIO(res["imageBytes"])) as im:
