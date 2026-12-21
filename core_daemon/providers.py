@@ -73,12 +73,7 @@ def _key(store: Store | None) -> str | None:
 
 
 def list_providers(store: Store | None, *, blender_available: bool | None = None) -> list[dict]:
-    if blender_available is None:
-        try:
-            editor_path("blender")
-            blender_available = True
-        except Problem:
-            blender_available = False
+    _ = blender_available
     try:
         key = _key(store)
         detail = {}

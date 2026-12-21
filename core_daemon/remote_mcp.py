@@ -27,7 +27,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from .i18n import tr
 from .mcp_compact import MCP_CLIENT_INFO
-from .store import Store
+from .store import Problem, Store
 
 _LOG = logging.getLogger(__name__)
 
@@ -191,10 +191,11 @@ def load_remote_config(store: Store | None) -> dict[str, Any]:
     if path.is_file():
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict):
-                data = raw
-        except Exception:
-            data = {}
+        except (OSError, ValueError) as exc:
+            raise Problem(500, tr("无法读取远程 MCP 配置文件：{exc}", exc=exc)) from exc
+        if not isinstance(raw, dict):
+            raise Problem(500, tr("远程 MCP 配置文件格式无效"))
+        data = raw
     token = data.get("remoteToken") if isinstance(data.get("remoteToken"), str) else ""
     return {
         "remoteEnabled": bool(data.get("remoteEnabled", False)),
@@ -499,6 +500,7 @@ class RemoteMcpManager:
         self._last_net: dict[str, list[str]] = {"tailscaleIps": [], "lanIps": []}
         self._reason_code: str | None = None
         self._bind_errors: dict[str, str] = {}
+        self._sync_error: str | None = None
 
     @property
     def main_address(self) -> str:
@@ -538,9 +540,11 @@ class RemoteMcpManager:
                 cfg = load_remote_config(self._store)
                 if cfg["remoteEnabled"] or self._bindings:
                     await self.sync(force_detect=True)
+                self._sync_error = None
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as exc:
+                self._sync_error = str(exc) or type(exc).__name__
                 _LOG.exception("Remote MCP address re-evaluation failed")
 
     async def _ensure_session_manager(self) -> StreamableHTTPSessionManager:
@@ -655,6 +659,7 @@ class RemoteMcpManager:
             lan_ips = list(net.get("lanIps") or [])
             self._last_net = {"tailscaleIps": ts_ips, "lanIps": lan_ips}
             self._bind_errors = {}
+            self._sync_error = None
 
             if not cfg["remoteEnabled"]:
                 await self._stop_all_locked()
@@ -767,6 +772,13 @@ class RemoteMcpManager:
         mport = int(main_port or self._main_port)
         main_addr = f"[{host}]:{mport}" if ":" in host else f"{host}:{mport}"
 
+        warnings: list[str] = []
+        if self._bind_errors and running:
+            detail = "; ".join(f"{ip}: {err}" for ip, err in self._bind_errors.items())
+            warnings.append(tr("部分地址监听启动失败：{detail}", detail=detail))
+        if self._sync_error:
+            warnings.append(tr("远程 MCP 地址监测异常：{detail}", detail=self._sync_error))
+
         return {
             "mainAddress": main_addr,
             "remoteEnabled": remote_on,
@@ -775,6 +787,9 @@ class RemoteMcpManager:
             "boundAddresses": bound_list,
             "reason": self._localized_reason(cfg),
             "reasonCode": None if (not remote_on or running) else self._reason_code,
+            **({"bindErrors": dict(self._bind_errors)} if self._bind_errors else {}),
+            **({"syncError": self._sync_error} if self._sync_error else {}),
+            **({"warnings": warnings} if warnings else {}),
             "port": effective_port,
             "token": token_val,
             "tailscaleIps": ts_ips,

@@ -33,10 +33,19 @@ def _folder(path: str | Path) -> Path | None:
 
 def entries(store: Store) -> list[dict[str, object]]:
     """`[{"path": str, "lastUsed": epoch seconds}]`, most recently used first."""
+    path = store.root / _FILE
     try:
-        data = json.loads((store.root / _FILE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw_text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise Problem(500, f"Failed to read {_FILE}: {exc}") from exc
+    try:
+        data = json.loads(raw_text)
+    except ValueError as exc:
+        raise Problem(500, f"Invalid JSON in {_FILE}: {exc}") from exc
+    if not isinstance(data, list):
+        raise Problem(500, f"Invalid format in {_FILE}: expected JSON array")
     rows = []
     for item in data if isinstance(data, list) else []:
         if isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("lastUsed"), (int, float)):

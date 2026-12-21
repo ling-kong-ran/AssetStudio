@@ -137,9 +137,14 @@ def _normalize_settings(raw: Any, existing: dict[str, str] | None = None) -> dic
             if isinstance(existing.get(k), str):
                 base[k] = existing[k]
     if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except ValueError:
+        if raw.strip():
+            try:
+                raw = json.loads(raw)
+            except ValueError as exc:
+                raise Problem(500, tr("项目配置 JSON 损坏：{exc}", exc=exc)) from exc
+            if not isinstance(raw, dict):
+                raise Problem(500, tr("项目配置格式无效"))
+        else:
             raw = {}
     if isinstance(raw, dict):
         if "brief" in raw and raw["brief"] is not None:
@@ -392,12 +397,9 @@ def _classify_asset(row, store: Store | None = None) -> str:
         if store is not None and sha:
             glb = store.objects / (sha + ".glb")
             if glb.is_file():
-                try:
-                    meta = inspect_glb_meta(glb)
-                    if meta.get("animation_count", 0) > 0 and meta.get("mesh_count", 0) == 0:
-                        return "motion"
-                except Exception:
-                    pass
+                meta = inspect_glb_meta(glb)
+                if meta.get("animation_count", 0) > 0 and meta.get("mesh_count", 0) == 0:
+                    return "motion"
     return "model"
 
 
@@ -442,13 +444,15 @@ def _collect_counts(store: Store, valid_ids: set[str], default_id: str) -> dict[
     if ui_idx.is_file():
         try:
             idx = json.loads(ui_idx.read_text(encoding="utf-8"))
-            for pid in idx.get("order") or []:
-                if (store.root / "ui_projects" / f"{pid}.json").is_file():
-                    c = counts[owner("ui_doc", str(pid))]
-                    c["ui_doc"] += 1
-                    c["total"] += 1
-        except (OSError, ValueError):
-            pass
+        except (OSError, ValueError) as exc:
+            raise Problem(500, tr("无法读取 UI 工程索引文件：{exc}", exc=exc)) from exc
+        if not isinstance(idx, dict):
+            raise Problem(500, tr("UI 工程索引文件格式无效"))
+        for pid in idx.get("order") or []:
+            if (store.root / "ui_projects" / f"{pid}.json").is_file():
+                c = counts[owner("ui_doc", str(pid))]
+                c["ui_doc"] += 1
+                c["total"] += 1
 
     for root_dir, pattern, kind in (
         (store.root / "agent_model_jobs", "am_*/job.json", "model_job"),

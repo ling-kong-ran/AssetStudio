@@ -66,10 +66,10 @@ def use_locale(locale: str | None) -> Iterator[None]:
 
 @lru_cache(maxsize=None)
 def _catalog(locale: str) -> dict:
-    try:
-        return json.loads((LOCALE_DIR / f"{locale}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    data = json.loads((LOCALE_DIR / f"{locale}.json").read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"Locale catalog {locale}.json must be a JSON object")
+    return data
 
 
 def _chain(locale: str) -> tuple[str, ...]:

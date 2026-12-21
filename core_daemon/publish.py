@@ -118,21 +118,25 @@ def export_blender(source, project, tmp, ident, *, delivered_blend: Path | None 
 
 
 def _read_glb_json(path: Path) -> dict:
-    """Return the parsed JSON chunk of a GLB file, or {} if not a readable GLB."""
+    """Return the parsed JSON chunk of a GLB file, raising Problem(500) if unreadable or malformed."""
     try:
         with Path(path).open("rb") as f:
             header = f.read(20)
             if len(header) < 20 or header[:4] != b"glTF":
-                return {}
+                raise Problem(500, tr("无法读取 GLB 元数据：{name}", name=Path(path).name))
             chunk_len = int.from_bytes(header[12:16], "little")
             chunk_type = header[16:20]
             if chunk_type != b"JSON" or chunk_len <= 0 or chunk_len > 32 * 1024 * 1024:
-                return {}
+                raise Problem(500, tr("无法读取 GLB 元数据：{name}", name=Path(path).name))
             raw = f.read(chunk_len)
         doc = json.loads(raw.decode("utf-8"))
-        return doc if isinstance(doc, dict) else {}
-    except Exception:
-        return {}
+    except Problem:
+        raise
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise Problem(500, tr("无法读取 GLB 元数据：{name}（{exc}）", name=Path(path).name, exc=exc)) from exc
+    if not isinstance(doc, dict):
+        raise Problem(500, tr("无法读取 GLB 元数据：{name}", name=Path(path).name))
+    return doc
 
 
 def _collect_clip_loop_metadata(source: Path, model_record: dict | None = None) -> dict[str, dict[str, bool]]:

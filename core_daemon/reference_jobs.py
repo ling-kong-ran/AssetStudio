@@ -134,9 +134,10 @@ def list_jobs(store: Store, limit: int = 30, *, project: str | None = None) -> l
         f = d / "job.json"
         if d.is_dir() and _JOB_ID_RE.fullmatch(d.name) and f.is_file():
             try:
-                jobs.append(_reconcile(store, json.loads(f.read_text(encoding="utf-8"))))
-            except Exception:
-                continue
+                raw = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise Problem(500, tr("无法读取参考图生成任务 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+            jobs.append(_reconcile(store, raw))
     jobs = projects.filter_items(store, "reference_job", jobs, project=project)
     jobs.sort(key=lambda j: (j.get("stage") in ("review", "preparing"), float(j.get("createdAt") or 0)),
               reverse=True)

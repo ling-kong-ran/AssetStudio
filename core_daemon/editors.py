@@ -89,10 +89,10 @@ def load_saved_editors(store: Any = None) -> dict[str, str]:
             return {}
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
+        except (OSError, ValueError) as exc:
+            raise Problem(500, tr("无法读取编辑器配置文件：{exc}", exc=exc)) from exc
     if not isinstance(raw, dict):
-        return {}
+        raise Problem(500, tr("编辑器配置文件格式无效"))
     out: dict[str, str] = {}
     for kind in EDITOR_ORDER:
         val = raw.get(kind)
@@ -122,10 +122,11 @@ def save_editor_override(store: Any, kind: str, exe_path: str | None) -> dict[st
         if cfg_path.is_file():
             try:
                 loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    current = {k: str(v) for k, v in loaded.items() if k in EDITOR_SPECS and isinstance(v, str) and v.strip()}
-            except Exception:
-                current = {}
+            except (OSError, ValueError) as exc:
+                raise Problem(500, tr("无法读取编辑器配置文件：{exc}", exc=exc)) from exc
+            if not isinstance(loaded, dict):
+                raise Problem(500, tr("编辑器配置文件格式无效"))
+            current = {k: str(v) for k, v in loaded.items() if k in EDITOR_SPECS and isinstance(v, str) and v.strip()}
         if resolved_str:
             current[clean_kind] = resolved_str
         else:

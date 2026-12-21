@@ -291,23 +291,36 @@ def _cache_path(store: Any = None) -> Path:
 
 
 def _load_cache(store: Any = None) -> dict[str, dict[str, Any]]:
+    path = _cache_path(store)
     try:
-        raw = json.loads(_cache_path(store).read_text(encoding="utf-8"))
-    except Exception:
+        raw_text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
-    entries = raw.get("entries") if isinstance(raw, dict) else None
-    return {k: v for k, v in entries.items() if k in EDITOR_SPECS and isinstance(v, dict)} if isinstance(entries, dict) else {}
+    except OSError as exc:
+        raise Problem(500, tr("无法读取编辑器版本缓存文件：{exc}", exc=exc)) from exc
+    try:
+        raw = json.loads(raw_text)
+    except ValueError as exc:
+        raise Problem(500, tr("编辑器版本缓存文件格式损坏：{exc}", exc=exc)) from exc
+    if not isinstance(raw, dict):
+        raise Problem(500, tr("编辑器版本缓存文件格式无效"))
+    entries = raw.get("entries")
+    if entries is None:
+        return {}
+    if not isinstance(entries, dict):
+        raise Problem(500, tr("编辑器版本缓存文件格式无效"))
+    return {k: v for k, v in entries.items() if k in EDITOR_SPECS and isinstance(v, dict)}
 
 
 def _save_cache(store: Any, entries: dict[str, dict[str, Any]]) -> None:
     path = _cache_path(store)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{secrets.token_hex(4)}.tmp")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + f".{secrets.token_hex(4)}.tmp")
         tmp.write_text(json.dumps({"version": 1, "entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, path)
-    except OSError:
-        pass  # a read-only data dir must not break the check itself
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _iso(ts: float | None) -> str | None:
@@ -774,9 +787,14 @@ def _managed_manifest_path(store: Any) -> Path:
 
 def _record_managed(store: Any, kind: str, version: str, exe: Path, previous_saved: str | None) -> None:
     path = _managed_manifest_path(store)
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-    except Exception:
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise Problem(500, tr("无法读取托管编辑器清单文件：{exc}", exc=exc)) from exc
+        if not isinstance(data, dict):
+            raise Problem(500, tr("托管编辑器清单文件格式无效"))
+    else:
         data = {}
     data.setdefault(kind, {})[version] = {
         "path": str(exe),

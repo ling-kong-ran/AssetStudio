@@ -643,10 +643,7 @@ def _replace_source_if_requested(store: Any, old_id: str, new_record: Mapping[st
         return
     new_id = str(new_record.get("id") or "")
     if new_id and new_id != old_id:
-        try:
-            store.delete_asset(old_id)
-        except Exception as exc:
-            logger.warning("replaceSource failed to delete old asset %s: %s", old_id, exc)
+        store.delete_asset(old_id)
 
 
 def _write_glb_result(result: Any, output_path: Path, error_prefix: str) -> Path:
@@ -681,8 +678,8 @@ class ProductionJobManager:
         if max_queue is None and env_q:
             try:
                 q_size = max(1, min(128, int(env_q)))
-            except ValueError:
-                q_size = DEFAULT_MAX_QUEUE
+            except ValueError as exc:
+                raise ValueError(f"Invalid ASSET_STUDIO_MAX_QUEUE value: {env_q!r}") from exc
 
         self._max_queue = max(1, int(q_size))
         self._workers_count = max(1, int(workers))
@@ -705,13 +702,19 @@ class ProductionJobManager:
 
     def _read_job_raw(self, job_id: str) -> dict[str, Any] | None:
         path = self._job_file(job_id)
-        if not path.is_file():
-            return None
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else None
-        except Exception:
+            raw_text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return None
+        except OSError as exc:
+            raise Problem(500, tr("无法读取任务状态文件 {job_id}：{exc}", job_id=job_id, exc=exc)) from exc
+        try:
+            data = json.loads(raw_text)
+        except ValueError as exc:
+            raise Problem(500, tr("任务状态文件 {job_id} 格式损坏：{exc}", job_id=job_id, exc=exc)) from exc
+        if not isinstance(data, dict):
+            raise Problem(500, tr("任务状态文件 {job_id} 格式无效", job_id=job_id))
+        return data
 
     def _write_job_raw(self, job_id: str, record: dict[str, Any]) -> None:
         _atomic_write_json(self._job_file(job_id), record)
@@ -725,17 +728,11 @@ class ProductionJobManager:
         updated["updatedAt"] = now
         updated["finishedAt"] = now
         updated["instanceId"] = self._instance_id
-        try:
-            self._write_job_raw(job_id, updated)
-        except Exception as exc:
-            logger.warning("Failed to persist abandoned status for job %s: %s", job_id, exc)
+        self._write_job_raw(job_id, updated)
         return updated
 
     def _reconcile_abandoned_jobs(self) -> None:
-        try:
-            entries = list(self.jobs_dir.glob("*.json"))
-        except OSError:
-            return
+        entries = list(self.jobs_dir.glob("*.json"))
         for path in entries:
             stem = path.stem
             if not JOB_ID_RE.fullmatch(stem):
@@ -2395,11 +2392,16 @@ async def check_editor_updates_endpoint(request: Request) -> dict[str, Any]:
     """Query the official sources (12h cache unless refresh=true). Offline never raises: status becomes 'unknown'."""
     from .editor_updates import get_update_status
 
-    try:
-        body = await request.json()
-    except ValueError:
+    raw_body = await request.body()
+    if raw_body.strip():
+        try:
+            body = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise HTTPException(status_code=422, detail=tr("更新检查请求必须为 JSON")) from None
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=422, detail=tr("更新检查请求必须为 JSON"))
+    else:
         body = {}
-    body = body if isinstance(body, dict) else {}
     kinds = body.get("editors")
     kinds = [str(k) for k in kinds] if isinstance(kinds, list) else None
     editors = await run_in_threadpool(

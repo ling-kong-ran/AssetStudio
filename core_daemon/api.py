@@ -204,14 +204,11 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
             client_name = ""
             client_version = ""
             if req_turn:
-                try:
-                    from . import agent_cli
+                from . import agent_cli
 
-                    t_snap = agent_cli.get_live_turn(req_turn)
-                    if t_snap and t_snap.get("label"):
-                        client_name = str(t_snap["label"])
-                except Exception:
-                    pass
+                t_snap = agent_cli.get_live_turn(req_turn)
+                if t_snap and t_snap.get("label"):
+                    client_name = str(t_snap["label"])
 
             # Peek small POST JSON-RPC bodies to capture `initialize` clientInfo (Antigravity, Claude Code, Cursor, etc.).
             forward_receive = receive
@@ -870,10 +867,7 @@ def create_app(
             # Unmodified preset references use the public catalogue thumbnail from preset_store.
             if asset.get("storageMode") == "preset_ref" and asset.get("originPresets"):
                 from . import preset_store
-                try:
-                    data = preset_store.thumbnail(asset["originPresets"][0])
-                except Problem:
-                    data = None
+                data = preset_store.thumbnail(asset["originPresets"][0])
                 if data:
                     media = "image/png" if data[:4] == b"\x89PNG" else "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/webp"
                     return Response(content=data, media_type=media, headers={"Cache-Control": "max-age=3600"})
