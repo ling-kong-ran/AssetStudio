@@ -35,7 +35,9 @@ def test_explicit_preset_and_sequence_tracks_without_keyword_splicing(tmp_path, 
     server = create_compact_mcp(store)
     token = "motion-scene-workflow-test-token"
     with TestClient(create_app(store, token), headers={"Authorization": "Bearer " + token}) as api:
-        demo = api.get("/production/motion/preview/sample-walk-cycle")
+        # Preview without an explicit modelId or mannequin returns 422; with explicit mannequin it renders cleanly.
+        assert api.get("/production/motion/preview/sample-walk-cycle").status_code == 422
+        demo = api.get("/production/motion/preview/sample-walk-cycle?mannequin=female")
         assert demo.status_code == 200 and demo.content[:4] == b"glTF"
         assert not store.list_assets()
         # Keyword /plan endpoint is removed and offline /text fails loudly instead of splicing presets.
@@ -62,7 +64,7 @@ def test_explicit_preset_and_sequence_tracks_without_keyword_splicing(tmp_path, 
             assert result["ok"], result
             aid = result["data"]["asset"]["id"]
             generated_ids[preset_id] = aid
-            analysis = motion_edit.analyze_motion_clip(store.asset_path(aid))
+            analysis = motion_edit.analyze_motion_clip(store.asset_path(aid), store=store, asset_id=aid)
             assert analysis["frameCount"] == frames
             assert len([j for j in analysis["joints"] if j["canonical"]]) >= 52
             if height > 0:
@@ -79,7 +81,8 @@ def test_explicit_preset_and_sequence_tracks_without_keyword_splicing(tmp_path, 
             ],
         )
         assert seq["ok"], seq
-        seq_analysis = motion_edit.analyze_motion_clip(store.asset_path(seq["data"]["asset"]["id"]))
+        seq_id = seq["data"]["asset"]["id"]
+        seq_analysis = motion_edit.analyze_motion_clip(store.asset_path(seq_id), store=store, asset_id=seq_id)
         assert seq_analysis["frameCount"] == 41 + 89 - 8
         assert len([j for j in seq_analysis["joints"] if j["canonical"]]) >= 52
 
@@ -170,7 +173,10 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
 @pytest.fixture
 def sample(tmp_path):
     store = Store(tmp_path / "library")
-    model = store.import_path(Path("bridges/mannequins/male_mannequin.glb").resolve())
+    model = store.import_path(
+        Path("bridges/mannequins/male_mannequin.glb").resolve(),
+        skeleton_standard="assetstudio_mannequin",
+    )
     rig = motion_library.pack_clips_into_glb(store, model["id"], [
         {"name": "Walk", "presetId": "walk_cycle"}, {"name": "Run", "presetId": "run_cycle"},
     ])["asset"]
@@ -223,17 +229,17 @@ def test_export_by_scene_id_and_validation(sample):
     assert len(list((store.root / "exports/scenes").iterdir())) == 4
 
 
-def test_animation_only_export_attaches_demo_rig_without_changing_source(tmp_path):
+def test_animation_only_export_requires_concrete_character_binding(tmp_path):
     store = Store(tmp_path)
     clip = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]
-    source = store.asset_path(clip["id"])
-    package = scene_director.export_scene_bundle(store, {
-        "target": "godot", "actors": [{"id": "walker", "assetId": clip["id"]}],
-    })
-    actor = json.loads(Path(package["manifestPath"]).read_text(encoding="utf-8"))["actors"][0]
-    assert actor["demoMannequin"] and package["warnings"]
-    assert inspect_glb_meta(Path(package["bundleDir"]) / actor["bundlePath"])["mesh_count"] > 0
-    assert inspect_glb_meta(source)["mesh_count"] == 0 and len(store.list_assets()) == 1
+    with pytest.raises(Problem) as err:
+        scene_director.export_scene_bundle(
+            store,
+            {"target": "godot", "actors": [{"id": "walker", "assetId": clip["id"]}]},
+        )
+    assert err.value.status == 422
+    assert err.value.code == "CHARACTER_BINDING_REQUIRED"
+    assert len(store.list_assets()) == 1
 
 
 def test_godot_4_scene_readback(sample):

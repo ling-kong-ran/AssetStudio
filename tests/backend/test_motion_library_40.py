@@ -90,7 +90,11 @@ def test_cc0_preset_glb_is_valid_52bone_30fps_with_real_motion(preset_id, tmp_pa
     anim = doc.gltf["animations"][0]
     assert len(anim["channels"]) >= 53  # Hips translation + >= 52 canonical bone rotations
 
-    rig_map = motion_edit._build_canonical_rig_map(doc.gltf, motion_edit._collect_skin_joints(doc.gltf))
+    rig_map = motion_edit.resolve_rig_map(
+        doc.gltf,
+        candidate_nodes=motion_edit._collect_skin_joints(doc.gltf),
+        skeleton_standard="quaternius_ual",
+    ).slot_map
     assert len(rig_map) == 52, f"{preset_id} mapped {len(rig_map)} canonical bones, expected 52"
 
     # Verify zero NaN/Inf across every sampler and unit-norm quaternions on all rotation tracks
@@ -109,7 +113,7 @@ def test_cc0_preset_glb_is_valid_52bone_30fps_with_real_motion(preset_id, tmp_pa
     assert total_rot_motion > 0.15, f"{preset_id} appears static (total_rot_motion={total_rot_motion:.4f})"
 
     # Analyze full FK trajectories
-    analysis = motion_edit.analyze_motion_clip(glb_path)
+    analysis = motion_edit.analyze_motion_clip(glb_path, skeleton_standard="quaternius_ual")
     json.dumps(analysis, allow_nan=False)
     assert analysis["duration"] >= 0.3
     assert analysis["fps"] == pytest.approx(30.0, abs=1.0)
@@ -120,7 +124,10 @@ def test_cc0_preset_glb_is_valid_52bone_30fps_with_real_motion(preset_id, tmp_pa
 
 @pytest.mark.parametrize("preset_id", CONTINUOUS_GROUNDED_GAITS)
 def test_continuous_grounded_gaits_have_flat_sole_contact(preset_id):
-    analysis = motion_edit.analyze_motion_clip(motion_library.load_preset_glb_bytes(preset_id))
+    analysis = motion_edit.analyze_motion_clip(
+        motion_library.load_preset_glb_bytes(preset_id),
+        skeleton_standard="quaternius_ual",
+    )
     lf_y = np.asarray(analysis["trajectories"]["left_foot"], dtype=np.float64)[:, 1]
     rf_y = np.asarray(analysis["trajectories"]["right_foot"], dtype=np.float64)[:, 1]
     support_y = np.minimum(lf_y, rf_y)
@@ -131,17 +138,26 @@ def test_continuous_grounded_gaits_have_flat_sole_contact(preset_id):
 
 def test_special_cc0_choreography_and_generate_preset_motion(tmp_path):
     # 1) death_collapse ends collapsed near ground
-    death_a = motion_edit.analyze_motion_clip(motion_library.load_preset_glb_bytes("death_collapse"))
+    death_a = motion_edit.analyze_motion_clip(
+        motion_library.load_preset_glb_bytes("death_collapse"),
+        skeleton_standard="quaternius_ual",
+    )
     hips_y = np.asarray(death_a["trajectories"]["hips"], dtype=np.float64)[:, 1]
     assert hips_y[0] > 0.70 and hips_y[-1] < 0.30
 
     # 2) dodge_roll_forward dips low during roll and recovers upright
-    roll_a = motion_edit.analyze_motion_clip(motion_library.load_preset_glb_bytes("dodge_roll_forward"))
+    roll_a = motion_edit.analyze_motion_clip(
+        motion_library.load_preset_glb_bytes("dodge_roll_forward"),
+        skeleton_standard="quaternius_ual",
+    )
     roll_hips_y = np.asarray(roll_a["trajectories"]["hips"], dtype=np.float64)[:, 1]
     assert roll_hips_y.min() < 0.55 and roll_hips_y[-1] > 0.75
 
     # 3) lay_to_idle rises from ground up to standing
-    lay_a = motion_edit.analyze_motion_clip(motion_library.load_preset_glb_bytes("lay_to_idle"))
+    lay_a = motion_edit.analyze_motion_clip(
+        motion_library.load_preset_glb_bytes("lay_to_idle"),
+        skeleton_standard="quaternius_ual",
+    )
     lay_hips_y = np.asarray(lay_a["trajectories"]["hips"], dtype=np.float64)[:, 1]
     assert lay_hips_y[0] < 0.30 and lay_hips_y[-1] > 0.75
 

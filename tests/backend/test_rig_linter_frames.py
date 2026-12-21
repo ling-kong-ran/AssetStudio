@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import motion_tools, rig_linter
+from core_daemon import motion_doc, motion_tools, rig_linter
 from core_daemon.production import ProductionError, find_blender_executable
+from core_daemon.store import Store
 
 # A chest box and a small prop on the hand. The prop is inside the chest on one frame only.
 _BUILD = r"""
@@ -58,8 +59,14 @@ def test_a_one_frame_weapon_clip_is_found_on_any_frame(tmp_path, monkeypatch, co
     subprocess.run([str(blender), "-b", "--factory-startup", "--python", str(script), "--", str(cfg)],
                    check=True, capture_output=True, timeout=180)
     monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda *a: str(blender))
-    monkeypatch.setattr(motion_tools, "resolve_audit_glb", lambda store, asset, tmp: Path(glb))
-    report = rig_linter.diagnose_asset(None, "action")
+    store = Store(tmp_path / "store")
+    asset = store.import_path(glb, source="local", name="action.glb")
+    motion_doc.save_bone_map(
+        store,
+        asset["id"],
+        {"version": 2, "rigType": "custom", "slotMap": {"chest": "Chest", "right_hand": "Hand"}},
+    )
+    report = rig_linter.diagnose_asset(store, asset["id"])
     assert report["attachedWeapons"] == ["Prop"]
     assert report["frameRange"] == [0, 90] and report["checkedFrames"] == 91
     assert report["weaponClipFrames"] == [contact]

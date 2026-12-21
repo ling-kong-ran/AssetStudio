@@ -59,7 +59,7 @@ def _make_apose_52bone_rig(out_path: Path) -> Path:
 def _measure_hand_fk(glb_path: Path, frame_idx: int = 10) -> dict[str, dict[str, dict[str, float]]]:
     """Run full FK on a 52-bone GLB and return fingertip/DIP distances to palm center & palm_in projections."""
     doc = me._load_glb(glb_path)
-    clip = me._SampledClip(doc, 0, 30.0)
+    clip = me._SampledClip(doc, 0, 30.0, skeleton_standard="quaternius_ual")
     world: dict[int, np.ndarray] = {}
 
     def visit(n: int) -> np.ndarray:
@@ -117,9 +117,8 @@ def _measure_hand_fk(glb_path: Path, frame_idx: int = 10) -> dict[str, dict[str,
     return result
 
 
-def test_hand_pose_presets_and_inference_rules():
+def test_hand_pose_presets_and_no_name_inference(tmp_path: Path):
     assert me.HAND_POSE_PRESETS == (
-        "auto",
         "source",
         "relaxed",
         "fist",
@@ -130,35 +129,98 @@ def test_hand_pose_presets_and_inference_rules():
         "bow_draw",
         "gun_trigger",
     )
-    assert me.infer_default_hand_poses("Punch_Cross") == ("fist", "fist")
-    assert me.infer_default_hand_poses("Melee_Hook") == ("fist", "fist")
-    assert me.infer_default_hand_poses("Punch_Jab") == ("fist", "fist")
-    assert me.infer_default_hand_poses("Sword_Attack") == ("relaxed", "weapon_grip")
-    assert me.infer_default_hand_poses("Shield_Dash") == ("weapon_grip", "weapon_grip")
-    assert me.infer_default_hand_poses("Pistol_Shoot") == ("weapon_grip", "gun_trigger")
-    assert me.infer_default_hand_poses("Spell_Simple_Shoot") == ("cast_claw", "cast_claw")
-    assert me.infer_default_hand_poses("wave_greet") == ("relaxed", "open_wave")
-    assert me.infer_default_hand_poses("Walk_Loop") == ("relaxed", "relaxed")
-    assert me.infer_default_hand_poses("Idle_Loop") == ("relaxed", "relaxed")
+    assert not hasattr(me, "infer_default_hand_poses")
+    # Counterexample: retargeting a clip named "unarmed_punch_combo" with no explicit hand pose
+    # must leave finger tracks unmodified (never inferred as fist from clip name).
+    target_rig = _make_apose_52bone_rig(tmp_path / "apose_no_infer.glb")
+    out_none = tmp_path / "punch_no_hand_pose.glb"
+    out_none.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
+    out_source = tmp_path / "punch_explicit_source.glb"
+    out_source.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            left_hand_pose="source",
+            right_hand_pose="source",
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
+    out_open = tmp_path / "punch_explicit_open.glb"
+    out_open.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            left_hand_pose="open_wave",
+            right_hand_pose="open_wave",
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
+    m_none = _measure_hand_fk(out_none, frame_idx=15)
+    m_source = _measure_hand_fk(out_source, frame_idx=15)
+    m_open = _measure_hand_fk(out_open, frame_idx=15)
+    assert m_none["right"]["middle"]["dist_tip_palm"] == pytest.approx(
+        m_source["right"]["middle"]["dist_tip_palm"], abs=1e-5
+    )
+    assert m_open["right"]["middle"]["dist_tip_palm"] > m_none["right"]["middle"]["dist_tip_palm"] + 0.05
 
 
 def test_52bone_mapping_and_apose_retarget_hand_poses(tmp_path: Path):
     target_rig = _make_apose_52bone_rig(tmp_path / "apose_52bone.glb")
     src_doc = me._load_glb(CC0_PUNCH_PATH)
-    src_map = me._build_canonical_rig_map(src_doc.gltf, me._collect_skin_joints(src_doc.gltf))
+    src_map = me.resolve_rig_map(
+        src_doc.gltf,
+        candidate_nodes=me._collect_skin_joints(src_doc.gltf),
+        skeleton_standard="quaternius_ual",
+    ).slot_map
     assert len(src_map) == 52, f"Expected all 52 canonical humanoid+finger bones, got {len(src_map)}"
 
     # Retarget with fist vs open_wave vs point
     fist_p = tmp_path / "fist.glb"
-    fist_p.write_bytes(me.retarget_motion(CC0_PUNCH_PATH, target_rig, left_hand_pose="fist", right_hand_pose="fist"))
+    fist_p.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            left_hand_pose="fist",
+            right_hand_pose="fist",
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
     inspect_glb(fist_p)
 
     open_p = tmp_path / "open.glb"
-    open_p.write_bytes(me.retarget_motion(CC0_PUNCH_PATH, target_rig, left_hand_pose="open_wave", right_hand_pose="open_wave"))
+    open_p.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            left_hand_pose="open_wave",
+            right_hand_pose="open_wave",
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
     inspect_glb(open_p)
 
     point_p = tmp_path / "point.glb"
-    point_p.write_bytes(me.retarget_motion(CC0_PUNCH_PATH, target_rig, left_hand_pose="relaxed", right_hand_pose="point"))
+    point_p.write_bytes(
+        me.retarget_motion(
+            CC0_PUNCH_PATH,
+            target_rig,
+            left_hand_pose="relaxed",
+            right_hand_pose="point",
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
     inspect_glb(point_p)
 
     # Verify all 52 canonical bones received rotation channels
@@ -191,7 +253,14 @@ def test_52bone_mapping_and_apose_retarget_hand_poses(tmp_path: Path):
 def test_standalone_apply_hand_pose_to_glb_all_presets(tmp_path: Path):
     for preset in ("relaxed", "fist", "weapon_grip", "open_wave", "cast_claw", "point", "bow_draw", "gun_trigger"):
         out_p = tmp_path / f"pose_{preset}.glb"
-        out_p.write_bytes(me.apply_hand_pose_to_glb(CC0_WALK_PATH, left_pose=preset, right_pose=preset))
+        out_p.write_bytes(
+            me.apply_hand_pose_to_glb(
+                CC0_WALK_PATH,
+                left_pose=preset,
+                right_pose=preset,
+                skeleton_standard="quaternius_ual",
+            )
+        )
         inspect_glb(out_p)
         doc = me._load_glb(out_p)
         for ch in doc.gltf["animations"][0]["channels"]:
@@ -207,7 +276,14 @@ def test_torso_capsule_anti_clipping_deflects_penetrating_arm(tmp_path: Path):
 
     # Build a 15-frame clip where LeftUpperArm drives straight into the chest cavity
     clip_p = tmp_path / "chest_clip.glb"
-    clip_p.write_bytes(me.trim_and_loop_motion(CC0_IDLE_PATH, start_frame=0, end_frame=14))
+    clip_p.write_bytes(
+        me.trim_and_loop_motion(
+            CC0_IDLE_PATH,
+            start_frame=0,
+            end_frame=14,
+            skeleton_standard="quaternius_ual",
+        )
+    )
     doc = me._load_glb(clip_p)
     nodes = doc.gltf["nodes"]
     anim = doc.gltf["animations"][0]
@@ -230,12 +306,28 @@ def test_torso_capsule_anti_clipping_deflects_penetrating_arm(tmp_path: Path):
 
     off_p = tmp_path / "off.glb"
     on_p = tmp_path / "on.glb"
-    off_p.write_bytes(me.retarget_motion(clip_p, target_rig, anti_clip=False))
-    on_p.write_bytes(me.retarget_motion(clip_p, target_rig, anti_clip=True))
+    off_p.write_bytes(
+        me.retarget_motion(
+            clip_p,
+            target_rig,
+            anti_clip=False,
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
+    on_p.write_bytes(
+        me.retarget_motion(
+            clip_p,
+            target_rig,
+            anti_clip=True,
+            source_skeleton_standard="quaternius_ual",
+            target_skeleton_standard="quaternius_ual",
+        )
+    )
     inspect_glb(on_p)
 
     def _min_torso_ellipsoid(path: Path) -> float:
-        c = me._SampledClip(me._load_glb(path), 0, 30.0)
+        c = me._SampledClip(me._load_glb(path), 0, 30.0, skeleton_standard="quaternius_ual")
         pos = me._positions(c, c.world())
         sw = 0.5 * float(np.linalg.norm(
             c.rest_world[c.rig["left_upper_arm"]][:3, 3] - c.rest_world[c.rig["right_upper_arm"]][:3, 3]

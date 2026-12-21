@@ -69,12 +69,13 @@ def test_sequence_motions_stitches_walk_and_wave(tmp_path: Path):
         [(walk_p, 0, 1.0, 6), (wave_p, 0, 1.0, 6)],
         loop_blend_frames=4,
         name="Walk_Then_Wave",
+        rig_specs=[{"store": store, "asset_id": walk["id"]}, {"store": store, "asset_id": wave["id"]}],
     )
     out_path = tmp_path / "walk_then_wave.glb"
     out_path.write_bytes(out_bytes)
     inspect_glb(out_path)
 
-    analysis = motion_edit.analyze_motion_clip(out_path)
+    analysis = motion_edit.analyze_motion_clip(out_path, skeleton_standard="quaternius_ual")
     # walk (1.2s) + wave (2.2s) - 6-frame blend (~0.2s) ~= 3.2s
     assert analysis["duration"] >= 2.9, f"Expected stitched duration >= 2.9s, got {analysis['duration']}"
     assert analysis["clipNames"] == ["Walk_Then_Wave"]
@@ -91,7 +92,7 @@ def test_stylize_motion_speed_amplitude_arm_space_posture_and_root_motion(tmp_pa
 
     # 1. Speed scaling (2x faster -> half duration)
     fast_p = tmp_path / "fast.glb"
-    fast_p.write_bytes(motion_edit.stylize_motion(walk_p, speed=2.0))
+    fast_p.write_bytes(motion_edit.stylize_motion(walk_p, speed=2.0, skeleton_standard="quaternius_ual"))
     inspect_glb(fast_p)
     ts_orig, _ = _track_values(walk_p, "Hips", "translation")
     ts_fast, _ = _track_values(fast_p, "Hips", "translation")
@@ -100,8 +101,8 @@ def test_stylize_motion_speed_amplitude_arm_space_posture_and_root_motion(tmp_pa
     # 2. Amplitude scaling (0.5 subtle vs 1.5 energetic)
     subtle_p = tmp_path / "subtle.glb"
     energetic_p = tmp_path / "energetic.glb"
-    subtle_p.write_bytes(motion_edit.stylize_motion(walk_p, amplitude=0.5))
-    energetic_p.write_bytes(motion_edit.stylize_motion(walk_p, amplitude=1.5))
+    subtle_p.write_bytes(motion_edit.stylize_motion(walk_p, amplitude=0.5, skeleton_standard="quaternius_ual"))
+    energetic_p.write_bytes(motion_edit.stylize_motion(walk_p, amplitude=1.5, skeleton_standard="quaternius_ual"))
     inspect_glb(subtle_p)
     inspect_glb(energetic_p)
 
@@ -114,17 +115,17 @@ def test_stylize_motion_speed_amplitude_arm_space_posture_and_root_motion(tmp_pa
 
     # 3. Arm space offset rotates upper arms outward symmetrically
     armor_p = tmp_path / "armor.glb"
-    armor_p.write_bytes(motion_edit.stylize_motion(walk_p, arm_space=0.8))
+    armor_p.write_bytes(motion_edit.stylize_motion(walk_p, arm_space=0.8, skeleton_standard="quaternius_ual"))
     inspect_glb(armor_p)
-    orig_a = motion_edit.analyze_motion_clip(walk_p)
-    armor_a = motion_edit.analyze_motion_clip(armor_p)
+    orig_a = motion_edit.analyze_motion_clip(walk_p, skeleton_standard="quaternius_ual")
+    armor_a = motion_edit.analyze_motion_clip(armor_p, skeleton_standard="quaternius_ual")
     orig_span_x = float(np.mean(np.array(orig_a["trajectories"]["left_hand"])[:, 0] - np.array(orig_a["trajectories"]["right_hand"])[:, 0]))
     armor_span_x = float(np.mean(np.array(armor_a["trajectories"]["left_hand"])[:, 0] - np.array(armor_a["trajectories"]["right_hand"])[:, 0]))
     assert armor_span_x > orig_span_x + 0.08, f"Expected wider hand span with arm_space, got {orig_span_x:.3f} -> {armor_span_x:.3f}"
 
     # 4. Posture lowers hips and leans spine forward
     stealth_p = tmp_path / "stealth.glb"
-    stealth_p.write_bytes(motion_edit.stylize_motion(walk_p, posture=0.45))
+    stealth_p.write_bytes(motion_edit.stylize_motion(walk_p, posture=0.45, skeleton_standard="quaternius_ual"))
     inspect_glb(stealth_p)
     _, h_orig = _track_values(walk_p, "Hips", "translation")
     _, h_stealth = _track_values(stealth_p, "Hips", "translation")
@@ -132,7 +133,7 @@ def test_stylize_motion_speed_amplitude_arm_space_posture_and_root_motion(tmp_pa
 
     # 5. Root Motion solver converts in-place walk cycle into genuine forward +Z displacement (> 0.2m!)
     rm_p = tmp_path / "walk_root_motion.glb"
-    rm_p.write_bytes(motion_edit.stylize_motion(walk_p, root_motion_mode="root_motion"))
+    rm_p.write_bytes(motion_edit.stylize_motion(walk_p, root_motion_mode="root_motion", skeleton_standard="quaternius_ual"))
     inspect_glb(rm_p)
     _, h_rm = _track_values(rm_p, "Hips", "translation")
     forward_dz = float(h_rm[-1, 2] - h_rm[0, 2])
@@ -140,7 +141,7 @@ def test_stylize_motion_speed_amplitude_arm_space_posture_and_root_motion(tmp_pa
 
     # 6. Locking back to in_place zeros out XZ drift
     ip_p = tmp_path / "walk_in_place.glb"
-    ip_p.write_bytes(motion_edit.stylize_motion(rm_p, root_motion_mode="in_place"))
+    ip_p.write_bytes(motion_edit.stylize_motion(rm_p, root_motion_mode="in_place", skeleton_standard="quaternius_ual"))
     _, h_ip = _track_values(ip_p, "Hips", "translation")
     assert float(np.ptp(h_ip[:, 2])) < 1e-5
 
@@ -244,6 +245,8 @@ def test_export_motion_bvh_ue5_and_60fps(tmp_path: Path):
         skeleton_standard="ue5",
         fps=60.0,
         root_motion_mode="root_motion",
+        store=store,
+        asset_id=walk["id"],
     )
     text = bvh_bytes.decode("utf-8")
     assert text.startswith("HIERARCHY\n")
@@ -354,7 +357,9 @@ def test_export_endpoints_bvh_glb_security_and_replace_source(tmp_path: Path):
                 },
             ),
         )
-        seq_analysis = motion_edit.analyze_motion_clip(store.asset_path(seq_asset["id"]))
+        seq_analysis = motion_edit.analyze_motion_clip(
+            store.asset_path(seq_asset["id"]), store=store, asset_id=seq_asset["id"]
+        )
         assert seq_analysis["duration"] > 2.8
 
         # 6. replaceSource=True on /doc/{id}/commit replaces old asset cleanly without stacking _edited_edited
@@ -395,7 +400,9 @@ def test_export_endpoints_bvh_glb_security_and_replace_source(tmp_path: Path):
                 },
             ),
         )
-        seq_check = motion_edit.analyze_motion_clip(store.asset_path(walk_wave["id"]))
+        seq_check = motion_edit.analyze_motion_clip(
+            store.asset_path(walk_wave["id"]), store=store, asset_id=walk_wave["id"]
+        )
         assert seq_check["frameCount"] > 80
 
         # 8. replaceSource=True on /stylize/{id} and /trim/{id}
@@ -450,7 +457,12 @@ def test_export_fbx_via_blender_when_available(tmp_path: Path, monkeypatch):
         # Also verify full skinned character FBX export with UE5 bone renaming when mannequin exists
         mannequin_path = Path("bridges/mannequins/female_mannequin.glb")
         if mannequin_path.is_file():
-            rig_rec = store.import_path(mannequin_path, source="local", name="Mannequin.glb")
+            rig_rec = store.import_path(
+                mannequin_path,
+                source="local",
+                name="Mannequin.glb",
+                skeleton_standard="assetstudio_mannequin",
+            )
             exp_char_fbx = client.post(
                 "/production/motion/export",
                 json={

@@ -38,7 +38,9 @@ def test_trim_and_seamless_loop_blends_tail_to_head(tmp_path: Path):
     src = tmp_path / "src.glb"
     src.write_bytes(motion_engine.text_motion_glb(_make_simple_plan(2.0)))
 
-    trimmed_bytes = motion_edit.trim_and_loop_motion(src, start_frame=0, end_frame=45, loop_blend_frames=8)
+    trimmed_bytes = motion_edit.trim_and_loop_motion(
+        src, start_frame=0, end_frame=45, loop_blend_frames=8, skeleton_standard="assetstudio_engine"
+    )
     out = tmp_path / "trimmed.glb"
     out.write_bytes(trimmed_bytes)
 
@@ -70,8 +72,24 @@ def test_a_pose_retarget_alignment_differs_from_unaligned(tmp_path: Path):
     dst = tmp_path / "apose_dst.glb"
     dst.write_bytes(motion_edit._dump_glb(dst_doc))
 
-    aligned_bytes = motion_edit.retarget_motion(src, dst, align_rest_pose=True, ground_feet=True, loop_blend_frames=5)
-    raw_bytes = motion_edit.retarget_motion(src, dst, align_rest_pose=False, ground_feet=False, loop_blend_frames=0)
+    aligned_bytes = motion_edit.retarget_motion(
+        src,
+        dst,
+        align_rest_pose=True,
+        ground_feet=True,
+        loop_blend_frames=5,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
+    )
+    raw_bytes = motion_edit.retarget_motion(
+        src,
+        dst,
+        align_rest_pose=False,
+        ground_feet=False,
+        loop_blend_frames=0,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
+    )
 
     a_path, r_path = tmp_path / "aligned.glb", tmp_path / "raw.glb"
     a_path.write_bytes(aligned_bytes)
@@ -183,9 +201,10 @@ def test_ik_solver_presets_blending_multiclip_and_assemblies(preset_login, tmp_p
     from core_daemon import assemblies, ik_solver, motion_library
     from core_daemon.api import create_app
     from core_daemon.store import Store
+    from tests.backend._legacy_ik_fixtures import staff_idle_pose
 
     # 1) Pillar 1: Analytical 2-Bone IK bends elbow ~90 deg forward and keeps thumb vertical UP!
-    rp, lq = ik_solver.solve_semantic_ik_pose(motion_library._staff_idle_pose(0.0))
+    rp, lq = ik_solver.solve_semantic_ik_pose(staff_idle_pose(0.0))
     wpos, wq = {}, {}
     for b in ik_solver._BONE_NAMES:
         p = ik_solver._PARENTS[b]

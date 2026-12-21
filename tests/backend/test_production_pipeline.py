@@ -369,6 +369,8 @@ def test_removed_material_enhancement_is_rejected(operation):
 
 def test_new_general_ik_presets_and_text_routing(preset_login):
     from core_daemon import ik_solver, motion_library
+    from tests.backend._legacy_ik_fixtures import legacy_ik_plan
+
     expected_new = {
         "casual_idle_breath",
         "walk_cycle",
@@ -381,18 +383,20 @@ def test_new_general_ik_presets_and_text_routing(preset_login):
     assert expected_new <= preset_ids
 
     for pid in sorted(expected_new):
-        glb = ik_solver.compile_ik_motion_glb(motion_library.legacy_ik_plan(pid, 1.6, wave=pid == "wave_greet"))
+        glb = ik_solver.compile_ik_motion_glb(legacy_ik_plan(pid, 1.6, wave=pid == "wave_greet"))
         assert glb[:4] == b"glTF" and len(glb) > 4000
 
 
 def test_mirror_motion_roundtrip(tmp_path):
     import numpy as np
-    from core_daemon import ik_solver, motion_library
-    src_bytes = ik_solver.compile_ik_motion_glb(motion_library.legacy_ik_plan("Idle_Talking_Loop", 2.933, wave=True))
+    from core_daemon import ik_solver
+    from tests.backend._legacy_ik_fixtures import legacy_ik_plan
+
+    src_bytes = ik_solver.compile_ik_motion_glb(legacy_ik_plan("Idle_Talking_Loop", 2.933, wave=True))
     src_path = tmp_path / "wave.glb"
     src_path.write_bytes(src_bytes)
 
-    mirrored_bytes = motion_edit.mirror_motion(src_path)
+    mirrored_bytes = motion_edit.mirror_motion(src_path, skeleton_standard="assetstudio_engine")
     mirrored_path = tmp_path / "wave_mirrored.glb"
     mirrored_path.write_bytes(mirrored_bytes)
 
@@ -418,7 +422,7 @@ def test_mirror_motion_roundtrip(tmp_path):
     assert _motion_range(doc_mir, "LeftUpperArm") > _motion_range(doc_mir, "RightUpperArm") + 0.5
 
     # Mirroring twice is an exact involution (restores original tracks).
-    double_bytes = motion_edit.mirror_motion(mirrored_path)
+    double_bytes = motion_edit.mirror_motion(mirrored_path, skeleton_standard="assetstudio_engine")
     double_path = tmp_path / "wave_double.glb"
     double_path.write_bytes(double_bytes)
     doc_dbl = motion_edit._load_glb(double_path)
@@ -431,7 +435,11 @@ def test_mirror_motion_roundtrip(tmp_path):
 
 
 def test_rigify_palm_metacarpal_does_not_hijack_hand():
-    # Rigify places palm.01.L (index metacarpal) at a lower node index than LeftHand.
+    """Explicit skeleton standards match exact bone names; rigs without profile/VRM/standard require a rig map."""
+    from core_daemon.store import Problem
+
+    assert not hasattr(motion_edit, "_build_canonical_rig_map")
+    assert not hasattr(motion_edit, "_canonical_joint_name")
     gltf = {
         "nodes": [
             {"name": "palm.01.L"},
@@ -441,10 +449,17 @@ def test_rigify_palm_metacarpal_does_not_hijack_hand():
             {"name": "RightHand"},
         ]
     }
-    cmap = motion_edit._build_canonical_rig_map(gltf, [0, 1, 2, 3, 4])
-    assert cmap["left_hand"] == 2
-    assert cmap["right_hand"] == 4
-    assert motion_edit._canonical_joint_name("palm.01.L") is None
+    with pytest.raises(Problem) as err:
+        motion_edit.resolve_rig_map(gltf, candidate_nodes=[0, 1, 2, 3, 4])
+    assert err.value.code == "RIG_MAP_REQUIRED"
+
+    resolved = motion_edit.resolve_rig_map(
+        gltf,
+        candidate_nodes=[0, 1, 2, 3, 4],
+        skeleton_standard="assetstudio_mannequin",
+    )
+    assert resolved.slot_map["left_hand"] == 2
+    assert resolved.slot_map["right_hand"] == 4
 
 
 if __name__ == "__main__":

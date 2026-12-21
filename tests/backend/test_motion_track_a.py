@@ -83,6 +83,13 @@ def _skinned_humanoid_model_bytes(scale: float = 1.0, *, a_pose: bool = True) ->
             elif node.get("name") == "RightLowerArm":
                 node["translation"] = [-0.21 * scale, -0.17 * scale, 0.0]
     doc.gltf["skins"] = [{"joints": list(range(len(nodes)))}]
+    pos_acc = motion_edit._append_float32_accessor(
+        doc,
+        np.array([[0.0, 0.0, 0.0], [0.2 * scale, 0.0, 0.0], [0.0, 1.6 * scale, 0.0]], dtype=np.float32),
+        "VEC3",
+    )
+    doc.gltf["meshes"] = [{"name": "Body", "primitives": [{"attributes": {"POSITION": pos_acc}}]}]
+    nodes[0]["mesh"] = 0
     doc.gltf["animations"] = []
     return motion_edit._dump_glb(doc)
 
@@ -245,7 +252,7 @@ np.savez(args.output, times=times, fps=30.0, global_orient=global_orient, body_p
     assert q_inplace["correction"] == "in-place"
     assert q_inplace["kinematics"]["rootHorizontalDisplacementMeters"] < 0.02
     doc_in = motion_edit._load_glb(inplace_glb)
-    clip_in = motion_edit._SampledClip(doc_in, 0, 30.0)
+    clip_in = motion_edit._SampledClip(doc_in, 0, 30.0, skeleton_standard="assetstudio_engine")
     hips_y = clip_in.track(clip_in.rig["hips"], "translation")[:, 1]
     assert float(np.ptp(hips_y)) > 0.10
 
@@ -265,7 +272,7 @@ def test_a1_explicit_gvhmr_unavailable_raises_without_silent_fallback(
 def test_a1_kinematics_metrics_and_rig_linter_augmentation(tmp_path: Path):
     # Clean stationary clip: zero skating, zero penetration, low angular velocity
     clean_glb = _humanoid_clip_bytes(n_frames=20)
-    clean_kin = motion_quality.evaluate_glb_kinematics(clean_glb)
+    clean_kin = motion_quality.evaluate_glb_kinematics(clean_glb, skeleton_standard="assetstudio_engine")
     assert clean_kin["maxFootSkatingMps"] < 0.01
     assert clean_kin["maxGroundPenetrationMeters"] < 0.005
     assert clean_kin["angularSpikeCount"] == 0
@@ -280,7 +287,7 @@ def test_a1_kinematics_metrics_and_rig_linter_augmentation(tmp_path: Path):
         return {}
 
     bad_glb = _humanoid_clip_bytes(n_frames=20, root_fn=_bad_root, quat_fn=_bad_quat)
-    bad_kin = motion_quality.evaluate_glb_kinematics(bad_glb)
+    bad_kin = motion_quality.evaluate_glb_kinematics(bad_glb, skeleton_standard="assetstudio_engine")
     assert bad_kin["maxFootSkatingMps"] > 1.0
     assert bad_kin["totalFootSlipMeters"] > 0.5
     assert bad_kin["maxGroundPenetrationMeters"] > 0.10
@@ -290,14 +297,22 @@ def test_a1_kinematics_metrics_and_rig_linter_augmentation(tmp_path: Path):
     # Verify rig_linter._augment_with_kinematics emits all 3 structured issues on bad_glb and 0 on clean_glb
     bad_path = tmp_path / "bad.glb"
     bad_path.write_bytes(bad_glb)
-    augmented = rig_linter._augment_with_kinematics({"ok": True, "healthScore": 100, "pass": True, "issues": []}, bad_path)
+    augmented = rig_linter._augment_with_kinematics(
+        {"ok": True, "healthScore": 100, "pass": True, "issues": []},
+        bad_path,
+        skeleton_standard="assetstudio_engine",
+    )
     codes = {iss["code"] for iss in augmented["issues"]}
     assert {"FOOT_SKATING", "GROUND_PENETRATION", "ANGULAR_VELOCITY_SPIKE"} <= codes
     assert all(iss["autoFixable"] for iss in augmented["issues"])
 
     clean_path = tmp_path / "clean.glb"
     clean_path.write_bytes(clean_glb)
-    aug_clean = rig_linter._augment_with_kinematics({"ok": True, "healthScore": 100, "pass": True, "issues": []}, clean_path)
+    aug_clean = rig_linter._augment_with_kinematics(
+        {"ok": True, "healthScore": 100, "pass": True, "issues": []},
+        clean_path,
+        skeleton_standard="assetstudio_engine",
+    )
     assert aug_clean["issues"] == []
 
 
@@ -403,7 +418,12 @@ def test_a2_flow_generated_video_mocap_clean_retarget_workflow(
     from tests.backend.test_workflow_motion_graph import FakeBlender, drive, operations
 
     store = Store(tmp_path / "catalog")
-    model = store.import_bytes(_skinned_humanoid_model_bytes(), "hero.glb", source="local")
+    model = store.import_bytes(
+        _skinned_humanoid_model_bytes(),
+        "hero.glb",
+        source="local",
+        skeleton_standard="assetstudio_engine",
+    )
     fake_blender = FakeBlender()
     monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda st=None: "blender")
     monkeypatch.setattr(subprocess, "run", fake_blender)
@@ -496,7 +516,12 @@ def test_a3_foot_contact_ik_and_retarget_without_hips_translation(tmp_path: Path
         root_fn=lambda i, t: np.array([0.0, motion_engine._HIPS_REST[1] - 0.10, 0.03 * i]),
         quat_fn=_stride_quat,
     )
-    cleaned, rep = motion_edit.clean_motion_clip(clip_raw, foot_contact_ik=True, root_motion_mode="world")
+    cleaned, rep = motion_edit.clean_motion_clip(
+        clip_raw,
+        foot_contact_ik=True,
+        root_motion_mode="world",
+        skeleton_standard="assetstudio_engine",
+    )
     assert rep["after"]["maxGroundPenetrationMeters"] <= 0.015
 
     # Remove hips translation channel from source and verify retarget_motion STILL grounds feet!
@@ -508,11 +533,17 @@ def test_a3_foot_contact_ik_and_retarget_without_hips_translation(tmp_path: Path
     dst_path = tmp_path / "tall_hero.glb"
     dst_path.write_bytes(_skinned_humanoid_model_bytes(scale=1.25))
 
-    retargeted = motion_edit.retarget_motion(src_path, dst_path, ground_feet=True)
+    retargeted = motion_edit.retarget_motion(
+        src_path,
+        dst_path,
+        ground_feet=True,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
+    )
     ret_doc = motion_edit._load_glb(retargeted)
     paths = [ch["target"]["path"] for ch in ret_doc.gltf["animations"][0]["channels"]]
     assert "translation" in paths
-    kin = motion_quality.evaluate_glb_kinematics(retargeted)
+    kin = motion_quality.evaluate_glb_kinematics(retargeted, skeleton_standard="assetstudio_engine")
     assert kin["maxGroundPenetrationMeters"] < 0.03
 
 
@@ -533,7 +564,9 @@ def test_a3_weapon_socket_constraint_secondary_hand_ik_and_anti_clip(tmp_path: P
     dst_path.write_bytes(_skinned_humanoid_model_bytes(scale=1.0, a_pose=False))
 
     def _measure_hand_gap(glb_bytes: bytes, grip_off: list[float]) -> float:
-        clip = motion_edit._SampledClip(motion_edit._load_glb(glb_bytes), 0, 30.0)
+        clip = motion_edit._SampledClip(
+            motion_edit._load_glb(glb_bytes), 0, 30.0, skeleton_standard="assetstudio_engine"
+        )
         w = clip.world()
         rh = clip.rig["right_hand"]
         lh = clip.rig["left_hand"]
@@ -549,7 +582,13 @@ def test_a3_weapon_socket_constraint_secondary_hand_ik_and_anti_clip(tmp_path: P
     grip_offset = [0.05, -0.05, 0.0]
     # Counterexample: clip name alone ("two_handed_greatsword") without socketConstraints does NOT pull left hand
     without_socket = motion_edit.retarget_motion(
-        src_path, dst_path, align_rest_pose=False, ground_feet=False, anti_clip=False
+        src_path,
+        dst_path,
+        align_rest_pose=False,
+        ground_feet=False,
+        anti_clip=False,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
     )
     gap_before = _measure_hand_gap(without_socket, grip_offset)
     assert gap_before > 0.35
@@ -578,6 +617,8 @@ def test_a3_weapon_socket_constraint_secondary_hand_ik_and_anti_clip(tmp_path: P
         ground_feet=False,
         anti_clip=True,
         socket_constraints=constraints,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
     )
     gap_after = _measure_hand_gap(with_socket, grip_offset)
     assert gap_after < gap_before * 0.45
@@ -589,6 +630,7 @@ def test_a3_weapon_socket_constraint_secondary_hand_ik_and_anti_clip(tmp_path: P
             "assetId": "a1",
             "socketConstraints": constraints,
         },
+        skeleton_standard="assetstudio_engine",
     )
     assert _measure_hand_gap(doc_out, grip_offset) < gap_before * 0.45
 
@@ -660,13 +702,78 @@ def test_a3_non_humanoid_quadruped_and_mechanical_crane_retargeting(tmp_path: Pa
     ]
     dst_quad.write_bytes(_build_custom_skeleton_glb(dst_quad_joints, with_skin=True, n_frames=0))
 
-    rig_info = motion_edit.inspect_target_rig(dst_quad)
-    assert rig_info["rigType"] == "quadruped"
-    assert "tail_1" in rig_info["auxiliarySlots"]
-    assert "left_front_paw" in rig_info["auxiliarySlots"]
-    assert len(rig_info["hierarchy"]) == len(dst_quad_joints)
+    # Without an explicit rig profile, inspect_target_rig does NOT guess rigType from bone names,
+    # and retarget_motion fails loudly with RIG_MAP_REQUIRED.
+    from core_daemon.store import Problem
 
-    quad_ret = motion_edit.retarget_motion(src_quad, dst_quad, ground_feet=False, anti_clip=False)
+    rig_info = motion_edit.inspect_target_rig(dst_quad)
+    assert rig_info["rigType"] == "unknown"
+    assert len(rig_info["hierarchy"]) == len(dst_quad_joints)
+    with pytest.raises(Problem) as err:
+        motion_edit.retarget_motion(src_quad, dst_quad, ground_feet=False, anti_clip=False)
+    assert err.value.code == "RIG_MAP_REQUIRED"
+
+    quad_src_profile = {
+        "version": 2,
+        "rigType": "quadruped",
+        "rootBone": "Pelvis",
+        "slotMap": {
+            "hips": "Pelvis",
+            "spine": "Spine",
+            "neck": "Neck",
+            "head": "Head",
+            "tail_1": "Tail_01",
+            "tail_2": "Tail_02",
+            "tail_3": "Tail_03",
+            "left_front_upper_leg": "LeftFrontUpperLeg",
+            "left_front_lower_leg": "LeftFrontLowerLeg",
+            "left_front_paw": "LeftFrontPaw",
+            "right_front_upper_leg": "RightFrontUpperLeg",
+            "right_front_lower_leg": "RightFrontLowerLeg",
+            "right_front_paw": "RightFrontPaw",
+            "left_hind_upper_leg": "LeftHindUpperLeg",
+            "left_hind_lower_leg": "LeftHindLowerLeg",
+            "left_hind_paw": "LeftHindPaw",
+            "right_hind_upper_leg": "RightHindUpperLeg",
+            "right_hind_lower_leg": "RightHindLowerLeg",
+            "right_hind_paw": "RightHindPaw",
+        },
+    }
+    quad_dst_profile = {
+        "version": 2,
+        "rigType": "quadruped",
+        "rootBone": "Hips",
+        "slotMap": {
+            "hips": "Hips",
+            "spine": "Spine",
+            "neck": "Neck",
+            "head": "Head",
+            "tail_1": "Tail_1",
+            "tail_2": "Tail_2",
+            "tail_3": "Tail_3",
+            "left_front_upper_leg": "FrontUpperLeg_L",
+            "left_front_lower_leg": "FrontLowerLeg_L",
+            "left_front_paw": "FrontPaw_L",
+            "right_front_upper_leg": "FrontUpperLeg_R",
+            "right_front_lower_leg": "FrontLowerLeg_R",
+            "right_front_paw": "FrontPaw_R",
+            "left_hind_upper_leg": "HindUpperLeg_L",
+            "left_hind_lower_leg": "HindLowerLeg_L",
+            "left_hind_paw": "HindPaw_L",
+            "right_hind_upper_leg": "HindUpperLeg_R",
+            "right_hind_lower_leg": "HindLowerLeg_R",
+            "right_hind_paw": "HindPaw_R",
+        },
+    }
+
+    quad_ret = motion_edit.retarget_motion(
+        src_quad,
+        dst_quad,
+        source_rig_profile=quad_src_profile,
+        bone_map=quad_dst_profile,
+        ground_feet=False,
+        anti_clip=False,
+    )
     quad_doc = motion_edit._load_glb(quad_ret)
     channels = quad_doc.gltf["animations"][0]["channels"]
     animated_names = {quad_doc.gltf["nodes"][c["target"]["node"]]["name"] for c in channels}

@@ -53,7 +53,15 @@ def _model_bytes(tmp_path: Path) -> bytes:
             node["translation"] = [0.21, -0.17, 0.0]
         elif node.get("name") == "RightLowerArm":
             node["translation"] = [-0.21, -0.17, 0.0]
+    import numpy as np
     doc.gltf["skins"] = [{"joints": list(range(len(nodes)))}]
+    pos_acc = motion_edit._append_float32_accessor(
+        doc,
+        np.array([[0.0, 0.0, 0.0], [0.2, 0.0, 0.0], [0.0, 1.6, 0.0]], dtype=np.float32),
+        "VEC3",
+    )
+    doc.gltf["meshes"] = [{"name": "Body", "primitives": [{"attributes": {"POSITION": pos_acc}}]}]
+    nodes[0]["mesh"] = 0
     doc.gltf["animations"] = []
     return motion_edit._dump_glb(doc)
 
@@ -118,8 +126,18 @@ def store(tmp_path: Path) -> Store:
 
 @pytest.fixture
 def assets(store: Store, tmp_path: Path) -> dict[str, str]:
-    motion = store.import_bytes(_motion_bytes(), "wave.glb", source="motion")
-    model = store.import_bytes(_model_bytes(tmp_path), "hero.glb", source="local")
+    motion = store.import_bytes(
+        _motion_bytes(),
+        "wave.glb",
+        source="motion",
+        skeleton_standard="assetstudio_engine",
+    )
+    model = store.import_bytes(
+        _model_bytes(tmp_path),
+        "hero.glb",
+        source="local",
+        skeleton_standard="assetstudio_engine",
+    )
     return {"motion": motion["id"], "model": model["id"]}
 
 
@@ -417,14 +435,25 @@ def test_a_bad_fix_from_a_person_fails_the_run_with_a_clear_error(store, assets,
 
 def test_without_a_character_the_clip_is_audited_on_the_mannequin_and_delivered_as_it_is(store, assets, blender,
                                                                                          retargets):
-    final, seen, _ = drive(store, {"motionId": assets["motion"]}, {"mode": "auto"})
+    # Without an explicit mannequin, auditing a meshless clip fails clearly instead of substituting a default gender.
+    missing, _, _ = drive(store, {"motionId": assets["motion"]}, {"mode": "auto"})
+    assert missing["status"] == "failed"
+    assert "mannequin" in (missing.get("error") or "")
+
+    # With an explicit mannequin ("female" or "male"), the clip is audited on that mannequin and delivered unchanged.
+    final, seen, _ = drive(store, {"motionId": assets["motion"], "mannequin": "female"}, {"mode": "auto"})
     assert final["status"] == "completed", final.get("error")
     assert node_retargets(retargets) == []  # nothing to retarget onto; only the audit's mannequin retarget ran
     assert final["output"]["digest"]["assetId"] == assets["motion"]
 
 
 def test_extra_clips_are_packed_with_the_first_one(store, assets, blender):
-    other = store.import_bytes(motion_engine.text_motion_glb({**_plan(1.0), "name": "other"}), "other.glb", source="motion")
+    other = store.import_bytes(
+        motion_engine.text_motion_glb({**_plan(1.0), "name": "other"}),
+        "other.glb",
+        source="motion",
+        skeleton_standard="assetstudio_engine",
+    )
     final, _, _ = drive(store, {"motionId": assets["motion"], "modelId": assets["model"], "packName": "set.glb",
                                 "clips": [{"name": "second", "assetId": other["id"]}]}, {"mode": "auto"})
     assert final["status"] == "completed", final.get("error")
@@ -456,7 +485,14 @@ def test_preset_source_checks_the_catalogue_then_generates(store, assets, blende
 
     def generate(st: Store, preset: str, target_model_id: str | None = None) -> dict:
         seen.append(f"{preset}:{target_model_id}")
-        return {"asset": st.import_bytes(_motion_bytes(), "preset.glb", source="motion")}
+        return {
+            "asset": st.import_bytes(
+                _motion_bytes(),
+                "preset.glb",
+                source="motion",
+                skeleton_standard="assetstudio_engine",
+            )
+        }
 
     monkeypatch.setattr(motion_library, "generate_preset_motion", generate)
     final, _, _ = drive(store, {"presetId": "walk", "modelId": assets["model"]}, {"mode": "auto"})

@@ -153,7 +153,10 @@ def _build_rigged_hero_and_combat_clip(tmp_path: Path) -> tuple[bytes, dict[str,
 
     raw_motion = motion_engine._build_glb("combat_slash", times, roots, quats)
     cleaned_motion, clean_rep = motion_edit.clean_motion_clip(
-        raw_motion, foot_contact_ik=True, root_motion_mode="world"
+        raw_motion,
+        foot_contact_ik=True,
+        root_motion_mode="world",
+        skeleton_standard="assetstudio_engine",
     )
 
     # Skinned character with real triangle mesh so scene_director imports it as a visible rigged actor
@@ -229,6 +232,8 @@ def _build_rigged_hero_and_combat_clip(tmp_path: Path) -> tuple[bytes, dict[str,
         align_rest_pose=True,
         ground_feet=True,
         anti_clip=True,
+        source_skeleton_standard="assetstudio_engine",
+        target_skeleton_standard="assetstudio_engine",
         socket_constraints=[
             {
                 "id": "blade_grip",
@@ -240,7 +245,7 @@ def _build_rigged_hero_and_combat_clip(tmp_path: Path) -> tuple[bytes, dict[str,
             }
         ],
     )
-    kin = motion_quality.evaluate_glb_kinematics(retargeted)
+    kin = motion_quality.evaluate_glb_kinematics(retargeted, skeleton_standard="assetstudio_engine")
     return retargeted, {"clean": clean_rep, "kinematics": kin}
 
 

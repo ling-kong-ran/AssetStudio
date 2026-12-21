@@ -385,7 +385,14 @@ def test_retarget_motion_preserves_skin_and_drives_bones(tmp_path, skinned_model
     source = tmp_path / "source.glb"
     source.write_bytes(motion_engine.text_motion_glb(plan))
     output = tmp_path / "retargeted.glb"
-    output.write_bytes(motion_edit.retarget_motion(source, skinned_model))
+    output.write_bytes(
+        motion_edit.retarget_motion(
+            source,
+            skinned_model,
+            source_skeleton_standard="assetstudio_engine",
+            target_skeleton_standard="assetstudio_engine",
+        )
+    )
     inspect_glb(output)
     before = motion_edit._load_glb(skinned_model)
     after = motion_edit._load_glb(output)

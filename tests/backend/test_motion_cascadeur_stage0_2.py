@@ -70,24 +70,42 @@ def test_grounding_preserves_airborne_hip_height(tmp_path):
     dst.gltf["skins"] = [{"joints": list(range(17))}]
     target = tmp_path / "target.glb"
     target.write_bytes(edit._dump_glb(dst))
-    out = write_result(tmp_path / "jump_out.glb", edit.retarget_motion(source, target, ground_feet=True))
+    out = write_result(
+        tmp_path / "jump_out.glb",
+        edit.retarget_motion(
+            source,
+            target,
+            ground_feet=True,
+            source_skeleton_standard="assetstudio_engine",
+            target_skeleton_standard="assetstudio_engine",
+        ),
+    )
     y = track(out, "Hips", "translation")[:, 1]
     assert y[1] - y[0] >= 0.95 * 0.30
     assert y[-1] == pytest.approx(y[0])
 
 
-@pytest.mark.parametrize(("alias", "bone"), [("LeftArm", "LeftUpperArm"), ("Spine1", "Chest")])
-def test_canonical_edit_targets_selected_clip_only(tmp_path, alias, bone):
+@pytest.mark.parametrize(("target_joint", "bone"), [("left_upper_arm", "LeftUpperArm"), ("chest", "Chest"), ("LeftUpperArm", "LeftUpperArm")])
+def test_canonical_edit_targets_selected_clip_only(tmp_path, target_joint, bone):
+    from core_daemon.store import Problem
+
     src = make_clip(tmp_path / "two.glb")
     first = duplicate_clip(src)
-    params = {"joint": alias, "frame": 15, "rotation": [90, 0, 0], "speed": 2}
-    out = write_result(tmp_path / "out.glb", edit.edit_motion(src, params, clip_index=1))
+    params = {"joint": target_joint, "frame": 15, "rotation": [90, 0, 0], "speed": 2}
+    out = write_result(
+        tmp_path / "out.glb",
+        edit.edit_motion(src, params, clip_index=1, skeleton_standard="assetstudio_engine"),
+    )
     assert out.gltf["animations"][0] == first
     np.testing.assert_allclose(track(out, bone, "rotation")[1], [0, 0, 0, 1])
     np.testing.assert_allclose(track(out, bone, "rotation", 1)[1], [2**-0.5, 0, 0, 2**-0.5])
+    # Alias names (e.g. Mixamo "LeftArm") are NOT guessed when editing an assetstudio_engine clip
+    with pytest.raises(Problem) as bad_bone:
+        edit.edit_motion(src, {"joint": "LeftArm", "frame": 15, "rotation": [90, 0, 0]}, clip_index=1, skeleton_standard="assetstudio_engine")
+    assert bad_bone.value.code == "BONE_NOT_FOUND"
     for idx in (-1, 2):
         with pytest.raises(ValueError, match="clip_index"):
-            edit.edit_motion(src, params, clip_index=idx)
+            edit.edit_motion(src, params, clip_index=idx, skeleton_standard="assetstudio_engine")
 
 
 @pytest.mark.parametrize(("preserve", "distance"), [(True, 0.12), (False, 1.0)])
@@ -105,7 +123,8 @@ def test_trim_preserves_morph_weights_and_locomotion(tmp_path, preserve, distanc
                              "output": edit._append_float32_accessor(doc, [0, 1, .5, .5, 1, 0], "SCALAR")})
     src.write_bytes(edit._dump_glb(doc))
     out = write_result(tmp_path / "trim.glb", edit.trim_and_loop_motion(
-        src, start_frame=3, end_frame=27, loop_blend_frames=6, clip_index=1, preserve_root_motion=preserve))
+        src, start_frame=3, end_frame=27, loop_blend_frames=6, clip_index=1, preserve_root_motion=preserve,
+        skeleton_standard="assetstudio_engine"))
     assert out.gltf["animations"][0] == first
     roots = track(out, "Hips", "translation", 1)
     np.testing.assert_allclose(roots[:, 2], np.linspace(.1, .9, 25)*distance, atol=1e-6)
@@ -117,10 +136,11 @@ def test_trim_preserves_morph_weights_and_locomotion(tmp_path, preserve, distanc
 
 def test_analysis_fk_center_of_mass_and_contacts(tmp_path):
     src = make_clip(tmp_path / "hop.glb", [[0, .94, 0], [0, 1.24, 0], [0, .94, 0]])
-    a = edit.analyze_motion_clip(src)
+    a = edit.analyze_motion_clip(src, skeleton_standard="assetstudio_engine")
     json.dumps(a, allow_nan=False)
     assert set(a) == {"clipIndex", "clipCount", "clipNames", "fps", "frameCount", "duration",
-                      "joints", "keyframes", "trajectories", "contacts", "comGround"}
+                      "joints", "keyframes", "trajectories", "contacts", "comGround",
+                      "rigMap", "skeletonStandard", "needsRigMap"}
     assert (a["clipCount"], a["clipIndex"], a["clipNames"], a["duration"]) == (1, 0, ["Probe"], 1)
     assert a["keyframes"] == [0, 15, 30]
     assert {"name": "Hips", "canonical": "hips", "parent": None} in a["joints"]
@@ -140,7 +160,7 @@ def test_analysis_fk_center_of_mass_and_contacts(tmp_path):
         assert spans[0]["startFrame"] == 0 and spans[1]["endFrame"] == 30
         assert spans[0]["endFrame"] < 15 < spans[1]["startFrame"]
     long = make_clip(tmp_path / "long.glb", times=(0, 15))
-    assert edit.analyze_motion_clip(long)["frameCount"] == 360
+    assert edit.analyze_motion_clip(long, skeleton_standard="assetstudio_engine")["frameCount"] == 360
 
 
 def test_document_revisions_sparse_keys_and_ballistics(tmp_path):
@@ -148,7 +168,7 @@ def test_document_revisions_sparse_keys_and_ballistics(tmp_path):
     src = make_clip(tmp_path / "src.glb")
     original = src.read_bytes()
     payload = motion_doc.MotionDocumentModel(assetId="test", autoPhysics=True, physicsBlend=1,
-        overrides=[{"bone": "LeftArm", "frame": 15, "rotation": [1, 0, 0, 0]}],
+        overrides=[{"bone": "LeftUpperArm", "frame": 15, "rotation": [1, 0, 0, 0]}],
         contacts=[{"effector": "left_foot", "startFrame": i, "endFrame": i} for i in (0, 30)])
     assert motion_doc.save_doc(store, payload) == 1
     assert motion_doc.save_doc(store, payload.model_copy(update={"physicsBlend": .5})) == 2
@@ -156,7 +176,10 @@ def test_document_revisions_sparse_keys_and_ballistics(tmp_path):
     assert motion_doc.load_doc(store, "test", revision=1) == payload
     assert motion_doc.load_doc(store, "test", 1) is None
     assert (store.root / "production" / "motion_docs.db").is_file()
-    out = write_result(tmp_path / "compiled.glb", edit.apply_motion_document(src, payload.model_dump()))
+    out = write_result(
+        tmp_path / "compiled.glb",
+        edit.apply_motion_document(src, payload.model_dump(), skeleton_standard="assetstudio_engine"),
+    )
     # Moving the arm about its own longitudinal axis leaves CoM unchanged.
     y = track(out, "Hips", "translation")[:, 1]
     t = np.arange(31) / 30
@@ -173,7 +196,7 @@ def test_locked_stance_damps_drift_and_penetration(tmp_path):
     out = write_result(tmp_path / "fixed.glb", edit.apply_motion_document(src, {
         "assetId": "probe", "autoPhysics": True, "physicsBlend": 1,
         "contacts": [{"effector": "left_foot", "startFrame": 0, "endFrame": 30}],
-    }))
+    }, skeleton_standard="assetstudio_engine"))
     root = track(out, "Hips", "translation")
     assert 0 < root[-1, 0] < .2
     assert .86 < root[-1, 1] < .94
@@ -189,9 +212,16 @@ def test_layer_blend_changes_axes_between_rest_frames(tmp_path):
     doc.gltf["nodes"][arm]["rotation"] = base_rest.tolist()
     base.write_bytes(edit._dump_glb(doc))
     overlay = make_clip(tmp_path / "overlay.glb")
-    overlay.write_bytes(edit.edit_motion(overlay, {"joint": "LeftArm", "frame": 15, "rotation": [90, 0, 0]}))
-    result = motion_library.blend_motion_layers(store, store.import_path(base)["id"], store.import_path(overlay)["id"],
-                                               mask="left_arm", clip_index=1)
+    overlay.write_bytes(
+        edit.edit_motion(
+            overlay,
+            {"joint": "LeftUpperArm", "frame": 15, "rotation": [90, 0, 0]},
+            skeleton_standard="assetstudio_engine",
+        )
+    )
+    base_id = store.import_path(base, skeleton_standard="assetstudio_engine")["id"]
+    overlay_id = store.import_path(overlay, skeleton_standard="assetstudio_engine")["id"]
+    result = motion_library.blend_motion_layers(store, base_id, overlay_id, mask="left_arm", clip_index=1)
     out = edit._load_glb(store.asset_path(result["asset"]["id"]))
     assert out.gltf["animations"][0] == first
     qs = track(out, "LeftUpperArm", "rotation", 1)
@@ -205,7 +235,7 @@ def test_document_endpoints_and_job_archive(tmp_path, category):
     store = Store(tmp_path / "store")
     src = make_clip(tmp_path / "src.glb")
     duplicate_clip(src)
-    asset = store.import_path(src, category=category)
+    asset = store.import_path(src, category=category, skeleton_standard="assetstudio_engine")
     ident = asset["id"]
     token = "motion-test-token-0123456789abcdef"
     with TestClient(create_app(store, token), headers={"Authorization": f"Bearer {token}"}) as client:
@@ -215,12 +245,12 @@ def test_document_endpoints_and_job_archive(tmp_path, category):
         assert client.get(f"{route}?clipIndex=2").status_code == 422
         doc = client.get(f"{route}?clipIndex=1").json()
         assert doc["contacts"] == analysis["contacts"] and doc["contacts"]
-        doc["overrides"] = [{"bone": "LeftArm", "frame": 15, "rotation": [1, 0, 0, 0], "ease": "linear"}]
+        doc["overrides"] = [{"bone": "LeftUpperArm", "frame": 15, "rotation": [1, 0, 0, 0], "ease": "linear"}]
         compiled = completed_asset(client, client.post(route + "/commit", json=doc))
         assert compiled["category"] == category and compiled["id"] != ident
         out = edit._load_glb(store.asset_path(compiled["id"]))
         np.testing.assert_allclose(track(out, "LeftUpperArm", "rotation", 1)[15], [1, 0, 0, 0])
-        assert client.get(route + "?clipIndex=1").json()["overrides"][0]["bone"] == "LeftArm"
+        assert client.get(route + "?clipIndex=1").json()["overrides"][0]["bone"] == "LeftUpperArm"
         assert client.get(route).json()["overrides"] == []
 
 
@@ -228,18 +258,18 @@ def test_edit_trim_retarget_jobs_and_versioned_preview(tmp_path, monkeypatch):
     store = Store(tmp_path / "store")
     src = make_clip(tmp_path / "walk.glb", [[0, .94, z] for z in (0, .1, .2)])
     first = duplicate_clip(src)
-    ident = store.import_path(src)["id"]
+    ident = store.import_path(src, skeleton_standard="assetstudio_engine")["id"]
     mannequin = tmp_path / "rig.glb"
     rig = edit._load_glb(src)
     rig.gltf["skins"] = [{"joints": list(range(17))}]
     del rig.gltf["animations"]
     mannequin.write_bytes(edit._dump_glb(rig))
-    rig_id = store.import_path(mannequin)["id"]
+    rig_id = store.import_path(mannequin, skeleton_standard="assetstudio_engine")["id"]
     monkeypatch.setattr(production, "find_mannequin_glb", lambda gender: mannequin)
     token = "motion-test-token-0123456789abcdef"
     with TestClient(create_app(store, token), headers={"Authorization": f"Bearer {token}"}) as client:
         edited = completed_asset(client, client.post(f"/production/motion/edit/{ident}", json={
-            "joint": "LeftArm", "frame": 15, "rotation": [90, 0, 0], "clipIndex": 1,
+            "joint": "LeftUpperArm", "frame": 15, "rotation": [90, 0, 0], "clipIndex": 1,
         }))
         out = edit._load_glb(store.asset_path(edited["id"]))
         assert out.gltf["animations"][0] == first
@@ -256,11 +286,14 @@ def test_edit_trim_retarget_jobs_and_versioned_preview(tmp_path, monkeypatch):
         history = client.get(f"/assets/{result['id']}/history").json()["revisions"]
         assert settings.items() <= history[0]["operation"].items()
 
+        # Preview requires explicit modelId or mannequin
+        assert client.get(f"/production/motion/preview/{ident}").status_code == 422
+
         cache = store.root / "production" / "mannequin_cache"
         cache.mkdir(exist_ok=True)
         old_name = f"{production._sha256_file(src)[:16]}_female_{production._sha256_file(mannequin)[:8]}.glb"
         (cache / old_name).write_bytes(b"old cache" * 200)
-        response = client.get(f"/production/motion/preview/{ident}")
+        response = client.get(f"/production/motion/preview/{ident}?modelId={rig_id}")
         assert response.status_code == 200 and response.content[:4] == b"glTF"
         assert response.content == next(cache.glob("v*.glb")).read_bytes()
 
@@ -271,7 +304,7 @@ def test_sparse_translation_interpolation(tmp_path, ease, fraction):
     result = edit.apply_motion_document(src, {"assetId": "reach", "overrides": [
         {"bone": "LeftHand", "frame": 5, "translation": [.25, 0, 0], "ease": ease},
         {"bone": "LeftHand", "frame": 25, "translation": [.25, 1, 0]},
-    ]})
+    ]}, skeleton_standard="assetstudio_engine")
     out = write_result(tmp_path / "edited.glb", result)
     y = track(out, "LeftHand", "translation")[:, 1]
     np.testing.assert_allclose(y[[0, 5, 10, 25, 30]], [0, 0, fraction, 1, 0])
@@ -279,9 +312,19 @@ def test_sparse_translation_interpolation(tmp_path, ease, fraction):
 
 def test_spine_overlap_responds_to_physics_blend(tmp_path):
     src = make_clip(tmp_path / "turn.glb")
-    src.write_bytes(edit.edit_motion(src, {"joint": "Spine1", "frame": 15, "rotation": [0, 90, 0]}))
+    src.write_bytes(
+        edit.edit_motion(
+            src,
+            {"joint": "Chest", "frame": 15, "rotation": [0, 90, 0]},
+            skeleton_standard="assetstudio_engine",
+        )
+    )
     for blend in (0, 1):
-        data = edit.apply_motion_document(src, {"assetId": "turn", "autoPhysics": True, "physicsBlend": blend})
+        data = edit.apply_motion_document(
+            src,
+            {"assetId": "turn", "autoPhysics": True, "physicsBlend": blend},
+            skeleton_standard="assetstudio_engine",
+        )
         out = write_result(tmp_path / "out.glb", data)
         rot = track(out, "Chest", "rotation")
         if blend:
@@ -294,8 +337,9 @@ def test_spine_overlap_responds_to_physics_blend(tmp_path):
 def test_treadmill_walk_cycle_detects_contacts_and_stays_grounded(tmp_path):
     store = Store(tmp_path / "store")
     created = motion_library.generate_preset_motion(store, "walk_cycle")
-    src = store.asset_path(created["asset"]["id"])
-    analysis = edit.analyze_motion_clip(src)
+    aid = created["asset"]["id"]
+    src = store.asset_path(aid)
+    analysis = edit.analyze_motion_clip(src, store=store, asset_id=aid)
     # Continuous 30 FPS gait keeps the supporting foot flat on the floor (zero stance hop!)
     lf_y = np.array(analysis["trajectories"]["left_foot"])[:, 1]
     rf_y = np.array(analysis["trajectories"]["right_foot"])[:, 1]
@@ -313,12 +357,17 @@ def test_treadmill_walk_cycle_detects_contacts_and_stays_grounded(tmp_path):
     before_hips = track(edit._load_glb(src), "Hips", "translation")
     out = write_result(
         tmp_path / "walk_physics.glb",
-        edit.apply_motion_document(src, {
-            "assetId": created["asset"]["id"],
-            "autoPhysics": True,
-            "physicsBlend": 0.65,
-            "contacts": analysis["contacts"],
-        }),
+        edit.apply_motion_document(
+            src,
+            {
+                "assetId": aid,
+                "autoPhysics": True,
+                "physicsBlend": 0.65,
+                "contacts": analysis["contacts"],
+            },
+            store=store,
+            asset_id=aid,
+        ),
     )
     after_hips = track(out, "Hips", "translation")
     assert after_hips[:, 1].max() - before_hips[:, 1].max() < 0.03
@@ -329,12 +378,16 @@ def test_empty_contacts_never_hallucinate_ballistic_jump(tmp_path):
     src = make_clip(tmp_path / "flat.glb")
     out = write_result(
         tmp_path / "flat_physics.glb",
-        edit.apply_motion_document(src, {
-            "assetId": "flat",
-            "autoPhysics": True,
-            "physicsBlend": 1.0,
-            "contacts": [],
-        }),
+        edit.apply_motion_document(
+            src,
+            {
+                "assetId": "flat",
+                "autoPhysics": True,
+                "physicsBlend": 1.0,
+                "contacts": [],
+            },
+            skeleton_standard="assetstudio_engine",
+        ),
     )
     y = track(out, "Hips", "translation")[:, 1]
     np.testing.assert_allclose(y, 0.94, atol=1e-6)
@@ -405,13 +458,18 @@ def test_spatial_auto_bone_mapping_and_model_preview_endpoint(tmp_path):
         rig_map = client.get(f"/production/motion/rig-map/{model_id}")
         assert rig_map.status_code == 200, rig_map.text
         info = rig_map.json()
-        assert info["skeletonKind"] == "custom"
-        assert info["coverage"]["matched"] >= 15
+        assert info["rigType"] == "unknown"
+        assert info["coverage"]["matched"] == 0
         assert len(info["spatialSlots"]) >= 15
 
+        # Previewing before saving a rig map fails explicitly instead of silently applying spatial guesses.
+        preview_before = client.get(f"/production/motion/preview/{motion_id}?modelId={model_id}")
+        assert preview_before.status_code == 422
+
+        # User confirms the spatial suggestions explicitly via POST /rig-map/{id}
         saved = client.post(
             f"/production/motion/rig-map/{model_id}",
-            json={"autoFill": True, "boneMap": {}},
+            json={"boneMap": info["spatialProposal"]},
         )
         assert saved.status_code == 200, saved.text
         assert saved.json()["coverage"]["matched"] >= 15
