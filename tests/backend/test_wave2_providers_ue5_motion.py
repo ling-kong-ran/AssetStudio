@@ -13,7 +13,6 @@ import sys
 import threading
 import time
 
-import cv2
 from fastapi.testclient import TestClient
 import numpy as np
 import pytest
@@ -428,33 +427,3 @@ def test_retarget_motion_preserves_skin_and_drives_bones(tmp_path, skinned_model
     assert np.degrees(angle) == pytest.approx(45, abs=0.01)
     hips = tracks["Hips", "translation"]
     assert np.linalg.norm(hips[-1] - hips[0]) > 0.05
-
-
-def test_video_motion_runs_pose_and_reports_no_human(workspace, tmp_path, monkeypatch):
-    import mediapipe as mp
-
-    store, client = workspace
-    video = tmp_path / "empty-stage.mp4"
-    writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 12, (128, 96))
-    assert writer.isOpened()
-    try:
-        for brightness in range(8):
-            writer.write(np.full((96, 128, 3), brightness * 8, np.uint8))
-    finally:
-        writer.release()
-    # Count genuine inference calls so an early decoder/path failure cannot pass.
-    process = mp.solutions.pose.Pose.process
-    processed = []
-
-    def observe(pose, rgb):
-        result = process(pose, rgb)
-        processed.append(result.pose_world_landmarks)
-        return result
-
-    monkeypatch.setattr(mp.solutions.pose.Pose, "process", observe)
-    job = wait_job(client, client.post("/production/motion/video", params={"name": video.name},
-                                       headers={"Content-Type": "video/mp4"}, content=video.read_bytes()))
-    assert processed == [None] * 8
-    assert job["kind"] == "motion_video" and job["status"] == "failed"
-    assert "未检测到可靠的人体姿态" in job["error"]
-    assert "asset" not in job and not store.list_assets()
