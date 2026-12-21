@@ -66,7 +66,7 @@ class TileSets:
                 return False
             pbr = mat["pbrMetallicRoughness"]
             params = validate_palette({"tile": desc["parameters"]})["tile"]
-            color, rough, metal, profile, _, _, variance = params
+            color, rough, metal, profile, _, _, variance = params[:7]
             expected = finish_maps(color, rough, metal, profile, variance, desc["size"])
             maps = [pbr["baseColorTexture"], pbr["metallicRoughnessTexture"], mat["normalTexture"]]
             if bake:

@@ -124,8 +124,11 @@ def _finish(folder, row, images):
     surface = _node(tree, "ShaderNodeBsdfPrincipled", 300, 400)
     dest = _node(tree, "ShaderNodeOutputMaterial", 680, 400)
     link(surface.outputs[0], dest.inputs["Surface"])
-    _color, _rough, _metal, pattern, emission, opacity, variation = row["parameters"]
-    mat["assetstudio_profile"] = pattern
+    _color, _rough, _metal, program, emission, opacity, variation = row["parameters"][:7]
+    flags = row["parameters"][7] if len(row["parameters"]) > 7 else {}
+    # ID properties take no mixed-type arrays; the full finish is kept as JSON text.
+    mat["assetstudio_profile"] = json.dumps(row["parameters"], ensure_ascii=False, separators=(",", ":"))
+    mat.use_backface_culling = not flags.get("doubleSided", False)
     mat["source_resolution"] = row["side"]
     uv = _node(tree, "ShaderNodeTexCoord", -1300, 300)
 
@@ -152,9 +155,10 @@ def _finish(folder, row, images):
     link(page("normal", -30), normal.inputs["Color"])
     # The texture source is packed. The finish can also be adjusted in
     # object space on newly modelled areas without re-baking the images.
-    noise = _node(tree, "ShaderNodeTexNoise", -1020, -420, pattern)
+    fields = sorted({layer[0] for layer in program.get("layers", [])})
+    noise = _node(tree, "ShaderNodeTexNoise", -1020, -420, " + ".join(fields) or "Uniform finish")
     link(uv.outputs["Object"], noise.inputs["Vector"])
-    noise.inputs["Scale"].default_value = 30 if pattern in {"grain", "brush", "weave"} else 12
+    noise.inputs["Scale"].default_value = 12
     noise.inputs["Detail"].default_value = 4
     tint = _node(tree, "ShaderNodeMixRGB", -280, 600, "Finish colour")
     tint.blend_type = "MULTIPLY"
@@ -166,18 +170,24 @@ def _finish(folder, row, images):
         attr.attribute_name = "as_finish"
         link(attr.outputs["Color"], tint.inputs[2])
         opts = row.get("optics", {})
+        # Each extension is optional on its own; absent fields take the glTF defaults.
         if "KHR_materials_clearcoat" in opts:
             coat = opts["KHR_materials_clearcoat"]
-            surface.inputs["Coat Weight"].default_value = coat["clearcoatFactor"]
-            surface.inputs["Coat Roughness"].default_value = coat["clearcoatRoughnessFactor"]
+            surface.inputs["Coat Weight"].default_value = coat.get("clearcoatFactor", 0.0)
+            surface.inputs["Coat Roughness"].default_value = coat.get("clearcoatRoughnessFactor", 0.0)
         if "KHR_materials_transmission" in opts:
-            surface.inputs["Transmission Weight"].default_value = opts["KHR_materials_transmission"][
-                "transmissionFactor"
-            ]
-            surface.inputs["IOR"].default_value = opts["KHR_materials_ior"]["ior"]
-            medium = opts["KHR_materials_volume"]
+            surface.inputs["Transmission Weight"].default_value = opts["KHR_materials_transmission"].get(
+                "transmissionFactor", 0.0
+            )
+        if "KHR_materials_ior" in opts:
+            surface.inputs["IOR"].default_value = opts["KHR_materials_ior"].get("ior", 1.5)
+        medium = opts.get("KHR_materials_volume", {})
+        distance = medium.get("attenuationDistance")
+        if distance:
+            # Without a finite distance the medium absorbs nothing, so no node is added.
             absorption = _node(tree, "ShaderNodeVolumeAbsorption", 320, -390, "Absorption")
-            sigma = -np.log(np.array(medium["attenuationColor"])) / medium["attenuationDistance"]
+            color = np.clip(np.array(medium.get("attenuationColor", (1, 1, 1)), float), 1.0e-6, 1.0)
+            sigma = -np.log(color) / distance
             density = max(float(sigma.max()), 1.0e-9)
             absorption.inputs["Density"].default_value = density
             absorption.inputs["Color"].default_value = (*np.clip(1.0 - sigma / density, 0.0, 1.0), 1)

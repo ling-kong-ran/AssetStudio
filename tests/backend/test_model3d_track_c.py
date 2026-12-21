@@ -36,6 +36,7 @@ from core_daemon.workflow.model3d import (
     deliver_steps as ds,
     engineering,
     game_surface,
+    material_source,
     module_build,
     module_lods,
     module_plan,
@@ -557,6 +558,41 @@ def test_c2_output_schema_wiring_and_fallback(tmp_path: Path, monkeypatch: pytes
     assert seen_schemas[1] is None  # cleared on RepairAnswer retry!
 
 
+def test_codex_keeps_open_schemas_out_of_strict_mode(tmp_path: Path):
+    closed = {"type": "object", "required": ["a", "b"], "additionalProperties": False, "properties": {
+        "a": {"type": "array", "items": {"type": "string"}},
+        "b": {"anyOf": [{"type": "null"}, {"type": "object", "required": [], "properties": {},
+                                            "additionalProperties": False}]},
+    }}
+    assert agent_cli.codex_strict_schema(closed)
+    for path, value in (
+        (("properties", "b", "anyOf", 1, "additionalProperties"), True),  # open map below the root
+        (("properties", "a", "items"), None),  # array without item type
+        (("required",), ["a"]),  # optional field
+    ):
+        broken = json.loads(json.dumps(closed))
+        node = broken
+        for key in path[:-1]:
+            node = node[key]
+        if value is None:
+            del node[path[-1]]
+        else:
+            node[path[-1]] = value
+        assert not agent_cli.codex_strict_schema(broken), path
+
+    # The module split carries dynamic finish and module maps, so it must not reach --output-schema.
+    for schema in (plan.MODULE_SPLIT_SCHEMA, plan.MODULE_SECOND_LOOK_SCHEMA, plan.PLACEMENT_CORRECTION_SCHEMA):
+        work = tmp_path / str(len(list(tmp_path.iterdir())))
+        cmd, env, _ = agent_cli.build_mcp_command(
+            "codex", "/bin/codex", "plan it", work, "http://127.0.0.1:4178/mcp", "tok",
+            workflow_stage="split", output_schema=schema,
+        )
+        assert "--output-schema" not in cmd
+        assert cmd[cmd.index("--output-last-message") + 1] == "result.json"
+        assert json.dumps(schema, ensure_ascii=False, separators=(",", ":")) in cmd[-1]
+        assert env["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work / "schema.json")
+
+
 # ---------------------------------------------------------------------------
 # C2.2: Dry-run incremental contact & penetration pre-check
 # ---------------------------------------------------------------------------
@@ -1069,7 +1105,11 @@ def test_c3_cutout_foliage_open_mask_cards_pass_qa_while_rigid_assembly_enforces
     assert mat0["alphaMode"] == "MASK"
     assert mat0["alphaCutoff"] == pytest.approx(0.45)
     assert mat0["doubleSided"] is True
-    assert len(mat0["extras"]["studioTile"]["parameters"]) == 7  # tile_uv compatible!
+    # The material carries the whole palette entry, so its key matches the texture pages and the master scene.
+    assert mat0["extras"]["studioTile"]["parameters"] == foliage_palette["leaf"]
+    assert material_source.material_key(mat0["extras"]["studioTile"]["parameters"]) == material_source.material_key(
+        foliage_palette["leaf"]
+    )
     assert not stage_quality.check_uvs(solid_glb)["defects"]
 
     # 2. Open double-sided MASK foliage cards with transferred canopy normals:

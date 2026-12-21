@@ -84,11 +84,15 @@ def test_material_metadata_limits_and_srgb():
 
 
 def test_codex_output_is_restricted_to_schema_when_requested(tmp_path):
-    schema = {"type":"object"}
+    schema = {"type":"object","required":["frames"],"properties":{"frames":{"type":"integer"}},"additionalProperties":False}
     cmd, _, *_=agent_cli.build_print_command("codex","codex.exe","brief",tmp_path,output_schema=schema)
     assert cmd[cmd.index("--output-schema")+1]=="schema.json"
     assert cmd[cmd.index("--output-last-message")+1]=="result.json"
-    assert (tmp_path/"schema.json").is_file()
+    assert cmd[-1]=="brief" and (tmp_path/"schema.json").is_file()
+    # Strict mode refuses an open object, so its shape goes into the prompt and the answer is still captured.
+    cmd, _, *_=agent_cli.build_print_command("codex","codex.exe","brief",tmp_path,output_schema={"type":"object"})
+    assert "--output-schema" not in cmd and cmd[cmd.index("--output-last-message")+1]=="result.json"
+    assert cmd[-1].startswith("brief") and '{"type":"object"}' in cmd[-1]
 
 def test_review_compares_distinct_poses_at_four_angles():
     for count in (3, 4, 6, 23, 44, 179):

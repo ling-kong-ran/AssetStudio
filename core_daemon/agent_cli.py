@@ -707,6 +707,15 @@ def workflow_work_dir(store: Store) -> Path | None:
 
 
 _BUILD_LOCK = threading.RLock()
+# Build files sit deep inside a workflow run, so they are named by a hash prefix: Windows refuses paths over 260
+# characters. Every file is checked against the full hash recorded in its receipt before it is used.
+_BUILD_KEY = 16
+
+
+def _build_file(versions: Path, digest: str, suffix: str) -> Path:
+    """`digest` is a SHA-256 hex digest, optionally prefixed like an asset id (`glb-...`)."""
+    prefix, _, hexdigest = digest.rpartition("-")
+    return versions / f"{prefix + '-' if prefix else ''}{hexdigest[:_BUILD_KEY]}{suffix}"
 
 
 def _publish_file(path: Path, content: bytes) -> None:
@@ -727,7 +736,7 @@ def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = No
             return False
         if asset_id is not None and not re.fullmatch(r"glb-[0-9a-f]{64}", asset_id):
             return False
-        manifest = versions / (f"{asset_id}.json" if asset_id else "latest.json")
+        manifest = _build_file(versions, asset_id, ".json") if asset_id else versions / "latest.json"
         if not manifest.is_file():
             return False
         version = json.loads(manifest.read_text(encoding="utf-8"))
@@ -736,7 +745,7 @@ def restore_workflow_build(store: Store, folder: Path, asset_id: str | None = No
             raise ValueError("Invalid workflow build receipt")
         if asset_id and asset_id != ident:
             raise ValueError("Mismatched workflow build receipt")
-        script = (versions / f"{digest}.py").read_bytes()
+        script = _build_file(versions, digest, ".py").read_bytes()
         if not script or hashlib.sha256(script).hexdigest() != digest:
             raise ValueError("Workflow script checksum mismatch")
         model = store.asset_path(ident).read_bytes()
@@ -763,8 +772,8 @@ def hand_to_workflow(store: Store, asset_id: str, *, script: bytes | None = None
             versions.mkdir(exist_ok=True)
             digest = hashlib.sha256(script).hexdigest()
             receipt = json.dumps({"assetId": asset_id, "scriptSha256": digest}).encode()
-            _publish_file(versions / f"{digest}.py", script)
-            _publish_file(versions / f"{asset_id}.json", receipt)
+            _publish_file(_build_file(versions, digest, ".py"), script)
+            _publish_file(_build_file(versions, asset_id, ".json"), receipt)
             _publish_file(versions / "latest.json", receipt)
             restore_workflow_build(store, own)
         return str(target)
@@ -1554,6 +1563,48 @@ CODEX_DISABLED_FEATURES: tuple[str, ...] = (
 )
 
 
+# Keywords Codex's strict response format refuses (OpenAI structured outputs).
+_STRICT_UNSUPPORTED = frozenset({
+    "allOf", "not", "if", "then", "else", "oneOf", "patternProperties", "unevaluatedProperties",
+    "propertyNames", "minProperties", "maxProperties", "dependentRequired", "dependentSchemas",
+})
+
+
+def codex_strict_schema(schema: Any) -> bool:
+    """Whether Codex can enforce `schema` with `--output-schema`, which it always sends as strict: every object
+    closed (`additionalProperties: false`) with all its properties required, every array with typed items."""
+
+    def ok(node: Any) -> bool:
+        if not isinstance(node, dict) or _STRICT_UNSUPPORTED & node.keys():
+            return False
+        kinds = node.get("type")
+        kinds = set(kinds) if isinstance(kinds, list) else {kinds}
+        if "object" in kinds:
+            props = node.get("properties", {})
+            if (node.get("additionalProperties") is not False or not isinstance(props, dict)
+                    or set(node.get("required") or ()) != set(props)
+                    or not all(ok(v) for v in props.values())):
+                return False
+        if "array" in kinds and not ok(node.get("items")):
+            return False
+        branches = node.get("anyOf", [])
+        defs = {**node.get("$defs", {}), **node.get("definitions", {})}
+        return all(ok(b) for b in branches) and all(ok(d) for d in defs.values())
+
+    return isinstance(schema, dict) and schema.get("type") == "object" and "anyOf" not in schema and ok(schema)
+
+
+def codex_schema_flags(output_schema: dict[str, Any], prompt: str) -> tuple[list[str], str]:
+    """`(flags, prompt)` for a Codex run that must answer in `output_schema`. A schema strict mode refuses
+    (open maps, untyped lists, optional fields) goes into the prompt; the caller validates the answer."""
+    if codex_strict_schema(output_schema):
+        return ["--output-schema", "schema.json", "--output-last-message", "result.json"], prompt
+    shape = json.dumps(output_schema, ensure_ascii=False, separators=(",", ":"))
+    return ["--output-last-message", "result.json"], (
+        f"{prompt}\n\nYour final message is one JSON object that follows this JSON Schema: {shape}"
+    )
+
+
 # Claude Code runs with no settings source, so the user's permission rules, hooks, plugins and
 # MCP servers stay out. What a provider setup needs is read from the user's own settings file and
 # handed over explicitly: these environment variables, and the commands that fetch credentials.
@@ -1761,11 +1812,9 @@ def build_mcp_command(
         # plugins and connectors are switched off, and the user's config.toml is not read.
         disables = [a for f in CODEX_DISABLED_FEATURES for a in ("--disable", f)]
         use_mcp = not (workflow_stage and workflow_stage != "shape")
-        schema_flags = (
-            ["--output-schema", "schema.json", "--output-last-message", "result.json"]
-            if schema_path is not None and not use_mcp
-            else []
-        )
+        schema_flags: list[str] = []
+        if output_schema is not None and not use_mcp:
+            schema_flags, instruction = codex_schema_flags(output_schema, instruction)
         cmd = wrap_executable(cli_exe, [
             "exec",
             *(["--model", codex_model] if codex_model else []),
@@ -2039,7 +2088,8 @@ def build_print_command(
         ]
         if output_schema is not None:
             (work_dir / "schema.json").write_text(json.dumps(output_schema), encoding="utf8")
-            args.extend(["--output-schema", "schema.json", "--output-last-message", "result.json"])
+            schema_flags, effective_prompt = codex_schema_flags(output_schema, effective_prompt)
+            args.extend(schema_flags)
         if study_png is not None:
             # -i takes a list of files, so the prompt follows `--` or it would be read as a file name.
             args.extend(["-i", str(work_dir / "study.png"), "--"])

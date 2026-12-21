@@ -39,7 +39,7 @@ def _palette(geo):
     try:
         for material in materials:
             parameters = material["extras"]["studioTile"]["parameters"]
-            color, _, _, _, emission, _, _ = parameters
+            color, _, _, _, emission, _, _ = parameters[:7]
             rgb = np.asarray(list(bytes.fromhex(color)), float)
             if rgb.shape != (3,) or not np.isfinite(emission):
                 return None

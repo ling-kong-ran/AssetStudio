@@ -286,8 +286,8 @@ def _finish(writer, key, params, side, td, layer=None):
     mat["normalTexture"] = writer._image(key + "_normal", normal)
     mat["extras"] = {
         "studioTile": {
-            "parameters": list(params[:7]),
-            **({"renderFlags": flags} if flags else {}),
+            # The whole palette entry, render flags included, is the finish identity for every reader.
+            "parameters": [*params[:7], *([flags] if flags else [])],
             "size": side,
             "metres": side / td,
             "maps": [sha256(p).hexdigest() for p in (base, orm, normal)],

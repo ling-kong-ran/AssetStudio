@@ -224,3 +224,78 @@ def test_invalid_ambiguous_or_overwritten_asset_cannot_be_silently_used(tmp_path
     assert exc.value.code == "MASTER_INTEGRITY"
     with pytest.raises(Problem):
         master_source.source_root(store, "../escape")
+
+
+def _real_blender():
+    try:
+        return ds.production.find_blender_executable()
+    except ds.production.ProductionError as exc:
+        pytest.skip(str(exc))
+
+
+@pytest.mark.parametrize(
+    "surface, flags, absorbs",
+    [
+        # Transmission and IOR without a volume, with render flags after the seventh entry.
+        ({"layers": [["noise", 3, -2, [0.1, -0.05, 0], 0.1, 0.2, 0.05, 0.1]], "transmission": [0.8, 1.45]},
+         [{"doubleSided": True}], False),
+        ({"layers": [["ridge", 2, 5, 0.1, 0.1, 0.2]], "transmission": [0.6, 1.3], "volume": ["ccddee", 0.5, 0.02]},
+         [], True),
+    ],
+)
+def test_real_blender_archives_layered_structured_finishes(tmp_path, surface, flags, absorbs):
+    import subprocess
+
+    from core_daemon import finish_layers
+
+    blender = _real_blender()
+    store = Store(tmp_path / "catalogue")
+    palette = solid_surfaces.validate_palette({"glass": ["9fc4d8", 0.08, 0.0, surface, 0, 1, 1, *flags]})
+    recipe = {"size": [0.5, 0.5, 0.5], "density": 1024, "tileSize": 512, "purpose": "highpoly", "palette": palette,
+              "solids": [["cylinder", "glass", 0, 0, 0, 100, 100, 100, {"bevel": 3}]]}
+    proto = tmp_path / "prototype.glb"
+    proto.write_bytes(solid_surfaces.export_glb(module_lods.detail_shells(recipe), palette, tile_size=512))
+    design = tmp_path / "prototype.json"
+    design.write_text(json.dumps(recipe), encoding="utf8")
+    state = {
+        "name": "M", "order": ["part"], "targetLength": 1.5, "inputKind": "concept",
+        "components": {"part": {"id": "part", "label": "Drum", "placements": [
+            {"id": f"drum_{i}", "centerYUp": [i, 0.25, 0], "sizeYUp": recipe["size"], "rotationYDeg": 0}
+            for i in (1, 2)]}},
+        "modulePlan": {"titles": {"m": "Module"}},
+        "built": {"part": {"glbPath": str(proto), "sha256": file_digest(proto),
+                           "constructionPath": str(design), "constructionSha256": file_digest(design)}},
+    }
+    with run_context(store) as ctx:
+        ctx.node_id = "join"
+        state.update(assemble.join(state))
+        surfaced = tmp_path / "surface.glb"
+        stats = finish_layers.write(Path(state["assembly"]["glbPath"]), surfaced, ctx.check_cancelled,
+                                    authoring=True, joints=[], profile=finish_layers.PROFILE)
+        state["assembly"] = {**state["assembly"], "glbPath": str(surfaced), "surfaceLayers": stats}
+        ctx.node_id = "archive"
+        state.update(ds.arc(state))
+    (blend,) = (tmp_path / "catalogue").rglob("*.blend")
+    probe = (
+        "import bpy,json;m=bpy.data.materials['glass'];print('PROBE'+json.dumps({"
+        "'profile':m['assetstudio_profile'],'culling':m.use_backface_culling,"
+        "'labels':[n.label for n in m.node_tree.nodes],'objects':len(bpy.data.objects)}))"
+    )
+    out = subprocess.run([str(blender), "-b", "--factory-startup", str(blend), "--python-expr", probe],
+                         capture_output=True, text=True, timeout=300).stdout
+    (line,) = [row for row in out.splitlines() if row.startswith("PROBE")]
+    found = json.loads(line[5:])
+    assert json.loads(found["profile"]) == palette["glass"]
+    assert found["culling"] is not bool(flags)
+    assert ("Absorption" in found["labels"]) is absorbs
+    assert found["objects"] == 2
+
+
+def test_blender_failure_leads_with_the_exception_not_the_banner():
+    log = (
+        "Blender 5.2.2 LTS (hash d13f752e3b9c built 2026-09-15 01:34:58)\nRead prefs\nTraceback (most recent call last):\n"
+        '  File "bridge.py", line 1, in <module>\nKeyError: \'KHR_materials_volume\'\n'
+        "Error: script failed, file: 'bridge.py', exiting.\n"
+    )
+    assert engineering._failure_line(log) == "KeyError: 'KHR_materials_volume'"
+    assert engineering._failure_line("Blender 5.2.2\nwarning: no GPU\n") == "warning: no GPU"

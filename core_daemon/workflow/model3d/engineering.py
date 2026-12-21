@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import struct
 import tempfile
@@ -242,10 +243,16 @@ def _run(store, folder, scene, check, cancel=None):
     )
     check()
     if code or timed_out or not result.is_file():
-        raise production.ProductionError(
-            "Blender project creation failed", (stdout + err).decode(errors="replace")[-2000:]
-        )
+        log = (stdout + err).decode(errors="replace")
+        raise production.ProductionError("Blender project creation failed", _failure_line(log) + "\n" + log[-2000:])
     return result
+
+
+def _failure_line(log):
+    """The exception line of a Python traceback, else the last line: the log starts with Blender's banner."""
+    lines = [line.strip() for line in log.splitlines() if line.strip()]
+    errors = [line for line in lines if re.match(r"[A-Za-z_][\w.]*(Error|Exception)\b.*:", line)]
+    return (errors or lines or ["no output"])[-1]
 
 
 def _scene(folder, assets, bundle, check, source=None):

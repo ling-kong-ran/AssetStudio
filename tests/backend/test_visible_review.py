@@ -80,3 +80,18 @@ def test_camera_frame_restores_landscape_and_portrait_sensor(tmp_path):
         np.testing.assert_array_equal(projected, square[106 - h//2:106 + h//2, 106 - w//2:106 + w//2])
     Image.fromarray(square[..., :3]).save(path)
     assert visible_review._frame(path, (200, 110)) is None
+
+
+def test_exported_finishes_with_render_flags_map_back_to_their_palette_names(tmp_path):
+    from core_daemon import solid_model, solid_surfaces
+    from core_daemon.motion_edit import _load_glb
+
+    palette = solid_surfaces.validate_palette({
+        "leaf": ["2f7333", 0.7, 0.0, {}, 0, 0.9, 1, {"alphaMode": "MASK", "alphaCutoff": 0.4, "doubleSided": True}],
+        "bark": ["4a3424", 0.8, 0.0],
+    })
+    glb = tmp_path / "plant.glb"
+    glb.write_bytes(solid_surfaces.export_glb(solid_model.construct(
+        [["box", "leaf", 0, 0, 0, 100, 50, 100], ["box", "bark", 0, 50, 0, 100, 50, 100]], [0.5, 0.5, 0.5]), palette))
+    geo = SimpleNamespace(materials=_load_glb(glb).gltf["materials"])
+    assert sorted(visible_review._finishes(geo, palette).values()) == ["bark", "leaf"]
