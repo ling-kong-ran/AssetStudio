@@ -2889,9 +2889,6 @@ def create_compact_mcp(
                     raw_md = p.get("snap_max_disp_ratio")
                     if raw_md is not None:
                         spec["maxDispRatio"] = _as_float(raw_md, 0.055, "snap_max_disp_ratio", lo=0.01, hi=0.14)
-                    for legacy_key in ("snap_exclude_prefixes", "snap_rigid_prefixes"):
-                        if p.get(legacy_key) is not None:
-                            raise Problem(422, f"params.{legacy_key} is not supported; use explicit params.snap_exclude_objects / snap_rigid_objects")
                     raw_ex = p.get("snap_exclude_objects")
                     if raw_ex is not None:
                         if not isinstance(raw_ex, list):

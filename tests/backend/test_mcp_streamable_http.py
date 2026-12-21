@@ -659,24 +659,6 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
     assert res_af_empty["ok"] is False
     assert "transform_groups" in str(res_af_empty.get("error", ""))
 
-    # 3h. silhouette_snap rejects legacy prefix parameters and accepts explicit object lists
-    res_snap_bad = asyncio.run(
-        _call_tool_json(
-            mcp,
-            "model_3d",
-            {
-                "action": "blender_session",
-                "params": {
-                    "op": "silhouette_snap",
-                    "session_id": "pipe_test",
-                    "ref_4view_path": str(ref_p),
-                    "snap_exclude_prefixes": ["Mast"],
-                },
-            },
-        )
-    )
-    assert res_snap_bad["ok"] is False
-
     # 3i. forward_axis validates canonical values and forwards forwardAxis in base_glb_spec
     recorded_reqs.clear()
     res_fwd = asyncio.run(
