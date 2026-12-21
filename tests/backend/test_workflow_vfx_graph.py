@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
@@ -132,7 +133,8 @@ def test_baked_shelf_requires_current_project_and_completed_asset(store, runtime
             path.mkdir(parents=True)
             (path / "stage.png").touch()
             if i < 3:
-                (path / "sequence.webp").touch()
+                frames = [Image.new("RGBA", (360, 360), (40 * n, 90, 200, 255)) for n in range(4)]
+                frames[0].save(path / "sequence.webp", format="WEBP", save_all=True, append_images=frames[1:], duration=40)
     rows = baked_library(store, records, "first")
     assert not ({"visual","score"} & rows[0].keys())
     assert [(row["name"], row["preview"]) for row in rows] == [("a", "preview/_/2")]

@@ -55,7 +55,12 @@ def available(store):
     """Providers that look usable right now, in the order auto would try them."""
     from . import ai_keys
 
-    return ["channel"] if ai_keys.is_image_generation_configured(store) else []
+    try:
+        return ["channel"] if ai_keys.is_image_generation_configured(store) else []
+    except Problem as exc:
+        if exc.code != "MEDIA_SOURCE":
+            raise
+        return []  # the chosen channel is gone: capabilities() reports why, drawing raises
 
 
 def draw(store, concept, text, out, provider="auto"):

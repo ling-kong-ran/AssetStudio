@@ -99,8 +99,12 @@ def test_native_api_packs_a_placed_design(tmp_path, served_cloud):  # noqa: F811
         create_app(store, "test"), headers={"Authorization": "Bearer test"}
     ) as client:
         native = "/production/vfx/native/unity"
-        # Engine export is not locked by plan: signed out it works too (the package carries the licence mark).
-        assert client.post(native, json=body).status_code == 200
+        # The user's own design (no preset reference) exports signed out too; the package carries the licence mark.
+        own = dict(name="archive", items=[{k: v for k, v in body["items"][0].items() if k != "assetId"}])
+        assert client.post(native, json=own).status_code == 200
+        # A cloud preset reference cannot be priced signed out, so it is not treated as free: sign in first.
+        signed_out = client.post(native, json=body)
+        assert signed_out.status_code == 401 and signed_out.json()["code"] == "AUTH_REQUIRED"
         sign_in(served_cloud, store, plan="commercial", credits=500)
         result = client.post(native, json=body)
         assert result.status_code == 200
