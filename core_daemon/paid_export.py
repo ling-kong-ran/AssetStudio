@@ -245,21 +245,37 @@ def quota_status(store: Store | None) -> dict[str, Any] | None:
     """Fetch the current account's monthly paid export quota from the cloud (or cached commercial.json)."""
     token = preset_store._token()
     client = preset_store._client()
+    offline_err: str | None = None
     if token and client is not None:
         try:
             resp = client.get("/cloud/assets/export/quota", headers=preset_store._headers(token))
+        except preset_store._offline_error() as exc:
+            preset_store.mark_offline()
+            offline_err = str(exc) or type(exc).__name__
+            resp = None
+        if resp is not None:
             if resp.status_code == 200:
                 quota = (resp.json() or {}).get("quota")
                 if isinstance(quota, dict):
                     if store is not None:
                         commercial.cache_cloud_answer(store, {"paidExportQuota": quota})
                     return quota
-        except Exception:
-            pass
+            else:
+                raise Problem(
+                    502 if resp.status_code >= 500 else resp.status_code,
+                    tr("获取付费导出配额失败（HTTP {status}）", status=resp.status_code),
+                    code="CLOUD_ERROR",
+                )
     if store is not None:
         raw = commercial._read_state(store).get("paidExportQuota")
         if isinstance(raw, dict):
-            return dict(raw)
+            out = dict(raw)
+            if offline_err:
+                out["stale"] = True
+                out["offlineError"] = offline_err
+            return out
+    if offline_err:
+        raise Problem(503, tr("无法获取付费导出配额：{exc}", exc=offline_err), code="CLOUD_UNREACHABLE")
     return None
 
 

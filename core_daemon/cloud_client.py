@@ -52,17 +52,26 @@ def load_shell_secrets(stream=None, timeout: float = 5.0) -> None:
     def _read() -> None:
         try:
             box["line"] = source.readline()
-        except Exception:
-            box["line"] = ""
+        except Exception as exc:
+            box["error"] = exc
 
     reader = threading.Thread(target=_read, daemon=True)
     reader.start()
     reader.join(timeout)
+    if reader.is_alive():
+        raise RuntimeError("Timed out reading shell secrets from stdin")
+    if "error" in box:
+        raise RuntimeError(f"Failed to read shell secrets from stdin: {box['error']}") from box["error"]
+    raw_line = box.get("line")
+    if not raw_line:
+        raise RuntimeError("Empty shell secrets payload on stdin")
     try:
-        data = json.loads(box.get("line") or "{}")
-    except ValueError:
-        data = {}
-    _SHELL = data if isinstance(data, dict) else {}
+        data = json.loads(raw_line)
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid JSON in shell secrets payload: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RuntimeError("Shell secrets payload must be a JSON object")
+    _SHELL = data
 
 
 def _secret_file(store: Store) -> Path:
@@ -75,10 +84,18 @@ def read_secrets(store: Store) -> dict[str, Any]:
             return dict(_SHELL)
         target = _secret_file(store)
         try:
-            data = json.loads(target.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
-        except (OSError, ValueError):
+            raw_text = target.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return {}
+        except OSError as exc:
+            raise Problem(500, tr("无法读取本地账号凭据文件：{exc}", exc=exc)) from exc
+        try:
+            data = json.loads(raw_text)
+        except ValueError as exc:
+            raise Problem(500, tr("本地账号凭据文件格式损坏：{exc}", exc=exc)) from exc
+        if not isinstance(data, dict):
+            raise Problem(500, tr("本地账号凭据文件格式无效"))
+        return data
 
 
 def write_secrets(store: Store, data: dict[str, Any]) -> None:
@@ -145,10 +162,18 @@ def _device_info(store: Store) -> dict[str, str]:
 
 def _build_config() -> dict[str, Any]:
     try:
-        data = json.loads(BUILD_FILE.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        raw_text = BUILD_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return {}
+    except OSError as exc:
+        raise Problem(500, tr("无法读取云端构建配置：{exc}", exc=exc)) from exc
+    try:
+        data = json.loads(raw_text)
+    except ValueError as exc:
+        raise Problem(500, tr("云端构建配置格式损坏：{exc}", exc=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("云端构建配置格式无效"))
+    return data
 
 
 def cloud_url() -> str:
@@ -175,8 +200,8 @@ def pinned_keys(store: Store) -> dict[str, bytes]:
     for item in keys:
         try:
             out[str(item["kid"])] = base64.b64decode(item["publicKey"], validate=True)
-        except (KeyError, TypeError, ValueError):
-            continue
+        except (KeyError, TypeError, ValueError) as exc:
+            raise Problem(500, tr("固定授权公钥配置格式无效：{exc}", exc=exc)) from exc
     return out
 
 
@@ -222,7 +247,7 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
     try:
         data = res.json()
     except ValueError:
-        data = {}
+        data = None
     if res.status_code >= 400:
         detail = data.get("detail") if isinstance(data, dict) else None
         code = data.get("code") if isinstance(data, dict) else None
@@ -270,13 +295,14 @@ def _accept(store: Store, result: dict[str, Any]) -> dict[str, Any]:
     return commercial.get_commercial_status(store)
 
 
-def _plans_from_cloud(store: Store) -> None:
+def _plans_from_cloud(store: Store) -> str | None:
     from . import commercial
 
     try:
         metrics = call(store, "GET", "/public/catalog/metrics", auth=False, timeout=8.0)
-    except Problem:
-        return
+    except Problem as exc:
+        commercial.mark_offline(store, str(exc))
+        return str(exc)
     if isinstance(metrics.get("plans"), list):
         commercial.cache_cloud_plans(
             store,
@@ -285,6 +311,7 @@ def _plans_from_cloud(store: Store) -> None:
             metrics.get("creditPacks") if isinstance(metrics.get("creditPacks"), list) else None,
             metrics.get("hostedPrices") if isinstance(metrics.get("hostedPrices"), list) else None,
         )
+    return None
 
 
 # Registering and signing in cost the server one scrypt run (docs/ACCOUNTS_AND_PRESETS.md): on a busy machine that alone
@@ -297,8 +324,11 @@ def register(store: Store, username: str, password: str) -> dict[str, Any]:
                   {"username": username, "password": password, "device": _device_info(store)}, auth=False,
                   timeout=PASSWORD_CALL_TIMEOUT)
     _accept(store, result)
-    _plans_from_cloud(store)
-    return commercial_status(store)
+    plans_err = _plans_from_cloud(store)
+    status = commercial_status(store)
+    if plans_err:
+        status = {**status, "warnings": [*(status.get("warnings") or []), plans_err]}
+    return status
 
 
 def login(store: Store, username: str, password: str, replace_device_id: str | None = None) -> dict[str, Any]:
@@ -306,8 +336,11 @@ def login(store: Store, username: str, password: str, replace_device_id: str | N
     if replace_device_id:
         body["replaceDeviceId"] = replace_device_id
     _accept(store, call(store, "POST", "/cloud/account/login", body, auth=False, timeout=PASSWORD_CALL_TIMEOUT))
-    _plans_from_cloud(store)
-    return commercial_status(store)
+    plans_err = _plans_from_cloud(store)
+    status = commercial_status(store)
+    if plans_err:
+        status = {**status, "warnings": [*(status.get("warnings") or []), plans_err]}
+    return status
 
 
 def commercial_status(store: Store) -> dict[str, Any]:
@@ -319,13 +352,22 @@ def commercial_status(store: Store) -> dict[str, Any]:
 def logout(store: Store) -> dict[str, Any]:
     from . import commercial
 
+    remote_error: str | None = None
     if session_token(store):
         try:
             call(store, "POST", "/cloud/account/logout", {}, timeout=6.0)
-        except Problem:
-            pass  # the local session ends either way; the cloud one expires
+        except Problem as exc:
+            remote_error = str(exc)
     _forget_session(store)
-    return commercial.get_commercial_status(store)
+    status = commercial.get_commercial_status(store)
+    if remote_error:
+        status = {
+            **status,
+            "remoteLogoutFailed": True,
+            "remoteLogoutError": remote_error,
+            "warnings": [*(status.get("warnings") or []), tr("本地已退出登录，但云端会话注销失败：{exc}", exc=remote_error)],
+        }
+    return status
 
 
 def refresh(store: Store) -> dict[str, Any]:
@@ -335,8 +377,11 @@ def refresh(store: Store) -> dict[str, Any]:
     if not cloud_url():
         return commercial.get_commercial_status(store)
     if not session_token(store):
-        _plans_from_cloud(store)
-        return commercial.get_commercial_status(store)
+        plans_err = _plans_from_cloud(store)
+        status = commercial.get_commercial_status(store)
+        if plans_err:
+            status = {**status, "warnings": [*(status.get("warnings") or []), plans_err]}
+        return status
     _LAST_REFRESH_TRY[str(store.root)] = time.time()
     try:
         result = call(store, "GET", "/cloud/account/me")
@@ -351,8 +396,11 @@ def refresh(store: Store) -> dict[str, Any]:
             return {**commercial.get_commercial_status(store), "sessionEnded": True}
         raise
     _accept(store, result)
-    _plans_from_cloud(store)
-    return commercial.get_commercial_status(store)
+    plans_err = _plans_from_cloud(store)
+    status = commercial.get_commercial_status(store)
+    if plans_err:
+        status = {**status, "warnings": [*(status.get("warnings") or []), plans_err]}
+    return status
 
 
 def refresh_in_background(store: Store, max_age: float) -> None:
@@ -366,8 +414,10 @@ def refresh_in_background(store: Store, max_age: float) -> None:
         if _REFRESH_LOCK.acquire(blocking=False):
             try:
                 refresh(store)
-            except Exception:
-                pass
+            except Exception as exc:
+                from . import commercial
+
+                commercial.mark_offline(store, str(exc) or type(exc).__name__)
             finally:
                 _REFRESH_LOCK.release()
 

@@ -95,10 +95,10 @@ def stamp_glb_bytes(
         return data
     try:
         doc = json.loads(data[20 : 20 + chunk_len].decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return data
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Invalid GLB JSON chunk while stamping licence: {exc}") from exc
     if not isinstance(doc, dict):
-        return data
+        raise ValueError("Invalid GLB JSON chunk: expected JSON object")
 
     asset = doc.get("asset")
     if not isinstance(asset, dict):
@@ -169,12 +169,9 @@ def stamp_gltf_file(
     mark = normalize_licence(licence)
     until = normalize_licence_until(mark, licence_until)
     acct = normalize_account_code(account_code)
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return path
+    doc = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(doc, dict):
-        return path
+        raise ValueError(f"Invalid glTF document in {path}: expected JSON object")
     asset = doc.setdefault("asset", {"version": "2.0"})
     if not isinstance(asset, dict):
         asset = {"version": "2.0"}
@@ -209,8 +206,8 @@ def _read_glb_assetstudio(source: bytes | Path) -> dict[str, Any] | None:
         return None
     try:
         doc: Any = json.loads(data[20 : 20 + chunk_len].decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return None
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Invalid GLB JSON chunk while reading licence: {exc}") from exc
     if not isinstance(doc, dict):
         return None
     ns = ((doc.get("asset") or {}).get("extras") or {}).get("assetstudio")

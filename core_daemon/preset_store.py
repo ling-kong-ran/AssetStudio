@@ -286,10 +286,17 @@ def _integrity(asset_id: str) -> Problem:
 # Small JSON files
 # ---------------------------------------------------------------------------
 def _read(name: str, default: Any) -> Any:
+    path = _root() / name
     try:
-        return json.loads((_root() / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw_text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return default
+    except OSError as exc:
+        raise Problem(500, tr("无法读取预设缓存文件 {name}：{exc}", name=name, exc=exc)) from exc
+    try:
+        return json.loads(raw_text)
+    except ValueError as exc:
+        raise Problem(500, tr("预设缓存文件 {name} 格式损坏：{exc}", name=name, exc=exc)) from exc
 
 
 def _write(name: str, doc: Any) -> None:
@@ -368,8 +375,10 @@ def _local_plan_lapsed() -> bool:
     doc = (commercial._read_state(store).get("licence") or {})
     try:
         payload = json.loads(doc.get("payload") or "{}")
-    except (TypeError, ValueError):
-        return False
+    except (TypeError, ValueError) as exc:
+        raise Problem(500, tr("已保存的授权载荷无法解析：{exc}", exc=exc)) from exc
+    if not isinstance(payload, dict):
+        raise Problem(500, tr("已保存的授权载荷格式无效"))
     return bool(payload.get("commercial") or (str(payload.get("plan") or "free").lower() != "free"))
 
 
@@ -930,8 +939,11 @@ def start_download(asset_id: str) -> dict[str, Any]:
     def run() -> None:
         try:
             ensure(asset_id)
-        except Problem:
-            pass
+        except Problem as exc:
+            with _lock:
+                cur = _progress.get(asset_id)
+            if not cur or cur.get("state") != "error":
+                _set_progress(asset_id, state="error", code=exc.code or "CLOUD_ERROR", detail=str(exc))
         except Exception as exc:  # noqa: BLE001 - reported through progress
             _set_progress(asset_id, state="error", code="CLOUD_ERROR", detail=type(exc).__name__)
 
@@ -1043,11 +1055,16 @@ def is_paid_preset(asset_id: str) -> bool:
     tiers = _catalog_tiers()
     if asset_id in tiers:
         return is_paid_tier(tiers[asset_id])
+    for item in remembered(_family(asset_id)):
+        if item.get("id") == asset_id:
+            return is_paid_tier(item.get("tier"))
     try:
         entry = get(asset_id)
         return is_paid_tier(entry.get("tier"))
-    except Problem:
-        return False
+    except Problem as exc:
+        if exc.code == "PRESET_NOT_FOUND":
+            return False
+        raise
 
 
 def grant_key(asset_id: str, *, version_id: str | None = None) -> tuple[bytes, str]:
@@ -1215,7 +1232,8 @@ def thumbnail(asset_id: str) -> bytes | None:
     try:
         resp = client.get(entry["thumbUrl"])
     except _offline_error():
-        return None
+        _mark(False)
+        raise _offline(asset_id) from None
     if resp.status_code != 200 or len(resp.content) > 2 << 20:
         return None
     path.write_bytes(resp.content)

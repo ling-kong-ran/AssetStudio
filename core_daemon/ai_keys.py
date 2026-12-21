@@ -391,13 +391,13 @@ def _read_raw(store: Store | None) -> dict[str, Any]:
         return {"activeLlm": None, "providers": {}}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            data.setdefault("activeLlm", None)
-            data.setdefault("providers", {})
-            return data
-    except (OSError, ValueError):
-        pass
-    return {"activeLlm": None, "providers": {}}
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取 AI 密钥配置文件：{exc}", exc=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("AI 密钥配置文件格式无效"))
+    data.setdefault("activeLlm", None)
+    data.setdefault("providers", {})
+    return data
 
 
 def _write_raw(store: Store, data: dict[str, Any]) -> None:
@@ -405,11 +405,9 @@ def _write_raw(store: Store, data: dict[str, Any]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=".ai-keys-", suffix=".tmp")
     try:
+        if os.name != "nt":
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            try:
-                os.chmod(tmp_name, 0o600)
-            except OSError:
-                pass
             json.dump(data, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
@@ -426,8 +424,8 @@ def _protect_secret(secret: str) -> dict[str, str]:
 
             enc = win32crypt.CryptProtectData(raw.encode("utf-8"), None, None, None, None, 1)
             return {"protectedKey": base64.b64encode(enc).decode("ascii")}
-        except Exception:
-            pass
+        except Exception as exc:
+            raise Problem(500, tr("无法使用本机 DPAPI 加密保存 API Key：{exc}", exc=exc)) from exc
     return {"apiKey": raw}
 
 
@@ -440,8 +438,8 @@ def _unprotect_secret(entry: dict[str, Any]) -> str | None:
 
             enc = base64.b64decode(entry["protectedKey"], validate=True)
             return win32crypt.CryptUnprotectData(enc, None, None, None, 1)[1].decode("utf-8").strip() or None
-        except Exception:
-            return None
+        except Exception as exc:
+            raise Problem(500, tr("当前用户无法解密已保存的 API Key，请重新配置")) from exc
     val = entry.get("apiKey")
     return str(val).strip() if isinstance(val, str) and val.strip() else None
 
@@ -490,12 +488,9 @@ def get_decrypted_key(store: Store | None, provider_id: str) -> str | None:
     if not spec:
         return None
     if provider_id == "meshy_api":
-        try:
-            legacy_k = legacy_providers._key(store)
-            if legacy_k:
-                return legacy_k
-        except Exception:
-            pass
+        legacy_k = legacy_providers._key(store)
+        if legacy_k:
+            return legacy_k
     env_name = spec.get("envKey") or ""
     if env_name:
         env_val = os.getenv(env_name, "").strip()
@@ -513,7 +508,12 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
 
     def _append_channel(pid: str, spec: dict[str, Any], entry: dict[str, Any]) -> None:
         seen.add(pid)
-        key = get_decrypted_key(store, pid)
+        key_error: str | None = None
+        try:
+            key = get_decrypted_key(store, pid)
+        except Problem as exc:
+            key = None
+            key_error = str(exc)
         protocol = str(entry.get("protocol") or spec["protocol"])
         requires_key = protocol not in ("ollama", "mcp_image") and bool(spec.get("requiresKey", True))
         base_url = str(entry.get("baseUrl") or spec["defaultBaseUrl"]).strip()
@@ -538,6 +538,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "configured": configured,
                 "enabled": enabled,
                 "maskedKey": mask_key(key),
+                **({"keyError": key_error} if key_error else {}),
                 "baseUrl": base_url,
                 "defaultBaseUrl": spec["defaultBaseUrl"],
                 "model": model,
@@ -635,10 +636,7 @@ def configure_ai_provider(
         entry.pop("apiKey", None)
         entry["enabled"] = False
         if provider_id == "meshy_api":
-            try:
-                legacy_providers.configure_provider(store, "meshy_api", None)
-            except Exception:
-                pass
+            legacy_providers.configure_provider(store, "meshy_api", None)
     elif api_key is not None and api_key.strip():
         clean_key = api_key.strip()
         if len(clean_key) < 4 or len(clean_key) > 512:
@@ -648,10 +646,7 @@ def configure_ai_provider(
         entry.update(_protect_secret(clean_key))
         entry["enabled"] = True
         if provider_id == "meshy_api":
-            try:
-                legacy_providers.configure_provider(store, "meshy_api", clean_key)
-            except Exception:
-                pass
+            legacy_providers.configure_provider(store, "meshy_api", clean_key)
 
     if base_url is not None:
         clean_url = base_url.strip().rstrip("/")
@@ -846,17 +841,19 @@ def fetch_provider_models(
         elif proto == "mcp_image":
             tools = _mcp_image_list_tools(url_base, key)
             latency_ms = int((time.monotonic() - t0) * 1000)
+            cache_warning: str | None = None
             if provider_id and entry is not None and tools:
                 try:
                     configure_ai_provider(store, provider_id, cached_models=tools)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    cache_warning = tr("模型列表缓存保存失败：{exc}", exc=exc)
             return {
                 "ok": True,
                 "providerId": provider_id,
                 "models": tools,
                 "count": len(tools),
                 "latencyMs": latency_ms,
+                **({"warnings": [cache_warning]} if cache_warning else {}),
                 "message": tr("成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）", n=len(tools), latency_ms=latency_ms)
                 if tools
                 else tr("接口连通（{latency_ms} ms），但未返回标准模型列表，请手动填写模型名", latency_ms=latency_ms),
@@ -888,11 +885,12 @@ def fetch_provider_models(
 
     extract_proto = "openai" if proto == "openai_image" else ("gemini" if proto == "gemini_image" else proto)
     models = _extract_models_from_payload(extract_proto, payload)
+    cache_warning: str | None = None
     if provider_id and entry is not None and models:
         try:
             configure_ai_provider(store, provider_id, cached_models=models)
-        except Exception:
-            pass
+        except Exception as exc:
+            cache_warning = tr("模型列表缓存保存失败：{exc}", exc=exc)
 
     return {
         "ok": True,
@@ -900,6 +898,7 @@ def fetch_provider_models(
         "models": models,
         "count": len(models),
         "latencyMs": latency_ms,
+        **({"warnings": [cache_warning]} if cache_warning else {}),
         "message": tr("成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）", n=len(models), latency_ms=latency_ms)
         if models
         else tr("接口连通（{latency_ms} ms），但未返回标准模型列表，请手动填写模型名", latency_ms=latency_ms),

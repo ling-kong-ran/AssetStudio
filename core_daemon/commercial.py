@@ -172,16 +172,16 @@ def _read_state(store: Store | None) -> dict[str, Any]:
         return _default_state()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            if data.get("cacheVersion") != CACHE_VERSION:
-                data = {k: v for k, v in data.items() if k not in _SIMULATED_FIELDS}
-            base = _default_state()
-            base.update(data)
-            base["account"] = {**_default_account(), **{k: v for k, v in (base.get("account") or {}).items() if k != "cloudToken"}}
-            return base
-    except (OSError, ValueError):
-        pass
-    return _default_state()
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取本地商业授权状态文件：{exc}", exc=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("本地商业授权状态文件格式无效"))
+    if data.get("cacheVersion") != CACHE_VERSION:
+        data = {k: v for k, v in data.items() if k not in _SIMULATED_FIELDS}
+    base = _default_state()
+    base.update(data)
+    base["account"] = {**_default_account(), **{k: v for k, v in (base.get("account") or {}).items() if k != "cloudToken"}}
+    return base
 
 
 def _write_state(store: Store, state: dict[str, Any]) -> None:
@@ -237,8 +237,8 @@ def commercial_perpetual_after_months(store: Store | None) -> int:
         if plan is not None and "perpetualAfterMonths" in plan and plan["perpetualAfterMonths"] is not None:
             try:
                 return max(0, int(plan["perpetualAfterMonths"]))
-            except (TypeError, ValueError):
-                pass
+            except (TypeError, ValueError) as exc:
+                raise Problem(500, tr("云端方案配置 perpetualAfterMonths 无效：{val}", val=plan["perpetualAfterMonths"])) from exc
     default_plan = next((p for p in PRICING_PLANS if p.get("id") == "commercial"), None)
     return max(0, int(default_plan.get("perpetualAfterMonths", 12))) if default_plan else 12
 
