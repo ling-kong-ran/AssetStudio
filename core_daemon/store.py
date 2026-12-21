@@ -117,19 +117,6 @@ def inspect_glb(path: Path) -> None:
     inspect_glb_meta(path)
 
 
-def long_path(path: Path, room: int = 0) -> Path:
-    r"""`path` in Windows extended-length form (\\?\) when it, with `room` more characters below it, would pass the
-    260-character limit; unchanged otherwise and on other systems. Python's file functions accept the form."""
-    if os.name != "nt":
-        return path
-    text = os.path.abspath(path)
-    if text.startswith("\\\\?\\") or len(text) + room < 248:
-        return path
-    if text.startswith("\\\\"):
-        return Path("\\\\?\\UNC\\" + text[2:])
-    return Path("\\\\?\\" + text)
-
-
 def file_digest(path: Path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
@@ -410,11 +397,9 @@ def _format_asset_row(row) -> dict:
 class Store:
     def __init__(self, root: Path):
         self.root = root.resolve()
-        # Content-addressed objects carry a 64-character name and exports hold nested component folders: a long
-        # library path on Windows would pass the 260-character limit below these folders.
-        self.objects = long_path(self.root / "objects", 72)
-        self.stage = long_path(self.root / "staging", 72)
-        self.exports = long_path(self.root / "exports", 140)
+        self.objects = self.root / "objects"
+        self.stage = self.root / "staging"
+        self.exports = self.root / "exports"
         for directory in (self.objects, self.stage, self.exports):
             directory.mkdir(parents=True, exist_ok=True)
         self._meta_mtime: float = -1.0

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .i18n import tr
-from .store import Problem, Store, long_path
+from .store import Problem, Store
 
 _LOG = logging.getLogger(__name__)
 
@@ -720,7 +720,6 @@ def _build_file(versions: Path, digest: str, suffix: str) -> Path:
 
 def _publish_file(path: Path, content: bytes) -> None:
     # Keep the sibling temporary path shorter than a SHA-256 receipt on Windows.
-    path = long_path(path)
     temp = path.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
         temp.write_bytes(content)
