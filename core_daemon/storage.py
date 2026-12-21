@@ -167,6 +167,8 @@ def list_active_tasks(store: Store, app: Any = None) -> list[dict[str, str]]:
         with agent_model_jobs._STATE_LOCK:
             live_ids = sorted(set(agent_model_jobs._LIVE) | set(agent_model_jobs._ACTIVE_PROCS.keys()))
         for jid in live_ids:
+            if not (store.root / "agent_model_jobs" / str(jid)).exists():
+                continue
             tasks.append({
                 "kind": "model_job",
                 "id": str(jid),

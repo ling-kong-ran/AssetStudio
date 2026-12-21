@@ -1892,8 +1892,8 @@ def retopo(state: Model3DState) -> dict[str, Any]:
             cand_stats = _measure_glb_mesh_stats(cand_glb)
             masks, _ = _silhouettes(cand_glb, anchors)
             ious = {
-                view: round(100 * np.count_nonzero(mask & masks[view])
-                            / max(1, np.count_nonzero(mask | masks[view])), 2)
+                view: round(float(100 * np.count_nonzero(mask & masks[view])
+                            / max(1, np.count_nonzero(mask | masks[view]))), 2)
                 for view, mask in source_masks.items()
             }
             attempt_report = {"attempt": attempt, "targetFaces": cur_quads,

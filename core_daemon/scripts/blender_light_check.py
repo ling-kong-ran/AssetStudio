@@ -576,7 +576,7 @@ def _measure_part_palette_delta_e(
                 e["layers"][0]["color"] for e in slot_entries
                 if e.get("layers") and e["layers"][0].get("color")
             ] or cand_palettes
-        elif ("stripes" in ltypes or "masonry" in ltypes or (tags & {"striped", "hazard"})) and len(palette_hex) >= 2:
+        elif ("stripes" in ltypes or "masonry" in ltypes) and len(palette_hex) >= 2:
             c0 = studio_materials.hex_to_srgb(palette_hex[0])
             c1 = studio_materials.hex_to_srgb(palette_hex[1])
             cand_palettes = [palette_hex[0], palette_hex[1], studio_materials.srgb_to_hex(0.5 * (c0 + c1))]

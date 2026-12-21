@@ -269,10 +269,11 @@ MOTION_CATEGORIES = ("locomotion", "combat", "interact")
 
 def motion_fields(skeleton_standard: str | None, motion_category: str | None) -> tuple[str, str]:
     """The explicit skeleton standard and motion category a producer records; unknown values are rejected."""
-    from .motion_edit import KNOWN_SKELETON_STANDARDS
+    if skeleton_standard:
+        from .motion_edit import KNOWN_SKELETON_STANDARDS
 
-    if skeleton_standard and skeleton_standard not in KNOWN_SKELETON_STANDARDS:
-        raise ValueError(f"unknown skeletonStandard {skeleton_standard!r}; allowed: {', '.join(sorted(KNOWN_SKELETON_STANDARDS))}")
+        if skeleton_standard not in KNOWN_SKELETON_STANDARDS:
+            raise ValueError(f"unknown skeletonStandard {skeleton_standard!r}; allowed: {', '.join(sorted(KNOWN_SKELETON_STANDARDS))}")
     if motion_category and motion_category not in MOTION_CATEGORIES:
         raise ValueError(f"unknown motionCategory {motion_category!r}; allowed: {', '.join(MOTION_CATEGORIES)}")
     return skeleton_standard or "", motion_category or ""

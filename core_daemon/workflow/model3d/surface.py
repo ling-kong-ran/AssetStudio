@@ -457,9 +457,17 @@ def route_mat(state: dict[str, Any]) -> str | None:
 
 def _budget(state: dict[str, Any]) -> dict[str, Any]:
     budget = (state.get("contract") or {}).get("budget") or {}
-    defaults = deliver.resolve_budget(None, state.get("platform") or budget.get("platform"))
-    cap = int(budget.get("textureBudgetPx") or defaults["texMax"])
-    return {"texelDensity": int(budget.get("texelDensity") or defaults["texelDensity"]), "texMax": max(256, min(cap, 4096))}
+    platform = str(state.get("platform") or budget.get("platform") or "pc").strip().lower()
+    if platform not in deliver.VALID_PLATFORMS:
+        raise Problem(422, tr("不支持的目标平台：{platform}（可选 pc / mobile）", platform=platform))
+    data = deliver.load_game_budgets()
+    texel_density = int(budget.get("texelDensity") or (data.get("texelDensity") or {})[platform])
+    raw_cap = budget.get("textureBudgetPx")
+    if raw_cap is None:
+        category = budget.get("category") or (state.get("budget") or {}).get("category")
+        raw_cap = deliver.resolve_budget(category, platform)["texMax"]
+    cap = int(raw_cap)
+    return {"texelDensity": texel_density, "texMax": max(256, min(cap, 4096))}
 
 
 def _domain_metrics(frames, report: dict, recipe: dict, crop: Path) -> dict[str, Any]:

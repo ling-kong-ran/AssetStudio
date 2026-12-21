@@ -2377,13 +2377,13 @@ def create_compact_mcp(
                 stage_args = list(p.get("stage_args") or [])
                 out_name = (name or str(p.get("name") or "blender_mcp_model")).strip()
                 from .store import ASSET_CATEGORIES, normalize_category
-                if action == "asset_preview":
-                    out_category: str | None = None
+                raw_cat = str(p.get("category") or "").strip()
+                if raw_cat:
+                    out_category: str | None = normalize_category(raw_cat)
+                elif action == "asset_preview" or workflow_work_dir(store) is not None:
+                    out_category = None
                 else:
-                    raw_cat = str(p.get("category") or "").strip()
-                    if not raw_cat:
-                        raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
-                    out_category = normalize_category(raw_cat)
+                    raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
                 out_tags = list(p.get("tags") or ["blender", "mcp"])
                 parent_id = str(p.get("parent_id") or asset_id or "") or None
 
@@ -2889,6 +2889,9 @@ def create_compact_mcp(
                     raw_md = p.get("snap_max_disp_ratio")
                     if raw_md is not None:
                         spec["maxDispRatio"] = _as_float(raw_md, 0.055, "snap_max_disp_ratio", lo=0.01, hi=0.14)
+                    for legacy_key in ("snap_exclude_prefixes", "snap_rigid_prefixes"):
+                        if p.get(legacy_key) is not None:
+                            raise Problem(422, f"params.{legacy_key} is not supported; use explicit params.snap_exclude_objects / snap_rigid_objects")
                     raw_ex = p.get("snap_exclude_objects")
                     if raw_ex is not None:
                         if not isinstance(raw_ex, list):
@@ -4905,7 +4908,7 @@ def create_compact_mcp(
                                             # front: u=+X, v=-Z
                                             pts_px = [(mc + (float(pt[0]) - cx_v) * px_per_u, mc - (float(pt[1]) - cz_v) * px_per_u) for pt in poly]
                                         dr_m.polygon(pts_px, fill=255)
-                                        vox_views[vk] = _np.asarray(im_m) > 127
+                                        vox_views["right" if vk == "side" else vk] = _np.asarray(im_m) > 127
 
                                     part_npz = tmp_dir / f"intersect_{pid_g}.npz"
                                     c_res = carve_multiview_voxel_mesh(

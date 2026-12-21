@@ -3519,7 +3519,8 @@
       "platform"
     ],
     "files": [
-      "core_daemon/deliver.py"
+      "core_daemon/deliver.py",
+      "core_daemon/workflow/model3d/surface.py"
     ]
   },
   "不支持的精修操作类型：{op}（可选：{allowed}）": {
