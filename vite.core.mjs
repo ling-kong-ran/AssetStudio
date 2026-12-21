@@ -47,9 +47,7 @@ function configure(server, watchBackend = false) {
             gateway.restart();
           }, 350);
         });
-      } catch {
-        // Recursive fs.watch may be unavailable on some platforms.
-      }
+      } catch {}
     }
   }
   const cleanup = () => {

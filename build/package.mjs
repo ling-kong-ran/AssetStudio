@@ -1,4 +1,4 @@
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,16 @@ export const host = hostPlatform();
 export const cache = cacheDir(root);
 export const core = path.join(cache, "backend", "assetstudio-core", host.exe);
 export const python = process.env.ASSET_STUDIO_BUILD_PYTHON || path.join(root, ".venv", ...host.python);
+export const cloudConfig = path.join(root, "core_daemon", "data", "cloud_public_key.json");
+const cloudMarker = path.join(cache, "backend", "cloud-config.json");
+
+export function frozenCloudUrl() {
+  try {
+    return JSON.parse(readFileSync(cloudMarker, "utf8")).cloudUrl || null;
+  } catch {
+    return null;
+  }
+}
 
 export function buildEnv(extra = {}) {
   const tmp = path.join(root, ".cache", "tmp");
@@ -75,6 +85,11 @@ export function freezeCore() {
         python,
     );
   }
+  // Regenerate cloud_public_key.json from ASSET_STUDIO_CLOUD_URL / ASSET_STUDIO_LICENCE_KEYS
+  // (GitHub repository variables in Release workflow) before every freeze so stale local config never leaks.
+  rmSync(cloudConfig, { force: true });
+  run(python, ["scripts/write_cloud_client_config.py", "--from-env", "--out", cloudConfig]);
+  const cloudUrl = existsSync(cloudConfig) ? JSON.parse(readFileSync(cloudConfig, "utf8")).cloudUrl : null;
   run(python, [
     "-m",
     "PyInstaller",
@@ -86,11 +101,23 @@ export function freezeCore() {
     "build/core.spec",
   ]);
   run(core, ["--self-test"]);
+  writeFileSync(cloudMarker, JSON.stringify({ cloudUrl }));
 }
 
 export function packageApp(version, outDir, testBuild = false) {
   if (!existsSync(core)) throw Error("Run `npm run package:core` first.");
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) throw Error("Invalid release version: " + version);
+  const cloudUrl = frozenCloudUrl();
+  if (!testBuild && process.env.ASSET_STUDIO_REQUIRE_CLOUD === "1" && !cloudUrl) {
+    throw Error(
+      "ASSET_STUDIO_REQUIRE_CLOUD=1 but ASSET_STUDIO_CLOUD_URL was not configured during package:core.",
+    );
+  }
+  if (cloudUrl) {
+    console.log("Packaged client cloud account service:", cloudUrl);
+  } else {
+    console.warn("Building standalone local-only client installer (ASSET_STUDIO_CLOUD_URL not set).");
+  }
   const rawChannel = process.env.ASSET_STUDIO_RELEASE_FEED_URL;
   const channel = (rawChannel === undefined ? DEFAULT_RELEASE_FEED_URL : rawChannel).trim();
   if (channel) {

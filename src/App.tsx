@@ -1708,7 +1708,7 @@ export default function App() {
           blender: envStatus
             ? { available: !!envStatus.editors?.blender?.available, version: envStatus.editors?.blender?.versionNumber ?? null }
             : null,
-          credits: null,
+          credits: commercialStatus ? commercialStatus.credits : null,
           llmLabel: activeLlmLabel ? tc(activeLlmLabel) : null,
           agentCliLabel: activeCliLabel,
           agentPreferredCli: preferredCli,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import {
   BellRing,
   BookOpen,
+  Coins,
   FolderKanban,
   HardDrive,
   History,
@@ -9,6 +10,8 @@ import {
   Plug,
   RefreshCw,
   SlidersHorizontal,
+  Sparkles,
+  UserRound,
   Wrench,
   X,
 } from "lucide-react";
@@ -16,15 +19,19 @@ import type { AiKeysResponse } from "../AiKeyModal";
 import type { AgentLiveTurn } from "../agentTurn";
 import { apiJson, nativeStudio, type ProductionStatus, type UpdateState } from "../coreApi";
 import { formatNumber, useT, type Locale } from "../i18n";
+import AccountPane from "./AccountPane";
 import AgentHistoryPane from "./AgentHistoryPane";
 import AgentSkillsPane from "./AgentSkillsPane";
 import AiPane from "./AiPane";
 import ChannelSettings from "../workflow/ChannelSettings";
 import AppearancePane from "./AppearancePane";
 import type { CommercialStatus, DropKind } from "./commercialTypes";
+import DropsPane from "./DropsPane";
 import EnvironmentPane from "./EnvironmentPane";
 import McpPane from "./McpPane";
+import PlansPane from "./PlansPane";
 import ProjectsPane from "./ProjectsPane";
+import type { NoticeTone } from "./shared";
 import StoragePane from "./StoragePane";
 import UpdatesPane from "./UpdatesPane";
 import "./settings.css";
@@ -46,6 +53,9 @@ export type SettingsPaneId =
 
 const VALID_PANES = new Set<SettingsPaneId>([
   "projects",
+  "account",
+  "plans",
+  "drops",
   "ai",
   "approvals",
   "mcp",
@@ -66,7 +76,7 @@ export function readLastSettingsPane(): SettingsPaneId {
   } catch {
     // ignore private mode
   }
-  return "projects";
+  return "account";
 }
 
 export function saveLastSettingsPane(pane: SettingsPaneId): void {
@@ -104,7 +114,7 @@ export default function SettingsWindow({
   onClose,
   commercialStatus,
   onCommercialStatusChange,
-  onOpenWorkshop: _onOpenWorkshop,
+  onOpenWorkshop,
   envStatus,
   envLoading,
   onRefreshEnv,
@@ -153,12 +163,22 @@ export default function SettingsWindow({
   const statusSeqRef = useRef(0);
 
   const [status, setStatus] = useState<CommercialStatus | null>(commercialStatus);
+  const [accountNotice, setAccountNotice] = useState<{ tone: NoticeTone; text: string } | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [closeBlocked, setCloseBlocked] = useState(false);
 
   useEffect(() => {
     if (commercialStatus) setStatus(commercialStatus);
   }, [commercialStatus]);
+
+  const applyStatus = useCallback(
+    (next: CommercialStatus) => {
+      statusSeqRef.current += 1;
+      setStatus(next);
+      onCommercialStatusChange(next);
+    },
+    [onCommercialStatusChange],
+  );
 
   // Refresh commercial status when window opens
   useEffect(() => {
@@ -254,6 +274,7 @@ export default function SettingsWindow({
 
   if (!open) return null;
 
+  const signedIn = Boolean(status?.account.signedIn);
   const blenderMissing = Boolean(envStatus && !envStatus.editors?.blender?.available);
   const updateAvailable = updateState?.status === "available" || updateState?.status === "ready";
 
@@ -265,6 +286,36 @@ export default function SettingsWindow({
           id: "projects",
           label: t("项目"),
           icon: <FolderKanban className="i sm" />,
+        },
+      ],
+    },
+    {
+      label: t("账号"),
+      items: [
+        {
+          id: "account",
+          label: t("账号"),
+          icon: <UserRound className="i sm" />,
+          mark: signedIn ? (
+            <span
+              className={"dot " + (status?.cloud?.licence && !status.cloud.licence.valid ? "warn" : "ok")}
+              aria-hidden="true"
+            />
+          ) : undefined,
+        },
+        {
+          id: "plans",
+          label: t("方案与点数"),
+          icon: <Coins className="i sm" />,
+          mark:
+            signedIn && status ? (
+              <span className="sw-nav-count num">{formatNumber(status.credits)}</span>
+            ) : undefined,
+        },
+        {
+          id: "drops",
+          label: t("官方上新"),
+          icon: <Sparkles className="i sm" />,
         },
       ],
     },
@@ -431,7 +482,34 @@ export default function SettingsWindow({
           </nav>
 
           <main className="sw-content">
-            {(pane === "projects" || pane === "account" || pane === "plans" || pane === "drops") && <ProjectsPane />}
+            {pane === "projects" && <ProjectsPane />}
+            {pane === "account" && (
+              <AccountPane
+                status={status}
+                onStatus={applyStatus}
+                initialNotice={accountNotice}
+                onClearInitialNotice={() => setAccountNotice(null)}
+              />
+            )}
+            {pane === "plans" && (
+              <PlansPane
+                status={status}
+                onStatus={applyStatus}
+                onRequireLogin={(msg) => {
+                  setAccountNotice({ tone: "info", text: msg });
+                  onSelectPane("account");
+                }}
+              />
+            )}
+            {pane === "drops" && (
+              <DropsPane
+                status={status}
+                onStatus={applyStatus}
+                onGoAccount={() => onSelectPane("account")}
+                onOpenWorkshop={onOpenWorkshop}
+                onClose={onClose}
+              />
+            )}
             {pane === "ai" && (
               <AiPane
                 activeLlmLabel={activeLlmLabel}
@@ -444,7 +522,7 @@ export default function SettingsWindow({
             {pane === "approvals" && <ChannelSettings />}
             {pane === "mcp" && <McpPane onNotice={onNotice} onError={onError} />}
             {pane === "agent_skills" && (
-              <AgentSkillsPane status={status} onGoAccount={() => onSelectPane("projects")} />
+              <AgentSkillsPane status={status} onGoAccount={() => onSelectPane("account")} />
             )}
             {pane === "agent_history" && (
               <AgentHistoryPane onOpenAsset={onOpenAgentAsset} onClose={onClose} />

@@ -1,4 +1,4 @@
-"""Open-source local-only mode guard (cloud server disabled)."""
+"""Local client guard (the open-source client never runs the closed cloud server)."""
 from __future__ import annotations
 
 from fastapi import APIRouter

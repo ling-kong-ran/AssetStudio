@@ -9,7 +9,7 @@ def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
     from scipy import ndimage, signal
-    from core_daemon import deliver, model_library, scene_runtime
+    from core_daemon import deliver, model_library, preset_crypto, scene_runtime
     from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library, vfx_volume
     from core_daemon.api import create_app
     from core_daemon.scripts.studio_materials import load_vocabulary
@@ -36,6 +36,8 @@ def check_studio_runtime():
         with path.open("rb") as stream:
             if stream.read(4) != b"glTF":
                 raise RuntimeError(f"Invalid bundled sample model: {sample}")
+    if preset_crypto.decrypt_payload(preset_crypto.encrypt_payload(b"probe", bytes(32), "probe"), bytes(32), "probe") != b"probe":
+        raise RuntimeError("Preset decryption failed")
     filtered = signal.sosfilt(signal.butter(2, 0.5, output="sos"), np.ones(16))
     if not np.isfinite(ndimage.gaussian_filter(filtered, 1)).all():
         raise RuntimeError("SciPy native filters failed")

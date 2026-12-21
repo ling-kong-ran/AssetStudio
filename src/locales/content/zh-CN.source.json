@@ -1,4 +1,9 @@
 {
+  "3D 生成": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.name"
+    ]
+  },
   "3D 资产生成": {
     "sources": [
       "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
@@ -159,6 +164,11 @@
       "src/vfx.ts"
     ]
   },
+  "个人学习与非商业项目": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.description"
+    ]
+  },
   "中世纪青铜古炮": {
     "sources": [
       "core_daemon/model_library.SAMPLES.name"
@@ -237,6 +247,21 @@
   "光柱": {
     "sources": [
       "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "免费使用": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.ctaLabel"
+    ]
+  },
+  "免费版": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.name"
+    ]
+  },
+  "全部本地功能、自有 Agent 与 API Key": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
   "六边形": {
@@ -354,6 +379,16 @@
       "core_daemon/data/vfx_motion.json motions"
     ]
   },
+  "商业授权": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.name"
+    ]
+  },
+  "商业项目发布与持续创作": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.description"
+    ]
+  },
   "图像与四视图生成": {
     "sources": [
       "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
@@ -375,6 +410,11 @@
       "core_daemon/model_library.SAMPLES.name"
     ]
   },
+  "多模态": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.name"
+    ]
+  },
   "多模态识图接口（OpenAI 兼容）": {
     "sources": [
       "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
@@ -383,6 +423,11 @@
   "大道具 / 场景件": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "大额加购": {
+    "sources": [
+      "core_daemon/commercial.CREDIT_PACKS.tag"
     ]
   },
   "头部 (Head)": {
@@ -398,6 +443,21 @@
   "宽厚比例": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "对话": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.name"
+    ]
+  },
+  "导出作品仅限非商业使用": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
+    ]
+  },
+  "导出作品可用于商业项目与发行销售": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
   "小道具": {
@@ -455,6 +515,11 @@
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
     ]
   },
+  "常用加购": {
+    "sources": [
+      "core_daemon/commercial.CREDIT_PACKS.tag"
+    ]
+  },
   "建筑模块": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -464,6 +529,16 @@
     "sources": [
       "core_daemon/model_library.MODEL_GROUPS",
       "core_daemon/model_library.SAMPLES.group"
+    ]
+  },
+  "开通商业授权": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.ctaLabel"
+    ]
+  },
+  "张": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.unit"
     ]
   },
   "弧光": {
@@ -514,6 +589,11 @@
   "拔地": {
     "sources": [
       "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "按月 / 按年": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.billing"
     ]
   },
   "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名": {
@@ -677,6 +757,11 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
+  "次": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.unit"
+    ]
+  },
   "武器": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -687,6 +772,11 @@
       "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
+  "每月 150 点数额度，点数消费享 8 折": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
+    ]
+  },
   "毛玻璃装备与 6×5 背包": {
     "sources": [
       "core_daemon/ui_vector.UI_TEMPLATES.name"
@@ -695,6 +785,11 @@
   "气泡": {
     "sources": [
       "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "永久免费": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.billing"
     ]
   },
   "法线凹凸强度": {
@@ -757,6 +852,11 @@
       "src/vfx.ts"
     ]
   },
+  "生图": {
+    "sources": [
+      "core_daemon/commercial.HOSTED_PRICES.name"
+    ]
+  },
   "生图 MCP": {
     "sources": [
       "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
@@ -780,6 +880,11 @@
   "电弧": {
     "sources": [
       "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
   "目标游戏面数 LOD (0=原模)": {
@@ -825,6 +930,11 @@
   "绽放": {
     "sources": [
       "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "联网使用方案专属云端预设与点数解锁内容": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
   },
   "胸腔 (Chest)": {
@@ -912,6 +1022,11 @@
       "core_daemon/data/game_budgets.json categories.label"
     ]
   },
+  "订满 12 个月后，已导出资产永久可商用": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.highlights"
+    ]
+  },
   "贴地燃烧": {
     "sources": [
       "core_daemon/data/vfx_motion.json motions"
@@ -925,6 +1040,11 @@
   "躯干": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "轻量按需加购": {
+    "sources": [
+      "core_daemon/commercial.CREDIT_PACKS.tag"
     ]
   },
   "载具": {
@@ -1010,6 +1130,11 @@
   "雪花": {
     "sources": [
       "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "非商业": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.badge"
     ]
   },
   "面": {

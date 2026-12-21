@@ -2196,6 +2196,15 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{key} 必须为非负整数": {
+    "text": "{key} 必须为非负整数",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/commercial.py"
+    ]
+  },
   "{key} 必须是 3 个有限的米制坐标": {
     "text": "{key} 必须是 3 个有限的米制坐标",
     "params": [
@@ -2735,6 +2744,16 @@
     "plural": true,
     "files": [
       "core_daemon/multiview_glb.py"
+    ]
+  },
+  "{n} 个技能包校验失败，已保留原版本": {
+    "text": "{n} 个技能包校验失败，已保留原版本",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "{n} 个未见三角面按部件局部颜色推断，使用顶点色": {
@@ -3614,6 +3633,39 @@
       "core_daemon/motion_t2m.py"
     ]
   },
+  "云端暂时无法授权导出（HTTP {status}）": {
+    "text": "云端暂时无法授权导出（HTTP {status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "core_daemon/paid_export.py"
+    ]
+  },
+  "云端暂时无法提供这个预设（HTTP {status}）": {
+    "text": "云端暂时无法提供这个预设（HTTP {status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "云端服务返回了无效数据": {
+    "text": "云端服务返回了无效数据",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "云端服务返回错误（HTTP {status}）": {
+    "text": "云端服务返回错误（HTTP {status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "交付": {
     "text": "交付",
     "files": [
@@ -3840,6 +3892,12 @@
     "text": "从已保存的脚本接着做；已提交的任务凭编号取结果",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "付费内容需要联网使用": {
+    "text": "付费内容需要联网使用",
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "以下组件建模失败：{ids}": {
@@ -4539,6 +4597,12 @@
     "text": "出现多个独立物体或变体会干扰轮廓提取，建模时容易把无关部分拼在一起。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "分享经验需要先登录账号": {
+    "text": "分享经验需要先登录账号",
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "分件后的网格未闭合，未发布该候选": {
@@ -5273,6 +5337,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "只能分享状态为「已验证」的经验": {
+    "text": "只能分享状态为「已验证」的经验",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "只能删除整个运行": {
     "text": "只能删除整个运行",
     "files": [
@@ -5550,6 +5620,18 @@
     "text": "响度偏离目标",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "商业授权订阅已到期，续费后即可恢复使用": {
+    "text": "商业授权订阅已到期，续费后即可恢复使用",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": {
+    "text": "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数",
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "四格复核": {
@@ -7562,6 +7644,12 @@
       "core_daemon/sfx_engine.py"
     ]
   },
+  "当前有任务正在运行，已跳过技能更新检查": {
+    "text": "当前有任务正在运行，已跳过技能更新检查",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。": {
     "text": "当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。",
     "files": [
@@ -7590,6 +7678,12 @@
     "text": "当前用户无法解密本机 Meshy 密钥，请重新配置",
     "files": [
       "core_daemon/providers.py"
+    ]
+  },
+  "当前离线，这个预设还没有下载到本机": {
+    "text": "当前离线，这个预设还没有下载到本机",
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "当前系统没有官方便携包，已打开官方下载页": {
@@ -7916,6 +8010,15 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "找不到技能：{name}": {
+    "text": "找不到技能：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "找不到指定作用域下的帧批注": {
     "text": "找不到指定作用域下的帧批注",
     "files": [
@@ -7997,6 +8100,15 @@
       "core_daemon/model_library.py"
     ]
   },
+  "找不到章节：{name}": {
+    "text": "找不到章节：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "找不到组件参考集": {
     "text": "找不到组件参考集",
     "files": [
@@ -8020,6 +8132,12 @@
     "files": [
       "core_daemon/editor_updates.py",
       "core_daemon/production.py"
+    ]
+  },
+  "找不到该条经验": {
+    "text": "找不到该条经验",
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "找不到这个工作流运行": {
@@ -8061,6 +8179,12 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "找不到选中的经验": {
+    "text": "找不到选中的经验",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "技术检查": {
     "text": "技术检查",
     "files": [
@@ -8099,6 +8223,12 @@
     "text": "技术缺陷",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "技能名无效": {
+    "text": "技能名无效",
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "技能需求": {
@@ -8317,6 +8447,44 @@
     "text": "换一种方式重建",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "授权：免费版非商业导出（non-commercial），仅限非商业使用；购买商业授权后重新导出可写入商业授权标记。": {
+    "text": "授权：免费版非商业导出（non-commercial），仅限非商业使用；购买商业授权后重新导出可写入商业授权标记。",
+    "files": [
+      "core_daemon/licence_mark.py"
+    ]
+  },
+  "授权：商业授权（commercial），可用于商业项目与发行。": {
+    "text": "授权：商业授权（commercial），可用于商业项目与发行。",
+    "files": [
+      "core_daemon/licence_mark.py"
+    ]
+  },
+  "授权：商业授权（有效期至 {date}）": {
+    "text": "授权：商业授权（有效期至 {date}）",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "core_daemon/licence_mark.py"
+    ]
+  },
+  "授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）": {
+    "text": "授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）",
+    "params": [
+      "date",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/licence_mark.py"
+    ]
+  },
+  "授权：商业授权（永久）": {
+    "text": "授权：商业授权（永久）",
+    "files": [
+      "core_daemon/licence_mark.py"
     ]
   },
   "排队中…": {
@@ -9109,6 +9277,12 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "无法连接云端更新服务，请稍后重试": {
+    "text": "无法连接云端更新服务，请稍后重试",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "无法连接官方来源，已离线": {
     "text": "无法连接官方来源，已离线",
     "files": [
@@ -9122,6 +9296,12 @@
     ],
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "无法连接账号服务，请检查网络后重试": {
+    "text": "无法连接账号服务，请检查网络后重试",
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "无法验收 GLB：{exc}": {
@@ -9785,6 +9965,18 @@
       "core_daemon/motion_t2m.py"
     ]
   },
+  "未配置云端技能服务地址": {
+    "text": "未配置云端技能服务地址",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "未配置云端服务地址": {
+    "text": "未配置云端服务地址",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "未配置本地 MoMask / HY-Motion 权重目录 (ASSET_STUDIO_LOCAL_T2M_DIR)": {
     "text": "未配置本地 MoMask / HY-Motion 权重目录 (ASSET_STUDIO_LOCAL_T2M_DIR)",
     "files": [
@@ -9895,6 +10087,12 @@
     ],
     "files": [
       "core_daemon/agent_cli.py"
+    ]
+  },
+  "本地创作者": {
+    "text": "本地创作者",
+    "files": [
+      "core_daemon/commercial.py"
     ]
   },
   "本地快速指令": {
@@ -10924,6 +11122,7 @@
       "asset_id"
     ],
     "files": [
+      "core_daemon/preset_store.py",
       "core_daemon/production.py",
       "core_daemon/vfx_library.py"
     ]
@@ -10971,6 +11170,12 @@
     "text": "没有配置生图渠道，请提供一张概念图的文件路径。",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "没有配置账号服务地址": {
+    "text": "没有配置账号服务地址",
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "没有需要应用的修改": {
@@ -12324,6 +12529,24 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
+  "章节内容不能为空": {
+    "text": "章节内容不能为空",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "章节内容不能超过 64 KB": {
+    "text": "章节内容不能超过 64 KB",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "章节名无效": {
+    "text": "章节名无效",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "第 {frame} 帧": {
     "text": "第 {frame} 帧",
     "params": [
@@ -13101,6 +13324,37 @@
     ],
     "files": [
       "core_daemon/component_contracts.py"
+    ]
+  },
+  "经验内容包含非法控制字符": {
+    "text": "经验内容包含非法控制字符",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "经验内容最多只能写三句话": {
+    "text": "经验内容最多只能写三句话",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "经验内容超过 {max} 字上限": {
+    "text": "经验内容超过 {max} 字上限",
+    "params": [
+      "max"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "经验被安全规则拒绝（{reason}）：{detail}": {
+    "text": "经验被安全规则拒绝（{reason}）：{detail}",
+    "params": [
+      "detail",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "绑定任务时自动读取原图，无需另传路径": {
@@ -14457,6 +14711,12 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "请先登录账号": {
+    "text": "请先登录账号",
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
   "请先确认建模视图": {
     "text": "请先确认建模视图",
     "files": [
@@ -14466,6 +14726,7 @@
   "请先解锁正式特效": {
     "text": "请先解锁正式特效",
     "files": [
+      "core_daemon/paid_export.py",
       "core_daemon/production.py",
       "core_daemon/vfx_native.py"
     ]
@@ -14562,6 +14823,18 @@
     "text": "请填写场景名称",
     "files": [
       "core_daemon/scenes.py"
+    ]
+  },
+  "请填写经验内容（最多三句话）": {
+    "text": "请填写经验内容（最多三句话）",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "请填写适用情境（一句话）": {
+    "text": "请填写适用情境（一句话）",
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "请审核这一件的四视图": {
@@ -14759,6 +15032,12 @@
       "core_daemon/projects.py"
     ]
   },
+  "请至少选择一条已验证的经验": {
+    "text": "请至少选择一条已验证的经验",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "请输入建模或修改指令，或先在视口圈选区域": {
     "text": "请输入建模或修改指令，或先在视口圈选区域",
     "files": [
@@ -14864,6 +15143,27 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "账号授权已失效，请联网登录后再试": {
+    "text": "账号授权已失效，请联网登录后再试",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "账号服务返回了无效的数据": {
+    "text": "账号服务返回了无效的数据",
+    "files": [
+      "core_daemon/cloud_client.py"
+    ]
+  },
+  "账号服务返回错误（HTTP {status}）": {
+    "text": "账号服务返回错误（HTTP {status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "core_daemon/cloud_client.py"
     ]
   },
   "贴图与材质": {
@@ -15304,6 +15604,21 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "这个预设已下架": {
+    "text": "这个预设已下架",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "这个预设需要 {price} 点解锁": {
+    "text": "这个预设需要 {price} 点解锁",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
   "这些零件没有建成：{names}": {
     "text": "这些零件没有建成：{names}",
     "params": [
@@ -15377,6 +15692,27 @@
     ],
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "适用情境只能是一句话，不能换行": {
+    "text": "适用情境只能是一句话，不能换行",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "适用情境最多只能写一句话": {
+    "text": "适用情境最多只能写一句话",
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
+  "适用情境超过 {max} 字上限": {
+    "text": "适用情境超过 {max} 字上限",
+    "params": [
+      "max"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "选中的{label}已不存在，请重新选择。": {
@@ -15894,6 +16230,21 @@
       "core_daemon/workflow/bend.py"
     ]
   },
+  "需要商业授权": {
+    "text": "需要商业授权",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
+  "需要商业授权（订阅后需 {price} 点解锁）": {
+    "text": "需要商业授权（订阅后需 {price} 点解锁）",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
   "需要完整的 glTF 2.0 二进制 GLB": {
     "text": "需要完整的 glTF 2.0 二进制 GLB",
     "files": [
@@ -16111,6 +16462,12 @@
       "core_daemon/workflow/vfx_steps/blocking.py"
     ]
   },
+  "预览素材拉取失败": {
+    "text": "预览素材拉取失败",
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
   "预览素材无效": {
     "text": "预览素材无效",
     "files": [
@@ -16126,7 +16483,14 @@
   "预设文件校验失败，已删除本地缓存，请重新下载": {
     "text": "预设文件校验失败，已删除本地缓存，请重新下载",
     "files": [
+      "core_daemon/preset_store.py",
       "core_daemon/vfx_library.py"
+    ]
+  },
+  "预设需要登录账号后才能使用，登录后会自动下载": {
+    "text": "预设需要登录账号后才能使用，登录后会自动下载",
+    "files": [
+      "core_daemon/preset_store.py"
     ]
   },
   "颜色": {

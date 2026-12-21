@@ -212,6 +212,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "3–32 个字符：字母、数字、_ . -": {
+    "text": "3–32 个字符：字母、数字、_ . -",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "4 层实时音效工坊 · 44.1kHz 立体声": {
     "text": "4 层实时音效工坊 · 44.1kHz 立体声",
     "files": [
@@ -222,6 +228,12 @@
     "text": "48 kHz 24-bit WAV",
     "files": [
       "src/sfx/SfxInspector.tsx"
+    ]
+  },
+  "6 位验证码": {
+    "text": "6 位验证码",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "6 扇区": {
@@ -2253,6 +2265,37 @@
       "src/Inspector.tsx"
     ]
   },
+  "{n} 点": {
+    "text": "{n} 点",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "{n} 点 / {unit}": {
+    "text": "{n} 点 / {unit}",
+    "params": [
+      "n",
+      "unit"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "{n} 点 / 月": {
+    "text": "{n} 点 / 月",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "{n} 版": {
     "text": "{n} 版",
     "params": [
@@ -2453,6 +2496,24 @@
     ],
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "{price} / 年": {
+    "text": "{price} / 年",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "{price} / 月": {
+    "text": "{price} / 月",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "{price} 点": {
@@ -2905,6 +2966,17 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "下次发放：{date} · {n} 点": {
+    "text": "下次发放：{date} · {n} 点",
+    "params": [
+      "date",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "下移": {
     "text": "下移",
     "files": [
@@ -3112,6 +3184,12 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
+  "两次输入的密码不一致": {
+    "text": "两次输入的密码不一致",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "严格重叠": {
     "text": "严格重叠",
     "files": [
@@ -3229,6 +3307,12 @@
     "text": "事件",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "云端托管服务价格": {
+    "text": "云端托管服务价格",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "云素材": {
@@ -3444,6 +3528,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "仅限非商业": {
+    "text": "仅限非商业",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "仍按 V{rev} 交付…": {
     "text": "仍按 V{rev} 交付…",
     "params": [
@@ -3610,6 +3700,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "付款渠道": {
+    "text": "付款渠道",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "付费内容需要联网使用": {
     "text": "付费内容需要联网使用",
     "files": [
@@ -3624,6 +3720,12 @@
     "files": [
       "src/AssetLibrary.tsx",
       "src/presets.tsx"
+    ]
+  },
+  "付费导出": {
+    "text": "付费导出",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "付费服务": {
@@ -3657,6 +3759,12 @@
     "text": "仰视",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "价格": {
+    "text": "价格",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "价格已变更，请刷新后重新选择": {
@@ -3721,6 +3829,15 @@
     "text": "优化排版与间距层次",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "优惠 {pct}%": {
+    "text": "优惠 {pct}%",
+    "params": [
+      "pct"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "会停": {
@@ -3873,6 +3990,17 @@
     "text": "余热时长",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "余额 {n} 点": {
+    "text": "余额 {n} 点",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/DropsPane.tsx",
+      "src/settings/PlansPane.tsx"
     ]
   },
   "你": {
@@ -4153,6 +4281,12 @@
       "src/model/Composer.tsx"
     ]
   },
+  "修改": {
+    "text": "修改",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "修改记录": {
     "text": "修改记录",
     "files": [
@@ -4331,6 +4465,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "允许商用": {
+    "text": "允许商用",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "允许局域网": {
     "text": "允许局域网",
     "files": [
@@ -4428,10 +4568,22 @@
       "src/AssetLibrary.tsx"
     ]
   },
+  "免费 · 仅限非商业": {
+    "text": "免费 · 仅限非商业",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "免费下载 Blender": {
     "text": "免费下载 Blender",
     "files": [
       "src/settings/BlenderMissingBanner.tsx"
+    ]
+  },
+  "免费云端预设": {
+    "text": "免费云端预设",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "免费版": {
@@ -4586,6 +4738,12 @@
     "text": "全部显示",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "全部本地功能": {
+    "text": "全部本地功能",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "全部音轨取消静音": {
@@ -5473,6 +5631,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "创建订单": {
+    "text": "创建订单",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "创建项目失败": {
     "text": "创建项目失败",
     "files": [
@@ -6025,6 +6189,9 @@
   "加载中…": {
     "text": "加载中…",
     "files": [
+      "src/settings/AccountPane.tsx",
+      "src/settings/DropsPane.tsx",
+      "src/settings/PlansPane.tsx",
       "src/settings/StoragePane.tsx"
     ]
   },
@@ -6057,6 +6224,7 @@
     "files": [
       "src/AssetLibraryPanel.tsx",
       "src/StudioAgentDrawer.tsx",
+      "src/settings/DropsPane.tsx",
       "src/settings/FlowChannel.tsx",
       "src/settings/McpPane.tsx",
       "src/shell/AppBar.tsx",
@@ -6327,6 +6495,12 @@
     "text": "厚重双手大剑高速破空挥砍，带金属颤鸣与气流呼啸",
     "files": [
       "src/SfxStudio.tsx"
+    ]
+  },
+  "原价": {
+    "text": "原价",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "原动画手指": {
@@ -6618,6 +6792,12 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
+  "发送验证码": {
+    "text": "发送验证码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "取景框": {
     "text": "取景框",
     "files": [
@@ -6640,8 +6820,10 @@
       "src/SceneDialog.tsx",
       "src/model/ConceptDraftCard.tsx",
       "src/model/ModelDialogs.tsx",
+      "src/settings/AccountPane.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/EnvironmentPane.tsx",
+      "src/settings/PlansPane.tsx",
       "src/settings/ProjectsPane.tsx",
       "src/settings/StoragePane.tsx",
       "src/settings/shared.tsx",
@@ -6910,6 +7092,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "只有绑定了邮箱的账号可以自助重置密码；没有绑定邮箱请联系客服。": {
+    "text": "只有绑定了邮箱的账号可以自助重置密码；没有绑定邮箱请联系客服。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "只清理已完成记录，保留失败与进行中任务的恢复上下文": {
     "text": "只清理已完成记录，保留失败与进行中任务的恢复上下文",
     "files": [
@@ -6984,6 +7172,12 @@
     "text": "可用挂点",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "可用点数": {
+    "text": "可用点数",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "可用的图片模型": {
@@ -7225,6 +7419,13 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "同步": {
+    "text": "同步",
+    "files": [
+      "src/settings/AccountPane.tsx",
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "同盘迁移会直接重命名目录；跨盘迁移会先复制并校验文件与数据库，确认无误后再移除旧目录。": {
     "text": "同盘迁移会直接重命名目录；跨盘迁移会先复制并校验文件与数据库，确认无误后再移除旧目录。",
     "files": [
@@ -7313,6 +7514,12 @@
     "text": "向内添加面板",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "含方案专属预设": {
+    "text": "含方案专属预设",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "含蒙皮": {
@@ -7418,11 +7625,72 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "商业使用": {
+    "text": "商业使用",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "商业使用权随订阅结束": {
+    "text": "商业使用权随订阅结束",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "商业授权": {
     "text": "商业授权",
     "files": [
       "src/Viewport.tsx",
+      "src/settings/DropsPane.tsx",
+      "src/settings/PlansPane.tsx",
       "src/settings/commercialTypes.ts"
+    ]
+  },
+  "商业授权 · 已付费 {m} / {n} 个月": {
+    "text": "商业授权 · 已付费 {m} / {n} 个月",
+    "params": [
+      "m",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "商业授权 · 有效期至 {date}": {
+    "text": "商业授权 · 有效期至 {date}",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "商业授权 · 有效期至 {date} · 已付费 {m} / {n} 个月": {
+    "text": "商业授权 · 有效期至 {date} · 已付费 {m} / {n} 个月",
+    "params": [
+      "date",
+      "m",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "商业授权 · 有效期至 {date} · 期间导出的资产永久可商用": {
+    "text": "商业授权 · 有效期至 {date} · 期间导出的资产永久可商用",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "商业授权 · 期间导出的资产永久可商用": {
+    "text": "商业授权 · 期间导出的资产永久可商用",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "商业授权折扣已生效": {
@@ -7747,6 +8015,12 @@
     ],
     "files": [
       "src/Timeline.tsx"
+    ]
+  },
+  "在工坊中打开": {
+    "text": "在工坊中打开",
+    "files": [
+      "src/settings/DropsPane.tsx"
     ]
   },
   "在左侧世界大纲树、底部 Sequencer 或 3D 监视器中点选任意角色、特效或音轨，即可精调变换参数与骨骼绑定。": {
@@ -8556,6 +8830,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "如果该账号绑定了邮箱，验证码已发送到绑定的邮箱": {
+    "text": "如果该账号绑定了邮箱，验证码已发送到绑定的邮箱",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "如：《星穹战纪》 / 暗黑地牢": {
     "text": "如：《星穹战纪》 / 暗黑地牢",
     "files": [
@@ -8721,6 +9001,13 @@
     "files": [
       "src/App.tsx",
       "src/SceneDialog.tsx"
+    ]
+  },
+  "官方上新": {
+    "text": "官方上新",
+    "files": [
+      "src/settings/DropsPane.tsx",
+      "src/settings/SettingsWindow.tsx"
     ]
   },
   "官方版本 v{ver}": {
@@ -8918,6 +9205,24 @@
     "text": "宽度",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "密码": {
+    "text": "密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "密码已修改，其他设备需要重新登录": {
+    "text": "密码已修改，其他设备需要重新登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "密码已重置，请用新密码登录": {
+    "text": "密码已重置，请用新密码登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "对当前音效做重冲击方向精修并母带增强，提升低频瞬态厚度和打击感": {
@@ -10136,6 +10441,18 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
+  "已创建订单 {orderNo}（{product}，${amount}）。请通过「{channel}」付款，确认到账后点击「同步」。": {
+    "text": "已创建订单 {orderNo}（{product}，${amount}）。请通过「{channel}」付款，确认到账后点击「同步」。",
+    "params": [
+      "orderNo",
+      "product",
+      "amount",
+      "channel"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "已删除 UI 套件": {
     "text": "已删除 UI 套件",
     "files": [
@@ -10315,6 +10632,13 @@
     "text": "已同步全部画板 Design Tokens 主题",
     "files": [
       "src/UiVectorStudio.tsx"
+    ]
+  },
+  "已同步账号状态": {
+    "text": "已同步账号状态",
+    "files": [
+      "src/settings/AccountPane.tsx",
+      "src/settings/PlansPane.tsx"
     ]
   },
   "已向 MCP Agent 回传审核决定：「{decision}」": {
@@ -11168,6 +11492,12 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "已有账号？返回登录": {
+    "text": "已有账号？返回登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "已本地修改": {
     "text": "已本地修改",
     "files": [
@@ -11410,10 +11740,25 @@
       "src/workflow/ModelQuality.tsx"
     ]
   },
+  "已登录的设备": {
+    "text": "已登录的设备",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "已登录，工作流可以用它": {
     "text": "已登录，工作流可以用它",
     "files": [
       "src/workflow/ModelSites.tsx"
+    ]
+  },
+  "已登录：{name}": {
+    "text": "已登录：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "已确认的概念图": {
@@ -11478,7 +11823,17 @@
   "已解锁": {
     "text": "已解锁",
     "files": [
-      "src/AssetLibrary.tsx"
+      "src/AssetLibrary.tsx",
+      "src/settings/DropsPane.tsx"
+    ]
+  },
+  "已解锁「{name}」": {
+    "text": "已解锁「{name}」",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/settings/DropsPane.tsx"
     ]
   },
   "已解除「{name}」的骨骼绑定": {
@@ -11563,11 +11918,23 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "已退出登录。本地作品和设置不受影响。": {
+    "text": "已退出登录。本地作品和设置不受影响。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "已退回": {
     "text": "已退回",
     "files": [
       "src/FrameNotesDrawer.tsx",
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "已选": {
+    "text": "已选",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "已选 {name}": {
@@ -11593,6 +11960,12 @@
     "text": "已选这个",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "已选项目": {
+    "text": "已选项目",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "已选：{name}": {
@@ -11700,6 +12073,7 @@
   "已验证": {
     "text": "已验证",
     "files": [
+      "src/settings/AccountPane.tsx",
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
@@ -11822,6 +12196,21 @@
     "text": "平滑表面法线，保留顶点位置",
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "年付": {
+    "text": "年付",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "年付 {price}": {
+    "text": "年付 {price}",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "并发上限": {
@@ -12133,6 +12522,12 @@
       "src/workflow/LiveFeed.tsx"
     ]
   },
+  "开通商业授权": {
+    "text": "开通商业授权",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "引擎": {
     "text": "引擎",
     "files": [
@@ -12214,6 +12609,7 @@
     "files": [
       "src/HistoryDrawer.tsx",
       "src/model/ModelInspector.tsx",
+      "src/settings/PlansPane.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
   },
@@ -12293,6 +12689,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "当前密码": {
+    "text": "当前密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "当前帧 / 总帧数": {
     "text": "当前帧 / 总帧数",
     "files": [
@@ -12309,6 +12711,12 @@
     "text": "当前播放时间码 / 总时长",
     "files": [
       "src/sfx/SfxStage.tsx"
+    ]
+  },
+  "当前方案": {
+    "text": "当前方案",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "当前时间码": {
@@ -12384,6 +12792,12 @@
     "text": "当前特效的引擎资源包，含源图层与安装说明",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "当前状态": {
+    "text": "当前状态",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "当前环境不支持剪贴板复制": {
@@ -12656,6 +13070,12 @@
     "text": "必需依赖",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "忘记密码": {
+    "text": "忘记密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "快捷修改当前动作": {
@@ -13656,6 +14076,12 @@
       "src/director/DirectorTimeline.tsx"
     ]
   },
+  "按年": {
+    "text": "按年",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "按引擎轮换命名（名称_01、名称_02…）打包下载": {
     "text": "按引擎轮换命名（名称_01、名称_02…）打包下载",
     "files": [
@@ -13678,6 +14104,18 @@
     "text": "按文件内网格合计，含多级细节和碰撞体。实际开销以引擎为准。",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "按月": {
+    "text": "按月",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "按次扣减点数；商业授权享点数折扣": {
+    "text": "按次扣减点数；商业授权享点数折扣",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "按类别": {
@@ -13757,6 +14195,18 @@
     "text": "捕获并入库 GLB",
     "files": [
       "src/model/EngineDrawer.tsx"
+    ]
+  },
+  "授权状态": {
+    "text": "授权状态",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "授权说明": {
+    "text": "授权说明",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "排列": {
@@ -13960,6 +14410,12 @@
     "text": "提交中…",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。": {
+    "text": "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "提交生成任务": {
@@ -14236,6 +14692,12 @@
     "text": "播速倍率",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "操作": {
+    "text": "操作",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "操作失败，请重试。": {
@@ -14684,6 +15146,18 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "新密码": {
+    "text": "新密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "新密码（至少 8 个字符）": {
+    "text": "新密码（至少 8 个字符）",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "新建": {
     "text": "新建",
     "files": [
@@ -14792,7 +15266,21 @@
   "方案与点数": {
     "text": "方案与点数",
     "files": [
+      "src/settings/PlansPane.tsx",
+      "src/settings/SettingsWindow.tsx",
       "src/shell/AppBar.tsx"
+    ]
+  },
+  "方案对比": {
+    "text": "方案对比",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "方案预设": {
+    "text": "方案预设",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "施法": {
@@ -15038,6 +15526,7 @@
   "无法连接账号服务，请检查网络后重试": {
     "text": "无法连接账号服务，请检查网络后重试",
     "files": [
+      "src/settings/AccountPane.tsx",
       "src/settings/commercialTypes.ts"
     ]
   },
@@ -15546,6 +16035,12 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
+  "暂无点数上新资产": {
+    "text": "暂无点数上新资产",
+    "files": [
+      "src/settings/DropsPane.tsx"
+    ]
+  },
   "暂无独立特效": {
     "text": "暂无独立特效",
     "files": [
@@ -15570,6 +16065,12 @@
       "src/director/DirectorOutline.tsx"
     ]
   },
+  "暂无设备信息": {
+    "text": "暂无设备信息",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "暂无资产": {
     "text": "暂无资产",
     "files": [
@@ -15591,7 +16092,8 @@
   "更换": {
     "text": "更换",
     "files": [
-      "src/Reference3DPanel.tsx"
+      "src/Reference3DPanel.tsx",
+      "src/settings/AccountPane.tsx"
     ]
   },
   "更改位置": {
@@ -15818,6 +16320,21 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "月付": {
+    "text": "月付",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "月付 {price}": {
+    "text": "月付 {price}",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "月光白": {
     "text": "月光白",
     "files": [
@@ -15888,6 +16405,12 @@
     "text": "服务状态",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "服务能力": {
+    "text": "服务能力",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "服装试穿": {
@@ -15961,6 +16484,12 @@
     "files": [
       "src/App.tsx",
       "src/commandBus.ts"
+    ]
+  },
+  "未命名设备": {
+    "text": "未命名设备",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "未安装": {
@@ -16083,6 +16612,13 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "未登录": {
+    "text": "未登录",
+    "files": [
+      "src/settings/AccountPane.tsx",
+      "src/settings/DropsPane.tsx"
+    ]
+  },
   "未登录（登录后自动持久化 Cookie）": {
     "text": "未登录（登录后自动持久化 Cookie）",
     "files": [
@@ -16115,6 +16651,18 @@
     "text": "未知错误",
     "files": [
       "src/StudioAgentDrawer.tsx"
+    ]
+  },
+  "未绑定": {
+    "text": "未绑定",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "未绑定邮箱": {
+    "text": "未绑定邮箱",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "未能删除该已保存场景。": {
@@ -16368,9 +16916,20 @@
       "src/PaidExportNotice.tsx"
     ]
   },
+  "本月已导出 {used} / {limit} 个付费资产": {
+    "text": "本月已导出 {used} / {limit} 个付费资产",
+    "params": [
+      "used",
+      "limit"
+    ],
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "本机": {
     "text": "本机",
     "files": [
+      "src/settings/AccountPane.tsx",
       "src/settings/McpPane.tsx",
       "src/settings/SettingsWindow.tsx"
     ]
@@ -16409,6 +16968,18 @@
     "text": "本机存储未能删除这份组合。",
     "files": [
       "src/useStudio.ts"
+    ]
+  },
+  "本机授权已过期，请联网后点击「同步」。期间按免费版使用。": {
+    "text": "本机授权已过期，请联网后点击「同步」。期间按免费版使用。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "本机授权无效，请联网后点击「同步」。期间按免费版使用。": {
+    "text": "本机授权无效，请联网后点击「同步」。期间按免费版使用。",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "本机浏览器快速组合": {
@@ -16765,6 +17336,12 @@
       "src/uivector/UiStage.tsx"
     ]
   },
+  "标准计费": {
+    "text": "标准计费",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "标注特写预览": {
     "text": "标注特写预览",
     "files": [
@@ -17083,7 +17660,8 @@
   "模型": {
     "text": "模型",
     "files": [
-      "src/ProceduralModelDrawer.tsx"
+      "src/ProceduralModelDrawer.tsx",
+      "src/settings/DropsPane.tsx"
     ]
   },
   "模型 {models} · 特效 {vfx} · 音频 {audio}": {
@@ -17605,6 +18183,18 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
+  "正在读取官方上新…": {
+    "text": "正在读取官方上新…",
+    "files": [
+      "src/settings/DropsPane.tsx"
+    ]
+  },
+  "正在读取方案与点数…": {
+    "text": "正在读取方案与点数…",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "正在读取本地 MCP 服务状态…": {
     "text": "正在读取本地 MCP 服务状态…",
     "files": [
@@ -17633,6 +18223,12 @@
     "text": "正在读取设置…",
     "files": [
       "src/workflow/ChannelSettings.tsx"
+    ]
+  },
+  "正在读取账号状态…": {
+    "text": "正在读取账号状态…",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "正在载入预览…": {
@@ -17835,6 +18431,12 @@
       "src/WorkshopAgent.tsx"
     ]
   },
+  "每月点数": {
+    "text": "每月点数",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "每条最多 2000 字": {
     "text": "每条最多 2000 字",
     "files": [
@@ -18008,6 +18610,12 @@
       "src/workflow/ModelSites.tsx"
     ]
   },
+  "没有账号？注册": {
+    "text": "没有账号？注册",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "没有连上 AssetStudio 桌面版：网页版需要打开桌面版（在桌面版里登录 Tripo）": {
     "text": "没有连上 AssetStudio 桌面版：网页版需要打开桌面版（在桌面版里登录 Tripo）",
     "files": [
@@ -18017,6 +18625,7 @@
   "没有配置账号服务地址": {
     "text": "没有配置账号服务地址",
     "files": [
+      "src/settings/AccountPane.tsx",
       "src/settings/commercialTypes.ts"
     ]
   },
@@ -18086,10 +18695,22 @@
       "src/sfx/model.ts"
     ]
   },
+  "注册并登录": {
+    "text": "注册并登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "注册表自动探测": {
     "text": "注册表自动探测",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "注册账号": {
+    "text": "注册账号",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "活动关节": {
@@ -18183,6 +18804,15 @@
     "text": "浓淡",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "消耗 {price} 点解锁": {
+    "text": "消耗 {price} 点解锁",
+    "params": [
+      "price"
+    ],
+    "files": [
+      "src/settings/DropsPane.tsx"
     ]
   },
   "淡": {
@@ -18824,6 +19454,30 @@
       "src/settings/commercialTypes.ts"
     ]
   },
+  "点数供商业授权订阅者解锁付费内容": {
+    "text": "点数供商业授权订阅者解锁付费内容",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "点数供商业授权订阅者解锁付费内容，不提供商业授权；使用自己的 API Key 不扣点数。": {
+    "text": "点数供商业授权订阅者解锁付费内容，不提供商业授权；使用自己的 API Key 不扣点数。",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "点数包": {
+    "text": "点数包",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "点数折扣": {
+    "text": "点数折扣",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "点数精品": {
     "text": "点数精品",
     "files": [
@@ -18966,6 +19620,7 @@
       "src/director/DirectorOutline.tsx",
       "src/director/DirectorTimeline.tsx",
       "src/director/useDirector.tsx",
+      "src/settings/DropsPane.tsx",
       "src/settings/FlowChannel.tsx",
       "src/settings/McpPane.tsx",
       "src/shell/AppBar.tsx",
@@ -19554,6 +20209,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "用户名": {
+    "text": "用户名",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "用户名已被占用，请换一个": {
     "text": "用户名已被占用，请换一个",
     "files": [
@@ -19564,6 +20225,12 @@
     "text": "用户名或密码不正确",
     "files": [
       "src/settings/commercialTypes.ts"
+    ]
+  },
+  "用户名或绑定的邮箱": {
+    "text": "用户名或绑定的邮箱",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "用时 {time}": {
@@ -19759,7 +20426,8 @@
     "text": "登录",
     "files": [
       "src/Viewport.tsx",
-      "src/presets.tsx"
+      "src/presets.tsx",
+      "src/settings/AccountPane.tsx"
     ]
   },
   "登录 Google Flow": {
@@ -19789,9 +20457,16 @@
       "src/motion/MotionDrawer.tsx"
     ]
   },
+  "登录后解锁": {
+    "text": "登录后解锁",
+    "files": [
+      "src/settings/DropsPane.tsx"
+    ]
+  },
   "登录已失效，请重新登录": {
     "text": "登录已失效，请重新登录",
     "files": [
+      "src/settings/AccountPane.tsx",
       "src/settings/commercialTypes.ts"
     ]
   },
@@ -19799,6 +20474,12 @@
     "text": "登录并启用 Google Flow",
     "files": [
       "src/settings/FlowChannel.tsx"
+    ]
+  },
+  "登录账号": {
+    "text": "登录账号",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "登录账号后使用": {
@@ -19992,6 +20673,8 @@
     "text": "确认",
     "files": [
       "src/AssetLibraryPanel.tsx",
+      "src/settings/AccountPane.tsx",
+      "src/settings/DropsPane.tsx",
       "src/settings/McpPane.tsx",
       "src/settings/shared.tsx"
     ]
@@ -20035,6 +20718,12 @@
     "text": "确认失败，请稍后重试",
     "files": [
       "src/model/ConceptDraftCard.tsx"
+    ]
+  },
+  "确认密码": {
+    "text": "确认密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "确认建模视图": {
@@ -20139,10 +20828,25 @@
       "src/sfx/model.ts"
     ]
   },
+  "离线": {
+    "text": "离线",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "离线·上次结果": {
     "text": "离线·上次结果",
     "files": [
       "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "离线中：商业授权按本机凭证使用，有效期至 {date}。联网后自动续期。": {
+    "text": "离线中：商业授权按本机凭证使用，有效期至 {date}。联网后自动续期。",
+    "params": [
+      "date"
+    ],
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "离线未下载": {
@@ -20273,6 +20977,7 @@
       "src/WorkshopAgent.tsx",
       "src/director/DirectorInspector.tsx",
       "src/motion/MotionInspector.tsx",
+      "src/settings/AccountPane.tsx",
       "src/settings/EngineFoldersSection.tsx"
     ]
   },
@@ -20294,6 +20999,12 @@
       "src/model/Composer.tsx"
     ]
   },
+  "移除后该设备需要重新登录": {
+    "text": "移除后该设备需要重新登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "移除局部第 {frame} 帧关键帧": {
     "text": "移除局部第 {frame} 帧关键帧",
     "params": [
@@ -20301,6 +21012,12 @@
     ],
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "移除并在本机登录": {
+    "text": "移除并在本机登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "移除标签 {tag}": {
@@ -20751,6 +21468,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "系统时间早于上次使用时间，本机授权暂不可用。请校准系统时间后同步。": {
+    "text": "系统时间早于上次使用时间，本机授权暂不可用。请校准系统时间后同步。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "系统状态": {
     "text": "系统状态",
     "files": [
@@ -21006,6 +21729,13 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "绑定|account": {
+    "text": "绑定",
+    "context": "account",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "绑定到「{name}」右手并放入": {
     "text": "绑定到「{name}」右手并放入",
     "params": [
@@ -21069,6 +21799,12 @@
       "src/coreApi.ts"
     ]
   },
+  "绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。": {
+    "text": "绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "绑定骨骼名称": {
     "text": "绑定骨骼名称",
     "files": [
@@ -21123,7 +21859,8 @@
   "续费商业授权": {
     "text": "续费商业授权",
     "files": [
-      "src/AssetLibrary.tsx"
+      "src/AssetLibrary.tsx",
+      "src/settings/DropsPane.tsx"
     ]
   },
   "续跑未完成": {
@@ -21714,6 +22451,12 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "至少 8 个字符": {
+    "text": "至少 8 个字符",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "节点图包含无效或未注册的参数。": {
     "text": "节点图包含无效或未注册的参数。",
     "files": [
@@ -22159,7 +22902,8 @@
   "解锁": {
     "text": "解锁",
     "files": [
-      "src/VfxComposer.tsx"
+      "src/VfxComposer.tsx",
+      "src/settings/DropsPane.tsx"
     ]
   },
   "解锁 · {cost} 点": {
@@ -22169,6 +22913,15 @@
     ],
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "解锁「{name}」需要登录账号。": {
+    "text": "解锁「{name}」需要登录账号。",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/settings/DropsPane.tsx"
     ]
   },
   "解除关联，改为全新创建": {
@@ -22210,12 +22963,35 @@
       "src/Inspector.tsx"
     ]
   },
+  "计费周期": {
+    "text": "计费周期",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "订单号": {
+    "text": "订单号",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "订满 {n} 个月后，已导出资产永久可商用": {
+    "text": "订满 {n} 个月后，已导出资产永久可商用",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "订阅已到期": {
     "text": "订阅已到期",
     "files": [
       "src/Viewport.tsx",
       "src/presets.tsx",
-      "src/sceneActors.ts"
+      "src/sceneActors.ts",
+      "src/settings/DropsPane.tsx"
     ]
   },
   "订阅已到期 · 续费商业授权": {
@@ -22252,6 +23028,18 @@
     "text": "记下这处修改",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "设备": {
+    "text": "设备",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "设备已移除": {
+    "text": "设备已移除",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "设此帧为裁切入点 (In = {frame}f)": {
@@ -22325,6 +23113,12 @@
     "text": "访问令牌",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "访问官网": {
+    "text": "访问官网",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "访问范围": {
@@ -22483,6 +23277,12 @@
     "text": "请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。",
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "请先登录账号再购买": {
+    "text": "请先登录账号再购买",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "请先解锁该图层。": {
@@ -22695,6 +23495,19 @@
       "src/ProceduralModelDrawer.tsx"
     ]
   },
+  "账号": {
+    "text": "账号",
+    "files": [
+      "src/settings/AccountPane.tsx",
+      "src/settings/SettingsWindow.tsx"
+    ]
+  },
+  "账号信息": {
+    "text": "账号信息",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "账号授权已失效，请联网登录后再试": {
     "text": "账号授权已失效，请联网登录后再试",
     "files": [
@@ -22706,6 +23519,12 @@
     "files": [
       "src/ModelViewer.tsx",
       "src/model/ModelStage.tsx"
+    ]
+  },
+  "购买": {
+    "text": "购买",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "购买商业授权后重新导出，导出文件将写入商业授权标记。": {
@@ -23296,6 +24115,12 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
+  "输入邮箱地址": {
+    "text": "输入邮箱地址",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "输入项目名称，按 Enter 创建": {
     "text": "输入项目名称，按 Enter 创建",
     "files": [
@@ -23468,6 +24293,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "返回登录": {
+    "text": "返回登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "返工重装中": {
     "text": "返工重装中",
     "files": [
@@ -23630,6 +24461,16 @@
     "text": "这个模型打不开。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "这个账号已在 {n} 台设备上登录。移除一台设备后即可在本机登录。": {
+    "text": "这个账号已在 {n} 台设备上登录。移除一台设备后即可在本机登录。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "这个邮箱已绑定其他账号": {
@@ -23808,6 +24649,12 @@
       "src/App.tsx"
     ]
   },
+  "退出登录": {
+    "text": "退出登录",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "退回": {
     "text": "退回",
     "files": [
@@ -23821,6 +24668,12 @@
     ],
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "退订之后": {
+    "text": "退订之后",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "送入场景": {
@@ -24199,6 +25052,30 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "邮箱": {
+    "text": "邮箱",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "邮箱已绑定": {
+    "text": "邮箱已绑定",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "邮箱已验证": {
+    "text": "邮箱已验证",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
+  "邮箱验证码": {
+    "text": "邮箱验证码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "部件": {
     "text": "部件",
     "files": [
@@ -24536,6 +25413,12 @@
       "src/director/DirectorTimeline.tsx"
     ]
   },
+  "重新获取验证码": {
+    "text": "重新获取验证码",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "重新设计，可能重新生图": {
     "text": "重新设计，可能重新生图",
     "files": [
@@ -24584,6 +25467,12 @@
     "text": "重置原版",
     "files": [
       "src/ProceduralModelDrawer.tsx"
+    ]
+  },
+  "重置密码": {
+    "text": "重置密码",
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "重置导演机位": {
@@ -24642,6 +25531,7 @@
       "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
+      "src/settings/DropsPane.tsx",
       "src/workflow/RecoverBar.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -25001,6 +25891,7 @@
       "src/motion/MotionDrawer.tsx",
       "src/presets.tsx",
       "src/sceneActors.ts",
+      "src/settings/DropsPane.tsx",
       "src/settings/commercialTypes.ts"
     ]
   },
@@ -25051,7 +25942,8 @@
     "files": [
       "src/Viewport.tsx",
       "src/presets.tsx",
-      "src/sceneActors.ts"
+      "src/sceneActors.ts",
+      "src/settings/DropsPane.tsx"
     ]
   },
   "需要联网 · 重试": {
@@ -25343,6 +26235,19 @@
       "src/settings/SettingsWindow.tsx"
     ]
   },
+  "项目|plans": {
+    "text": "项目",
+    "context": "plans",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
+  "项目与金额": {
+    "text": "项目与金额",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "项目名称": {
     "text": "项目名称",
     "files": [
@@ -25505,6 +26410,15 @@
     "text": "验证码不正确",
     "files": [
       "src/settings/commercialTypes.ts"
+    ]
+  },
+  "验证码已发送到 {email}，10 分钟内有效": {
+    "text": "验证码已发送到 {email}，10 分钟内有效",
+    "params": [
+      "email"
+    ],
+    "files": [
+      "src/settings/AccountPane.tsx"
     ]
   },
   "验证码已过期，请重新获取": {

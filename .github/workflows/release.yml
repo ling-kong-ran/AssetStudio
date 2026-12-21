@@ -29,6 +29,12 @@ jobs:
       # Auto-update HTTPS feed baked into update-channel.json inside every installer.
       # Defaults to GitHub Releases latest/download; override with vars.ASSET_STUDIO_RELEASE_FEED_URL for a custom mirror/CDN.
       ASSET_STUDIO_RELEASE_FEED_URL: ${{ vars.ASSET_STUDIO_RELEASE_FEED_URL || format('https://github.com/{0}/releases/latest/download', github.repository) }}
+      # Optional repository variables injecting the Cloud Account & Preset Service into official installers:
+      # ASSET_STUDIO_CLOUD_URL (e.g. https://cloud.assetstudio.vip) and optional ASSET_STUDIO_LICENCE_KEYS.
+      # When ASSET_STUDIO_CLOUD_URL is set, write_cloud_client_config.py embeds cloud_public_key.json at build time.
+      ASSET_STUDIO_CLOUD_URL: ${{ vars.ASSET_STUDIO_CLOUD_URL }}
+      ASSET_STUDIO_LICENCE_KEYS: ${{ vars.ASSET_STUDIO_LICENCE_KEYS }}
+      ASSET_STUDIO_SKILL_KEYS: ${{ vars.ASSET_STUDIO_SKILL_KEYS }}
       # Optional code-signing & notarization secrets. Without them installers are built unsigned.
       WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
       WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}

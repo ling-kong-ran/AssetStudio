@@ -448,7 +448,7 @@ def create_app(
     def health():
         body: dict[str, Any] = {"ok": True, "service": "assetstudio-core", "version": 1, "mcp": {"transport": "streamable-http", "path": "/mcp", "schemaVersion": SCHEMA_VERSION}}
         if cloud_mode and cloud_dev:
-            # local OSS mode: no cloud_assets server
+            # client-only build: no cloud_assets server
             body["devCloud"] = {
                 "dataDir": str(store.root.resolve()),
                 "publishedAssets": sum(cloud_assets.published_counts(store).values()),
@@ -1111,7 +1111,9 @@ def create_app(
         )
         return {"ok": True, **exp}
 
-    from . import preset_store, skill_store
+    from . import cloud_client, preset_store, skill_store
+
+    app.include_router(cloud_client.create_local_router(), dependencies=auth)
     preset_store.attach(store)
     app.include_router(skill_store.create_local_router(), dependencies=auth)
     from .workflow import api as workflow_api
