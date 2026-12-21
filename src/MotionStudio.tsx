@@ -543,7 +543,6 @@ export default function MotionStudio({
   } = useMemo(() => {
     return collapseAssetLineages(allMotionAssets, prod.selected, {
       canonicalName: (raw: string) => raw.replace(/\.glb$/i, "").trim() || raw,
-      groupByName: false,
       preferRootName: true,
     });
   }, [allMotionAssets, prod.selected]);
