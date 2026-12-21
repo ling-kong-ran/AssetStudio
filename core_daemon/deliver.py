@@ -489,10 +489,7 @@ def deliver_session(
         iso_cam_file = sess_dir / "iso_camera.json"
         iso_camera = None
         if iso_cam_file.is_file():
-            try:
-                iso_camera = json.loads(iso_cam_file.read_text(encoding="utf-8"))
-            except Exception:
-                iso_camera = None
+            iso_camera = json.loads(iso_cam_file.read_text(encoding="utf-8"))
 
         retopo_log: dict[str, Any] = {
             "triggered": False,
@@ -740,24 +737,16 @@ def deliver_session(
         uv_quality = None
         diagnostics_paths = None
         if primary_glb and primary_glb.is_file():
-            try:
-                dens = _mat_proc.measure_glb_texel_density(primary_glb)
-                texels_pm = dens.get("texelsPerMetre")
-                if dens.get("textureSets"):
-                    texture_sets = int(dens["textureSets"])
-            except Exception:
-                texels_pm = None
-            try:
-                from .delivery_audit import audit_delivery as _audit_delivery
+            dens = _mat_proc.measure_glb_texel_density(primary_glb)
+            texels_pm = dens.get("texelsPerMetre")
+            if dens.get("textureSets"):
+                texture_sets = int(dens["textureSets"])
+            from .delivery_audit import audit_delivery as _audit_delivery
 
-                audit_rep = _audit_delivery(primary_glb, diagnostics_dir=out_dir / "diagnostics")
-                audit_checks = audit_rep.get("colorChecks")
-                uv_quality = audit_rep.get("uvQuality")
-                diagnostics_paths = audit_rep.get("diagnostics")
-            except Exception:
-                audit_checks = None
-                uv_quality = None
-                diagnostics_paths = None
+            audit_rep = _audit_delivery(primary_glb, diagnostics_dir=out_dir / "diagnostics")
+            audit_checks = audit_rep.get("colorChecks")
+            uv_quality = audit_rep.get("uvQuality")
+            diagnostics_paths = audit_rep.get("diagnostics")
         uv_notices = [f"UV: {d}" for d in (uv_quality.get("defects") or [])] if isinstance(uv_quality, dict) and not uv_quality.get("passed") else []
         notices = list(dict.fromkeys(
             n for n in ((retopo_log.get("isoGuard") or {}).get("reason"), licence_line, *format_notices, *uv_notices) if n
@@ -816,8 +805,9 @@ def deliver_session(
                     )[:240],
                     deliverables=deliverables_payload,
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                notices.append(f"task_update failed: {exc}")
+                deliverables_payload["notices"] = notices
 
         return deliverables_payload
     finally:

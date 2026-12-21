@@ -94,8 +94,8 @@ def test_settings_roundtrip_and_auto_decision_from_budgets_data(tmp_path: Path) 
                 "centerYUp": [-0.6, 0.5, -0.6],
                 "sizeYUp": [0.3, 0.9, 0.3],
                 "placements": [
-                    {"id": "turret_nw", "center_y_up": [-0.6, 0.5, -0.6], "rotation_y_deg": 0},
-                    {"id": "turret_ne", "center_y_up": [0.6, 0.5, -0.6], "rotation_y_deg": 90},
+                    {"id": "turret_nw", "centerYUp": [-0.6, 0.5, -0.6], "rotationYDeg": 0},
+                    {"id": "turret_ne", "centerYUp": [0.6, 0.5, -0.6], "rotationYDeg": 90},
                 ],
             },
         ],
@@ -168,8 +168,8 @@ def test_launch_auto_handoff_to_parallel_pipeline(
                 "centerYUp": [-0.35, 0.75, 0.0],
                 "sizeYUp": [0.3, 0.5, 0.3],
                 "placements": [
-                    {"id": "turret_l", "center_y_up": [-0.35, 0.75, 0.0], "rotation_y_deg": 0},
-                    {"id": "turret_r", "center_y_up": [0.35, 0.75, 0.0], "rotation_y_deg": 180},
+                    {"id": "turret_l", "centerYUp": [-0.35, 0.75, 0.0], "rotationYDeg": 0},
+                    {"id": "turret_r", "centerYUp": [0.35, 0.75, 0.0], "rotationYDeg": 180},
                 ],
             },
         ],

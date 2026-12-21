@@ -9273,6 +9273,15 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）": {
+    "text": "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）",
+    "params": [
+      "size"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "无效的媒体文件路径": {
     "text": "无效的媒体文件路径",
     "files": [
@@ -13054,6 +13063,16 @@
     ],
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "第 {index} 张局部截图无法解码：{exc}": {
+    "text": "第 {index} 张局部截图无法解码：{exc}",
+    "params": [
+      "exc",
+      "index"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "第 {n} 帧": {

@@ -215,7 +215,12 @@ def test_reference3d_default_route_creates_a_local_asset(tmp_path: Path, monkeyp
     monkeypatch.setattr(reference_jobs, "start_job", lambda *a, **kw: start(*a, **kw, run_async=False))
     headers = {"Authorization": "Bearer test-token"}
     with TestClient(api.create_app(store, "test-token"), headers=headers) as client:
-        body = {"imageBase64": _b64_sheet(tmp_path), "name": "本地样件", "targetLength": 1.25}
+        body = {
+            "imageBase64": _b64_sheet(tmp_path),
+            "name": "本地样件",
+            "targetLength": 1.25,
+            "materialPlan": {"metallic": 0.1, "roughness": 0.75},
+        }
         r = client.post("/production/reference3d/start", json=body)
         assert r.status_code == 200, r.text
         job = r.json()["job"]
@@ -242,7 +247,7 @@ def test_local_reconstruction_failure_never_falls_back(tmp_path: Path, monkeypat
     fake, calls = _fake_model_3d(tmp_path)
     monkeypatch.setattr(reference_jobs, "_call_model_3d", fake)
 
-    def fail(store, *, ref_4view_path, name, target_length, resolution):
+    def fail(store, *, ref_4view_path, name, target_length, resolution, **_kw):
         assert target_length is None and resolution == 96 and Path(ref_4view_path).is_file()
         raise RuntimeError("本地轮廓为空")
 
@@ -314,7 +319,10 @@ def test_concept_http_waits_for_review_and_only_builds_after_confirmation(tmp_pa
     original = _concept_image(tmp_path / "concept.png")
     payload = base64.b64encode(original.read_bytes()).decode()
     with TestClient(api.create_app(store, "test-token"), headers={"Authorization": "Bearer test-token"}) as client:
-        started = client.post("/production/reference3d/concept", json={"imageBase64": payload, "name": "本机预览"})
+        started = client.post(
+            "/production/reference3d/concept",
+            json={"imageBase64": payload, "name": "本机预览", "materialPlan": {"metallic": 0.1, "roughness": 0.75}},
+        )
         assert started.status_code == 200, started.text
         queued = started.json()["job"]
         assert queued["stage"] == "preparing" and queued["kind"] == "concept"

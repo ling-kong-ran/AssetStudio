@@ -1416,11 +1416,8 @@ def save_document(
         idx = _read_index_locked(store)
         pid = str(doc.get("projectId") or idx["activeProjectId"] or f"ui_{uuid.uuid4().hex[:8]}")
         if record_undo and _project_path(store, pid).is_file():
-            try:
-                prev_doc = _load_project_locked(store, pid)
-                _push_undo_locked(store, pid, prev_doc)
-            except Exception:
-                pass
+            prev_doc = _load_project_locked(store, pid)
+            _push_undo_locked(store, pid, prev_doc)
         doc["projectId"] = pid
         doc.setdefault("gameTag", "")
         doc["revision"] = int(doc.get("revision", 0)) + 1
@@ -1685,10 +1682,10 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
     for idx, op in enumerate(operations):
         if not isinstance(op, dict):
             raise Problem(422, f"operation[{idx}] must be an object")
-        kind = str(op.get("op") or op.get("type") or "").strip().lower()
+        kind = str(op.get("op") or "").strip().lower()
 
         if kind == "apply_theme":
-            tid = str(op.get("themeId") or op.get("theme_id") or "")
+            tid = str(op.get("themeId") or "")
             if tid not in UI_THEMES:
                 raise Problem(404, f"Unknown themeId: {tid}")
             doc["themeId"] = tid
@@ -1744,7 +1741,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "artboardId": ab_id})
 
         elif kind == "update_artboard":
-            ab_id = str(op.get("artboardId") or op.get("id") or "")
+            ab_id = str(op.get("artboardId") or "")
             target_ab = next((a for a in doc.get("artboards") or [] if a.get("id") == ab_id), None)
             if not target_ab:
                 raise Problem(404, f"Artboard not found: {ab_id}")
@@ -1758,7 +1755,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "artboardId": ab_id})
 
         elif kind == "delete_artboard":
-            ab_id = str(op.get("artboardId") or op.get("id") or "")
+            ab_id = str(op.get("artboardId") or "")
             before = len(doc.get("artboards") or [])
             doc["artboards"] = [a for a in doc.get("artboards") or [] if a.get("id") != ab_id]
             if len(doc["artboards"]) == before:
@@ -1766,7 +1763,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "artboardId": ab_id})
 
         elif kind == "duplicate_artboard":
-            ab_id = str(op.get("artboardId") or op.get("id") or "")
+            ab_id = str(op.get("artboardId") or "")
             src_ab = next((a for a in doc.get("artboards") or [] if a.get("id") == ab_id), None)
             if not src_ab:
                 raise Problem(404, f"Artboard not found: {ab_id}")
@@ -1781,7 +1778,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "artboardId": new_ab_id, "sourceId": ab_id})
 
         elif kind == "add_node":
-            parent_id = str(op.get("parentId") or op.get("parent_id") or "")
+            parent_id = str(op.get("parentId") or "")
             node_spec = op.get("node")
             if not isinstance(node_spec, dict):
                 raise Problem(422, "add_node requires node object")
@@ -1811,9 +1808,9 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "nodeId": node["id"], "parentId": parent_id})
 
         elif kind == "update_node":
-            node_id = str(op.get("nodeId") or op.get("node_id") or op.get("id") or "")
+            node_id = str(op.get("nodeId") or "")
             patch = op.get("patch") if isinstance(op.get("patch"), dict) else {
-                k: v for k, v in op.items() if k not in ("op", "type", "nodeId", "node_id", "id")
+                k: v for k, v in op.items() if k not in ("op", "nodeId")
             }
             target_node = None
             for ab in doc.get("artboards") or []:
@@ -1829,7 +1826,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "nodeId": node_id, "keys": list(patch.keys())})
 
         elif kind == "delete_node":
-            node_id = str(op.get("nodeId") or op.get("node_id") or op.get("id") or "")
+            node_id = str(op.get("nodeId") or "")
             removed = False
             for ab in doc.get("artboards") or []:
                 if isinstance(ab.get("root"), dict) and _delete_node(ab["root"], node_id):
@@ -1840,7 +1837,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
             applied.append({"op": kind, "nodeId": node_id})
 
         elif kind == "duplicate_node":
-            node_id = str(op.get("nodeId") or op.get("node_id") or op.get("id") or "")
+            node_id = str(op.get("nodeId") or "")
             new_id = None
             for ab in doc.get("artboards") or []:
                 if isinstance(ab.get("root"), dict):

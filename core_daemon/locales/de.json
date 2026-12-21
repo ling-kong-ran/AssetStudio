@@ -1517,6 +1517,7 @@
   "无效的会话 ID": "Ungültige Sitzungs-ID",
   "无效的会话编号：{sid}": "Ungültige Sitzungs-ID: {sid}",
   "无效的候选图编号": "Ungültige Entwurfsbild-ID",
+  "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）": "Ungültiges Bildgrößenformat: {size} (erwartet BxH, z. B. 1024x1024)",
   "无效的媒体文件路径": "Ungültiger Mediendateipfad.",
   "无效的审核预览图路径": "Ungültiger Review-Vorschaupfad.",
   "无效的审片文件路径": "Ungültiger Review-Dateipfad.",
@@ -2130,6 +2131,7 @@
   "第 {index} 个特效项缺少有效的 kind": "Effekteintrag {index} fehlt ein gültiger kind-Wert.",
   "第 {index} 个特效项：{user_message}": "Effekteintrag {index}: {user_message}",
   "第 {index} 个部件包含不支持的几何形状": "Teil {index} enthält eine nicht unterstützte Geometrieform",
+  "第 {index} 张局部截图无法解码：{exc}": "Ausschnitt #{index} konnte nicht dekodiert werden: {exc}",
   "第 {n} 帧": {
     "one": "Frame {n}",
     "other": "Frame {n}"

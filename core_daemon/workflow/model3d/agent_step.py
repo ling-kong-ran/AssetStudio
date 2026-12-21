@@ -457,11 +457,7 @@ def ask_json(
 
 def pick_reviewer_cli(store: Any, preferred: str | None) -> str | None:
     """Another installed and allowed CLI than `preferred`; `preferred` itself when there is none."""
-    try:
-        caps = agent_cli.list_cli_capabilities(store)
-    except Exception:
-        logger.exception("could not list agent CLIs")
-        return preferred
+    caps = agent_cli.list_cli_capabilities(store)
     current = str(preferred or "").strip().lower() or str(caps.get("activeCli") or "")
     for cid, info in caps["clis"].items():
         if cid == current or cid == "custom" or not info.get("installed"):
@@ -497,13 +493,16 @@ def _keep_chosen(store: Any, work_dir: Path, glb: Path) -> None:
     if not choice.is_file():
         return
     try:
-        asset_id = str(json.loads(choice.read_text(encoding="utf-8"))["assetId"])
+        raw_choice = json.loads(choice.read_text(encoding="utf-8"))
+        if not isinstance(raw_choice, dict) or not raw_choice.get("assetId"):
+            raise ValueError("output.json must contain a non-empty assetId")
+        asset_id = str(raw_choice["assetId"])
         if versioned:
             agent_cli.restore_workflow_build(store, work_dir, asset_id)
         else:
             shutil.copyfile(store.asset_path(asset_id), glb)
     except (ValueError, KeyError, TypeError, OSError, Problem) as exc:
-        logger.warning("output.json in %s names no usable model: %s", work_dir, exc)
+        raise Problem(422, f"output.json in {work_dir.name} names no usable model: {exc}") from exc
 
 
 def build_glb(

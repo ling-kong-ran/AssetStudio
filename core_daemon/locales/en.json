@@ -1515,6 +1515,7 @@
   "无效的会话 ID": "Invalid session ID",
   "无效的会话编号：{sid}": "The session ID is not valid: {sid}",
   "无效的候选图编号": "Invalid candidate id",
+  "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）": "Invalid image size format: {size} (expected WxH, e.g. 1024x1024)",
   "无效的媒体文件路径": "The media file path is not valid.",
   "无效的审核预览图路径": "Invalid review preview path.",
   "无效的审片文件路径": "Invalid review file path.",
@@ -2128,6 +2129,7 @@
   "第 {index} 个特效项缺少有效的 kind": "Effect item {index} has no valid kind.",
   "第 {index} 个特效项：{user_message}": "Effect item {index}: {user_message}",
   "第 {index} 个部件包含不支持的几何形状": "Part {index} contains an unsupported shape",
+  "第 {index} 张局部截图无法解码：{exc}": "Failed to decode snip #{index}: {exc}",
   "第 {n} 帧": "Frame {n}",
   "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。": "Revision {revision} fails only on its joints: a part hits another part inside its declared range, or a task that requires movement declares no moving joint. You can view the poses in the single-concept progress panel and, once confirmed, deliver with the collision-free range.",
   "第 {round} 轮共合成 {n} 个变体": {

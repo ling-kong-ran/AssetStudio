@@ -300,7 +300,7 @@ class HITLChannelBus:
         req_copy = copy.deepcopy(dict(request))
         req_copy.pop("actionToken", None)
         interrupt_id = str(req_copy["interruptId"])
-        run_id = str(req_copy.get("runId") or run_copy["run_id"])
+        run_id = str(req_copy["runId"])
         req_copy.setdefault("runId", run_id)
         req_copy.setdefault("domain", str(run_copy.get("domain") or ""))
         req_copy.setdefault("createdAt", now)

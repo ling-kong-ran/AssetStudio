@@ -402,22 +402,27 @@ def _prepare_views(store: Store, job: dict[str, Any], jd: Path) -> None:
 
 
 def start_concept(store: Store, *, source_path: Path, name: str | None = None, target_length: float | None = None,
-                  run_async: bool = False, platform: str | None = None,
+                  run_async: bool = False, platform: str | None = None, category: str | None = None,
                   material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     """Copy the source before returning. Preparation always stops at review."""
     source_path = Path(source_path)
-    return _start_concept(store, _load_image(source_path), name or source_path.stem, target_length, run_async, platform, material_plan)
+    return _start_concept(
+        store, _load_image(source_path), name or source_path.stem, target_length, run_async,
+        platform=platform, category=category, material_plan=material_plan,
+    )
 
 
-def start_concept_upload(store: Store, *, image_base64: str, name: str, target_length: float | None) -> dict[str, Any]:
-    return _start_concept(store, _decode_image(image_base64, min_size=16), name, target_length, True)
+def start_concept_upload(store: Store, *, image_base64: str, name: str, target_length: float | None,
+                         material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
+    return _start_concept(store, _decode_image(image_base64, min_size=16), name, target_length, True,
+                          material_plan=material_plan)
 
 
 def _start_concept(store: Store, image: Image.Image, name: str, target_length: float | None,
-                   run_async: bool, platform: str | None = None,
+                   run_async: bool, platform: str | None = None, category: str | None = None,
                    material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     from .deliver import resolve_budget
-    budget = resolve_budget("medium_prop", platform) if platform is not None else None
+    budget = resolve_budget(category, platform) if (category is not None or platform is not None) else None
     if target_length is not None and (type(target_length) not in (float, int) or not .001 <= target_length <= 10000):
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
     job_id = f"r3d_{uuid.uuid4().hex[:12]}"
@@ -621,7 +626,10 @@ def _resolve_method(caps: dict[str, Any], method: str) -> str:
 
 
 def start_job(store: Store, *, image_base64: str, name: str = "", target_length: float | None = None,
-              method: str = "local", texture_quality: str = "standard", run_async: bool = True) -> dict[str, Any]:
+              method: str = "local", texture_quality: str = "standard",
+              material_plan: dict[str, Any] | None = None, run_async: bool = True) -> dict[str, Any]:
+    if texture_quality not in ("standard", "detailed"):
+        raise Problem(422, f"Unsupported textureQuality: {texture_quality!r} (allowed: standard, detailed)")
     resolved = _resolve_method(capabilities(store) if method in ("tripo", "tripo_web") else {}, method)
     im = _decode_image(image_base64)
     job_id = f"r3d_{uuid.uuid4().hex[:12]}"
@@ -637,7 +645,7 @@ def start_job(store: Store, *, image_base64: str, name: str = "", target_length:
         "referenceSize": list(im.size),
         "method": resolved,
         "params": {"targetLength": float(target_length) if target_length else None, "method": method,
-                   "textureQuality": texture_quality if texture_quality in ("standard", "detailed") else "standard"},
+                   "textureQuality": texture_quality, "materialPlan": material_plan},
     }
     from . import projects
     projects.record_item(store, "reference_job", job_id)

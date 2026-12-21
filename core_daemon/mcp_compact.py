@@ -1712,9 +1712,9 @@ def create_compact_mcp(
                 )
             if action == "skill":
                 sp = dict(params or {})
-                sname = str(sp.get("name") or sp.get("skill") or "").strip()
+                sname = str(sp.get("name") or "").strip()
                 schapter = str(sp.get("chapter") or "").strip() or None
-                jhint = str(sp.get("job_id") or sp.get("jobId") or sp.get("task_id") or "").strip() or None
+                jhint = str(sp.get("job_id") or "").strip() or None
                 if not sname or sname.lower() == "list" or sp.get("list") is True:
                     return _ok("studio_info", action, {"skills": agent_skills.list_skills(store=store)})
                 canon, sid, cid, content = _read_skill_recorded(sname, chapter=schapter, job_hint=jhint, source_tool="studio_info")
@@ -2026,9 +2026,9 @@ def create_compact_mcp(
             if action == "concept_check":
                 from . import concept_guide
                 from .local_reconstruction import local_file
-                if p.keys() - {"image_path", "reference"}:
-                    raise Problem(422, "concept_check accepts params.image_path or params.reference only")
-                img_path = local_file(p.get("image_path") or p.get("reference"), image=True)
+                if p.keys() - {"image_path"}:
+                    raise Problem(422, "concept_check accepts params.image_path only")
+                img_path = local_file(p.get("image_path"), image=True)
                 checked = await asyncio.to_thread(concept_guide.check, img_path, store=store)
                 hint = (
                     "The picture meets all measured concept checks. Proceed when the user is ready."
@@ -2198,7 +2198,7 @@ def create_compact_mcp(
                         raise Problem(422, "concept_views accepts ref_image_path, target_length, platform and material_plan")
                     job = await asyncio.to_thread(reference_jobs.start_concept, store, source_path=source,
                                                   name=name, target_length=p.get("target_length"),
-                                                  platform=p.get("platform"), material_plan=p.get("material_plan"),
+                                                  platform=p.get("platform"), category=p.get("category"), material_plan=p.get("material_plan"),
                                                   run_async=True)
                 elif action == "concept_status":
                     job = await asyncio.to_thread(reference_jobs.get_job, store, _require_str(job_id, "job_id"))
@@ -2250,10 +2250,10 @@ def create_compact_mcp(
             if action == "task_get":
                 from . import agent_model_jobs as _amj
 
-                tid = str(p.get("task_id") or p.get("taskId") or job_id or "").strip()
+                tid = str(p.get("task_id") or job_id or "").strip()
                 if not tid:
                     raise Problem(422, "Provide params.task_id")
-                raw_inc = p.get("include_skills", p.get("includeSkills"))
+                raw_inc = p.get("include_skills")
                 inc_skills = _as_bool(raw_inc, True) if raw_inc is not None else None
                 res = await asyncio.to_thread(_amj.task_get, store, tid, include_skills=inc_skills)
                 return _ok(
@@ -2270,12 +2270,12 @@ def create_compact_mcp(
                 from . import agent_model_jobs as _amj
 
                 ref_img_p = _validate_local_file(
-                    p.get("ref_image_path") or p.get("ref_4view_path") or p.get("refImagePath"),
+                    p.get("ref_image_path"),
                     "params.ref_image_path",
                 )
                 cur_turn_id = str((MCP_CLIENT_INFO.get() or {}).get("turnId") or "").strip() or None
-                raw_pmode = p.get("parallel_mode", p.get("parallelMode"))
-                raw_pconc = p.get("parallel_concurrency", p.get("parallelConcurrency"))
+                raw_pmode = p.get("parallel_mode")
+                raw_pconc = p.get("parallel_concurrency")
                 res = await asyncio.to_thread(
                     _amj.task_start,
                     store,
@@ -2298,7 +2298,7 @@ def create_compact_mcp(
             if action == "task_update":
                 from . import agent_model_jobs as _amj
 
-                tid = str(p.get("task_id") or p.get("taskId") or job_id or "").strip()
+                tid = str(p.get("task_id") or job_id or "").strip()
                 if not tid:
                     raise Problem(422, "Provide params.task_id")
                 raw_prog = p.get("progress")
@@ -2317,10 +2317,10 @@ def create_compact_mcp(
             if action == "task_complete":
                 from . import agent_model_jobs as _amj
 
-                tid = str(p.get("task_id") or p.get("taskId") or job_id or "").strip()
+                tid = str(p.get("task_id") or job_id or "").strip()
                 if not tid:
                     raise Problem(422, "Provide params.task_id")
-                aid_t = str(p.get("asset_id") or p.get("assetId") or asset_id or "").strip()
+                aid_t = str(p.get("asset_id") or asset_id or "").strip()
                 if not aid_t:
                     raise Problem(422, "Provide params.asset_id")
                 res = await asyncio.to_thread(
@@ -2335,7 +2335,7 @@ def create_compact_mcp(
             if action == "task_fail":
                 from . import agent_model_jobs as _amj
 
-                tid = str(p.get("task_id") or p.get("taskId") or job_id or "").strip()
+                tid = str(p.get("task_id") or job_id or "").strip()
                 if not tid:
                     raise Problem(422, "Provide params.task_id")
                 reason_t = str(p.get("reason") or p.get("error") or "建模任务失败").strip()
@@ -2361,20 +2361,20 @@ def create_compact_mcp(
                     p = {"preserve_parts": True, "bake_ao": False, "bake_pbr": False}
 
                 script_code = p.get("script")
-                script_path = p.get("script_path") or p.get("scriptPath")
+                script_path = p.get("script_path")
                 if action == "blender_build":
                     _require_blender_script(store, script_code, script_path)
-                preserve_parts = _as_bool(p.get("preserve_parts", p.get("preserveParts")))
+                preserve_parts = _as_bool(p.get("preserve_parts"))
                 # A workflow step builds grey geometry and bakes in later steps; baking here only runs into the time
                 # its CLI waits for a tool.
                 bake_default = workflow_work_dir(store) is None
-                bake_ao = bool(p.get("bake_ao", p.get("bakeAo", bake_default)))
-                bake_pbr = bool(p.get("bake_pbr", p.get("bakePbr", bake_default)))
-                render_4view = bool(p.get("render_4view", p.get("render4view", True)))
-                ao_res = int(p.get("ao_resolution", p.get("aoResolution", 1536)))
-                ao_samples = int(p.get("ao_samples", p.get("aoSamples", 24)))
-                ao_strength = float(p.get("ao_strength", p.get("aoStrength", 0.0)))
-                stage_args = list(p.get("stage_args") or p.get("stageArgs") or [])
+                bake_ao = bool(p.get("bake_ao", bake_default))
+                bake_pbr = bool(p.get("bake_pbr", bake_default))
+                render_4view = bool(p.get("render_4view", True))
+                ao_res = int(p.get("ao_resolution", 1536))
+                ao_samples = int(p.get("ao_samples", 24))
+                ao_strength = float(p.get("ao_strength", 0.0))
+                stage_args = list(p.get("stage_args") or [])
                 out_name = (name or str(p.get("name") or "blender_mcp_model")).strip()
                 from .store import ASSET_CATEGORIES, normalize_category
                 if action == "asset_preview":
@@ -2420,12 +2420,12 @@ def create_compact_mcp(
                             "ao_samples": ao_samples,
                             "ao_strength": ao_strength,
                             "preserve_parts": preserve_parts,
-                            "preserve_world_coords": _as_bool(p.get("preserve_world_coords", p.get("preserveWorldCoords")), preserve_parts),
+                            "preserve_world_coords": _as_bool(p.get("preserve_world_coords"), preserve_parts),
                             # View-based previews are checked by the software renderer, not Cycles tiles.
                             "render_4view": render_4view and "_studio_views" not in (controls or {}),
-                            "render_width": int(p.get("render_width", p.get("renderWidth", 1024))),
-                            "render_height": int(p.get("render_height", p.get("renderHeight", 768))),
-                            "camera_options": dict(p.get("camera_options") or p.get("cameraOptions") or {}),
+                            "render_width": int(p.get("render_width", 1024)),
+                            "render_height": int(p.get("render_height", 768)),
+                            "camera_options": dict(p.get("camera_options") or {}),
                             "tiles_dir": str(tiles_dir),
                             "stage_args": stage_args,
                         }
@@ -2456,8 +2456,8 @@ def create_compact_mcp(
                         visual_score = None
                         per_view_render_paths: dict[str, str] = {}
                         tiles_map = meta.get("tiles") or {}
-                        ref_4view = p.get("ref_4view_path") or p.get("ref4viewPath")
-                        ref_views = p.get("ref_views") or p.get("refViews")
+                        ref_4view = p.get("ref_4view_path")
+                        ref_views = p.get("ref_views")
                         cap_dir = store.root / "captures"
                         cap_dir.mkdir(parents=True, exist_ok=True)
                         ts_tag = int(time.time())
@@ -2481,8 +2481,8 @@ def create_compact_mcp(
                                     per_view_dir=cap_dir,
                                     tag_prefix=f"{rec['id'][:16]}_{ts_tag}_",
                                 )
-                            except Exception:
-                                visual_score = None
+                            except Exception as exc:
+                                visual_score = {"error": f"{type(exc).__name__}: {exc}"}
                         if all(tiles_map.get(k) and Path(tiles_map[k]).is_file() for k in ("iso", "top", "front", "side")):
                             sheet_p = cap_dir / f"bbuild_{rec['id'][:16]}_{ts_tag}.png"
                             imgs = [Image.open(tiles_map[k]) for k in ("iso", "top", "front", "side")]
@@ -2608,7 +2608,7 @@ def create_compact_mcp(
                 from . import fidelity as _fid
 
                 ref_img_p = _validate_local_file(
-                    p.get("ref_image_path") or p.get("ref_4view_path") or p.get("refImagePath"),
+                    p.get("ref_image_path"),
                     "params.ref_image_path",
                 )
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
@@ -2629,7 +2629,7 @@ def create_compact_mcp(
                             else "Views contradict each other: fix or regenerate the worst view first, or pick it as the authority. No single 3D shape can exceed geometryCeiling."
                         ),
                     )
-                raw_rv = p.get("render_views") or p.get("renderViews")
+                raw_rv = p.get("render_views")
                 if not isinstance(raw_rv, dict) or not raw_rv:
                     raise Problem(422, "params.render_views must map top/side/front (and optionally iso) to rendered image paths")
                 rv = {}
@@ -2638,8 +2638,8 @@ def create_compact_mcp(
                     if view not in ("iso", "top", "side", "front") or view in rv:
                         raise Problem(422, f"Invalid or duplicate render view: {k}")
                     rv[view] = str(_validate_local_file(v, f"params.render_views.{k}"))
-                caller_cviews = _fid.normalize_construction_views(p.get("construction_views") or p.get("constructionViews") or [])
-                raw_fsid = p.get("session_id") or p.get("sessionId")
+                caller_cviews = _fid.normalize_construction_views(p.get("construction_views") or [])
+                raw_fsid = p.get("session_id")
                 fsess_dir = None
                 if raw_fsid:
                     fsid = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in str(raw_fsid).strip())[:64]
@@ -2653,9 +2653,9 @@ def create_compact_mcp(
                     str(ref_img_p),
                     rv,
                     quadrants=quadrants,
-                    iso_camera_fitted=_as_bool(p.get("iso_camera_fitted", p.get("isoCameraFitted")), False),
+                    iso_camera_fitted=_as_bool(p.get("iso_camera_fitted"), False),
                     construction_views=merged_cviews or None,
-                    with_ceiling=_as_bool(p.get("with_ceiling", p.get("withCeiling")), True),
+                    with_ceiling=_as_bool(p.get("with_ceiling"), True),
                     out_sheet_path=cap_dir / f"fidelity_{tag}.png",
                 )
                 return _ok("model_3d", action, res, next_hint="Fix the largest hints first. structureScore only measures silhouette topology. Use delivery_audit for GLB part names, pivots and texture coverage.")
@@ -2663,13 +2663,13 @@ def create_compact_mcp(
                 from . import reference_parts as _rp
 
                 ref_img_p = _validate_local_file(
-                    p.get("ref_image_path") or p.get("ref_4view_path") or p.get("refImagePath"),
+                    p.get("ref_image_path"),
                     "params.ref_image_path",
                 )
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
-                raw_tl = p.get("target_length", p.get("targetLength"))
+                raw_tl = p.get("target_length")
                 target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=1000.0) if raw_tl is not None else None
-                max_parts = _as_int(p.get("max_parts", p.get("maxParts")), 24, "max_parts", lo=1, hi=128)
+                max_parts = _as_int(p.get("max_parts"), 24, "max_parts", lo=1, hi=128)
                 try:
                     res = await asyncio.to_thread(
                         _rp.extract_reference_parts,
@@ -2690,7 +2690,7 @@ def create_compact_mcp(
                 from . import reference_parts as _rp
 
                 ref_img_p = _validate_local_file(
-                    p.get("ref_image_path") or p.get("ref_4view_path") or p.get("refImagePath"),
+                    p.get("ref_image_path"),
                     "params.ref_image_path",
                 )
                 view_name = str(p.get("view") or "").strip().lower()
@@ -2700,7 +2700,7 @@ def create_compact_mcp(
                 if bbox_val is None:
                     raise Problem(422, "Provide params.bbox in view world units")
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
-                raw_tl = p.get("target_length", p.get("targetLength"))
+                raw_tl = p.get("target_length")
                 target_length = _as_float(raw_tl, 0.0, "target_length", lo=0.001, hi=1000.0) if raw_tl is not None else None
                 try:
                     res = await asyncio.to_thread(
@@ -2715,20 +2715,28 @@ def create_compact_mcp(
                     raise Problem(422, str(exc)) from exc
                 return _ok("model_3d", action, res)
             if action == "blueprint_analyze":
-                from .blueprint_vision import analyze_4view_blueprint, rectify_4view_blueprint
+                from .blueprint_vision import (
+                    _validate_forward_axis,
+                    analyze_4view_blueprint,
+                    rectify_4view_blueprint,
+                )
 
                 ref_img_p = _validate_local_file(
-                    p.get("ref_image_path") or p.get("ref_4view_path") or p.get("refImagePath"),
+                    p.get("ref_image_path"),
                     "params.ref_image_path",
                 )
                 samples_n = _as_int(p.get("samples"), 33, "samples", lo=9, hi=65)
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
-                target_len_a = _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0)
-                forward_axis_a = str(p.get("forwardAxis", p.get("forward_axis")) or "+Y").strip().upper()
-                raw_origin_a = p.get("forwardOrigin", p.get("forward_origin"))
-                forward_origin_a = _as_float(raw_origin_a, -0.5 * target_len_a, "forwardOrigin", lo=-500.0, hi=500.0)
-                z_origin_a = _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0)
-                do_rectify = _as_bool(p.get("rectify_reference", p.get("rectifyReference")), False)
+                target_len_a = _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0)
+                raw_axis_a = p.get("forward_axis") if "forward_axis" in p else "+y"
+                try:
+                    forward_axis_a = _validate_forward_axis(raw_axis_a)
+                except ValueError as exc:
+                    raise Problem(422, str(exc)) from exc
+                raw_origin_a = p.get("forward_origin")
+                forward_origin_a = _as_float(raw_origin_a, -0.5 * target_len_a, "forward_origin", lo=-500.0, hi=500.0)
+                z_origin_a = _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0)
+                do_rectify = _as_bool(p.get("rectify_reference"), False)
                 cap_dir = store.root / "captures"
                 cap_dir.mkdir(parents=True, exist_ok=True)
                 rect_info: dict[str, Any] | None = None
@@ -2816,15 +2824,15 @@ def create_compact_mcp(
                 )
                 if op not in allowed_ops:
                     raise Problem(422, f"Unsupported blender_session op: {op} (expected {'|'.join(allowed_ops)})")
-                raw_sid = str(p.get("session_id") or p.get("sessionId") or job_id or "default_session").strip()
+                raw_sid = str(p.get("session_id") or job_id or "default_session").strip()
                 sid = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in raw_sid)[:64] or "default_session"
                 if sid.upper() in _WIN_RESERVED_NAMES:
                     sid = f"s_{sid}"
-                script_code = p.get("script") or p.get("script_code") or p.get("scriptCode")
-                script_path = p.get("script_path") or p.get("scriptPath")
+                script_code = p.get("script")
+                script_path = p.get("script_path")
                 if op == "exec":
                     _require_blender_script(store, script_code, script_path)
-                preserve_parts = _as_bool(p.get("preserve_parts", p.get("preserveParts")))
+                preserve_parts = _as_bool(p.get("preserve_parts"))
                 out_name = (name or str(p.get("name") or sid)).strip() or sid
                 from .store import ASSET_CATEGORIES, normalize_category
                 raw_cat = str(p.get("category") or "").strip()
@@ -2834,7 +2842,7 @@ def create_compact_mcp(
                     out_category = normalize_category(raw_cat)
                 elif op == "bake_export" or (
                     op in ("auto_pipeline", "auto_refine_loop", "reference_to_3d")
-                    and _as_bool(p.get("bake_export", p.get("bakeExport")), True)
+                    and _as_bool(p.get("bake_export"), True)
                 ):
                     raise Problem(422, f"params.category is required for {op} (allowed: {', '.join(ASSET_CATEGORIES)})")
                 else:
@@ -2875,37 +2883,35 @@ def create_compact_mcp(
                         "envelopes": env,
                         "frontElevationDeg": float((cam_ang or {}).get("frontElevationDeg", 0.0)),
                     }
-                    raw_str = p.get("snap_strength") if "snap_strength" in p else p.get("snapStrength")
+                    raw_str = p.get("snap_strength")
                     if raw_str is not None:
                         spec["strength"] = _as_float(raw_str, 0.65, "snap_strength", lo=0.0, hi=1.0)
-                    raw_md = p.get("snap_max_disp_ratio") if "snap_max_disp_ratio" in p else p.get("snapMaxDispRatio")
+                    raw_md = p.get("snap_max_disp_ratio")
                     if raw_md is not None:
                         spec["maxDispRatio"] = _as_float(raw_md, 0.055, "snap_max_disp_ratio", lo=0.01, hi=0.14)
-                    if "snap_exclude_prefixes" in p or "snapExcludePrefixes" in p or "snap_rigid_prefixes" in p or "snapRigidPrefixes" in p:
-                        raise Problem(422, "params.snap_exclude_prefixes / snap_rigid_prefixes are not supported; pass exact object names via snap_exclude_objects / snap_rigid_objects")
-                    raw_ex = p.get("snap_exclude_objects") if "snap_exclude_objects" in p else p.get("snapExcludeObjects")
+                    raw_ex = p.get("snap_exclude_objects")
                     if raw_ex is not None:
                         if not isinstance(raw_ex, list):
                             raise Problem(422, "params.snap_exclude_objects must be a list of strings")
                         spec["excludeObjects"] = [str(x) for x in raw_ex]
-                    raw_rr = p.get("snap_rigid_objects") if "snap_rigid_objects" in p else p.get("snapRigidObjects")
+                    raw_rr = p.get("snap_rigid_objects")
                     if raw_rr is not None:
                         if not isinstance(raw_rr, list):
                             raise Problem(422, "params.snap_rigid_objects must be a list of strings")
                         spec["rigidRideObjects"] = [str(x) for x in raw_rr]
-                    raw_passes = p.get("snap_passes") if "snap_passes" in p else p.get("snapPasses")
+                    raw_passes = p.get("snap_passes")
                     if raw_passes is not None:
                         spec["passes"] = _as_int(raw_passes, 2, "snap_passes", lo=1, hi=5)
                     return spec
 
                 def _resolve_proj_view_weights() -> dict[str, float] | None:
-                    raw_vw = p.get("proj_view_weights") if "proj_view_weights" in p else p.get("projViewWeights")
+                    raw_vw = p.get("proj_view_weights")
                     if isinstance(raw_vw, dict):
                         return {
                             k: _as_float(raw_vw.get(k), 1.0, f"proj_view_weights.{k}", lo=0.0, hi=1.0)
                             for k in ("top", "side", "front", "iso")
                         }
-                    raw_pv = p.get("proj_views") if "proj_views" in p else p.get("projViews")
+                    raw_pv = p.get("proj_views")
                     if isinstance(raw_pv, str) and raw_pv.strip():
                         toks = {t.strip().lower() for t in raw_pv.split(",") if t.strip()}
                         if "all" in toks:
@@ -2926,7 +2932,7 @@ def create_compact_mcp(
                     lifts_override: dict[str, Any] | None = None,
                     base_maps_spec: dict[str, Any] | None = None,
                 ) -> dict[str, Any]:
-                    iso_w = _as_float(p.get("proj_iso_weight", p.get("projIsoWeight")), 0.16, "proj_iso_weight", lo=0.0, hi=1.0)
+                    iso_w = _as_float(p.get("proj_iso_weight"), 0.16, "proj_iso_weight", lo=0.0, hi=1.0)
                     if base_maps_spec is not None:
                         spec = dict(base_maps_spec)
                     else:
@@ -2934,16 +2940,16 @@ def create_compact_mcp(
                             str(ref_img_p),
                             proj_dir,
                             quadrants=quads_val,
-                            blend_strength=_as_float(p.get("proj_blend_strength", p.get("projBlendStrength")), 0.85, "proj_blend_strength", lo=0.0, hi=1.0),
-                            delight_strength=_as_float(p.get("proj_delight_strength", p.get("projDelightStrength")), 0.45, "proj_delight_strength", lo=0.0, hi=1.0),
+                            blend_strength=_as_float(p.get("proj_blend_strength"), 0.85, "proj_blend_strength", lo=0.0, hi=1.0),
+                            delight_strength=_as_float(p.get("proj_delight_strength"), 0.45, "proj_delight_strength", lo=0.0, hi=1.0),
                             include_iso=(iso_w > 1e-3),
                         )
-                    spec["albedoLift"] = _as_float(p.get("proj_albedo_lift", p.get("projAlbedoLift")), 1.0, "proj_albedo_lift", lo=0.35, hi=2.5)
+                    spec["albedoLift"] = _as_float(p.get("proj_albedo_lift"), 1.0, "proj_albedo_lift", lo=0.35, hi=2.5)
                     ov = lifts_override or {}
-                    spec["liftTop"] = _as_float(ov.get("liftTop", p.get("proj_lift_top", p.get("projLiftTop"))), 1.0, "proj_lift_top", lo=0.4, hi=3.5)
-                    spec["liftSide"] = _as_float(ov.get("liftSide", p.get("proj_lift_side", p.get("projLiftSide"))), 1.0, "proj_lift_side", lo=0.4, hi=3.5)
-                    spec["liftFront"] = _as_float(ov.get("liftFront", p.get("proj_lift_front", p.get("projLiftFront"))), 1.0, "proj_lift_front", lo=0.4, hi=3.5)
-                    spec["liftIso"] = _as_float(ov.get("liftIso", p.get("proj_lift_iso", p.get("projLiftIso"))), 1.0, "proj_lift_iso", lo=0.4, hi=3.5)
+                    spec["liftTop"] = _as_float(ov.get("liftTop", p.get("proj_lift_top")), 1.0, "proj_lift_top", lo=0.4, hi=3.5)
+                    spec["liftSide"] = _as_float(ov.get("liftSide", p.get("proj_lift_side")), 1.0, "proj_lift_side", lo=0.4, hi=3.5)
+                    spec["liftFront"] = _as_float(ov.get("liftFront", p.get("proj_lift_front")), 1.0, "proj_lift_front", lo=0.4, hi=3.5)
+                    spec["liftIso"] = _as_float(ov.get("liftIso", p.get("proj_lift_iso")), 1.0, "proj_lift_iso", lo=0.4, hi=3.5)
                     for rgb_k in ("liftTopRGB", "liftSideRGB", "liftFrontRGB", "liftIsoRGB"):
                         if isinstance(ov.get(rgb_k), (list, tuple)) and len(ov[rgb_k]) == 3:
                             spec[rgb_k] = [float(c) for c in ov[rgb_k]]
@@ -2956,7 +2962,7 @@ def create_compact_mcp(
                             "distanceMult": cam_ang.get("distanceMult", round(1.82 * (float(cam_ang.get("isoLens", 56.0)) / 45.0), 3)),
                         }
                     default_fe = float((cam_ang or {}).get("frontElevationDeg", 0.0))
-                    spec["frontElevationDeg"] = _as_float(p.get("proj_front_elevation_deg", p.get("projFrontElevationDeg")), default_fe, "proj_front_elevation_deg", lo=-30.0, hi=30.0)
+                    spec["frontElevationDeg"] = _as_float(p.get("proj_front_elevation_deg"), default_fe, "proj_front_elevation_deg", lo=-30.0, hi=30.0)
                     vw_map = _resolve_proj_view_weights()
                     if vw_map is not None:
                         spec["viewWeights"] = vw_map
@@ -2964,7 +2970,7 @@ def create_compact_mcp(
                         default_np = 7.5 if len(active_views) == 1 else 5.5
                     else:
                         default_np = 5.5
-                    spec["normalPower"] = _as_float(p.get("proj_normal_power", p.get("projNormalPower")), default_np, "proj_normal_power", lo=2.0, hi=14.0)
+                    spec["normalPower"] = _as_float(p.get("proj_normal_power"), default_np, "proj_normal_power", lo=2.0, hi=14.0)
                     return spec
 
                 def _persist_captures(raw_caps: dict[str, Any], cap_dir: Path, tag_suffix: str) -> dict[str, str]:
@@ -2997,12 +3003,9 @@ def create_compact_mcp(
                 def _load_saved_iso_camera() -> dict[str, Any] | None:
                     if not _iso_cam_file.is_file():
                         return None
-                    try:
-                        d = json.loads(_iso_cam_file.read_text(encoding="utf-8"))
-                        if isinstance(d, dict) and d.get("isoAzimuthDeg") is not None:
-                            return d
-                    except Exception:
-                        pass
+                    d = json.loads(_iso_cam_file.read_text(encoding="utf-8"))
+                    if isinstance(d, dict) and d.get("isoAzimuthDeg") is not None:
+                        return d
                     return None
 
                 def _save_iso_camera(iso_fit: dict[str, Any] | None) -> None:
@@ -3042,11 +3045,11 @@ def create_compact_mcp(
                         _ceiling_cache[key] = _fid.reference_check(ref_f, quadrants=quads_f)
                     # M3: union session-recorded construction views with any caller-provided views; caller cannot strip them
                     caller_cv = list(score_kw.pop("construction_views", None) or [])
-                    caller_cv.extend(p.get("construction_views") or p.get("constructionViews") or [])
+                    caller_cv.extend(p.get("construction_views") or [])
                     merged_cv = _fid.merge_construction_views(_sess_dir_ref, caller_cv)
                     if "iso_camera_fitted" not in score_kw:
                         score_kw["iso_camera_fitted"] = (
-                            _as_bool(p.get("iso_camera_fitted", p.get("isoCameraFitted")), False)
+                            _as_bool(p.get("iso_camera_fitted"), False)
                             or (_load_saved_iso_camera() is not None)
                         )
                     rep = _fid.fidelity_report(
@@ -3112,9 +3115,9 @@ def create_compact_mcp(
                             tile_size=diff_tile,
                         )
                         bundle["microscope"] = micro_info
-                        if _as_bool(p.get("use_vlm_critic", p.get("useVlmCritic")), True):
-                            raw_cm = p.get("critic_model", p.get("criticModel"))
-                            raw_cp = p.get("critic_provider", p.get("criticProvider"))
+                        if _as_bool(p.get("use_vlm_critic"), True):
+                            raw_cm = p.get("critic_model")
+                            raw_cp = p.get("critic_provider")
                             bundle["criticAudit"] = run_adversarial_critic_audit(
                                 micro_info["microscopeSheetPath"],
                                 dd["dualDiffSheetPath"],
@@ -3188,8 +3191,8 @@ def create_compact_mcp(
                                 per_view_dir=cap_dir,
                                 tag_prefix=f"sess_{rec['id'][:16]}_{ts_tag_v}_",
                             )
-                        except Exception:
-                            visual_score = None
+                        except Exception as exc:
+                            visual_score = {"error": f"{type(exc).__name__}: {exc}"}
                     return {
                         "asset": _summarize_asset(updated, detail),
                         **({"savedTo": saved_to} if saved_to else {}),
@@ -3208,6 +3211,8 @@ def create_compact_mcp(
                         "perViewRenderPaths": per_view_render_paths,
                         "visualScore": visual_score,
                     }
+
+                session_warnings: list[str] = []
 
                 def _do_session() -> dict[str, Any]:
                     with _get_session_lock(sid):
@@ -3233,8 +3238,8 @@ def create_compact_mcp(
                                 resolved_script = str(sp)
 
                             # Tripo / Meshy / External GLB -> Blender Bridge (`base_asset_id` or `base_glb_path`)
-                            raw_base_aid = p.get("base_asset_id") or p.get("baseAssetId") or (asset_id if op in ("init", "auto_pipeline") else None)
-                            raw_base_glb = p.get("base_glb_path") or p.get("baseGlbPath")
+                            raw_base_aid = p.get("base_asset_id") or (asset_id if op in ("init", "auto_pipeline") else None)
+                            raw_base_glb = p.get("base_glb_path")
                             resolved_base_glb: str | None = None
                             if raw_base_aid:
                                 bp_asset = store.asset_path(str(raw_base_aid).strip())
@@ -3245,50 +3250,52 @@ def create_compact_mcp(
                             def _make_base_glb_spec(bundle_info: dict[str, Any] | None) -> dict[str, Any] | None:
                                 if not resolved_base_glb:
                                     return None
-                                raw_fwd_b = p.get("forward_axis", p.get("forwardAxis"))
-                                spec_b: dict[str, Any] = {
+                                from .blueprint_vision import _validate_forward_axis
+                                spec: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
-                                    "targetLength": _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
+                                    "targetLength": _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
                                     # Size of the exported asset: the caller's real-world length, else the base model's own size.
-                                    "exportLength": (_as_float(raw_len_b, 2.0, "targetLength", lo=0.05, hi=500.0) if (raw_len_b := p.get("targetLength", p.get("target_length"))) is not None else None),
-                                    "zOrigin": _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
-                                    "autoAlign": _as_bool(p.get("base_auto_align", p.get("baseAutoAlign")), True),
-                                    "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine", p.get("baseHardsurfaceRefine")), True),
-                                    "symmetryX": _as_bool(p.get("base_symmetry_x", p.get("baseSymmetryX")), False),
-                                    "symmetryKeepSide": str(p.get("base_symmetry_keep_side", p.get("baseSymmetryKeepSide")) or "+x"),
-                                    "dechromePbr": _as_bool(p.get("base_dechrome_pbr", p.get("baseDechromePbr")), False),
-                                    "metallicScale": _as_float(p.get("base_metallic_scale", p.get("baseMetallicScale")), 0.36, "base_metallic_scale", lo=0.0, hi=1.0),
-                                    "metallicMax": _as_float(p.get("base_metallic_max", p.get("baseMetallicMax")), 0.34, "base_metallic_max", lo=0.0, hi=1.0),
-                                    "roughnessMin": _as_float(p.get("base_roughness_min", p.get("baseRoughnessMin")), 0.42, "base_roughness_min", lo=0.0, hi=0.95),
-                                    "saturationBoost": _as_float(p.get("base_saturation_boost", p.get("baseSaturationBoost")), 1.12, "base_saturation_boost", lo=0.5, hi=2.0),
+                                    "exportLength": (_as_float(raw_len_b, 2.0, "target_length", lo=0.05, hi=500.0) if (raw_len_b := p.get("target_length")) is not None else None),
+                                    "zOrigin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                    "autoAlign": _as_bool(p.get("base_auto_align"), True),
+                                    "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine"), True),
+                                    "symmetryX": _as_bool(p.get("base_symmetry_x"), False),
+                                    "symmetryKeepSide": str(p.get("base_symmetry_keep_side") or "+x"),
+                                    "dechromePbr": _as_bool(p.get("base_dechrome_pbr"), False),
+                                    "metallicScale": _as_float(p.get("base_metallic_scale"), 0.36, "base_metallic_scale", lo=0.0, hi=1.0),
+                                    "metallicMax": _as_float(p.get("base_metallic_max"), 0.34, "base_metallic_max", lo=0.0, hi=1.0),
+                                    "roughnessMin": _as_float(p.get("base_roughness_min"), 0.42, "base_roughness_min", lo=0.0, hi=0.95),
+                                    "saturationBoost": _as_float(p.get("base_saturation_boost"), 1.12, "base_saturation_boost", lo=0.5, hi=2.0),
                                     "bundleNpzPath": (bundle_info or {}).get("bundleNpzPath"),
                                     "cameraAngles": cam_angles or ((bundle_info or {}).get("cameraAngles") if bundle_info else {}),
                                 }
-                                if raw_fwd_b is not None and str(raw_fwd_b).strip():
-                                    fwd_s = str(raw_fwd_b).strip().lower()
-                                    if fwd_s not in ("-y", "+y", "+x", "-x"):
-                                        raise Problem(422, f"params.forward_axis must be one of ('-y', '+y', '+x', '-x'), got {raw_fwd_b!r}")
-                                    spec_b["forwardAxis"] = fwd_s
-                                return spec_b
+                                if "forward_axis" in p and p.get("forward_axis") is not None:
+                                    try:
+                                        spec["forwardAxis"] = _validate_forward_axis(p["forward_axis"])
+                                    except ValueError as exc:
+                                        raise Problem(422, str(exc)) from exc
+                                return spec
 
-                            raw_ref = p.get("ref_4view_path") or p.get("ref_image_path") or p.get("ref4viewPath")
+                            raw_ref = p.get("ref_4view_path")
                             ref_diff_img = str(_validate_local_file(raw_ref, "params.ref_4view_path")) if raw_ref else None
                             quads_arg = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
                             cam_angles = None
-                            if ref_diff_img and _as_bool(p.get("auto_camera_angles", p.get("autoCameraAngles")), True):
+                            if ref_diff_img and _as_bool(p.get("auto_camera_angles"), True):
                                 try:
                                     cam_angles = estimate_reference_camera_angles(ref_diff_img, quadrants=quads_arg)
-                                except Exception:
+                                except Exception as exc:
                                     cam_angles = None
+                                    session_warnings.append(f"auto_camera_angles failed: {type(exc).__name__}: {exc}")
                             saved_iso_cam = _load_saved_iso_camera()
                             if saved_iso_cam:
                                 cam_angles = {**(cam_angles or {}), **saved_iso_cam}
                             studio_lighting = None
-                            if ref_diff_img and _as_bool(p.get("auto_studio_lighting", p.get("autoStudioLighting")), True):
+                            if ref_diff_img and _as_bool(p.get("auto_studio_lighting"), True):
                                 try:
                                     studio_lighting = estimate_reference_lighting(ref_diff_img, quadrants=quads_arg)
-                                except Exception:
+                                except Exception as exc:
                                     studio_lighting = None
+                                    session_warnings.append(f"auto_studio_lighting failed: {type(exc).__name__}: {exc}")
 
                             def _invoke_runner(payload: dict[str, Any], tag: str, timeout_s: float = 120.0) -> dict[str, Any]:
                                 req_p = tmp_dir / f"req_{tag}.json"
@@ -3329,7 +3336,7 @@ def create_compact_mcp(
                                 eng_list = [str(e) for e in raw_engs] if isinstance(raw_engs, list) else None
                                 raw_fmts = p.get("formats")
                                 fmt_list = [str(f) for f in raw_fmts] if isinstance(raw_fmts, list) else None
-                                raw_tl_d = p.get("target_length", p.get("targetLength"))
+                                raw_tl_d = p.get("target_length")
                                 tl_val = _as_float(raw_tl_d, 0.0, "target_length", lo=0.01, hi=500.0) if raw_tl_d is not None else None
                                 src_override = Path(resolved_base_glb) if resolved_base_glb else None
                                 return deliver_session(
@@ -3344,7 +3351,7 @@ def create_compact_mcp(
                                     target_length=tl_val,
                                     ref_4view_path=ref_diff_img,
                                     name=out_name,
-                                    task_id=(str(p.get("task_id") or p.get("taskId") or "").strip() or None),
+                                    task_id=(str(p.get("task_id") or "").strip() or None),
                                 )
 
                             if op == "silhouette_fit":
@@ -3354,8 +3361,8 @@ def create_compact_mcp(
                                     raise Problem(422, "silhouette_fit requires params.ref_4view_path (or ref_image_path)")
                                 if not blend_p.is_file():
                                     raise Problem(404, f"Session {sid} has no scene.blend yet; run op='init' first")
-                                rw_f = _as_int(p.get("render_width", p.get("renderWidth")), 1024, "render_width", lo=512, hi=2048)
-                                rh_f = _as_int(p.get("render_height", p.get("renderHeight")), 768, "render_height", lo=512, hi=2048)
+                                rw_f = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
+                                rh_f = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_f = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
                                 shots_f = _std_4view_shots(cam_angles, rw=rw_f, rh=rh_f, include_iso=True)
                                 backup_blend = tmp_dir / "before_fit.blend"
@@ -3368,15 +3375,15 @@ def create_compact_mcp(
                                 before_caps = _persist_captures(base_meta.get("captures") or {}, cap_dir, f"{ts_tag}_fitbefore")
                                 before_fid = _fidelity_for(_extract_std_map(before_caps), ref_diff_img, quads_arg, cap_dir / f"fidelity_{sid}_{ts_tag}_before.png")
                                 vin_npz, vout_npz = tmp_dir / "fit_in.npz", tmp_dir / "fit_out.npz"
-                                ev_meta = _invoke_runner({"op": "export_diff_geo", "out_mesh_npz": str(vin_npz), "protect_rigid": _as_bool(p.get("protect_rigid", p.get("protectRigid")), True)}, "fit_export", timeout_s=90.0)
+                                ev_meta = _invoke_runner({"op": "export_diff_geo", "out_mesh_npz": str(vin_npz), "protect_rigid": _as_bool(p.get("protect_rigid"), True)}, "fit_export", timeout_s=90.0)
                                 ev_info = ev_meta.get("diffGeoExport") or {}
                                 if not ev_info.get("ok"):
                                     raise Problem(500, f"export_diff_geo failed: {ev_info.get('error')}")
-                                if ev_info.get("silhouetteModifiers") and not _as_bool(p.get("allow_modifiers", p.get("allowModifiers")), False):
+                                if ev_info.get("silhouetteModifiers") and not _as_bool(p.get("allow_modifiers"), False):
                                     names = ", ".join(f"{o['name']}({'/'.join(o['modifiers'])})" for o in ev_info["silhouetteModifiers"][:6])
                                     raise Problem(409, f"silhouette_fit edits base-mesh vertices, but these objects change their silhouette through modifiers: {names}. "
                                                        "Apply the modifiers first (op='exec'), or pass allow_modifiers=true to fit anyway.")
-                                fit_mode = str(p.get("fit_mode", p.get("fitMode")) or "lattice").strip().lower()
+                                fit_mode = str(p.get("fit_mode") or "lattice").strip().lower()
                                 if fit_mode not in ("lattice", "vertex"):
                                     raise Problem(422, "params.fit_mode must be 'lattice' (multi-part safe, default) or 'vertex' (one-piece meshes)")
                                 fit_rep = fit_npz(
@@ -3384,14 +3391,14 @@ def create_compact_mcp(
                                     str(vout_npz),
                                     ref_diff_img,
                                     quadrants=quads_arg,
-                                    iters=_as_int(p.get("iters", p.get("vertex_fit_iters")), 240, "iters", lo=20, hi=1000),
-                                    max_disp_ratio=_as_float(p.get("max_disp_ratio", p.get("vertex_fit_max_disp")), 0.06, "max_disp_ratio", lo=0.005, hi=0.3),
-                                    smooth_weight=_as_float(p.get("smooth_weight", p.get("smoothWeight")), 2.0, "smooth_weight", lo=0.0, hi=50.0),
-                                    proportions=_as_bool(p.get("match_proportions", p.get("matchProportions")), True),
+                                    iters=_as_int(p.get("iters"), 240, "iters", lo=20, hi=1000),
+                                    max_disp_ratio=_as_float(p.get("max_disp_ratio"), 0.06, "max_disp_ratio", lo=0.005, hi=0.3),
+                                    smooth_weight=_as_float(p.get("smooth_weight"), 2.0, "smooth_weight", lo=0.0, hi=50.0),
+                                    proportions=_as_bool(p.get("match_proportions"), True),
                                     mode=fit_mode,
-                                    auto_orient=_as_bool(p.get("auto_orient", p.get("autoOrient")), False),
+                                    auto_orient=_as_bool(p.get("auto_orient"), False),
                                     front_elevation_deg=float((cam_angles or {}).get("frontElevationDeg") or 0.0),
-                                    time_budget_s=_as_float(p.get("time_budget_s", p.get("timeBudgetS")), 120.0, "time_budget_s", lo=5.0, hi=900.0),
+                                    time_budget_s=_as_float(p.get("time_budget_s"), 120.0, "time_budget_s", lo=5.0, hi=900.0),
                                 )
                                 if not fit_rep.get("ok"):
                                     raise Problem(500, f"silhouette fit failed: {fit_rep.get('error')}")
@@ -3409,7 +3416,7 @@ def create_compact_mcp(
                                     raise
                                 b_score = float(before_fid.get("overallScore") or 0.0)
                                 a_score = float(after_fid.get("overallScore") or 0.0)
-                                kept = a_score >= b_score - 0.05 or _as_bool(p.get("keep_if_worse", p.get("keepIfWorse")), False)
+                                kept = a_score >= b_score - 0.05 or _as_bool(p.get("keep_if_worse"), False)
                                 if not kept:
                                     shutil.copy2(backup_blend, blend_p)
                                 else:
@@ -3449,7 +3456,7 @@ def create_compact_mcp(
                                 if not resolved_base_glb:
                                     raise Problem(422, "reference_to_3d requires params.base_glb_path or base_asset_id: the generated model "
                                                        "(Tripo / Meshy GLB) to align to the sheet and score")
-                                budget_r = _as_float(p.get("total_timeout_s", p.get("totalTimeoutS")), 900.0, "total_timeout_s", lo=120.0, hi=1800.0)
+                                budget_r = _as_float(p.get("total_timeout_s"), 900.0, "total_timeout_s", lo=120.0, hi=1800.0)
                                 deadline_r = time.monotonic() + budget_r
 
                                 def _left(cap_s: float, label: str) -> float:
@@ -3458,8 +3465,8 @@ def create_compact_mcp(
                                         raise Problem(504, f"reference_to_3d exceeded total_timeout_s={budget_r:.0f}s before {label}")
                                     return min(cap_s, rem)
 
-                                rw_r = _as_int(p.get("render_width", p.get("renderWidth")), 1024, "render_width", lo=512, hi=2048)
-                                rh_r = _as_int(p.get("render_height", p.get("renderHeight")), 768, "render_height", lo=512, hi=2048)
+                                rw_r = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
+                                rh_r = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_r = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
                                 t_stage = time.monotonic()
                                 timings: dict[str, float] = {}
@@ -3485,15 +3492,15 @@ def create_compact_mcp(
                                     ref_used = canonical_reference(ref_diff_img, cap_dir / f"canonical_{sid}_{ts_tag}.png", flip_b, quadrants=quads_arg)
                                 af_bundle_b = build_autofit_ref_bundle(ref_used, tmp_dir / "r2d_fit_bundle.npz", quadrants=quads_arg, size=256)
                                 iso_spec_b = None
-                                if _as_bool(p.get("fit_iso_camera", p.get("fitIsoCamera")), True):
+                                if _as_bool(p.get("fit_iso_camera"), True):
                                     iso_spec_b = {"bundleNpzPath": af_bundle_b["bundleNpzPath"],
                                                   "cameraAngles": cam_angles or af_bundle_b.get("cameraAngles") or {},
-                                                  "maxEvals": _as_int(p.get("iso_max_evals", p.get("isoMaxEvals")), 40, "iso_max_evals", lo=12, hi=48)}
-                                raw_cviews_b = p.get("construction_views") if "construction_views" in p else p.get("constructionViews")
+                                                  "maxEvals": _as_int(p.get("iso_max_evals"), 40, "iso_max_evals", lo=12, hi=48)}
+                                raw_cviews_b = p.get("construction_views")
                                 built_b = _fid.normalize_construction_views(raw_cviews_b)
                                 if not built_b:
                                     raise Problem(422, "construction_views must be a non-empty list of view names")
-                                base_source_b = re.sub(r"[^a-z0-9_-]", "", str(p.get("base_source") or p.get("baseSource") or "external").lower())[:24] or "external"
+                                base_source_b = re.sub(r"[^a-z0-9_-]", "", str(p.get("base_source") or "external").lower())[:24] or "external"
                                 preview_b = tmp_dir / "r2d_base.glb"
                                 m_base = _invoke_runner(
                                     {"op": "init", "script_path": None, "base_glb_spec": _make_base_glb_spec(af_bundle_b),
@@ -3558,21 +3565,21 @@ def create_compact_mcp(
                                 if not ref_diff_img:
                                     raise Problem(422, "auto_pipeline requires params.ref_4view_path")
                                 ref_img_str = ref_diff_img
-                                raw_tg = p.get("transform_groups") if "transform_groups" in p else p.get("transformGroups")
+                                raw_tg = p.get("transform_groups")
                                 if raw_tg is not None and not isinstance(raw_tg, list):
                                     raise Problem(422, "params.transform_groups must be a list")
                                 t_groups = list(raw_tg or [])
-                                raw_ps = p.get("param_space") if "param_space" in p else p.get("paramSpace")
+                                raw_ps = p.get("param_space")
                                 if raw_ps is not None and not isinstance(raw_ps, dict):
                                     raise Problem(422, "params.param_space must be a dict")
                                 p_space = dict(raw_ps or {})
                                 if p_space and not resolved_script:
                                     raise Problem(422, "params.param_space requires params.script or params.script_path")
 
-                                rw_pipe = _as_int(p.get("render_width", p.get("renderWidth")), 1024, "render_width", lo=512, hi=2048)
-                                rh_pipe = _as_int(p.get("render_height", p.get("renderHeight")), 768, "render_height", lo=512, hi=2048)
+                                rw_pipe = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
+                                rh_pipe = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_pipe = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s", p.get("totalTimeoutS")), 360.0, "total_timeout_s", lo=60.0, hi=900.0)
+                                total_budget = _as_float(p.get("total_timeout_s"), 360.0, "total_timeout_s", lo=60.0, hi=900.0)
                                 deadline_ts = time.monotonic() + total_budget
 
                                 def _stage_timeout(cap_s: float, stage_label: str) -> float:
@@ -3590,13 +3597,13 @@ def create_compact_mcp(
                                 }
                                 # STAGE 0 (Optional): Cross-View Reference Rectifier & Canonical Hull Curves!
                                 bp_curves_s1: dict[str, Any] | None = None
-                                if _as_bool(p.get("rectify_reference", p.get("rectifyReference")), False):
+                                if _as_bool(p.get("rectify_reference"), False):
                                     rect_p_pipe = cap_dir / f"rectified_{sid}_{ts_tag}.png"
                                     rect_res_pipe = rectify_4view_blueprint(
                                         ref_img_str,
                                         rect_p_pipe,
                                         quadrants=quads_arg,
-                                        target_length=_as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
                                     )
                                     if rect_res_pipe.get("ok") and rect_res_pipe.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_pipe["rectifiedPath"])
@@ -3610,9 +3617,9 @@ def create_compact_mcp(
                                         pipe_out["studioLightingEstimate"] = studio_lighting
 
                                 # STAGE 1: Pure Geometry Lock + 3D Silhouette FFD Snap + Explicit Auto-Fit + ISO/Front Camera Solver
-                                do_snap = _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), True)
-                                do_iso_fit = _as_bool(p.get("fit_iso_camera", p.get("fitIsoCamera")), True)
-                                cage_af_s1 = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
+                                do_snap = _as_bool(p.get("silhouette_snap"), True)
+                                do_iso_fit = _as_bool(p.get("fit_iso_camera"), True)
+                                cage_af_s1 = _as_bool(p.get("base_cage_autofit"), False)
                                 snap_spec_s1 = _build_silhouette_snap_spec(ref_img_str, quads_arg, cam_angles) if do_snap else None
                                 af_bundle = None
                                 if resolved_base_glb or t_groups or cage_af_s1 or (resolved_script and p_space) or do_iso_fit:
@@ -3620,14 +3627,14 @@ def create_compact_mcp(
                                         ref_img_str,
                                         tmp_dir / "ref_fit_bundle.npz",
                                         quadrants=quads_arg,
-                                        size=_as_int(p.get("autofit_size", p.get("autofitSize")), 256, "autofit_size", lo=128, hi=384),
+                                        size=_as_int(p.get("autofit_size"), 256, "autofit_size", lo=128, hi=384),
                                     )
                                 base_glb_spec_s1 = _make_base_glb_spec(af_bundle)
                                 iso_spec_s1 = (
                                     {
                                         "bundleNpzPath": af_bundle["bundleNpzPath"],
                                         "cameraAngles": cam_angles or (af_bundle.get("cameraAngles") if af_bundle else {}),
-                                        "maxEvals": _as_int(p.get("iso_max_evals", p.get("isoMaxEvals")), 32, "iso_max_evals", lo=12, hi=48),
+                                        "maxEvals": _as_int(p.get("iso_max_evals"), 32, "iso_max_evals", lo=12, hi=48),
                                     }
                                     if (do_iso_fit and af_bundle)
                                     else None
@@ -3639,10 +3646,10 @@ def create_compact_mcp(
                                         raise Problem(422, "auto_pipeline needs params.script/script_path, params.base_asset_id/base_glb_path, or an existing session scene.blend")
                                     af_spec = {
                                         **(af_bundle or {}),
-                                        "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 32, "max_evals", lo=4, hi=96),
+                                        "maxEvals": _as_int(p.get("max_evals"), 32, "max_evals", lo=4, hi=96),
                                         "transformGroups": t_groups,
                                         "cageAutofit": cage_af_s1,
-                                        "includeIso": _as_bool(p.get("autofit_include_iso", p.get("autofitIncludeIso")), True),
+                                        "includeIso": _as_bool(p.get("autofit_include_iso"), True),
                                         "paramSpace": p_space,
                                     }
                                     s1_meta = _invoke_runner(
@@ -3751,22 +3758,22 @@ def create_compact_mcp(
                                 raw_s2_sc = s2_cr.get("criticScore") if s2_cr.get("criticScore") is not None else s2_dd.get("overallScore")
                                 s2_score = float(raw_s2_sc) if raw_s2_sc is not None else 0.0
 
-                                has_explicit_min = ("min_geometry_score" in p) or ("minGeometryScore" in p)
-                                has_explicit_rzv = ("require_zero_violations" in p) or ("requireZeroViolations" in p)
+                                has_explicit_min = ("min_geometry_score" in p)
+                                has_explicit_rzv = ("require_zero_violations" in p)
                                 strict_gate = _as_bool(
-                                    p.get("strict_geometry_gate", p.get("strictGeometryGate")),
+                                    p.get("strict_geometry_gate"),
                                     default=(has_explicit_min or has_explicit_rzv),
                                 )
                                 default_min_geom = 85.0 if (strict_gate and not has_explicit_min) else 0.0
                                 min_geom_score = _as_float(
-                                    p.get("min_geometry_score", p.get("minGeometryScore")),
+                                    p.get("min_geometry_score"),
                                     default_min_geom,
                                     "min_geometry_score",
                                     lo=0.0,
                                     hi=100.0,
                                 )
                                 req_zero_viol = _as_bool(
-                                    p.get("require_zero_violations", p.get("requireZeroViolations")),
+                                    p.get("require_zero_violations"),
                                     default=strict_gate,
                                 )
                                 gate_passed = bool(s2_dd) and (s2_score >= min_geom_score) and (not req_zero_viol or len(s2_viols) == 0)
@@ -3793,12 +3800,12 @@ def create_compact_mcp(
 
                                 # STAGE 3: Native AI-GLB Tone Calibration + Optional Normal-Gated 4-View / Missing-View Projection!
                                 vw_pipe = _resolve_proj_view_weights()
-                                skip_proj = _as_bool(p.get("skip_projection", p.get("skipProjection")), False)
+                                skip_proj = _as_bool(p.get("skip_projection"), False)
                                 if vw_pipe is not None and all(v <= 1e-3 for v in vw_pipe.values()):
                                     skip_proj = True
-                                auto_tone = _as_bool(p.get("auto_tone_calibrate", p.get("autoToneCalibrate")), True)
+                                auto_tone = _as_bool(p.get("auto_tone_calibrate"), True)
                                 do_native_pbr_cal = _as_bool(
-                                    p.get("native_tone_calibrate", p.get("nativeToneCalibrate")),
+                                    p.get("native_tone_calibrate"),
                                     bool(resolved_base_glb is not None),
                                 )
                                 native_pbr_spec: dict[str, Any] | None = None
@@ -3836,23 +3843,23 @@ def create_compact_mcp(
                                             rgb_gain_n.append(round(max(0.45, min(2.90, base_g * (ch_r ** 1.5))), 3))
                                     native_pbr_spec = {
                                         "enabled": True,
-                                        "dechrome": _as_bool(p.get("base_dechrome_pbr", p.get("baseDechromePbr")), False),
-                                        "metallicScale": _as_float(p.get("base_metallic_scale", p.get("baseMetallicScale")), 0.36, "base_metallic_scale", lo=0.0, hi=1.0),
-                                        "metallicMax": _as_float(p.get("base_metallic_max", p.get("baseMetallicMax")), 0.34, "base_metallic_max", lo=0.0, hi=1.0),
-                                        "roughnessMin": _as_float(p.get("base_roughness_min", p.get("baseRoughnessMin")), 0.42, "base_roughness_min", lo=0.0, hi=0.95),
-                                        "saturationBoost": _as_float(p.get("base_saturation_boost", p.get("baseSaturationBoost")), 1.18, "base_saturation_boost", lo=0.5, hi=2.0),
+                                        "dechrome": _as_bool(p.get("base_dechrome_pbr"), False),
+                                        "metallicScale": _as_float(p.get("base_metallic_scale"), 0.36, "base_metallic_scale", lo=0.0, hi=1.0),
+                                        "metallicMax": _as_float(p.get("base_metallic_max"), 0.34, "base_metallic_max", lo=0.0, hi=1.0),
+                                        "roughnessMin": _as_float(p.get("base_roughness_min"), 0.42, "base_roughness_min", lo=0.0, hi=0.95),
+                                        "saturationBoost": _as_float(p.get("base_saturation_boost"), 1.18, "base_saturation_boost", lo=0.5, hi=2.0),
                                         "rgbGain": rgb_gain_n,
                                     }
 
                                 if not skip_proj:
-                                    iso_w_pipe = _as_float(p.get("proj_iso_weight", p.get("projIsoWeight")), 0.16, "proj_iso_weight", lo=0.0, hi=1.0)
+                                    iso_w_pipe = _as_float(p.get("proj_iso_weight"), 0.16, "proj_iso_weight", lo=0.0, hi=1.0)
                                     if vw_pipe is not None and vw_pipe.get("iso", 1.0) <= 1e-3:
                                         iso_w_pipe = 0.0
                                     init_lifts: dict[str, Any] = {
-                                        "liftTop": _as_float(p.get("proj_lift_top", p.get("projLiftTop")), 1.0, "proj_lift_top", lo=0.4, hi=3.5),
-                                        "liftSide": _as_float(p.get("proj_lift_side", p.get("projLiftSide")), 1.0, "proj_lift_side", lo=0.4, hi=3.5),
-                                        "liftFront": _as_float(p.get("proj_lift_front", p.get("projLiftFront")), 1.0, "proj_lift_front", lo=0.4, hi=3.5),
-                                        "liftIso": _as_float(p.get("proj_lift_iso", p.get("projLiftIso")), 1.0, "proj_lift_iso", lo=0.4, hi=3.5),
+                                        "liftTop": _as_float(p.get("proj_lift_top"), 1.0, "proj_lift_top", lo=0.4, hi=3.5),
+                                        "liftSide": _as_float(p.get("proj_lift_side"), 1.0, "proj_lift_side", lo=0.4, hi=3.5),
+                                        "liftFront": _as_float(p.get("proj_lift_front"), 1.0, "proj_lift_front", lo=0.4, hi=3.5),
+                                        "liftIso": _as_float(p.get("proj_lift_iso"), 1.0, "proj_lift_iso", lo=0.4, hi=3.5),
                                     }
                                     final_lifts: dict[str, Any] = dict(init_lifts)
                                     tone_log: dict[str, Any] = {"enabled": auto_tone, "initialLifts": dict(init_lifts)}
@@ -3863,8 +3870,8 @@ def create_compact_mcp(
                                         ref_img_str,
                                         tmp_dir / "triview_proj",
                                         quadrants=quads_arg,
-                                        blend_strength=_as_float(p.get("proj_blend_strength", p.get("projBlendStrength")), 0.85, "proj_blend_strength", lo=0.0, hi=1.0),
-                                        delight_strength=_as_float(p.get("proj_delight_strength", p.get("projDelightStrength")), 0.45, "proj_delight_strength", lo=0.0, hi=1.0),
+                                        blend_strength=_as_float(p.get("proj_blend_strength"), 0.85, "proj_blend_strength", lo=0.0, hi=1.0),
+                                        delight_strength=_as_float(p.get("proj_delight_strength"), 0.45, "proj_delight_strength", lo=0.0, hi=1.0),
                                         include_iso=(iso_w_pipe > 1e-3),
                                     )
 
@@ -4006,7 +4013,7 @@ def create_compact_mcp(
                                     pipe_out.update(s2_audit)
 
                                 # Optional Stage 3C: Full 2048px PBR Bake & GLB Import!
-                                if _as_bool(p.get("bake_export", p.get("bakeExport")), False):
+                                if _as_bool(p.get("bake_export"), False):
                                     out_glb_pipe = tmp_dir / "exported_pipeline.glb"
                                     tiles_pipe = tmp_dir / "tiles_pipeline"
                                     exp_meta = _invoke_runner(
@@ -4018,13 +4025,13 @@ def create_compact_mcp(
                                             "out_glb": str(out_glb_pipe),
                                             "preserve_parts": preserve_parts,
                                             "tiles_dir": str(tiles_pipe),
-                                            "bake_ao": _as_bool(p.get("bake_ao", p.get("bakeAo")), True),
-                                            "bake_pbr": _as_bool(p.get("bake_pbr", p.get("bakePbr")), True),
-                                            "ao_resolution": _as_int(p.get("ao_resolution", p.get("aoResolution")), 2048, "ao_resolution", lo=512, hi=4096),
-                                            "ao_samples": _as_int(p.get("ao_samples", p.get("aoSamples")), 32, "ao_samples", lo=8, hi=128),
-                                            "ao_strength": _as_float(p.get("ao_strength", p.get("aoStrength")), 0.0, "ao_strength", lo=0.0, hi=0.55),
-                                            "preserve_world_coords": _as_bool(p.get("preserve_world_coords", p.get("preserveWorldCoords")), True),
-                                            "render_4view": _as_bool(p.get("render_4view", p.get("render4view")), True),
+                                            "bake_ao": _as_bool(p.get("bake_ao"), True),
+                                            "bake_pbr": _as_bool(p.get("bake_pbr"), True),
+                                            "ao_resolution": _as_int(p.get("ao_resolution"), 2048, "ao_resolution", lo=512, hi=4096),
+                                            "ao_samples": _as_int(p.get("ao_samples"), 32, "ao_samples", lo=8, hi=128),
+                                            "ao_strength": _as_float(p.get("ao_strength"), 0.0, "ao_strength", lo=0.0, hi=0.55),
+                                            "preserve_world_coords": _as_bool(p.get("preserve_world_coords"), True),
+                                            "render_4view": _as_bool(p.get("render_4view"), True),
                                             "render_width": rw_pipe,
                                             "render_height": rh_pipe,
                                         },
@@ -4040,7 +4047,7 @@ def create_compact_mcp(
                                             cap_dir,
                                             ts_tag,
                                             ref_img_str,
-                                            p.get("ref_views") or p.get("refViews"),
+                                            p.get("ref_views"),
                                         )
                                     )
                                 return pipe_out
@@ -4062,13 +4069,13 @@ def create_compact_mcp(
                                 ref_img_str = str(ref_diff_img)
                                 rect_res_loop: dict[str, Any] | None = None
                                 bp_curves_loop: dict[str, Any] | None = None
-                                if _as_bool(p.get("rectify_reference", p.get("rectifyReference")), False):
+                                if _as_bool(p.get("rectify_reference"), False):
                                     rect_p_loop = cap_dir / f"rectified_{sid}_{ts_tag}.png"
                                     rect_res_loop = rectify_4view_blueprint(
                                         ref_img_str,
                                         rect_p_loop,
                                         quadrants=quads_arg,
-                                        target_length=_as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
                                     )
                                     if rect_res_loop.get("ok") and rect_res_loop.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_loop["rectifiedPath"])
@@ -4077,28 +4084,28 @@ def create_compact_mcp(
                                         cam_angles = estimate_reference_camera_angles(ref_img_str, quadrants=None)
                                         if studio_lighting is not None:
                                             studio_lighting = estimate_reference_lighting(ref_img_str, quadrants=None)
-                                raw_ps_l = p.get("param_space") if "param_space" in p else p.get("paramSpace")
+                                raw_ps_l = p.get("param_space")
                                 p_space_l = dict(raw_ps_l) if isinstance(raw_ps_l, dict) else {}
-                                pass_thr = _as_float(p.get("pass_threshold", p.get("passThreshold")), 99.0, "pass_threshold", lo=50.0, hi=100.0)
+                                pass_thr = _as_float(p.get("pass_threshold"), 99.0, "pass_threshold", lo=50.0, hi=100.0)
                                 # accept_metric: "fidelity" (split geometry/appearance/structure score, core_daemon.fidelity) or
                                 # "legacy" (dual-diff + local CV critic). See docs/FIDELITY.md for why fidelity is the default.
-                                accept_metric = str(p.get("accept_metric", p.get("acceptMetric")) or "fidelity").strip().lower()
+                                accept_metric = str(p.get("accept_metric") or "fidelity").strip().lower()
                                 if accept_metric not in ("fidelity", "legacy"):
                                     raise Problem(422, "params.accept_metric must be 'fidelity' or 'legacy'")
-                                fid_pass = _as_float(p.get("fidelity_pass_threshold", p.get("fidelityPassThreshold")), 92.0, "fidelity_pass_threshold", lo=50.0, hi=100.0)
-                                enable_vertex_fit = _as_bool(p.get("enable_vertex_fit", p.get("enableVertexFit")), True)
-                                vfit_iters = _as_int(p.get("vertex_fit_iters", p.get("vertexFitIters")), 240, "vertex_fit_iters", lo=40, hi=800)
-                                vfit_max_disp = _as_float(p.get("vertex_fit_max_disp", p.get("vertexFitMaxDisp")), 0.06, "vertex_fit_max_disp", lo=0.01, hi=0.2)
-                                max_rounds = _as_int(p.get("max_rounds", p.get("maxRounds")), 3, "max_rounds", lo=1, hi=6)
-                                enable_gpu_geo = _as_bool(p.get("enable_gpu_geometry", p.get("enableGpuGeometry")), True)
-                                enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr", p.get("enableGpuPbr")), True)
-                                gpu_geo_steps = _as_int(p.get("gpu_geo_steps", p.get("gpuGeoSteps")), 120, "gpu_geo_steps", lo=40, hi=300)
-                                gpu_pbr_steps = _as_int(p.get("gpu_pbr_steps", p.get("gpuPbrSteps")), 280, "gpu_pbr_steps", lo=60, hi=600)
-                                gpu_tex_res = _as_int(p.get("gpu_tex_res", p.get("gpuTexRes")), 1024, "gpu_tex_res", lo=512, hi=2048)
-                                rw_loop = _as_int(p.get("render_width", p.get("renderWidth")), 1024, "render_width", lo=512, hi=2048)
-                                rh_loop = _as_int(p.get("render_height", p.get("renderHeight")), 768, "render_height", lo=512, hi=2048)
+                                fid_pass = _as_float(p.get("fidelity_pass_threshold"), 92.0, "fidelity_pass_threshold", lo=50.0, hi=100.0)
+                                enable_vertex_fit = _as_bool(p.get("enable_vertex_fit"), True)
+                                vfit_iters = _as_int(p.get("vertex_fit_iters"), 240, "vertex_fit_iters", lo=40, hi=800)
+                                vfit_max_disp = _as_float(p.get("vertex_fit_max_disp"), 0.06, "vertex_fit_max_disp", lo=0.01, hi=0.2)
+                                max_rounds = _as_int(p.get("max_rounds"), 3, "max_rounds", lo=1, hi=6)
+                                enable_gpu_geo = _as_bool(p.get("enable_gpu_geometry"), True)
+                                enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr"), True)
+                                gpu_geo_steps = _as_int(p.get("gpu_geo_steps"), 120, "gpu_geo_steps", lo=40, hi=300)
+                                gpu_pbr_steps = _as_int(p.get("gpu_pbr_steps"), 280, "gpu_pbr_steps", lo=60, hi=600)
+                                gpu_tex_res = _as_int(p.get("gpu_tex_res"), 1024, "gpu_tex_res", lo=512, hi=2048)
+                                rw_loop = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
+                                rh_loop = _as_int(p.get("render_height"), 768, "render_height", lo=512, hi=2048)
                                 samples_loop = _as_int(p.get("samples"), 14, "samples", lo=4, hi=64)
-                                total_budget = _as_float(p.get("total_timeout_s", p.get("totalTimeoutS")), 600.0, "total_timeout_s", lo=90.0, hi=1200.0)
+                                total_budget = _as_float(p.get("total_timeout_s"), 600.0, "total_timeout_s", lo=90.0, hi=1200.0)
                                 deadline_ts = time.monotonic() + total_budget
 
                                 def _loop_timeout(cap_s: float, label: str) -> float:
@@ -4163,22 +4170,22 @@ def create_compact_mcp(
                                     ref_img_str,
                                     tmp_dir / "loop_ref_bundle.npz",
                                     quadrants=quads_arg,
-                                    size=_as_int(p.get("autofit_size", p.get("autofitSize")), 256, "autofit_size", lo=128, hi=384),
+                                    size=_as_int(p.get("autofit_size"), 256, "autofit_size", lo=128, hi=384),
                                 )
                                 iso_spec_l = {
                                     "bundleNpzPath": af_bundle_l["bundleNpzPath"],
                                     "cameraAngles": cam_angles or (af_bundle_l.get("cameraAngles") if af_bundle_l else {}),
-                                    "maxEvals": _as_int(p.get("iso_max_evals", p.get("isoMaxEvals")), 28, "iso_max_evals", lo=12, hi=48),
+                                    "maxEvals": _as_int(p.get("iso_max_evals"), 28, "iso_max_evals", lo=12, hi=48),
                                 }
 
                                 # Round 0: Establish clean baseline checkpoint (either build/import fresh or audit existing scene.blend!)
                                 if resolved_script or resolved_base_glb or not blend_p.is_file():
                                     if not resolved_script and not resolved_base_glb:
                                         raise Problem(422, "auto_refine_loop needs existing scene.blend, params.script/script_path, or params.base_asset_id/base_glb_path")
-                                    snap_l = _build_silhouette_snap_spec(ref_img_str, quads_arg, cam_angles) if _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), True) else None
+                                    snap_l = _build_silhouette_snap_spec(ref_img_str, quads_arg, cam_angles) if _as_bool(p.get("silhouette_snap"), True) else None
                                     base_glb_l = _make_base_glb_spec(af_bundle_l)
-                                    cage_af_l = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
-                                    raw_tg_l = p.get("transform_groups") if "transform_groups" in p else p.get("transformGroups")
+                                    cage_af_l = _as_bool(p.get("base_cage_autofit"), False)
+                                    raw_tg_l = p.get("transform_groups")
                                     tg_l = list(raw_tg_l) if isinstance(raw_tg_l, list) else []
                                     if tg_l or cage_af_l or p_space_l:
                                         m0 = _invoke_runner(
@@ -4194,7 +4201,7 @@ def create_compact_mcp(
                                                 "iso_camera_spec": iso_spec_l,
                                                 "autofit_spec": {
                                                     **(af_bundle_l or {}),
-                                                    "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 36, "max_evals", lo=4, hi=96),
+                                                    "maxEvals": _as_int(p.get("max_evals"), 36, "max_evals", lo=4, hi=96),
                                                     "transformGroups": tg_l,
                                                     "cageAutofit": bool(cage_af_l and not p_space_l and not tg_l),
                                                     "paramSpace": p_space_l,
@@ -4245,7 +4252,7 @@ def create_compact_mcp(
                                     for ck in ("isoAzimuthDeg", "isoElevationDeg", "isoLens", "distanceMult", "frontElevationDeg"):
                                         if m0["isoCameraFit"].get(ck) is not None:
                                             cam_angles[ck] = m0["isoCameraFit"][ck]
-                                if _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), True) or _as_bool(p.get("enable_vertex_fit", p.get("enableVertexFit")), True):
+                                if _as_bool(p.get("silhouette_snap"), True) or _as_bool(p.get("enable_vertex_fit"), True):
                                     _record_session_views("auto_refine_loop", ["top", "side", "front"])
 
                                 r0_caps = _persist_captures(m0.get("captures") or {}, cap_dir, f"{ts_tag}_r0base")
@@ -4344,8 +4351,8 @@ def create_compact_mcp(
                                                         "quadrants": quads_arg,
                                                         "camera_angles": cam_angles or {},
                                                         "steps": gpu_geo_steps,
-                                                        "symmetry_x": _as_bool(p.get("symmetry_x", p.get("base_symmetry_x", p.get("baseSymmetryX"))), False),
-                                                        "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp", p.get("gpuGeoMaxDisp")), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
+                                                        "symmetry_x": _as_bool(p.get("base_symmetry_x"), False),
+                                                        "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp"), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
                                                     },
                                                     f"r{r_idx}_geo",
                                                 )
@@ -4551,7 +4558,7 @@ def create_compact_mcp(
                                 }
                                 loop_out.update(best_audit)
 
-                                if _as_bool(p.get("bake_export", p.get("bakeExport")), False):
+                                if _as_bool(p.get("bake_export"), False):
                                     out_glb_l = tmp_dir / "exported_loop.glb"
                                     exp_meta = _invoke_runner(
                                         {
@@ -4559,11 +4566,11 @@ def create_compact_mcp(
                                             "out_glb": str(out_glb_l),
                                             "preserve_parts": preserve_parts,
                                             "tiles_dir": str(tmp_dir / "loop_tiles"),
-                                            "bake_ao": _as_bool(p.get("bake_ao", p.get("bakeAo")), True),
-                                            "ao_resolution": _as_int(p.get("ao_resolution", p.get("aoResolution")), 2048, "ao_resolution", lo=512, hi=4096),
-                                            "ao_samples": _as_int(p.get("ao_samples", p.get("aoSamples")), 32, "ao_samples", lo=8, hi=128),
-                                            "bake_pbr": _as_bool(p.get("bake_pbr", p.get("bakePbr")), True),
-                                            "bake_normal": _as_bool(p.get("bake_normal", p.get("bakeNormal")), True),
+                                            "bake_ao": _as_bool(p.get("bake_ao"), True),
+                                            "ao_resolution": _as_int(p.get("ao_resolution"), 2048, "ao_resolution", lo=512, hi=4096),
+                                            "ao_samples": _as_int(p.get("ao_samples"), 32, "ao_samples", lo=8, hi=128),
+                                            "bake_pbr": _as_bool(p.get("bake_pbr"), True),
+                                            "bake_normal": _as_bool(p.get("bake_normal"), True),
                                             "studio_lighting": studio_lighting,
                                             "camera_angles": cam_angles,
                                             "render_width": rw_loop,
@@ -4581,7 +4588,7 @@ def create_compact_mcp(
                                             cap_dir,
                                             ts_tag,
                                             ref_img_str,
-                                            p.get("ref_views") or p.get("refViews"),
+                                            p.get("ref_views"),
                                         )
                                     )
                                 return loop_out
@@ -4592,13 +4599,13 @@ def create_compact_mcp(
                             # -----------------------------------------------------------------
                             shots_tmp = tmp_dir / "shots"
                             tiles_tmp = tmp_dir / "tiles"
-                            preview_glb = (tmp_dir / "preview.glb") if (op in ("init", "exec") and _as_bool(p.get("live_preview", p.get("livePreview")), False)) else None
+                            preview_glb = (tmp_dir / "preview.glb") if (op in ("init", "exec") and _as_bool(p.get("live_preview"), False)) else None
                             out_glb = (tmp_dir / "exported.glb") if op == "bake_export" else None
 
                             runner_op = "capture" if op in ("audit_diff", "critic_audit") else op
                             shots_list = _sanitize_shots_list(p.get("shots"))
-                            rw_std = _as_int(p.get("render_width", p.get("renderWidth")), 1024, "render_width", lo=256, hi=2048)
-                            rh_std = _as_int(p.get("render_height", p.get("renderHeight")), 768, "render_height", lo=256, hi=2048)
+                            rw_std = _as_int(p.get("render_width"), 1024, "render_width", lo=256, hi=2048)
+                            rh_std = _as_int(p.get("render_height"), 768, "render_height", lo=256, hi=2048)
                             if op in ("audit_diff", "critic_audit", "auto_fit") and not shots_list:
                                 shots_list = _std_4view_shots(cam_angles, rw=rw_std, rh=rh_std, include_iso=True)
                             elif cam_angles and shots_list:
@@ -4639,8 +4646,8 @@ def create_compact_mcp(
                                         ref_4view_path=ref_diff_img,
                                         quadrants=quads_arg,
                                         resolution=_as_int(p.get("resolution"), 96, "resolution", lo=24, hi=192),
-                                        target_extent=_as_float(p.get("targetLength", p.get("target_length", p.get("target_extent"))), 2.0, "targetLength", lo=0.05, hi=500.0),
-                                        z_origin=_as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                        target_extent=_as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
+                                        z_origin=_as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                         sdf_smooth_sigma=_as_float(p.get("sdf_smooth_sigma"), 0.85, "sdf_smooth_sigma", lo=0.0, hi=4.0),
                                         taubin_iters=(_as_int(raw_taubin, 3, "taubin_iters", lo=0, hi=12) if raw_taubin is not None else None),
                                         top_orientation=str(p.get("top_orientation") or "auto"),
@@ -4689,8 +4696,8 @@ def create_compact_mcp(
                                     "object_names": list(p.get("object_names") or []),
                                     "joint_zones": p.get("joint_zones"),
                                     "render_views": _as_bool(p.get("render_views"), True),
-                                    "width": _as_int(p.get("render_width", p.get("width")), 640, "width", lo=256, hi=1536),
-                                    "height": _as_int(p.get("render_height", p.get("height")), 640, "height", lo=256, hi=1536),
+                                    "width": _as_int(p.get("render_width"), 640, "render_width", lo=256, hi=1536),
+                                    "height": _as_int(p.get("render_height"), 640, "render_height", lo=256, hi=1536),
                                     "samples": _as_int(p.get("samples"), 8, "samples", lo=4, hi=32),
                                     "wire_width": _as_float(p.get("wire_width"), 0.042, "wire_width", lo=0.01, hi=0.15),
                                     "mark_bad_poles": _as_bool(p.get("mark_bad_poles"), True),
@@ -4701,40 +4708,40 @@ def create_compact_mcp(
                             if op == "auto_fit":
                                 if not ref_diff_img:
                                     raise Problem(422, "auto_fit requires params.ref_4view_path")
-                                raw_tg = p.get("transform_groups") if "transform_groups" in p else p.get("transformGroups")
+                                raw_tg = p.get("transform_groups")
                                 if raw_tg is not None and not isinstance(raw_tg, list):
                                     raise Problem(422, "params.transform_groups must be a list")
-                                raw_ps = p.get("param_space") if "param_space" in p else p.get("paramSpace")
+                                raw_ps = p.get("param_space")
                                 if raw_ps is not None and not isinstance(raw_ps, dict):
                                     raise Problem(422, "params.param_space must be a dict")
                                 if raw_ps and not resolved_script:
                                     raise Problem(422, "params.param_space requires params.script or params.script_path")
-                                cage_af_std = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
+                                cage_af_std = _as_bool(p.get("base_cage_autofit"), False)
                                 if not raw_tg and not raw_ps and not cage_af_std:
                                     raise Problem(422, "auto_fit requires explicit params.transform_groups, params.param_space (with script), or params.base_cage_autofit=true")
                                 af_bundle_std = build_autofit_ref_bundle(
                                     ref_diff_img,
                                     tmp_dir / "ref_fit_bundle.npz",
                                     quadrants=quads_arg,
-                                    size=_as_int(p.get("autofit_size", p.get("autofitSize")), 256, "autofit_size", lo=128, hi=384),
+                                    size=_as_int(p.get("autofit_size"), 256, "autofit_size", lo=128, hi=384),
                                 )
                                 autofit_spec = {
                                     **af_bundle_std,
-                                    "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 32, "max_evals", lo=4, hi=96),
+                                    "maxEvals": _as_int(p.get("max_evals"), 32, "max_evals", lo=4, hi=96),
                                     "transformGroups": list(raw_tg or []),
                                     "cageAutofit": cage_af_std,
-                                    "includeIso": _as_bool(p.get("autofit_include_iso", p.get("autofitIncludeIso")), True),
+                                    "includeIso": _as_bool(p.get("autofit_include_iso"), True),
                                     "paramSpace": dict(raw_ps or {}),
                                 }
 
                             silhouette_snap_spec = None
-                            if op == "silhouette_snap" or _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), False):
+                            if op == "silhouette_snap" or _as_bool(p.get("silhouette_snap"), False):
                                 if not ref_diff_img:
                                     raise Problem(422, "silhouette_snap requires params.ref_4view_path")
                                 silhouette_snap_spec = _build_silhouette_snap_spec(ref_diff_img, quads_arg, cam_angles)
 
                             iso_camera_spec = None
-                            if op == "fit_iso_camera" or _as_bool(p.get("fit_iso_camera", p.get("fitIsoCamera")), False):
+                            if op == "fit_iso_camera" or _as_bool(p.get("fit_iso_camera"), False):
                                 if not ref_diff_img:
                                     raise Problem(422, "fit_iso_camera requires params.ref_4view_path")
                                 if af_bundle_std is None:
@@ -4742,32 +4749,32 @@ def create_compact_mcp(
                                         ref_diff_img,
                                         tmp_dir / "ref_fit_bundle.npz",
                                         quadrants=quads_arg,
-                                        size=_as_int(p.get("autofit_size", p.get("autofitSize")), 256, "autofit_size", lo=128, hi=384),
+                                        size=_as_int(p.get("autofit_size"), 256, "autofit_size", lo=128, hi=384),
                                     )
                                 iso_camera_spec = {
                                     "bundleNpzPath": af_bundle_std["bundleNpzPath"],
                                     "cameraAngles": cam_angles or af_bundle_std.get("cameraAngles") or {},
-                                    "maxEvals": _as_int(p.get("iso_max_evals", p.get("isoMaxEvals")), 32, "iso_max_evals", lo=12, hi=48),
+                                    "maxEvals": _as_int(p.get("iso_max_evals"), 32, "iso_max_evals", lo=12, hi=48),
                                 }
 
                             triview_proj_spec = None
-                            if _as_bool(p.get("project_ref_textures", p.get("projectRefTextures")), False):
+                            if _as_bool(p.get("project_ref_textures"), False):
                                 if not ref_diff_img:
                                     raise Problem(422, "project_ref_textures=True requires params.ref_4view_path")
                                 triview_proj_spec = _build_triview_spec(ref_diff_img, tmp_dir / "triview_proj", quads_arg, cam_angles)
 
-                            if resolved_base_glb and ref_diff_img and af_bundle_std is None and _as_bool(p.get("base_auto_align", p.get("baseAutoAlign")), True):
+                            if resolved_base_glb and ref_diff_img and af_bundle_std is None and _as_bool(p.get("base_auto_align"), True):
                                 af_bundle_std = build_autofit_ref_bundle(
                                     ref_diff_img,
                                     tmp_dir / "ref_fit_bundle.npz",
                                     quadrants=quads_arg,
-                                    size=_as_int(p.get("autofit_size", p.get("autofitSize")), 256, "autofit_size", lo=128, hi=384),
+                                    size=_as_int(p.get("autofit_size"), 256, "autofit_size", lo=128, hi=384),
                                 )
                             base_glb_spec_std = _make_base_glb_spec(af_bundle_std)
 
                             geo_spec = None
                             if op == "extrude_outline":
-                                pid_g = str(p.get("part_id") or p.get("partId") or "").strip()
+                                pid_g = str(p.get("part_id") or "").strip()
                                 if not pid_g:
                                     raise Problem(422, "extrude_outline requires params.part_id")
                                 view_g = str(p.get("view") or "").strip().lower()
@@ -4789,7 +4796,7 @@ def create_compact_mcp(
                                     "replace": _as_bool(p.get("replace"), False),
                                 }
                             elif op == "revolve_outline":
-                                pid_g = str(p.get("part_id") or p.get("partId") or "").strip()
+                                pid_g = str(p.get("part_id") or "").strip()
                                 if not pid_g:
                                     raise Problem(422, "revolve_outline requires params.part_id")
                                 axis_g = str(p.get("axis") or "").strip().lower()
@@ -4810,7 +4817,7 @@ def create_compact_mcp(
                                     "replace": _as_bool(p.get("replace"), False),
                                 }
                             elif op == "loft_sections":
-                                pid_g = str(p.get("part_id") or p.get("partId") or "").strip()
+                                pid_g = str(p.get("part_id") or "").strip()
                                 if not pid_g:
                                     raise Problem(422, "loft_sections requires params.part_id")
                                 axis_g = str(p.get("axis") or "").strip().lower()
@@ -4823,12 +4830,12 @@ def create_compact_mcp(
                                     "part_id": pid_g,
                                     "axis": axis_g,
                                     "sections": secs_g,
-                                    "closed_ends": _as_bool(p.get("closed_ends", p.get("closedEnds")), True),
+                                    "closed_ends": _as_bool(p.get("closed_ends"), True),
                                     "samples": (_as_int(p.get("samples"), 16, "samples", lo=8, hi=256) if p.get("samples") is not None else None),
                                     "replace": _as_bool(p.get("replace"), False),
                                 }
                             elif op == "intersect_outlines":
-                                pid_g = str(p.get("part_id") or p.get("partId") or "").strip()
+                                pid_g = str(p.get("part_id") or "").strip()
                                 if not pid_g:
                                     raise Problem(422, "intersect_outlines requires params.part_id")
                                 outlines_g = p.get("outlines")
@@ -4939,7 +4946,7 @@ def create_compact_mcp(
                                     "object": str(obj_g).strip(),
                                 }
                             elif op == "envelope_check":
-                                hull_obj_g = p.get("hull_object", p.get("hullObject"))
+                                hull_obj_g = p.get("hull_object")
                                 if not hull_obj_g or not str(hull_obj_g).strip():
                                     raise Problem(422, "envelope_check requires params.hull_object (exact mesh object name)")
                                 raw_parts_g = p.get("parts")
@@ -4956,9 +4963,9 @@ def create_compact_mcp(
                                 "geo_spec": geo_spec,
                                 "base_glb_spec": base_glb_spec_std,
                                 "script_path": resolved_script,
-                                "clear_scene": _as_bool(p.get("clear_scene", p.get("clearScene")), False),
-                                "strip_triview_projection": _as_bool(p.get("strip_triview_projection", p.get("stripTriviewProjection")), op == "auto_fit"),
-                                "save_blend": _as_bool(p.get("save_blend", p.get("saveBlend")), True),
+                                "clear_scene": _as_bool(p.get("clear_scene"), False),
+                                "strip_triview_projection": _as_bool(p.get("strip_triview_projection"), op == "auto_fit"),
+                                "save_blend": _as_bool(p.get("save_blend"), True),
                                 "camera_angles": cam_angles,
                                 "studio_lighting": studio_lighting,
                                 "shots": shots_list,
@@ -4968,13 +4975,13 @@ def create_compact_mcp(
                                 "out_glb": str(out_glb) if out_glb else None,
                                 "preserve_parts": preserve_parts,
                                 "tiles_dir": str(tiles_tmp),
-                                "bake_ao": _as_bool(p.get("bake_ao", p.get("bakeAo")), True),
-                                "bake_pbr": _as_bool(p.get("bake_pbr", p.get("bakePbr")), True),
-                                "ao_resolution": _as_int(p.get("ao_resolution", p.get("aoResolution")), 1536, "ao_resolution", lo=512, hi=4096),
-                                "ao_samples": _as_int(p.get("ao_samples", p.get("aoSamples")), 22, "ao_samples", lo=8, hi=64),
-                                "ao_strength": _as_float(p.get("ao_strength", p.get("aoStrength")), 0.0, "ao_strength", lo=0.0, hi=0.55),
-                                "preserve_world_coords": _as_bool(p.get("preserve_world_coords", p.get("preserveWorldCoords")), True),
-                                "render_4view": _as_bool(p.get("render_4view", p.get("render4view")), True),
+                                "bake_ao": _as_bool(p.get("bake_ao"), True),
+                                "bake_pbr": _as_bool(p.get("bake_pbr"), True),
+                                "ao_resolution": _as_int(p.get("ao_resolution"), 1536, "ao_resolution", lo=512, hi=4096),
+                                "ao_samples": _as_int(p.get("ao_samples"), 22, "ao_samples", lo=8, hi=64),
+                                "ao_strength": _as_float(p.get("ao_strength"), 0.0, "ao_strength", lo=0.0, hi=0.55),
+                                "preserve_world_coords": _as_bool(p.get("preserve_world_coords"), True),
+                                "render_4view": _as_bool(p.get("render_4view"), True),
                                 "render_width": rw_std,
                                 "render_height": rh_std,
                                 "visual_hull_spec": vh_spec,
@@ -4988,8 +4995,8 @@ def create_compact_mcp(
                                 "iso_camera_spec": iso_camera_spec,
                                 "autofit_spec": autofit_spec,
                                 "triview_proj_spec": triview_proj_spec,
-                                "target_length": _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
-                                "z_origin": _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
+                                "target_length": _as_float(p.get("target_length"), 2.0, "target_length", lo=0.05, hi=500.0),
+                                "z_origin": _as_float(p.get("z_origin"), 0.0, "z_origin", lo=-500.0, hi=500.0),
                             }
                             meta = _invoke_runner(
                                 req_payload,
@@ -5085,7 +5092,7 @@ def create_compact_mcp(
                                         cap_dir,
                                         ts_tag,
                                         quads_arg,
-                                        run_critic=(op in ("critic_audit", "auto_fit") or _as_bool(p.get("run_critic", p.get("runCritic")), False)),
+                                        run_critic=(op in ("critic_audit", "auto_fit") or _as_bool(p.get("run_critic"), False)),
                                         runner_meta=meta,
                                     )
                                     out_data.update(audit_bundle)
@@ -5112,7 +5119,7 @@ def create_compact_mcp(
                                         cap_dir,
                                         ts_tag,
                                         ref_diff_img,
-                                        p.get("ref_views") or p.get("refViews"),
+                                        p.get("ref_views"),
                                     )
                                 )
                             return out_data
@@ -5120,6 +5127,8 @@ def create_compact_mcp(
                             shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 res = await asyncio.to_thread(_do_session)
+                if session_warnings and isinstance(res, dict):
+                    res["warnings"] = [*list(res.get("warnings") or []), *session_warnings]
                 return _ok(
                     "model_3d",
                     action,
@@ -5139,7 +5148,7 @@ def create_compact_mcp(
                     raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
                 out_category = normalize_category(raw_cat)
                 out_tags = list(p.get("tags") or ["blender", "mcp", "modular-assembly"])
-                render_4view = bool(p.get("render_4view", p.get("render4view", True)))
+                render_4view = bool(p.get("render_4view", True))
 
                 def _do_assemble() -> dict[str, Any]:
                     tmp_dir = _make_stage_tempdir(store, "mcp_assemble_")
@@ -5148,7 +5157,7 @@ def create_compact_mcp(
                         for idx, c in enumerate(raw_comps):
                             if not isinstance(c, dict):
                                 continue
-                            cid = str(c.get("asset_id") or c.get("assetId") or "").strip()
+                            cid = str(c.get("asset_id") or "").strip()
                             if not cid:
                                 raise Problem(422, f"components[{idx}] missing asset_id")
                             glb_p = store.asset_path(cid)
@@ -5157,7 +5166,7 @@ def create_compact_mcp(
                                 "glb_path": str(glb_p),
                                 "label": str(c.get("label") or c.get("name") or f"part_{idx+1}"),
                                 "offset": list(c.get("offset") or [0.0, 0.0, 0.0]),
-                                "rotation_deg": list(c.get("rotation_deg") or c.get("rotationDeg") or [0.0, 0.0, 0.0]),
+                                "rotation_deg": list(c.get("rotation_deg") or [0.0, 0.0, 0.0]),
                                 "scale": list(c.get("scale") or [1.0, 1.0, 1.0]),
                             })
                         manifest_p = tmp_dir / "manifest.json"
@@ -5167,9 +5176,9 @@ def create_compact_mcp(
                         manifest = {
                             "components": resolved_comps,
                             "render_4view": render_4view,
-                            "render_width": int(p.get("render_width", p.get("renderWidth", 1024))),
-                            "render_height": int(p.get("render_height", p.get("renderHeight", 768))),
-                            "camera_options": dict(p.get("camera_options") or p.get("cameraOptions") or {}),
+                            "render_width": int(p.get("render_width", 1024)),
+                            "render_height": int(p.get("render_height", 768)),
+                            "camera_options": dict(p.get("camera_options") or {}),
                             "tiles_dir": str(tiles_dir),
                         }
                         manifest_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -5218,8 +5227,8 @@ def create_compact_mcp(
                                 im.close()
                             audit_sheet_path = str(sheet_p)
                         visual_score = None
-                        ref_4view = p.get("ref_4view_path") or p.get("ref4viewPath")
-                        ref_views = p.get("ref_views") or p.get("refViews")
+                        ref_4view = p.get("ref_4view_path")
+                        ref_views = p.get("ref_views")
                         if (ref_4view or ref_views) and tiles_map:
                             try:
                                 diff_p = cap_dir / f"diff_{rec['id'][:16]}_{ts_tag}.png"
@@ -5235,8 +5244,8 @@ def create_compact_mcp(
                                     per_view_dir=cap_dir,
                                     tag_prefix=f"asm_{rec['id'][:16]}_{ts_tag}_",
                                 )
-                            except Exception:
-                                visual_score = None
+                            except Exception as exc:
+                                visual_score = {"error": f"{type(exc).__name__}: {exc}"}
                         return {
                             "asset": _summarize_asset(updated, detail),
                             "componentCount": meta.get("componentCount"),
@@ -6165,8 +6174,8 @@ def create_compact_mcp(
                     tex = await asyncio.to_thread(
                         vfx_textures.import_vfx_texture,
                         store,
-                        image_path=p.get("imagePath") or p.get("image_path"),
-                        image_base64=p.get("imageBase64") or p.get("image_base64"),
+                        image_path=p.get("image_path"),
+                        image_base64=p.get("image_base64"),
                         label=name or "AI 替换贴图",
                         layer_id=lid,  # type: ignore[arg-type]
                         alpha_from_luma=bool(p.get("alphaFromLuma", True)),

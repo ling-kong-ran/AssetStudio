@@ -3202,7 +3202,7 @@ class GenerateSheetRequest(BaseModel):
 class AssetExportRequest(BaseModel):
     format: Literal["glb", "gltf", "obj", "blend", "fbx", "usd"] = "glb"
     engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
-    category: str = "medium_prop"
+    category: Optional[str] = None
     platform: Literal["pc", "mobile"] = "pc"
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
@@ -3634,6 +3634,7 @@ class Reference3DImageRequest(BaseModel):
     name: str = Field(default="", max_length=60)
     # The object's real longest dimension in metres; omitted keeps the generated model's own size.
     targetLength: float | None = Field(default=None, gt=0.05, le=500.0)
+    materialPlan: Optional[dict[str, Any]] = None
 
 
 class Reference3DStartRequest(Reference3DImageRequest):
@@ -3652,7 +3653,8 @@ async def reference3d_concept_endpoint(body: Reference3DImageRequest, request: R
 
     try:
         job = await run_in_threadpool(reference_jobs.start_concept_upload, _get_store(request),
-                                      image_base64=body.imageBase64, name=body.name, target_length=body.targetLength)
+                                      image_base64=body.imageBase64, name=body.name, target_length=body.targetLength,
+                                      material_plan=body.materialPlan)
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return {"ok": True, "job": reference_jobs.public_job(job)}
@@ -3690,6 +3692,7 @@ async def reference3d_start_endpoint(body: Reference3DStartRequest, request: Req
             target_length=body.targetLength,
             method=body.method,
             texture_quality=body.textureQuality,
+            material_plan=body.materialPlan,
         )
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -4126,8 +4129,12 @@ async def agent_model_resume_endpoint(job_id: str, request: Request) -> dict[str
         with use_locale(locale):
             try:
                 agent_model_jobs.run_component_parallel_job(store, job_id, mcp_port=req_port, resume=True)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.exception("Failed to resume component parallel job %s", job_id)
+                try:
+                    agent_model_jobs.task_fail(store, job_id, reason=str(exc) or type(exc).__name__)
+                except Problem:
+                    pass  # job already transitioned to a terminal stage inside run_component_parallel_job
 
     job = await run_in_threadpool(agent_model_jobs.get_job, store, job_id)
     threading.Thread(

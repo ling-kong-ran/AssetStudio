@@ -154,10 +154,7 @@ def engine_material_mapping(glb_path: Path) -> dict[str, list[dict]]:
 def _safe_material_mapping(glb_path: Path) -> dict[str, list[dict]]:
     if not glb_path.is_file():
         return {}
-    try:
-        return engine_material_mapping(glb_path)
-    except Exception:
-        return {}
+    return engine_material_mapping(glb_path)
 
 
 def bind_render_nodes(paths, document):

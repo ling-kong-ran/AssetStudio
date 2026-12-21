@@ -446,21 +446,18 @@ def _render_assembly_views(assembly_glb: Path, out_dir: Path) -> list[Path]:
     """Render compact oblique/front/back inspection views of the candidate assembly."""
     out_dir.mkdir(parents=True, exist_ok=True)
     rendered: list[Path] = []
-    try:
-        scene = load_scene(assembly_glb)[0]
-        angles = {
-            "iso": (42, 26),
-            "front": (0, 8),
-            "right": (90, 8),
-            "back": (180, 18),
-        }
-        for name, (az, el) in angles.items():
-            frame = orbit_frame(scene, az, el, size=512)
-            p_col = out_dir / f"assembly_{name}.png"
-            Image.fromarray(frame.rgba).save(p_col, compress_level=3)
-            rendered.append(p_col)
-    except Exception:
-        pass
+    scene = load_scene(assembly_glb)[0]
+    angles = {
+        "iso": (42, 26),
+        "front": (0, 8),
+        "right": (90, 8),
+        "back": (180, 18),
+    }
+    for name, (az, el) in angles.items():
+        frame = orbit_frame(scene, az, el, size=512)
+        p_col = out_dir / f"assembly_{name}.png"
+        Image.fromarray(frame.rgba).save(p_col, compress_level=3)
+        rendered.append(p_col)
     return rendered
 
 
@@ -534,20 +531,16 @@ def _finalize_delivery(
             for cid, row in (state.get("components") or {}).items()
             if row.get("assetId")
         }
-        try:
-            return build_game_asset(
-                store,
-                name=name or f"{job_id}_assembly",
-                component_set_id=str(cs_id),
-                component_assets=comp_assets,
-                budget=budget,
-                platform=platform,
-                category=category,
-                joints=eff_joints,
-            )
-        except Problem:
-            # Fall back to delivering the verified assembled GLB directly if component_set_id was synthetic/unreviewed
-            pass
+        return build_game_asset(
+            store,
+            name=name or f"{job_id}_assembly",
+            component_set_id=str(cs_id),
+            component_assets=comp_assets,
+            budget=budget,
+            platform=platform,
+            category=category,
+            joints=eff_joints,
+        )
 
     return build_game_asset(
         store,
@@ -709,7 +702,7 @@ def run_assembly_with_sendback(
         for sb in agent_decision.get("send_back") or []:
             if not isinstance(sb, dict):
                 continue
-            cid = str(sb.get("component_id") or sb.get("componentId") or "").strip()
+            cid = str(sb.get("component_id") or "").strip()
             msg = str(sb.get("mismatch") or sb.get("reason") or "").strip()
             if cid and cid in (state.get("components") or {}):
                 requested_sendbacks.setdefault(cid, []).append(msg or tr("装配复核要求返工该组件"))

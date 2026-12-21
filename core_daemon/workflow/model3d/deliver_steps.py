@@ -48,6 +48,7 @@ from ...i18n import tr
 from ...motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
 from ...store import Problem, file_digest
 from . import fbx_artifact
+from .plan import asset_type_of
 from .. import gates
 from . import delivery_checks, lod_checkpoint, master_source
 from ..types import Doubt, InterruptRequest, ResumeDecision
@@ -230,7 +231,9 @@ def _collect_declared_joints(state: Model3DState, store: Any = None) -> dict[str
         if master_id:
             try:
                 stored = store.joints(str(master_id))
-            except Exception:
+            except Problem as exc:
+                if exc.status != 404:
+                    raise
                 stored = []
             for rec in stored or []:
                 if isinstance(rec, dict) and rec.get("name") and rec.get("type"):
@@ -2346,6 +2349,8 @@ def collider(state: Model3DState) -> dict[str, Any]:
         quality = delivery_checks.collision(ctx,src_path,colliders_list)
     except Exception as exc:
         logger.warning("check_collision failed during collider node: %s", exc)
+        ctx.log(f"collider: collision quality check failed: {str(exc)[:240]}")
+        quality = {"passed": False, "unavailable": True, "error": str(exc)[:300]}
 
     return {
         "colliders": {
@@ -2613,7 +2618,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
         checks_summary["scale_pivots"] = {"status": "not_run", "reason": str(exc)[:300]}
 
     # 2. Topology & triangle budget
-    require_closed = str(state.get("assetType") or "rigid_assembly") != "cutout_foliage"
+    require_closed = asset_type_of(state) != "cutout_foliage"
     try:
         topo = stage_quality.check_topology(
             glb_path,
@@ -2737,12 +2742,17 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     # 6. Colliders
     col_state = state.get("colliders") or {}
     col_list = col_state.get("colliders")
+    col_read_err: str | None = None
     if col_list is None and col_state.get("path") and Path(str(col_state["path"])).is_file():
         try:
             col_list = json.loads(Path(str(col_state["path"])).read_text(encoding="utf-8")).get("colliders")
-        except Exception:
+        except Exception as exc:
+            col_read_err = f"collider file unreadable: {str(exc)[:260]}"
             col_list = None
-    if isinstance(col_list, list) and col_list:
+    if col_read_err is not None:
+        not_run.append({"check": "collision", "reason": col_read_err})
+        checks_summary["collision"] = {"status": "not_run", "reason": col_read_err}
+    elif isinstance(col_list, list) and col_list:
         try:
             col_rep = delivery_checks.collision(ctx,glb_path,col_list)
             checks_summary["collision"] = {"status": "passed" if col_rep["passed"] else "failed", "report": col_rep}
@@ -2832,7 +2842,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
 
     # 10. Organic / Character rig handoff check (`rig_linter.diagnose_asset`)
     rig_report: dict[str, Any] | None = None
-    if str(state.get("assetType") or "rigid_assembly") == "organic_character":
+    if asset_type_of(state) == "organic_character":
         rig_report = _run_rig_handoff_check(state, ctx, glb_path)
         if rig_report["status"] == "ready":
             checks_summary["rig_handoff"] = {"status": "passed", "report": rig_report}
@@ -3292,7 +3302,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
     manifest_payload = {
         "schemaVersion": 1,
         "assetId": delivered["assetId"],
-        "assetType": str(state.get("assetType") or "rigid_assembly"),
+        "assetType": asset_type_of(state),
         "deliverySpec": spec,
         "master": {k:(state.get("master") or {}).get(k) for k in (
             "assetId","sha256","engineeringSha256","exchangeSha256","recipeSha256"
@@ -3319,7 +3329,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
     return {
         "package": {
             "deliverySpec": spec,
-            "assetType": str(state.get("assetType") or "rigid_assembly"),
+            "assetType": asset_type_of(state),
             "dir": str(out_dir),
             "manifestPath": str(manifest_path),
             "assetId": delivered["assetId"],

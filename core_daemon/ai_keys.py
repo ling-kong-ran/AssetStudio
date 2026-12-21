@@ -1119,8 +1119,8 @@ async def _mcp_image_session_call(
                 try:
                     w_s, h_s = size.lower().split("x", 1)
                     call_args["width"], call_args["height"] = int(w_s), int(h_s)
-                except ValueError:
-                    pass
+                except ValueError as exc:
+                    raise Problem(422, tr("无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）", size=size)) from exc
 
             if ref_paths:
                 if "reference_images" in props:
@@ -1357,15 +1357,21 @@ def generate_image_direct(
         parts_req.append({"text": prompt})
         gen_cfg: dict[str, Any] = {"responseModalities": ["IMAGE", "TEXT"]}
         img_tier = None
-        if isinstance(size, str) and "x" in size.lower():
+        if isinstance(size, str) and size.strip():
+            parts_sz = size.strip().lower().split("x", 1)
             try:
-                max_dim = max(int(d) for d in size.lower().split("x", 1))
+                if len(parts_sz) != 2:
+                    raise ValueError("missing x")
+                w_dim, h_dim = int(parts_sz[0]), int(parts_sz[1])
+                if w_dim <= 0 or h_dim <= 0:
+                    raise ValueError("non-positive")
+                max_dim = max(w_dim, h_dim)
                 if max_dim >= 4096:
                     img_tier = "4K"
                 elif max_dim >= 2048:
                     img_tier = "2K"
-            except ValueError:
-                pass
+            except ValueError as exc:
+                raise Problem(422, tr("无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）", size=size)) from exc
         if img_tier:
             gen_cfg["imageConfig"] = {"imageSize": img_tier}
         req_body = {"contents": [{"parts": parts_req}], "generationConfig": gen_cfg}

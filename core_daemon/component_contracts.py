@@ -52,10 +52,7 @@ def load_parallel_thresholds(budgets: dict[str, Any] | None = None) -> dict[str,
     """Read parallel complexity thresholds from `game_budgets.json` (data, not code)."""
     if budgets is None:
         p = _budgets_file()
-        try:
-            budgets = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-        except Exception:
-            budgets = {}
+        budgets = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
     raw = budgets.get("componentParallel") if isinstance(budgets, dict) else None
     merged = dict(DEFAULT_COMPLEXITY_THRESHOLDS)
     if isinstance(raw, dict):
@@ -134,18 +131,18 @@ def _normalize_joint(raw: Any) -> dict[str, Any] | None:
 def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise Problem(422, tr("接口定义必须为对象"))
-    neighbour = str(raw.get("neighbourId") or raw.get("neighbour_id") or "").strip()
+    neighbour = str(raw.get("neighbourId") or "").strip()
     if not neighbour:
         raise Problem(422, tr("接口缺少邻接组件 neighbour_id"))
-    attach_raw = raw.get("attachPointYUp") if "attachPointYUp" in raw else raw.get("attach_point_y_up")
+    attach_raw = raw.get("attachPointYUp")
     if attach_raw is None:
         raise Problem(422, tr("接口缺少连接点 attach_point_y_up"))
-    attach_pt = _vec3(attach_raw, "attach_point_y_up")
-    normal_raw = raw.get("attachNormalYUp") if "attachNormalYUp" in raw else raw.get("attach_normal_y_up")
+    attach_pt = _vec3(attach_raw, "attachPointYUp")
+    normal_raw = raw.get("attachNormalYUp")
     if normal_raw is None:
         raise Problem(422, tr("接口缺少连接法线 attach_normal_y_up"))
-    attach_normal = _require_unit_vec3(normal_raw, "attach_normal_y_up")
-    shape_raw = raw.get("matingShape") if "matingShape" in raw else raw.get("mating_shape")
+    attach_normal = _require_unit_vec3(normal_raw, "attachNormalYUp")
+    shape_raw = raw.get("matingShape")
     shape = str(shape_raw or "").strip().lower()
     if not shape or shape not in _VALID_MATING_SHAPES:
         raise Problem(
@@ -156,7 +153,7 @@ def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, A
                 allowed=", ".join(sorted(_VALID_MATING_SHAPES)),
             ),
         )
-    mating_raw = raw.get("matingSizeM") if "matingSizeM" in raw else raw.get("mating_size_m")
+    mating_raw = raw.get("matingSizeM")
     if (
         not isinstance(mating_raw, (list, tuple))
         or len(mating_raw) not in (2, 3)
@@ -164,7 +161,7 @@ def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, A
     ):
         raise Problem(422, tr("接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值"))
     mating_size = [round(float(v), 5) for v in mating_raw]
-    tol_raw = raw.get("clearanceToleranceM") if "clearanceToleranceM" in raw else raw.get("clearance_tolerance_m")
+    tol_raw = raw.get("clearanceToleranceM")
     tol = round(max(0.0005, float(tol_raw)), 5) if isinstance(tol_raw, (int, float)) else round(default_tol, 5)
     entry: dict[str, Any] = {
         "neighbourId": neighbour,
@@ -185,13 +182,13 @@ def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, A
 
 def _normalize_placement(raw: dict[str, Any], default_id: str, donor_bounds: dict[str, Any]) -> dict[str, Any]:
     pid = str(raw.get("id") or default_id).strip()
-    center = _vec3(raw.get("centerYUp") or raw.get("center_y_up") or donor_bounds["centerYUp"], "center_y_up")
-    size = _vec3(raw.get("sizeYUp") or raw.get("size_y_up") or donor_bounds["sizeYUp"], "size_y_up", positive=True)
-    pivot_raw = raw.get("pivotYUp") if "pivotYUp" in raw else raw.get("pivot_y_up")
-    pivot = _vec3(pivot_raw, "pivot_y_up") if pivot_raw is not None else list(center)
-    rot_raw = raw.get("rotationYDeg") if "rotationYDeg" in raw else raw.get("rotation_y_deg", 0.0)
+    center = _vec3(raw.get("centerYUp") or donor_bounds["centerYUp"], "centerYUp")
+    size = _vec3(raw.get("sizeYUp") or donor_bounds["sizeYUp"], "sizeYUp", positive=True)
+    pivot_raw = raw.get("pivotYUp")
+    pivot = _vec3(pivot_raw, "pivotYUp") if pivot_raw is not None else list(center)
+    rot_raw = raw.get("rotationYDeg", 0.0)
     rot = round(float(rot_raw or 0.0), 3)
-    mirror_raw = raw.get("mirrorX") if "mirrorX" in raw else raw.get("mirror_x", False)
+    mirror_raw = raw.get("mirrorX", False)
     return {
         "id": pid,
         "centerYUp": center,
@@ -201,6 +198,35 @@ def _normalize_placement(raw: dict[str, Any], default_id: str, donor_bounds: dic
         **{key:float(raw[key]) for key in ("rotationXDeg","rotationZDeg") if raw.get(key)},
         "mirrorX": bool(mirror_raw),
     }
+
+
+def _spec_placement_to_camel(raw: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return raw
+    key_map = {
+        "center_y_up": "centerYUp",
+        "size_y_up": "sizeYUp",
+        "pivot_y_up": "pivotYUp",
+        "rotation_y_deg": "rotationYDeg",
+        "rotation_x_deg": "rotationXDeg",
+        "rotation_z_deg": "rotationZDeg",
+        "mirror_x": "mirrorX",
+    }
+    return {key_map.get(k, k): v for k, v in raw.items()}
+
+
+def _spec_interface_to_camel(raw: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return raw
+    key_map = {
+        "neighbour_id": "neighbourId",
+        "attach_point_y_up": "attachPointYUp",
+        "attach_normal_y_up": "attachNormalYUp",
+        "mating_shape": "matingShape",
+        "mating_size_m": "matingSizeM",
+        "clearance_tolerance_m": "clearanceToleranceM",
+    }
+    return {key_map.get(k, k): v for k, v in raw.items()}
 
 
 def placement_box(pl):
@@ -413,7 +439,11 @@ def build_contracts_from_component_set(
             "bboxMinYUp": [round(c - h, 6) for c, h in zip(center, half)],
             "bboxMaxYUp": [round(c + h, 6) for c, h in zip(center, half)],
         }
-        raw_placements = row.get("placements") or spec.get("placements")
+        raw_placements = (
+            row["placements"]
+            if row.get("placements")
+            else ([_spec_placement_to_camel(pl) for pl in spec["placements"]] if isinstance(spec.get("placements"), list) else None)
+        )
         placements: list[dict[str, Any]] = []
         if isinstance(raw_placements, list) and raw_placements:
             for idx, pl in enumerate(raw_placements):
@@ -428,7 +458,11 @@ def build_contracts_from_component_set(
                 "mirrorX": False,
             })
 
-        raw_ifaces = row.get("interfaces") or spec.get("interfaces") or []
+        raw_ifaces = (
+            row["interfaces"]
+            if row.get("interfaces")
+            else ([_spec_interface_to_camel(inf) for inf in spec["interfaces"]] if isinstance(spec.get("interfaces"), list) else [])
+        )
         interfaces = [_normalize_interface(inf, default_tol) for inf in raw_ifaces]
         gen = row.get("generation") or {}
         description = str(row.get("description") or gen.get("description") or spec.get("description") or "").strip()

@@ -170,7 +170,7 @@ class WebhookChannel:
         if not is_valid_http_url(url):
             raise ChannelError("Webhook URL is missing or invalid", retryable=False)
 
-        include_paths = bool(cfg.get("includePaths", cfg.get("include_paths", False)))
+        include_paths = bool(cfg.get("includePaths", False))
         payload = dict(message) if include_paths else _strip_local_paths(dict(message))
         body_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         event = str(message.get("event") or "interrupt")

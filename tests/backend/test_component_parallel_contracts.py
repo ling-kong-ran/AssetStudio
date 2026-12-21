@@ -46,10 +46,10 @@ def test_repeated_components_collapse_into_single_contract_with_placements(tmp_p
                 "centerYUp": [-0.6, 0.5, -0.6],
                 "sizeYUp": [0.3, 0.9, 0.3],
                 "placements": [
-                    {"id": "turret_nw", "center_y_up": [-0.6, 0.5, -0.6], "rotation_y_deg": 0},
-                    {"id": "turret_ne", "center_y_up": [0.6, 0.5, -0.6], "rotation_y_deg": 90},
-                    {"id": "turret_se", "center_y_up": [0.6, 0.5, 0.6], "rotation_y_deg": 180},
-                    {"id": "turret_sw", "center_y_up": [-0.6, 0.5, 0.6], "rotation_y_deg": 270},
+                    {"id": "turret_nw", "centerYUp": [-0.6, 0.5, -0.6], "rotationYDeg": 0},
+                    {"id": "turret_ne", "centerYUp": [0.6, 0.5, -0.6], "rotationYDeg": 90},
+                    {"id": "turret_se", "centerYUp": [0.6, 0.5, 0.6], "rotationYDeg": 180},
+                    {"id": "turret_sw", "centerYUp": [-0.6, 0.5, 0.6], "rotationYDeg": 270},
                 ],
             },
             {
@@ -139,12 +139,12 @@ def test_declared_reciprocal_and_derived_interfaces_with_joints(tmp_path: Path) 
                 "sizeYUp": [0.4, 0.1, 0.4],
                 "interfaces": [
                     {
-                        "neighbour_id": "hull",
-                        "attach_point_y_up": [0.0, 0.5, 0.0],
-                        "attach_normal_y_up": [0.0, -1.0, 0.0],
-                        "mating_shape": "flange",
-                        "mating_size_m": [0.4, 0.4],
-                        "clearance_tolerance_m": 0.004,
+                        "neighbourId": "hull",
+                        "attachPointYUp": [0.0, 0.5, 0.0],
+                        "attachNormalYUp": [0.0, -1.0, 0.0],
+                        "matingShape": "flange",
+                        "matingSizeM": [0.4, 0.4],
+                        "clearanceToleranceM": 0.004,
                         "joint": {
                             "type": "hinge",
                             "parent": "hull",
@@ -197,7 +197,7 @@ def test_invalid_joint_range_raises_problem(tmp_path: Path) -> None:
                     "centerYUp": [0.5, 0.5, 0.0],
                     "interfaces": [
                         {
-                            "neighbour_id": "a",
+                            "neighbourId": "a",
                             "attachPointYUp": [0.25, 0.5, 0.0],
                             "attachNormalYUp": [-1.0, 0.0, 0.0],
                             "matingShape": "planar",
@@ -217,7 +217,29 @@ def test_declared_interface_missing_geometry_or_unknown_mating_shape_raises_prob
             tmp_path,
             [
                 {"id": "a", "centerYUp": [0.0, 0.5, 0.0]},
-                {"id": "b", "centerYUp": [0.5, 0.5, 0.0], "interfaces": [{"neighbour_id": "a"}]},
+                {"id": "b", "centerYUp": [0.5, 0.5, 0.0], "interfaces": [{"neighbourId": "a"}]},
+            ],
+        )
+    # Snake-case spelling inside camelCase component_set JSON spec is rejected (single canonical spelling only).
+    with pytest.raises(Problem):
+        make_manifest(
+            "am_contract_0004b",
+            tmp_path,
+            [
+                {"id": "a", "centerYUp": [0.0, 0.5, 0.0]},
+                {
+                    "id": "b",
+                    "centerYUp": [0.5, 0.5, 0.0],
+                    "interfaces": [
+                        {
+                            "neighbour_id": "a",
+                            "attach_point_y_up": [0.25, 0.5, 0.0],
+                            "attach_normal_y_up": [-1.0, 0.0, 0.0],
+                            "mating_shape": "planar",
+                            "mating_size_m": [0.2, 0.2],
+                        }
+                    ],
+                },
             ],
         )
     with pytest.raises(Problem):
@@ -231,7 +253,7 @@ def test_declared_interface_missing_geometry_or_unknown_mating_shape_raises_prob
                     "centerYUp": [0.5, 0.5, 0.0],
                     "interfaces": [
                         {
-                            "neighbour_id": "a",
+                            "neighbourId": "a",
                             "attachPointYUp": [0.25, 0.5, 0.0],
                             "attachNormalYUp": [-1.0, 0.0, 0.0],
                             "matingShape": "bogus_shape",
@@ -266,8 +288,20 @@ def test_collect_component_output_requires_structured_result_json(tmp_path: Path
     assert missing_err.value.status == 422
     assert "turret_01" in str(missing_err.value)
 
-    # Structured component_result.json is accepted cleanly.
+    # Non-canonical camelCase glbPath is rejected; only canonical snake_case glb_path / asset_id are accepted.
     (work / "component_result.json").write_text(json.dumps({"glbPath": str(glb)}), encoding="utf-8")
+    with pytest.raises(Problem) as wrong_case_err:
+        component_parallel._collect_component_output(
+            store,
+            job_id="am_test_01",
+            component_id="turret_01",
+            work_dir=work,
+            output_text="",
+        )
+    assert wrong_case_err.value.status == 422
+
+    # Structured component_result.json with canonical glb_path is accepted cleanly.
+    (work / "component_result.json").write_text(json.dumps({"glb_path": str(glb)}), encoding="utf-8")
     aid, persisted, sha = component_parallel._collect_component_output(
         store,
         job_id="am_test_01",

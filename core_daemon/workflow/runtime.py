@@ -633,6 +633,7 @@ class WorkflowRuntime:
         values = snap.values
         output: dict[str, Any] = {}
         digest: dict[str, Any] | None = None
+        digest_error: str | None = None
         try:
             output = spec.output(values) if spec.output else {}
             digest = defn.digest(values) if defn.digest and run["graph"] == defn.main else None
@@ -641,9 +642,13 @@ class WorkflowRuntime:
                 elapsed = max(0.0, time.time() - run["created_at"])
                 target.update(wallSeconds=round(elapsed, 3), timeMet=elapsed < target["timeLimitSeconds"])
                 target["met"] = target["qualityMet"] and target["timeMet"]
-        except Exception:
+        except Exception as exc:
             logger.exception("digest of run %s failed", run["run_id"])
-        cols: dict[str, Any] = {"output": {"output": output, "digest": digest}, "current_node": None}
+            digest_error = f"{type(exc).__name__}: {exc}"
+        out_payload: dict[str, Any] = {"output": output, "digest": digest}
+        if digest_error is not None:
+            out_payload["digestError"] = digest_error
+        cols: dict[str, Any] = {"output": out_payload, "current_node": None}
         if digest and digest.get("assetId"):
             cols["final_asset_id"] = digest["assetId"]
         if not self._set(run["run_id"], "completed", expect=["running"], error=None, **cols):

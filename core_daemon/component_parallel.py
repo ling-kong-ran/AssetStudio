@@ -436,10 +436,10 @@ def _collect_component_output(
 
     asset_id: str | None = None
     glb_src: Path | None = None
-    cand_aid = str(payload.get("asset_id") or payload.get("assetId") or "").strip()
+    cand_aid = str(payload.get("asset_id") or "").strip()
     if cand_aid:
         asset_id = cand_aid
-    cand_glb = str(payload.get("glb_path") or payload.get("glbPath") or "").strip()
+    cand_glb = str(payload.get("glb_path") or "").strip()
     if cand_glb:
         p = (work_dir / cand_glb).resolve() if not Path(cand_glb).is_absolute() else Path(cand_glb).resolve()
         if not p.is_relative_to(work_dir.resolve()) or not p.is_file():

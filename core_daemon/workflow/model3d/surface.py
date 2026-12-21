@@ -1201,6 +1201,7 @@ def _import_asset(ctx: Any, state: dict[str, Any], part: dict[str, Any]) -> str 
         return ctx.once(f"import:{part.get('sha256') or file_digest(Path(part['glbPath']))}", action)
     except gates.Unsure:
         logger.warning("importing %s was interrupted; the part is delivered without an asset id", part["glbPath"])
+        ctx.log(f"surface: importing {Path(part['glbPath']).name} was interrupted; delivered without asset id")
         return None
 
 

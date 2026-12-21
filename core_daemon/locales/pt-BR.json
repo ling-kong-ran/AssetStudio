@@ -21,8 +21,8 @@
   "AI 建模任务 · {id}": "Tarefa de modelagem com IA · {id}",
   "AI 画面评审不可用：{reason}": "Revisão visual por IA indisponível: {reason}",
   "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "one": "A IA retornou uma resposta inutilizável {n} vez seguida e foi interrompida ({name}). Último problema: {problem}",
     "many": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida ({name}). Último problema: {problem}",
+    "one": "A IA retornou uma resposta inutilizável {n} vez seguida e foi interrompida ({name}). Último problema: {problem}",
     "other": "A IA retornou respostas inutilizáveis {n} vezes seguidas e foi interrompida ({name}). Último problema: {problem}"
   },
   "API Key 长度无效": "O comprimento da API Key é inválido.",
@@ -146,8 +146,8 @@
   "LOD{index} 装配斜视预览不可用，请用引擎复核。{exc}": "LOD{index}: a pré-visualização isométrica montada não está disponível. Verifique na engine. {exc}",
   "LOD{level} 在保留部件和材质边界后仍需 {triangles} 面，目标为 {target} 面": "Após preservar peças e limites de material, o LOD{level} ainda precisa de {triangles} triângulos, com meta de {target}",
   "LOD{level} 有 {n} 条复核提示，请查看 lods 中的 warnings。": {
-    "one": "LOD{level} tem {n} aviso de revisão; consulte warnings em lods.",
     "many": "LOD{level} tem {n} avisos de revisão; consulte warnings em lods.",
+    "one": "LOD{level} tem {n} aviso de revisão; consulte warnings em lods.",
     "other": "LOD{level} tem {n} avisos de revisão; consulte warnings em lods."
   },
   "Linux 上没有 Epic Games Launcher，请从官网获取": "O Epic Games Launcher não está disponível no Linux. Baixe o Unreal Engine no site oficial.",
@@ -298,8 +298,8 @@
   "views 需为视角名称到文件路径的映射": "views deve mapear nomes de vista para caminhos de arquivo.",
   "{actor}·{label}": "{actor} · {label}",
   "{actor}·脚步 #{n}": {
-    "one": "{actor} · Passo #{n}",
     "many": "{actor} · Passo #{n}",
+    "one": "{actor} · Passo #{n}",
     "other": "{actor} · Passo #{n}"
   },
   "{actor}·音效": "{actor} · Efeito sonoro",
@@ -319,8 +319,8 @@
   "{field} 需且仅需填写 count 和 observation": "{field} deve conter exatamente count e observation.",
   "{field} 需要 3 个有限数值": "{field} requer 3 números finitos",
   "{field} 需要 {n} 个有限数字": {
-    "one": "{field} requer {n} número finito",
     "many": "{field} requer {n} números finitos",
+    "one": "{field} requer {n} número finito",
     "other": "{field} requer {n} números finitos"
   },
   "{field} 需要在 {low} 到 {high} 之间的数值。": "{field} deve ser um número entre {low} e {high}.",
@@ -372,8 +372,8 @@
   "{label} 的四视图：{what}，请过目": "Folha de vistas de {label}: {what}; confira",
   "{label} 的这些细节复核时看不清，请过目：{items}": "Estes detalhes de {label} não ficaram nítidos na revisão; confira: {items}",
   "{label} 返工 {n} 次后仍有问题：{issues}。保留了得分最高的一版，请过目。": {
-    "one": "{label} ainda apresenta problemas após {n} retrabalho: {issues}. A versão com maior pontuação foi mantida; confira.",
     "many": "{label} ainda apresenta problemas após {n} retrabalhos: {issues}. A versão com maior pontuação foi mantida; confira.",
+    "one": "{label} ainda apresenta problemas após {n} retrabalho: {issues}. A versão com maior pontuação foi mantida; confira.",
     "other": "{label} ainda apresenta problemas após {n} retrabalhos: {issues}. A versão com maior pontuação foi mantida; confira."
   },
   "{label}超出范围，应为 {lower} 至 {upper}。请调整指令。": "{label} está fora do intervalo. Deve ficar entre {lower} e {upper}. Ajuste a instrução.",
@@ -406,60 +406,60 @@
   "{name}：AI 没有留下建好的模型文件": "{name}: a IA não deixou nenhum arquivo de modelo gerado",
   "{name}：AI 没有留下建模脚本": "{name}: a IA não deixou nenhum script de modelagem",
   "{name}：{n} 层，{frames} 帧": {
-    "one": "{name}: {n} camada, {frames} quadros",
     "many": "{name}: {n} camadas, {frames} quadros",
+    "one": "{name}: {n} camada, {frames} quadros",
     "other": "{name}: {n} camadas, {frames} quadros"
   },
   "{name}：{n} 面": {
-    "one": "{name}: {n} triângulo",
     "many": "{name}: {n} triângulos",
+    "one": "{name}: {n} triângulo",
     "other": "{name}: {n} triângulos"
   },
   "{name}：已导出 {target} 场景包（{models} 模型 / {vfx} 特效 / {audio} 音频）": "{name}: pacote de cena {target} exportado ({models} modelos / {vfx} efeitos / {audio} áudios)",
   "{name}：时间用完了，用已经建好的最后一版": "{name}: o tempo acabou; será usada a última versão pronta",
   "{n} 个三角面缺少可用纹理，已使用前景基础色填充": {
-    "one": "{n} triângulo não tem textura utilizável e foi preenchido com a cor base de primeiro plano.",
     "many": "{n} triângulos não têm textura utilizável e foram preenchidos com a cor base de primeiro plano.",
+    "one": "{n} triângulo não tem textura utilizável e foi preenchido com a cor base de primeiro plano.",
     "other": "{n} triângulos não têm textura utilizável e foram preenchidos com a cor base de primeiro plano."
   },
   "{n} 个技能包校验失败，已保留原版本": {
-    "one": "{n} pacote de habilidade falhou na verificação; versão anterior mantida",
     "many": "{n} pacotes de habilidade falharam na verificação; versões anteriores mantidas",
+    "one": "{n} pacote de habilidade falhou na verificação; versão anterior mantida",
     "other": "{n} pacotes de habilidade falharam na verificação; versões anteriores mantidas"
   },
   "{n} 个未见三角面按部件局部颜色推断，使用顶点色": {
-    "one": "{n} triângulo não visto teve a cor inferida pelas cores locais da peça, usando cores de vértice.",
     "many": "{n} triângulos não vistos tiveram a cor inferida pelas cores locais da peça, usando cores de vértice.",
+    "one": "{n} triângulo não visto teve a cor inferida pelas cores locais da peça, usando cores de vértice.",
     "other": "{n} triângulos não vistos tiveram a cor inferida pelas cores locais da peça, usando cores de vértice."
   },
   "{n} 个未见三角面缺少本件实测颜色，使用多个同类部件的一致色调推断": {
-    "one": "{n} triângulo não visto não tem cor medida nesta peça e teve a cor inferida pelo tom consistente de peças semelhantes.",
     "many": "{n} triângulos não vistos não têm cor medida nesta peça e tiveram a cor inferida pelo tom consistente de peças semelhantes.",
+    "one": "{n} triângulo não visto não tem cor medida nesta peça e teve a cor inferida pelo tom consistente de peças semelhantes.",
     "other": "{n} triângulos não vistos não têm cor medida nesta peça e tiveram a cor inferida pelo tom consistente de peças semelhantes."
   },
   "{n} 个未见三角面缺少本部件颜色依据，已使用中性灰": {
-    "one": "{n} triângulo não visto não tem referência de cor nesta peça; foi usado cinza neutro.",
     "many": "{n} triângulos não vistos não têm referência de cor nesta peça; foi usado cinza neutro.",
+    "one": "{n} triângulo não visto não tem referência de cor nesta peça; foi usado cinza neutro.",
     "other": "{n} triângulos não vistos não têm referência de cor nesta peça; foi usado cinza neutro."
   },
   "{n} 个网格节点仅有 {distinctPivotCount} 个不同轴心。": {
-    "one": "{n} nó de malha tem apenas {distinctPivotCount} pivôs distintos.",
     "many": "{n} nós de malha têm apenas {distinctPivotCount} pivôs distintos.",
+    "one": "{n} nó de malha tem apenas {distinctPivotCount} pivôs distintos.",
     "other": "{n} nós de malha têm apenas {distinctPivotCount} pivôs distintos."
   },
   "{n} 个部件，{tris} 个三角面。": {
-    "one": "{n} peça, {tris} triângulos.",
     "many": "{n} peças, {tris} triângulos.",
+    "one": "{n} peça, {tris} triângulos.",
     "other": "{n} peças, {tris} triângulos."
   },
   "{n} 个金属度、粗糙度或法线贴图槽在采样区域中为常量或未生效。": {
-    "one": "{n} slot de mapa metálico, de rugosidade ou normal é constante ou não tem efeito na área amostrada.",
     "many": "{n} slots de mapa metálico, de rugosidade ou normal são constantes ou não têm efeito na área amostrada.",
+    "one": "{n} slot de mapa metálico, de rugosidade ou normal é constante ou não tem efeito na área amostrada.",
     "other": "{n} slots de mapa metálico, de rugosidade ou normal são constantes ou não têm efeito na área amostrada."
   },
   "{n} 个金属度、粗糙度或法线贴图槽存在无效图像、参数或 UV，已排除受影响的表面。": {
-    "one": "{n} slot de mapa metálico, de rugosidade ou normal tem imagem, parâmetro ou UV inválido. As superfícies afetadas foram excluídas.",
     "many": "{n} slots de mapa metálico, de rugosidade ou normal têm imagem, parâmetro ou UV inválido. As superfícies afetadas foram excluídas.",
+    "one": "{n} slot de mapa metálico, de rugosidade ou normal tem imagem, parâmetro ou UV inválido. As superfícies afetadas foram excluídas.",
     "other": "{n} slots de mapa metálico, de rugosidade ou normal têm imagem, parâmetro ou UV inválido. As superfícies afetadas foram excluídas."
   },
   "{part} 的颜色或纹理和概念图对不上（色差 {de}）": "A cor ou textura de {part} não bate com a imagem conceitual (diferença de cor {de})",
@@ -468,8 +468,8 @@
   "{reason}\n--- 日志尾部 ---\n{tail}": "{reason}\n--- fim do log ---\n{tail}",
   "{reason}。请重新生成对应视角。": "{reason}. Gere esta vista novamente.",
   "{reason}（{n} 席位）": {
-    "one": "{reason} ({n} assento)",
     "many": "{reason} ({n} assentos)",
+    "one": "{reason} ({n} assento)",
     "other": "{reason} ({n} assentos)"
   },
   "{reason}，需重新生成对应视角": "{reason}. Gere esta vista novamente.",
@@ -506,8 +506,8 @@
   "上传的视频内容为空": "O vídeo enviado está vazio.",
   "上次规划中断，正在重新计算图层参数": "Planejamento interrompido. Recalculando os parâmetros das camadas",
   "上轮未完成 {n} 套，本轮未重试。": {
-    "one": "{n} folha não foi concluída na rodada anterior e não foi tentada novamente nesta rodada.",
     "many": "{n} folhas não foram concluídas na rodada anterior e não foram tentadas novamente nesta rodada.",
+    "one": "{n} folha não foi concluída na rodada anterior e não foi tentada novamente nesta rodada.",
     "other": "{n} folhas não foram concluídas na rodada anterior e não foram tentadas novamente nesta rodada."
   },
   "上轮未完成，请指定该组件重新生成": "Não concluída na rodada anterior. Especifique esta peça para gerá-la novamente.",
@@ -572,8 +572,8 @@
   "中": "Médio",
   "串联片段列表不能为空": "A lista de sequência de clipes não pode estar vazia.",
   "为 {n} 个部件写了材质：{names}": {
-    "one": "Material criado para {n} peça: {names}",
     "many": "Materiais criados para {n} peças: {names}",
+    "one": "Material criado para {n} peça: {names}",
     "other": "Materiais criados para {n} peças: {names}"
   },
   "为实际场景中的物体添加 3D 碰撞体。通过场景碰撞开关及碰撞层掩码排除自身。": "Adicione colisores 3D aos objetos da cena real. Use a chave de colisão da cena e a máscara de camada de colisão para excluir o próprio efeito.",
@@ -627,8 +627,8 @@
   "仓库中找不到技能：{name}": "Habilidade não encontrada no repositório: {name}",
   "付费内容需要联网使用": "Conteúdo pago requer conexão com a internet",
   "付费资产超额导出（{n} 个）": {
-    "one": "Exportação excedente de ativo pago ({n} ativo)",
     "many": "Exportação excedente de ativos pagos ({n} ativos)",
+    "one": "Exportação excedente de ativo pago ({n} ativo)",
     "other": "Exportação excedente de ativos pagos ({n} ativos)"
   },
   "以下组件建模失败：{ids}": "Falha na modelagem dos componentes: {ids}",
@@ -647,8 +647,8 @@
   "任务执行发生内部错误：{error_type}": "A tarefa encontrou um erro interno: {error_type}",
   "任务显式关闭组件并行，沿用单上下文顺序建模": "Modo paralelo de componentes desativado explicitamente para esta tarefa; usando modelagem sequencial em contexto único",
   "任务显式指定组件并行模式（共 {n} 个独立组件）": {
-    "one": "Modo paralelo de componentes solicitado explicitamente para esta tarefa ({n} componente independente)",
     "many": "Modo paralelo de componentes solicitado explicitamente para esta tarefa ({n} componentes independentes)",
+    "one": "Modo paralelo de componentes solicitado explicitamente para esta tarefa ({n} componente independente)",
     "other": "Modo paralelo de componentes solicitado explicitamente para esta tarefa ({n} componentes independentes)"
   },
   "任务超时时间需在 1 至 240 分钟之间": "O tempo limite da tarefa deve estar entre 1 e 240 minutos.",
@@ -706,18 +706,18 @@
   "共 {kinds} 种零件，{places} 处摆放": "{kinds} tipos de peça no total, {places} posicionamentos",
   "共 {n} 个独立材质槽位，可单独重绘任意未锁定槽位": "{n} slots de material independentes; qualquer slot desbloqueado pode ser redesenhado isoladamente",
   "共 {n} 种零件": {
-    "one": "{n} tipo de peça no total",
     "many": "{n} tipos de peça no total",
+    "one": "{n} tipo de peça no total",
     "other": "{n} tipos de peça no total"
   },
   "共抽检 {n} 帧，基础检查已通过（第 {round} 轮）。可逐帧批注修改，或确认导出场景包。": {
-    "one": "{n} quadro amostrado; a verificação básica passou (rodada {round}). Você pode adicionar anotações por quadro para ajustes ou confirmar a exportação do pacote de cena.",
     "many": "{n} quadros amostrados; a verificação básica passou (rodada {round}). Você pode adicionar anotações por quadro para ajustes ou confirmar a exportação do pacote de cena.",
+    "one": "{n} quadro amostrado; a verificação básica passou (rodada {round}). Você pode adicionar anotações por quadro para ajustes ou confirmar a exportação do pacote de cena.",
     "other": "{n} quadros amostrados; a verificação básica passou (rodada {round}). Você pode adicionar anotações por quadro para ajustes ou confirmar a exportação do pacote de cena."
   },
   "共抽检 {n} 帧，检测到 {issues} 处问题（第 {round} 轮）。可逐帧填写批注修改，或直接通过。": {
-    "one": "{n} quadro amostrado; {issues} problemas detectados (rodada {round}). Adicione anotações por quadro para ajustes ou aprove como está.",
     "many": "{n} quadros amostrados; {issues} problemas detectados (rodada {round}). Adicione anotações por quadro para ajustes ou aprove como está.",
+    "one": "{n} quadro amostrado; {issues} problemas detectados (rodada {round}). Adicione anotações por quadro para ajustes ou aprove como está.",
     "other": "{n} quadros amostrados; {issues} problemas detectados (rodada {round}). Adicione anotações por quadro para ajustes ou aprove como está."
   },
   "共用源组件四视图，一次建模多处实例复用": "Compartilha a folha de vistas do componente de origem; modelado uma vez e instanciado em vários posicionamentos",
@@ -748,8 +748,8 @@
   "几何修复结果": "Resultado do reparo de geometria",
   "几何检查无阻断缺陷，已跳过修复。": "A verificação geométrica não encontrou defeitos bloqueantes; o reparo foi ignorado.",
   "凸包分解失败，已按部件生成 {n} 个包围盒碰撞体。": {
-    "one": "A decomposição em casco convexo falhou; {n} colisor de caixa delimitadora foi gerado por peça.",
     "many": "A decomposição em casco convexo falhou; {n} colisores de caixa delimitadora foram gerados por peça.",
+    "one": "A decomposição em casco convexo falhou; {n} colisor de caixa delimitadora foi gerado por peça.",
     "other": "A decomposição em casco convexo falhou; {n} colisores de caixa delimitadora foram gerados por peça."
   },
   "出现多个独立物体或变体会干扰轮廓提取，建模时容易把无关部分拼在一起。": "Vários objetos separados ou variantes prejudicam a extração de contorno e podem fundir partes sem relação na modelagem.",
@@ -783,8 +783,8 @@
   "动作引擎级 FBX 导出": "Exportação de movimento FBX para engine",
   "动作批量引擎导出": "Exportação em lote de movimentos para engine",
   "动作拆成 {n} 段：{names}": {
-    "one": "Movimento dividido em {n} segmento: {names}",
     "many": "Movimento dividido em {n} segmentos: {names}",
+    "one": "Movimento dividido em {n} segmento: {names}",
     "other": "Movimento dividido em {n} segmentos: {names}"
   },
   "动作方案必须为字典对象（dict）": "O plano de movimento deve ser um objeto (dict)",
@@ -827,8 +827,8 @@
   "单图建模已交付": "Modelo de imagem única entregue",
   "单图建模已交付（四向均分 {mean}）": "Modelo de imagem única entregue (média 4 vistas {mean})",
   "单图建模进行中（第 {n} 轮）": {
-    "one": "Modelagem por imagem única em andamento (rodada {n})",
     "many": "Modelagem por imagem única em andamento (rodada {n})",
+    "one": "Modelagem por imagem única em andamento (rodada {n})",
     "other": "Modelagem por imagem única em andamento (rodada {n})"
   },
   "单图模型已交付。原图回投用于自检，遮挡面为推断。": "O modelo de imagem única foi entregue. A retroprojeção da imagem de origem é usada para autoverificação e as faces ocultas são inferidas.",
@@ -874,8 +874,8 @@
   "受保护的付费资产不能直接暴露本地明文路径，请通过受控接口读取": "Ativos pagos protegidos não expõem caminho local em texto claro; leia pela API autorizada",
   "受保护的资产请使用标准导出": "Use a exportação padrão para recursos protegidos.",
   "变体 #{n}": {
-    "one": "Variante #{n}",
     "many": "Variante #{n}",
+    "one": "Variante #{n}",
     "other": "Variante #{n}"
   },
   "变体数量": "Número de variantes",
@@ -904,8 +904,8 @@
   "名称不能为空": "O nome não pode ficar vazio",
   "后视": "Traseira",
   "含 {n} 类重复实例组件（一次建模多处复用）": {
-    "one": "contém {n} tipo de componente repetido (modelado uma vez, instanciado)",
     "many": "contém {n} tipos de componente repetidos (modelados uma vez, instanciados)",
+    "one": "contém {n} tipo de componente repetido (modelado uma vez, instanciado)",
     "other": "contém {n} tipos de componente repetidos (modelados uma vez, instanciados)"
   },
   "听感 {score}/10": "Percepção auditiva {score}/10",
@@ -1010,8 +1010,8 @@
   "复核结论": "Conclusão da revisão",
   "复核评分 {score} 低于 {gate}": "Pontuação da revisão ({score}) abaixo do mínimo de {gate}",
   "复核评分 {score}，缺少 {n} 件": {
-    "one": "Pontuação da revisão: {score}; falta {n} peça",
     "many": "Pontuação da revisão: {score}; faltam {n} peças",
+    "one": "Pontuação da revisão: {score}; falta {n} peça",
     "other": "Pontuação da revisão: {score}; faltam {n} peças"
   },
   "复用已有贴图重新合成": "Recompor com as texturas existentes",
@@ -1066,13 +1066,13 @@
   "审核预览图不存在": "A imagem de pré-visualização da revisão não existe.",
   "审片文件不存在": "O arquivo de revisão não existe.",
   "密码不能超过 {n} 个字符": {
-    "one": "A senha pode ter no máximo {n} caractere",
     "many": "A senha pode ter no máximo {n} caracteres",
+    "one": "A senha pode ter no máximo {n} caractere",
     "other": "A senha pode ter no máximo {n} caracteres"
   },
   "密码至少需要 {n} 个字符": {
-    "one": "A senha precisa ter pelo menos {n} caractere",
     "many": "A senha precisa ter pelo menos {n} caracteres",
+    "one": "A senha precisa ter pelo menos {n} caractere",
     "other": "A senha precisa ter pelo menos {n} caracteres"
   },
   "密钥无效": "Chave inválida",
@@ -1109,13 +1109,13 @@
   "尚未填写 API Key": "Nenhuma API Key informada ainda.",
   "尚未检查": "Ainda não verificado",
   "尝试 {n} 次仍无法导出到 {destination}（WinError {code}）。请检查目录写入权限或关闭占用文件的程序后重试。": {
-    "one": "Não foi possível exportar para {destination} após {n} tentativa (WinError {code}). Verifique a permissão de escrita na pasta ou feche o programa que está usando os arquivos e tente novamente.",
     "many": "Não foi possível exportar para {destination} após {n} tentativas (WinError {code}). Verifique a permissão de escrita na pasta ou feche o programa que está usando os arquivos e tente novamente.",
+    "one": "Não foi possível exportar para {destination} após {n} tentativa (WinError {code}). Verifique a permissão de escrita na pasta ou feche o programa que está usando os arquivos e tente novamente.",
     "other": "Não foi possível exportar para {destination} após {n} tentativas (WinError {code}). Verifique a permissão de escrita na pasta ou feche o programa que está usando os arquivos e tente novamente."
   },
   "尝试次数过多，请在 {n} 秒后再试": {
-    "one": "Muitas tentativas. Tente novamente em {n} segundo",
     "many": "Muitas tentativas. Tente novamente em {n} segundos",
+    "one": "Muitas tentativas. Tente novamente em {n} segundo",
     "other": "Muitas tentativas. Tente novamente em {n} segundos"
   },
   "就这样做": "Seguir assim",
@@ -1141,8 +1141,8 @@
   "已保存的 {name} 路径已失效，请重新定位或恢复自动探测": "O caminho salvo do {name} não é mais válido. Localize-o novamente ou restaure a detecção automática.",
   "已保留草稿和检查意见，未烘焙入库": "Rascunho e notas salvos sem pré-cálculo",
   "已加载 {n} 个官方 3D 建模引擎版本": {
-    "one": "{n} versão oficial do motor de modelagem 3D carregada.",
     "many": "{n} versões oficiais do motor de modelagem 3D carregadas.",
+    "one": "{n} versão oficial do motor de modelagem 3D carregada.",
     "other": "{n} versões oficiais do motor de modelagem 3D carregadas."
   },
   "已取消": "Cancelado",
@@ -1155,20 +1155,20 @@
   "已在设置中关闭组件并行建模，沿用单上下文顺序建模": "A modelagem paralela de componentes está desativada nas configurações; usando modelagem sequencial em contexto único",
   "已处理，重试": "Resolvido, tentar novamente",
   "已安排 {n} 个拟音点": {
-    "one": "{n} ponto de foley planejado",
     "many": "{n} pontos de foley planejados",
+    "one": "{n} ponto de foley planejado",
     "other": "{n} pontos de foley planejados"
   },
   "已安装 {version} 并设为当前使用的 {name}": "{version} instalado e definido como a versão atual do {name}.",
   "已完成 48 kHz 响度与真峰值母带处理，确认后导出音效包": "Masterização de loudness e pico real em 48 kHz concluída; confirme para exportar o pacote de efeitos sonoros",
   "已完成 {n} 个多格式交付文件并全部通过重导核验": {
-    "one": "{n} arquivo de entrega multiformato concluído e aprovado na verificação de reimportação",
     "many": "{n} arquivos de entrega multiformato concluídos e aprovados na verificação de reimportação",
+    "one": "{n} arquivo de entrega multiformato concluído e aprovado na verificação de reimportação",
     "other": "{n} arquivos de entrega multiformato concluídos e aprovados na verificação de reimportação"
   },
   "已完成 {n} 个组件的独立并行建模与装配": {
-    "one": "Modelagem paralela isolada e montagem concluídas para {n} componente",
     "many": "Modelagem paralela isolada e montagem concluídas para {n} componentes",
+    "one": "Modelagem paralela isolada e montagem concluídas para {n} componente",
     "other": "Modelagem paralela isolada e montagem concluídas para {n} componentes"
   },
   "已完成 {n} 件特效": "Efeitos concluídos · {n}",
@@ -1179,23 +1179,23 @@
   "已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。": "Concluído (comando rápido local): {notes}.\n\nDica: configure um CLI de agente local ou API Key em Canais de IA para controlar todos os estúdios em linguagem natural.",
   "已完成：{title}": "Concluído: {title}",
   "已导出 {fmt} 格式（共 {n} 个文件）": {
-    "one": "Exportado em formato {fmt} ({n} arquivo no total)",
     "many": "Exportado em formato {fmt} ({n} arquivos no total)",
+    "one": "Exportado em formato {fmt} ({n} arquivo no total)",
     "other": "Exportado em formato {fmt} ({n} arquivos no total)"
   },
   "已导出 {target} 场景包（{models} 模型 / {vfx} 特效 / {audio} 音频）。": "Pacote de cena {target} exportado ({models} modelos / {vfx} efeitos / {audio} áudios).",
   "已就绪": "Pronto",
   "已局部重绘材质槽位 · {slots}": "Slot(s) de material redesenhados · {slots}",
   "已展开 {n} 个部件的 UV。": {
-    "one": "UV aberto para {n} peça.",
     "many": "UV aberto para {n} peças.",
+    "one": "UV aberto para {n} peça.",
     "other": "UV aberto para {n} peças."
   },
   "已归档的项目不能设为当前项目": "Um projeto arquivado não pode ser definido como atual",
   "已归档高模母版 v1": "Mestre high-poly v1 arquivado",
   "已恢复上次上下文，开始第 {n} 次重试…": {
-    "one": "Contexto anterior restaurado, iniciando nova tentativa #{n}…",
     "many": "Contexto anterior restaurado, iniciando nova tentativa #{n}…",
+    "one": "Contexto anterior restaurado, iniciando nova tentativa #{n}…",
     "other": "Contexto anterior restaurado, iniciando nova tentativa #{n}…"
   },
   "已手动停止本次 Agent 执行": "Execução do Agent interrompida manualmente",
@@ -1203,20 +1203,20 @@
   "已打开 Flow 编辑器，正在核对模型与报价": "Editor do Flow aberto. Conferindo modelo e preço",
   "已打开 Unreal Engine 官方下载页": "Página oficial de download do Unreal Engine aberta.",
   "已执行 {n} 项几何修复。": {
-    "one": "{n} reparo de geometria aplicado.",
     "many": "{n} reparos de geometria aplicados.",
+    "one": "{n} reparo de geometria aplicado.",
     "other": "{n} reparos de geometria aplicados."
   },
   "已执行完毕，请在 3D 视口查看效果。": "Concluído. Verifique o resultado na viewport 3D.",
   "已找到校验通过的安装包，跳过下载": "Pacote de instalação verificado encontrado. Pulando o download.",
   "已把 {n} 段动作打包进角色，请在视口里看一眼": {
-    "one": "{n} clipe de movimento empacotado no personagem; confira na viewport",
     "many": "{n} clipes de movimento empacotados no personagem; confira na viewport",
+    "one": "{n} clipe de movimento empacotado no personagem; confira na viewport",
     "other": "{n} clipes de movimento empacotados no personagem; confira na viewport"
   },
   "已抽检渲染 {n} 个关键帧，发现 {issues} 处检查问题。": {
-    "one": "{n} quadro-chave amostrado e renderizado; {issues} problemas de verificação encontrados.",
     "many": "{n} quadros-chave amostrados e renderizados; {issues} problemas de verificação encontrados.",
+    "one": "{n} quadro-chave amostrado e renderizado; {issues} problemas de verificação encontrados.",
     "other": "{n} quadros-chave amostrados e renderizados; {issues} problemas de verificação encontrados."
   },
   "已按复杂度给出参考上限，可直接修改数值后再开始。": "Limite de referência estimado pela complexidade; ajuste o valor se desejar antes de iniciar.",
@@ -1230,8 +1230,8 @@
   "已核对单份输出与尺寸": "Saída única e dimensões conferidas",
   "已添加特效「{vname}」": "Efeito \"{vname}\" adicionado",
   "已生成 {n} 块凸包碰撞体。": {
-    "one": "{n} colisor de casco convexo gerado.",
     "many": "{n} colisores de casco convexo gerados.",
+    "one": "{n} colisor de casco convexo gerado.",
     "other": "{n} colisores de casco convexo gerados."
   },
   "已生成各档 LOD（{tris}）。": "Níveis de LOD gerados ({tris}).",
@@ -1242,24 +1242,24 @@
   "已确认开始建模的草稿不能再退回": "Um rascunho aprovado para modelagem não pode ser recusado",
   "已编译 30FPS 动作「{name}」入库": "Movimento em 30 FPS \"{name}\" compilado na biblioteca",
   "已装配 {n} 个组件，未做独立留出评分": {
-    "one": "{n} peça montada, sem pontuação independente de validação",
     "many": "{n} peças montadas, sem pontuação independente de validação",
+    "one": "{n} peça montada, sem pontuação independente de validação",
     "other": "{n} peças montadas, sem pontuação independente de validação"
   },
   "已载入材质图 · {source} · 4 个通道": "Atlas de materiais carregado · {source} · 4 canais",
   "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": "Limite máximo de retrabalhos atingido ({max_rework}), ainda com anotações de quadro ou problemas de verificação pendentes: {detail}",
   "已达到最大返工次数（{max_rework} 次），按当前最佳变体继续导出：{detail}": "Limite máximo de retrabalhos atingido ({max_rework}); continuando a exportação com a melhor variante atual: {detail}",
   "已达到最大返工次数（{n} 次）": {
-    "one": "Limite máximo de retrabalhos atingido ({n} vez)",
     "many": "Limite máximo de retrabalhos atingido ({n} vezes)",
+    "one": "Limite máximo de retrabalhos atingido ({n} vez)",
     "other": "Limite máximo de retrabalhos atingido ({n} vezes)"
   },
   "已达到最大返工次数，按最佳变体交付": "Limite máximo de retrabalhos atingido; entregando a melhor variante",
   "已达到花费上限": "Limite de gastos atingido",
   "已达到花费上限：{title}": "Limite de gastos atingido: {title}",
   "已达到设备上限（{n} 台），请先移除一台设备": {
-    "one": "Limite de dispositivos atingido ({n} dispositivo). Remova um dispositivo primeiro",
     "many": "Limite de dispositivos atingido ({n} dispositivos). Remova um dispositivo primeiro",
+    "one": "Limite de dispositivos atingido ({n} dispositivo). Remova um dispositivo primeiro",
     "other": "Limite de dispositivos atingido ({n} dispositivos). Remova um dispositivo primeiro"
   },
   "已达到设定的花费上限，等待确认": "O limite de gastos configurado foi atingido; aguardando confirmação",
@@ -1287,14 +1287,14 @@
   "建模完成但未达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）": "Modelagem concluída, mas reprovada (isométrica {isoOverall} / geometria ortográfica {orthoGeometry})",
   "建模完成并达标（斜视 {isoOverall} / 正交几何 {orthoGeometry}）": "Modelagem concluída e aprovada (isométrica {isoOverall} / geometria ortográfica {orthoGeometry})",
   "建议上限 {n} 面（{reason}）": {
-    "one": "Limite sugerido: {n} triângulo ({reason})",
     "many": "Limite sugerido: {n} triângulos ({reason})",
+    "one": "Limite sugerido: {n} triângulo ({reason})",
     "other": "Limite sugerido: {n} triângulos ({reason})"
   },
   "开头静音过长": "Silêncio inicial longo demais",
   "开始第 {n} 次重试…": {
-    "one": "Iniciando nova tentativa #{n}…",
     "many": "Iniciando nova tentativa #{n}…",
+    "one": "Iniciando nova tentativa #{n}…",
     "other": "Iniciando nova tentativa #{n}…"
   },
   "引擎内导入验证未全部通过：{detail}": "A verificação de importação na engine não passou em todos os itens: {detail}",
@@ -1361,8 +1361,8 @@
   "微调输出不能覆盖源模型文件": "A saída do ajuste não pode sobrescrever o arquivo do modelo original",
   "必要的任务没有完成（{names}），重试时保留已完成的部分": "Há tarefas obrigatórias incompletas ({names}). Uma nova tentativa preservará o trabalho concluído.",
   "成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）": {
-    "one": "{n} modelo disponível obtido ({latency_ms} ms).",
     "many": "{n} modelos disponíveis obtidos ({latency_ms} ms).",
+    "one": "{n} modelo disponível obtido ({latency_ms} ms).",
     "other": "{n} modelos disponíveis obtidos ({latency_ms} ms)."
   },
   "成品表面检查未通过": "A superfície final não passou na inspeção.",
@@ -1477,8 +1477,8 @@
   "授权：商业授权（commercial），可用于商业项目与发行。": "Licença: comercial (commercial), válida para projetos comerciais e distribuição.",
   "授权：商业授权（有效期至 {date}）": "Licença: Comercial (válida até {date})",
   "授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）": {
-    "one": "Licença: Comercial (válida até {date}; perpétua após {n} mês de assinatura)",
     "many": "Licença: Comercial (válida até {date}; perpétua após {n} meses de assinatura)",
+    "one": "Licença: Comercial (válida até {date}; perpétua após {n} mês de assinatura)",
     "other": "Licença: Comercial (válida até {date}; perpétua após {n} meses de assinatura)"
   },
   "授权：商业授权（永久）": "Licença: Comercial (perpétua)",
@@ -1560,6 +1560,7 @@
   "无效的会话 ID": "ID de sessão inválido",
   "无效的会话编号：{sid}": "ID de sessão inválido: {sid}",
   "无效的候选图编号": "ID de imagem candidata inválido",
+  "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）": "Formato de tamanho de imagem inválido: {size} (esperado LxA, ex. 1024x1024)",
   "无效的媒体文件路径": "Caminho do arquivo de mídia inválido.",
   "无效的审核预览图路径": "Caminho da pré-visualização de revisão inválido.",
   "无效的审片文件路径": "Caminho do arquivo de revisão inválido.",
@@ -1634,8 +1635,8 @@
   "更新请求必须为 JSON": "A solicitação de atualização deve estar em JSON.",
   "最多添加 8 张参考图": "Adicione até 8 imagens de referência",
   "最多附带 {n} 张截图": {
-    "one": "No máximo {n} captura de tela anexada",
     "many": "No máximo {n} capturas de tela anexadas",
+    "one": "No máximo {n} captura de tela anexada",
     "other": "No máximo {n} capturas de tela anexadas"
   },
   "最大返工次数必须为 0 到 5 的整数": "O número máximo de retrabalhos deve ser um inteiro entre 0 e 5",
@@ -1757,8 +1758,8 @@
   "本机未安装目标引擎编辑器（{engines}），未执行引擎内验证": "Editor da engine de destino não instalado neste dispositivo ({engines}); verificação na engine ignorada",
   "本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材": "Foram recebidas {n} imagens nesta sessão. Os materiais de outras tarefas foram excluídos da seleção",
   "本轮计划生成 {n} 套，预计至少调用模型 {calls} 次，重试另计。": {
-    "one": "Esta rodada planeja gerar {n} folha e chamará o modelo pelo menos {calls} vezes. Novas tentativas são contadas à parte.",
     "many": "Esta rodada planeja gerar {n} folhas e chamará o modelo pelo menos {calls} vezes. Novas tentativas são contadas à parte.",
+    "one": "Esta rodada planeja gerar {n} folha e chamará o modelo pelo menos {calls} vezes. Novas tentativas são contadas à parte.",
     "other": "Esta rodada planeja gerar {n} folhas e chamará o modelo pelo menos {calls} vezes. Novas tentativas são contadas à parte."
   },
   "机关": "Mecanismo",
@@ -1834,8 +1835,8 @@
   "正在复核组件四视图": "Revisando folhas de vistas das peças",
   "正在安装…": "Instalando…",
   "正在并行建模 {n} 个独立组件…": {
-    "one": "Modelando {n} componente independente em paralelo…",
     "many": "Modelando {n} componentes independentes em paralelo…",
+    "one": "Modelando {n} componente independente em paralelo…",
     "other": "Modelando {n} componentes independentes em paralelo…"
   },
   "正在打开已保存的 Flow 项目": "Abrindo o projeto salvo do Flow",
@@ -2014,8 +2015,8 @@
   "特效烘焙编译失败，请检查特效参数配置": "Falha na compilação do bake do efeito. Verifique os parâmetros do efeito.",
   "特效烘焙项列表不能为空": "A lista de itens de bake do efeito não pode ficar vazia.",
   "特效烘焙项数量超过上限（最多 {n} 项）": {
-    "one": "Número de itens de bake do efeito acima do limite (no máximo {n} item).",
     "many": "Número de itens de bake do efeito acima do limite (no máximo {n} itens).",
+    "one": "Número de itens de bake do efeito acima do limite (no máximo {n} item).",
     "other": "Número de itens de bake do efeito acima do limite (no máximo {n} itens)."
   },
   "特效类型（kind）无效": "Tipo de efeito (kind) inválido",
@@ -2038,13 +2039,13 @@
   "独立特写缺失或重复，请重新生成": "O close isolado está ausente ou duplicado. Gere novamente.",
   "独立盲审": "Avaliação independente às cegas",
   "独立组件 {n} 个、无重复件且细节负载 {load}≤{limit}，沿用单上下文顺序建模": {
-    "one": "{n} componente independente, sem repetições e carga de detalhes {load} ≤ {limit}; usando modelagem sequencial em contexto único",
     "many": "{n} componentes independentes, sem repetições e carga de detalhes {load} ≤ {limit}; usando modelagem sequencial em contexto único",
+    "one": "{n} componente independente, sem repetições e carga de detalhes {load} ≤ {limit}; usando modelagem sequencial em contexto único",
     "other": "{n} componentes independentes, sem repetições e carga de detalhes {load} ≤ {limit}; usando modelagem sequencial em contexto único"
   },
   "独立组件 {n} 个（≥{limit}）": {
-    "one": "{n} componente independente (≥ {limit})",
     "many": "{n} componentes independentes (≥ {limit})",
+    "one": "{n} componente independente (≥ {limit})",
     "other": "{n} componentes independentes (≥ {limit})"
   },
   "环境变量 {env_var} 仍在生效并覆盖了这次安装，请移除后重启": "A variável de ambiente {env_var} ainda está ativa e substitui esta instalação. Remova-a e reinicie.",
@@ -2069,8 +2070,8 @@
   "生成 GLB 时检测到非法非有限数值": "Número não finito inválido detectado ao gerar o GLB",
   "生成 LOD": "Gerar LODs",
   "生成了 {n} 张图层贴图": {
-    "one": "{n} textura de camada gerada",
     "many": "{n} texturas de camada geradas",
+    "one": "{n} textura de camada gerada",
     "other": "{n} texturas de camada geradas"
   },
   "生成任务中断，{reason}": "Tarefa de geração interrompida: {reason}",
@@ -2181,15 +2182,16 @@
   "第 {index} 个特效项缺少有效的 kind": "O item de efeito {index} não tem um kind válido.",
   "第 {index} 个特效项：{user_message}": "Item de efeito {index}: {user_message}",
   "第 {index} 个部件包含不支持的几何形状": "A peça {index} contém uma forma geométrica não suportada",
+  "第 {index} 张局部截图无法解码：{exc}": "Não foi possível decodificar o recorte #{index}: {exc}",
   "第 {n} 帧": {
-    "one": "Quadro {n}",
     "many": "Quadro {n}",
+    "one": "Quadro {n}",
     "other": "Quadro {n}"
   },
   "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。": "A revisão {revision} falha apenas nas juntas: uma peça colide com outra dentro do intervalo declarado, ou uma tarefa que exige movimento não declara nenhuma junta móvel. Você pode ver as poses no painel de progresso de conceito único e, após confirmar, entregar com o intervalo sem colisão.",
   "第 {round} 轮共合成 {n} 个变体": {
-    "one": "Rodada {round}: {n} variante sintetizada",
     "many": "Rodada {round}: {n} variantes sintetizadas",
+    "one": "Rodada {round}: {n} variante sintetizada",
     "other": "Rodada {round}: {n} variantes sintetizadas"
   },
   "第 {start}–{end} 帧": "Quadros {start}–{end}",
@@ -2204,8 +2206,8 @@
   "简化丢失了材质图元": "A simplificação perdeu uma primitiva de material",
   "米": "m",
   "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）": {
-    "one": "Categoria \"{cls}\" · material {mat} · planejada {n} variante (loudness-alvo {lufs} LUFS)",
     "many": "Categoria \"{cls}\" · material {mat} · planejadas {n} variantes (loudness-alvo {lufs} LUFS)",
+    "one": "Categoria \"{cls}\" · material {mat} · planejada {n} variante (loudness-alvo {lufs} LUFS)",
     "other": "Categoria \"{cls}\" · material {mat} · planejadas {n} variantes (loudness-alvo {lufs} LUFS)"
   },
   "粗模、对比图": "Blocagem, imagem comparativa",
@@ -2218,8 +2220,8 @@
   "素材与合成": "Recursos e composição",
   "紧凑度": "Firmeza",
   "累计完成 {n} 次图像推理，生成进程用时约 {seconds} 秒，含加载模型和重试。": {
-    "one": "{n} inferência de imagem concluída no total. O processo de geração levou cerca de {seconds} s, incluindo carregamento do modelo e novas tentativas.",
     "many": "{n} inferências de imagem concluídas no total. O processo de geração levou cerca de {seconds} s, incluindo carregamento do modelo e novas tentativas.",
+    "one": "{n} inferência de imagem concluída no total. O processo de geração levou cerca de {seconds} s, incluindo carregamento do modelo e novas tentativas.",
     "other": "{n} inferências de imagem concluídas no total. O processo de geração levou cerca de {seconds} s, incluindo carregamento do modelo e novas tentativas."
   },
   "约束无效": "A restrição é inválida",
@@ -2247,8 +2249,8 @@
   "组件三角面数 {tris} 高于预算 {budget}，装配减面阶段将压缩": "A contagem de triângulos do componente ({tris}) está acima do orçamento de {budget}; a etapa de dizimação na montagem irá reduzi-la",
   "组件关键帧无效": "Os quadros-chave do componente são inválidos",
   "组件包含 {n} 张损坏或无法读取的材质贴图": {
-    "one": "O componente contém {n} textura de material corrompida ou ilegível",
     "many": "O componente contém {n} texturas de material corrompidas ou ilegíveis",
+    "one": "O componente contém {n} textura de material corrompida ou ilegível",
     "other": "O componente contém {n} texturas de material corrompidas ou ilegíveis"
   },
   "组件参考集为空，无法生成组件契约": "O conjunto de referência de componentes está vazio; não é possível gerar contratos de componente",
@@ -2267,13 +2269,13 @@
   "组件图在重建过程中发生变化": "A imagem da peça mudou durante a reconstrução.",
   "组件契约": "Contratos de componente",
   "组件存在 {n} 个退化三角面，请清理零面积面": {
-    "one": "O componente tem {n} triângulo degenerado; remova as faces de área zero",
     "many": "O componente tem {n} triângulos degenerados; remova as faces de área zero",
+    "one": "O componente tem {n} triângulo degenerado; remova as faces de área zero",
     "other": "O componente tem {n} triângulos degenerados; remova as faces de área zero"
   },
   "组件存在 {n} 个零面积贴图 UV 三角面，请重新展开 UV": {
-    "one": "O componente tem {n} triângulo de UV com textura de área zero; refaça o mapeamento UV",
     "many": "O componente tem {n} triângulos de UV com textura de área zero; refaça o mapeamento UV",
+    "one": "O componente tem {n} triângulo de UV com textura de área zero; refaça o mapeamento UV",
     "other": "O componente tem {n} triângulos de UV com textura de área zero; refaça o mapeamento UV"
   },
   "组件尚未赋予材质，建议按契约材质与色板配置 PBR 材质": "O componente não tem materiais atribuídos; configure os materiais PBR conforme o material e a paleta do contrato",
@@ -2284,8 +2286,8 @@
   "组件建模失败": "Falha na modelagem do componente",
   "组件数量超出限制": "A contagem de componentes excede o limite",
   "组件有 {n} 张贴图分辨率超过契约上限 {cap}px": {
-    "one": "O componente tem {n} textura com resolução acima do limite do contrato de {cap}px",
     "many": "O componente tem {n} texturas com resolução acima do limite do contrato de {cap}px",
+    "one": "O componente tem {n} textura com resolução acima do limite do contrato de {cap}px",
     "other": "O componente tem {n} texturas com resolução acima do limite do contrato de {cap}px"
   },
   "组件细节对照不可用。{reason}": "A comparação de detalhes da peça não está disponível. {reason}",
@@ -2304,8 +2306,8 @@
   "经验被安全规则拒绝（{reason}）：{detail}": "Lição rejeitada pela regra de segurança ({reason}): {detail}",
   "绑定任务时自动读取原图，无需另传路径": "Ao vincular a uma tarefa, a imagem original é lida automaticamente; não é necessário informar outro caminho.",
   "绑定邮箱赠送 {n} 点": {
-    "one": "E-mail vinculado: {n} crédito adicionado",
     "many": "E-mail vinculado: {n} créditos adicionados",
+    "one": "E-mail vinculado: {n} crédito adicionado",
     "other": "E-mail vinculado: {n} créditos adicionados"
   },
   "绑骨与重定向": "Rigging e redirecionamento",
@@ -2378,13 +2380,13 @@
   "网格体检未返回结构化结果": "A verificação da malha não retornou um resultado estruturado.",
   "网格名称缺失或重复，无法一一匹配高低模": "Nomes de malha ausentes ou duplicados impedem a associação entre modelos de alta e baixa resolução.",
   "网格检测到 {n} 条非流形边。": {
-    "one": "A malha tem {n} aresta não manifold.",
     "many": "A malha tem {n} arestas não manifold.",
+    "one": "A malha tem {n} aresta não manifold.",
     "other": "A malha tem {n} arestas não manifold."
   },
   "网格超出 {platform} 中型道具预算 {n} 三角面。": {
-    "one": "A malha excede o orçamento de {n} triângulo para objetos médios de {platform}.",
     "many": "A malha excede o orçamento de {n} triângulos para objetos médios de {platform}.",
+    "one": "A malha excede o orçamento de {n} triângulo para objetos médios de {platform}.",
     "other": "A malha excede o orçamento de {n} triângulos para objetos médios de {platform}."
   },
   "网格超过本地验收的 200 万三角面上限": "A malha excede o limite de aceitação local de 2 milhões de triângulos",
@@ -2454,8 +2456,8 @@
   "装配报告或交付文件缺失": "O relatório de montagem ou o arquivo de entrega está ausente.",
   "装配报告路径不匹配": "O caminho do relatório de montagem não corresponde.",
   "装配接口在 {n} 轮返工后仍未贴合：{reasons}": {
-    "one": "As interfaces da montagem ainda estão desalinhadas após {n} rodada de retrabalho: {reasons}",
     "many": "As interfaces da montagem ainda estão desalinhadas após {n} rodadas de retrabalho: {reasons}",
+    "one": "As interfaces da montagem ainda estão desalinhadas após {n} rodada de retrabalho: {reasons}",
     "other": "As interfaces da montagem ainda estão desalinhadas após {n} rodadas de retrabalho: {reasons}"
   },
   "装配文件超过高模资源安全上限": "O arquivo de montagem excede o limite seguro de recursos para modelos de alta resolução.",
@@ -2672,8 +2674,8 @@
   "轮廓交集无法确定隐藏凹槽和内部结构。": "A interseção de contornos não consegue determinar sulcos ocultos nem estrutura interna.",
   "轮廓还没有对上图纸，对上之后才做模型评审": "Os contornos ainda não correspondem aos desenhos; a revisão do modelo será feita quando corresponderem",
   "轮廓重合度 {iou}，发现 {n} 处偏差": {
-    "one": "Sobreposição de contorno: {iou}; {n} desvio encontrado",
     "many": "Sobreposição de contorno: {iou}; {n} desvios encontrados",
+    "one": "Sobreposição de contorno: {iou}; {n} desvio encontrado",
     "other": "Sobreposição de contorno: {iou}; {n} desvios encontrados"
   },
   "轻": "Leve",
@@ -2861,8 +2863,8 @@
   "首件确认后才会逐件制作余下 {n} 件": "Após a aprovação do primeiro item, os {n} restantes serão produzidos um por vez",
   "验证码不正确": "Código incorreto",
   "验证码不正确，还可尝试 {n} 次": {
-    "one": "Código incorreto, resta {n} tentativa",
     "many": "Código incorreto, restam {n} tentativas",
+    "one": "Código incorreto, resta {n} tentativa",
     "other": "Código incorreto, restam {n} tentativas"
   },
   "验证码已过期，请重新获取": "O código expirou. Solicite um novo",
@@ -2891,20 +2893,20 @@
   "（审片未达标）": " (revisão reprovada)",
   "（未达标）": " (abaixo do padrão)",
   "，{n} 个还没有声音，已在音效轨标出空位": {
-    "one": ", {n} ainda não tem som e foi marcado na faixa de efeitos sonoros",
     "many": ", {n} ainda não têm som e foram marcados na faixa de efeitos sonoros",
+    "one": ", {n} ainda não tem som e foi marcado na faixa de efeitos sonoros",
     "other": ", {n} ainda não têm som e foram marcados na faixa de efeitos sonoros"
   },
   "，|list separator": ", ",
   "，其中 {n} 步按动作速度估算": {
-    "one": ", {n} passo estimado pela velocidade do movimento",
     "many": ", {n} passos estimados pela velocidade do movimento",
+    "one": ", {n} passo estimado pela velocidade do movimento",
     "other": ", {n} passos estimados pela velocidade do movimento"
   },
   "，另有 {n} 条提示": ", com {n} aviso(s)",
   "，跳过 {n} 个未识别的特效": {
-    "one": ", {n} efeito não reconhecido ignorado",
     "many": ", {n} efeitos não reconhecidos ignorados",
+    "one": ", {n} efeito não reconhecido ignorado",
     "other": ", {n} efeitos não reconhecidos ignorados"
   },
   "；|list separator": "; ",

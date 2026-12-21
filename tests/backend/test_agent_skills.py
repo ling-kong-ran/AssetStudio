@@ -164,7 +164,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert s3["skill"]["inlined"] is True
 
     # 4. UI workflow: create_project -> assetstudio-ui, batch_design -> batch-and-export
-    u1 = _call(server, "ui", {"action": "create_project", "project_name": "TestHUD", "template_id": "combat_hud"})
+    u1 = _call(server, "ui", {"action": "create_project", "project_name": "TestHUD", "template_id": "combat_hud", "theme_id": "tactical_slate"})
     assert u1["ok"] is True
     assert u1["skill"]["name"] == "assetstudio-ui"
     assert u1["skill"]["inlined"] is True

@@ -1508,6 +1508,7 @@
   "无效的会话 ID": "Geçersiz oturum kimliği",
   "无效的会话编号：{sid}": "Geçersiz oturum kimliği: {sid}",
   "无效的候选图编号": "Geçersiz aday görsel kimliği",
+  "无效的图像尺寸格式：{size}（需为 宽x高，例如 1024x1024）": "Geçersiz görüntü boyutu biçimi: {size} (beklenen GxY, ör. 1024x1024)",
   "无效的媒体文件路径": "Geçersiz medya dosyası yolu.",
   "无效的审核预览图路径": "Geçersiz inceleme önizleme yolu.",
   "无效的审片文件路径": "Geçersiz inceleme dosyası yolu.",
@@ -2122,6 +2123,7 @@
   "第 {index} 个特效项缺少有效的 kind": "{index}. efekt öğesinde geçerli bir kind eksik.",
   "第 {index} 个特效项：{user_message}": "{index}. efekt öğesi: {user_message}",
   "第 {index} 个部件包含不支持的几何形状": "{index}. parça desteklenmeyen bir geometri şekli içeriyor",
+  "第 {index} 张局部截图无法解码：{exc}": "{index}. yerel ekran görüntüsü çözümlenemedi: {exc}",
   "第 {n} 帧": {
     "one": "{n}. kare",
     "other": "{n}. kare"

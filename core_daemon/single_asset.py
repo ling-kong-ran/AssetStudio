@@ -776,17 +776,11 @@ def _preview(store, root, state, p, build):
             build_controls["_studio_materials"] = merged_materials
         result, glb = build(script, build_controls, state["name"])
         checked = _structure(glb, inventory)
-        try:
-            dens = _mat_proc.measure_glb_texel_density(glb)
-            if dens.get("texelsPerMetre") is not None:
-                checked["texelsPerMetre"] = dens["texelsPerMetre"]
-        except Exception:
-            pass
+        dens = _mat_proc.measure_glb_texel_density(glb)
+        if dens.get("texelsPerMetre") is not None:
+            checked["texelsPerMetre"] = dens["texelsPerMetre"]
         if mat_report_path.is_file():
-            try:
-                checked["materialReport"] = json.loads(mat_report_path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            checked["materialReport"] = json.loads(mat_report_path.read_text(encoding="utf-8"))
         # Per-part concept check against concept crops whenever authored materials were applied
         mat_rep = checked.get("materialReport") or {}
         if merged_materials and mat_rep.get("status") == "textured":
@@ -799,15 +793,12 @@ def _preview(store, root, state, p, build):
                     else:
                         part_crops[pn] = pm["conceptCropPath"]
             if part_crops:
-                try:
-                    checked["materialCheck"] = _mat_proc.run_part_concept_check(
-                        glb,
-                        mat_rep.get("materialPlan") or merged_materials,
-                        part_crops,
-                        directory / "material_check",
-                    )
-                except Exception:
-                    pass
+                checked["materialCheck"] = _mat_proc.run_part_concept_check(
+                    glb,
+                    mat_rep.get("materialPlan") or merged_materials,
+                    part_crops,
+                    directory / "material_check",
+                )
         if measured:
             checked["turnaround"] = compare(glb, root / "views", directory, root / "concept.png",
                                             state["turnaround"]["consistency"].get("trusted", ("front", "side")))
@@ -940,10 +931,15 @@ def _deliver(store, root, state, p):
     _verify_revision(store, root, row)
     from . import deliver as _deliver_mod, material_process as _mat_proc
 
-    try:
-        budget_policy = _deliver_mod.resolve_budget(None, None)
-    except Exception:
-        budget_policy = {"texelDensity": 1024, "texMax": 4096}
+    if state.get("category"):
+        budget_policy = _deliver_mod.resolve_budget(state["category"], state.get("platform") or "pc")
+    else:
+        budgets_cfg = _deliver_mod.load_game_budgets()
+        plat = str(state.get("platform") or budgets_cfg.get("defaultPlatform") or "pc").strip().lower()
+        budget_policy = {
+            "texelDensity": int((budgets_cfg.get("texelDensity") or {}).get(plat, 1024)),
+            "texMax": 4096 if plat == "pc" else 2048,
+        }
 
     mat_rep = (row.get("check") or {}).get("materialReport") or {}
     if mat_rep.get("status") == "awaiting_authored_materials":
@@ -977,30 +973,21 @@ def _deliver(store, root, state, p):
     if authored_mats is None:
         mp_file = root / f"v{index}" / "material_plan.json"
         if mp_file.is_file():
-            try:
-                mp_data = json.loads(mp_file.read_text(encoding="utf-8"))
-                if isinstance(mp_data.get("materialPlan"), dict) and mp_data["materialPlan"]:
-                    authored_mats = mp_data["materialPlan"]
-            except Exception:
-                pass
+            mp_data = json.loads(mp_file.read_text(encoding="utf-8"))
+            if isinstance(mp_data.get("materialPlan"), dict) and mp_data["materialPlan"]:
+                authored_mats = mp_data["materialPlan"]
     if authored_mats:
-        try:
-            delivery_tex_max = int(budget_policy.get("texMax", 4096))
-            baked_delivery = _mat_proc.bake_glb_materials_for_delivery(
-                store.asset_path(row["sourceAsset"]),
-                root / f"v{index}" / "delivery_materials.glb",
-                budget={
-                    "texelDensity": budget_policy.get("texelDensity", 1024),
-                    "texMax": delivery_tex_max,
-                },
-                materials=authored_mats,
-                timeout=900.0 if delivery_tex_max >= 4096 else 360.0,
-            )
-        except Exception as exc:
-            import logging as _logging
-
-            _logging.getLogger(__name__).warning("bake_glb_materials_for_delivery failed for %s v%s: %s", state["id"], index, exc)
-            baked_delivery = None
+        delivery_tex_max = int(budget_policy["texMax"])
+        baked_delivery = _mat_proc.bake_glb_materials_for_delivery(
+            store.asset_path(row["sourceAsset"]),
+            root / f"v{index}" / "delivery_materials.glb",
+            budget={
+                "texelDensity": budget_policy["texelDensity"],
+                "texMax": delivery_tex_max,
+            },
+            materials=authored_mats,
+            timeout=900.0 if delivery_tex_max >= 4096 else 360.0,
+        )
 
     highpoly_asset_id = row["sourceAsset"]
     if baked_delivery and Path(baked_delivery["path"]).is_file():
@@ -1048,14 +1035,11 @@ def _deliver(store, root, state, p):
     texture_sets = int(baked_delivery.get("textureSets", 1)) if baked_delivery else 1
     delivered_glb = Path(result["path"]) if result.get("path") else None
     if delivered_glb and delivered_glb.is_file():
-        try:
-            dens = _mat_proc.measure_glb_texel_density(delivered_glb)
-            if dens.get("texelsPerMetre") is not None:
-                texels_pm = dens["texelsPerMetre"]
-            if dens.get("textureSets"):
-                texture_sets = int(dens["textureSets"])
-        except Exception:
-            pass
+        dens = _mat_proc.measure_glb_texel_density(delivered_glb)
+        if dens.get("texelsPerMetre") is not None:
+            texels_pm = dens["texelsPerMetre"]
+        if dens.get("textureSets"):
+            texture_sets = int(dens["textureSets"])
     result["texelsPerMetre"] = texels_pm
     result["textureSets"] = texture_sets
     if baked_delivery:

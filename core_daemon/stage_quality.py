@@ -586,7 +586,7 @@ def _analyze_part_topology(
 def check_topology(
     glb_path: str | Path,
     *,
-    category: str = "medium_prop",
+    category: str | None = None,
     platform: str = "pc",
     max_triangles: int | None = None,
     high_poly: bool = False,
@@ -600,10 +600,15 @@ def check_topology(
     from .motion_edit import _read_accessor
 
     cfg = {**load_stage_thresholds("topology"), **(thresholds or {})}
-    budget = resolve_budget(category, platform)
-    tri_budget = int(max_triangles) if max_triangles is not None else int(budget["maxTriangles"])
-    overrun_pct = float(cfg.get("maxBudgetOverrunPct", 0.0))
-    tri_limit = int(math.floor(tri_budget * (1.0 + overrun_pct / 100.0)))
+    tri_limit: int | None = None
+    if not high_poly and (max_triangles is not None or category is not None):
+        if max_triangles is not None:
+            tri_budget = int(max_triangles)
+        else:
+            budget = resolve_budget(category, platform)
+            tri_budget = int(budget["maxTriangles"])
+        overrun_pct = float(cfg.get("maxBudgetOverrunPct", 0.0))
+        tri_limit = int(math.floor(tri_budget * (1.0 + overrun_pct / 100.0)))
 
     max_nm = int(cfg.get("maxNonManifoldEdges", 0))
     max_bdy = int(cfg.get("maxBoundaryEdgesWhenClosed", 0))
@@ -763,12 +768,13 @@ def check_topology(
         f"<= {max_ngons}",
         f"{ngon_count} n-gon face(s) (>4 verts)",
     )
-    if not high_poly:
+    if not high_poly and tri_limit is not None:
+        scope_label = f" ({category}/{platform})" if category else ""
         add_check(
             "triangle_budget",
             total_tris <= tri_limit,
             total_tris,
-            f"<= {tri_limit} ({category}/{platform})",
+            f"<= {tri_limit}{scope_label}",
             f"{total_tris} triangles vs budget {tri_limit}",
         )
 
@@ -779,7 +785,7 @@ def check_topology(
         "defects": defects,
         "metrics": {
             "triangles": total_tris,
-            "triangleBudget": None if high_poly else tri_limit,
+            "triangleBudget": None if (high_poly or tri_limit is None) else tri_limit,
             "category": category,
             "platform": platform,
             "nonManifoldEdges": total_nm,
@@ -1012,7 +1018,8 @@ def check_uvs(
       8. packing_efficiency: UV coverage >= minPackingEfficiency
       9. seam_placement: flat visible face seam length % <= maxFlatVisibleSeamPct
     """
-    from .deliver import resolve_budget
+    from .deliver import load_game_budgets
+    from .store import Problem
     from .delivery_audit import _geometry, _get, _instances
     from .delivery_diagnostics import (
         _extract_base_image_idx,
@@ -1025,8 +1032,14 @@ def check_uvs(
     from .motion_edit import _read_accessor
 
     cfg = {**load_stage_thresholds("uv"), **(thresholds or {})}
-    budget = resolve_budget("medium_prop", platform)
-    target_td = float(target_texel_density) if target_texel_density is not None else float(budget["texelDensity"])
+    if target_texel_density is not None:
+        target_td = float(target_texel_density)
+    else:
+        td_map = load_game_budgets().get("texelDensity") or {}
+        plat_key = str(platform or "").strip().lower()
+        if plat_key not in td_map:
+            raise Problem(422, f"Unsupported platform {platform!r} (allowed: {', '.join(sorted(td_map))})")
+        target_td = float(td_map[plat_key])
 
     max_ov_pct = float(cfg.get("maxOverlapAreaPct", 0.5))
     min_mapped_pct = float(cfg.get("minMappedFacePct", 100.0))

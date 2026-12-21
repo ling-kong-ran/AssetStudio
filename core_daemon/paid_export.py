@@ -110,12 +110,9 @@ def _vfx_item_paid_volumes(item: dict[str, Any]) -> list[str]:
     for layer in layers:
         if not isinstance(layer, dict):
             continue
-        try:
-            if not vfx_volume.volume_layer(layer):
-                continue
-            vol = vfx_volume.kind(layer)
-        except Exception:
+        if not vfx_volume.volume_layer(layer):
             continue
+        vol = vfx_volume.kind(layer)
         if not vol or vol in vfx_volume.BASIC:
             continue
         aid = f"{vfx_volume.FAMILY}.{vol}"

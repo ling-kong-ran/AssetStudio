@@ -559,7 +559,7 @@ def _extract_material_palette(rgb_arr: np.ndarray, mask: np.ndarray) -> dict[str
     return palette
 
 
-VALID_FORWARD_AXES = ("+Y", "-Y", "+X", "-X", "+Z", "-Z")
+VALID_FORWARD_AXES = ("-y", "+y", "+x", "-x")
 
 
 def _validate_target_length(target_length: float) -> float:
@@ -569,10 +569,9 @@ def _validate_target_length(target_length: float) -> float:
 
 
 def _validate_forward_axis(forward_axis: str) -> str:
-    val = str(forward_axis or "").strip().upper()
-    if val not in VALID_FORWARD_AXES:
+    if not isinstance(forward_axis, str) or forward_axis not in VALID_FORWARD_AXES:
         raise ValueError(f"forward_axis must be one of {list(VALID_FORWARD_AXES)}, got {forward_axis!r}")
-    return val
+    return forward_axis
 
 
 def analyze_4view_blueprint(
@@ -582,7 +581,7 @@ def analyze_4view_blueprint(
     samples: int = 33,
     out_debug_path: str | None = None,
     target_length: float = 1.0,
-    forward_axis: str = "+Y",
+    forward_axis: str = "+y",
     forward_origin: float | None = None,
     z_origin: float = 0.0,
 ) -> dict[str, Any]:
@@ -778,8 +777,8 @@ def analyze_4view_blueprint(
     # Step 1 Product Upgrade: Always bundle zero-LLM camera pitch estimates & millimeter semantic anchors!
     try:
         result["cameraAngles"] = estimate_reference_camera_angles(str(ref_p), quadrants=quadrants)
-    except Exception:
-        pass
+    except Exception as exc:
+        result.setdefault("warnings", []).append(f"cameraAngles failed: {type(exc).__name__}: {exc}")
     try:
         result["semanticAnchors"] = extract_semantic_anchors(
             str(ref_p),
@@ -789,8 +788,8 @@ def analyze_4view_blueprint(
             z_origin=z_origin,
             quadrants=quadrants,
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        result.setdefault("warnings", []).append(f"semanticAnchors failed: {type(exc).__name__}: {exc}")
 
     # Cross-view orthographic consistency check (TOP W/L vs SIDE H/L vs FRONT W/H)
     try:
@@ -817,8 +816,8 @@ def analyze_4view_blueprint(
                     f"ORTHOGRAPHIC ASPECT MISMATCH ({mismatch_pct:.1f}%): TOP W/L ({tw_l:.3f}) / SIDE H/L ({sh_l:.3f}) implies FRONT W/H={implied_fw_h:.3f}, "
                     f"but FRONT view shows W/H={fw_h:.3f}. Compare projected widths and protrusions in TOP and FRONT before changing the overall scale."
                 )
-    except Exception:
-        pass
+    except Exception as exc:
+        result.setdefault("warnings", []).append(f"orthographicConsistency failed: {type(exc).__name__}: {exc}")
 
     return result
 
@@ -1092,10 +1091,7 @@ def compute_dual_layer_diff(
         o_can, o_mask, o_bbox = _tight_crop_fit(_open_rgb(render_views[key]), size=sz, is_ref=False)
         part_id_grid: np.ndarray | None = None
         if part_id_views and key in part_id_views and Path(part_id_views[key]).is_file():
-            try:
-                part_id_grid = _fit_id_image_to_crop(_open_rgb(part_id_views[key]), o_bbox, size=sz, pad=24)
-            except Exception:
-                part_id_grid = None
+            part_id_grid = _fit_id_image_to_crop(_open_rgb(part_id_views[key]), o_bbox, size=sz, pad=24)
 
         # Layer A: Outer Silhouette IoU
         inter = int((r_mask & o_mask).sum())
@@ -2682,7 +2678,7 @@ def extract_semantic_anchors(
     ref_image_path: str,
     *,
     target_length: float = 1.0,
-    forward_axis: str = "+Y",
+    forward_axis: str = "+y",
     forward_origin: float | None = None,
     z_origin: float = 0.0,
     quadrants: dict[str, list[int]] | None = None,

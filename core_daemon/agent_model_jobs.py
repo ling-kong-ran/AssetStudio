@@ -1528,7 +1528,7 @@ def _captures_root(store: Store) -> Path:
 
 
 def _session_id_for_round(round_data: dict[str, Any], task_id: str) -> str:
-    sid = str(round_data.get("session_id") or round_data.get("sessionId") or task_id).strip()
+    sid = str(round_data.get("session_id") or task_id).strip()
     if not _SESSION_ID_RE.fullmatch(sid):
         raise Problem(422, tr("无效的会话编号：{sid}", sid=sid))
     return sid
@@ -1622,7 +1622,7 @@ def task_update(
         # object the agent sends is ignored, so a round cannot be reported with invented numbers.
         sess_id = _session_id_for_round(round_data, task_id)
         sess_dir = _sessions_root(store) / sess_id
-        score_ref = str(round_data.get("score_id") or round_data.get("scoreId") or "").strip() or None
+        score_ref = str(round_data.get("score_id") or "").strip() or None
         srv = load_server_score(sess_dir, score_ref)
         if score_ref and srv is None:
             raise Problem(404, tr("会话 {sess_id} 里没有编号为 {score_ref} 的评分记录", sess_id=sess_id, score_ref=score_ref))
@@ -1727,12 +1727,14 @@ def attach_component_set(store: Store, task_id: str, parent: str | None, set_id:
                 )
 
                 budget_cfg = (raw.get("input") or {}).get("budget") or {}
+                budget_cat = str(budget_cfg.get("category") or "").strip() or None
                 manifest = build_contracts_from_component_set(
                     data,
                     job_id=task_id,
                     overall_budget=budget_cfg.get("maxTriangles"),
                     platform=str(budget_cfg.get("platform") or "pc"),
-                    category=str(budget_cfg.get("category") or "").strip() or None,
+                    category=budget_cat,
+                    include_budget=bool(budget_cat),
                     budgets_data=_load_game_budgets(),
                 )
                 cli_cfg = get_cli_settings(store)
@@ -1745,8 +1747,9 @@ def attach_component_set(store: Store, task_id: str, parent: str | None, set_id:
                 )
                 write_component_contracts(_job_dir(store, task_id), manifest, decision=decision)
                 raw["parallelDecision"] = decision
-            except Exception:
-                pass
+                raw.pop("parallelDecisionError", None)
+            except Exception as exc:
+                raw["parallelDecisionError"] = str(exc)
         _write(store, raw)
 
 
@@ -2196,12 +2199,12 @@ def refine_model_with_cli(
             for idx, snip in enumerate(raw_snips, start=1):
                 try:
                     im = _decode_image(str(snip.get("imageDataUrl") or ""))
-                    sp = work_dir / f"snip_{idx}.png"
-                    im.save(sp, format="PNG")
-                    label = str(snip.get("label") or f"snip_{idx}").strip()
-                    snip_paths.append(f"- {label}: {sp}")
-                except Exception:
-                    continue
+                except Exception as exc:
+                    raise Problem(422, tr("第 {index} 张局部截图无法解码：{exc}", index=idx, exc=exc)) from exc
+                sp = work_dir / f"snip_{idx}.png"
+                im.save(sp, format="PNG")
+                label = str(snip.get("label") or f"snip_{idx}").strip()
+                snip_paths.append(f"- {label}: {sp}")
         else:
             for idx, sp in enumerate(sorted(work_dir.glob("snip_*.png")), start=1):
                 snip_paths.append(f"- snip_{idx}: {sp}")
@@ -2210,10 +2213,10 @@ def refine_model_with_cli(
         if has_ref_img:
             try:
                 im = _decode_image(str(reference_image_base64))
-                ref_img_path = work_dir / "reference.png"
-                im.save(ref_img_path, format="PNG")
-            except Exception:
-                ref_img_path = None
+            except Exception as exc:
+                raise Problem(422, tr("参考图无法解码：{exc}", exc=exc)) from exc
+            ref_img_path = work_dir / "reference.png"
+            im.save(ref_img_path, format="PNG")
         elif (work_dir / "reference.png").is_file():
             ref_img_path = work_dir / "reference.png"
 

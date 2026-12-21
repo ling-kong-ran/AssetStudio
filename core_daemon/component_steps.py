@@ -85,13 +85,15 @@ def _handle_shape_check(ctx: dict[str, Any]) -> dict[str, Any]:
     sheet_src = contract.get("sourceSheetPath")
     sheet_dst = out_dir / "sheet.png"
     masks: dict[str, Any] = {}
+    sheet_warning: str | None = None
     if sheet_src and Path(str(sheet_src)).is_file():
         if Path(str(sheet_src)).resolve() != sheet_dst.resolve():
             shutil.copy2(Path(str(sheet_src)), sheet_dst)
         try:
             masks, _ = reference_inputs(sheet_dst, None)
-        except Exception:
+        except Exception as exc:
             masks = {}
+            sheet_warning = f"reference_inputs failed for {sheet_dst.name}: {exc}"
 
     audit = audit_delivery(master_path, masks=masks or None, top_orientation="y_horiz", any_heading=True)
     ctx["audit"] = audit
@@ -113,6 +115,8 @@ def _handle_shape_check(ctx: dict[str, Any]) -> dict[str, Any]:
 
     issues: list[str] = []
     warnings: list[str] = list(inspection.get("inspectionWarnings") or [])
+    if sheet_warning:
+        warnings.append(sheet_warning)
     if not audit.get("triangles"):
         issues.append(tr("组件网格为空（0 三角面）"))
 
@@ -204,19 +208,16 @@ def _handle_topology_scale_check(ctx: dict[str, Any]) -> dict[str, Any]:
 
 def _inspect_glb_texture_sizes(glb_path: Path) -> list[dict[str, Any]]:
     sizes: list[dict[str, Any]] = []
-    try:
-        doc = _load_glb(glb_path)
-        for idx, img in enumerate(doc.gltf.get("images") or []):
-            if "bufferView" not in img:
-                continue
-            bv = doc.gltf["bufferViews"][img["bufferView"]]
-            raw = _get_buffer_bytes(doc, bv["buffer"])
-            start = bv.get("byteOffset", 0)
-            payload = bytes(memoryview(raw)[start : start + bv["byteLength"]])
-            with Image.open(io.BytesIO(payload)) as im:
-                sizes.append({"index": idx, "name": img.get("name") or f"img_{idx}", "width": im.width, "height": im.height})
-    except Exception:
-        pass
+    doc = _load_glb(glb_path)
+    for idx, img in enumerate(doc.gltf.get("images") or []):
+        if "bufferView" not in img:
+            continue
+        bv = doc.gltf["bufferViews"][img["bufferView"]]
+        raw = _get_buffer_bytes(doc, bv["buffer"])
+        start = bv.get("byteOffset", 0)
+        payload = bytes(memoryview(raw)[start : start + bv["byteLength"]])
+        with Image.open(io.BytesIO(payload)) as im:
+            sizes.append({"index": idx, "name": img.get("name") or f"img_{idx}", "width": im.width, "height": im.height})
     return sizes
 
 

@@ -119,12 +119,12 @@ def test_deterministic_interface_checks_detect_gap_and_penetration(tmp_path: Pat
                 "sizeYUp": [0.5, 0.5, 0.5],
                 "interfaces": [
                     {
-                        "neighbour_id": "base",
-                        "attach_point_y_up": [0.0, 0.5, 0.0],
-                        "attach_normal_y_up": [0.0, -1.0, 0.0],
-                        "mating_shape": "flange",
-                        "mating_size_m": [0.5, 0.5],
-                        "clearance_tolerance_m": 0.005,
+                        "neighbourId": "base",
+                        "attachPointYUp": [0.0, 0.5, 0.0],
+                        "attachNormalYUp": [0.0, -1.0, 0.0],
+                        "matingShape": "flange",
+                        "matingSizeM": [0.5, 0.5],
+                        "clearanceToleranceM": 0.005,
                     }
                 ],
             },
@@ -193,12 +193,12 @@ def test_deterministic_joint_limit_check_passes_clear_hinge_and_flags_collision(
                 "sizeYUp": [0.4, 0.1, 0.4],
                 "interfaces": [
                     {
-                        "neighbour_id": "hull",
-                        "attach_point_y_up": [0.0, 0.5, 0.1],
-                        "attach_normal_y_up": [0.0, -1.0, 0.0],
-                        "mating_shape": "flange",
-                        "mating_size_m": [0.4, 0.4],
-                        "clearance_tolerance_m": 0.01,
+                        "neighbourId": "hull",
+                        "attachPointYUp": [0.0, 0.5, 0.1],
+                        "attachNormalYUp": [0.0, -1.0, 0.0],
+                        "matingShape": "flange",
+                        "matingSizeM": [0.4, 0.4],
+                        "clearanceToleranceM": 0.01,
                         "joint": {
                             "type": "hinge",
                             "parent": "hull",
@@ -260,8 +260,8 @@ def test_assembly_send_back_reworks_only_mismatched_component_with_measured_mism
                 "centerYUp": [-0.35, 0.75, 0.0],
                 "sizeYUp": [0.3, 0.5, 0.3],
                 "placements": [
-                    {"id": "turret_l", "center_y_up": [-0.35, 0.75, 0.0], "rotation_y_deg": 0},
-                    {"id": "turret_r", "center_y_up": [0.35, 0.75, 0.0], "rotation_y_deg": 180},
+                    {"id": "turret_l", "centerYUp": [-0.35, 0.75, 0.0], "rotationYDeg": 0},
+                    {"id": "turret_r", "centerYUp": [0.35, 0.75, 0.0], "rotationYDeg": 180},
                 ],
             },
         ],

@@ -410,6 +410,7 @@ def test_arc_stores_v1_and_is_idempotent_across_crash(tmp_path: Path) -> None:
 
     state: Model3DState = {
         "name": "HeroCrate",
+        "assetType": "rigid_assembly",
         "bestAssembly": {"glbPath": str(master_src)},
     }
 
@@ -589,7 +590,11 @@ def test_retopo_failure_keeps_source_for_failed_qa_without_larger_retry(tmp_path
 
     monkeypatch.setattr(deliver, "_run_blender_script", timeout)
     with _with_ctx(FakeContext(tmp_path / "run")):
-        out = ds.retopo({"repaired": {"path": str(dense)}, "budget": {"maxTriangles": 1600}})
+        out = ds.retopo({
+            "assetType": "rigid_assembly",
+            "repaired": {"path": str(dense)},
+            "budget": {"category": "small_prop", "maxTriangles": 1600},
+        })
     assert len(targets) == 1
     assert out["low"]["rejected"] and out["low"]["path"] == str(dense)
     assert out["low"]["attempts"][0][flag]
@@ -608,7 +613,11 @@ def test_retopo_rejects_overshoot_without_repeating_or_increasing_a_failed_targe
 
     monkeypatch.setattr(deliver, "_run_blender_script", unchanged)
     with _with_ctx(FakeContext(tmp_path / "run")):
-        out = ds.retopo({"repaired": {"path": str(dense)}, "budget": {"maxTriangles": 1600}})
+        out = ds.retopo({
+            "assetType": "rigid_assembly",
+            "repaired": {"path": str(dense)},
+            "budget": {"category": "small_prop", "maxTriangles": 1600},
+        })
     assert targets and max(targets) <= 800 and sorted(set(targets), reverse=True) == targets
     assert out["low"]["rejected"] and not out["low"]["retopo"]
     assert out["low"]["attempts"][0]["error"] == "triangle_budget"
@@ -890,6 +899,7 @@ def test_qa_passes_on_clean_asset_and_fails_when_a_check_cannot_run(
     # Build real LODs and colliders first
     state: Model3DState = {
         "name": "Crate",
+        "assetType": "rigid_assembly",
         "engines": ["generic"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 3000},
         "baked": {"path": str(src_glb)},
@@ -958,6 +968,7 @@ def test_qa_detects_real_defects_and_judge_loops_at_most_twice_then_adds_chinese
     ctx = FakeContext(tmp_path / "run")
     state: Model3DState = {
         "name": "HeavyBox",
+        "assetType": "rigid_assembly",
         "engines": ["generic"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 150},
         "baked": {"path": str(bad_glb)},
@@ -1059,6 +1070,7 @@ def test_pack_outputs_per_engine_files_joints_textures_and_urp_material_note(tmp
 
     state: Model3DState = {
         "name": "IceChest",
+        "assetType": "rigid_assembly",
         "engines": ["unity", "unreal", "godot", "generic"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 3000},
         "components": {
@@ -1365,6 +1377,7 @@ def test_end_to_end_delivery_graph_never_replays_rejected_minimum_target(
     ctx = FakeContext(tmp_path / "run_e2e")
     initial: Model3DState = {
         "name": "StubbornProp",
+        "assetType": "rigid_assembly",
         "engines": ["generic", "unity"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 150},
         "bestAssembly": {"glbPath": str(dense)},
@@ -1396,6 +1409,7 @@ def test_qa_surfaces_export_roundtrip_and_light_check_faults(
     ctx = FakeContext(tmp_path / "run_rt_light")
     state: Model3DState = {
         "name": "Crate",
+        "assetType": "rigid_assembly",
         "engines": ["unity"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 3000},
         "baked": {"path": str(src_glb)},
@@ -1479,7 +1493,12 @@ def test_bake_never_matches_parts_by_position(tmp_path, monkeypatch):
     low = _make_clean_box_glb(tmp_path / "low.glb", name="Window")
     monkeypatch.setattr(ds, "_run_blender_high_to_low_bake", lambda *a, **k: pytest.fail("bad mesh pair"))
     with _with_ctx(FakeContext(tmp_path / "run")), pytest.raises(ValueError, match="Window"):
-        ds.bake({"master": {"path": str(high)}, "low": {"path": str(low), "retopo": True}})
+        ds.bake({
+            "assetType": "rigid_assembly",
+            "budget": {"category": "small_prop", "platform": "pc"},
+            "master": {"path": str(high)},
+            "low": {"path": str(low), "retopo": True},
+        })
 
 
 def test_shared_albedo_keeps_distinct_material_stacks_and_detects_lost_transmission(tmp_path):
@@ -1502,7 +1521,7 @@ def test_shared_albedo_keeps_distinct_material_stacks_and_detects_lost_transmiss
 
 def test_lod_then_collider_fallback_and_missing_level_is_not_duplicated(tmp_path, monkeypatch):
     model = _make_clean_box_glb(tmp_path / "box.glb", subdiv=4)
-    state = {"baked": {"path": str(model)}}
+    state = {"assetType": "rigid_assembly", "budget": {"category": "small_prop", "platform": "pc"}, "baked": {"path": str(model)}}
     attempts = []
 
     def fail_decomp(parts):
@@ -1524,7 +1543,11 @@ def test_lod_then_collider_fallback_and_missing_level_is_not_duplicated(tmp_path
 def test_damaged_legacy_lod_reuses_bake_without_overwriting_any_input(tmp_path):
     model = _make_clean_box_glb(tmp_path / "box.glb", subdiv=2)
     digest = file_digest(model)
-    state = {"baked": {"path": str(model), "sha256": digest, "pendingPaint": False}}
+    state = {
+        "assetType": "rigid_assembly",
+        "budget": {"category": "small_prop", "platform": "pc"},
+        "baked": {"path": str(model), "sha256": digest, "pendingPaint": False},
+    }
     with _with_ctx(FakeContext(tmp_path / "run")):
         state.update(ds.lod(state))
         state["low"] = {"method": "analytic"}
@@ -1556,7 +1579,7 @@ def test_damaged_legacy_lod_reuses_bake_without_overwriting_any_input(tmp_path):
 
 def test_signed_lods_recover_exact_far_level_and_reject_wrong_inspection(tmp_path):
     model = _make_clean_box_glb(tmp_path / "box.glb", subdiv=2)
-    state = {"baked": {"path": str(model)}}
+    state = {"assetType": "rigid_assembly", "budget": {"category": "small_prop", "platform": "pc"}, "baked": {"path": str(model)}}
     with _with_ctx(FakeContext(tmp_path / "run")):
         state.update(ds.lod(state))
         lods = state["lods"]
@@ -1579,7 +1602,12 @@ def test_signed_lods_recover_exact_far_level_and_reject_wrong_inspection(tmp_pat
 
 def test_pack_promotes_same_lod0_only_after_acceptance(tmp_path):
     model = _make_clean_box_glb(tmp_path / "crate.glb", subdiv=2)
-    state = {"name": "crate", "baked": {"path": str(model)}, "budget": {"texMax": 512}}
+    state = {
+        "name": "crate",
+        "assetType": "rigid_assembly",
+        "baked": {"path": str(model)},
+        "budget": {"category": "small_prop", "platform": "pc", "texMax": 512},
+    }
     ctx = FakeContext(tmp_path / "run")
     with _with_ctx(ctx):
         state.update(ds.lod(state))
@@ -1631,6 +1659,7 @@ def test_end_to_end_delivery_graph_clean_pass(
     ctx = FakeContext(tmp_path / "run_clean_e2e")
     initial: Model3DState = {
         "name": "CleanProp",
+        "assetType": "rigid_assembly",
         "engines": ["generic", "godot"],
         "budget": {"category": "small_prop", "platform": "pc", "maxTriangles": 3000},
         "bestAssembly": {"glbPath": str(clean)},

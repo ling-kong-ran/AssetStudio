@@ -39,8 +39,8 @@ def test_handoff_to_assembly_obeys_isolation_and_cleanup_order(tmp_path: Path) -
                 "centerYUp": [-0.35, 0.75, 0.0],
                 "sizeYUp": [0.3, 0.5, 0.3],
                 "placements": [
-                    {"id": "turret_l", "center_y_up": [-0.35, 0.75, 0.0], "rotation_y_deg": 0},
-                    {"id": "turret_r", "center_y_up": [0.35, 0.75, 0.0], "rotation_y_deg": 180},
+                    {"id": "turret_l", "centerYUp": [-0.35, 0.75, 0.0], "rotationYDeg": 0},
+                    {"id": "turret_r", "centerYUp": [0.35, 0.75, 0.0], "rotationYDeg": 180},
                 ],
             },
         ],

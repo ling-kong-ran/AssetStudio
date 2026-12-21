@@ -994,16 +994,13 @@ def load_construction_record(session_dir: str | Path) -> dict[str, Any]:
     p = Path(session_dir) / _CONSTRUCTION_FILENAME
     if not p.is_file():
         return {"views": [], "events": []}
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {
-                "views": normalize_construction_views(data.get("views") or []),
-                "events": list(data.get("events") or []),
-            }
-    except Exception:
-        pass
-    return {"views": [], "events": []}
+    data = json.loads(p.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{_CONSTRUCTION_FILENAME} must be a JSON object")
+    return {
+        "views": normalize_construction_views(data.get("views") or []),
+        "events": list(data.get("events") or []),
+    }
 
 
 def load_construction_views(session_dir: str | Path) -> list[str]:

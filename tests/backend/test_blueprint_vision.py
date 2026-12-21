@@ -60,23 +60,33 @@ def test_blueprint_analyze_and_dual_diff(tmp_path: Path):
     assert diff_res["contractViolations"] == []
 
 
-def test_coordinate_frame_validation_and_no_sample_specific_rulers(tmp_path: Path):
-    """Generic coordinate-frame parameters validate forward_axis and omit sample-specific side rulers."""
+def test_coordinate_frame_validation_and_no_sample_specific_rulers(tmp_path: Path, monkeypatch):
+    """Generic coordinate-frame parameters accept only lowercase -y/+y/+x/-x and omit sample-specific rulers."""
     import pytest
     from core_daemon import blueprint_vision as bv
 
     ref_p = _make_mock_4view(tmp_path / "ref_generic.png")
-    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis="-Z", forward_origin=-2.25)
-    assert bp["semanticAnchors"]["coordinateFrame"] == {
-        "targetLength": 4.5,
-        "forwardAxis": "-Z",
-        "forwardOrigin": -2.25,
-        "zOrigin": 0.0,
-    }
-    assert "internalRulers" not in bp["views"]["side"]
+    for axis in ("-y", "+y", "+x", "-x"):
+        bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis=axis, forward_origin=-2.25)
+        assert bp["semanticAnchors"]["coordinateFrame"] == {
+            "targetLength": 4.5,
+            "forwardAxis": axis,
+            "forwardOrigin": -2.25,
+            "zOrigin": 0.0,
+        }
+        assert "internalRulers" not in bp["views"]["side"]
 
-    with pytest.raises(ValueError, match="forward_axis"):
-        bv.extract_semantic_anchors(str(ref_p), target_length=4.5, forward_axis="diagonal")
+    for bad_axis in ("+Y", "-Y", "+X", "-X", "+Z", "-Z", "+z", "-z", "diagonal"):
+        with pytest.raises(ValueError, match="forward_axis"):
+            bv.extract_semantic_anchors(str(ref_p), target_length=4.5, forward_axis=bad_axis)
+
+    # Failure in optional camera angle estimation must be surfaced in warnings, never silently swallowed.
+    def _boom(*_a, **_kw):
+        raise RuntimeError("camera probe exploded")
+
+    monkeypatch.setattr(bv, "estimate_reference_camera_angles", _boom)
+    bp_warn = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis="-y", forward_origin=-2.25)
+    assert any("cameraAngles failed" in w for w in bp_warn.get("warnings", []))
 
 
 def test_shading_curvature_detector_catches_flat_slab_vs_curved_cylinder(tmp_path: Path):
@@ -256,8 +266,8 @@ def test_extract_semantic_anchors_and_analyze_integration(tmp_path: Path):
     draw.rectangle((400 + 132, 0 + 144, 400 + 150, 0 + 156), fill=(156, 156, 160))
     im.save(ref_p)
 
-    anc = bv.extract_semantic_anchors(str(ref_p), target_length=6.0, forward_axis="+Y", forward_origin=-3.0, z_origin=0.1)
-    assert anc["coordinateFrame"] == {"targetLength": 6.0, "forwardAxis": "+Y", "forwardOrigin": -3.0, "zOrigin": 0.1}
+    anc = bv.extract_semantic_anchors(str(ref_p), target_length=6.0, forward_axis="+y", forward_origin=-3.0, z_origin=0.1)
+    assert anc["coordinateFrame"] == {"targetLength": 6.0, "forwardAxis": "+y", "forwardOrigin": -3.0, "zOrigin": 0.1}
     assert len(anc["envelopeMeters"]["sideZTopM"]) == 25
     assert len(anc["envelopeMeters"]["topHalfWidthM"]) == 25
     assert len(anc["envelopeMeters"]["frontHalfWidthByZM"]) == 25
@@ -266,7 +276,7 @@ def test_extract_semantic_anchors_and_analyze_integration(tmp_path: Path):
     assert set(top) == {"zoneName", "uRange", "forwardStartM", "forwardEndM", "maxHalfWidthM"}
     assert top["forwardStartM"] < top["forwardEndM"] and top["maxHalfWidthM"] > 0
 
-    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=6.0, forward_axis="+Y", forward_origin=-3.0, z_origin=0.1)
+    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=6.0, forward_axis="+y", forward_origin=-3.0, z_origin=0.1)
     assert "cameraAngles" in bp
     assert "semanticAnchors" in bp
     assert bp["semanticAnchors"]["coordinateFrame"]["targetLength"] == 6.0

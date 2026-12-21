@@ -217,16 +217,16 @@ def build_reviewed(scratch, folder, data, masks, density, *, material_plan=None)
             for idx, pl in enumerate(raw_placements):
                 pid = str(pl.get("id") or (key if idx == 0 else f"{key}_{idx + 1}"))
                 pl_fields = {
-                    "centerYUp": pl.get("centerYUp") or pl.get("center_y_up") or item["centerYUp"],
-                    "sizeYUp": pl.get("sizeYUp") or pl.get("size_y_up") or item["sizeYUp"],
+                    "centerYUp": pl.get("centerYUp") or item["centerYUp"],
+                    "sizeYUp": pl.get("sizeYUp") or item["sizeYUp"],
                 }
-                piv = pl.get("pivotYUp") if "pivotYUp" in pl else pl.get("pivot_y_up", item.get("pivotYUp"))
+                piv = pl.get("pivotYUp", item.get("pivotYUp"))
                 if piv is not None:
                     pl_fields["pivotYUp"] = piv
-                rot_y = pl.get("rotationYDeg") if "rotationYDeg" in pl else pl.get("rotation_y_deg", 0.0)
+                rot_y = pl.get("rotationYDeg", 0.0)
                 if rot_y:
                     pl_fields["rotationYDeg"] = float(rot_y)
-                mirror_x = bool(pl.get("mirrorX") if "mirrorX" in pl else pl.get("mirror_x", False))
+                mirror_x = bool(pl.get("mirrorX", False))
                 instances.append((item, ref, dict(id=pid, path=files[ref], mirrorX=mirror_x, preserveNodes=keep, **pl_fields)))
         else:
             placement = {field: item[field] for field in ("centerYUp", "sizeYUp", "pivotYUp", "rotationYDeg") if field in item}

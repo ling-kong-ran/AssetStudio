@@ -514,14 +514,14 @@ def record_lesson_from_mcp(
     from . import skill_store
 
     p = dict(params or {})
-    skill = str(p.get("skill") or p.get("name") or "").strip()
+    skill = str(p.get("skill") or "").strip()
     chapter = str(p.get("chapter") or "SKILL").strip()
     situation = str(p.get("situation") or "").strip()
     lesson = str(p.get("lesson") or "").strip()
-    job_id = str(p.get("job_id") or p.get("jobId") or p.get("task_id") or "").strip() or None
+    job_id = str(p.get("job_id") or "").strip() or None
     scope = str(p.get("scope") or "project").strip().lower()
     if scope not in ("project", "user"):
-        scope = "project"
+        raise Problem(422, f"scope must be 'project' or 'user', got {p.get('scope')!r}")
     return skill_store.add_lesson(
         store,
         skill=skill,

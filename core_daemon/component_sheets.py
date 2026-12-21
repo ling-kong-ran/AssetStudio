@@ -1175,8 +1175,6 @@ def _make(folder, spec, views, source_sha, rows, prior, *, store=None, backend=N
             item[field] = _vector(spec[prop], prop)
     for field, prop in (
         ("rotationYDeg", "rotation_y_deg"),
-        ("placements", "placements"),
-        ("interfaces", "interfaces"),
         ("material", "material"),
         ("palette", "palette"),
         ("triangleBudget", "triangle_budget"),
@@ -1184,6 +1182,33 @@ def _make(folder, spec, views, source_sha, rows, prior, *, store=None, backend=N
     ):
         if prop in spec:
             item[field] = spec[prop]
+    if "placements" in spec:
+        _pl_map = {
+            "center_y_up": "centerYUp",
+            "size_y_up": "sizeYUp",
+            "pivot_y_up": "pivotYUp",
+            "rotation_y_deg": "rotationYDeg",
+            "rotation_x_deg": "rotationXDeg",
+            "rotation_z_deg": "rotationZDeg",
+            "mirror_x": "mirrorX",
+        }
+        item["placements"] = [
+            ({_pl_map.get(k, k): v for k, v in pl.items()} if isinstance(pl, dict) else pl)
+            for pl in spec["placements"]
+        ]
+    if "interfaces" in spec:
+        _if_map = {
+            "neighbour_id": "neighbourId",
+            "attach_point_y_up": "attachPointYUp",
+            "attach_normal_y_up": "attachNormalYUp",
+            "mating_shape": "matingShape",
+            "mating_size_m": "matingSizeM",
+            "clearance_tolerance_m": "clearanceToleranceM",
+        }
+        item["interfaces"] = [
+            ({_if_map.get(k, k): v for k, v in inf.items()} if isinstance(inf, dict) else inf)
+            for inf in spec["interfaces"]
+        ]
     if not ("sizeYUp" in item and "centerYUp" in item):
         item["warnings"].append(tr("组装前需要补充 center_y_up、size_y_up"))
     if item["source"] not in ("mirror", "instance"):
