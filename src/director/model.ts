@@ -107,17 +107,6 @@ export const CINEMATIC_STORAGE_KEY = "asset-studio.v1.sd-stage-post";
 export const RAIL_STORAGE_KEY = "asset-studio.v1.sd-rail-collapsed";
 export const SECTIONS_STORAGE_KEY = "asset-studio.v1.sd-sections";
 
-export const STANDARD_BONES = [
-  "Root",
-  "RightHand",
-  "LeftHand",
-  "Chest",
-  "Head",
-  "Hips",
-  "RightFoot",
-  "LeftFoot",
-] as const;
-
 export const ENVIRONMENT_PRESETS: ReadonlyArray<{
   id: StageEnvironmentId;
   label: string;

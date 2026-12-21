@@ -2742,16 +2742,6 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "一键智能骨骼映射完成：已对齐 {matched}/{total} 根核心骨骼": {
-    "text": "一键智能骨骼映射完成：已对齐 {matched}/{total} 根核心骨骼",
-    "params": [
-      "matched",
-      "total"
-    ],
-    "files": [
-      "src/MotionStudio.tsx"
-    ]
-  },
   "一键获取模型列表": {
     "text": "一键获取模型列表",
     "files": [
@@ -4085,7 +4075,8 @@
   "保存中…": {
     "text": "保存中…",
     "files": [
-      "src/UiVectorStudio.tsx"
+      "src/UiVectorStudio.tsx",
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "保存分类与标签": {
@@ -4128,6 +4119,12 @@
     "text": "保存并设为默认对话引擎",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "保存映射": {
+    "text": "保存映射",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "保存映射并刷新预览": {
@@ -4193,6 +4190,18 @@
     "text": "保存项目设置失败",
     "files": [
       "src/settings/ProjectsPane.tsx"
+    ]
+  },
+  "保持原手指": {
+    "text": "保持原手指",
+    "files": [
+      "src/motion/model.ts"
+    ]
+  },
+  "保持原手指（不修改）": {
+    "text": "保持原手指（不修改）",
+    "files": [
+      "src/motion/model.ts"
     ]
   },
   "保持原模": {
@@ -4766,6 +4775,25 @@
     "files": [
       "src/settings/ProjectsPane.tsx",
       "src/shell/ProjectSwitcher.tsx"
+    ]
+  },
+  "共 {joints} 根关节。请选择明确骨架标准或手动指定槽位（含 {spatial} 项空间建议，确认保存后生效）。": {
+    "text": "共 {joints} 根关节。请选择明确骨架标准或手动指定槽位（含 {spatial} 项空间建议，确认保存后生效）。",
+    "params": [
+      "joints",
+      "spatial"
+    ],
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "共 {joints} 根关节。请选择明确骨架标准或手动指定骨骼槽位后保存。": {
+    "text": "共 {joints} 根关节。请选择明确骨架标准或手动指定骨骼槽位后保存。",
+    "params": [
+      "joints"
+    ],
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "共 {n} 条记录": {
@@ -6208,6 +6236,12 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "加载武器预览模型失败": {
+    "text": "加载武器预览模型失败",
+    "files": [
+      "src/ModelViewer.tsx"
+    ]
+  },
   "加载能力渠道中…": {
     "text": "加载能力渠道中…",
     "files": [
@@ -6514,12 +6548,6 @@
     "text": "原价",
     "files": [
       "src/settings/PlansPane.tsx"
-    ]
-  },
-  "原动画手指": {
-    "text": "原动画手指",
-    "files": [
-      "src/motion/model.ts"
     ]
   },
   "原图可见": {
@@ -7263,12 +7291,6 @@
     "text": "右手手势",
     "files": [
       "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "右手跟随": {
-    "text": "右手跟随",
-    "files": [
-      "src/director/DirectorStage.tsx"
     ]
   },
   "右脚": {
@@ -8386,6 +8408,12 @@
       "src/commandBus.ts"
     ]
   },
+  "填入空间建议": {
+    "text": "填入空间建议",
+    "files": [
+      "src/motion/MotionInspector.tsx"
+    ]
+  },
   "填写": {
     "text": "填写",
     "files": [
@@ -8793,12 +8821,6 @@
     "text": "头部",
     "files": [
       "src/poseGizmo.ts"
-    ]
-  },
-  "奔跑": {
-    "text": "奔跑",
-    "files": [
-      "src/motion/model.ts"
     ]
   },
   "奔跑后叉腰": {
@@ -9710,6 +9732,19 @@
     "text": "射击",
     "files": [
       "src/sfx/model.ts"
+    ]
+  },
+  "将「{item}」挂载到已选角色「<strong>{actor}</strong>」？": {
+    "text": "将「{item}」挂载到已选角色「<strong>{actor}</strong>」？",
+    "params": [
+      "item",
+      "actor"
+    ],
+    "tags": [
+      "strong"
+    ],
+    "files": [
+      "src/director/DirectorStage.tsx"
     ]
   },
   "将场景内多个特效沿 X 轴横向错开，方便并排对比": {
@@ -10698,6 +10733,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "已填入空间建议草稿，请核对后点击「保存映射」生效": {
+    "text": "已填入空间建议草稿，请核对后点击「保存映射」生效",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "已复制": {
     "text": "已复制",
     "files": [
@@ -11028,27 +11069,6 @@
     ],
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "已将「{item}」绑定到「{actor}」{bone}": {
-    "text": "已将「{item}」绑定到「{actor}」{bone}",
-    "params": [
-      "item",
-      "actor",
-      "bone"
-    ],
-    "files": [
-      "src/director/useDirector.tsx"
-    ]
-  },
-  "已将「{item}」绑定到「{actor}」右手": {
-    "text": "已将「{item}」绑定到「{actor}」右手",
-    "params": [
-      "item",
-      "actor"
-    ],
-    "files": [
-      "src/director/DirectorAssets.tsx"
     ]
   },
   "已将「{name}」发送到场景第 F{frame} 帧": {
@@ -12836,6 +12856,16 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "当前角色不含骨骼「{bone}」，请重新选择已加载骨骼": {
+    "text": "当前角色不含骨骼「{bone}」，请重新选择已加载骨骼",
+    "params": [
+      "bone"
+    ],
+    "files": [
+      "src/Inspector.tsx",
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "当前项目": {
     "text": "当前项目",
     "files": [
@@ -12915,12 +12945,6 @@
     ],
     "files": [
       "src/FrameNotesDrawer.tsx"
-    ]
-  },
-  "待机": {
-    "text": "待机",
-    "files": [
-      "src/motion/model.ts"
     ]
   },
   "待核对": {
@@ -14010,8 +14034,8 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "挂载到「{name}」右手骨骼": {
-    "text": "挂载到「{name}」右手骨骼",
+  "挂载到选中角色「{name}」骨骼…": {
+    "text": "挂载到选中角色「{name}」骨骼…",
     "params": [
       "name"
     ],
@@ -14883,6 +14907,15 @@
       "src/model/ModelStage.tsx"
     ]
   },
+  "放入并挂载到「{name}」骨骼…": {
+    "text": "放入并挂载到「{name}」骨骼…",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/director/DirectorAssets.tsx"
+    ]
+  },
   "放回原处": {
     "text": "放回原处",
     "files": [
@@ -15700,16 +15733,16 @@
       "src/Inspector.tsx"
     ]
   },
-  "映射中…": {
-    "text": "映射中…",
-    "files": [
-      "src/motion/MotionInspector.tsx"
-    ]
-  },
   "是否前往登录页面？": {
     "text": "是否前往登录页面？",
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "显式选择左右手手势；留空时保持原动画手指不变": {
+    "text": "显式选择左右手手势；留空时保持原动画手指不变",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "显示": {
@@ -15902,12 +15935,6 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "智能匹配": {
-    "text": "智能匹配",
-    "files": [
-      "src/motion/model.ts"
-    ]
-  },
   "智能四边面重拓扑": {
     "text": "智能四边面重拓扑",
     "files": [
@@ -15918,12 +15945,6 @@
     "text": "智能对话与导演",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "智能自动": {
-    "text": "智能自动",
-    "files": [
-      "src/motion/model.ts"
     ]
   },
   "暂不可用": {
@@ -16438,6 +16459,13 @@
       "src/sfx/model.ts"
     ]
   },
+  "未分类": {
+    "text": "未分类",
+    "files": [
+      "src/motion/MotionLibrary.tsx",
+      "src/motion/model.ts"
+    ]
+  },
   "未分类游戏": {
     "text": "未分类游戏",
     "files": [
@@ -16542,6 +16570,12 @@
     "text": "未指定模型",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "未指定（仅用手动映射 / VRM）": {
+    "text": "未指定（仅用手动映射 / VRM）",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "未映射": {
@@ -16746,7 +16780,8 @@
   "未选择": {
     "text": "未选择",
     "files": [
-      "src/ProceduralModelDrawer.tsx"
+      "src/ProceduralModelDrawer.tsx",
+      "src/director/useDirector.tsx"
     ]
   },
   "未选择模型": {
@@ -16802,6 +16837,12 @@
     "text": "未配置生图渠道",
     "files": [
       "src/model/ConceptDraftCard.tsx"
+    ]
+  },
+  "未配置骨架映射，姿态手柄不可用": {
+    "text": "未配置骨架映射，姿态手柄不可用",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "未验证": {
@@ -17101,12 +17142,6 @@
     "text": "机关",
     "files": [
       "src/sfx/model.ts"
-    ]
-  },
-  "机动": {
-    "text": "机动",
-    "files": [
-      "src/motion/model.ts"
     ]
   },
   "机械": {
@@ -17567,19 +17602,6 @@
     "text": "检测中…",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "检测到附近角色「<strong>{actor}</strong>」，一键挂载「{item}」？": {
-    "text": "检测到附近角色「<strong>{actor}</strong>」，一键挂载「{item}」？",
-    "params": [
-      "actor",
-      "item"
-    ],
-    "tags": [
-      "strong"
-    ],
-    "files": [
-      "src/director/DirectorStage.tsx"
     ]
   },
   "检测来源": {
@@ -21701,15 +21723,6 @@
       "src/settings/AccountPane.tsx"
     ]
   },
-  "绑定到「{name}」右手并放入": {
-    "text": "绑定到「{name}」右手并放入",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/director/DirectorAssets.tsx"
-    ]
-  },
   "绑定到角色": {
     "text": "绑定到角色",
     "files": [
@@ -21755,7 +21768,8 @@
   "绑定骨骼名称": {
     "text": "绑定骨骼名称",
     "files": [
-      "src/Inspector.tsx"
+      "src/Inspector.tsx",
+      "src/director/DirectorStage.tsx"
     ]
   },
   "绑定骨骼插槽": {
@@ -22203,18 +22217,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": {
-    "text": "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸",
-    "files": [
-      "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "自动映射": {
-    "text": "自动映射",
-    "files": [
-      "src/motion/MotionInspector.tsx"
-    ]
-  },
   "自动更新": {
     "text": "自动更新",
     "files": [
@@ -22243,25 +22245,6 @@
     "text": "自动继续",
     "files": [
       "src/workflow/WorkflowGraph.tsx"
-    ]
-  },
-  "自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节。": {
-    "text": "自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节。",
-    "params": [
-      "joints"
-    ],
-    "files": [
-      "src/motion/MotionInspector.tsx"
-    ]
-  },
-  "自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节，其中 {spatial} 根按空间位置推断。": {
-    "text": "自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节，其中 {spatial} 根按空间位置推断。",
-    "params": [
-      "joints",
-      "spatial"
-    ],
-    "files": [
-      "src/motion/MotionInspector.tsx"
     ]
   },
   "自定义": {
@@ -22318,6 +22301,12 @@
       "src/ProceduralModelDrawer.tsx"
     ]
   },
+  "自定义朝向": {
+    "text": "自定义朝向",
+    "files": [
+      "src/model/TryOnSection.tsx"
+    ]
+  },
   "自定义源定义不是列表。": {
     "text": "自定义源定义不是列表。",
     "files": [
@@ -22346,16 +22335,6 @@
     "text": "自定义角色…",
     "files": [
       "src/motion/MotionStage.tsx"
-    ]
-  },
-  "自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼": {
-    "text": "自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼",
-    "params": [
-      "matched",
-      "total"
-    ],
-    "files": [
-      "src/MotionStudio.tsx"
     ]
   },
   "自定义：{name}": {
@@ -22744,6 +22723,16 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "角色「{actor}」不存在骨骼「{bone}」，请从该角色已加载骨骼中选择": {
+    "text": "角色「{actor}」不存在骨骼「{bone}」，请从该角色已加载骨骼中选择",
+    "params": [
+      "actor",
+      "bone"
+    ],
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "角色与模型": {
     "text": "角色与模型",
     "files": [
@@ -22813,6 +22802,14 @@
     ],
     "files": [
       "src/Timeline.tsx"
+    ]
+  },
+  "角色骨骼未加载": {
+    "text": "角色骨骼未加载",
+    "files": [
+      "src/Inspector.tsx",
+      "src/director/DirectorInspector.tsx",
+      "src/director/DirectorStage.tsx"
     ]
   },
   "角色（含动作与挂点）": {
@@ -23216,6 +23213,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "请先明确选择武器资产、挂点骨骼与握持方式": {
+    "text": "请先明确选择武器资产、挂点骨骼与握持方式",
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "请先登录账号再购买": {
     "text": "请先登录账号再购买",
     "files": [
@@ -23310,6 +23313,13 @@
     "text": "请选择 glTF 2.0 二进制模型（.glb）",
     "files": [
       "src/ModelViewer.tsx"
+    ]
+  },
+  "请选择已加载骨骼…": {
+    "text": "请选择已加载骨骼…",
+    "files": [
+      "src/Inspector.tsx",
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "请选择有效的 source.json 文件": {
@@ -24767,10 +24777,22 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "选择挂点骨骼…": {
+    "text": "选择挂点骨骼…",
+    "files": [
+      "src/model/TryOnSection.tsx"
+    ]
+  },
   "选择接收项目…": {
     "text": "选择接收项目…",
     "files": [
       "src/settings/ProjectsPane.tsx"
+    ]
+  },
+  "选择握持方式…": {
+    "text": "选择握持方式…",
+    "files": [
+      "src/model/TryOnSection.tsx"
     ]
   },
   "选择本地 {engine} 工程目录": {
@@ -24792,6 +24814,12 @@
     "text": "选择模型后可在此查看版本历史。",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "选择武器资产…": {
+    "text": "选择武器资产…",
+    "files": [
+      "src/model/TryOnSection.tsx"
     ]
   },
   "选择生成模式": {
@@ -26417,10 +26445,21 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼": {
+    "text": "骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼",
+    "params": [
+      "matched",
+      "total"
+    ],
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "骨架标准": {
     "text": "骨架标准",
     "files": [
-      "src/MotionExportModal.tsx"
+      "src/MotionExportModal.tsx",
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "骨盆": {
@@ -26454,6 +26493,12 @@
     "text": "骨骼映射",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "骨骼跟随": {
+    "text": "骨骼跟随",
+    "files": [
+      "src/director/DirectorStage.tsx"
     ]
   },
   "高": {

@@ -23,54 +23,43 @@ type JointSlot =
   | "left_foot"
   | "right_foot";
 
-function classifyJoint(rawName: string): JointSlot | null {
-  const n = rawName.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!n) return null;
-  const isLeft =
-    n.startsWith("left") ||
-    (n.startsWith("l") && /(arm|leg|hand|foot|shoulder|thigh|shin|calf|forearm|upleg)/.test(n)) ||
-    n.endsWith("l");
-  const isRight =
-    !isLeft &&
-    (n.startsWith("right") ||
-      (n.startsWith("r") && /(arm|leg|hand|foot|shoulder|thigh|shin|calf|forearm|upleg)/.test(n)) ||
-      n.endsWith("r"));
-
-  if (/^(hips|pelvis|hip|mixamorig.*hips)$/.test(n) || n.endsWith("hips") || n === "pelvis") return "hips";
-  if (n.endsWith("spine2") || n.endsWith("upperchest") || n.endsWith("chest")) return "chest";
-  if (n.endsWith("spine1") || n.endsWith("spine")) return "spine";
-  if (n.endsWith("neck") || n.endsWith("neck1")) return "neck";
-  if (n.endsWith("head")) return "head";
-
-  if (isLeft) {
-    if (n.includes("shoulder") || n.includes("clavicle")) return "left_shoulder";
-    if (n.includes("forearm") || n.includes("lowerarm") || n.includes("elbow")) return "left_lower_arm";
-    if (n.includes("upperarm") || n.includes("uparm") || n.endsWith("arm") || n.endsWith("arml")) return "left_upper_arm";
-    if (n.includes("hand") || n.includes("wrist")) return "left_hand";
-    if (n.includes("upleg") || n.includes("upperleg") || n.includes("thigh")) return "left_upper_leg";
-    if (n.includes("lowerleg") || n.includes("shin") || n.includes("calf") || n.endsWith("leg") || n.endsWith("legl")) return "left_lower_leg";
-    if (n.includes("foot") || n.includes("ankle")) return "left_foot";
-  }
-  if (isRight) {
-    if (n.includes("shoulder") || n.includes("clavicle")) return "right_shoulder";
-    if (n.includes("forearm") || n.includes("lowerarm") || n.includes("elbow")) return "right_lower_arm";
-    if (n.includes("upperarm") || n.includes("uparm") || n.endsWith("arm") || n.endsWith("armr")) return "right_upper_arm";
-    if (n.includes("hand") || n.includes("wrist")) return "right_hand";
-    if (n.includes("upleg") || n.includes("upperleg") || n.includes("thigh")) return "right_upper_leg";
-    if (n.includes("lowerleg") || n.includes("shin") || n.includes("calf") || n.endsWith("leg") || n.endsWith("legr")) return "right_lower_leg";
-    if (n.includes("foot") || n.includes("ankle")) return "right_foot";
-  }
-  return null;
-}
+const JOINT_SLOTS: readonly JointSlot[] = [
+  "hips",
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "left_shoulder",
+  "right_shoulder",
+  "left_upper_arm",
+  "right_upper_arm",
+  "left_lower_arm",
+  "right_lower_arm",
+  "left_hand",
+  "right_hand",
+  "left_upper_leg",
+  "right_upper_leg",
+  "left_lower_leg",
+  "right_lower_leg",
+  "left_foot",
+  "right_foot",
+];
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 /**
- * Attach a sculptural studio-clay Male or Female humanoid mannequin directly onto
- * the skeleton hierarchy of a loaded glTF motion asset, silencing any raw/debug meshes
- * WITHOUT toggling node.visible (because pure motion_clip joints can themselves be Mesh nodes!).
+ * Attach a sculptural studio-clay Male or Female humanoid mannequin onto the skeleton
+ * hierarchy of a loaded glTF motion asset using an explicit canonical-slot -> bone-name map.
+ * Returns a no-op cleanup when no rig map is provided or fewer than 4 slots resolve.
  */
-export function attachMannequin(root: THREE.Object3D, mode: "female" | "male"): () => void {
+export function attachMannequin(
+  root: THREE.Object3D,
+  mode: "female" | "male",
+  boneMap?: Record<string, string> | null,
+): () => void {
+  if (!boneMap || Object.keys(boneMap).length === 0) {
+    return () => {};
+  }
   const maskedMeshes: Array<{
     obj: THREE.Mesh;
     material: THREE.Material | THREE.Material[];
@@ -83,17 +72,22 @@ export function attachMannequin(root: THREE.Object3D, mode: "female" | "male"): 
 
   root.updateWorldMatrix(true, true);
 
-  // Collect humanoid joints (works for THREE.Bone, THREE.Group, AND Mesh-joint hierarchies!).
-  const bySlot = new Map<JointSlot, THREE.Object3D>();
+  const byExactName = new Map<string, THREE.Object3D>();
   root.traverse((obj) => {
     if (!obj.name || obj.userData?.__asMannequin) return;
-    const slot = classifyJoint(obj.name);
-    if (!slot) return;
-    const existing = bySlot.get(slot);
+    const existing = byExactName.get(obj.name);
     if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
-      bySlot.set(slot, obj);
+      byExactName.set(obj.name, obj);
     }
   });
+
+  const bySlot = new Map<JointSlot, THREE.Object3D>();
+  for (const slot of JOINT_SLOTS) {
+    const boneName = boneMap[slot];
+    if (!boneName) continue;
+    const node = byExactName.get(boneName);
+    if (node) bySlot.set(slot, node);
+  }
 
   if (bySlot.size < 4) {
     return () => {};

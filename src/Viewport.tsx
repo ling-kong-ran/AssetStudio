@@ -1468,20 +1468,22 @@ export default function Viewport(props: ViewportProps) {
               item.socketBinding.mode === "detach_at_start"
                 ? item.startFrame
                 : state.frame;
-            boundRt.getSocketWorldPosition(
+            const attached = boundRt.getSocketWorldPosition(
               boundActor,
               item.socketBinding.boneName,
               item.socketBinding.mode,
               sampleFrame,
               socketPos,
             );
-            entry.effect.group.position.add(socketPos);
-            const boneName = item.socketBinding.boneName;
-            const showSocket =
-              state.socketMarkers &&
-              (item.id === state.selectedId || (!state.selectedId && boundActor.id === state.selectedActorId));
-            if (showSocket && sockets.every((sk) => sk.name !== boneName)) {
-              sockets.push({ name: boneName, pos: socketPos.clone() });
+            if (attached) {
+              entry.effect.group.position.add(socketPos);
+              const boneName = item.socketBinding.boneName;
+              const showSocket =
+                state.socketMarkers &&
+                (item.id === state.selectedId || (!state.selectedId && boundActor.id === state.selectedActorId));
+              if (showSocket && sockets.every((sk) => sk.name !== boneName)) {
+                sockets.push({ name: boneName, pos: socketPos.clone() });
+              }
             }
           }
         } else if (item.anchor === "preview" && entry.effect.group.visible) {

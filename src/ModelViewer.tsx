@@ -754,7 +754,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       removeMannequin = undefined;
       mannequinMode = mode;
       if (asset && mode !== "none") {
-        removeMannequin = attachMannequin(asset.scene, mode);
+        removeMannequin = attachMannequin(asset.scene, mode, latest.current.poseGizmo?.boneMap ?? null);
       }
     };
     let hiddenParts = new Set<string>(latest.current.hiddenParts ?? []);
@@ -1062,7 +1062,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           }
           const box = new THREE.Box3().setFromObject(next.scene, true);
           const floorY = box.isEmpty() ? 0 : box.min.y;
-          poseController?.bindRig(next.scene, floorY);
+          poseController?.bindRig(next.scene, floorY, latest.current.poseGizmo?.boneMap ?? null);
           if (latest.current.poseGizmo) {
             poseController?.setOptions(latest.current.poseGizmo);
           }

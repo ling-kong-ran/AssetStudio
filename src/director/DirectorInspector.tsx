@@ -166,9 +166,17 @@ function VfxInspector() {
             className="fill"
             value={item.socketBinding?.actorId ?? ""}
             aria-label={t("目标角色")}
-            onChange={(e) =>
-              d.applyVfxBinding(item.id, e.target.value || null, item.socketBinding?.boneName || "RightHand", d.selectedItemBindingMode)
-            }
+            onChange={(e) => {
+              const nextActorId = e.target.value || null;
+              if (!nextActorId) {
+                d.applyVfxBinding(item.id, null, "", d.selectedItemBindingMode);
+                return;
+              }
+              const loaded = d.actorMeta[nextActorId]?.bones ?? [];
+              const existing = item.socketBinding?.boneName ?? "";
+              const nextBone = loaded.includes(existing) ? existing : (loaded[0] ?? "");
+              d.applyVfxBinding(item.id, nextActorId, nextBone, d.selectedItemBindingMode);
+            }}
           >
             <option value="">{t("独立放置（不绑定）")}</option>
             {studio.actors.map((ac) => (
@@ -181,15 +189,27 @@ function VfxInspector() {
             <Prop label={t("挂点")}>
               <select
                 className="fill"
-                value={item.socketBinding.boneName}
+                value={d.selectedItemBoneOptions.includes(item.socketBinding.boneName) ? item.socketBinding.boneName : ""}
                 aria-label={t("绑定骨骼插槽")}
-                onChange={(e) => d.applyVfxBinding(item.id, item.socketBinding!.actorId, e.target.value, d.selectedItemBindingMode)}
+                onChange={(e) => {
+                  if (!e.target.value) return;
+                  d.applyVfxBinding(item.id, item.socketBinding!.actorId, e.target.value, d.selectedItemBindingMode);
+                }}
               >
+                {!d.selectedItemBoneOptions.length && <option value="">{t("角色骨骼未加载")}</option>}
+                {d.selectedItemBoneOptions.length > 0 && !d.selectedItemBoneOptions.includes(item.socketBinding.boneName) && (
+                  <option value="">{t("请选择已加载骨骼…")}</option>
+                )}
                 {d.selectedItemBoneOptions.map((b) => (
                   <option key={b} value={b}>{b}</option>
                 ))}
               </select>
             </Prop>
+            {d.selectedItemBoneOptions.length > 0 && !d.selectedItemBoneOptions.includes(item.socketBinding.boneName) && (
+              <p className="section-note" role="alert">
+                {t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: item.socketBinding.boneName })}
+              </p>
+            )}
             <Prop label={t("模式")} top>
               <div className="list modes" role="radiogroup" aria-label={t("绑定模式（3 种游戏实战模式）")}>
                 {BINDING_MODE_OPTIONS.map((opt) => {

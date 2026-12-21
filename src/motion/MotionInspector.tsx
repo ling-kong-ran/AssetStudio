@@ -80,11 +80,14 @@ export interface BindState {
   onRetarget: () => void;
   rigMap: RigMapInfo | null;
   draftMap: Record<string, string>;
+  draftStandard: string;
+  setDraftStandard: (std: string) => void;
   setDraftBone: (slot: string, bone: string) => void;
   expanded: boolean;
   setExpanded: (v: boolean) => void;
   busy: boolean;
-  onAutoMap: (autoFill: boolean) => void;
+  onSaveMap: () => void;
+  onApplySpatialProposal: () => void;
 }
 
 export interface SequenceState {
@@ -234,7 +237,7 @@ export default function MotionInspector({
             </Section>
 
             <Section id="hands" title={t("手部与防穿模")} summary={hands.antiClip ? t("防穿模") : undefined} {...sec("hands")}>
-              <p className="section-note">{t("自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸")}</p>
+              <p className="section-note">{t("显式选择左右手手势；留空时保持原动画手指不变")}</p>
               <div className="chips mo-hand-presets">
                 {handPosePresets().map((p) => (
                   <button key={p.label} type="button" className={"chip outline" + (hands.left === p.left && hands.right === p.right ? " is-active" : "")}
@@ -333,23 +336,40 @@ export default function MotionInspector({
               <Section
                 id="rigmap"
                 title={t("骨骼映射")}
-                summary={`${bind.rigMap.coverage.matched}/${bind.rigMap.coverage.total} · ${bind.rigMap.skeletonKind.toUpperCase()}`}
+                summary={`${bind.rigMap.coverage.matched}/${bind.rigMap.coverage.total} · ${(bind.rigMap.skeletonStandard || bind.rigMap.rigType).toUpperCase()}`}
                 actions={
                   <span className={"tag " + (bind.rigMap.coverage.matched >= 15 ? "ok" : "warn")}>
-                    <span className="num">{bind.rigMap.coverage.matched}/{bind.rigMap.coverage.total}</span> · {bind.rigMap.skeletonKind.toUpperCase()}
+                    <span className="num">{bind.rigMap.coverage.matched}/{bind.rigMap.coverage.total}</span> · {(bind.rigMap.skeletonStandard || bind.rigMap.rigType).toUpperCase()}
                   </span>
                 }
                 {...sec("rigmap")}
               >
                 <p className="section-note">
                   {bind.rigMap.spatialSlots.length > 0
-                    ? t("自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节，其中 {spatial} 根按空间位置推断。", { joints: String(bind.rigMap.jointCount), spatial: String(bind.rigMap.spatialSlots.length) })
-                    : t("自动识别 Mixamo / UE5 / VRM / Rigify 等命名，共 {joints} 根关节。", { joints: String(bind.rigMap.jointCount) })}
+                    ? t("共 {joints} 根关节。请选择明确骨架标准或手动指定槽位（含 {spatial} 项空间建议，确认保存后生效）。", { joints: String(bind.rigMap.jointCount), spatial: String(bind.rigMap.spatialSlots.length) })
+                    : t("共 {joints} 根关节。请选择明确骨架标准或手动指定骨骼槽位后保存。", { joints: String(bind.rigMap.jointCount) })}
                 </p>
+                <Prop label={t("骨架标准")}>
+                  <Select
+                    className="fill"
+                    label={t("骨架标准")}
+                    value={bind.draftStandard}
+                    onChange={bind.setDraftStandard}
+                    options={[
+                      { value: "", label: t("未指定（仅用手动映射 / VRM）") },
+                      ...(bind.rigMap.availableStandards || []).map((std) => ({ value: std, label: std })),
+                    ]}
+                  />
+                </Prop>
                 <div className="mo-btn-row">
-                  <button type="button" className="btn btn-secondary has-icon" disabled={bind.busy} onClick={() => bind.onAutoMap(true)}>
-                    <Bone className="i" />{bind.busy ? t("映射中…") : t("自动映射")}
+                  <button type="button" className="btn btn-secondary has-icon" disabled={bind.busy} onClick={bind.onSaveMap}>
+                    <Bone className="i" />{bind.busy ? t("保存中…") : t("保存映射")}
                   </button>
+                  {bind.rigMap.spatialSlots.length > 0 && (
+                    <button type="button" className="btn btn-quiet" disabled={bind.busy} onClick={bind.onApplySpatialProposal}>
+                      {t("填入空间建议")}
+                    </button>
+                  )}
                   <button type="button" className="btn btn-quiet" aria-expanded={bind.expanded} onClick={() => bind.setExpanded(!bind.expanded)}>
                     {bind.expanded ? t("收起") : t("手动调整")}
                   </button>
@@ -363,7 +383,7 @@ export default function MotionInspector({
                       </Prop>
                     ))}
                     <div className="mo-btn-row end">
-                      <button type="button" className="btn btn-secondary" disabled={bind.busy} onClick={() => bind.onAutoMap(false)}>
+                      <button type="button" className="btn btn-secondary" disabled={bind.busy} onClick={bind.onSaveMap}>
                         {t("保存映射并刷新预览")}
                       </button>
                     </div>

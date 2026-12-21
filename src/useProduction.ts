@@ -12,6 +12,8 @@ export interface ProductionAsset {
   revisionId?: string;
   parentAssetId?: string | null;
   category?: string;
+  motionCategory?: string | null;
+  skeletonStandard?: string | null;
   tags?: string[];
   operation?: Record<string, unknown> | string | null;
   projectId?: string;

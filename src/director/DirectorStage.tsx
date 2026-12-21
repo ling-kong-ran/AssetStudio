@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { WorkflowSlot } from "../workflow/WorkflowLayer";
 import {
   Check,
@@ -237,26 +238,41 @@ function NearbyAttachToast() {
   const t = useT();
   const d = useDirectorContext();
   const n = d.nearbyAttach;
+  const loadedBones = n ? d.actorMeta[n.actorId]?.bones ?? [] : [];
+  const [selectedBone, setSelectedBone] = useState("");
+  useEffect(() => {
+    setSelectedBone((prev) => (prev && loadedBones.includes(prev) ? prev : (loadedBones[0] ?? "")));
+  }, [n?.actorId, n?.itemId, loadedBones.join("|")]);
   if (!n) return null;
   return (
     <div className="toast info stage-toast" role="status">
       <Link2 className="i" aria-hidden />
       <div className="toast-main">
         <div className="b">
-          {tRich("检测到附近角色「<strong>{actor}</strong>」，一键挂载「{item}」？", {
+          {tRich("将「{item}」挂载到已选角色「<strong>{actor}</strong>」？", {
             actor: n.actorName,
             item: n.itemName,
             strong: (text) => <strong>{text}</strong>,
           })}
         </div>
         <div className="btn-row act">
-          <button type="button" className="btn btn-secondary" onClick={() => d.applyVfxBinding(n.itemId, n.actorId, "RightHand", "follow")}>
-            {t("右手跟随")}
+          <select
+            aria-label={t("绑定骨骼名称")}
+            value={selectedBone}
+            onChange={(e) => setSelectedBone(e.target.value)}
+          >
+            {!loadedBones.length && <option value="">{t("角色骨骼未加载")}</option>}
+            {loadedBones.map((b) => (
+              <option key={b} value={b}>{b}</option>
+            ))}
+          </select>
+          <button type="button" className="btn btn-secondary" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "follow")}>
+            {t("骨骼跟随")}
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => d.applyVfxBinding(n.itemId, n.actorId, "RightHand", "detach_at_start")}>
+          <button type="button" className="btn btn-quiet" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "detach_at_start")}>
             {t("触发帧脱离")}
           </button>
-          <button type="button" className="btn btn-quiet" onClick={() => d.applyVfxBinding(n.itemId, n.actorId, "RightHand", "align_motion_dir")}>
+          <button type="button" className="btn btn-quiet" disabled={!selectedBone} onClick={() => d.applyVfxBinding(n.itemId, n.actorId, selectedBone, "align_motion_dir")}>
             {t("对齐挥动")}
           </button>
         </div>

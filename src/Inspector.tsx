@@ -644,15 +644,14 @@ export default function Inspector({
                       onUpdate(item.id, { socketBinding: undefined });
                       return;
                     }
-                    const bones = actorMeta[actorId]?.bones ?? ["Root"];
-                    const preferred =
-                      bones.find((b) => /righthand|hand_r/i.test(b)) ??
-                      bones[0] ??
-                      "Root";
+                    const bones = actorMeta[actorId]?.bones ?? [];
+                    if (!bones.length) return;
+                    const currentBone = item.socketBinding?.boneName ?? "";
+                    const nextBone = bones.includes(currentBone) ? currentBone : bones[0];
                     onUpdate(item.id, {
                       socketBinding: {
                         actorId,
-                        boneName: preferred,
+                        boneName: nextBone,
                         mode: item.socketBinding?.mode ?? "follow",
                       },
                     });
@@ -665,32 +664,40 @@ export default function Inspector({
                     </option>
                   ))}
                 </select>
-                {item.socketBinding && (
-                  <select
-                    aria-label={t("绑定骨骼名称")}
-                    value={item.socketBinding.boneName}
-                    onChange={(e) =>
-                      onUpdate(item.id, {
-                        socketBinding: {
-                          ...item.socketBinding!,
-                          boneName: e.target.value,
-                        },
-                      })
-                    }
-                  >
-                    {(actorMeta[item.socketBinding.actorId]?.bones ?? [
-                      "Root",
-                      "RightHand",
-                      "LeftHand",
-                      "Head",
-                      "Hips",
-                    ]).map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                {item.socketBinding && (() => {
+                  const loadedBones = actorMeta[item.socketBinding.actorId]?.bones ?? [];
+                  const boneMissing = loadedBones.length > 0 && !loadedBones.includes(item.socketBinding.boneName);
+                  return (
+                    <>
+                      <select
+                        aria-label={t("绑定骨骼名称")}
+                        value={loadedBones.includes(item.socketBinding.boneName) ? item.socketBinding.boneName : ""}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          onUpdate(item.id, {
+                            socketBinding: {
+                              ...item.socketBinding!,
+                              boneName: e.target.value,
+                            },
+                          });
+                        }}
+                      >
+                        {!loadedBones.length && <option value="">{t("角色骨骼未加载")}</option>}
+                        {boneMissing && <option value="">{t("请选择已加载骨骼…")}</option>}
+                        {loadedBones.map((b) => (
+                          <option key={b} value={b}>
+                            {b}
+                          </option>
+                        ))}
+                      </select>
+                      {boneMissing && (
+                        <div className="ins-error" role="alert">
+                          {t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: item.socketBinding.boneName })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
               {item.socketBinding && (
                 <div className="ins-socket-mode">

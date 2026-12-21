@@ -50,11 +50,7 @@ export default function MotionExportModal({
     new Set([selectedMotionId, ...extraMotionIds].filter((id): id is string => Boolean(id))),
   );
   const selectedMotion = motions.find((m) => m.id === selectedMotionId);
-  const cleanTitle = (name: string) =>
-    name
-      .replace(/\.glb$/i, "")
-      .replace(/（2-Bone IK防滑）|（通用空手）|（互动动作）|（叉腰回眸）/g, "") // i18n-ignore: strips suffixes of stored motion names
-      .trim();
+  const cleanTitle = (name: string) => name.replace(/\.glb$/i, "").trim();
 
   function toggleExtraMotion(id: string) {
     setExtraMotionIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));

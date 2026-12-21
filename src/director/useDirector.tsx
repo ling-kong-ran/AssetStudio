@@ -72,7 +72,6 @@ import {
   CINEMATIC_STORAGE_KEY,
   RAIL_STORAGE_KEY,
   SECTIONS_STORAGE_KEY,
-  STANDARD_BONES,
   clampFrame,
   defaultWaveform,
   fNum,
@@ -647,22 +646,12 @@ export function useDirector(input: DirectorInput) {
       const asset = allVfxAssets.find((a) => a.id === assetId);
       selectVfx(createdId);
 
-      let candidateActor: SceneActor | null = null;
-      let bestDist = 2.6;
-      for (const actor of studio.actors) {
-        const d = Math.hypot(actor.x - x, actor.z - z);
-        if (d < bestDist) {
-          bestDist = d;
-          candidateActor = actor;
-        }
-      }
-      if (!candidateActor && selectedActor) candidateActor = selectedActor;
-      if (candidateActor) {
+      if (selectedActor) {
         setNearbyAttach({
           itemId: createdId,
           itemName: asset?.name ?? t("特效"),
-          actorId: candidateActor.id,
-          actorName: candidateActor.name,
+          actorId: selectedActor.id,
+          actorName: selectedActor.name,
         });
       }
       onNotice?.(t("已添加特效「{name}」", { name: asset?.name ?? assetId }));
@@ -708,9 +697,19 @@ export function useDirector(input: DirectorInput) {
         return;
       }
       const actor = studio.actors.find((a) => a.id === actorId);
+      const loadedBones = actorMeta[actorId]?.bones ?? [];
+      if (!boneName || !loadedBones.includes(boneName)) {
+        onError?.(
+          t("角色「{actor}」不存在骨骼「{bone}」，请从该角色已加载骨骼中选择", {
+            actor: actor?.name ?? actorId,
+            bone: boneName || t("未选择"),
+          }),
+        );
+        return;
+      }
       const runtimeMode: "follow" | "detach_at_start" = mode === "follow" ? "follow" : "detach_at_start";
       const patch: Partial<SceneItem> = {
-        socketBinding: { actorId, boneName: boneName || "RightHand", mode: runtimeMode },
+        socketBinding: { actorId, boneName, mode: runtimeMode },
         x: 0,
         y: 0,
         z: 0,
@@ -724,7 +723,7 @@ export function useDirector(input: DirectorInput) {
         t("已挂载至「{name}」· {bone}（{mode}）", { name: actor?.name ?? t("角色"), bone: boneName, mode: modeLabel }),
       );
     },
-    [studio, onNotice, t],
+    [studio, actorMeta, onError, onNotice, t],
   );
 
   /* ---------- drag and drop (stage & timeline) ---------- */
@@ -1440,10 +1439,7 @@ export function useDirector(input: DirectorInput) {
 
   const selectedItemBoneOptions = useMemo(() => {
     const actorId = selectedItem?.socketBinding?.actorId;
-    const loaded = actorId ? actorMeta[actorId]?.bones ?? [] : [];
-    const merged = new Set<string>(STANDARD_BONES);
-    for (const b of loaded) merged.add(b);
-    return Array.from(merged);
+    return actorId ? actorMeta[actorId]?.bones ?? [] : [];
   }, [selectedItem, actorMeta]);
 
   const selectedItemBindingMode: VfxBindingMode = useMemo(() => {
@@ -1538,7 +1534,7 @@ export function useDirector(input: DirectorInput) {
   const openVfxContextMenu = useCallback(
     (e: ReactMouseEvent, item: SceneItem) => {
       selectVfx(item.id);
-      const firstActor = studio.actors[0];
+      const targetActor = selectedActor;
       const expanded = Boolean(expandedVfx[item.id]);
       openContextMenu(e, [
         { type: "header", label: t("特效 · {name}", { name: item.name }) },
@@ -1579,16 +1575,19 @@ export function useDirector(input: DirectorInput) {
                 },
               },
             ]
-          : firstActor
+          : targetActor
             ? [
                 {
-                  label: t("挂载到「{name}」右手骨骼", { name: firstActor.name }),
+                  label: t("挂载到选中角色「{name}」骨骼…", { name: targetActor.name }),
                   icon: <Link2 size={13} />,
                   onClick: () => {
-                    studio.update(item.id, {
-                      socketBinding: { actorId: firstActor.id, boneName: "RightHand", mode: "follow" },
+                    setNearbyAttach({
+                      itemId: item.id,
+                      itemName: item.name,
+                      actorId: targetActor.id,
+                      actorName: targetActor.name,
                     });
-                    onNotice?.(t("已将「{item}」绑定到「{actor}」{bone}", { item: item.name, actor: firstActor.name, bone: "RightHand" }));
+                    revealInspector();
                   },
                 },
               ]

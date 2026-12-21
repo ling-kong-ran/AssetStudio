@@ -152,6 +152,7 @@ export default function MotionStudio({
   const [showGroundGrid, setShowGroundGrid] = useState(true);
   const [rigMapInfo, setRigMapInfo] = useState<RigMapInfo | null>(null);
   const [draftBoneMap, setDraftBoneMap] = useState<Record<string, string>>({});
+  const [draftSkeletonStandard, setDraftSkeletonStandard] = useState<string>("");
   const [rigMapExpanded, setRigMapExpanded] = useState(false);
   const [rigMapBusy, setRigMapBusy] = useState(false);
 
@@ -189,8 +190,8 @@ export default function MotionStudio({
   const [stylePosture, setStylePosture] = useState(0.0);
   const [sourceRootMode, setSourceRootMode] = useState<"in_place" | "root_motion">("in_place");
   const [styleRootMode, setStyleRootMode] = useState<"in_place" | "root_motion">("in_place");
-  const [leftHandPose, setLeftHandPose] = useState<string>("auto");
-  const [rightHandPose, setRightHandPose] = useState<string>("auto");
+  const [leftHandPose, setLeftHandPose] = useState<string>("");
+  const [rightHandPose, setRightHandPose] = useState<string>("");
   const [antiClip, setAntiClip] = useState<boolean>(true);
 
   // Advanced FK / Layer blend (progressive disclosure)
@@ -387,12 +388,12 @@ export default function MotionStudio({
       const baseQuery = previewModelId
         ? "?modelId=" + encodeURIComponent(previewModelId)
         : "?mannequin=" + encodeURIComponent(mannequin);
+      const handQuery =
+        (leftHandPose ? "&leftHandPose=" + encodeURIComponent(leftHandPose) : "") +
+        (rightHandPose ? "&rightHandPose=" + encodeURIComponent(rightHandPose) : "");
       let previewQuery =
         baseQuery +
-        "&leftHandPose=" +
-        encodeURIComponent(leftHandPose) +
-        "&rightHandPose=" +
-        encodeURIComponent(rightHandPose) +
+        handQuery +
         "&antiClip=" +
         (antiClip ? "true" : "false");
       if (hasSliderDiff || hasRootDiff) {
@@ -408,10 +409,7 @@ export default function MotionStudio({
           encodeURIComponent(previewPreset.id) +
           "/preview?mannequin=" +
           encodeURIComponent(mannequin) +
-          "&leftHandPose=" +
-          encodeURIComponent(leftHandPose) +
-          "&rightHandPose=" +
-          encodeURIComponent(rightHandPose) +
+          handQuery +
           "&antiClip=" +
           (antiClip ? "true" : "false")
         : "/production/motion/preview/" + encodeURIComponent(prod.selected || "sample-walk-cycle") + previewQuery;
@@ -455,6 +453,7 @@ export default function MotionStudio({
     if (!activeRigTargetId) {
       setRigMapInfo(null);
       setDraftBoneMap({});
+      setDraftSkeletonStandard("");
       return;
     }
     apiJson<NonNullable<typeof rigMapInfo>>(
@@ -463,12 +462,14 @@ export default function MotionStudio({
       .then((info) => {
         if (!alive) return;
         setRigMapInfo(info);
-        setDraftBoneMap(info.effectiveMap || {});
+        setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
+        setDraftSkeletonStandard(info.skeletonStandard || "");
       })
       .catch(() => {
         if (alive) {
           setRigMapInfo(null);
           setDraftBoneMap({});
+          setDraftSkeletonStandard("");
         }
       });
     return () => {
@@ -522,14 +523,9 @@ export default function MotionStudio({
     historyById: motionHistoryById,
     selectedCanonicalId: selectedCanonicalMotionId,
   } = useMemo(() => {
-    const canonicalMotionName = (raw: string): string =>
-      raw
-        .replace(/\.glb$/i, "")
-        .replace(/(?:_(?:fist|relaxed|open|point|weapon_grip|staff_grip|peace)){1,2}$/i, "")
-        .replace(/(?:_stylized|_mirrored|_trimmed|_loop|_v\d+)$/i, "")
-        .trim() || raw;
     return collapseAssetLineages(allMotionAssets, prod.selected, {
-      canonicalName: canonicalMotionName,
+      canonicalName: (raw: string) => raw.replace(/\.glb$/i, "").trim() || raw,
+      groupByName: false,
       preferRootName: true,
     });
   }, [allMotionAssets, prod.selected]);
@@ -702,7 +698,7 @@ export default function MotionStudio({
     );
   }
 
-  async function handleAutoMapRig(autoFill: boolean) {
+  async function handleSaveRigMap() {
     const targetId = activeRigTargetId;
     if (!targetId || rigMapBusy) return;
     setRigMapBusy(true);
@@ -710,22 +706,34 @@ export default function MotionStudio({
     try {
       const info = await apiJson<NonNullable<typeof rigMapInfo>>(
         "/production/motion/rig-map/" + encodeURIComponent(targetId),
-        jsonPost({ boneMap: autoFill ? {} : draftBoneMap, autoFill }),
+        jsonPost({
+          boneMap: draftBoneMap,
+          skeletonStandard: draftSkeletonStandard,
+        }),
       );
       setRigMapInfo(info);
-      setDraftBoneMap(info.effectiveMap || {});
+      setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
+      setDraftSkeletonStandard(info.skeletonStandard || "");
       if (previewModelId !== targetId) setPreviewModelId(targetId);
       setPreviewReloadSeq((s) => s + 1);
       prod.setNotice(
-        autoFill
-          ? t("一键智能骨骼映射完成：已对齐 {matched}/{total} 根核心骨骼", { matched: String(info.coverage.matched), total: String(info.coverage.total) })
-          : t("自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼", { matched: String(info.coverage.matched), total: String(info.coverage.total) }),
+        t("骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼", {
+          matched: String(info.coverage.matched),
+          total: String(info.coverage.total),
+        }),
       );
     } catch (err) {
       prod.setError(messageOf(err));
     } finally {
       setRigMapBusy(false);
     }
+  }
+
+  function handleApplySpatialProposal() {
+    if (!rigMapInfo?.spatialProposal) return;
+    setDraftBoneMap((prev) => ({ ...rigMapInfo.spatialProposal, ...prev }));
+    setRigMapExpanded(true);
+    prod.setNotice(t("已填入空间建议草稿，请核对后点击「保存映射」生效"));
   }
 
   function handleRetarget() {
@@ -739,8 +747,8 @@ export default function MotionStudio({
         groundFeet,
         loopBlendFrames: Math.max(0, Math.round(loopBlendFrames)),
         boneMap: Object.keys(draftBoneMap).length ? draftBoneMap : undefined,
-        leftHandPose,
-        rightHandPose,
+        leftHandPose: leftHandPose || null,
+        rightHandPose: rightHandPose || null,
         antiClip,
       }),
     );
@@ -1161,6 +1169,9 @@ export default function MotionStudio({
               readout: (
                 <span className="stage-chip">
                   <span className="num">{frameLabel(currentFrame)}</span> · <span className="num">{formatFixed(displayTime, 2)} s</span>
+                  {Boolean(prod.selected) && gizmoEnabled && (!rigMapInfo || Object.keys(rigMapInfo.effectiveMap || {}).length < 4) && (
+                    <> · {t("未配置骨架映射，姿态手柄不可用")}</>
+                  )}
                 </span>
               ),
               buttons: (
@@ -1339,11 +1350,14 @@ export default function MotionStudio({
             onRetarget: handleRetarget,
             rigMap: activeRigTargetId ? rigMapInfo : null,
             draftMap: draftBoneMap,
+            draftStandard: draftSkeletonStandard,
+            setDraftStandard: setDraftSkeletonStandard,
             setDraftBone: (slot, bone) => setDraftBoneMap((prev) => ({ ...prev, [slot]: bone })),
             expanded: rigMapExpanded,
             setExpanded: setRigMapExpanded,
             busy: rigMapBusy,
-            onAutoMap: (autoFill) => void handleAutoMapRig(autoFill),
+            onSaveMap: () => void handleSaveRigMap(),
+            onApplySpatialProposal: handleApplySpatialProposal,
           }}
           sequence={{
             items: sequenceItems,

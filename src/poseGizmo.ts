@@ -63,57 +63,32 @@ const HANDLE_SPECS: Array<{ slot: CanonicalSlot; label: string; color: number; r
   { slot: "right_foot", get label() { return t("右脚"); }, color: 0xc8285a, radius: 0.038 },
 ];
 
-function classifyBone(rawName: string): CanonicalSlot | null {
-  const tail = rawName.split(/[:|/]/).pop() ?? rawName;
-  const cleaned = tail
-    .toLowerCase()
-    .replace(/^(mixamorig\d*|valvebiped|j_bip|bip\d+|cc_base|character\d*)[_\-.\s]*/i, "")
-    .replace(/^(def|rig|sk|chr|avatar|vrm|humanoid)[_\-.\s]+/i, "");
-  const n = cleaned.replace(/[^a-z0-9]/g, "");
-  if (!n) return null;
-  // Ignore fingers, toes, metacarpals, twist/helper bones so they never hijack wrists/ankles
-  if (/(thumb|index|middle|ring|pinky|little|finger|toe|twist|roll|helper|ik|pole|target|end|nub)/.test(n)) {
-    return null;
-  }
-  if (n.includes("palm") && !n.includes("hand")) return null;
+const CANONICAL_SLOTS: readonly CanonicalSlot[] = [
+  "hips",
+  "spine",
+  "chest",
+  "neck",
+  "head",
+  "left_upper_arm",
+  "left_lower_arm",
+  "left_hand",
+  "right_upper_arm",
+  "right_lower_arm",
+  "right_hand",
+  "left_upper_leg",
+  "left_lower_leg",
+  "left_foot",
+  "right_upper_leg",
+  "right_lower_leg",
+  "right_foot",
+];
 
-  const isLeft =
-    n.startsWith("left") ||
-    n.includes("left") ||
-    /(^l)(arm|leg|hand|foot|thigh|shin|calf|forearm|upleg|upperarm|lowerarm|upperleg|lowerleg)/.test(n) ||
-    /[_\-.]l$/.test(cleaned) ||
-    (n.endsWith("l") && /(arm|leg|hand|foot|thigh|shin|calf|forearm|upleg)/.test(n.slice(0, -1)));
-  const isRight =
-    !isLeft &&
-    (n.startsWith("right") ||
-      n.includes("right") ||
-      /(^r)(arm|leg|hand|foot|thigh|shin|calf|forearm|upleg|upperarm|lowerarm|upperleg|lowerleg)/.test(n) ||
-      /[_\-.]r$/.test(cleaned) ||
-      (n.endsWith("r") && /(arm|leg|hand|foot|thigh|shin|calf|forearm|upleg)/.test(n.slice(0, -1))));
-
-  if (/^(hips|pelvis|hip)$/.test(n) || n.endsWith("hips") || n.endsWith("pelvis")) return "hips";
-  if (n.endsWith("spine2") || n.endsWith("upperchest") || n.endsWith("chest")) return "chest";
-  if (n.endsWith("spine1") || n.endsWith("spine")) return "spine";
-  if (n.endsWith("neck") || n.endsWith("neck1")) return "neck";
-  if (n.endsWith("head")) return "head";
-
-  if (isLeft) {
-    if (n.includes("forearm") || n.includes("lowerarm") || n.includes("elbow")) return "left_lower_arm";
-    if (n.includes("upperarm") || n.includes("uparm") || n.endsWith("arm") || n.endsWith("arml")) return "left_upper_arm";
-    if (n.includes("hand") || n.includes("wrist")) return "left_hand";
-    if (n.includes("upleg") || n.includes("upperleg") || n.includes("thigh")) return "left_upper_leg";
-    if (n.includes("lowerleg") || n.includes("shin") || n.includes("calf") || n.endsWith("leg") || n.endsWith("legl")) return "left_lower_leg";
-    if (n.includes("foot") || n.includes("ankle")) return "left_foot";
-  }
-  if (isRight) {
-    if (n.includes("forearm") || n.includes("lowerarm") || n.includes("elbow")) return "right_lower_arm";
-    if (n.includes("upperarm") || n.includes("uparm") || n.endsWith("arm") || n.endsWith("armr")) return "right_upper_arm";
-    if (n.includes("hand") || n.includes("wrist")) return "right_hand";
-    if (n.includes("upleg") || n.includes("upperleg") || n.includes("thigh")) return "right_upper_leg";
-    if (n.includes("lowerleg") || n.includes("shin") || n.includes("calf") || n.endsWith("leg") || n.endsWith("legr")) return "right_lower_leg";
-    if (n.includes("foot") || n.includes("ankle")) return "right_foot";
-  }
-  return null;
+function rigMapKey(boneMap: Record<string, string> | null | undefined): string {
+  if (!boneMap) return "";
+  return Object.keys(boneMap)
+    .sort()
+    .map((k) => `${k}=${boneMap[k]}`)
+    .join("|");
 }
 
 /** Rotate a bone in world space by `worldDeltaQuat` around its own origin. */
@@ -347,7 +322,7 @@ export class PoseRigController {
     this.domElement.addEventListener("pointerup", this.onPointerUp);
   }
 
-  public bindRig(root: THREE.Object3D | null, floorY = 0) {
+  public bindRig(root: THREE.Object3D | null, floorY = 0, boneMap?: Record<string, string> | null) {
     this.clearHandles();
     this.root = root;
     this.floorY = floorY;
@@ -356,6 +331,9 @@ export class PoseRigController {
     this.activeOverrides.clear();
     this.selectedSlot = null;
     this.handle.detach();
+    if (boneMap !== undefined) {
+      this.options = { ...this.options, boneMap };
+    }
 
     if (!root) {
       this.charScale = 1.0;
@@ -371,15 +349,24 @@ export class PoseRigController {
     this.charScale = Math.min(1.8, Math.max(0.45, charH / 1.7));
     this.comSphere.scale.setScalar(this.charScale);
     this.comGroundDisc.scale.setScalar(this.charScale);
-    root.traverse((obj) => {
-      if (!obj.name || obj.userData?.__asMannequin) return;
-      const slot = classifyBone(obj.name);
-      if (!slot) return;
-      const existing = this.bones.get(slot);
-      if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
-        this.bones.set(slot, obj);
+
+    const activeMap = this.options.boneMap ?? null;
+    if (activeMap && Object.keys(activeMap).length > 0) {
+      const byExactName = new Map<string, THREE.Object3D>();
+      root.traverse((obj) => {
+        if (!obj.name || obj.userData?.__asMannequin) return;
+        const existing = byExactName.get(obj.name);
+        if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
+          byExactName.set(obj.name, obj);
+        }
+      });
+      for (const slot of CANONICAL_SLOTS) {
+        const targetName = activeMap[slot];
+        if (!targetName) continue;
+        const node = byExactName.get(targetName);
+        if (node) this.bones.set(slot, node);
       }
-    });
+    }
 
     for (const spec of HANDLE_SPECS) {
       if (!this.bones.has(spec.slot)) continue;
@@ -415,9 +402,18 @@ export class PoseRigController {
     this.updateComVisuals();
   }
 
+  public hasRigMap(): boolean {
+    return this.bones.size >= 4;
+  }
+
   public setOptions(next: Partial<PoseGizmoOptions>) {
     const prevTraj = this.options.trajectories;
+    const prevMapKey = rigMapKey(this.options.boneMap);
     this.options = { ...this.options, ...next };
+    const nextMapKey = rigMapKey(this.options.boneMap);
+    if (next.boneMap !== undefined && nextMapKey !== prevMapKey && this.root) {
+      this.bindRig(this.root, this.floorY, this.options.boneMap);
+    }
     this.handle.setMode(this.options.transformMode);
     if (!this.sampledTrajClip && next.trajectories !== undefined && next.trajectories !== prevTraj) {
       this.rebuildTrajectories(next.trajectories ?? null);

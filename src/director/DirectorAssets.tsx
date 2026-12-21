@@ -235,33 +235,16 @@ export default function DirectorAssets() {
                 onDragStart={(e) => d.startAssetDrag(e, { kind: "vfx", id: asset.id, name: asset.name })}
                 onClick={() => d.addVfxToStage(asset.id, 0, 0)}
                 onContextMenu={(e) => {
-                  const firstActor = studio.actors[0];
+                  const targetActor = d.selectedActor;
                   openContextMenu(e, [
                     { type: "header", label: t("特效 · {name}", { name: label }) },
                     { label: t("放入 3D 舞台中心"), icon: <Plus size={13} />, onClick: () => d.addVfxToStage(asset.id, 0, 0) },
-                    ...(firstActor
+                    ...(targetActor
                       ? [
                           {
-                            label: t("绑定到「{name}」右手并放入", { name: firstActor.name }),
+                            label: t("放入并挂载到「{name}」骨骼…", { name: targetActor.name }),
                             icon: <Link2 size={13} />,
-                            onClick: () => {
-                              void (isPresetId(asset.id)
-                                ? studio.addPreset(asset.id, firstActor.x, firstActor.z)
-                                : Promise.resolve(studio.add(asset.id, firstActor.x, firstActor.z))
-                              )
-                                .then((id) => {
-                                  if (!id) return;
-                                  studio.update(id, {
-                                    startFrame: frame,
-                                    socketBinding: { actorId: firstActor.id, boneName: "RightHand", mode: "follow" },
-                                  });
-                                  d.selectVfx(id);
-                                  d.onNotice?.(t("已将「{item}」绑定到「{actor}」右手", { item: label, actor: tcName(firstActor.name) }));
-                                })
-                                .catch((error) => {
-                                  d.onNotice?.(presetErrorText(error));
-                                });
-                            },
+                            onClick: () => d.addVfxToStage(asset.id, targetActor.x, targetActor.z),
                           },
                         ]
                       : []),

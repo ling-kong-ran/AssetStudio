@@ -104,26 +104,7 @@ function findMatchingBone(
   requested: string,
 ): THREE.Object3D | null {
   if (!requested || requested === "Root") return null;
-  const exact = bones.find((b) => b.name === requested);
-  if (exact) return exact;
-  const lower = requested.toLowerCase();
-  const ci = bones.find((b) => b.name.toLowerCase() === lower);
-  if (ci) return ci;
-  const partial = bones.find((b) => b.name.toLowerCase().includes(lower));
-  if (partial) return partial;
-  // Common humanoid aliases (e.g. RightHand <-> hand_r / R_Hand)
-  const aliases: Record<string, string[]> = {
-    righthand: ["hand_r", "r_hand", "right_hand", "wrist_r", "rightlowerarm", "arm_r"],
-    lefthand: ["hand_l", "l_hand", "left_hand", "wrist_l", "leftlowerarm", "arm_l"],
-    head: ["head", "neck"],
-    hips: ["hips", "pelvis", "root", "spine"],
-    chest: ["chest", "spine2", "spine1", "torso"],
-  };
-  for (const key of aliases[lower] ?? []) {
-    const match = bones.find((b) => b.name.toLowerCase().includes(key));
-    if (match) return match;
-  }
-  return null;
+  return bones.find((b) => b.name === requested) ?? null;
 }
 
 export function clearActorBytesCache(assetId?: string) {
@@ -268,8 +249,7 @@ export function createActorRuntime(
       }
       const bone = findMatchingBone(runtime.bones, boneName);
       if (!bone) {
-        out.set(actor.x, actor.y + 1.0 * actor.scale, actor.z);
-        return true;
+        return false;
       }
       if (mode === "detach_at_start" && runtime.mixer && runtime.clips.length) {
         // Sample bone world position at the skill trigger frame (sampleFrame), then restore current frame
@@ -401,7 +381,7 @@ export function createActorRuntime(
             runtime.loaded = true;
             onReady({
               demoMannequin,
-              bones: ["Root", ...boneNames.slice(0, 48)],
+              bones: ["Root", ...boneNames],
               clips: runtime.clips.map((c, idx) => c.name || t("动作 {index}", { index: String(idx + 1) })),
             });
             onInvalidate();
