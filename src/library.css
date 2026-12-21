@@ -1,0 +1,397 @@
+.asset-library {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text-1);
+  background: var(--bg-panel);
+  overflow: hidden;
+}
+.asset-library-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 53px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--bg-elevated);
+}
+.asset-library-heading h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 660;
+  letter-spacing: 0.025em;
+}
+.asset-library-heading h2 svg {
+  color: var(--text-1);
+}
+.asset-library-heading > span {
+  color: var(--text-3);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font: 10px/15px "IBM Plex Mono",
+    Consolas,
+    monospace;
+}
+.asset-library .baked-vfx-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(96px, 100%), 1fr));
+  gap: var(--sp-4) var(--sp-3);
+}
+.baked-vfx-grid .as-vfx-tile-wrap { container-type: inline-size; min-width: 0; }
+@container (width < 151px) {
+  .asset-library .baked-vfx-tile .asset-tile-caption > span.asset-tile-meta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+}
+.asset-library .baked-vfx-picker { display: flex; width: 100%; margin: 0; }
+.baked-vfx-picker > button { flex: 1; justify-content: center; }
+.asset-library .baked-vfx-tile .asset-tile-cover { aspect-ratio: 1; display: grid; place-items: center; }
+.baked-vfx-tile img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.asset-library-filters {
+  padding: 14px 14px 12px;
+  flex: 0 0 auto;
+}
+.asset-library-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 31px;
+  padding: 0 8px;
+  color: var(--text-3);
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+}
+.asset-library-search:focus-within {
+  border-color: var(--focus);
+}
+.asset-library-search > svg {
+  flex: 0 0 auto;
+}
+.asset-library-search input {
+  min-width: 0;
+  width: 100%;
+  height: 29px;
+  padding: 0;
+  color: var(--text-1);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 12px;
+}
+.asset-library-search input::placeholder {
+  color: var(--text-3);
+}
+.asset-library-search button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-3);
+}
+.asset-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 11px;
+}
+/* A tab is as wide as its label (no shortening, in any language) and the row wraps when the labels do not fit. */
+.asset-filter-row button {
+  flex: 1 1 auto;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.asset-filter-row button:hover {
+  background: var(--bg-elevated);
+  color: var(--text-1);
+}
+.asset-filter-row button[aria-pressed="true"] {
+  border-color: var(--line);
+  background: var(--bg-elevated);
+  color: var(--text-1);
+  font-weight: 650;
+}
+.asset-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.asset-tag-chip {
+  padding: 2px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.asset-tag-chip:hover {
+  border-color: var(--accent);
+  color: var(--text-1);
+}
+.asset-tag-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+  color: var(--text-1);
+  font-weight: 600;
+}
+.asset-library-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 14px 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.asset-library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 8px;
+}
+.asset-tile {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  cursor: grab;
+  transition: border-color 0.15s,
+    background-color 0.15s;
+}
+.asset-tile:hover {
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+}
+.asset-tile:active {
+  cursor: grabbing;
+}
+.asset-tile.is-dragging {
+  opacity: 0.6;
+}
+.asset-tile-cover {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 3;
+  overflow: hidden;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--line);
+}
+.asset-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The cloud-preset notes above the filters (src/AssetLibrary.tsx): sign in, or offline. */
+.asset-library > .mo-status-line {
+  margin: 0;
+  padding: 6px 14px;
+}
+/* A cloud preset's public picture is a 2 by 2 strip of four moments: show all of it. */
+.asset-thumb-picture {
+  object-fit: contain;
+  background: #0c1721;
+}
+.asset-tile-add {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--text-1);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.asset-tile:hover .asset-tile-add,
+.asset-tile:focus-visible .asset-tile-add {
+  opacity: 1;
+}
+.asset-tile-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 7px 8px;
+}
+.asset-tile-caption strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.asset-tile-caption > span.asset-tile-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.2;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.asset-tile-tag {
+  font-style: normal;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.15;
+}
+.asset-tile-caption i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.asset-library-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 13px;
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+.asset-library-footer > svg:last-child {
+  margin-left: auto;
+}
+.asset-library-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-4);
+}
+.asset-library-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 8px;
+  margin: 22px 0;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.asset-library-empty p {
+  margin: 0;
+}
+.asset-library-empty button {
+  color: var(--text-1);
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.asset-library button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+
+/* AI Layered VFX generator in AssetLibrary */
+.asset-ai-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.asset-ai-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.asset-ai-row input,
+.asset-ai-row select {
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--text-1);
+  padding: 5px 7px;
+  font-size: 11px;
+  min-width: 0;
+}
+.asset-ai-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.asset-ai-err {
+  font-size: 11px;
+  color: var(--danger);
+}
+
+/* The panel in every language (tests/vfx-library-panel.spec.ts): what does not fit on a line wraps; nothing is cut off,
+   shortened with an ellipsis, or pushed past the panel. Selectors start with .asset-library to win over the theme. */
+.asset-library .asset-library-heading { flex-wrap: wrap; gap: 4px 8px; padding-block: 8px; }
+.asset-library .asset-library-heading .vfx-upload { box-sizing: border-box; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.asset-library .asset-filter-row { flex-wrap: wrap; }
+.asset-library .asset-filter-row button { flex: 1 1 auto; height: auto; min-height: 24px; max-width: 100%; padding: 4px 8px; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
+.asset-library .as-vfx-tier-row > button { height: auto; min-height: 22px; max-width: 100%; padding-block: 2px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.asset-library .asset-library-heading, .asset-library .asset-library-footer { flex-shrink: 0; }
+/* The tag cloud wraps (whole chips, no sideways scrolling) and scrolls up and down after three rows. */
+.asset-library .asset-tag-row { flex-wrap: wrap; align-content: flex-start; gap: 4px 6px; margin: 8px 0 0; padding: 0; max-height: 76px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; -webkit-mask-image: none; mask-image: none; }
+.asset-library .asset-tag-chip { flex: 0 1 auto; height: auto; min-height: 22px; max-width: 100%; padding: 2px 9px; line-height: 16px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.asset-library .asset-tile-caption strong { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+.asset-library .asset-tile-caption > span.asset-tile-meta { flex-wrap: wrap; row-gap: 3px; overflow: visible; white-space: normal; }
+.asset-library .asset-tile-tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+/* A panel narrower than two readable cards (the smallest desktop window) shows one card per row. */
+.asset-library { container-type: inline-size; }
+@container (max-width: 250px) {
+  .asset-library-grid { grid-template-columns: minmax(0, 1fr); }
+}

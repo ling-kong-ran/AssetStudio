@@ -1,0 +1,139 @@
+"""Frozen entry point for the local HTTP service and stdio MCP server."""
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+
+
+def check_studio_runtime():
+    """Exercise packaged resources without opening a user library or a model process."""
+    import numpy as np
+    from scipy import ndimage, signal
+    from core_daemon import deliver, model_library, scene_runtime
+    from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library, vfx_volume
+    from core_daemon.api import create_app
+    from core_daemon.scripts.studio_materials import load_vocabulary
+    from core_daemon.store import Store
+
+    vocabulary = load_vocabulary()
+    if not vocabulary.get("layer_types") or not vocabulary.get("mask_sources"):
+        raise RuntimeError("Missing material layer or mask definitions")
+    budget = deliver.resolve_budget("medium_prop", "pc")
+    if budget["maxTriangles"] <= 0:
+        raise RuntimeError("Invalid packaged game budget")
+    hit = np.zeros((4800, 1))
+    hit[10:400, 0] = np.exp(-np.arange(390) / 60.0) * np.sin(np.arange(390) * 0.3)
+    if sfx_master.master(hit, 48000, "impact")[1]["after"]["truePeakDb"] > -0.9:
+        raise RuntimeError("SFX mastering failed")
+    # OGG export must not depend on a system ffmpeg: the packaged libsndfile has to load and round-trip.
+    if sfx_master._soundfile_module() is None or len(sfx_master.read_ogg(sfx_master.encode_ogg(hit, 48000))[0]) != len(hit):
+        raise RuntimeError("Bundled OGG encoder failed")
+    # Model and motion presets come from the cloud; only the sample models ship. Check them and the decryption path.
+    for sample in model_library.SAMPLE_MODEL_PRESETS:
+        path = model_library.BUILTIN_MODELS_DIR / f"{sample}.glb"
+        if not path.is_file():
+            raise RuntimeError(f"Missing bundled sample model: {sample}")
+        with path.open("rb") as stream:
+            if stream.read(4) != b"glTF":
+                raise RuntimeError(f"Invalid bundled sample model: {sample}")
+    filtered = signal.sosfilt(signal.butter(2, 0.5, output="sos"), np.ones(16))
+    if not np.isfinite(ndimage.gaussian_filter(filtered, 1)).all():
+        raise RuntimeError("SciPy native filters failed")
+
+    with TemporaryDirectory(prefix="assetstudio-self-test-") as tmp:
+        app = create_app(Store(Path(tmp)), "local-build-probe")
+        for route, expected in (
+            ("get_motion_ai_engines_endpoint", "/production/motion/ai-engines"),
+            ("sfx_synthesize_endpoint", "/production/sfx/synthesize"),
+            ("scene_export_bundle_endpoint", "/production/scene/export-bundle"),
+        ):
+            if str(app.url_path_for(route)) != expected:
+                raise RuntimeError(f"Missing production route: {expected}")
+        if not app.state.mcp:
+            raise RuntimeError("Missing MCP service")
+
+    if not scene_runtime.GODOT_SCRIPT:
+        raise RuntimeError("Scene export failed")
+    # No finished preset ships in the build (they are cloud presets); the basic gas volumes and the payload format do.
+    if set(vfx_volume.bundled()) != set(vfx_volume.BASIC) or not (vfx_volume.ROOT / "rise.png").is_file():
+        raise RuntimeError("Missing basic volumes")
+    design = {"version": 1, "design": {"version": 1, "frames": 30, "radius": 1, "seed": 1, "loop": True}, "layers": []}
+    packed, extension = vfx_library.pack_payload(design)
+    if extension != "json" or vfx_library.parse_payload(packed) != design:
+        raise RuntimeError("VFX preset payload round trip failed")
+    doc = ui_vector.build_template_document("inventory_backpack")
+    for target in ("unity", "godot"):
+        main, files = ui_engine.build_files(doc["artboards"][0], doc["tokens"], target)
+        if not files.get(main) or not any(key.endswith(".png") for key in files):
+            raise RuntimeError(f"Incomplete {target} UI export")
+    # Verify bundled Playwright driver and frozen VFX preview script so packaged desktop builds cannot
+    # silently fail at first Flow login or VFX preview render.
+    from playwright._impl._driver import compute_driver_executable
+    from playwright.sync_api import sync_playwright
+    from core_daemon.workflow.vfx_steps import render as vfx_render
+
+    driver_node, driver_cli = compute_driver_executable()
+    if not Path(driver_node).is_file() or not Path(driver_cli).is_file():
+        raise RuntimeError(f"Missing packaged Playwright driver: {driver_node} / {driver_cli}")
+    if getattr(sys, "frozen", False):
+        review_js = vfx_render.bundle()
+        if not review_js.is_file() or review_js.stat().st_size == 0:
+            raise RuntimeError(f"Missing packaged VFX preview bundle: {review_js}")
+    return {"sampleModels": len(model_library.SAMPLE_MODEL_PRESETS),
+            "basicVolumes": len(vfx_volume.bundled()), "propBudget": budget["maxTriangles"],
+            "playwright": sync_playwright.__name__}
+
+
+def smoke_test():
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    from mcp.server.fastmcp import FastMCP
+    from core_daemon.publish import bridge_scripts
+
+    with mp.solutions.pose.Pose(static_image_mode=True, model_complexity=1,
+                                enable_segmentation=False) as pose:
+        result = pose.process(np.zeros((96, 96, 3), dtype=np.uint8))
+    required = ["blender/import_glb.py", "godot/import_model.gd", "unity/AssetStudioBridge.cs",
+                "blender_deliver.py", "blender_session_runner.py",
+                "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb"]
+    for relative in required:
+        if not (Path(bridge_scripts()) / relative).is_file():
+            raise RuntimeError(f"Missing packaged bridge: {relative}")
+    from core_daemon import agent_skills
+    skills_list = agent_skills.list_skills()
+    if len(skills_list) < 12:
+        raise RuntimeError(f"Expected packaged built-in skills, found {len(skills_list)}")
+    _, _, _, legacy_index = agent_skills.read_skill("INDEX")
+    if not legacy_index.strip():
+        raise RuntimeError("Missing packaged modeling INDEX.md")
+    for sk in skills_list:
+        _, _, _, idx_text = agent_skills.read_skill(sk["name"])
+        if not idx_text.strip():
+            raise RuntimeError(f"Missing or empty packaged skill index: {sk['name']}")
+        if sk["chapters"]:
+            first_ch = sk["chapters"][0]
+            _, _, _, ch_text = agent_skills.read_skill(sk["name"], first_ch)
+            if not ch_text.strip():
+                raise RuntimeError(f"Missing or empty packaged skill chapter: {sk['name']}/{first_ch}")
+    if result.pose_landmarks is not None:
+        raise RuntimeError("Unexpected pose in blank self-test frame")
+    print(json.dumps({"ok": True, "mediapipe": mp.__version__, "opencv": cv2.__version__,
+                      "mcp": FastMCP.__name__, "bridges": required, **check_studio_runtime()}))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        smoke_test()
+    else:
+        from core_daemon.__main__ import main
+        if getattr(sys, "frozen", False) and sys.argv[1:2] == ["mcp"] and "streamable-http" not in sys.argv:
+            # FastMCP re-wraps the binary stdout stream and can close it at EOF.
+            # Keep the bootloader's own handle open for its final flush.
+            import os
+            from contextlib import redirect_stdout
+            with os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8") as transport:
+                with redirect_stdout(transport):
+                    main()
+        else:
+            main()

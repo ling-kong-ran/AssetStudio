@@ -1,0 +1,63 @@
+name: Workflow review
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: "1"
+      ASSET_STUDIO_PLANNER_MODE: offline
+      ASSET_STUDIO_SFX_SOURCES: recipe
+      ASSET_STUDIO_DEV_CLOUD: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            build/requirements.txt
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Set up the daemon used by the desktop and browser tests
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r build/requirements.txt pytest
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - run: npm run build
+      - run: npm run i18n:check
+      - name: Runtime, recovery, approvals and workshop graphs
+        run: python -m pytest -q tests/backend/test_workflow_*.py tests/backend/test_provider_web_commands.py -m "not blender"
+      - name: Desktop and simulated provider
+        run: >-
+          xvfb-run -a node --test tests/backend/test_texture_editor.mjs tests/backend/test_provider_dock.mjs
+          tests/backend/test_hidden_page.mjs tests/backend/test_tripo_web_driver.mjs
+          tests/backend/test_platform_build.mjs tests/backend/test_updates.mjs
+      - name: Browser review and live daemon round trip
+        run: >-
+          npm test -- tests/workflow-ui.spec.ts tests/workflow-integration.spec.ts
+          tests/workflow-notifications.spec.ts tests/workflow-phase4.spec.ts
+          tests/workflow-touchup.spec.ts tests/production-ui.spec.ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: workflow-failure
+          path: test-results/
+          retention-days: 5

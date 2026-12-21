@@ -1,0 +1,30 @@
+# Directing Cues, Sockets, Frame Notes & Export (`direct-and-export`)
+
+## 1. Timeline cues & socket binding (frames `0..179`)
+- Place an actor: `scene(action="add_actor", asset_id="<glb_id>", frame=0, params={"role": "character", "x": 0, "y": 0, "z": 0, "rotation": 0, "scale": 1.0, "speed": 1.0, "loop": true, "clipIndex": 0})`.
+- Place audio at impact/cue frame: `scene(action="add_audio", audio_id="<aud_id>", frame=24, params={"volume": 0.85})`.
+- Attach a VFX item to an actor bone (or pass empty `actorId` to unbind):
+  ```json
+  scene(action="bind_vfx_socket", item_id="<vfx_item_id>", params={"actorId": "<actor_id>", "boneName": "RightHand", "mode": "follow", "x": 0, "y": 0, "z": 0})
+  ```
+- Adjust lighting and camera: `scene(action="set_environment", params={"environment": "dusk"})`, `scene(action="set_camera", params={"preset": "three_quarter"})`.
+
+## 2. Visual check loop (`capture_viewport` + `frame_notes`)
+- Seek and capture a local PNG screenshot:
+  ```json
+  scene(action="seek_timeline", frame=24)
+  scene(action="capture_viewport", frame=24, params={"target": "scene", "maxWidth": 960})
+  ```
+  Open `data.path` and verify actor placement, VFX timing, and camera framing.
+- For AI-assisted single-frame layout tweaks: `scene(action="ai_frame_edit", scene_id="<sid>", frame=24, item_id="<id>", instruction="pull camera slightly back and lift rim light")`.
+- Work open user review notes pinned to timeline frames:
+  ```json
+  frame_notes(action="list", status="open", scope="scene")
+  frame_notes(action="update_progress", note_id="<nid>", status="in_progress", scope="scene", step_message="Adjusting camera height")
+  frame_notes(action="update_progress", note_id="<nid>", status="resolved", scope="scene", reply="Raised camera preset and re-captured frame 12")
+  ```
+  Use `frame_notes(action="wait_open", scope="scene", timeout_seconds=20)` when waiting for the user to drop a new note.
+
+## 3. Save & export engine bundle
+- Save scene: `scene(action="save", name="<scene_name>", scene_id="<optional_existing_id>", params={"scene": {...}, "description": "..."})`.
+- Export bundle: `scene(action="export_bundle", scene_id="<sid>", name="<scene_name>", params={"target": "unity|godot|unreal"})`. Verify `data.counts` (`models`, `vfx`, `audio`) and `data.bundlePath`.

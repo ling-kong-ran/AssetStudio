@@ -1,0 +1,171 @@
+"""Shared fixtures of the 3D workflow tests: a run context for node functions and a fake CLI (the only fake there is)."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import math
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+from core_daemon.workflow import gates
+from core_daemon.workflow.model3d import agent_step
+
+
+class FakeStore:
+    def __init__(self, root: Path):
+        self.root = root
+
+
+class FakeCtx:
+    """What `gates.context()` gives a node, with the effects kept for the test to look at."""
+
+    def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2):
+        self.store = store
+        self.run_id = self.root_run_id = "run1"
+        self.domain = "model_3d"
+        self.project_id = None
+        self.component_id = None
+        self.node_id = "node"
+        self.cancel = threading.Event()
+        self.mode = mode
+        self.max_rework = max_rework
+        self.doubts: list[dict[str, Any]] = []
+        self.logs: list[str] = []
+        self.spent_tokens = 0
+        self._counter = 0
+
+    def check_cancelled(self) -> None:
+        pass
+
+    def log(self, text: str, **data: Any) -> None:
+        self.logs.append(text)
+
+    def tool(self, name: str, text: str = "", ok: bool | None = None) -> None:
+        pass
+
+    def doubt(self, doubt: dict[str, Any]) -> None:
+        self.doubts.append(doubt)
+
+    def policy(self) -> dict[str, Any]:
+        return {"mode": self.mode, "stops": {}, "maxRework": self.max_rework, "spendCap": {}}
+
+    def unattended(self) -> bool:
+        return self.mode == "auto"
+
+    def spend(self, kind: str, amount: float) -> None:
+        self.spent_tokens += amount
+
+    def spent(self) -> dict[str, float]:
+        return {}
+
+    def new_dir(self) -> Path:
+        self._counter += 1
+        path = Path(self.store.root) / "runs" / self.node_id / str(self._counter)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def once(self, key: str, action: Callable[[], Any]) -> Any:
+        return action()
+
+
+@contextlib.contextmanager
+def run_context(store: Any, **kwargs: Any):
+    ctx = FakeCtx(store, **kwargs)
+    token = gates.set_context(ctx)  # type: ignore[arg-type]
+    try:
+        yield ctx
+    finally:
+        gates.reset_context(token)
+
+
+class FakeCli:
+    """Stands in for `agent_step.run_cli`. `replies` are texts or functions of (instruction, work_dir)."""
+
+    def __init__(self, replies: list[Any]):
+        self.replies = list(replies)
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(self, instruction: str, work_dir: Path, *, cli, scope, timeout, cancel, on_event, syntax_only=False) -> str:
+        self.calls.append({
+            "instruction": instruction, "dir": work_dir, "cli": cli, "scope": scope,
+            **({"syntaxOnly": True} if syntax_only else {}),
+            "files": sorted(p.name for p in Path(work_dir).iterdir()),
+        })
+        if not self.replies:
+            raise AssertionError("the node asked the CLI more often than the test expected")
+        reply = self.replies.pop(0)
+        return reply(instruction, work_dir) if callable(reply) else reply
+
+
+def install_cli(monkeypatch: Any, replies: list[Any]) -> FakeCli:
+    fake = FakeCli(replies)
+    monkeypatch.setattr(agent_step, "run_cli", fake)
+    return fake
+
+
+def answer(data: dict[str, Any]) -> str:
+    return json.dumps(data)
+
+
+def fortress_parts() -> dict[str, Any]:
+    """The ice fortress of the design (3.7): 14 part types, 40 placements, in a 20 m model."""
+    parts = []
+
+    def part(pid: str, counts: int, size: list[float], ring: float, **extra: Any) -> None:
+        places = []
+        for i in range(counts):
+            angle = 2 * math.pi * i / counts
+            x, z = (round(ring * math.cos(angle), 3), round(ring * math.sin(angle), 3)) if counts > 1 else (0.0, 0.0)
+            places.append({
+                "id": f"{pid}_{i + 1}", "centerYUp": [x, size[1] / 2, z], "sizeYUp": size, "rotationYDeg": 0,
+                "mirrorX": i % 2 == 1,
+            })
+        parts.append({
+            "id": pid, "label": pid.replace("_", " "), "assembly": extra.pop("assembly", "main"),
+            "description": f"A {pid.replace('_', ' ')}.", "details": [f"{pid} detail"], "material": "steel",
+            "embedIn": extra.pop("embedIn", []), "thin": extra.pop("thin", False), "inferred": extra.pop("inferred", []),
+            "cropBox": [0.1, 0.1, 0.4, 0.4], "placements": places,
+        })
+
+    part("wall", 1, [14, 3, 14], 0, inferred=["back side"])
+    part("corner_tower", 4, [2, 5, 2], 7, assembly="walls")
+    part("twin_gun", 4, [1, 1, 2], 6, assembly="walls")
+    part("command_tower", 1, [3, 8, 3], 0)
+    part("radar", 1, [2, 1, 2], 0)
+    part("antenna", 1, [0.2, 4, 0.2], 0, thin=True)
+    part("railgun", 2, [1, 1, 6], 3)
+    part("inner_turret", 4, [1.5, 1.5, 1.5], 2)
+    part("rocket_rack", 2, [2, 2, 2], 4)
+    part("gate", 1, [3, 3, 1], 0)
+    part("gate_gun", 2, [0.5, 0.5, 1], 1)
+    part("crates", 4, [1, 1, 1], 5)
+    part("ice_skirt", 1, [16, 1, 16], 0, embedIn=["wall"])
+    part("ice_spikes", 12, [0.6, 2, 0.6], 8, embedIn=["ice_skirt"])
+    return {"visibleKinds": 14, "targetLength": 20.0, "notes": "ice fortress", "parts": parts}
+
+
+def fake_sheet_png(size: list[float], *, wrong_top: bool = False, n: int = 512) -> bytes:
+    """A 2x2 four-view sheet of a grey box (iso, top / front, right) on white, as the image model would draw it."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    x, y, z = size
+    scale = (n / 2 * 0.8) / max(size)
+    image = Image.new("RGB", (n, n), (255, 255, 255))
+    pen = ImageDraw.Draw(image)
+    half = n // 2
+
+    def box(cx: float, cy: float, width: float, height: float) -> None:
+        pen.rectangle([cx - width * scale / 2, cy - height * scale / 2, cx + width * scale / 2,
+                       cy + height * scale / 2], fill=(90, 90, 100))
+
+    box(half / 2, half / 2, x, y * 0.8 + z * 0.3)
+    box(half + half / 2, half / 2, *((z, x) if wrong_top else (x, z)))
+    box(half / 2, half + half / 2, x, y)
+    box(half + half / 2, half + half / 2, z, y)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()

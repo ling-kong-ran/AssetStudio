@@ -1,0 +1,53 @@
+.concept-watch {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:9px;
+  padding:12px;
+  color:var(--text-2);
+  border-bottom:1px solid var(--line-strong);
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  line-height:1.55;
+  overflow-wrap:anywhere;
+}
+.concept-watch :is(header,strong,.cw-tabs,.cw-key,.cw-budget,.cw-pair,button) {display:flex;align-items:center;gap:6px}
+.concept-watch :is(header,.cw-budget,.cw-key) {justify-content:space-between;flex-wrap:wrap}
+.concept-watch strong {color:var(--text-1);font-size:13px}
+.concept-watch small,.concept-watch figcaption {font-size:11px}
+.concept-watch progress {appearance:none;width:100%;height:3px;accent-color:var(--work-accent);border:none}
+.concept-watch progress::-webkit-progress-bar {background:var(--line-strong)}
+.concept-watch progress::-webkit-progress-value {background:var(--work-accent)}
+.concept-watch :is(button,select) {
+  min-width:0;max-width:100%;min-height:30px;color:var(--text-1);
+  padding:3px 7px;border-radius:5px;border:1px solid var(--line-strong);
+  font:inherit;background:var(--bg-elevated);cursor:pointer;
+}
+.concept-watch .cw-tabs {flex-wrap:wrap}
+.concept-watch button {justify-content:center;flex:1 0 auto}
+.concept-watch button:is([aria-pressed=true],:hover) {color:var(--text-1);background:var(--bg-raised);border-color:currentColor}
+.concept-watch figure {margin:0;flex:1;min-width:0;text-align:center}
+.concept-watch figure :is(img,span) {display:block;width:100%;aspect-ratio:1.17;object-fit:contain;background:var(--bg-sunken);color:var(--text-2)}
+.concept-watch figcaption {margin-top:4px}
+.concept-watch .cw-key {background:var(--bg-sunken);padding:4px 9px}
+.concept-watch .cw-key b:first-child {color:var(--danger)}
+.concept-watch .cw-key b:last-child {color:var(--info)}
+.concept-watch details summary {cursor:pointer}
+.concept-watch [role=alert] {color:var(--danger,var(--danger));margin:0}
+.concept-watch :is(select,button,summary):focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+
+.concept-watch .cw-zoom {display:block;width:100%;padding:0;border:0;border-radius:0;cursor:zoom-in}
+.concept-watch dialog {border:1px solid var(--line-strong);padding:12px;background:var(--bg-elevated);color:var(--text-1);max-width:93vw;max-height:95vh}
+.concept-watch dialog::backdrop {background:rgba(10, 8, 7, 0.67)}
+.concept-watch dialog img {width:auto;max-width:min(88vw,1100px);max-height:82vh;aspect-ratio:auto;margin-top:10px}
+.concept-watch dialog button {flex:0 1 auto;padding-inline:14px}
+.concept-watch dialog p {max-width:34em;margin:10px 0}
+.concept-watch table {border-collapse:collapse;text-align:right;font-size:12px}
+.concept-watch :is(th,td) {padding:5px 4px;border-bottom:1px solid var(--line-strong)}
+.concept-watch :is(th,td):first-child {text-align:left}
+.concept-watch td:not(:first-child) {white-space:nowrap}
+.concept-watch .cw-review {display:grid;gap:4px}
+.concept-watch .cw-review ol {margin:0;padding-left:18px}
+.concept-watch .cw-mesh small {display:block;margin-block:6px}
+.concept-watch .cw-mesh table {width:100%;font-variant-numeric:tabular-nums}
+.concept-watch .cw-mesh td:first-child {overflow-wrap:anywhere}
+.concept-watch .cw-mesh :is(th,td):not(:first-child) {white-space:nowrap}

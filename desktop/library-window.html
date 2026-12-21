@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AssetStudio</title>
+  <link rel="stylesheet" href="library-window.css">
+</head>
+<body>
+  <div class="shell" id="app">
+    <header class="head">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"></path>
+        </svg>
+      </span>
+      <h1 class="head-title" id="heading"></h1>
+    </header>
+
+    <main class="body">
+      <p class="desc" id="description"></p>
+
+      <div class="field-group">
+        <div class="field-head">
+          <span class="field-label" id="path-label"></span>
+          <span class="tag hidden" id="existing-badge"></span>
+        </div>
+        <div class="path-row">
+          <div class="path-well" id="path-well">
+            <span class="path-text" id="path-text"></span>
+          </div>
+          <button type="button" class="btn btn-secondary hidden" id="btn-change"></button>
+        </div>
+        <div class="meta-lines" id="meta-lines">
+          <div class="meta-line hidden" id="free-text"></div>
+          <div class="meta-line is-quiet hidden" id="system-drive-text"></div>
+        </div>
+      </div>
+
+      <div class="notice is-info hidden" id="existing-notice" role="status"></div>
+      <div class="notice is-error hidden" id="error-notice" role="alert"></div>
+    </main>
+
+    <footer class="foot" id="footer-setup">
+      <button type="button" class="btn btn-primary" id="btn-confirm"></button>
+    </footer>
+
+    <footer class="foot hidden" id="footer-missing">
+      <button type="button" class="btn btn-quiet" id="btn-create-new"></button>
+      <span class="foot-spacer"></span>
+      <button type="button" class="btn btn-secondary" id="btn-locate"></button>
+      <button type="button" class="btn btn-primary" id="btn-retry"></button>
+    </footer>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+
+    function setVisible(node, show) {
+      node.classList.toggle('hidden', !show);
+    }
+
+    function render(state) {
+      if (!state) return;
+      document.documentElement.dataset.theme = state.theme === 'light' ? 'light' : 'dark';
+      if (state.locale) document.documentElement.lang = state.locale;
+      const s = state.strings || {};
+      document.title = s.windowTitle || 'AssetStudio';
+      el('heading').textContent = s.heading || '';
+      el('description').textContent = s.description || '';
+      el('path-label').textContent = s.pathLabel || '';
+      el('path-text').textContent = state.path || '';
+      el('path-text').title = state.path || '';
+
+      const isSetup = state.mode === 'setup';
+      const hasError = Boolean(state.errorText);
+      el('path-well').classList.toggle('is-invalid', hasError);
+
+      setVisible(el('btn-change'), isSetup);
+      el('btn-change').textContent = s.changeButton || '';
+      el('btn-change').disabled = Boolean(state.busy);
+
+      setVisible(el('existing-badge'), isSetup && Boolean(state.isExistingLibrary));
+      el('existing-badge').textContent = s.existingBadge || '';
+
+      setVisible(el('free-text'), isSetup && Boolean(state.freeText));
+      el('free-text').textContent = state.freeText || '';
+
+      setVisible(el('system-drive-text'), isSetup && Boolean(state.systemDriveText));
+      el('system-drive-text').textContent = state.systemDriveText || '';
+
+      setVisible(el('existing-notice'), isSetup && Boolean(state.existingText) && !hasError);
+      el('existing-notice').textContent = state.existingText || '';
+
+      setVisible(el('error-notice'), hasError);
+      el('error-notice').textContent = state.errorText || '';
+
+      setVisible(el('footer-setup'), isSetup);
+      el('btn-confirm').textContent = s.confirmButton || '';
+      el('btn-confirm').disabled = Boolean(state.busy) || !state.canConfirm;
+
+      setVisible(el('footer-missing'), !isSetup);
+      el('btn-retry').textContent = s.retryButton || '';
+      el('btn-retry').disabled = Boolean(state.busy);
+      el('btn-locate').textContent = s.locateButton || '';
+      el('btn-locate').disabled = Boolean(state.busy);
+      el('btn-create-new').textContent = s.createNewButton || '';
+      el('btn-create-new').disabled = Boolean(state.busy);
+    }
+
+    window.renderLibraryWindow = render;
+
+    if (window.libraryWindow) {
+      el('btn-change').addEventListener('click', () => window.libraryWindow.chooseFolder().then(render));
+      el('btn-confirm').addEventListener('click', () => window.libraryWindow.confirm().then(render));
+      el('btn-retry').addEventListener('click', () => window.libraryWindow.retry().then(render));
+      el('btn-locate').addEventListener('click', () => window.libraryWindow.locateExisting().then(render));
+      el('btn-create-new').addEventListener('click', () => window.libraryWindow.createNew().then(render));
+      window.libraryWindow.onState(render);
+      window.libraryWindow.getState().then(render);
+    } else if (window.__LIBRARY_INIT__) {
+      render(window.__LIBRARY_INIT__);
+    }
+  </script>
+</body>
+</html>

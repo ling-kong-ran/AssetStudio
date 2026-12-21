@@ -1,0 +1,592 @@
+{
+ "about": "Frozen structured inputs for tests. The product does not read this file.",
+ "designs": {
+  "campfire": {
+   "version": 1,
+   "design": {
+    "version": 1,
+    "frames": 60,
+    "radius": 2,
+    "seed": 17,
+    "loop": true,
+    "surface": "flow",
+    "spatial": true
+   },
+   "layers": [
+    {
+     "id": "form0",
+     "name": "柔光",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form0",
+       "kind": "form",
+       "name": "柔光",
+       "keys": {},
+       "params": {
+        "size": 0.63,
+        "opacity": 0.85,
+        "spin": 0,
+        "speed": 1,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "glow",
+     "layout": "center",
+     "motion": "pulse",
+     "order": "all",
+     "tone": "base"
+    },
+    {
+     "id": "form1",
+     "name": "星尘",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form1",
+       "kind": "form",
+       "name": "星尘",
+       "keys": {},
+       "params": {
+        "size": 0.061,
+        "opacity": 0.87,
+        "spin": 0.42,
+        "speed": 1,
+        "count": 14
+       }
+      }
+     ],
+     "shape": "star",
+     "layout": "scatter",
+     "motion": "wisp",
+     "order": "all",
+     "tone": "light",
+     "atmosphere": "embers"
+    },
+    {
+     "id": "form2",
+     "name": "云烟",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form2",
+       "kind": "form",
+       "name": "云烟",
+       "keys": {},
+       "params": {
+        "size": 0.79,
+        "opacity": 0.43,
+        "spin": 0,
+        "speed": 1,
+        "count": 5
+       }
+      }
+     ],
+     "shape": "mist",
+     "layout": "radial",
+     "motion": "updraft",
+     "order": "all",
+     "tone": "deep",
+     "volume": "rise",
+     "ignition": 0.7
+    },
+    {
+     "id": "form3",
+     "name": "焰芯",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form3",
+       "kind": "form",
+       "name": "焰芯",
+       "keys": {},
+       "params": {
+        "size": 1.3,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 2,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "flame",
+     "layout": "center",
+     "motion": "burn",
+     "order": "all",
+     "tone": "base",
+     "volume": "rise"
+    },
+    {
+     "id": "form4",
+     "name": "焰芯",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form4",
+       "kind": "form",
+       "name": "焰芯",
+       "keys": {},
+       "params": {
+        "size": 0.83,
+        "opacity": 0.78,
+        "spin": 0,
+        "speed": 3,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "flame",
+     "layout": "center",
+     "motion": "burn",
+     "order": "all",
+     "tone": "gold",
+     "volume": "rise"
+    }
+   ]
+  },
+  "shield": {
+   "version": 1,
+   "design": {
+    "version": 1,
+    "frames": 60,
+    "radius": 2,
+    "seed": 17,
+    "loop": true,
+    "surface": "flow",
+    "spatial": true
+   },
+   "layers": [
+    {
+     "id": "form0",
+     "name": "波纹",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form0",
+       "kind": "form",
+       "name": "波纹",
+       "keys": {},
+       "params": {
+        "size": 0.78,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 1,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "wave",
+     "layout": "center",
+     "motion": "pulse",
+     "order": "all",
+     "tone": "base",
+     "art": "ground"
+    },
+    {
+     "id": "form1",
+     "name": "星尘",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form1",
+       "kind": "form",
+       "name": "星尘",
+       "keys": {},
+       "params": {
+        "size": 0.12,
+        "opacity": 0.87,
+        "spin": 0.42,
+        "speed": 1,
+        "count": 14
+       }
+      }
+     ],
+     "shape": "star",
+     "layout": "scatter",
+     "motion": "drift",
+     "order": "all",
+     "tone": "light",
+     "art": "star"
+    },
+    {
+     "id": "form2",
+     "name": "棱镜盾",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form2",
+       "kind": "form",
+       "name": "棱镜盾",
+       "keys": {},
+       "params": {
+        "size": 1.56,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 1,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "lens",
+     "layout": "center",
+     "motion": "front",
+     "order": "all",
+     "tone": "base",
+     "art": "lens"
+    },
+    {
+     "id": "form3",
+     "name": "六边形",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form3",
+       "kind": "form",
+       "name": "六边形",
+       "keys": {},
+       "params": {
+        "size": 1.2,
+        "opacity": 0.65,
+        "spin": 0,
+        "speed": 1,
+        "count": 19
+       }
+      }
+     ],
+     "shape": "cell",
+     "layout": "grid",
+     "motion": "front",
+     "order": "all",
+     "tone": "light",
+     "art": "plates"
+    }
+   ]
+  },
+  "strike": {
+   "version": 1,
+   "design": {
+    "version": 1,
+    "frames": 30,
+    "radius": 2,
+    "seed": 17,
+    "loop": false,
+    "event": 12,
+    "surface": "flow"
+   },
+   "layers": [
+    {
+     "id": "form0",
+     "name": "波纹",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form0",
+       "kind": "form",
+       "name": "波纹",
+       "keys": {
+        "opacity": [
+         {
+          "frame": 0,
+          "value": 0
+         },
+         {
+          "frame": 1,
+          "value": 1
+         },
+         {
+          "frame": 29,
+          "value": 1
+         },
+         {
+          "frame": 30,
+          "value": 0
+         }
+        ]
+       },
+       "params": {
+        "size": 0.67,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 1,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "wave",
+     "layout": "center",
+     "motion": "wave",
+     "order": "all",
+     "tone": "base"
+    },
+    {
+     "id": "form1",
+     "name": "光丝",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form1",
+       "kind": "form",
+       "name": "光丝",
+       "keys": {
+        "opacity": [
+         {
+          "frame": 0,
+          "value": 0.0
+         },
+         {
+          "frame": 3,
+          "value": 0.94
+         },
+         {
+          "frame": 24,
+          "value": 0.94
+         },
+         {
+          "frame": 30,
+          "value": 0.0
+         }
+        ]
+       },
+       "params": {
+        "size": 0.115,
+        "opacity": 0.94,
+        "spin": 0,
+        "speed": 1,
+        "count": 44
+       }
+      }
+     ],
+     "shape": "streak",
+     "layout": "scatter",
+     "motion": "advect",
+     "order": "all",
+     "tone": "base",
+     "emitter": {
+      "mode": "burst",
+      "path": [
+       [
+        0,
+        0.26,
+        0
+       ]
+      ],
+      "velocity": [
+       0,
+       0.9,
+       0
+      ],
+      "acceleration": [
+       0,
+       -4.8,
+       0
+      ],
+      "spread": 2.9,
+      "drag": 2.25,
+      "bounce": 0.38,
+      "radius": 0.022,
+      "stretch": 0.115,
+      "life": 1.04,
+      "turbulence": 0.72,
+      "fit": 1,
+      "contain": true
+     }
+    },
+    {
+     "id": "form2",
+     "name": "电弧",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form2",
+       "kind": "form",
+       "name": "电弧",
+       "keys": {
+        "opacity": [
+         {
+          "frame": 0,
+          "value": 0
+         },
+         {
+          "frame": 1,
+          "value": 1
+         },
+         {
+          "frame": 29,
+          "value": 1
+         },
+         {
+          "frame": 30,
+          "value": 0
+         }
+        ]
+       },
+       "params": {
+        "size": 1.07,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 3,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "bolt",
+     "layout": "center",
+     "motion": "strike",
+     "order": "all",
+     "tone": "base"
+    },
+    {
+     "id": "form3",
+     "name": "星芒",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form3",
+       "kind": "form",
+       "name": "星芒",
+       "keys": {
+        "opacity": [
+         {
+          "frame": 0,
+          "value": 0
+         },
+         {
+          "frame": 1,
+          "value": 1
+         },
+         {
+          "frame": 29,
+          "value": 1
+         },
+         {
+          "frame": 30,
+          "value": 0
+         }
+        ]
+       },
+       "params": {
+        "size": 1.22,
+        "opacity": 1,
+        "spin": 0,
+        "speed": 1,
+        "count": 1
+       }
+      }
+     ],
+     "shape": "flare",
+     "layout": "center",
+     "motion": "hit",
+     "order": "all",
+     "tone": "light"
+    }
+   ]
+  },
+  "rain": {
+   "version": 1,
+   "design": {
+    "version": 1,
+    "frames": 60,
+    "radius": 2,
+    "seed": 17,
+    "loop": true,
+    "surface": "flow",
+    "spatial": true
+   },
+   "layers": [
+    {
+     "id": "form0",
+     "name": "雨丝",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form0",
+       "kind": "form",
+       "name": "雨丝",
+       "keys": {},
+       "params": {
+        "size": 0.89,
+        "opacity": 0.79,
+        "spin": 0,
+        "speed": 1,
+        "count": 64
+       }
+      }
+     ],
+     "shape": "drop",
+     "layout": "scatter",
+     "motion": "fall",
+     "order": "all",
+     "tone": "light"
+    },
+    {
+     "id": "form1",
+     "name": "波纹",
+     "visible": true,
+     "nodes": [
+      {
+       "id": "form1",
+       "kind": "form",
+       "name": "波纹",
+       "keys": {},
+       "params": {
+        "size": 0.11,
+        "opacity": 0.61,
+        "spin": 0,
+        "speed": 1,
+        "count": 64
+       }
+      }
+     ],
+     "shape": "wave",
+     "layout": "scatter",
+     "motion": "splash",
+     "order": "all",
+     "tone": "base"
+    }
+   ]
+  }
+ },
+ "items": {
+  "campfire": {
+   "name": "橙色篝火",
+   "kind": "flame",
+   "color": "#ff882d",
+   "category": "环境特效",
+   "tags": [
+    "动态",
+    "可编辑"
+   ]
+  },
+  "shield": {
+   "name": "蓝色六角护盾，循环",
+   "kind": "shield",
+   "color": "#439aff",
+   "category": "战斗特效",
+   "tags": [
+    "动态",
+    "可编辑"
+   ]
+  },
+  "strike": {
+   "name": "紫色闪电，第12帧命中，持续1秒",
+   "kind": "lightning",
+   "color": "#a855f7",
+   "category": "战斗特效",
+   "tags": [
+    "动态",
+    "可编辑"
+   ]
+  },
+  "rain": {
+   "name": "蓝灰色雨天，循环",
+   "kind": "mist",
+   "color": "#439aff",
+   "category": "环境特效",
+   "tags": [
+    "环境",
+    "可编辑"
+   ]
+  }
+ }
+}

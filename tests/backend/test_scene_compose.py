@@ -1,0 +1,115 @@
+"""Local, headless scene composition from IDs and detailed editor rows."""
+import asyncio
+import base64
+import io
+import json
+from pathlib import Path
+import wave
+
+import pytest
+from glb_fixture import sample_glb
+from vfx_designs import synthetic
+
+from core_daemon import scenes, sfx_engine
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.scene_compose import compose_scene
+from core_daemon.store import Problem, Store
+
+
+@pytest.fixture
+def library(tmp_path):
+    store = Store(tmp_path / "studio")
+    path = tmp_path / "signal.glb"
+    path.write_bytes(sample_glb())
+    model = store.import_path(path)
+    data = io.BytesIO()
+    with wave.open(data, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(44100)
+        f.writeframes(b"\0\x01\0\xff" * 11025)
+    audio = sfx_engine.import_audio(store, name="Tone", wav_base64=base64.b64encode(data.getvalue()).decode())
+    return store, model, audio
+
+
+def test_compose_offline_fresh_editable_scene(library):
+    store, model, audio = library
+    params = {"assetIds": [model["id"]] * 2, "vfxIds": ["forest_fireflies"], "audioIds": [audio["id"]]}
+    result = compose_scene(store, params, name="萤火")
+    scene = scenes.get_scene(store, result["sceneId"])["scene"]
+    assert result["counts"] == {"models": 2, "vfx": 1, "audio": 1}
+    assert json.loads(Path(result["scenePath"]).read_text(encoding="utf-8")) == scene
+    left, right = scene["actors"]
+    assert left["role"] == "prop" and left["name"] == model["name"]
+    assert left["id"] != right["id"] and left["x"] < 0 < right["x"]
+    # Signed out, a preset named by id cannot be opened: the item keeps the reference with the reason and nothing is
+    # put in its place; the response says so.
+    item = scene["items"][0]
+    assert item["assetId"] == "forest_fireflies" and item["originPreset"] == "vfx.forest_fireflies" and item["vfx"] is None
+    assert item["unavailable"]["code"] == "AUTH_REQUIRED"
+    (note,) = result["effects"]
+    assert (note["assetId"], note["status"], note["code"]) == ("forest_fireflies", "unavailable", "AUTH_REQUIRED")
+    assert note["message"] in result["warnings"]
+    cue = scene["audioClips"][0]
+    assert cue["url"] == audio["url"] and cue["durationSec"] == audio["durationSec"] and cue["waveform"]
+    new = compose_scene(store, {"sceneId": result["sceneId"]}, asset_id=model["id"], audio_id=audio["id"])
+    assert new["sceneId"] != result["sceneId"] and scenes.get_scene(store, result["sceneId"])["scene"] == scene
+
+
+def test_compose_godot_with_timed_rows(library):
+    store, model, audio = library
+    result = compose_scene(store, {
+        "target": "godot", "actors": [{"id": "marker", "assetId": model["id"], "x": 1.2}],
+        "items": [{"id": "light", "assetId": "rune", "name": "light", "kind": "shield", "color": "#2ee6c5",
+                   "vfx": synthetic("shield")["graph"], "startFrame": 20, "socketBinding": {"actorId": "marker"}}],
+        "audioClips": [{"audioId": audio["id"], "startFrame": 15, "volume": .55, "url": "invalid"}],
+    })
+    manifest = json.loads(Path(result["manifestPath"]).read_text(encoding="utf-8"))
+    assert Path(result["projectPath"]).is_file() and Path(result["scriptPath"]).is_file()
+    assert Path(result["bundleDir"], "main.tscn").is_file()
+    assert manifest["actors"][0]["x"] == 1.2 and manifest["vfxItems"][0]["socketBinding"]["actorId"] == "marker"
+    assert manifest["audioClips"][0]["url"] == audio["url"] and manifest["audioClips"][0]["startFrame"] == 15
+    assert result["counts"] == {"models": 1, "vfx": 1, "audio": 1}
+    assert result["effects"] == []
+    for key in ("actors", "vfxItems", "audioClips"):
+        assert Path(result["bundleDir"], manifest[key][0]["bundlePath"]).is_file()
+
+
+def test_compose_rejects_bad_references_before_save(library):
+    store, model, _ = library
+    for params in ({}, {"assetIds": ["unknown"]}, {"audioIds": ["missing"], "assetIds": [model["id"]]},
+                   {"vfxIds": "rune"}, {"assetIds": [model["id"]], "target": "bad"},
+                   {"items": [{"assetId": "rune", "socketBinding": {"actorId": "missing"}}]},
+                   {"actors": [{"assetId": model["id"], "clipIndex": 22}]}):
+        with pytest.raises(Problem):
+            compose_scene(store, params)
+    assert not scenes.list_scenes(store) and not list((store.root / "exports/scenes").glob("*"))
+
+
+def test_mcp_compose_and_read_back_without_ui(library):
+    store, model, audio = library
+    server = create_compact_mcp(store)
+
+    def call(action, **kwargs):
+        response = asyncio.run(server.call_tool("scene", {"action": action, **kwargs}))
+        return response[1] if isinstance(response, tuple) else json.loads(response[0].text)
+
+    result = call("compose", name="萤火", asset_id=model["id"], audio_id=audio["id"],
+                  params={"vfxIds": ["forest_fireflies"], "target": "godot"})
+    assert result["ok"], result
+    data = result["data"]
+    assert data["counts"] == {"models": 1, "vfx": 0, "audio": 1}  # the bundle: the unavailable effect stays in the scene
+    assert Path(data["projectPath"]).is_file() and Path(data["manifestPath"]).is_file()
+    saved = call("get_saved", scene_id=data["sceneId"])["data"]["scene"]
+    assert saved["scene"] == json.loads(Path(data["scenePath"]).read_text(encoding="utf-8"))
+    assert saved["name"] == "萤火" and saved["scene"]["items"][0]["assetId"] == "forest_fireflies"
+    assert not call("compose", scene_id=data["sceneId"], asset_id=model["id"])["ok"]
+    assert data["effects"][0]["status"] == "unavailable" and data["effects"][0]["code"] == "AUTH_REQUIRED"
+    assert saved["scene"]["items"][0]["unavailable"]["code"] == "AUTH_REQUIRED"
+    # A paid preset signed out is not an error either: the reference stays and is marked.
+    paid = call("compose", params={"vfxIds": ["abyssal_ocean_bubbles"], "target": "godot"})
+    assert paid["ok"] and paid["data"]["effects"][0]["status"] == "unavailable"
+    # An effect the composer chooses itself from a description is designed from the building blocks, and it says so.
+    chosen = call("compose", params={"items": [{"prompt": "一圈法阵", "kind": "rune"}], "target": "godot"})
+    assert chosen["ok"] and chosen["data"]["effects"][0]["status"] == "designed"
+    assert len(scenes.list_scenes(store)) == 3

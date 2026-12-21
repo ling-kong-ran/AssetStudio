@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-admin/
+test-results/
+playwright-report/
+.review/
+.cache/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+.env.local
+release/
+.claude/worktrees/
+core_daemon/data/cloud_public_key.json

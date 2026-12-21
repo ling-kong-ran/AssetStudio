@@ -1,0 +1,327 @@
+/* ============================================================================
+   AssetStudio theme bridge onto Darkroom (docs/design/darkroom/SPEC.md §13).
+   Both themes come from src/design/tokens.css (dark on :root, light on
+   :root[data-theme="light"]). This file maps the app's older variable names onto
+   those tokens and sets the global control baseline (SPEC §6). Loaded after
+   studio.css, so element rules here win over its older ones.
+   ============================================================================ */
+
+:root,
+:root[data-theme="dark"],
+:root[data-theme="light"] {
+  --bg-elevated: var(--bg-raised);
+  --fill-control: var(--bg-raised);
+  --hairline: var(--line);
+  --text-4: var(--text-3);
+  --accent-soft-strong: var(--accent-soft);
+  --accent-text: var(--accent-ink);
+  --base: var(--bg-app); --panel: var(--bg-panel); --raised: var(--bg-raised);
+  --edge: var(--line); --muted: var(--text-3); --mint: var(--accent);
+  --r-xs: var(--r-inner); --r-sm: var(--r-control); --r-md: var(--r-control); --r-lg: var(--r-plate); --r-xl: var(--r-stage);
+  --shadow-1: var(--shadow-raised); --shadow-2: var(--shadow-plate); --shadow-3: var(--shadow-float);
+  --fs-caption: var(--fs-xs); --fs-small: var(--fs-sm); --fs-body: var(--fs-md); --fs-title: var(--fs-lg); --fs-headline: var(--fs-xl);
+  --dur: var(--dur-base); --dur-slow: var(--dur-base); --ease-spring: var(--ease);
+}
+
+:root {
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  color: var(--text-1);
+  background: var(--bg-app);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  background: var(--bg-app);
+}
+
+::selection {
+  background: var(--accent-glow);
+  color: var(--text-1);
+}
+
+input,
+textarea {
+  caret-color: var(--text-1);
+}
+
+/* Scrollbars: thin neutral thumb on a clear track */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--text-disabled);
+  background-clip: content-box;
+}
+
+/* Calm fills on hover, no brightness filter */
+button:hover:not(:disabled) {
+  filter: none;
+}
+button {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    opacity var(--dur-fast) var(--ease);
+}
+button:disabled {
+  opacity: 0.45;
+}
+
+/* Keyboard focus: one cool ring everywhere, never the accent (SPEC §4) */
+:is(button, a, select, summary, [tabindex], input[type="range"], input[type="checkbox"], input[type="radio"]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---------- Fields (SPEC §6: wells, one control height, 1px focus inset) ---------- */
+input[type="text"],
+input[type="number"],
+input[type="search"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input:not([type]),
+select,
+textarea {
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  color: var(--text-1);
+  background-color: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  padding: 0 var(--sp-4);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+input[type="text"],
+input[type="number"],
+input[type="search"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input:not([type]),
+select {
+  min-height: var(--h-control);
+}
+input[type="number"] {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="search"]:focus,
+input[type="password"]:focus,
+input[type="email"]:focus,
+input[type="url"]:focus,
+input:not([type]):focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus) inset;
+}
+/* Select: looks like a secondary button with a chevron */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-color: var(--bg-raised);
+  border-color: transparent;
+  box-shadow: var(--shadow-raised);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239b9085' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px 6px;
+  cursor: pointer;
+}
+select::picker-icon {
+  display: none;
+}
+select:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+select:focus {
+  outline: none;
+}
+select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+select option {
+  background: var(--bg-overlay);
+  color: var(--text-1);
+}
+textarea {
+  padding: var(--sp-3) var(--sp-4);
+  line-height: var(--lh-body);
+  resize: vertical;
+}
+
+/* Checkbox / radio: amber when on (SPEC §4); native controls tinted with the accent */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+/* Range slider: 4px sunken track, neutral fill, 12px knob (SPEC §6). Fill comes from --fill when a component sets it. */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--r-line);
+  background: linear-gradient(to right, var(--text-2) 0, var(--text-2) var(--fill, 0%), var(--bg-sunken) var(--fill, 0%), var(--bg-sunken) 100%);
+  box-shadow: 0 0 0 1px var(--line-strong) inset;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--text-1);
+  box-shadow: 0 0 0 2px var(--bg-panel), var(--shadow-thumb);
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: var(--r-line);
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 1px var(--line-strong) inset;
+}
+input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: var(--r-line);
+  background: var(--text-2);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-1);
+  box-shadow: 0 0 0 2px var(--bg-panel), var(--shadow-thumb);
+}
+
+/* ---------- Buttons: .primary is the one amber fill (SPEC §5) ---------- */
+.primary,
+button.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-md);
+  min-height: var(--h-control);
+  padding: 0 var(--sp-5);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  box-shadow: var(--shadow-accent);
+}
+.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+  box-shadow: var(--shadow-pressed);
+}
+.primary:disabled {
+  opacity: 1;
+  background: var(--bg-raised);
+  color: var(--text-disabled);
+  box-shadow: none;
+}
+.primary:disabled svg {
+  color: var(--text-disabled);
+}
+.primary svg {
+  color: var(--on-accent);
+}
+
+/* The top bar and status line are built from design/ui.css by src/shell/. */
+
+/* ---------- Quiet non-commercial licence notice in export & delivery panes ---------- */
+.as-licence-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  color: var(--text-3);
+}
+
+.as-licence-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.as-licence-link:hover {
+  color: var(--text-1);
+}
+
+/* ---------- Workspace entrance motion ---------- */
+@keyframes as-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.studio-body,
+.studio-body--prod-wrap {
+  animation: as-fade-in var(--dur-slow) var(--ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

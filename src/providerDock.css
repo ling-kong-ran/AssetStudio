@@ -1,0 +1,17 @@
+.provider-dock { position: fixed; left: 13px; bottom: 72px; z-index: 60; display: flex; flex-direction: column; gap: 6px; }
+.provider-dock-item {
+  position: relative; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--text-1); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-strong);
+}
+.provider-dock-item b { position: relative; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-md); font-weight: var(--fw-semibold); background: var(--bg-raised); }
+.provider-dock-item.is-working { background: conic-gradient(var(--accent) var(--done), var(--bg-sunken) 0); }
+.provider-dock-item.is-attention { background: var(--warning); }
+.provider-dock-item.is-attention::after { content: ""; position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 2px var(--bg-raised); }
+.provider-dock-item:hover b { background: var(--bg-hover); }
+.provider-dock-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.provider-dock-tip {
+  position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); width: max-content; max-width: 320px; padding: 6px 10px;
+  border-radius: var(--r-control); background: var(--bg-overlay); box-shadow: 0 0 0 1px var(--line-strong), 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: var(--fs-sm); text-align: left; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity var(--dur-fast) var(--ease);
+}
+.provider-dock-item:hover .provider-dock-tip, .provider-dock-item:focus-visible .provider-dock-tip { visibility: visible; opacity: 1; }

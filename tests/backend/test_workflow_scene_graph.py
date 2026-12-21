@@ -1,0 +1,499 @@
+"""Tests for the Scene Director (`scene`) workflow graph against the real `WorkflowRuntime` and `Store`."""
+
+from __future__ import annotations
+
+import base64
+import copy
+import importlib
+import io
+import json
+import sys
+import time
+import wave
+from pathlib import Path
+from typing import Any
+
+import pytest
+from PIL import Image
+
+from glb_fixture import sample_glb
+from vfx_designs import synthetic
+
+from core_daemon import scene_director, scenes, sfx_engine
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import gates, registry
+from core_daemon.workflow.graphs import scene as scene_graph
+from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.scene_steps import steps
+
+DEFN = scene_graph.DEFINITION
+
+
+@pytest.fixture
+def library(tmp_path: Path):
+    store = Store(tmp_path / "studio")
+    glb_path = tmp_path / "prop.glb"
+    glb_path.write_bytes(sample_glb())
+    model = store.import_path(glb_path)
+
+    wav_buf = io.BytesIO()
+    with wave.open(wav_buf, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(44100)
+        handle.writeframes(b"\x00\x02\x00\xfe" * 11025)
+    audio = sfx_engine.import_audio(
+        store,
+        name="Chime",
+        wav_base64=base64.b64encode(wav_buf.getvalue()).decode("ascii"),
+    )
+    return store, model, audio
+
+
+def _sample_input(model: dict[str, Any], audio: dict[str, Any], **overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "name": "星环祭坛",
+        "target": "godot",
+        "sampleFrames": [0, 20, 60],
+        "actors": [{"id": "marker", "name": "石碑", "assetId": model["id"], "x": 1.0, "startFrame": 0, "speed": 1.0}],
+        "items": [{
+            "id": "light",
+            "assetId": "rune",
+            "name": "星环",
+            "kind": "shield",
+            "color": "#2ee6c5",
+            "vfx": synthetic("shield")["graph"],
+            "startFrame": 20,
+            "scale": 1.0,
+            "intensity": 0.8,
+            "socketBinding": {"actorId": "marker"},
+        }],
+        "audioClips": [{"id": "cue_a", "audioId": audio["id"], "name": "钟声", "startFrame": 15, "volume": 1.0}],
+    }
+    base.update(overrides)
+    return base
+
+
+def _drive(
+    store: Store,
+    payload: dict[str, Any],
+    policy: dict[str, Any],
+    on_interrupt: Any = None,
+    timeout: float = 60.0,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Run the real `scene` graph to completion, handling each pending interrupt through `on_interrupt`."""
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(store)
+    seen_interrupts: list[dict[str, Any]] = []
+    try:
+        run = runtime.start("scene", payload, policy=policy)
+        run_id = run["run_id"]
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            current = runtime.records.run(run_id)
+            if current["status"] in ("completed", "failed", "cancelled"):
+                break
+            if current["status"] == "waiting_human":
+                pending = runtime.records.pending_interrupts(run_id)
+                for item in pending:
+                    seen_interrupts.append(item)
+                    decision = on_interrupt(item, len(seen_interrupts)) if on_interrupt else {"action": "approve"}
+                    try:
+                        runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], **decision}, "in_app")
+                    except Problem as exc:
+                        if exc.status != 409:
+                            raise
+            time.sleep(0.04)
+        final = runtime.records.run(run_id)
+        detail = runtime.detail(run_id)
+        return final, detail, seen_interrupts
+    finally:
+        runtime.close()
+
+
+# ------------------------------------------------------------------ definition & registration
+
+
+def test_registry_load_builtin_registers_scene():
+    registry.unregister("scene")
+    sys.modules.pop("core_daemon.workflow.graphs.scene", None)
+    try:
+        registry.load_builtin()
+        loaded = registry.get("scene")
+        assert loaded.domain == "scene"
+        assert loaded.key_stops == frozenset({"review"})
+        assert loaded.every_stops == frozenset({"compose", "review", "export"})
+    finally:
+        importlib.import_module("core_daemon.workflow.graphs.scene")
+        registry.register(DEFN)
+
+
+def test_graph_compiles_labels_stops_and_routes():
+    for name, graph in DEFN.graphs.items():
+        ids = {spec.id for spec in graph.nodes}
+        assert graph.entry in ids
+        gates.build(graph, DEFN).compile()
+        for spec in graph.nodes:
+            for target in (*spec.routes, spec.next):
+                assert target is None or target == "__end__" or target in ids, (name, spec.id, target)
+            if spec.route:
+                assert spec.routes, f"{spec.id} routes but declares no targets"
+
+    visible = [spec for spec in DEFN.graphs["main"].nodes if not spec.hidden]
+    assert [spec.id for spec in visible] == ["compose", "sample", "review", "export"]
+    stage_ids = {s.id for s in DEFN.stages}
+    jargon = ("checkpoint", "state", "LangGraph", "interrupt")
+    for spec in visible:
+        assert spec.label and spec.saves and spec.redo
+        assert any("\u4e00" <= ch <= "\u9fff" for ch in spec.label + spec.saves + spec.redo)
+        assert spec.stage in stage_ids
+        assert not any(word in spec.saves + spec.redo for word in jargon)
+
+    hidden = {spec.id for spec in DEFN.graphs["main"].nodes if spec.hidden}
+    assert hidden == {"edit_frames"}
+    assert DEFN.key_stops == {"review"}
+    assert DEFN.every_stops == {"compose", "review", "export"}
+    assert not hidden & (DEFN.key_stops | DEFN.every_stops)
+
+    assert steps.route_review({"history": [{"node": "review", "decision": "revise"}]}) == "edit_frames"
+    assert steps.route_review({"history": [{"node": "review", "decision": "approve"}]}) is None
+    assert steps.route_review({"history": [{"node": "review", "decision": "capped"}]}) is None
+
+
+# ------------------------------------------------------------------ prepare, digest & pure judges
+
+
+def test_prepare_validates_and_normalizes_inputs(library):
+    store, model, audio = library
+    ok = DEFN.prepare(store, _sample_input(model, audio))
+    assert ok["sourceMode"] == "compose"
+    assert ok["target"] == "godot"
+    assert ok["sampleFrames"] == [0, 20, 60]
+
+    saved = scenes.save_scene(
+        store,
+        name="已存场景",
+        scene={"name": "已存场景", "durationFrames": 80, "actors": [{"id": "a1", "assetId": model["id"]}],
+               "items": [], "audioClips": []},
+    )
+    existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "unity", "sampleFrames": [0, 40, 79]})
+    assert (
+        existing["sourceMode"] == "existing"
+        and existing["sceneId"] == saved["id"]
+        and existing["durationFrames"] == 80
+    )
+
+    raw_ok = DEFN.prepare(store, {
+        "name": "直接场景",
+        "scene": {"actors": [{"id": "a1", "assetId": model["id"]}], "items": [], "audioClips": []},
+    })
+    assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "unity"
+
+    bad_cases = (
+        {},
+        {"assetIds": [model["id"]], "target": "quake"},
+        {"sceneId": "scene-missing"},
+        {"sceneId": "   "},
+        {"scene": {}},
+        {"scene": "not-a-dict"},
+        {"assetIds": "not-a-list"},
+        {"assetIds": [model["id"]], "fps": 0},
+        {"assetIds": [model["id"]], "durationFrames": -5},
+        {"assetIds": [model["id"]], "sampleFrames": []},
+        {"assetIds": [model["id"]], "sampleFrames": [999]},
+        {"sceneId": saved["id"], "sampleFrames": [90]},
+        {"assetIds": [model["id"]], "expectedCredits": -1},
+    )
+    for bad in bad_cases:
+        with pytest.raises(Problem) as exc:
+            DEFN.prepare(store, bad)
+        assert exc.value.status == 422, bad
+        assert exc.value.code == "WORKFLOW_BAD_INPUT", bad
+
+
+def test_digest_passed_and_unpassed():
+    passed = DEFN.digest({
+        "sceneId": "scene-1",
+        "sceneName": "祭坛",
+        "target": "godot",
+        "passed": True,
+        "bundle": {"target": "godot", "bundleDir": "/tmp/b", "manifestPath": "/tmp/b/scene_timeline.json",
+                   "counts": {"models": 1, "vfx": 1, "audio": 1}},
+    })
+    assert passed["assetId"] == "scene-1"
+    assert passed["passed"] is True
+    assert "reasons" not in passed
+    assert "祭坛" in passed["summary"] and "godot" in passed["summary"]
+
+    failed = DEFN.digest({
+        "sceneId": "scene-2",
+        "sceneName": "祭坛",
+        "target": "unity",
+        "passed": False,
+        "frameChecks": {"passed": False, "issues": [{"what": "图层无像素"}]},
+        "history": [{"node": "review", "decision": "capped", "maxRework": 2}],
+    })
+    assert failed["assetId"] == "scene-2"
+    assert failed["passed"] is False
+    assert failed["summary"].endswith("（未达标）")
+    assert len(failed["reasons"]) == 2
+
+
+def test_pure_judges_run_without_workflow_context():
+    with pytest.raises(RuntimeError):
+        gates.context()
+
+    assert steps.judge_compose({}) == {"action": "approve"}
+    assert steps.judge_sample({}) == {"action": "approve"}
+    assert steps.judge_export({}) == {"action": "approve"}
+    assert steps.judge_review({"frameChecks": {"passed": True, "issues": []}}) == {"action": "approve"}
+
+    bad_state = {
+        "frameChecks": {
+            "passed": False,
+            "issues": [{"frame": 20, "frameId": "frame_020", "what": "特效「light」存在未绘制像素的图层：ring"}],
+        },
+    }
+    decision = steps.judge_review(bad_state)
+    assert decision["action"] == "revise"
+    assert "frame_020" in decision["itemDecisions"]
+    assert "ring" in decision["itemDecisions"]["frame_020"]["note"]
+
+
+# ------------------------------------------------------------------ end-to-end runtime tests
+
+
+def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library):
+    store, model, audio = library
+    final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "auto"})
+
+    assert final["status"] == "completed", final.get("error")
+    assert interrupts == []
+    digest = final["output"]["digest"]
+    assert digest["passed"] is True
+    assert digest["assetId"] == final["final_asset_id"]
+    assert digest["counts"] == {"models": 1, "vfx": 1, "audio": 1}
+
+    saved = scenes.get_scene(store, digest["sceneId"])
+    assert saved["name"] == "星环祭坛"
+    assert saved["actorCount"] == 1 and saved["vfxCount"] == 1 and saved["audioCount"] == 1
+
+    bundle_dir = Path(digest["bundleDir"])
+    manifest_path = Path(digest["manifestPath"])
+    assert bundle_dir.is_dir() and manifest_path.is_file()
+    assert (bundle_dir / "project.godot").is_file() and (bundle_dir / "main.tscn").is_file()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["schema"] == "assetstudio.scene_bundle.v1"
+    for key in ("actors", "vfxItems", "audioClips"):
+        assert (bundle_dir / manifest[key][0]["bundlePath"]).is_file()
+    assert detail["doubts"] == []
+
+
+def test_key_mode_stops_only_at_review_gallery_and_approves(library):
+    store, model, audio = library
+    final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "key"})
+
+    assert final["status"] == "completed", final.get("error")
+    assert [item["node_id"] for item in interrupts] == ["review"]
+
+    req = interrupts[0]["payload"]
+    assert req["kind"] == "gallery_review"
+    assert [it["meta"]["frame"] for it in req["items"]] == [0, 20, 60]
+    for it in req["items"]:
+        img_path = Path(it["imagePath"])
+        assert img_path.is_file()
+        with Image.open(img_path) as png:
+            assert png.size == (steps.FRAME_SIZE, steps.FRAME_SIZE)
+
+    digest = final["output"]["digest"]
+    assert digest["passed"] is True
+    assert Path(digest["manifestPath"]).is_file()
+    assert detail["doubts"] == []
+
+
+def test_revise_applies_ai_frame_edit_rerenders_and_persists(library):
+    store, model, audio = library
+    captured_paths: list[list[str]] = []
+
+    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
+        req = item["payload"]
+        captured_paths.append([it["imagePath"] for it in req["items"]])
+        if count == 1:
+            return {
+                "action": "revise",
+                "itemDecisions": {
+                    "frame_020": {"note": "将星环放大到 1.4 倍并调成金橙色"},
+                },
+            }
+        return {"action": "approve"}
+
+    final, detail, interrupts = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+
+    assert final["status"] == "completed", final.get("error")
+    assert [it["node_id"] for it in interrupts] == ["review", "review"]
+    assert len(captured_paths) == 2
+    assert captured_paths[0] != captured_paths[1]
+    assert all(Path(p).is_file() for group in captured_paths for p in group)
+
+    digest = final["output"]["digest"]
+    assert digest["passed"] is True
+    saved = scenes.get_scene(store, digest["sceneId"])["scene"]
+    assert saved["items"][0]["scale"] == pytest.approx(1.4)
+    assert saved["items"][0]["color"] == "#ffab31"
+
+    manifest = json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))
+    assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.4)
+    assert manifest["vfxItems"][0]["color"] == "#ffab31"
+
+    by_id = {n["id"]: n for n in detail["nodes"]}
+    assert by_id["sample"]["times"] == 2
+    assert by_id["review"]["times"] == 2
+    assert detail["doubts"] == []
+
+
+def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library):
+    store, model, audio = library
+    notes_by_round = [
+        {"frame_000": {"note": "把石碑的角色动作加速"}},
+        {"frame_020": {"note": "音量降低 20%"}},
+        {"frame_060": {"note": "把星环放大到 1.5 倍"}},
+    ]
+
+    def always_revise(item: dict[str, Any], count: int) -> dict[str, Any]:
+        return {"action": "revise", "itemDecisions": notes_by_round[min(count - 1, len(notes_by_round) - 1)]}
+
+    final, detail, interrupts = _drive(
+        store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, always_revise
+    )
+
+    assert final["status"] == "completed", final.get("error")
+    assert [it["node_id"] for it in interrupts] == ["review", "review", "review"]
+
+    by_id = {n["id"]: n for n in detail["nodes"]}
+    assert by_id["sample"]["times"] == 3
+    assert by_id["review"]["times"] == 3
+
+    digest = final["output"]["digest"]
+    assert digest["passed"] is False
+    assert digest["summary"].endswith("（未达标）")
+    assert Path(digest["manifestPath"]).is_file()
+    assert len(detail["doubts"]) >= 1
+    assert any(d.get("nodeId") == "review" for d in detail["doubts"])
+
+    # First two reworks were genuinely applied; the third was blocked by maxRework=2.
+    manifest = json.loads(Path(digest["manifestPath"]).read_text(encoding="utf-8"))
+    assert manifest["actors"][0]["speed"] == pytest.approx(1.25)
+    assert manifest["audioClips"][0]["volume"] == pytest.approx(0.8)
+    assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.0)
+
+
+def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library):
+    store, model, audio = library
+    broken_graph = copy.deepcopy(synthetic("shield")["graph"])
+    # Make one visible layer draw zero pixels so existing `vfx_raster.review` reports it in `missing`.
+    broken_graph["layers"][0]["nodes"][0]["params"]["opacity"] = 0.0
+    broken_graph["layers"][0]["nodes"][0]["keys"] = {}
+
+    payload = _sample_input(
+        model,
+        audio,
+        items=[{
+            "id": "broken_fx",
+            "assetId": "rune",
+            "name": "空图层星环",
+            "kind": "shield",
+            "color": "#2ee6c5",
+            "vfx": broken_graph,
+            "startFrame": 10,
+        }],
+    )
+    final, detail, interrupts = _drive(store, payload, {"mode": "auto", "maxRework": 1})
+
+    assert final["status"] == "completed", final.get("error")
+    assert interrupts == []
+    by_id = {n["id"]: n for n in detail["nodes"]}
+    assert by_id["sample"]["times"] == 2
+    assert by_id["review"]["times"] == 2
+    assert final["output"]["digest"]["passed"] is False
+    assert len(detail["doubts"]) >= 1
+    assert any(d.get("nodeId") == "review" for d in detail["doubts"])
+
+
+def test_abort_at_key_stop_cancels_run(library):
+    store, model, audio = library
+    final, _, interrupts = _drive(
+        store,
+        _sample_input(model, audio),
+        {"mode": "key"},
+        lambda _item, _count: {"action": "abort"},
+    )
+    assert final["status"] == "cancelled"
+    assert [it["node_id"] for it in interrupts] == ["review"]
+
+
+def test_existing_saved_scene_and_raw_scene_inputs(library):
+    store, model, audio = library
+    raw_scene = {
+        "name": "原始场景",
+        "fps": 30,
+        "durationFrames": 90,
+        "actors": [{"assetId": model["id"], "x": 0.0}],
+        "items": [],
+        "audioClips": [{"audioId": audio["id"], "startFrame": 5}],
+    }
+    raw_final, _, raw_interrupts = _drive(
+        store,
+        {"name": "原始场景", "scene": raw_scene, "target": "unity"},
+        {"mode": "auto"},
+    )
+    assert raw_final["status"] == "completed", raw_final.get("error")
+    assert raw_interrupts == []
+    raw_sid = raw_final["output"]["digest"]["sceneId"]
+    assert raw_final["output"]["digest"]["passed"] is True
+    assert Path(raw_final["output"]["digest"]["manifestPath"]).is_file()
+
+    # Now re-run starting from that saved `sceneId` and exporting to Blender.
+    existing_final, _, existing_interrupts = _drive(store, {"sceneId": raw_sid, "target": "blender"}, {"mode": "auto"})
+    assert existing_final["status"] == "completed", existing_final.get("error")
+    assert existing_interrupts == []
+    assert existing_final["output"]["digest"]["sceneId"] == raw_sid
+    assert existing_final["output"]["digest"]["target"] == "blender"
+    assert Path(existing_final["output"]["digest"]["manifestPath"]).is_file()
+
+
+def test_every_mode_stops_at_compose_review_and_export(library):
+    store, model, audio = library
+    final, _, interrupts = _drive(store, _sample_input(model, audio), {"mode": "every"})
+    assert final["status"] == "completed", final.get("error")
+    assert [item["node_id"] for item in interrupts] == ["compose", "review", "export"]
+    assert final["output"]["digest"]["passed"] is True
+
+
+def test_a_note_on_a_frame_the_review_did_not_show_fails_with_a_clear_reason(library):
+    store, model, audio = library
+
+    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
+        return {"action": "revise", "itemDecisions": {"frame_999": {"note": "放大"}}}
+
+    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+    assert final["status"] == "failed" and "frame_999" in (final.get("error") or "")
+
+
+def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
+    store, model, audio = library
+    calls: list[int] = []
+    real = scene_director.ai_edit_scene_frame
+
+    def counted(store_, payload):
+        calls.append(payload["frame"])
+        return real(store_, payload)
+
+    monkeypatch.setattr(scene_director, "ai_edit_scene_frame", counted)
+
+    def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
+        if count == 1:
+            return {"action": "revise", "itemDecisions": {"frame_020": {"note": "将星环放大到 1.4 倍"}}}
+        return {"action": "approve"}
+
+    final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
+    assert final["status"] == "completed" and calls == [20]

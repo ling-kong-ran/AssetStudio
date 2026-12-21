@@ -1,0 +1,250 @@
+"""Shared shapes of the workflow base. Nothing here knows about a particular workshop.
+
+Keys of dicts that cross the HTTP API are camelCase, as in the rest of the daemon. Database columns and
+Python attributes are snake_case.
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, TypedDict
+
+WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
+RunStatus = Literal[
+    "queued", "running", "waiting_human", "waiting_children", "interrupted", "completed", "failed", "cancelled"
+]
+# Statuses that a restart finds half way and turns into "interrupted".
+LIVE_STATUSES: tuple[str, ...] = ("queued", "running")
+TERMINAL_STATUSES: tuple[str, ...] = ("completed", "failed", "cancelled")
+
+InterruptKind = Literal["form_confirm", "gallery_review", "viewport_review", "audio_review", "manual_action"]
+PolicyMode = Literal["auto", "key", "every", "custom"]
+DecisionAction = Literal["approve", "revise", "replan", "fallback", "review", "retain", "abort"]
+SourceChannel = Literal["in_app", "desktop_os", "webhook", "autopilot"]
+EventKind = Literal[
+    "run_status", "node_start", "node_done", "node_error", "log", "tool", "interrupt", "interrupt_resolved",
+    "child", "policy", "rollback", "doubt", "spend",
+]
+
+
+class InterruptOption(TypedDict, total=False):
+    action: DecisionAction
+    label: str
+    style: Literal["primary", "secondary", "danger"]
+    requiresNote: bool
+
+
+class InterruptItem(TypedDict, total=False):
+    id: str
+    label: str
+    imageUrl: str
+    imagePath: str
+    status: Literal["pending", "warning", "error"]
+    meta: dict[str, Any]
+    editableFields: dict[str, Any]
+
+
+class InterruptRequest(TypedDict, total=False):
+    """What a person sees when a run stops. `interruptId`, `runId`, `domain`, `nodeId` and `createdAt` are
+    filled in by the runtime; a node only describes the question."""
+
+    interruptId: str
+    runId: str
+    domain: str
+    nodeId: str
+    kind: InterruptKind
+    title: str
+    summary: str
+    items: list[InterruptItem]
+    assetId: str | None
+    options: list[InterruptOption]
+    createdAt: float
+    expiresAt: float | None
+    # True: unattended mode may not answer this one (spend cap reached, nothing else left to try).
+    personOnly: bool
+    # Free data for the workshop's own review panel.
+    data: dict[str, Any]
+
+
+class ResumeDecision(TypedDict, total=False):
+    interruptId: str
+    action: DecisionAction
+    note: str
+    itemDecisions: dict[str, dict[str, Any]]
+    selectedParts: list[str]
+    viewportSnips: list[str]
+    formValues: dict[str, Any]
+    sourceChannel: SourceChannel
+    actor: str
+
+
+class SpendCap(TypedDict, total=False):
+    tokens: float
+
+
+class WorkflowPolicy(TypedDict):
+    mode: PolicyMode
+    stops: dict[str, bool]
+    maxRework: int
+    spendCap: SpendCap
+
+
+class Doubt(TypedDict, total=False):
+    """One thing the AI is not sure about, shown to the person when the run is done."""
+
+    componentId: str
+    anchor: dict[str, Any] | None
+    what: str
+    tried: int
+    tool: str
+    nodeId: str
+
+
+class ChildSpec(TypedDict, total=False):
+    """One child run asked for by `wait_children`."""
+
+    graph: str
+    key: str
+    title: str
+    input: dict[str, Any]
+    required: bool
+    existingRunId: str
+
+
+class ChildResult(TypedDict, total=False):
+    key: str
+    runId: str
+    status: RunStatus
+    output: dict[str, Any]
+    error: str | None
+
+
+class Cancelled(Exception):
+    """Raised inside a node when its run was cancelled."""
+
+
+class RunContext(Protocol):
+    """What a node gets besides the state. Obtain it with `gates.context()`."""
+
+    store: Any
+    run_id: str
+    root_run_id: str
+    domain: str
+    project_id: str | None
+    component_id: str | None
+    node_id: str
+    cancel: threading.Event
+
+    def check_cancelled(self) -> None: ...
+    def log(self, text: str, **data: Any) -> None: ...
+    def tool(self, name: str, text: str = "", ok: bool | None = None) -> None: ...
+    def doubt(self, doubt: Doubt) -> None: ...
+    def policy(self) -> WorkflowPolicy: ...
+    def unattended(self) -> bool: ...
+    def parallel_capacity(self) -> int: ...
+    def spend(self, kind: str, amount: float) -> None: ...
+    def spent(self) -> dict[str, float]: ...
+    def new_dir(self) -> Path: ...
+    def once(self, key: str, action: Callable[[], Any]) -> Any: ...
+
+
+State = dict[str, Any]
+NodeFn = Callable[[State], Mapping[str, Any] | None]
+# Reads the state after the node ran and describes what a person should confirm.
+ReviewFn = Callable[[State], InterruptRequest]
+# Decides for the person in unattended mode, from the state alone.
+JudgeFn = Callable[[State], ResumeDecision]
+# Applies a decision (a person's or the judge's) to the state.
+ApplyFn = Callable[[State, ResumeDecision], Mapping[str, Any] | None]
+# Picks the next node after the confirmation; returning None means the default next node.
+RouteFn = Callable[[State], str | None]
+
+
+@dataclass(frozen=True)
+class NodeSpec:
+    id: str
+    label: str
+    stage: str
+    by: Literal["ai", "program", "paid", "person"] = "program"
+    fn: NodeFn | None = None
+    saves: str = ""
+    redo: str = ""
+    review: ReviewFn | None = None
+    judge: JudgeFn | None = None
+    apply: ApplyFn | None = None
+    route: RouteFn | None = None
+    # Every node id `route` may return (needed to draw and compile the graph). END is written "__end__".
+    routes: tuple[str, ...] = ()
+    next: str | None = None
+    # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
+    hidden: bool = False
+    # Pure validation, before the first answer becomes irrevocable (in-app and webhook).
+    validate_decision: Callable[[ResumeDecision], None] | None = None
+    # An evaluated node can expose its decision and evidence for each revision in the shared gallery.
+    evaluation: Callable[[State], dict[str, Any] | None] | None = None
+
+
+@dataclass(frozen=True)
+class StageSpec:
+    id: str
+    label: str
+
+
+@dataclass(frozen=True)
+class GraphSpec:
+    """One LangGraph graph. `state` is a TypedDict class with reducers where children or nodes append."""
+
+    name: str
+    state: type
+    entry: str
+    nodes: Sequence[NodeSpec]
+    # Alternative entries: called with the input, returns the first node id. None means `entry`.
+    enter: Callable[[State], str] | None = None
+    # What a child run hands to its parent when it completes.
+    output: Callable[[State], dict[str, Any]] | None = None
+    # Main-graph checkpoint that launches this stage's children.
+    parent_node: str | None = None
+
+
+@dataclass(frozen=True)
+class WorkflowDefinition:
+    domain: str
+    label: str
+    graphs: Mapping[str, GraphSpec]
+    stages: Sequence[StageSpec]
+    # Nodes that stop in the "key" and "every" modes.
+    key_stops: frozenset[str] = frozenset()
+    every_stops: frozenset[str] = frozenset()
+    # Validates and completes the input of POST /workflow/runs; raises store.Problem for bad input.
+    prepare: Callable[[Any, dict[str, Any]], dict[str, Any]] | None = None
+    # Short facts about a finished or stopped run for lists: {"assetId", "summary", "passed"}.
+    digest: Callable[[State], dict[str, Any]] | None = None
+    main: str = "main"
+    extra: Mapping[str, Any] = field(default_factory=dict)
+    # Unused child branches once the main run has selected a route. This
+    # only affects progress, never scheduling or recorded child executions.
+    inactive_graphs: Callable[[State], frozenset[str]] | None = None
+
+    def node(self, node_id: str) -> NodeSpec | None:
+        for graph in self.graphs.values():
+            for spec in graph.nodes:
+                if spec.id == node_id:
+                    return spec
+        return None
+
+
+class ChannelMessage(TypedDict, total=False):
+    """What a channel sends. `event` is "interrupt", "resolved", "done", "failed", "spend_cap" or "test"."""
+
+    event: str
+    runId: str
+    interruptId: str | None
+    domain: str
+    nodeId: str | None
+    title: str
+    summary: str
+    link: str
+    actionToken: str | None
+    createdAt: float

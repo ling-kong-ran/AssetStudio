@@ -1,0 +1,1055 @@
+{
+  "3D 资产生成": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+    ]
+  },
+  "5 列 × 4 层科技蓝图树": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "6 扇区武器轮盘 + 8 扇区建造轮盘 + 顶部指南针与底部极简 HUD": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "6 标签导航 + 左侧装备槽 + 快捷轮盘 + 6×5 负重网格 + 底部五维状态条": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "Agent IK 关键帧编排": {
+    "sources": [
+      "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
+    ]
+  },
+  "Anthropic 对话渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.name"
+    ]
+  },
+  "Anthropic 接口": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "Anthropic 渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.shortName"
+    ]
+  },
+  "DeepSeek 官方": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "Gemini 渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.shortName"
+    ]
+  },
+  "Gemini 生图": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "Google AI Studio 原生图像生成接口，用于绘制白底四视图": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "Google AI Studio 原生接口，支持一键拉取全部 Gemini 模型": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.hint"
+    ]
+  },
+  "Google Gemini 图像模型": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "Google Gemini 对话渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.name"
+    ]
+  },
+  "Google Gemini 生图渠道": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "HUD 交互": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.category"
+    ]
+  },
+  "Meshy 3D 建模 API": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "OpenAI / 兼容接口": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "OpenAI 兼容生图渠道（/images/generations）": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "OpenAI 图像接口（/images/generations）": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "OpenAI 官方渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.name"
+    ]
+  },
+  "OpenAI 渠道": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.shortName"
+    ]
+  },
+  "OpenAI 生图": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "OpenRouter 聚合": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "Poly Haven CC0 做旧海盗木质铁箍宝箱，含精细铆钉、锈蚀金属与旧木纹 PBR 贴图": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.description"
+    ]
+  },
+  "Poly Haven CC0 城堡重型拱券石木大门与铸铁门环，含高精度木纹与风化石材 PBR 贴图": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.description"
+    ]
+  },
+  "Poly Haven CC0 战舰/要塞青铜古炮与重型木轮炮架，含铸铜氧化与木架 PBR 贴图": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.description"
+    ]
+  },
+  "Tripo3D 建模 API": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "《末日生存》全套 4 联画板": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "一次在无限画布平铺 4 张 16:9 矢量稿：装备背包 + 武器/建造双轮盘 + 5×4 科技树 + 极简战斗 HUD": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "上升": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "中世纪青铜古炮": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.name"
+    ]
+  },
+  "中性灰": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "中道具": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "主对话渠道": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "主对话渠道（兼容 DeepSeek / 通义 / 硅基 / OpenAI 接口）": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "主色": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "云烟": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "云端 AI 动作大模型 API": {
+    "sources": [
+      "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
+    ]
+  },
+  "交互特效": {
+    "sources": [
+      "src/library.ts"
+    ]
+  },
+  "亮色": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "从内到外": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "从右到左": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "从外到内": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "从左到右": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "光丝": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "光柱": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "六边形": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.hint"
+    ]
+  },
+  "写实海盗铁箍宝箱": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.name"
+    ]
+  },
+  "冰晶": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "冲击扩散": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "刻度环": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "力场粒子": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "升腾": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "原生 Anthropic Messages 协议，支持多步工具调用": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.hint"
+    ]
+  },
+  "只有文字描述时先绘制白底四视图、概念图与参考素材": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+    ]
+  },
+  "可选 Bearer Token（无需鉴权可留空）": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.placeholder"
+    ]
+  },
+  "可选 Bearer Token（本地无需密钥）": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.placeholder"
+    ]
+  },
+  "右大腿 (R UpperLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右大臂 (R UpperArm)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右小腿 (R LowerLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右小臂 (R LowerArm)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右手掌 (R Hand)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右脚踝 (R Foot)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "右腿": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "右臂": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "同时": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "同步给 3D 模型工坊的 Meshy 文本/图像生 3D 接口": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "命中闪光": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "图像与四视图生成": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+    ]
+  },
+  "地裂": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "场景类": {
+    "sources": [
+      "core_daemon/model_library.MODEL_GROUPS",
+      "core_daemon/model_library.SAMPLES.group"
+    ]
+  },
+  "城堡重型石木大门": {
+    "sources": [
+      "core_daemon/model_library.SAMPLES.name"
+    ]
+  },
+  "多模态识图接口（OpenAI 兼容）": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "大道具 / 场景件": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "头部 (Head)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "完整系统": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.category"
+    ]
+  },
+  "宽厚比例": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "小道具": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "居中": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "展开": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "左大腿 (L UpperLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左大臂 (L UpperArm)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左小腿 (L LowerLeg)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左小臂 (L LowerArm)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左手掌 (L Hand)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左脚踝 (L Foot)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "左腿": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "左臂": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "建筑模块": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "建筑类": {
+    "sources": [
+      "core_daemon/model_library.MODEL_GROUPS",
+      "core_daemon/model_library.SAMPLES.group"
+    ]
+  },
+  "弧光": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "弧形拖尾": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "成长系统": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.category"
+    ]
+  },
+  "战斗特效": {
+    "sources": [
+      "src/library.ts"
+    ]
+  },
+  "战术武器 & 建造双轮盘": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "打回重做": {
+    "sources": [
+      "core_daemon/mcp_review.DEFAULT_OPTIONS"
+    ]
+  },
+  "扫过": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "扭转": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "投射": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "拔地": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "接触水纹": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "散布": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "整体尺寸": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "斜落": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "旋臂": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "明暗亮度": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "星尘": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "星芒": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "星际极简 · Clean Sci-Fi": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.name"
+    ]
+  },
+  "晶片": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "智能对话与导演": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+    ]
+  },
+  "智谱 GLM": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "暗夜深空底 + 电光青/霓虹品红扫描描边 + 等宽战术读数": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.desc"
+    ]
+  },
+  "暗色": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "暗黑奇幻 · Dark Fantasy": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.name"
+    ]
+  },
+  "曲线飞行": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "月牙": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "末日废土 · Tactical Slate": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.name"
+    ]
+  },
+  "本地无需密钥": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.placeholder",
+      "core_daemon/ai_keys._LEGACY_META.placeholder"
+    ]
+  },
+  "本地服务无需密钥": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.placeholder"
+    ]
+  },
+  "本地神经网络 T2M (MoMask / HY-Motion)": {
+    "sources": [
+      "core_daemon/motion_ai.get_ai_engine_status textToMotion.providers.label"
+    ]
+  },
+  "本机 Ollama": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.shortName"
+    ]
+  },
+  "本机离线对话（Ollama / LM Studio）": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "本机离线对话（Ollama）": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.name"
+    ]
+  },
+  "本机离线推理": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "本机离线推理（Ollama / LM Studio）": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "柔光": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "核心界面": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.category"
+    ]
+  },
+  "棱镜盾": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "植物类": {
+    "sources": [
+      "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "武器": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "武器类": {
+    "sources": [
+      "core_daemon/model_library.MODEL_GROUPS"
+    ]
+  },
+  "毛玻璃装备与 6×5 背包": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "气泡": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "法线凹凸强度": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "波纹": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "流光": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "深海钛灰 + 冰蓝高亮胶囊 + 极细航空级网格系统": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.desc"
+    ]
+  },
+  "深石板蓝灰毛玻璃 + 1px 极细边框 + 米白高亮激活胶囊（《末日重启》风格）": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.desc"
+    ]
+  },
+  "烟团": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "热流卷升": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "焦黑": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "焰芯": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "爆燃翻卷": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "环境特效": {
+    "sources": [
+      "src/library.ts"
+    ]
+  },
+  "环形": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "生图 MCP": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "生存 / 武器 / 农业 / 医疗 / 工具 5 分类 4 阶科技解锁矩阵": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "用于 3D 截图质量审阅、参考图风格解析与多模态辅助": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "用于文字生四视图、概念图与参考素材（支持 OpenAI 兼容图像接口）": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "电弧": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "目标游戏面数 LOD (0=原模)": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "直连 Tripo3D 商用开放接口生成高精度 PBR 3D 模型": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "直连文生/图生 3D 模型生成与绑骨贴图引擎": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+    ]
+  },
+  "硅基流动 SiliconFlow": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "确认并继续": {
+    "sources": [
+      "core_daemon/mcp_review.DEFAULT_OPTIONS"
+    ]
+  },
+  "立面旋转": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "第一人称极简战斗 HUD": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "粗糙度微调": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "绽放": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "胸腔 (Chest)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "脉动": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "脊柱 (Spine)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "自定义生图 MCP 扩展": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "自定义生图 MCP 扩展（HTTP / stdio）": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "色彩饱和度": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "色相偏移": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "花瓣": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "蜂巢": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "螺旋": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "表面风化置换强度": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "裂纹": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "视觉与多模态扩展": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
+    ]
+  },
+  "视觉多模态": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.shortName"
+    ]
+  },
+  "视觉审图、外部动作生成或音频合成扩展接口": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+    ]
+  },
+  "视觉审图与多模态分析接口": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
+    ]
+  },
+  "角色": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "贴地燃烧": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "赛博霓虹 · Cyber HUD": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.name"
+    ]
+  },
+  "躯干": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
+    ]
+  },
+  "载具": {
+    "sources": [
+      "core_daemon/data/game_budgets.json categories.label"
+    ]
+  },
+  "连接本机 Ollama / LM Studio": {
+    "sources": [
+      "core_daemon/ai_keys._LEGACY_META.hint"
+    ]
+  },
+  "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型": {
+    "sources": [
+      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
+    ]
+  },
+  "迸发": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "追逐": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "逐个": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "配方筛选列表 + 材料需求进度 + 数量步进与制作 CTA 按钮": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "金属度微调": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "金色": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "锦鲤": {
+    "sources": [
+      "src/vfx.ts"
+    ]
+  },
+  "门框": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "闪击": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "阿里云通义千问": {
+    "sources": [
+      "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
+    ]
+  },
+  "降落": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "随身制作与配方台": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.name"
+    ]
+  },
+  "雨丝": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "雪花": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json shapes"
+    ]
+  },
+  "面": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.unit"
+    ]
+  },
+  "顶部罗盘 + 任务卡 + 辐射告警 + 准星 + 5 格快捷栏 + 弹药与键位": {
+    "sources": [
+      "core_daemon/ui_vector.UI_TEMPLATES.desc"
+    ]
+  },
+  "颈部 (Neck)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "飘动": {
+    "sources": [
+      "core_daemon/data/vfx_motion.json motions"
+    ]
+  },
+  "驱动全局 AI 助手、特效与动作规划（未配 Key 时默认走本地 Agent 命令行）": {
+    "sources": [
+      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
+    ]
+  },
+  "骨盆 (Hips)": {
+    "sources": [
+      "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.label"
+    ]
+  },
+  "高度比例": {
+    "sources": [
+      "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
+    ]
+  },
+  "黑曜石暗底 + 圣金徽章描边 + 羊皮暖白高级史诗排版": {
+    "sources": [
+      "core_daemon/ui_vector.UI_THEMES.desc"
+    ]
+  }
+}

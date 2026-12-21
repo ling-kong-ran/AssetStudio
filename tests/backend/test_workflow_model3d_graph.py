@@ -1,0 +1,389 @@
+"""The 3D workflow definition: structure, input check, and a whole run through the real runtime with fake node results
+(every node function of owners B, C and D is replaced; the waiting nodes, routes, judges and plan code are real)."""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import sys
+import time
+import types
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import gates, registry
+from core_daemon.workflow.model3d import plan, sheets
+
+ALL_NODE_FUNCTIONS = {
+    "deliver_steps": ["arc", "repair", "retopo", "bake", "lod", "collider", "qa", "pack", "engine"],
+}
+
+
+def _ensure_modules() -> list[str]:
+    """Modules of the other owners that are not written yet get empty stand-ins, so this file can run meanwhile."""
+    missing = []
+    for name, functions in ALL_NODE_FUNCTIONS.items():
+        full = f"core_daemon.workflow.model3d.{name}"
+        try:
+            importlib.import_module(full)
+        except ImportError:
+            stand_in = types.ModuleType(full)
+            for fn in functions:
+                setattr(stand_in, fn, lambda state: {})
+            sys.modules[full] = stand_in
+            missing.append(name)
+    return missing
+
+
+MISSING = _ensure_modules()
+model_3d = importlib.import_module("core_daemon.workflow.graphs.model_3d")
+DEFN = model_3d.DEFINITION
+
+
+def all_specs():
+    return [(g, spec) for g, graph in DEFN.graphs.items() for spec in graph.nodes]
+
+
+def test_every_graph_compiles_and_every_route_target_exists():
+    for name, graph in DEFN.graphs.items():
+        ids = {spec.id for spec in graph.nodes}
+        assert graph.entry in ids
+        gates.build(graph, DEFN).compile()
+        for spec in graph.nodes:
+            for target in (*spec.routes, spec.next):
+                assert target is None or target == "__end__" or target in ids, (name, spec.id, target)
+            if spec.route:
+                assert spec.routes, f"{spec.id} routes but declares no targets"
+
+
+def test_visible_nodes_with_labels_and_texts_for_people():
+    visible = [(g, s) for g, s in all_specs() if not s.hidden]
+    assert len([s for g, s in visible if g != "module"]) == 29
+    assert len([s for g, s in visible if g == "module"]) == 4
+    assert len({s.id for _, s in visible}) == len(visible)
+    for _, spec in visible:
+        assert spec.label and spec.saves and spec.redo, spec.id
+        assert any("\u4e00" <= ch <= "\u9fff" for ch in spec.label + spec.saves + spec.redo), spec.id
+        assert spec.stage in {s.id for s in DEFN.stages}
+        assert spec.fn is not None
+    assert [s.id for s in DEFN.stages] == ["plan", "sheets", "high", "final", "delivery"]
+    jargon = ("checkpoint", "state", "LangGraph", "interrupt")
+    assert not [s.id for _, s in visible if any(j in s.saves + s.redo for j in jargon)]
+
+
+def test_stops_hidden_nodes_and_entries():
+    ids = {s.id for _, s in all_specs()}
+    assert DEFN.key_stops == {"blueprint", "highpoly"} and DEFN.key_stops <= ids
+    assert DEFN.every_stops == {"budget", "blueprint", "blockout", "highpoly"}
+    hidden = {s.id for _, s in all_specs() if s.hidden}
+    assert hidden == {"wait_sheets", "wait_parts", "choose", "submit", "collect"}
+    assert not hidden & (DEFN.key_stops | DEFN.every_stops)
+    assert [s.id for _, s in all_specs() if s.by == "paid"] == ["submit"]
+    assert {s.id for _, s in all_specs() if s.by == "ai"} >= {"budget", "split", "draw", "blueprint", "shape", "highpoly"}
+
+
+def test_alternative_entries_and_return_routes():
+    main = {s.id: s for s in DEFN.graphs["main"].nodes}
+    assert main["intake"].route({"inputKind": "edit"}) == "wait_parts"
+    assert main["intake"].route({"inputKind": "model"}) == "arc"
+    assert main["intake"].route({"inputKind": "sheet"}) is None and main["intake"].next == "split"
+    assert main["split"].next == "blockout" and main["blockout"].next == "wait_sheets"
+    assert main["blockout"].stage == "plan"
+    assert main["arc"].next == "budget" and main["budget"].stage == "delivery"
+    assert main["budget"].next == "repair" and main["wait_sheets"].next == "contract"
+    assert main["contract"].next == "wait_parts"
+    assert {"split"} <= set(main["blockout"].routes) and "wait_parts" in main["highpoly"].routes
+    assert "retopo" in main["qa"].routes
+    sheet_entry = DEFN.graphs["sheet"].enter
+    assert sheet_entry({"sheet": {"path": "a.png"}}) == "sheetcheck" and sheet_entry({}) == "draw"
+    build_entry = DEFN.graphs["build"].enter
+    assert [build_entry({"start": st}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
+    choose = {sp.id: sp for sp in DEFN.graphs["build"].nodes}["choose"]
+    assert choose.route({"backend": "tripo"}) == "submit" and choose.route({"backend": "blender"}) == "shape"
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "catalog")
+
+
+@pytest.fixture
+def concept(tmp_path):
+    path = tmp_path / "concept.png"
+    Image.new("RGB", (200, 200), (180, 190, 200)).save(path)
+    return str(path)
+
+
+def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
+    ok = DEFN.prepare(store, {"conceptPath": concept, "maxTriangles": 9000, "name": " fort "})
+    assert ok["inputKind"] == "concept" and ok["platform"] == "pc" and ok["engines"] == ["generic"]
+    assert ok["budget"] == {"maxTriangles": 9000, "source": "user", "platform": "pc"} and ok["name"] == "fort"
+    assert DEFN.prepare(store, {"prompt": "an ice fort"})["inputKind"] == "text"
+    assert DEFN.prepare(store, {"sourceAssetId": "a", "parts": ["gate"]})["inputKind"] == "edit"
+    assert DEFN.prepare(store, {"sourceAssetId": "a"})["inputKind"] == "model"
+    for bad in (
+        {}, {"conceptPath": str(tmp_path / "none.png")}, {"prompt": "x", "platform": "console"},
+        {"prompt": "x", "engines": ["quake"]}, {"prompt": "x", "maxTriangles": 12},
+        {"sourceAssetId": "a", "inputKind": "edit"}, {"inputKind": "sheet", "prompt": "x"}, {"inputKind": "nope"},
+    ):
+        with pytest.raises(Problem) as err:
+            DEFN.prepare(store, bad)
+        assert err.value.status == 422, bad
+    import base64
+    from io import BytesIO
+    buf = BytesIO()
+    Image.new("RGB", (32, 32)).save(buf, format="PNG")
+    stored = DEFN.prepare(store, {"imageBase64": base64.b64encode(buf.getvalue()).decode()})
+    assert Path(stored["conceptPath"]).is_file()
+
+
+def test_paste_before_capabilities_pins_codex_model(store, concept, tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text('model = "gpt-6.3-astra"\n[plugins]\nignored = true\n', encoding="utf-8")
+    (store.root / "agent_cli_settings.json").write_text('{"preferredCli":"codex"}', encoding="utf-8")
+    data = DEFN.prepare(store, {"conceptPath": concept})
+    assert data["cli"] == "codex" and data["cliModel"] == "gpt-6.3-astra"
+    assert "plugins" not in data
+    assert "cliModel" not in DEFN.prepare(store, {"conceptPath": concept, "cli": "claude"})
+    with pytest.raises(Problem):
+        DEFN.prepare(store, {"conceptPath": concept, "cli": "codex", "cliModel": "--invalid"})
+
+
+def test_digest():
+    done = DEFN.digest({"name": "fort", "master": {"assetId": "m1"}, "low": {"triangles": 8000}})
+    assert done == {"assetId": "m1", "passed": True, "summary": "fort：8000 面", "triangles": 8000,
+                    "master": {"assetId": "m1"}}
+    low = DEFN.digest({"name": "fort", "passed": False, "assembly": {"triangles": 5}})
+    assert low["passed"] is False and low["summary"].endswith("（未达标）") and low["assetId"] is None
+    assert low["reasons"] == ["没有达到质量门槛，详情见没把握清单"]
+    why = DEFN.digest({"passed": False, "verdict": {"accept": False, "score": 4, "missing": ["gate"]},
+                       "built": {"wall": {"failed": True}}, "qa": {"passed": False}, "blockout": {"passed": False}})
+    assert why["reasons"] == ["整机复核没有通过（4 分）", "整机里缺少：gate", "这些零件没有建成：wall", "交付体检没有通过",
+                              "粗模和概念图对不上"]
+    assert "reasons" not in done
+
+
+# ---------------------------------------------------------------- a whole run
+
+
+def _approve_request(title):
+    return lambda state: {"kind": "viewport_review", "title": title, "summary": title, "items": [], "assetId": None,
+                          "expiresAt": None, "options": [{"action": "approve", "label": "ok", "style": "primary"}],
+                          "data": {}}
+
+
+def _fake_definition(concept_path: str):
+    """The real definition with the AI/program/paid node functions of the plan, drawing and other owners replaced."""
+    real_waits = {"wait_sheets", "wait_parts"}
+    own = {s.id for s in DEFN.graphs["main"].nodes if s.fn in (plan.intake, plan.budget, plan.split, plan.contract)}
+
+    def fake_fn(spec):
+        outputs = {
+            "intake": lambda s: {"inputKind": "concept", "conceptPath": concept_path, "planRound": 0},
+            "budget": lambda s: {"budget": {"maxTriangles": 9000}},
+            "split": lambda s: {
+                "components": {c: {"id": c, "label": c.title(), "placements": []} for c in ("gate", "wall")},
+                "order": ["gate", "wall"], "targetLength": 4.0, "planRound": 1},
+            "contract": lambda s: {"manifestPath": None},
+            "draw": lambda s: {"sheet": {"path": "sheet.png", "attempts": 1}, "round": 1},
+            "sheetcheck": lambda s: {"sheet": {**s["sheet"], "check": {"ok": True, "reasons": []}}},
+            "blueprint": lambda s: {"sheet": {**s["sheet"], "verdict": {"accept": True, "issues": [], "unsure": []}}},
+            "choose": lambda s: {"backend": "blender"},
+            "shape": lambda s: {"shape": {"glbPath": "part.glb"}, "attempt": 1},
+            "partreview": lambda s: {"review": {"accept": True}, "best": {"glbPath": "part.glb", "failed": False}},
+            "blockout": lambda s: {"blockout": {"passed": True}},
+            "join": lambda s: {"assembly": {"assetId": "asm", "triangles": 9000}},
+            "highpoly": lambda s: {"verdict": {"accept": True, "score": 8}},
+            "arc": lambda s: {"master": {"assetId": "m1"}},
+            "pack": lambda s: {"passed": True},
+        }
+        return outputs.get(spec.id, lambda s: {})
+
+    graphs = {}
+    for name, graph in DEFN.graphs.items():
+        nodes = []
+        for spec in graph.nodes:
+            if spec.id in real_waits:
+                nodes.append(spec)
+            elif spec.id in own or spec.id in ("draw", "sheetcheck", "blueprint"):
+                nodes.append(dataclasses.replace(spec, fn=fake_fn(spec)))
+            else:
+                nodes.append(dataclasses.replace(
+                    spec, fn=fake_fn(spec), review=_approve_request(spec.label), judge=None, apply=None, route=(
+                        spec.route if spec.id == "choose" else None)))
+        graphs[name] = dataclasses.replace(graph, nodes=tuple(nodes))
+    return dataclasses.replace(DEFN, graphs=graphs)
+
+
+def _wait(runtime, run_id, done, timeout=60):
+    end = time.time() + timeout
+    while time.time() < end:
+        run = runtime.records.run(run_id)
+        if done(run):
+            return run
+        time.sleep(0.05)
+    raise AssertionError(f"timeout, status {runtime.records.run(run_id)['status']}")
+
+
+def _run(store, concept, policy):
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    registry.register(_fake_definition(concept))
+    runtime = WorkflowRuntime.for_store(store)
+    try:
+        run = runtime.start("model_3d", {"conceptPath": concept, "prompt": "fort"}, policy=policy)
+        resolved = []
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            current = runtime.records.run(run["run_id"])
+            if current["status"] in ("completed", "failed", "cancelled"):
+                break
+            for item in runtime.records.pending_interrupts(run["run_id"]):
+                try:
+                    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+                except Problem as exc:  # answered between the listing and the resume
+                    if exc.status != 409:
+                        raise
+                    continue
+                resolved.append(item["node_id"])
+            time.sleep(0.05)
+        final = runtime.records.run(run["run_id"])
+        children = runtime.records.children(run["run_id"])
+        return final, children, resolved
+    finally:
+        runtime.close()
+        registry.register(DEFN)
+
+
+def test_whole_run_in_auto_mode_never_stops(store, concept):
+    final, children, resolved = _run(store, concept, {"mode": "auto"})
+    assert final["status"] == "completed", final.get("error")
+    assert resolved == []
+    assert sorted(c["child_key"] for c in children if c["graph"] == "sheet") == ["gate", "wall"]
+    assert sorted(c["child_key"] for c in children if c["graph"] == "build") == ["gate", "wall"]
+    assert all(c["status"] == "completed" for c in children)
+    digest = final["output"]["digest"]
+    assert digest["assetId"] == "m1" and digest["passed"] is True and digest["triangles"] == 9000
+    assert final["final_asset_id"] == "m1"
+
+
+def test_whole_run_in_key_mode_stops_at_blueprint_and_highpoly_only(store, concept):
+    final, children, resolved = _run(store, concept, {"mode": "key"})
+    assert final["status"] == "completed", final.get("error")
+    assert sorted(resolved) == ["blueprint", "blueprint", "highpoly"]
+    assert final["output"]["digest"]["assetId"] == "m1"
+    assert all(c["status"] == "completed" for c in children)
+
+
+@pytest.mark.parametrize("modular",[True,False])
+def test_live_progress_only_counts_chosen_branch(store, concept, modular):
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    offline = _fake_definition(concept)
+    main = offline.graphs["main"]
+    original = next(node for node in main.nodes if node.id=="split")
+    def split(state):
+        result = original.fn(state)
+        if modular:
+            result["modulePlan"] = {"titles":{"frame":"frame"}}
+        return result
+    node = dataclasses.replace(original, fn=split, review=_approve_request("Inspect route"))
+    registry.register(dataclasses.replace(offline,graphs={**offline.graphs,"main":dataclasses.replace(
+        main,nodes=tuple(node if n.id=="split" else n for n in main.nodes))}))
+    runtime = WorkflowRuntime(store)
+    try:
+        rid = runtime.start("model_3d",{"conceptPath":concept},
+                            policy={"mode":"custom","stops":{"split":True}})["run_id"]
+        _wait(runtime,rid,lambda run:run["status"]=="waiting_human")
+        detail = runtime.detail(rid)
+        status={item["id"]:item["status"] for item in detail["nodes"]}
+        assert status["module_shape"] == ("pending" if modular else "skipped")
+        assert status["shape"] == ("skipped" if modular else "pending")
+        assert status["draw"] == ("skipped" if modular else "pending")
+        if modular:
+            assert len([n for n in detail["nodes"] if n["stage"]=="high" and n["status"]!="skipped"]) == 5
+    finally:
+        runtime.close()
+
+
+def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(store, concept, monkeypatch):
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    # Exercise the real split and post-archive budget around an offline
+    # assembly. A form validation test must never contact a modelling service.
+    offline = _fake_definition(concept)
+    main = offline.graphs["main"]
+    real = {n.id:n for n in DEFN.graphs["main"].nodes if n.id in ("split","budget")}
+    offline = dataclasses.replace(offline,graphs={**offline.graphs,
+        "main":dataclasses.replace(main,nodes=tuple(real.get(n.id,n) for n in main.nodes))})
+    registry.register(offline)
+    part = {"id": "wheel", "label": "wheel", "inferred": [],
+            "placements": [{"id": "wheel_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1]}]}
+    answers = iter([{"parts": [part], "targetLength": 2, "notes": ""}, {"missing": []}])
+    monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
+    runtime = WorkflowRuntime(store)
+    try:
+        rid = runtime.start("model_3d", {"conceptPath": concept, "maxTriangles": 1000},
+                            policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
+        _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
+        detail = runtime.detail(rid)
+        assert not next(n for n in detail["nodes"] if n["id"] == "intake")["canReview"]
+        runtime.resume(rid, {"action": "approve", "itemDecisions": {"wheel": {"backend": "blender"}}}, "in_app")
+        _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
+        graph = runtime._graph("model_3d", "main")
+        wheel = graph.get_state(runtime._config(rid)).values["components"]["wheel"]
+        assert wheel["backend"] == "blender" and wheel["backendChoice"]["by"] == "user"
+        question, = runtime.detail(rid)["interrupts"]
+        assert question["nodeId"] == "budget"
+        decision = {"action": "approve", "interruptId": question["interruptId"]}
+        with pytest.raises(Problem) as exc:
+            runtime.resume(rid, {**decision, "formValues": {"maxTriangles": 123}}, "in_app")
+        assert exc.value.status == 422 and runtime.detail(rid)["interrupts"] == [question]
+        assert graph.get_state(runtime._config(rid)).values["master"]["assetId"] == "m1"
+        monkeypatch.setattr(runtime, "_dispatch", lambda *args: None)
+        runtime.resume(rid, {**decision, "formValues": {"maxTriangles": 900}}, "in_app")
+        assert runtime.records.interrupt(question["interruptId"])["status"] == "resolved"
+    finally:
+        runtime.close()
+        registry.register(DEFN)
+
+
+def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    registry.register(_fake_definition(concept))
+    runtime = WorkflowRuntime(store)
+    try:
+        rid = runtime.start("model_3d", {"conceptPath": concept}, policy={"mode": "auto"})["run_id"]
+        _wait(runtime, rid, lambda r: r["status"] == "completed")
+        stages = {s["id"]: s["rerunNodeId"] for s in runtime.detail(rid)["stages"]}
+        assert stages["sheets"] == "wait_sheets"
+        runtime.rollback(rid, node_id="draw")
+        _wait(runtime, rid, lambda r: r["status"] == "completed")
+        assert len([c for c in runtime.records.children(rid) if c["graph"] == "sheet"]) == 4
+    finally:
+        runtime.close()
+        registry.register(DEFN)
+
+
+def test_graph_edges_follow_hidden_fanout_and_join():
+    from core_daemon.workflow.api import _definition_shape
+
+    nodes = {n["id"]: n for n in _definition_shape(DEFN)["nodes"]}
+    assert nodes["budget"]["nextNodes"] == ["repair"]
+    assert nodes["arc"]["nextNodes"] == ["budget"]
+    assert nodes["blueprint"]["nextNodes"] == ["contract"]
+    assert nodes["blueprint"]["returnsTo"] == ["draw"]
+    assert nodes["split"]["nextNodes"] == ["blockout"]
+    assert nodes["blockout"]["nextNodes"] == ["draw"]
+    assert nodes["blockout"]["returnsTo"] == ["split"]
+    assert set(nodes["contract"]["nextNodes"]) == {"shape", "uv", "module_shape"}
+    assert nodes["module_review"]["nextNodes"] == ["join"]
+    assert nodes["module_review"]["returnsTo"] == ["module_shape"]
+    assert "module_shape" in nodes["highpoly"]["returnsTo"]
+    assert nodes["partreview"]["nextNodes"] == ["join"]
+    assert "arc" in nodes["intake"]["nextNodes"]
+    assert "wait_parts" not in nodes["highpoly"]["returnsTo"]

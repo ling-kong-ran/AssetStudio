@@ -1,0 +1,140 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const net = require('node:net');
+const {spawn} = require('node:child_process');
+const {t, setLocale} = require('./i18n.cjs');
+
+function validRoute(route, method) {
+  if (!['GET','POST','PUT','PATCH','DELETE'].includes(method) || typeof route !== 'string' || !route.startsWith('/') ||
+      route.startsWith('//') || /[\\#\x00-\x1f]/.test(route) || route.length > 12000) return false;
+  const url = new URL(route, 'http://localhost');
+  return url.origin === 'http://localhost' && /^\/(?:health$|mcp(?:\/|$)|concept-drafts(?:\/|$)|projects(?:\/|$)|ui(?:\/|$)|assets(?:\/|$)|commands(?:\/|$)|production\/|public\/|storage(?:\/|$)|vfx\/textures\/|notes(?:\/|$)|audio(?:\/|$)|scenes(?:\/|$)|workflow(?:\/|$))/.test(url.pathname);
+}
+function preferredPort(desired) {
+  return new Promise((resolve,reject) => {
+    const server = net.createServer();
+    server.once('error', () => {
+      const fb = net.createServer();
+      fb.once('error', reject);
+      fb.listen(0, '127.0.0.1', () => { const p = fb.address().port; fb.close(() => resolve(p)); });
+    });
+    server.listen(desired, '127.0.0.1', () => { const p = server.address().port; server.close(() => resolve(p)); });
+  });
+}
+// Frozen backend name per OS; keep in sync with build/platform.cjs.
+const CORE_EXE = process.platform === 'win32' ? 'assetstudio-core.exe' : 'assetstudio-core';
+// Account secrets (session token, device key) handed to the daemon on stdin and sealed by the caller
+// (Electron safeStorage); the daemon prints changes as one marked line on stdout. Without `secrets`
+// the daemon keeps them in an owner-only file in its data directory.
+const SECRET_MARKER='@@assetstudio-secrets@@ ';
+function relaySecrets(proc,secrets){
+  let initial='{}';
+  try{const text=secrets.load();if(text&&typeof JSON.parse(text)==='object')initial=text;}catch{}
+  proc.stdin.on('error',()=>{});
+  proc.stdin.end(initial.replace(/\n/g,'')+'\n');
+  let buffered='';
+  proc.stdout.on('data',chunk=>{
+    buffered=(buffered+chunk.toString()).slice(-65536);
+    let nl;
+    while((nl=buffered.indexOf('\n'))>=0){
+      const line=buffered.slice(0,nl);buffered=buffered.slice(nl+1);
+      if(!line.startsWith(SECRET_MARKER))continue;
+      try{secrets.save(Buffer.from(line.slice(SECRET_MARKER.length).trim(),'base64').toString('utf8'));}catch{}
+    }
+  });
+}
+function createGateway({root,resources,dataDir,secrets,beforeStart}) {
+  let data = dataDir || process.env.ASSET_STUDIO_DATA_DIR || (!resources ? path.join(root, '.cache', 'studio_core') : null);
+  if (!data) throw Error(t('未指定资产库位置，请先选择资产库文件夹。'));
+  let child, starting, closed = false, recentError = '';
+  async function start() {
+    if (closed) throw Error(t('资产服务已关闭'));
+    if (beforeStart) await beforeStart();
+    if (closed) throw Error(t('资产服务已关闭'));
+    const desiredPort = Number(process.env.ASSET_STUDIO_CORE_PORT || 4178) || 4178;
+    // Reuse an already-running healthy core_daemon for the same data dir if present!
+    try {
+      const existingToken = process.env.ASSET_STUDIO_TOKEN || fs.readFileSync(path.join(data,'token'),'utf8').trim();
+      const existingBase = 'http://127.0.0.1:' + desiredPort;
+      const probe = await fetch(existingBase + '/assets', {
+        headers: { authorization: 'Bearer ' + existingToken },
+        signal: AbortSignal.timeout(700),
+      });
+      if (probe.ok) {
+        await probe.body.cancel();
+        return { base: existingBase, token: existingToken };
+      }
+    } catch {}
+    const port = await preferredPort(desiredPort);
+    if (closed) throw Error(t('资产服务已关闭'));
+    const exe = resources ? path.join(resources,'core',CORE_EXE) : path.join(root,'.venv',process.platform === 'win32'?'Scripts/python.exe':'bin/python');
+    if (!fs.existsSync(exe)) throw Error(t('缺少资产服务运行环境。请安装完整桌面版。'));
+    const args = resources ? [] : ['-m','core_daemon'];
+    const env={...process.env,PYTHONUTF8:'1'};
+    if(secrets) env.ASSET_STUDIO_SECRET_CHANNEL='stdio'; else delete env.ASSET_STUDIO_SECRET_CHANNEL;
+    const proc = spawn(exe,[...args,'serve','--port',String(port),'--data-dir',data],{cwd:resources||root,windowsHide:true,stdio:secrets?['pipe','pipe','pipe']:['ignore','ignore','pipe'],env});
+    child = proc;
+    if(secrets) relaySecrets(proc,secrets);
+    proc.stderr.on('data', b => {recentError=(recentError+b.toString()).slice(-1800);});
+    proc.on('error', e => {recentError=e.message;});
+    proc.on('exit',() => {if(child===proc){child=undefined;starting=undefined;}});
+    const base='http://127.0.0.1:'+port;
+    try {
+      for(let i=0;i<200;i++){
+        if(closed || proc.exitCode!==null || proc.signalCode!==null) break;
+        try {
+          const token = process.env.ASSET_STUDIO_TOKEN || fs.readFileSync(path.join(data,'token'),'utf8').trim();
+          const check=await fetch(base+'/assets',{headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(800)});
+          if(check.ok){await check.body.cancel();return {base,token};}
+        } catch {}
+        await new Promise(resolve=>setTimeout(resolve,150));
+      }
+      throw Error(t('资产服务启动失败。{detail}',{detail:recentError.slice(-400)}).trim());
+    } catch(e){proc.kill();throw e;}
+  }
+  async function stop() {
+    const old = child;
+    child = undefined;
+    starting = undefined;
+    if (!old || old.exitCode !== null || old.signalCode !== null) return;
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(killTimer);
+        resolve();
+      };
+      old.once('exit', finish);
+      const killTimer = setTimeout(() => {
+        try { old.kill('SIGKILL'); } catch {}
+        setTimeout(finish, 500);
+      }, 4000);
+      try { old.kill(); } catch { finish(); }
+    });
+  }
+  return {
+    get data() { return data; },
+    setDataDir(nextDir) { data = nextDir; },
+    async ensureStarted() { return starting ??= start().catch(e => { starting = undefined; throw e; }); },
+    stop,
+    request:async function(route,method='GET',body,contentType='application/json',signal,opsToken,locale,project){
+    // The renderer reports its interface language with every request; the shell follows it.
+    const validLocale=typeof locale==='string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(locale);
+    const validProject=typeof project==='string' && /^[A-Za-z0-9_-]{1,64}$/.test(project);
+    if(validLocale) setLocale(locale);
+    if(!validRoute(route,method)) throw Error(t('不支持的资产请求'));
+    if(body?.byteLength>134217728) throw Error(t('文件超过 128 MiB'));
+    const {base,token}=await (starting??=start().catch(e=>{starting=undefined;throw e;}));
+    const timeout=AbortSignal.timeout(900000);
+    const headers={authorization:'Bearer '+token,'content-type':contentType};
+    if(opsToken) headers['x-ops-token']=String(opsToken);
+    // Interface language of the app; the daemon writes user-facing messages in it.
+    if(validLocale) headers['x-studio-locale']=locale;
+    if(validProject) headers['x-studio-project']=project;
+    return fetch(base+route,{method,body:method==='GET'||method==='DELETE'?undefined:body,headers,signal:signal?AbortSignal.any([signal,timeout]):timeout});
+  },restart(){const old=child;child=undefined;starting=undefined;if(old){try{old.kill();}catch{}}},close(){closed=true;child?.kill();}};
+}
+module.exports={createGateway,validRoute,CORE_EXE};

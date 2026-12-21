@@ -1,0 +1,195 @@
+/* Motion workshop: screen layout only. Components come from design/ui.css (the root carries .dr).
+   Grid tracks and areas are set inline by MotionStudio from the open drawer and the window width. */
+
+/* Rules that change a property ui.css also sets carry one more class: @scope (.dr) wins ties of specificity. */
+.mo-scope { height: 100%; min-height: 0; }
+.mo-root { height: 100%; min-height: 0; }
+.mo-root > .mo-rail { grid-area: rail; overflow: visible; }
+.mo-root > .mo-drawer { grid-area: drawer; }
+.mo-root > .stage-plate { grid-area: stage; }
+.mo-root > .mo-composer { grid-area: composer; }
+.mo-root > .insp { grid-area: insp; }
+.mo-root > .mo-desk { grid-area: desk; }
+/* number fields: the scrub handle replaces the native spinner */
+.mo-root .nf > input.v { appearance: textfield; -moz-appearance: textfield; }
+.mo-root .nf > input.v::-webkit-inner-spin-button, .mo-root .nf > input.v::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.mo-root .nf > .scrub { touch-action: none; }
+
+/* ---------- drawer ---------- */
+.mo-drawer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mo-pane { flex: none; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-5); }
+.mo-prompt { flex: none; }
+.mo-pane .mo-prompt > textarea { min-height: 64px; }
+.mo-hint { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); overflow-wrap: anywhere; }
+.mo-hint.is-plan { color: var(--text-2); }
+.mo-hint.is-bad { color: var(--danger); }
+.mo-status-line { margin: 0; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
+.mo-field { display: flex; flex-direction: column; gap: var(--sp-2); }
+.mo-field-label { font-size: var(--fs-sm); color: var(--text-2); }
+.mo-pane .mo-file { position: relative; overflow: hidden; justify-content: flex-start; }
+.mo-file .mo-file-formats { margin-left: auto; padding-left: var(--sp-4); font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-3); }
+.mo-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mo-file:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mo-drawer-body > .hair { margin-bottom: var(--sp-2); }
+
+/* library */
+.mo-lib { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
+.mo-lib > .input, .mo-lib > .chips { flex: none; }
+.mo-lib > .input > .ibtn.cmp { margin-right: -4px; }
+.mo-lib-head { flex: none; height: var(--h-subhead); margin-bottom: calc(var(--sp-2) * -1); display: flex; align-items: center; gap: var(--sp-3); }
+.mo-lib-head .t { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.mo-lib-head .count { font-size: var(--fs-xs); color: var(--text-3); }
+.mo-lib-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(var(--sp-3) * -1); }
+.mo-lib .mo-lib-row { flex: none; padding: 0; }
+.mo-lib-main { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; height: 100%; padding: 0 var(--sp-4); color: inherit; text-align: left; border-radius: var(--r-control); }
+.mo-lib-main > .i { color: var(--text-3); }
+.mo-lib-row.is-selected .mo-lib-main > .i { color: var(--accent-ink); }
+.mo-lib-row .mo-lib-main .meta { margin-left: auto; font-family: var(--font-ui); white-space: nowrap; }
+.mo-lib-main:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.mo-lib-actions { display: none; padding-right: 2px; }
+.mo-lib-row:hover .mo-lib-actions, .mo-lib-row:focus-within .mo-lib-actions { display: flex; }
+.mo-lib-row:hover .mo-lib-main .meta, .mo-lib-row:focus-within .mo-lib-main .meta { display: none; }
+.mo-lib-empty { margin: var(--sp-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+
+/* ---------- stage ---------- */
+.mo-stage-plate { container: mo-stage / inline-size; }
+/* the title keeps its width until it reaches 40 % of the header; the meta and the view presets give way first */
+.stage-head.mo-stage-head .title { flex: none; max-width: 40%; }
+.mo-stage-progress { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.mo-stage-head .mo-character { flex: none; max-width: 168px; }
+/* the meta gives way first: its parts wrap onto a hidden second line, so each one is shown whole or not at all */
+.stage-head.mo-stage-head .mo-stage-meta { flex: 0 1000 auto; min-width: 0; height: var(--lh-body); line-height: var(--lh-body); display: flex; flex-wrap: wrap; overflow: hidden; }
+.mo-stage-head .mo-stage-meta > span { white-space: pre; }
+@container mo-stage (max-width: 600px) {
+  .mo-stage-progress > .trunc { display: none; }
+}
+.mo-stage .model-viewer { position: absolute !important; inset: 0; min-height: 0 !important; }
+.mo-stage .corner { z-index: 6; }
+.mo-stage .callout { z-index: 5; }
+.mo-stage .mv-stage-status { position: absolute; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: 6; }
+.mo-foot { display: inline-block; width: 14px; height: 6px; border-radius: var(--r-line); flex: none; }
+.mo-foot.l { background: var(--track-motion); }
+.mo-foot.r { background: var(--track-vfx); margin-left: var(--sp-2); }
+.mo-display { position: relative; }
+.mo-display > .stage-chip { cursor: default; }
+.mo-display > .stage-chip.is-open { box-shadow: 0 0 0 1px var(--stage-guide) inset; }
+.mo-display-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; min-width: 200px; }
+.mo-display-menu .menu-item .cb, .mo-display-menu .menu-item .sw { flex: none; }
+.mo-empty { position: absolute; inset: 0; justify-content: center; z-index: 4; color: var(--stage-text); pointer-events: none; }
+.mo-empty .t { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.mo-empty .b { color: var(--stage-text-dim); }
+.mo-stage .mo-toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 8; width: min(440px, calc(100% - 32px)); align-items: center; }
+/* theme-scene.css styles a global .toast for the director; keep only the design-system look here */
+.mo-stage .mo-toast { border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: var(--fs-md); font-weight: var(--fw-regular); animation: none; pointer-events: auto; }
+.mo-toast .b { margin: 0; overflow-wrap: anywhere; }
+
+/* ---------- inspector ---------- */
+.mo-insp .insp-scroll { overflow-y: auto; }
+.mo-insp .tabs > .tab { height: 100%; }
+.mo-insp .section-body { display: flex; flex-direction: column; }
+.mo-insp .section-note { margin-top: 0; }
+.mo-insp .prop { min-height: var(--h-row); }
+.mo-range-row { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mo-range-line { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.mo-range { position: relative; }
+.mo-range > input[type="range"] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mo-range:focus-within .track .fill, .mo-range:active .track .fill { background: var(--accent); }
+.mo-range:has(> input:focus-visible) .knob { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--focus), var(--shadow-thumb); }
+.mo-range.is-disabled .knob { background: var(--text-disabled); }
+.mo-range-line .readval.is-neutral { color: var(--text-2); }
+.mo-range-ends { display: flex; justify-content: space-between; padding-right: calc(44px + var(--sp-4)); margin-top: -4px; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
+.mo-inline-btn { height: var(--h-row); font-size: var(--fs-sm); }
+.mo-insp .prop > .v > .btn-quiet.mo-inline-btn { margin-left: calc(var(--sp-3) * -1); }
+.mo-insp .prop > .v > .nf { flex: 0 1 96px; }
+.mo-frame-row { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.mo-hand-presets { margin: var(--sp-1) 0 var(--sp-3); }
+.mo-checks { display: flex; flex-direction: column; min-width: 0; }
+.mo-insp .check-row { align-items: flex-start; padding: 5px 0; min-height: var(--h-row); line-height: var(--lh-tight); }
+.mo-insp .check-row > .cb { margin-top: 0; }
+.mo-btn-row { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin: var(--sp-2) 0 var(--sp-3); }
+.mo-btn-row.end { justify-content: flex-end; }
+.mo-rig-list { display: flex; flex-direction: column; }
+.mo-revs { display: flex; flex-direction: column; gap: 1px; }
+.mo-seq { display: flex; flex-direction: column; margin: var(--sp-3) 0; }
+.mo-seq-item { box-shadow: 0 -1px 0 var(--line) inset; }
+.mo-seq-item > .row { padding-left: var(--sp-2); }
+.mo-seq-idx { width: 16px; flex: none; text-align: center; font-size: var(--fs-xs); color: var(--text-3); }
+.mo-seq-fields { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); padding: 2px 0 var(--sp-4) 30px; }
+.mo-seq-field { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.mo-seq-field .k { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.mo-seq-field .nf { width: 84px; }
+.mo-insp-foot { justify-content: space-between; }
+.mo-insp-foot > :only-child { margin-left: auto; }
+.mo-insp.is-strip .rail-item { width: 36px; min-height: 36px; padding: 0; }
+.mo-insp.is-strip .rail-item > .tooltip { left: auto; right: calc(100% + 10px); }
+
+/* ---------- desk: dope sheet (SPEC §11) ---------- */
+.mo-desk { overflow: hidden; container: mo-desk / inline-size; }
+.mo-dope { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.mo-desk .mo-dope-bar { gap: var(--sp-3); overflow-x: auto; scrollbar-width: none; }
+.mo-dope-bar::-webkit-scrollbar { display: none; }
+.mo-dope-bar > * { flex: none; }
+.mo-dope-bar > .sep-v { margin: 8px 0; }
+/* not .transport: the VFX workshop's legacy sheets size every `.transport button` to 28 × 28 */
+.mo-transport { display: flex; align-items: center; gap: var(--sp-1); }
+.mo-bar-group { display: flex; align-items: center; gap: var(--sp-2); }
+/* legacy studio.css / theme-scene.css also style a bare .timecode */
+.mo-dope-bar .timecode { min-width: 0; justify-content: flex-start; font-weight: var(--fw-regular); }
+.mo-toggle.is-on { background: var(--bg-raised); color: var(--text-1); box-shadow: var(--shadow-raised); }
+.mo-toggle.is-on .i { color: var(--accent-ink); }
+.mo-icon-seg > button { padding: 0 6px; }
+.mo-locks { display: flex; align-items: center; gap: var(--sp-1); padding-left: var(--sp-2); color: var(--text-3); }
+.mo-bone-tag { max-width: 120px; overflow: hidden; }
+.mo-blend { display: flex; align-items: center; gap: var(--sp-2); }
+.mo-blend .slider { width: 56px; flex: none; }
+.mo-blend .readval { min-width: 34px; font-size: var(--fs-xs); color: var(--text-3); }
+/* narrow desk, or a full toolbar (physics strength, trim, a selected key): the transport and pose buttons drop
+   their labels and keep their tooltips */
+@container mo-desk (max-width: 900px) {
+  .mo-dope-bar .mo-bar-label { display: none; }
+  .mo-dope-bar .btn.has-icon:has(> .mo-bar-label) { width: var(--h-control); padding: 0; }
+}
+@container mo-desk (max-width: 1180px) {
+  .mo-dope-bar.is-full .mo-bar-label { display: none; }
+  .mo-dope-bar.is-full .btn.has-icon:has(> .mo-bar-label) { width: var(--h-control); padding: 0; }
+}
+.mo-tline { --tl-head-w: 176px; }
+.mo-tline .tl-head { height: var(--h-row); flex: none; }
+.mo-tline .tl-head > .i { color: var(--track-motion); }
+.mo-contact-legend { align-items: center; gap: var(--sp-2); padding-right: var(--sp-3); font-size: var(--fs-xs); color: var(--text-3); }
+.mo-contact-legend .contact { position: static; display: inline-block; width: 12px; margin: 0 0 0 var(--sp-2); }
+.mo-lanes { touch-action: none; user-select: none; }
+.mo-lanes > .tl-lane { height: var(--h-row); flex: none; }
+.mo-lane-in { position: absolute; top: 0; bottom: 0; left: 12px; right: 12px; }
+.mo-lanes-over { position: absolute; top: 0; bottom: 0; left: 12px; right: 12px; pointer-events: none; }
+.mo-out { position: absolute; top: 24px; bottom: 0; background: repeating-linear-gradient(135deg, var(--line-strong) 0 1px, transparent 1px 6px); }
+.mo-lane-end { left: auto; width: 12px; }
+.mo-range-bar { position: absolute; bottom: 0; height: 2px; border-radius: var(--r-line); background: var(--text-3); }
+.mo-trim { position: absolute; bottom: 0; z-index: 2; width: 7px; height: 14px; background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-strong) inset; cursor: ew-resize; }
+.mo-trim.is-in { margin-left: -7px; border-radius: var(--r-inner) 0 0 var(--r-inner); }
+.mo-trim.is-out { border-radius: 0 var(--r-inner) var(--r-inner) 0; }
+.mo-trim:hover { background: var(--bg-hover); }
+.mo-trim:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.mo-lanes .key { z-index: 1; cursor: ew-resize; }
+.mo-lanes .key.mo-src { width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; background: var(--text-3); cursor: inherit; pointer-events: none; }
+.mo-lanes .contact { min-width: 3px; }
+
+/* ---------- status line ---------- */
+.mo-status-count { display: flex; align-items: center; gap: var(--sp-3); }
+
+/* ---------- export dialog ---------- */
+.dialog.mo-export { width: 640px; }
+.mo-export .d-body { display: flex; flex-direction: column; gap: var(--sp-2); }
+.mo-export .prop { min-height: var(--h-control); }
+.mo-export .mo-format-note { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mo-export .pills { padding: 4px 0; align-items: center; }
+.mo-export .mo-pack-count { font-size: var(--fs-xs); color: var(--text-3); }
+.mo-export .pill:disabled { color: var(--text-1); }
+.mo-export .banner { margin-top: var(--sp-3); }
+.mo-export .d-foot { justify-content: space-between; }
+.mo-engines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.mo-engines-label { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-3); margin-right: var(--sp-2); }
+.mo-engine { display: inline-flex; align-items: center; }
+.mo-engine > .btn { border-radius: var(--r-control) 0 0 var(--r-control); padding: 0 var(--sp-4); }
+.mo-engine > .ibtn { border-radius: 0 var(--r-control) var(--r-control) 0; width: 24px; box-shadow: var(--shadow-raised), -1px 0 0 var(--line); background: var(--bg-raised); }
+.mo-engine > .ibtn.is-on { color: var(--accent-ink); }

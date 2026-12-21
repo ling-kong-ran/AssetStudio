@@ -1,0 +1,372 @@
+/* Darkroom design tokens & controls for standalone launcher windows (first-launch & missing library).
+   Matches src/design/tokens.css and src/design/ui.css strictly. */
+
+:root {
+  --font-ui: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", ui-monospace, SFMono-Regular, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-lg: 15px;
+  --lh-tight: 16px;
+  --lh-body: 20px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 24px;
+  --h-control: 28px;
+  --h-tag: 18px;
+  --r-control: 6px;
+  --r-plate: 10px;
+  --r-line: 2px;
+  --dur-fast: 90ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #151312;
+  --bg-sunken: #110f0e;
+  --bg-panel: #1e1b19;
+  --bg-raised: #27231f;
+  --bg-hover: #2f2a25;
+  --bg-pressed: #38322c;
+  --bg-overlay: #2a2622;
+  --line: rgba(255, 236, 214, 0.075);
+  --line-strong: rgba(255, 236, 214, 0.14);
+  --text-1: #ede5da;
+  --text-2: #b4a99c;
+  --text-3: #9b9085;
+  --text-disabled: #6f675f;
+  --accent: #f29e38;
+  --accent-hover: #f7ad52;
+  --accent-pressed: #dc8b28;
+  --accent-ink: #f4a744;
+  --on-accent: #1c1206;
+  --accent-soft: rgba(242, 158, 56, 0.13);
+  --focus: #a9c7f0;
+  --success: #8cc28a;
+  --success-soft: rgba(140, 194, 138, 0.15);
+  --warning: #d9c95b;
+  --warning-soft: rgba(217, 201, 91, 0.15);
+  --danger: #ee6a5c;
+  --danger-soft: rgba(238, 106, 92, 0.15);
+  --info: #8fb2d6;
+  --info-soft: rgba(143, 178, 214, 0.15);
+  --shadow-raised: 0 1px 0 rgba(255, 240, 222, 0.05) inset, 0 1px 1px rgba(0, 0, 0, 0.30);
+  --shadow-accent: 0 1px 0 rgba(255, 236, 200, 0.28) inset;
+  --shadow-pressed: 0 1px 1px rgba(0, 0, 0, 0.22) inset;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-app: #e4ded6;
+  --bg-sunken: #ebe6df;
+  --bg-panel: #f6f2ec;
+  --bg-raised: #fffcf7;
+  --bg-hover: #ede7df;
+  --bg-pressed: #e3dcd3;
+  --bg-overlay: #fffcf7;
+  --line: rgba(60, 40, 20, 0.10);
+  --line-strong: rgba(60, 40, 20, 0.18);
+  --text-1: #27211b;
+  --text-2: #5c5249;
+  --text-3: #665c53;
+  --text-disabled: #aaa096;
+  --accent: #f29e38;
+  --accent-hover: #f5ab4f;
+  --accent-pressed: #e08c26;
+  --accent-ink: #8f4c04;
+  --on-accent: #1c1206;
+  --accent-soft: rgba(226, 132, 20, 0.14);
+  --focus: #2a5797;
+  --success: #357a3b;
+  --success-soft: rgba(53, 122, 59, 0.12);
+  --warning: #7a6800;
+  --warning-soft: rgba(170, 145, 10, 0.16);
+  --danger: #c43b2e;
+  --danger-soft: rgba(196, 59, 46, 0.11);
+  --info: #3d6d9e;
+  --info-soft: rgba(61, 109, 158, 0.11);
+  --shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 1px 2px rgba(60, 40, 20, 0.12);
+  --shadow-accent: 0 1px 0 rgba(255, 240, 210, 0.35) inset;
+  --shadow-pressed: 0 1px 1px rgba(60, 40, 20, 0.14) inset;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-overlay);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+.shell {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-overlay);
+}
+
+.head {
+  padding: var(--sp-6) var(--sp-7) var(--sp-4);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  box-shadow: 0 -1px 0 var(--line) inset;
+}
+
+.mark {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--r-control);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-raised);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-ink);
+}
+
+.mark svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+}
+
+.head-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-body);
+  color: var(--text-1);
+}
+
+.body {
+  flex: 1;
+  padding: var(--sp-6) var(--sp-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.desc {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: var(--lh-body);
+  color: var(--text-2);
+}
+
+.field-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.field-label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--text-2);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: var(--h-tag);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-control);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.path-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--sp-4);
+}
+
+.path-well {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--h-control);
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-control);
+  background: var(--bg-sunken);
+  box-shadow: 0 0 0 1px var(--line) inset;
+  display: flex;
+  align-items: center;
+}
+
+.path-well.is-invalid {
+  box-shadow: 0 0 0 1px var(--danger) inset;
+}
+
+.path-text {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.meta-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.meta-line {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-tight);
+  color: var(--text-3);
+}
+
+.meta-line.is-quiet {
+  color: var(--text-3);
+}
+
+.notice {
+  padding: var(--sp-4) var(--sp-5);
+  border-radius: var(--r-control);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-body);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.notice.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.notice.is-info {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.foot {
+  flex: none;
+  padding: var(--sp-5) var(--sp-7);
+  background: var(--bg-panel);
+  box-shadow: 0 1px 0 var(--line) inset;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+}
+
+.foot-spacer {
+  flex: 1 1 auto;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  height: var(--h-control);
+  padding: 0 var(--sp-5);
+  border: 0;
+  border-radius: var(--r-control);
+  font-family: var(--font-ui);
+  font-size: var(--fs-md);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  background: var(--bg-raised);
+  color: var(--text-disabled);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: var(--fw-semibold);
+  box-shadow: var(--shadow-accent);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.btn-primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+  box-shadow: var(--shadow-pressed);
+}
+
+.btn-secondary {
+  background: var(--bg-raised);
+  color: var(--text-1);
+  box-shadow: var(--shadow-raised);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.btn-secondary:active:not(:disabled) {
+  background: var(--bg-pressed);
+  box-shadow: var(--shadow-pressed);
+}
+
+.btn-quiet {
+  background: transparent;
+  color: var(--text-2);
+  padding: 0 var(--sp-4);
+}
+
+.btn-quiet:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.btn-quiet:active:not(:disabled) {
+  background: var(--bg-pressed);
+}
+
+.hidden {
+  display: none !important;
+}

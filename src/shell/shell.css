@@ -1,0 +1,99 @@
+/* App shell (SPEC §3): 44 top bar, workshop body, 24 status line, all on --bg-app.
+   Components come from design/ui.css (inside .dr); this file only places the shell regions. */
+
+.studio-shell {
+  width: 100%;
+  max-width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 470px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-app);
+}
+
+/* ---------- top bar ---------- */
+.shell-bar {
+  height: var(--h-bar);
+  flex: none;
+  background: var(--bg-app);
+  container: shell-bar / inline-size;
+  position: relative;
+  z-index: 30;
+}
+.shell-bar > .topbar { height: 100%; }
+.shell-bar .shell-proj-wrap { display: inline-flex; align-items: center; flex: none; margin-right: var(--sp-2); }
+.shell-bar .shell-proj-btn { gap: var(--sp-2); padding: 0 var(--sp-3); max-width: 196px; color: var(--text-1); }
+.shell-bar .shell-proj-name { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.shell-bar .shell-proj-menu { min-width: 210px; max-width: 260px; }
+.shell-bar .shell-proj-inline-create { padding: var(--sp-1) var(--sp-2); }
+.shell-bar .wsnav { flex: none; }
+.shell-bar .wsnav > .sep-v { margin: 12px var(--sp-2); }
+.shell-bar .shell-split { align-self: center; margin-left: var(--sp-1); }
+.shell-bar .syscluster { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.shell-bar .syscluster .cell { cursor: default; }
+.shell-bar .syscluster .shell-cell-agent { min-width: 0; }
+.shell-bar .syscluster .shell-cell-agent-text { overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.shell-bar .syscluster .menu.is-pop + .cell { box-shadow: -1px 0 0 var(--line-strong); }
+
+/* the director entry while something is dragged towards it */
+.shell-bar .wsnav > button.is-drop-ready { color: var(--text-1); box-shadow: 0 0 0 1px var(--accent) inset; border-radius: var(--r-control); margin: 6px 0; }
+.shell-bar .wsnav > button.is-drop-ready .i { color: var(--accent-ink); }
+.shell-bar .wsnav > button.is-drop-over { background: var(--bg-raised); }
+
+/* collapse order for narrow windows: language name, credit cell, Blender cell, workshop and workflow labels, agent label.
+   Each collapsed cell stays reachable from the trigger icon or the settings menu. */
+@container shell-bar (max-width: 1340px) {
+  .shell-lang-name { display: none; }
+  .shell-bar .shell-lang.has-icon { padding: 0; width: var(--h-control); }
+}
+@container shell-bar (max-width: 1200px) {
+  .shell-cell-credits { display: none !important; }
+}
+@container shell-bar (max-width: 1080px) {
+  .shell-cell-blender { display: none !important; }
+}
+@container shell-bar (max-width: 980px) {
+  .shell-bar .wsnav-label { display: none; }
+  .shell-bar .shell-cell-workflow-text { display: none; }
+  .shell-bar .brand-name { display: none; }
+}
+@container shell-bar (max-width: 760px) {
+  .shell-bar .shell-cell-agent-text { display: none; }
+  .shell-bar .wsnav > button { padding: 0 var(--sp-3); }
+}
+@container shell-bar (max-width: 660px) {
+  .shell-bar > .topbar { gap: var(--sp-2); padding: 0 var(--sp-3); }
+  .shell-bar .brand { padding-right: var(--sp-2); }
+}
+
+/* ---------- document row: scene controls of the director while it owns no header of its own ---------- */
+.shell-docrow {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  height: var(--h-subhead);
+  padding: 0 var(--gutter);
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--hairline);
+  min-width: 0;
+}
+.shell-docrow .doc-title-group { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.shell-docrow .doc-kind { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.shell-docrow .doc-title { font-size: var(--fs-md); font-weight: var(--fw-semibold); max-width: 32vw; }
+.shell-docrow .doc-meta { font-size: var(--fs-sm); color: var(--text-3); white-space: nowrap; }
+
+/* ---------- status line ---------- */
+.shell-status {
+  height: var(--h-status);
+  flex: none;
+  background: var(--bg-app);
+  position: relative;
+  z-index: 5;
+}
+.shell-status > .statusline { height: 100%; }
+.shell-status .shell-status-error { color: var(--danger); }
+.shell-status .shell-slot:empty { display: none; }
+.shell-status .shell-slot-counts:not(:empty) + .shell-slot-fallback { display: none; }

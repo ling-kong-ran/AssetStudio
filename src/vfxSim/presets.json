@@ -1,0 +1,93 @@
+{
+  "campfire": {
+    "about": "Continuous low fire on a disc, licking flames turning into thin smoke, slight breeze.",
+    "domain": [2.4, 3, 2.4], "fps": 30, "frames": 64, "loop": true, "warmup": 2.5, "overlap": 8, "seed": 11,
+    "source": { "shape": "disc", "centre": [1.2, 0.16, 1.2], "radius": 0.36, "halfHeight": 0.04, "edgeNoise": 1.0, "noiseScale": 0.06,
+      "fuel": 1.5, "temperature": 0.3, "soot": 0, "velocity": [0, 0.8, 0], "radial": 0, "velocityBlend": 0.5,
+      "start": 0, "end": -1, "pulse": 0.35, "pulseRate": 2.0, "expansion": 0 },
+    "burn": { "ignition": 0.2, "rate": 2.5, "heat": 0.8, "soot": 0.2, "expansion": 0.25, "flameGain": 0.2, "flameLife": 0.25, "fuelDissipation": 1.0 },
+    "air": { "buoyancy": 5.0, "sootWeight": 0.2, "cooling": 1.6, "sootDissipation": 1.0, "wind": [0.15, 0, 0], "drag": 0.15 },
+    "shape": { "vorticity": 0.12, "flameVorticity": 1.0, "disturbance": 1.5, "disturbanceBlock": 0.1, "turbulence": 2.5, "turbulenceScale": 0.35, "turbulenceSpeed": 0.6, "maskReference": 1.0 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 24, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 8 },
+    "bake": { "glowFlame": 1.0, "glowTemperature": 0.25, "edgeFade": 3 },
+    "volume": { "grid": [64, 96, 64], "frames": 32, "keepAspect": true, "cropMass": 0.95, "smoke": [0.31, 0.41, 0.55] }
+  },
+  "torch": {
+    "about": "Narrow, fast, clean torch flame with little smoke.",
+    "domain": [0.6, 1.2, 0.6], "fps": 30, "frames": 64, "loop": true, "warmup": 1.5, "overlap": 8, "seed": 23,
+    "source": { "shape": "disc", "centre": [0.3, 0.08, 0.3], "radius": 0.06, "halfHeight": 0.03, "edgeNoise": 0.25, "noiseScale": 0.04,
+      "fuel": 1.2, "temperature": 1.0, "soot": 0, "velocity": [0, 1.0, 0], "radial": 0, "velocityBlend": 0.6,
+      "start": 0, "end": -1, "pulse": 0.2, "pulseRate": 5.0, "expansion": 0 },
+    "burn": { "ignition": 0.2, "rate": 10, "heat": 0.8, "soot": 0.05, "expansion": 0.15, "flameGain": 0.15, "flameLife": 0.12, "fuelDissipation": 2.0 },
+    "air": { "buoyancy": 6.0, "sootWeight": 0.0, "cooling": 3.0, "sootDissipation": 1.5, "wind": [0, 0, 0], "drag": 0.2 },
+    "shape": { "vorticity": 0.2, "flameVorticity": 1.0, "disturbance": 2.0, "disturbanceBlock": 0.03, "turbulence": 3.0, "turbulenceScale": 0.08, "turbulenceSpeed": 0.5, "maskReference": 0.3 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 12, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 8 },
+    "bake": { "glowFlame": 1.0, "glowTemperature": 0.3, "edgeFade": 3 },
+    "volume": { "grid": [64, 96, 64], "frames": 32, "smoke": [0.31, 0.41, 0.55] }
+  },
+  "explosion_small": {
+    "about": "Small sharp blast: a lumpy fuel burst flashes, shreds into orange tongues and leaves a rising dark puff.",
+    "domain": [4, 4, 4], "fps": 16, "frames": 32, "loop": false, "warmup": 0.07, "overlap": 0, "seed": 5,
+    "source": { "shape": "sphere", "centre": [2, 0.4, 2], "radius": 0.3, "halfHeight": 0, "edgeNoise": 1.3, "noiseScale": 0.15,
+      "fuel": 2.0, "temperature": 0.5, "soot": 40, "velocity": [0, 1, 0], "radial": 8.0, "velocityBlend": 1.0,
+      "start": 0, "end": 0.06, "pulse": 0, "pulseRate": 0, "expansion": 40 },
+    "burn": { "ignition": 0.3, "rate": 8, "heat": 1.0, "soot": 2.0, "expansion": 0.8, "flameGain": 0.04, "flameLife": 0.3, "fuelDissipation": 0.5 },
+    "air": { "buoyancy": 2.0, "sootWeight": 0.05, "cooling": 1.0, "sootDissipation": 0.1, "wind": [0, 0, 0], "drag": 2.0 },
+    "shape": { "vorticity": 0.8, "flameVorticity": 2, "disturbance": 2, "disturbanceBlock": 0.05, "turbulence": 4, "turbulenceScale": 0.3, "turbulenceSpeed": 0.3, "maskReference": 1.0 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 24, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 8 },
+    "bake": { "glowFlame": 1.0, "glowTemperature": 0.3, "edgeFade": 3 },
+    "volume": { "grid": [64, 48, 64], "frames": 32, "glow": [1, 1], "hot": 0.6, "keepAspect": true, "smoke": [0.24, 0.22, 0.21] }
+  },
+  "explosion_large": {
+    "about": "Large rolling explosion: a spongy fuel cloud blooms into a ragged fireball that turns into lingering dark smoke.",
+    "domain": [15, 11.25, 15], "fps": 11, "frames": 32, "loop": false, "warmup": 0.1, "overlap": 0, "seed": 41,
+    "source": { "shape": "sphere", "centre": [7.5, 1.2, 7.5], "radius": 1.2, "halfHeight": 0, "edgeNoise": 1.5, "noiseScale": 0.35,
+      "fuel": 2.5, "temperature": 0.5, "soot": 40, "velocity": [0, 1.0, 0], "radial": 5.0, "velocityBlend": 1.0,
+      "start": 0, "end": 0.3, "pulse": 0, "pulseRate": 0, "expansion": 25 },
+    "burn": { "ignition": 0.3, "rate": 3, "heat": 1.0, "soot": 1.5, "expansion": 0.8, "flameGain": 0.04, "flameLife": 0.4, "fuelDissipation": 0.3 },
+    "air": { "buoyancy": 5, "sootWeight": 0.1, "cooling": 1.2, "sootDissipation": 0.03, "wind": [0, 0, 0], "drag": 0.4 },
+    "shape": { "vorticity": 0.8, "flameVorticity": 2, "disturbance": 10, "disturbanceBlock": 0.3, "turbulence": 6, "turbulenceScale": 0.8, "turbulenceSpeed": 0.5, "maskReference": 1.0 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 24, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 16 },
+    "bake": { "glowFlame": 1.0, "glowTemperature": 0.3, "edgeFade": 3 },
+    "volume": { "grid": [64, 48, 64], "frames": 32, "glow": [1, 1], "hot": 0.8, "keepAspect": true, "cropMass": 0.99, "smoke": [0.24, 0.22, 0.21] }
+  },
+  "smoke_puff": {
+    "about": "A single soft puff of pale smoke that pops out, billows and hangs in place, no fire.",
+    "domain": [2.5, 2.5, 2.5], "fps": 16, "frames": 32, "loop": false, "warmup": 0.07, "overlap": 0, "seed": 53,
+    "source": { "shape": "sphere", "centre": [1.25, 0.55, 1.25], "radius": 0.35, "halfHeight": 0, "edgeNoise": 0.4, "noiseScale": 0.12,
+      "fuel": 0, "temperature": 0.3, "soot": 40, "velocity": [0, 0.4, 0], "radial": 1.5, "velocityBlend": 1.0,
+      "start": 0, "end": 0.15, "pulse": 0, "pulseRate": 0, "expansion": 14 },
+    "burn": { "ignition": 0.2, "rate": 0, "heat": 0, "soot": 0, "expansion": 0, "flameGain": 0, "flameLife": 0.1, "fuelDissipation": 0 },
+    "air": { "buoyancy": 0.3, "sootWeight": 0.0, "cooling": 1.0, "sootDissipation": 0.05, "wind": [0, 0, 0], "drag": 2.0 },
+    "shape": { "vorticity": 0.8, "flameVorticity": 0, "disturbance": 0.5, "disturbanceBlock": 0.08, "turbulence": 0.8, "turbulenceScale": 0.25, "turbulenceSpeed": 0.2, "maskReference": 0.3 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 24, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 8 },
+    "bake": { "glowFlame": 0, "glowTemperature": 0, "edgeFade": 3 },
+    "volume": { "grid": [64, 56, 64], "frames": 32, "cropLevel": 0.15, "sootTarget": [54, 123], "smoke": [2.4, 2.3, 2.0] }
+  },
+  "smoke_column": {
+    "about": "Continuous smoke rising from a small vent as a narrow column, bending slightly in a breeze.",
+    "domain": [3, 4.5, 3], "fps": 30, "frames": 64, "loop": true, "warmup": 5, "overlap": 8, "seed": 67,
+    "source": { "shape": "disc", "centre": [1.5, 0.12, 1.5], "radius": 0.2, "halfHeight": 0.06, "edgeNoise": 0.3, "noiseScale": 0.08,
+      "fuel": 0, "temperature": 0.8, "soot": 4, "velocity": [0, 0.8, 0], "radial": 0, "velocityBlend": 0.6,
+      "start": 0, "end": -1, "pulse": 0.2, "pulseRate": 1.0, "expansion": 0 },
+    "burn": { "ignition": 0.2, "rate": 0, "heat": 0, "soot": 0, "expansion": 0, "flameGain": 0, "flameLife": 0.1, "fuelDissipation": 0 },
+    "air": { "buoyancy": 3.0, "sootWeight": 0.0, "cooling": 0.35, "sootDissipation": 0.1, "wind": [0.1, 0, 0], "drag": 0.1 },
+    "shape": { "vorticity": 0.25, "flameVorticity": 0, "disturbance": 0.6, "disturbanceBlock": 0.12, "turbulence": 1.0, "turbulenceScale": 0.4, "turbulenceSpeed": 0.8, "maskReference": 0.3 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 12, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 8 },
+    "bake": { "glowFlame": 0, "glowTemperature": 0, "edgeFade": 3 },
+    "volume": { "grid": [64, 96, 64], "frames": 32, "keepAspect": true, "cropMass": 0.99, "smoke": [1, 1, 1] }
+  },
+  "dust_burst": {
+    "about": "Ground impact: a dense ring of dust kicked up from the floor rolls outwards, stays low and hangs.",
+    "domain": [5, 2.5, 5], "fps": 16, "frames": 32, "loop": false, "warmup": 0.07, "overlap": 0, "seed": 79,
+    "source": { "shape": "disc", "centre": [2.5, 0.06, 2.5], "radius": 0.7, "halfHeight": 0.2, "edgeNoise": 0.4, "noiseScale": 0.1,
+      "fuel": 0, "temperature": 0.3, "soot": 120, "velocity": [0, 5.5, 0], "radial": 3.5, "velocityBlend": 1.0,
+      "start": 0, "end": 0.2, "pulse": 0, "pulseRate": 0, "expansion": 20 },
+    "burn": { "ignition": 0.2, "rate": 0, "heat": 0, "soot": 0, "expansion": 0, "flameGain": 0, "flameLife": 0.1, "fuelDissipation": 0 },
+    "air": { "buoyancy": 0.2, "sootWeight": 0.5, "cooling": 1.0, "sootDissipation": 0.05, "wind": [0, 0, 0], "drag": 1.5 },
+    "shape": { "vorticity": 1.5, "flameVorticity": 0, "disturbance": 3, "disturbanceBlock": 0.2, "turbulence": 3, "turbulenceScale": 0.4, "turbulenceSpeed": 0.1, "maskReference": 0.3 },
+    "solver": { "cfl": 1.5, "maxSubsteps": 24, "vcycles": 2, "smooth": 2, "coarseSweeps": 16, "jacobi": 40, "maxTemperature": 4, "maxSoot": 16 },
+    "bake": { "glowFlame": 0, "glowTemperature": 0, "edgeFade": 3 },
+    "volume": { "grid": [64, 48, 64], "frames": 32, "keepAspect": true, "cropMass": 0.99, "smoke": [2.6, 2.0, 1.2] }
+  }
+}

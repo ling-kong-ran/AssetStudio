@@ -1,0 +1,15 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "AssetStudio VFX Volume",
+    "Description": "Ray-marched fire and smoke layers for AssetStudio effects.",
+    "Category": "FX",
+    "EnabledByDefault": true,
+    "Modules": [
+        { "Name": "AssetStudioVolume", "Type": "Runtime", "LoadingPhase": "Default" }
+    ],
+    "Plugins": [
+        { "Name": "AssetStudioVFX", "Enabled": true }
+    ]
+}

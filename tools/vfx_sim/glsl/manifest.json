@@ -1,0 +1,28 @@
+{
+ "about": "GLSL of the gas solver kernels for the Blender host; generated, do not edit. See docs/VFX_SIM.md.",
+ "generator": "tools/vfx_sim/glsl/generate.mjs",
+ "naga": "naga-wasm@31.1.0",
+ "kernels": {
+  "accum": "ce685117d414ad1f1adb4cb51526842bbf6b387c9beeceb731f566dbd4facf95",
+  "advect_back": "03c06e7a95ebefac47f21019d82ce7a4be9ab6cdb41a7342cabaa9c1fa6cc6fb",
+  "advect_fwd": "26f44b7a755b2fa294c77c5bbfc98bff219e99b4c577704c5e829c5841fddef8",
+  "advect_vel": "c18679caa9001318f6d5d1d747d766d6a8d8e8adae5892bc50a06d0a1613e153",
+  "apply": "fbdf28ff7ecc17b5832fe76f9291bf86f2b52b0fb1273e950e01a974e194aac5",
+  "cellforce": "8f555ffd2270190870f3d894213012838de5e7fa3038e7a3058f49ae7618901d",
+  "compose": "448377d1443862ad2ce2608ba1754bfd882c04e15b7644bd0848f5920879db9e",
+  "curl": "a104f23f7f73c3694650ffe470eab5077e53025f9903e5eaf8d74facca5dfd6a",
+  "divergence": "880e01d95baf110a24a665128501d5a15e6837665f3f10aa4564099e6e08d538",
+  "export": "6818f63aa1fd60e1def6f2854c84e6ed3a0fb3bba91e37c172cddfb7742a128d",
+  "jacobi": "25eecc086042822e1f5677addc729b66e28ff312e28889b4b2a82c213f18b0d8",
+  "loopmix": "cc86ae66a89b9f575a4dade8fcfb4fccd2379099c7bd24e1b4beec224f93ed03",
+  "loopstore": "2278e5332e606ec9dc02d4f6b4e8e69f5269e333900f04498652f6a20bdd2642",
+  "maccormack": "f18ed4719772e3543ae4a7d463c548dd281811cd03dbc0b60a63a6fecd8a8b2a",
+  "peak": "da9df4658331aa0a37aaa0692d50f38ef99baa8a8e38d591244982d1db7e71c2",
+  "project": "f0d60d08fb4c6dde6dea51953876299b90c8c1bd3d65787f336640a545a9863b",
+  "prolong": "b7aee9aafb92be0b97e68bcc236443f622604d8198ade8fe5b0c7e05e3005bbb",
+  "react": "946b041cbe0c663903b4a9bc4141658e65eafabe5cd2fa2ac701ec32ec13cf62",
+  "restrict": "397f121c2b81e22c18a443e5df44da901412a25d41d040909ea43da6fd1d3239",
+  "transmit": "855a7862ed3edea4c344056ee608ae290721efae276fa1a52786bb9a2469246b",
+  "view": "705f41579569bbdb3a96d8f1fe58ec12d3cae211125e40e3a46bc2c17f21cb7e"
+ }
+}

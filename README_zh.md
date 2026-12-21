@@ -1,0 +1,172 @@
+<div align="center">
+
+<a href="https://github.com/ling-kong-ran/AssetStudio">
+  <img src="./assets/hero-banner.svg" alt="AssetStudio — 说出来，直接进引擎" width="100%" />
+</a>
+
+<br/>
+
+[![License](https://img.shields.io/badge/License-Apache--2.0-f29e38?style=for-the-badge)](./LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/ling-kong-ran/AssetStudio/ci.yml?style=for-the-badge&label=CI&color=22c55e&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![React + Three.js](https://img.shields.io/badge/React_19_+_Three.js-18181b?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![MCP Ready](https://img.shields.io/badge/MCP-11_大域工具-f29e38?style=for-the-badge)](https://modelcontextprotocol.io/)
+[![Engines](https://img.shields.io/badge/支持引擎-Unity_%7C_Godot_%7C_Unreal_%7C_Blender-27272a?style=for-the-badge)](#-全引擎原生交付)
+[![GitHub Stars](https://img.shields.io/github/stars/ling-kong-ran/AssetStudio?style=for-the-badge&color=f29e38&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/stargazers)
+
+<h3>
+  <a href="./README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong>
+</h3>
+
+<p>
+  <strong>说出来，直接进引擎。</strong><br/>
+  本地优先、Agent 原生驱动的一站式游戏资产工坊 —— 将自然语言、概念图与参考视频转化为<br/>
+  <b>可直接进引擎的 3D 模型、骨骼动作、分层实时特效、48 kHz 音效、矢量 HUD 与精准卡帧战斗场景</b>。
+</p>
+
+<p>
+  <a href="#-60-秒本地启动"><strong>快速开始</strong></a> ·
+  <a href="#-五大工坊--场景导演"><strong>五大工坊</strong></a> ·
+  <a href="#-桌面版发布与客户端自动更新"><strong>发布与自动更新</strong></a> ·
+  <a href="#-接入你自己的-ai-agentmcp"><strong>接入 Agent (MCP)</strong></a> ·
+  <a href="#-全引擎原生交付"><strong>引擎桥接</strong></a>
+</p>
+
+</div>
+
+---
+
+## ✨ 为什么选择 AssetStudio？
+
+大多数 AI 游戏资产工具都是**一次性盲盒**：黏成一团的网格、扁平死板帧序列、不可编辑的 PNG 界面，以及模型、动作、特效之间彻底割裂的资产管线。
+
+**AssetStudio** 把创作过程重塑为**本地、可审查、可局部返工的 Agent 生产工坊**：
+
+- **🔌 原生接入你自己的 AI Agent（MCP）**：通过标准 MCP 协议直连 **Claude Code**、**Codex CLI**、**Gemini CLI**、**Antigravity** 等本地 Agent。每一步都有多视角联系表、物理体检报告与精准局部返工。
+- **🏠 100% 本地运行 · 自带算力与 Key（BYOK）**：完全运行在你的 Windows / macOS / Linux 机器上，支持自有 API Key、本机 GPU 推理与本地 Blender / Godot / Unity / Unreal 工具链，无云端锁定。
+- **🎯 引擎原生直出，而非死图**：交付原生 **Unity 6**、**Godot 4.3+**、**Unreal Engine 5.8** 与 **Blender 4.2/5.2** 工程包，含 PBR 贴图、LOD、碰撞体、机械关节、HLSL/GDScript/C# 运行时玩法控制脚本，以及 **≤ 1 帧误差** 的动作-特效命中帧同步。
+
+| 维度 | 传统一次性黑盒 AI 工具 | AssetStudio（本地 Agent 资产工坊） |
+| :--- | :--- | :--- |
+| **返工与迭代** | 局部有瑕疵只能整套抽卡重来 | **断点检查点局部返工**（3D 单原型重烘焙、VFX 四格图集单格位级无损重绘、单段动作清洗） |
+| **3D 结构与装配** | 整体糊成一块、无枢纽/植被/蒙皮通道 | 显式 **`rigid_assembly` / `organic_character` / `cutout_foliage`** 分派、机械关节、LOD、碰撞体与 `rig_linter` |
+| **动作质量** | 脚底打滑、仅限类人、Draco 导入报错 | **GVHMR** 世界坐标动捕、**Draco/Meshopt** 透明解压、锁足 IK、双手武器挂点、**v2 非类人骨架** |
+| **实时特效** | 序列帧贴片，无玩法生命周期接口 | **Godot / Unity / Unreal 5.8** 原生着色器 + EXR + Niagara + 统一 `play / trigger_hit / cancel / set_quality / reset_for_pool` |
+| **跨资产联动** | 导出零散文件，手动进引擎硬拼帧号 | **场景导演**自动组装绑定角色 + 命中帧 `events[]` + 骨骼挂点特效 + 拟音，同步误差 **≤ 1 帧** |
+| **自主可控性** | 闭源 SaaS 积分与云端绑定 | **Apache-2.0** 协议、100% 本地运行、**BYOK + 本机 GPU**、开放 11 大域 **MCP** 接口 |
+
+---
+
+## 🛠️ 五大工坊 + 场景导演
+
+1. **🧊 3D 建模工坊**：显式资产结构分派（`rigid_assembly` 刚性拆件 / `organic_character` 有机角色与 `rig_linter` 交接 / `cutout_foliage` 双面镂空植被）、材质调色板补丁与纹素级做旧、结构化 `output_schema`、局部返工干跑碰撞预检、单原型增量重烘焙与磁盘峰值压缩。
+2. **🏃 动作工坊**：可插拔 3D 世界坐标视频动捕（**GVHMR** + MediaPipe）、可插拔神经 T2M 适配器（`agent_ik` / `local_neural` / `cloud_api`）、透明 **Draco / Meshopt** 解压、单/双足接触 IK 与脚踝调平、双手持械武器挂点 IK 与防穿模、v2 **非类人骨架**映射（四足、翅膀、尾巴、机械臂）及滑步/穿地/角速度突跳物理体检。
+3. **🔥 特效工坊**：`materialAtlas` 四格材质图集**单格无损重绘**（未改 3 格 SHA-256 100% 不变）、**Unreal Engine 5.8** 原生 HLSL + 无损 `PF_FloatRGBA` EXR + Niagara `NS_Effect` + `AAssetStudioSurfaceEffect`、以及 Godot / Unity / Unreal 统一玩法接口（`play` / `trigger_hit` / `cancel` / `set_quality` / `reset_for_pool`）与高/中/低品质 LOD 裁剪。
+4. **🔊 音效工坊**：按材质与声源分层合成脚步、挥砍、命中、爆炸与环境音，内置真峰值母带处理与 48 kHz WAV / OGG 导出。
+5. **🎨 矢量 UI 工坊**：可编辑矢量游戏界面文档与 Unity / Godot UI 资源包导出。
+6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、B1–B3 原生战斗特效（骨骼跟随/世界脱离）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
+
+---
+
+## 🏗️ 系统架构
+
+<div align="center">
+  <img src="./assets/pipeline-flow.svg" alt="AssetStudio 架构图" width="100%" />
+</div>
+
+---
+
+## 🚀 60 秒本地启动
+
+```bash
+# 1. 克隆仓库
+git clone https://github.com/ling-kong-ran/AssetStudio.git
+cd AssetStudio
+
+# 2. 安装前端依赖
+npm install
+
+# 3. 创建 Python 3.11 虚拟环境并安装核心守护进程依赖
+uv venv --python 3.11 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Windows
+# uv pip install --python .venv/bin/python -r requirements.txt       # macOS / Linux
+
+# 4. 构建离线特效 WebGL 审片包并启动本地工坊
+node scripts/build-vfx-review.mjs
+npm run dev
+```
+
+浏览器打开 **`http://127.0.0.1:5173/`** 即可开始创作，或运行 `npm run desktop` 启动 Electron 桌面端。
+
+---
+
+## 📦 桌面版发布与客户端自动更新
+
+推送版本标签（`git tag v0.2.0 && git push origin v0.2.0`）即可自动触发 [`.github/workflows/release.yml`](./.github/workflows/release.yml)，在全平台构建、自检并发布 GitHub Release：
+
+| 目标平台 | 构建环境 | 产物与增量更新清单 | 客户端自动更新 |
+| :--- | :--- | :--- | :---: |
+| **Windows (x64)** | `windows-latest` | `AssetStudio-<ver>-x64-Setup.exe` + `.blockmap` + `latest.yml` | ✅ 差分增量自动更新（NSIS） |
+| **macOS (Apple Silicon)** | `macos-latest` | `AssetStudio-<ver>-arm64.dmg` + `.zip` + `.blockmap` + 合并 `latest-mac.yml` | ✅ 配置签名证书后自动更新 |
+| **macOS (Intel)** | `macos-15-intel` | `AssetStudio-<ver>-x64.dmg` + `.zip` + `.blockmap` + 合并 `latest-mac.yml` | ✅ 配置签名证书后自动更新 |
+| **Linux (x64)** | `ubuntu-latest` | `AssetStudio-<ver>-x64.AppImage` + `.blockmap` + `.deb` + `latest-linux.yml` | ✅ 差分增量自动更新（AppImage） |
+
+打包产物默认内置 `https://github.com/ling-kong-ran/AssetStudio/releases/latest/download` 更新源（可通过仓库变量 `ASSET_STUDIO_RELEASE_FEED_URL` 或客户端「设置 → 更新」自定义国内镜像/CDN），更新过程完整保留用户资产库与版本历史。
+
+---
+
+## 🤖 接入你自己的 AI Agent（MCP）
+
+<details>
+<summary><b>⚡ Claude Code / Codex / Cursor / Antigravity MCP 配置示例</b></summary>
+
+将以下配置添加到你的 Agent MCP 配置中（`~/.claude.json`、`.mcp.json` 或 Antigravity MCP 设置）：
+
+```json
+{
+  "mcpServers": {
+    "assetstudio": {
+      "command": "/path/to/AssetStudio/.venv/bin/python",
+      "args": ["-m", "core_daemon", "mcp", "--transport", "stdio", "--surface", "compact"],
+      "env": {
+        "ASSET_STUDIO_DATA_DIR": "/path/to/your/assetstudio-workspace"
+      }
+    }
+  }
+}
+```
+
+> **Windows 路径提示**：将 `.venv/bin/python` 替换为 `E:\\code\\AssetStudio\\.venv\\Scripts\\python.exe`。
+
+</details>
+
+---
+
+## 🎮 全引擎原生交付
+
+- **Godot 4.3–4.7+**：可运行 `project.godot`、`Effect.tscn`、`Surface.gdshader`、`ALPHA_SCISSOR` / `cull_disabled` 植被、完整 B3 玩法控制与骨骼挂点。
+- **Unity 6 (URP/HDRP)**：`Flow.shader`、`Surface.cs` / `StudioEffect.cs`（零 GC 池化 + LOD）、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。
+- **Unreal Engine 5.8**：`Surface.hlsl` + 无损半精度 EXR、`AssetStudioVFX` C++ 插件（`AAssetStudioSurfaceEffect`）、`import_effect.py` / `import_niagara.py` 与 `assemble_in_unreal.py`。
+- **Blender 4.2 / 5.2**：`.blend`、`GLB`、自动蒙皮体检与场景装配脚本。
+
+---
+
+## ⭐ Star History
+
+<div align="center">
+  <a href="https://star-history.com/#ling-kong-ran/AssetStudio&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date&theme=dark" width="760" />
+    </picture>
+  </a>
+</div>
+
+---
+
+## 🤝 参与贡献 & 开源协议
+
+欢迎提交 Issue 与 PR！请先阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [AGENTS.md](./AGENTS.md)。
+
+本项目基于 **Apache License 2.0** 协议开源，详见 [LICENSE](./LICENSE) 与 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

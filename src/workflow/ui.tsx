@@ -1,0 +1,102 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, X } from "lucide-react";
+import { useT } from "../i18n";
+import { loadWorkflowFile } from "./api";
+import type { NodeStatus, PolicyMode, RunStatus } from "./types";
+import "./workflow.css";
+
+export const clock = (seconds: number) => {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+const blobs = new Map<string, Promise<string>>();
+/** An image the daemon serves behind the app's authorised request; data and blob URLs pass through. */
+export function useDaemonImage(path: string | undefined | null): string | null {
+  const [url, setUrl] = useState<string | null>(path && /^(data|blob):/.test(path) ? path : null);
+  useEffect(() => {
+    if (!path) { setUrl(null); return; }
+    if (/^(data|blob):/.test(path)) { setUrl(path); return; }
+    let alive = true;
+    let job = blobs.get(path);
+    if (!job) {
+      job = loadWorkflowFile(path.replace(/^\/__studio\/api/, "")).then((buf) => URL.createObjectURL(new Blob([buf])));
+      blobs.set(path, job);
+      job.catch(() => blobs.delete(path));
+      if (blobs.size > 80) blobs.delete(blobs.keys().next().value as string);
+    }
+    job.then((u) => { if (alive) setUrl(u); }).catch(() => { if (alive) setUrl(null); });
+    return () => { alive = false; };
+  }, [path]);
+  return url;
+}
+
+/**
+ * A picture or sound of a review request as a daemon address. The daemon gives paths relative to the run's folder
+ * (`draw/wall/1/crop.png`); those are served below the run's file route. Routes and data/blob/http URLs pass through.
+ */
+export function runFileUrl(runId: string, ref: string | undefined | null): string | undefined {
+  if (!ref) return undefined;
+  if (/^(data|blob|https?):/.test(ref) || ref.startsWith("/")) return ref;
+  return `/workflow/runs/${encodeURIComponent(runId)}/files/${ref.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export function DaemonImage({ src, alt, className }: { src?: string | null; alt: string; className?: string }) {
+  const url = useDaemonImage(src);
+  return url ? <img src={url} alt={alt} className={className} /> : null;
+}
+
+export function modeLabel(mode: PolicyMode, t: (s: string) => string): string {
+  return mode === "auto" ? t("无人托管") : mode === "key" ? t("关键处确认") : mode === "every" ? t("每步确认") : t("自定义");
+}
+
+export function ModePicker({ value, onChange, label, width, extra, disabled }: {
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+  width?: number;
+  extra?: Array<[string, string]>;
+  disabled?: boolean;
+}) {
+  const t = useT();
+  const opts: Array<[string, string]> = [
+    ...(extra ?? []),
+    ["auto", t("无人托管")], ["key", t("关键处确认")], ["every", t("每步确认")],
+  ];
+  const shown = opts.find((o) => o[0] === value) ?? (value === "custom" ? ["custom", t("自定义")] : opts[0]);
+  const all = value === "custom" && !opts.some((o) => o[0] === "custom") ? [["custom", t("自定义")] as [string, string], ...opts] : opts;
+  return (
+    <label className={"input select" + (disabled ? " is-disabled" : "")} style={width ? { width } : undefined}>
+      <span className="sel-val">{shown[1]}</span>
+      <ChevronDown className="i chev" aria-hidden="true" />
+      <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        {all.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function Modal({ label, onClose, children, wide }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const t = useT();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onClose]);
+  return createPortal(
+    <div className="dr"><div className="modal-layer" style={{ zIndex: 85 }}>
+      <div className="scrim" onClick={onClose} aria-hidden="true" />
+      <div className="wf-lightbox" role="dialog" aria-modal="true" aria-label={label} style={wide ? undefined : { width: "min(720px, 94vw)" }}>
+        <div className="lb-head">{label}<span className="spacer" />
+          <button type="button" className="ibtn" aria-label={t("关闭")} onClick={onClose} autoFocus><X className="i" /></button>
+        </div>
+        {children}
+      </div>
+    </div></div>,
+    document.body,
+  );
+}
+
+export const stageStatus = (s: NodeStatus): NodeStatus => s;
+export const isTerminal = (s: RunStatus) => s === "completed" || s === "failed" || s === "cancelled";

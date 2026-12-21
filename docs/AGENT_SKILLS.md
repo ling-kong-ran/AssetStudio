@@ -1,0 +1,69 @@
+# Built-in Agent Skills Architecture
+
+AssetStudio exposes 11 domain MCP tools (`core_daemon/mcp_compact.py`). Because optional documents hidden behind pointers are rarely opened by agents during live tasks, guidance is structured into three layers and delivered at the exact moment a workflow reaches each stage.
+
+## 1. The Three Layers
+
+1. **Tool Schema (paid by every session)**
+   - Lives in the docstrings and parameter schemas of the 11 tools in `core_daemon/mcp_compact.py`.
+   - Every tool description states: what the tool is for, when to use it and when not to, every action with a short phrase, and the name of its workflow skill.
+   - Enforced by `tests/backend/test_mcp_streamable_http.py` with a per-tool description floor (no terse verb lists), per-tool ceilings, a total schema budget, and flat-schema stability checks (no `$defs` / `definitions`).
+
+2. **Workflow Skills (loaded when needed)**
+   - Organized by **workflow**, not 1:1 by tool, under `.agents/skills/assetstudio-<workflow>/` (plus `provider-browser-3d` for web automation):
+     - `assetstudio-modeling` — single-concept turnaround & 4-view Blender modeling
+     - `assetstudio-concept-drafts` — concept checks, drafts, and user-only approval
+     - `assetstudio-part-sheets` — isolated 2x2 component sheets & modular assembly
+     - `assetstudio-joints` — rigid mechanical joints (`hinge`, `spin`, `slide`, `fixed`)
+     - `assetstudio-game-delivery` — budgets, LODs, re-import checks, engine publishing
+     - `assetstudio-motion` — skeletal motion generation, retargeting, rig repair, editing
+     - `assetstudio-character-assembly` — saving and baking rig + clips + weapons
+     - `assetstudio-vfx` — real-time VFX planning, layers, textures, baking
+     - `assetstudio-sfx` — sound classes, layering, variations, auto-foley, mastering
+     - `assetstudio-ui` — Game UI Vector Studio documents, `batch_design`, engine export
+     - `assetstudio-scene` — headless compose, live Scene Director, frame notes, export
+     - `assetstudio-project-brief` — reading active project brief, runtime health, UI reviews
+
+3. **Reference Tables (looked up on demand or inlined on error)**
+   - `assetstudio-modeling/reference-kernel.md` — `studio_forms` functions, `Part` methods, `VIEWS`, `Survey`, `fair`, `finish` with signatures and one example each.
+   - `assetstudio-modeling/reference-materials.md` — Standard Material Process layer types, mask sources, painted surface prep, and strict authoring schema.
+   - `assetstudio-game-delivery/reference-budgets.md` — `game_budgets.json` triangle caps, LOD ratios, texel densities, quad ratios, and quality mode budgets.
+   - `assetstudio-sfx/reference-sound-classes.md` — all 14 `sfx_classes.py` sound classes with lengths, loudness targets, mono/reverb/loop flags, and valid materials.
+   - `assetstudio-modeling/reference-errors.md` — MCP error codes (`## <CODE>` sections) with exact recovery actions.
+
+## 2. How to Write a Skill
+
+- **Directory layout**: `.agents/skills/assetstudio-<workflow>/SKILL.md` plus optional `<chapter>.md` and `reference-<topic>.md` files. The same directory works both as a native agent-CLI skill and as an MCP resource.
+- **Front matter**: every `SKILL.md` starts with YAML front matter containing `name` (matching the directory name) and `description` (one clear sentence stating when to use it).
+- **Language & size**: written in English, imperative and concrete, **at most 150 lines per file**. Stage chapters intended for inline delivery should stay concise (at most 60 lines of body text after front matter).
+- **Required sections in every workflow `SKILL.md`**:
+  1. **When to use** (and when to use another skill instead).
+  2. **Steps** with exact `tool(action="...")` calls that exist in the live MCP schema.
+  3. **Complete worked example** (two full scripts for different shapes in `assetstudio-modeling`).
+  4. **Decisions that go wrong most often** with the concrete rule that settles each.
+  5. **Stop conditions** (when work is done vs when to hand back to the user).
+- **Truthfulness**: state only what the product actually implements today. Automated contract tests parse every `tool(action="...")` mention across all skill files and assert it exists in the live MCP tool schema.
+
+## 3. How Delivery Works (`core_daemon/agent_skills.py`)
+
+- **Automatic stage inlining**: every MCP tool call passes through `_dispatch` in `core_daemon/mcp_compact.py`, which calls `SkillDeliveryTracker.attach(...)`.
+  - When a call enters or advances a workflow stage, the response carries a `skill` object next to `nextHint`:
+    - First time that chapter is needed in the job/session: `{"name": "<skill>[/<chapter>]", "inlined": true, "content": "<trimmed to <= 60 lines>"}`.
+    - Subsequent calls in the same job/session mapping to the same chapter: `{"name": "<skill>[/<chapter>]", "inlined": false}` (name only, avoiding duplicate token cost).
+  - Job keys (`sa_*`, `cd_*`, `cs_*`, `am_*`, `asm_*`, `scn_*`, UI `projectId`) scope delivery per job; calls without a job ID fall back to the MCP session/turn key.
+- **Automatic error recovery**: when any tool returns `ok: false`, `extract_error_recovery` matches `error.code` (and known message patterns) against `assetstudio-modeling/reference-errors.md` and inlines the matching recovery section on the first occurrence in that job/session.
+- **Explicit access stays available**:
+  - `studio_info(action="skill")` with no `name` lists all skills and chapters; with `params={"name": "<skill>[/<chapter>]"}` (or `params={"name": "<skill>", "chapter": "<chapter>"}`) returns the full text.
+  - MCP resources `assetstudio://skills/{name}`, `assetstudio://skills/{skill}/{chapter}`, and legacy `assetstudio://skills/blender-hardsurface` stay registered.
+- **Packaging**: `build/core.spec` bundles every `.agents/skills/assetstudio-*/*.md` (and `provider-browser-3d`) directory, and `build/core_entry.py --self-test` verifies that every skill's index and first chapter load cleanly in frozen builds.
+
+## 3a. Native skills in agent CLIs
+
+Besides MCP resources and inline delivery, `build_mcp_command` (`core_daemon/agent_cli.py`, `install_native_skills`) copies the built-in `assetstudio-*` skills and `provider-browser-3d` into the job directory, which is the working directory of the launched CLI, so the CLI lists them by description in its own skill catalog. The copy is idempotent, and a failed copy is logged without failing the job. Locations come from each CLI's own documentation and all use one folder per skill with `SKILL.md` front matter (`name`, `description`), so no conversion is needed: Antigravity CLI (`.agents/skills/`, docs: antigravity.google/docs/skills), Codex (`.agents/skills/`, developers.openai.com/codex/skills; also confirmed with `codex debug prompt-input` in a non-git directory), Claude Code (`.claude/skills/`, code.claude.com/docs/en/skills), Gemini CLI (`.gemini/skills/`, geminicli.com/docs/cli/skills; workspace skills load only in a trusted folder, folder trust is off by default), OpenCode (`.opencode/skills/`, opencode.ai/docs/skills) and Qwen Code (`.qwen/skills/`, qwenlm.github.io/qwen-code-docs). Not installed: Cursor Agent, because Cursor's docs do not document skill directories for the `cursor-agent` command line (its docs URLs now redirect to a different product's documentation); GitHub Copilot CLI, because its documented project locations (`.github/skills`, `.claude/skills`, `.agents/skills`) are tied to a trusted repository checkout and the job directory is not a git repository, so loading there is unverified; and the user-defined custom CLI, whose program and conventions are unknown. Add a CLI to `NATIVE_SKILLS_DIR_BY_CLI` only after verifying its location, and keep the table in step with this paragraph.
+
+## 4. How Use Is Measured
+
+`McpActivityLog` (`core_daemon/mcp_compact.py`) records skill usage per job/session:
+- Automatic stage and error deliveries are logged with `mode="delivered"`, `inlined=true|false`, `tool`, and `action`, and also tagged on each call entry (`skillDelivered`, `skillInlined`, `jobKey`).
+- Explicit reads via `studio_info(action="skill")` or `assetstudio://skills/...` are logged with `mode="requested"`.
+- `GET /mcp/activity` (`telemetry.snapshot()`) exposes `skills.byJob` (`{jobKey: {delivered: [...], requested: [...]}}`) and `skills.recent` so delivery vs explicit lookup can be measured per job without modifying agent transcripts.

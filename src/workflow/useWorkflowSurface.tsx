@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useT } from "../i18n";
+import { sameBatch } from "./batch";
+import DoubtList from "./DoubtList";
+import InterruptOverlay, { ManualActionBar } from "./InterruptOverlay";
+import LiveFeed from "./LiveFeed";
+import ModelQuality from "./ModelQuality";
+import RecoverBar from "./RecoverBar";
+import StageApprovalBar, { GateBar } from "./StageApprovalBar";
+import WorkflowGraph from "./WorkflowGraph";
+import WorkflowProgress from "./WorkflowProgress";
+import WorkflowStepper from "./WorkflowStepper";
+import { isActiveStatus, useWorkflow, type WorkflowController } from "./useWorkflow";
+import type { Doubt, InterruptRequest, ResumeDecision, WorkflowDomain, WorkflowRunDetail } from "./types";
+
+export interface SurfaceOptions {
+  domain: WorkflowDomain;
+  /** Parts picked in the viewport and circled snips (data URLs), for viewport_review. */
+  parts?: string[];
+  snips?: string[];
+  /** The text in the workshop's prompt box: it is the note of a revision. */
+  note?: string;
+  partLabel?: (id: string) => string;
+  /** Load this asset in the viewer. */
+  onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
+  onDoubt?: (d: Doubt) => void;
+  onClearSelection?: () => void;
+  /** Hand touch-up of the model in a run (from the review bar or from a doubt). */
+  onTouchUp?: (target: { /** Absent when the run never assembled parts: the library model itself is edited. */ runId?: string; assetId: string; tool?: "part" | "texture" | "joint"; part?: string }) => void;
+}
+
+export interface WorkflowSurface {
+  wf: WorkflowController;
+  stepper: ReactNode;
+  overlay: ReactNode;
+  top: ReactNode;
+  topState: "" | "gate" | "failed";
+  /** A run is going or waiting: a new one should not be started on top of it. */
+  active: boolean;
+  /** The prompt box answers a pending viewport review. Returns true when it took the text. */
+  interceptSubmit: () => boolean;
+}
+
+export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
+  // Only the options a workshop set replace the defaults: WorkflowLayer passes `onAsset: undefined` when the workshop
+  // gave none, and a plain spread would let that undefined wipe out the no-op and crash the page on a finished run.
+  const given = Object.fromEntries(Object.entries(opts).filter(([, value]) => value !== undefined)) as Partial<SurfaceOptions>;
+  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain };
+  const t = useT();
+  const wf = useWorkflow(o.domain);
+  const { run } = wf;
+  const [collapsed, setCollapsed] = useState<string | null>(null);
+  const [diagram, setDiagram] = useState<string | null>(() => {
+    try { return sessionStorage.getItem("asset-studio.diagram." + opts.domain); }
+    catch { return null; }
+  });
+  const graph = !!run && (diagram === run.id || sameBatch(opts.domain, diagram, run.id));
+  useEffect(() => {
+    if (!graph || !run || diagram === run.id) return;
+    setDiagram(run.id);
+    try { sessionStorage.setItem("asset-studio.diagram." + opts.domain, run.id); } catch { /* private mode */ }
+  }, [graph, diagram, run?.id, opts.domain]);
+  function setGraph(open: boolean) {
+    const key = "asset-studio.diagram." + opts.domain;
+    const id = open && run ? run.id : null;
+    setDiagram(id);
+    try {
+      if (id) sessionStorage.setItem(key, id);
+      else sessionStorage.removeItem(key);
+    } catch { /* storage is optional */ }
+  }
+  const loaded = useRef("");
+  const optsRef = useRef(o);
+  optsRef.current = o;
+
+  const pending = run ? [...run.interrupts].sort((a, b) => a.createdAt - b.createdAt) : [];
+  const first: InterruptRequest | undefined = pending[0];
+  const more = Math.max(0, pending.length - 1);
+
+  // The model that is ready for review, or the finished one, goes into the viewer once.
+  useEffect(() => {
+    if (!run) return;
+    const id = first?.kind === "viewport_review" ? first.assetId : run.status === "completed" ? run.assetId : null;
+    if (!id) return;
+    const key = `${run.id}:${id}:${first?.interruptId ?? "done"}`;
+    if (loaded.current === key) return;
+    loaded.current = key;
+    optsRef.current.onAsset(id, run);
+  }, [run, first]);
+
+
+  const send = (decision: Omit<ResumeDecision, "interruptId">) => {
+    if (first) void wf.resume({ ...decision, interruptId: first.interruptId });
+  };
+  const clearAfter = (decision: Omit<ResumeDecision, "interruptId">) => {
+    send(decision);
+    if (decision.action === "revise") optsRef.current.onClearSelection();
+  };
+
+  // Records of a run are applied by rebuilding from its assembly step; a run that started from a finished model has none.
+  const touchRun = run?.history.some((h) => h.nodeId === "join") ? run.id : undefined;
+
+  let overlay: ReactNode = null;
+  let bar: ReactNode = null;
+  const extra: ReactNode[] = [];
+  let topState: WorkflowSurface["topState"] = "";
+  // A viewport review whose items carry editable fields is a form over a contact sheet, not a look at the 3D viewport.
+  const layers = first?.kind === "viewport_review" && first.items.some((i) => i.editableFields);
+  const showsOverlay = first && (first.kind === "gallery_review" || first.kind === "form_confirm" || first.kind === "audio_review" || layers);
+
+  // While the run makes things and asks nothing, what it is making is shown over the stage (until put away).
+  const making = !!run && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
+  const progressKey = run ? `progress:${run.id}` : "";
+
+  if (run) {
+    if (graph) overlay = <WorkflowGraph wf={wf} onClose={() => setGraph(false)} />;
+    else if (showsOverlay && collapsed !== first.interruptId) {
+      overlay = <InterruptOverlay key={first.interruptId} request={first} more={more} busy={wf.busy} error={wf.error} onSend={send} onCollapse={() => setCollapsed(first.interruptId)} />;
+    } else if (!first && making && collapsed !== progressKey) {
+      overlay = <WorkflowProgress wf={wf} onCollapse={() => setCollapsed(progressKey)} />;
+    }
+    if (first) {
+      topState = "gate";
+      if (first.kind === "viewport_review" && !layers) {
+        bar = <StageApprovalBar request={first} more={more} parts={o.parts} snips={o.snips} note={o.note} busy={wf.busy} onSend={clearAfter} onClear={o.onClearSelection}
+          onTouchUp={o.onTouchUp && touchRun && first.assetId ? () => o.onTouchUp!({ runId: touchRun, assetId: first.assetId! }) : undefined} />;
+      } else if (first.kind === "manual_action") {
+        bar = <ManualActionBar request={first} more={more} busy={wf.busy} onSend={send} />;
+      } else if (collapsed === first.interruptId && !graph) {
+        bar = (
+          <GateBar title={first.title} sub={t("流程停在这里，没有时间限制。")}>
+            <button type="button" className="btn btn-primary" onClick={() => setCollapsed(null)}>{t("打开确认")}</button>
+          </GateBar>
+        );
+      }
+    } else if (run.status === "interrupted" || run.status === "failed" || run.status === "cancelled") {
+      bar = <RecoverBar wf={wf} />;
+      topState = run.status === "failed" ? "failed" : "gate";
+    } else if (run.status === "completed") {
+      const target = run.digest?.qualityTarget as Record<string, unknown> | undefined;
+      if (run.domain === "model_3d" && target && typeof target.met === "boolean") {
+        extra.push(<ModelQuality key="quality" target={target} />);
+      }
+      if (run.passed === false) {
+        const reasons = Array.isArray(run.digest?.reasons) ? (run.digest!.reasons as unknown[]).filter((x): x is string => typeof x === "string") : [];
+        extra.push(
+          <GateBar key="unmet" tone="bad" mark={<i className="dot bad" />} title={t("未达标")}
+            sub={reasons.length > 0 ? reasons.join(t("；")) : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
+        );
+      }
+      if (run.doubts.length > 0) extra.push(<DoubtList key="doubts" doubts={run.doubts} label={o.partLabel} onOpen={opts.onDoubt}
+          onTouchUp={o.onTouchUp && run.assetId ? (d) => o.onTouchUp!({ runId: touchRun, assetId: run.assetId!, tool: d.tool === "joint" ? "joint" : d.tool === "part" ? "part" : "texture", part: d.componentId ?? undefined }) : undefined} />);
+    }
+  }
+
+  const live = run && (isActiveStatus(run.status) || run.status === "failed");
+  const top = run && (live || bar || extra.length > 0) ? (
+    <div className="wf-top">
+      {live && !graph ? <LiveFeed wf={wf} onShowProgress={making && !first && collapsed === progressKey ? () => setCollapsed(null) : undefined} /> : null}
+      {bar}
+      {extra}
+    </div>
+  ) : null;
+
+  return {
+    wf,
+    stepper: run ? <WorkflowStepper wf={wf} graphOpen={graph} onToggleGraph={() => setGraph(!graph)} onOpenStage={() => { setGraph(false); setCollapsed(null); }} /> : null,
+    overlay,
+    top,
+    topState,
+    active: !!run && isActiveStatus(run.status),
+    interceptSubmit: () => {
+      if (first?.kind !== "viewport_review" || !first.options.some((x) => x.action === "revise")) return false;
+      if (!o.note.trim() || o.parts.length === 0) return false;
+      clearAfter({ action: "revise", note: o.note.trim(), selectedParts: o.parts, viewportSnips: o.snips });
+      return true;
+    },
+  };
+}

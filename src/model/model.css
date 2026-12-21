@@ -1,0 +1,194 @@
+/* Model workshop: screen layout only. Components come from design/ui.css (the root carries .dr).
+   Grid tracks and areas are set inline by ModelStudio from the open drawer, the dock and the window width. */
+
+.ms-scope { height: 100%; min-height: 0; }
+.ms-root { height: 100%; min-height: 0; }
+.ms-root > .ms-rail { grid-area: rail; }
+.ms-root > .ms-drawer { grid-area: drawer; }
+.ms-root > .stage-plate { grid-area: stage; }
+.ms-root > .dock { grid-area: dock; }
+.ms-root > .composer { grid-area: composer; }
+.ms-root > .insp { grid-area: insp; }
+.ms-root > .rail { overflow: visible; }
+
+/* ---------- drawer ---------- */
+.ms-drawer-pane { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ms-drawer .drawer-body { display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-5); flex: 1; min-height: 0; overflow-y: auto; }
+.ms-drawer .drawer-foot { flex: none; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
+.ms-drawer .drawer-form .prop { column-gap: var(--sp-4); }
+.ms-drawer .drawer-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.ms-drawer .drawer-actions { justify-content: flex-end; }
+.ms-drawer .drawer-note { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
+.ms-drawer .drawer-error { color: var(--danger); }
+.ms-drawer .drawer-warn { color: var(--warning); }
+.ms-drawer .drawer-block { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-5); box-shadow: 0 -1px 0 var(--line) inset; }
+.ms-drawer .drawer-block-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ms-drawer .drawer-card { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-plate); background: var(--bg-raised); box-shadow: var(--shadow-raised); }
+.ms-drawer .drawer-card.is-attention { box-shadow: 0 0 0 1px var(--warning) inset, var(--shadow-raised); }
+.ms-drawer .drawer-card-title { font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ms-drawer .drawer-file { position: relative; overflow: hidden; min-width: 0; max-width: 100%; }
+.ms-drawer .drawer-file input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.ms-drawer .drawer-key { padding: 0; box-shadow: 0 -1px 0 var(--line); }
+.ms-drawer .drawer-key .tag { margin-left: auto; }
+.ms-drawer .ms-legacy-body { padding-top: 0; }
+.ms-drawer .drawer-body > .concept-watch, .ms-drawer .drawer-body > .m3d-panel { flex: none; }
+
+/* library */
+.lib-body { gap: var(--sp-4); }
+.lib-body .chips { margin-bottom: var(--sp-2); }
+.lib-body .input > .ibtn.cmp { margin-right: -4px; }
+.lib-scroll { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 0; }
+.lib-group { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-xs); color: var(--text-3); }
+.lib-card { padding: 0; }
+.lib-card-main { display: flex; flex-direction: column; width: 100%; padding: 4px; text-align: left; color: inherit; border-radius: var(--r-plate); }
+.lib-card-main:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lib-card .thumb .lib-thumb-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--stage-text-dim); }
+.lib-card .thumb .lib-ai { position: absolute; left: 4px; top: 4px; background: var(--stage-chip); color: var(--stage-text); }
+.lib-card .thumb .lib-check { position: absolute; right: 6px; top: 6px; }
+.lib-card-actions { position: absolute; right: 8px; top: 8px; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: var(--stage-chip); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.lib-card:hover .lib-card-actions, .lib-card:focus-within .lib-card-actions, .lib-card-actions:has(.lib-confirm) { opacity: 1; }
+.lib-card-actions .ibtn.cmp { color: var(--stage-text); width: 22px; height: 22px; }
+.lib-card-actions .lib-confirm, .lib-row .lib-confirm { height: 22px; padding: 0 var(--sp-3); font-size: var(--fs-xs); }
+.lib-list { gap: 1px; }
+.lib-row { padding: 0; }
+.lib-row-main { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; height: 100%; padding: 0 0 0 var(--sp-3); text-align: left; color: inherit; border-radius: var(--r-control); }
+.lib-row-main .meta { margin-left: auto; flex: 0 1 auto; font-family: var(--font-ui); }
+.lib-row-thumb { position: relative; width: 22px; height: 22px; border-radius: var(--r-inner); overflow: hidden; flex: none; background: var(--stage-wall); display: grid; place-items: center; color: var(--stage-text-dim); }
+.lib-row-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.lib-row-thumb .lib-thumb-fallback .i { width: 12px; height: 12px; }
+.lib-row .trail { padding-right: var(--sp-2); }
+.lib-batch { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.lib-editor { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-plate); background: var(--bg-raised); box-shadow: var(--shadow-raised); }
+.lib-tags { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; flex: 1; }
+.lib-tags .tag { gap: 2px; }
+.lib-tag-x { display: inline-grid; place-items: center; width: 14px; height: 14px; color: var(--text-3); border-radius: var(--r-inner); }
+.lib-tag-x:hover { color: var(--text-1); background: var(--bg-hover); }
+.lib-tag-x .i { width: 10px; height: 10px; }
+.lib-editor-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-3); padding-top: var(--sp-2); }
+.lib-empty { margin: var(--sp-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+
+/* ---------- stage ---------- */
+.ms-root .stage-head { container: stage-head / inline-size; }
+.ms-root .stage-head .stage-progress { display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.ms-root .stage-head .stage-view-seg { flex: none; }
+.ms-root .stage-head .title { flex: 0 1 auto; }
+@container stage-head (max-width: 640px) {
+  .ms-root .stage-head .meta { display: none; }
+}
+@container stage-head (max-width: 480px) {
+  .ms-root .stage-head .stage-scene-lbl { display: none; }
+  .ms-root .stage-head .stage-scene-btn { padding: 0 var(--sp-3); }
+}
+.ms-root .model-stage .model-viewer { position: absolute !important; inset: 0; min-height: 0 !important; }
+.ms-root .model-stage .corner { z-index: 6; }
+.ms-root .model-stage .callout { z-index: 5; }
+.ms-root .model-stage .stage-chip.is-btn { cursor: default; }
+.ms-root .model-stage .stage-chip.is-off { color: var(--stage-text-dim); }
+.ms-root .model-stage .mv-stage-status { position: absolute; left: 50%; bottom: var(--sp-4); transform: translateX(-50%); z-index: 6; }
+.ms-root .ms-empty { position: absolute; inset: 0; justify-content: center; z-index: 4; color: var(--stage-text); }
+.ms-root .ms-empty .t { font-size: var(--fs-xl); font-weight: var(--fw-semibold); }
+.ms-root .ms-empty .b { color: var(--stage-text-dim); }
+.ms-root .ms-empty .ms-empty-actions { flex-wrap: wrap; justify-content: center; gap: var(--sp-3); margin-bottom: var(--sp-5); }
+.ms-samples { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); max-width: 380px; }
+.ms-samples-title { font-size: var(--fs-sm); color: var(--stage-text-dim); }
+.ms-samples .chips { justify-content: center; }
+.ms-samples .chip { background: var(--stage-chip); color: var(--stage-text); }
+.ms-samples small { font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--stage-text-dim); }
+.ms-toast .b { margin: 0; overflow-wrap: anywhere; }
+.ms-root .ms-agent-missing { position: absolute; left: 50%; top: var(--sp-6); transform: translateX(-50%); z-index: 8; width: min(520px, calc(100% - 32px)); }
+
+/* snip annotation toolbar (viewer) */
+.ms-root .mv-snip-toolbar { position: absolute; top: var(--sp-5); left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-5); border-radius: var(--r-plate); background: var(--bg-overlay); box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong) inset; white-space: nowrap; cursor: default; }
+.ms-root .mv-snip-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+/* ---------- inspector ---------- */
+.ms-root .insp-scroll { overflow-y: auto; }
+.ms-root .insp .parts { padding: 0; }
+.ms-root .insp .row { padding: 0; }
+.ms-root .insp .row-main { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; height: 100%; padding-left: var(--sp-4); color: inherit; text-align: left; border-radius: var(--r-control); }
+.ms-root .insp .row-main > .i { color: var(--text-3); }
+.ms-root .insp .row.is-selected .row-main > .i { color: var(--accent-ink); }
+.ms-root .insp .row.is-hidden .row-main > .i { color: var(--text-3); }
+.ms-root .insp .row .tag { margin-left: -2px; }
+.ms-root .insp .row .trail { padding-right: 2px; }
+.ms-root .insp .val-text { font-size: var(--fs-sm); color: var(--text-1); line-height: var(--lh-tight); }
+.ms-root .insp .engine-dirs { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.ms-root .insp .engine-dir { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-3); min-height: var(--h-row); font-size: var(--fs-xs); }
+.ms-root .insp .engine-dir-name { color: var(--text-2); }
+.ms-root .insp .engine-dir-path { color: var(--text-3); font-family: var(--font-mono); }
+.ms-root .insp .insp-sublabel { padding-left: 0; margin-top: var(--sp-3); }
+.ms-root .insp .insp-empty { margin-top: var(--sp-7); }
+.ms-root .insp .section-body { display: flex; flex-direction: column; }
+.ms-root .insp .chk .v { min-width: 0; overflow-wrap: anywhere; }
+.ms-root .insp.is-strip .rail-item { width: 36px; min-height: 36px; padding: 0; }
+.ms-root .insp.is-strip .rail-item > .tooltip { left: auto; right: calc(100% + 10px); }
+.sub-disc { margin: var(--sp-2) 0; }
+.sub-disc-head { display: flex; align-items: center; gap: var(--sp-3); height: var(--h-row); width: 100%; font-size: var(--fs-sm); color: var(--text-2); border-radius: var(--r-control); }
+.sub-disc-head:hover { color: var(--text-1); }
+.sub-disc-head .disc { color: var(--text-3); transition: transform var(--dur-base) var(--ease); transform: rotate(-90deg); }
+.sub-disc.is-open .sub-disc-head .disc { transform: none; }
+.sub-disc-body { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); }
+.tryon { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tryon-stack { display: flex; flex-direction: column; gap: var(--sp-3); flex: 1; min-width: 0; }
+.tryon-checks { display: flex; flex-wrap: wrap; gap: var(--sp-5); }
+.tryon-morphs-head { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
+.tryon-label { font-size: var(--fs-sm); color: var(--text-2); }
+.tryon-morph .v input[type="range"] { flex: 1; min-width: 0; }
+
+/* ---------- try-motion dock ---------- */
+.ms-root > .dock { overflow: hidden; container: ms-dock / inline-size; }
+/* narrow dock: legend entries that do not fit drop out whole (they wrap onto a hidden line), so 演示 and
+   全部复位 keep their full labels (SPEC §10) */
+.ms-root .dock-head .legend { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; height: 16px; overflow: hidden; row-gap: 8px; }
+@container ms-dock (max-width: 560px) {
+  .dock-head > .plate-sub { display: none; }
+}
+
+/* ---------- composer ---------- */
+.ms-root > .composer { padding: 0 var(--sp-3); }
+.ms-root > .composer.has-tray { flex-direction: column; align-items: stretch; height: auto; padding-top: var(--sp-3); }
+.ms-root > .composer.is-drag { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
+.composer-row { display: flex; align-items: center; gap: var(--sp-2); flex: 1; min-width: 0; height: calc(var(--h-control) + 16px); }
+.composer-row > .input.fill { flex: 1; min-width: 0; }
+.composer-row > .btn { flex: none; }
+.composer-ref { position: relative; width: var(--h-control); height: var(--h-control); flex: none; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.composer-ref img { width: 100%; height: 100%; object-fit: cover; }
+.composer-ref-x { position: absolute; right: 1px; top: 1px; width: 14px; height: 14px; display: grid; place-items: center; border-radius: var(--r-inner); background: var(--stage-chip); color: var(--stage-text); }
+.composer-ref-x .i { width: 10px; height: 10px; }
+.composer-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); min-width: 0; }
+.composer-snip { display: inline-flex; align-items: center; gap: 2px; }
+.composer-snip-img { position: relative; width: 44px; height: 32px; border-radius: var(--r-control); overflow: hidden; box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.composer-snip-img img { width: 100%; height: 100%; object-fit: cover; }
+.composer-snip-img .num { position: absolute; left: 2px; bottom: 1px; font-size: 10px; color: var(--stage-text); background: var(--stage-chip); padding: 0 3px; border-radius: var(--r-inner); }
+.composer-tray-label { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-3); }
+.composer-tag-x { display: inline-grid; place-items: center; width: 14px; height: 14px; margin-right: -3px; color: var(--text-3); }
+.composer-tag-x .i { width: 10px; height: 10px; }
+.composer-session { display: flex; flex-direction: column; border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; overflow: hidden; margin-bottom: var(--sp-2); }
+.composer-session-head { display: flex; align-items: center; gap: var(--sp-3); min-height: 28px; padding: 0 var(--sp-2) 0 var(--sp-4); font-size: var(--fs-xs); min-width: 0; }
+.composer-session-title { font-weight: var(--fw-semibold); color: var(--text-1); white-space: nowrap; }
+.composer-session-time { font-size: var(--fs-xs); white-space: nowrap; }
+.composer-session-preview { font-size: var(--fs-xs); }
+.composer-session-btn { height: 22px; padding: 0 var(--sp-3); font-size: var(--fs-xs); }
+.composer-session-body { max-height: 176px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-sm); line-height: var(--lh-body); }
+.composer-ev { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.composer-ev > .i { margin-top: 3px; flex: none; }
+.composer-ev > .i.ok { color: var(--success); }
+.composer-ev > .i.bad { color: var(--danger); }
+.composer-ev-role { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--accent-ink); white-space: nowrap; flex: none; margin-top: 1px; }
+.composer-ev-text { min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.composer-ev.is-user .composer-ev-text { color: var(--text-1); }
+.composer-ev.is-message .composer-ev-text { color: var(--text-1); }
+.composer-ev.is-thought .composer-ev-text { color: var(--text-3); font-size: var(--fs-xs); }
+.composer-ev.is-status .composer-ev-text, .composer-ev.is-log .composer-ev-text { color: var(--text-2); font-size: var(--fs-xs); }
+.composer-ev.is-tool .composer-ev-text { color: var(--text-2); font-size: var(--fs-xs); }
+.composer-ev.is-error .composer-ev-text { color: var(--danger); font-size: var(--fs-xs); }
+
+/* ---------- dialogs ---------- */
+.sheet-dialog { width: min(520px, 94vw); }
+.sheet-dialog .d-body p { margin: 0 0 var(--sp-4); line-height: var(--lh-body); }
+.snip-lightbox { position: relative; margin: 0; max-width: 92vw; max-height: 88vh; }
+.snip-lightbox img { display: block; max-width: 92vw; max-height: 88vh; border-radius: var(--r-plate); box-shadow: var(--shadow-float); }
+.snip-lightbox-x { position: absolute; top: var(--sp-4); right: var(--sp-4); }
+
+/* ---------- status line slots ---------- */
+.ms-status-sel, .ms-status-count { display: inline-flex; align-items: center; gap: var(--sp-3); }

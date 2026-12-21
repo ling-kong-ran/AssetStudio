@@ -1,0 +1,584 @@
+"""Offline contracts only. No live prompts, browsers or provider requests in this suite."""
+
+from __future__ import annotations
+
+import contextlib
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic import ValidationError
+
+from core_daemon import ai_keys
+from core_daemon.flow_media import browser, config, editor, provider, references
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import gates
+from core_daemon.workflow.graphs import vfx
+from core_daemon.workflow.records import Records
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "build" / "icon.png"
+PROJECT = "https://flow.google.com/project/abc-12345678"
+REQ = editor.MediaRequest("image", "offline contract", "auto", "1:1", "1K")
+
+
+@pytest.mark.parametrize("tag, alt, expected", [
+    ("IMG", "生成的视频缩略图", "video"),
+    ("IMG", "Generated video thumbnail", "video"),
+    ("VIDEO", "", "video"),
+    ("IMG", "显示用户图片的图块", "image"),
+    ("IMG", "Generated image", "image"),
+])
+def test_card_kind_survives_the_video_player_swap(tag, alt, expected):
+    assert editor._kind(tag, alt) == expected
+
+
+@pytest.mark.parametrize("name,size,choose", [
+    ("download\n原始大小 (720p)", "720p", True),
+    ("Original size", "2K", True),
+    ("720p（原始尺寸）", "720p", True),
+    ("720p / 1080p", "720p", False),
+    ("原始分辨率 (1080p)", "720p", False),
+    ("2K Upscale", "2K", False),
+    ("2K（放大）", "2K", False),
+    ("720p · 1 点数", "720p", False),
+    ("4K", "720p", False),
+    ("Original GIF", "720p", False),
+    ("下载", "720p", False),
+])
+def test_downloads_choose_only_the_native_size(name, size, choose):
+    assert editor._native_option(name, size) is choose
+
+
+def test_reference_thumbnails_need_positive_output_identity():
+    req = editor.MediaRequest("image", "a small basket", "auto", "1:1", "1K", references=(FIXTURE,))
+    card = dict(kind="image", ready=True, download=True, reuse=True, label="A small basket")
+    assert editor._eligible(card, req.kind, req)
+    for extra in (dict(reuse=False), dict(label="upload.png"), dict(upload=True), dict(kind="video"),
+                  dict(ready=False), dict(download=False)):
+        assert not editor._eligible({**card, **extra}, req.kind, req)
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "library")
+
+
+@pytest.mark.parametrize(
+    "label, expected",
+    [
+        ("0 个点数", 0),
+        ("6 credits", 6),
+        (" 1,240 AI credits ", 1240),
+        ("0 點數", 0),
+    ],
+)
+def test_quote(label, expected):
+    assert editor.quote(label) == expected
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "",
+        "free",
+        "-1 credits",
+        "4.5 credits",
+        "2 credits per clip",
+        "10+ credits",
+        "4,8 credits",
+        "8 credits 2x",
+        "20 credits → 0",
+    ],
+)
+def test_rejects_missing_or_ambiguous_quotes(label):
+    with pytest.raises(browser.FlowError, match="quote_unknown"):
+        editor.quote(label)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://flow.google.com.example.org/project/abcdefgh",
+        "https://evil.test@flow.google.com/project/abcdefgh",
+        "http://flow.google.com/project/abcdefgh",
+        "https://flow.google.com:4000/project/abcdefgh",
+        "https://labs.google/project/abcdefgh",
+        "https://flow.google.com/project/../../../",
+        "https://flow.google.com/project/abcdefgh/edit",
+    ],
+)
+def test_rejects_untrusted_or_ambiguous_projects(url):
+    with pytest.raises(browser.FlowError):
+        editor.project_url(url)
+
+
+@pytest.mark.parametrize("kind", ["image", "video"])
+def test_direct_mode_role_pattern_escapes_browser_selector_delimiter(kind, monkeypatch):
+    actions = []
+    def option(role, *, name):
+        assert role == "option" and name.pattern.startswith(r"^\/")
+        assert name.search("/"+kind+" description")
+        assert not name.search("/"+kind+"other")
+        return SimpleNamespace(click=lambda: actions.append("choose"))
+    field = SimpleNamespace(fill=lambda v: None, press=lambda v: actions.append(v))
+    page = SimpleNamespace(locator=lambda _:field, get_by_role=option)
+    monkeypatch.setattr(editor, "button", lambda *args:None)
+    monkeypatch.setattr(editor, "_button", lambda *args:None)
+    monkeypatch.setattr(editor, "_show", lambda _p, locator, _code:locator)
+    editor._enter_command(page, kind)
+    assert actions == ["/","choose"]
+
+
+def test_project_identity_strips_query():
+    assert editor.project_url(PROJECT + "?share=none#hash") == PROJECT
+
+
+def test_os_profile_lock_releases_after_failure(tmp_path):
+    with pytest.raises(InterruptedError), browser.exclusive(tmp_path):
+        with pytest.raises(browser.FlowError, match="profile_busy"), browser.exclusive(tmp_path):
+            pytest.fail()
+        raise InterruptedError()
+    with browser.exclusive(tmp_path):
+        pass
+
+
+def test_settings_are_local_and_persistent(store):
+    assert not config.preferences(store).images
+    assert "creditLimit" not in config.preferences(store).model_dump()
+    for params in (
+        {"creditLimit": True},
+        {"creditLimit": -1},
+        {"images": "false"},
+        {"cookie": "forbidden"},
+        {"videoModel": "unknown"},
+        {"creditLimit": 9000},
+    ):
+        with pytest.raises(ValidationError):
+            config.Preferences(**params)
+    records = Records(store)
+    records.put_setting(config.KEY, config.Preferences(images=True).model_dump())
+    config._write_login(records, "ready", "masked")
+    assert "masked" not in str(config.status(store))
+    reopened = Store(store.root)
+    assert ai_keys.get_active_image_config(reopened)["protocol"] == "google_flow"
+    assert ai_keys.get_image_generation_info(reopened)["source"] == "google_flow"
+    assert not config.preferences(reopened).videos
+
+
+def test_image_channel_precedes_agent_image_capability(store, monkeypatch):
+    from core_daemon import ai_keys, agent_cli
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("codex", "codex.exe"))
+    raw = {"prompt": "brief", "textureProvider": "local"}
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: None)
+    assert vfx.prepare(store, raw)["mediaChannel"] == "codex_image"
+    for protocol in ("mcp_image", "openai_image", "gemini_image", "google_flow"):
+        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"protocol": protocol})
+        expected = "google_flow" if protocol == "google_flow" else "image_channel"
+        assert vfx.prepare(store, raw)["mediaChannel"] == expected
+    assert vfx.prepare(store, dict(raw, mode="local"))["mediaChannel"] == "local"
+
+
+def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
+    from core_daemon import agent_cli
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("other", "/unused"))
+    raw = {
+        "prompt": "brief",
+        "passed": True,
+        "critic": {"score": 100},
+        "references": [str(FIXTURE)],
+        "mediaChannel": "google_flow",
+        "baked": {"assetId": "bogus"},
+        "reviewRound": 99,
+    }
+    prepared = vfx.prepare(store, raw)
+    assert not {"passed", "critic", "baked", "reviewRound"}.intersection(prepared)
+    assert prepared["references"] == [] and prepared["mediaChannel"] == "default"
+    with pytest.raises(Problem):
+        references.workshop_images(store, [{"path": str(FIXTURE)}])
+    target = store.exports / "agent_attachments" / "reference.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURE, target)
+    prepared = vfx.prepare(store, dict(raw, attachments=[{"path": str(target)}]))
+    saved = Path(prepared["references"][0])
+    assert saved.is_file() and saved.parent == store.root / "workflow_inputs" / "images"
+    target.write_bytes(b"not an image")
+    with pytest.raises(Problem):
+        references.workshop_images(store, [{"path": str(target)}])
+
+
+@pytest.fixture
+def workflow(store, monkeypatch):
+    ctx = SimpleNamespace(
+        store=store,
+        run_id="vfx-test",
+        project_id="project",
+        node_id="textures",
+        records=Records(store),
+        check_cancelled=lambda: None,
+        log=lambda s: None,
+        policy=lambda: {"spendCap": {}},
+        spent=dict,
+    )
+    page = SimpleNamespace(url=PROJECT)
+    monkeypatch.setattr(browser, "lobby", lambda *a, **k: page)
+    monkeypatch.setattr(browser, "account_fingerprint", lambda page: "identity1")
+    monkeypatch.setattr(editor, "open_project", lambda home, existing, **kwargs: page)
+    monkeypatch.setattr(editor, "media", lambda *a: [])
+    token = gates.set_context(ctx)
+    try:
+        yield ctx
+    finally:
+        gates.reset_context(token)
+
+
+def test_process_loss_after_intent_is_read_only_on_resume(store, workflow, monkeypatch):
+    calls = []
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
+
+    def crash(page, expected, mark):
+        mark()
+        calls.append(expected)
+        raise InterruptedError("power failure")
+
+    monkeypatch.setattr(editor, "submit", crash)
+    receipt = provider.Receipt(store, REQ, "form0")
+    with pytest.raises(InterruptedError):
+        receipt.run_browser(None)
+    workflow.records = Records(Store(store.root))
+    second = provider.Receipt(store, REQ, "form0")
+    assert second.read()["status"] == "intent"
+    assert second.data["project"] == PROJECT
+    monkeypatch.setattr(editor, "prepare", lambda *a: pytest.fail("repeat order"))
+    monkeypatch.setattr(
+        editor, "collect", lambda page, expected, req, path, *a, **k: shutil.copyfile(FIXTURE, path)
+    )
+    saved = second.run_browser(None)
+    assert saved.details["width"] == 1024 and calls == [PROJECT]
+    third = provider.Receipt(store, REQ, "form0")
+    assert third.existing().details == saved.details
+    assert third.existing().image()["imageBase64"].startswith("data:image/png;base64,")
+    saved.path.write_bytes(b"corrupt")
+    with pytest.raises(browser.FlowError, match="receipt_mismatch"):
+        third.existing()
+
+
+def test_rejects_changed_request_or_account(store, workflow, monkeypatch):
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="other")
+    receipt = provider.Receipt(store, REQ, "form0")
+    receipt.read()
+    with pytest.raises(browser.FlowError, match="account_changed"):
+        receipt.run_browser(None)
+    other = editor.MediaRequest("image", "different", "auto", "1:1", "1K")
+    with pytest.raises(browser.FlowError, match="request_changed"):
+        provider.Receipt(store, other, "form0").read()
+    assert provider.Receipt(store, other, "form1").read() == {}
+
+
+@pytest.mark.parametrize("kind,credits", [("image", 1), ("video", 24), ("video", 1100)])
+def test_explicit_flow_quote_is_metered_without_an_implicit_ceiling(store, workflow, monkeypatch, kind, credits):
+    # A migrated zero used to deny any positive quote. There is no per-item
+    # ceiling, even for an amount above the old form's numeric maximum.
+    workflow.records.put_setting(config.KEY, {"images": True, "videos": True, "creditLimit": 0})
+    request = REQ if kind == "image" else editor.MediaRequest(kind, "offline", "omni", "16:9", "720p", seconds=8)
+    spent = []
+    workflow.spend = lambda unit, amount: spent.append((unit, amount))
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": credits, "model": request.model})
+
+    def fake_click(page, project, mark):
+        mark()
+        raise InterruptedError("stop before any network activity")
+
+    monkeypatch.setattr(editor, "submit", fake_click)
+    receipt = provider.Receipt(store, request, "offline-quote")
+    with pytest.raises(InterruptedError):
+        receipt.run_browser(None)
+    assert spent == [("flowCredits", credits)]
+    assert receipt.read()["selection"]["credits"] == credits
+
+
+def test_blocks_over_cap_before_click(store, workflow, monkeypatch):
+    workflow.policy = lambda: {"spendCap": {"flowCredits": 20}}
+    workflow.spent = lambda: {"flowCredits": 14}
+    req = editor.MediaRequest("video", "offline", "omni", "16:9", "720p", seconds=8)
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 8, "model": "omni"})
+    monkeypatch.setattr(editor, "submit", lambda *a: pytest.fail("over cap"))
+    receipt = provider.Receipt(store, req, "video")
+    with pytest.raises(browser.FlowError, match="over_budget"):
+        receipt.run_browser(None)
+    assert "intent" not in receipt.read()
+
+
+def test_flow_jpeg_result_and_reference_without_animation_attribute(store, tmp_path):
+    from PIL import Image
+
+    original = tmp_path / "pending.image"
+    with Image.open(FIXTURE) as img:
+        img.convert("RGB").save(original, format="JPEG")
+    details = provider._verify(original, REQ)
+    assert details["mime"] == "image/jpeg"
+    with Image.open(references.clean_image(store, original)) as decoded:
+        assert decoded.format == "PNG"
+        assert decoded.size == (details["width"], details["height"])
+
+
+def test_native_veo_without_size_selector_requires_known_model_and_native_target(monkeypatch):
+    visible = set()
+    page = SimpleNamespace(get_by_role=lambda role, name: role)
+    monkeypatch.setattr(editor, "first_visible", lambda control: True if control in visible else None)
+    selections = []
+    monkeypatch.setattr(editor, "_radio", lambda page, size: selections.append(size))
+    req = editor.MediaRequest("video", "", "veo-3.1-lite", "16:9", "720p", seconds=4)
+    editor._set_resolution(page, req, req.model)
+    assert not selections
+    with pytest.raises(browser.FlowError, match="resolution_unverified"):
+        editor._set_resolution(page, req, "unknown")
+    visible.add("button")
+    with pytest.raises(browser.FlowError, match="resolution_unverified"):
+        editor._set_resolution(page, req, req.model)
+    visible.add("radio")
+    editor._set_resolution(page, req, req.model)
+    assert selections == ["720p"]
+
+
+def test_refuses_thumbnail_and_wrong_aspect():
+    with pytest.raises(browser.FlowError, match="unexpected_resolution"):
+        provider._verify(ROOT / "public" / "icon.png", REQ)
+    with pytest.raises(browser.FlowError, match="unexpected_aspect"):
+        provider._verify(FIXTURE, editor.MediaRequest("image", "", "auto", "3:2", "1K"))
+
+
+def test_first_interactive_sign_in_keeps_channels_without_a_clip_ceiling(store, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(browser, "login", lambda stop, status: "masked")
+    config._run_login(store, threading.Event(), True)
+    reopened = Store(store.root)
+    prefs = config.preferences(reopened)
+    assert prefs.images and prefs.videos and "creditLimit" not in prefs.model_dump()
+    assert config.status(reopened)["configured"]
+    Records(reopened).put_setting(config.KEY, config.Preferences(images=False, videos=True, creditLimit=7).model_dump())
+    config._run_login(store, threading.Event(), True)
+    assert not config.preferences(reopened).images
+    assert "creditLimit" not in config.preferences(reopened).model_dump()
+
+
+def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    import os
+
+    seen = []
+    root = tmp_path / "Flow Profile"
+    monkeypatch.setattr(browser, "profile_root", lambda: root)
+    monkeypatch.setattr(browser, "_installed_browser", lambda: ("msedge", Path("msedge.exe")))
+    class Process:
+        pid = os.getpid()
+        def poll(self):
+            assert browser._native_open(root)
+            seen.append("closed")
+            return 0
+    def launch(args, **options):
+        from urllib.parse import parse_qs, urlsplit
+        destination = urlsplit(args[-1])
+        assert args[0] == "msedge.exe" and destination.scheme == "https"
+        assert destination.netloc == "accounts.google.com" and destination.path == "/ServiceLogin"
+        assert parse_qs(destination.query) == {"continue": [browser.FLOW_HOME]}
+        assert "--user-data-dir=" + str(root / "msedge") in args
+        assert not any(any(flag in a for flag in ("automation", "remote-debugging", "headless")) for a in args)
+        assert not options.get("shell")
+        seen.append("native")
+        return Process()
+    @contextmanager
+    def reopen():
+        assert seen == ["native", "login_window", "closed", "reopening"]
+        assert not browser._native_open(root) and (root / "msedge").is_dir()
+        yield object()
+    monkeypatch.setattr(browser.subprocess, "Popen", launch)
+    monkeypatch.setattr(browser, "session", reopen)
+    monkeypatch.setattr(browser, "lobby", lambda *a, **kw: object())
+    monkeypatch.setattr(browser, "account_fingerprint", lambda page: "verified")
+    assert browser.login(None, seen.append) == "verified"
+
+
+def test_restart_never_opens_another_window_or_reads_login_storage(store, tmp_path, monkeypatch):
+    import os
+    import threading
+    marker = tmp_path / "login.pid"
+    marker.write_text(str(os.getpid()), encoding="ascii")
+    monkeypatch.setattr(browser.subprocess, "Popen", lambda *a, **kw: pytest.fail("unexpected new browser"))
+    stop = threading.Event()
+    stop.set()
+    with pytest.raises(browser.FlowError, match="login_window"):
+        browser._sign_in(tmp_path, stop, None, True)
+    assert marker.is_file()
+    marker.unlink()
+    browser._sign_in(tmp_path, None, None, True)
+    calls = []
+    monkeypatch.setattr(config, "connect", lambda s, **kw: calls.append(kw))
+    config.resume_login(store)
+    assert not calls
+    config._write_login(Records(store), "login_window")
+    config.resume_login(store)
+    assert calls == [{"interactive": True, "resume": True}]
+
+
+def test_failed_login_does_not_change_global_channels(store, monkeypatch):
+    import threading
+
+    def failed(stop, status):
+        raise browser.FlowError("login_timeout")
+
+    monkeypatch.setattr(browser, "login", failed)
+    config._run_login(store, threading.Event(), True)
+    assert not config.preferences(store).images and not config.preferences(store).videos
+    assert config.status(store)["state"] == "login_timeout"
+    assert not config.status(store)["configured"]
+
+
+def test_a_stated_generation_failure_is_submitted_again_only_by_the_next_run_of_the_step(store, workflow, monkeypatch):
+    submitted = []
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
+    monkeypatch.setattr(editor, "submit", lambda page, expected, mark: (mark(), submitted.append(expected)))
+    monkeypatch.setattr(browser, "session", lambda: contextlib.nullcontext(None))
+    outcomes = ["generation_failed"]
+
+    def collect(page, expected, req, path, *a, **k):
+        raise browser.FlowError(outcomes[0])
+
+    monkeypatch.setattr(editor, "collect", collect)
+
+    def attempt():
+        with pytest.raises(browser.FlowError, match=outcomes[0]):
+            provider.Receipt(store, REQ, "form0").execute()
+
+    attempt()
+    assert len(submitted) == 1, "the same run of the step never orders twice"
+    outcomes[0] = "outcome_unknown"
+    attempt()
+    assert len(submitted) == 2
+    attempt()
+    assert len(submitted) == 2, "an unknown end is only looked up"
+
+
+def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):
+    provider.Receipt(store, REQ, "form0").set(status="opening_project", account="identity1")
+    monkeypatch.setattr(editor, "prepare", lambda *a: {"credits": 0, "model": "nano-banana-3"})
+    monkeypatch.setattr(editor, "submit", lambda page, expected, mark: mark())
+    monkeypatch.setattr(editor, "collect", lambda page, expected, req, path, *a, **k: shutil.copyfile(FIXTURE, path))
+    receipt = provider.Receipt(store, REQ, "form0")
+    receipt.read()
+    assert receipt.run_browser(None).details["width"] == 1024
+
+
+class Node:
+    def __init__(self, text, editor=False):
+        self.text, self.editor = text, editor
+
+    def is_visible(self):
+        return True
+
+    def evaluate(self, script):
+        return self.editor
+
+    def inner_text(self):
+        return self.text
+
+
+@pytest.mark.parametrize("nodes,blocked", [
+    ([Node("light partly blocked by the column", editor=True)], False),
+    ([Node("Light partly blocked by the column")], False),
+    ([Node("light partly blocked by…")], False),
+    ([Node("Prompt: light partly blocked by the column")], False),
+    ([Node("This request was blocked by our policy")], True),
+    ([Node("light partly blocked by the column"), Node("This request was blocked by our policy")], True),
+])
+def test_only_messages_of_the_platform_count_as_a_refusal(nodes, blocked):
+    page = SimpleNamespace(url=PROJECT, get_by_text=lambda pattern: SimpleNamespace(
+        all=lambda: [n for n in nodes if pattern.search(n.text)]))
+    prompt = "light partly blocked by the column"
+    if blocked:
+        with pytest.raises(browser.FlowError, match="platform_restricted"):
+            editor._guard(page, PROJECT, prompt)
+    else:
+        editor._guard(page, PROJECT, prompt)
+
+
+def test_login_pid_marker_detects_pid_reuse_and_cleans_stale_file(tmp_path, monkeypatch):
+    import os
+
+    marker = tmp_path / "login.pid"
+    pid = os.getpid()
+    real_stamp = browser._process_start_time(pid)
+
+    # Legacy plain-PID marker still resolves as open while process is alive.
+    marker.write_text(str(pid), encoding="ascii")
+    assert browser._native_open(tmp_path) is True
+
+    # Stamped marker matches the live process.
+    if real_stamp is not None:
+        marker.write_text(f"{pid}:{real_stamp}", encoding="ascii")
+        assert browser._native_open(tmp_path) is True
+        # Counterexample: same live PID but different creation stamp -> PID reused; clean stale marker.
+        marker.write_text(f"{pid}:{real_stamp + 1}", encoding="ascii")
+        assert browser._native_open(tmp_path) is False
+        assert not marker.exists()
+
+    # Simulated dead PID cleans stale marker.
+    marker.write_text("999999:12345", encoding="ascii")
+    monkeypatch.setattr(browser, "_alive", lambda p: False)
+    assert browser._native_open(tmp_path) is False
+    assert not marker.exists()
+
+
+def test_prune_standalone_receipts_preserves_unresolved_and_recent(store):
+    records = Records(store)
+    records.put_setting(config.KEY, config.Preferences().model_dump())
+
+    now = 1_800_000_000.0
+    old_ready = "google-flow:" + "a" * 64
+    recent_ready = "google-flow:" + "b" * 64
+    excess_ready = "google-flow:" + "c" * 64
+    old_unresolved = "google-flow:" + "d" * 64
+    old_intent = "google-flow:" + "e" * 64
+
+    for key, payload in (
+        (old_ready, {"status": "ready", "updatedAt": now - 10 * 86400}),
+        (recent_ready, {"status": "ready", "updatedAt": now - 60}),
+        (excess_ready, {"status": "ready", "updatedAt": now - 120}),
+        (old_unresolved, {"status": "unresolved", "intent": now - 30 * 86400, "updatedAt": now - 30 * 86400}),
+        (old_intent, {"status": "intent", "intent": now - 30 * 86400, "updatedAt": now - 30 * 86400}),
+    ):
+        records.put_setting(key, payload)
+        folder = store.root / "generated_media" / "google_flow" / key.split(":")[1]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "source.image").write_bytes(b"data")
+
+    removed = provider.prune_standalone_receipts(store, max_age_seconds=7 * 86400, keep_latest=1, now=now)
+    assert removed == 2
+    assert records.get_setting(old_ready) is None
+    assert records.get_setting(excess_ready) is None
+    assert not (store.root / "generated_media" / "google_flow" / ("a" * 64)).exists()
+    assert not (store.root / "generated_media" / "google_flow" / ("c" * 64)).exists()
+    # Recent completed receipt, unresolved/in-flight receipts, and unrelated settings are untouched.
+    assert records.get_setting(recent_ready)["status"] == "ready"
+    assert (store.root / "generated_media" / "google_flow" / ("b" * 64) / "source.image").is_file()
+    assert records.get_setting(old_unresolved)["status"] == "unresolved"
+    assert records.get_setting(old_intent)["status"] == "intent"
+    assert records.get_setting(config.KEY) is not None
+
+
+def test_diagnose_flow_offline_report_has_no_secrets(store):
+    import scripts.diagnose_flow as diag
+
+    report = diag.collect_report(store, live=False)
+    assert "browser" in report and "playwright" in report and "routing" in report
+    assert report["routing"]["imageSource"] == "auto"
+    assert report["routing"]["imageSourceError"] is None
+    assert report["playwright"]["ok"] is True
+
+    # Missing explicit BYOK provider is reported cleanly instead of crashing diagnostics.
+    Records(store).put_setting(config.KEY, config.Preferences(imageSource="missing_byok").model_dump())
+    degraded = diag.collect_report(store, live=False)
+    assert degraded["routing"]["activeImageProvider"] is None
+    assert degraded["routing"]["imageSourceError"] == "MEDIA_SOURCE"

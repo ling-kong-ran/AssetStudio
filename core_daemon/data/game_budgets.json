@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "defaultPlatform": "pc",
+  "defaultCategory": "medium_prop",
+  "quadRatioMin": 0.99,
+  "maxRetopoRetries": 3,
+  "retopoBudgetBumpFactor": 1.25,
+  "maxIsoScoreDrop": 1.0,
+  "colliderMaxFaces": 64,
+  "materialCheck": {
+    "directionConfidenceMin": 0.45,
+    "directionAnisotropyMin": 0.25,
+    "directionalLayerCropConfidenceMin": 0.15,
+    "gridOrthogonalPeakRatioMin": 0.35,
+    "structurePresenceGradMin": 0.014,
+    "renderedStructurePresenceGradMin": 0.002,
+    "singleFeatureMaxCoverage": 0.50,
+    "singleFeatureMinAspect": 3.2,
+    "singleFeatureMinComponentFraction": 0.75,
+    "maxDeltaE": 12.0,
+    "maxOrientationDiffDeg": 20.0,
+    "minPeriodRatio": 0.42,
+    "maxPeriodRatio": 2.40
+  },
+  "texelDensity": {
+    "pc": 1024,
+    "mobile": 512
+  },
+  "lodRatios": {
+    "default": [1.0, 0.5, 0.25, 0.1],
+    "small_prop": [1.0, 0.5]
+  },
+  "componentParallel": {
+    "minDistinctComponents": 4,
+    "triggerOnRepeatedComponent": true,
+    "maxSingleContextDetailLoad": 12,
+    "detailWeightPerComponent": 1,
+    "detailWeightPerDetail": 1,
+    "detailWeightPerInterface": 1,
+    "detailWeightPerJoint": 2,
+    "defaultConcurrency": 3,
+    "maxConcurrency": 8
+  },
+  "stageQuality": {
+    "scalePivots": {
+      "unitScaleTol": 0.001,
+      "maxShear": 0.001,
+      "minLongestMeters": 0.02,
+      "maxLongestMeters": 50.0,
+      "groundContactTolMeters": 0.05,
+      "pivotBoxAbsTolMeters": 0.05,
+      "pivotBoxRelTol": 0.25,
+      "pivotAxisTolMeters": 0.02,
+      "engineAxes": {
+        "gltf": { "up": "+Y", "forward": "-Z", "handedness": "right", "unitMeters": 1.0 },
+        "godot": { "up": "+Y", "forward": "-Z", "handedness": "right", "unitMeters": 1.0 },
+        "unity": { "up": "+Y", "forward": "+Z", "handedness": "left", "unitMeters": 1.0 },
+        "unreal": { "up": "+Z", "forward": "+X", "handedness": "left", "unitMeters": 0.01 }
+      }
+    },
+    "topology": {
+      "maxNonManifoldEdges": 0,
+      "maxBoundaryEdgesWhenClosed": 0,
+      "maxDuplicateFaces": 0,
+      "maxInteriorFaces": 0,
+      "maxDegenerateFaces": 0,
+      "degenerateAreaRelEps": 1e-10,
+      "repairMergeDistanceMeters": 0.0001,
+      "maxInwardFaces": 0,
+      "maxNgonFaces": 0,
+      "maxBudgetOverrunPct": 0.0
+    },
+    "uv": {
+      "maxOverlapAreaPct": 0.5,
+      "minMappedFacePct": 100.0,
+      "angleStretchRatioLimit": 2.5,
+      "maxAngleStretchP95": 3.0,
+      "maxAngleStretchAboveLimitPct": 10.0,
+      "maxAreaDistortionP95": 2.5,
+      "maxTexelDensityP90P10Ratio": 2.5,
+      "texelDensityBudgetMinRatio": 0.5,
+      "texelDensityBudgetMaxRatio": 4.0,
+      "minPaddingPxAt1024": 2.0,
+      "maxCloseBorderPct": 5.0,
+      "minPackingEfficiency": 0.40,
+      "flatSeamDihedralDeg": 15.0,
+      "maxFlatVisibleSeamPct": 15.0
+    },
+    "lod": {
+      "ratioRelTol": 0.25,
+      "ratioAbsTol": 0.10,
+      "screenSizesPx": [256, 128, 64, 32],
+      "minSilhouetteIoUPct": 92.0,
+      "maxMeanColorShift": 0.065,
+      "maxMeanAlphaShift": 0.04,
+      "maxMeanNormalDeg": 12.0,
+      "maxNormalJumpPct": 15.0,
+      "maxMeanSurfaceShift": 0.10,
+      "maxNewBoundaryEdges": 0,
+      "minUvMappedPct": 99.0
+    },
+    "collision": {
+      "maxPieces": 32,
+      "maxVerticesPerPiece": 64,
+      "maxFacesPerPiece": 64,
+      "convexityVolRatioMin": 0.98,
+      "containmentTolRel": 0.02,
+      "containmentTolAbsMinMeters": 0.005,
+      "maxOvershootVolumeRatio": 0.60
+    },
+    "joints": {
+      "pivotOnAxisTolMeters": 0.02,
+      "originBoxRelTol": 0.15,
+      "maxRangeShortfallPct": 0.0,
+      "maxGrazeVolumePct": 0.5,
+      "childFollowTolMeters": 0.0005
+    },
+    "export": {
+      "formats": ["glb", "fbx", "usd"],
+      "engines": ["generic", "unreal", "unity", "godot"],
+      "maxTriangleErrPct": 1.0,
+      "maxScaleErrPct": 0.5,
+      "maxAxisSizeErrPct": 1.0,
+      "maxNodeScaleErr": 0.001,
+      "requireNamesPreserved": true,
+      "requireMaterialSlotsPreserved": true,
+      "requireTextureRefsPreserved": true,
+      "minTextureRefRetentionRatio": 0.90
+    }
+  },
+  "categories": {
+    "small_prop": {
+      "label": "小道具",
+      "pc": 2000,
+      "mobile": 800,
+      "texMax": { "pc": 1024, "mobile": 512 },
+      "lodLevels": [1.0, 0.5]
+    },
+    "medium_prop": {
+      "label": "中道具",
+      "pc": 8000,
+      "mobile": 3000,
+      "texMax": { "pc": 4096, "mobile": 1024 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1]
+    },
+    "large_prop": {
+      "label": "大道具 / 场景件",
+      "pc": 25000,
+      "mobile": 8000,
+      "texMax": { "pc": 4096, "mobile": 1024 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1]
+    },
+    "weapon": {
+      "label": "武器",
+      "pc": 10000,
+      "mobile": 4000,
+      "texMax": { "pc": 4096, "mobile": 1024 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1]
+    },
+    "vehicle": {
+      "label": "载具",
+      "pc": 60000,
+      "mobile": 15000,
+      "texMax": { "pc": 4096, "mobile": 2048 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1]
+    },
+    "character": {
+      "label": "角色",
+      "pc": 50000,
+      "mobile": 12000,
+      "texMax": { "pc": 4096, "mobile": 2048 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1]
+    },
+    "architecture": {
+      "label": "建筑模块",
+      "pc": 80000,
+      "mobile": 20000,
+      "texMax": { "pc": 4096, "mobile": 2048 },
+      "lodLevels": [1.0, 0.5, 0.25, 0.1, 0.05]
+    }
+  }
+}

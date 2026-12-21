@@ -1,0 +1,76 @@
+{
+ "kernel": "prolong",
+ "source": {
+  "files": [
+   "src/vfxSim/kernels/common.wgsl",
+   "src/vfxSim/kernels/prolong.wgsl"
+  ],
+  "joined": "common + \"\\n\" + kernel",
+  "sha256": "b7aee9aafb92be0b97e68bcc236443f622604d8198ade8fe5b0c7e05e3005bbb"
+ },
+ "naga": {
+  "package": "naga-wasm",
+  "version": "31.1.0",
+  "options": {
+   "version": "450",
+   "stage": "compute",
+   "entryPoint": "main"
+  }
+ },
+ "localGroupSize": [
+  4,
+  4,
+  4
+ ],
+ "typedef": "struct Params {\n    vec4 grid;\n    vec4 clock;\n    vec4 srcPos;\n    vec4 srcShape;\n    vec4 srcAmount;\n    vec4 srcVel;\n    vec4 srcTime;\n    vec4 burn;\n    vec4 burn2_;\n    vec4 air;\n    vec4 wind;\n    vec4 swirl;\n    vec4 turb;\n    vec4 limits;\n    vec4 bake;\n    vec4 glow;\n    vec4 push;\n};\n\nstruct Range {\n    vec4 lo;\n    vec4 hi;\n};\n",
+ "uniformBuffers": [],
+ "samplers": [
+  {
+   "binding": 1,
+   "slot": 0,
+   "type": "FLOAT_3D",
+   "name": "g_p",
+   "wgsl": "p: texture_3d<f32>"
+  },
+  {
+   "binding": 2,
+   "slot": 1,
+   "type": "FLOAT_3D",
+   "name": "g_coarse",
+   "wgsl": "coarse: texture_3d<f32>"
+  }
+ ],
+ "images": [
+  {
+   "binding": 3,
+   "slot": 0,
+   "format": "R32F",
+   "type": "FLOAT_3D",
+   "access": [
+    "WRITE"
+   ],
+   "name": "g_dst",
+   "wgsl": "dst: texture_storage_3d<r32float, write>"
+  }
+ ],
+ "bindings": [
+  {
+   "binding": 1,
+   "wgsl": "p",
+   "kind": "sampler",
+   "name": "g_p"
+  },
+  {
+   "binding": 2,
+   "wgsl": "coarse",
+   "kind": "sampler",
+   "name": "g_coarse"
+  },
+  {
+   "binding": 3,
+   "wgsl": "dst",
+   "kind": "image",
+   "name": "g_dst"
+  }
+ ]
+}

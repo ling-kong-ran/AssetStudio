@@ -1,0 +1,158 @@
+{
+ "kernel": "curl",
+ "source": {
+  "files": [
+   "src/vfxSim/kernels/common.wgsl",
+   "src/vfxSim/kernels/curl.wgsl"
+  ],
+  "joined": "common + \"\\n\" + kernel",
+  "sha256": "a104f23f7f73c3694650ffe470eab5077e53025f9903e5eaf8d74facca5dfd6a"
+ },
+ "naga": {
+  "package": "naga-wasm",
+  "version": "31.1.0",
+  "options": {
+   "version": "450",
+   "stage": "compute",
+   "entryPoint": "main"
+  }
+ },
+ "localGroupSize": [
+  4,
+  4,
+  4
+ ],
+ "typedef": "struct Params {\n    vec4 grid;\n    vec4 clock;\n    vec4 srcPos;\n    vec4 srcShape;\n    vec4 srcAmount;\n    vec4 srcVel;\n    vec4 srcTime;\n    vec4 burn;\n    vec4 burn2_;\n    vec4 air;\n    vec4 wind;\n    vec4 swirl;\n    vec4 turb;\n    vec4 limits;\n    vec4 bake;\n    vec4 glow;\n    vec4 push;\n};\n\nstruct Range {\n    vec4 lo;\n    vec4 hi;\n};\n",
+ "uniformBuffers": [
+  {
+   "binding": 0,
+   "slot": 0,
+   "type": "Params",
+   "name": "P",
+   "size": 272,
+   "fields": [
+    {
+     "name": "grid",
+     "type": "vec4",
+     "offset": 0
+    },
+    {
+     "name": "clock",
+     "type": "vec4",
+     "offset": 16
+    },
+    {
+     "name": "srcPos",
+     "type": "vec4",
+     "offset": 32
+    },
+    {
+     "name": "srcShape",
+     "type": "vec4",
+     "offset": 48
+    },
+    {
+     "name": "srcAmount",
+     "type": "vec4",
+     "offset": 64
+    },
+    {
+     "name": "srcVel",
+     "type": "vec4",
+     "offset": 80
+    },
+    {
+     "name": "srcTime",
+     "type": "vec4",
+     "offset": 96
+    },
+    {
+     "name": "burn",
+     "type": "vec4",
+     "offset": 112
+    },
+    {
+     "name": "burn2_",
+     "type": "vec4",
+     "offset": 128
+    },
+    {
+     "name": "air",
+     "type": "vec4",
+     "offset": 144
+    },
+    {
+     "name": "wind",
+     "type": "vec4",
+     "offset": 160
+    },
+    {
+     "name": "swirl",
+     "type": "vec4",
+     "offset": 176
+    },
+    {
+     "name": "turb",
+     "type": "vec4",
+     "offset": 192
+    },
+    {
+     "name": "limits",
+     "type": "vec4",
+     "offset": 208
+    },
+    {
+     "name": "bake",
+     "type": "vec4",
+     "offset": 224
+    },
+    {
+     "name": "glow",
+     "type": "vec4",
+     "offset": 240
+    },
+    {
+     "name": "push",
+     "type": "vec4",
+     "offset": 256
+    }
+   ]
+  }
+ ],
+ "samplers": [
+  {
+   "binding": 1,
+   "slot": 0,
+   "type": "FLOAT_3D",
+   "name": "g_vel",
+   "wgsl": "vel: texture_3d<f32>"
+  }
+ ],
+ "images": [
+  {
+   "binding": 2,
+   "slot": 0,
+   "format": "RGBA32F",
+   "type": "FLOAT_3D",
+   "access": [
+    "WRITE"
+   ],
+   "name": "g_dst",
+   "wgsl": "dst: texture_storage_3d<rgba32float, write>"
+  }
+ ],
+ "bindings": [
+  {
+   "binding": 1,
+   "wgsl": "vel",
+   "kind": "sampler",
+   "name": "g_vel"
+  },
+  {
+   "binding": 2,
+   "wgsl": "dst",
+   "kind": "image",
+   "name": "g_dst"
+  }
+ ]
+}

@@ -1,0 +1,193 @@
+// Shared by every kernel: prepended to each kernel file before compiling.
+// Grid: collocated scalars at cell centres, cell (i, j, k) centred at (i, j, k)
+// in cell units, y up. Velocity is staggered (MAC): texel (i, j, k) holds
+// u.x on the face at (i + 0.5, j, k), u.y at (i, j + 0.5, k), u.z at
+// (i, j, k + 0.5), in cells per second. Open boundaries on x, z and the top
+// (scalars zero outside, pressure zero outside); solid floor below j = 0.
+// Binding 0 of group 0 is always this uniform block (std140: vec4 fields only).
+
+struct Params {
+  grid: vec4<f32>,      // nx, ny, nz, dx (world units per cell)
+  clock: vec4<f32>,     // time (s), dt (s), 1 on the first substep of a frame, seed
+  srcPos: vec4<f32>,    // source centre x, y, z (world), radius (world)
+  srcShape: vec4<f32>,  // kind (0 sphere, 1 vertical disc), half height, edge noise, noise scale (world)
+  srcAmount: vec4<f32>, // fuel, temperature, soot per second, velocity blend (0..1)
+  srcVel: vec4<f32>,    // velocity x, y, z (world/s), radial speed (world/s)
+  srcTime: vec4<f32>,   // start (s), end (s, < 0 never), pulse depth (0..1), pulse rate (Hz)
+  burn: vec4<f32>,      // ignition temperature, burn rate (1/s), heat per fuel, soot per fuel
+  burn2: vec4<f32>,     // expansion per fuel, flame gain, flame life (s), fuel dissipation (1/s)
+  air: vec4<f32>,       // buoyancy (world/s^2 per temperature), soot weight, cooling (1/s), soot dissipation (1/s)
+  wind: vec4<f32>,      // wind x, y, z (world/s), drag (1/s)
+  swirl: vec4<f32>,     // vorticity confinement, flame boost, disturbance (world/s^2), disturbance block (world)
+  turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), mask reference
+  limits: vec4<f32>,    // cfl (cells per substep), max temperature, max soot, unused
+  bake: vec4<f32>,      // extinction per cell, lift, supersampling scale, edge fade (cells)
+  glow: vec4<f32>,      // flame glow, temperature glow, loop weight, downsample factor
+  push: vec4<f32>,      // source expansion (1/s while the source runs), Jacobi weight, unused x 2
+}
+
+@group(0) @binding(0) var<uniform> P: Params;
+
+fn dims() -> vec3<i32> { return vec3<i32>(P.grid.xyz); }
+
+fn in_grid(i: vec3<i32>) -> bool {
+  return all(i >= vec3<i32>(0)) && all(i < dims());
+}
+
+fn unit(c: i32) -> vec3<i32> {
+  return vec3<i32>(select(0, 1, c == 0), select(0, 1, c == 1), select(0, 1, c == 2));
+}
+
+// Scalars: zero outside the open faces, clamped at the floor.
+fn load_open(t: texture_3d<f32>, i: vec3<i32>) -> vec4<f32> {
+  let n = dims();
+  if (i.x < 0 || i.x >= n.x || i.z < 0 || i.z >= n.z || i.y >= n.y) { return vec4<f32>(0.0); }
+  return textureLoad(t, vec3<i32>(i.x, max(i.y, 0), i.z), 0);
+}
+
+fn load_clamp(t: texture_3d<f32>, i: vec3<i32>) -> vec4<f32> {
+  return textureLoad(t, clamp(i, vec3<i32>(0), dims() - vec3<i32>(1)), 0);
+}
+
+fn lerp_open(t: texture_3d<f32>, p: vec3<f32>) -> vec4<f32> {
+  let b = floor(p);
+  let f = p - b;
+  let i = vec3<i32>(b);
+  var r = vec4<f32>(0.0);
+  for (var c = 0; c < 8; c++) {
+    let o = vec3<i32>(c & 1, (c >> 1) & 1, (c >> 2) & 1);
+    let w = mix(1.0 - f, f, vec3<f32>(o));
+    r += w.x * w.y * w.z * load_open(t, i + o);
+  }
+  return r;
+}
+
+struct Range { lo: vec4<f32>, hi: vec4<f32> }
+
+fn range_open(t: texture_3d<f32>, p: vec3<f32>) -> Range {
+  let i = vec3<i32>(floor(p));
+  var r = Range(vec4<f32>(1e30), vec4<f32>(-1e30));
+  for (var c = 0; c < 8; c++) {
+    let v = load_open(t, i + vec3<i32>(c & 1, (c >> 1) & 1, (c >> 2) & 1));
+    r.lo = min(r.lo, v);
+    r.hi = max(r.hi, v);
+  }
+  return r;
+}
+
+// One velocity component; faces beyond the open sides copy the nearest face,
+// the face under the floor is zero.
+fn load_face(v: texture_3d<f32>, i: vec3<i32>, c: i32) -> f32 {
+  if (c == 1 && i.y < 0) { return 0.0; }
+  return load_clamp(v, i)[c];
+}
+
+fn lerp_face(v: texture_3d<f32>, p: vec3<f32>, c: i32) -> f32 {
+  let q = p - 0.5 * vec3<f32>(unit(c));
+  let b = floor(q);
+  let f = q - b;
+  let i = vec3<i32>(b);
+  var r = 0.0;
+  for (var k = 0; k < 8; k++) {
+    let o = vec3<i32>(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+    let w = mix(1.0 - f, f, vec3<f32>(o));
+    r += w.x * w.y * w.z * load_face(v, i + o, c);
+  }
+  return r;
+}
+
+fn vel_at(v: texture_3d<f32>, p: vec3<f32>) -> vec3<f32> {
+  return vec3<f32>(lerp_face(v, p, 0), lerp_face(v, p, 1), lerp_face(v, p, 2));
+}
+
+fn vel_centre(v: texture_3d<f32>, i: vec3<i32>) -> vec3<f32> {
+  let hi = load_clamp(v, i).xyz;
+  return 0.5 * (hi + vec3<f32>(
+    load_face(v, i - unit(0), 0), load_face(v, i - unit(1), 1), load_face(v, i - unit(2), 2)));
+}
+
+// Midpoint trace in cells: negative dt traces back, positive forward.
+fn trace(v: texture_3d<f32>, p: vec3<f32>, dt: f32) -> vec3<f32> {
+  let mid = p + 0.5 * dt * vel_at(v, p);
+  return p + dt * vel_at(v, mid);
+}
+
+fn hash(x: u32) -> u32 {
+  var h = x * 747796405u + 2891336453u;
+  h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+  return (h >> 22u) ^ h;
+}
+
+fn hash3(i: vec3<i32>, s: u32) -> f32 {
+  let h = hash(u32(i.x) ^ hash(u32(i.y) ^ hash(u32(i.z) ^ hash(s))));
+  return f32(h & 0xffffffu) / 16777215.0 * 2.0 - 1.0;
+}
+
+// Smooth value noise, roughly -1..1.
+fn vnoise(p: vec3<f32>, s: u32) -> f32 {
+  let b = floor(p);
+  let f = p - b;
+  let w = f * f * (3.0 - 2.0 * f);
+  let i = vec3<i32>(b);
+  var r = 0.0;
+  for (var c = 0; c < 8; c++) {
+    let o = vec3<i32>(c & 1, (c >> 1) & 1, (c >> 2) & 1);
+    let k = mix(1.0 - w, w, vec3<f32>(o));
+    r += k.x * k.y * k.z * hash3(i + o, s);
+  }
+  return r;
+}
+
+fn seed() -> u32 { return u32(P.clock.w); }
+
+fn world(p: vec3<f32>) -> vec3<f32> { return (p + 0.5) * P.grid.w; }
+
+fn source_on() -> f32 {
+  let t = P.clock.x;
+  let on = t >= P.srcTime.x && (P.srcTime.y < 0.0 || t < P.srcTime.y);
+  let pulse = 1.0 - P.srcTime.z * (0.5 + 0.5 * sin(6.2831853 * P.srcTime.w * t));
+  return select(0.0, pulse, on);
+}
+
+// Source coverage 0..1 at a position in cells, with an animated noisy edge
+// up to two cells soft. On coarse grids the source is kept at least two
+// cells in radius and two cells thick, otherwise it would barely reach a
+// single cell centre and inject almost nothing.
+fn source_mask(p: vec3<f32>) -> f32 {
+  let dx = P.grid.w;
+  let w = world(p);
+  let d = w - P.srcPos.xyz;
+  let n = vnoise(w / max(P.srcShape.w, 1e-4) + vec3<f32>(0.0, -2.0 * P.clock.x, 0.0), seed() + 7u);
+  let base = max(P.srcPos.w, 2.0 * dx);
+  let r = base * (1.0 + P.srcShape.z * n);
+  let soft = min(2.0 * dx, 0.5 * base);
+  if (P.srcShape.x < 0.5) {
+    return clamp((r - length(d)) / soft, 0.0, 1.0);
+  }
+  let radial = clamp((r - length(d.xz)) / soft, 0.0, 1.0);
+  let thick = max(P.srcShape.y, dx);
+  return radial * clamp((thick - abs(d.y)) / dx + 0.5, 0.0, 1.0);
+}
+
+// Pressure stencil on a multigrid level of size n (cells of 2^k fine cells):
+// returns (sum of the neighbours inside, diagonal). The floor mirrors the
+// cell (no flow); beyond the open faces the value is ghost * this cell,
+// which keeps p = 0 one fine cell outside on every level. Without that
+// the coarse levels see the boundary too far away and the V-cycle stalls.
+fn stencil(p: texture_3d<f32>, i: vec3<i32>, n: vec3<i32>) -> vec2<f32> {
+  let h = exp2(round(log2(P.grid.x / f32(n.x))));
+  let ghost = -(h - 1.0) / (h + 1.0);
+  var sum = 0.0;
+  var diag = 6.0;
+  for (var c = 0; c < 6; c++) {
+    let j = i + select(-1, 1, c < 3) * unit(c % 3);
+    if (all(j >= vec3<i32>(0)) && all(j < n)) {
+      sum += textureLoad(p, j, 0).x;
+    } else if (j.y < 0) {
+      diag -= 1.0;
+    } else {
+      diag -= ghost;
+    }
+  }
+  return vec2<f32>(sum, diag);
+}

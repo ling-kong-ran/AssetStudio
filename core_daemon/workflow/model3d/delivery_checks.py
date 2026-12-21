@@ -1,0 +1,204 @@
+"""Reuse verified checks for byte-identical stages of the same run only."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import copy_context
+from copy import deepcopy
+
+from ... import stage_quality
+from ...store import file_digest
+
+_reports = OrderedDict()
+_lock = threading.Lock()
+
+
+def once(job):
+    """Share the exact surface inspection or its error with the lighting check.
+
+    Either caller may finish first. Never block a worker on another queued
+    job, including in single-worker or serial mode.
+    """
+    result = Future()
+    guard = threading.Lock()
+
+    def read():
+        with guard:
+            if not result.done():
+                try:
+                    result.set_result(job())
+                except Exception as exc:
+                    result.set_exception(exc)
+        return result.result()
+
+    return read
+
+
+@contextmanager
+def inspection_jobs(ctx, model, *, analytic):
+    """Overlap CPU checks, export round trips and lighting when resources permit."""
+    from ..runtime import available_memory_gb
+
+    headroom = (available_memory_gb() or 0.0) if analytic else 0.0
+    # Leave room for decoded images, the CPU geometry checks and the UI.
+    size = model.stat().st_size / 1024**3
+    parallel = headroom >= 2.4 + 10 * size
+    cores = getattr(os, "process_cpu_count", os.cpu_count)() or 2
+    # FBX expands packed textures into floats during export and a second
+    # Cycles scene has independent decoded images and acceleration data.
+    workers = 2 if cores >= 8 and headroom >= 6.5 + 42 * size else 1
+    digest = file_digest(model)
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="asset-qa") as pool:
+
+        def submit(job):
+            def run():
+                ctx.check_cancelled()
+                return job()
+
+            if not parallel:
+                return run
+            # The run's locale and process tracking bindings use ContextVars.
+            return pool.submit(copy_context().run, run).result
+
+        yield digest, submit
+    ctx.check_cancelled()
+    if digest != file_digest(model):
+        raise ValueError("model changed during delivery checks")
+
+
+def measured(ctx, kind, files, settings, compute):
+    """No input checkpoint or mutable report is itself a cache authority."""
+    ctx.check_cancelled()
+
+    def fingerprint():
+        return (
+            str(ctx.store.root),
+            ctx.root_run_id,
+            kind,
+            tuple(file_digest(p) for p in files),
+            json.dumps(
+                [stage_quality.load_stage_thresholds(kind), settings],
+                ensure_ascii=False,
+                allow_nan=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
+
+    key = fingerprint()
+    with _lock:
+        if key in _reports:
+            _reports.move_to_end(key)
+            return deepcopy(_reports[key])
+    report = compute()
+    ctx.check_cancelled()
+    if key != fingerprint():
+        raise ValueError("model or settings changed during inspection")
+    if report.get("passed"):
+        with _lock:
+            _reports[key] = deepcopy(report)
+            while len(_reports) > 18:
+                _reports.popitem(last=False)
+    return report
+
+
+def contract(state):
+    """Portable geometric contract for all derivations, independent of the run folder."""
+    from . import assemble
+
+    source = assemble.interface_manifest(state)
+    keep = ("id", "placements", "plannedPlacements", "interfaces", "embedIn")
+    rows = [{k: row[k] for k in keep if k in row} for row in source["components"]]
+    return {"physicalMounts": True, "targetLengthM": state.get("targetLength"), "components": rows}
+
+
+def mounts(ctx, paths, manifest):
+    from ... import component_parallel_assembly, mesh_clearance
+
+    owners = {p["id"]: c["id"] for c in manifest["components"] for p in c["placements"]}
+    failures = []
+    rows = []
+    for level, path in enumerate(paths):
+        ctx.check_cancelled()
+        with mesh_clearance.inspection():
+            result = component_parallel_assembly.check_assembly_interfaces(path, manifest, owners, authoring=True)
+        errors = [r["mismatch"] for r in result.get("sendBacks") or []]
+        if not result["ok"] and not errors:
+            errors = ["Incomplete interface or motion check"]
+        checks = result.get("interfaceChecks") or []
+        rows.append(
+            {
+                "level": level,
+                "passed": result["ok"],
+                "pairs": len(checks),
+                "required": sum(bool(c.get("contactRequired")) for c in checks),
+                "joints": len((result.get("joints") or {}).get("joints") or []),
+                "failures": errors,
+                "status": result.get("clearanceStatus"),
+            }
+        )
+        failures.extend(f"LOD{level} {e}" for e in errors)
+    return {"passed": bool(rows) and not failures, "rows": rows, "failures": failures}
+
+
+def levels(ctx, paths, ratios, *, analytic, state=None):
+    manifest = None
+    if analytic and state:
+        from . import game_mesh
+
+        game = game_mesh.load_game(state)
+        manifest = (game or {}).get("assemblyContract")
+        if not manifest and state.get("modulePlan"):
+            manifest = contract(state)
+
+    def compute():
+        result = stage_quality.check_lods(paths, ratios)
+        if analytic:
+            from ... import lod_visual
+
+            cfg = stage_quality.load_stage_thresholds("lod")
+            report = lod_visual.compare(paths, cfg, ctx.check_cancelled)
+            result["metrics"]["visualContinuity"] = report
+            result["checks"].append(
+                {
+                    "name": "visual_continuity",
+                    "passed": report["passed"],
+                    "value": len(report["failures"]),
+                    "threshold": "0 transitions out of tolerance",
+                    "detail": " / ".join(report["failures"]) or "All views passed",
+                }
+            )
+            if not report["passed"]:
+                result["passed"] = False
+                result["defects"].extend("visual_continuity: " + x for x in report["failures"])
+            if manifest:
+                seats = mounts(ctx, paths, manifest)
+                result["metrics"]["assemblyContinuity"] = seats
+                result["checks"].append(
+                    {
+                        "name": "assembly_continuity",
+                        "passed": seats["passed"],
+                        "value": len(seats["failures"]),
+                        "threshold": "All mounts and declared sweeps verified",
+                        "detail": " / ".join(seats["failures"]) or "All assemblies passed",
+                    }
+                )
+                if not seats["passed"]:
+                    result["passed"] = False
+                    result["defects"].extend("assembly_continuity: " + e for e in seats["failures"])
+        return result
+
+    return measured(ctx, "lod", paths, [ratios, analytic, manifest], compute) if analytic else compute()
+
+
+def collision(ctx, model, colliders):
+    return measured(ctx, "collision", [model], colliders, lambda: stage_quality.check_collision(model, colliders))
+
+
+def joints(ctx, model, specs):
+    return measured(ctx, "joints", [model], specs, lambda: stage_quality.check_joints(model, specs, authoring=True))

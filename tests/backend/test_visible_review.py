@@ -1,0 +1,82 @@
+"""Local evidence influences edit priority, never pass/fail or the published score."""
+
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+
+from core_daemon.workflow.model3d import assembly_review, visible_review
+
+
+def _scene():
+    # Two visible copies share one prototype. The large backing is hidden.
+    ids = np.full((80, 120), -1, dtype=np.int32)
+    ids[10:70, 10:40] = 0
+    ids[10:70, 50:80] = 1
+    ids[25:50, 90:105] = 2
+    frame = np.zeros((*ids.shape, 4), np.uint8)
+    frame[ids >= 0] = [112, 144, 121, 255]
+    frame[ids == 2] = [170, 78, 85, 255]
+    ref = SimpleNamespace(mask=ids >= 0, rgb=frame[..., :3].copy(), size=(120, 80))
+    ref.mask[10:70, 10:16] = False
+    ref.mask[10:70, 80:84] = True
+    ref.rgb[ids < 2] = [163, 110, 100]
+    geo = SimpleNamespace(
+        owners=["L", "R", "cap", "plate"], nodes=np.arange(4), slots=np.zeros(4, np.int32),
+        materials=[{"extras": {"studioTile": {"parameters": ["177664", .3, .1]}}}],
+    )
+    return geo, ids, ref, frame, {"L": "bar", "R": "bar", "cap": "button", "plate": "back"}, {
+        "green": ["177664", .3, .1]
+    }
+
+
+def test_measured_area_follows_first_hit_not_box_size():
+    result = visible_review.observe(*_scene())
+    members = result["members"]
+    assert result["registration"] == 1
+    assert members["bar"]["visiblePx"] == 3600
+    assert members["bar"]["outsidePx"] == 360
+    assert members["bar"]["adjacentGapPx"] == 240
+    assert members["back"]["visiblePx"] == 0
+    assert members["bar"]["lit"]["rgb"] == [112, 144, 121]
+    assert members["bar"]["reference"]["rgb"] == [163, 110, 100]
+    assert members["bar"]["finish"] == "green"
+    assert not visible_review.note(members["back"])
+    assert "outside" in visible_review.note(members["bar"])
+    assert visible_review.focus(members["bar"]) > visible_review.focus(members["button"])
+    state = {"components": {k: {"placements": [{"sizeYUp": [x] * 3}]}
+                            for k, x in zip(members, (1, 4, 12), strict=True)}}
+    rows = {k: [{"priority": "major"}] for k in members}
+    verdict = {"evidence": {"local": result}}
+    assert list(assembly_review.revision_scope(state, {}, rows)) == ["back"]
+    assert list(assembly_review.revision_scope(state, verdict, rows)) == ["bar"]
+    rows["back"][0]["kind"] = "opening"
+    assert list(assembly_review.revision_scope(state, verdict, rows)) == ["back"]
+    assert len(rows) == 3
+
+
+def test_misaligned_view_has_no_colour_or_area_advice():
+    geo, ids, ref, frame, owners, palette = _scene()
+    assert not visible_review.observe(geo, ids, ref, np.roll(frame, 11, 0), owners, palette)
+    assert not visible_review.observe(geo, ids, ref, frame, {}, palette)
+    ref.mask[:] = False
+    assert not visible_review.observe(geo, ids, ref, frame, owners, palette)
+
+
+def test_ambiguous_camera_skips_projection_without_accessing_the_mesh():
+    assert visible_review.measure({
+        "assembly": {"procedural": True, "owners": {"a": "x"}, "triangles": 2000},
+        "camera": {"ambiguous": True},
+    }, "not-on-disk.png") == {}
+
+
+def test_camera_frame_restores_landscape_and_portrait_sensor(tmp_path):
+    path = tmp_path / "sensor.png"
+    y, x = np.indices((212, 212))
+    square = np.stack([x, y, x * 0, x * 0 + 255], axis=-1).astype(np.uint8)
+    Image.fromarray(square).save(path)
+    for w, h in ((200, 110), (110, 200)):
+        projected = visible_review._frame(path, (w, h))
+        np.testing.assert_array_equal(projected, square[106 - h//2:106 + h//2, 106 - w//2:106 + w//2])
+    Image.fromarray(square[..., :3]).save(path)
+    assert visible_review._frame(path, (200, 110)) is None

@@ -1,0 +1,170 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+
+namespace AssetStudio
+{
+    // Drop-in Editor receiver. A running editor consumes the same inbox as batchmode.
+    [InitializeOnLoad]
+    public static class AssetBridge
+    {
+        [Serializable] public class VfxMaterial {
+            public string name; public int image; public float[] tint;
+            public bool solid; public bool bothSides;
+        }
+        const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
+        [Serializable] public class Job { public string model; public string prefab; public string licence; public VfxMaterial[] vfx; }
+        [Serializable] public class Result {
+            public string error; public string editorVersion;
+            public int objects; public int meshes; public int actions; public int materials; public int vfxMaterials; public string guid;
+        }
+        static double nextScan;
+        static string Inbox => Path.GetFullPath("Library/AssetStudioBridge");
+        static AssetBridge() { if (!Application.isBatchMode) EditorApplication.update += Poll; }
+        static void Poll() {
+            if (EditorApplication.timeSinceStartup < nextScan || EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            nextScan = EditorApplication.timeSinceStartup + 0.6;
+            if (!Directory.Exists(Inbox)) return;
+            foreach (var file in Directory.GetFiles(Inbox, "*.job")) Process(file);
+        }
+        public static void ImportFromQueue() {
+            var file = Environment.GetEnvironmentVariable("ASSETSTUDIO_UNITY_JOB");
+            if (String.IsNullOrEmpty(file) || !File.Exists(file)) throw new InvalidOperationException("Missing import request");
+            Process(file);
+        }
+        static int ApplyVfx(Job job, GameObject instance) {
+            const string shaderPath = "Assets/AssetStudioAssets/AssetStudioVfx.shader";
+            var folder = job.model.Substring(0, job.model.Length - "model.fbx".Length);
+            AssetDatabase.ImportAsset(shaderPath, ImportAssetOptions.ForceSynchronousImport);
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(shaderPath);
+            if (shader == null || !shader.isSupported) throw new InvalidDataException("Missing VFX shader");
+            var bound = new System.Collections.Generic.Dictionary<string, Material>();
+            foreach (var renderer in instance.GetComponentsInChildren<Renderer>(true)) {
+                var slots = renderer.sharedMaterials;
+                for (int slot = 0; slot < slots.Length; slot++) {
+                    string name = slots[slot].name;
+                    if (!bound.TryGetValue(name, out var mat)) {
+                        int index = Array.FindIndex(job.vfx, data => data.name == name);
+                        if (index < 0) throw new InvalidDataException("Unknown VFX material " + name);
+                        var data = job.vfx[index];
+                        string path = folder + "vfx_" + index + ".mat";
+                        mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                        if (mat == null) {
+                            if (File.Exists(path)) throw new IOException("Existing material " + path);
+                            mat = new Material(shader);
+                            var c = data.tint;
+                            mat.color = new Color(c[0], c[1], c[2], c[3]).gamma;
+                            mat.SetFloat("_Cull", data.bothSides ? 0 : 2);
+                            mat.SetFloat("_DepthWrite", data.solid ? 1 : 0);
+                            mat.renderQueue = data.solid ? 2000 : (name == "surface" ? 2998 : 3000);
+                            if (data.image >= 0) {
+                                string image = folder + "vfx_" + data.image + ".png";
+                                AssetDatabase.ImportAsset(image, ImportAssetOptions.ForceSynchronousImport);
+                                var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(image);
+                                if (texture == null) throw new InvalidDataException("Missing " + image);
+                                mat.mainTexture = texture;
+                            }
+                            AssetDatabase.CreateAsset(mat, path);
+                        }
+                        bound.Add(name, mat);
+                    }
+                    slots[slot] = mat;
+                }
+                renderer.sharedMaterials = slots;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
+            }
+            var animator = instance.GetComponent<Animator>();
+            if (animator == null) animator = instance.AddComponent<Animator>();
+            var clip = Array.Find(AssetDatabase.LoadAllAssetsAtPath(job.model),
+                obj => obj is AnimationClip && !obj.name.StartsWith("__preview__")) as AnimationClip;
+            if (clip == null) throw new InvalidDataException("Missing VFX timeline");
+            string controllerPath = folder + "vfx.controller";
+            var controller = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(controllerPath);
+            if (controller == null) {
+                if (File.Exists(controllerPath)) throw new IOException("Existing controller " + controllerPath);
+                controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPathWithClip(controllerPath, clip);
+            }
+            animator.runtimeAnimatorController = controller;
+            PrefabUtility.RecordPrefabInstancePropertyModifications(animator);
+            return bound.Count;
+        }
+        static void Process(string file) {
+            string claimed = file + ".processing";
+            try { File.Move(file, claimed); } catch (IOException) { return; }
+            Result result = new Result { editorVersion = Application.unityVersion };
+            GameObject instance = null;
+            try {
+                var job = JsonUtility.FromJson<Job>(File.ReadAllText(claimed));
+                if (string.Equals(job.licence, "non-commercial", StringComparison.OrdinalIgnoreCase))
+                    Debug.Log(NonCommercialNotice);
+                // Jobs may only write a prefab next to the managed FBX.
+                if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/glb-[0-9a-f]{64}/model\.fbx$")
+                    || job.prefab != job.model.Substring(0, job.model.Length - 9) + "model.prefab")
+                    throw new InvalidDataException("Invalid managed model path");
+                AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                var importer = AssetImporter.GetAtPath(job.model) as ModelImporter;
+                if (importer == null) throw new InvalidDataException("Missing FBX ModelImporter");
+                bool isVfx = job.vfx != null && job.vfx.Length > 0;
+                if (isVfx) {
+                    var clips = importer.defaultClipAnimations;
+                    foreach (var clip in clips) clip.loopTime = true;
+                    importer.clipAnimations = clips;
+                }
+                bool needsReimport = false;
+                // Preserve baked MikkTSpace tangents and split normals from the baker (never recompute on import).
+                if (importer.importNormals != ModelImporterNormals.Import) {
+                    importer.importNormals = ModelImporterNormals.Import;
+                    needsReimport = true;
+                }
+                if (importer.importTangents != ModelImporterTangents.Import) {
+                    importer.importTangents = ModelImporterTangents.Import;
+                    needsReimport = true;
+                }
+                if (!importer.importAnimation || isVfx) {
+                    // Keep the default take list or any project-authored clip ranges and loop settings.
+                    importer.importAnimation = true;
+                    needsReimport = true;
+                }
+                if (needsReimport) {
+                    importer.SaveAndReimport();
+                }
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(job.model);
+                if (model == null) throw new InvalidDataException("ModelImporter could not load the FBX");
+                instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                if (isVfx) result.vfxMaterials = ApplyVfx(job, instance);
+                foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true)) {
+                    if (mf.gameObject.name.EndsWith("_Collider", StringComparison.OrdinalIgnoreCase) && mf.sharedMesh != null) {
+                        var mc = mf.gameObject.GetComponent<MeshCollider>();
+                        if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
+                        mc.sharedMesh = mf.sharedMesh;
+                        mc.convex = true;
+                        var mr = mf.gameObject.GetComponent<MeshRenderer>();
+                        if (mr != null) mr.enabled = false;
+                    }
+                }
+                PrefabUtility.SaveAsPrefabAsset(instance, job.prefab, out bool saved);
+                AssetDatabase.SaveAssets();
+                var verified = AssetDatabase.LoadAssetAtPath<GameObject>(job.prefab);
+                if (!saved || verified == null) throw new InvalidDataException("Prefab could not be reloaded");
+                if (Array.IndexOf(AssetDatabase.GetDependencies(job.prefab), job.model) < 0)
+                    throw new InvalidDataException("Saved prefab lost its source FBX");
+                result.guid = AssetDatabase.AssetPathToGUID(job.prefab);
+                var uniqueMats = new System.Collections.Generic.HashSet<Material>();
+                foreach (var r in verified.GetComponentsInChildren<Renderer>(true))
+                    foreach (var m in r.sharedMaterials)
+                        if (m != null) uniqueMats.Add(m);
+                result.materials = uniqueMats.Count;
+                result.objects = verified.GetComponentsInChildren<Transform>(true).Length;
+                foreach (var subAsset in AssetDatabase.LoadAllAssetsAtPath(job.model))
+                    if (subAsset is AnimationClip clip && !clip.name.StartsWith("__preview__")) result.actions++;
+                result.meshes = verified.GetComponentsInChildren<MeshFilter>(true).Length
+                    + verified.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length;
+            } catch (Exception e) { result.error = e.Message; }
+            finally { if (instance != null) UnityEngine.Object.DestroyImmediate(instance); }
+            string tmp = file + ".tmp", output = file + ".result";
+            File.WriteAllText(tmp, JsonUtility.ToJson(result)); File.Move(tmp, output);
+            File.Delete(claimed);
+        }
+    }
+}

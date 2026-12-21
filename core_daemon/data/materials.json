@@ -1,0 +1,296 @@
+{
+  "version": 2,
+  "description": "Explicit material authoring vocabulary: layer types, mask sources, mask combinators, and strict parameter ranges. Contains zero ready-made material stacks; every part's stack must be authored explicitly.",
+  "blend_modes": ["normal", "multiply", "screen", "add", "overlay"],
+  "common_layer_fields": {
+    "type": {"kind": "enum", "required": true},
+    "mask": {"kind": "mask", "required": true},
+    "opacity": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+    "blend": {"kind": "enum", "values": ["normal", "multiply", "screen", "add", "overlay"], "required": true}
+  },
+  "layer_types": {
+    "base": {
+      "label": "Base Substrate",
+      "description": "Uniform PBR base coat (colour, roughness, metallic, optional height offset).",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "noise": {
+      "label": "3D Noise Variation",
+      "description": "Multi-octave 3D fBm colour, roughness, and relief variation in world space.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 0.5, "max": 120.0, "required": true},
+        "octaves": {"kind": "int", "min": 1, "max": 6, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "brush": {
+      "label": "Hand-Painted Brush Strokes",
+      "description": "Directional stylised brush dabs with domain warp and subtle tonal stepping along an explicit direction in the part's frame.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 1.0, "max": 60.0, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "grain": {
+      "label": "Directional Grain / Brushed Streaks",
+      "description": "Seamless object-space rings (ring_freq > 0) or anisotropic streaks (ring_freq = 0) along an explicit direction in the part's frame.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 1.0, "max": 80.0, "required": true},
+        "ring_freq": {"kind": "float", "min": 0.0, "max": 40.0, "required": true},
+        "anisotropy": {"kind": "float", "min": 1.0, "max": 20.0, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "planks": {
+      "label": "Staggered Planks",
+      "description": "Triplanar staggered planks with recessed dark seams, per-plank tonal shift, and directional cathedral grain running along an explicit direction in the part's frame.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "plank_width": {"kind": "float", "min": 0.02, "max": 1.5, "required": true},
+        "plank_length": {"kind": "float", "min": 0.08, "max": 3.0, "required": true},
+        "grain_scale": {"kind": "float", "min": 1.0, "max": 50.0, "required": true},
+        "seam_width": {"kind": "float", "min": 0.005, "max": 0.2, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "weave": {
+      "label": "Fabric Weave",
+      "description": "Triplanar warp-and-weft textile weave with thread height relief oriented along an explicit direction in the part's frame.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "thread_freq": {"kind": "float", "min": 4.0, "max": 120.0, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "stripes": {
+      "label": "Directional / Hazard Stripes",
+      "description": "Seamless straight or diagonal hazard stripes whose edges run along an explicit direction in the part's frame (named axis or angle in degrees), with optional fabric weave overlay.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "stripe_width": {"kind": "float", "min": 0.01, "max": 1.5, "required": true},
+        "duty": {"kind": "float", "min": 0.05, "max": 0.95, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "weave_freq": {"kind": "float", "min": 0.0, "max": 100.0, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "panels": {
+      "label": "Hard-Surface Armour Panelling",
+      "description": "Triplanar multi-scale rectangular armour seams, dark recessed grooves, optional louver vents, and raised rivets along panel borders.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "panel_size": {"kind": "float", "min": 0.06, "max": 1.5, "required": true},
+        "seam_width": {"kind": "float", "min": 0.005, "max": 0.15, "required": true},
+        "rivet_spacing": {"kind": "float", "min": 0.02, "max": 0.5, "required": true},
+        "rivet_radius": {"kind": "float", "min": 0.003, "max": 0.05, "required": true},
+        "sub_split": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "vent_chance": {"kind": "float", "min": 0.0, "max": 0.6, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "trim": {
+      "label": "Accent Trim Band",
+      "description": "Painted or metallic stripe band running along an explicit direction in the part's frame with recessed border pin-lines.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "band": {"kind": "range2", "min": 0.0, "max": 1.0, "required": true},
+        "border_dark": {"kind": "float", "min": 0.005, "max": 0.15, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "wear": {
+      "label": "Edge Wear & Scratches",
+      "description": "Chipped paint, scuffed edges, and fine anisotropic micro-scratches driven by curvature or noise masks.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 2.0, "max": 80.0, "required": true},
+        "scratch_anisotropy": {"kind": "float", "min": 1.0, "max": 16.0, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "dirt": {
+      "label": "Crevice Dirt & Weathering",
+      "description": "Occluded grime, soot, oil streaks, or rust buildup driven by AO, concave curvature, or height masks.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 1.0, "max": 60.0, "required": true},
+        "octaves": {"kind": "int", "min": 1, "max": 5, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "cracks": {
+      "label": "3D Cellular Cracks / Facets / Veins",
+      "description": "Voronoi 3D internal fractures (mode='cracks'), cell facets (mode='facets'), or cell boundaries (mode='veins').",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 1.0, "max": 40.0, "required": true},
+        "crack_width": {"kind": "float", "min": 0.01, "max": 0.35, "required": true},
+        "warp": {"kind": "float", "min": 0.0, "max": 1.5, "required": true},
+        "mode": {"kind": "enum", "values": ["cracks", "facets", "veins"], "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "masonry": {
+      "label": "Brick & Block Masonry",
+      "description": "Triplanar staggered bricks or stone blocks whose courses run along an explicit direction in the part's frame, with recessed mortar lines and surface grit.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "brick_width": {"kind": "float", "min": 0.03, "max": 1.0, "required": true},
+        "brick_height": {"kind": "float", "min": 0.015, "max": 0.5, "required": true},
+        "mortar_width": {"kind": "float", "min": 0.01, "max": 0.35, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "pebble": {
+      "label": "Organic Pebble / Hide Grain",
+      "description": "Cellular pebbled relief for leather hides, textured matte polymers, or organic skins.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "secondary_color": {"kind": "hex", "required": true},
+        "variation": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "scale": {"kind": "float", "min": 4.0, "max": 80.0, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "roughness_variation": {"kind": "float", "min": 0.0, "max": 0.5, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "emission": {
+      "label": "Emissive Glow / Strip / Screen",
+      "description": "Explicit emission patterns with KHR_materials_emissive_strength.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "strength": {"kind": "float", "min": 0.0, "max": 25.0, "required": true},
+        "pattern_mode": {"kind": "enum", "values": ["solid", "screen_grid", "bezel"], "required": true},
+        "grid_scale": {"kind": "float", "min": 1.0, "max": 64.0, "required": true},
+        "scanlines": {"kind": "float", "min": 0.0, "max": 120.0, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "transmission": {
+      "label": "Translucent Volume Body",
+      "description": "Refractive and volumetric substrate exporting KHR_materials_transmission, KHR_materials_ior, and KHR_materials_volume.",
+      "params": {
+        "color": {"kind": "hex", "required": true},
+        "transmission": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "ior": {"kind": "float", "min": 1.0, "max": 2.5, "required": true},
+        "thickness_scale": {"kind": "float", "min": 0.0, "max": 5.0, "required": true},
+        "attenuation_color": {"kind": "hex", "required": true},
+        "attenuation_distance": {"kind": "float", "min": 0.02, "max": 10.0, "required": true},
+        "roughness": {"kind": "float", "min": 0.02, "max": 1.0, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true},
+        "height_strength": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}
+      }
+    },
+    "painted_surface": {
+      "label": "Agent-Painted Flat Surface Sample",
+      "description": "Flat, front-on material sample supplied by the agent, validated (rejects shadows, borders, isolated objects, perspective), delighted, seam-tiled, height/roughness-derived, and applied seamlessly in object space along an explicit direction in the part's frame.",
+      "params": {
+        "image_path": {"kind": "path", "required": true},
+        "real_world_size_m": {"kind": "float", "min": 0.02, "max": 20.0, "required": true},
+        "direction": {"kind": "direction", "required": true},
+        "height_strength": {"kind": "float", "min": -1.5, "max": 1.5, "required": true},
+        "roughness_min": {"kind": "float", "min": 0.03, "max": 0.98, "required": true},
+        "roughness_max": {"kind": "float", "min": 0.03, "max": 0.98, "required": true},
+        "metallic": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}
+      }
+    }
+  },
+  "mask_sources": {
+    "all": {"params": {}},
+    "curvature_convex": {"params": {"low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}},
+    "curvature_concave": {"params": {"low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}},
+    "ao": {"params": {"low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}, "optional": {"raw": {"kind": "bool"}}},
+    "thickness": {"params": {"low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}},
+    "normal_up": {"params": {"low": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}}},
+    "normal_dir": {"params": {"dir": {"kind": "vec3", "required": true}, "low": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": -1.0, "max": 1.0, "required": true}}},
+    "height_gradient": {"params": {"low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}, "optional": {"space": {"kind": "enum", "values": ["world", "part"]}, "axis": {"kind": "int", "min": 0, "max": 2}}},
+    "noise_3d": {"params": {"scale": {"kind": "float", "min": 0.2, "max": 120.0, "required": true}, "octaves": {"kind": "int", "min": 1, "max": 6, "required": true}, "low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}, "optional": {"seed": {"kind": "int", "min": 0, "max": 1000000}}},
+    "cells_3d": {"params": {"scale": {"kind": "float", "min": 0.5, "max": 80.0, "required": true}, "mode": {"kind": "enum", "values": ["edge", "cell", "center"], "required": true}, "low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}, "optional": {"seed": {"kind": "int", "min": 0, "max": 1000000}}},
+    "part_id": {"params": {}, "optional": {"parts": {"kind": "str_list"}, "id": {"kind": "int", "min": 0, "max": 100000}}},
+    "edge_band": {"params": {"axis": {"kind": "int", "min": 0, "max": 2, "required": true}, "feather": {"kind": "float", "min": 0.001, "max": 0.4, "required": true}}, "optional": {"band": {"kind": "range2", "min": 0.0, "max": 1.0}, "from_edge": {"kind": "float", "min": 0.0, "max": 0.5}}},
+    "near_part": {"params": {"parts": {"kind": "str_list", "required": true}, "low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}},
+    "near_material": {"params": {"tag": {"kind": "str", "required": true}, "low": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}, "high": {"kind": "float", "min": 0.0, "max": 1.0, "required": true}}}
+  },
+  "mask_ops": {
+    "and": {"required": ["masks"]},
+    "or": {"required": ["masks"]},
+    "invert": {"required": ["mask"]},
+    "subtract": {"required": ["a", "b"]},
+    "remap": {"required": ["mask", "in_low", "in_high", "out_low", "out_high"]},
+    "smoothstep": {"required": ["mask", "low", "high"]}
+  }
+}

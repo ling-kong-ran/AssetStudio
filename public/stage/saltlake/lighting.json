@@ -1,0 +1,43 @@
+{
+  "source": {
+    "polyhavenId": "drackenstein_quarry_puresky",
+    "name": "Drackenstein Quarry (Pure Sky)",
+    "authors": {
+      "Andreas Mischok": "Original",
+      "Jarod Guest": "Sky Edits"
+    },
+    "url": "https://polyhaven.com/a/drackenstein_quarry_puresky",
+    "license": "CC0 1.0",
+    "resolution": "8k"
+  },
+  "sky": {
+    "file": "sky.jpg",
+    "width": 6144,
+    "height": 1587,
+    "scale": 0.96197,
+    "logRange": 4096.0,
+    "minElevationDeg": -3.0
+  },
+  "sun": {
+    "direction": [
+      -0.86171,
+      0.1026,
+      -0.49692
+    ],
+    "elevationDeg": 5.89,
+    "azimuthDeg": -150.03,
+    "color": [
+      1.0,
+      0.4836,
+      0.1234
+    ],
+    "irradiance": 0.7933,
+    "coneDeg": 12.0,
+    "background": [
+      6.36719,
+      5.38477,
+      4.04883
+    ],
+    "peak": 18560.0
+  }
+}

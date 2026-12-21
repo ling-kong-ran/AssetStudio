@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 250" width="1160" height="250" role="img" aria-label="AssetStudio MCP Local-First Architecture">
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0908"/>
+      <stop offset="100%" stop-color="#14100d"/>
+    </linearGradient>
+    <clipPath id="pclip"><rect width="1160" height="250" rx="16"/></clipPath>
+  </defs>
+  <style>
+    .f { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "IBM Plex Sans", sans-serif; }
+    .m { font-family: ui-monospace, SFMono-Regular, "IBM Plex Mono", Menlo, Consolas, monospace; }
+    @keyframes flow { from { stroke-dashoffset: 64; } to { stroke-dashoffset: 0; } }
+    @keyframes pkt { 0% { transform: translateX(0px); opacity: 0; } 18% { opacity: 1; } 82% { opacity: 1; } 100% { transform: translateX(52px); opacity: 0; } }
+    @keyframes glowCard { 0%,100% { stroke-opacity: 0.42; } 50% { stroke-opacity: 0.85; } }
+    .wire { stroke-dasharray: 6 6; animation: flow 1.8s linear infinite; }
+    .pkt1 { animation: pkt 2.2s linear infinite; }
+    .pkt2 { animation: pkt 2.2s linear 0.7s infinite; }
+    .pkt3 { animation: pkt 2.2s linear 1.4s infinite; }
+    .card-hi { animation: glowCard 3.6s ease-in-out infinite; }
+  </style>
+  <g clip-path="url(#pclip)">
+    <rect width="1160" height="250" fill="url(#pbg)"/>
+    <rect x="0.75" y="0.75" width="1158.5" height="248.5" rx="15.5" fill="none" stroke="#ede5da" stroke-opacity="0.14"/>
+
+    <!-- Stage 1: Inputs & Agent -->
+    <rect x="28" y="34" width="228" height="182" rx="12" fill="#16120f" stroke="#f29e38" stroke-opacity="0.4"/>
+    <text x="48" y="64" class="m" font-size="11" fill="#f29e38" font-weight="700">01 · YOUR AGENT &amp; INPUTS</text>
+    <text x="48" y="92" class="f" font-size="14" fill="#f5eee6" font-weight="600">Claude Code · Codex</text>
+    <text x="48" y="114" class="f" font-size="14" fill="#f5eee6" font-weight="600">Gemini CLI · Antigravity</text>
+    <line x1="48" y1="130" x2="236" y2="130" stroke="#ede5da" stroke-opacity="0.1"/>
+    <text x="48" y="154" class="m" font-size="11.5" fill="#b7aa9a">• Prompt / Concept Art</text>
+    <text x="48" y="176" class="m" font-size="11.5" fill="#b7aa9a">• Reference Video (GVHMR)</text>
+    <text x="48" y="198" class="m" font-size="11.5" fill="#b7aa9a">• BYOK API / Local GPU</text>
+
+    <!-- Connector 1 -->
+    <path class="wire" d="M 258 125 L 308 125" stroke="#f29e38" stroke-width="2" fill="none"/>
+    <circle class="pkt1" cx="258" cy="125" r="3.5" fill="#ffdcae"/>
+    <polygon points="308,120 318,125 308,130" fill="#f29e38"/>
+
+    <!-- Stage 2: MCP + LangGraph Core -->
+    <rect class="card-hi" x="320" y="34" width="234" height="182" rx="12" fill="#1a140f" stroke="#ffdcae" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="340" y="64" class="m" font-size="11" fill="#ffdcae" font-weight="700">02 · LOCAL DAEMON + MCP</text>
+    <text x="340" y="92" class="f" font-size="14" fill="#f5eee6" font-weight="600">11-Domain Compact MCP</text>
+    <text x="340" y="114" class="f" font-size="14" fill="#f5eee6" font-weight="600">Checkpointed Workflows</text>
+    <line x1="340" y1="130" x2="534" y2="130" stroke="#ede5da" stroke-opacity="0.1"/>
+    <text x="340" y="154" class="m" font-size="11.5" fill="#b7aa9a">• Human-in-the-loop Review</text>
+    <text x="340" y="176" class="m" font-size="11.5" fill="#b7aa9a">• Zero-waste Partial Rework</text>
+    <text x="340" y="198" class="m" font-size="11.5" fill="#b7aa9a">• SQLite Asset &amp; Doc Store</text>
+
+    <!-- Connector 2 -->
+    <path class="wire" d="M 556 125 L 606 125" stroke="#f29e38" stroke-width="2" fill="none"/>
+    <circle class="pkt2" cx="556" cy="125" r="3.5" fill="#ffdcae"/>
+    <polygon points="606,120 616,125 606,130" fill="#f29e38"/>
+
+    <!-- Stage 3: 5 Workshops + Scene Director -->
+    <rect x="618" y="34" width="246" height="182" rx="12" fill="#16120f" stroke="#f29e38" stroke-opacity="0.4"/>
+    <text x="638" y="64" class="m" font-size="11" fill="#f29e38" font-weight="700">03 · 5 WORKSHOPS + SCENE</text>
+    <text x="638" y="92" class="m" font-size="12" fill="#f5eee6">▸ 3D: Rigid / Organic / Foliage</text>
+    <text x="638" y="114" class="m" font-size="12" fill="#f5eee6">▸ Motion: GVHMR / T2M / IK</text>
+    <text x="638" y="136" class="m" font-size="12" fill="#f5eee6">▸ VFX: Atlas / HLSL / LOD API</text>
+    <text x="638" y="158" class="m" font-size="12" fill="#f5eee6">▸ SFX: 48 kHz Layered Foley</text>
+    <text x="638" y="180" class="m" font-size="12" fill="#f5eee6">▸ UI: Editable Vector HUDs</text>
+    <text x="638" y="202" class="m" font-size="12" fill="#ffdcae">▸ Scene: ≤1-Frame Hit Sync</text>
+
+    <!-- Connector 3 -->
+    <path class="wire" d="M 866 125 L 916 125" stroke="#ffdcae" stroke-width="2" fill="none"/>
+    <circle class="pkt3" cx="866" cy="125" r="3.5" fill="#f29e38"/>
+    <polygon points="916,120 926,125 916,130" fill="#ffdcae"/>
+
+    <!-- Stage 4: Native Engine Packages -->
+    <rect x="928" y="34" width="204" height="182" rx="12" fill="#1c150e" stroke="#f29e38" stroke-opacity="0.72" stroke-width="1.3"/>
+    <text x="948" y="64" class="m" font-size="11" fill="#ffdcae" font-weight="700">04 · NATIVE DELIVERY</text>
+    <text x="948" y="96" class="f" font-size="14" fill="#f5eee6" font-weight="700">Godot 4.3+</text>
+    <text x="948" y="122" class="f" font-size="14" fill="#f5eee6" font-weight="700">Unity 6 (URP / HDRP)</text>
+    <text x="948" y="148" class="f" font-size="14" fill="#f5eee6" font-weight="700">Unreal Engine 5.8</text>
+    <text x="948" y="174" class="f" font-size="14" fill="#f5eee6" font-weight="700">Blender 4.2 / 5.2</text>
+    <text x="948" y="200" class="m" font-size="11" fill="#f29e38">GLB · FBX · BVH · WAV · SVG</text>
+  </g>
+</svg>

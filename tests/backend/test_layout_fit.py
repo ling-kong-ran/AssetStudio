@@ -1,0 +1,147 @@
+"""Camera, shape and contact must agree before sending a plan to modelling."""
+
+from copy import deepcopy
+
+import cv2
+import numpy as np
+import pytest
+
+from core_daemon import assembly_constraints as constraints
+from core_daemon.store import Problem
+from core_daemon.workflow.model3d import blockout as bo
+from core_daemon.workflow.model3d import box_visibility, layout_fit as fit
+
+
+def _fixture():
+    # A freestanding doorway, cross-beam, sign and a sliding panel.
+    parts = {}
+    for name, x, y, z, w, h, d in (
+        ("left", -1.35, 1.5, 0., .3, 3., .55),
+        ("right", 1.35, 1.5, 0., .3, 3., .55),
+        ("bar", 0., 3.25, 0., 3., .5, .55),
+        ("sign", -.7, 4., 0., 1., 1., .36),
+        ("slider", 1., 2., .32, .4, 2., .18),
+        ("sill", 0., .10, 0., 2.4, .20, .55),
+    ):
+        p = dict(id=name, centerYUp=[x, y, z], sizeYUp=[w, h, d])
+        parts[name] = dict(id=name, placements=[p], embedIn=[])
+    parts["slider"]["joint"] = {"parent": "bar", "type": "slide", "axis": "X", "range": [-.5, 0.]}
+    camera = dict(azimuthDeg=24., elevationDeg=16., distance=13., fovDeg=26., target=[0, 2., 0],
+                  image={"scale": .164, "offset": [.5, .5], "aspect": [160, 160]}, ambiguous=False, candidates=[])
+    mask = np.zeros((384, 384), np.uint8)
+    places = bo.placements_of({"components": parts})
+    for p, px in zip(places, bo.project_boxes(camera, places), strict=True):
+        parts[p["id"]]["placements"][0]["imageBox"] = [*px.min(0), *px.max(0)]
+        hull = cv2.convexHull(np.round(px * 384 * 8).astype(np.int32))
+        cv2.fillConvexPoly(mask, hull, 1, shift=3)
+    return parts, camera, mask.astype(bool)
+
+
+def test_mounted_prototype_shares_scale_only_between_equal_copies():
+    parts, camera, mask = _fixture()
+    item = parts["left"]
+    item["mountOn"] = ["bar"]
+    item["placements"].extend(parts.pop("right")["placements"])
+    item["placements"].append(dict(item["placements"][0], id="short", sizeYUp=[.3, 2., .55]))
+    rig = fit.Rig(parts, bo.placements_of({"components": parts}), 4.5)
+    assert len(rig.shared_scale) == 1
+    a, b = rig.shared_scale[0]
+    assert {rig.places[i]["id"] for i in (a, b)} == {"left", "right"}
+    eq = rig.equations(np.zeros(len(rig.initial), bool))
+    for axis in range(3):
+        pair = eq[:, [9 + 6 * a + axis, 9 + 6 * b + axis]]
+        assert np.any((pair[:, 0] > 0.) & (pair[:, 0] == -pair[:, 1]))
+
+
+def test_calibrate_moved_sign_preserves_door_opening_and_attachment():
+    parts, camera, mask = _fixture()
+    parts["sign"]["placements"][0]["centerYUp"][0] += .38
+    original = deepcopy(parts)
+    result = fit.solve(parts, 4.5, camera, fit.Observation(mask), lambda: None)
+    assert result is not None
+    updated, view, report = result
+    assert report["after"]["iou"] > report["before"]["iou"]
+    assert report["after"]["voidCovered"] <= report["before"]["voidCovered"]
+    assert report["after"]["landmarks"] < report["before"]["landmarks"]
+    assert report["after"]["clipping"] == 0
+    assert parts == original
+    for key in parts:
+        if key not in ("bar", "sill"):
+            gap = constraints.signed_gap(updated[key]["placements"][0], updated["bar"]["placements"][0])
+            assert abs(gap) < .001
+    assert updated["slider"]["joint"] == original["slider"]["joint"]
+    assert updated["slider"]["placements"][0]["sizeYUp"] == original["slider"]["placements"][0]["sizeYUp"]
+
+
+def test_diagnostics_include_enclosed_negative_space_and_preserve_a_better_previous_plan():
+    parts, camera, mask = _fixture()
+    obs = fit.Observation(mask)
+    assert obs.voids.sum() > 1000
+    camera["iou"] = 1.
+    worse = deepcopy(parts)
+    worse["slider"]["placements"][0]["centerYUp"][1] -= .62
+    state = dict(order=list(parts), components=worse, targetLength=4.5,
+                 layoutPrior={"order": list(parts), "components": parts, "camera": camera, "length": 4.5})
+    best, pose, report = fit.calibrate(state, mask, camera, lambda: None)
+    assert report["selected"] == "previous"
+    assert best == parts and pose == camera
+    assert not report["blockers"]
+    assert "bearing" in fit._blockers(worse, 4.5, camera, report["before"], obs)[0]
+
+
+def test_match_visibility_across_camera_candidates_only_when_they_agree():
+    parts, camera, _ = _fixture()
+    places = bo.placements_of({"components": parts})
+    for p in places:
+        p["centerYUp"] = list(p["centerYUp"])
+    places[0].update(centerYUp=[-.8, 2., 0.], sizeYUp=[.5, .7, .4])
+    places[1].update(centerYUp=[-.8, 2., 1.], sizeYUp=[.5, .7, .4])
+    camera.update(azimuthDeg=0., elevationDeg=5.)
+    px = bo.project_boxes(camera, places)
+    a, b = dict(camera), dict(camera, azimuthDeg=1.)
+    camera.update(ambiguous=True, candidates=[a, b])
+    same = box_visibility.consensus(camera, places, px)
+    assert "left" in same
+    b["azimuthDeg"] = 180.
+    assert "left" not in box_visibility.consensus(camera, places, px)
+    camera["candidates"] = []
+    assert not box_visibility.consensus(camera, places, px)
+
+
+def test_emergency_replan_requires_a_real_blocker_and_has_a_bound():
+    state = {"blockout": {"passed": False, "layout": {"blockers": []}},
+             "history": [{"node": "blockout", "passed": False}]}
+    assert bo.judge_blockout(state)["action"] == "replan"
+    state["history"] *= 2
+    assert bo.judge_blockout(state)["action"] == "fallback"
+    state["blockout"]["layout"]["blockers"] = ["missing silhouette"]
+    assert bo.judge_blockout(state)["action"] == "replan"
+    state["history"].append({"node": "blockout", "passed": False})
+    with pytest.raises(Problem, match="missing silhouette"):
+        bo.judge_blockout(state)
+
+
+def test_no_changes_after_cancel_or_for_an_unsupported_view():
+    parts, camera, mask = _fixture()
+    obs = fit.Observation(mask)
+    assert fit.solve(parts, 4.5, camera, obs, lambda: None, seconds=0.) is None
+
+    def cancel():
+        raise InterruptedError("stop")
+
+    with pytest.raises(InterruptedError, match="stop"):
+        fit.solve(parts, 4.5, camera, obs, cancel)
+    flipped = {**camera, "azimuthDeg": camera["azimuthDeg"] + 180}
+    camera = dict(camera, ambiguous=True, iou=.98, candidates=[camera, flipped])
+    state = dict(order=list(parts), components=parts, targetLength=4.5)
+    _, _, fit_report = fit.calibrate(state, mask, camera, lambda: None)
+    assert fit_report["selected"] == "plan"
+
+
+def test_layout_snapshot_survives_in_place_pose_edits():
+    original = {"trim": {"placements": [{"centerYUp": [1, 2, 3]}], "joint": {"pivot": [4, 5, 6]}}}
+    saved = fit.snapshot(original)
+    original["trim"]["placements"][0]["centerYUp"][1] += 1
+    original["trim"]["joint"]["pivot"][1] += 1
+    assert saved["trim"]["placements"][0]["centerYUp"] == [1, 2, 3]
+    assert saved["trim"]["joint"]["pivot"] == [4, 5, 6]

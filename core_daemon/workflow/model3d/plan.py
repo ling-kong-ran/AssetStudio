@@ -1,0 +1,1402 @@
+"""Planning nodes of the 3D graph: intake, split, budget, contract, and the hidden node that waits for the part builds."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from ... import blueprint_vision, component_assembly, component_contracts, concept_drafts, joints
+from ...delivery_audit import _instances
+from ...i18n import current_locale, tr
+from ...motion_edit import _load_glb
+from ...store import Problem
+from .. import checkpointer, gates
+from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
+from . import agent_step, blockout, module_plan
+
+KINDS = ("concept", "sheet", "text", "edit", "model")
+ASSET_TYPES = ("rigid_assembly", "organic_character", "cutout_foliage")
+DEFAULT_ASSET_TYPE = "rigid_assembly"
+ENGINES = ("generic", "unity", "unreal", "godot")
+MAX_PART_TYPES = 24
+MAX_PLACEMENTS = 80
+PRIMITIVES = ("box", "cylinder", "sphere", "cone", "capsule", "torus")
+BOUNDS_FACTOR = 1.6
+MIN_TRIANGLES, MAX_TRIANGLES = 500, 250000
+_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,55}")
+
+
+# ---------------------------------------------------------------- files
+
+
+def save_concept(source: Path | bytes, folder: Path, name: str = "concept.png") -> Path:
+    """Store an input picture as a PNG of reasonable size in the run folder."""
+    with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as im:
+        image = im.convert("RGBA" if "A" in im.getbands() else "RGB")
+    image.thumbnail((2048, 2048))
+    target = folder / name
+    image.save(target)
+    return target
+
+
+BACKENDS = (("blender", tr("Blender AI 建模")), ("tripo", "Tripo"), ("meshy", "Meshy"))
+BACKEND_IDS = tuple(key for key, _ in BACKENDS)
+
+
+def backend_options() -> list[dict[str, str]]:
+    return [{"id": backend_id, "label": label} for backend_id, label in BACKENDS]
+
+
+def reference_ref(path: str | None) -> str | None:
+    """A file for the review card: relative to the folder of this run tree when inside it, else absolute."""
+    if not path:
+        return None
+    ctx: Any = gates.context()
+    folder = Path(ctx.store.root) / "workflow_runs" / (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", ctx.root_run_id) or "_")
+    target = Path(path).resolve()
+    try:
+        return target.relative_to(folder.resolve()).as_posix()
+    except ValueError:
+        return str(target)
+
+
+def size_text(placements: list[dict[str, Any]]) -> str:
+    sizes = [p["sizeYUp"] for p in placements or []]
+    if not sizes:
+        return ""
+    return " × ".join(f"{max(s[i] for s in sizes):.1f}" for i in range(3)) + " m"
+
+
+def _file_sha(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# ---------------------------------------------------------------- intake
+
+
+def asset_type_of(state: State) -> str:
+    """Return explicit structural asset type from state. Never infer from prompt keywords or filenames."""
+    value = state.get("assetType")
+    if value is None or value == "":
+        return DEFAULT_ASSET_TYPE
+    if value not in ASSET_TYPES:
+        raise Problem(422, tr("不支持的资产结构类型：{asset_type}", asset_type=str(value)), code="WORKFLOW_BAD_INPUT")
+    return str(value)
+
+
+def shape_guidance(asset_type: str | None) -> str | None:
+    """Explicit structural modelling guidance dispatched strictly by `assetType`."""
+    if asset_type == "organic_character":
+        return (
+            "- Structural assetType is organic_character: build a continuous deformable character mesh with clean "
+            "quad deformation loops suitable for skeletal rigging and skinning in a neutral A-pose or T-pose "
+            "grounded at y=0, instead of rigid box-fitted panel splits."
+        )
+    if asset_type == "cutout_foliage":
+        return (
+            "- Structural assetType is cutout_foliage: open double-sided alpha-masked leaf/frond cards with clean "
+            "outward/transferred canopy normals are supported; do not crush flat foliage cards into closed boxes."
+        )
+    return None
+
+
+def kind_of(state: State) -> str:
+    kind = state.get("inputKind")
+    if kind in KINDS:
+        return kind
+    if state.get("sourceAssetId"):
+        return "edit" if state.get("parts") else "model"
+    if state.get("sheetPath"):
+        return "sheet"
+    return "concept" if state.get("conceptPath") else "text"
+
+
+def _concept_for_text(ctx: Any, state: State) -> bytes:
+    prompt = (
+        f"Concept art of a game asset: {state.get('prompt') or state.get('name')}. One object, three-quarter view "
+        "from slightly above, the whole object in frame, plain light background, even lighting, no text."
+    )
+    made = concept_drafts._generate_via_channel(ctx.store, prompt)
+    if made is not None:
+        return made["imageBytes"]
+    if ctx.unattended():
+        raise Problem(
+            422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
+            code="WORKFLOW_NO_CONCEPT",
+        )
+    decision = gates.ask_person({
+        "kind": "form_confirm",
+        "title": tr("需要一张概念图"),
+        "summary": tr("没有配置生图渠道，请提供一张概念图的文件路径。"),
+        "items": [], "assetId": None, "expiresAt": None,
+        "options": [{"action": "approve", "label": tr("使用这张图"), "style": "primary"},
+                    {"action": "abort", "label": tr("停止"), "style": "danger"}],
+        "data": {"fields": [{"id": "conceptPath", "label": tr("概念图文件"), "type": "path", "value": ""}]},
+    })
+    path = Path(str((decision.get("formValues") or {}).get("conceptPath") or ""))
+    if not path.is_file():
+        raise Problem(422, tr("找不到这张概念图：{path}", path=str(path)), code="WORKFLOW_NO_CONCEPT")
+    return path.read_bytes()
+
+
+def _iso_quadrant(sheet: Path, folder: Path) -> Path:
+    """A four-view sheet without a concept image: its 3/4 view is the concept."""
+    with Image.open(sheet) as im:
+        quadrant = blueprint_vision._split_4view_quadrants(im.convert("RGB"))["iso"]
+    return save_concept(_png_bytes(quadrant), folder)
+
+
+def _png_bytes(image: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    image.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def intake(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
+    kind = kind_of(state)
+    asset_type = asset_type_of(state)
+    update: dict[str, Any] = {
+        "inputKind": kind, "assetType": asset_type, "platform": state.get("platform") or "pc",
+        "engines": list(state.get("engines") or ["generic"]), "name": state.get("name") or "model",
+        "planRound": 0,
+    }
+    if kind == "model" and not state.get("sourceAssetId"):
+        raise Problem(422, tr("导入模型需要给出模型编号"), code="WORKFLOW_BAD_INPUT")
+    folder = ctx.new_dir()
+    if state.get("sheetPath"):
+        update["sheetPath"] = str(save_concept(Path(state["sheetPath"]), folder, "sheet_input.png"))
+    if state.get("conceptPath"):
+        update["conceptPath"] = str(save_concept(Path(state["conceptPath"]), folder))
+    elif kind == "sheet":
+        update["conceptPath"] = str(_iso_quadrant(Path(update["sheetPath"]), folder))
+    elif kind == "text":
+        update["conceptPath"] = str(save_concept(_concept_for_text(ctx, state), folder))
+    if kind == "edit":
+        update.update(load_source(ctx, state, folder))
+    return update
+
+
+# ---------------------------------------------------------------- edit: the model to start from
+
+_ID_FREE = re.compile(r"[^A-Za-z0-9_]")
+BUILD_FROM = ("shape", "mat", "maps")
+BUILD_FROM_PROMPT = """A person wants to change some parts of an existing 3D model. Parts: {parts}.
+Their request: {request}
+Decide where the rebuild of these parts has to start:
+"shape" when the form, size, proportions or structure changes (the geometry is rebuilt, then UV and materials follow),
+"mat" when only colours, materials or surface look change (the geometry stays),
+"maps" when only the texture maps need to be redone.
+Answer with ONE JSON object, no other text. Example: {{"buildFrom": "mat"}}"""
+
+
+def _check_build_from(raw: dict[str, Any]) -> dict[str, Any]:
+    if raw.get("buildFrom") not in BUILD_FROM:
+        raise ValueError('"buildFrom" must be "shape", "mat" or "maps"')
+    return {"buildFrom": raw["buildFrom"]}
+
+
+def _run_state(ctx: Any, asset_id: str) -> dict[str, Any] | None:
+    """Final state of the workflow run that made `asset_id`, when its files are still there."""
+    records = getattr(ctx, "records", None)
+    if records is None:
+        return None
+    for run in records.runs(domain="model_3d", limit=200):
+        if run.get("final_asset_id") != asset_id:
+            continue
+        saved = checkpointer.open_saver(ctx.store).get_tuple({"configurable": {"thread_id": run["run_id"]}})
+        values = dict(saved.checkpoint["channel_values"]) if saved else {}
+        built = values.get("built") or {}
+        manifest = values.get("manifestPath")
+        if values.get("order") and built and all(
+            p.get("glbPath") and Path(p["glbPath"]).is_file() for p in built.values() if not p.get("failed")
+        ) and (not manifest or Path(manifest).is_file()):
+            from .. import applied_edits
+            # The parts are kept as they were built, so the touch-up baked into the finished model goes along.
+            touch_ups = applied_edits.applied(values.get("assembly") or {})
+            if touch_ups is None and hasattr(records, "edits"):
+                touch_ups = [op for op in records.edits(run["run_id"]) or [] if op.get("enabled")]
+            return {**{k: values[k] for k in (
+                "components", "order", "sheets", "manifestPath", "built", "targetLength", "budget",
+                "modulePlan", "camera", "conceptPath", "blockout", "assetType") if k in values}, "touchUps": touch_ups or []}
+    return None
+
+
+def _node_id(name: str, taken: set[str]) -> str:
+    base = _ID_FREE.sub("_", name) or "part"
+    base = ("n_" + base if base[0].isdigit() else base)[:50]
+    cid, n = base, 2
+    while cid.casefold() in taken:
+        cid, n = f"{base}_{n}", n + 1
+    taken.add(cid.casefold())
+    return cid
+
+
+def split_model_nodes(glb: Path, folder: Path) -> dict[str, Any]:
+    """Components of a plain model: one per named mesh node, with one placement from the node's bounds and its own GLB."""
+    try:
+        doc = _load_glb(glb)
+        names = [node.get("name") for _, node, _, _ in _instances(doc.gltf)]
+        if not names or any(not isinstance(n, str) or not n for n in names) or len(set(names)) != len(names):
+            raise ValueError("the meshes need unique names")
+        taken: set[str] = set()
+        components: dict[str, Any] = {}
+        built: dict[str, Any] = {}
+        for name in names:
+            _, low, high, _, _ = component_assembly._surfaces(doc, 0, 2_000_000, [name])
+            center, size = ((low + high) / 2).tolist(), (high - low).tolist()
+            cid = _node_id(name, taken)
+            target = folder / f"{cid}.glb"
+            component_assembly.assemble_components([{
+                "id": cid, "path": str(glb), "centerYUp": center, "sizeYUp": size, "sourceNodes": [name],
+            }], target)
+            components[cid] = {
+                "id": cid, "label": name, "assembly": "main", "description": f"The part {name} of the existing model.",
+                "details": [name], "material": "", "embedIn": [], "thin": False, "inferred": [],
+                "placements": [{"id": f"{cid}_1", "centerYUp": center, "sizeYUp": size, "rotationYDeg": 0.0,
+                                "mirrorX": False}],
+            }
+            built[cid] = {"glbPath": str(target), "sha256": _file_sha(target), "failed": False, "attempts": 0}
+    except (ValueError, Problem) as exc:
+        raise Problem(422, tr("无法按零件拆开原模型：{reason}", reason=str(exc)), code="WORKFLOW_BAD_INPUT") from exc
+    longest = max(max(c["placements"][0]["sizeYUp"]) for c in components.values())
+    return {"components": components, "order": list(components), "built": built, "targetLength": float(longest)}
+
+
+def _selected(state: State, components: dict[str, Any]) -> list[str]:
+    wanted = list(state.get("parts") or [])
+    by_label = {str(c.get("label") or "").casefold(): cid for cid, c in components.items()}
+    chosen, unknown = [], []
+    for name in wanted:
+        cid = name if name in components else by_label.get(str(name).casefold())
+        (chosen if cid else unknown).append(cid or name)
+    if unknown:
+        raise Problem(
+            422, tr("原模型里没有这些零件：{names}", names="、".join(unknown)), code="WORKFLOW_BAD_INPUT"
+        )
+    return list(dict.fromkeys(chosen))
+
+
+BUILD_FROM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["buildFrom"],
+    "properties": {"buildFrom": {"type": "string", "enum": list(BUILD_FROM)}},
+    "additionalProperties": False,
+}
+
+
+def _build_from(state: State, chosen: list[str]) -> str:
+    given = state.get("buildFrom")
+    if given in BUILD_FROM:
+        return given
+    request = state.get("prompt") or "Improve these parts."
+    return agent_step.ask_json(
+        "build_from", BUILD_FROM_PROMPT.format(parts=", ".join(chosen), request=request), check=_check_build_from,
+        cli=state.get("cli"), output_schema=BUILD_FROM_SCHEMA,
+    )["buildFrom"]
+
+
+def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
+    """The whole model to edit, so that the parts which are not rebuilt stay in the assembly."""
+    asset_id = str(state["sourceAssetId"])
+    ctx.store.asset(asset_id)
+    loaded = _run_state(ctx, asset_id) or split_model_nodes(Path(ctx.store.asset_path(asset_id)), folder)
+    touch_ups = loaded.pop("touchUps", [])
+    if touch_ups and ctx.records.once_get(ctx.run_id, "source-touch-ups") is None:
+        ctx.records.put_edits(ctx.root_run_id, touch_ups)
+        ctx.records.once_done(ctx.run_id, "source-touch-ups", len(touch_ups))
+    chosen = _selected(state, loaded["components"])
+    request = str(state.get("prompt") or "").strip() or "Improve this part as asked."
+    return {
+        **loaded, "rebuild": chosen, "buildFeedback": {cid: request for cid in chosen},
+        "buildFrom": _build_from(state, chosen),
+    }
+
+
+def route_intake(state: State) -> str | None:
+    return {"edit": "wait_parts", "model": "arc"}.get(kind_of(state))
+
+
+# ---------------------------------------------------------------- budget
+
+
+def _budget_cache(ctx: Any, key: str) -> Path:
+    folder = Path(ctx.store.root) / "workflow_cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"budget_{key}.json"
+
+
+def _clean_budget(raw: dict[str, Any], platform: str) -> dict[str, Any]:
+    return {
+        "maxTriangles": int(raw["maxTriangles"]), "category": str(raw.get("category") or ""), "platform": platform,
+        "lodLevels": list(raw.get("lodLevels") or [1.0, 0.5, 0.25, 0.1]), "reason": str(raw.get("reason") or ""),
+        "source": str(raw.get("source") or "agent"), **({"parts": raw["parts"]} if raw.get("parts") else {}),
+    }
+
+
+CATEGORIES = ("small_prop", "medium_prop", "large_prop", "character", "vehicle", "architecture")
+BUDGET_PROMPT = """Decide how many triangles each part of a game-ready {platform} model may use (the final low-poly \
+mesh; fine surface detail goes into normal maps). Look at concept.png first.
+The whole model: {request}. Longest side {length} m.
+Part types, with the number of copies and the size of one copy in metres:
+{listing}
+For every id give the triangles of ONE copy: enough that the outline and the listed details read as real shapes at the \
+distance a player sees this model, and no more. Round and organic shapes need more than boxes, a hero part more than \
+background clutter, and a part with many copies should be economical, because every copy counts. The program adds the \
+copies up; together they must stay at or below {cap} triangles.
+"category" is one of: {categories}. "reason" is one short sentence in {language} for the person.
+Return a single JSON object with category, reason and parts. Map each input id to its integer triangle count in parts."""
+
+
+def _part_listing(state: State) -> str:
+    lines = []
+    for cid in state["order"]:
+        comp = state["components"][cid]
+        size = " x ".join(f"{v:.2f}" for v in representative(comp)["sizeYUp"])
+        lines.append(f"- {cid}: {comp.get('label') or cid}, {len(comp['placements'])} copies, {size}; "
+                     f"{', '.join(comp.get('details') or [])}")
+    return "\n".join(lines)
+
+
+def _check_budget(copies: dict[str, int]):
+    def check(raw: dict[str, Any]) -> dict[str, Any]:
+        given = raw.get("parts")
+        if not isinstance(given, dict):
+            raise ValueError('"parts" must give the triangles of one copy for every part id')
+        if set(given) != set(copies):
+            raise ValueError(f"missing part ids {sorted(set(copies) - set(given))}, unknown {sorted(set(given) - set(copies))}")
+        for cid, value in given.items():
+            if not isinstance(value, (int, float)) or isinstance(value, bool) or not 12 <= value <= MAX_TRIANGLES:
+                raise ValueError(f"the triangles of '{cid}' must be a number from 12 to {MAX_TRIANGLES}")
+        if raw.get("category") not in CATEGORIES:
+            raise ValueError(f'"category" must be one of {", ".join(CATEGORIES)}')
+        parts = {cid: int(given[cid]) for cid in copies}
+        total = sum(n * copies[cid] for cid, n in parts.items())
+        if total > MAX_TRIANGLES:
+            raise ValueError(f"all copies together need {total} triangles; the most is {MAX_TRIANGLES}")
+        return {"parts": parts, "maxTriangles": max(MIN_TRIANGLES, total), "category": raw["category"],
+                "reason": str(raw.get("reason") or "")[:220], "source": "agent"}
+
+    return check
+
+
+def _budget_schema(part_ids: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "required": ["category", "reason", "parts"],
+        "properties": {
+            "category": {"type": "string", "enum": list(CATEGORIES)},
+            "reason": {"type": "string"},
+            "parts": {
+                "type": "object",
+                "required": list(part_ids),
+                "properties": {
+                    cid: {"type": "integer", "minimum": 12, "maximum": MAX_TRIANGLES}
+                    for cid in part_ids
+                },
+                "additionalProperties": False,
+            },
+        },
+        "additionalProperties": False,
+    }
+
+
+def budget(state: State) -> dict[str, Any]:
+    """Set a game mesh target only after archiving the high-poly master."""
+    ctx: Any = gates.context()
+    platform = state.get("platform") or "pc"
+    given = state.get("budget") or {}
+    # A number a person gave stays; an estimate belongs to the part list it was made for.
+    if given.get("maxTriangles") and (given.get("source") or "user") == "user":
+        return {"budget": _clean_budget({**given, "source": "user", "parts": None}, platform)}
+    if not state.get("order"):
+        return {}
+    concept, listing = state.get("conceptPath"), _part_listing(state)
+    language = current_locale()
+    key = hashlib.sha256("|".join((
+        _file_sha(Path(concept)) if concept else "", platform, state.get("prompt") or "", listing, language,
+    )).encode()).hexdigest()[:32]
+    cache = _budget_cache(ctx, key)
+    if cache.is_file():
+        return {"budget": json.loads(cache.read_text(encoding="utf-8"))}
+    raw = agent_step.ask_json(
+        "budget", BUDGET_PROMPT.format(
+            platform="mobile" if platform == "mobile" else "PC", request=state.get("prompt") or "as in the image",
+            length=state.get("targetLength") or 2.0, listing=listing, cap=MAX_TRIANGLES,
+            categories=", ".join(CATEGORIES), language=language,
+        ),
+        files={"concept.png": Path(concept)} if concept else {}, cli=state.get("cli"),
+        check=_check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]}),
+        output_schema=_budget_schema(list(state["order"])),
+    )
+    result = _clean_budget(raw, platform)
+    cache.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    return {"budget": result}
+
+
+def review_budget(state: State) -> InterruptRequest | None:
+    if not state.get("order"):
+        return None
+    data = state.get("budget") or {}
+    return {
+        "kind": "form_confirm",
+        "title": tr("请确认游戏低模面数预算"),
+        "summary": tr("建议上限 {n} 面（{reason}）", n=data.get("maxTriangles", 0), reason=data.get("reason", "")),
+        "items": [], "assetId": None, "expiresAt": None,
+        "options": [{"action": "approve", "label": tr("用这个预算"), "style": "primary"},
+                    {"action": "abort", "label": tr("停止"), "style": "danger"}],
+        "data": {"fields": [{"id": "maxTriangles", "label": tr("面数上限"), "type": "number",
+                             "value": data.get("maxTriangles"), "unit": tr("面")}], "budget": data},
+    }
+
+
+def judge_budget(state: State) -> ResumeDecision:
+    return {"action": "approve"}
+
+
+def _budget_number(decision: ResumeDecision) -> int | None:
+    fields = decision.get("formValues")
+    if fields is not None and not isinstance(fields, dict):
+        raise Problem(422, tr("面数预算需要是数字"), code="WORKFLOW_BAD_INPUT")
+    value = (fields or {}).get("maxTriangles")
+    if value is None:
+        return None
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        raise Problem(422, tr("面数预算需要是数字"), code="WORKFLOW_BAD_INPUT") from None
+    if not MIN_TRIANGLES <= number <= MAX_TRIANGLES:
+        raise Problem(422, tr("面数预算需要在 {low} 到 {high} 之间", low=MIN_TRIANGLES, high=MAX_TRIANGLES),
+                      code="WORKFLOW_BAD_INPUT")
+    return number
+
+
+def validate_budget(decision: ResumeDecision) -> None:
+    _budget_number(decision)
+
+
+def apply_budget(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
+    number = _budget_number(decision)
+    current = state.get("budget") or {}
+    if number is None or number == current.get("maxTriangles"):
+        return None  # Accepting the suggested value still permits recalculation after a replan.
+    return {"budget": {**current, "maxTriangles": number, "source": "user"}}
+
+
+def route_budget(state: State) -> str | None:
+    """An older paused budget step may predate the high-poly master."""
+    if state.get("master"):
+        return None
+    return "wait_sheets" if state.get("order") else "split"
+
+
+# ---------------------------------------------------------------- split
+
+
+SPLIT_PROMPT = """You plan how a 3D model is built from one concept image (concept.png in this folder). Look at the \
+image first, then write the plan.
+
+Work in this order:
+1. COUNT. List distinct reusable objects and functional units. Keep fixed surface details and small attached \
+features within their host unless they need separate placement or motion. \
+Put that number in "visibleKinds".
+2. GROUP repeated geometry into one part with several placements. Use mirrorX for mirrored copies.
+3. Specify id, label, assembly, description, details (1 to 12 visible features), material (observed appearance),
+embedIn (ids of permitted intersections), thin (boolean), inferred (unseen features), cropBox (bounds of one
+clear instance) and placements. Set "joint" to null for fixed parts. A moving part needs a joint with parent id,
+type (hinge, slide, spin), axis (X, Y or Z), range [low,high] including zero in degrees or metres except spin,
+and origin [x,y,z] on the first placement's world axis except slide.
+4. Each placement needs a unique id, centerYUp, sizeYUp in metres, rotationYDeg and mirrorX. Use Y up, +Z
+front, ground at y=0 and centre on x=z=0. Include the individual imageBox for each clearly visible copy.
+Omit it for uncertain or hidden copies. Bounds are [left,top,right,bottom] in 0..1 image coordinates.
+5. Set "primitive" to one of {primitives} ONLY if one such basic shape, its dimensions and the clear crop fully \
+describe this part. For complex outlines, multiple shapes, hidden features or uncertainty use null. \
+Set "cropSufficient": true only for a simple static part whose silhouette, depth, orientation and all features \
+are unambiguous from one clear crop plus dimensions. Otherwise omit it.
+Rules: {limits}. Preserve each visible detail on its own host. Do not decide how a \
+part is built. Ids are letters, digits and underscores. Every id, placement ids included, is unique in the plan. \
+"targetLength" is the longest side of the whole model in metres.
+{feedback}
+Return one JSON object with visibleKinds, targetLength, notes and a parts array."""
+
+SECOND_LOOK_PROMPT = """Here is a concept image (concept.png) and a list of part types somebody planned for it:
+{listing}
+Look again for visible geometry absent from this inventory, including smaller structures.
+Do not repeat listed parts. Use the same part fields as the list: id, label, assembly, description, details, material, embedIn, thin, inferred, joint, cropBox, placements \
+(centerYUp, sizeYUp in metres, Y up, +Z front, ground y=0, centred on x=0 and z=0, rotationYDeg, mirrorX, \
+imageBox [left, top, right, bottom] in 0..1 for each clearly visible instance). \
+The model's longest side is {length} m. Remaining capacity: new part types <= {kinds}, new placements <= {copies} \
+in total. Prioritise the most important missing parts within both limits.
+Answer with ONE JSON object, no other text. Return a "missing" array, empty when complete."""
+
+
+def _numbers(raw: Any, count: int, what: str) -> list[float]:
+    if not isinstance(raw, (list, tuple)) or len(raw) != count or not all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in raw
+    ):
+        raise ValueError(f"{what} must be {count} finite numbers")
+    return [float(v) for v in raw]
+
+
+def _text_list(raw: Any, what: str) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(v, str) and v.strip() for v in raw):
+        raise ValueError(f"{what} must be a list of non-empty strings")
+    return [v.strip() for v in raw]
+
+
+def _image_box(raw: Any, field: str) -> list[float]:
+    left, top, right, bottom = _numbers(raw, 4, field)
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+        raise ValueError(f"{field} must be [left, top, right, bottom] fractions 0..1 with positive area")
+    return [left, top, right, bottom]
+
+
+def _placement(raw: Any, part: str, index: int) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"placement {index + 1} of '{part}' must be an object")
+    pid = str(raw.get("id") or f"{part}_{index + 1}")
+    if not _ID.fullmatch(pid):
+        raise ValueError(f"placement id '{pid}' is not letters, digits and underscores")
+    size = _numbers(raw.get("sizeYUp"), 3, f"sizeYUp of placement '{pid}'")
+    if min(size) <= 0:
+        raise ValueError(f"placement '{pid}' has a zero or negative size {size}; every side must be above 0")
+    rotation = raw.get("rotationYDeg", 0)
+    for key in ("rotationYDeg","rotationXDeg","rotationZDeg"):
+        value=raw.get(key,0)
+        if type(value) not in (int,float) or not math.isfinite(value):
+            raise ValueError(f"{key} of placement '{pid}' must be a number")
+    return {
+        "id": pid, "centerYUp": _numbers(raw.get("centerYUp"), 3, f"centerYUp of placement '{pid}'"),
+        "sizeYUp": size, "rotationYDeg": float(rotation), "mirrorX": bool(raw.get("mirrorX", False)),
+        **{key:float(raw[key]) for key in ("rotationXDeg","rotationZDeg") if raw.get(key)},
+        **({"jointParent": raw["jointParent"]} if raw.get("jointParent") is not None else {}),
+        **({"imageBox": _image_box(raw["imageBox"], f"imageBox of '{pid}'")} if raw.get("imageBox") is not None else {}),
+    }
+
+
+def _joint(raw: Any, pid: str) -> dict[str, Any]:
+    if not isinstance(raw, dict) or raw.get("type") not in ("hinge", "slide", "spin"):
+        raise ValueError(f'joint of \'{pid}\' must be null or {{"parent", "type": hinge|slide|spin, "axis", ...}}')
+    if not isinstance(raw.get("parent"), str) or not raw["parent"]:
+        raise ValueError(f"joint of '{pid}' needs the id of the part it is attached to as \"parent\"")
+    return {k: raw[k] for k in ("parent", "type", "axis", "range", "origin") if raw.get(k) is not None}
+
+
+def normalise_part(raw: Any) -> dict[str, Any]:
+    """One part type of the model's answer, checked and in the shape of `ComponentSpec` (embedIn not yet resolved)."""
+    if not isinstance(raw, dict):
+        raise ValueError("every part must be an object")
+    pid = str(raw.get("id") or "")
+    if not _ID.fullmatch(pid):
+        raise ValueError(f"part id '{pid}' must be letters, digits and underscores, not starting with a digit")
+    placements_raw = raw.get("placements")
+    if not isinstance(placements_raw, list) or not placements_raw:
+        raise ValueError(f"part '{pid}' needs at least one placement")
+    description = str(raw.get("description") or "").strip()
+    details = _text_list(raw.get("details"), f"details of '{pid}'")
+    if not description or not details:
+        raise ValueError(f"part '{pid}' needs a description and at least one detail")
+    part: dict[str, Any] = {
+        "id": pid, "label": str(raw.get("label") or pid)[:120], "assembly": str(raw.get("assembly") or "main"),
+        "description": description[:600], "details": list(dict.fromkeys(details))[:24],
+        "material": str(raw.get("material") or ""),
+        "placements": [_placement(p, pid, i) for i, p in enumerate(placements_raw)],
+        "embedIn": _text_list(raw.get("embedIn"), f"embedIn of '{pid}'"), "thin": bool(raw.get("thin", False)),
+        "inferred": _text_list(raw.get("inferred"), f"inferred of '{pid}'"),
+    }
+    part["cropSufficient"] = raw.get("cropSufficient") is True
+    if raw.get("primitive") in PRIMITIVES:
+        part["primitive"] = raw["primitive"]
+    if raw.get("cropBox") is not None:
+        part["cropBox"] = _image_box(raw["cropBox"], f"cropBox of '{pid}'")
+    elif box := representative(part).get("imageBox"):
+        part["cropBox"] = box
+    if raw.get("joint") is not None:
+        part["joint"] = _joint(raw["joint"], pid)
+        parents = raw["joint"].get("parents")
+        if parents is not None:
+            if not isinstance(parents, list) or len(parents) != len(part["placements"]):
+                raise ValueError(f"joint.parents of {pid} needs one host for every placement")
+            for placement, parent in zip(part["placements"], parents, strict=True):
+                placement["jointParent"] = parent
+    if raw.get("mountOn"):
+        part["mountOn"]=_text_list(raw["mountOn"],f"mountOn of '{pid}'")
+    return part
+
+
+def _check_bounds(parts: list[dict[str, Any]], length: float) -> None:
+    limit = BOUNDS_FACTOR * length / 2
+    for part in parts:
+        for place in part["placements"]:
+            (cx, cy, cz), (sx, sy, sz) = place["centerYUp"], place["sizeYUp"]
+            if (
+                abs(cx) + sx / 2 > limit or abs(cz) + sz / 2 > limit
+                or cy - sy / 2 < -0.1 * length or cy + sy / 2 > BOUNDS_FACTOR * length
+            ):
+                raise ValueError(
+                    f"placement '{place['id']}' lies outside {BOUNDS_FACTOR}x the model bounds (targetLength "
+                    f"{length} m, centred on x=0 z=0, ground y=0); fix its centerYUp or sizeYUp"
+                )
+
+
+def check_parts(parts: list[dict[str, Any]], length: float) -> None:
+    if not 1 <= len(parts) <= MAX_PART_TYPES:
+        raise ValueError(f"the plan has {len(parts)} part types; it must have 1 to {MAX_PART_TYPES}")
+    ids = [p["id"] for p in parts]
+    if len({i.casefold() for i in ids}) != len(ids):
+        raise ValueError("part ids must be unique (ignoring case); group equal parts as placements of one part")
+    places = [pl["id"] for p in parts for pl in p["placements"]]
+    if len(places) > MAX_PLACEMENTS:
+        raise ValueError(f"the plan has {len(places)} placements; at most {MAX_PLACEMENTS}")
+    if len(set(places)) != len(places):
+        raise ValueError("placement ids must be unique in the whole plan")
+    known = set(ids)
+    for part in parts:
+        targets=[*part["embedIn"],*(part.get("mountOn") or [])]
+        unknown = [e for e in targets if e not in known or e == part["id"]]
+        if unknown:
+            raise ValueError(f"embedIn or mountOn of '{part['id']}' names unknown parts {unknown}; use ids from the parts list")
+    declared = {p["id"]: p["joint"] for p in parts if p.get("joint")}
+    if declared:
+        try:
+            joints.declare(declared, ids, modelling=True)
+        except Problem as exc:
+            raise ValueError(f"joint refused: {exc}") from exc
+    if any("jointParent" in place for p in parts for place in p["placements"]):
+        from ...assembly_constraints import validate_parents
+        validate_parents({p["id"]: p for p in parts})
+    _check_bounds(parts, length)
+
+
+def check_split(raw: dict[str, Any]) -> dict[str, Any]:
+    parts_raw = raw.get("parts")
+    if not isinstance(parts_raw, list):
+        raise ValueError('"parts" must be a list')
+    length = raw.get("targetLength")
+    if not isinstance(length, (int, float)) or isinstance(length, bool) or not 0.001 <= length <= 10000:
+        raise ValueError('"targetLength" must be the longest side of the model in metres')
+    parts = [normalise_part(p) for p in parts_raw]
+    counted = raw.get("visibleKinds")
+    if not isinstance(counted, int) or isinstance(counted, bool) or counted < 1:
+        raise ValueError('"visibleKinds" must be the number of different visible kinds you counted')
+    if len(parts) < counted:
+        raise ValueError(f"you counted {counted} visible kinds but listed only {len(parts)} part types; add the rest")
+    check_parts(parts, float(length))
+    out: dict[str, Any] = {"parts": parts, "targetLength": float(length), "notes": str(raw.get("notes") or "")[:600]}
+    if raw.get("assetType") is not None:
+        if raw["assetType"] not in ASSET_TYPES:
+            raise ValueError(f'"assetType" must be one of {", ".join(ASSET_TYPES)}')
+        out["assetType"] = raw["assetType"]
+    return out
+
+
+def _check_missing(length: float, existing: list[dict[str, Any]]):
+    def check(raw: dict[str, Any]) -> dict[str, Any]:
+        missing = raw.get("missing")
+        if not isinstance(missing, list):
+            raise ValueError('"missing" must be a list')
+        found = [normalise_part(p) for p in missing]
+        check_parts([*existing, *found], length)
+        return {"missing": found}
+
+    return check
+
+
+def _feedback(state: State) -> str:
+    notes: list[str] = []
+    if state.get("prompt"):
+        notes.append("User's modelling brief: " + str(state["prompt"])[:4000])
+    if state.get("planFeedback"):
+        notes.append(f"The person asked: {state['planFeedback']}")
+    issues = (state.get("blockout") or {}).get("issues") or []
+    if issues:
+        notes.append(
+            "A rough model built from your previous plan did not match the image. Measured differences: "
+            + "; ".join(str(i) for i in issues[:12]) + ". Fix the sizes and positions."
+        )
+        previous = [
+            {"id": cid, "placements": (state.get("components") or {}).get(cid, {}).get("placements")}
+            for cid in state.get("order") or []
+        ]
+        notes.append("Your previous placements: " + json.dumps(previous)[:6000])
+    return "\n".join(notes)
+
+
+def _listing(parts: list[dict[str, Any]]) -> str:
+    return "\n".join(f"- {p['id']}: {p['label']} ({len(p['placements'])}x)" for p in parts)
+
+
+def _drawing_inputs(part: dict[str, Any]) -> tuple:
+    # A translation or a different number of identical instances doesn't change the drawing.
+    sizes = {tuple(p["sizeYUp"]) for p in part.get("placements", []) if p.get("sizeYUp")}
+    chosen_size = representative(part)["sizeYUp"] if sizes else None
+    return (sizes, chosen_size, *(part.get(k) for k in ("label", "description", "details", "material", "cropBox",
+                                                        "primitive", "cropSufficient", "joint", "embedIn", "inferred")))
+
+
+PLACEMENT_CORRECTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["changes"],
+    "properties": {
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "useSuggestion": {"type": "boolean"},
+                    "centerYUp": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "sizeYUp": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+                    "rotationYDeg": {"type": "number"},
+                    "rotationXDeg": {"type": "number"},
+                    "rotationZDeg": {"type": "number"},
+                    "jointParent": {"type": "string"},
+                },
+            },
+        }
+    },
+    "additionalProperties": False,
+}
+
+MODULE_SPLIT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "freeform": {"type": "boolean"},
+        "assetType": {"type": "string", "enum": list(ASSET_TYPES)},
+        "targetLength": {"type": "number", "exclusiveMinimum": 0},
+        "style": {"type": "string"},
+        "palette": {"type": "object"},
+        "groups": {"type": "object"},
+        "layout": {"type": "object"},
+        "modules": {"type": "object"},
+        "parts": {"type": "array"},
+        "visibleKinds": {"type": "integer", "minimum": 1},
+        "notes": {"type": "string"},
+    },
+}
+
+SPLIT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["visibleKinds", "targetLength", "notes", "parts"],
+    "properties": {
+        "assetType": {"type": "string", "enum": list(ASSET_TYPES)},
+        "visibleKinds": {"type": "integer", "minimum": 1},
+        "targetLength": {"type": "number", "exclusiveMinimum": 0},
+        "notes": {"type": "string"},
+        "parts": {"type": "array", "items": {"type": "object"}},
+    },
+}
+
+MODULE_SECOND_LOOK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["details", "missing"],
+    "properties": {
+        "details": {"type": "object"},
+        "missing": {"type": "object"},
+    },
+    "additionalProperties": False,
+}
+
+SECOND_LOOK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "required": ["missing"],
+    "properties": {
+        "missing": {"type": "array", "items": {"type": "object"}},
+    },
+    "additionalProperties": False,
+}
+
+
+def _correct_placements(state: State, files: dict[str, Path]) -> dict:
+    """Correct a measured blockout without regenerating a validated inventory."""
+    parts = [state["components"][cid] for cid in state["order"]]
+    length = state["targetLength"]
+    info = state["blockout"]
+    if info.get("overlayPath") and Path(info["overlayPath"]).is_file():
+        files["overlay.png"] = Path(info["overlayPath"])
+    positions = {pl["id"]: pl for part in parts for pl in part["placements"]}
+    suggested = blockout.placement_suggestions(state.get("camera") or {}, list(positions.values()))
+    occlusion = info.get("occlusion") or {}
+    suggested = {key: value for key, value in suggested.items() if key not in occlusion}
+
+    def apply(raw: dict) -> dict:
+        rows = raw.get("changes")
+        if not isinstance(rows, list):
+            raise ValueError("changes must be an array of placement corrections")
+        edits = {}
+        for row in rows:
+            key = row.get("id") if isinstance(row, dict) else None
+            if not isinstance(key, str) or key not in positions or key in edits:
+                raise ValueError("each change must use a distinct known placement id")
+            if row.get("useSuggestion") is True and set(row) == {"id", "useSuggestion"} and key in suggested:
+                row = {"id": key, "centerYUp": suggested[key]}
+            if set(row) - {"id", "centerYUp", "sizeYUp", "rotationYDeg", "rotationXDeg", "rotationZDeg", "jointParent"} or len(row) < 2:
+                raise ValueError("only centerYUp, sizeYUp, rotations and jointParent can change")
+            edits[key] = _placement({**positions[key], **row}, key, 0)
+        revised = []
+        for part in parts:
+            places = [edits.get(pl["id"], pl) for pl in part["placements"]]
+            updated = {**part, "placements": places}
+            initial = part["placements"][0]
+            joint = part.get("joint") or {}
+            if initial["id"] in edits and joint.get("origin") is not None:
+                from .assemble import _placement_pivot
+                updated["joint"] = {**joint, "origin": _placement_pivot(part, places[0])}
+            revised.append(updated)
+        check_parts(revised, length)
+        return {"targetLength": length, "parts": revised, "notes": state.get("planNotes") or ""}
+
+    evidence = {"lengthM": length, "issues": info["issues"], "camera": state.get("camera"),
+                "suggestedCentersYUp": suggested,
+                "occlusion": occlusion,
+                "parts": [{"id": p["id"], "label": p["label"], "joint": p.get("joint"),
+                           "embedIn": p.get("embedIn"), "mountOn": p.get("mountOn"), "placements": p["placements"]} for p in parts]}
+    return agent_step.ask_json(
+        "placement_correction",
+        "Keep the approved inventory. Correct only misplaced or mis-sized instances in Y-up metres, +Z front. "
+        "Use the concept and projected boxes. Allow for occlusion and loose bounding boxes. Preserve contacts, "
+        "including the concealed base of any partly visible feature. occlusion gives [fraction visible, "
+        "used visible bounds for error]. Never shrink an entire part to its exposed tip. Use rotationXDeg "
+        "or rotationZDeg for tilt where required, retaining the attachment. Preserve "
+        "motion clearance and repeated spacing. For a repeated moving part with a distant parent only, "
+        "set jointParent on that placement to the ID of its actual supporting placement. Keep the bearing "
+        "and joint travel. suggestedCentersYUp preserves height and reduces image error "
+        'but does not verify attachment. Only after checking contacts use {"id":"...", "useSuggestion":true} '
+        "for a suggested center. Otherwise return only changed fields as JSON "
+        '{"changes":[{"id":"placement_id","centerYUp":[0,1,0],"sizeYUp":[1,2,1],"rotationYDeg":0}]}. '
+        'If no correction is justified return {"changes":[]}. Evidence: '
+        + json.dumps(evidence, separators=(",", ":"), ensure_ascii=False),
+        files=files, check=apply, cli=state.get("cli"),
+        output_schema=PLACEMENT_CORRECTION_SCHEMA,
+    )
+
+
+def _module_split(state, files, limits):
+    from .camera_lines import camera_prior
+
+    capacity = getattr(gates.context(), "parallel_capacity", lambda: module_plan.MAX_MODULES)()
+    with Image.open(files["concept.png"]) as image:
+        prior = camera_prior(image)
+        outline = module_plan.reference_outline(image)
+    concept_sha = _file_sha(files["concept.png"])
+
+    def check(raw):
+        raw = module_plan.grouped(raw)
+        raw_asset_type = raw.get("assetType")
+        if raw_asset_type is not None and raw_asset_type not in ASSET_TYPES:
+            raise ValueError(f'"assetType" must be one of {", ".join(ASSET_TYPES)}')
+        if raw.get("freeform") is True:
+            return {"assetType": raw_asset_type} if raw_asset_type else {}
+        if "parts" in raw and "modules" not in raw:  # Existing planner integrations.
+            return check_split(raw)
+        try:
+            expanded, design = module_plan.expand(raw)
+            validated = check_split(expanded)
+        except ValueError as error:
+            if repair := module_plan.repair_rows(raw, check, error):
+                raise repair from error
+            raise
+        from . import assembly_review
+        design["reviewMode"]=assembly_review.MODE
+        design["capacity"]=max(1,min(module_plan.MAX_MODULES,int(capacity)))
+        design["conceptSha256"] = concept_sha
+        if prior:
+            design["cameraPrior"] = prior
+        return {**validated, **({"assetType": raw_asset_type} if raw_asset_type else {}), "modulePlan": design}
+
+    extra_note = ""
+    if asset_type_of(state) == "cutout_foliage":
+        extra_note = (
+            "\nStructural assetType is cutout_foliage: declare explicit alphaMode='MASK', alphaCutoff, and "
+            "doubleSided=true on foliage cutout finishes where needed."
+        )
+    return agent_step.ask_json(
+        "split",
+        module_plan.lead_request(capacity, prior, outline) + extra_note + "\nLimits: " + limits + "\n" + _feedback(state),
+        files=files, check=check, cli=state.get("cli"),
+        output_schema=MODULE_SPLIT_SCHEMA,
+    )
+
+
+def _second_look_modules(state, files, parts, length, design):
+    def check(raw):
+        additions, details = module_plan.detail_additions(raw, parts, design)
+        extra = [normalise_part(row) for row in additions]
+        check_parts([*parts, *extra], length)
+        return {"extra": extra, "details": details}
+
+    listed = [{"id": p["id"], "module": p["assembly"], "form": p["description"], "details": p["details"],
+               "copies": len(p["placements"]), "joint": p.get("joint")} for p in parts]
+    result = agent_step.ask_json(
+        "split_second_look",
+        module_plan.CHECK + '\nMember array syntax [id,label,form,[detail],"finish_id finish_id",'
+        "[[x,y,z,w,h,d,yaw,[left,top,right,bottom]]],options?]. Y-up metres, +Z front. "
+        + module_plan.compact({"length": length, "members": listed, "finishes": list(design["palette"]),
+                               "maxMembers": MAX_PART_TYPES, "maxPlacements": MAX_PLACEMENTS}),
+        files=files, check=check, cli=state.get("cli"),
+        output_schema=MODULE_SECOND_LOOK_SCHEMA,
+    )
+    return [{**p, "details": list(dict.fromkeys([*p["details"], *result["details"].get(p["id"], [])]))[:24]}
+            for p in parts] + result["extra"]
+
+
+def split(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
+    concept = state.get("conceptPath")
+    if not concept:
+        raise Problem(422, tr("拆件需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
+    files = {"concept.png": Path(concept)}
+    limits = f"{1} to {MAX_PART_TYPES} part types and at most {MAX_PLACEMENTS} placements in total"
+    explicit_asset_type = asset_type_of(state)
+    correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback")
+                      and (state.get("blockout") or {}).get("issues")
+                      and (state.get("blockout") or {}).get("passed") is False)
+    plan = {}
+    if correcting:
+        plan = {**_correct_placements(state, files), "modulePlan": state.get("modulePlan")}
+    elif (explicit_asset_type != "organic_character"
+          and state.get("inputKind") == "concept" and not state.get("sheetPath")
+          and getattr(ctx, "unattended", lambda: False)()):
+        plan = _module_split(state, files, limits)
+    plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
+    if not plan or "parts" not in plan:
+        type_guidance = ""
+        effective_for_prompt = explicit_asset_type if explicit_asset_type != DEFAULT_ASSET_TYPE else (plan_asset_type or DEFAULT_ASSET_TYPE)
+        if effective_for_prompt == "organic_character":
+            type_guidance = (
+                "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
+                "mesh (plus only explicitly separate attached props if needed) suitable for skeletal rigging and "
+                "Motion Studio handoff, NOT rigid box-fitted hard-surface panel splits."
+            )
+        elif effective_for_prompt == "cutout_foliage":
+            type_guidance = (
+                "\nStructural assetType is cutout_foliage: preserve open double-sided alpha-masked leaf/frond "
+                "cards rather than enclosing foliage into solid boxes."
+            )
+        plan = agent_step.ask_json(
+            "split",
+            SPLIT_PROMPT.format(limits=limits, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
+            files=files, check=check_split, cli=state.get("cli"),
+            output_schema=SPLIT_SCHEMA,
+        )
+        if plan_asset_type and "assetType" not in plan:
+            plan["assetType"] = plan_asset_type
+    resolved_asset_type = (
+        explicit_asset_type
+        if state.get("assetType") in ("organic_character", "cutout_foliage")
+        else (plan.get("assetType") if plan.get("assetType") in ASSET_TYPES else explicit_asset_type)
+    )
+    parts, length = plan["parts"], plan["targetLength"]
+    kinds = MAX_PART_TYPES - len(parts)
+    copies = MAX_PLACEMENTS - sum(len(p["placements"]) for p in parts)
+    old = state.get("components") or {}
+    # A proportional correction with exactly the same inventory already had this coverage check.
+    same_inventory = (
+        (state.get("blockout") or {}).get("issues") and not state.get("planFeedback")
+        and set(state.get("order") or []) == {p["id"] for p in parts}
+        and all(old.get(p["id"], {}).get("label") == p["label"]
+                and len(old[p["id"]]["placements"]) == len(p["placements"]) for p in parts)
+    )
+    design = None if resolved_asset_type == "organic_character" else plan.get("modulePlan")
+    if design and not correcting:
+        from ... import finish_layers
+        with Image.open(concept) as image:
+            coverage = module_plan.inventory_coverage(parts, image)
+        audited = not module_plan.inventory_complete(coverage)
+        if audited:
+            parts = _second_look_modules(state, files, parts, length, design)
+        design["inventory"] = {"initialCoverage": coverage, "secondLook": audited}
+        design["conceptSha256"] = _file_sha(Path(concept))
+        design = finish_layers.prepare(design)
+        ctx.log(f"Grouped {len(parts)} prototypes into {len(design['titles'])} structural modules")
+    elif kinds and copies and not same_inventory:
+        second = agent_step.ask_json(
+            "split_second_look", SECOND_LOOK_PROMPT.format(
+                listing=_listing(parts), length=length, kinds=min(kinds, copies), copies=copies,
+            ), files=files, check=_check_missing(length, parts), cli=state.get("cli"),
+            output_schema=SECOND_LOOK_SCHEMA,
+        )
+        if second["missing"]:
+            ctx.log(f"second look added {len(second['missing'])} missed part types")
+            parts = [*parts, *second["missing"]]
+    for part in ([] if correcting else parts):
+        for side in part["inferred"]:
+            ctx.doubt({
+                "componentId": part["id"], "anchor": None, "tried": 0, "tool": "", "nodeId": "split",
+                "what": tr("概念图里看不到{label}的{side}，是推断的，请过目", label=part["label"], side=side),
+            })
+    invalidate = {}
+    for part in parts:
+        cid = part["id"]
+        previous = old.get(cid)
+        if not previous:
+            continue
+        # Components merge field by field. Clear omitted optional fields and invalidate all
+        # drawing data together, including a previously approved or skipped sheet.
+        for name in ("joint", "cropBox", "primitive","mountOn"):
+            if name in previous and name not in part:
+                part[name] = None
+        if (_drawing_inputs(previous) != _drawing_inputs(part) or design != state.get("modulePlan")
+                or previous.get("assembly") != part.get("assembly")):
+            invalidate[cid] = None
+            part["cropPath"] = None
+    order = [p["id"] for p in parts]
+    prior = set(old) | set(state.get("sheets") or {}) | set(state.get("built") or {})
+    removed = dict.fromkeys(sorted(prior - set(order)))
+    return {
+        "components": {**removed, **{p["id"]: p for p in parts}}, "order": order, "targetLength": length,
+        "assetType": resolved_asset_type,
+        "modulePlan": design,
+        "layoutPrior": state.get("layoutPrior") if correcting else None,
+        "planNotes": plan["notes"], "planFeedback": None, "planRound": int(state.get("planRound") or 0) + 1,
+        "redraw": list(invalidate), "sheets": {**removed, **invalidate}, "built": {**removed, **invalidate},
+        "manifestPath": None, "camera": {}, "blockout": {}, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {},
+    }
+
+
+def review_split(state: State) -> InterruptRequest:
+    components = state.get("components") or {}
+    items = []
+    for cid in state.get("order") or []:
+        comp = components[cid]
+        warnings = [tr("概念图里看不到{side}，是推断的", side=side) for side in comp.get("inferred") or []]
+        items.append({
+            "id": cid, "label": comp.get("label", cid), "status": "warning" if warnings else "pending",
+            "meta": {"size": size_text(comp.get("placements") or []), "qty": len(comp.get("placements") or []),
+                     "warnings": warnings, "material": comp.get("material"), "assembly": comp.get("assembly"),
+                     "backendOptions": backend_options(),
+                     **({"recommended": comp["backend"]} if comp.get("backend") else {})},
+            "editableFields": {"backend": comp.get("backend")},
+        })
+    return {
+        "kind": "gallery_review",
+        "title": tr("请看一下拆件清单有没有漏"),
+        "summary": tr("共 {kinds} 种零件，{places} 处摆放", kinds=len(items), places=sum(i["meta"]["qty"] for i in items)),
+        "items": items, "assetId": None, "expiresAt": None,
+        "options": [{"action": "approve", "label": tr("清单没问题"), "style": "primary"},
+                    {"action": "replan", "label": tr("按意见重新拆件"), "style": "secondary", "requiresNote": True}],
+        "data": {"referenceUrl": reference_ref(state.get("conceptPath"))},
+    }
+
+
+def judge_split(state: State) -> ResumeDecision:
+    return {"action": "approve"}
+
+
+def validate_split(decision: ResumeDecision) -> None:
+    choices = decision.get("itemDecisions", {})
+    if not isinstance(decision.get("note", ""), str) or not isinstance(choices, dict) or any(
+        not isinstance(item, dict) or not isinstance(item.get("note", ""), str)
+        or (item.get("backend") is not None and item["backend"] not in BACKEND_IDS)
+        for item in choices.values()
+    ):
+        raise Problem(422, tr("任务参数无效"), code="WORKFLOW_BAD_INPUT")
+
+
+def apply_split(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
+    choices = decision.get("itemDecisions") or {}
+    parts = {
+        cid: {"backend": choices[cid]["backend"], "backendChoice": {"by": "user", "reason": ""}}
+        for cid in state.get("order") or [] if (choices.get(cid) or {}).get("backend") in BACKEND_IDS
+    }
+    update = {"components": parts} if parts else {}
+    if decision.get("action") == "replan":
+        notes = [f"{cid}: {item['note']}" for cid, item in choices.items() if item.get("note")]
+        update.update(planFeedback="\n".join(filter(None, [decision.get("note"), *notes])), order=[])
+    return update or None
+
+
+def route_split(state: State) -> str | None:
+    """A replan empties the list; planning runs again with the person's note."""
+    return None if state.get("order") else "split"
+
+
+# ---------------------------------------------------------------- contract
+
+
+def representative(component: dict[str, Any]) -> dict[str, Any]:
+    """Use one real copy for the crop, drawing, budget and contract. Prefer the visible copy matching the crop."""
+    crop = component.get("cropBox")
+
+    def score(place: dict[str, Any]) -> tuple[float, float]:
+        volume = math.prod(place["sizeYUp"])
+        box = place.get("imageBox")
+        if not box:
+            return 0.0, volume
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        if not crop:
+            return area, volume
+        intersection = math.prod(max(0.0, min(box[i + 2], crop[i + 2]) - max(box[i], crop[i])) for i in (0, 1))
+        crop_area = (crop[2] - crop[0]) * (crop[3] - crop[1])
+        return intersection / (area + crop_area - intersection), volume
+
+    return max(component["placements"], key=score)
+
+
+def component_set(state: State) -> dict[str, Any]:
+    """The reviewed component set in the shape `component_contracts` reads."""
+    rows = []
+    components, sheets = state.get("components") or {}, state.get("sheets") or {}
+    triangles = (state.get("budget") or {}).get("parts") or {}
+    for cid in state.get("order") or []:
+        comp = components[cid]
+        copy = representative(comp)
+        center, size = copy["centerYUp"], copy["sizeYUp"]
+        sheet = sheets.get(cid) or {}
+        row: dict[str, Any] = {
+            "id": cid, "label": comp.get("label") or cid, "description": comp.get("description") or "",
+            "details": list(comp.get("details") or []), "material": comp.get("material") or None,
+            "placements": comp["placements"], "centerYUp": center, "sizeYUp": size,
+            "sheetPath": sheet.get("path"), "sheetSha256": sheet.get("sha256"),
+            "embedIn": list(comp.get("embedIn") or []), "thin": bool(comp.get("thin")),
+            "triangleBudget": triangles.get(cid),
+        }
+        parent = (comp.get("joint") or {}).get("parent")
+        if parent:
+            row["interfaces"] = [{"neighbourId": parent, "joint": comp["joint"]}]
+        for target in comp.get("mountOn") or []:
+            if target!=parent:
+                row.setdefault("interfaces",[]).append({"neighbourId":target,"source":"declared"})
+        rows.append(row)
+    return {"id": None, "targetLength": state.get("targetLength") or 2.0, "components": rows, "specs": []}
+
+
+def fit_budgets(manifest: dict[str, Any], total: int) -> None:
+    """Scale the shares so that triangles of all placements add up to the budget (the minimum share of tiny parts
+    would otherwise push the sum above it)."""
+    comps = manifest["components"]
+    used = sum(c["budget"]["triangleBudget"] * c["budget"]["instanceCount"] for c in comps)
+    if not used or used == total:
+        return
+    for comp in comps:
+        info = comp["budget"]
+        info["triangleBudget"] = max(1, int(info["triangleBudget"] * total / used))
+        info["totalInstanceTriangles"] = info["triangleBudget"] * info["instanceCount"]
+
+
+def game_contract(state: State) -> dict[str, Any]:
+    """Per-prototype shares for low-poly derivation. Never mutate the master contracts."""
+    budget = state.get("budget") or {}
+    manifest = component_contracts.build_contracts_from_component_set(
+        component_set(state),job_id=gates.context().run_id,overall_budget=budget.get("maxTriangles"),
+        platform=state.get("platform") or "pc", category=budget.get("category") or "medium_prop")
+    fit_budgets(manifest,int(manifest["overallTriangleBudget"]))
+    return manifest
+
+
+def contract(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
+    # Platform-specific shares belong to the derivative. Keep the editable
+    # master independent of both the initial and any subsequent game target.
+    manifest = component_contracts.build_contracts_from_component_set(
+        component_set({**state, "budget": {}}), job_id=ctx.run_id, platform="pc", category="medium_prop",
+    )
+    manifest.pop("overallTriangleBudget", None)
+    for c in manifest["components"]:
+        c["budget"] = _high_budget(c)
+    path = component_contracts.write_component_contracts(ctx.new_dir(), manifest)
+    return {"manifestPath": str(path), "components": {c["id"]: {"triangleBudget": None} for c in manifest["components"]}}
+
+
+def _high_budget(contract: dict) -> dict:
+    return {key: value for key, value in (contract.get("budget") or {}).items()
+            if key not in {"triangleBudget", "overallTriangleBudget", "totalInstanceTriangles"}}
+
+
+def review_contract(state: State) -> InterruptRequest:
+    components = state.get("components") or {}
+    items = [
+        {"id": cid, "label": components[cid].get("label", cid), "status": "pending",
+         "meta": {"bounds": representative(components[cid])["sizeYUp"] if components[cid].get("placements") else None,
+                  "qty": len(components[cid].get("placements") or [])}}
+        for cid in state.get("order") or []
+    ]
+    return {
+        "kind": "form_confirm", "title": tr("请确认高模组件的尺寸和数量"),
+        "summary": tr("共 {n} 种零件", n=len(items)), "items": items, "assetId": None, "expiresAt": None,
+        "options": [{"action": "approve", "label": tr("继续"), "style": "primary"}], "data": {},
+    }
+
+
+def _part_contracts(state: State) -> dict[str, dict[str, Any]]:
+    path = state.get("manifestPath")
+    if not path:
+        return {}
+    manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {row["id"]: row for row in manifest.get("components") or []}
+
+
+def _build_priority(spec: ChildSpec) -> tuple[bool, int, int]:
+    """Launch detailed prototypes early to avoid leaving long jobs on the last worker."""
+    job = spec["input"]
+    budget = (job.get("contract") or {}).get("budget") or {}
+    # Repeated placements share one prototype, so count its budget only.
+    return (bool((job.get("sheet") or {}).get("direct")),
+            -len(job["component"].get("details") or []), -int(budget.get("triangleBudget") or 0))
+
+
+# ---------------------------------------------------------------- hidden node: wait for the part builds
+
+
+def part_children(state: State) -> list[ChildSpec]:
+    components = state.get("components") or {}
+    wanted = list(state.get("rebuild") or []) or list(state.get("order") or [])
+    specs: list[ChildSpec] = []
+    contracts = _part_contracts(state)
+    asset_type = asset_type_of(state)
+    for cid in wanted:
+        comp = components.get(cid) or {"id": cid, "label": cid}
+        contract = component_contracts.isolated_contract_payload(contracts[cid]) if cid in contracts else {}
+        if contract:
+            # Also isolate legacy manifests when editing an existing model.
+            contract["budget"] = _high_budget(contract)
+        if "triangleBudget" in comp:
+            comp = {k: v for k,v in comp.items() if k != "triangleBudget"}
+        if state.get("camera") and comp.get("placements"):
+            direction = blockout.part_camera_direction(state["camera"], representative(comp))
+            if direction is not None:
+                contract["conceptCameraDir"] = direction
+        specs.append({
+            "graph": "build", "key": cid, "title": comp.get("label") or cid,
+            "input": {
+                "component": comp, "contract": contract,
+                "sheet": (state.get("sheets") or {}).get(cid) or {}, "conceptPath": state.get("conceptPath"),
+                "assetType": asset_type,
+                "platform": state.get("platform") or "pc",
+                "feedback": (state.get("buildFeedback") or {}).get(cid),
+                "start": (state.get("buildFromByPart") or {}).get(cid) or state.get("buildFrom") or "shape",
+                "previous": (state.get("built") or {}).get(cid),
+                "assemblyRevision": int(state.get("reviewRound") or 0) if state.get("rebuild") else 0,
+                "cli": state.get("cli"),
+            },
+        })
+    if (asset_type != "organic_character" and state.get("modulePlan") and (state.get("inputKind") == "concept" or (
+            state.get("inputKind")=="edit" and state.get("conceptPath") and Path(state["conceptPath"]).is_file()
+            and all((j["input"].get("previous") or {}).get("constructionPath") for j in specs)))):
+        return module_plan.group_children(state, specs)
+    if not state.get("rebuild") and state.get("inputKind") != "edit":
+        specs.sort(key=_build_priority)
+    return specs
+
+
+def _sync_sibling_palettes(ctx: Any, before: dict[str, Any], built: dict[str, Any], updated_palette: dict[str, Any], patched_keys: set[str]) -> None:
+    """Recompile unchanged procedural siblings that reference a newly refined shared palette key."""
+    from ... import solid_surfaces
+    from . import module_lods
+
+    folder: Path | None = None
+    for idx, (cid, prior) in enumerate(before.items()):
+        if cid in built or not isinstance(prior, dict) or prior.get("failed") or prior.get("backend") != "procedural":
+            continue
+        cpath = prior.get("constructionPath")
+        if not cpath or not Path(cpath).is_file():
+            continue
+        recipe = json.loads(Path(cpath).read_text(encoding="utf-8"))
+        old_pal = recipe.get("palette") or {}
+        if not any(old_pal.get(k) != updated_palette.get(k) for k in patched_keys if k in old_pal):
+            continue
+        shells = module_lods.detail_shells(recipe)
+        used = {f for s in shells for f in s.finishes}
+        if not (used & patched_keys):
+            continue
+        if folder is None:
+            folder = ctx.new_dir()
+        new_recipe = {**recipe, "palette": updated_palette}
+        rec_path = folder / f"synced_design_{idx}.json"
+        rec_path.write_text(module_plan.compact(new_recipe), encoding="utf-8")
+        data = solid_surfaces.export_glb(
+            shells,
+            updated_palette,
+            stage="maps",
+            texels_per_metre=new_recipe["density"],
+            tile_size=new_recipe.get("tileSize", 256),
+        )
+        glb_path = folder / f"synced_member_{idx}.glb"
+        glb_path.write_bytes(data)
+        built[cid] = {
+            **prior,
+            "constructionPath": str(rec_path),
+            "constructionSha256": _file_sha(rec_path),
+            "mapsPath": str(glb_path),
+            "glbPath": str(glb_path),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "materials": {"palette": updated_palette},
+        }
+
+
+def wait_parts(state: State) -> dict[str, Any]:
+    ctx: Any = gates.context()
+    before = state.get("built") or {}
+    built: dict[str, Any] = {}
+    combined_palette_patch: dict[str, Any] = {}
+    jobs = part_children(state)
+    for result in module_plan.member_results(jobs, gates.wait_children(jobs)):
+        cid = result["key"]
+        output = result.get("output") or {}
+        if result.get("status") == "completed" and isinstance(result.get("palettePatch"), dict):
+            combined_palette_patch.update(result["palettePatch"])
+        if result.get("status") == "completed" and output and not output.get("failed"):
+            prior = before.get(cid) or {}
+            if ((output.get("checks") or {}).get("ok") is False and (prior.get("checks") or {}).get("ok")
+                    and prior.get("glbPath") and not prior.get("failed")):
+                if prior.get("backend")=="procedural":
+                    built[cid]={**prior,"attempts":max(output.get("attempts",1),prior.get("attempts",1)+1)}
+                ctx.doubt({"componentId": cid, "nodeId": "wait_parts", "tried": output.get("attempts", 1),
+                           "what": tr("这个零件重做失败，保留了上一版")})
+                continue
+            built[cid] = {**output, "failed": False, "error": None}
+            continue
+        reason = result.get("error") or output.get("error") or str(result.get("status"))
+        if (before.get(cid) or {}).get("glbPath") and not before[cid].get("failed"):
+            if before[cid].get("backend")=="procedural":
+                built[cid]={**before[cid],"attempts":before[cid].get("attempts",1)+1}
+            what = tr("这个零件重做失败，保留了上一版")
+        else:
+            built[cid] = {"failed": True, "error": reason}
+            what = tr("这个零件没有建成，整机里缺少它")
+        ctx.doubt({"componentId": cid, "anchor": None, "tried": 0, "tool": "", "nodeId": "wait_parts", "what": what})
+
+    # Pre-commit dry-run check for reworked parts against unchanged siblings.
+    if state.get("rebuild") and before and built:
+        from . import assemble
+
+        reworked = [cid for cid in built if not built[cid].get("failed") and built[cid].get("glbPath")]
+        if reworked:
+            after_check = assemble.dry_run_rework(state, candidate_built=built, changed_ids=reworked)
+            if not after_check["ok"]:
+                before_check = assemble.dry_run_rework(state, changed_ids=reworked)
+                bad_after = {c["member"] for c in after_check["conflicts"]}
+                bad_before = {c["member"] for c in before_check["conflicts"]}
+                for cid in sorted(bad_after - bad_before):
+                    prior = before.get(cid) or {}
+                    if prior.get("glbPath") and not prior.get("failed") and (prior.get("checks") or {}).get("ok"):
+                        built[cid] = {**prior, "attempts": max(built[cid].get("attempts", 1), prior.get("attempts", 1) + 1)}
+                        ctx.doubt({
+                            "componentId": cid,
+                            "nodeId": "wait_parts",
+                            "tried": built[cid].get("attempts", 1),
+                            "what": tr("这个零件重做后与相邻部件冲突，保留了上一版"),
+                        })
+
+    update: dict[str, Any] = {
+        "built": built, "rebuild": [], "buildFeedback": {}, "buildFromByPart": {}, "buildFrom": "shape",
+    }
+    if combined_palette_patch and (state.get("modulePlan") or {}).get("palette"):
+        from ... import solid_surfaces
+
+        updated_palette, changed_entries = solid_surfaces.apply_palette_patch(
+            state["modulePlan"]["palette"], combined_palette_patch
+        )
+        update["modulePlan"] = {**state["modulePlan"], "palette": updated_palette}
+        _sync_sibling_palettes(ctx, before, built, updated_palette, set(changed_entries))
+    return update

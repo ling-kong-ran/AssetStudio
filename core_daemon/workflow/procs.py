@@ -1,0 +1,172 @@
+"""Tracking of the child processes a workflow node starts, so that a cancel or a restart can end them.
+
+A process is identified by its pid AND its OS creation time, because pids are reused.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import logging
+import os
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Callable, Iterator
+
+logger = logging.getLogger(__name__)
+
+_CREATION_TOLERANCE_S = 0.5
+_binding: contextvars.ContextVar[Binding | None] = contextvars.ContextVar("workflow_proc_binding", default=None)
+_live_lock = threading.Lock()
+_live: dict[tuple[int, float], str] = {}
+
+
+@dataclass(frozen=True)
+class Binding:
+    records: Any
+    run_id: str
+    node_id: Callable[[], str]
+
+
+@contextlib.contextmanager
+def bind(records: Any, run_id: str, node_id: Callable[[], str]) -> Iterator[None]:
+    token = _binding.set(Binding(records, run_id, node_id))
+    try:
+        yield
+    finally:
+        _binding.reset(token)
+
+
+def creation_time(pid: int) -> float | None:
+    """Creation time of a live process in seconds, or None when there is no such process."""
+    if os.name == "nt":
+        return _creation_time_windows(pid)
+    return _creation_time_posix(pid)
+
+
+def _creation_time_windows(pid: int) -> float | None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(0x1000 | 0x100000, False, pid)  # QUERY_LIMITED_INFORMATION | SYNCHRONIZE
+    if not handle:
+        return None
+    try:
+        if kernel32.WaitForSingleObject(handle, 0) != 0x102:  # WAIT_TIMEOUT: still running
+            return None
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(item) for item in (created, exited, kernel, user))):
+            return None
+        ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return ticks / 1e7 - 11644473600.0
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def _creation_time_posix(pid: int) -> float | None:
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            raw = handle.read().decode("utf-8", errors="replace")
+        fields = raw[raw.rindex(")") + 2:].split()
+        if fields[0] == "Z":
+            return None
+        return int(fields[19]) / os.sysconf("SC_CLK_TCK")
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        out = subprocess.run(
+            ["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5.0, check=False
+        ).stdout.strip()
+        return time.mktime(time.strptime(out)) if out else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def same_process(pid: int, started: float) -> bool:
+    now = creation_time(pid)
+    return now is not None and abs(now - started) <= _CREATION_TOLERANCE_S
+
+
+def kill_tree(pid: int, started: float) -> bool:
+    """End the process and its children, but only when it is still the process that was recorded."""
+    if not same_process(pid, started):
+        return False
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        subprocess.run(
+            [os.path.join(root, "System32", "taskkill.exe"), "/F", "/T", "/PID", str(pid)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=10.0, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    else:
+        import signal
+
+        try:
+            if os.getpgid(pid) == pid:
+                os.killpg(pid, signal.SIGKILL)
+            else:
+                os.kill(pid, signal.SIGKILL)
+        except OSError:
+            logger.warning("could not signal process %s", pid, exc_info=True)
+    deadline = time.monotonic() + 3.0
+    while same_process(pid, started) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return not same_process(pid, started)
+
+
+def started(pid: int, name: str) -> None:
+    """Record a child process of the node that is running in this context. No-op outside a workflow."""
+    binding = _binding.get()
+    created = creation_time(pid)
+    if binding is None or created is None:
+        return
+    with _live_lock:
+        _live[(pid, created)] = binding.run_id
+    binding.records.add_proc(pid, created, binding.run_id, binding.node_id(), name)
+
+
+def ended(pid: int) -> None:
+    binding = _binding.get()
+    if binding is None:
+        return
+    with _live_lock:
+        keys = [key for key in _live if key[0] == pid]
+        for key in keys:
+            del _live[key]
+    for key in keys:
+        binding.records.remove_proc(key[0], key[1])
+
+
+@contextlib.contextmanager
+def track(proc: subprocess.Popen, name: str) -> Iterator[subprocess.Popen]:
+    started(proc.pid, name)
+    try:
+        yield proc
+    finally:
+        ended(proc.pid)
+
+
+def kill_run(run_ids: set[str]) -> int:
+    """End the tracked processes of these runs (cancel). The owning node notices through the exit code."""
+    with _live_lock:
+        targets = [key for key, run_id in _live.items() if run_id in run_ids]
+    return sum(1 for pid, created in targets if kill_tree(pid, created))
+
+
+def kill_leftovers(records: Any) -> int:
+    """At startup: end processes recorded by a backend that is gone, then forget all records."""
+    killed = 0
+    for row in records.procs():
+        if kill_tree(int(row["pid"]), float(row["started"])):
+            killed += 1
+            logger.info("ended leftover workflow process %s (%s)", row["pid"], row.get("name"))
+        records.remove_proc(row["pid"], row["started"])
+    return killed

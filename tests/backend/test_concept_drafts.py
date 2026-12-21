@@ -1,0 +1,463 @@
+"""Tests for concept_guide, concept_drafts, MCP isolation, and project membership."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from core_daemon import ai_keys, concept_drafts, concept_guide, projects, single_asset, vfx_model
+from core_daemon.api import create_app
+from core_daemon.i18n import use_locale
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.store import Problem, Store
+
+
+def _png_bytes(im: Image.Image) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _data_uri(im: Image.Image) -> str:
+    return "data:image/png;base64," + base64.b64encode(_png_bytes(im)).decode("ascii")
+
+
+def _clean_image(size: int = 1024) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
+    d = ImageDraw.Draw(im)
+    m = int(size * 0.24)
+    d.rounded_rectangle((m, m, size - m, size - m), radius=max(12, size // 16), fill=(190, 92, 54, 255))
+    d.rectangle((int(size * 0.34), int(size * 0.34), int(size * 0.66), int(size * 0.48)), fill=(62, 112, 174, 255))
+    return im
+
+
+def _busy_bg_image(size: int = 1024) -> Image.Image:
+    rng = np.random.default_rng(7)
+    # High-contrast colourful checkerboard + noise background.
+    yy, xx = np.mgrid[0:size, 0:size]
+    checker = (((xx // 32) + (yy // 32)) % 2) == 0
+    arr = np.zeros((size, size, 4), dtype=np.uint8)
+    arr[checker] = (40, 120, 190, 255)
+    arr[~checker] = (210, 170, 60, 255)
+    noise = rng.integers(-25, 25, size=(size, size, 3))
+    arr[:, :, :3] = np.clip(arr[:, :, :3].astype(np.int16) + noise, 0, 255).astype(np.uint8)
+    im = Image.fromarray(arr, "RGBA")
+    d = ImageDraw.Draw(im)
+    d.ellipse((300, 300, 724, 724), fill=(185, 65, 55, 255))
+    return im
+
+
+def _cropped_image(size: int = 1024) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
+    d = ImageDraw.Draw(im)
+    # Object extends right to the left and top edges.
+    d.rectangle((0, 0, int(size * 0.65), int(size * 0.72)), fill=(170, 88, 52, 255))
+    return im
+
+
+def _two_objects_image(size: int = 1024) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (242, 244, 246, 255))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((130, 300, 420, 720), radius=32, fill=(185, 82, 52, 255))
+    d.rounded_rectangle((600, 300, 890, 720), radius=32, fill=(58, 125, 165, 255))
+    return im
+
+
+def _ground_shadow_image(size: int = 1024) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (240, 240, 240, 255))
+    d = ImageDraw.Draw(im)
+    s = size / 1024.0
+    # Dark colourless shadow oval under the base on the plain ground.
+    d.ellipse((int(230 * s), int(715 * s), int(830 * s), int(865 * s)), fill=(155, 155, 155, 255))
+    d.rounded_rectangle((int(280 * s), int(250 * s), int(740 * s), int(760 * s)), radius=max(8, int(54 * s)), fill=(190, 92, 54, 255))
+    d.rectangle((int(350 * s), int(330 * s), int(670 * s), int(460 * s)), fill=(62, 112, 174, 255))
+    return im
+
+
+def _gradient_lighting_image(size: int = 1024) -> Image.Image:
+    arr = np.full((size, size, 4), (242, 244, 246, 255), dtype=np.uint8)
+    yy, xx = np.mgrid[0:size, 0:size]
+    mask = ((xx - size // 2) ** 2 + (yy - size // 2) ** 2) <= int(size * 0.26) ** 2
+    t = np.clip((xx - size * 0.24) / (size * 0.52), 0.0, 1.0)
+    shade = 1.0 - 0.82 * t
+    arr[mask, 0] = np.clip(225 * shade[mask], 0, 255).astype(np.uint8)
+    arr[mask, 1] = np.clip(145 * shade[mask], 0, 255).astype(np.uint8)
+    arr[mask, 2] = np.clip(95 * shade[mask], 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+def _clashing_bg_image(size: int = 1024) -> Image.Image:
+    im = Image.new("RGBA", (size, size), (240, 240, 240, 255))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((250, 240, 770, 780), radius=56, fill=(234, 235, 236, 255), outline=(140, 140, 145, 255), width=6)
+    d.rectangle((390, 410, 630, 510), fill=(60, 100, 180, 255))
+    return im
+
+
+# ---------------------------------------------------------------------------
+# 1. Rules, localization, and prompt builders
+# ---------------------------------------------------------------------------
+
+def test_rules_localized_and_prompts_contain_every_rule(tmp_path: Path):
+    store = Store(tmp_path)
+    proj = projects.create_project(store, name="IceWorld", settings={"brief": "stylised low-poly winter sci-fi"}, activate=True)
+    assert proj["settings"]["brief"] == "stylised low-poly winter sci-fi"
+
+    with use_locale("zh-CN"):
+        zh_rules = concept_guide.rules()
+    with use_locale("en"):
+        en_rules = concept_guide.rules()
+    with use_locale("de"):
+        de_rules = concept_guide.rules()
+
+    assert [r["id"] for r in zh_rules] == list(concept_guide.RULE_IDS)
+    assert all(z["title"] != e["title"] and e["title"] != d["title"] for z, e, d in zip(zh_rules, en_rules, de_rules))
+    assert all(z["reason"] != e["reason"] and e["reason"] != d["reason"] for z, e, d in zip(zh_rules, en_rules, de_rules))
+
+    prompt = concept_guide.build_concept_prompt(
+        "a sci-fi fortress on an ice shelf with rail guns",
+        notes="make the turrets larger",
+        store=store,
+    )
+    redraw = concept_guide.build_redraw_prompt(
+        description="fortress",
+        notes="remove floor shadow",
+        findings=[{"ruleId": "no_ground_shadow"}],
+        store=store,
+    )
+
+    assert "a sci-fi fortress on an ice shelf with rail guns" in prompt
+    assert "stylised low-poly winter sci-fi" in prompt
+    assert "make the turrets larger" in prompt
+    assert "no_ground_shadow" in redraw
+    assert "exact design reference" in redraw
+
+    for spec in concept_guide.RULE_SPECS:
+        assert spec["clause"] in prompt, f"Missing rule {spec['id']} in concept prompt"
+        assert spec["clause"] in redraw, f"Missing rule {spec['id']} in redraw prompt"
+
+    guide = concept_guide.agent_guide()
+    assert "Never start modelling from a picture the user has not approved" in guide
+    assert "emissive" in guide.lower()
+
+
+# ---------------------------------------------------------------------------
+# 2. Measured checks & vision checklist on synthetic images
+# ---------------------------------------------------------------------------
+
+def test_measured_checks_on_synthetic_pictures():
+    clean = concept_guide.check(_clean_image(1024), use_vision=False)
+    assert clean["ok"] is True
+    assert clean["findings"] == []
+
+    small_warn = concept_guide.check(_clean_image(384), use_vision=False)
+    assert any(f["ruleId"] == "min_resolution" and f["severity"] == "warning" for f in small_warn["findings"])
+
+    small_note = concept_guide.check(_clean_image(768), use_vision=False)
+    assert any(f["ruleId"] == "min_resolution" and f["severity"] == "note" for f in small_note["findings"])
+
+    busy = concept_guide.check(_busy_bg_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "plain_background" and f["severity"] == "warning" for f in busy["findings"])
+
+    clash = concept_guide.check(_clashing_bg_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "plain_background" for f in clash["findings"])
+
+    cropped = concept_guide.check(_cropped_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "whole_in_frame" and f["severity"] == "warning" for f in cropped["findings"])
+
+    two = concept_guide.check(_two_objects_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "single_object" and f["severity"] == "warning" for f in two["findings"])
+
+    shadow = concept_guide.check(_ground_shadow_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "no_ground_shadow" and f["severity"] == "warning" for f in shadow["findings"])
+
+    gradient = concept_guide.check(_gradient_lighting_image(1024), use_vision=False)
+    assert any(f["ruleId"] == "even_lighting" and f["severity"] == "warning" for f in gradient["findings"])
+
+
+def test_vision_checklist_validation(tmp_path: Path, monkeypatch):
+    store = Store(tmp_path)
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    monkeypatch.setattr(vfx_model, "active", lambda _st: {"model": "vision-test"})
+    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
+
+    # Valid proof code -> vision findings appended
+    monkeypatch.setattr(
+        vfx_model,
+        "request",
+        lambda cfg, prompt, *, timeout, study_png=None, store=None: {
+            "proof": "123456",
+            "text_or_watermark": True,
+            "several_objects": False,
+            "view_direction": "front",
+            "cropped": False,
+            "heavy_shadow": False,
+        },
+    )
+    res = concept_guide.check(_clean_image(1024), store=store, use_vision=True)
+    assert res["vision"]["used"] is True
+    ids = {f["ruleId"] for f in res["findings"]}
+    assert "no_overlay" in ids
+    assert "three_quarter_above" in ids
+
+    # Wrong proof code -> rejected safely, measured results still stand alone
+    monkeypatch.setattr(
+        vfx_model,
+        "request",
+        lambda cfg, prompt, *, timeout, study_png=None, store=None: {
+            "proof": "999999",
+            "text_or_watermark": True,
+            "several_objects": True,
+            "view_direction": "front",
+            "cropped": True,
+            "heavy_shadow": True,
+        },
+    )
+    res_bad = concept_guide.check(_clean_image(1024), store=store, use_vision=True)
+    assert res_bad["vision"]["used"] is False
+    assert res_bad["vision"]["reason"] == "invalid_reply"
+    assert res_bad["findings"] == []
+
+
+# ---------------------------------------------------------------------------
+# 3. Draft lifecycle, channel absence, candidate cap, MCP isolation, projects
+# ---------------------------------------------------------------------------
+
+def _call_mcp(server, tool_name: str, args: dict) -> dict:
+    res = asyncio.run(server.call_tool(tool_name, args))
+    blocks = res[0] if isinstance(res, tuple) else res
+    return json.loads(blocks[0].text)
+
+
+def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+    server = create_compact_mcp(store)
+
+    res = _call_mcp(
+        server,
+        "model_3d",
+        {"action": "concept_draft", "prompt": "a sci-fi fortress on an ice shelf with rail guns"},
+    )
+    assert res["ok"] is True
+    data = res["data"]
+    assert data["state"] == "waiting"
+    assert data["candidates"] == []
+    assert data["channelAvailable"] is False
+    assert "prompt" in data and "fortress" in data["prompt"]
+    assert "No image channel is configured" in res["nextHint"]
+    assert "own image tool" in res["nextHint"]
+
+
+def test_draft_lifecycle_mcp_cannot_approve_and_user_approval_starts_job(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+
+    agent_img_1 = tmp_path / "agent_cand_1.png"
+    agent_img_2 = tmp_path / "agent_cand_2.png"
+    _ground_shadow_image(1024).save(agent_img_1)
+    _clean_image(1024).save(agent_img_2)
+
+    server = create_compact_mcp(store)
+
+    # Agent proposes draft with a picture from its own tool.
+    prop = _call_mcp(
+        server,
+        "model_3d",
+        {
+            "action": "concept_draft",
+            "prompt": "brass lantern with handle",
+            "params": {"images": [str(agent_img_1)], "assumption": "weathered brass with glass panes"},
+        },
+    )
+    assert prop["ok"] is True
+    draft_id = prop["data"]["id"]
+    assert prop["data"]["state"] == "waiting"
+    assert len(prop["data"]["candidates"]) == 1
+    assert prop["data"]["candidates"][0]["source"] == "agent_tool"
+    assert any(f["ruleId"] == "no_ground_shadow" for f in prop["data"]["candidates"][0]["check"]["findings"])
+
+    # MCP client CANNOT approve or decline.
+    for bad_call in (
+        {"action": "concept_draft", "job_id": draft_id, "operation": "approve"},
+        {"action": "concept_draft", "job_id": draft_id, "params": {"approve": True}},
+        {"action": "concept_draft", "job_id": draft_id, "operation": "decline", "params": {"notes": "no"}},
+    ):
+        denied = _call_mcp(server, "model_3d", bad_call)
+        assert denied["ok"] is False
+        assert denied["error"]["code"] == "USER_ONLY_ACTION"
+
+    # Desktop UI HTTP routes enforce Bearer auth; user declines with a note.
+    with TestClient(create_app(store, "test-secret"), client=("127.0.0.1", 5000)) as client:
+        assert client.post(f"/concept-drafts/{draft_id}/approve", json={}).status_code == 401
+        assert client.post(f"/concept-drafts/{draft_id}/decline", json={"note": "x"}).status_code == 401
+
+        client.headers["Authorization"] = "Bearer test-secret"
+        dec = client.post(f"/concept-drafts/{draft_id}/decline", json={"note": "remove the ground shadow and widen the roof"})
+        assert dec.status_code == 200
+        assert dec.json()["draft"]["state"] == "declined"
+        assert dec.json()["draft"]["declineNote"] == "remove the ground shadow and widen the roof"
+
+        # Agent polls draft state via MCP and receives the user's words.
+        polled = _call_mcp(server, "model_3d", {"action": "concept_draft", "job_id": draft_id, "operation": "status"})
+        assert polled["ok"] is True
+        assert polled["data"]["state"] == "declined"
+        assert "widen the roof" in polled["data"]["declineNote"]
+        assert "widen the roof" in polled["nextHint"]
+
+        # Agent submits round 2 with clean image.
+        r2 = _call_mcp(
+            server,
+            "model_3d",
+            {
+                "action": "concept_draft",
+                "job_id": draft_id,
+                "params": {"images": [str(agent_img_2)], "notes": "cleaned shadow and widened roof"},
+            },
+        )
+        assert r2["ok"] is True
+        assert r2["data"]["state"] == "waiting"
+        assert r2["data"]["currentRound"] == 2
+        c2_id = r2["data"]["candidates"][-1]["id"]
+        assert r2["data"]["candidates"][-1]["check"]["ok"] is True
+
+        # Candidate image endpoint works.
+        img_resp = client.get(f"/concept-drafts/{draft_id}/candidates/{c2_id}/image")
+        assert img_resp.status_code == 200
+        assert img_resp.headers["content-type"].startswith("image/png")
+
+        # User approves candidate 2 -> starts linked single_asset job.
+        app_resp = client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": c2_id, "quality": "quick"})
+        assert app_resp.status_code == 200
+        payload = app_resp.json()
+        assert payload["draft"]["state"] == "approved"
+        assert payload["draft"]["approvedCandidateId"] == c2_id
+        sa_id = payload["draft"]["singleAssetJobId"]
+        assert sa_id and sa_id.startswith("sa_")
+        assert payload["job"]["id"] == sa_id
+        assert payload["job"]["draftId"] == draft_id
+        assert payload["job"]["conceptCheck"]["ok"] is True
+
+        # Agent polls again via MCP and sees approved + singleAssetJobId.
+        done_poll = _call_mcp(server, "model_3d", {"action": "concept_draft", "job_id": draft_id, "operation": "status"})
+        assert done_poll["data"]["state"] == "approved"
+        assert done_poll["data"]["singleAssetJobId"] == sa_id
+        assert sa_id in done_poll["nextHint"]
+
+        # Second approval is rejected.
+        assert client.post(f"/concept-drafts/{draft_id}/approve", json={"candidateId": c2_id}).status_code == 409
+
+
+def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    calls = {"direct": 0, "conditioned": 0}
+    clean_uri = _data_uri(_clean_image(1024))
+    clean_bytes = _png_bytes(_clean_image(1024))
+
+    monkeypatch.setattr(
+        ai_keys,
+        "get_active_image_config",
+        lambda _s: {
+            "id": "img-test",
+            "name": "TestImg",
+            "protocol": "openai_image",
+            "baseUrl": "https://example.invalid/v1",
+            "apiKey": "sk-test",
+            "model": "img-1",
+        },
+    )
+
+    def fake_direct(**kwargs):
+        calls["direct"] += 1
+        return {"imageBase64": clean_uri, "model": "img-1", "protocol": "openai_image"}
+
+    def fake_conditioned(st, prompt, refs, *, size="1024x1024", **kwargs):
+        calls["conditioned"] += 1
+        return {"source": "byok", "imageBytes": clean_bytes, "model": "img-1", "channelName": "TestImg"}
+
+    monkeypatch.setattr(ai_keys, "generate_image_direct", fake_direct)
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_conditioned)
+
+    # Cap > 4 rejected on propose
+    with pytest.raises(Problem) as exc_info:
+        concept_drafts.propose(store, description="crate", count=5)
+    assert exc_info.value.status == 422
+
+    # Default generates exactly 1 candidate
+    d1 = concept_drafts.propose(store, description="wooden crate")
+    assert len(d1["candidates"]) == 1
+    assert d1["candidates"][0]["source"] == "image_channel"
+    assert calls["direct"] == 1
+
+    # User asks for "another" up to 4 total in round 1; 5th fails with 409 CANDIDATE_LIMIT
+    for expected in (2, 3, 4):
+        d_next = concept_drafts.another(store, d1["id"])
+        assert len(d_next["candidates"]) == expected
+    with pytest.raises(Problem) as cap_exc:
+        concept_drafts.another(store, d1["id"])
+    assert cap_exc.value.status == 409
+    assert cap_exc.value.code == "CANDIDATE_LIMIT"
+
+    # Uploaded picture check + conditioned redraw route
+    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
+        client.headers["Authorization"] = "Bearer tok"
+        shadow_uri = _data_uri(_ground_shadow_image(1024))
+        chk = client.post("/concept-drafts/check", json={"imageBase64": shadow_uri})
+        assert chk.status_code == 200
+        assert any(f["ruleId"] == "no_ground_shadow" for f in chk.json()["check"]["findings"])
+
+        rd = client.post("/concept-drafts/redraw", json={"imageBase64": shadow_uri, "description": "crate"})
+        assert rd.status_code == 200
+        assert rd.json()["draft"]["state"] == "waiting"
+        assert len(rd.json()["draft"]["candidates"]) == 1
+        assert calls["conditioned"] == 1
+
+
+def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    img_path = tmp_path / "shadow_upload.png"
+    _ground_shadow_image(768).save(img_path)
+
+    job = single_asset.create(store, {"reference": str(img_path), "quality": "quick", "views": "off"}, name="ShadowProp")
+    # Advisory check never blocks creation, and surfaces findings on the job.
+    assert job["stage"] == "planning"
+    ids = {f["ruleId"] for f in job["conceptCheck"]["findings"]}
+    assert "min_resolution" in ids
+    assert "no_ground_shadow" in ids
+
+
+def test_concept_drafts_project_membership(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
+
+    pa = projects.create_project(store, name="ProjA")
+    pb = projects.create_project(store, name="ProjB")
+
+    with projects.use_project(pa["id"]):
+        da = concept_drafts.propose(store, description="item in A")
+    with projects.use_project(pb["id"]):
+        db = concept_drafts.propose(store, description="item in B")
+
+    with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
+        hdr_a = {"Authorization": "Bearer tok", "X-Studio-Project": pa["id"]}
+        hdr_b = {"Authorization": "Bearer tok", "X-Studio-Project": pb["id"]}
+
+        assert [d["id"] for d in client.get("/concept-drafts", headers=hdr_a).json()["drafts"]] == [da["id"]]
+        assert [d["id"] for d in client.get("/concept-drafts", headers=hdr_b).json()["drafts"]] == [db["id"]]
+        assert {d["id"] for d in client.get("/concept-drafts?project=all", headers=hdr_a).json()["drafts"]} == {da["id"], db["id"]}
+
+    assert projects.get_project(store, pa["id"])["counts"]["concept_draft"] == 1
+    assert projects.get_project(store, pb["id"])["counts"]["concept_draft"] == 1

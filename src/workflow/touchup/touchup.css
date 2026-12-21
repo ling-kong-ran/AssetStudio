@@ -1,0 +1,54 @@
+/* Hand touch-up stage. Tokens only; every class is prefixed tu-. Scoped like ui.css so it wins over the base rules. */
+@scope (.dr) {
+.tu-host { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg-sunken); }
+.tu-top { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); min-width: 0; background: var(--bg-raised); box-shadow: 0 -1px 0 var(--line) inset; }
+.tu-top > .btn, .tu-top > .ibtn, .tu-top > .seg { flex: none; }
+.tu-recs { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: 2px; list-style: none; overflow-x: auto; scrollbar-width: none; font-size: var(--fs-sm); }
+.tu-empty { color: var(--text-3); white-space: nowrap; }
+.tu-rec { flex: none; display: inline-flex; align-items: center; height: 26px; border-radius: var(--r-control); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line) inset; }
+.tu-rec.is-off .tu-rec-main { opacity: .5; }
+.tu-rec.is-warn { box-shadow: 0 0 0 1px var(--danger) inset; }
+.tu-rec button { display: inline-flex; align-items: center; gap: var(--sp-2); height: 26px; padding: 0 5px; color: var(--text-3); border-radius: var(--r-control); }
+.tu-rec .tu-rec-main { padding: 0 var(--sp-2) 0 var(--sp-3); color: var(--text-1); }
+.tu-rec .tu-rec-main em { font-style: normal; color: var(--danger); }
+.tu-rec button:hover { color: var(--text-1); background: var(--bg-hover); }
+.tu-rec button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tu-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.tu-body.is-uv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.tu-3d { position: relative; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+.tu-3d canvas { position: absolute; inset: 0; display: block; }
+.tu-ring { position: absolute; pointer-events: none; border-radius: 50%; box-shadow: 0 0 0 1.5px #000, 0 0 0 3px #fff inset; z-index: 3; }
+.tu-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); z-index: 2; }
+.tu-state.is-bad { color: var(--danger); }
+.tu-badge { position: absolute; left: var(--sp-4); top: var(--sp-4); padding: 2px var(--sp-4); border-radius: var(--r-plate); background: var(--bg-overlay); box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong) inset; font-size: var(--fs-sm); color: var(--text-1); z-index: 3; }
+.tu-uv { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; place-items: center; background: var(--bg-sunken); box-shadow: 1px 0 0 var(--line-strong) inset; touch-action: none; }
+.tu-flat { display: block; touch-action: none; cursor: crosshair; }
+.tu-zoom { position: absolute; right: var(--sp-4); top: var(--sp-4); z-index: 7; display: flex; align-items: center; gap: var(--sp-2); padding: 2px var(--sp-2); border-radius: var(--r-plate); background: var(--bg-overlay); box-shadow: var(--shadow-float), 0 0 0 1px var(--line-strong) inset; font-size: var(--fs-sm); color: var(--text-2); }
+.tu-zoom .num { min-width: 44px; text-align: center; }
+.tu-opts { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3) var(--sp-4); padding: var(--sp-3) var(--sp-4); min-height: 48px; background: var(--bg-raised); box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-sm); color: var(--text-2); }
+.tu-opts .seg .i { margin-right: var(--sp-2); }
+.tu-opts .is-on { box-shadow: 0 0 0 1px var(--accent) inset; }
+.tu-say { color: var(--text-3); min-width: 0; }
+.tu-note { color: var(--text-1); }
+.tu-count { display: inline-flex; gap: var(--sp-3); margin-left: auto; }
+.tu-chip { height: 24px; padding: 0 var(--sp-3); border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line-strong) inset; color: var(--text-2); }
+.tu-chip:not(:disabled) { color: var(--text-1); } .tu-chip.is-bad:not(:disabled) { box-shadow: 0 0 0 1px var(--danger) inset; }
+.tu-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tu-range { display: inline-flex; align-items: center; gap: var(--sp-2); margin-right: var(--sp-4); } .tu-range .k { color: var(--text-2); }
+.tu-ends { font-size: var(--fs-xs); color: var(--text-3); }
+.tu-range input { width: 96px; }
+.tu-color { width: 36px; height: 24px; padding: 0; border: 0; background: none; cursor: pointer; }
+.tu-file { position: relative; overflow: hidden; }
+.tu-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.tu-file:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tu-num { display: inline-flex; align-items: center; gap: var(--sp-2); } .tu-num input { width: 64px; }
+.tu-ask { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--bg-raised); box-shadow: 0 1px 0 var(--line) inset; }
+.tu-ask .input { flex: 1; min-width: 0; }
+.tu-joints, .tu-fixes { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.tu-chip.is-on { box-shadow: 0 0 0 1px var(--accent) inset; }
+.tu-chip.is-bad { color: var(--danger); box-shadow: 0 0 0 1px var(--danger) inset; }
+.tu-fix { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line-strong) inset; color: var(--text-2); }
+.tu-fix img { width: 96px; height: 72px; object-fit: cover; border-radius: var(--r-control); background: var(--bg-app); }
+.tu-fix.is-on { box-shadow: 0 0 0 2px var(--accent) inset; color: var(--text-1); }
+.tu-fix:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+}

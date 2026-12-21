@@ -1,0 +1,489 @@
+/* ============================================================================
+   AssetStudio shared chrome that used to carry the dark theme.
+   Both themes now come from src/design/tokens.css (dark is the default :root,
+   light swaps values under :root[data-theme="light"]); the old names are aliased
+   in theme.css. Rules here use tokens only, so they serve both themes.
+   ============================================================================ */
+
+:root,
+:root[data-theme="dark"],
+:root[data-theme="light"] {
+  --bg-elevated: var(--bg-raised);
+  --fill-control: var(--bg-raised);
+  --hairline: var(--line);
+  --text-4: var(--text-3);
+  --accent-soft-strong: var(--accent-soft);
+  --accent-text: var(--accent-ink);
+  --base: var(--bg-app); --panel: var(--bg-panel); --raised: var(--bg-raised);
+  --edge: var(--line); --muted: var(--text-3); --mint: var(--accent);
+  --r-xs: var(--r-inner); --r-sm: var(--r-control); --r-md: var(--r-control); --r-lg: var(--r-plate); --r-xl: var(--r-stage);
+  --shadow-1: var(--shadow-raised); --shadow-2: var(--shadow-plate); --shadow-3: var(--shadow-float);
+  --fs-caption: var(--fs-xs); --fs-small: var(--fs-sm); --fs-body: var(--fs-md); --fs-title: var(--fs-lg); --fs-headline: var(--fs-xl);
+  --dur: var(--dur-base); --dur-slow: var(--dur-base); --ease-spring: var(--ease);
+}
+
+/* Inputs hosted inside styled search wrappers: no box-in-box */
+:is(.asset-library-search, .sfx-search, .sd-drawer-search, .library-search, .motion-search, .alp-search, [class*="search-box"], [class*="-search"]) > input,
+:is(.asset-library-search, .sfx-search, .sd-drawer-search, .library-search, .motion-search, .alp-search, [class*="search-box"], [class*="-search"]) > input:focus {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Global Live MCP Broadcast HUD (visible across all 5 studios) */
+.mcp-live-broadcast {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  z-index: 1200;
+  width: min(390px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48), 0 0 0 1px transparent;
+  backdrop-filter: blur(18px) saturate(150%);
+  color: var(--text-1);
+}
+.mcp-live-broadcast.is-done {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+}
+.mcp-live-bc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcp-live-bc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.mcp-live-bc-badge.is-live {
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.mcp-live-bc-badge.is-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.mcp-live-bc-badge i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.mcp-live-bc-badge.is-live i {
+  animation: mcpPulse 1s ease-in-out infinite;
+}
+.mcp-live-bc-src {
+  font-size: 11px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+.mcp-live-bc-hub {
+  margin-left: auto;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mcp-live-bc-close {
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  cursor: pointer;
+}
+.mcp-live-bc-close:hover {
+  color: inherit;
+}
+.mcp-live-bc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mcp-live-bc-main strong {
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.mcp-live-bc-main span {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.mcp-live-bc-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 10%, transparent);
+  overflow: hidden;
+}
+.mcp-live-bc-bar > div {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--success));
+  transition: width 0.35s ease;
+}
+.mcp-live-bc-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mcp-live-bc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+  font-size: 11px;
+}
+.mcp-live-bc-chip code {
+  color: var(--info);
+}
+.mcp-live-bc-chip em {
+  font-style: normal;
+  color: var(--text-2);
+}
+
+/* In-App MCP Interactive Review Gate Modal */
+.mcp-rev-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1320;
+  background: var(--bg-sunken);
+  backdrop-filter: blur(12px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.mcp-rev-modal {
+  width: min(980px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: var(--bg-overlay);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  color: var(--text-1);
+}
+.mcp-rev-modal.is-multi {
+  width: min(1240px, 95vw);
+}
+.mcp-rev-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mcp-rev-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-rev-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mcp-rev-src {
+  font-size: 11px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+.mcp-rev-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.mcp-rev-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.mcp-rev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mcp-rev-grid.is-multi {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.mcp-rev-grid.is-single {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 1080px) {
+  .mcp-rev-grid.is-multi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 780px) {
+  .mcp-rev-grid,
+  .mcp-rev-grid.is-multi {
+    grid-template-columns: 1fr;
+  }
+}
+.mcp-rev-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--text-1) 3%, transparent);
+}
+.mcp-rev-card.is-primary {
+  border-color: var(--line-strong);
+  background: var(--info-soft);
+}
+.mcp-rev-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.mcp-rev-dims {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  color: var(--text-2);
+}
+.mcp-rev-img-btn {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--bg-app);
+  cursor: zoom-in;
+}
+.mcp-rev-img-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.mcp-rev-zoom-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-app);
+  color: var(--text-1);
+  font-size: 11px;
+  opacity: 0.86;
+}
+.mcp-rev-img-loading {
+  aspect-ratio: 3 / 2;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--text-2);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text-1) 3%, transparent);
+}
+.mcp-rev-note-row input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-sunken);
+  color: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.mcp-rev-note-row input:focus {
+  border-color: var(--focus);
+}
+.mcp-rev-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mcp-rev-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mcp-rev-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.mcp-rev-btn.is-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.mcp-rev-btn.is-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.mcp-rev-btn.is-danger {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.mcp-rev-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1360;
+  background: var(--bg-sunken);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.mcp-rev-lightbox-inner {
+  max-width: 94vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mcp-rev-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+}
+.mcp-rev-lightbox-bar button {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+  color: var(--text-1);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.mcp-rev-lightbox-inner img {
+  max-width: 94vw;
+  max-height: 82vh;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+}
+.mcp-activity-top code {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.mcp-activity-ms {
+  margin-left: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mcp-activity-ts {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.mcp-activity-msg {
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Theme toggle button in header */
+
+.asset-tile-add {
+  background: var(--bg-panel);
+  color: var(--text-1);
+  border: 1px solid var(--line-strong);
+}
+.time-key-pill,
+.sub-add-key-btn.is-remove,
+.timeline-row.timeline-subrow.is-focused .sub-label {
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+.sub-add-key-btn.is-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.clip-start-tag {
+  background: var(--bg-app);
+  color: var(--text-2);
+}
+.kf-context-menu {
+  background: var(--bg-overlay);
+  border-color: var(--line-strong);
+}
+.frame-notes-drawer {
+  background: var(--bg-panel);
+  border-color: var(--line-strong);
+}
+.fnd-card.is-progress {
+  background: var(--info-soft);
+}
+.env-missing-banner {
+  background: var(--warning-soft);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
+}
+.env-missing-actions button:hover:not(:disabled) {
+  background: var(--warning-soft);
+}
+.ins-btn--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.ins-btn--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.scene-backdrop,
+.studio-modal-backdrop {
+  background: var(--scrim);
+}
+

@@ -1,0 +1,96 @@
+import { apiBytes, apiJson, nativeStudio, post } from "../coreApi";
+import type {
+  ChannelSettings,
+  ModelSite,
+  NodeOutput,
+  ResumeDecision,
+  WorkflowDefaults,
+  WorkflowDefinition,
+  WorkflowDomain,
+  WorkflowEvent,
+  WorkflowPolicy,
+  WorkflowRunDetail,
+  WorkflowRunSummary,
+} from "./types";
+
+// Run ids contain ":" (child runs are "<parent>:<graph>:<key>"), so every id goes through this.
+const seg = encodeURIComponent;
+const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+const del: RequestInit = { method: "DELETE" };
+
+export interface StartInput {
+  prompt: string;
+  imageBase64: string | null;
+  attachments?: unknown[];
+  budget?: unknown;
+  platform?: string;
+  [key: string]: unknown;
+}
+
+export interface EventsPage { events: WorkflowEvent[]; lastSeq: number }
+
+export interface ChannelsSave {
+  desktop?: { enabled: boolean; delaySeconds: number };
+  /** An absent secret keeps the stored one, an empty string clears it. */
+  webhook?: { enabled: boolean; url: string; secret?: string; includePaths: boolean };
+}
+
+export type TestableChannel = "desktop_os" | "webhook";
+
+export const workflowApi = {
+  definitions: () => apiJson<{ definitions: WorkflowDefinition[] }>("/workflow/definitions").then((r) => r.definitions),
+  defaults: () => apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults").then((r) => r.defaults),
+  saveDefaults: (body: Partial<WorkflowDefaults>) =>
+    apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults", put(body)).then((r) => r.defaults),
+  channels: () => apiJson<{ channels: ChannelSettings }>("/workflow/channels").then((r) => r.channels),
+  saveChannels: (body: ChannelsSave) =>
+    apiJson<{ channels: ChannelSettings }>("/workflow/channels", put(body)).then((r) => r.channels),
+  modelSites: () => apiJson<{ providers: ModelSite[] }>("/workflow/providers").then((r) => r.providers),
+  /** Asks the desktop app to look at the website's page; free, nothing is clicked there. */
+  checkModelSite: (id: ModelSite["id"]) =>
+    apiJson<{ providers: ModelSite[] }>("/workflow/providers/" + seg(id) + "/check", post({})).then((r) => r.providers),
+  testChannel: (channel: TestableChannel) =>
+    apiJson<{ ok?: boolean }>("/workflow/channels/" + seg(channel) + "/test", post({})),
+
+  runs: (domain: WorkflowDomain, limit = 12) =>
+    apiJson<{ runs: WorkflowRunSummary[] }>("/workflow/runs?domain=" + seg(domain) + "&limit=" + limit).then((r) => r.runs),
+  /** Runs of every workshop in the open project, newest first. */
+  allRuns: (limit = 40) =>
+    apiJson<{ runs: WorkflowRunSummary[] }>("/workflow/runs?limit=" + limit).then((r) => r.runs),
+  run: (id: string) => apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id)).then((r) => r.run),
+  /** What the given steps produced, over the run and its parts. */
+  outputs: (id: string, nodes: string[]) =>
+    apiJson<{ outputs: Record<string, NodeOutput> }>("/workflow/runs/" + seg(id) + "/outputs?nodes=" + nodes.map(encodeURIComponent).join(",")).then((r) => r.outputs),
+  start: (domain: WorkflowDomain, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ domain, input, ...extra })).then((r) => r.run),
+  resume: (id: string, decision: ResumeDecision) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/resume", post(decision)).then((r) => r.run),
+  setPolicy: (id: string, policy: WorkflowPolicy) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/policy", put(policy)).then((r) => r.run),
+  recover: (id: string) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/recover", post({})).then((r) => r.run),
+  rollback: (id: string, target: { nodeId?: string; checkpointId?: string }) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/rollback", post(target)).then((r) => r.run),
+  cancel: (id: string) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/cancel", post({})).then((r) => r.run),
+  remove: (id: string) => apiJson<{ ok: boolean }>("/workflow/runs/" + seg(id), del),
+
+  /** One long poll: answers as soon as there is an event after `after`, or empty after `wait` seconds. */
+  events: (id: string, after: number, wait: number, signal?: AbortSignal) =>
+    apiJson<EventsPage>(
+      "/workflow/runs/" + seg(id) + "/events?after=" + after + "&wait=" + wait,
+      { headers: { Accept: "application/json" }, signal },
+    ),
+
+  presence: (focused: boolean) => apiJson<{ ok?: boolean }>("/workflow/presence", post({ focused })),
+};
+
+/** The daemon hands out image paths relative to its API; the authorised request loads them. */
+export function loadWorkflowFile(path: string): Promise<ArrayBuffer> {
+  return apiBytes(path);
+}
+
+/** In the desktop shell the main process reports the window focus; a browser tab has to do it itself. */
+export function presenceIsOurs(): boolean {
+  return !nativeStudio();
+}

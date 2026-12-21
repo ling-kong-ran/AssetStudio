@@ -1,0 +1,71 @@
+{
+  "about": "How each design layer is drawn, from its shape and motion. Read by src/vfxForms.ts (workshop); the engine export will carry the same table. Volume and art (mesh) layers are decided earlier by vfxVolume / vfxArt and are not listed here. Order: advect -> particle; groundMotions -> ground; surfaceShapes in surfaceMotions, or any non-point shape in sheetMotions -> upright (world-fixed, listed exception); spriteMotions (marks floating up) -> sprite; lineShapes -> ribbon (jaggedShapes: bolt, slashMotions: slash, travelMotions: trail, otherwise straight); everything else -> sprite. faceMotions: an upright face made of separate sprites or ribbons (front) turns as a whole about the layer's vertical axis toward the camera.",
+  "groundMotions": [
+    "pulse",
+    "open",
+    "chase",
+    "burst",
+    "sweep",
+    "wave",
+    "fracture",
+    "splash"
+  ],
+  "lineShapes": [
+    "bolt",
+    "crack",
+    "beam",
+    "streak",
+    "comet",
+    "wake",
+    "blade",
+    "drop"
+  ],
+  "surfaceShapes": [
+    "ring",
+    "cell",
+    "halo",
+    "coil",
+    "lens",
+    "wave"
+  ],
+  "surfaceMotions": [
+    "front",
+    "orbit"
+  ],
+  "jaggedShapes": [
+    "bolt",
+    "crack"
+  ],
+  "travelMotions": [
+    "stream",
+    "hail",
+    "flare",
+    "helix",
+    "drift"
+  ],
+  "slashMotions": [
+    "arc"
+  ],
+  "proceduralStrips": {
+    "bolt": "core",
+    "crack": "core",
+    "blade": "edge",
+    "wake": "edge"
+  },
+  "judgement": {
+    "drop": "line (a falling drop is a short streak); drawn as a straight two-point ribbon in fall",
+    "wake": "line (a swimming or slashing wake), although its mask picture is a ring",
+    "ice": "point (sprite); could be read as a shard-like line",
+    "flame": "point (sprite) when it is not a volume",
+    "wave": "surface when upright in front/orbit; ground everywhere else it is used"
+  },
+  "sheetMotions": [
+    "orbit"
+  ],
+  "faceMotions": [
+    "front"
+  ],
+  "spriteMotions": [
+    "rise"
+  ]
+}

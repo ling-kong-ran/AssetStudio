@@ -1,0 +1,45 @@
+/* ============================================================================
+   Pill buttons of the app shell (App.tsx). The motion workshop that this file
+   once styled now uses the Darkroom design system (src/motion/motion.css).
+   ============================================================================ */
+
+.ms-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  box-shadow: var(--shadow-raised);
+}
+
+.ms-pill-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.ms-pill-btn.is-active {
+  background: var(--bg-raised);
+  border-color: transparent;
+  color: var(--text-1);
+  box-shadow: var(--shadow-raised), inset 0 0 0 1px var(--accent);
+}
+
+.ms-pill-btn.is-primary {
+  border-color: transparent;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.ms-pill-btn.is-primary:hover {
+  background: var(--bg-hover);
+}

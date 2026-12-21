@@ -1,0 +1,46 @@
+.dr .preset-price { display: inline-flex; align-items: baseline; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
+.dr .preset-price-base { color: var(--text-3); text-decoration: line-through; font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+.dr .ms-samples .preset-price-base { color: var(--stage-text-dim); }
+.dr .preset-price-secondary { color: var(--text-3); font-size: var(--fs-xs); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
+.dr .ms-samples { max-width: 520px; }
+.dr .ms-samples .chip { max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; flex-wrap: wrap; row-gap: 2px; justify-content: center; }
+.dr .ms-samples .preset-price-secondary { color: var(--stage-text-dim); }
+.as-vfx-price-badge { box-sizing: border-box; max-width: calc(100% - 8px); left: 4px; top: 4px; font-size: 10px; line-height: 1.2; padding: 2px 5px; gap: 3px; flex-wrap: wrap; row-gap: 1px; }
+.as-vfx-price-badge > svg { flex-shrink: 0; }
+/* Long languages wrap onto more lines; nothing on a card is cut off, with an ellipsis or otherwise. */
+.as-vfx-badge-text { min-width: 0; overflow-wrap: anywhere; }
+.as-vfx-price-badge.is-online { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.48); color: #fde68a; }
+.as-vfx-price-badge.is-expired { background: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.48); color: #fecaca; }
+/* What the licence changes about the price is told in the unlock bar and the tooltip, not on the picture. */
+.as-vfx-price-secondary { opacity: 0.85; font-weight: 500; overflow-wrap: anywhere; }
+.as-vfx-unlock-bar { box-sizing: border-box; min-width: 0; max-width: 100%; padding: 5px 6px; white-space: normal; text-align: center; line-height: 1.25; }
+.as-vfx-unlock-bar .as-vfx-unlock-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.as-vfx-unlock-bar > svg { flex-shrink: 0; }
+.scene-placeholder-pill {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.25;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  white-space: nowrap;
+  z-index: 6;
+}
+.scene-placeholder-pill .sp-act {
+  border: 1px solid rgba(248, 250, 252, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.scene-placeholder-pill .sp-act:hover { background: rgba(255, 255, 255, 0.18); }

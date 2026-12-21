@@ -1,0 +1,6008 @@
+"""Self-contained GLB 2.0 motion editing and humanoid rig retargeting."""
+
+from __future__ import annotations
+
+import base64
+from dataclasses import dataclass
+import json
+import math
+from pathlib import Path
+import re
+import struct
+from typing import Any
+
+import numpy as np
+
+from .i18n import tr
+from .motion_doc import ContactInterval, MotionDocumentModel
+
+GLB_MAGIC = 0x46546C67
+GLB_VERSION = 2
+CHUNK_TYPE_JSON = 0x4E4F534A
+CHUNK_TYPE_BIN = 0x004E4942
+
+DEFAULT_FPS = 30.0
+MIN_RETARGET_JOINTS = 3
+
+_COMPONENT_INFO: dict[int, tuple[str, int, float | None, bool]] = {
+    5120: ("<i1", 1, 127.0, True),
+    5121: ("<u1", 1, 255.0, False),
+    5122: ("<i2", 2, 32767.0, True),
+    5123: ("<u2", 2, 65535.0, False),
+    5125: ("<u4", 4, None, False),
+    5126: ("<f4", 4, None, True),
+}
+
+_TYPE_COUNTS: dict[str, int] = {
+    "SCALAR": 1,
+    "VEC2": 2,
+    "VEC3": 3,
+    "VEC4": 4,
+    "MAT2": 4,
+    "MAT3": 9,
+    "MAT4": 16,
+}
+
+_UNSUPPORTED_EXT_TOKENS = (
+    "meshopt",
+    "draco",
+    "compress",
+)
+
+_IGNORED_BONE_TOKENS = {
+    "end",
+    "nub",
+    "tip",
+    "ik",
+    "pole",
+    "target",
+    "twist",
+    "roll",
+    "helper",
+    "corrective",
+    "aim",
+    "ctrl",
+    "control",
+    "wgt",
+    "collider",
+    "spring",
+    "hair",
+    "skirt",
+    "bust",
+    "breast",
+    "eyeend",
+    "headtop",
+}
+
+_SIDED_BONE_ALIASES: dict[str, str] = {
+    "shoulder": "shoulder",
+    "clavicle": "shoulder",
+    "collar": "shoulder",
+    "upperarm": "upper_arm",
+    "uparm": "upper_arm",
+    "arm": "upper_arm",
+    "humerus": "upper_arm",
+    "bicep": "upper_arm",
+    "lowerarm": "lower_arm",
+    "forearm": "lower_arm",
+    "lowarm": "lower_arm",
+    "elbow": "lower_arm",
+    "ulna": "lower_arm",
+    "radius": "lower_arm",
+    "hand": "hand",
+    "wrist": "hand",
+    "palm": "hand",
+    "upleg": "upper_leg",
+    "upperleg": "upper_leg",
+    "thigh": "upper_leg",
+    "femur": "upper_leg",
+    "leg": "lower_leg",
+    "lowerleg": "lower_leg",
+    "lowleg": "lower_leg",
+    "shin": "lower_leg",
+    "calf": "lower_leg",
+    "knee": "lower_leg",
+    "tibia": "lower_leg",
+    "foot": "foot",
+    "ankle": "foot",
+    "toe": "toes",
+    "toes": "toes",
+    "toebase": "toes",
+    "toe0": "toes",
+    "toe1": "toes",
+    "toe01": "toes",
+    "ball": "toes",
+    "foottoe": "toes",
+    "eye": "eye",
+}
+
+_CENTER_BONE_ALIASES: dict[str, str] = {
+    "hips": "hips",
+    "hip": "hips",
+    "pelvis": "hips",
+    "cog": "hips",
+    "roothips": "hips",
+    "spine": "spine",
+    "spine0": "spine",
+    "spine01": "spine",
+    "abdomen": "spine",
+    "waist": "spine",
+    "lowerback": "spine",
+    "lowerspine": "spine",
+    "chest": "chest",
+    "spine1": "chest",
+    "spine02": "chest",
+    "thorax": "chest",
+    "midspine": "chest",
+    "upperchest": "upper_chest",
+    "spine2": "upper_chest",
+    "spine03": "upper_chest",
+    "upperspine": "upper_chest",
+    "neck": "neck",
+    "neck0": "neck",
+    "neck1": "neck",
+    "neck01": "neck",
+    "head": "head",
+    "skull": "head",
+    "cranium": "head",
+    "jaw": "jaw",
+}
+
+_FINGER_ALIASES: dict[str, str] = {
+    "thumb": "thumb",
+    "index": "index",
+    "middle": "middle",
+    "ring": "ring",
+    "little": "little",
+    "pinky": "little",
+}
+
+_VRM_TO_CANONICAL: dict[str, str] = {
+    "hips": "hips",
+    "spine": "spine",
+    "chest": "chest",
+    "upperchest": "upper_chest",
+    "neck": "neck",
+    "head": "head",
+    "jaw": "jaw",
+    "lefteye": "left_eye",
+    "righteye": "right_eye",
+    "leftshoulder": "left_shoulder",
+    "leftupperarm": "left_upper_arm",
+    "leftlowerarm": "left_lower_arm",
+    "lefthand": "left_hand",
+    "rightshoulder": "right_shoulder",
+    "rightupperarm": "right_upper_arm",
+    "rightlowerarm": "right_lower_arm",
+    "righthand": "right_hand",
+    "leftupperleg": "left_upper_leg",
+    "leftlowerleg": "left_lower_leg",
+    "leftfoot": "left_foot",
+    "lefttoes": "left_toes",
+    "rightupperleg": "right_upper_leg",
+    "rightlowerleg": "right_lower_leg",
+    "rightfoot": "right_foot",
+    "righttoes": "right_toes",
+    "leftthumbmetacarpal": "left_thumb_1",
+    "leftthumbproximal": "left_thumb_1",
+    "leftthumbintermediate": "left_thumb_2",
+    "leftthumbdistal": "left_thumb_3",
+    "leftindexproximal": "left_index_1",
+    "leftindexintermediate": "left_index_2",
+    "leftindexdistal": "left_index_3",
+    "leftmiddleproximal": "left_middle_1",
+    "leftmiddleintermediate": "left_middle_2",
+    "leftmiddledistal": "left_middle_3",
+    "leftringproximal": "left_ring_1",
+    "leftringintermediate": "left_ring_2",
+    "leftringdistal": "left_ring_3",
+    "leftlittleproximal": "left_little_1",
+    "leftlittleintermediate": "left_little_2",
+    "leftlittledistal": "left_little_3",
+    "rightthumbmetacarpal": "right_thumb_1",
+    "rightthumbproximal": "right_thumb_1",
+    "rightthumbintermediate": "right_thumb_2",
+    "rightthumbdistal": "right_thumb_3",
+    "rightindexproximal": "right_index_1",
+    "rightindexintermediate": "right_index_2",
+    "rightindexdistal": "right_index_3",
+    "rightmiddleproximal": "right_middle_1",
+    "rightmiddleintermediate": "right_middle_2",
+    "rightmiddledistal": "right_middle_3",
+    "rightringproximal": "right_ring_1",
+    "rightringintermediate": "right_ring_2",
+    "rightringdistal": "right_ring_3",
+    "rightlittleproximal": "right_little_1",
+    "rightlittleintermediate": "right_little_2",
+    "rightlittledistal": "right_little_3",
+}
+
+
+@dataclass
+class _GLBDocument:
+    gltf: dict[str, Any]
+    bin_data: bytearray
+    has_bin_chunk: bool
+    extra_chunks: list[tuple[int, bytes]]
+
+
+# ---------------------------------------------------------------------------
+# GLB 2.0 parsing and serialization
+# ---------------------------------------------------------------------------
+
+
+def _is_compression_extension(name: str) -> bool:
+    lower = name.lower()
+    return any(tok in lower for tok in _UNSUPPORTED_EXT_TOKENS)
+
+
+def _check_root_extensions(gltf: dict[str, Any]) -> None:
+    for ext in gltf.get("extensionsRequired", []):
+        if isinstance(ext, str) and _is_compression_extension(ext):
+            raise ValueError(f"Unsupported compressed glTF extension required: {ext}")
+
+
+def _check_object_compression(obj: dict[str, Any], context: str) -> None:
+    extensions = obj.get("extensions")
+    if isinstance(extensions, dict):
+        for ext_name in extensions:
+            if isinstance(ext_name, str) and _is_compression_extension(ext_name):
+                raise ValueError(
+                    f"Unsupported compressed extension {ext_name!r} on {context}"
+                )
+
+
+class GlbBytes(bytes):
+    """A GLB held in memory with the file stem it stands for (clip names infer hand poses from it)."""
+
+    def __new__(cls, data: bytes, stem: str = ""):
+        obj = super().__new__(cls, data)
+        obj.stem = stem
+        return obj
+
+
+def _stem(source: Path | bytes) -> str:
+    return getattr(source, "stem", "") if isinstance(source, (bytes, bytearray)) else Path(source).stem
+
+
+def _load_glb(path: Path | bytes, *, allow_decompress: bool = True) -> _GLBDocument:
+    # Catalogue presets arrive as decrypted bytes and are never written to disk (core_daemon/preset_store.py).
+    raw, path = (bytes(path), "<memory>") if isinstance(path, (bytes, bytearray, memoryview)) else (Path(path).read_bytes(), path)
+    if len(raw) < 12:
+        raise ValueError(f"Invalid GLB file (too short: {len(raw)} bytes): {path}")
+
+    magic, version, declared_length = struct.unpack_from("<3I", raw, 0)
+    if magic != GLB_MAGIC:
+        raise ValueError(f"Invalid GLB magic header (expected glTF): {path}")
+    if version != GLB_VERSION:
+        raise ValueError(f"Unsupported GLB version {version} (expected 2): {path}")
+    if declared_length < 12 or declared_length > len(raw):
+        raise ValueError(
+            f"Invalid GLB declared length {declared_length} for {len(raw)} bytes: {path}"
+        )
+
+    offset = 12
+    if offset + 8 > declared_length:
+        raise ValueError("GLB missing mandatory JSON chunk")
+
+    json_len, json_type = struct.unpack_from("<2I", raw, offset)
+    offset += 8
+    if json_type != CHUNK_TYPE_JSON:
+        raise ValueError("GLB first chunk is not a JSON chunk")
+    if offset + json_len > declared_length:
+        raise ValueError("GLB JSON chunk exceeds file length")
+
+    json_bytes = raw[offset : offset + json_len]
+    offset += json_len
+    try:
+        gltf = json.loads(json_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Invalid GLB JSON chunk: {exc}") from exc
+
+    if not isinstance(gltf, dict):
+        raise ValueError("GLB JSON root must be an object")
+
+    if allow_decompress:
+        from . import glb_codec
+
+        comp = glb_codec.inspect_glb_compression(raw)
+        if comp["compressed"]:
+            raw, _ = glb_codec.decompress_glb_bytes(raw)
+            return _load_glb(raw, allow_decompress=False)
+
+    _check_root_extensions(gltf)
+
+    bin_data = bytearray()
+    has_bin_chunk = False
+    extra_chunks: list[tuple[int, bytes]] = []
+
+    while offset < declared_length:
+        if offset + 8 > declared_length:
+            raise ValueError("Truncated chunk header in GLB")
+        chunk_len, chunk_type = struct.unpack_from("<2I", raw, offset)
+        offset += 8
+        if offset + chunk_len > declared_length:
+            raise ValueError("GLB chunk length exceeds file length")
+        chunk_bytes = raw[offset : offset + chunk_len]
+        offset += chunk_len
+
+        if chunk_type == CHUNK_TYPE_BIN and not has_bin_chunk:
+            bin_data = bytearray(chunk_bytes)
+            has_bin_chunk = True
+        else:
+            extra_chunks.append((chunk_type, chunk_bytes))
+
+    return _GLBDocument(
+        gltf=gltf,
+        bin_data=bin_data,
+        has_bin_chunk=has_bin_chunk,
+        extra_chunks=extra_chunks,
+    )
+
+
+def _pad_bytes(data: bytes | bytearray, pad_byte: bytes) -> bytes:
+    rem = len(data) % 4
+    if rem == 0:
+        return bytes(data)
+    return bytes(data) + pad_byte * (4 - rem)
+
+
+def _dump_glb(doc: _GLBDocument) -> bytes:
+    json_raw = json.dumps(
+        doc.gltf, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    json_padded = _pad_bytes(json_raw, b" ")
+
+    chunks: list[tuple[int, bytes]] = [(CHUNK_TYPE_JSON, json_padded)]
+
+    if doc.has_bin_chunk or len(doc.bin_data) > 0:
+        bin_padded = _pad_bytes(doc.bin_data, b"\x00")
+        buffers = doc.gltf.get("buffers")
+        if isinstance(buffers, list) and buffers and "uri" not in buffers[0]:
+            buffers[0]["byteLength"] = len(bin_padded)
+        chunks.append((CHUNK_TYPE_BIN, bin_padded))
+
+    for chunk_type, chunk_bytes in doc.extra_chunks:
+        chunks.append((chunk_type, _pad_bytes(chunk_bytes, b"\x00")))
+
+    total_length = 12 + sum(8 + len(payload) for _, payload in chunks)
+    out = bytearray(total_length)
+    struct.pack_into("<3I", out, 0, GLB_MAGIC, GLB_VERSION, total_length)
+
+    pos = 12
+    for chunk_type, payload in chunks:
+        struct.pack_into("<2I", out, pos, len(payload), chunk_type)
+        pos += 8
+        out[pos : pos + len(payload)] = payload
+        pos += len(payload)
+
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# Buffer & accessor reading / append-only float32 writing
+# ---------------------------------------------------------------------------
+
+
+def _get_buffer_bytes(doc: _GLBDocument, buffer_index: int) -> bytes | bytearray:
+    buffers = doc.gltf.get("buffers", [])
+    if not (0 <= buffer_index < len(buffers)):
+        raise ValueError(f"Buffer index {buffer_index} out of range")
+    buf_def = buffers[buffer_index]
+    _check_object_compression(buf_def, f"buffers[{buffer_index}]")
+    uri = buf_def.get("uri")
+    if uri is None:
+        if buffer_index != 0 or not doc.has_bin_chunk:
+            raise ValueError(
+                f"Buffer {buffer_index} references GLB BIN chunk which is unavailable"
+            )
+        return doc.bin_data
+    if isinstance(uri, str) and uri.startswith("data:"):
+        comma = uri.find(",")
+        if comma == -1:
+            raise ValueError(f"Malformed data URI in buffers[{buffer_index}]")
+        return base64.b64decode(uri[comma + 1 :])
+    raise ValueError(
+        f"External buffer URI is not supported in self-contained GLB: {uri!r}"
+    )
+
+
+def _read_accessor(
+    doc: _GLBDocument,
+    accessor_index: int,
+    expected_type: str | None = None,
+) -> np.ndarray:
+    accessors = doc.gltf.get("accessors", [])
+    if not (0 <= accessor_index < len(accessors)):
+        raise ValueError(f"Accessor index {accessor_index} out of range")
+    acc = accessors[accessor_index]
+    _check_object_compression(acc, f"accessors[{accessor_index}]")
+
+    if "sparse" in acc:
+        raise ValueError(
+            f"Unsupported sparse accessor at accessors[{accessor_index}]"
+        )
+
+    acc_type = acc.get("type")
+    if acc_type not in _TYPE_COUNTS:
+        raise ValueError(
+            f"Unsupported accessor type {acc_type!r} at accessors[{accessor_index}]"
+        )
+    if expected_type is not None and acc_type != expected_type:
+        raise ValueError(
+            f"Accessor {accessor_index} has type {acc_type!r}, expected {expected_type!r}"
+        )
+
+    comp_type = acc.get("componentType")
+    if comp_type not in _COMPONENT_INFO:
+        raise ValueError(
+            f"Unsupported componentType {comp_type!r} at accessors[{accessor_index}]"
+        )
+    dtype_str, comp_size, norm_div, is_signed = _COMPONENT_INFO[comp_type]
+    dtype = np.dtype(dtype_str)
+    num_comps = _TYPE_COUNTS[acc_type]
+    count = int(acc.get("count", 0))
+    if count <= 0:
+        raise ValueError(
+            f"Accessor {accessor_index} has invalid count {count} (must be >= 1)"
+        )
+
+    if "bufferView" not in acc:
+        raise ValueError(
+            f"Accessor {accessor_index} has no bufferView (implicit zero accessors unsupported)"
+        )
+
+    bv_index = int(acc["bufferView"])
+    buffer_views = doc.gltf.get("bufferViews", [])
+    if not (0 <= bv_index < len(buffer_views)):
+        raise ValueError(
+            f"bufferView index {bv_index} out of range for accessors[{accessor_index}]"
+        )
+    bv = buffer_views[bv_index]
+    _check_object_compression(bv, f"bufferViews[{bv_index}]")
+    if "buffer" not in bv:
+        raise ValueError(
+            f"bufferViews[{bv_index}] is missing 'buffer' (possibly compressed)"
+        )
+
+    buf_bytes = _get_buffer_bytes(doc, int(bv["buffer"]))
+    bv_offset = int(bv.get("byteOffset", 0))
+    bv_length = int(bv["byteLength"])
+    acc_offset = int(acc.get("byteOffset", 0))
+    elem_size = comp_size * num_comps
+    stride = int(bv.get("byteStride") or elem_size)
+
+    if bv_offset < 0 or acc_offset < 0 or bv_length < 0:
+        raise ValueError(
+            f"Negative byte offset/length on accessors[{accessor_index}] / bufferViews[{bv_index}]"
+        )
+    if stride < elem_size:
+        raise ValueError(
+            f"Invalid byteStride {stride} < element size {elem_size} on bufferViews[{bv_index}]"
+        )
+
+    required_in_bv = acc_offset + (count - 1) * stride + elem_size
+    if required_in_bv > bv_length:
+        raise ValueError(
+            f"Accessor {accessor_index} exceeds bufferViews[{bv_index}] bounds "
+            f"({required_in_bv} > {bv_length})"
+        )
+    start = bv_offset + acc_offset
+    span = (count - 1) * stride + elem_size
+    if start + span > len(buf_bytes):
+        raise ValueError(
+            f"Accessor {accessor_index} exceeds buffer bounds "
+            f"({start + span} > {len(buf_bytes)})"
+        )
+
+    if stride == elem_size:
+        raw = np.frombuffer(
+            buf_bytes, dtype=dtype, count=count * num_comps, offset=start
+        ).copy()
+        arr = raw.reshape((count, num_comps)) if num_comps > 1 else raw
+    else:
+        byte_arr = np.frombuffer(buf_bytes, dtype=np.uint8, count=span, offset=start)
+        strided = np.lib.stride_tricks.as_strided(
+            byte_arr, shape=(count, elem_size), strides=(stride, 1)
+        )
+        packed = np.ascontiguousarray(strided)
+        arr = packed.view(dtype).reshape((count, num_comps))
+        if num_comps == 1:
+            arr = arr.reshape((count,))
+
+    result = arr.astype(np.float64)
+    if acc.get("normalized", False) and norm_div is not None:
+        result = result / norm_div
+        if is_signed:
+            result = np.maximum(result, -1.0)
+
+    if not np.all(np.isfinite(result)):
+        raise ValueError(f"Accessor {accessor_index} contains non-finite values")
+    return result
+
+
+def _ensure_bin_buffer(doc: _GLBDocument) -> None:
+    buffers = doc.gltf.setdefault("buffers", [])
+    if not buffers:
+        buffers.append({"byteLength": len(doc.bin_data)})
+        doc.has_bin_chunk = True
+        return
+
+    if "uri" in buffers[0]:
+        # Insert a GLB BIN chunk at buffer index 0 while preserving existing data-URI buffers.
+        for bv in doc.gltf.get("bufferViews", []):
+            if "buffer" in bv:
+                bv["buffer"] = int(bv["buffer"]) + 1
+        buffers.insert(0, {"byteLength": len(doc.bin_data)})
+        doc.has_bin_chunk = True
+    else:
+        doc.has_bin_chunk = True
+
+
+def _append_float32_accessor(
+    doc: _GLBDocument, data: np.ndarray, acc_type: str
+) -> int:
+    if acc_type not in _TYPE_COUNTS:
+        raise ValueError(f"Unsupported accessor type: {acc_type}")
+    num_comps = _TYPE_COUNTS[acc_type]
+
+    arr = np.asarray(data, dtype="<f4")
+    if num_comps == 1:
+        arr = arr.reshape((-1,))
+    else:
+        arr = arr.reshape((-1, num_comps))
+    count = int(arr.shape[0])
+    if count <= 0:
+        raise ValueError("Cannot write empty accessor")
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("Cannot write accessor containing NaN or Inf values")
+
+    arr = np.ascontiguousarray(arr, dtype="<f4")
+    _ensure_bin_buffer(doc)
+
+    pad = (-len(doc.bin_data)) % 4
+    if pad:
+        doc.bin_data.extend(b"\x00" * pad)
+
+    byte_offset = len(doc.bin_data)
+    raw_bytes = arr.tobytes()
+    doc.bin_data.extend(raw_bytes)
+    doc.gltf["buffers"][0]["byteLength"] = len(doc.bin_data)
+
+    buffer_views = doc.gltf.setdefault("bufferViews", [])
+    bv_index = len(buffer_views)
+    buffer_views.append(
+        {
+            "buffer": 0,
+            "byteOffset": byte_offset,
+            "byteLength": len(raw_bytes),
+        }
+    )
+
+    if num_comps == 1:
+        min_vals = [float(np.min(arr))]
+        max_vals = [float(np.max(arr))]
+    else:
+        min_vals = [float(v) for v in np.min(arr, axis=0)]
+        max_vals = [float(v) for v in np.max(arr, axis=0)]
+
+    accessors = doc.gltf.setdefault("accessors", [])
+    acc_index = len(accessors)
+    accessors.append(
+        {
+            "bufferView": bv_index,
+            "componentType": 5126,
+            "count": count,
+            "type": acc_type,
+            "min": min_vals,
+            "max": max_vals,
+        }
+    )
+    return acc_index
+
+
+# ---------------------------------------------------------------------------
+# Quaternion, Euler, and transform hierarchy math (glTF [x, y, z, w])
+# ---------------------------------------------------------------------------
+
+
+def _quat_normalize(q: np.ndarray) -> np.ndarray:
+    q_arr = np.asarray(q, dtype=np.float64)
+    norm = float(np.linalg.norm(q_arr))
+    if norm < 1e-12:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    return q_arr / norm
+
+
+def _quat_normalize_batch(qs: np.ndarray) -> np.ndarray:
+    arr = np.asarray(qs, dtype=np.float64).reshape((-1, 4))
+    norms = np.linalg.norm(arr, axis=1, keepdims=True)
+    bad = norms[:, 0] < 1e-12
+    safe_norms = np.where(norms < 1e-12, 1.0, norms)
+    out = arr / safe_norms
+    if np.any(bad):
+        out[bad] = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    return out
+
+
+def _quat_conj(q: np.ndarray) -> np.ndarray:
+    return np.array([-q[0], -q[1], -q[2], q[3]], dtype=np.float64)
+
+
+def _quat_mul(q1: np.ndarray, q2: np.ndarray) -> np.ndarray:
+    x1, y1, z1, w1 = float(q1[0]), float(q1[1]), float(q1[2]), float(q1[3])
+    x2, y2, z2, w2 = float(q2[0]), float(q2[1]), float(q2[2]), float(q2[3])
+    return np.array(
+        [
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        ],
+        dtype=np.float64,
+    )
+
+
+def _quat_mul_batch(q1: np.ndarray, q2: np.ndarray) -> np.ndarray:
+    a = np.asarray(q1, dtype=np.float64)
+    b = np.asarray(q2, dtype=np.float64)
+    x1, y1, z1, w1 = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    x2, y2, z2, w2 = b[..., 0], b[..., 1], b[..., 2], b[..., 3]
+    return np.stack(
+        [
+            w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+            w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+            w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+            w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        ],
+        axis=-1,
+    )
+
+
+def _euler_xyz_deg_to_quat(rx: float, ry: float, rz: float) -> np.ndarray:
+    hx = math.radians(rx) * 0.5
+    hy = math.radians(ry) * 0.5
+    hz = math.radians(rz) * 0.5
+    sx, cx = math.sin(hx), math.cos(hx)
+    sy, cy = math.sin(hy), math.cos(hy)
+    sz, cz = math.sin(hz), math.cos(hz)
+    # Extrinsic XYZ: Rz(z) * Ry(y) * Rx(x) = qz * qy * qx
+    q = np.array(
+        [
+            cz * cy * sx - sz * sy * cx,
+            cz * sy * cx + sz * cy * sx,
+            sz * cy * cx - cz * sy * sx,
+            cz * cy * cx + sz * sy * sx,
+        ],
+        dtype=np.float64,
+    )
+    return _quat_normalize(q)
+
+
+def _quat_slerp(q0: np.ndarray, q1: np.ndarray, alpha: float) -> np.ndarray:
+    a = _quat_normalize(q0)
+    b = _quat_normalize(q1)
+    dot = float(np.dot(a, b))
+    if dot < 0.0:
+        b = -b
+        dot = -dot
+    if dot > 0.999995:
+        return _quat_normalize((1.0 - alpha) * a + alpha * b)
+    theta_0 = math.acos(min(1.0, max(-1.0, dot)))
+    sin_theta_0 = math.sin(theta_0)
+    s0 = math.sin((1.0 - alpha) * theta_0) / sin_theta_0
+    s1 = math.sin(alpha * theta_0) / sin_theta_0
+    return _quat_normalize(s0 * a + s1 * b)
+
+
+def _quat_to_mat3(q: np.ndarray) -> np.ndarray:
+    u = _quat_normalize(q)
+    x, y, z, w = float(u[0]), float(u[1]), float(u[2]), float(u[3])
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    return np.array(
+        [
+            [1.0 - 2.0 * (yy + zz), 2.0 * (xy - wz), 2.0 * (xz + wy)],
+            [2.0 * (xy + wz), 1.0 - 2.0 * (xx + zz), 2.0 * (yz - wx)],
+            [2.0 * (xz - wy), 2.0 * (yz + wx), 1.0 - 2.0 * (xx + yy)],
+        ],
+        dtype=np.float64,
+    )
+
+
+def _mat3_to_quat(rot: np.ndarray) -> np.ndarray:
+    m = np.asarray(rot, dtype=np.float64)
+    trace = float(m[0, 0] + m[1, 1] + m[2, 2])
+    if trace > 0.0:
+        s = 2.0 * math.sqrt(trace + 1.0)
+        w = 0.25 * s
+        x = (m[2, 1] - m[1, 2]) / s
+        y = (m[0, 2] - m[2, 0]) / s
+        z = (m[1, 0] - m[0, 1]) / s
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = 2.0 * math.sqrt(max(1e-12, 1.0 + m[0, 0] - m[1, 1] - m[2, 2]))
+        w = (m[2, 1] - m[1, 2]) / s
+        x = 0.25 * s
+        y = (m[0, 1] + m[1, 0]) / s
+        z = (m[0, 2] + m[2, 0]) / s
+    elif m[1, 1] > m[2, 2]:
+        s = 2.0 * math.sqrt(max(1e-12, 1.0 + m[1, 1] - m[0, 0] - m[2, 2]))
+        w = (m[0, 2] - m[2, 0]) / s
+        x = (m[0, 1] + m[1, 0]) / s
+        y = 0.25 * s
+        z = (m[1, 2] + m[2, 1]) / s
+    else:
+        s = 2.0 * math.sqrt(max(1e-12, 1.0 + m[2, 2] - m[0, 0] - m[1, 1]))
+        w = (m[1, 0] - m[0, 1]) / s
+        x = (m[0, 2] + m[2, 0]) / s
+        y = (m[1, 2] + m[2, 1]) / s
+        z = 0.25 * s
+    return _quat_normalize(np.array([x, y, z, w], dtype=np.float64))
+
+
+def _decompose_trs_matrix(
+    mat_col_major: list[float] | np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    m = np.asarray(mat_col_major, dtype=np.float64).reshape((4, 4), order="F")
+    t = m[:3, 3].copy()
+    linear = m[:3, :3].copy()
+    sx = float(np.linalg.norm(linear[:, 0]))
+    sy = float(np.linalg.norm(linear[:, 1]))
+    sz = float(np.linalg.norm(linear[:, 2]))
+    if float(np.linalg.det(linear)) < 0.0:
+        sx = -sx
+    s = np.array([sx, sy, sz], dtype=np.float64)
+
+    rot = np.eye(3, dtype=np.float64)
+    if abs(sx) > 1e-12 and abs(sy) > 1e-12 and abs(sz) > 1e-12:
+        rot[:, 0] = linear[:, 0] / sx
+        rot[:, 1] = linear[:, 1] / sy
+        rot[:, 2] = linear[:, 2] / sz
+        u, _, vt = np.linalg.svd(rot)
+        rot = u @ vt
+        if float(np.linalg.det(rot)) < 0.0:
+            u[:, -1] *= -1.0
+            rot = u @ vt
+    q = _mat3_to_quat(rot)
+    return t, q, s
+
+
+def _node_local_trs(node: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if "matrix" in node:
+        return _decompose_trs_matrix(node["matrix"])
+    t = np.asarray(node.get("translation", [0.0, 0.0, 0.0]), dtype=np.float64)
+    q = _quat_normalize(
+        np.asarray(node.get("rotation", [0.0, 0.0, 0.0, 1.0]), dtype=np.float64)
+    )
+    s = np.asarray(node.get("scale", [1.0, 1.0, 1.0]), dtype=np.float64)
+    return t, q, s
+
+
+def _trs_to_mat4(t: np.ndarray, q: np.ndarray, s: np.ndarray) -> np.ndarray:
+    m = np.eye(4, dtype=np.float64)
+    rot = _quat_to_mat3(q)
+    m[:3, 0] = rot[:, 0] * s[0]
+    m[:3, 1] = rot[:, 1] * s[1]
+    m[:3, 2] = rot[:, 2] * s[2]
+    m[:3, 3] = t
+    return m
+
+
+def _ensure_node_trs(node: dict[str, Any]) -> None:
+    """Convert a glTF node with 'matrix' to TRS so animation channels are spec-valid."""
+    if "matrix" not in node:
+        return
+    t, q, s = _decompose_trs_matrix(node["matrix"])
+    del node["matrix"]
+    node["translation"] = [float(v) for v in t]
+    node["rotation"] = [float(v) for v in q]
+    node["scale"] = [float(v) for v in s]
+
+
+def _build_hierarchy(
+    nodes: list[dict[str, Any]],
+) -> tuple[
+    dict[int, int],
+    list[np.ndarray],
+    list[np.ndarray],
+    list[np.ndarray],
+    list[np.ndarray],
+]:
+    num_nodes = len(nodes)
+    parent_of: dict[int, int] = {}
+    for parent_idx, node in enumerate(nodes):
+        for child_idx in node.get("children", []):
+            if 0 <= child_idx < num_nodes:
+                parent_of[child_idx] = parent_idx
+
+    local_ts: list[np.ndarray] = []
+    local_qs: list[np.ndarray] = []
+    local_mats: list[np.ndarray] = []
+    for node in nodes:
+        t, q, s = _node_local_trs(node)
+        local_ts.append(t)
+        local_qs.append(q)
+        local_mats.append(_trs_to_mat4(t, q, s))
+
+    world_qs: list[np.ndarray | None] = [None] * num_nodes
+    world_mats: list[np.ndarray | None] = [None] * num_nodes
+
+    def _compute(idx: int, visiting: set[int]) -> tuple[np.ndarray, np.ndarray]:
+        if world_qs[idx] is not None and world_mats[idx] is not None:
+            return world_qs[idx], world_mats[idx]  # type: ignore[return-value]
+        if idx in visiting:
+            raise ValueError(f"Cycle detected in glTF node hierarchy at node {idx}")
+        visiting.add(idx)
+        parent_idx = parent_of.get(idx)
+        if parent_idx is None:
+            wq = local_qs[idx]
+            wm = local_mats[idx]
+        else:
+            pq, pm = _compute(parent_idx, visiting)
+            wq = _quat_normalize(_quat_mul(pq, local_qs[idx]))
+            wm = pm @ local_mats[idx]
+        visiting.remove(idx)
+        world_qs[idx] = wq
+        world_mats[idx] = wm
+        return wq, wm
+
+    for idx in range(num_nodes):
+        _compute(idx, set())
+
+    return (
+        parent_of,
+        local_ts,
+        local_qs,
+        [q for q in world_qs if q is not None],
+        [m for m in world_mats if m is not None],
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sampler validation & reading helpers
+# ---------------------------------------------------------------------------
+
+
+def _validate_sampler(
+    sampler: dict[str, Any], context: str
+) -> str:
+    _check_object_compression(sampler, context)
+    interp = sampler.get("interpolation", "LINEAR")
+    if interp == "CUBICSPLINE":
+        raise ValueError(
+            f"Unsupported CUBICSPLINE sampler interpolation at {context}"
+        )
+    if interp not in ("LINEAR", "STEP"):
+        raise ValueError(
+            f"Unsupported sampler interpolation {interp!r} at {context}"
+        )
+    if "input" not in sampler or "output" not in sampler:
+        raise ValueError(f"Sampler missing input or output accessor at {context}")
+    return str(interp)
+
+
+def _read_sampler_track(
+    doc: _GLBDocument,
+    sampler: dict[str, Any],
+    expected_output_type: str,
+    context: str,
+) -> tuple[np.ndarray, np.ndarray, str]:
+    interp = _validate_sampler(sampler, context)
+    times = _read_accessor(doc, int(sampler["input"]), expected_type="SCALAR")
+    values = _read_accessor(
+        doc, int(sampler["output"]), expected_type=expected_output_type
+    )
+    if len(times) != len(values):
+        raise ValueError(
+            f"Sampler keyframe count mismatch at {context}: "
+            f"{len(times)} timestamps vs {len(values)} values"
+        )
+    if expected_output_type == "VEC4":
+        values = _quat_normalize_batch(values)
+    return times, values, interp
+
+
+def _sample_rotation_track(
+    times: np.ndarray,
+    quats: np.ndarray,
+    interp: str,
+    query_times: np.ndarray,
+) -> np.ndarray:
+    n_keys = len(times)
+    out = np.empty((len(query_times), 4), dtype=np.float64)
+    for i, t_val in enumerate(query_times):
+        t = float(t_val)
+        if n_keys == 1 or t <= float(times[0]):
+            out[i] = quats[0]
+            continue
+        if t >= float(times[-1]):
+            out[i] = quats[-1]
+            continue
+        idx = int(np.searchsorted(times, t, side="right")) - 1
+        idx = max(0, min(n_keys - 2, idx))
+        if interp == "STEP":
+            out[i] = quats[idx]
+            continue
+        dt = float(times[idx + 1] - times[idx])
+        if dt <= 1e-12:
+            out[i] = quats[idx + 1]
+        else:
+            alpha = (t - float(times[idx])) / dt
+            out[i] = _quat_slerp(quats[idx], quats[idx + 1], alpha)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# edit_motion
+# ---------------------------------------------------------------------------
+
+
+def _parse_euler_param(rotation: Any) -> tuple[float, float, float]:
+    if isinstance(rotation, dict):
+        try:
+            vals = [rotation["x"], rotation["y"], rotation["z"]]
+        except KeyError as exc:
+            raise ValueError(
+                "rotation dict must contain 'x', 'y', and 'z' degree values"
+            ) from exc
+    elif isinstance(rotation, (list, tuple, np.ndarray)):
+        if len(rotation) != 3:
+            raise ValueError(
+                f"rotation must have exactly 3 Euler xyz degree values, got {len(rotation)}"
+            )
+        vals = list(rotation)
+    else:
+        raise ValueError("rotation must be a 3-element sequence or {x, y, z} dict")
+
+    parsed: list[float] = []
+    for v in vals:
+        if isinstance(v, bool) or not isinstance(v, (int, float, np.number)):
+            raise ValueError(f"Invalid non-numeric Euler rotation component: {v!r}")
+        fv = float(v)
+        if not math.isfinite(fv):
+            raise ValueError(f"Non-finite Euler rotation component: {v!r}")
+        parsed.append(fv)
+    return parsed[0], parsed[1], parsed[2]
+
+
+def _parse_frame_param(frame: Any) -> int:
+    if isinstance(frame, bool) or not isinstance(frame, (int, np.integer)):
+        raise ValueError(f"frame must be a non-negative integer, got {frame!r}")
+    frame_int = int(frame)
+    if frame_int < 0:
+        raise ValueError(f"frame must be a non-negative integer, got {frame_int}")
+    return frame_int
+
+
+def _parse_speed_param(speed: Any) -> float:
+    if isinstance(speed, bool) or not isinstance(speed, (int, float, np.number)):
+        raise ValueError(f"speed must be a positive finite number, got {speed!r}")
+    val = float(speed)
+    if not math.isfinite(val) or val <= 0.0:
+        raise ValueError(f"speed must be a positive finite number, got {speed!r}")
+    return val
+
+
+def _select_animation(gltf: dict[str, Any], clip_index: int) -> dict[str, Any]:
+    clips = gltf.get("animations", [])
+    if type(clip_index) is not int or not 0 <= clip_index < len(clips):
+        raise ValueError(f"clip_index {clip_index!r} out of range for {len(clips)} animations")
+    return clips[clip_index]
+
+
+def _clip_rig_map(gltf: dict[str, Any], anim: dict[str, Any]) -> dict[str, int]:
+    animated = {ch["target"]["node"] for ch in anim.get("channels", []) if "node" in ch["target"]}
+    return _build_canonical_rig_map(
+        gltf, list(range(len(gltf.get("nodes", [])))), animated, set(_collect_skin_joints(gltf))
+    )
+
+
+def _find_joint_node(
+    gltf: dict[str, Any], joint_name: str, primary_anim: dict[str, Any] | None
+) -> int:
+    nodes = gltf.get("nodes", [])
+    matches = [i for i, node in enumerate(nodes) if node.get("name") == joint_name]
+    if not matches:
+        canonical = _canonical_joint_name(joint_name)
+        if canonical:
+            idx = _clip_rig_map(gltf, primary_anim or {}).get(canonical)
+            if idx is not None:
+                return idx
+        raise ValueError(f"Joint {joint_name!r} not found in GLB nodes")
+    if len(matches) == 1:
+        return matches[0]
+
+    if primary_anim is not None:
+        animated_nodes = {
+            ch["target"]["node"]
+            for ch in primary_anim.get("channels", [])
+            if isinstance(ch.get("target"), dict)
+            and "node" in ch["target"]
+            and ch["target"].get("path") == "rotation"
+        }
+        for idx in matches:
+            if idx in animated_nodes:
+                return idx
+
+    skin_joints: set[int] = set()
+    for skin in gltf.get("skins", []):
+        skin_joints.update(skin.get("joints", []))
+    for idx in matches:
+        if idx in skin_joints:
+            return idx
+
+    return matches[0]
+
+
+def edit_motion(source: Path, params: dict[str, Any], clip_index: int = 0) -> bytes:
+    """Edit keyframe rotation and/or playback speed on a selected GLB2 animation.
+
+    Parameters in ``params``:
+      - ``joint`` (str, optional): Target bone/node name. When non-empty,
+        inserts or replaces a rotation keyframe on that node.
+      - ``frame`` (int): Frame index at 30 fps (required when ``joint`` is non-empty).
+      - ``rotation`` (sequence[3] | dict): Local Euler XYZ rotation in degrees
+        (required when ``joint`` is non-empty).
+      - ``speed`` (float, optional): Positive speed multiplier for the entire
+        primary animation (times are divided by ``speed``).
+    """
+    if not isinstance(params, dict):
+        raise ValueError("params must be a dict")
+
+    doc = _load_glb(source)
+
+    raw_joint = params.get("joint")
+    if raw_joint is None:
+        joint_name = ""
+    elif isinstance(raw_joint, str):
+        joint_name = raw_joint.strip()
+    else:
+        raise ValueError(f"joint must be a string, got {type(raw_joint).__name__}")
+
+    speed: float | None = None
+    if "speed" in params and params["speed"] is not None:
+        speed = _parse_speed_param(params["speed"])
+
+    frame_idx: int | None = None
+    new_quat: np.ndarray | None = None
+    if joint_name:
+        if "frame" not in params or params["frame"] is None:
+            raise ValueError("frame is required when joint is specified")
+        if "rotation" not in params or params["rotation"] is None:
+            raise ValueError("rotation is required when joint is specified")
+        frame_idx = _parse_frame_param(params["frame"])
+        rx, ry, rz = _parse_euler_param(params["rotation"])
+        new_quat = _euler_xyz_deg_to_quat(rx, ry, rz)
+
+    animations = doc.gltf.get("animations")
+    if not animations:
+        if clip_index != 0:
+            raise ValueError(f"clip_index {clip_index!r} out of range for empty animation list")
+        if not joint_name:
+            if speed is not None:
+                raise ValueError("GLB contains no animations to scale speed")
+            return _dump_glb(doc)
+        animations = [{"name": "EditedMotion", "channels": [], "samplers": []}]
+        doc.gltf["animations"] = animations
+
+    primary_anim = _select_animation(doc.gltf, clip_index)
+    _check_object_compression(primary_anim, f"animations[{clip_index}]")
+    channels: list[dict[str, Any]] = primary_anim.setdefault("channels", [])
+    samplers: list[dict[str, Any]] = primary_anim.setdefault("samplers", [])
+
+    edited_sampler_idx: int | None = None
+    edited_times: np.ndarray | None = None
+    edited_quats: np.ndarray | None = None
+
+    if joint_name and frame_idx is not None and new_quat is not None:
+        node_idx = _find_joint_node(doc.gltf, joint_name, primary_anim)
+        _ensure_node_trs(doc.gltf["nodes"][node_idx])
+        key_time = float(frame_idx) / DEFAULT_FPS
+
+        target_channel: dict[str, Any] | None = None
+        for ch in channels:
+            target = ch.get("target")
+            if (
+                isinstance(target, dict)
+                and target.get("node") == node_idx
+                and target.get("path") == "rotation"
+            ):
+                target_channel = ch
+                break
+
+        if target_channel is not None:
+            orig_sampler_idx = int(target_channel["sampler"])
+            if not (0 <= orig_sampler_idx < len(samplers)):
+                raise ValueError(
+                    f"Sampler index {orig_sampler_idx} out of range in animations[{clip_index}]"
+                )
+            orig_sampler = samplers[orig_sampler_idx]
+            times, quats, interp = _read_sampler_track(
+                doc,
+                orig_sampler,
+                "VEC4",
+                f"animations[{clip_index}].samplers[{orig_sampler_idx}]",
+            )
+
+            tol = max(1e-4, abs(key_time) * 1e-5)
+            diffs = np.abs(times - key_time)
+            closest = int(np.argmin(diffs))
+            if float(diffs[closest]) <= tol:
+                times = times.copy()
+                quats = quats.copy()
+                times[closest] = key_time
+                quats[closest] = new_quat
+            else:
+                insert_pos = int(np.searchsorted(times, key_time))
+                times = np.insert(times, insert_pos, key_time)
+                quats = np.insert(quats, insert_pos, new_quat, axis=0)
+
+            # Copy-on-write sampler if shared by another channel.
+            ref_count = sum(
+                1 for ch in channels if ch.get("sampler") == orig_sampler_idx
+            )
+            if ref_count > 1:
+                new_sampler = dict(orig_sampler)
+                new_sampler["interpolation"] = interp
+                edited_sampler_idx = len(samplers)
+                samplers.append(new_sampler)
+                target_channel["sampler"] = edited_sampler_idx
+            else:
+                edited_sampler_idx = orig_sampler_idx
+
+            edited_times = times
+            edited_quats = quats
+        else:
+            edited_sampler_idx = len(samplers)
+            samplers.append({"input": -1, "output": -1, "interpolation": "LINEAR"})
+            channels.append(
+                {
+                    "sampler": edited_sampler_idx,
+                    "target": {"node": node_idx, "path": "rotation"},
+                }
+            )
+            edited_times = np.array([key_time], dtype=np.float64)
+            edited_quats = new_quat.reshape((1, 4))
+
+    if speed is not None:
+        # Validate every sampler in the primary animation before scaling.
+        for s_idx, sampler in enumerate(samplers):
+            if s_idx == edited_sampler_idx:
+                continue
+            _validate_sampler(sampler, f"animations[{clip_index}].samplers[{s_idx}]")
+
+        if speed != 1.0:
+            scaled_input_map: dict[int, int] = {}
+            for s_idx, sampler in enumerate(samplers):
+                if s_idx == edited_sampler_idx:
+                    continue
+                old_input = int(sampler["input"])
+                if old_input not in scaled_input_map:
+                    old_times = _read_accessor(
+                        doc, old_input, expected_type="SCALAR"
+                    )
+                    new_times = old_times / speed
+                    scaled_input_map[old_input] = _append_float32_accessor(
+                        doc, new_times, "SCALAR"
+                    )
+                sampler["input"] = scaled_input_map[old_input]
+
+            if edited_times is not None:
+                edited_times = edited_times / speed
+
+    if (
+        edited_sampler_idx is not None
+        and edited_times is not None
+        and edited_quats is not None
+    ):
+        in_acc = _append_float32_accessor(doc, edited_times, "SCALAR")
+        out_acc = _append_float32_accessor(doc, edited_quats, "VEC4")
+        samplers[edited_sampler_idx]["input"] = in_acc
+        samplers[edited_sampler_idx]["output"] = out_acc
+
+    return _dump_glb(doc)
+
+
+# ---------------------------------------------------------------------------
+# Canonical humanoid joint mapping for retargeting
+# ---------------------------------------------------------------------------
+
+
+def _tokenize_bone_name(raw_name: str) -> list[str]:
+    name = raw_name.strip()
+    if not name:
+        return []
+    for sep in (":", "|", "/"):
+        if sep in name:
+            parts = [p for p in name.split(sep) if p]
+            if parts:
+                name = parts[-1]
+
+    lower = name.lower()
+    if lower.startswith(("j_sec_", "j_adj_", "j_opt_", "mch-", "mch_", "org-", "org_")):
+        return []
+
+    # Strip common rig/export prefixes.
+    name = re.sub(r"(?i)^mixamorig\d*[_\-\s]*", "", name)
+    name = re.sub(r"(?i)^valvebiped\.?", "", name)
+    name = re.sub(r"(?i)^j_bip_", "", name)
+    name = re.sub(r"(?i)^bip\d+[\s_\-\.]*", "", name)
+    name = re.sub(r"(?i)^cc_base_", "", name)
+    name = re.sub(r"(?i)^character\d*_", "", name)
+    name = re.sub(r"(?i)^(def|rig|bone|sk|chr|avatar|vrm|humanoid)[_\-\.]", "", name)
+
+    # Split CamelCase and letter/digit transitions.
+    name = re.sub(r"([a-z])([A-Z])", r"\1_\2", name)
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
+    name = re.sub(r"([a-zA-Z])(\d)", r"\1_\2", name)
+    name = re.sub(r"(\d)([a-zA-Z])", r"\1_\2", name)
+
+    raw_tokens = [tok.lower() for tok in re.split(r"[\s_\-\.\\]+", name) if tok]
+    return raw_tokens
+
+
+_CJK_EXACT_BONE_ALIASES: dict[str, str] = {
+    # Chinese humanoid bone names
+    "骨盆": "hips", "盆骨": "hips", "髋部": "hips", "胯部": "hips", "腰部": "hips",
+    "脊柱": "spine", "脊椎": "spine", "下背": "spine",
+    "胸": "chest", "胸腔": "chest", "胸部": "chest", "上背": "chest", "脊柱1": "chest",
+    "上胸": "upper_chest", "脊柱2": "upper_chest",
+    "颈": "neck", "颈部": "neck", "脖子": "neck",
+    "头": "head", "头部": "head",
+    "左肩": "left_shoulder", "左锁骨": "left_shoulder",
+    "左上臂": "left_upper_arm", "左大臂": "left_upper_arm", "左臂": "left_upper_arm",
+    "左前臂": "left_lower_arm", "左小臂": "left_lower_arm", "左肘": "left_lower_arm",
+    "左手": "left_hand", "左手掌": "left_hand", "左手腕": "left_hand",
+    "右肩": "right_shoulder", "右锁骨": "right_shoulder",
+    "右上臂": "right_upper_arm", "右大臂": "right_upper_arm", "右臂": "right_upper_arm",
+    "右前臂": "right_lower_arm", "右小臂": "right_lower_arm", "右肘": "right_lower_arm",
+    "右手": "right_hand", "右手掌": "right_hand", "右手腕": "right_hand",
+    "左大腿": "left_upper_leg", "左腿": "left_upper_leg",
+    "左小腿": "left_lower_leg", "左膝": "left_lower_leg",
+    "左脚": "left_foot", "左足": "left_foot", "左脚踝": "left_foot",
+    "右大腿": "right_upper_leg", "右腿": "right_upper_leg",
+    "右小腿": "right_lower_leg", "右膝": "right_lower_leg",
+    "右脚": "right_foot", "右足": "right_foot", "右脚踝": "right_foot",
+    # Japanese MMD / PMX bone names
+    "センター": "hips", "下半身": "hips", "腰": "hips",
+    "上半身": "spine", "上半身2": "chest", "首": "neck", "頭": "head",
+    "左肩": "left_shoulder", "左腕": "left_upper_arm", "左ひじ": "left_lower_arm", "左手首": "left_hand",
+    "右肩": "right_shoulder", "右腕": "right_upper_arm", "右ひじ": "right_lower_arm", "右手首": "right_hand",
+    "左足": "left_upper_leg", "左ひざ": "left_lower_leg", "左足首": "left_foot",
+    "右足": "right_upper_leg", "右ひざ": "right_lower_leg", "右足首": "right_foot",
+}
+
+
+def _canonical_joint_name(raw_name: str) -> str | None:
+    stripped = raw_name.strip()
+    if stripped in _CJK_EXACT_BONE_ALIASES:
+        return _CJK_EXACT_BONE_ALIASES[stripped]
+    tokens = _tokenize_bone_name(raw_name)
+    if not tokens:
+        return None
+
+    if any(tok in _IGNORED_BONE_TOKENS for tok in tokens):
+        return None
+
+    side: str | None = None
+    if tokens[0] in ("left", "l", "lt"):
+        side = "left"
+        tokens = tokens[1:]
+    elif tokens[0] in ("right", "r", "rt"):
+        side = "right"
+        tokens = tokens[1:]
+    elif tokens[-1] in ("left", "l", "lt"):
+        side = "left"
+        tokens = tokens[:-1]
+    elif tokens[-1] in ("right", "r", "rt"):
+        side = "right"
+        tokens = tokens[:-1]
+    elif tokens[0] == "c" and len(tokens) > 1:
+        tokens = tokens[1:]
+    else:
+        for idx, tok in enumerate(tokens):
+            if tok == "left":
+                side = "left"
+                tokens = tokens[:idx] + tokens[idx + 1 :]
+                break
+            if tok == "right":
+                side = "right"
+                tokens = tokens[:idx] + tokens[idx + 1 :]
+                break
+
+    if not tokens:
+        return None
+
+    # Finger bones (require side).
+    if side is not None:
+        finger_tokens = [t for t in tokens if t not in ("hand", "f", "finger")]
+        finger_name: str | None = None
+        finger_pos = -1
+        for idx, tok in enumerate(finger_tokens):
+            if tok in _FINGER_ALIASES:
+                finger_name = _FINGER_ALIASES[tok]
+                finger_pos = idx
+                break
+        if finger_name is not None:
+            rem = finger_tokens[:finger_pos] + finger_tokens[finger_pos + 1 :]
+            phalanx: int | None = None
+            for tok in rem:
+                if tok in ("1", "01", "001", "proximal", "metacarpal"):
+                    phalanx = 1
+                    break
+                if tok in ("2", "02", "002", "intermediate", "mid", "middle"):
+                    phalanx = 2
+                    break
+                if tok in ("3", "03", "003", "distal"):
+                    phalanx = 3
+                    break
+            if phalanx is not None:
+                return f"{side}_{finger_name}_{phalanx}"
+            return None
+
+    core = "".join(tokens)
+
+    # Non-humanoid numbered chains & creature limbs (tail, wing, ear, tentacle, horn, quadruped legs)
+    def _parse_chain_index(rem_tokens: list[str]) -> int | None:
+        for tok in reversed(rem_tokens):
+            if tok.isdigit():
+                val = int(tok)
+                if 0 <= val <= 32:
+                    return val if val >= 1 else 1
+        return None
+
+    if side is not None:
+        # Quadruped front/hind limb taxonomy (distinct from humanoid arm/leg)
+        limb_region: str | None = None
+        if tokens and tokens[0] in ("front", "fore"):
+            limb_region = "front"
+            rem_q = tokens[1:]
+        elif tokens and tokens[0] in ("back", "rear", "hind"):
+            limb_region = "hind"
+            rem_q = tokens[1:]
+        elif len(tokens) >= 2 and tokens[-1] in ("front", "fore"):
+            limb_region = "front"
+            rem_q = tokens[:-1]
+        elif len(tokens) >= 2 and tokens[-1] in ("back", "rear", "hind"):
+            limb_region = "hind"
+            rem_q = tokens[:-1]
+        else:
+            rem_q = []
+        if limb_region and rem_q:
+            q_core = "".join(rem_q)
+            if q_core in ("upperleg", "upleg", "thigh", "upperarm", "shoulder", "leg", "leg1", "leg01"):
+                return f"{side}_{limb_region}_upper_leg"
+            if q_core in ("lowerleg", "lowleg", "calf", "shin", "knee", "hock", "forearm", "leg2", "leg02"):
+                return f"{side}_{limb_region}_lower_leg"
+            if q_core in ("paw", "hoof", "foot", "ankle", "claw", "leg3", "leg03"):
+                return f"{side}_{limb_region}_paw"
+
+        # Sided auxiliary chains: wing, ear, horn, tentacle
+        for family in ("wing", "ear", "tentacle", "horn", "fin"):
+            if tokens[0] == family:
+                idx_val = _parse_chain_index(tokens[1:])
+                return f"{side}_{family}_{idx_val}" if idx_val is not None else f"{side}_{family}_1"
+
+        mapped = _SIDED_BONE_ALIASES.get(core)
+        if mapped is not None:
+            return f"{side}_{mapped}"
+        # Strip trailing single zero/one suffix (e.g. upperarm_01 -> upperarm),
+        # but NEVER strip numbered Rigify metacarpals like palm.01.L -> palm (not the wrist!).
+        if len(tokens) > 1 and tokens[-1] in ("0", "01", "1"):
+            base_core = "".join(tokens[:-1])
+            if base_core != "palm":
+                mapped = _SIDED_BONE_ALIASES.get(base_core)
+                if mapped is not None:
+                    return f"{side}_{mapped}"
+        return None
+
+    # Center non-humanoid chains: tail_1..N, jaw/muzzle/snout, tentacle_1..N
+    if tokens[0] in ("tail", "tentacle", "mane"):
+        idx_val = _parse_chain_index(tokens[1:])
+        return f"{tokens[0]}_{idx_val}" if idx_val is not None else f"{tokens[0]}_1"
+    if core in ("jaw", "muzzle", "snout", "beak"):
+        return core
+
+    mapped = _CENTER_BONE_ALIASES.get(core)
+    if mapped is not None:
+        return mapped
+    if core == "spine001":
+        return "chest"
+    if core == "spine002":
+        return "upper_chest"
+    return None
+
+
+def _extract_vrm_humanoid_map(gltf: dict[str, Any]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    extensions = gltf.get("extensions")
+    if not isinstance(extensions, dict):
+        return out
+
+    num_nodes = len(gltf.get("nodes", []))
+
+    # VRM 1.0: extensions.VRMC_vrm.humanoid.humanBones
+    vrmc = extensions.get("VRMC_vrm")
+    if isinstance(vrmc, dict):
+        humanoid = vrmc.get("humanoid")
+        if isinstance(humanoid, dict):
+            hb = humanoid.get("humanBones")
+            if isinstance(hb, dict):
+                has_left_meta = "leftThumbMetacarpal" in hb
+                has_right_meta = "rightThumbMetacarpal" in hb
+                for vrm_name, entry in hb.items():
+                    if not isinstance(entry, dict) or "node" not in entry:
+                        continue
+                    node_idx = int(entry["node"])
+                    if not (0 <= node_idx < num_nodes):
+                        continue
+                    key = vrm_name.lower()
+                    if key == "leftthumbproximal" and has_left_meta:
+                        canon = "left_thumb_2"
+                    elif key == "rightthumbproximal" and has_right_meta:
+                        canon = "right_thumb_2"
+                    else:
+                        canon = _VRM_TO_CANONICAL.get(key)
+                    if canon and canon not in out:
+                        out[canon] = node_idx
+
+    # VRM 0.x: extensions.VRM.humanoid.humanBones
+    vrm0 = extensions.get("VRM")
+    if isinstance(vrm0, dict):
+        humanoid = vrm0.get("humanoid")
+        if isinstance(humanoid, dict):
+            hb_list = humanoid.get("humanBones")
+            if isinstance(hb_list, list):
+                for entry in hb_list:
+                    if not isinstance(entry, dict):
+                        continue
+                    bone = entry.get("bone")
+                    node_val = entry.get("node")
+                    if not isinstance(bone, str) or not isinstance(node_val, int):
+                        continue
+                    if not (0 <= node_val < num_nodes):
+                        continue
+                    canon = _VRM_TO_CANONICAL.get(bone.lower())
+                    if canon and canon not in out:
+                        out[canon] = node_val
+
+    return out
+
+
+def _build_canonical_rig_map(
+    gltf: dict[str, Any],
+    candidate_nodes: list[int],
+    preferred_nodes: set[int] | None = None,
+    secondary_nodes: set[int] | None = None,
+) -> dict[str, int]:
+    nodes = gltf.get("nodes", [])
+    candidate_set = set(candidate_nodes)
+    preferred = preferred_nodes or set()
+    secondary = secondary_nodes or set()
+
+    result: dict[str, int] = {}
+    used_nodes: set[int] = set()
+
+    vrm_map = _extract_vrm_humanoid_map(gltf)
+    for canon, node_idx in vrm_map.items():
+        if node_idx in candidate_set and node_idx not in used_nodes:
+            result[canon] = node_idx
+            used_nodes.add(node_idx)
+
+    # Order candidates so preferred nodes, and primary hand/wrist names over secondary 'palm' aliases, win ties.
+    def _cand_priority(idx: int) -> tuple[int, int, int]:
+        raw = str(nodes[idx].get("name") or "").lower()
+        is_secondary = 1 if ("palm" in raw and "hand" not in raw and "wrist" not in raw) else 0
+        priority = 0 if idx in preferred else 1 if idx in secondary else 2
+        return (priority, is_secondary, idx)
+
+    ordered = sorted(candidate_nodes, key=_cand_priority)
+    for node_idx in ordered:
+        if node_idx in used_nodes:
+            continue
+        name = nodes[node_idx].get("name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+        canon = _canonical_joint_name(name)
+        if canon is None or canon in result:
+            continue
+        result[canon] = node_idx
+        used_nodes.add(node_idx)
+
+    return result
+
+
+def _compute_height_ratio(
+    src_world_mats: list[np.ndarray],
+    src_map: dict[str, int],
+    src_all_joints: list[int],
+    dst_world_mats: list[np.ndarray],
+    dst_map: dict[str, int],
+    dst_all_joints: list[int],
+) -> float:
+    foot_keys = ("left_foot", "right_foot", "left_toes", "right_toes")
+
+    def _hips_to_feet(mats: list[np.ndarray], cmap: dict[str, int]) -> float | None:
+        if "hips" not in cmap:
+            return None
+        feet = [cmap[k] for k in foot_keys if k in cmap]
+        if not feet:
+            return None
+        hips_y = float(mats[cmap["hips"]][1, 3])
+        min_foot_y = min(float(mats[idx][1, 3]) for idx in feet)
+        height = hips_y - min_foot_y
+        return height if height > 1e-4 else None
+
+    sh = _hips_to_feet(src_world_mats, src_map)
+    dh = _hips_to_feet(dst_world_mats, dst_map)
+    if sh is not None and dh is not None:
+        return dh / sh
+
+    def _y_span(mats: list[np.ndarray], indices: list[int]) -> float | None:
+        if len(indices) < 2:
+            return None
+        ys = [float(mats[i][1, 3]) for i in indices]
+        span = max(ys) - min(ys)
+        return span if span > 1e-4 else None
+
+    shared_keys = [k for k in src_map if k in dst_map]
+    sh = _y_span(src_world_mats, [src_map[k] for k in shared_keys])
+    dh = _y_span(dst_world_mats, [dst_map[k] for k in shared_keys])
+    if sh is not None and dh is not None:
+        return dh / sh
+
+    sh = _y_span(src_world_mats, src_all_joints)
+    dh = _y_span(dst_world_mats, dst_all_joints)
+    if sh is not None and dh is not None:
+        return dh / sh
+
+    if "hips" in src_map and "hips" in dst_map:
+        sy = abs(float(src_world_mats[src_map["hips"]][1, 3]))
+        dy = abs(float(dst_world_mats[dst_map["hips"]][1, 3]))
+        if sy > 1e-4 and dy > 1e-4:
+            return dy / sy
+
+    return 1.0
+
+
+def _collect_skin_joints(gltf: dict[str, Any]) -> list[int]:
+    num_nodes = len(gltf.get("nodes", []))
+    seen: set[int] = set()
+    joints: list[int] = []
+    for skin in gltf.get("skins", []):
+        for j_idx in skin.get("joints", []):
+            if isinstance(j_idx, int) and 0 <= j_idx < num_nodes and j_idx not in seen:
+                seen.add(j_idx)
+                joints.append(j_idx)
+    return joints
+
+
+_LIMB_ALIGNMENT_CHAINS: tuple[tuple[str, str, float], ...] = (
+    ("left_shoulder", "left_upper_arm", 18.0),
+    ("right_shoulder", "right_upper_arm", 18.0),
+    ("left_upper_arm", "left_lower_arm", 70.0),
+    ("left_lower_arm", "left_hand", 55.0),
+    ("right_upper_arm", "right_lower_arm", 70.0),
+    ("right_lower_arm", "right_hand", 55.0),
+    ("left_upper_leg", "left_lower_leg", 35.0),
+    ("left_lower_leg", "left_foot", 35.0),
+    ("left_foot", "left_toes", 35.0),
+    ("right_upper_leg", "right_lower_leg", 35.0),
+    ("right_lower_leg", "right_foot", 35.0),
+    ("right_foot", "right_toes", 35.0),
+)
+
+
+def _quat_from_to(u: np.ndarray, v: np.ndarray, max_deg: float = 180.0) -> np.ndarray:
+    nu = float(np.linalg.norm(u))
+    nv = float(np.linalg.norm(v))
+    if nu < 1e-6 or nv < 1e-6:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    a = u / nu
+    b = v / nv
+    dot = max(-1.0, min(1.0, float(np.dot(a, b))))
+    if dot > 0.9999:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    angle = math.acos(dot)
+    if angle < math.radians(2.0):
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    clamped = min(angle, math.radians(max_deg))
+    axis = np.cross(a, b)
+    ax_norm = float(np.linalg.norm(axis))
+    if ax_norm < 1e-6:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    axis = axis / ax_norm
+    half = 0.5 * clamped
+    return _quat_normalize(
+        np.array(
+            [axis[0] * math.sin(half), axis[1] * math.sin(half), axis[2] * math.sin(half), math.cos(half)],
+            dtype=np.float64,
+        )
+    )
+
+
+def _axis_angle_quat(axis: np.ndarray, angle_rad: float) -> np.ndarray:
+    ax = np.asarray(axis, dtype=np.float64)
+    norm = float(np.linalg.norm(ax))
+    if norm < 1e-8 or abs(angle_rad) < 1e-8:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    u = ax / norm
+    half = 0.5 * float(angle_rad)
+    s = math.sin(half)
+    return _quat_normalize(np.array([u[0] * s, u[1] * s, u[2] * s, math.cos(half)], dtype=np.float64))
+
+
+def _quat_to_rotvec(q: np.ndarray) -> np.ndarray:
+    u = _quat_normalize(q)
+    if u[3] < 0.0:
+        u = -u
+    sin_half = float(np.linalg.norm(u[:3]))
+    if sin_half < 1e-8:
+        return np.zeros(3, dtype=np.float64)
+    half_angle = math.atan2(sin_half, max(-1.0, min(1.0, float(u[3]))))
+    return (u[:3] / sin_half) * (2.0 * half_angle)
+
+
+def _rotvec_to_quat(rv: np.ndarray) -> np.ndarray:
+    ang = float(np.linalg.norm(rv))
+    if ang < 1e-8:
+        return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    return _axis_angle_quat(rv / ang, ang)
+
+
+def _compute_hand_basis(
+    world_mats: list[np.ndarray],
+    rig_map: dict[str, int],
+    side: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Compute anatomical rest-pose hand frame ``(fwd, palm_in, curl_axis, ulnar)`` in world space.
+
+    - ``fwd``: from wrist toward middle knuckle (along fingers)
+    - ``ulnar``: across knuckles from index toward pinky (orthogonalized to ``fwd``)
+    - ``palm_in``: inward normal pointing into the palm (verified by anatomical chirality
+      and thumb/rest geometry — curl around ``curl_axis`` ALWAYS flexes fingers inward!)
+    - ``curl_axis``: ``normalize(cross(fwd, palm_in))`` so right-hand rotation by ``+theta``
+      rotates ``fwd`` strictly toward ``palm_in``.
+    """
+    hand_idx = rig_map.get(f"{side}_hand")
+    if hand_idx is None:
+        return None
+    h_pos = world_mats[hand_idx][:3, 3]
+
+    # Forward direction along fingers
+    m1_idx = rig_map.get(f"{side}_middle_1")
+    prox_indices = [
+        rig_map[k]
+        for k in (f"{side}_index_1", f"{side}_middle_1", f"{side}_ring_1", f"{side}_little_1")
+        if k in rig_map
+    ]
+    fwd_raw: np.ndarray | None = None
+    if m1_idx is not None:
+        v = world_mats[m1_idx][:3, 3] - h_pos
+        if float(np.linalg.norm(v)) > 1e-4:
+            fwd_raw = v
+    if fwd_raw is None and prox_indices:
+        center = np.mean([world_mats[i][:3, 3] for i in prox_indices], axis=0)
+        v = center - h_pos
+        if float(np.linalg.norm(v)) > 1e-4:
+            fwd_raw = v
+    if fwd_raw is None:
+        fore_idx = rig_map.get(f"{side}_lower_arm")
+        if fore_idx is not None:
+            v = h_pos - world_mats[fore_idx][:3, 3]
+            if float(np.linalg.norm(v)) > 1e-4:
+                fwd_raw = v
+    if fwd_raw is None:
+        return None
+    fwd = fwd_raw / float(np.linalg.norm(fwd_raw))
+
+    # Across-knuckle direction (radial/index -> ulnar/pinky)
+    i1_idx = rig_map.get(f"{side}_index_1")
+    p1_idx = rig_map.get(f"{side}_little_1")
+    r1_idx = rig_map.get(f"{side}_ring_1")
+    across_raw: np.ndarray | None = None
+    has_knuckle_span = False
+    for a_idx, b_idx in ((i1_idx, p1_idx), (i1_idx, r1_idx), (m1_idx, p1_idx)):
+        if a_idx is not None and b_idx is not None:
+            v = world_mats[b_idx][:3, 3] - world_mats[a_idx][:3, 3]
+            v_perp = v - float(np.dot(v, fwd)) * fwd
+            if float(np.linalg.norm(v_perp)) > 1e-4:
+                across_raw = v_perp
+                has_knuckle_span = True
+                break
+    if across_raw is None:
+        t1_idx = rig_map.get(f"{side}_thumb_1")
+        if t1_idx is not None and m1_idx is not None:
+            v = world_mats[m1_idx][:3, 3] - world_mats[t1_idx][:3, 3]
+            v_perp = v - float(np.dot(v, fwd)) * fwd
+            if float(np.linalg.norm(v_perp)) > 1e-4:
+                across_raw = v_perp
+    if across_raw is None:
+        ref = np.array([0.0, 0.0, -1.0], dtype=np.float64)
+        v_perp = ref - float(np.dot(ref, fwd)) * fwd
+        if float(np.linalg.norm(v_perp)) < 1e-4:
+            ref = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+            v_perp = ref - float(np.dot(ref, fwd)) * fwd
+        across_raw = v_perp
+
+    ulnar = across_raw / float(np.linalg.norm(across_raw))
+
+    # Anatomical SO(3)-invariant chirality of human hands:
+    #   Left hand:  cross(ulnar, fwd) points into the palm
+    #   Right hand: cross(fwd, ulnar) points into the palm
+    palm_raw = np.cross(ulnar, fwd) if side == "left" else np.cross(fwd, ulnar)
+    p_norm = float(np.linalg.norm(palm_raw))
+    if p_norm < 1e-6:
+        return None
+    palm_in = palm_raw / p_norm
+
+    # Fallback sign sanity when knuckle span was unavailable: orient toward thumb/world -Y
+    if not has_knuckle_span:
+        t2_idx = rig_map.get(f"{side}_thumb_2") or rig_map.get(f"{side}_thumb_1")
+        if t2_idx is not None and m1_idx is not None:
+            thumb_off = world_mats[t2_idx][:3, 3] - world_mats[m1_idx][:3, 3]
+            if float(np.dot(palm_in, thumb_off)) < -1e-4:
+                palm_in = -palm_in
+        elif float(np.dot(palm_in, np.array([0.0, -1.0, 0.0]))) < 0.0:
+            palm_in = -palm_in
+
+    # Orthogonalize palm_in and derive exact right-hand curl axis (fwd -> palm_in under +angle)
+    palm_in = palm_in - float(np.dot(palm_in, fwd)) * fwd
+    p_norm = float(np.linalg.norm(palm_in))
+    if p_norm < 1e-6:
+        return None
+    palm_in = palm_in / p_norm
+    curl_axis = np.cross(fwd, palm_in)
+    c_norm = float(np.linalg.norm(curl_axis))
+    if c_norm < 1e-6:
+        return None
+    curl_axis = curl_axis / c_norm
+    return fwd, palm_in, curl_axis, ulnar
+
+
+def _collect_descendants(parent_of: dict[int, int], root_idx: int) -> list[int]:
+    children_of: dict[int, list[int]] = {}
+    for ch, pa in parent_of.items():
+        children_of.setdefault(pa, []).append(ch)
+    out: list[int] = []
+    stack = list(children_of.get(root_idx, ()))
+    seen: set[int] = {root_idx}
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        out.append(cur)
+        stack.extend(children_of.get(cur, ()))
+    return out
+
+
+def _compute_aligned_dst_world_qs(
+    src_world_mats: list[np.ndarray],
+    src_map: dict[str, int],
+    dst_world_mats: list[np.ndarray],
+    dst_world_qs: list[np.ndarray],
+    dst_map: dict[str, int],
+    dst_parent_of: dict[int, int] | None = None,
+    *,
+    mapped_pairs: list[tuple[str, int, int]] | None = None,
+    src_parent_of: dict[int, int] | None = None,
+) -> list[np.ndarray]:
+    """Calibrate target limb, 52-bone hand/finger, and generalized non-humanoid rest orientations."""
+    aligned = [q.copy() for q in dst_world_qs]
+    q_align_by_canon: dict[str, np.ndarray] = {}
+    aligned_dst_nodes: set[int] = set()
+    for parent_canon, child_canon, max_deg in _LIMB_ALIGNMENT_CHAINS:
+        if (
+            parent_canon not in src_map
+            or child_canon not in src_map
+            or parent_canon not in dst_map
+            or child_canon not in dst_map
+        ):
+            continue
+        sp, sc = src_map[parent_canon], src_map[child_canon]
+        dp, dc = dst_map[parent_canon], dst_map[child_canon]
+        src_dir = src_world_mats[sc][:3, 3] - src_world_mats[sp][:3, 3]
+        dst_dir = dst_world_mats[dc][:3, 3] - dst_world_mats[dp][:3, 3]
+        q_align = _quat_from_to(dst_dir, src_dir, max_deg=max_deg)
+        q_align_by_canon[parent_canon] = q_align
+        aligned[dp] = _quat_normalize(_quat_mul(q_align, dst_world_qs[dp]))
+        aligned_dst_nodes.add(dp)
+
+    # Generalized parent->child alignment for non-humanoid chains (tails, wings, quadruped legs, directPairs)
+    if mapped_pairs and src_parent_of is not None and dst_parent_of is not None:
+        src_to_dst = {s_i: d_i for _, s_i, d_i in mapped_pairs}
+        dst_to_src = {d_i: s_i for _, s_i, d_i in mapped_pairs}
+        humanoid_skip = {
+            dst_map[k]
+            for k in (
+                "hips", "spine", "chest", "upper_chest", "neck", "head",
+                "left_hand", "right_hand",
+            )
+            if k in dst_map
+        }
+        for _, sc, dc in mapped_pairs:
+            # Find nearest mapped ancestor on both rigs
+            cur_s = src_parent_of.get(sc)
+            while cur_s is not None and cur_s not in src_to_dst:
+                cur_s = src_parent_of.get(cur_s)
+            cur_d = dst_parent_of.get(dc)
+            while cur_d is not None and cur_d not in dst_to_src:
+                cur_d = dst_parent_of.get(cur_d)
+            if cur_s is None or cur_d is None:
+                continue
+            if src_to_dst.get(cur_s) != cur_d:
+                continue
+            if cur_d in aligned_dst_nodes or cur_d in humanoid_skip:
+                continue
+            src_dir = src_world_mats[sc][:3, 3] - src_world_mats[cur_s][:3, 3]
+            dst_dir = dst_world_mats[dc][:3, 3] - dst_world_mats[cur_d][:3, 3]
+            if float(np.linalg.norm(src_dir)) < 1e-4 or float(np.linalg.norm(dst_dir)) < 1e-4:
+                continue
+            q_align = _quat_from_to(dst_dir, src_dir, max_deg=45.0)
+            aligned[cur_d] = _quat_normalize(_quat_mul(q_align, dst_world_qs[cur_d]))
+            aligned_dst_nodes.add(cur_d)
+
+    # Propagate foot alignment to toe descendants so toes align cleanly with the aligned foot
+    for side in ("left", "right"):
+        foot_canon = f"{side}_foot"
+        if foot_canon in q_align_by_canon and foot_canon in dst_map and dst_parent_of is not None:
+            q_fa = q_align_by_canon[foot_canon]
+            for desc in _collect_descendants(dst_parent_of, dst_map[foot_canon]):
+                aligned[desc] = _quat_normalize(_quat_mul(q_fa, dst_world_qs[desc]))
+
+    # Align each hand using full 3D anatomical hand basis (fwd + palm_in + curl_axis) when
+    # finger knuckles exist on both rigs, and rigidly propagate that alignment to EVERY
+    # descendant of the hand (including unmapped metacarpals like palm.01..04 and all 30 fingers)!
+    for side in ("left", "right"):
+        hand_canon = f"{side}_hand"
+        fore_canon = f"{side}_lower_arm"
+        if hand_canon not in dst_map:
+            continue
+        dh = dst_map[hand_canon]
+        q_hand_align: np.ndarray | None = None
+        src_has_fingers = any(f"{side}_{f}_1" in src_map for f in ("index", "middle", "ring", "little"))
+        dst_has_fingers = any(f"{side}_{f}_1" in dst_map for f in ("index", "middle", "ring", "little"))
+        if src_has_fingers and dst_has_fingers:
+            src_basis = _compute_hand_basis(src_world_mats, src_map, side)
+            dst_basis = _compute_hand_basis(dst_world_mats, dst_map, side)
+            if src_basis is not None and dst_basis is not None:
+                r_src = np.column_stack([src_basis[0], src_basis[1], src_basis[2]])
+                r_dst = np.column_stack([dst_basis[0], dst_basis[1], dst_basis[2]])
+                q_cand = _mat3_to_quat(r_src @ r_dst.T)
+                # Sanity-check angle (< 120 deg) so degenerate finger geometry can't flip wrists
+                if abs(float(q_cand[3])) >= math.cos(math.radians(60.0)):
+                    q_hand_align = q_cand
+        if q_hand_align is None and fore_canon in q_align_by_canon:
+            q_hand_align = q_align_by_canon[fore_canon]
+        if q_hand_align is not None:
+            aligned[dh] = _quat_normalize(_quat_mul(q_hand_align, dst_world_qs[dh]))
+            if dst_parent_of is not None:
+                for desc in _collect_descendants(dst_parent_of, dh):
+                    aligned[desc] = _quat_normalize(_quat_mul(q_hand_align, dst_world_qs[desc]))
+    return aligned
+
+
+# ---------------------------------------------------------------------------
+# Rest-Pose-Aware 30-Finger Hand Pose Engine & Torso-Capsule Anti-Clipping
+# ---------------------------------------------------------------------------
+
+HAND_POSE_PRESETS: tuple[str, ...] = (
+    "auto",
+    "source",
+    "relaxed",
+    "fist",
+    "weapon_grip",
+    "open_wave",
+    "cast_claw",
+    "point",
+    "bow_draw",
+    "gun_trigger",
+)
+
+# Per-preset anatomical finger curl targets (degrees from flat open hand):
+#   fingers: dict[finger -> (curl_1_deg, curl_2_deg, curl_3_deg, splay_deg)]
+#   thumb:   (w_ulnar, w_palm, w_fwd, max_t1_deg, flex2_deg, flex3_deg)
+_HAND_POSE_SPECS: dict[str, dict[str, Any]] = {
+    "relaxed": {
+        "fingers": {
+            "index":  (16.0, 24.0, 14.0, -3.5),
+            "middle": (20.0, 28.0, 18.0, -0.5),
+            "ring":   (24.0, 34.0, 20.0,  2.0),
+            "little": (28.0, 38.0, 22.0,  4.0),
+        },
+        "thumb": (0.22, 0.32, 0.92, 18.0, 14.0, 12.0),
+    },
+    "fist": {
+        "fingers": {
+            "index":  (94.0, 106.0, 78.0,  1.5),
+            "middle": (96.0, 108.0, 80.0,  0.0),
+            "ring":   (98.0, 111.0, 83.0, -1.5),
+            "little": (100.0, 114.0, 86.0, -3.5),
+        },
+        "thumb": (0.28, 0.52, 0.81, 72.0, 48.0, 44.0),
+    },
+    "weapon_grip": {
+        "fingers": {
+            "index":  (76.0, 90.0, 66.0,  1.0),
+            "middle": (79.0, 93.0, 69.0,  0.0),
+            "ring":   (82.0, 96.0, 72.0, -1.0),
+            "little": (84.0, 98.0, 74.0, -2.5),
+        },
+        "thumb": (0.26, 0.48, 0.84, 62.0, 38.0, 36.0),
+    },
+    "open_wave": {
+        "fingers": {
+            "index":  (-3.0, -2.0, 0.0, -8.0),
+            "middle": (-3.0, -2.0, 0.0, -2.0),
+            "ring":   (-2.0, -1.0, 0.0,  4.0),
+            "little": (-1.0,  0.0, 0.0, 10.0),
+        },
+        "thumb": (-0.35, 0.12, 0.93, 16.0, 4.0, 2.0),
+    },
+    "cast_claw": {
+        "fingers": {
+            "index":  (14.0, 58.0, 46.0, -12.0),
+            "middle": (16.0, 62.0, 50.0,  -4.0),
+            "ring":   (20.0, 66.0, 52.0,   5.0),
+            "little": (24.0, 68.0, 54.0,  13.0),
+        },
+        "thumb": (0.28, 0.52, 0.81, 32.0, 34.0, 38.0),
+    },
+    "point": {
+        "fingers": {
+            "index":  (-3.0, -2.0, 0.0,  0.0),
+            "middle": (94.0, 108.0, 80.0, 0.0),
+            "ring":   (96.0, 111.0, 82.0, -1.0),
+            "little": (98.0, 114.0, 84.0, -3.0),
+        },
+        "thumb": (0.68, 0.48, 0.55, 62.0, 40.0, 44.0),
+    },
+    "bow_draw": {
+        "fingers": {
+            "index":  (24.0, 70.0, 56.0, -2.0),
+            "middle": (26.0, 74.0, 58.0,  0.0),
+            "ring":   (28.0, 76.0, 60.0,  2.0),
+            "little": (84.0, 98.0, 72.0, -2.0),
+        },
+        "thumb": (0.36, 0.44, 0.82, 30.0, 20.0, 22.0),
+    },
+    "gun_trigger": {
+        "fingers": {
+            "index":  (22.0, 40.0, 24.0, -2.0),
+            "middle": (82.0, 96.0, 70.0,  0.0),
+            "ring":   (84.0, 98.0, 72.0, -1.0),
+            "little": (86.0, 100.0, 74.0, -2.5),
+        },
+        "thumb": (0.34, 0.40, 0.85, 28.0, 16.0, 14.0),
+    },
+}
+
+
+def infer_default_hand_poses(motion_name: str, tags: list[str] | None = None) -> tuple[str, str]:
+    """Infer sensible ``(left_pose, right_pose)`` from motion name and optional tags."""
+    tokens = [str(motion_name or "")]
+    if tags:
+        tokens.extend(str(t) for t in tags if t)
+    text = " ".join(tokens).lower()
+
+    if any(k in text for k in ("punch", "box", "hook", "jab", "uppercut", "fist", "unarmed", "拳", "格斗", "刺拳", "摆拳")):
+        return ("fist", "fist")
+    if any(k in text for k in ("pistol", "gun", "handgun", "rifle", "reload", "shoot", "手枪", "枪", "射击", "换弹")):
+        if "spell" not in text and "magic" not in text and "fireball" not in text:
+            return ("weapon_grip", "gun_trigger")
+    if any(k in text for k in ("bow", "archery", "arrow", "弓", "射箭")):
+        return ("weapon_grip", "bow_draw")
+    if any(k in text for k in ("shield", "block", "parry", "盾", "格挡")):
+        return ("weapon_grip", "weapon_grip")
+    if any(k in text for k in ("greatsword", "heavy_combo", "heavy_greatsword", "spear", "polearm", "chop", "axe", "climb", "重剑", "大剑", "攀爬")):
+        return ("weapon_grip", "weapon_grip")
+    if any(k in text for k in ("sword", "blade", "melee", "slash", "dagger", "剑", "斩", "劈")):
+        return ("relaxed", "weapon_grip")
+    if any(k in text for k in ("spell", "cast", "magic", "fireball", "arcane", "summon", "vortex", "施法", "咏唱", "法术", "火球")):
+        return ("cast_claw", "cast_claw")
+    if any(k in text for k in ("staff", "wand", "法杖", "持杖")):
+        return ("cast_claw", "weapon_grip")
+    if any(k in text for k in ("wave", "greet", "hello", "招手", "挥手", "打招呼")):
+        return ("relaxed", "open_wave")
+    if any(k in text for k in ("point", "指")):
+        return ("relaxed", "point")
+    if any(k in text for k in ("swim", "push", "泳", "游泳")):
+        return ("open_wave", "open_wave")
+    if any(k in text for k in ("sprint", "roll", "翻滚", "冲刺")):
+        return ("fist", "fist")
+    return ("relaxed", "relaxed")
+
+
+def _compute_side_hand_pose_quats(
+    nodes: list[dict[str, Any]],
+    parent_of: dict[int, int],
+    local_qs: list[np.ndarray],
+    world_qs: list[np.ndarray],
+    world_mats: list[np.ndarray],
+    rig_map: dict[str, int],
+    side: str,
+    pose_name: str,
+) -> dict[int, np.ndarray]:
+    """Compute exact rest-pose-aware local rotation quaternions for all 15 finger bones on ``side``."""
+    spec = _HAND_POSE_SPECS.get(pose_name)
+    if spec is None:
+        return {}
+    basis = _compute_hand_basis(world_mats, rig_map, side)
+    if basis is None:
+        return {}
+    fwd, palm_in, curl_axis, ulnar = basis
+
+    # Pre-index direct children so we can measure distal leaf tip direction when available
+    children_of: dict[int, list[int]] = {}
+    for ch, pa in parent_of.items():
+        children_of.setdefault(pa, []).append(ch)
+
+    def _local_from_world_delta(node_idx: int, q_world_delta: np.ndarray) -> np.ndarray:
+        p_idx = parent_of.get(node_idx)
+        q_p = world_qs[p_idx] if p_idx is not None else np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+        q_local_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_p), q_world_delta), q_p))
+        return _quat_normalize(_quat_mul(q_local_pre, local_qs[node_idx]))
+
+    def _curl_angle_deg(vec: np.ndarray) -> float:
+        norm = float(np.linalg.norm(vec))
+        if norm < 1e-5:
+            return 0.0
+        u = vec / norm
+        return math.degrees(math.atan2(float(np.dot(u, palm_in)), float(np.dot(u, fwd))))
+
+    def _splay_angle_deg(vec: np.ndarray) -> float:
+        """Signed lateral splay toward +ulnar (pinky side) relative to the (fwd, palm_in) plane."""
+        norm = float(np.linalg.norm(vec))
+        if norm < 1e-5:
+            return 0.0
+        u = vec / norm
+        in_plane = math.hypot(float(np.dot(u, fwd)), float(np.dot(u, palm_in)))
+        return math.degrees(math.atan2(float(np.dot(u, ulnar)), max(1e-6, in_plane)))
+
+    # Right-hand rotation axis taking fwd -> +ulnar (pinky side) under positive angle:
+    # equals +palm_in on right hand and -palm_in on left hand!
+    splay_axis_raw = np.cross(fwd, ulnar)
+    sa_norm = float(np.linalg.norm(splay_axis_raw))
+    ulnar_splay_axis = (splay_axis_raw / sa_norm) if sa_norm > 1e-6 else palm_in
+
+    out: dict[int, np.ndarray] = {}
+
+    # 1) Four fingers (index, middle, ring, little) — cancel rest ulnar splay AND rest curl!
+    for finger, (t1_deg, t2_deg, t3_deg, splay_deg) in spec["fingers"].items():
+        n1 = rig_map.get(f"{side}_{finger}_1")
+        n2 = rig_map.get(f"{side}_{finger}_2")
+        n3 = rig_map.get(f"{side}_{finger}_3")
+        if n1 is None and n2 is None and n3 is None:
+            continue
+
+        # Measure existing rest-pose curl AND ulnar splay of this rig's phalanges
+        r1_deg = 0.0
+        r2_deg = 0.0
+        r3_deg = 0.0
+        rsplay1_deg = 0.0
+        rsplay2_rel_deg = 0.0
+        rsplay3_rel_deg = 0.0
+        if n1 is not None and n2 is not None:
+            v1 = world_mats[n2][:3, 3] - world_mats[n1][:3, 3]
+            ang1 = _curl_angle_deg(v1)
+            r1_deg = max(-15.0, min(55.0, ang1))
+            rsplay1_deg = max(-35.0, min(35.0, _splay_angle_deg(v1)))
+            if n3 is not None:
+                v2 = world_mats[n3][:3, 3] - world_mats[n2][:3, 3]
+                ang2 = _curl_angle_deg(v2)
+                r2_deg = max(-15.0, min(55.0, ang2 - ang1))
+                sp2 = max(-35.0, min(35.0, _splay_angle_deg(v2)))
+                rsplay2_rel_deg = max(-25.0, min(25.0, sp2 - rsplay1_deg))
+
+                # Measure distal phalanx direction via leaf child if present, else infer exact bone
+                # axis on n3 by matching whichever local axis (+/-X/Y/Z) of n2 aligns with v2!
+                v3: np.ndarray | None = None
+                leaf_children = children_of.get(n3, [])
+                if leaf_children:
+                    cand = world_mats[leaf_children[0]][:3, 3] - world_mats[n3][:3, 3]
+                    if float(np.linalg.norm(cand)) > 1e-4:
+                        v3 = cand
+                if v3 is None and float(np.linalg.norm(v2)) > 1e-5:
+                    v2_u = v2 / float(np.linalg.norm(v2))
+                    r2_mat = world_mats[n2][:3, :3]
+                    best_axis_idx, best_sign, best_dot = 1, 1.0, -1.0
+                    for ax_i in range(3):
+                        col = r2_mat[:, ax_i]
+                        cn = float(np.linalg.norm(col))
+                        if cn < 1e-6:
+                            continue
+                        d = float(np.dot(col / cn, v2_u))
+                        if abs(d) > best_dot:
+                            best_dot = abs(d)
+                            best_axis_idx = ax_i
+                            best_sign = 1.0 if d >= 0.0 else -1.0
+                    r3_mat = world_mats[n3][:3, :3]
+                    col3 = r3_mat[:, best_axis_idx]
+                    c3n = float(np.linalg.norm(col3))
+                    if c3n > 1e-6:
+                        v3 = best_sign * (col3 / c3n)
+                if v3 is not None:
+                    ang3 = _curl_angle_deg(v3)
+                    r3_deg = max(-15.0, min(50.0, ang3 - ang2))
+                    sp3 = max(-35.0, min(35.0, _splay_angle_deg(v3)))
+                    rsplay3_rel_deg = max(-20.0, min(20.0, sp3 - sp2))
+                else:
+                    r3_deg = max(-10.0, min(40.0, 0.55 * r2_deg))
+
+        q_splay1 = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+        if n1 is not None:
+            # First cancel rest-pose ulnar splay into desired splay, then curl cleanly in-plane!
+            d_splay1 = math.radians(splay_deg - rsplay1_deg)
+            q_splay1 = _axis_angle_quat(ulnar_splay_axis, d_splay1)
+            d1_rad = math.radians(t1_deg - r1_deg)
+            q_curl1 = _axis_angle_quat(curl_axis, d1_rad)
+            q_w1 = _quat_normalize(_quat_mul(q_curl1, q_splay1))
+            out[n1] = _local_from_world_delta(n1, q_w1)
+        # Conjugate child curls by conj(q_splay1) so PIP & DIP curl around the TRUE post-splay
+        # world curl_axis (preventing any 25 deg tilted curl plane on splayed pinky/ring bones!).
+        q_splay1_inv = _quat_conj(q_splay1)
+        r_splay1_inv = _quat_to_mat3(q_splay1_inv)
+        curl_axis_child = r_splay1_inv @ curl_axis
+        if n2 is not None:
+            q_splay2 = _axis_angle_quat(ulnar_splay_axis, math.radians(-rsplay2_rel_deg))
+            d2_rad = math.radians(t2_deg - r2_deg)
+            q_curl2 = _axis_angle_quat(curl_axis_child, d2_rad)
+            out[n2] = _local_from_world_delta(n2, _quat_normalize(_quat_mul(q_curl2, q_splay2)))
+        if n3 is not None:
+            q_splay3 = _axis_angle_quat(ulnar_splay_axis, math.radians(-rsplay3_rel_deg))
+            d3_rad = math.radians(t3_deg - r3_deg)
+            q_curl3 = _axis_angle_quat(curl_axis_child, d3_rad)
+            out[n3] = _local_from_world_delta(n3, _quat_normalize(_quat_mul(q_curl3, q_splay3)))
+
+    # 2) Thumb (CMC opposition + adduction across front of curled index/middle + inward MCP/IP clamp)
+    tn1 = rig_map.get(f"{side}_thumb_1")
+    tn2 = rig_map.get(f"{side}_thumb_2")
+    tn3 = rig_map.get(f"{side}_thumb_3")
+    if tn1 is not None or tn2 is not None or tn3 is not None:
+        w_ulnar, w_palm, w_fwd, max_t1_deg, flex2_deg, flex3_deg = spec["thumb"]
+        desired_t1 = w_ulnar * ulnar + w_palm * palm_in + w_fwd * fwd
+        dt1_norm = float(np.linalg.norm(desired_t1))
+        if dt1_norm > 1e-6:
+            desired_t1 = desired_t1 / dt1_norm
+        else:
+            desired_t1 = fwd
+
+        t1_dir = fwd
+        if tn1 is not None and tn2 is not None:
+            v = world_mats[tn2][:3, 3] - world_mats[tn1][:3, 3]
+            if float(np.linalg.norm(v)) > 1e-5:
+                t1_dir = v / float(np.linalg.norm(v))
+        t2_dir = t1_dir
+        if tn2 is not None and tn3 is not None:
+            v = world_mats[tn3][:3, 3] - world_mats[tn2][:3, 3]
+            if float(np.linalg.norm(v)) > 1e-5:
+                t2_dir = v / float(np.linalg.norm(v))
+
+        q_t1_world = _quat_from_to(t1_dir, desired_t1, max_deg=max_t1_deg)
+        if tn1 is not None:
+            out[tn1] = _local_from_world_delta(tn1, q_t1_world)
+
+        # Thumb MCP/IP sweeps ACROSS the outside of curled f_index.02 -> f_middle.02 so the
+        # thumb tip locks snugly over the curled index/middle knuckles!
+        r_t1_inv = _quat_to_mat3(_quat_conj(q_t1_world))
+        clamp_dir_world = 0.85 * ulnar + 0.45 * fwd + 0.26 * palm_in
+        palm_pocket_in_rest = r_t1_inv @ clamp_dir_world
+        pn = float(np.linalg.norm(palm_pocket_in_rest))
+        if pn > 1e-6:
+            palm_pocket_in_rest = palm_pocket_in_rest / pn
+        thumb_flex_axis = np.cross(t2_dir, palm_pocket_in_rest)
+        tf_norm = float(np.linalg.norm(thumb_flex_axis))
+        if tf_norm < 1e-5:
+            thumb_flex_axis = curl_axis
+        else:
+            thumb_flex_axis = thumb_flex_axis / tf_norm
+
+        # Subtract existing rest bend between t1_dir and t2_dir along thumb_flex_axis
+        rest_t2_deg = 0.0
+        if tn1 is not None and tn2 is not None and tn3 is not None:
+            sin_a = float(np.dot(np.cross(t1_dir, t2_dir), thumb_flex_axis))
+            cos_a = float(np.dot(t1_dir, t2_dir))
+            rest_t2_deg = max(-10.0, min(40.0, math.degrees(math.atan2(sin_a, cos_a))))
+
+        if tn2 is not None:
+            q_t2_world = _axis_angle_quat(thumb_flex_axis, math.radians(flex2_deg - rest_t2_deg))
+            out[tn2] = _local_from_world_delta(tn2, q_t2_world)
+        if tn3 is not None:
+            q_t3_world = _axis_angle_quat(thumb_flex_axis, math.radians(flex3_deg - 0.5 * rest_t2_deg))
+            out[tn3] = _local_from_world_delta(tn3, q_t3_world)
+
+    return out
+
+
+def apply_hand_poses(
+    nodes: list[dict[str, Any]],
+    parent_of: dict[int, int],
+    local_qs: list[np.ndarray],
+    world_qs: list[np.ndarray],
+    world_mats: list[np.ndarray],
+    rig_map: dict[str, int],
+    rot_tracks_by_node: dict[int, tuple[np.ndarray, np.ndarray, str]],
+    default_times: np.ndarray,
+    *,
+    left_pose: str = "relaxed",
+    right_pose: str = "relaxed",
+) -> int:
+    """Apply rest-pose-aware hand poses to finger tracks in-place. Returns count of finger bones posed."""
+    for label, p in (("left_hand_pose", left_pose), ("right_hand_pose", right_pose)):
+        if p not in HAND_POSE_PRESETS:
+            raise ValueError(f"Unsupported {label} {p!r}; expected one of {HAND_POSE_PRESETS}")
+
+    posed = 0
+    for side, pose_name in (("left", left_pose), ("right", right_pose)):
+        if pose_name in ("source", "auto"):
+            continue
+        quats_by_node = _compute_side_hand_pose_quats(
+            nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, pose_name
+        )
+        for node_idx, target_q in quats_by_node.items():
+            if node_idx in rot_tracks_by_node:
+                ts, _, interp = rot_tracks_by_node[node_idx]
+                times = ts
+            else:
+                times = default_times
+                interp = "LINEAR"
+            tiled = np.tile(target_q, (len(times), 1))
+            rot_tracks_by_node[node_idx] = (times, tiled, interp)
+            posed += 1
+    return posed
+
+
+def apply_hand_pose_to_glb(
+    glb_path: Path,
+    left_pose: str = "relaxed",
+    right_pose: str = "relaxed",
+    *,
+    clip_index: int = 0,
+) -> bytes:
+    """Standalone helper: apply rest-pose-aware hand poses onto an animated (or static) GLB."""
+    for label, p in (("left_pose", left_pose), ("right_pose", right_pose)):
+        if p not in HAND_POSE_PRESETS:
+            raise ValueError(f"Unsupported {label} {p!r}; expected one of {HAND_POSE_PRESETS}")
+
+    doc = _load_glb(glb_path)
+    nodes = doc.gltf.get("nodes", [])
+    if not nodes:
+        return _dump_glb(doc)
+
+    parent_of, _, local_qs, world_qs, world_mats = _build_hierarchy(nodes)
+    skin_joints = _collect_skin_joints(doc.gltf)
+    candidates = skin_joints or list(range(len(nodes)))
+    rig_map = _build_canonical_rig_map(doc.gltf, candidates, preferred_nodes=set(skin_joints))
+
+    animations = doc.gltf.get("animations") or []
+    anim_name = _stem(glb_path) or "clip"
+    if animations:
+        anim = _select_animation(doc.gltf, clip_index)
+        anim_name = str(anim.get("name") or anim_name)
+    else:
+        anim = None
+
+    inferred_l, inferred_r = infer_default_hand_poses(anim_name)
+    eff_l = inferred_l if left_pose == "auto" else left_pose
+    eff_r = inferred_r if right_pose == "auto" else right_pose
+
+    if anim is None:
+        # Static rigged GLB: pose rest nodes directly
+        for side, p_name in (("left", eff_l), ("right", eff_r)):
+            if p_name == "source":
+                continue
+            quats_by_node = _compute_side_hand_pose_quats(
+                nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, p_name
+            )
+            for node_idx, q in quats_by_node.items():
+                _ensure_node_trs(nodes[node_idx])
+                nodes[node_idx]["rotation"] = [float(v) for v in q]
+        return _dump_glb(doc)
+
+    # Animated GLB: update or append rotation channels on all posed finger bones
+    channels = anim.setdefault("channels", [])
+    samplers = anim.setdefault("samplers", [])
+    keys = _animation_times(doc, anim) if channels else np.array([0.0, 1.0], dtype=np.float64)
+    default_times = np.array([float(keys[0]), float(keys[-1])], dtype=np.float64) if len(keys) >= 2 else np.array([0.0], dtype=np.float64)
+    time_acc: int | None = None
+
+    ch_by_node: dict[int, dict[str, Any]] = {
+        int(ch["target"]["node"]): ch
+        for ch in channels
+        if isinstance(ch.get("target"), dict)
+        and "node" in ch["target"]
+        and ch["target"].get("path") == "rotation"
+    }
+
+    for side, p_name in (("left", eff_l), ("right", eff_r)):
+        if p_name == "source":
+            continue
+        quats_by_node = _compute_side_hand_pose_quats(
+            nodes, parent_of, local_qs, world_qs, world_mats, rig_map, side, p_name
+        )
+        for node_idx, q in quats_by_node.items():
+            _ensure_node_trs(nodes[node_idx])
+            if time_acc is None:
+                time_acc = _append_float32_accessor(doc, default_times, "SCALAR")
+            out_acc = _append_float32_accessor(doc, np.tile(q, (len(default_times), 1)), "VEC4")
+            new_smp_idx = len(samplers)
+            samplers.append({"input": time_acc, "output": out_acc, "interpolation": "LINEAR"})
+            if node_idx in ch_by_node:
+                ch_by_node[node_idx]["sampler"] = new_smp_idx
+            else:
+                ch = {"sampler": new_smp_idx, "target": {"node": node_idx, "path": "rotation"}}
+                channels.append(ch)
+                ch_by_node[node_idx] = ch
+
+    return _dump_glb(doc)
+
+
+def _enforce_anti_clipping(
+    dst_nodes: list[dict[str, Any]],
+    dst_parent_of: dict[int, int],
+    dst_local_ts: list[np.ndarray],
+    dst_local_qs: list[np.ndarray],
+    dst_world_mats: list[np.ndarray],
+    dst_map: dict[str, int],
+    rot_tracks_by_dst_node: dict[int, tuple[np.ndarray, np.ndarray, str]],
+    hips_trans_track: tuple[np.ndarray, np.ndarray, str] | None = None,
+    weapon_probes_by_bone: dict[int, list[tuple[np.ndarray, float]]] | None = None,
+) -> int:
+    """Full-body torso + pelvis + upper-thigh anti-clipping solver.
+
+    Deflects upper arms smoothly outward/forward whenever forearms, wrists, or fingertips
+    penetrate the target rig's anatomical torso ellipsoid, pelvis ellipsoid, or left/right
+    tapered upper-thigh capsules.
+
+    Returns the number of (side, frame) penetrations corrected.
+    """
+    hips_idx = dst_map.get("hips")
+    top_torso_idx = dst_map.get("upper_chest") or dst_map.get("chest") or dst_map.get("spine")
+    l_sh = dst_map.get("left_upper_arm")
+    r_sh = dst_map.get("right_upper_arm")
+    if hips_idx is None or top_torso_idx is None or l_sh is None or r_sh is None:
+        return 0
+
+    # Derive torso ellipsoid radii directly from target rest-pose proportions
+    rest_sh_width = float(np.linalg.norm(dst_world_mats[l_sh][:3, 3] - dst_world_mats[r_sh][:3, 3]))
+    rest_torso_h = float(np.linalg.norm(dst_world_mats[top_torso_idx][:3, 3] - dst_world_mats[hips_idx][:3, 3]))
+    if rest_sh_width < 0.08 or rest_torso_h < 0.08:
+        return 0
+    sw = 0.5 * rest_sh_width
+    rx = 0.78 * sw
+    rz = 0.68 * sw
+    ry = 0.52 * rest_torso_h + 0.04
+
+    # Derive pelvis & upper-thigh capsule radii from target hip width
+    l_ul = dst_map.get("left_upper_leg")
+    l_ll = dst_map.get("left_lower_leg")
+    r_ul = dst_map.get("right_upper_leg")
+    r_ll = dst_map.get("right_lower_leg")
+    has_thighs = l_ul is not None and l_ll is not None and r_ul is not None and r_ll is not None
+    hip_width = (
+        float(np.linalg.norm(dst_world_mats[l_ul][:3, 3] - dst_world_mats[r_ul][:3, 3]))
+        if (l_ul is not None and r_ul is not None)
+        else rest_sh_width * 0.52
+    )
+    hip_half_w = max(0.05, 0.5 * hip_width)
+    pelvis_rx = max(rx * 0.92, 1.48 * hip_half_w)
+    pelvis_rz = max(rz * 0.90, 1.15 * hip_half_w)
+    pelvis_ry = 0.13
+    thigh_r0 = 0.58 * hip_width  # trochanter/upper-thigh flesh radius
+    thigh_r1 = 0.42 * hip_width  # mid-thigh tapered radius
+
+    arm_sides: list[tuple[str, float, int, int, int, int | None, int | None]] = []
+    for side, sign in (("left", 1.0), ("right", -1.0)):
+        ua = dst_map.get(f"{side}_upper_arm")
+        la = dst_map.get(f"{side}_lower_arm")
+        ha = dst_map.get(f"{side}_hand")
+        m2 = dst_map.get(f"{side}_middle_2")
+        m3 = dst_map.get(f"{side}_middle_3")
+        if ua is not None and la is not None and ha is not None and ua in rot_tracks_by_dst_node:
+            arm_sides.append((side, sign, ua, la, ha, m2, m3))
+    if not arm_sides:
+        return 0
+
+    local_scales = [np.asarray(_node_local_trs(n)[2], dtype=np.float64) for n in dst_nodes]
+    relevant_leaves = {hips_idx, top_torso_idx, l_sh, r_sh}
+    if has_thighs:
+        relevant_leaves.update((l_ul, l_ll, r_ul, r_ll))
+    for _, _, ua, la, ha, m2, m3 in arm_sides:
+        relevant_leaves.update((ua, la, ha))
+        if m2 is not None:
+            relevant_leaves.add(m2)
+        if m3 is not None:
+            relevant_leaves.add(m3)
+
+    # Build topological ancestor set for FK evaluation
+    needed: set[int] = set()
+    for leaf in relevant_leaves:
+        cur: int | None = leaf
+        while cur is not None and cur not in needed:
+            needed.add(cur)
+            cur = dst_parent_of.get(cur)
+
+    topo: list[int] = []
+    visited: set[int] = set()
+
+    def _visit(idx: int) -> None:
+        if idx in visited or idx not in needed:
+            return
+        p = dst_parent_of.get(idx)
+        if p is not None:
+            _visit(p)
+        visited.add(idx)
+        topo.append(idx)
+
+    for idx in sorted(needed):
+        _visit(idx)
+
+    total_corrected = 0
+
+    for _side, sign, ua_idx, la_idx, ha_idx, m2_idx, m3_idx in arm_sides:
+        times, ua_quats, ua_interp = rot_tracks_by_dst_node[ua_idx]
+        n_frames = len(times)
+        if n_frames == 0:
+            continue
+
+        # Pre-sample needed node tracks on this arm's exact timestamp grid
+        sampled_qs: dict[int, np.ndarray] = {}
+        for idx in topo:
+            if idx in rot_tracks_by_dst_node:
+                rt, rq, ri = rot_tracks_by_dst_node[idx]
+                if len(rt) == n_frames and np.allclose(rt, times, atol=1e-6):
+                    sampled_qs[idx] = rq.copy()
+                else:
+                    sampled_qs[idx] = _sample_rotation_track(rt, rq, ri, times)
+            else:
+                sampled_qs[idx] = np.tile(dst_local_qs[idx], (n_frames, 1))
+
+        sampled_hips_t: np.ndarray | None = None
+        if hips_trans_track is not None:
+            ht_t, ht_v, ht_i = hips_trans_track
+            sampled_hips_t = _sample_vec3_track(ht_t, ht_v, ht_i, times)
+
+        rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        had_clip = False
+
+        for fi in range(n_frames):
+            # Forward kinematics for this frame
+            wm: dict[int, np.ndarray] = {}
+            for idx in topo:
+                tv = sampled_hips_t[fi] if (idx == hips_idx and sampled_hips_t is not None) else dst_local_ts[idx]
+                m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
+                p = dst_parent_of.get(idx)
+                wm[idx] = m_loc if p is None else wm[p] @ m_loc
+
+            p_hips = wm[hips_idx][:3, 3]
+            p_top = wm[top_torso_idx][:3, 3]
+            p_lsh = wm[l_sh][:3, 3]
+            p_rsh = wm[r_sh][:3, 3]
+
+            up_vec = p_top - p_hips
+            up_n = float(np.linalg.norm(up_vec))
+            if up_n < 1e-4:
+                continue
+            up_vec = up_vec / up_n
+
+            left_raw = p_lsh - p_rsh
+            left_raw = left_raw - float(np.dot(left_raw, up_vec)) * up_vec
+            ln = float(np.linalg.norm(left_raw))
+            if ln < 1e-4:
+                continue
+            left_vec = left_raw / ln
+            fwd_vec = np.cross(left_vec, up_vec)
+            fn = float(np.linalg.norm(fwd_vec))
+            if fn < 1e-4:
+                continue
+            fwd_vec = fwd_vec / fn
+
+            torso_ctr = 0.5 * (p_hips + p_top)
+            p_sh = wm[ua_idx][:3, 3]
+            p_el = wm[la_idx][:3, 3]
+            p_ha = wm[ha_idx][:3, 3]
+
+            # Build arm probe points (pt, extra_radius): elbow, forearm, wrist, fingertips, and attached weapon probes!
+            fore_dir = p_ha - p_el
+            fd_n = float(np.linalg.norm(fore_dir))
+            fore_u = (fore_dir / fd_n) if fd_n > 1e-5 else -up_vec
+            probes: list[tuple[np.ndarray, float]] = [
+                (p_el, 0.0),
+                (0.5 * (p_el + p_ha), 0.0),
+                (0.25 * p_el + 0.75 * p_ha, 0.0),
+                (p_ha, 0.0),
+            ]
+            if m2_idx is not None:
+                probes.append((wm[m2_idx][:3, 3], 0.0))
+            if m3_idx is not None:
+                p_m3 = wm[m3_idx][:3, 3]
+                probes.append((p_m3, 0.0))
+                # Extrapolate distal fingertip ~2cm past DIP joint
+                tip_dir = p_m3 - p_ha
+                td_n = float(np.linalg.norm(tip_dir))
+                if td_n > 1e-4:
+                    probes.append((p_m3 + 0.022 * (tip_dir / td_n), 0.0))
+            else:
+                probes.append((p_ha + 0.10 * fore_u, 0.0))
+
+            if weapon_probes_by_bone:
+                for bone_i in (ha_idx, la_idx):
+                    w_list = weapon_probes_by_bone.get(bone_i)
+                    if w_list and bone_i in wm:
+                        bm = wm[bone_i]
+                        rot_b = bm[:3, :3]
+                        pos_b = bm[:3, 3]
+                        for lp, rad in w_list:
+                            probes.append((pos_b + rot_b @ lp, float(rad)))
+
+            thigh_segs: list[tuple[np.ndarray, np.ndarray]] = []
+            if has_thighs:
+                thigh_segs.append((wm[l_ul][:3, 3], wm[l_ll][:3, 3]))
+                thigh_segs.append((wm[r_ul][:3, 3], wm[r_ll][:3, 3]))
+
+            # Evaluate torso + pelvis + thigh clearance (iterate up to 3 passes if deep clip)
+            q_accum = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            cur_probes = [(pt.copy(), rad) for pt, rad in probes]
+            for _pass in range(3):
+                worst_ratio = 1.0
+                worst_pt: np.ndarray | None = None
+                worst_clear: np.ndarray | None = None
+
+                for pt, extra_r in cur_probes:
+                    # 1) Torso ellipsoid check (inflated by weapon capsule radius when applicable)
+                    erx = rx + extra_r
+                    ery = ry + extra_r
+                    erz = rz + extra_r
+                    d = pt - torso_ctr
+                    lx = float(np.dot(d, left_vec))
+                    ly = float(np.dot(d, up_vec))
+                    lz = float(np.dot(d, fwd_vec))
+                    e_torso = math.sqrt((lx / erx) ** 2 + (ly / ery) ** 2 + (lz / erz) ** 2)
+                    if e_torso < worst_ratio:
+                        worst_ratio = e_torso
+                        worst_pt = pt
+                        target_e = 1.05
+                        out_x = sign * max(abs(lx), 0.35 * erx)
+                        out_z = (max(lz, 0.25 * erz) if lz >= -0.02 else min(lz, -0.25 * erz))
+                        ly_term = min(0.85, (ly / ery) ** 2)
+                        rem_sq = max(0.20, target_e * target_e - ly_term)
+                        scale_xz = math.sqrt(rem_sq / max(1e-6, (out_x / erx) ** 2 + (out_z / erz) ** 2))
+                        worst_clear = (
+                            torso_ctr + (out_x * scale_xz) * left_vec + ly * up_vec + (out_z * scale_xz) * fwd_vec
+                        )
+
+                    # 2) Pelvis ellipsoid check (prevents hands/weapons grazing hips/glutes)
+                    prx = pelvis_rx + extra_r
+                    pry = pelvis_ry + extra_r
+                    prz = pelvis_rz + extra_r
+                    dp = pt - p_hips
+                    px = float(np.dot(dp, left_vec))
+                    py = float(np.dot(dp, up_vec))
+                    pz = float(np.dot(dp, fwd_vec))
+                    e_pelvis = math.sqrt((px / prx) ** 2 + (py / pry) ** 2 + (pz / prz) ** 2)
+                    if e_pelvis < worst_ratio:
+                        worst_ratio = e_pelvis
+                        worst_pt = pt
+                        target_e = 1.06
+                        out_x = sign * max(abs(px), 0.55 * prx)
+                        out_z = pz
+                        py_term = min(0.85, (py / pry) ** 2)
+                        rem_sq = max(0.20, target_e * target_e - py_term)
+                        scale_xz = math.sqrt(
+                            rem_sq / max(1e-6, (out_x / prx) ** 2 + (out_z / prz) ** 2)
+                        )
+                        worst_clear = (
+                            p_hips + (out_x * scale_xz) * left_vec + py * up_vec + (out_z * scale_xz) * fwd_vec
+                        )
+
+                    # 3) Left & right tapered upper-thigh capsule checks (prevents walk/combo thigh grazing!)
+                    for seg_a, seg_b in thigh_segs:
+                        ab = seg_b - seg_a
+                        ab_len_sq = float(np.dot(ab, ab))
+                        if ab_len_sq < 1e-6:
+                            continue
+                        t_proj = float(np.clip(np.dot(pt - seg_a, ab) / ab_len_sq, 0.0, 0.72))
+                        closest = seg_a + t_proj * ab
+                        cap_r = thigh_r0 + (thigh_r1 - thigh_r0) * (t_proj / 0.72)
+                        diff = pt - closest
+                        dist = float(np.linalg.norm(diff))
+                        ratio = dist / max(1e-5, cap_r)
+                        if ratio < worst_ratio:
+                            worst_ratio = ratio
+                            worst_pt = pt
+                            # Push laterally outward away from thigh centerline (never across midline)
+                            push = diff.copy()
+                            lat = float(np.dot(push, sign * left_vec))
+                            if lat < 0.03:
+                                push = push + (0.045 - lat) * (sign * left_vec)
+                            p_n = float(np.linalg.norm(push))
+                            push_u = (push / p_n) if p_n > 1e-5 else (sign * left_vec)
+                            worst_clear = closest + (cap_r * 1.08) * push_u
+
+                if worst_pt is None or worst_clear is None or worst_ratio >= 1.0:
+                    break
+
+                q_step = _quat_from_to(worst_pt - p_sh, worst_clear - p_sh, max_deg=42.0)
+                if abs(float(q_step[3])) > 0.99999:
+                    break
+                r_step = _quat_to_mat3(q_step)
+                cur_probes = [(p_sh + r_step @ (pt - p_sh), rad) for pt, rad in cur_probes]
+                q_accum = _quat_normalize(_quat_mul(q_step, q_accum))
+
+            rv = _quat_to_rotvec(q_accum)
+            if float(np.linalg.norm(rv)) > 1e-4:
+                rvecs[fi] = rv
+                had_clip = True
+                total_corrected += 1
+
+        if not had_clip:
+            continue
+
+        # Temporal smoothing across frames (zero pop/jitter) while preserving peak clearance
+        if n_frames >= 3:
+            sm = rvecs.copy()
+            for _ in range(2):
+                nxt = sm.copy()
+                nxt[1:-1] = 0.25 * sm[:-2] + 0.5 * sm[1:-1] + 0.25 * sm[2:]
+                sm = nxt
+            for fi in range(n_frames):
+                raw_n = float(np.linalg.norm(rvecs[fi]))
+                sm_n = float(np.linalg.norm(sm[fi]))
+                if raw_n > 1e-4 and sm_n < raw_n:
+                    rvecs[fi] = 0.5 * rvecs[fi] + 0.5 * (sm[fi] * (raw_n / max(1e-6, sm_n)))
+                else:
+                    rvecs[fi] = sm[fi]
+
+        # Apply smoothed world-space deflection to upper_arm local rotation track
+        ua_parent = dst_parent_of.get(ua_idx)
+        updated_ua = ua_quats.copy()
+        for fi in range(n_frames):
+            if float(np.linalg.norm(rvecs[fi])) < 1e-5:
+                continue
+            q_defl_world = _rotvec_to_quat(rvecs[fi])
+            if ua_parent is not None:
+                chain_p: list[int] = []
+                cur_p: int | None = ua_parent
+                while cur_p is not None:
+                    chain_p.append(cur_p)
+                    cur_p = dst_parent_of.get(cur_p)
+                chain_p.reverse()
+                q_pw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+                for idx in chain_p:
+                    q_pw = _quat_normalize(_quat_mul(q_pw, sampled_qs[idx][fi]))
+            else:
+                q_pw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            q_local_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_pw), q_defl_world), q_pw))
+            updated_ua[fi] = _quat_normalize(_quat_mul(q_local_pre, updated_ua[fi]))
+
+        updated_ua = _align_quat_hemisphere(updated_ua)
+        rot_tracks_by_dst_node[ua_idx] = (times, updated_ua, ua_interp)
+
+    return total_corrected
+
+
+def _compute_source_foot_heights(
+    src_nodes: list[dict[str, Any]],
+    src_parent_of: dict[int, int],
+    src_local_ts: list[np.ndarray],
+    src_local_qs: list[np.ndarray],
+    src_world_mats: list[np.ndarray],
+    src_map: dict[str, int],
+    src_rot_sampler_by_node: dict[int, int],
+    get_src_rot_track: Any,
+    src_hips: int,
+    src_trans: np.ndarray,
+    t_times: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None] | None:
+    """Evaluate per-frame source left/right/min foot-sole heights above source rest floor."""
+    left_nodes = [src_map[k] for k in ("left_foot", "left_toes") if k in src_map]
+    right_nodes = [src_map[k] for k in ("right_foot", "right_toes") if k in src_map]
+    all_feet = left_nodes + right_nodes
+    if not all_feet:
+        return None
+
+    rest_floor = min(float(src_world_mats[fn][1, 3]) for fn in all_feet)
+    needed: set[int] = set()
+    for fn in all_feet:
+        cur: int | None = fn
+        while cur is not None and cur not in needed:
+            needed.add(cur)
+            cur = src_parent_of.get(cur)
+
+    topo: list[int] = []
+    visited: set[int] = set()
+
+    def _visit(idx: int) -> None:
+        if idx in visited or idx not in needed:
+            return
+        p = src_parent_of.get(idx)
+        if p is not None:
+            _visit(p)
+        visited.add(idx)
+        topo.append(idx)
+
+    for idx in sorted(needed):
+        _visit(idx)
+
+    n_frames = len(t_times)
+    sampled_qs: dict[int, np.ndarray] = {}
+    for idx in topo:
+        if idx in src_rot_sampler_by_node:
+            rt, rq, ri = get_src_rot_track(idx)
+            sampled_qs[idx] = _sample_rotation_track(rt, rq, ri, t_times)
+        else:
+            sampled_qs[idx] = np.broadcast_to(src_local_qs[idx], (n_frames, 4))
+
+    local_scales = [np.asarray(_node_local_trs(n)[2], dtype=np.float64) for n in src_nodes]
+    min_h = np.full(n_frames, np.inf, dtype=np.float64)
+    left_h = np.full(n_frames, np.inf, dtype=np.float64) if left_nodes else None
+    right_h = np.full(n_frames, np.inf, dtype=np.float64) if right_nodes else None
+
+    for fi in range(n_frames):
+        wm: dict[int, np.ndarray] = {}
+        for idx in topo:
+            tv = src_trans[fi] if idx == src_hips else src_local_ts[idx]
+            m_loc = _trs_to_mat4(tv, sampled_qs[idx][fi], local_scales[idx])
+            p = src_parent_of.get(idx)
+            wm[idx] = m_loc if p is None else wm[p] @ m_loc
+        if left_h is not None:
+            left_h[fi] = min(float(wm[fn][1, 3]) for fn in left_nodes) - rest_floor
+        if right_h is not None:
+            right_h[fi] = min(float(wm[fn][1, 3]) for fn in right_nodes) - rest_floor
+        min_h[fi] = min(float(wm[fn][1, 3]) for fn in all_feet) - rest_floor
+
+    return min_h, left_h, right_h
+
+
+def _solve_2bone_leg_deltas(
+    p_hip: np.ndarray,
+    p_knee: np.ndarray,
+    p_ankle: np.ndarray,
+    target_ankle: np.ndarray,
+    *,
+    max_upper_deg: float = 35.0,
+    max_lower_deg: float = 45.0,
+    pole_hint: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Analytical 2-bone limb IK returning world-space delta rotations ``(dq_upper, dq_lower)``."""
+    v1 = p_knee - p_hip
+    v2 = p_ankle - p_knee
+    l1 = float(np.linalg.norm(v1))
+    l2 = float(np.linalg.norm(v2))
+    if l1 < 1e-4 or l2 < 1e-4:
+        return None
+    d_vec = target_ankle - p_hip
+    d = float(np.linalg.norm(d_vec))
+    if d < 1e-4:
+        return None
+    max_reach = 0.985 * (l1 + l2)
+    min_reach = max(0.05, abs(l1 - l2) + 0.02)
+    d_clamped = max(min_reach, min(max_reach, d))
+    dir_t = d_vec / d
+
+    # Bend plane normal (explicit pole_hint, else current limb bend plane, else fallback ref)
+    cur_vec = p_ankle - p_hip
+    cur_n = float(np.linalg.norm(cur_vec))
+    if cur_n < 1e-4:
+        return None
+    cur_u = cur_vec / cur_n
+    if pole_hint is not None:
+        bend_vec = np.asarray(pole_hint, dtype=np.float64) - float(np.dot(pole_hint, dir_t)) * dir_t
+    else:
+        bend_vec = v1 - float(np.dot(v1, cur_u)) * cur_u
+    bn = float(np.linalg.norm(bend_vec))
+    if bn < 1e-4:
+        for ref in (np.array([0.0, 0.0, 1.0]), np.array([0.0, -1.0, 0.0]), np.array([1.0, 0.0, 0.0])):
+            bend_vec = ref - float(np.dot(ref, dir_t)) * dir_t
+            bn = float(np.linalg.norm(bend_vec))
+            if bn >= 1e-4:
+                break
+        if bn < 1e-4:
+            return None
+    pole_u = bend_vec / bn
+    # Orthogonalize pole_u against target direction
+    pole_t = pole_u - float(np.dot(pole_u, dir_t)) * dir_t
+    ptn = float(np.linalg.norm(pole_t))
+    if ptn < 1e-4:
+        return None
+    pole_t = pole_t / ptn
+
+    # Law of cosines for exact desired mid-joint position in the target plane
+    cos_a = max(-1.0, min(1.0, (l1 * l1 + d_clamped * d_clamped - l2 * l2) / (2.0 * l1 * d_clamped)))
+    sin_a = math.sqrt(max(0.0, 1.0 - cos_a * cos_a))
+    desired_v1_dir = cos_a * dir_t + sin_a * pole_t
+    desired_knee = p_hip + l1 * desired_v1_dir
+    desired_ankle = p_hip + d_clamped * dir_t
+    desired_v2_dir = desired_ankle - desired_knee
+    dv2n = float(np.linalg.norm(desired_v2_dir))
+    if dv2n < 1e-4:
+        return None
+    desired_v2_dir = desired_v2_dir / dv2n
+
+    dq_hip = _quat_from_to(v1 / l1, desired_v1_dir, max_deg=max_upper_deg)
+    r_hip = _quat_to_mat3(dq_hip)
+    v2_after_hip = r_hip @ (v2 / l2)
+    dq_knee = _quat_from_to(v2_after_hip, desired_v2_dir, max_deg=max_lower_deg)
+    return dq_hip, dq_knee
+
+
+def _apply_retarget_foot_grounding(
+    dst_nodes: list[dict[str, Any]],
+    dst_parent_of: dict[int, int],
+    dst_local_ts: list[np.ndarray],
+    dst_local_qs: list[np.ndarray],
+    dst_world_mats: list[np.ndarray],
+    dst_map: dict[str, int],
+    rot_tracks_by_dst_node: dict[int, tuple[np.ndarray, np.ndarray, str]],
+    t_times: np.ndarray,
+    dst_trans: np.ndarray,
+    dst_parent_linear_inv: np.ndarray,
+    *,
+    src_foot_heights: tuple[np.ndarray, np.ndarray | None, np.ndarray | None] | None = None,
+) -> np.ndarray:
+    """Source-driven foot grounding + full-body floor collision clamp + dual-foot analytical 2-bone leg IK."""
+    hips_idx = dst_map.get("hips")
+    left_foot_nodes = [dst_map[k] for k in ("left_foot", "left_toes") if k in dst_map]
+    right_foot_nodes = [dst_map[k] for k in ("right_foot", "right_toes") if k in dst_map]
+    foot_nodes = left_foot_nodes + right_foot_nodes
+    if hips_idx is None or not foot_nodes:
+        return dst_trans
+
+    # Orientation-aware full-body clearance nodes + dorsal/joint radii above rest_floor_y
+    body_floor_margins: list[tuple[int, float]] = []
+    for canon, margin in (
+        ("head", 0.085),
+        ("neck", 0.075),
+        ("upper_chest", 0.085),
+        ("chest", 0.085),
+        ("hips", 0.075),
+        ("left_hand", 0.035),
+        ("right_hand", 0.035),
+    ):
+        idx = dst_map.get(canon)
+        if idx is not None:
+            body_floor_margins.append((idx, margin))
+
+    head_idx = dst_map.get("head")
+    neck_idx = dst_map.get("neck")
+    foot_toe_pairs: list[tuple[int, int]] = []
+    for side in ("left", "right"):
+        fi_n = dst_map.get(f"{side}_foot")
+        ti_n = dst_map.get(f"{side}_toes")
+        if fi_n is not None and ti_n is not None:
+            foot_toe_pairs.append((fi_n, ti_n))
+
+    # Build topological evaluation order covering hips, feet, knees, thighs, and body floor-check joints
+    eval_leaves: set[int] = set(foot_nodes) | {idx for idx, _ in body_floor_margins}
+    for k in ("left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg"):
+        if k in dst_map:
+            eval_leaves.add(dst_map[k])
+
+    needed: set[int] = set()
+    for leaf in eval_leaves:
+        cur: int | None = leaf
+        while cur is not None and cur not in needed:
+            needed.add(cur)
+            cur = dst_parent_of.get(cur)
+
+    topo: list[int] = []
+    visited: set[int] = set()
+
+    def _visit(idx: int) -> None:
+        if idx in visited or idx not in needed:
+            return
+        p = dst_parent_of.get(idx)
+        if p is not None:
+            _visit(p)
+        visited.add(idx)
+        topo.append(idx)
+
+    for idx in sorted(needed):
+        _visit(idx)
+
+    rest_floor_y = min(float(dst_world_mats[fn][1, 3]) for fn in foot_nodes)
+    n_frames = len(t_times)
+
+    # Pre-sample rotation tracks on all needed nodes at t_times
+    sampled_qs: dict[int, np.ndarray] = {}
+    for n in topo:
+        if n in rot_tracks_by_dst_node:
+            rt, rq, ri = rot_tracks_by_dst_node[n]
+            sampled_qs[n] = _sample_rotation_track(rt, rq, ri, t_times)
+        else:
+            sampled_qs[n] = np.broadcast_to(dst_local_qs[n], (n_frames, 4))
+
+    local_scales = [np.asarray(_node_local_trs(node)[2], dtype=np.float64) for node in dst_nodes]
+
+    def _eval_frame_world(fi: int, hips_t_local: np.ndarray) -> dict[int, np.ndarray]:
+        wm: dict[int, np.ndarray] = {}
+        for idx in topo:
+            t_vec = hips_t_local if idx == hips_idx else dst_local_ts[idx]
+            m_loc = _trs_to_mat4(t_vec, sampled_qs[idx][fi], local_scales[idx])
+            p = dst_parent_of.get(idx)
+            wm[idx] = m_loc if p is None else wm[p] @ m_loc
+        return wm
+
+    # Pass 1: Source-driven foot grounding (preserves genuine jumps while eliminating leg-ratio hover!)
+    src_min_h = src_foot_heights[0] if src_foot_heights is not None else None
+    src_left_h = src_foot_heights[1] if src_foot_heights is not None else None
+    src_right_h = src_foot_heights[2] if src_foot_heights is not None else None
+
+    # Precompute rest-pose foot->toe Y slope so flat feet receive 0.0 extra offset, while
+    # steep push-off / tiptoe plantarflexion adds exact distal toe-tip clearance (~2-3cm)!
+    foot_toe_rest_dy: dict[tuple[int, int], float] = {}
+    for fi_n, ti_n in foot_toe_pairs:
+        rdv = dst_world_mats[ti_n][:3, 3] - dst_world_mats[fi_n][:3, 3]
+        rn = float(np.linalg.norm(rdv))
+        foot_toe_rest_dy[(fi_n, ti_n)] = float(rdv[1] / rn) if rn > 1e-4 else 0.0
+
+    def _min_foot_y_with_toe_tip(wm: dict[int, np.ndarray]) -> float:
+        y_min = min(float(wm[fn][1, 3]) for fn in foot_nodes)
+        for fi_n, ti_n in foot_toe_pairs:
+            p_ft = wm[fi_n][:3, 3]
+            p_to = wm[ti_n][:3, 3]
+            dv = p_to - p_ft
+            dn = float(np.linalg.norm(dv))
+            if dn > 1e-4:
+                cur_sin = float(dv[1] / dn)
+                rest_sin = foot_toe_rest_dy[(fi_n, ti_n)]
+                extra_down = max(0.0, rest_sin - cur_sin)
+                if extra_down > 0.05:
+                    p_tip_y = float(p_to[1] - 0.055 * extra_down)
+                    y_min = min(y_min, p_tip_y)
+        return y_min
+
+    dy_corr = np.zeros(n_frames, dtype=np.float64)
+    for fi in range(n_frames):
+        wm = _eval_frame_world(fi, dst_trans[fi])
+        min_foot_y = _min_foot_y_with_toe_tip(wm)
+        dst_height = min_foot_y - rest_floor_y
+
+        if src_min_h is not None and fi < len(src_min_h) and math.isfinite(float(src_min_h[fi])):
+            sh = float(src_min_h[fi])
+            # When source is grounded (< 4.5cm), pull target lowest foot firmly to rest_floor_y
+            # even if leg-ratio differences elevated dst_height to 9-15cm; fade cleanly to 0 at 8.5cm.
+            u = float(np.clip((sh - 0.045) / 0.040, 0.0, 1.0))
+            w_ground = 1.0 - u * u * (3.0 - 2.0 * u)
+            corr = -dst_height * w_ground
+            if dst_height < 0.0:
+                corr = max(corr, -dst_height)
+            dy_corr[fi] = corr
+        else:
+            # Fallback when source foot heights unavailable
+            u = float(np.clip((dst_height - 0.04) / 0.04, 0.0, 1.0))
+            dy_corr[fi] = -dst_height * (1.0 - u * u * (3.0 - 2.0 * u))
+
+    out = dst_trans.copy()
+    for fi in range(n_frames):
+        delta_world = np.array([0.0, dy_corr[fi], 0.0], dtype=np.float64)
+        out[fi] = out[fi] + (dst_parent_linear_inv @ delta_world)
+
+    # Pass 2: Orientation-aware full-body floor collision clamp (skull crown + dorsal torso/pelvis!)
+    if body_floor_margins:
+        floor_lift = np.zeros(n_frames, dtype=np.float64)
+        for fi in range(n_frames):
+            wm = _eval_frame_world(fi, out[fi])
+            needed_lift = 0.0
+            for node_idx, margin in body_floor_margins:
+                min_allowed = rest_floor_y + margin
+                jy = float(wm[node_idx][1, 3])
+                if jy < min_allowed:
+                    needed_lift = max(needed_lift, min_allowed - jy)
+            # Orientation-aware skull crown probe (~22cm along neck -> head axis + 4cm scalp margin)
+            if head_idx is not None and neck_idx is not None:
+                p_h = wm[head_idx][:3, 3]
+                p_n = wm[neck_idx][:3, 3]
+                hv = p_h - p_n
+                hn = float(np.linalg.norm(hv))
+                if hn > 1e-4:
+                    crown_y = float(p_h[1] + 0.22 * (hv[1] / hn))
+                    crown_min = rest_floor_y + 0.045
+                    if crown_y < crown_min:
+                        needed_lift = max(needed_lift, crown_min - crown_y)
+            floor_lift[fi] = needed_lift
+
+        if float(floor_lift.max()) > 1e-4:
+            sm_lift = floor_lift.copy()
+            if n_frames >= 3:
+                for _ in range(2):
+                    nxt = sm_lift.copy()
+                    nxt[1:-1] = 0.25 * sm_lift[:-2] + 0.5 * sm_lift[1:-1] + 0.25 * sm_lift[2:]
+                    sm_lift = nxt
+                # Preserve peak clearance so smoothing never lets head/back sink back below floor
+                sm_lift = np.maximum(sm_lift, floor_lift)
+            for fi in range(n_frames):
+                if sm_lift[fi] > 1e-5:
+                    delta_world = np.array([0.0, sm_lift[fi], 0.0], dtype=np.float64)
+                    out[fi] = out[fi] + (dst_parent_linear_inv @ delta_world)
+
+    # Pass 3: Dual-foot planted analytical 2-bone leg IK (when BOTH source feet are on the floor
+    # yet one target foot hovers > 1.5cm above the other, smoothly extend the hovering leg to floor!)
+    if (
+        src_left_h is not None
+        and src_right_h is not None
+        and len(src_left_h) == n_frames
+        and len(src_right_h) == n_frames
+    ):
+        for side, side_feet, src_side_h, src_other_h in (
+            ("left", left_foot_nodes, src_left_h, src_right_h),
+            ("right", right_foot_nodes, src_right_h, src_left_h),
+        ):
+            ul_idx = dst_map.get(f"{side}_upper_leg")
+            ll_idx = dst_map.get(f"{side}_lower_leg")
+            ft_idx = dst_map.get(f"{side}_foot")
+            if (
+                ul_idx is None
+                or ll_idx is None
+                or ft_idx is None
+                or ul_idx not in rot_tracks_by_dst_node
+                or ll_idx not in rot_tracks_by_dst_node
+                or not side_feet
+            ):
+                continue
+            ul_t, ul_q, ul_interp = rot_tracks_by_dst_node[ul_idx]
+            ll_t, ll_q, ll_interp = rot_tracks_by_dst_node[ll_idx]
+            if len(ul_t) != n_frames or len(ll_t) != n_frames:
+                continue
+
+            hip_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+            knee_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+            any_ik = False
+
+            for fi in range(n_frames):
+                # Trigger only when BOTH source feet are simultaneously grounded (< 3.5 cm)
+                if float(src_side_h[fi]) >= 0.035 or float(src_other_h[fi]) >= 0.035:
+                    continue
+                wm = _eval_frame_world(fi, out[fi])
+                sole_y = min(float(wm[fn][1, 3]) for fn in side_feet)
+                hover = sole_y - rest_floor_y
+                if hover <= 0.015:
+                    continue
+                # Smooth blend factor as source dual-stance transitions near 3.5cm threshold
+                s_max = max(float(src_side_h[fi]), float(src_other_h[fi]))
+                blend = float(np.clip((0.035 - s_max) / 0.015, 0.0, 1.0))
+                p_hip = wm[ul_idx][:3, 3]
+                p_knee = wm[ll_idx][:3, 3]
+                p_ankle = wm[ft_idx][:3, 3]
+                target_ankle = p_ankle.copy()
+                target_ankle[1] -= hover * blend
+                ik_res = _solve_2bone_leg_deltas(p_hip, p_knee, p_ankle, target_ankle)
+                if ik_res is None:
+                    continue
+                dq_hip, dq_knee = ik_res
+                hip_rvecs[fi] = _quat_to_rotvec(dq_hip)
+                knee_rvecs[fi] = _quat_to_rotvec(dq_knee)
+                any_ik = True
+
+            if not any_ik:
+                continue
+
+            # Gentle temporal smoothing on leg IK deltas
+            if n_frames >= 3:
+                for arr in (hip_rvecs, knee_rvecs):
+                    sm = arr.copy()
+                    sm[1:-1] = 0.25 * arr[:-2] + 0.5 * arr[1:-1] + 0.25 * arr[2:]
+                    arr[:] = sm
+
+            ul_parent = dst_parent_of.get(ul_idx)
+            ll_parent = dst_parent_of.get(ll_idx)
+            new_ul_q = ul_q.copy()
+            new_ll_q = ll_q.copy()
+
+            def _world_q_of(node_i: int | None, fi_i: int, overrides: dict[int, np.ndarray]) -> np.ndarray:
+                if node_i is None:
+                    return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+                ch_p: list[int] = []
+                cp: int | None = node_i
+                while cp is not None:
+                    ch_p.append(cp)
+                    cp = dst_parent_of.get(cp)
+                ch_p.reverse()
+                qw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+                for idx in ch_p:
+                    q_loc = overrides.get(idx, sampled_qs[idx][fi_i])
+                    qw = _quat_normalize(_quat_mul(qw, q_loc))
+                return qw
+
+            for fi in range(n_frames):
+                if float(np.linalg.norm(hip_rvecs[fi])) < 1e-5 and float(np.linalg.norm(knee_rvecs[fi])) < 1e-5:
+                    continue
+                dq_h = _rotvec_to_quat(hip_rvecs[fi])
+                dq_k = _rotvec_to_quat(knee_rvecs[fi])
+                q_ul_pw = _world_q_of(ul_parent, fi, {})
+                q_ul_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_ul_pw), dq_h), q_ul_pw))
+                new_ul_q[fi] = _quat_normalize(_quat_mul(q_ul_pre, new_ul_q[fi]))
+
+                q_ll_pw = _world_q_of(ll_parent, fi, {ul_idx: new_ul_q[fi]})
+                q_ll_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_ll_pw), dq_k), q_ll_pw))
+                new_ll_q[fi] = _quat_normalize(_quat_mul(q_ll_pre, new_ll_q[fi]))
+
+            rot_tracks_by_dst_node[ul_idx] = (ul_t, _align_quat_hemisphere(new_ul_q), ul_interp)
+            rot_tracks_by_dst_node[ll_idx] = (ll_t, _align_quat_hemisphere(new_ll_q), ll_interp)
+
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Foot-Contact IK (single & dual stance, XZ/Y locking, ankle pitch/roll leveling)
+# and Weapon Socket Constraints (secondary-hand 2-bone arm IK + capsule probes)
+# ---------------------------------------------------------------------------
+
+
+def _euler_deg_to_mat3(deg: Sequence[float]) -> np.ndarray:
+    rx, ry, rz = [math.radians(float(v)) for v in deg]
+    cx, sx = math.cos(rx), math.sin(rx)
+    cy, sy = math.cos(ry), math.sin(ry)
+    cz, sz = math.cos(rz), math.sin(rz)
+    mx = np.array([[1.0, 0.0, 0.0], [0.0, cx, -sx], [0.0, sx, cx]], dtype=np.float64)
+    my = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]], dtype=np.float64)
+    mz = np.array([[cz, -sz, 0.0], [sz, cz, 0.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+    return mz @ my @ mx
+
+
+def _build_weapon_probes_by_bone(
+    dst_nodes: list[dict[str, Any]],
+    dst_map: dict[str, int],
+    socket_constraints: Sequence[Any] | None,
+) -> dict[int, list[tuple[np.ndarray, float]]]:
+    """Convert explicit SocketConstraint collisionCapsules into bone-local sample probes."""
+    if not socket_constraints:
+        return {}
+    name_to_idx = {
+        str(n.get("name")): idx
+        for idx, n in enumerate(dst_nodes)
+        if isinstance(n.get("name"), str) and n.get("name")
+    }
+    probes: dict[int, list[tuple[np.ndarray, float]]] = {}
+    for raw in socket_constraints:
+        item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
+        primary = str(item.get("primaryBone") or "").strip()
+        bone_idx = dst_map.get(primary) if primary in dst_map else name_to_idx.get(primary)
+        if bone_idx is None:
+            continue
+        capsules = item.get("collisionCapsules") or []
+        if not capsules:
+            continue
+        loc_off = np.asarray(item.get("localOffset") or [0.0, 0.0, 0.0], dtype=np.float64)
+        loc_rot = _euler_deg_to_mat3(item.get("localRotationDeg") or [0.0, 0.0, 0.0])
+        bone_probes = probes.setdefault(bone_idx, [])
+        for cap in capsules:
+            c_dict = cap.model_dump() if hasattr(cap, "model_dump") else dict(cap)
+            a = np.asarray(c_dict["start"], dtype=np.float64)
+            b = np.asarray(c_dict["end"], dtype=np.float64)
+            rad = max(0.005, float(c_dict.get("radius", 0.035)))
+            for k in range(7):
+                t = k / 6.0
+                p_sock = (1.0 - t) * a + t * b
+                bone_probes.append((loc_off + loc_rot @ p_sock, rad))
+    return probes
+
+
+def _apply_socket_constraints(
+    dst_nodes: list[dict[str, Any]],
+    dst_parent_of: dict[int, int],
+    dst_local_ts: list[np.ndarray],
+    dst_local_qs: list[np.ndarray],
+    dst_map: dict[str, int],
+    rot_tracks_by_dst_node: dict[int, tuple[np.ndarray, np.ndarray, str]],
+    hips_trans_track: tuple[np.ndarray, np.ndarray, str] | None,
+    socket_constraints: Sequence[Any] | None,
+    *,
+    root_node_idx: int | None = None,
+) -> int:
+    """Solve explicit secondary-hand 2-bone arm IK onto primary-bone weapon sockets.
+
+    Never infers sockets from clip or prompt names; operates strictly on explicit
+    ``SocketConstraint`` specs.
+    """
+    if not socket_constraints:
+        return 0
+    name_to_idx = {
+        str(n.get("name")): idx
+        for idx, n in enumerate(dst_nodes)
+        if isinstance(n.get("name"), str) and n.get("name")
+    }
+    local_scales = [np.asarray(_node_local_trs(n)[2], dtype=np.float64) for n in dst_nodes]
+    hips_idx = root_node_idx if root_node_idx is not None else dst_map.get("hips")
+    solved_total = 0
+
+    for raw in socket_constraints:
+        item = raw.model_dump() if hasattr(raw, "model_dump") else dict(raw)
+        sec = item.get("secondaryHand")
+        if not sec:
+            continue
+        sec_d = sec.model_dump() if hasattr(sec, "model_dump") else dict(sec)
+        weight = float(np.clip(sec_d.get("weight", 1.0), 0.0, 1.0))
+        if weight <= 1e-4:
+            continue
+
+        primary_key = str(item.get("primaryBone") or "").strip()
+        primary_idx = dst_map.get(primary_key) if primary_key in dst_map else name_to_idx.get(primary_key)
+        if primary_idx is None:
+            continue
+
+        sec_key = str(sec_d.get("bone") or "").strip()
+        sec_hand_idx = dst_map.get(sec_key) if sec_key in dst_map else name_to_idx.get(sec_key)
+        if sec_hand_idx is None:
+            continue
+
+        # Derive 2-bone arm chain (upper_arm -> lower_arm -> hand) from parent hierarchy
+        la_idx = dst_parent_of.get(sec_hand_idx)
+        ua_idx = dst_parent_of.get(la_idx) if la_idx is not None else None
+        if ua_idx is None or la_idx is None:
+            continue
+        if ua_idx not in rot_tracks_by_dst_node and la_idx not in rot_tracks_by_dst_node:
+            continue
+
+        ref_track = rot_tracks_by_dst_node.get(ua_idx) or rot_tracks_by_dst_node.get(la_idx)
+        assert ref_track is not None
+        times = ref_track[0]
+        n_frames = len(times)
+        if n_frames == 0:
+            continue
+
+        if ua_idx in rot_tracks_by_dst_node:
+            ua_t, ua_q, ua_interp = rot_tracks_by_dst_node[ua_idx]
+            ua_q_s = _sample_rotation_track(ua_t, ua_q, ua_interp, times)
+        else:
+            ua_interp = "LINEAR"
+            ua_q_s = np.tile(dst_local_qs[ua_idx], (n_frames, 1))
+        if la_idx in rot_tracks_by_dst_node:
+            la_t, la_q, la_interp = rot_tracks_by_dst_node[la_idx]
+            la_q_s = _sample_rotation_track(la_t, la_q, la_interp, times)
+        else:
+            la_interp = "LINEAR"
+            la_q_s = np.tile(dst_local_qs[la_idx], (n_frames, 1))
+
+        # Build topological FK order for primary bone and secondary arm
+        needed: set[int] = set()
+        for leaf in (primary_idx, sec_hand_idx):
+            cur: int | None = leaf
+            while cur is not None and cur not in needed:
+                needed.add(cur)
+                cur = dst_parent_of.get(cur)
+        topo: list[int] = []
+        visited: set[int] = set()
+
+        def _visit(idx: int) -> None:
+            if idx in visited or idx not in needed:
+                return
+            p = dst_parent_of.get(idx)
+            if p is not None:
+                _visit(p)
+            visited.add(idx)
+            topo.append(idx)
+
+        for idx in sorted(needed):
+            _visit(idx)
+
+        sampled_qs: dict[int, np.ndarray] = {}
+        for idx in topo:
+            if idx == ua_idx:
+                sampled_qs[idx] = ua_q_s
+            elif idx == la_idx:
+                sampled_qs[idx] = la_q_s
+            elif idx in rot_tracks_by_dst_node:
+                rt, rq, ri = rot_tracks_by_dst_node[idx]
+                sampled_qs[idx] = _sample_rotation_track(rt, rq, ri, times)
+            else:
+                sampled_qs[idx] = np.tile(dst_local_qs[idx], (n_frames, 1))
+
+        sampled_hips_t: np.ndarray | None = None
+        if hips_idx is not None and hips_trans_track is not None:
+            ht, hv, hi = hips_trans_track
+            sampled_hips_t = _sample_vec3_track(ht, hv, hi, times)
+
+        loc_off = np.asarray(item.get("localOffset") or [0.0, 0.0, 0.0], dtype=np.float64)
+        loc_rot = _euler_deg_to_mat3(item.get("localRotationDeg") or [0.0, 0.0, 0.0])
+        grip_off = np.asarray(sec_d.get("gripOffset") or [0.0, 0.0, 0.0], dtype=np.float64)
+        grip_local_in_primary = loc_off + loc_rot @ grip_off
+
+        sf = max(0, int(sec_d["startFrame"])) if sec_d.get("startFrame") is not None else 0
+        ef = min(n_frames - 1, int(sec_d["endFrame"])) if sec_d.get("endFrame") is not None else (n_frames - 1)
+        if ef < sf:
+            continue
+
+        ua_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        la_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        any_solved = False
+        blend_margin = min(3, max(1, (ef - sf) // 4))
+
+        for fi in range(sf, ef + 1):
+            wm: dict[int, np.ndarray] = {}
+            for idx in topo:
+                t_vec = sampled_hips_t[fi] if (idx == hips_idx and sampled_hips_t is not None) else dst_local_ts[idx]
+                m_loc = _trs_to_mat4(t_vec, sampled_qs[idx][fi], local_scales[idx])
+                p = dst_parent_of.get(idx)
+                wm[idx] = m_loc if p is None else wm[p] @ m_loc
+
+            m_pri = wm[primary_idx]
+            target_world = m_pri[:3, 3] + m_pri[:3, :3] @ grip_local_in_primary
+            p_sh = wm[ua_idx][:3, 3]
+            p_el = wm[la_idx][:3, 3]
+            p_ha = wm[sec_hand_idx][:3, 3]
+
+            # Ease envelope at range boundaries
+            env = weight
+            if sf > 0 and fi - sf < blend_margin:
+                env *= float(fi - sf + 1) / float(blend_margin + 1)
+            if ef < n_frames - 1 and ef - fi < blend_margin:
+                env *= float(ef - fi + 1) / float(blend_margin + 1)
+
+            blended_target = p_ha + env * (target_world - p_ha)
+            raw_pole = sec_d.get("poleHint")
+            pole_hint_vec = (
+                np.asarray(raw_pole, dtype=np.float64)
+                if raw_pole is not None
+                else np.array([0.0, -0.7, -0.7], dtype=np.float64)
+            )
+            ik_res = _solve_2bone_leg_deltas(
+                p_sh,
+                p_el,
+                p_ha,
+                blended_target,
+                max_upper_deg=155.0,
+                max_lower_deg=155.0,
+                pole_hint=pole_hint_vec,
+            )
+            if ik_res is None:
+                continue
+            dq_ua, dq_la = ik_res
+            ua_rvecs[fi] = _quat_to_rotvec(dq_ua)
+            la_rvecs[fi] = _quat_to_rotvec(dq_la)
+            any_solved = True
+
+        if not any_solved:
+            continue
+
+        if n_frames >= 3:
+            for arr in (ua_rvecs, la_rvecs):
+                sm = arr.copy()
+                sm[1:-1] = 0.25 * arr[:-2] + 0.5 * arr[1:-1] + 0.25 * arr[2:]
+                arr[:] = sm
+
+        ua_parent = dst_parent_of.get(ua_idx)
+        la_parent = dst_parent_of.get(la_idx)
+        new_ua_q = ua_q_s.copy()
+        new_la_q = la_q_s.copy()
+
+        def _world_q(node_i: int | None, fi_i: int, ov: dict[int, np.ndarray]) -> np.ndarray:
+            if node_i is None:
+                return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            chain: list[int] = []
+            cp: int | None = node_i
+            while cp is not None:
+                chain.append(cp)
+                cp = dst_parent_of.get(cp)
+            chain.reverse()
+            qw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            for idx in chain:
+                qw = _quat_normalize(_quat_mul(qw, ov.get(idx, sampled_qs[idx][fi_i])))
+            return qw
+
+        for fi in range(n_frames):
+            if float(np.linalg.norm(ua_rvecs[fi])) < 1e-5 and float(np.linalg.norm(la_rvecs[fi])) < 1e-5:
+                continue
+            dq_u = _rotvec_to_quat(ua_rvecs[fi])
+            dq_l = _rotvec_to_quat(la_rvecs[fi])
+            q_upw = _world_q(ua_parent, fi, {})
+            q_upre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_upw), dq_u), q_upw))
+            new_ua_q[fi] = _quat_normalize(_quat_mul(q_upre, new_ua_q[fi]))
+
+            q_lpw = _world_q(la_parent, fi, {ua_idx: new_ua_q[fi]})
+            q_lpre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_lpw), dq_l), q_lpw))
+            new_la_q[fi] = _quat_normalize(_quat_mul(q_lpre, new_la_q[fi]))
+
+        rot_tracks_by_dst_node[ua_idx] = (times, _align_quat_hemisphere(new_ua_q), ua_interp)
+        rot_tracks_by_dst_node[la_idx] = (times, _align_quat_hemisphere(new_la_q), la_interp)
+        solved_total += 1
+
+    return solved_total
+
+
+def _apply_foot_contact_ik(
+    clip: _SampledClip,
+    contacts: Sequence[ContactInterval],
+    *,
+    root_motion_mode: str = "in_place",
+    blend: float = 1.0,
+    blend_frames: int = 3,
+    stabilize_ankle: bool = True,
+) -> int:
+    """Single & dual-stance analytical 2-bone leg IK + ankle leveling on a ``_SampledClip``.
+
+    - In ``root_motion`` / ``world`` mode, locks stance feet in XZ + Y to the contact anchor.
+    - In ``in_place`` treadmill mode, locks Y to the rest floor without fighting treadmill XZ glide.
+    - Stabilizes ankle orientation by compensating the world-space pitch/roll induced by leg IK.
+    """
+    n_frames = len(clip.times)
+    if n_frames == 0 or blend <= 1e-4:
+        return 0
+    world = clip.world()
+    positions = _positions(clip, world)
+    treadmill = _is_treadmill_locomotion(positions)
+    lock_xz = (root_motion_mode in ("root_motion", "world")) or (not treadmill)
+
+    rest_foot_ys = [
+        float(clip.rest_world[clip.rig[k]][1, 3])
+        for k in ("left_foot", "right_foot", "left_toes", "right_toes")
+        if k in clip.rig
+    ]
+    if not rest_foot_ys:
+        return 0
+    rest_floor_y = min(rest_foot_ys)
+
+    locked_spans = 0
+    for side in ("left", "right"):
+        eff = f"{side}_foot"
+        ul = clip.rig.get(f"{side}_upper_leg")
+        ll = clip.rig.get(f"{side}_lower_leg")
+        ft = clip.rig.get(eff)
+        toe = clip.rig.get(f"{side}_toes")
+        if ul is None or ll is None or ft is None:
+            continue
+        side_contacts = [c for c in contacts if c.effector == eff and c.locked]
+        if not side_contacts:
+            continue
+
+        # Target world ankle position and blend envelope per frame
+        targets: dict[int, tuple[np.ndarray, float]] = {}
+        for c in side_contacts:
+            sf = max(0, min(n_frames - 1, int(c.startFrame)))
+            ef = max(sf, min(n_frames - 1, int(c.endFrame)))
+            ankle_span = world[ft][sf : ef + 1, :3, 3]
+            if not len(ankle_span):
+                continue
+            # Contact anchor: heel-strike / early-stance XZ, rest floor Y (accounting for toe drop)
+            anchor_xz = ankle_span[0, [0, 2]].copy()
+            if toe is not None:
+                sole_drop = float(clip.rest_world[ft][1, 3]) - float(clip.rest_world[toe][1, 3])
+                ankle_floor_y = rest_floor_y + max(0.0, sole_drop)
+            else:
+                ankle_floor_y = rest_floor_y
+
+            span_len = ef - sf + 1
+            margin = min(blend_frames, max(0, (span_len - 1) // 2))
+            for fi in range(sf, ef + 1):
+                w = float(blend)
+                if margin > 0:
+                    if fi - sf < margin:
+                        w *= float(fi - sf + 1) / float(margin + 1)
+                    if ef - fi < margin:
+                        w *= float(ef - fi + 1) / float(margin + 1)
+                cur_a = world[ft][fi, :3, 3].copy()
+                tgt = cur_a.copy()
+                if lock_xz:
+                    tgt[0] = cur_a[0] + w * (anchor_xz[0] - cur_a[0])
+                    tgt[2] = cur_a[2] + w * (anchor_xz[1] - cur_a[2])
+                tgt[1] = cur_a[1] + w * (ankle_floor_y - cur_a[1])
+                targets[fi] = (tgt, w)
+            locked_spans += 1
+
+        if not targets:
+            continue
+
+        hip_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        knee_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        ankle_rvecs = np.zeros((n_frames, 3), dtype=np.float64)
+        any_ik = False
+
+        for fi, (tgt, w) in targets.items():
+            p_hip = world[ul][fi, :3, 3]
+            p_knee = world[ll][fi, :3, 3]
+            p_ankle = world[ft][fi, :3, 3]
+            if float(np.linalg.norm(tgt - p_ankle)) < 1e-4:
+                continue
+            ik_res = _solve_2bone_leg_deltas(
+                p_hip, p_knee, p_ankle, tgt, max_upper_deg=60.0, max_lower_deg=70.0
+            )
+            if ik_res is None:
+                continue
+            dq_hip, dq_knee = ik_res
+            hip_rvecs[fi] = _quat_to_rotvec(dq_hip)
+            knee_rvecs[fi] = _quat_to_rotvec(dq_knee)
+            if stabilize_ankle:
+                # Compensate world rotation induced on the foot so sole remains flat
+                dq_total = _quat_normalize(_quat_mul(dq_knee, dq_hip))
+                dq_inv = _quat_conj(dq_total)
+                # Keep yaw untouched (zero Y component of compensating rotvec), cancel pitch/roll
+                rv_comp = _quat_to_rotvec(dq_inv) * w
+                rv_comp[1] = 0.0
+                ankle_rvecs[fi] = rv_comp
+            any_ik = True
+
+        if not any_ik:
+            continue
+
+        if n_frames >= 3:
+            for arr in (hip_rvecs, knee_rvecs, ankle_rvecs):
+                sm = arr.copy()
+                sm[1:-1] = 0.25 * arr[:-2] + 0.5 * arr[1:-1] + 0.25 * arr[2:]
+                arr[:] = sm
+
+        ul_q = clip.track(ul, "rotation").copy()
+        ll_q = clip.track(ll, "rotation").copy()
+        ft_q = clip.track(ft, "rotation").copy()
+
+        ul_parent = clip.parents.get(ul)
+        ll_parent = clip.parents.get(ll)
+        ft_parent = clip.parents.get(ft)
+
+        def _clip_world_q(node_i: int | None, fi_i: int, ov: dict[int, np.ndarray]) -> np.ndarray:
+            if node_i is None:
+                return np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            chain: list[int] = []
+            cp: int | None = node_i
+            while cp is not None:
+                chain.append(cp)
+                cp = clip.parents.get(cp)
+            chain.reverse()
+            qw = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+            for idx in chain:
+                ql = ov.get(idx)
+                if ql is None:
+                    ql = clip.track(idx, "rotation")[fi_i] if (idx, "rotation") in clip.channels else clip.local_q[idx]
+                qw = _quat_normalize(_quat_mul(qw, ql))
+            return qw
+
+        for fi in range(n_frames):
+            if (
+                float(np.linalg.norm(hip_rvecs[fi])) < 1e-5
+                and float(np.linalg.norm(knee_rvecs[fi])) < 1e-5
+                and float(np.linalg.norm(ankle_rvecs[fi])) < 1e-5
+            ):
+                continue
+            dq_h = _rotvec_to_quat(hip_rvecs[fi])
+            dq_k = _rotvec_to_quat(knee_rvecs[fi])
+            dq_a = _rotvec_to_quat(ankle_rvecs[fi])
+
+            q_upw = _clip_world_q(ul_parent, fi, {})
+            q_upre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_upw), dq_h), q_upw))
+            ul_q[fi] = _quat_normalize(_quat_mul(q_upre, ul_q[fi]))
+
+            q_lpw = _clip_world_q(ll_parent, fi, {ul: ul_q[fi]})
+            q_lpre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_lpw), dq_k), q_lpw))
+            ll_q[fi] = _quat_normalize(_quat_mul(q_lpre, ll_q[fi]))
+
+            if stabilize_ankle and float(np.linalg.norm(ankle_rvecs[fi])) >= 1e-5:
+                q_fpw = _clip_world_q(ft_parent, fi, {ul: ul_q[fi], ll: ll_q[fi]})
+                q_fpre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_fpw), dq_a), q_fpw))
+                ft_q[fi] = _quat_normalize(_quat_mul(q_fpre, ft_q[fi]))
+
+        clip.set_track(ul, "rotation", _align_quat_hemisphere(ul_q))
+        clip.set_track(ll, "rotation", _align_quat_hemisphere(ll_q))
+        if stabilize_ankle and np.any(ankle_rvecs):
+            clip.set_track(ft, "rotation", _align_quat_hemisphere(ft_q))
+        # Refresh world matrices for subsequent side if needed
+        world = clip.world()
+
+    return locked_spans
+
+
+# ---------------------------------------------------------------------------
+# retarget_motion
+# ---------------------------------------------------------------------------
+
+
+CORE_HUMANOID_SLOTS: tuple[dict[str, str], ...] = (
+    {"canonical": "hips", "label": "骨盆 (Hips)", "group": "躯干"},
+    {"canonical": "spine", "label": "脊柱 (Spine)", "group": "躯干"},
+    {"canonical": "chest", "label": "胸腔 (Chest)", "group": "躯干"},
+    {"canonical": "neck", "label": "颈部 (Neck)", "group": "躯干"},
+    {"canonical": "head", "label": "头部 (Head)", "group": "躯干"},
+    {"canonical": "left_upper_arm", "label": "左大臂 (L UpperArm)", "group": "左臂"},
+    {"canonical": "left_lower_arm", "label": "左小臂 (L LowerArm)", "group": "左臂"},
+    {"canonical": "left_hand", "label": "左手掌 (L Hand)", "group": "左臂"},
+    {"canonical": "right_upper_arm", "label": "右大臂 (R UpperArm)", "group": "右臂"},
+    {"canonical": "right_lower_arm", "label": "右小臂 (R LowerArm)", "group": "右臂"},
+    {"canonical": "right_hand", "label": "右手掌 (R Hand)", "group": "右臂"},
+    {"canonical": "left_upper_leg", "label": "左大腿 (L UpperLeg)", "group": "左腿"},
+    {"canonical": "left_lower_leg", "label": "左小腿 (L LowerLeg)", "group": "左腿"},
+    {"canonical": "left_foot", "label": "左脚踝 (L Foot)", "group": "左腿"},
+    {"canonical": "right_upper_leg", "label": "右大腿 (R UpperLeg)", "group": "右腿"},
+    {"canonical": "right_lower_leg", "label": "右小腿 (R LowerLeg)", "group": "右腿"},
+    {"canonical": "right_foot", "label": "右脚踝 (R Foot)", "group": "右腿"},
+)
+
+
+def _infer_spatial_rig_map(
+    gltf: dict[str, Any],
+    candidate_nodes: list[int],
+    existing_map: dict[str, int],
+) -> tuple[dict[str, int], list[str]]:
+    """Infer missing core humanoid bone slots from 3D rest-pose joint positions and tree topology.
+
+    Enables one-click retargeting even on custom/unfamiliar rigs whose bone names
+    do not follow Mixamo / VRM / UE / Rigify naming conventions.
+    """
+    nodes = gltf.get("nodes", [])
+    cand_set = {i for i in candidate_nodes if 0 <= i < len(nodes)}
+    if len(cand_set) < 5:
+        return dict(existing_map), []
+
+    parent_of, _, _, _, world_mats = _build_hierarchy(nodes)
+    pos = {i: world_mats[i][:3, 3] for i in cand_set}
+    ys = np.array([pos[i][1] for i in cand_set], dtype=np.float64)
+    xs = np.array([pos[i][0] for i in cand_set], dtype=np.float64)
+    y_min, y_max = float(ys.min()), float(ys.max())
+    height = max(1e-3, y_max - y_min)
+    x_mid = float(np.median(xs))
+
+    # Effective parent inside cand_set
+    c_parent: dict[int, int | None] = {}
+    c_children: dict[int, list[int]] = {i: [] for i in cand_set}
+    for i in cand_set:
+        p = parent_of.get(i)
+        while p is not None and p not in cand_set:
+            p = parent_of.get(p)
+        c_parent[i] = p
+        if p is not None:
+            c_children[p].append(i)
+
+    sub_size: dict[int, int] = {}
+
+    def _count_sub(u: int) -> int:
+        if u in sub_size:
+            return sub_size[u]
+        total = 1 + sum(_count_sub(ch) for ch in c_children[u])
+        sub_size[u] = total
+        return total
+
+    for i in cand_set:
+        _count_sub(i)
+
+    def _path_between(anc: int, desc: int) -> list[int]:
+        chain = []
+        cur: int | None = desc
+        while cur is not None:
+            chain.append(cur)
+            if cur == anc:
+                return list(reversed(chain))
+            cur = c_parent.get(cur)
+        return []
+
+    out = dict(existing_map)
+    used_nodes = set(out.values())
+    added_slots: list[str] = []
+
+    def _assign(slot: str, node_idx: int | None) -> None:
+        if slot in out or node_idx is None or node_idx in used_nodes:
+            return
+        out[slot] = node_idx
+        used_nodes.add(node_idx)
+        added_slots.append(slot)
+
+    # 1) Hips: central node near mid-height with largest descendant tree
+    hips_idx = out.get("hips")
+    if hips_idx is None:
+        mid_cands = [
+            i for i in cand_set
+            if 0.28 <= (pos[i][1] - y_min) / height <= 0.72
+            and abs(pos[i][0] - x_mid) <= 0.18 * height
+        ]
+        pool = mid_cands or list(cand_set)
+        hips_idx = max(pool, key=lambda i: (sub_size[i], -abs((pos[i][1] - y_min) / height - 0.52)))
+        _assign("hips", hips_idx)
+
+    hips_y = float(pos[hips_idx][1]) if hips_idx in pos else (y_min + 0.5 * height)
+
+    # 2) Central torso chain from hips up to highest centerline node (head)
+    center_up = [
+        i for i in cand_set
+        if abs(pos[i][0] - x_mid) <= 0.16 * height and pos[i][1] >= hips_y - 0.02 * height
+    ]
+    if center_up:
+        head_cand = max(center_up, key=lambda i: float(pos[i][1]))
+        torso_path = _path_between(hips_idx, head_cand) if hips_idx is not None else []
+        if len(torso_path) >= 2:
+            # Trim tiny head-top tip if distance is very small and path >= 6
+            if len(torso_path) >= 6 and float(np.linalg.norm(pos[torso_path[-1]] - pos[torso_path[-2]])) < 0.06 * height:
+                torso_path = torso_path[:-1]
+            inner = torso_path[1:]
+            _assign("head", inner[-1])
+            if len(inner) >= 4:
+                _assign("neck", inner[-2])
+                _assign("spine", inner[0])
+                _assign("chest", inner[1])
+            elif len(inner) == 3:
+                _assign("spine", inner[0])
+                _assign("chest", inner[1])
+            elif len(inner) == 2:
+                _assign("spine", inner[0])
+
+    # 3) Legs: lowest nodes on left (+X) and right (-X) below hips
+    for side, sign in (("left", 1.0), ("right", -1.0)):
+        leg_pool = [
+            i for i in cand_set
+            if sign * (pos[i][0] - x_mid) > 0.015 * height
+            and pos[i][1] < hips_y - 0.10 * height
+        ]
+        if not leg_pool:
+            continue
+        lowest = min(leg_pool, key=lambda i: float(pos[i][1]))
+        full_chain = _path_between(hips_idx, lowest) if hips_idx is not None else []
+        side_chain = [n for n in full_chain[1:] if sign * (pos[n][0] - x_mid) > 0.005 * height]
+        # Drop toe tip if ankle + toe both sit near the floor
+        while len(side_chain) > 3 and abs(pos[side_chain[-1]][1] - pos[side_chain[-2]][1]) < 0.06 * height:
+            side_chain = side_chain[:-1]
+        if len(side_chain) >= 3:
+            _assign(f"{side}_upper_leg", side_chain[0])
+            _assign(f"{side}_lower_leg", side_chain[1])
+            _assign(f"{side}_foot", side_chain[2])
+        elif len(side_chain) == 2:
+            _assign(f"{side}_upper_leg", side_chain[0])
+            _assign(f"{side}_lower_leg", side_chain[1])
+
+    # 4) Arms: furthest lateral chains on left (+X) and right (-X) in upper body
+    torso_nodes = {out.get(k) for k in ("hips", "spine", "chest", "upper_chest", "neck", "head") if k in out}
+    for side, sign in (("left", 1.0), ("right", -1.0)):
+        arm_pool = [
+            i for i in cand_set
+            if i not in torso_nodes
+            and sign * (pos[i][0] - x_mid) > 0.05 * height
+            and pos[i][1] > hips_y - 0.05 * height
+        ]
+        if not arm_pool:
+            continue
+        # Prefer joint with highest lateral reach that is NOT a tiny finger leaf
+        # Compute chain from nearest torso ancestor to each arm candidate
+        best_chain: list[int] = []
+        best_score = -1e9
+        for cand in arm_pool:
+            # Walk up until torso or root
+            rev: list[int] = []
+            cur: int | None = cand
+            while cur is not None and cur not in torso_nodes:
+                rev.append(cur)
+                cur = c_parent.get(cur)
+            chain = list(reversed(rev))
+            # Filter out tiny finger twigs (< 6% height segments at the end)
+            while len(chain) > 3 and float(np.linalg.norm(pos[chain[-1]] - pos[chain[-2]])) < 0.055 * height:
+                chain = chain[:-1]
+            if len(chain) < 3:
+                continue
+            reach = float(sign * (pos[chain[-1]][0] - x_mid))
+            # Prefer 3- or 4-joint clean limb chains with large lateral span
+            score = reach - 0.02 * abs(len(chain) - 3.5)
+            if score > best_score:
+                best_score = score
+                best_chain = chain
+        if len(best_chain) >= 4:
+            # 4-bone chain: clavicle/shoulder -> upper_arm -> lower_arm -> hand
+            _assign(f"{side}_shoulder", best_chain[0])
+            _assign(f"{side}_upper_arm", best_chain[1])
+            _assign(f"{side}_lower_arm", best_chain[2])
+            _assign(f"{side}_hand", best_chain[3])
+        elif len(best_chain) == 3:
+            _assign(f"{side}_upper_arm", best_chain[0])
+            _assign(f"{side}_lower_arm", best_chain[1])
+            _assign(f"{side}_hand", best_chain[2])
+
+    return out, added_slots
+
+
+def _apply_bone_map_overrides(
+    gltf: dict[str, Any],
+    base_map: dict[str, int],
+    bone_map: dict[str, str] | None,
+    allowed_nodes: set[int] | None = None,
+) -> dict[str, int]:
+    if not bone_map:
+        return base_map
+    nodes = gltf.get("nodes", [])
+    name_to_idx: dict[str, int] = {}
+    for idx, node in enumerate(nodes):
+        nm = node.get("name")
+        if not isinstance(nm, str) or not nm:
+            continue
+        if allowed_nodes is not None and idx not in allowed_nodes:
+            if nm not in name_to_idx:
+                name_to_idx[nm] = idx
+            continue
+        name_to_idx[nm] = idx
+    out = dict(base_map)
+    for raw_slot, target_name in bone_map.items():
+        slot = str(raw_slot).strip()
+        tname = str(target_name).strip()
+        if not slot or not tname:
+            continue
+        idx = name_to_idx.get(tname)
+        if idx is not None:
+            # Remove any conflicting slot pointing to the same node so each target bone maps cleanly
+            for k in [k for k, v in out.items() if v == idx and k != slot]:
+                del out[k]
+            out[slot] = idx
+    return out
+
+
+def _detect_skeleton_kind(
+    bone_names: list[str],
+    gltf: dict[str, Any],
+    *,
+    rig_map: dict[str, int] | None = None,
+) -> str:
+    exts = gltf.get("extensions") or {}
+    if "VRMC_vrm" in exts or "VRM" in exts:
+        return "vrm"
+    if rig_map:
+        keys = set(rig_map.keys())
+        has_quad = any("_front_" in k or "_hind_" in k for k in keys)
+        has_wing = any("_wing_" in k for k in keys)
+        has_humanoid_core = ("left_upper_arm" in keys and "left_upper_leg" in keys)
+        if has_quad and not has_humanoid_core:
+            return "quadruped"
+        if has_wing and not has_humanoid_core:
+            return "winged"
+    low = [b.lower() for b in bone_names]
+    if any("mixamorig" in b for b in low):
+        return "mixamo"
+    if any(b.startswith("j_bip_") for b in low):
+        return "vrm"
+    if any(b.startswith("def-") or ".l" in b or ".r" in b for b in low):
+        return "rigify"
+    if any(b in ("pelvis", "thigh_l", "upperarm_l", "calf_l") for b in low):
+        return "ue5"
+    if any(b in ("hips", "leftupperarm", "rightupperarm") for b in low):
+        return "humanoid"
+    return "custom"
+
+
+def _extract_rig_profile(
+    bone_map: dict[str, Any] | None,
+    rig_profile: dict[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, str], str | None, list[list[str]], str | None]:
+    """Normalize flat bone_map and/or v2 rig_profile into (slot_map, direct_pairs, root_bone, chains, rig_type)."""
+    slot_map: dict[str, str] = {}
+    direct_pairs: dict[str, str] = {}
+    root_bone: str | None = None
+    chains: list[list[str]] = []
+    rig_type: str | None = None
+
+    for src in (bone_map, rig_profile):
+        if not isinstance(src, dict) or not src:
+            continue
+        if src.get("version") == 2 or any(k in src for k in ("slotMap", "directPairs", "rootBone", "chains")):
+            if isinstance(src.get("rigType"), str):
+                rig_type = src["rigType"]
+            if isinstance(src.get("rootBone"), str) and src["rootBone"].strip():
+                root_bone = src["rootBone"].strip()
+            if isinstance(src.get("slotMap"), dict):
+                for k, v in src["slotMap"].items():
+                    if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                        slot_map[k.strip()] = v.strip()
+            if isinstance(src.get("directPairs"), dict):
+                for k, v in src["directPairs"].items():
+                    if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                        direct_pairs[k.strip()] = v.strip()
+            if isinstance(src.get("chains"), list):
+                for ch in src["chains"]:
+                    if isinstance(ch, list) and len(ch) >= 2:
+                        cleaned = [str(b).strip() for b in ch if str(b).strip()]
+                        if len(cleaned) >= 2:
+                            chains.append(cleaned)
+        else:
+            for k, v in src.items():
+                if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                    slot_map[k.strip()] = v.strip()
+    return slot_map, direct_pairs, root_bone, chains, rig_type
+
+
+def inspect_target_rig(glb_path: Path, saved_map: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Inspect a target rigged GLB and compute name-based, spatial auto-mapped, and effective bone maps."""
+    doc = _load_glb(glb_path)
+    nodes = doc.gltf.get("nodes", [])
+    skins = doc.gltf.get("skins", [])
+    skin_joints = _collect_skin_joints(doc.gltf)
+    primary_joints = set(skins[0].get("joints", [])) if skins else set(skin_joints)
+    candidates = skin_joints or list(range(len(nodes)))
+
+    slot_overrides, direct_pairs, root_bone, chains, saved_rig_type = _extract_rig_profile(saved_map)
+    name_map_idx = _build_canonical_rig_map(doc.gltf, candidates, preferred_nodes=primary_joints)
+    has_quad = any("_front_" in k or "_hind_" in k for k in name_map_idx)
+    if has_quad and "left_upper_arm" not in name_map_idx:
+        auto_map_idx, spatial_slots = dict(name_map_idx), []
+    else:
+        auto_map_idx, spatial_slots = _infer_spatial_rig_map(doc.gltf, candidates, name_map_idx)
+    effective_idx = _apply_bone_map_overrides(doc.gltf, auto_map_idx, slot_overrides, allowed_nodes=set(candidates))
+
+    def _name_of(idx: int) -> str:
+        return str(nodes[idx].get("name") or f"Node_{idx}")
+
+    parent_of, _, _, _, _ = _build_hierarchy(nodes)
+    children_of: dict[int, list[int]] = {}
+    for idx in candidates:
+        p = parent_of.get(idx)
+        if p is not None:
+            children_of.setdefault(p, []).append(idx)
+
+    def _depth(idx: int) -> int:
+        d = 0
+        cur = parent_of.get(idx)
+        while cur is not None and d < 64:
+            d += 1
+            cur = parent_of.get(cur)
+        return d
+
+    hierarchy = [
+        {
+            "name": _name_of(i),
+            "parent": _name_of(parent_of[i]) if parent_of.get(i) is not None else None,
+            "children": [_name_of(c) for c in children_of.get(i, [])],
+            "depth": _depth(i),
+        }
+        for i in candidates
+        if 0 <= i < len(nodes)
+    ]
+
+    target_bones = [_name_of(i) for i in candidates if 0 <= i < len(nodes)]
+    name_map = {k: _name_of(v) for k, v in name_map_idx.items()}
+    auto_map = {k: _name_of(v) for k, v in auto_map_idx.items()}
+    effective_map = {k: _name_of(v) for k, v in effective_idx.items()}
+
+    core_keys = [s["canonical"] for s in CORE_HUMANOID_SLOTS]
+    core_set = set(core_keys)
+    aux_slots = sorted(k for k in effective_map if k not in core_set)
+    matched = [k for k in core_keys if k in effective_map]
+    missing = [k for k in core_keys if k not in effective_map]
+    kind = _detect_skeleton_kind(target_bones, doc.gltf, rig_map=effective_idx)
+    rig_type = saved_rig_type or (kind if kind in ("quadruped", "winged") else ("humanoid" if len(matched) >= 6 else "custom"))
+
+    return {
+        "skeletonKind": kind,
+        "rigType": rig_type,
+        "jointCount": len(target_bones),
+        "targetBones": target_bones,
+        "hierarchy": hierarchy,
+        "slots": list(CORE_HUMANOID_SLOTS),
+        "auxiliarySlots": aux_slots,
+        "nameMap": name_map,
+        "autoMap": auto_map,
+        "spatialSlots": spatial_slots,
+        "savedMap": dict(slot_overrides),
+        "directPairs": dict(direct_pairs),
+        "rootBone": root_bone,
+        "chains": chains,
+        "effectiveMap": effective_map,
+        "coverage": {
+            "matched": len(matched),
+            "total": len(core_keys),
+            "missing": missing,
+        },
+    }
+
+
+def retarget_motion(
+    source: Path,
+    model: Path,
+    *,
+    align_rest_pose: bool = True,
+    ground_feet: bool = True,
+    loop_blend_frames: int = 0,
+    bone_map: dict[str, Any] | None = None,
+    left_hand_pose: str = "auto",
+    right_hand_pose: str = "auto",
+    anti_clip: bool = True,
+    socket_constraints: Sequence[Any] | None = None,
+    rig_profile: dict[str, Any] | None = None,
+) -> bytes:
+    """Retarget primary humanoid 52-bone rotation (+ root translation) animation onto target GLB.
+
+    - ``align_rest_pose=True``: calibrates T-pose <-> A-pose limb & full 3D hand/finger alignment.
+    - ``ground_feet=True``: keeps lowest foot/toe planted at rest floor while preserving jumps.
+    - ``left_hand_pose`` / ``right_hand_pose``: ``"auto"`` (infer from clip name), ``"source"``
+      (preserve source finger tracks), or any preset in ``HAND_POSE_PRESETS``.
+    - ``anti_clip=True``: smoothly deflects arms clear of the target rig's torso ellipsoid.
+    """
+    for label, hp in (("left_hand_pose", left_hand_pose), ("right_hand_pose", right_hand_pose)):
+        if hp not in HAND_POSE_PRESETS:
+            raise ValueError(f"Unsupported {label} {hp!r}; expected one of {HAND_POSE_PRESETS}")
+    src_doc = _load_glb(source)
+    dst_doc = _load_glb(model)
+
+    src_animations = src_doc.gltf.get("animations")
+    if not src_animations:
+        raise ValueError("Source GLB contains no animations to retarget")
+    src_anim = src_animations[0]
+    _check_object_compression(src_anim, "source.animations[0]")
+    src_channels = src_anim.get("channels", [])
+    src_samplers = src_anim.get("samplers", [])
+    if not src_channels or not src_samplers:
+        raise ValueError("Source GLB primary animation has no channels or samplers")
+
+    dst_skins = dst_doc.gltf.get("skins")
+    if not dst_skins:
+        raise ValueError(
+            "Target GLB has no skins; cannot retarget without an existing skinned rig"
+        )
+    dst_skin_joints = _collect_skin_joints(dst_doc.gltf)
+    if not dst_skin_joints:
+        raise ValueError(
+            "Target GLB skin defines no valid joints; cannot retarget without a skeleton"
+        )
+
+    src_nodes = src_doc.gltf.get("nodes", [])
+    dst_nodes = dst_doc.gltf.get("nodes", [])
+    if not src_nodes or not dst_nodes:
+        raise ValueError("Source and target GLBs must both contain nodes")
+
+    # Index source primary animation rotation and translation channels by node.
+    src_rot_sampler_by_node: dict[int, int] = {}
+    src_trans_sampler_by_node: dict[int, int] = {}
+    for ch_idx, ch in enumerate(src_channels):
+        target = ch.get("target")
+        if not isinstance(target, dict) or "node" not in target:
+            continue
+        node_idx = int(target["node"])
+        path = target.get("path")
+        sampler_idx = int(ch["sampler"])
+        if not (0 <= sampler_idx < len(src_samplers)):
+            raise ValueError(
+                f"Source channel {ch_idx} references out-of-range sampler {sampler_idx}"
+            )
+        if path == "rotation":
+            if node_idx in src_rot_sampler_by_node:
+                raise ValueError(
+                    f"Source animation has duplicate rotation channels for node {node_idx}"
+                )
+            src_rot_sampler_by_node[node_idx] = sampler_idx
+        elif path == "translation":
+            if node_idx in src_trans_sampler_by_node:
+                raise ValueError(
+                    f"Source animation has duplicate translation channels for node {node_idx}"
+                )
+            src_trans_sampler_by_node[node_idx] = sampler_idx
+
+    if not src_rot_sampler_by_node:
+        raise ValueError(
+            "Source primary animation contains no rotation channels to retarget"
+        )
+
+    src_skin_joints = _collect_skin_joints(src_doc.gltf)
+    src_candidate_nodes = list(
+        dict.fromkeys(
+            list(src_rot_sampler_by_node.keys())
+            + src_skin_joints
+            + list(range(len(src_nodes)))
+        )
+    )
+    src_map = _build_canonical_rig_map(
+        src_doc.gltf,
+        src_candidate_nodes,
+        preferred_nodes=set(src_rot_sampler_by_node.keys()),
+    )
+
+    slot_overrides, direct_pairs, explicit_root_bone, _profile_chains, profile_rig_type = _extract_rig_profile(
+        bone_map, rig_profile
+    )
+    is_non_humanoid_profile = bool(
+        direct_pairs or (profile_rig_type and profile_rig_type != "humanoid")
+    )
+
+    primary_skin_joints = set(dst_skins[0].get("joints", []))
+    dst_map = _build_canonical_rig_map(
+        dst_doc.gltf,
+        dst_skin_joints,
+        preferred_nodes=primary_skin_joints,
+    )
+    dst_has_quad = any("_front_" in k or "_hind_" in k for k in dst_map)
+    if len(dst_map) < 12 and not is_non_humanoid_profile and not dst_has_quad:
+        dst_map, _ = _infer_spatial_rig_map(dst_doc.gltf, dst_skin_joints, dst_map)
+    if slot_overrides:
+        dst_map = _apply_bone_map_overrides(
+            dst_doc.gltf, dst_map, slot_overrides, allowed_nodes=set(dst_skin_joints)
+        )
+
+    src_name_to_idx = {
+        str(n.get("name")): idx
+        for idx, n in enumerate(src_nodes)
+        if isinstance(n.get("name"), str) and n.get("name")
+    }
+    dst_skin_set = set(dst_skin_joints)
+    dst_name_to_idx: dict[str, int] = {}
+    for idx, n in enumerate(dst_nodes):
+        nm = n.get("name")
+        if isinstance(nm, str) and nm:
+            if idx in dst_skin_set or nm not in dst_name_to_idx:
+                dst_name_to_idx[nm] = idx
+
+    mapped_pairs: list[tuple[str, int, int]] = []
+    used_src_nodes: set[int] = set()
+    used_dst_nodes: set[int] = set()
+
+    # Layer 1 (highest priority): explicit directPairs (src_bone_name -> dst_bone_name)
+    for src_name, dst_name in direct_pairs.items():
+        s_idx = src_name_to_idx.get(src_name)
+        d_idx = dst_name_to_idx.get(dst_name)
+        if s_idx is None or d_idx is None or s_idx not in src_rot_sampler_by_node:
+            continue
+        if s_idx in used_src_nodes or d_idx in used_dst_nodes:
+            continue
+        mapped_pairs.append((f"direct:{src_name}", s_idx, d_idx))
+        used_src_nodes.add(s_idx)
+        used_dst_nodes.add(d_idx)
+
+    # Layer 2: canonical slot matching (humanoid + non-humanoid tail/wing/quadruped slots)
+    for canon, src_idx in src_map.items():
+        if src_idx not in src_rot_sampler_by_node:
+            continue
+        dst_idx = dst_map.get(canon)
+        if dst_idx is None:
+            continue
+        if src_idx in used_src_nodes or dst_idx in used_dst_nodes:
+            continue
+        mapped_pairs.append((canon, src_idx, dst_idx))
+        used_src_nodes.add(src_idx)
+        used_dst_nodes.add(dst_idx)
+
+    # Layer 3: exact normalized name match for custom/non-humanoid bones (when non-humanoid or supplemental)
+    dst_norm_to_idx = {
+        str(dst_nodes[idx].get("name") or "").strip().lower(): idx
+        for idx in dst_skin_joints
+        if isinstance(dst_nodes[idx].get("name"), str) and str(dst_nodes[idx].get("name")).strip()
+    }
+    if is_non_humanoid_profile or dst_has_quad or any(
+        k.startswith(("tail_", "tentacle_")) or "_wing_" in k for k in src_map
+    ):
+        for s_idx in src_rot_sampler_by_node:
+            if s_idx in used_src_nodes:
+                continue
+            s_nm = str(src_nodes[s_idx].get("name") or "").strip().lower()
+            if not s_nm or s_nm not in dst_norm_to_idx:
+                continue
+            d_idx = dst_norm_to_idx[s_nm]
+            if d_idx in used_dst_nodes:
+                continue
+            mapped_pairs.append((f"name:{s_nm}", s_idx, d_idx))
+            used_src_nodes.add(s_idx)
+            used_dst_nodes.add(d_idx)
+
+    min_required = 1 if direct_pairs else (
+        min(3, len(src_rot_sampler_by_node))
+        if (is_non_humanoid_profile or dst_has_quad)
+        else MIN_RETARGET_JOINTS
+    )
+    if len(mapped_pairs) < min_required:
+        mapped_names = [canon for canon, _, _ in mapped_pairs]
+        src_found = sorted(src_map.keys())
+        dst_found = sorted(dst_map.keys())
+        raise ValueError(
+            f"Insufficient mapped joints for retargeting: "
+            f"matched {len(mapped_pairs)} ({mapped_names}), "
+            f"minimum required is {min_required}. "
+            f"Source canonical joints: {src_found}; target skin canonical joints: {dst_found}"
+        )
+
+    (
+        src_parent_of,
+        src_local_ts,
+        src_local_qs,
+        src_world_qs,
+        src_world_mats,
+    ) = _build_hierarchy(src_nodes)
+    (
+        dst_parent_of,
+        dst_local_ts,
+        dst_local_qs,
+        dst_world_qs_raw,
+        dst_world_mats,
+    ) = _build_hierarchy(dst_nodes)
+
+    dst_world_qs = (
+        _compute_aligned_dst_world_qs(
+            src_world_mats,
+            src_map,
+            dst_world_mats,
+            dst_world_qs_raw,
+            dst_map,
+            dst_parent_of,
+            mapped_pairs=mapped_pairs,
+            src_parent_of=src_parent_of,
+        )
+        if align_rest_pose
+        else dst_world_qs_raw
+    )
+
+    # Cache decoded source rotation tracks as needed.
+    rot_track_cache: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+
+    def _get_src_rot_track(node_idx: int) -> tuple[np.ndarray, np.ndarray, str]:
+        if node_idx not in rot_track_cache:
+            s_idx = src_rot_sampler_by_node[node_idx]
+            rot_track_cache[node_idx] = _read_sampler_track(
+                src_doc,
+                src_samplers[s_idx],
+                "VEC4",
+                f"source.animations[0].samplers[{s_idx}]",
+            )
+        return rot_track_cache[node_idx]
+
+    identity_q = np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    new_channels: list[dict[str, Any]] = []
+    new_samplers: list[dict[str, Any]] = []
+    emitted_targets: set[tuple[int, str]] = set()
+    time_accessor_cache: dict[int, int] = {}
+
+    def _get_or_copy_time_accessor(src_sampler_idx: int, times: np.ndarray) -> int:
+        src_in_idx = int(src_samplers[src_sampler_idx]["input"])
+        if src_in_idx not in time_accessor_cache:
+            time_accessor_cache[src_in_idx] = _append_float32_accessor(
+                dst_doc, times, "SCALAR"
+            )
+        return time_accessor_cache[src_in_idx]
+
+    mapped_src_set = {src_idx for _, src_idx, _ in mapped_pairs}
+    rot_tracks_by_dst_node: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+    src_sampler_by_dst_node: dict[int, int] = {}
+    first_times: np.ndarray | None = None
+
+    for _canon, src_idx, dst_idx in mapped_pairs:
+        if dst_idx in rot_tracks_by_dst_node:
+            continue
+        src_sampler_idx = src_rot_sampler_by_node[src_idx]
+        times, src_quats, interp = _get_src_rot_track(src_idx)
+        if first_times is None:
+            first_times = times
+
+        # Ensure target node uses TRS (never 'matrix') when animated.
+        _ensure_node_trs(dst_nodes[dst_idx])
+
+        dst_parent_idx = dst_parent_of.get(dst_idx)
+        q_dst_parent_world = (
+            dst_world_qs[dst_parent_idx] if dst_parent_idx is not None else identity_q
+        )
+        q_dst_world = dst_world_qs[dst_idx]
+        q_src_world = src_world_qs[src_idx]
+
+        # Walk up unmapped source ancestors until the nearest mapped ancestor or root.
+        unmapped_chain: list[int] = []
+        cur = src_parent_of.get(src_idx)
+        while cur is not None and cur not in mapped_src_set:
+            unmapped_chain.append(cur)
+            cur = src_parent_of.get(cur)
+        unmapped_chain.reverse()
+
+        has_animated_unmapped = any(
+            u in src_rot_sampler_by_node for u in unmapped_chain
+        )
+
+        if not has_animated_unmapped:
+            src_parent_idx = src_parent_of.get(src_idx)
+            q_src_parent_world = (
+                src_world_qs[src_parent_idx]
+                if src_parent_idx is not None
+                else identity_q
+            )
+            # q_T(t) = (Q_pT^-1 * Q_pS) * q_S(t) * (Q_S^-1 * Q_T)
+            c_left = _quat_normalize(
+                _quat_mul(_quat_conj(q_dst_parent_world), q_src_parent_world)
+            )
+            c_right = _quat_normalize(
+                _quat_mul(_quat_conj(q_src_world), q_dst_world)
+            )
+            dst_quats = _quat_mul_batch(
+                _quat_mul_batch(c_left, src_quats), c_right
+            )
+            dst_quats = _quat_normalize_batch(dst_quats)
+        else:
+            top_parent_idx = src_parent_of.get(unmapped_chain[0])
+            q_top_world = (
+                src_world_qs[top_parent_idx]
+                if top_parent_idx is not None
+                else identity_q
+            )
+            sampled_unmapped: list[np.ndarray] = []
+            for u_idx in unmapped_chain:
+                if u_idx in src_rot_sampler_by_node:
+                    u_times, u_quats, u_interp = _get_src_rot_track(u_idx)
+                    sampled_unmapped.append(
+                        _sample_rotation_track(u_times, u_quats, u_interp, times)
+                    )
+                else:
+                    sampled_unmapped.append(
+                        np.broadcast_to(src_local_qs[u_idx], (len(times), 4))
+                    )
+            q_chain = np.broadcast_to(q_top_world, (len(times), 4)).copy()
+            for u_rots in sampled_unmapped:
+                q_chain = _quat_mul_batch(q_chain, u_rots)
+            q_chain = _quat_mul_batch(q_chain, src_quats)
+            delta_world = _quat_mul_batch(q_chain, _quat_conj(q_src_world))
+            dst_quats = _quat_mul_batch(
+                _quat_mul_batch(_quat_conj(q_dst_parent_world), delta_world),
+                q_dst_world,
+            )
+            dst_quats = _quat_normalize_batch(dst_quats)
+
+        # Optional seamless loop blend (fade last N keys smoothly toward key 0)
+        if loop_blend_frames > 0 and len(dst_quats) > loop_blend_frames + 2:
+            n_q = len(dst_quats)
+            b_count = min(loop_blend_frames, n_q // 3)
+            for k in range(b_count):
+                t_norm = float(k + 1) / float(b_count)
+                s_w = t_norm * t_norm * (3.0 - 2.0 * t_norm)
+                idx_tail = n_q - b_count + k
+                dst_quats[idx_tail] = _quat_slerp(dst_quats[idx_tail], dst_quats[0], s_w)
+
+        # Enforce shortest-path hemisphere continuity for clean SLERP playback.
+        for k in range(1, len(dst_quats)):
+            if float(np.dot(dst_quats[k], dst_quats[k - 1])) < 0.0:
+                dst_quats[k] = -dst_quats[k]
+
+        rot_tracks_by_dst_node[dst_idx] = (times, dst_quats, interp)
+        src_sampler_by_dst_node[dst_idx] = src_sampler_idx
+
+    # Resolve & apply rest-pose-aware 30-finger hand poses when target rig has finger bones
+    src_anim_label = f"{src_anim.get('name') or ''} {_stem(source)}"
+    inferred_l, inferred_r = infer_default_hand_poses(src_anim_label)
+    eff_left_hand = inferred_l if left_hand_pose == "auto" else left_hand_pose
+    eff_right_hand = inferred_r if right_hand_pose == "auto" else right_hand_pose
+    if eff_left_hand != "source" or eff_right_hand != "source":
+        if first_times is not None and len(first_times) >= 2:
+            hand_times = np.array([float(first_times[0]), float(first_times[-1])], dtype=np.float64)
+        else:
+            hand_times = np.array([0.0], dtype=np.float64)
+        apply_hand_poses(
+            dst_nodes,
+            dst_parent_of,
+            dst_local_qs,
+            dst_world_qs_raw,
+            dst_world_mats,
+            dst_map,
+            rot_tracks_by_dst_node,
+            hand_times,
+            left_pose=eff_left_hand,
+            right_pose=eff_right_hand,
+        )
+
+    # Resolve root translation pair: explicit rootBone -> canonical "hips" -> highest mapped ancestor with translation
+    root_pair: tuple[int, int] | None = None
+    if explicit_root_bone:
+        d_root = dst_map.get(explicit_root_bone) if explicit_root_bone in dst_map else dst_name_to_idx.get(explicit_root_bone)
+        if d_root is not None:
+            s_root = next((s_i for _, s_i, d_i in mapped_pairs if d_i == d_root), None)
+            if s_root is None and explicit_root_bone in src_name_to_idx:
+                s_root = src_name_to_idx[explicit_root_bone]
+            if s_root is not None:
+                root_pair = (s_root, d_root)
+    if root_pair is None and "hips" in src_map and "hips" in dst_map:
+        root_pair = (src_map["hips"], dst_map["hips"])
+    if root_pair is None:
+        # Non-humanoid fallback: pick shallowest mapped bone that carries a translation track
+        def _src_depth(n_i: int) -> int:
+            d, cur = 0, src_parent_of.get(n_i)
+            while cur is not None and d < 64:
+                d += 1
+                cur = src_parent_of.get(cur)
+            return d
+
+        trans_candidates = [
+            (_src_depth(s_i), s_i, d_i)
+            for _, s_i, d_i in mapped_pairs
+            if s_i in src_trans_sampler_by_node
+        ]
+        if trans_candidates:
+            trans_candidates.sort(key=lambda item: item[0])
+            root_pair = (trans_candidates[0][1], trans_candidates[0][2])
+
+    has_biped_feet = (
+        "hips" in dst_map
+        and any(k in dst_map for k in ("left_foot", "right_foot", "left_toes", "right_toes"))
+    )
+
+    # Prepare normalized root translation motion BEFORE anti-clipping so FK uses true root pos
+    hips_trans_payload: tuple[int, int | None, np.ndarray, np.ndarray, str] | None = None
+    if root_pair is not None:
+        src_hips, dst_hips = root_pair
+        has_src_trans = src_hips in src_trans_sampler_by_node
+        if has_src_trans or (ground_feet and has_biped_feet and first_times is not None and len(first_times) > 0):
+            if has_src_trans:
+                src_t_sampler_idx: int | None = src_trans_sampler_by_node[src_hips]
+                t_times, src_trans, t_interp = _read_sampler_track(
+                    src_doc,
+                    src_samplers[src_t_sampler_idx],
+                    "VEC3",
+                    f"source.animations[0].samplers[{src_t_sampler_idx}]",
+                )
+            else:
+                src_t_sampler_idx = None
+                t_times = first_times.copy()
+                src_trans = np.tile(src_local_ts[src_hips], (len(t_times), 1))
+                t_interp = "LINEAR"
+            _ensure_node_trs(dst_nodes[dst_hips])
+
+            height_ratio = _compute_height_ratio(
+                src_world_mats,
+                src_map,
+                src_skin_joints or list(src_map.values()),
+                dst_world_mats,
+                dst_map,
+                dst_skin_joints,
+            )
+
+            src_parent_idx = src_parent_of.get(src_hips)
+            src_parent_linear = (
+                src_world_mats[src_parent_idx][:3, :3]
+                if src_parent_idx is not None
+                else np.eye(3, dtype=np.float64)
+            )
+            dst_parent_idx = dst_parent_of.get(dst_hips)
+            dst_parent_linear = (
+                dst_world_mats[dst_parent_idx][:3, :3]
+                if dst_parent_idx is not None
+                else np.eye(3, dtype=np.float64)
+            )
+            if abs(float(np.linalg.det(dst_parent_linear))) < 1e-12:
+                raise ValueError(
+                    "Target root parent transform has singular linear matrix; "
+                    "cannot map root translation"
+                )
+            dst_parent_linear_inv = np.linalg.inv(dst_parent_linear)
+
+            delta_src_local = src_trans - src_local_ts[src_hips]
+            delta_world = (src_parent_linear @ delta_src_local.T).T
+            delta_world_scaled = delta_world * height_ratio
+            delta_dst_local = (dst_parent_linear_inv @ delta_world_scaled.T).T
+            dst_trans = dst_local_ts[dst_hips] + delta_dst_local
+
+            if ground_feet and has_biped_feet and dst_hips == dst_map.get("hips"):
+                src_fh = _compute_source_foot_heights(
+                    src_nodes,
+                    src_parent_of,
+                    src_local_ts,
+                    src_local_qs,
+                    src_world_mats,
+                    src_map,
+                    src_rot_sampler_by_node,
+                    _get_src_rot_track,
+                    src_hips,
+                    src_trans,
+                    t_times,
+                )
+                dst_trans = _apply_retarget_foot_grounding(
+                    dst_nodes,
+                    dst_parent_of,
+                    dst_local_ts,
+                    dst_local_qs,
+                    dst_world_mats,
+                    dst_map,
+                    rot_tracks_by_dst_node,
+                    t_times,
+                    dst_trans,
+                    dst_parent_linear_inv,
+                    src_foot_heights=src_fh,
+                )
+
+            if loop_blend_frames > 0 and len(dst_trans) > loop_blend_frames + 2:
+                n_t = len(dst_trans)
+                b_count = min(loop_blend_frames, n_t // 3)
+                for k in range(b_count):
+                    t_norm = float(k + 1) / float(b_count)
+                    s_w = t_norm * t_norm * (3.0 - 2.0 * t_norm)
+                    idx_tail = n_t - b_count + k
+                    dst_trans[idx_tail] = (1.0 - s_w) * dst_trans[idx_tail] + s_w * dst_trans[0]
+
+            hips_trans_payload = (dst_hips, src_t_sampler_idx, t_times, dst_trans, t_interp)
+
+    # Torso-capsule + optional weapon-capsule anti-clipping solver (humanoid torso only)
+    weapon_probes = _build_weapon_probes_by_bone(dst_nodes, dst_map, socket_constraints)
+    if anti_clip:
+        _enforce_anti_clipping(
+            dst_nodes,
+            dst_parent_of,
+            dst_local_ts,
+            dst_local_qs,
+            dst_world_mats,
+            dst_map,
+            rot_tracks_by_dst_node,
+            hips_trans_track=(hips_trans_payload[2], hips_trans_payload[3], hips_trans_payload[4])
+            if hips_trans_payload is not None
+            else None,
+            weapon_probes_by_bone=weapon_probes or None,
+        )
+
+    # Explicit secondary-hand weapon socket constraint 2-bone arm IK (after primary anti-clipping)
+    if socket_constraints:
+        _apply_socket_constraints(
+            dst_nodes,
+            dst_parent_of,
+            dst_local_ts,
+            dst_local_qs,
+            dst_map,
+            rot_tracks_by_dst_node,
+            hips_trans_track=(hips_trans_payload[2], hips_trans_payload[3], hips_trans_payload[4])
+            if hips_trans_payload is not None
+            else None,
+            socket_constraints=socket_constraints,
+            root_node_idx=hips_trans_payload[0] if hips_trans_payload is not None else dst_map.get("hips"),
+        )
+
+    # Serialize all finalized rotation channels
+    custom_time_acc_cache: dict[tuple[int, float, float], int] = {}
+    for dst_idx, (times, dst_quats, interp) in rot_tracks_by_dst_node.items():
+        if (dst_idx, "rotation") in emitted_targets:
+            continue
+        _ensure_node_trs(dst_nodes[dst_idx])
+        if dst_idx in src_sampler_by_dst_node:
+            in_acc = _get_or_copy_time_accessor(src_sampler_by_dst_node[dst_idx], times)
+        else:
+            t_key = (len(times), float(times[0]), float(times[-1]))
+            if t_key not in custom_time_acc_cache:
+                custom_time_acc_cache[t_key] = _append_float32_accessor(dst_doc, times, "SCALAR")
+            in_acc = custom_time_acc_cache[t_key]
+        out_acc = _append_float32_accessor(dst_doc, dst_quats, "VEC4")
+        new_sampler_idx = len(new_samplers)
+        new_samplers.append(
+            {
+                "input": in_acc,
+                "output": out_acc,
+                "interpolation": interp,
+            }
+        )
+        new_channels.append(
+            {
+                "sampler": new_sampler_idx,
+                "target": {"node": dst_idx, "path": "rotation"},
+            }
+        )
+        emitted_targets.add((dst_idx, "rotation"))
+
+    # Serialize root (hips) translation channel
+    if hips_trans_payload is not None:
+        dst_hips, src_t_sampler_idx, t_times, dst_trans, t_interp = hips_trans_payload
+        if (dst_hips, "translation") not in emitted_targets:
+            if src_t_sampler_idx is not None:
+                t_in_acc = _get_or_copy_time_accessor(src_t_sampler_idx, t_times)
+            else:
+                t_key = (len(t_times), float(t_times[0]), float(t_times[-1]))
+                if t_key not in custom_time_acc_cache:
+                    custom_time_acc_cache[t_key] = _append_float32_accessor(dst_doc, t_times, "SCALAR")
+                t_in_acc = custom_time_acc_cache[t_key]
+            t_out_acc = _append_float32_accessor(dst_doc, dst_trans, "VEC3")
+            t_sampler_idx = len(new_samplers)
+            new_samplers.append(
+                {
+                    "input": t_in_acc,
+                    "output": t_out_acc,
+                    "interpolation": t_interp,
+                }
+            )
+            new_channels.append(
+                {
+                    "sampler": t_sampler_idx,
+                    "target": {"node": dst_hips, "path": "translation"},
+                }
+            )
+            emitted_targets.add((dst_hips, "translation"))
+
+    existing_anims = dst_doc.gltf.get("animations")
+    if not isinstance(existing_anims, list):
+        existing_anims = []
+
+    existing_names = {
+        a.get("name") for a in existing_anims if isinstance(a, dict) and a.get("name")
+    }
+    base_name = str(src_anim.get("name") or "RetargetedMotion")
+    clip_name = base_name
+    if clip_name in existing_names:
+        suffix = 1
+        clip_name = f"{base_name}_retargeted"
+        while clip_name in existing_names:
+            suffix += 1
+            clip_name = f"{base_name}_retargeted_{suffix}"
+
+    retargeted_anim: dict[str, Any] = {
+        "name": clip_name,
+        "channels": new_channels,
+        "samplers": new_samplers,
+    }
+    dst_doc.gltf["animations"] = [retargeted_anim, *existing_anims]
+
+    return _dump_glb(dst_doc)
+
+
+def _sample_vec3_track(
+    times: np.ndarray,
+    values: np.ndarray,
+    interp: str,
+    query_times: np.ndarray,
+) -> np.ndarray:
+    n_keys = len(times)
+    out = np.empty((len(query_times), 3), dtype=np.float64)
+    for i, t_val in enumerate(query_times):
+        t = float(t_val)
+        if n_keys == 1 or t <= float(times[0]):
+            out[i] = values[0]
+            continue
+        if t >= float(times[-1]):
+            out[i] = values[-1]
+            continue
+        idx = int(np.searchsorted(times, t, side="right")) - 1
+        idx = max(0, min(n_keys - 2, idx))
+        if interp == "STEP":
+            out[i] = values[idx]
+            continue
+        dt = float(times[idx + 1] - times[idx])
+        if dt <= 1e-12:
+            out[i] = values[idx + 1]
+        else:
+            alpha = (t - float(times[idx])) / dt
+            out[i] = (1.0 - alpha) * values[idx] + alpha * values[idx + 1]
+    return out
+
+
+_CHANNEL_TYPES = {"rotation": "VEC4", "translation": "VEC3", "scale": "VEC3", "weights": "SCALAR"}
+
+
+def _sample_channel(doc: _GLBDocument, sampler: dict, path: str, query: np.ndarray) -> np.ndarray:
+    """Sample glTF TRS or packed morph weights, including Hermite spline tracks."""
+    times = _read_accessor(doc, sampler["input"], "SCALAR")
+    values = _read_accessor(doc, sampler["output"], _CHANNEL_TYPES[path])
+    mode = sampler.get("interpolation", "LINEAR")
+    if mode not in ("CUBICSPLINE", "LINEAR", "STEP"):
+        raise ValueError(f"Unsupported interpolation {mode!r}")
+    blocks = 3 if mode == "CUBICSPLINE" else 1
+    keys = values.reshape(len(times), blocks, -1)
+    if path != "weights" and keys.shape[2] != _TYPE_COUNTS[_CHANNEL_TYPES[path]]:
+        raise ValueError(f"Incorrect number of values for {path} track")
+    if path == "rotation" and mode != "CUBICSPLINE":
+        return _sample_rotation_track(times, _quat_normalize_batch(keys[:, 0]), mode, query)
+    lo = np.clip(times.searchsorted(query, side="right") - 1, 0, len(times) - 1)
+    hi = np.minimum(lo + 1, len(times) - 1)
+    dt = times[hi] - times[lo]
+    u = np.clip((query - times[lo]) / np.where(dt > 0, dt, 1.0), 0.0, 1.0)[:, None]
+    if mode == "STEP":
+        return keys[lo, 0]
+    if mode == "LINEAR":
+        return (1 - u) * keys[lo, 0] + u * keys[hi, 0]
+    smooth = u * u * (3 - 2 * u)
+    result = ((1 - smooth) * keys[lo, 1] + smooth * keys[hi, 1]
+              + dt[:, None] * u * (1 - u) * ((1 - u) * keys[lo, 2] - u * keys[hi, 0]))
+    return _quat_normalize_batch(result) if path == "rotation" else result
+
+
+def trim_and_loop_motion(
+    source: Path,
+    *,
+    start_frame: int = 0,
+    end_frame: int | None = None,
+    loop_blend_frames: int = 0,
+    fps: float = DEFAULT_FPS,
+    clip_index: int = 0,
+    preserve_root_motion: bool = False,
+) -> bytes:
+    """Trim the selected animation and optionally blend its tail into the first pose."""
+    doc = _load_glb(source)
+    animations = doc.gltf.get("animations")
+    if not animations:
+        raise ValueError("GLB contains no animations to trim")
+    anim = _select_animation(doc.gltf, clip_index)
+    channels = anim.get("channels", [])
+    samplers = anim.get("samplers", [])
+    if not channels or not samplers:
+        raise ValueError("Primary animation has no channels or samplers")
+
+    max_time = 0.0
+    for s_idx, smp in enumerate(samplers):
+        ts = _read_accessor(doc, int(smp["input"]), expected_type="SCALAR")
+        if len(ts):
+            max_time = max(max_time, float(ts[-1]))
+    if max_time <= 1e-6:
+        return _dump_glb(doc)
+
+    t0 = max(0.0, float(start_frame) / fps)
+    t1 = max_time if end_frame is None else min(max_time, float(end_frame) / fps)
+    if t1 <= t0 + (1.0 / fps):
+        raise ValueError(f"Invalid trim range: start_frame={start_frame}, end_frame={end_frame} (max={int(round(max_time * fps))})")
+
+    n_frames = max(2, int(round((t1 - t0) * fps)) + 1)
+    query_times = np.linspace(t0, t1, n_frames, dtype=np.float64)
+    out_times = query_times - t0
+    time_acc = _append_float32_accessor(doc, out_times, "SCALAR")
+
+    b_count = min(max(0, int(loop_blend_frames)), max(0, n_frames // 3))
+    new_samplers: list[dict[str, Any]] = []
+    new_channels: list[dict[str, Any]] = []
+
+    nodes = doc.gltf["nodes"]
+    parents, _, _, _, rest = _build_hierarchy(nodes)
+    hips = _clip_rig_map(doc.gltf, anim).get("hips")
+    roots = {i for i in range(len(nodes)) if i not in parents} if hips is None else set()
+    while hips is not None:
+        roots.add(hips)
+        hips = parents.get(hips)
+
+    tracks = []
+    for ch in channels:
+        target = ch.get("target")
+        if not isinstance(target, dict) or "node" not in target:
+            continue
+        path = target.get("path")
+        s_idx = int(ch["sampler"])
+        if path not in _CHANNEL_TYPES:
+            continue
+        sampled = _sample_channel(doc, samplers[s_idx], path, query_times)
+        basis = None
+        if path == "translation" and target["node"] in roots:
+            parent = parents.get(target["node"])
+            basis = rest[parent][:3, :3] if parent is not None else np.eye(3)
+            displacement = basis @ (sampled[-1] - sampled[0])
+            if np.linalg.norm(displacement[[0, 2]]) > 0.25:
+                preserve_root_motion = True
+        tracks.append((target, sampled, basis, samplers[s_idx].get("interpolation")))
+
+    for target, sampled, basis, interpolation in tracks:
+        path = target["path"]
+        for k in range(b_count):
+            u = (k + 1) / b_count
+            w = u * u * (3 - 2 * u)
+            tail = n_frames - b_count + k
+            if path == "rotation":
+                sampled[tail] = _quat_slerp(sampled[tail], sampled[0], w)
+            elif basis is not None and preserve_root_motion:
+                dy = (basis @ (sampled[0] - sampled[tail]))[1]
+                sampled[tail] += w * np.linalg.pinv(basis) @ [0, dy, 0]
+            elif not preserve_root_motion and path != "weights":
+                sampled[tail] += w * (sampled[0] - sampled[tail])
+        out_acc = _append_float32_accessor(doc, sampled, _CHANNEL_TYPES[path])
+        mode = "STEP" if interpolation == "STEP" else "LINEAR"
+        new_samplers.append({"input": time_acc, "output": out_acc, "interpolation": mode})
+        new_channels.append({"sampler": len(new_samplers) - 1, "target": target})
+
+    anim["samplers"] = new_samplers
+    anim["channels"] = new_channels
+    return _dump_glb(doc)
+
+
+def _mirror_world_delta_quat(dq: np.ndarray) -> np.ndarray:
+    """Reflect a world-space rotation delta across the sagittal YZ plane (X -> -X)."""
+    out = dq.copy()
+    out[..., 1] = -out[..., 1]
+    out[..., 2] = -out[..., 2]
+    return _quat_normalize_batch(out) if out.ndim == 2 else _quat_normalize(out)
+
+
+def _mirror_canonical_name(canon: str) -> str:
+    if canon.startswith("left_"):
+        return "right_" + canon[5:]
+    if canon.startswith("right_"):
+        return "left_" + canon[6:]
+    return canon
+
+
+def mirror_motion(source: Path, *, fps: float = DEFAULT_FPS) -> bytes:
+    """Mirror primary humanoid animation left<->right across the sagittal YZ plane in world space."""
+    doc = _load_glb(source)
+    animations = doc.gltf.get("animations")
+    if not animations:
+        raise ValueError("GLB contains no animations to mirror")
+    anim = animations[0]
+    channels = anim.get("channels", [])
+    samplers = anim.get("samplers", [])
+    if not channels or not samplers:
+        raise ValueError("Primary animation has no channels or samplers")
+
+    nodes = doc.gltf.get("nodes", [])
+    num_nodes = len(nodes)
+    parent_of, local_ts, local_qs, rest_world_qs, rest_world_mats = _build_hierarchy(nodes)
+
+    # Topological order (parents before children).
+    topo_order: list[int] = []
+    visited: set[int] = set()
+
+    def _visit(idx: int) -> None:
+        if idx in visited:
+            return
+        p = parent_of.get(idx)
+        if p is not None:
+            _visit(p)
+        visited.add(idx)
+        topo_order.append(idx)
+
+    for i in range(num_nodes):
+        _visit(i)
+
+    # Read existing tracks and build a clean sample time grid.
+    rot_tracks: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+    trans_tracks: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+    scale_tracks: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+    max_time = 0.0
+    for ch in channels:
+        target = ch.get("target")
+        if not isinstance(target, dict) or "node" not in target:
+            continue
+        node_idx = int(target["node"])
+        if not (0 <= node_idx < num_nodes):
+            continue
+        path = target.get("path")
+        s_idx = int(ch["sampler"])
+        if path == "rotation":
+            ts, qs, interp = _read_sampler_track(doc, samplers[s_idx], "VEC4", f"samplers[{s_idx}]")
+            rot_tracks[node_idx] = (ts, qs, interp)
+        elif path == "translation":
+            ts, vs, interp = _read_sampler_track(doc, samplers[s_idx], "VEC3", f"samplers[{s_idx}]")
+            trans_tracks[node_idx] = (ts, vs, interp)
+        elif path == "scale":
+            ts, vs, interp = _read_sampler_track(doc, samplers[s_idx], "VEC3", f"samplers[{s_idx}]")
+            scale_tracks[node_idx] = (ts, vs, interp)
+        else:
+            continue
+        if len(ts):
+            max_time = max(max_time, float(ts[-1]))
+
+    if max_time <= 1e-6:
+        return _dump_glb(doc)
+
+    n_frames = max(2, int(round(max_time * fps)) + 1)
+    query_times = np.linspace(0.0, max_time, n_frames, dtype=np.float64)
+
+    # Sample local rotations for every node across frames.
+    src_local_qs: list[np.ndarray] = []
+    for idx in range(num_nodes):
+        if idx in rot_tracks:
+            ts, qs, interp = rot_tracks[idx]
+            src_local_qs.append(_sample_rotation_track(ts, qs, interp, query_times))
+        else:
+            src_local_qs.append(np.tile(local_qs[idx], (n_frames, 1)))
+
+    # Compute source world rotations and world deltas relative to rest pose.
+    src_world_qs: list[np.ndarray] = [np.empty((n_frames, 4), dtype=np.float64) for _ in range(num_nodes)]
+    for idx in topo_order:
+        p = parent_of.get(idx)
+        if p is None:
+            src_world_qs[idx] = src_local_qs[idx]
+        else:
+            src_world_qs[idx] = _quat_normalize_batch(_quat_mul_batch(src_world_qs[p], src_local_qs[idx]))
+
+    src_world_deltas: list[np.ndarray] = []
+    for idx in range(num_nodes):
+        rest_inv = np.tile(_quat_conj(rest_world_qs[idx]), (n_frames, 1))
+        src_world_deltas.append(_quat_normalize_batch(_quat_mul_batch(src_world_qs[idx], rest_inv)))
+
+    # Build left<->right canonical pairing.
+    animated_nodes = set(rot_tracks.keys()) | set(trans_tracks.keys()) | set(scale_tracks.keys())
+    skin_joints = _collect_skin_joints(doc.gltf)
+    candidate_nodes = sorted(set(skin_joints) | animated_nodes | set(range(num_nodes)))
+    canon_map = _build_canonical_rig_map(doc.gltf, candidate_nodes, preferred_nodes=animated_nodes)
+    node_to_canon = {node_idx: canon for canon, node_idx in canon_map.items()}
+
+    mirror_source_of: dict[int, int] = {}
+    for idx in range(num_nodes):
+        canon = node_to_canon.get(idx)
+        if canon is not None:
+            m_canon = _mirror_canonical_name(canon)
+            mirror_source_of[idx] = canon_map.get(m_canon, idx)
+        else:
+            mirror_source_of[idx] = idx
+
+    # Reconstruct mirrored world rotations and convert back to local space.
+    dst_world_qs: list[np.ndarray] = [np.empty((n_frames, 4), dtype=np.float64) for _ in range(num_nodes)]
+    dst_local_qs: dict[int, np.ndarray] = {}
+    animated_dst_rot = {
+        idx for idx in range(num_nodes)
+        if idx in rot_tracks or mirror_source_of[idx] in rot_tracks
+    }
+    for idx in topo_order:
+        src_idx = mirror_source_of[idx]
+        if idx in animated_dst_rot:
+            mirrored_delta = _mirror_world_delta_quat(src_world_deltas[src_idx])
+            rest_rep = np.tile(rest_world_qs[idx], (n_frames, 1))
+            dst_world_qs[idx] = _quat_normalize_batch(_quat_mul_batch(mirrored_delta, rest_rep))
+            p = parent_of.get(idx)
+            if p is None:
+                loc = dst_world_qs[idx].copy()
+            else:
+                p_inv = np.empty_like(dst_world_qs[p])
+                p_inv[:, :3] = -dst_world_qs[p][:, :3]
+                p_inv[:, 3] = dst_world_qs[p][:, 3]
+                loc = _quat_normalize_batch(_quat_mul_batch(p_inv, dst_world_qs[idx]))
+            for k in range(1, n_frames):
+                if float(np.dot(loc[k], loc[k - 1])) < 0.0:
+                    loc[k] = -loc[k]
+            dst_local_qs[idx] = loc
+        else:
+            p = parent_of.get(idx)
+            loc_rest = np.tile(local_qs[idx], (n_frames, 1))
+            dst_world_qs[idx] = loc_rest if p is None else _quat_normalize_batch(_quat_mul_batch(dst_world_qs[p], loc_rest))
+
+    # Write mirrored channels.
+    time_acc = _append_float32_accessor(doc, query_times, "SCALAR")
+    new_samplers: list[dict[str, Any]] = []
+    new_channels: list[dict[str, Any]] = []
+
+    for idx in sorted(dst_local_qs.keys()):
+        out_acc = _append_float32_accessor(doc, dst_local_qs[idx], "VEC4")
+        new_samplers.append({"input": time_acc, "output": out_acc, "interpolation": "LINEAR"})
+        new_channels.append({"sampler": len(new_samplers) - 1, "target": {"node": idx, "path": "rotation"}})
+
+    # Mirror translations in world space (X -> -X) and map back to parent space.
+    animated_dst_trans = {
+        idx for idx in range(num_nodes)
+        if idx in trans_tracks or mirror_source_of[idx] in trans_tracks
+    }
+    for idx in sorted(animated_dst_trans):
+        src_idx = mirror_source_of[idx]
+        if src_idx not in trans_tracks:
+            continue
+        ts, vs, interp = trans_tracks[src_idx]
+        sampled = _sample_vec3_track(ts, vs, interp, query_times)
+        local_delta = sampled - local_ts[src_idx]
+        src_p = parent_of.get(src_idx)
+        dst_p = parent_of.get(idx)
+        src_p_rot = rest_world_mats[src_p][:3, :3] if src_p is not None else np.eye(3, dtype=np.float64)
+        world_delta = local_delta @ src_p_rot.T
+        world_delta[:, 0] = -world_delta[:, 0]
+        dst_p_rot = rest_world_mats[dst_p][:3, :3] if dst_p is not None else np.eye(3, dtype=np.float64)
+        try:
+            dst_p_inv = np.linalg.inv(dst_p_rot)
+        except np.linalg.LinAlgError:
+            dst_p_inv = dst_p_rot.T
+        mirrored_local = local_ts[idx] + (world_delta @ dst_p_inv.T)
+        out_acc = _append_float32_accessor(doc, mirrored_local, "VEC3")
+        new_samplers.append({"input": time_acc, "output": out_acc, "interpolation": "LINEAR"})
+        new_channels.append({"sampler": len(new_samplers) - 1, "target": {"node": idx, "path": "translation"}})
+
+    for idx in sorted(scale_tracks.keys()):
+        src_idx = mirror_source_of[idx]
+        if src_idx not in scale_tracks:
+            continue
+        ts, vs, interp = scale_tracks[src_idx]
+        sampled = _sample_vec3_track(ts, vs, interp, query_times)
+        out_acc = _append_float32_accessor(doc, sampled, "VEC3")
+        new_samplers.append({"input": time_acc, "output": out_acc, "interpolation": "LINEAR"})
+        new_channels.append({"sampler": len(new_samplers) - 1, "target": {"node": idx, "path": "scale"}})
+
+    anim["name"] = f"{anim.get('name') or 'Motion'}_mirrored"
+    anim["samplers"] = new_samplers
+    anim["channels"] = new_channels
+    return _dump_glb(doc)
+
+
+def _animation_times(doc: _GLBDocument, anim: dict) -> np.ndarray:
+    inputs = {anim["samplers"][ch["sampler"]]["input"] for ch in anim["channels"]}
+    if not inputs:
+        raise ValueError("Animation has no keyed channels")
+    return np.unique(np.concatenate([_read_accessor(doc, idx, "SCALAR") for idx in inputs]))
+
+
+class _SampledClip:
+    """Local tracks are sampled on demand. Only explicitly changed tracks are baked."""
+
+    def __init__(self, doc: _GLBDocument, clip_index: int, fps: float, limit: int | None = None):
+        self.doc = doc
+        self.anim = _select_animation(doc.gltf, clip_index)
+        self.nodes = doc.gltf["nodes"]
+        self.parents, self.local_t, self.local_q, _, self.rest_world = _build_hierarchy(self.nodes)
+        self.rig = _clip_rig_map(doc.gltf, self.anim)
+        self.keys = _animation_times(doc, self.anim)
+        self.duration = float(self.keys[-1])
+        self.fps = fps
+        last_frame = max(0, round(self.duration * fps))
+        count = last_frame + 1 if limit is None else min(limit, last_frame + 1)
+        self.times = np.arange(count, dtype=np.float64) / fps
+        if count == last_frame + 1 and self.duration > 0:
+            if count == 1:
+                self.times = np.array([0.0, self.duration])
+            else:
+                self.times[-1] = self.duration
+        self.channels = {
+            (ch["target"]["node"], ch["target"]["path"]): ch for ch in self.anim["channels"]
+            if "node" in ch["target"]
+        }
+        self.tracks: dict[tuple[int, str], np.ndarray] = {}
+        self.changed: set[tuple[int, str]] = set()
+
+    def track(self, node: int, path: str) -> np.ndarray:
+        key = (node, path)
+        if key not in self.tracks:
+            ch = self.channels.get(key)
+            if ch is None:
+                trs = _node_local_trs(self.nodes[node])
+                rest = trs[("translation", "rotation", "scale").index(path)]
+                values = np.broadcast_to(rest, (len(self.times), len(rest)))
+            else:
+                values = _sample_channel(self.doc, self.anim["samplers"][ch["sampler"]], path, self.times)
+            self.tracks[key] = values
+        return self.tracks[key]
+
+    def set_track(self, node: int, path: str, values: np.ndarray) -> None:
+        self.tracks[node, path] = values
+        self.changed.add((node, path))
+
+    def world(self) -> dict[int, np.ndarray]:
+        world: dict[int, np.ndarray] = {}
+
+        def visit(node: int) -> np.ndarray:
+            if node not in world:
+                tracks = [self.track(node, p) for p in ("translation", "rotation", "scale")]
+                local = np.stack([_trs_to_mat4(*trs) for trs in zip(*tracks)])
+                parent = self.parents.get(node)
+                world[node] = local if parent is None else visit(parent) @ local
+            return world[node]
+
+        for name in (*_MASS_JOINTS, "left_toes", "right_toes"):
+            if name in self.rig:
+                visit(self.rig[name])
+        return world
+
+    def bake(self) -> bytes:
+        if self.changed:
+            time_acc = _append_float32_accessor(self.doc, self.times, "SCALAR")
+            for node, path in sorted(self.changed):
+                _ensure_node_trs(self.nodes[node])
+                ch = self.channels.get((node, path))
+                if ch is None:
+                    ch = {"target": {"node": node, "path": path}}
+                    self.anim["channels"].append(ch)
+                ch["sampler"] = len(self.anim["samplers"])
+                self.anim["samplers"].append({
+                    "input": time_acc,
+                    "output": _append_float32_accessor(self.doc, self.track(node, path), _CHANNEL_TYPES[path]),
+                    "interpolation": "LINEAR",
+                })
+        return _dump_glb(self.doc)
+
+
+_MASS_GROUPS = (
+    (0.50, ("hips", "spine", "chest", "upper_chest")),
+    (0.08, ("head",)),
+    (0.10, tuple(f"{side}_{part}" for side in ("left", "right") for part in ("upper_arm", "lower_arm", "hand"))),
+    (0.32, tuple(f"{side}_{part}" for side in ("left", "right") for part in ("upper_leg", "lower_leg", "foot"))),
+)
+_MASS_JOINTS = tuple(name for _, names in _MASS_GROUPS for name in names)
+_EFFECTORS = ("left_hand", "right_hand", "left_foot", "right_foot")
+
+
+def _positions(clip: _SampledClip, world: dict[int, np.ndarray]) -> dict[str, np.ndarray]:
+    pos = {name: world[idx][:, :3, 3].copy() for name, idx in clip.rig.items() if idx in world}
+    # On rigs with toe/ball joints, foot ground-contact height is the sole (min of ankle & toes Y)
+    for side in ("left", "right"):
+        fk = f"{side}_foot"
+        tk = f"{side}_toes"
+        if fk in pos and tk in pos:
+            pos[fk][:, 1] = np.minimum(pos[fk][:, 1], pos[tk][:, 1])
+    return pos
+
+
+def _center_of_mass(positions: dict[str, np.ndarray]) -> np.ndarray:
+    centers, masses = [], []
+    for mass, names in _MASS_GROUPS:
+        group = [positions[name] for name in names if name in positions]
+        if group:
+            centers.append(np.mean(group, axis=0))
+            masses.append(mass)
+    if not centers:
+        raise ValueError("Clip has no recognizable anatomical joints")
+    return np.average(centers, axis=0, weights=masses)
+
+
+def _spans(mask: np.ndarray):
+    edges = np.flatnonzero(np.diff(mask.astype(np.int8), prepend=0, append=0))
+    return zip(edges[::2], edges[1::2])  # half-open intervals
+
+
+def _is_treadmill_locomotion(positions: dict[str, np.ndarray]) -> bool:
+    """Detect in-place walk/run cycles where hips stay near origin while feet cycle in XZ."""
+    hips = positions.get("hips")
+    if hips is None or len(hips) < 2:
+        return False
+    hips_xz = float(np.ptp(hips[:, 0]) + np.ptp(hips[:, 2]))
+    foot_xz = max(
+        (float(np.ptp(positions[n][:, 0]) + np.ptp(positions[n][:, 2]))
+         for n in ("left_foot", "right_foot") if n in positions),
+        default=0.0,
+    )
+    return hips_xz < 0.18 and foot_xz > 0.25
+
+
+def _detect_contacts(clip: _SampledClip, positions: dict[str, np.ndarray]) -> list[ContactInterval]:
+    contacts = []
+    treadmill = _is_treadmill_locomotion(positions)
+    foot_heights: dict[str, np.ndarray] = {}
+    for name in ("left_foot", "right_foot"):
+        if name not in positions:
+            continue
+        foot = positions[name]
+        # The ankle joint has a rest height above the sole on many rigs; use toes when present.
+        rest_y = float(clip.rest_world[clip.rig[name]][1, 3])
+        toe_name = "left_toes" if name == "left_foot" else "right_toes"
+        if toe_name in clip.rig:
+            rest_y = min(rest_y, float(clip.rest_world[clip.rig[toe_name]][1, 3]))
+        floor = min(rest_y, float(np.percentile(foot[:, 1], 10)))
+        foot_heights[name] = foot[:, 1] - floor
+
+    for name in ("left_foot", "right_foot"):
+        if name not in positions:
+            continue
+        foot = positions[name]
+        heights = foot_heights[name]
+        other_name = "right_foot" if name == "left_foot" else "left_foot"
+        other_heights = foot_heights.get(other_name)
+        velocity = np.linalg.norm(np.diff(foot[:, [0, 2]], axis=0), axis=1) / np.diff(clip.times)
+        speed = np.r_[velocity[:1], velocity] if len(velocity) else [0.0]
+        active = False
+        stance = []
+        for idx, (h, v) in enumerate(zip(heights, speed)):
+            if treadmill:
+                # On an in-place treadmill cycle the planted foot sweeps backward at walking speed,
+                # so contact is determined by floor proximity relative to the swing foot.
+                other_h = float(other_heights[idx]) if other_heights is not None else 1.0
+                if active:
+                    active = h <= 0.085 and (h <= other_h + 0.015 or h <= 0.045)
+                else:
+                    active = h <= 0.045
+            else:
+                active = h <= (0.08 if active else 0.045) and v <= (0.35 if active else 0.22)
+            stance.append(active)
+        for start, stop in _spans(np.asarray(stance)):
+            contacts.append(ContactInterval(effector=name, startFrame=int(start), endFrame=int(stop - 1)))
+    return contacts
+
+
+def analyze_motion_clip(glb_path: Path, *, clip_index: int = 0) -> dict[str, Any]:
+    clip = _SampledClip(_load_glb(glb_path), clip_index, DEFAULT_FPS, limit=360)
+    positions = _positions(clip, clip.world())
+    com = _center_of_mass(positions)
+    trajectories = {"com": com.tolist()}
+    for name in ("hips", *_EFFECTORS):
+        trajectories[name] = positions[name].tolist() if name in positions else []
+    canonical = {node: name for name, node in clip.rig.items()}
+    joint_ids = set(_collect_skin_joints(clip.doc.gltf)) | set(canonical)
+    joint_ids.update(node for node, path in clip.channels if path in ("rotation", "translation", "scale"))
+
+    def node_name(i: int) -> str:
+        return clip.nodes[i].get("name") or f"Node {i}"
+
+    joints = []
+    for node in sorted(joint_ids):
+        parent = clip.parents.get(node)
+        while parent is not None and parent not in joint_ids:
+            parent = clip.parents.get(parent)
+        joints.append({"name": node_name(node), "canonical": canonical.get(node),
+                       "parent": node_name(parent) if parent is not None else None})
+    animations = clip.doc.gltf["animations"]
+    frames = np.unique(np.rint(clip.keys * clip.fps).astype(np.int64))
+    return {
+        "clipIndex": clip_index, "clipCount": len(animations),
+        "clipNames": [a.get("name") or f"Clip {i + 1}" for i, a in enumerate(animations)],
+        "fps": clip.fps, "frameCount": len(clip.times), "duration": clip.duration,
+        "joints": joints, "keyframes": frames[(frames >= 0) & (frames < len(clip.times))].tolist(),
+        "trajectories": trajectories, "contacts": [c.model_dump() for c in _detect_contacts(clip, positions)],
+        "comGround": com[:, [0, 2]].tolist(),
+    }
+
+
+def default_motion_document(
+    glb_path: Path, asset_id: str, clip_index: int, fps: float = DEFAULT_FPS,
+) -> MotionDocumentModel:
+    # Contacts used by the solver cover the complete clip, including beyond the preview window.
+    clip = _SampledClip(_load_glb(glb_path), clip_index, fps)
+    return MotionDocumentModel(assetId=asset_id, clipIndex=clip_index, fps=fps,
+                               contacts=_detect_contacts(clip, _positions(clip, clip.world())))
+
+
+def _ease(u: float, mode: str) -> float:
+    if mode == "step":
+        return float(u >= 1.0)
+    return u * u * (3.0 - 2.0 * u) if mode == "smooth" else u
+
+
+def _apply_pose_keys(clip: _SampledClip, doc: MotionDocumentModel) -> None:
+    groups: dict[tuple[int, str], dict[int, tuple[np.ndarray, str]]] = {}
+    for key in doc.overrides:
+        if key.frame >= len(clip.times):
+            raise ValueError(f"Pose frame {key.frame} exceeds the selected clip")
+        node = _find_joint_node(clip.doc.gltf, key.bone, clip.anim)
+        for path in ("rotation", "translation"):
+            value = getattr(key, path)
+            if value is not None:
+                target = _quat_normalize(value) if path == "rotation" else np.asarray(value)
+                groups.setdefault((node, path), {})[key.frame] = (target, key.ease)
+
+    for (node, path), keys in groups.items():
+        source = clip.track(node, path)
+        out = source.copy()
+        frames = sorted(keys)
+        # Beyond the keyed interval, fade the boundary key's correction on top of
+        # the original motion. At each authored frame the local transform is exact.
+        for boundary, edge in ((frames[0], 0), (frames[-1], len(source) - 1)):
+            target, mode = keys[boundary]
+            if path == "rotation":
+                delta = _quat_mul(_quat_conj(source[boundary]), target)
+            for f in range(min(edge, boundary), max(edge, boundary) + 1):
+                u = 1.0 if edge == boundary else (f - edge) / (boundary - edge)
+                w = _ease(u, mode)
+                if path == "rotation":
+                    out[f] = _quat_slerp(source[f], _quat_mul(source[f], delta), w)
+                else:
+                    out[f] = source[f] + w * (target - source[boundary])
+        for left, right in zip(frames, frames[1:]):
+            a, mode = keys[left]
+            b, _ = keys[right]
+            for frame in range(left, right + 1):
+                w = _ease((frame - left) / (right - left), mode)
+                out[frame] = _quat_slerp(a, b, w) if path == "rotation" else (1 - w) * a + w * b
+        clip.set_track(node, path, out)
+
+
+def _apply_physics(clip: _SampledClip, doc: MotionDocumentModel) -> None:
+    blend = doc.physicsBlend
+    for name in ("spine", "chest", "upper_chest", "head"):
+        node = clip.rig.get(name)
+        if (node, "rotation") not in clip.channels and (node, "rotation") not in clip.changed:
+            continue
+        source = clip.track(node, "rotation")
+        out = source.copy()
+        for i in range(1, len(out) - 1):
+            out[i] = _quat_slerp(source[i], out[i - 1], 0.22 * blend)
+        if not np.allclose(source, out, atol=1e-12, rtol=0):
+            clip.set_track(node, "rotation", out)
+
+    hips = clip.rig.get("hips")
+    if hips is None:
+        return
+    world = clip.world()
+    positions = _positions(clip, world)
+    contacts = doc.contacts
+    if "contacts" not in doc.model_fields_set:
+        contacts = _detect_contacts(clip, positions)
+    correction = np.zeros((len(clip.times), 3))
+    stance = np.zeros(len(clip.times), dtype=bool)
+    supports = np.zeros(len(clip.times))
+    treadmill = _is_treadmill_locomotion(positions)
+    for contact in contacts:
+        if contact.effector not in ("left_foot", "right_foot") or contact.effector not in positions:
+            continue
+        span = slice(contact.startFrame, contact.endFrame + 1)
+        foot = positions[contact.effector][span]
+        stance[span] = True
+        if not contact.locked or not len(foot):
+            continue
+        drift = np.zeros_like(foot) if (treadmill and doc.rootMotionMode == "in_place") else (foot[0] - foot)
+        floor = float(clip.rest_world[clip.rig[contact.effector]][1, 3])
+        toe_key = "left_toes" if contact.effector == "left_foot" else "right_toes"
+        if toe_key in clip.rig:
+            floor = min(floor, float(clip.rest_world[clip.rig[toe_key]][1, 3]))
+        drift[:, 1] = np.maximum(0, floor - foot[:, 1])
+        correction[span] += drift
+        supports[span] += 1
+    correction *= 0.5 / np.maximum(1, supports[:, None])
+
+    com_y = _center_of_mass(positions)[:, 1]
+    for start, stop in _spans(~stance):
+        # A ballistic arc requires both a takeoff support frame before `start`
+        # and a landing support frame at `stop`; never hallucinate a jump across
+        # an unbounded or contact-free clip.
+        if start <= 0 or stop >= len(com_y):
+            continue
+        left, right = start - 1, stop
+        duration = clip.times[right] - clip.times[left]
+        if duration <= 0:
+            continue
+        y0 = com_y[left] + correction[left, 1]
+        y1 = com_y[right] + correction[right, 1]
+        v0 = (y1 - y0) / duration + 0.5 * 9.81 * duration
+        t = clip.times[start:stop] - clip.times[left]
+        correction[start:stop, 1] = y0 + v0 * t - 0.5 * 9.81 * t**2 - com_y[start:stop]
+
+    parent = clip.parents.get(hips)
+    if parent is not None:
+        correction = (np.linalg.pinv(world[parent][:, :3, :3]) @ correction[:, :, None])[:, :, 0]
+    if np.any(correction):
+        clip.set_track(hips, "translation", clip.track(hips, "translation") + blend * correction)
+
+    # Apply analytical 2-bone leg IK + ankle leveling on locked foot contact intervals
+    _apply_foot_contact_ik(
+        clip,
+        contacts,
+        root_motion_mode=doc.rootMotionMode,
+        blend=blend,
+        stabilize_ankle=True,
+    )
+
+
+def apply_motion_document(glb_path: Path, doc_payload: dict[str, Any]) -> bytes:
+    document = MotionDocumentModel.model_validate(doc_payload)
+    clip = _SampledClip(_load_glb(glb_path), document.clipIndex, document.fps)
+    _apply_pose_keys(clip, document)
+    if document.autoPhysics and document.physicsBlend:
+        _apply_physics(clip, document)
+    if document.socketConstraints:
+        rot_tracks: dict[int, tuple[np.ndarray, np.ndarray, str]] = {}
+        for node_i, path in clip.channels:
+            if path == "rotation":
+                rot_tracks[node_i] = (clip.times, clip.track(node_i, "rotation"), "LINEAR")
+        for node_i, path in clip.changed:
+            if path == "rotation":
+                rot_tracks[node_i] = (clip.times, clip.track(node_i, "rotation"), "LINEAR")
+        hips_idx = clip.rig.get("hips")
+        hips_track = (
+            (clip.times, clip.track(hips_idx, "translation"), "LINEAR")
+            if hips_idx is not None and ((hips_idx, "translation") in clip.channels or (hips_idx, "translation") in clip.changed)
+            else None
+        )
+        before_ids = {k: v[1].copy() for k, v in rot_tracks.items()}
+        _apply_socket_constraints(
+            clip.doc.gltf.get("nodes", []),
+            clip.parents,
+            clip.local_t,
+            clip.local_q,
+            clip.rig,
+            rot_tracks,
+            hips_track,
+            document.socketConstraints,
+            root_node_idx=hips_idx,
+        )
+        for node_i, (_t, q_arr, _interp) in rot_tracks.items():
+            prev = before_ids.get(node_i)
+            if prev is None or not np.allclose(prev, q_arr, atol=1e-7):
+                clip.set_track(node_i, "rotation", q_arr)
+    return clip.bake()
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Multi-Clip Sequencer, Stylizer & Root-Motion Solver, FPS Resampler
+# ---------------------------------------------------------------------------
+
+
+def _align_quat_hemisphere(qs: np.ndarray) -> np.ndarray:
+    out = _quat_normalize_batch(qs).copy()
+    for i in range(1, len(out)):
+        if float(np.dot(out[i], out[i - 1])) < 0.0:
+            out[i] = -out[i]
+    return out
+
+
+def _geodesic_mean_quat(qs: np.ndarray) -> np.ndarray:
+    aligned = _align_quat_hemisphere(qs)
+    return _quat_normalize(np.mean(aligned, axis=0))
+
+
+def _scale_quat_deltas(q_ref: np.ndarray, qs: np.ndarray, scale: float) -> np.ndarray:
+    """Scale rotation deltas relative to `q_ref` via clamped axis-angle extrapolation."""
+    ref = _quat_normalize(q_ref)
+    ref_inv = _quat_conj(ref)
+    out = np.empty((len(qs), 4), dtype=np.float64)
+    max_half = math.pi * 0.46  # cap delta at ~165 deg to prevent wraparound
+    for i in range(len(qs)):
+        q = _quat_normalize(qs[i])
+        if float(np.dot(q, ref)) < 0.0:
+            q = -q
+        dq = _quat_normalize(_quat_mul(ref_inv, q))
+        if dq[3] < 0.0:
+            dq = -dq
+        w = max(-1.0, min(1.0, float(dq[3])))
+        half_ang = math.acos(w)
+        sin_half = math.sin(half_ang)
+        if sin_half < 1e-7:
+            out[i] = ref.copy()
+        else:
+            axis = dq[:3] / sin_half
+            new_half = min(max_half, half_ang * scale)
+            s = math.sin(new_half)
+            scaled_dq = np.array([axis[0] * s, axis[1] * s, axis[2] * s, math.cos(new_half)], dtype=np.float64)
+            out[i] = _quat_normalize(_quat_mul(ref, scaled_dq))
+    return _align_quat_hemisphere(out)
+
+
+def _apply_world_rot_offset_to_node(
+    clip: _SampledClip,
+    rest_world_qs: list[np.ndarray],
+    node_idx: int,
+    q_world_delta: np.ndarray,
+) -> None:
+    qs = clip.track(node_idx, "rotation").copy()
+    p_idx = clip.parents.get(node_idx)
+    q_p = rest_world_qs[p_idx] if p_idx is not None else np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64)
+    q_local_pre = _quat_normalize(_quat_mul(_quat_mul(_quat_conj(q_p), q_world_delta), q_p))
+    pre_batch = np.broadcast_to(q_local_pre, qs.shape)
+    updated = _align_quat_hemisphere(_quat_mul_batch(pre_batch, qs))
+    clip.set_track(node_idx, "rotation", updated)
+
+
+def _extract_canonical_tracks(
+    glb_path: Path,
+    clip_index: int = 0,
+    speed: float = 1.0,
+    fps: float = DEFAULT_FPS,
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Sample any humanoid GLB animation into canonical 17-joint motion_engine space at `fps`."""
+    from . import motion_engine
+
+    spd = _parse_speed_param(speed)
+    doc = _load_glb(glb_path)
+    clip = _SampledClip(doc, clip_index, fps)
+    parents, local_ts, local_qs, rest_world_qs, rest_world_mats = _build_hierarchy(clip.nodes)
+
+    eff_dur = max(1.0 / fps, clip.duration / spd)
+    n_frames = max(2, int(round(eff_dur * fps)) + 1)
+    src_query = np.linspace(0.0, clip.duration, n_frames, dtype=np.float64)
+
+    def _sample_node_rot(node_idx: int) -> np.ndarray:
+        ch = clip.channels.get((node_idx, "rotation"))
+        if ch is None:
+            return np.tile(local_qs[node_idx], (n_frames, 1))
+        return _sample_channel(doc, clip.anim["samplers"][ch["sampler"]], "rotation", src_query)
+
+    def _node_canon_delta(node_idx: int) -> np.ndarray:
+        raw_q = _sample_node_rot(node_idx)
+        rest_inv = np.broadcast_to(_quat_conj(local_qs[node_idx]), (n_frames, 4))
+        w_q = np.broadcast_to(rest_world_qs[node_idx], (n_frames, 4))
+        w_q_inv = np.broadcast_to(_quat_conj(rest_world_qs[node_idx]), (n_frames, 4))
+        local_delta = _quat_mul_batch(rest_inv, raw_q)
+        return _align_quat_hemisphere(_quat_mul_batch(_quat_mul_batch(w_q, local_delta), w_q_inv))
+
+    quats: dict[str, np.ndarray] = {}
+    for j_name in motion_engine.JOINT_ORDER:
+        canon = _canonical_joint_name(j_name)
+        node_idx = clip.rig.get(canon) if canon else None
+        if node_idx is not None:
+            q_track = _node_canon_delta(node_idx)
+            # Fold upper_chest onto Chest if source rig splits chest into two spine joints
+            if canon == "chest" and "upper_chest" in clip.rig:
+                uc_track = _node_canon_delta(clip.rig["upper_chest"])
+                q_track = _align_quat_hemisphere(_quat_mul_batch(q_track, uc_track))
+            quats[j_name] = q_track
+        else:
+            quats[j_name] = np.tile(np.array([0.0, 0.0, 0.0, 1.0], dtype=np.float64), (n_frames, 1))
+
+    # Extract canonical Hips root translation scaled to canonical 0.89m hip-to-foot height
+    hips_idx = clip.rig.get("hips")
+    roots = np.tile(motion_engine._HIPS_REST, (n_frames, 1))
+    if hips_idx is not None:
+        ch_t = clip.channels.get((hips_idx, "translation"))
+        if ch_t is not None:
+            raw_t = _sample_channel(doc, clip.anim["samplers"][ch_t["sampler"]], "translation", src_query)
+            p_idx = parents.get(hips_idx)
+            p_lin = rest_world_mats[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
+            world_delta = (p_lin @ (raw_t - local_ts[hips_idx]).T).T
+
+            # Compute height ratio against canonical hip-to-foot height (0.94 - 0.05 = 0.89m)
+            foot_indices = [clip.rig[k] for k in ("left_foot", "right_foot") if k in clip.rig]
+            height_ratio = 1.0
+            if foot_indices:
+                hips_y = float(rest_world_mats[hips_idx][1, 3])
+                min_foot_y = min(float(rest_world_mats[fi][1, 3]) for fi in foot_indices)
+                span = hips_y - min_foot_y
+                if span > 0.05:
+                    height_ratio = 0.89 / span
+            roots = motion_engine._HIPS_REST + world_delta * height_ratio
+
+    return roots, quats
+
+
+def sequence_library_clips(paths: list[Path], *, name: str, blend_frames: int = 8) -> bytes:
+    """Crossfade matching CC0 local tracks without reducing fingers and toes to a proxy rig."""
+    if not paths:
+        raise ValueError(tr("至少需要一个动作片段"))
+    fps = DEFAULT_FPS
+    sequence = _SampledClip(_load_glb(paths[0]), 0, fps)
+    tracks = {key: sequence.track(*key).copy() for key in sequence.channels}
+    hips = (sequence.rig["hips"], "translation")
+    previous_length = len(sequence.times)
+    for path in paths[1:]:
+        clip = _SampledClip(_load_glb(path), 0, fps)
+        if clip.nodes != sequence.nodes or clip.channels.keys() != tracks.keys():
+            raise ValueError(tr("动作库骨架或动画通道不一致，无法无损拼接"))
+        # Preserve at least the middle third of short clips between two fades.
+        overlap = min(blend_frames, previous_length // 3, len(clip.times) // 3)
+        u = np.arange(1, overlap + 1) / (overlap + 1)
+        weights = u * u * (3.0 - 2.0 * u)
+        for key, previous in tracks.items():
+            incoming = clip.track(*key)
+            if key == hips:
+                incoming = incoming.copy()
+                incoming[:, [0, 2]] += previous[-1, [0, 2]] - incoming[0, [0, 2]]
+            if overlap and key[1] == "rotation":
+                previous[-overlap:] = [
+                    _quat_slerp(a, b, float(w))
+                    for a, b, w in zip(previous[-overlap:], incoming[:overlap], weights)
+                ]
+            elif overlap:
+                previous[-overlap:] += weights[:, None] * (incoming[:overlap] - previous[-overlap:])
+            tracks[key] = np.concatenate((previous, incoming[overlap:]))
+        previous_length = len(clip.times)
+    sequence.times = np.arange(len(tracks[hips]), dtype=np.float64) / fps
+    sequence.anim["name"] = name
+    sequence.anim["samplers"] = []  # Every channel is rewritten on the new time grid.
+    for (node, path), track in tracks.items():
+        sequence.set_track(node, path, _align_quat_hemisphere(track) if path == "rotation" else track)
+    return sequence.bake()
+
+
+def _try_sequence_matching_skeleton(
+    items: list[tuple[Path, int, float, int]],
+    *,
+    loop_blend_frames: int,
+    name: str,
+) -> bytes | None:
+    """Losslessly crossfade clips that share the same full skeleton (e.g. 52-bone rigs)."""
+    if not all(abs(float(speed) - 1.0) < 1e-4 for _, _, speed, _ in items):
+        return None
+    fps = DEFAULT_FPS
+    try:
+        sequence = _SampledClip(_load_glb(items[0][0]), int(items[0][1]), fps)
+    except Exception:
+        return None
+    if "hips" not in sequence.rig:
+        return None
+    hips = (sequence.rig["hips"], "translation")
+    if hips not in sequence.channels:
+        return None
+    tracks = {key: sequence.track(*key).copy() for key in sequence.channels}
+    previous_length = len(sequence.times)
+    for glb_path, clip_index, _speed, blend_frames in items[1:]:
+        try:
+            clip = _SampledClip(_load_glb(glb_path), int(clip_index), fps)
+        except Exception:
+            return None
+        if clip.nodes != sequence.nodes or clip.channels.keys() != tracks.keys():
+            return None
+        overlap = min(max(0, int(blend_frames)), previous_length // 3, len(clip.times) // 3)
+        u = np.arange(1, overlap + 1) / (overlap + 1)
+        weights = u * u * (3.0 - 2.0 * u)
+        for key, previous in tracks.items():
+            incoming = clip.track(*key)
+            if key == hips:
+                incoming = incoming.copy()
+                incoming[:, [0, 2]] += previous[-1, [0, 2]] - incoming[0, [0, 2]]
+            if overlap and key[1] == "rotation":
+                previous[-overlap:] = [
+                    _quat_slerp(a, b, float(w))
+                    for a, b, w in zip(previous[-overlap:], incoming[:overlap], weights)
+                ]
+            elif overlap:
+                previous[-overlap:] += weights[:, None] * (incoming[:overlap] - previous[-overlap:])
+            tracks[key] = np.concatenate((previous, incoming[overlap:]))
+        previous_length = len(clip.times)
+    total_frames = len(tracks[hips])
+    if loop_blend_frames > 0 and total_frames > loop_blend_frames + 2:
+        b_loop = min(int(loop_blend_frames), total_frames // 3)
+        roots = tracks[hips]
+        preserve_xz = float(np.linalg.norm(roots[-1, [0, 2]] - roots[0, [0, 2]])) > 0.25
+        for k in range(b_loop):
+            u = float(k + 1) / float(b_loop)
+            w = u * u * (3.0 - 2.0 * u)
+            pos = total_frames - b_loop + k
+            for key, arr in tracks.items():
+                if key[1] == "rotation":
+                    arr[pos] = _quat_slerp(arr[pos], arr[0], w)
+                elif key == hips and preserve_xz:
+                    arr[pos, 1] = (1.0 - w) * arr[pos, 1] + w * arr[0, 1]
+                else:
+                    arr[pos] = (1.0 - w) * arr[pos] + w * arr[0]
+    sequence.times = np.arange(total_frames, dtype=np.float64) / fps
+    sequence.anim["name"] = str(name or "Sequenced_Motion").strip() or "Sequenced_Motion"
+    sequence.anim["samplers"] = []
+    for (node, path), track in tracks.items():
+        sequence.set_track(node, path, _align_quat_hemisphere(track) if path == "rotation" else track)
+    return sequence.bake()
+
+
+def sequence_motions(
+    items: list[tuple[Path, int, float, int]],
+    *,
+    loop_blend_frames: int = 0,
+    name: str = "Sequenced_Motion",
+) -> bytes:
+    """Stitch multiple motion clips in sequence with smoothstep SLERP & hip continuity."""
+    from . import motion_engine
+
+    if not items:
+        raise ValueError("sequence_motions requires at least one clip item")
+
+    for idx, item in enumerate(items):
+        if len(item) != 4:
+            raise ValueError(f"Item {idx} must be (glb_path, clip_index, speed, blend_frames)")
+
+    lossless = _try_sequence_matching_skeleton(items, loop_blend_frames=loop_blend_frames, name=name)
+    if lossless is not None:
+        return lossless
+
+    fps = DEFAULT_FPS
+    out_roots: np.ndarray | None = None
+    out_quats: dict[str, np.ndarray] | None = None
+
+    for idx, item in enumerate(items):
+        glb_path, clip_index, speed, blend_frames = item
+        c_roots, c_quats = _extract_canonical_tracks(glb_path, int(clip_index), float(speed), fps=fps)
+
+        if out_roots is None or out_quats is None:
+            out_roots = c_roots.copy()
+            out_quats = {j: q.copy() for j, q in c_quats.items()}
+            continue
+
+        # Maintain horizontal XZ continuity from end of previous clip
+        xz_shift = out_roots[-1, [0, 2]] - c_roots[0, [0, 2]]
+        c_roots = c_roots.copy()
+        c_roots[:, 0] += xz_shift[0]
+        c_roots[:, 2] += xz_shift[1]
+
+        b = min(max(0, int(blend_frames)), len(out_roots) - 1, len(c_roots) - 1)
+        if b > 0:
+            for k in range(b):
+                u = float(k + 1) / float(b + 1)
+                w = u * u * (3.0 - 2.0 * u)
+                pos = len(out_roots) - b + k
+                out_roots[pos] = (1.0 - w) * out_roots[pos] + w * c_roots[k]
+                for j in motion_engine.JOINT_ORDER:
+                    out_quats[j][pos] = _quat_slerp(out_quats[j][pos], c_quats[j][k], w)
+            if b < len(c_roots):
+                out_roots = np.concatenate([out_roots, c_roots[b:]], axis=0)
+                for j in motion_engine.JOINT_ORDER:
+                    out_quats[j] = np.concatenate([out_quats[j], c_quats[j][b:]], axis=0)
+        else:
+            start_i = 1 if len(c_roots) > 1 else 0
+            out_roots = np.concatenate([out_roots, c_roots[start_i:]], axis=0)
+            for j in motion_engine.JOINT_ORDER:
+                out_quats[j] = np.concatenate([out_quats[j], c_quats[j][start_i:]], axis=0)
+
+    assert out_roots is not None and out_quats is not None
+    total_frames = len(out_roots)
+
+    if loop_blend_frames > 0 and total_frames > loop_blend_frames + 2:
+        b_loop = min(int(loop_blend_frames), total_frames // 3)
+        net_xz = float(np.linalg.norm(out_roots[-1, [0, 2]] - out_roots[0, [0, 2]]))
+        preserve_xz = net_xz > 0.25
+        for k in range(b_loop):
+            u = float(k + 1) / float(b_loop)
+            w = u * u * (3.0 - 2.0 * u)
+            pos = total_frames - b_loop + k
+            for j in motion_engine.JOINT_ORDER:
+                out_quats[j][pos] = _quat_slerp(out_quats[j][pos], out_quats[j][0], w)
+            if preserve_xz:
+                out_roots[pos, 1] = (1.0 - w) * out_roots[pos, 1] + w * out_roots[0, 1]
+            else:
+                out_roots[pos] = (1.0 - w) * out_roots[pos] + w * out_roots[0]
+
+    for j in motion_engine.JOINT_ORDER:
+        out_quats[j] = _align_quat_hemisphere(out_quats[j])
+
+    times = np.arange(total_frames, dtype=np.float64) / fps
+    clean_name = str(name or "Sequenced_Motion").strip() or "Sequenced_Motion"
+    return motion_engine._build_glb(clean_name, times, out_roots, out_quats)
+
+
+def stylize_motion(
+    glb_path: Path,
+    *,
+    speed: float = 1.0,
+    amplitude: float = 1.0,
+    arm_space: float = 0.0,
+    posture: float = 0.0,
+    root_motion_mode: str = "in_place",
+    clip_index: int = 0,
+) -> bytes:
+    """Apply commercial style modifiers (speed, amplitude, arm space, posture, root motion) to a clip."""
+    spd = _parse_speed_param(speed)
+    spd = max(0.25, min(3.0, spd))
+    amp = float(amplitude)
+    if not math.isfinite(amp):
+        raise ValueError(f"amplitude must be finite, got {amplitude!r}")
+    amp = max(0.3, min(1.8, amp))
+    arm_sp = float(arm_space)
+    if not math.isfinite(arm_sp):
+        raise ValueError(f"arm_space must be finite, got {arm_space!r}")
+    arm_sp = max(-0.5, min(1.0, arm_sp))
+    post = float(posture)
+    if not math.isfinite(post):
+        raise ValueError(f"posture must be finite, got {posture!r}")
+    post = max(-0.5, min(0.5, post))
+    if root_motion_mode not in ("in_place", "root_motion"):
+        raise ValueError(f"root_motion_mode must be 'in_place' or 'root_motion', got {root_motion_mode!r}")
+
+    doc = _load_glb(glb_path)
+    clip = _SampledClip(doc, int(clip_index), DEFAULT_FPS)
+    _, _, _, rest_world_qs, _ = _build_hierarchy(clip.nodes)
+
+    # 1. Amplitude scaling on animated joint rotations (relative to geodesic mean pose)
+    if abs(amp - 1.0) > 1e-6:
+        rot_nodes = sorted({node for node, path in clip.channels if path == "rotation"})
+        for node_idx in rot_nodes:
+            qs = clip.track(node_idx, "rotation")
+            q_mean = _geodesic_mean_quat(qs)
+            scaled_qs = _scale_quat_deltas(q_mean, qs, amp)
+            clip.set_track(node_idx, "rotation", scaled_qs)
+        hips_idx = clip.rig.get("hips")
+        if hips_idx is not None and (hips_idx, "translation") in clip.channels:
+            ht = clip.track(hips_idx, "translation").copy()
+            y_mean = float(np.mean(ht[:, 1]))
+            ht[:, 1] = y_mean + amp * (ht[:, 1] - y_mean)
+            clip.set_track(hips_idx, "translation", ht)
+
+    # 2. Arm Space: outward Z-roll offset on upper arms so arms clear bulky armor/robes
+    if abs(arm_sp) > 1e-6:
+        for canon_name, sign in (("left_upper_arm", 1.0), ("right_upper_arm", -1.0)):
+            node_idx = clip.rig.get(canon_name)
+            if node_idx is not None:
+                q_delta = _euler_xyz_deg_to_quat(0.0, 0.0, sign * arm_sp * 22.0)
+                _apply_world_rot_offset_to_node(clip, rest_world_qs, node_idx, q_delta)
+
+    # 3. Posture: spine/chest forward pitch (+X) + subtle head counter-pitch + hip crouch
+    if abs(post) > 1e-6:
+        total_pitch = post * 18.0
+        spine_chain = [k for k in ("spine", "chest", "upper_chest") if k in clip.rig]
+        if spine_chain:
+            per_bone = total_pitch / float(len(spine_chain))
+            for b_name in spine_chain:
+                q_delta = _euler_xyz_deg_to_quat(per_bone, 0.0, 0.0)
+                _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
+        # Counter-pitch neck/head partially so gaze stays forward
+        gaze_chain = [k for k in ("neck", "head") if k in clip.rig]
+        if gaze_chain:
+            counter = (-0.55 * total_pitch) / float(len(gaze_chain))
+            for b_name in gaze_chain:
+                q_delta = _euler_xyz_deg_to_quat(counter, 0.0, 0.0)
+                _apply_world_rot_offset_to_node(clip, rest_world_qs, clip.rig[b_name], q_delta)
+        hips_idx = clip.rig.get("hips")
+        if hips_idx is not None:
+            ht = clip.track(hips_idx, "translation").copy()
+            p_idx = clip.parents.get(hips_idx)
+            p_mat = clip.rest_world[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
+            p_inv = np.linalg.pinv(p_mat)
+            crouch_local = p_inv @ np.array([0.0, -post * 0.06, 0.0], dtype=np.float64)
+            ht = ht + crouch_local
+            clip.set_track(hips_idx, "translation", ht)
+
+    # 4. Root Motion Mode ("in_place" vs "root_motion")
+    hips_idx = clip.rig.get("hips")
+    if hips_idx is not None:
+        world = clip.world()
+        positions = _positions(clip, world)
+        hips_local = clip.track(hips_idx, "translation").copy()
+        p_idx = clip.parents.get(hips_idx)
+        p_mat = clip.rest_world[p_idx][:3, :3] if p_idx is not None else np.eye(3, dtype=np.float64)
+        p_inv = np.linalg.pinv(p_mat)
+        w_hips = (p_mat @ hips_local.T).T
+
+        if root_motion_mode == "in_place":
+            if float(np.ptp(w_hips[:, 0]) + np.ptp(w_hips[:, 2])) > 1e-6:
+                w_hips[:, 0] = w_hips[0, 0]
+                w_hips[:, 2] = w_hips[0, 2]
+                clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
+        else:
+            # root_motion: preserve genuine world locomotion, or integrate treadmill stance velocity!
+            net_xz = float(np.linalg.norm(w_hips[-1, [0, 2]] - w_hips[0, [0, 2]]))
+            foot_keys = [k for k in ("left_foot", "right_foot") if k in positions]
+            if net_xz <= 0.25 and foot_keys and "hips" in positions and len(clip.times) >= 2:
+                n_f = len(clip.times)
+                contacts = _detect_contacts(clip, positions)
+                stance: dict[str, np.ndarray] = {k: np.zeros(n_f, dtype=bool) for k in foot_keys}
+                for c in contacts:
+                    if c.effector in stance:
+                        lo = max(0, c.startFrame)
+                        hi = min(n_f, c.endFrame + 1)
+                        stance[c.effector][lo:hi] = True
+
+                steps = np.zeros((n_f, 2), dtype=np.float64)
+                valid_mask = np.zeros(n_f, dtype=bool)
+                hips_pos = positions["hips"]
+                for i in range(1, n_f):
+                    active_deltas: list[np.ndarray] = []
+                    for fk in foot_keys:
+                        if stance[fk][i - 1] and stance[fk][i]:
+                            rel_prev = positions[fk][i - 1, [0, 2]] - hips_pos[i - 1, [0, 2]]
+                            rel_curr = positions[fk][i, [0, 2]] - hips_pos[i, [0, 2]]
+                            active_deltas.append(-(rel_curr - rel_prev))
+                    if active_deltas:
+                        steps[i] = np.mean(active_deltas, axis=0)
+                        valid_mask[i] = True
+
+                # Fill short flight phases smoothly from adjacent stance velocities
+                valid_idx = np.flatnonzero(valid_mask)
+                if len(valid_idx) > 0:
+                    all_idx = np.arange(1, n_f)
+                    for axis_i in (0, 1):
+                        steps[1:, axis_i] = np.interp(all_idx, valid_idx, steps[valid_idx, axis_i])
+                    # Gentle 3-tap smoothing on step velocity so stance handoffs are seamless
+                    if n_f >= 4:
+                        for _ in range(2):
+                            sm = steps.copy()
+                            sm[1:-1] = 0.25 * steps[:-2] + 0.5 * steps[1:-1] + 0.25 * steps[2:]
+                            steps[1:] = sm[1:]
+                    accum = np.cumsum(steps, axis=0)
+                    w_hips[:, 0] = w_hips[0, 0] + accum[:, 0]
+                    w_hips[:, 2] = w_hips[0, 2] + accum[:, 1]
+                    clip.set_track(hips_idx, "translation", (p_inv @ w_hips.T).T)
+
+    # 5. Speed scaling: divide timestamps for both edited tracks and untouched channels
+    if abs(spd - 1.0) > 1e-6:
+        clip.times = clip.times / spd
+        scaled_inputs: dict[int, int] = {}
+        samplers = clip.anim["samplers"]
+        # Copy-on-write any untouched channel sampler whose input needs speed scaling
+        untouched_sampler_indices = {
+            int(ch["sampler"])
+            for (node, path), ch in clip.channels.items()
+            if (node, path) not in clip.changed
+        }
+        for s_idx in untouched_sampler_indices:
+            smp = samplers[s_idx]
+            old_in = int(smp["input"])
+            if old_in not in scaled_inputs:
+                old_ts = _read_accessor(doc, old_in, expected_type="SCALAR")
+                scaled_inputs[old_in] = _append_float32_accessor(doc, old_ts / spd, "SCALAR")
+            smp["input"] = scaled_inputs[old_in]
+
+    return clip.bake()
+
+
+def resample_motion_fps(glb_path: Path, target_fps: float = 30.0, clip_index: int = 0) -> bytes:
+    """Cleanly resample every channel of the selected animation clip to `target_fps` (e.g. 30 or 60 FPS)."""
+    fps = float(target_fps)
+    if not math.isfinite(fps) or fps < 1.0 or fps > 240.0:
+        raise ValueError(f"target_fps must be between 1 and 240, got {target_fps!r}")
+
+    doc = _load_glb(glb_path)
+    anim = _select_animation(doc.gltf, int(clip_index))
+    channels = anim.get("channels", [])
+    samplers = anim.get("samplers", [])
+    if not channels or not samplers:
+        return _dump_glb(doc)
+
+    keys = _animation_times(doc, anim)
+    duration = float(keys[-1])
+    if duration <= 1e-6:
+        return _dump_glb(doc)
+
+    n_frames = max(2, int(round(duration * fps)) + 1)
+    query_times = np.linspace(0.0, duration, n_frames, dtype=np.float64)
+    time_acc = _append_float32_accessor(doc, query_times, "SCALAR")
+
+    new_samplers: list[dict[str, Any]] = []
+    new_channels: list[dict[str, Any]] = []
+    for ch in channels:
+        target = ch.get("target")
+        if not isinstance(target, dict) or "node" not in target:
+            continue
+        path = target.get("path")
+        if path not in _CHANNEL_TYPES:
+            continue
+        smp = samplers[int(ch["sampler"])]
+        sampled = _sample_channel(doc, smp, path, query_times)
+        if path == "rotation":
+            sampled = _align_quat_hemisphere(sampled)
+        out_acc = _append_float32_accessor(doc, sampled, _CHANNEL_TYPES[path])
+        mode = "STEP" if smp.get("interpolation") == "STEP" else "LINEAR"
+        new_samplers.append({"input": time_acc, "output": out_acc, "interpolation": mode})
+        new_channels.append({"sampler": len(new_samplers) - 1, "target": target})
+
+    anim["samplers"] = new_samplers
+    anim["channels"] = new_channels
+    return _dump_glb(doc)
+
+
+def clean_motion_clip(
+    source: Path | bytes,
+    *,
+    clip_index: int = 0,
+    fps: float = 30.0,
+    max_angular_vel_deg_s: float = 720.0,
+    smooth_window: int = 5,
+    foot_contact_ik: bool = True,
+    root_motion_mode: str = "world",
+    loop_blend_frames: int = 0,
+) -> tuple[bytes, dict[str, Any]]:
+    """Deterministic post-mocap cleaning pipeline: spike filtering, smoothing, foot-contact IK, loop blend.
+
+    Returns ``(cleaned_glb_bytes, report)`` where ``report`` includes ``before`` and ``after``
+    kinematic quality evaluations from ``motion_quality.evaluate_glb_kinematics``.
+    """
+    from . import motion_quality
+
+    doc = _load_glb(source)
+    before = motion_quality.evaluate_glb_kinematics(doc, clip_index=clip_index, fps=fps)
+    clip = _SampledClip(doc, clip_index=clip_index, fps=fps)
+    n_frames = len(clip.times)
+    spikes_fixed = 0
+
+    if n_frames >= 3:
+        dts = np.maximum(np.diff(clip.times), 1e-4)
+        for node_idx, path in list(clip.channels):
+            if path != "rotation":
+                continue
+            qs = _align_quat_hemisphere(clip.track(node_idx, "rotation").copy())
+            modified = False
+            # 1) Detect and interpolate isolated angular-velocity spikes
+            for fi in range(1, n_frames - 1):
+                dot_prev = min(1.0, abs(float(np.dot(qs[fi], qs[fi - 1]))))
+                dot_next = min(1.0, abs(float(np.dot(qs[fi + 1], qs[fi]))))
+                v_prev = math.degrees(2.0 * math.acos(dot_prev)) / float(dts[fi - 1])
+                v_next = math.degrees(2.0 * math.acos(dot_next)) / float(dts[fi])
+                if v_prev > max_angular_vel_deg_s and v_next > max_angular_vel_deg_s:
+                    qs[fi] = _quat_slerp(qs[fi - 1], qs[fi + 1], 0.5)
+                    spikes_fixed += 1
+                    modified = True
+            # 2) Gentle binomial smoothing window when requested
+            passes = max(0, (int(smooth_window) - 1) // 2)
+            if passes > 0:
+                sm = qs.copy()
+                for _ in range(passes):
+                    nxt = sm.copy()
+                    for fi in range(1, n_frames - 1):
+                        mid = _quat_slerp(sm[fi - 1], sm[fi + 1], 0.5)
+                        nxt[fi] = _quat_slerp(sm[fi], mid, 0.35)
+                    sm = nxt
+                qs = _align_quat_hemisphere(sm)
+                modified = True
+            if modified:
+                clip.set_track(node_idx, "rotation", qs)
+
+    # 3) Root mode normalization + ground floor clamp + analytical 2-bone foot-contact IK
+    contacts_locked = 0
+    hips = clip.rig.get("hips")
+    if hips is not None and n_frames >= 2:
+        if root_motion_mode == "in_place" and (hips, "translation") in clip.channels:
+            ht = clip.track(hips, "translation").copy()
+            ht[:, 0] = ht[0, 0]
+            ht[:, 2] = ht[0, 2]
+            clip.set_track(hips, "translation", ht)
+
+        world = clip.world()
+        positions = _positions(clip, world)
+        foot_keys = [k for k in ("left_foot", "right_foot", "left_toes", "right_toes") if k in clip.rig]
+        if foot_keys:
+            rest_floor = min(float(clip.rest_world[clip.rig[k]][1, 3]) for k in foot_keys)
+            min_y = np.min(np.stack([world[clip.rig[k]][:, 1, 3] for k in foot_keys], axis=0), axis=0)
+            pen_lift = np.maximum(0.0, rest_floor - min_y)
+            if np.any(pen_lift > 1e-4):
+                lift_w = np.zeros((n_frames, 3), dtype=np.float64)
+                lift_w[:, 1] = pen_lift
+                p = clip.parents.get(hips)
+                if p is not None:
+                    lift_local = (np.linalg.pinv(world[p][:, :3, :3]) @ lift_w[:, :, None])[:, :, 0]
+                else:
+                    lift_local = lift_w
+                clip.set_track(hips, "translation", clip.track(hips, "translation") + lift_local)
+
+        if foot_contact_ik:
+            world = clip.world()
+            positions = _positions(clip, world)
+            detected = _detect_contacts(clip, positions)
+            contacts_locked = _apply_foot_contact_ik(
+                clip,
+                detected,
+                root_motion_mode=root_motion_mode,
+                blend=1.0,
+                stabilize_ankle=True,
+            )
+
+    cleaned = clip.bake()
+    if loop_blend_frames > 0:
+        cleaned = trim_and_loop_motion(
+            cleaned,
+            clip_index=clip_index,
+            start_frame=0,
+            end_frame=None,
+            loop_blend_frames=loop_blend_frames,
+            preserve_root_motion=(root_motion_mode in ("world", "root_motion")),
+        )
+    after = motion_quality.evaluate_glb_kinematics(cleaned, clip_index=clip_index, fps=fps)
+    return cleaned, {
+        "before": before,
+        "after": after,
+        "spikesFixed": spikes_fixed,
+        "footContactsLocked": contacts_locked,
+        "rootMotionMode": root_motion_mode,
+    }
+
+
+Retarget_motion = retarget_motion
+
+__all__ = [
+    "HAND_POSE_PRESETS",
+    "infer_default_hand_poses",
+    "apply_hand_poses",
+    "apply_hand_pose_to_glb",
+    "edit_motion",
+    "retarget_motion",
+    "trim_and_loop_motion",
+    "mirror_motion",
+    "analyze_motion_clip",
+    "apply_motion_document",
+    "inspect_target_rig",
+    "sequence_motions",
+    "stylize_motion",
+    "resample_motion_fps",
+    "clean_motion_clip",
+]

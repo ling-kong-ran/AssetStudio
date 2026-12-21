@@ -1,0 +1,233 @@
+/* AssetStudio · Darkroom design tokens (final).
+   Every colour, size, radius, shadow and duration used by ui.css lives here.
+   Three groups: CHROME (the warm charcoal app), STAGE (the neutral studio the 3D picture sits in),
+   and CONTENT (track identity, environment previews). Dark is the default; light swaps values only. */
+
+@font-face { font-family: "IBM Plex Sans"; font-weight: 400; font-style: normal; font-display: block; src: url("fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 500; font-style: normal; font-display: block; src: url("fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-weight: 600; font-style: normal; font-display: block; src: url("fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 400; font-style: normal; font-display: block; src: url("fonts/ibm-plex-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-weight: 500; font-style: normal; font-display: block; src: url("fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+
+/* ================= theme-independent ================= */
+:root {
+  /* type */
+  --font-ui: "IBM Plex Sans", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", sans-serif;
+  --font-mono: "IBM Plex Mono", "PingFang SC", "Microsoft YaHei UI", "Noto Sans SC", monospace;
+  --fs-xs: 11px;   /* meta, rail labels, ruler, readouts */
+  --fs-sm: 12px;   /* secondary text, section titles, property labels */
+  --fs-md: 13px;   /* body, controls, list rows */
+  --fs-lg: 15px;   /* asset/scene title, dialog title */
+  --fs-xl: 20px;   /* specimen and empty-state headings only */
+  --lh-tight: 16px;
+  --lh-body: 20px;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --track-readout: 0.04em;
+
+  /* spacing, 4px base; --gutter separates plates */
+  --sp-1: 2px;
+  --sp-2: 4px;
+  --sp-3: 6px;
+  --sp-4: 8px;
+  --sp-5: 12px;
+  --sp-6: 16px;
+  --sp-7: 24px;
+  --gutter: var(--sp-3);
+
+  /* sizes */
+  --h-control: 28px;     /* every input, select, button, segmented control */
+  --h-row: 26px;         /* list rows, compact sliders, chips */
+  --h-tag: 18px;         /* static tags inside rows */
+  --h-bar: 44px;         /* global top bar */
+  --h-status: 24px;      /* status line */
+  --h-plate-head: 40px;  /* plate and viewport header rows */
+  --h-subhead: 36px;     /* second header row, dock header, timeline toolbar */
+  --icon: 16px;
+  --icon-sm: 14px;
+  --rail-w: 68px;        /* rail with labels */
+  --rail-w-collapsed: 44px;
+  --drawer-w: 296px;
+  --insp-w: 300px;
+  --label-w: 72px;       /* property label column in inspectors */
+
+  /* radii: three surface radii; nested parts are concentric; 2px lines get round caps */
+  --r-control: 6px;
+  --r-plate: 10px;
+  --r-stage: 14px;
+  --r-inner: calc(var(--r-control) - 2px);
+  --r-line: 2px;
+
+  /* motion */
+  --dur-fast: 90ms;
+  --dur-base: 160ms;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+
+  /* content: environment preset previews (always shown as-is) */
+  --env-studio: linear-gradient(180deg, #d9dbdf, #8b8e94);
+  --env-dusk: linear-gradient(180deg, #e0905a, #5b2f3c);
+  --env-cyber: linear-gradient(180deg, #3b4fd0, #d0408a);
+  --env-fog: linear-gradient(180deg, #a9bcc0, #3d5650);
+
+  /* 3D axis colours (gizmos only) */
+  --axis-x: #e5594e;
+  --axis-y: #7cc25a;
+  --axis-z: #4f8fe8;
+}
+
+/* ================= DARK (default) ================= */
+:root, :root[data-theme="dark"], [data-theme="dark"] {
+  color-scheme: dark;
+
+  /* CHROME neutrals: warm charcoal */
+  --bg-app: #151312;      /* window, gutters, top bar, status line */
+  --bg-sunken: #110f0e;   /* inputs, slider tracks, wells */
+  --bg-panel: #1e1b19;    /* plates */
+  --bg-raised: #27231f;   /* raised controls, cards, selected rows */
+  --bg-hover: #2f2a25;    /* hover on anything */
+  --bg-pressed: #38322c;  /* pressed: lighter than hover, never darker than the surface */
+  --bg-overlay: #2a2622;  /* menus, tooltips, dialogs, toasts */
+  --line: rgba(255, 236, 214, 0.075);
+  --line-strong: rgba(255, 236, 214, 0.14);
+  --scrim: rgba(10, 8, 7, 0.66);
+
+  --text-1: #ede5da;        /* primary text 13.7:1 on panel */
+  --text-2: #b4a99c;        /* secondary 7.4:1 */
+  --text-3: #9b9085;        /* tertiary, still informative: 5.5:1 panel, 5.0:1 raised */
+  --text-disabled: #6f675f; /* disabled controls only (3.1:1), never for information */
+
+  /* the one accent */
+  --accent: #f29e38;
+  --accent-hover: #f7ad52;
+  --accent-pressed: #dc8b28;
+  --accent-ink: #f4a744;     /* amber text, icons and lines on chrome */
+  --on-accent: #1c1206;      /* text on amber fill, 8.5:1 */
+  --accent-soft: rgba(242, 158, 56, 0.13);
+  --accent-glow: rgba(242, 158, 56, 0.32);
+
+  /* focus: cool, so it never reads as selection */
+  --focus: #a9c7f0;
+
+  /* semantic: status only */
+  --success: #8cc28a;
+  --success-soft: rgba(140, 194, 138, 0.15);
+  --warning: #d9c95b;        /* lemon, kept away from the amber hue */
+  --warning-soft: rgba(217, 201, 91, 0.15);
+  --danger: #ee6a5c;
+  --danger-soft: rgba(238, 106, 92, 0.15);
+  --info: #8fb2d6;
+  --info-soft: rgba(143, 178, 214, 0.15);
+
+  /* CONTENT: track identity (timeline clips, outline glyphs) */
+  --track-motion: #8fb0d2;
+  --track-vfx: #c79ad0;
+  --track-sfx: #7fc0a9;
+  --track-note: #d9cfc2;
+  --clip-motion: #2e3a47;
+  --clip-vfx: #3c3143;
+  --clip-sfx: #2b3d37;
+  --clip-text: #ece4d9;
+
+  /* shadows */
+  --shadow-plate: 0 1px 0 rgba(255, 240, 222, 0.035) inset, 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-raised: 0 1px 0 rgba(255, 240, 222, 0.05) inset, 0 1px 1px rgba(0, 0, 0, 0.30);
+  --shadow-float: 0 1px 0 rgba(255, 240, 222, 0.05) inset, 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-accent: 0 1px 0 rgba(255, 236, 200, 0.28) inset;
+  --shadow-pressed: 0 1px 1px rgba(0, 0, 0, 0.22) inset;
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.5);
+
+  /* STAGE: neutral studio, never tints materials */
+  --stage-top: #1f2124;
+  --stage-wall: #2d3034;
+  --stage-horizon: #474a51;
+  --stage-floor: #3b3e44;
+  --stage-floor-deep: #25272b;
+  --stage-key: rgba(255, 255, 255, 0.14);
+  --stage-key-core: rgba(255, 255, 255, 0.07);
+  --stage-grid: rgba(255, 255, 255, 0.075);
+  --stage-grid-axis: rgba(255, 255, 255, 0.16);
+  --stage-vignette: rgba(10, 11, 12, 0.6);
+  --stage-text: #d8dbe0;          /* readouts on stage: 6.7:1 on horizon */
+  --stage-text-dim: #b3b7be;      /* 4.6:1 on horizon */
+  --stage-chip: rgba(21, 19, 18, 0.78); /* chips and callouts floating on the picture */
+  --stage-guide: rgba(255, 255, 255, 0.34);
+  --stage-mask: rgba(8, 8, 9, 0.52);    /* outside the camera frame */
+  --stage-joint: #eef0f3;
+  --stage-trail: rgba(238, 240, 243, 0.55);
+}
+
+/* ================= LIGHT ================= */
+:root[data-theme="light"], [data-theme="light"] {
+  color-scheme: light;
+
+  --bg-app: #e4ded6;
+  --bg-sunken: #ebe6df;
+  --bg-panel: #f6f2ec;
+  --bg-raised: #fffcf7;
+  --bg-hover: #ede7df;
+  --bg-pressed: #e3dcd3;
+  --bg-overlay: #fffcf7;
+  --line: rgba(60, 40, 20, 0.10);
+  --line-strong: rgba(60, 40, 20, 0.18);
+  --scrim: rgba(40, 30, 20, 0.36);
+
+  --text-1: #27211b;
+  --text-2: #5c5249;
+  --text-3: #665c53;
+  --text-disabled: #aaa096;
+
+  --accent: #f29e38;
+  --accent-hover: #f5ab4f;
+  --accent-pressed: #e08c26;
+  --accent-ink: #8f4c04;
+  --on-accent: #1c1206;
+  --accent-soft: rgba(226, 132, 20, 0.14);
+  --accent-glow: rgba(226, 132, 20, 0.28);
+
+  --focus: #2a5797;
+
+  --success: #357a3b;
+  --success-soft: rgba(53, 122, 59, 0.12);
+  --warning: #7a6800;
+  --warning-soft: rgba(170, 145, 10, 0.16);
+  --danger: #c43b2e;
+  --danger-soft: rgba(196, 59, 46, 0.11);
+  --info: #3d6d9e;
+  --info-soft: rgba(61, 109, 158, 0.11);
+
+  --track-motion: #4f7eae;
+  --track-vfx: #9a5ea6;
+  --track-sfx: #3f8b72;
+  --track-note: #6b5f54;
+  --clip-motion: #dfe7f0;
+  --clip-vfx: #ece0ef;
+  --clip-sfx: #dcebe5;
+  --clip-text: #2d2620;
+
+  --shadow-plate: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 1px 2px rgba(60, 40, 20, 0.10);
+  --shadow-raised: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 1px 2px rgba(60, 40, 20, 0.12);
+  --shadow-float: 0 8px 24px rgba(60, 40, 20, 0.16), 0 2px 6px rgba(60, 40, 20, 0.10);
+  --shadow-accent: 0 1px 0 rgba(255, 240, 210, 0.35) inset;
+  --shadow-pressed: 0 1px 1px rgba(60, 40, 20, 0.14) inset;
+  --shadow-thumb: 0 1px 3px rgba(60, 40, 20, 0.35);
+
+  /* light studio: a bright seamless sweep with a soft key from above-right */
+  --stage-top: #b9bcc2;
+  --stage-wall: #cfd2d7;
+  --stage-horizon: #e9ebee;
+  --stage-floor: #dfe1e5;
+  --stage-floor-deep: #c8cbd1;
+  --stage-key: rgba(255, 255, 255, 0.70);
+  --stage-key-core: rgba(255, 255, 255, 0.35);
+  --stage-grid: rgba(30, 32, 36, 0.07);
+  --stage-grid-axis: rgba(30, 32, 36, 0.16);
+  --stage-vignette: rgba(110, 114, 122, 0.30);
+  --stage-text: #2a2c31;
+  --stage-text-dim: #4a4d54;
+  --stage-chip: rgba(255, 252, 247, 0.86);
+  --stage-guide: rgba(30, 32, 36, 0.32);
+  --stage-mask: rgba(40, 42, 46, 0.30);
+  --stage-joint: #2a2c31;
+  --stage-trail: rgba(42, 44, 49, 0.45);
+}

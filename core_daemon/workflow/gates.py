@@ -1,0 +1,207 @@
+"""Building LangGraph graphs from `GraphSpec`s: every node gets a confirmation gate behind it, and the helpers a node
+uses to wait for children or for a person.
+
+Rules the construction keeps (they come from how LangGraph re-runs a node after `interrupt()`):
+- The code of a node before an `interrupt()` runs again on resume, so a gate does nothing with effects before it.
+- The n-th `interrupt()` call of a node receives the n-th answer. A call that depends on the current policy would shift
+  the numbering, so a node remembers (`mark`) that it asked and asks again, whatever the policy says now.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import time
+from typing import Any, Callable
+
+from langgraph.config import get_config
+from langgraph.errors import GraphBubbleUp
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import interrupt
+
+from ..i18n import tr
+from . import policy as policy_rules
+from .types import (
+    Cancelled, ChildResult, ChildSpec, GraphSpec, InterruptRequest, NodeSpec, ResumeDecision, RunContext, State,
+    WorkflowDefinition,
+)
+
+_context: contextvars.ContextVar[RunContext | None] = contextvars.ContextVar("workflow_run_context", default=None)
+
+
+class Aborted(Exception):
+    """A decision said `abort`: the run ends as cancelled."""
+
+
+class Unsure(Exception):
+    """A paid action was started earlier and nobody knows whether it went through. The node must look the task up
+    (or ask a person), never repeat the action silently."""
+
+    def __init__(self, key: str):
+        super().__init__(key)
+        self.key = key
+
+
+def set_context(ctx: RunContext | None) -> contextvars.Token:
+    return _context.set(ctx)
+
+
+def reset_context(token: contextvars.Token) -> None:
+    _context.reset(token)
+
+
+def context() -> RunContext:
+    ctx = _context.get()
+    if ctx is None:
+        raise RuntimeError("workflow context() is only available inside a running workflow node")
+    return ctx
+
+
+def _task_id() -> str:
+    return str(get_config()["configurable"].get("__pregel_task_id", ""))
+
+
+def _asked(ctx: Any, kind: str) -> tuple[str, bool]:
+    key = f"{kind}:{_task_id()}"
+    return key, ctx.marked(key)
+
+
+def _stamp(ctx: Any, request: dict[str, Any], origin: str) -> InterruptRequest:
+    request.setdefault("nodeId", ctx.node_id)
+    request["runId"] = ctx.run_id
+    request["domain"] = ctx.domain
+    request["data"] = {**(request.get("data") or {}), "origin": origin}
+    return request  # type: ignore[return-value]
+
+
+def ask_person(request: InterruptRequest) -> ResumeDecision:
+    """Stop the run for a person from inside a node (e.g. a login is needed). Resumes with their decision."""
+    ctx: Any = context()
+    ctx.mark(f"inner:{_task_id()}")
+    decision = interrupt(_stamp(ctx, dict(request), "node"))
+    if decision.get("action") == "abort":
+        raise Aborted()
+    return decision
+
+
+def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
+    """Stop the run until the child runs are finished. Use as the only statement with effects in a hidden node."""
+    context().mark(f"inner:{_task_id()}")
+    return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
+
+
+def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
+    """Before any work of an ai/paid node: when a cap is reached, only a person may let it go on."""
+    key, asked = _asked(ctx, "cap")
+    kinds = ctx.over_cap()
+    if not asked and (not kinds or ctx.marked(f"inner:{_task_id()}")):
+        # An interrupt of the node itself came first; asking now would take over its answer. The next ai/paid node
+        # checks the cap again.
+        return
+    if not asked:
+        ctx.mark(key)
+    request: dict[str, Any] = {
+        "kind": "form_confirm",
+        "title": tr("已达到花费上限"),
+        "summary": tr("{kinds} 已达到上限，继续将产生更多花费。", kinds="、".join(kinds)),
+        "items": [], "assetId": None, "expiresAt": None, "personOnly": True,
+        "options": [
+            {"action": "approve", "label": tr("提高上限并继续"), "style": "primary"},
+            {"action": "abort", "label": tr("停止"), "style": "danger"},
+        ],
+        "data": {"reason": "spend_cap", "kinds": list(kinds), "spent": ctx.spent()},
+    }
+    decision = interrupt(_stamp(ctx, request, "cap"))
+    if decision.get("action") == "abort":
+        raise Aborted()
+    ctx.raise_cap(decision)
+
+
+def _wrap_node(spec: NodeSpec) -> Callable[[State], Any]:
+    def run(state: State) -> Any:
+        ctx: Any = context()
+        ctx.check_cancelled()
+        ctx.enter_node(spec.id)
+        started = time.time()
+        try:
+            if spec.by in ("ai", "paid"):
+                _spend_gate(ctx, spec)
+            update = spec.fn(state) if spec.fn else None
+        except (Cancelled, Aborted, GraphBubbleUp):
+            raise
+        except Exception as exc:
+            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
+            raise
+        ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
+        return update or {}
+
+    run.__name__ = spec.id
+    return run
+
+
+def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition) -> Callable[[State], Any]:
+    def gate(state: State) -> Any:
+        ctx: Any = context()
+        ctx.check_cancelled()
+        ctx.node_id = spec.id
+        try:
+            return decide(ctx, state)
+        except (Cancelled, Aborted, GraphBubbleUp):
+            raise
+        except Exception as exc:
+            ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__, "gate": True}, spec.id)
+            raise
+
+    def decide(ctx: Any, state: State) -> Any:
+        key, asked = _asked(ctx, "gate")
+        asking = spec.review(state) if spec.review else None
+        request = dict(asking) if asking else None
+        person_only = bool(request and request.get("personOnly"))
+        stops = policy_rules.stops_at(ctx.policy(), defn, spec.id)
+        if request is not None and (stops or person_only or asked):
+            if not asked:
+                ctx.mark(key)
+            decision = interrupt(_stamp(ctx, request, "gate"))
+        else:
+            decision = dict(spec.judge(state)) if spec.judge else {"action": "approve"}
+            decision.setdefault("sourceChannel", "autopilot")
+        if decision.get("action") == "abort":
+            raise Aborted()
+        update = spec.apply(state, decision) if spec.apply else None
+        return update or {}
+
+    gate.__name__ = f"gate_{spec.id}"
+    return gate
+
+
+def build(graph: GraphSpec, defn: WorkflowDefinition) -> StateGraph:
+    """The LangGraph graph of one `GraphSpec`: node `<id>`, and behind it (unless hidden) `gate_<id>`."""
+    builder = StateGraph(graph.state)
+    ids = [spec.id for spec in graph.nodes]
+    for spec in graph.nodes:
+        builder.add_node(spec.id, _wrap_node(spec))
+        if not spec.hidden:
+            builder.add_node(f"gate_{spec.id}", _wrap_gate(spec, defn))
+    if graph.enter is not None:
+        enter = graph.enter
+        builder.add_conditional_edges(START, lambda state: enter(state) or graph.entry, ids)
+    else:
+        builder.add_edge(START, graph.entry)
+    for spec in graph.nodes:
+        source = spec.id
+        if not spec.hidden:
+            builder.add_edge(spec.id, f"gate_{spec.id}")
+            source = f"gate_{spec.id}"
+        _add_exit(builder, spec, source)
+    return builder
+
+
+def _add_exit(builder: StateGraph, spec: NodeSpec, source: str) -> None:
+    targets = {target for target in (*spec.routes, spec.next) if target}
+    if not spec.route:
+        builder.add_edge(source, spec.next or END)
+        return
+
+    def after(state: State) -> str:
+        return spec.route(state) or spec.next or END
+
+    builder.add_conditional_edges(source, after, [*sorted(targets), END])

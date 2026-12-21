@@ -1,0 +1,226 @@
+"""Regression checks on delivered animation data, targeted edits and runnable scene packages."""
+import asyncio
+import base64
+import io
+import json
+from pathlib import Path
+import subprocess
+import time
+import wave
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from core_daemon import motion_edit, motion_library, scene_director, scenes, sfx_engine
+from core_daemon.api import create_app
+from core_daemon.editors import discover_editor
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.store import Problem, Store, inspect_glb_meta
+from glb_fixture import assert_glb_matches_except_licence
+from vfx_designs import synthetic
+
+# Motion presets come from the seeded cloud catalogue (tests/backend/cloud_fixture.py).
+pytestmark = pytest.mark.usefixtures("preset_login")
+
+
+def mcp(server, tool, action, **params):
+    response = asyncio.run(server.call_tool(tool, {"action": action, **params}))
+    return response[1] if isinstance(response, tuple) else json.loads(response[0].text)
+
+
+def test_explicit_preset_and_sequence_tracks_without_keyword_splicing(tmp_path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path)
+    server = create_compact_mcp(store)
+    token = "motion-scene-workflow-test-token"
+    with TestClient(create_app(store, token), headers={"Authorization": "Bearer " + token}) as api:
+        demo = api.get("/production/motion/preview/sample-walk-cycle")
+        assert demo.status_code == 200 and demo.content[:4] == b"glTF"
+        assert not store.list_assets()
+        # Keyword /plan endpoint is removed and offline /text fails loudly instead of splicing presets.
+        assert api.post("/production/motion/plan", json={"prompt": "自然行走循环"}).status_code == 404
+        offline_job = api.post("/production/motion/text", json={"prompt": "自然行走循环"})
+        assert offline_job.status_code == 200
+        for _ in range(100):
+            job = api.get("/production/jobs/" + offline_job.json()["jobId"]).json()
+            if job["status"] in ("succeeded", "failed"):
+                break
+            time.sleep(0.05)
+        assert job["status"] == "failed"
+        assert not store.list_assets()
+
+        # Explicit preset IDs and explicit sequence chaining produce identical 52-bone tracks.
+        generated_ids: dict[str, str] = {}
+        for preset_id, frames, height in [
+            ("walk_cycle", 41, 0.17),
+            ("run_cycle", 29, 0.37),
+            ("jump_start", 41, 0.47),
+            ("wave_greet", 89, 0.0),
+        ]:
+            result = mcp(server, "motion", "generate_preset", preset_id=preset_id)
+            assert result["ok"], result
+            aid = result["data"]["asset"]["id"]
+            generated_ids[preset_id] = aid
+            analysis = motion_edit.analyze_motion_clip(store.asset_path(aid))
+            assert analysis["frameCount"] == frames
+            assert len([j for j in analysis["joints"] if j["canonical"]]) >= 52
+            if height > 0:
+                assert np.ptp(np.asarray(analysis["trajectories"]["left_foot"])[:, 1]) >= height
+
+        seq = mcp(
+            server,
+            "motion",
+            "sequence",
+            name="WalkThenWave",
+            items=[
+                {"assetId": generated_ids["walk_cycle"], "blendFrames": 8},
+                {"assetId": generated_ids["wave_greet"], "blendFrames": 8},
+            ],
+        )
+        assert seq["ok"], seq
+        seq_analysis = motion_edit.analyze_motion_clip(store.asset_path(seq["data"]["asset"]["id"]))
+        assert seq_analysis["frameCount"] == 41 + 89 - 8
+        assert len([j for j in seq_analysis["joints"] if j["canonical"]]) >= 52
+
+
+def test_director_changes_only_identified_objects(tmp_path):
+    store = Store(tmp_path)
+    payload = {
+        "frame": 36, "selectedItemId": "glow2", "selectedActorId": "B", "selectedAudioId": "bell",
+        "actors": [{"id": "A", "name": "小林", "speed": 1.6}, {"id": "B", "name": "小明", "speed": 1}],
+        "items": [{"id": "glow1", "name": "蓝光", "startFrame": 10},
+                  {"id": "glow2", "name": "星环", "startFrame": 24, "scale": 2.5, "intensity": 0.8}],
+        "audioClips": [{"id": "bell", "startFrame": 30, "volume": 1.1}],
+    }
+
+    def edit(instruction, **overrides):
+        return scene_director.ai_edit_scene_frame(store, {**payload, "instruction": instruction, **overrides})
+
+    result = edit("把当前选中特效调亮一倍并提前 4 帧触发")
+    assert result["vfxPatches"] == [{"id": "glow2", "intensity": 1.6, "startFrame": 20}]
+    assert not result["actorPatches"] and not result["audioPatches"]
+    assert edit("将特效放大到 1.4 倍并微调至金橙色")["vfxPatches"] == [
+        {"id": "glow2", "scale": 1.4, "color": "#ffab31"},
+    ]
+    assert edit("只把小林的动作加速")["actorPatches"] == [{"id": "A", "playbackSpeed": 2.0}]
+    assert edit("将选中角色的播放速度设为 1.2 倍")["actorPatches"] == [{"id": "B", "playbackSpeed": 1.2}]
+    assert edit("音量降低 20%")["audioPatches"] == [{"id": "bell", "volume": 0.88}]
+    for text in ("请让画面更好看", "将镜头向左平移两米", "只把小红的动作加速", "特效提前50帧"):
+        with pytest.raises(Problem):
+            edit(text)
+    with pytest.raises(Problem):
+        edit("把特效调亮", selectedItemId=None)
+    assert not sfx_engine.list_audio(store)
+
+
+@pytest.fixture
+def sample(tmp_path):
+    store = Store(tmp_path / "library")
+    model = store.import_path(Path("bridges/mannequins/male_mannequin.glb").resolve())
+    rig = motion_library.pack_clips_into_glb(store, model["id"], [
+        {"name": "Walk", "presetId": "walk_cycle"}, {"name": "Run", "presetId": "run_cycle"},
+    ])["asset"]
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setframerate(44100)
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.writeframes((np.sin(np.arange(22050) * 440 * 2 * np.pi / 44100) * 1000).astype("<i2").tobytes())
+    tone = sfx_engine.import_audio(store, wav_base64=base64.b64encode(audio.getvalue()).decode())
+    return store, {
+        "actors": [{"id": "walker", "assetId": rig["id"], "x": 3, "y": 1, "z": 2,
+                    "startFrame": 12, "speed": 0.8, "clipIndex": 1}],
+        "items": [{"id": "glow", "kind": "sparks", "startFrame": 29, "graph": synthetic("strike")["graph"],
+                   "socketBinding": {"actorId": "walker", "boneName": "RightHand", "mode": "follow"}}],
+        "audioClips": [{"id": "cue", "audioId": tone["id"], "startFrame": 35}],
+        "durationFrames": 140, "fps": 30, "camera": {"position": [4, 3, 5], "fov": 35},
+    }
+
+
+def test_export_by_scene_id_and_validation(sample):
+    store, scene = sample
+    server = create_compact_mcp(store)
+    sid = scenes.save_scene(store, name="Walk", scene=scene)["id"]
+    for target in ("godot", "unity", "unreal", "blender"):
+        result = mcp(server, "scene", "export_bundle", scene_id=sid, params={"target": target})
+        assert result["ok"], result
+        data = result["data"]
+        assert data["counts"] == {"models": 1, "vfx": 1, "audio": 1}
+        base = Path(data["bundleDir"])
+        doc = json.loads(Path(data["manifestPath"]).read_text(encoding="utf-8"))
+        assert doc["actors"][0]["clipName"] == "Run" and doc["camera"]["fov"] == 35
+        assert doc["licence"] == data["licence"] == "non-commercial"
+        assert_glb_matches_except_licence(
+            (base / doc["actors"][0]["bundlePath"]).read_bytes(),
+            store.asset_path(scene["actors"][0]["assetId"]).read_bytes(),
+            "non-commercial",
+        )
+        assert doc["durationFrames"] == 140 and doc["audioClips"][0]["startFrame"] == 35
+        for key in ("actors", "vfxItems", "audioClips"):
+            assert (base / doc[key][0]["bundlePath"]).is_file()
+        if target == "godot":
+            assert Path(data["projectPath"]).is_file() and (base / "main.tscn").is_file()
+        if target in ("unity", "unreal"):
+            assert doc["delivery"] == "manual_exchange" and data["warnings"]
+    for params in ({}, {"actors": [{"assetId": "glb-" + "f" * 64}]}, {"audioClips": [{"audioId": "missing"}]},
+                   {"actors": scene["actors"], "items": [{"kind": "sparks", "previewOnly": True}]}):
+        result = mcp(server, "scene", "export_bundle", params=params)
+        assert not result["ok"], result
+    assert len(list((store.root / "exports/scenes").iterdir())) == 4
+
+
+def test_animation_only_export_attaches_demo_rig_without_changing_source(tmp_path):
+    store = Store(tmp_path)
+    clip = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]
+    source = store.asset_path(clip["id"])
+    package = scene_director.export_scene_bundle(store, {
+        "target": "godot", "actors": [{"id": "walker", "assetId": clip["id"]}],
+    })
+    actor = json.loads(Path(package["manifestPath"]).read_text(encoding="utf-8"))["actors"][0]
+    assert actor["demoMannequin"] and package["warnings"]
+    assert inspect_glb_meta(Path(package["bundleDir"]) / actor["bundlePath"])["mesh_count"] > 0
+    assert inspect_glb_meta(source)["mesh_count"] == 0 and len(store.list_assets()) == 1
+
+
+def test_godot_4_scene_readback(sample):
+    editor = discover_editor("godot", probe_version=False)
+    if not editor["available"]:
+        pytest.skip("Godot 4 is not installed")
+    store, scene = sample
+    package = scene_director.export_scene_bundle(store, {**scene, "target": "godot"})
+    base = Path(package["bundleDir"])
+    (base / "verify.gd").write_text('''extends SceneTree
+func _initialize():
+    call_deferred("check")
+
+func check():
+    var stage = load("res://main.tscn").instantiate()
+    root.add_child(stage)
+    stage.set_process(false)
+    for f in [12, 28, 29, 34, 35]:
+        stage.play_at(f / 30.0)
+        var row := {"frame": f, "animation": stage.tracks[0].player.current_animation,
+            "time": stage.tracks[0].player.current_animation_position,
+            "position": stage.actors.walker.position == Vector3(3, 1, 2),
+            "camera": stage.camera.fov, "socket": stage.bindings[0].bone,
+            "vfx": stage.tracks[1].node.visible, "sound": stage.cues[0].audio.playing}
+        print("CHECK=" + JSON.stringify(row))
+    stage.cues[0].audio.stop()
+    stage.queue_free()
+    await create_timer(0.35).timeout
+    quit()
+''', encoding="utf-8")
+    for args in (["--import"], ["--script", "res://verify.gd"]):
+        run = subprocess.run(
+            [editor["path"], "--headless", "--path", str(base), *args], timeout=90,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+        )
+        assert run.returncode == 0 and "ERROR:" not in run.stdout, run.stdout
+    rows = [json.loads(s[6:]) for s in run.stdout.splitlines() if s.startswith("CHECK=")]
+    assert [r["frame"] for r in rows] == [12, 28, 29, 34, 35]
+    for r in rows:
+        assert r["animation"] == "Run" and r["position"] and r["camera"] == 35 and r["socket"] >= 0
+        assert r["time"] == pytest.approx((r["frame"] - 12) / 30 * 0.8)
+        assert r["vfx"] == (r["frame"] >= 29)
+        assert r["sound"] == (r["frame"] >= 35)

@@ -1,0 +1,827 @@
+import { expect, test, type Page, type Route } from "@playwright/test";
+import type {
+  InterruptRequest, WorkflowEvent, WorkflowNode, WorkflowPolicy, WorkflowRunDetail,
+} from "../src/workflow/types";
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+function glb(name: string, articulated = false) {
+  const v = new Float32Array([-1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 1]);
+  const scene = {
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }],
+    nodes: articulated ? [
+      { mesh: 0, name, children: [1] },
+      { mesh: 1, name: "arm", children: [2], extras: { studioJoint: { type: "hinge" } } },
+      { mesh: 1, name: "wrist", extras: { studioJoint: { type: "hinge" } } },
+      { mesh: 0, name: "inactive" },
+    ] : [{ mesh: 0, name }],
+    meshes: (articulated ? [1, 2] : [1]).map(count => ({
+      primitives: Array.from({ length: count }, () => ({ attributes: { POSITION: 0, TEXCOORD_0: 1 } })),
+    })),
+    buffers: [{ byteLength: 60, uri: "data:application/octet-stream;base64," + Buffer.from(v.buffer).toString("base64") }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3", min: [-1, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 3, type: "VEC2" }],
+  };
+  const json = JSON.stringify(scene);
+  const chunk = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4, " "));
+  const header = Buffer.from(new Uint32Array([0x46546c67, 2, chunk.length + 20, chunk.length, 0x4e4f534a]).buffer);
+  return Buffer.concat([header, chunk]);
+}
+
+const NODE_DEFS: Array<[string, string, string, WorkflowNode["by"]]> = [
+  ["split", "拆件规划", "plan", "ai"], ["budget", "预算评估", "plan", "ai"],
+  ["draw", "画四视图", "sheets", "ai"], ["blueprint", "核对图纸", "sheets", "ai"],
+  ["shape", "建外形", "build", "paid"], ["join", "装配", "build", "program"],
+];
+const STAGES = [{ id: "plan", label: "规划拆件" }, { id: "sheets", label: "四视图" }, { id: "build", label: "高模" }];
+const STOPS = ["blueprint"];
+
+function interrupt(kind: InterruptRequest["kind"], extra: Partial<InterruptRequest> = {}): InterruptRequest {
+  const gallery = kind === "gallery_review";
+  return {
+    interruptId: "i1", runId: "r1", domain: "model_3d", nodeId: "blueprint", kind,
+    title: gallery ? "审核 3 个组件的四视图" : "高模装配好了，确认后自动交付",
+    summary: gallery ? "对照概念图检查形状。" : "48,200 面 · 0 处穿插",
+    items: gallery ? ["citadel", "walls", "ice"].map((id, n) => ({
+      id, label: ["指挥塔", "城墙与角炮", "冰晶基座"][n], imageUrl: `draw/${id}/1/sheet.png`, // as the daemon sends it: relative to the run's folder
+      meta: { size: "1.9 × 4.1 m", audit: "四个视图比例一致", backend: "blender", backendOptions: [{ id: "blender", label: "Blender AI 建模" }, { id: "tripo", label: "Tripo 生成" }] },
+    })) : [],
+    assetId: kind === "viewport_review" ? "hp" : null,
+    options: gallery
+      ? [{ action: "replan", label: "重新规划拆件", style: "secondary" }, { action: "revise", label: "仅重画打回项", style: "primary", requiresNote: true }, { action: "approve", label: "全部通过，开始建高模", style: "primary" }]
+      : [{ action: "revise", label: "按批注局部返工", style: "primary", requiresNote: true }, { action: "approve", label: "定版并交付", style: "primary" }],
+    createdAt: 1, expiresAt: null, data: { referenceUrl: "draw/citadel/1/crop.png" },
+    ...extra,
+  };
+}
+
+class Daemon {
+  run: WorkflowRunDetail;
+  events: WorkflowEvent[] = [];
+  down = false;
+  calls: Array<{ method: string; path: string; body: any }> = [];
+  eventPolls = 0;
+  channels = { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null as string | null, includePaths: false } };
+  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, domains: {} };
+
+  sites = [
+    { id: "tripo", label: "Tripo", desktopOnline: true, loggedIn: true as boolean | null, resting: false },
+    { id: "meshy", label: "Meshy", desktopOnline: true, loggedIn: false as boolean | null, resting: false },
+  ];
+
+  constructor(status: WorkflowRunDetail["status"], at: string | null, interrupts: InterruptRequest[] = []) {
+    this.run = this.build(status, at, interrupts);
+  }
+
+  build(status: WorkflowRunDetail["status"], at: string | null, interrupts: InterruptRequest[]): WorkflowRunDetail {
+    const idx = NODE_DEFS.findIndex((n) => n[0] === at);
+    const stops = Object.fromEntries(NODE_DEFS.map((n) => [n[0], STOPS.includes(n[0])]));
+    const nodes: WorkflowNode[] = NODE_DEFS.map(([id, label, stage, by], i) => ({
+      id, label, stage, by, saves: "已保存的结果", redo: "重跑这一步", stops: stops[id], times: i < idx || idx < 0 ? 1 : 0,
+      status: idx < 0 ? "done" : i < idx ? "done" : i === idx ? (interrupts.length ? "waiting" : status === "failed" ? "failed" : "running") : "pending",
+      startedAt: 1, seconds: i < idx ? 5 + i : null,
+      progress: id === "draw" ? { done: 3, total: 3 } : null,
+    }));
+    const policy: WorkflowPolicy = { mode: "key", stops: {}, maxRework: 2, spendCap: {} };
+    return {
+      id: "r1", domain: "model_3d", title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
+      assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key",
+      recoverable: status !== "completed", pending: interrupts.length, passed: status === "completed" ? true : null,
+      input: { prompt: "塔" }, stages: STAGES, nodes, children: [], interrupts, history: [], doubts: [], spent: {}, policy, digest: null, lastSeq: 0,
+    };
+  }
+
+  push(kind: WorkflowEvent["kind"], payload: Record<string, unknown>, nodeId: string | null = null) {
+    const seq = this.events.length + 1;
+    this.events.push({ seq, runId: "r1", rootRunId: "r1", nodeId, kind, payload, ts: this.run.createdAt + seq });
+    this.run.lastSeq = seq;
+  }
+
+  async handle(route: Route) {
+    const req = route.request();
+    const url = new URL(req.url());
+    const path = url.pathname.replace("/__studio/api", "");
+    const method = req.method();
+    if (this.down) return route.abort("connectionrefused");
+    let body: any = null;
+    try { body = req.postDataJSON(); } catch { body = null; }
+    if (path.startsWith("/workflow/") && method !== "GET" && !path.endsWith("/presence")) this.calls.push({ method, path, body });
+    const json = (j: unknown) => route.fulfill({ json: j as object });
+    if (path === "/workflow/definitions") {
+      return json({ definitions: [{ domain: "model_3d", label: "3D 模型", stages: STAGES, keyStops: STOPS, everyStops: ["budget", "blueprint"],
+        nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", returnsTo: id === "blueprint" ? ["draw"] : [] })) }] });
+    }
+    if (path === "/workflow/defaults") { if (method === "PUT") this.defaults = { ...this.defaults, ...body }; return json({ defaults: this.defaults }); }
+    if (path.startsWith("/workflow/providers")) {
+      if (method === "POST") this.sites = this.sites.map((s) => (path.includes(s.id) ? { ...s, loggedIn: true } : s));
+      return json({ providers: this.sites });
+    }
+    if (path === "/workflow/channels") {
+      if (method === "PUT") {
+        this.channels = { desktop: { ...this.channels.desktop, ...body.desktop }, webhook: { ...this.channels.webhook, enabled: body.webhook.enabled, url: body.webhook.url, includePaths: body.webhook.includePaths, secretMasked: body.webhook.secret ? "••••" : this.channels.webhook.secretMasked } };
+      }
+      return json({ channels: this.channels });
+    }
+    if (path.startsWith("/workflow/channels/")) return json({ ok: true });
+    if (path === "/workflow/presence") return json({ ok: true });
+    if (path === "/workflow/runs" && method === "GET") {
+      const { id, domain, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed } = this.run;
+      if (url.searchParams.get("domain") && url.searchParams.get("domain") !== domain) return json({ runs: [] });
+      return json({ runs: [{ id, domain, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed }] });
+    }
+    if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
+    if (path.includes("/files/")) return route.fulfill({ body: PNG, contentType: "image/png" });
+    const m = path.match(/^\/workflow\/runs\/([^/]+)(?:\/(\w+))?$/);
+    if (!m) return route.fallback();
+    const action = m[2];
+    if (!action) return json({ run: this.run });
+    if (action === "outputs") {
+      const nodes = (url.searchParams.get("nodes") ?? "").split(",").filter(Boolean);
+      const label = (id: string) => NODE_DEFS.find((n) => n[0] === id)?.[1] ?? id;
+      const sheets = ["指挥塔", "城墙与角炮", "冰晶基座"].map((title, i) => ({
+        runId: `r1:sheet:p${i}`, title, status: "completed", componentId: `p${i}`, at: 1, times: i === 1 ? 2 : 1,
+        files: [{ src: `refs/p${i}_sheet.png`, name: "sheet.png", kind: "image", key: "sheet.path" }, { src: `draw/p${i}/1/crop.png`, name: "crop.png", kind: "image", key: "sheet.cropPath" }],
+        values: { sheet: { attempts: 1, path: `C:/x/p${i}/sheet.png` } },
+      }));
+      const items = (id: string) => id === "draw" ? sheets
+        : id === "budget" ? [{ runId: "r1", title: "冰霜磁轨要塞", status: "running", componentId: null, at: 1, times: 1, files: [], values: { budget: { triangles: 8000 } } }] : [];
+      return json({ outputs: Object.fromEntries(nodes.map((id) => [id, { nodeId: id, label: label(id), items: items(id) }])) });
+    }
+    if (action === "events") {
+      this.eventPolls++;
+      const after = Number(url.searchParams.get("after") ?? 0);
+      for (let i = 0; i < 12; i++) {
+        const fresh = this.events.filter((e) => e.seq > after);
+        if (fresh.length || this.down) return this.down ? route.abort("connectionrefused") : json({ events: fresh, lastSeq: this.run.lastSeq });
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return json({ events: [], lastSeq: this.run.lastSeq });
+    }
+    if (action === "policy") {
+      this.run.policy = body;
+      this.run.mode = body.mode;
+      if (body.mode === "auto") { this.run.interrupts = []; this.run.pending = 0; this.run.status = "running"; this.run.nodes.forEach((n) => { if (n.status === "waiting") n.status = "running"; }); }
+      this.run.nodes.forEach((n) => { if (body.mode === "custom") n.stops = !!body.stops[n.id]; });
+      this.push("policy", {});
+    }
+    if (action === "resume") { this.run.interrupts = []; this.run.pending = 0; this.run.status = "running"; this.push("interrupt_resolved", {}); }
+    if (action === "recover") { this.run.status = "running"; this.push("run_status", {}); }
+    return json({ run: this.run });
+  }
+}
+
+async function open(page: Page, daemon: Daemon, extra: (p: Page) => Promise<void> = async () => {}) {
+  await page.addInitScript(() => {
+    localStorage.setItem("asset-studio.theme", "dark");
+    localStorage.setItem("assetstudio.locale", "zh-CN");
+    sessionStorage.removeItem("asset-studio.workflow.dismissed");
+  });
+  await page.route("**/__studio/api/workflow/**", (r) => daemon.handle(r));
+  await page.route("**/__studio/api/assets/hp/file", (r) => r.fulfill({ body: glb("tower"), contentType: "model/gltf-binary" }));
+  await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [{ id: "hp", name: "Tower", source: "agent" }] } }));
+  await extra(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "3D 模型", exact: true }).click();
+  await expect(page.locator(".ms-root")).toBeVisible({ timeout: 90_000 });
+}
+
+const step = (page: Page, n: number) => page.locator(".wf-steps > li").nth(n).locator(".wf-step");
+const lastCall = (d: Daemon, suffix: string) => [...d.calls].reverse().find((c) => c.path.endsWith(suffix));
+
+for (const hasModel of [true, false]) {
+  test(`底部粘贴截图直接启动一次工作流（${hasModel ? "已载入旧模型" : "空库"}）`, async ({ page }) => {
+    const d = new Daemon("running", "split");
+    const legacy: string[] = [];
+    await open(page, d, async (p) => {
+      if (!hasModel) await p.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
+      await p.route("**/__studio/api/production/agent-model/capabilities", (r) =>
+        r.fulfill({ json: { available: true, activeCli: "codex" } }));
+      await p.route("**/__studio/api/production/agent-model/{start,turn,estimate-budget}", (r) => {
+        legacy.push(r.request().url());
+        return r.abort();
+      });
+      await p.route("**/__studio/api/workflow/runs?*", (r) =>
+        lastCall(d, "/runs") ? d.handle(r) : r.fulfill({ json: { runs: [] } }));
+    });
+    if (hasModel) await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled();
+    const input = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
+    await expect(page.locator(".wf-stepper")).toHaveCount(0);
+    await input.evaluate((el, bytes) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([new Uint8Array(bytes)], "fortress.png", { type: "image/png" }));
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, [...PNG]);
+    const start = page.getByRole("button", { name: "开始建模", exact: true });
+    await expect(start).toBeEnabled();
+    if (hasModel) await input.press("Enter");
+    else await start.click();
+    await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+    expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
+    expect(lastCall(d, "/runs")?.body).toMatchObject({
+      domain: "model_3d", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
+    });
+    expect(legacy).toEqual([]);
+    await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);
+    await page.getByRole("button", { name: "流程图", exact: true }).click();
+    await expect(page.locator(".wf-graph")).toBeVisible();
+    await page.getByRole("button", { name: "工作流任务" }).click();
+    await expect(page.getByText(d.run.title!, { exact: true }).last()).toBeVisible();
+  });
+}
+
+test("进度条显示每个阶段的状态，等确认的阶段高亮", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+  await expect(step(page, 0)).toHaveClass(/is-done/);
+  await expect(step(page, 1)).toHaveClass(/is-wait/);
+  await expect(step(page, 1)).toContainText("待确认");
+  await expect(step(page, 2)).toHaveClass(/is-todo/);
+  const text = await page.locator(".wf-stepper").innerText();
+  expect(text).not.toMatch(/checkpoint|interrupt|LangGraph|token/i);
+});
+
+test("拆件清单有零件时也能填写总意见并重新规划", async ({ page }) => {
+  const d = new Daemon("waiting_human", "split", [interrupt("gallery_review", {
+    nodeId: "split", options: [{ action: "replan", label: "按意见重新拆件", style: "secondary", requiresNote: true }],
+  })]);
+  await open(page, d);
+  const replan = page.getByRole("button", { name: "按意见重新拆件" });
+  await expect(replan).toBeDisabled();
+  await page.getByLabel("补充说明").fill("补上左侧塔楼");
+  await replan.click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ action: "replan", note: "补上左侧塔楼" });
+});
+
+test("全部通过：一次提交所有项目", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  const overlay = page.getByRole("dialog", { name: "审核 3 个组件的四视图" });
+  await expect(overlay).toBeVisible();
+  await expect(overlay.locator(".wf-card")).toHaveCount(3);
+  // The daemon names the pictures relative to the run's folder; they must load through the run's file route.
+  await expect(overlay.locator(".wf-card img")).toHaveCount(3);
+  await expect(overlay.locator(".wf-card img").first()).toBeVisible();
+  await expect(overlay.getByRole("img", { name: "参考图" }).first()).toBeVisible();
+  await overlay.getByRole("button", { name: "全部通过，开始建高模" }).click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({
+    interruptId: "i1", action: "approve",
+    itemDecisions: { citadel: { accept: true }, walls: { accept: true }, ice: { accept: true } },
+  });
+  await expect(overlay).toHaveCount(0);
+});
+
+test("打回一项并写批注，只提交这一项，建模方式可改", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  const overlay = page.getByRole("dialog", { name: "审核 3 个组件的四视图" });
+  await overlay.getByLabel("冰晶基座 的做法").selectOption("tripo");
+  await overlay.getByRole("radio", { name: /打回重做/ }).nth(2).click();
+  const send = overlay.getByRole("button", { name: /仅重画打回项/ });
+  await expect(send).toBeDisabled();
+  await overlay.getByLabel("冰晶基座 的修改意见").fill("冰刺再高一点");
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({
+    action: "revise",
+    itemDecisions: { citadel: { accept: true }, ice: { accept: false, note: "冰刺再高一点", backend: "tripo" } },
+  });
+});
+
+test("停在确认处时切到无人托管，确认层消失", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  await expect(page.getByRole("dialog", { name: "审核 3 个组件的四视图" })).toBeVisible();
+  await page.getByLabel("无人托管", { exact: true }).check({ force: true });
+  await expect.poll(() => lastCall(d, "/policy")?.body?.mode).toBe("auto");
+  await expect(page.getByRole("dialog", { name: "审核 3 个组件的四视图" })).toHaveCount(0);
+});
+
+test("流程图里单独设置一个节点做完等你确认", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  const graph = page.getByRole("region", { name: "流程图" });
+  await expect(graph.locator(".wf-gnode")).toHaveCount(6);
+  await expect(graph.locator(".wf-gedges path.b")).toHaveCount(1);
+  await graph.getByRole("button", { name: /^装配/ }).click();
+  await graph.getByRole("radio", { name: /等你确认/ }).click();
+  await expect.poll(() => lastCall(d, "/policy")?.body).toMatchObject({ mode: "custom", stops: { join: true, blueprint: true, shape: false } });
+  await page.keyboard.press("Escape");
+  await expect(graph).toHaveCount(0);
+});
+
+test("从已完成的阶段重新运行会回退到该阶段的第一个节点", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  await step(page, 0).click();
+  const pop = page.getByRole("dialog", { name: "规划拆件" });
+  await expect(pop).toContainText("2/2 个步骤已完成");
+  await pop.getByRole("button", { name: "从这一步重新运行" }).click();
+  await expect.poll(() => lastCall(d, "/rollback")?.body).toEqual({ nodeId: "split" });
+});
+
+test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => {
+  const d = new Daemon("interrupted", "shape");
+  d.run.children = [{ id: "r1:c:a", graph: "c", componentId: "a", title: "指挥塔", status: "interrupted", currentNode: "shape", currentLabel: "停在建外形", error: null, updatedAt: 1 }];
+  await open(page, d);
+  const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
+  await expect(bar).toContainText("指挥塔 · 停在建外形");
+  await bar.getByRole("button", { name: "接着做" }).click();
+  await expect.poll(() => lastCall(d, "/recover")).toBeTruthy();
+});
+
+// A fortress split into two dozen parts: the part list scrolls inside the feed instead of spilling over the input.
+test("零件很多时运行进度的零件列表在面板里滚动，不压住输入框", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.children = Array.from({ length: 24 }, (_, i) => ({ id: `r1:c:${i}`, graph: "c", componentId: `p${i}`, title: `零件 ${i + 1}`, status: "queued", currentNode: null, currentLabel: null, error: null, updatedAt: 1 }));
+  await open(page, d);
+  await page.getByRole("button", { name: "展开日志" }).click();
+  const lanes = page.locator(".wf-lanes");
+  await expect(lanes).toContainText("零件 1");
+  const input = page.getByLabel("向 3D 建模 Agent 发送新建或修改指令");
+  const [list, box] = [await lanes.boundingBox(), await input.boundingBox()];
+  expect(list!.y + list!.height).toBeLessThanOrEqual(box!.y);
+  expect(await lanes.evaluate((el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === "auto")).toBe(true);
+  await lanes.getByText("零件 24").scrollIntoViewIfNeeded();
+  const last = await lanes.getByText("零件 24").boundingBox();
+  expect(last!.y + last!.height).toBeLessThanOrEqual(box!.y);
+});
+
+// While the parts' sheets are drawn the stage shows one card per part: a finished sheet as its picture, a part being
+// drawn shimmering over its crop of the concept, a queued one dimmed. It can be put away and brought back.
+test("建形任务结束但没有模型时标记失败并排除成功数", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  const child = { graph: "build", currentNode: null, currentLabel: null, error: null, updatedAt: 1 };
+  d.run.children = [
+    { ...child, id: "r1:build:a", componentId: "a", title: "部件甲", status: "completed", outputFailed: true },
+    { ...child, id: "r1:build:b", componentId: "b", title: "部件乙", status: "completed" },
+    { ...child, id: "r1:build:c", componentId: "c", title: "部件丙", status: "running" },
+  ];
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel).toContainText("1/3 个已完成");
+  await expect(panel.getByRole("listitem", { name: "部件甲 · 没成功" })).toHaveClass(/is-fail/);
+});
+
+test("高模进度只统计正在执行的模块并展示工作流并发上限", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.workerCapacity = 6;
+  d.run.children = (["completed", "running", "running", "queued"] as const).map((status, i) => ({
+    id: `r1:module:m${i}`, componentId: `m${i}`, title: `模块 ${i}`, graph: "module", status,
+    currentNode: "module_shape", currentLabel: "高模", error: null, updatedAt: 1,
+  }));
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel).toContainText("1/4 个已完成");
+  await expect(panel).toContainText("运行中 2，并发上限 6");
+});
+
+test("画四视图时舞台上每个零件一张卡片，画好的显示图，正在画的带生成动效", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  const part = (n: number, status: string, extra: Record<string, unknown>) => ({ id: `r1:sheet:p${n}`, graph: "sheet", componentId: `p${n}`, title: ["指挥塔", "城墙与角炮", "冰晶基座"][n], status, currentNode: status === "running" ? "draw" : null, currentLabel: status === "running" ? "画四视图" : null, error: null, updatedAt: 1, ...extra });
+  d.run.inputPicture = "intake/concept.png";
+  d.run.children = [
+    part(0, "completed", { preview: "refs/abc_sheet.png", hint: { src: "intake/concept.png", box: [0.1, 0.1, 0.4, 0.5] } }),
+    part(1, "running", { preview: null, hint: { src: "intake/concept.png", box: [0.4, 0.2, 0.9, 0.6] } }),
+    part(2, "queued", { preview: null, hint: { src: "draw/p2/1/crop.png", box: null } }),
+  ] as any;
+  await open(page, d);
+  const panel = page.getByRole("region", { name: "运行进度" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("heading")).toContainText("画四视图");
+  await expect(panel).toContainText("1/3 个已完成");
+  const cards = panel.locator(".wf-pcard");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toHaveClass(/is-done/);
+  await expect(cards.nth(0).locator("img.wf-made")).toHaveAttribute("src", /^blob:/);
+  await expect(cards.nth(1)).toHaveClass(/is-run/);
+  await expect(cards.nth(1).locator("img.wf-hint")).toBeVisible();
+  expect(await cards.nth(1).locator(".wf-gen").evaluate((el) => getComputedStyle(el, "::after").animationName)).toBe("wf-sheen");
+  await expect(cards.nth(2)).toHaveClass(/is-wait/);
+  await expect(cards.nth(2)).toContainText("排队中");
+  if (process.env.WF_SHOT) await page.screenshot({ path: `${process.env.WF_SHOT}/progress.png` });
+  await panel.getByRole("button", { name: "收起，先看视口" }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "看生成进度" }).click();
+  await expect(page.getByRole("region", { name: "运行进度" })).toBeVisible();
+});
+
+// Clicking a step shows what it produced: every part's sheet, browsable one by one, and the data the step wrote.
+test("点流程图里的节点能看到它的产出，四视图可以逐张翻看", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  d.run.nodes.forEach((n) => { if (n.id === "draw") n.status = "done"; });
+  await open(page, d);
+  await page.getByRole("button", { name: "流程图" }).click();
+  await page.locator('[data-node="draw"]').click();
+  const strip = page.getByLabel("画四视图的产出");
+  await expect(strip).toContainText("6 张图");
+  await expect(strip.locator(".wf-outs-thumb img")).toHaveCount(6);
+  await strip.getByRole("button", { name: "查看全部产出" }).click();
+  const gallery = page.getByRole("dialog", { name: "画四视图的产出" });
+  await expect(gallery.locator(".wf-out-item")).toHaveCount(3);
+  await expect(gallery.locator(".wf-out-item").nth(1)).toContainText("做了 2 次");
+  await gallery.getByRole("button", { name: "放大 城墙与角炮 · sheet.png" }).click();
+  await expect(gallery).toContainText("3/6");
+  await page.keyboard.press("ArrowRight");
+  await expect(gallery).toContainText("城墙与角炮 · crop.png");
+  await gallery.getByRole("button", { name: "下一张" }).click();
+  await expect(gallery).toContainText("5/6");
+  await gallery.getByRole("button", { name: "全部" }).click();
+  await gallery.locator(".wf-out-item").first().getByText("数据").click();
+  await expect(gallery.locator("pre").first()).toContainText("attempts");
+  if (process.env.WF_SHOT) await page.screenshot({ path: `${process.env.WF_SHOT}/outputs.png` });
+});
+
+test("进度条上点做完或进行中的阶段，可以查看这个阶段的产出", async ({ page }) => {
+  const d = new Daemon("waiting_children", "shape");
+  await open(page, d);
+  await step(page, 0).click();
+  const pop = page.getByRole("dialog", { name: "规划拆件" });
+  await pop.getByRole("button", { name: "查看产出" }).click();
+  const gallery = page.getByRole("dialog", { name: "规划拆件的产出" });
+  await expect(gallery.getByRole("region", { name: "预算评估" })).toContainText("冰霜磁轨要塞");
+  await gallery.getByText("数据").click();
+  await expect(gallery.locator("pre")).toContainText("8000");
+});
+
+test("高模定版条：选中部件并写意见后主按钮变成按批注返工", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("viewport_review", { nodeId: "blueprint" })]);
+  await open(page, d);
+  const bar = page.getByRole("group", { name: "高模装配好了，确认后自动交付" });
+  await expect(bar.getByRole("button", { name: "定版并交付" })).toBeVisible();
+  await page.getByRole("button", { name: /tower/ }).first().click();
+  const bar2 = page.getByRole("group", { name: "按批注局部返工" });
+  await expect(bar2).toContainText("只返工选中的 1 个部件");
+  const send = bar2.getByRole("button", { name: "按批注局部返工" });
+  await expect(send).toBeDisabled();
+  await page.getByLabel("向 3D 建模 Agent 发送新建或修改指令").fill("塔再高一点");
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ action: "revise", note: "塔再高一点", selectedParts: ["tower"] });
+});
+
+test("未达标的工作流模型在主视口保留预览，刷新模型库不把它变成正式资产", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  let requests = 0;
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/assets", (r) => {
+      requests++;
+      return r.fulfill({ json: { assets: [] } });
+    });
+  });
+  const preview = page.getByText("工作流 · 预览", { exact: true });
+  await expect(preview).toBeVisible();
+  await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled();
+  const before = requests;
+  await page.evaluate(() => window.dispatchEvent(new Event("studio-assets-changed")));
+  await expect.poll(() => requests).toBeGreaterThan(before);
+  await page.getByRole("button", { name: /^模型库 ·/ }).click();
+  await expect(page.getByText(/当前筛选下暂无 3D 模型/)).toBeVisible();
+  await expect(preview).toBeVisible();
+  await expect(page.getByText("等待 Agent 交付模型")).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem("asset-studio.selection.model"))).not.toBe("hp");
+});
+
+for (const fromHistory of [false, true]) {
+  test(`交付规格读取${fromHistory ? "资产历史" : "当前工作流"}并保留独立关节`, async ({ page }) => {
+    const d = new Daemon("completed", null);
+    const spec = { category: "architecture", platform: "pc", maxTriangles: 219900, lodLevels: [1, 0.5, 0.25] };
+    d.run.digest = { deliverySpec: fromHistory ? undefined : spec };
+    await page.setViewportSize({ width: 1760, height: 996 });
+    await open(page, d, async (p) => {
+      await p.route("**/__studio/api/assets/hp/file", r => r.fulfill({ body: glb("base", true), contentType: "model/gltf-binary" }));
+      await p.route("**/__studio/api/assets/earlier/file", r => r.fulfill({ body: glb("old"), contentType: "model/gltf-binary" }));
+      await p.route("**/__studio/api/assets/hp/history", r => r.fulfill({ json: { revisions: [
+        { asset: "hp", id: "v1", parent: "v0", name: "model", created: 1, operation: { kind: "deliver_package",
+          deliverySpec: fromHistory ? spec : { ...spec, maxTriangles: 9000 } } },
+        { asset: "earlier", id: "v0", name: "earlier", created: 0, operation: { kind: "deliver_package",
+          deliverySpec: { ...spec, platform: "mobile", maxTriangles: 55000 } } },
+      ] } }));
+      await p.route("**/__studio/api/assets/hp/masters", r => r.fulfill({ json: {
+        available: true, engineeringBytes: 100, exchangeBytes: 100, masterId: "master",
+      } }));
+    });
+    const cap = page.getByRole("spinbutton", { name: "三角面预算" });
+    await expect(cap).toHaveValue("219900");
+    await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "5");
+    await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
+    const parts = page.locator(".list.parts .row-main");
+    await expect(parts).toHaveCount(3);
+    await expect(parts.nth(2)).toHaveAttribute("title", "wrist");
+    await page.getByRole("group", { name: "目标平台" }).getByRole("button", { name: "PC" }).click();
+    await expect(cap).toHaveValue("219900");
+    if (fromHistory) {
+      await cap.fill("");
+      await cap.pressSequentially("213712");
+      await cap.press("Enter");
+    }
+    const target = fromHistory ? 213712 : 219900;
+    const platforms = page.getByRole("group", { name: "目标平台" });
+    await platforms.getByRole("button", { name: "移动端" }).click();
+    await expect(cap).toHaveValue("20000");
+    await cap.fill("43000");
+    await platforms.getByRole("button", { name: "PC" }).click();
+    await expect(cap).toHaveValue(String(target));
+    await expect(page.getByText("100 / 50 / 25%", { exact: true })).toBeVisible();
+    await platforms.getByRole("button", { name: "移动端" }).click();
+    await expect(cap).toHaveValue("43000");
+    await platforms.getByRole("button", { name: "PC" }).click();
+    await page.getByRole("button", { name: "对比上一版" }).click();
+    await expect(cap).toBeDisabled();
+    await expect(cap).toHaveValue("55000");
+    await expect(platforms.getByRole("button", { name: "PC" })).toBeDisabled();
+    await expect(page.getByRole("meter", { name: "静态三角面预算使用量" })).toHaveAttribute("aria-valuenow", "1");
+    await page.getByRole("button", { name: "返回当前" }).click();
+    await expect(cap).toBeEnabled();
+    await page.evaluate(() => window.dispatchEvent(new Event("studio-assets-changed")));
+    await expect(cap).toHaveValue(String(target));
+    await page.getByRole("button", { name: "从母版生成 PC 版" }).click();
+    await expect.poll(() => lastCall(d, "/runs")?.body?.input).toMatchObject({
+      sourceAssetId: "hp", deriveFromMaster: true, platform: "pc",
+      budget: { category: "architecture", maxTriangles: target },
+    });
+  });
+}
+
+test("建模目标区分概念评分、整机复核与实际耗时", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.digest = { qualityTarget: { visualScore: null, reviewScore: 9.2, checksPassed: true, wallSeconds: 1903, met: false } };
+  await open(page, d);
+  const evidence = page.getByRole("group", { name: "建模目标 · 未达标" });
+  await expect(evidence).toContainText("概念视角还原度 未评分");
+  await expect(evidence).toContainText("整机复核 9.2/10");
+  await expect(evidence).toContainText("已用时 31:43");
+  await expect(evidence).not.toContainText("交付检查");
+});
+
+test("整机复核未通过时如实显示已通过的装配和交付检查", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.digest = { qualityTarget: {
+    visualScore: 58.47, reviewScore: 8, checksPassed: false, wallSeconds: 1298, met: false,
+    card: { version: 1, score: 83.8, axes: {}, hardChecks: {
+      sameDesign: true, masters: true, review: false, structure: true, delivery: true,
+      textures: true, budget: true, lodContinuity: true,
+    } },
+  } };
+  await open(page, d);
+  const evidence = page.getByRole("group", { name: "建模目标 · 未达标" });
+  const summary = evidence.locator("summary");
+  await expect(summary).toContainText("整机复核 8/10 未通过");
+  await expect(summary).toContainText("交付检查 通过");
+  await summary.click();
+  await expect(evidence.locator("dl div").filter({ hasText: "装配与接缝" }).locator("dd")).toHaveText("通过");
+  await expect(evidence.locator("dl div").filter({ hasText: "整机复核" }).locator("dd")).toHaveText("未通过");
+});
+
+
+test("整机检查没有部件编号时也能打开结果，只有具体部件可定位", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  d.run.doubts = [
+    { what: "重拓扑未产出合格低模", tool: "shape", nodeId: "retopo" },
+    { componentId: null, what: "整机未通过检查", tool: "part", nodeId: "qa" },
+    { componentId: "door", what: "铰链偏移", tool: "joint", nodeId: "qa" },
+  ];
+  await open(page, d);
+  const details = page.getByRole("group", { name: "做完了，有 3 处 AI 没把握" });
+  await expect(details).toContainText("重拓扑未产出合格低模");
+  await expect(details).toContainText("整机未通过检查");
+  await expect(details.getByRole("button", { name: /^查看/ })).toHaveCount(1);
+  await expect(details.getByRole("button", { name: "查看door" })).toBeVisible();
+});
+
+
+test("长诊断列表可展开并且优先显示交付检查", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  d.run.doubts = [
+    ...Array.from({ length: 12 }, (_, i) => ({ componentId: "panel", what: "细节 " + i, nodeId: "shape" })),
+    { what: "未能完成交付检查", nodeId: "qa" },
+  ];
+  await open(page, d);
+  const details = page.getByRole("group", { name: "做完了，有 13 处 AI 没把握" });
+  await expect(details.getByText("未能完成交付检查")).toBeHidden();
+  await details.locator("summary").click();
+  await expect(details.locator("li").first()).toHaveText("未能完成交付检查");
+  await expect(details.locator("li")).toHaveCount(13);
+  await page.getByRole("button", { name: "工作流任务" }).click();
+  await expect(page.getByRole("menu", { name: "工作流任务" })).toContainText("未达标");
+});
+
+test("做完但未达标，同时列出没把握的地方", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.passed = false;
+  d.run.digest = { reasons: ["12 条非流形边"] };
+  d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }, { componentId: "plate", anchor: null, what: "字偏糊", tried: 2, tool: "uv", nodeId: "mat" }];
+  await open(page, d);
+  await expect(page.getByRole("group", { name: "未达标" })).toContainText("12 条非流形边");
+  await expect(page.getByRole("group", { name: "做完了，有 2 处 AI 没把握" })).toContainText("door：离墙面有缝");
+});
+
+test("进度条只显示 Token 用量，设置中没有建模网站额度", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  d.run.spent = { tokens: 30 };
+  d.run.policy.spendCap = { tokens: 60 };
+  await open(page, d);
+  await page.getByRole("button", { name: /在哪些步骤停/ }).click();
+  const gates = page.locator(".wf-gates");
+  await expect(gates).toContainText("Token 30 / 60");
+  await expect(gates).not.toContainText(/Tripo|Meshy/);
+  await page.getByRole("button", { name: "默认方式与通知" }).click();
+  await expect(page.getByLabel("Token 上限")).toBeInViewport();
+  await expect(page.getByLabel(/^(Tripo|Meshy) 上限$/)).toHaveCount(0);
+});
+
+test("审批与通知设置可以保存，密钥不回显", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  await open(page, d);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "审批与通知", exact: true }).click();
+  const win = page.locator('.sw-window[data-pane="approvals"]');
+  await expect(win.locator(".sw-pane-title")).toHaveText("审批与通知");
+  await expect(win.getByLabel("Token 上限")).toBeInViewport();
+  await win.getByRole("radio", { name: /关键处确认/ }).click();
+  await win.getByLabel("Token 上限").fill("500");
+  await win.getByLabel("系统通知").check({ force: true });
+  await win.getByLabel("Webhook", { exact: true }).check({ force: true });
+  await win.getByLabel("Webhook 地址").fill("https://example.com/hook");
+  await win.getByLabel("签名密钥").fill("s3cret");
+  await win.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(win).toContainText("已保存");
+  expect(lastCall(d, "/defaults")?.body).toMatchObject({ mode: "key", spendCap: { tokens: 500 } });
+  expect(lastCall(d, "/channels")?.body).toMatchObject({ desktop: { enabled: true }, webhook: { enabled: true, url: "https://example.com/hook", secret: "s3cret" } });
+  await expect(win.getByLabel("签名密钥")).toHaveValue("");
+  await expect(win.getByLabel("签名密钥")).toHaveAttribute("placeholder", "••••");
+});
+
+test("设置里能看到哪家建模网站登录了，登录后检查一下就能用", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  await open(page, d);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "approvals" } })));
+  const sites = page.getByRole("region", { name: "在线建模网站" });
+  const tripo = sites.locator('[data-site="tripo"]'), meshy = sites.locator('[data-site="meshy"]');
+  await expect(tripo).toContainText("已登录，工作流可以用它");
+  await expect(tripo.getByRole("button", { name: "登录 Tripo" })).toHaveCount(0);
+  await expect(meshy).toContainText("没有登录，工作流不会用它");
+  await expect(meshy.getByRole("button", { name: "登录 Meshy" })).toBeVisible();
+  await meshy.getByRole("button", { name: "检查 Meshy 的登录" }).click();
+  await expect(meshy).toContainText("已登录，工作流可以用它");
+  expect(lastCall(d, "/providers/meshy/check")?.method).toBe("POST");
+});
+
+test("守护进程中断后自动重连，事件不丢不重", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  await open(page, d);
+  await expect(page.locator(".wf-feed")).toBeVisible();
+  await page.getByRole("button", { name: "展开日志" }).click();
+  d.push("log", { message: "第一条" }, "shape");
+  d.push("log", { message: "第二条" }, "shape");
+  await expect(page.locator(".wf-log")).toContainText("第二条");
+  d.down = true;
+  await expect(page.getByText("正在重新连接…")).toBeVisible({ timeout: 10_000 });
+  d.push("log", { message: "第三条" }, "shape");
+  d.push("log", { message: "第四条" }, "shape");
+  d.down = false;
+  await expect(page.locator(".wf-log")).toContainText("第四条", { timeout: 15_000 });
+  await expect(page.getByText("正在重新连接…")).toHaveCount(0);
+  const lines = await page.locator(".wf-log > div > span:last-child").allInnerTexts();
+  expect(lines.filter((l) => l.startsWith("第"))).toEqual(["第一条", "第二条", "第三条", "第四条"]);
+});
+
+test("离开工坊后不再轮询事件", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  await open(page, d);
+  await expect(page.locator(".wf-feed")).toBeVisible();
+  await page.getByRole("button", { name: "动作工坊" }).click();
+  await expect(page.locator(".wf-stepper")).toHaveCount(0, { timeout: 60_000 });
+  await page.waitForTimeout(600);
+  const polls = d.eventPolls;
+  await page.waitForTimeout(1500);
+  expect(d.eventPolls).toBe(polls);
+});
+
+// Screenshots for design review: WF_SHOTS=<folder> npx playwright test tests/workflow-ui.spec.ts -g 截图
+test("截图", async ({ page }) => {
+  const dir = process.env.WF_SHOTS;
+  test.skip(!dir, "set WF_SHOTS to a folder");
+  test.setTimeout(240_000);
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  const shoot = async (name: string) => {
+    for (const [w, h] of [[1440, 900], [1100, 720]]) {
+      for (const theme of ["dark", "light"]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: `${dir}/${name}-${w}-${theme}.png` });
+      }
+    }
+  };
+  await shoot("gallery");
+  await page.getByRole("button", { name: "收起，先看视口" }).click();
+  await shoot("collapsed");
+  d.run = d.build("running", "shape", []);
+  d.push("node_start", {}, "shape"); d.push("log", { message: "citadel 交给 Blender" }, "shape");
+  d.run.children = [{ id: "r1:c:a", graph: "c", componentId: "a", title: "指挥塔", status: "running", currentNode: "shape", currentLabel: "建外形", error: null, updatedAt: 1 }, { id: "r1:c:b", graph: "c", componentId: "b", title: "冰晶基座", status: "waiting_human", currentNode: "shape", currentLabel: "等你登录", error: null, updatedAt: 1 }];
+  await page.reload();
+  await expect(page.locator(".wf-feed")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "展开日志" }).click();
+  await shoot("running");
+  await page.getByRole("button", { name: "流程图" }).click();
+  await page.getByRole("button", { name: /^建外形/ }).click();
+  await shoot("graph");
+  await page.keyboard.press("Escape");
+  d.run = d.build("waiting_human", "blueprint", [interrupt("viewport_review")]);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "定版并交付" })).toBeVisible({ timeout: 60_000 });
+  await shoot("approval");
+  d.run = d.build("completed", null, []);
+  d.run.passed = false; d.run.digest = { reasons: ["12 条非流形边"] };
+  d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }];
+  await page.reload();
+  await expect(page.getByRole("group", { name: "未达标" })).toBeVisible({ timeout: 60_000 });
+  await shoot("done");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "approvals" } })));
+  await expect(page.locator(".sw-window")).toBeVisible();
+  await page.getByLabel("系统通知").check({ force: true });
+  await page.getByLabel("Webhook", { exact: true }).check({ force: true });
+  await shoot("settings");
+});
+
+// Several workflows can run at once and a workshop shows one: the top bar lists them all, from any workshop, and
+// picking one opens its workshop on that run.
+test("顶栏的工作流任务列出进行中的流程，点一下回到它的工坊", async ({ page }) => {
+  const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
+  await open(page, d);
+  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  const tasks = page.getByRole("button", { name: "工作流任务" });
+  await expect(tasks).toContainText("1");
+  await tasks.click();
+  const item = page.getByRole("menuitem", { name: /冰霜磁轨要塞/ });
+  await expect(item).toContainText("3D 模型");
+  await expect(item).toContainText("等你确认");
+  if (process.env.WF_SHOT) await page.screenshot({ path: process.env.WF_SHOT });
+  await item.click();
+  await expect(page.getByRole("button", { name: "3D 模型", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("dialog", { name: "审核 3 个组件的四视图" })).toBeVisible();
+});
+
+test("没有上下限的数字可以输入负数和小数，没写完时不能提交", async ({ page }) => {
+  const d = new Daemon("waiting_human", "budget", [interrupt("form_confirm", { nodeId: "budget", items: [], data: { fields: [
+    { id: "offset", label: "偏移", type: "number", value: 5 }, { id: "other", label: "另一个", type: "number", value: 7 },
+  ] } })]);
+  await open(page, d);
+  const field = page.getByLabel("偏移", { exact: true });
+  const send = page.getByRole("dialog").getByRole("button", { name: "定版并交付" });
+  await field.fill("");
+  await field.pressSequentially("-");
+  await expect(field).toHaveValue("-");
+  await expect(send).toBeDisabled();
+  await field.pressSequentially("0.5");
+  await expect(field).toHaveValue("-0.5");
+  await send.click();
+  await expect.poll(() => lastCall(d, "/resume")?.body.formValues).toMatchObject({ offset: -0.5 });
+});
+
+test("详情读取失败后会自己重试，直到确认项出现", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  let broken = false, failures = 0;
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/workflow/runs/r1", (r) => {
+      if (!broken) return r.fallback();
+      if (++failures >= 2) broken = false;
+      return r.fulfill({ status: 500, json: { error: "x" } });
+    });
+  });
+  await expect(page.locator(".wf-feed")).toBeVisible();
+  broken = true;
+  d.run = d.build("waiting_human", "blueprint", [interrupt("viewport_review", { nodeId: "blueprint" })]);
+  d.push("interrupt", {}, "blueprint"); // the only event: nothing else would make the page read again
+  await expect(page.getByRole("button", { name: "定版并交付" })).toBeVisible({ timeout: 20_000 });
+  expect(failures).toBe(2);
+});
+
+for (const assembled of [true, false]) {
+  test(`从没把握清单进入微调：${assembled ? "装配过的运行改运行里的模型" : "没有装配步骤的运行改资产库里的模型"}`, async ({ page }) => {
+    const d = new Daemon("completed", null);
+    d.run.doubts = [{ componentId: "door", anchor: null, what: "离墙面有缝", tried: 2, tool: "part", nodeId: "shape" }];
+    if (assembled) d.run.history = [{ nodeId: "join", label: "装配", checkpointId: "c", at: 1 } as never];
+    const asked: string[] = [];
+    const record = (r: Route) => { asked.push(new URL(r.request().url()).pathname.replace("/__studio/api", "")); return r; };
+    await open(page, d, async (p) => {
+      await p.route("**/__studio/api/assets/hp/edits", (r) => record(r).fulfill({ json: { edits: [], rerunFrom: null } }));
+      await p.route("**/__studio/api/workflow/runs/r1/edits", (r) => record(r).fulfill({ json: { edits: [], rerunFrom: null, applied: true, baseModel: true } }));
+      await p.route("**/__studio/api/workflow/runs/r1/edits/model", (r) => record(r).fulfill({ body: glb("base"), contentType: "model/gltf-binary" }));
+    });
+    await page.getByRole("button", { name: /^微调door/ }).click();
+    await expect(page.locator(".tu-3d canvas")).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => [...new Set(asked)]).toEqual(assembled
+      ? ["/workflow/runs/r1/edits", "/workflow/runs/r1/edits/model"] : ["/assets/hp/edits"]);
+    // Baked records can be taken out again, so an empty list is something to apply there.
+    const apply = page.getByRole("button", { name: "应用", exact: true });
+    if (assembled) await expect(apply).toBeEnabled(); else await expect(apply).toBeDisabled();
+  });
+}

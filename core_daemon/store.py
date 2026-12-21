@@ -1,0 +1,1174 @@
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import struct
+import sys
+import tempfile
+import time
+import uuid
+from contextlib import closing, contextmanager
+from datetime import datetime, timezone
+from typing import Iterator, Sequence
+
+from .i18n import tr
+
+
+MAX_GLB_BYTES = 128 * 1024 * 1024
+# Private, disk-to-disk staging of a locally constructed assembly. HTTP,
+# external GLBs, presets, and game deliverables keep the normal input cap.
+MAX_AUTHORING_BYTES = 384 * 1024 * 1024
+MAX_JSON_CHUNK = 16 * 1024 * 1024
+MAX_ACK_BYTES = 8 * 1024 * 1024
+MAX_CAPTURE_BYTES = 8 * 1024 * 1024
+MAX_CAPTURE_BASE64_CHARS = 4 * ((MAX_CAPTURE_BYTES + 2) // 3)
+# A PNG travels in base64 with a small JSON envelope for frame, dimensions and revision.
+MAX_CAPTURE_ACK_BYTES = MAX_CAPTURE_BASE64_CHARS + 4096
+LEASE_SECONDS = 60
+# When the desktop app's provider worker (desktop/providerCommands.cjs) last asked for a job, per store
+# root. It polls every 0.4 s while idle, so a few seconds of silence means the desktop app is not running.
+_PROVIDER_SEEN: dict[str, float] = {}
+# Commands only the desktop app's provider worker may claim.
+PROVIDER_COMMANDS = ("provider.automate", "provider.browser", "provider.login")
+_PROVIDER_COMMANDS_SQL = "(" + ",".join(f"'{name}'" for name in PROVIDER_COMMANDS) + ")"
+PROVIDER_SEEN_WINDOW_S = 10.0
+
+
+class Problem(Exception):
+    def __init__(self, status: int, detail: str, *, code: str | None = None, extra: dict | None = None):
+        super().__init__(detail)
+        self.status = status
+        self.code = code
+        self.extra = dict(extra or {})
+
+
+def _inspect_glb_stream(src, size: int, *, authoring=False, document=False) -> dict:
+    if size < 28 or size > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
+        raise Problem(422, tr("GLB 文件大小无效"))
+    magic, version, total, length, chunk = struct.unpack("<4sIII4s", src.read(20))
+    if (magic, version, total, chunk) != (b"glTF", 2, size, b"JSON"):
+        raise Problem(422, tr("需要完整的 glTF 2.0 二进制 GLB"))
+    if length % 4 or length > min(MAX_JSON_CHUNK, size - 20):
+        raise Problem(422, tr("GLB 的 JSON 区段长度无效"))
+    try:
+        data = json.loads(src.read(length).decode("utf-8"))
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        raise Problem(422, tr("GLB 元数据无法读取")) from exc
+    if (not isinstance(data, dict) or not isinstance(data.get("asset"), dict)
+            or data["asset"].get("version") != "2.0"):
+        raise Problem(422, tr("缺少 glTF 2.0 资产描述"))
+    for field in ("images", "buffers"):
+        descriptors = data.get(field, [])
+        if not isinstance(descriptors, list):
+            raise Problem(422, tr("GLB 素材描述无效"))
+        for resource in descriptors:
+            if not isinstance(resource, dict):
+                raise Problem(422, tr("GLB 素材描述无效"))
+            uri = resource.get("uri")
+            if uri is not None and (not isinstance(uri, str) or not uri.startswith("data:")):
+                raise Problem(422, tr("请将外部贴图与缓冲区嵌入 GLB 后导入"))
+    while src.tell() < size:
+        header = src.read(8)
+        if len(header) != 8:
+            raise Problem(422, tr("GLB 数据区段不完整"))
+        length, _ = struct.unpack("<I4s", header)
+        if length % 4 or length > size - src.tell():
+            raise Problem(422, tr("GLB 数据区段越界"))
+        src.seek(length, 1)
+    if document:
+        return data
+    skins = data.get("skins") if isinstance(data.get("skins"), list) else []
+    joints: set[int] = set()
+    for skin in skins:
+        if isinstance(skin, dict) and isinstance(skin.get("joints"), list):
+            for j in skin["joints"]:
+                if isinstance(j, int):
+                    joints.add(j)
+    animations = data.get("animations") if isinstance(data.get("animations"), list) else []
+    meshes = data.get("meshes") if isinstance(data.get("meshes"), list) else []
+    return {
+        "joint_count": len(joints),
+        "skin_count": len(skins),
+        "animation_count": len(animations),
+        "mesh_count": len(meshes),
+    }
+
+
+def inspect_glb_document(path: Path, *, authoring=False) -> dict:
+    """Read the checked JSON and skip binary chunks, including embedded textures."""
+    with path.open("rb") as src:
+        return _inspect_glb_stream(src, path.stat().st_size, authoring=authoring, document=True)
+
+
+def inspect_glb_meta(path: Path, *, authoring=False) -> dict:
+    size = path.stat().st_size
+    with path.open("rb") as src:
+        return _inspect_glb_stream(src, size, authoring=authoring)
+
+
+def inspect_glb_bytes_meta(data: bytes) -> dict:
+    return _inspect_glb_stream(io.BytesIO(data), len(data))
+
+
+def inspect_glb(path: Path) -> None:
+    inspect_glb_meta(path)
+
+
+def file_digest(path: Path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def user_config_dir() -> Path:
+    """App configuration directory (Electron userData), holding only small pointer/settings files."""
+    configured = (os.getenv("ASSET_STUDIO_CONFIG_DIR") or "").strip()
+    if configured:
+        return Path(configured)
+    if os.name == "nt":
+        base = Path(os.getenv("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+        return base / "AssetStudio"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "AssetStudio"
+    base = Path(os.getenv("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return base / "AssetStudio"
+
+
+def pointer_file() -> Path:
+    return user_config_dir() / "library.json"
+
+
+def read_pointer(config_dir: Path | None = None) -> Path | None:
+    target = (config_dir / "library.json") if config_dir is not None else pointer_file()
+    if not target.is_file():
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("path")
+    if isinstance(raw, str) and raw.strip():
+        return Path(raw.strip())
+    return None
+
+
+def default_root() -> Path:
+    configured = (os.getenv("ASSET_STUDIO_DATA_DIR") or "").strip()
+    if configured:
+        return Path(configured)
+    pointed = read_pointer()
+    if pointed is not None:
+        return pointed
+    raise RuntimeError(
+        tr(
+            "未配置资产库位置：请设置环境变量 ASSET_STUDIO_DATA_DIR、传入 --data-dir，或先通过桌面应用创建指针文件 {pointer}。",
+            pointer=str(pointer_file()),
+        )
+    )
+
+
+def _split_prefix_rel(raw: str, prefix: str) -> str | None:
+    r_norm = raw.replace("\\", "/").rstrip("/")
+    p_norm = prefix.replace("\\", "/").rstrip("/")
+    if not p_norm:
+        return None
+    win_like = os.name == "nt" or (len(p_norm) >= 2 and p_norm[1] == ":")
+    r_cmp = r_norm.lower() if win_like else r_norm
+    p_cmp = p_norm.lower() if win_like else p_norm
+    if r_cmp == p_cmp:
+        return ""
+    if r_cmp.startswith(p_cmp + "/"):
+        return r_norm[len(p_norm) + 1 :]
+    return None
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def record_previous_root(library_root: Path, old_root: str | Path) -> dict:
+    """Append old_root to <library_root>/library.json previousRoots atomically."""
+    root = library_root.resolve()
+    meta_path = root / "library.json"
+    data: dict = {}
+    if meta_path.is_file():
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except (OSError, ValueError):
+            data = {}
+    if not isinstance(data.get("id"), str) or not data["id"].strip():
+        data["id"] = uuid.uuid4().hex
+    if not isinstance(data.get("createdAt"), str):
+        data["createdAt"] = datetime.now(timezone.utc).isoformat()
+    prev = [str(p).strip() for p in (data.get("previousRoots") or []) if isinstance(p, str) and p.strip()]
+    old_str = str(old_root).strip()
+    if old_str and _split_prefix_rel(old_str, str(root)) != "":
+        if not any(_split_prefix_rel(old_str, existing) == "" for existing in prev):
+            prev.append(old_str)
+    data["previousRoots"] = [p for p in prev if _split_prefix_rel(p, str(root)) != ""]
+    _write_json_atomic(meta_path, data)
+    return data
+
+
+def read_token(root: Path) -> str:
+    configured = os.getenv("ASSET_STUDIO_TOKEN")
+    if configured is not None:
+        if len(configured) < 24:
+            raise ValueError("ASSET_STUDIO_TOKEN 至少 24 字符")
+        return configured
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / "token"
+    if not target.exists():
+        token = secrets.token_urlsafe(32)
+        with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
+            tmp.write(token.encode("ascii"))
+        temp = Path(tmp.name)
+        try:
+            os.link(temp, target)
+        except FileExistsError:
+            pass
+        finally:
+            temp.unlink(missing_ok=True)
+    value = target.read_text(encoding="ascii").strip()
+    if len(value) < 24:
+        raise ValueError("本地服务凭据不完整")
+    return value
+
+
+def canonical(data) -> str:
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+ASSET_CATEGORIES = (
+    "character_anim",  # 角色成品动画
+    "motion_clip",     # 纯动作骨架
+    "rigged_char",     # 绑定角色底模
+    "weapon_prop",     # 武器与挂件
+    "scene_prop",      # 场景与道具
+    "draft",           # 待清理/草稿
+)
+
+
+def normalize_category(raw: str | None) -> str:
+    if raw is None:
+        return ""
+    val = str(raw).strip().lower()
+    if not val:
+        return ""
+    if val in ASSET_CATEGORIES:
+        return val
+    raise Problem(422, tr("不支持的分类：{raw}（可选：{categories}）", raw=raw, categories=', '.join(ASSET_CATEGORIES)))
+
+
+def normalize_tags(raw) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.replace("，", ",").split(",")]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(part).strip() for part in raw]
+    else:
+        raise Problem(422, tr("标签必须为字符串列表"))
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if not item:
+            continue
+        item = item[:32]
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(item)
+        if len(cleaned) >= 16:
+            break
+    return cleaned
+
+
+def infer_category(name: str, source: str, operation, size: int, glb_meta: dict | None = None) -> str:
+    op_kind = ""
+    if isinstance(operation, dict):
+        op_kind = str(operation.get("kind") or operation.get("type") or "").lower()
+    low = name.lower()
+    joint_count = int((glb_meta or {}).get("joint_count", 0))
+    anim_count = int((glb_meta or {}).get("animation_count", 0))
+    mesh_count = int((glb_meta or {}).get("mesh_count", 0))
+    has_rig = joint_count >= 5
+    has_skinned_mesh = has_rig and mesh_count > 0
+    is_outfit = any(tok in low for tok in ("独立服装", "bikini", "比基尼", "罩衫", "热裤", "outfit", "garment", "clothing"))
+    is_weapon = any(tok in low for tok in ("sword", "staff", "weapon", "axe", "bow", "dagger", "rifle", "法杖", "武器"))
+
+    if op_kind in ("attach_weapon", "retarget", "trim_loop", "motion_edit") or op_kind.startswith("motion_"):
+        if op_kind.endswith("_retarget"):
+            return "character_anim"
+        if glb_meta is not None:
+            return "character_anim" if has_skinned_mesh else "motion_clip"
+        return "character_anim" if size >= 400_000 else "motion_clip"
+    if source == "motion":
+        if glb_meta is not None:
+            return "character_anim" if has_skinned_mesh else "motion_clip"
+        if "staff" in low or "animated" in low or size >= 500_000:
+            return "character_anim"
+        return "motion_clip"
+    if is_outfit:
+        return "scene_prop"
+    if glb_meta is not None:
+        if has_rig and mesh_count == 0 and anim_count > 0:
+            return "motion_clip"
+        if has_skinned_mesh:
+            return "character_anim" if anim_count > 0 else "rigged_char"
+        if is_weapon:
+            return "weapon_prop"
+        return "scene_prop"
+    if is_weapon:
+        return "weapon_prop"
+    if any(tok in low for tok in ("rig", "mixamo", "character", "hero", "mage", "summoner", "角色", "召唤师")):
+        return "rigged_char"
+    if source in ("tripo", "meshy") or any(tok in low for tok in ("altar", "pillar", "monolith", "prop", "祭坛", "石柱")):
+        return "scene_prop"
+    return "draft"
+
+
+def _parse_tags(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(t) for t in parsed if isinstance(t, str) and t.strip()]
+    except (TypeError, ValueError):
+        pass
+    return []
+
+
+def _parse_origin_presets(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return sorted({str(p).strip() for p in parsed if isinstance(p, str) and p.strip()})
+    except (TypeError, ValueError):
+        pass
+    return []
+
+
+def _parse_origin_versions(raw: str | None) -> dict[str, str]:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            return {str(k): str(v) for k, v in parsed.items() if k and v}
+    except (TypeError, ValueError):
+        pass
+    return {}
+
+
+def _format_asset_row(row) -> dict:
+    d = dict(row)
+    if d.pop("workflow_only", 0):
+        d["workflowIntermediate"] = True
+    d["category"] = d.get("category") or ""
+    d["tags"] = _parse_tags(d.get("tags"))
+    origins = _parse_origin_presets(d.pop("origin_presets", None))
+    versions = _parse_origin_versions(d.pop("origin_versions", None))
+    mode = str(d.pop("storage_mode", None) or "plain")
+    d["protected"] = bool(origins) or mode != "plain"
+    if origins:
+        d["originPresets"] = origins
+    if versions:
+        d["originVersions"] = versions
+    d["storageMode"] = mode
+    return d
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+        self.objects = self.root / "objects"
+        self.stage = self.root / "staging"
+        self.exports = self.root / "exports"
+        for directory in (self.objects, self.stage, self.exports):
+            directory.mkdir(parents=True, exist_ok=True)
+        self._meta_mtime: float = -1.0
+        self.library_id: str = ""
+        self._previous_roots: tuple[str, ...] = ()
+        self._ensure_library_meta()
+        with closing(self.connect()) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript("""
+              CREATE TABLE IF NOT EXISTS assets(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, sha256 TEXT UNIQUE NOT NULL,
+                size INTEGER NOT NULL, source TEXT NOT NULL, createdAt REAL NOT NULL,
+                category TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]');
+              CREATE TABLE IF NOT EXISTS imports(
+                asset_id TEXT NOT NULL, name TEXT NOT NULL, source TEXT NOT NULL, at REAL NOT NULL,
+                PRIMARY KEY(asset_id,name,source));
+              CREATE TABLE IF NOT EXISTS revisions(
+                id TEXT PRIMARY KEY,asset TEXT NOT NULL,parent TEXT,operation TEXT NOT NULL,
+                name TEXT NOT NULL,source TEXT NOT NULL,created REAL NOT NULL);
+              CREATE INDEX IF NOT EXISTS revision_asset ON revisions(asset,created);
+              CREATE TABLE IF NOT EXISTS jobs(
+                id TEXT PRIMARY KEY, body TEXT NOT NULL, status TEXT NOT NULL, created REAL NOT NULL,
+                client TEXT, lease TEXT, until REAL, result TEXT);
+              CREATE INDEX IF NOT EXISTS job_queue ON jobs(status,created);
+              CREATE TABLE IF NOT EXISTS publications(
+                asset_id TEXT PRIMARY KEY, owner TEXT, since REAL, receipt TEXT);
+              CREATE TABLE IF NOT EXISTS joints(
+                asset_id TEXT PRIMARY KEY, body TEXT NOT NULL, at REAL NOT NULL);
+            """)
+            # Safe forward migration for existing catalog.sqlite3 databases
+            cols = {row["name"] for row in db.execute("PRAGMA table_info(assets)").fetchall()}
+            if "category" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+            if "tags" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+            if "origin_presets" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN origin_presets TEXT NOT NULL DEFAULT '[]'")
+            if "origin_versions" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN origin_versions TEXT NOT NULL DEFAULT '{}'")
+            if "storage_mode" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN storage_mode TEXT NOT NULL DEFAULT 'plain'")
+            if "workflow_only" not in cols:
+                db.execute("ALTER TABLE assets ADD COLUMN workflow_only INTEGER NOT NULL DEFAULT 0")
+
+    @staticmethod
+    def _register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json):
+        # GLBs are content addressed. Never demote a visible model when a later build
+        # produces the same bytes. An explicit import or delivery promotes a draft.
+        op = operation if isinstance(operation, dict) else {}
+        draft = (op.get("workflowIntermediate") is True or str(source).startswith("workflow:")
+                 or (source == "workflow" and op.get("node") in ("join","iface","render"))
+                 or (op.get("kind") == "highpoly_master" and bool(op.get("runId"))))
+        if draft and was_new:
+            db.execute("UPDATE assets SET workflow_only=1 WHERE id=?", (ident,))
+        elif not draft and not was_new:
+            db.execute("UPDATE assets SET workflow_only=0,name=?,source=?,category=?,tags=? "
+                       "WHERE id=? AND workflow_only=1", (filename, source, cat, tag_json, ident))
+
+    def _ensure_library_meta(self) -> None:
+        meta_path = self.root / "library.json"
+        if not meta_path.is_file():
+            data = {
+                "id": uuid.uuid4().hex,
+                "createdAt": datetime.now(timezone.utc).isoformat(),
+                "previousRoots": [],
+            }
+            try:
+                _write_json_atomic(meta_path, data)
+            except OSError:
+                pass
+        self._load_library_meta()
+
+    def _load_library_meta(self) -> None:
+        meta_path = self.root / "library.json"
+        try:
+            mtime = meta_path.stat().st_mtime
+        except OSError:
+            self._meta_mtime = -1.0
+            self._previous_roots = ()
+            return
+        if mtime == self._meta_mtime:
+            return
+        try:
+            data = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if isinstance(data, dict):
+            self.library_id = str(data.get("id") or self.library_id or "")
+            raw_prev = data.get("previousRoots")
+            if isinstance(raw_prev, list):
+                cleaned = [
+                    str(p).strip()
+                    for p in raw_prev
+                    if isinstance(p, str) and p.strip() and _split_prefix_rel(str(p).strip(), str(self.root)) != ""
+                ]
+                # Match longest prefix first so nested previous roots resolve accurately.
+                cleaned.sort(key=lambda p: len(p.replace("\\", "/").rstrip("/")), reverse=True)
+                self._previous_roots = tuple(cleaned)
+            else:
+                self._previous_roots = ()
+        self._meta_mtime = mtime
+
+    @property
+    def previous_roots(self) -> tuple[str, ...]:
+        self._load_library_meta()
+        return self._previous_roots
+
+    def resolve(self, raw_path: str | Path) -> Path:
+        """Map an absolute path stored under any previous library root to the current root.
+
+        Paths outside the library (external engine projects, user-installed editors) are returned untouched.
+        """
+        if isinstance(raw_path, Path):
+            text = str(raw_path)
+        else:
+            text = str(raw_path or "")
+        if not text:
+            return Path(text)
+        for prev in self.previous_roots:
+            rel = _split_prefix_rel(text, prev)
+            if rel is not None:
+                return self.root if not rel else self.root.joinpath(*rel.split("/"))
+        return Path(text)
+
+    def connect(self):
+        db = sqlite3.connect(self.root / "catalog.sqlite3", timeout=15, isolation_level=None)
+        db.row_factory = sqlite3.Row
+        return db
+
+    @contextmanager
+    def write(self):
+        with closing(self.connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                yield db
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+
+    def _parent_origins(self, db: sqlite3.Connection, parent_id: str | None) -> tuple[str | None, list[str]]:
+        if not parent_id:
+            return None, []
+        rev = db.execute("SELECT id, asset FROM revisions WHERE id=? OR asset=? ORDER BY created DESC LIMIT 1",
+                         (parent_id, parent_id)).fetchone()
+        if not rev:
+            raise Problem(404, tr("父版本不存在"))
+        row = db.execute("SELECT origin_presets FROM assets WHERE id=?", (rev["asset"],)).fetchone()
+        return rev["id"], _parse_origin_presets(row["origin_presets"] if row else None)
+
+    def _write_encrypted_object(self, digest: str, enc_blob: bytes) -> Path:
+        dest = self.objects / (digest + ".asenc")
+        fd, tmp_name = tempfile.mkstemp(dir=self.stage, prefix=".enc-", suffix=".tmp")
+        tmp = Path(tmp_name)
+        try:
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(enc_blob)
+            os.replace(tmp, dest)
+        finally:
+            tmp.unlink(missing_ok=True)
+        # Never keep a clear copy alongside the encrypted object.
+        (self.objects / (digest + ".glb")).unlink(missing_ok=True)
+        return dest
+
+    def add_protected_preset_ref(
+        self,
+        preset_asset_id: str,
+        data: bytes,
+        name: str,
+        source: str = "builtin",
+        parent_id: str | None = None,
+        operation=None,
+        category: str | None = None,
+        tags: list[str] | None = None,
+    ) -> dict:
+        """Record an unmodified paid cloud preset in the library without writing a clear GLB to disk.
+        Its bytes are loaded through preset_store.open(preset_asset_id) on every use."""
+        from . import projects
+
+        if len(data) > MAX_GLB_BYTES:
+            raise Problem(413, tr("模型超过 128 MiB"))
+        glb_meta = inspect_glb_bytes_meta(data)
+        digest = hashlib.sha256(data).hexdigest()
+        ident = "glb-" + digest
+        filename = name.strip()[:160] or tr("模型.glb")
+        size = len(data)
+        cat = (
+            normalize_category(category)
+            if category is not None
+            else infer_category(filename, source, operation, size, glb_meta=glb_meta)
+        )
+        tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
+        target_project = projects.resolve_write_project(self)
+        origins_json = json.dumps([preset_asset_id], ensure_ascii=False)
+        with self.write() as db:
+            parent, _ = self._parent_origins(db, parent_id)
+            operation = operation if operation is not None else {"type": "import"}
+            op = canonical(operation)
+            revision = hashlib.sha256(canonical([parent, ident, filename, source, operation]).encode()).hexdigest()
+            now = time.time()
+            existing = db.execute("SELECT storage_mode FROM assets WHERE id=?", (ident,)).fetchone()
+            was_new = existing is None
+            if was_new:
+                db.execute(
+                    "INSERT INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,'preset_ref')",
+                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, "{}"),
+                )
+                projects.record_item_in_tx(db, "asset", ident, target_project)
+            elif existing["storage_mode"] != "preset_ref":
+                db.execute(
+                    "UPDATE assets SET origin_presets=?, origin_versions='{}', storage_mode='preset_ref' WHERE id=?",
+                    (origins_json, ident),
+                )
+            (self.objects / (digest + ".glb")).unlink(missing_ok=True)
+            db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
+            db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
+                       (revision, ident, parent, op, filename, source, now))
+            result = _format_asset_row(db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone())
+            return {**result, "revisionId": revision, "parentRevision": parent, "projectId": target_project}
+
+    def add_staged(self, temp: Path, name: str, source: str, parent_id: str | None = None,
+                   operation=None, category: str | None = None, tags: list[str] | None = None,
+                   origin_presets: Sequence[str] | None = None, *, _authoring=False):
+        from . import preset_store, projects
+
+        glb_meta = inspect_glb_meta(temp, authoring=_authoring)
+        digest = file_digest(temp)
+        ident = "glb-" + digest
+        filename = name.strip()[:160] or tr("模型.glb")
+        size = temp.stat().st_size
+        cat = (
+            normalize_category(category)
+            if category is not None
+            else infer_category(filename, source, operation, size, glb_meta=glb_meta)
+        )
+        tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
+        target_project = projects.resolve_write_project(self)
+        # Check inherited protection before sealing so we can encrypt outside the write lock if needed.
+        explicit_origins = [str(p).strip() for p in (origin_presets or []) if str(p).strip()]
+        with closing(self.connect()) as rdb:
+            _, inherited = self._parent_origins(rdb, parent_id)
+        origins = sorted(set(inherited) | set(explicit_origins))
+        enc_blob: bytes | None = None
+        origin_versions: dict[str, str] = {}
+        if origins:
+            enc_blob, origin_versions = preset_store.seal_derivative(origins, temp.read_bytes(), ident)
+        with self.write() as db:
+            parent, _ = self._parent_origins(db, parent_id)
+            operation = operation if operation is not None else {"type": "import"}
+            op = canonical(operation)
+            revision = hashlib.sha256(canonical([parent, ident, filename, source, operation]).encode()).hexdigest()
+            if origins:
+                assert enc_blob is not None
+                self._write_encrypted_object(digest, enc_blob)
+                temp.unlink(missing_ok=True)
+                mode = "encrypted"
+            else:
+                dest = self.objects / (digest + ".glb")
+                if not dest.exists() or dest.stat().st_size != size or file_digest(dest) != digest:
+                    os.replace(temp, dest)
+                mode = "plain"
+            now = time.time()
+            was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
+            origins_json = json.dumps(origins, ensure_ascii=False)
+            versions_json = json.dumps(origin_versions, ensure_ascii=False)
+            db.execute(
+                "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json, mode),
+            )
+            if not was_new and origins:
+                db.execute(
+                    "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
+                    (origins_json, versions_json, ident),
+                )
+            if was_new:
+                projects.record_item_in_tx(db, "asset", ident, target_project)
+            db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
+            self._register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json)
+            db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
+                       (revision, ident, parent, op, filename, source, now))
+            result = _format_asset_row(db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone())
+            return {**result, "revisionId": revision, "parentRevision": parent, "projectId": target_project}
+
+    def import_path(self, path: Path, source: str = "local", parent_id: str | None = None,
+                    operation=None, name: str | None = None,
+                    category: str | None = None, tags: list[str] | None = None,
+                    origin_presets: Sequence[str] | None = None, *, _authoring=False):
+        if _authoring and not path.resolve().is_relative_to((self.root / "workflow_runs").resolve()):
+            raise Problem(422, tr("高模文件必须来自本地工作流"))
+        if not path.is_file():
+            raise Problem(404, tr("找不到要导入的 GLB 文件"))
+        if path.suffix.lower() != ".glb":
+            raise Problem(422, tr("请选择 .glb 模型文件"))
+        with tempfile.NamedTemporaryFile(dir=self.stage, delete=False) as target:
+            temp = Path(target.name)
+        try:
+            count = 0
+            with path.open("rb") as src, temp.open("wb") as target:
+                while block := src.read(1024 * 1024):
+                    count += len(block)
+                    if count > (MAX_AUTHORING_BYTES if _authoring else MAX_GLB_BYTES):
+                        if _authoring:
+                            raise Problem(413, tr("装配文件超过高模资源安全上限"))
+                        raise Problem(413, tr("模型超过 128 MiB"))
+                    target.write(block)
+            return self.add_staged(temp, name or path.name, source, parent_id, operation,
+                                   category=category, tags=tags, origin_presets=origin_presets, _authoring=_authoring)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def import_bytes(self, data: bytes, name: str, source: str = "local", parent_id: str | None = None,
+                     operation=None, category: str | None = None, tags: list[str] | None = None,
+                     origin_presets: Sequence[str] | None = None):
+        """A GLB held in memory. Plain for free/local assets; encrypted in memory without touching disk in the clear
+        when derived from a paid cloud preset."""
+        from . import preset_store, projects
+
+        if len(data) > MAX_GLB_BYTES:
+            raise Problem(413, tr("模型超过 128 MiB"))
+        explicit_origins = [str(p).strip() for p in (origin_presets or []) if str(p).strip()]
+        with closing(self.connect()) as rdb:
+            _, inherited = self._parent_origins(rdb, parent_id)
+        origins = sorted(set(inherited) | set(explicit_origins))
+        if origins:
+            glb_meta = inspect_glb_bytes_meta(data)
+            digest = hashlib.sha256(data).hexdigest()
+            ident = "glb-" + digest
+            filename = name.strip()[:160] or tr("模型.glb")
+            size = len(data)
+            cat = (
+                normalize_category(category)
+                if category is not None
+                else infer_category(filename, source, operation, size, glb_meta=glb_meta)
+            )
+            tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
+            target_project = projects.resolve_write_project(self)
+            enc_blob, origin_versions = preset_store.seal_derivative(origins, data, ident)
+            with self.write() as db:
+                parent, _ = self._parent_origins(db, parent_id)
+                operation = operation if operation is not None else {"type": "import"}
+                op = canonical(operation)
+                revision = hashlib.sha256(canonical([parent, ident, filename, source, operation]).encode()).hexdigest()
+                self._write_encrypted_object(digest, enc_blob)
+                now = time.time()
+                was_new = db.execute("SELECT 1 FROM assets WHERE id=?", (ident,)).fetchone() is None
+                origins_json = json.dumps(origins, ensure_ascii=False)
+                versions_json = json.dumps(origin_versions, ensure_ascii=False)
+                db.execute(
+                    "INSERT OR IGNORE INTO assets(id,name,sha256,size,source,createdAt,category,tags,origin_presets,origin_versions,storage_mode)"
+                    " VALUES(?,?,?,?,?,?,?,?,?,?,'encrypted')",
+                    (ident, filename, digest, size, source, now, cat, tag_json, origins_json, versions_json),
+                )
+                if not was_new:
+                    db.execute(
+                        "UPDATE assets SET origin_presets=?, origin_versions=?, storage_mode='encrypted' WHERE id=?",
+                        (origins_json, versions_json, ident),
+                    )
+                if was_new:
+                    projects.record_item_in_tx(db, "asset", ident, target_project)
+                db.execute("INSERT OR IGNORE INTO imports VALUES(?,?,?,?)", (ident, filename, source, now))
+                self._register_visibility(db, ident, was_new, operation, source, filename, cat, tag_json)
+                db.execute("INSERT OR IGNORE INTO revisions VALUES(?,?,?,?,?,?,?)",
+                           (revision, ident, parent, op, filename, source, now))
+                result = _format_asset_row(db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone())
+                return {**result, "revisionId": revision, "parentRevision": parent, "projectId": target_project}
+        with tempfile.NamedTemporaryFile(dir=self.stage, delete=False) as target:
+            temp = Path(target.name)
+            target.write(data)
+        try:
+            return self.add_staged(temp, name, source, parent_id, operation, category=category, tags=tags)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def list_assets(self, category: str | None = None, tag: str | None = None,
+                    query: str | None = None, project: str | None = None):
+        from . import projects
+
+        with closing(self.connect()) as db:
+            rows = [_format_asset_row(r) for r in db.execute("""
+              SELECT assets.*,
+                (SELECT id FROM revisions WHERE asset=assets.id ORDER BY created DESC LIMIT 1) AS revisionId,
+                (SELECT p.asset FROM revisions r JOIN revisions p ON r.parent=p.id
+                 WHERE r.asset=assets.id AND r.parent IS NOT NULL ORDER BY r.created DESC LIMIT 1) AS parentAssetId
+              FROM assets WHERE workflow_only=0 ORDER BY createdAt DESC,id""")]
+        # Auto-fill inferred category in read view for legacy rows without one
+        for r in rows:
+            if not r["category"]:
+                r["category"] = infer_category(r["name"], r["source"], None, int(r.get("size") or 0))
+        if category and category != "all":
+            cat = normalize_category(category)
+            rows = [r for r in rows if r["category"] == cat]
+        if tag:
+            t_low = tag.strip().lower()
+            rows = [r for r in rows if any(t.lower() == t_low for t in r["tags"])]
+        if query:
+            q = query.strip().lower()
+            rows = [
+                r for r in rows
+                if q in r["name"].lower()
+                or q in r["source"].lower()
+                or q in r["category"].lower()
+                or any(q in t.lower() for t in r["tags"])
+            ]
+        return projects.filter_items(self, "asset", rows, project=project)
+
+    def update_asset_meta(self, ident: str, *, name: str | None = None,
+                          category: str | None = None, tags: list[str] | None = None) -> dict:
+        with self.write() as db:
+            row = db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone()
+            if not row:
+                raise Problem(404, tr("模型未入库"))
+            new_name = row["name"]
+            if name is not None:
+                cleaned_name = name.strip()[:160]
+                if not cleaned_name:
+                    raise Problem(422, tr("资产名称不能为空"))
+                new_name = cleaned_name
+            new_cat = row["category"] if category is None else normalize_category(category)
+            new_tags = row["tags"] if tags is None else json.dumps(normalize_tags(tags), ensure_ascii=False)
+            db.execute(
+                "UPDATE assets SET name=?, category=?, tags=? WHERE id=?",
+                (new_name, new_cat, new_tags, ident),
+            )
+            updated = _format_asset_row(db.execute("""
+              SELECT assets.*, (SELECT id FROM revisions WHERE asset=assets.id
+                ORDER BY created DESC LIMIT 1) AS revisionId FROM assets WHERE id=?""", (ident,)).fetchone())
+            if not updated["category"]:
+                updated["category"] = infer_category(updated["name"], updated["source"], None, int(updated.get("size") or 0))
+            return updated
+
+    def delete_assets(self, idents: list[str]) -> dict:
+        cleaned = [str(i).strip() for i in idents if str(i).strip()]
+        if not cleaned:
+            raise Problem(422, tr("请至少选择一个要删除的资产"))
+        deleted: list[str] = []
+        skipped: list[str] = []
+        reclaim_shas: list[str] = []
+        with self.write() as db:
+            for ident in dict.fromkeys(cleaned):
+                row = db.execute("SELECT id, sha256 FROM assets WHERE id=?", (ident,)).fetchone()
+                if not row:
+                    skipped.append(ident)
+                    continue
+                sha = row["sha256"]
+                db.execute("DELETE FROM assets WHERE id=?", (ident,))
+                db.execute("DELETE FROM imports WHERE asset_id=?", (ident,))
+                db.execute("DELETE FROM revisions WHERE asset=?", (ident,))
+                # publish.py stores receipts keyed by json.dumps([lock_project, target, ident]);
+                # match both that JSON array form and any legacy bare asset_id rows without touching 2-element locks.
+                db.execute(
+                    "DELETE FROM publications WHERE asset_id=? OR (json_valid(asset_id) AND json_type(asset_id)='array' AND json_extract(asset_id, '$[2]')=?)",
+                    (ident, ident),
+                )
+                db.execute("DELETE FROM joints WHERE asset_id=?", (ident,))
+                still_used = db.execute("SELECT 1 FROM assets WHERE sha256=? LIMIT 1", (sha,)).fetchone()
+                if not still_used:
+                    reclaim_shas.append(sha)
+                deleted.append(ident)
+            if deleted:
+                from . import projects
+                projects.remove_items_in_tx(db, "asset", deleted)
+        freed_bytes = 0
+        for sha in reclaim_shas:
+            for ext in (".glb", ".asenc"):
+                blob = self.objects / (sha + ext)
+                if blob.is_file():
+                    try:
+                        freed_bytes += blob.stat().st_size
+                        blob.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        return {"ok": True, "deleted": deleted, "skipped": skipped, "freedBytes": freed_bytes}
+
+    def delete_asset(self, ident: str) -> dict:
+        res = self.delete_assets([ident])
+        if not res["deleted"]:
+            raise Problem(404, tr("模型未入库"))
+        return res
+
+    def history(self, ident):
+        self.asset(ident)
+        with closing(self.connect()) as db:
+            rows = db.execute("""
+              WITH RECURSIVE lineage(id) AS (
+                SELECT id FROM revisions WHERE asset=?
+                UNION SELECT revisions.parent FROM revisions JOIN lineage ON revisions.id=lineage.id
+                WHERE revisions.parent IS NOT NULL)
+              SELECT rev.* FROM revisions AS rev JOIN lineage ON rev.id=lineage.id ORDER BY created DESC
+            """, (ident,))
+            return [{**dict(r), "operation": json.loads(r["operation"])} for r in rows]
+
+    def asset(self, ident: str):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone()
+            if not row:
+                raise Problem(404, tr("模型未入库"))
+            out = _format_asset_row(row)
+            if not out["category"]:
+                out["category"] = infer_category(out["name"], out["source"], None, int(out.get("size") or 0))
+            return out
+
+    def joints(self, ident: str) -> list:
+        """Checked joints in glTF world, see core_daemon/joints.py. Empty when none were declared."""
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT body FROM joints WHERE asset_id=?", (ident,)).fetchone()
+        return json.loads(row["body"]) if row else []
+
+    def set_joints(self, ident: str, records: list):
+        with self.write() as db:
+            if records:
+                db.execute("INSERT OR REPLACE INTO joints VALUES(?,?,?)", (ident, canonical(records), time.time()))
+            else:
+                db.execute("DELETE FROM joints WHERE asset_id=?", (ident,))
+
+    def is_protected(self, ident: str) -> bool:
+        try:
+            asset = self.asset(ident)
+        except Problem:
+            return False
+        return bool(asset.get("protected"))
+
+    def origin_presets(self, ident: str | None) -> list[str]:
+        if not ident:
+            return []
+        try:
+            asset = self.asset(ident)
+        except Problem:
+            return []
+        return list(asset.get("originPresets") or [])
+
+    def combined_origin_presets(self, *idents: str | None, extra: Sequence[str] | None = None) -> list[str]:
+        combined: set[str] = set()
+        for ident in idents:
+            if ident:
+                combined.update(self.origin_presets(ident))
+        for pid in extra or []:
+            if pid:
+                combined.add(str(pid))
+        return sorted(combined)
+
+    def check_asset_access(self, ident: str) -> dict:
+        """Verify an asset exists and, when derived from a paid cloud preset, currently holds a live cloud grant."""
+        from . import preset_store
+
+        asset = self.asset(ident)
+        mode = asset.get("storageMode") or "plain"
+        origins = list(asset.get("originPresets") or [])
+        if mode == "preset_ref":
+            if not origins:
+                raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+            preset_store.require_live_grant(origins[0])
+            return asset
+        if mode == "encrypted":
+            enc_path = self.objects / (asset["sha256"] + ".asenc")
+            if not enc_path.is_file() or not origins:
+                raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+            for pid in origins:
+                preset_store.require_live_grant(pid)
+            return asset
+        path = self.objects / (asset["sha256"] + ".glb")
+        if not path.is_file() or path.stat().st_size != asset["size"] or file_digest(path) != asset["sha256"]:
+            raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+        return asset
+
+    def read_asset_bytes(self, ident: str, *, purpose: str = "viewport") -> bytes:
+        """Return the GLB bytes in memory. Plain assets read from disk; protected references and encrypted
+        derivatives require a live grant through preset_store and are decrypted in memory only."""
+        from . import preset_store
+
+        asset = self.asset(ident)
+        mode = asset.get("storageMode") or "plain"
+        origins = list(asset.get("originPresets") or [])
+        if mode == "preset_ref":
+            if not origins:
+                raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+            return preset_store.open(origins[0], purpose=purpose)
+        if mode == "encrypted":
+            enc_path = self.objects / (asset["sha256"] + ".asenc")
+            if not enc_path.is_file() or not origins:
+                raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+            plain = preset_store.open_derivative(origins, asset.get("originVersions") or {}, enc_path.read_bytes(), ident)
+            if len(plain) != asset["size"] or hashlib.sha256(plain).hexdigest() != asset["sha256"]:
+                raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+            if purpose in ("viewport", "export"):
+                return preset_store.apply_decrypted_bytes_hook(
+                    plain,
+                    purpose=purpose,
+                    asset_id=ident,
+                    origin_presets=origins,
+                    family="model",
+                )
+            return plain
+        path = self.objects / (asset["sha256"] + ".glb")
+        if not path.is_file() or path.stat().st_size != asset["size"] or file_digest(path) != asset["sha256"]:
+            raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+        return path.read_bytes()
+
+    @contextmanager
+    def open_asset_path(self, ident: str, *, purpose: str = "internal") -> Iterator[Path]:
+        """Yield a filesystem Path for an asset. Plain assets yield their stored file directly; protected assets
+        decrypt into an owner-only (0600) temporary file removed in `finally`."""
+        asset = self.asset(ident)
+        mode = asset.get("storageMode") or "plain"
+        if mode == "plain":
+            yield self.asset_path(ident)
+            return
+        data = self.read_asset_bytes(ident, purpose=purpose)
+        fd, name = tempfile.mkstemp(prefix="as_prot_", suffix=".glb", dir=self.stage)
+        path = Path(name)
+        try:
+            if os.name != "nt":
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+            yield path
+        finally:
+            path.unlink(missing_ok=True)
+
+    def asset_path(self, ident: str):
+        asset = self.asset(ident)
+        mode = asset.get("storageMode") or "plain"
+        if mode != "plain":
+            self.check_asset_access(ident)
+            raise Problem(409, tr("受保护的付费资产不能直接暴露本地明文路径，请通过受控接口读取"), code="PROTECTED_ASSET")
+        path = self.objects / (asset["sha256"] + ".glb")
+        if not path.is_file() or path.stat().st_size != asset["size"] or file_digest(path) != asset["sha256"]:
+            raise Problem(409, tr("源模型文件缺失或校验失败，请重新导入"))
+        return path
+
+    @staticmethod
+    def job_row(row):
+        if not row:
+            raise Problem(404, tr("未找到命令"))
+        status = row["status"]
+        if status == "dispatched" and row["until"] < time.time():
+            status = "outcome_unknown"
+        return {"id": row["id"], "status": status,
+                "result": json.loads(row["result"]) if row["result"] else None}
+
+    def _seal_command_for_storage(self, command: dict) -> tuple[dict, str | None]:
+        """Seal any paid VFX design graph inside a queued workspace command so catalog.sqlite3 holds no clear copy."""
+        if command.get("type") != "item.add" or not isinstance(command.get("vfx"), dict):
+            return command, None
+        from . import scenes
+
+        origin = scenes._item_paid_origin(command)
+        if not origin:
+            return command, None
+        plain_hash = hashlib.sha256(canonical(command).encode("utf-8")).hexdigest()
+        sealed_item = scenes._protect_scene_for_storage({"items": [command]})["items"][0]
+        if isinstance(sealed_item.get("vfxProtected"), dict):
+            sealed_item["vfxProtected"]["plainHash"] = plain_hash
+        return sealed_item, plain_hash
+
+    def submit(self, ident: str, command: dict):
+        if not ident or len(ident) > 128 or not isinstance(command.get("type"), str):
+            raise Problem(422, tr("命令需要 id 与 type"))
+        try:
+            plain_body = canonical(command)
+        except (TypeError, ValueError):
+            raise Problem(422, tr("命令不是合法 JSON"))
+        # A 512x512 RGBA PNG can exceed 1 MiB once encoded for the editor.
+        limit_mib = 2 if command["type"] in ("vfx.layer.texture", "provider.automate") else 1
+        if len(plain_body.encode()) > limit_mib * 1024 * 1024:
+            raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=limit_mib))
+        stored_cmd, sealed_hash = self._seal_command_for_storage(command)
+        body = canonical(stored_cmd)
+        with self.write() as db:
+            old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
+            if old:
+                if sealed_hash is not None:
+                    try:
+                        old_doc = json.loads(old["body"])
+                        old_hash = ((old_doc.get("vfxProtected") or {}).get("plainHash")
+                                    if isinstance(old_doc, dict) else None)
+                    except (TypeError, ValueError):
+                        old_hash = None
+                    if old_hash != sealed_hash:
+                        raise Problem(409, tr("该命令 ID 已用于其他输入"))
+                elif old["body"] != body:
+                    raise Problem(409, tr("该命令 ID 已用于其他输入"))
+            if not old:
+                db.execute("INSERT INTO jobs(id,body,status,created) VALUES(?,?,'queued',?)",
+                           (ident, body, time.time()))
+            return self.job_row(db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone())
+
+    def claim(self, client: str, *, consumer: str = "workspace"):
+        if consumer == "provider":
+            _PROVIDER_SEEN[str(self.root)] = time.time()
+        with self.write() as db:
+            old = db.execute(f"""
+              SELECT id,body FROM jobs WHERE status='queued'
+                AND (json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL})=?
+              ORDER BY created,id LIMIT 1
+            """, (consumer == "provider",)).fetchone()
+            if not old:
+                return None
+            lease = secrets.token_urlsafe(24)
+            db.execute("UPDATE jobs SET status='dispatched',client=?,lease=?,until=? WHERE id=?",
+                       (client, lease, time.time() + LEASE_SECONDS, old["id"]))
+            cmd = json.loads(old["body"])
+            if isinstance(cmd, dict) and isinstance(cmd.get("vfxProtected"), dict):
+                from . import scenes
+
+                cmd = scenes._unprotect_scene_for_load({"items": [cmd]})["items"][0]
+            if consumer == "provider" and isinstance(cmd, dict):
+                for key in ("imagePath", "filePath"):
+                    val = cmd.get(key)
+                    if isinstance(val, str) and val.strip():
+                        cmd[key] = str(self.resolve(val))
+            return {"id": old["id"], "command": cmd, "lease": lease}
+
+    def provider_worker(self) -> dict:
+        """Is the desktop app's provider worker connected? It stops polling while it runs a web
+        generation, so a provider job it holds a live lease on also counts."""
+        now = time.time()
+        seen = _PROVIDER_SEEN.get(str(self.root), 0.0)
+        with closing(self.connect()) as db:
+            busy = db.execute(f"""
+              SELECT COUNT(*) FROM jobs WHERE status='dispatched' AND until>?
+                AND json_extract(body,'$.type') IN {_PROVIDER_COMMANDS_SQL}
+            """, (now,)).fetchone()[0]
+        return {"online": bool(busy) or now - seen < PROVIDER_SEEN_WINDOW_S, "busy": bool(busy),
+                "lastSeenS": round(now - seen, 1) if seen else None}
+
+    def withdraw(self, ident: str, reason: str) -> bool:
+        """Fail a command nobody has claimed yet, so a worker that connects later never runs it (a web
+        generation spends the user's credits). False when it was already claimed or finished."""
+        body = canonical({"ok": False, "code": "WITHDRAWN", "error": reason})
+        with self.write() as db:
+            return db.execute("UPDATE jobs SET status='failed',result=? WHERE id=? AND status='queued'",
+                              (body, ident)).rowcount == 1
+
+    def renew(self, ident, client, lease):
+        with self.write() as db:
+            changed = db.execute("""
+              UPDATE jobs SET until=? WHERE id=? AND status='dispatched' AND client=? AND lease=?
+            """, (time.time() + LEASE_SECONDS, ident, client, lease))
+            if not changed.rowcount:
+                raise Problem(409, tr("命令归属或租约不匹配"))
+            return {"ok": True}
+
+    def ack(self, ident, client, lease, result):
+        from . import scenes
+
+        # A paid preset's design never goes into a jobs row: what the app read back is stored without it.
+        result = scenes.redact_paid_vfx(result)
+        body = canonical(result)
+        size = len(body.encode())
+        if size > MAX_CAPTURE_ACK_BYTES:
+            raise Problem(413, tr("命令回执过大"))
+        with self.write() as db:
+            old = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
+            if not old:
+                raise Problem(404, tr("未找到命令"))
+            if old["client"] != client or old["lease"] != lease:
+                raise Problem(409, tr("命令归属或回执凭据不匹配"))
+            if size > MAX_ACK_BYTES and json.loads(old["body"])["type"] not in ("viewport.capture", "provider.browser"):
+                raise Problem(413, tr("回执超过 8 MiB"))
+            if old["result"] and old["result"] != body:
+                raise Problem(409, tr("命令已有不同的回执"))
+            status = "succeeded" if result.get("ok") is True else "failed"
+            db.execute("UPDATE jobs SET status=?,result=? WHERE id=?", (status, body, ident))
+            return self.job_row(db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone())
+
+    def job(self, ident):
+        with closing(self.connect()) as db:
+            return self.job_row(db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone())

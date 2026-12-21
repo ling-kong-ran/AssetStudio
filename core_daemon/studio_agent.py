@@ -1,0 +1,1005 @@
+"""Built-in Studio AI Agent Orchestrator (BYOK-first, 100% Free & Unlimited).
+
+Supports:
+- OpenAI / OpenAI-compatible (DeepSeek, Qwen, OpenRouter, SiliconFlow)
+- Anthropic Claude (/v1/messages)
+- Google Gemini (generateContent)
+- Local Ollama / LM Studio
+- Zero-Key Local Quick-Action fallback for common scene/model/motion edits before a key is set.
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+from urllib import error as url_error, request as url_request
+
+try:
+    import httpx
+except ImportError:
+    httpx = None
+
+from . import ai_keys, motion_edit, motion_library, sfx_engine
+from .i18n import tr
+from .store import Problem, Store
+
+
+STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
+    {
+        "name": "list_catalog",
+        "description": "查询当前本地资产库中的 3D 模型/动作，以及模型预设（3 个内置示例和账号云端目录）与动作预设（账号云端目录，需要登录）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "scope": {
+                    "type": "string",
+                    "enum": ["all", "models", "motions", "store"],
+                    "description": "要查询的范围",
+                }
+            },
+            "required": ["scope"],
+        },
+    },
+    {
+        "name": "add_vfx",
+        "description": "向当前 3D 场景添加一个云端特效预设（按预设 ID），并可同时设置位置、缩放、颜色、强度与起始帧。账号当前用不了该预设时，结果里会带预设仓库的错误码（需登录、需要联网、需要商业授权等），不会用别的特效代替。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "assetId": {"type": "string", "description": "用户指定的云端特效预设 ID，以资产目录为准"},
+                "x": {"type": "number", "description": "X 坐标（米）"},
+                "y": {"type": "number", "description": "Y 坐标（米）"},
+                "z": {"type": "number", "description": "Z 坐标（米）"},
+                "scale": {"type": "number", "description": "缩放倍数，默认 1.0"},
+                "intensity": {"type": "number", "description": "发光与粒子强度，默认 1.0"},
+                "color": {"type": "string", "description": "可选覆盖颜色，HEX 如 #38bdf8"},
+                "startFrame": {"type": "integer", "description": "触发起始帧 0-179"},
+                "name": {"type": "string", "description": "可选自定义实例名"},
+            },
+            "required": ["assetId"],
+        },
+    },
+    {
+        "name": "update_vfx_item",
+        "description": "修改场景中已有特效实例的属性（名称、颜色、位置、旋转、缩放、强度、起始帧、显隐）。若不传 id，默认修改当前选中特效。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "特效实例 id；省略则修改当前选中项"},
+                "name": {"type": "string"},
+                "color": {"type": "string", "description": "HEX 颜色如 #ff5a1f"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "z": {"type": "number"},
+                "rotation": {"type": "number"},
+                "scale": {"type": "number"},
+                "intensity": {"type": "number"},
+                "startFrame": {"type": "integer"},
+                "visible": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "tune_vfx_node",
+        "description": "精细调节场景特效内部某个图层节点的参数（如粒子数量 count、速度 speed、尺寸 size、透明度 opacity、旋转 spin）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "特效实例 id；省略则修改当前选中项"},
+                "layerId": {"type": "string", "enum": ["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"], "description": "分层设计的图层编号，第一个图层是 form0"},
+                "nodeId": {"type": "string", "enum": ["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"], "description": "与 layerId 相同：每个图层只有一个同名节点"},
+                "param": {"type": "string", "enum": ["opacity", "size", "spin", "count", "speed"]},
+                "value": {"type": "number"},
+            },
+            "required": ["layerId", "nodeId", "param", "value"],
+        },
+    },
+    {
+        "name": "remove_vfx_item",
+        "description": "删除场景中指定的特效实例。",
+        "parameters": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "start_model_task",
+        "description": "发起一个基于四视图的 agent 3D 建模任务（等同于点击底部「生成」按钮），由本机已登录的 agent 命令行接管建模、评分迭代与交付。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string", "description": "模型描述或补充说明"},
+                "refImagePath": {"type": "string", "description": "四视图参考图本地路径（可选）"},
+                "imageBase64": {"type": "string", "description": "四视图参考图 base64/dataURL（可选）"},
+                "name": {"type": "string", "description": "可选任务与资产名称"},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
+        "name": "add_scene_actor",
+        "description": "将本地资产库中已有的 3D 模型/角色放到当前 3D 场景中。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "assetId": {"type": "string"},
+                "name": {"type": "string"},
+                "role": {"type": "string", "enum": ["character", "prop", "environment"]},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "z": {"type": "number"},
+                "scale": {"type": "number"},
+                "rotation": {"type": "number"},
+                "startFrame": {"type": "integer"},
+            },
+            "required": ["assetId"],
+        },
+    },
+    {
+        "name": "update_scene_actor",
+        "description": "修改场景中已有 3D 模型/角色的位置、旋转、缩放、可见性或动画起始帧与倍速。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "z": {"type": "number"},
+                "scale": {"type": "number"},
+                "rotation": {"type": "number"},
+                "visible": {"type": "boolean"},
+                "startFrame": {"type": "integer"},
+                "speed": {"type": "number"},
+            },
+            "required": ["id"],
+        },
+    },
+    {
+        "name": "generate_motion_preset",
+        "description": "把账号云端目录中的一个 30FPS 动作预设导入资产库（需要登录）；如指定 targetModelId，会自动重定向到该绑定角色生成可直接播放的角色动画。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "presetId": {"type": "string", "description": "内置动作 ID，例如 walk_cycle, sword_3hit_combo, dodge_roll_forward 等，以 list_catalog 为准"},
+                "targetModelId": {"type": "string", "description": "可选：目标绑定角色资产 ID"},
+            },
+            "required": ["presetId"],
+        },
+    },
+    {
+        "name": "stylize_motion",
+        "description": "对指定动作资产做物理/风格化调节（倍速、幅度、手臂张开度、前倾姿态、原地/根运动切换）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "motionId": {"type": "string"},
+                "speed": {"type": "number", "description": "速度倍率 0.25-3.0"},
+                "amplitude": {"type": "number", "description": "动作幅度 0.3-2.0"},
+                "armSpace": {"type": "number", "description": "手臂张开度 -0.3 到 0.6"},
+                "posture": {"type": "number", "description": "躯干前倾/后仰 -25 到 25 度"},
+            },
+            "required": ["motionId"],
+        },
+    },
+    {
+        "name": "generate_sfx",
+        "description": "按描述的声音类别（脚步、挥击、撞击、射击、爆炸、施法、蓄力、落地、翻滚、碎裂、机关、界面点击、拾取、环境循环）生成一条游戏音效并加入当前场景时间轴。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+                "category": {"type": "string", "enum": ["sfx", "ambient", "voice"]},
+                "durationSec": {"type": "number"},
+                "startFrame": {"type": "integer"},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
+        "name": "scene_control",
+        "description": "控制时间轴跳转帧、切换工作区标签页（scene/model/motion）、重命名场景或新建空白场景。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["seek", "switch_tab", "rename_scene", "new_scene"]},
+                "frame": {"type": "integer"},
+                "tab": {"type": "string", "enum": ["scene", "model", "motion"]},
+                "name": {"type": "string"},
+            },
+            "required": ["action"],
+        },
+    },
+)
+
+
+def _system_prompt(context: dict[str, Any]) -> str:
+    vfx_brief = context.get("vfxCatalogBrief") or []
+    vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
+    # Presets this account can use right now (catalogue; logged out only the three sample models).
+    motion_brief = [f"{p['id']}({p['name']})" for p in motion_library.list_motion_presets() if p["access"] == "granted"]
+    model_brief: list[str] = []
+    try:
+        from . import model_library
+
+        model_brief = [f"{m['id']}({m['name']})" for m in model_library.list_model_presets() if m["access"] == "granted"]
+    except Exception:
+        pass
+
+    return (
+        "你是 AssetStudio 内置的全能 3D 游戏资产与演出 AI 助手。\n"
+        "你可以直接通过调用工具来修改 3D 场景、添加/精调特效、发起 agent 3D 建模任务（start_model_task）、"
+        "编译/重定向/风格化 30FPS 角色动作、合成游戏音效以及操控时间轴。\n"
+        "原则：\n"
+        "1. 当用户提出明确修改需求时，直接调用工具执行，不要只给口头教程。\n"
+        "2. 涉及多步组合时，可在同一轮连续发出多个工具调用。\n"
+        "3. 回复简洁、中文优先，执行完清晰汇报做了哪些改动。\n\n"
+        f"当前工作区上下文：\n{json.dumps(context.get('workspaceSummary') or {}, ensure_ascii=False)}\n\n"
+        f"可用内置特效 ID ({len(vfx_brief) if isinstance(vfx_brief, list) else 0})：{vfx_str}\n"
+        f"可用内置 3D 模型 ID ({len(model_brief)})：{', '.join(model_brief)}\n"
+        f"可用内置动作 ID ({len(motion_brief)})：{', '.join(motion_brief)}\n"
+    )
+
+
+def _exec_tool(
+    store: Store,
+    name: str,
+    args: dict[str, Any],
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    summary = context.get("workspaceSummary") or {}
+    selected_item_id = summary.get("selectedItemId")
+
+    try:
+        if name == "list_catalog":
+            scope = str(args.get("scope") or "all")
+            out: dict[str, Any] = {}
+            if scope in ("all", "store"):
+                out["storeAssets"] = [
+                    {"id": a["id"], "name": a["name"], "category": a.get("category")}
+                    for a in store.list_assets()[:50]
+                ]
+            if scope in ("all", "motions"):
+                out["motionPresets"] = [
+                    {"id": m["id"], "name": m["name"], "duration": m["duration"]}
+                    for m in motion_library.list_motion_presets()
+                ]
+            if scope in ("all", "models"):
+                try:
+                    from . import model_library
+
+                    out["modelPresets"] = [
+                        {"id": m["id"], "name": m["name"], "category": m["category"]}
+                        for m in model_library.list_model_presets()
+                    ]
+                except Exception:
+                    out["modelPresets"] = []
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("查询资产目录 ({scope})", scope=scope)})
+            return out
+
+        if name == "add_vfx":
+            from . import vfx_library
+
+            asset_id = str(args.get("assetId") or "").strip()
+            if not asset_id:
+                return {"ok": False, "error": tr("特效 assetId"), "code": "VFX_INPUT"}
+            # A cloud preset comes with its design (the placed effect is the user's own scene data). A preset that was
+            # asked for by id and cannot be opened now fails with the preset store's code; nothing else is put in its
+            # place.
+            try:
+                cmd: dict[str, Any] = vfx_library.place_command(
+                    asset_id, x=float(args.get("x", 0)), y=float(args.get("y", 0)), z=float(args.get("z", 0)))
+            except Problem as exc:
+                tool_logs.append({"tool": name, "ok": False, "summary": str(exc)})
+                return {"ok": False, "error": str(exc), "code": exc.code, **exc.extra}
+            patch: dict[str, Any] = {}
+            for k in ("scale", "intensity", "color", "startFrame", "name"):
+                if k in args and args[k] is not None:
+                    patch[k] = args[k]
+            if patch:
+                cmd["postPatch"] = patch
+            workspace_commands.append(cmd)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("添加特效 {asset_id}", asset_id=asset_id)})
+            return {"ok": True, "queued": cmd}
+
+        if name == "update_vfx_item":
+            target_id = str(args.get("id") or selected_item_id or "").strip()
+            if not target_id:
+                items = summary.get("items") or []
+                if items:
+                    target_id = str(items[0].get("id") or "")
+            if not target_id:
+                return {"ok": False, "error": "场景中当前没有可修改的特效实例"}
+            patch = {k: v for k, v in args.items() if k != "id" and v is not None}
+            cmd = {"type": "item.update", "id": target_id, "patch": patch}
+            workspace_commands.append(cmd)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("更新特效 {target_id} 属性", target_id=target_id[:8])})
+            return {"ok": True, "queued": cmd}
+
+        if name == "tune_vfx_node":
+            target_id = str(args.get("id") or selected_item_id or "").strip()
+            if not target_id:
+                items = summary.get("items") or []
+                if items:
+                    target_id = str(items[0].get("id") or "")
+            if not target_id:
+                return {"ok": False, "error": "未选中特效实例"}
+            cmd = {
+                "type": "vfx.node.update",
+                "id": target_id,
+                "layerId": str(args["layerId"]),
+                "nodeId": str(args["nodeId"]),
+                "param": str(args["param"]),
+                "value": float(args["value"]),
+            }
+            workspace_commands.append(cmd)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("调节特效节点 {nodeId}.{param}={value}", nodeId=args['nodeId'], param=args['param'], value=args['value'])})
+            return {"ok": True, "queued": cmd}
+
+        if name == "remove_vfx_item":
+            target_id = str(args.get("id") or selected_item_id or "").strip()
+            if not target_id:
+                return {"ok": False, "error": "未指定要删除的特效 ID"}
+            cmd = {"type": "item.remove", "id": target_id}
+            workspace_commands.append(cmd)
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("删除特效 {target_id}", target_id=target_id[:8])})
+            return {"ok": True, "queued": cmd}
+
+        if name == "start_model_task":
+            from . import agent_model_jobs
+
+            prompt_val = str(args.get("prompt") or "").strip()
+            ref_path = str(args.get("refImagePath") or "").strip() or None
+            img_b64 = str(args.get("imageBase64") or "").strip() or None
+            custom_name = str(args.get("name") or "").strip() or None
+            try:
+                job = agent_model_jobs.start_job(
+                    store,
+                    image_base64=img_b64,
+                    ref_image_path=ref_path,
+                    prompt=prompt_val,
+                    name=custom_name,
+                )
+            except Problem as exc:
+                tool_logs.append({"tool": name, "ok": False, "summary": str(exc)})
+                return {"ok": False, "code": exc.code, "error": str(exc), **exc.extra}
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("已启动 agent 建模任务：{name}", name=job['name'])})
+            return {"ok": True, "job": {"id": job["id"], "name": job["name"], "stage": job["stage"]}}
+
+        if name == "add_scene_actor":
+            actor = {
+                "assetId": str(args["assetId"]),
+                "name": str(args.get("name") or tr("3D模型")),
+                "role": str(args.get("role") or "prop"),
+                "x": float(args.get("x", 0)),
+                "y": float(args.get("y", 0)),
+                "z": float(args.get("z", 0)),
+                "scale": float(args.get("scale", 1)),
+                "rotation": float(args.get("rotation", 0)),
+                "startFrame": int(args.get("startFrame", 0)),
+            }
+            workspace_commands.append({"type": "actor.add", "actor": actor})
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("放置 3D 模型 {name}", name=actor['name'])})
+            return {"ok": True, "actor": actor}
+
+        if name == "update_scene_actor":
+            aid = str(args["id"])
+            patch = {k: v for k, v in args.items() if k != "id" and v is not None}
+            workspace_commands.append({"type": "actor.update", "id": aid, "patch": patch})
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("更新 3D 模型 {aid}", aid=aid[:8])})
+            return {"ok": True}
+
+        if name == "generate_motion_preset":
+            preset_id = str(args["presetId"]).strip()
+            target_id = str(args.get("targetModelId") or "").strip() or None
+            res = motion_library.generate_preset_motion(store, preset_id, target_model_id=target_id)
+            asset = res["asset"]
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("生成 30FPS IK 动作：{name}", name=asset['name'])})
+            return {"ok": True, "asset": {"id": asset["id"], "name": asset["name"]}}
+
+        if name == "stylize_motion":
+            motion_id = str(args["motionId"]).strip()
+            src_path = store.asset_path(motion_id)
+            out_bytes = motion_edit.stylize_motion(
+                src_path,
+                speed=float(args.get("speed", 1.0)),
+                amplitude=float(args.get("amplitude", 1.0)),
+                arm_space=float(args.get("armSpace", 0.0)),
+                posture=float(args.get("posture", 0.0)),
+            )
+            import tempfile
+            from pathlib import Path
+
+            meta = store.asset(motion_id)
+            with tempfile.TemporaryDirectory(prefix="as_agent_style_", dir=store.stage) as tmp_str:
+                p = Path(tmp_str) / tr("{stem}_AI风格化.glb", stem=Path(meta['name']).stem)
+                p.write_bytes(out_bytes)
+                archived = store.import_path(
+                    p,
+                    source="motion",
+                    parent_id=motion_id,
+                    operation={"kind": "agent_stylize", "args": args},
+                    name=p.name,
+                    category=meta.get("category") or "motion_clip",
+                    tags=["AI精调"],
+                )
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("风格化动作：{name}", name=archived['name'])})
+            return {"ok": True, "asset": {"id": archived["id"], "name": archived["name"]}}
+
+        if name == "generate_sfx":
+            prompt = str(args["prompt"]).strip()
+            cat = str(args.get("category") or "sfx")
+            dur = float(args.get("durationSec", 2.2))
+            res = sfx_engine.generate_sfx(store, prompt=prompt, category=cat, duration_sec=dur)
+            start_frame = int(args.get("startFrame", summary.get("frame", 0)))
+            workspace_commands.append(
+                {
+                    "type": "audio.add",
+                    "audio": {
+                        "audioId": res["id"],
+                        "name": res["name"],
+                        "url": res["url"],
+                        "startFrame": start_frame,
+                        "durationSec": res["durationSec"],
+                        "category": res["category"],
+                        "waveform": res.get("waveform") or [],
+                        "volume": 0.9,
+                        "muted": False,
+                    },
+                }
+            )
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("合成音效：{name}", name=res['name'])})
+            return {"ok": True, "audio": {"id": res["id"], "name": res["name"]}}
+
+        if name == "scene_control":
+            act = str(args.get("action") or "")
+            if act == "seek":
+                f = max(0, min(179, int(args.get("frame", 0))))
+                workspace_commands.append({"type": "timeline.seek", "frame": f})
+                tool_logs.append({"tool": name, "ok": True, "summary": tr("跳转到第 {f} 帧", f=f)})
+            elif act == "switch_tab":
+                tab = str(args.get("tab") or "scene")
+                workspace_commands.append({"type": "tab.switch", "tab": tab})
+                tool_logs.append({"tool": name, "ok": True, "summary": tr("切换到 {tab} 工坊", tab=tab)})
+            elif act == "rename_scene":
+                workspace_commands.append({"type": "scene.rename", "name": str(args.get("name") or "未命名场景")})
+                tool_logs.append({"tool": name, "ok": True, "summary": tr("重命名场景")})
+            elif act == "new_scene":
+                workspace_commands.append({"type": "scene.new"})
+                tool_logs.append({"tool": name, "ok": True, "summary": tr("新建空白场景")})
+            return {"ok": True}
+
+        return {"ok": False, "error": f"未知工具：{name}"}
+    except Exception as exc:
+        tool_logs.append({"tool": name, "ok": False, "summary": str(exc)})
+        return {"ok": False, "error": str(exc)}
+
+
+def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
+    if httpx is not None:
+        with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+            r = client.post(url, headers=headers, json=payload)
+            if r.status_code >= 400:
+                raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=r.status_code, body=r.text[:260]))
+            return r.json()
+    req_headers = {"Content-Type": "application/json", **headers}
+    req = url_request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=req_headers, method="POST")
+    try:
+        with url_request.urlopen(req, timeout=60.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except url_error.HTTPError as exc:
+        raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=exc.code, body=exc.read(260).decode('utf-8', errors='replace')))
+
+
+def _run_openai_loop(
+    store: Store,
+    cfg: dict[str, Any],
+    message: str,
+    history: list[dict[str, Any]],
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+) -> str:
+    url = cfg["baseUrl"].rstrip("/") + "/chat/completions"
+    headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
+    tools_spec = [
+        {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
+        for t in STUDIO_TOOLS
+    ]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(context)}]
+    for item in history[-10:]:
+        role = item.get("role")
+        content = str(item.get("content") or "")
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": message})
+
+    for _ in range(4):
+        resp = _http_post_json(
+            url,
+            headers,
+            {"model": cfg["model"], "messages": messages, "tools": tools_spec, "tool_choice": "auto", "temperature": 0.35},
+        )
+        choices = resp.get("choices") or []
+        if not choices:
+            break
+        msg = choices[0].get("message") or {}
+        tool_calls = msg.get("tool_calls") or []
+        if not tool_calls:
+            return str(msg.get("content") or tr("已完成操作。")).strip()
+        messages.append(msg)
+        for tc in tool_calls:
+            fn = tc.get("function") or {}
+            tname = str(fn.get("name") or "")
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except ValueError:
+                parsed = {}
+            res = _exec_tool(store, tname, parsed, context, workspace_commands, tool_logs)
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc.get("id") or tname,
+                    "content": json.dumps(res, ensure_ascii=False),
+                }
+            )
+    return tr("已执行完毕，请在 3D 视口查看效果。")
+
+
+def _run_anthropic_loop(
+    store: Store,
+    cfg: dict[str, Any],
+    message: str,
+    history: list[dict[str, Any]],
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+) -> str:
+    url = cfg["baseUrl"].rstrip("/") + "/v1/messages"
+    headers = {
+        "x-api-key": cfg["apiKey"] or "",
+        "anthropic-version": "2023-06-01",
+    }
+    tools_spec = [
+        {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+        for t in STUDIO_TOOLS
+    ]
+    messages: list[dict[str, Any]] = []
+    for item in history[-10:]:
+        role = item.get("role")
+        content = str(item.get("content") or "")
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content})
+    messages.append({"role": "user", "content": message})
+
+    for _ in range(4):
+        resp = _http_post_json(
+            url,
+            headers,
+            {
+                "model": cfg["model"],
+                "max_tokens": 1600,
+                "system": _system_prompt(context),
+                "tools": tools_spec,
+                "messages": messages,
+            },
+        )
+        blocks = resp.get("content") or []
+        tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
+        texts = [str(b.get("text") or "") for b in blocks if b.get("type") == "text"]
+        if not tool_uses:
+            return "\n".join(t for t in texts if t).strip() or tr("已完成操作。")
+        messages.append({"role": "assistant", "content": blocks})
+        result_blocks = []
+        for tu in tool_uses:
+            res = _exec_tool(store, str(tu.get("name") or ""), dict(tu.get("input") or {}), context, workspace_commands, tool_logs)
+            result_blocks.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": tu.get("id"),
+                    "content": json.dumps(res, ensure_ascii=False),
+                }
+            )
+        messages.append({"role": "user", "content": result_blocks})
+    return tr("已执行完毕，请在 3D 视口查看效果。")
+
+
+def _run_gemini_loop(
+    store: Store,
+    cfg: dict[str, Any],
+    message: str,
+    history: list[dict[str, Any]],
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+) -> str:
+    url = f"{cfg['baseUrl'].rstrip('/')}/v1beta/models/{cfg['model']}:generateContent?key={cfg['apiKey']}"
+    declarations = [
+        {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}
+        for t in STUDIO_TOOLS
+    ]
+    contents: list[dict[str, Any]] = []
+    for item in history[-10:]:
+        role = "model" if item.get("role") == "assistant" else "user"
+        content = str(item.get("content") or "")
+        if content:
+            contents.append({"role": role, "parts": [{"text": content}]})
+    contents.append({"role": "user", "parts": [{"text": message}]})
+
+    for _ in range(4):
+        resp = _http_post_json(
+            url,
+            {},
+            {
+                "systemInstruction": {"parts": [{"text": _system_prompt(context)}]},
+                "contents": contents,
+                "tools": [{"functionDeclarations": declarations}],
+            },
+        )
+        cands = resp.get("candidates") or []
+        if not cands:
+            break
+        parts = (cands[0].get("content") or {}).get("parts") or []
+        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        texts = [str(p.get("text") or "") for p in parts if "text" in p]
+        if not fn_calls:
+            return "\n".join(t for t in texts if t).strip() or tr("已完成操作。")
+        contents.append({"role": "model", "parts": parts})
+        fn_responses = []
+        for fc in fn_calls:
+            res = _exec_tool(store, str(fc.get("name") or ""), dict(fc.get("args") or {}), context, workspace_commands, tool_logs)
+            fn_responses.append({"functionResponse": {"name": fc.get("name"), "response": res}})
+        contents.append({"role": "user", "parts": fn_responses})
+    return tr("已执行完毕，请在 3D 视口查看效果。")
+
+
+_COLOR_WORDS = {
+    "金色": "#f5c542", "金": "#f5c542", "红色": "#ef4444", "红": "#ef4444", "猩红": "#dc2626",
+    "蓝色": "#38bdf8", "蓝": "#38bdf8", "冰蓝": "#67e8f9", "青色": "#2dd4bf", "青": "#2dd4bf",
+    "紫色": "#a855f7", "紫": "#a855f7", "绿色": "#4ade80", "绿": "#4ade80", "翠绿": "#22c55e",
+    "粉色": "#f472b6", "粉": "#f472b6", "橙色": "#fb923c", "橙": "#fb923c", "白色": "#f8fafc",
+}
+
+
+def _run_local_copilot_fallback(
+    store: Store,
+    message: str,
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+) -> str:
+    """Zero-Key deterministic quick-action fallback so users can try the AI Drawer immediately."""
+    text = message.strip()
+    lower = text.lower()
+    did_anything = False
+    notes: list[str] = []
+
+    # 1. Clear/new scene
+    if any(k in text for k in ("清空场景", "新建空白场景", "重置场景")):
+        _exec_tool(store, "scene_control", {"action": "new_scene"}, context, workspace_commands, tool_logs)
+        notes.append(tr("已新建空白场景"))
+        did_anything = True
+
+    # 2. Check if user asks to start a 3D modeling task (requires 4-view sheet)
+    if any(k in text for k in ("建模", "生成模型", "做个模型", "造模")):
+        res = _exec_tool(
+            store,
+            "start_model_task",
+            {"prompt": text},
+            context,
+            workspace_commands,
+            tool_logs,
+        )
+        if res.get("ok"):
+            notes.append(tr("已启动 agent 建模任务「{name}」", name=res['job']['name']))
+            did_anything = True
+        elif res.get("code") == "NEEDS_SHEET":
+            notes.append(tr("需要一张四视图才能评分。请在 3D 模型工作室底部上传四视图后点击「生成」。"))
+            did_anything = True
+
+    # 3. Match built-in VFX from catalog brief
+    vfx_brief = context.get("vfxCatalogBrief") or []
+    if isinstance(vfx_brief, list) and any(k in text for k in ("加", "添加", "放", "特效", "生成")):
+        for v in vfx_brief:
+            vname = str(v.get("name") or "")
+            vid = str(v.get("id") or "")
+            if (vname and vname in text) or (vid and vid.lower() in lower):
+                add_args: dict[str, Any] = {"assetId": vid}
+                for cw, hx in _COLOR_WORDS.items():
+                    if cw in text:
+                        add_args["color"] = hx
+                        break
+                m_scale = re.search(r"(\d+(?:\.\d+)?)\s*倍", text)
+                if m_scale:
+                    add_args["scale"] = float(m_scale.group(1))
+                placed = _exec_tool(store, "add_vfx", add_args, context, workspace_commands, tool_logs)
+                # A preset asked for by name that the account cannot open now is reported with the preset store's
+                # reason; nothing else is added in its place.
+                notes.append(tr("已添加特效「{vname}」", vname=vname) if placed.get("ok") else str(placed.get("error") or ""))
+                did_anything = True
+                break
+
+    # 4. Recolor / rescale selected VFX
+    if not did_anything and any(k in text for k in ("改", "调", "变大", "变小", "颜色", "色")):
+        patch: dict[str, Any] = {}
+        for cw, hx in _COLOR_WORDS.items():
+            if cw in text:
+                patch["color"] = hx
+                break
+        if "变大" in text or "放大" in text:
+            patch["scale"] = 1.6
+        elif "变小" in text or "缩小" in text:
+            patch["scale"] = 0.65
+        if patch:
+            res = _exec_tool(store, "update_vfx_item", patch, context, workspace_commands, tool_logs)
+            if res.get("ok"):
+                notes.append(tr("已更新当前选中特效属性"))
+                did_anything = True
+
+    if did_anything:
+        return (
+            tr("已完成（本地免 Key 快速指令）：{notes}。\n\n提示：点击右上角「AI 渠道」接入本地 Agent 命令行或 API Key，即可解锁跨全模块的自然语言智能操控。",
+               notes=tr("；", _="list separator").join(notes))
+        )
+    return (
+        tr("当前尚未检测到可用的本地 Agent 命令行或对话 API Key（本地快速指令暂未匹配到具体资产名称）。\n\n"
+        "你可以：\n"
+        "1. 点击上方 **「配置 AI 渠道」** 选择本机 Agent 命令行（Antigravity / Claude Code / Codex / 自定义 CLI 等）或填入自有 API Key，即可用自然语言操控 3D 建模、动作、特效、音效、UI 与场景；\n"
+        "2. 或先试用本地快速指令，例如：`添加苍青剑气纵斩特效`、`生成单手剑三连斩动作`。")
+    )
+
+
+def _build_local_cli_assistant_prompt(
+    store: Store,
+    message: str,
+    history: list[dict[str, Any]],
+    context: dict[str, Any],
+) -> str:
+    from . import agent_cli
+
+    summary = context.get("workspaceSummary") or {}
+    ctx_lines = [
+        "You are AssetStudio Global AI Assistant connected to local AssetStudio MCP (all domain tools available: model_3d, motion, character_assembly, vfx, sfx, ui, scene, assets, studio_info).",
+        f"Workspace context: {json.dumps(summary, ensure_ascii=False)}",
+    ]
+    att_lines = agent_cli.format_attachments_lines(store, context.get("attachments"))
+    if att_lines:
+        ctx_lines.extend(att_lines)
+    recent = [
+        f"{'User' if m.get('role') == 'user' else 'Assistant'}: {str(m.get('content') or '')[:300]}"
+        for m in history[-6:]
+        if isinstance(m, dict) and str(m.get("content") or "").strip()
+    ]
+    if recent:
+        ctx_lines.append("Recent turns:\n" + "\n".join(recent))
+    ctx_lines.append(f"User request: {message or 'Inspect and process the attached file(s).'}")
+    ctx_lines.append("Execute via AssetStudio MCP and reply concisely in the user's language.")
+    return "\n\n".join(ctx_lines)
+
+
+def run_studio_agent(
+    store: Store,
+    *,
+    message: str,
+    history: list[dict[str, Any]] | None = None,
+    context: dict[str, Any] | None = None,
+    provider_id: str | None = None,
+    mcp_port: int | None = None,
+    session_id: str | None = None,
+    turn_id: str | None = None,
+    resume_id_override: str | None = None,
+    cancel_event: Any = None,
+) -> dict[str, Any]:
+    from . import agent_cli
+
+    ctx = context or {}
+    att_lines = agent_cli.format_attachments_lines(store, ctx.get("attachments"))
+    clean_msg = message.strip()
+    if not clean_msg and not att_lines:
+        raise Problem(422, tr("请输入指令内容"))
+    effective_msg = clean_msg or tr("处理已附加的文件")
+
+    hist = history or []
+    workspace_commands: list[dict[str, Any]] = []
+    tool_logs: list[dict[str, Any]] = []
+
+    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    if cfg is None:
+        cli_caps = agent_cli.list_cli_capabilities(store)
+        if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
+            instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx)
+            eff_timeout = max(60.0, float(agent_cli.get_cli_settings(store)["timeoutMinutes"]) * 60.0)
+            res = agent_cli.run_mcp_turn(
+                store,
+                instruction,
+                timeout=eff_timeout,
+                mcp_port=mcp_port,
+                scope="all",
+                session_id=session_id,
+                turn_id=turn_id,
+                resume_id_override=resume_id_override,
+                cancel_event=cancel_event,
+            )
+            return {
+                "ok": True,
+                "mode": "local_cli",
+                "provider": {"id": res["cli"], "name": res["label"], "model": res["cli"]},
+                "reply": res["reply"],
+                "workspaceCommands": [],
+                "toolLogs": res["toolLogs"],
+            }
+
+        reply = _run_local_copilot_fallback(store, clean_msg, ctx, workspace_commands, tool_logs)
+        return {
+            "ok": True,
+            "mode": "local_fallback",
+            "provider": None,
+            "reply": reply,
+            "workspaceCommands": workspace_commands,
+            "toolLogs": tool_logs,
+        }
+
+    protocol = cfg["protocol"]
+    if turn_id:
+        from . import agent_cli
+
+        agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
+    llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
+    if protocol in ("openai", "ollama"):
+        reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+    elif protocol == "anthropic":
+        reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+    elif protocol == "gemini":
+        reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+    else:
+        raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
+
+    return {
+        "ok": True,
+        "mode": "byok_llm",
+        "provider": {"id": cfg["id"], "name": cfg["name"], "model": cfg["model"]},
+        "reply": reply,
+        "workspaceCommands": workspace_commands,
+        "toolLogs": tool_logs,
+    }
+
+
+def _spawn_studio_agent_turn_worker(
+    store: Store,
+    *,
+    turn_id: str,
+    cancel_ev: Any,
+    message: str,
+    history: list[dict[str, Any]] | None,
+    context: dict[str, Any] | None,
+    provider_id: str | None,
+    mcp_port: int | None,
+    session_id: str | None,
+    resume_id: str | None = None,
+) -> None:
+    import threading
+    from . import agent_cli
+    from .i18n import current_locale, use_locale
+
+    locale = current_locale()
+
+    def _worker() -> None:
+        with use_locale(locale):
+            try:
+                res = run_studio_agent(
+                    store,
+                    message=message,
+                    history=history,
+                    context=context,
+                    provider_id=provider_id,
+                    mcp_port=mcp_port,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    resume_id_override=resume_id,
+                    cancel_event=cancel_ev,
+                )
+                agent_cli.finish_live_turn(
+                    turn_id,
+                    status="completed",
+                    reply=res["reply"],
+                    tool_logs=res.get("toolLogs") or [],
+                    result=res,
+                )
+            except Problem as exc:
+                status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
+                agent_cli.append_turn_event(turn_id, "error" if status == "failed" else "status", str(exc))
+                agent_cli.finish_live_turn(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
+            except Exception as exc:
+                msg = str(exc) or tr("执行出错")
+                agent_cli.append_turn_event(turn_id, "error", msg)
+                agent_cli.finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
+
+    from . import projects
+    threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"studio-agent-turn-{turn_id}").start()
+
+
+def start_studio_agent_turn(
+    store: Store,
+    *,
+    message: str,
+    history: list[dict[str, Any]] | None = None,
+    context: dict[str, Any] | None = None,
+    provider_id: str | None = None,
+    mcp_port: int | None = None,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Start an async Global AI Assistant turn persisted for session history and failure retry."""
+    from . import agent_cli
+
+    clean_msg = str(message or "").strip()
+    has_attachments = bool(agent_cli.format_attachments_lines(store, (context or {}).get("attachments")))
+    if not clean_msg and not has_attachments:
+        raise Problem(422, tr("请输入指令内容"))
+    display_msg = clean_msg or tr("处理已附加的文件")
+
+    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    cli_caps = agent_cli.list_cli_capabilities(store) if cfg is None else {}
+    label = (
+        str(cfg["name"])
+        if cfg is not None
+        else str(cli_caps.get("activeCliLabel") or tr("本地快速指令"))
+    )
+    cli_id = str(cfg["id"]) if cfg is not None else str(cli_caps.get("activeCli") or "local")
+
+    retry_spec = {
+        "kind": "global_assistant",
+        "message": clean_msg,
+        "history": (history or [])[-10:],
+        "context": context or {},
+        "providerId": provider_id,
+        "sessionId": session_id,
+    }
+    turn_snapshot, cancel_ev = agent_cli.create_live_turn(
+        display_msg,
+        store=store,
+        scope="all",
+        cli=cli_id,
+        label=label,
+        meta={"sessionId": session_id},
+        retry_spec=retry_spec,
+        allocate_work_dir=False,
+    )
+    _spawn_studio_agent_turn_worker(
+        store,
+        turn_id=turn_snapshot["id"],
+        cancel_ev=cancel_ev,
+        message=clean_msg,
+        history=history,
+        context=context,
+        provider_id=provider_id,
+        mcp_port=mcp_port,
+        session_id=session_id,
+    )
+    return turn_snapshot
+
+
+def retry_studio_agent_turn(
+    store: Store,
+    *,
+    turn_id: str,
+    raw_ctx: dict[str, Any],
+    cancel_ev: Any,
+    mcp_port: int | None = None,
+) -> None:
+    """Resume a failed/cancelled Global AI Assistant turn."""
+    spec = raw_ctx["retrySpec"]
+    _spawn_studio_agent_turn_worker(
+        store,
+        turn_id=turn_id,
+        cancel_ev=cancel_ev,
+        message=str(spec.get("message") or ""),
+        history=spec.get("history"),
+        context=spec.get("context"),
+        provider_id=spec.get("providerId"),
+        mcp_port=mcp_port,
+        session_id=spec.get("sessionId"),
+        resume_id=raw_ctx.get("resumeId"),
+    )

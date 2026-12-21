@@ -1,0 +1,311 @@
+.form-study {
+  margin: auto;
+  width: min(930px, 94vw);
+  max-height: 90vh;
+  padding: 20px;
+  color: var(--text-1);
+  background: var(--bg-panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 20px 70px #0007;
+}
+.form-study::backdrop {
+  background: rgba(10, 8, 7, 0.69);
+}
+.form-study header,
+.form-adjust > div,
+.form-adjust form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.form-study header {
+  flex-wrap: wrap;
+}
+.form-study button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text-1);
+  background: var(--bg-raised);
+}
+.form-study h2 {
+  margin: 0 auto 0 0;
+  font-size: 17px;
+}
+.form-study p,
+.form-study span,
+.form-adjust small {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.form-study button,
+.form-adjust button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: var(--bg-hover);
+  color: var(--text-1);
+  border: 1px solid var(--line-strong);
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.form-study section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 12px;
+}
+.form-study section button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 0 12px;
+  overflow: hidden;
+  text-align: left;
+  gap: 6px;
+}
+.form-study strong,
+.form-study span {
+  padding: 0 12px;
+}
+.form-study canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4/3;
+  margin-bottom: 6px;
+}
+.form-study button:hover,
+.form-adjust button:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-pressed);
+}
+.form-adjust {
+  display: grid;
+  gap: 9px;
+  padding: 10px 0;
+  font-size: 12px;
+}
+.form-adjust label,
+.form-adjust input:not([type="checkbox"]),
+.form-adjust select {
+  flex: 1;
+  min-width: 0;
+}
+.form-adjust input:not([type="checkbox"]),
+.form-adjust select {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  color: inherit;
+  background: var(--bg-sunken);
+  padding: 6px;
+}
+.form-adjust input[type="number"] {
+  margin-top: 4px;
+}
+.form-adjust button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 795px) {
+  .form-study header {
+    flex-wrap: wrap;
+  }
+  .form-study h2 {
+    width: 100%;
+  }
+}
+
+.form-controls {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 4px 0;
+}
+.form-controls summary {
+  cursor: pointer;
+  color: var(--info);
+}
+.form-controls > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 7px;
+  margin: 8px 0;
+}
+.form-controls select {
+  width: 100%;
+  display: block;
+  color: var(--text-1);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: 5px;
+  padding: 4px;
+  margin-top: 4px;
+}
+.form-controls small {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.form-study footer,
+.form-controls nav,
+.vfx-directions,
+.form-study footer label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.form-study footer {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.form-study footer label {
+  color: var(--text-2);
+  font-size: 12px;
+  flex: 1;
+  white-space: nowrap;
+}
+.form-study input[type="range"] {
+  accent-color: var(--accent);
+  width: min(50%, 340px);
+}
+.form-study header {
+  flex-wrap: wrap;
+}
+.form-study button[aria-pressed="true"] {
+  color: var(--text-1);
+  border-color: var(--accent);
+}
+.form-study select,
+.form-controls button,
+.vfx-directions button,
+.vfx-upload {
+  color: inherit;
+  background: var(--bg-sunken, var(--bg-sunken));
+  border: 1px solid var(--line, var(--line-strong));
+  font-size: 12px;
+  border-radius: 5px;
+  padding: 5px 7px;
+  cursor: pointer;
+}
+.form-controls nav {
+  margin: 8px 0;
+}
+.form-controls button:disabled {
+  opacity: 0.55;
+}
+.vfx-upload {
+  display: inline-block;
+}
+.vfx-upload input {
+  display: none;
+}
+/* Quick-prompt chips flow by the width of their words and wrap onto more rows (no equal columns that cut a word). */
+.vfx-directions {
+  flex-wrap: wrap;
+  margin: 5px 0;
+}
+.vfx-directions button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 4px 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+.vfx-directions button:hover,
+.form-controls button:hover,
+.vfx-upload:hover {
+  color: var(--work-accent, var(--success));
+}
+.vfx-constraints summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+.vfx-constraints label {
+  display: inline-block;
+  margin: 5px 8px 2px 0;
+}
+.form-study button:disabled {
+  opacity: 0.65;
+}
+.form-adjust input[type="range"] {
+  accent-color: var(--accent);
+}
+
+.vfx-market-proof {
+  display: grid;
+  gap: 8px;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.vfx-market-proof video,
+.vfx-market-proof img {
+  width: 100%;
+  height: 160px;
+  background: var(--stage-floor-deep);
+  object-fit: contain;
+  border-radius: 6px;
+}
+.vfx-market-proof summary {
+  cursor: pointer;
+}
+.vfx-market-proof button {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 6px;
+  color: var(--accent-ink);
+  background: transparent;
+  cursor: pointer;
+}
+
+.vfx-store-nav {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+}
+.vfx-store-nav span {
+  margin-left:auto;
+  font-size:12px;
+}
+.vfx-store-nav button {
+  font-size:12px;
+  border:1px solid var(--line);
+  background:transparent;
+  border-radius:6px;
+  color:var(--text-2);
+  padding:5px 12px;
+  cursor:pointer;
+}
+.vfx-store-nav [aria-pressed="true"],.as-vfx-tier-row > button.vfx-store-link {
+  color:var(--work-accent,var(--text-1));
+  background:var(--bg-raised);
+}
+.vfx-feed-settings summary {
+  width:fit-content;
+  cursor:pointer;
+  color:var(--text-2);
+  font-size:12px;
+  padding:4px 0;
+}
+.as-drops-grid:empty::before {
+  content:"当前没有符合条件的素材";
+  color:var(--text-2);
+  font-size:13px;
+}
+@media(max-width:780px) {
+  .as-drops-body .as-drops-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); }
+  .as-drops-body .as-drops-url { flex-wrap:wrap; }
+}
+
+.vfx-planner-select {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-1, var(--text-1));
+  background: var(--bg-sunken, var(--bg-sunken));
+  border: 1px solid var(--line, var(--line-strong));
+  padding: 6px;
+  font-size: 11px;
+  border-radius: 5px;
+}

@@ -1,0 +1,279 @@
+<div align="center">
+
+<a href="https://github.com/ling-kong-ran/AssetStudio">
+  <img src="./assets/hero-banner.svg" alt="AssetStudio — Local-First, Agent-Native Game Asset Studio" width="100%" />
+</a>
+
+<br/>
+
+[![License](https://img.shields.io/badge/License-Apache--2.0-f29e38?style=for-the-badge)](./LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/ling-kong-ran/AssetStudio/ci.yml?style=for-the-badge&label=CI&color=22c55e&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![React + Three.js](https://img.shields.io/badge/React_19_+_Three.js-18181b?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![MCP Ready](https://img.shields.io/badge/MCP-11_Domain_Tools-f29e38?style=for-the-badge)](https://modelcontextprotocol.io/)
+[![Engines](https://img.shields.io/badge/Engines-Unity_%7C_Godot_%7C_Unreal_%7C_Blender-27272a?style=for-the-badge)](#-native-engine-delivery)
+[![GitHub Stars](https://img.shields.io/github/stars/ling-kong-ran/AssetStudio?style=for-the-badge&color=f29e38&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/stargazers)
+
+<h3>
+  <strong>English</strong> &nbsp;·&nbsp; <a href="./README_zh.md">简体中文</a>
+</h3>
+
+<p>
+  <strong>Say it, straight into your game engine.</strong><br/>
+  A local-first, Agent-native production studio that turns natural language, concept art, and reference video into<br/>
+  <b>engine-ready 3D assets, skeletal animations, layered real-time VFX, 48 kHz SFX, vector HUDs, and frame-synced combat scenes</b>.
+</p>
+
+<p>
+  <a href="#-60-second-quickstart"><strong>Quickstart</strong></a> ·
+  <a href="#-five-workshops--scene-director"><strong>Workshops</strong></a> ·
+  <a href="#-mcp--agent-cli-integration"><strong>Connect Your Agent (MCP)</strong></a> ·
+  <a href="#-native-engine-delivery"><strong>Engine Bridges</strong></a> ·
+  <a href="#-desktop-releases--auto-updates"><strong>Releases &amp; Auto-Update</strong></a>
+</p>
+
+</div>
+
+---
+
+## ✨ Why AssetStudio?
+
+Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flipbook sprites, uneditable PNG UI, and zero continuity across models, motions, and VFX.
+
+**AssetStudio** flips the paradigm into a **local, inspectable, Agent-driven workshop pipeline**:
+
+- **🔌 Bring Your Own Agent (MCP-Native)** — Plug in **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Antigravity**, or any MCP client. Your Agent plans, renders multi-view contact sheets, inspects real geometry/kinematics/VFX frames, and surgically revises only the failing part.
+- **🏠 100% Local-First & BYOK** — Runs on your own machine (Windows / macOS / Linux) with your own API keys, local GPUs (PyTorch / Embree / CUDA), and local Blender / Godot / Unity / Unreal installs. Zero cloud lock-in.
+- **🎯 Deterministic Engine Delivery** — Ships native **Unity 6**, **Godot 4.3+**, **Unreal Engine 5.8**, and **Blender 4.2+/5.2** packages with PBR maps, LODs, colliders, mechanical joints, HLSL/GDScript/C# runtime controllers, and `≤ 1 frame` combat hit-sync.
+
+| Dimension | One-Shot Black-Box AI Tools | AssetStudio (Local-First Agent Studio) |
+| :--- | :--- | :--- |
+| **Iteration & Rework** | Reroll entire asset from scratch on any flaw | **Checkpointed surgical rework** (single 3D module rebake, bit-exact 1-of-4 VFX atlas slot redraw, single motion clip cleanup) |
+| **3D Structure & Rigging** | Single fused mesh, broken pivots, no foliage/rig path | Explicit **`rigid_assembly` / `organic_character` / `cutout_foliage`** dispatch, mechanical joints, LODs, colliders & `rig_linter` |
+| **Motion Quality** | Floating feet, humanoid-only, Draco import failures | **GVHMR** world root motion, **Draco/Meshopt** decode, foot-contact IK, 2-hand weapon sockets, **v2 non-humanoid** rigs |
+| **Real-Time VFX** | Flat sprite sheets, zero gameplay lifecycle | Native **Godot / Unity / Unreal 5.8** shaders + EXR + Niagara + unified `play / trigger_hit / cancel / set_quality / reset_for_pool` API |
+| **Cross-Asset Continuity** | Disconnected files you manually glue in engine | **Scene Director** binds character + combat hit-frame `events[]` + bone-socket VFX + foley with **≤ 1 frame** hit-sync |
+| **Ownership & Extensibility** | Hosted SaaS credits & closed models | **Apache-2.0**, 100% local, **BYOK + Local GPU**, open 11-domain **MCP** server |
+
+---
+
+## 🛠️ Five Workshops + Scene Director
+
+| Workshop | Core Capabilities | Key Delivery Formats |
+| :--- | :--- | :--- |
+| **🧊 3D Modeling** | Explicit `assetType` dispatch (`rigid_assembly` · `organic_character` · `cutout_foliage`), modular component decomposition, rigid mechanical joints (`hinge`/`spin`/`slide`/`fixed`), palette refinement & texel-space weathering, dry-run sibling clearance pre-checks, selective prototype rebake, `rig_linter` character handoff, double-sided `MASK` alpha-cutout foliage. | `GLB`, `FBX`, `.blend`, Godot/Unity/Unreal packs (`LOD0–LOD2`, colliders, ORM PBR, `materialMapping`) |
+| **🏃 Skeletal Motion** | Pluggable world-space 3D video mocap (**GVHMR** SMPL world root motion + **MediaPipe** CPU), pluggable Text-to-Motion (**Agent IK**, **Local Neural HY-Motion/MoMask**, **Cloud HTTP T2M**), transparent **Draco / Meshopt** GLB decompression, single/dual-leg **Foot-Contact IK** + ankle leveling, two-hand **Weapon Socket IK** + blade anti-clipping, v2 **Non-Humanoid** bone mapping (quadrupeds, wings, tails, cranes), physical kinematics linter (foot skating, penetration, angular spikes). | `GLB` (52-bone / custom), `FBX`, `BVH`, multi-clip baked character assemblies |
+| **🔥 Layered VFX** | 2×2 `materialAtlas` spatial effects with **bit-exact single-slot redraw** (100% SHA-256 preservation of untouched 3 slots) & partial invalidation, native **Godot 4 (`Surface.gdshader`)**, **Unity 6 (`Flow.shader`)**, and **Unreal Engine 5.8 (`Surface.hlsl` + uncompressed `PF_FloatRGBA` EXR + Niagara `NS_Effect` + `AAssetStudioSurfaceEffect`)**, unified runtime gameplay API (`play`, `trigger_hit`, `cancel`, `set_quality`, `reset_for_pool`) with structural **High/Medium/Low LOD trimming**. | Native Godot `.tscn`, Unity `.cs`+`.shader`, Unreal C++ plugin + `import_effect.py` / `import_niagara.py`, baked `GLB` |
+| **🔊 Game SFX** | Material-aware procedural sound synthesis by sound class (footsteps, slashes, impacts, blasts, ambience, UI clicks), multi-layer mastering with true-peak limiting, auto-foley cue timing aligned to motion frames. | `48 kHz WAV`, `OGG` (bundled `libsndfile`) |
+| **🎨 Vector Game UI** | Editable vector HUD documents (health/mana bars, radial wheels, inventories, skill bars, tech trees, crafting screens) driven by shared design tokens and live screenshot inspection. | `SVG`, sliced `PNG`, Unity/Godot UI packages |
+| **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), native B1/B3 VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene importer, Blender assembly script |
+
+---
+
+## 🏗️ Architecture
+
+<div align="center">
+  <img src="./assets/pipeline-flow.svg" alt="AssetStudio Architecture Pipeline" width="100%" />
+</div>
+
+<details>
+<summary><b>📐 View Interactive Mermaid Workflow Graph</b></summary>
+
+```mermaid
+flowchart LR
+  subgraph Agents["Local AI Agents (MCP)"]
+    CC["Claude Code"]
+    CX["Codex CLI"]
+    GM["Gemini CLI"]
+    AG["Antigravity"]
+  end
+
+  subgraph Core["AssetStudio Local Daemon (Python 3.11 + FastAPI + LangGraph)"]
+    MCP["Compact MCP Server (11 Domains)"]
+    WF["Checkpointed Workflow Graphs\n(Human-in-the-loop Review + Partial Rework)"]
+    ST["Local SQLite + Content-Addressed Store"]
+  end
+
+  subgraph Workshops["Specialized Production Engines"]
+    M3D["3D Solid / Organic / Foliage"]
+    MOT["Motion (GVHMR / T2M / IK / Retarget)"]
+    VFX["VFX (MaterialAtlas / HLSL / LOD)"]
+    SFX["SFX (48 kHz Mastering)"]
+    UIV["Vector UI Studio"]
+    SCN["Scene Director (Hit-Frame Sync)"]
+  end
+
+  subgraph Delivery["Native Engine Bridges"]
+    GD["Godot 4.3+"]
+    UN["Unity 6"]
+    UE["Unreal Engine 5.8"]
+    BL["Blender 4.2 / 5.2"]
+  end
+
+  Agents --> MCP --> WF
+  WF <--> ST
+  WF --> M3D & MOT & VFX & SFX & UIV
+  M3D & MOT & VFX & SFX --> SCN
+  M3D & MOT & VFX & UIV & SCN --> Delivery
+```
+
+</details>
+
+---
+
+## 🚀 60-Second Quickstart
+
+### Prerequisites
+- **Node.js** `20+` (CI uses Node `22`)
+- **Python** `3.11` (recommended via [`uv`](https://docs.astral.sh/uv/))
+- **Blender** `4.2+` or `5.2` *(optional, required for Blender-backed 3D baking, rig linting, and Draco/Meshopt fallback)*
+
+### Install & Launch
+
+```bash
+# 1. Clone the repository
+git clone https://github.com/ling-kong-ran/AssetStudio.git
+cd AssetStudio
+
+# 2. Install frontend dependencies
+npm install
+
+# 3. Create Python 3.11 virtual environment & install core daemon dependencies
+uv venv --python 3.11 .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt   # Windows
+# uv pip install --python .venv/bin/python -r requirements.txt       # macOS / Linux
+
+# 4. Build the offline VFX WebGL review bundle & start the studio
+node scripts/build-vfx-review.mjs
+npm run dev
+```
+
+Open **`http://127.0.0.1:5173/`** in your browser — or run the Electron desktop app with `npm run desktop`.
+
+---
+
+## 📦 Desktop Releases & Auto-Updates
+
+Every tagged release (`git tag v0.2.0 && git push origin v0.2.0`) automatically runs [`.github/workflows/release.yml`](./.github/workflows/release.yml) across all four native targets:
+
+| Platform | Runner | Installers & Update Metadata | In-App Auto-Update |
+| :--- | :--- | :--- | :---: |
+| **Windows (x64)** | `windows-latest` | `AssetStudio-<ver>-x64-Setup.exe` + `.blockmap` + `latest.yml` | ✅ Delta auto-update (NSIS) |
+| **macOS (Apple Silicon)** | `macos-latest` | `AssetStudio-<ver>-arm64.dmg` + `.zip` + `.blockmap` + merged `latest-mac.yml` | ✅ Auto-update when signed (`MAC_CSC_LINK`) |
+| **macOS (Intel)** | `macos-15-intel` | `AssetStudio-<ver>-x64.dmg` + `.zip` + `.blockmap` + merged `latest-mac.yml` | ✅ Auto-update when signed (`MAC_CSC_LINK`) |
+| **Linux (x64)** | `ubuntu-latest` | `AssetStudio-<ver>-x64.AppImage` + `.blockmap` + `.deb` + `latest-linux.yml` | ✅ Delta auto-update (AppImage) |
+
+Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudio/releases/latest/download` pre-configured as the update channel (overrideable at build time via `ASSET_STUDIO_RELEASE_FEED_URL` or in **Settings → Updates** for custom HTTPS mirrors/CDNs). All user assets and version history are preserved across upgrades.
+
+---
+
+## 🤖 MCP & Agent CLI Integration
+
+AssetStudio exposes a compact **11-domain MCP server** (`stdio` and `streamable-http`) plus built-in procedural skills under [`.agents/skills/`](./.agents/skills/).
+
+<details>
+<summary><b>⚡ Claude Code / Cursor / Antigravity / Codex MCP Configuration</b></summary>
+
+Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or Antigravity MCP settings):
+
+```json
+{
+  "mcpServers": {
+    "assetstudio": {
+      "command": "/path/to/AssetStudio/.venv/bin/python",
+      "args": ["-m", "core_daemon", "mcp", "--transport", "stdio", "--surface", "compact"],
+      "env": {
+        "ASSET_STUDIO_DATA_DIR": "/path/to/your/assetstudio-workspace"
+      }
+    }
+  }
+}
+```
+
+> **Windows path tip:** replace `.venv/bin/python` with `E:\\code\\AssetStudio\\.venv\\Scripts\\python.exe`.
+
+**Optional Local AI / GPU Environment Variables:**
+| Variable | Purpose |
+| :--- | :--- |
+| `ASSET_STUDIO_GVHMR_DIR` / `ASSET_STUDIO_GVHMR_CMD` | Enable world-space 3D monocular video mocap (GVHMR) |
+| `ASSET_STUDIO_LOCAL_T2M_DIR` / `ASSET_STUDIO_LOCAL_T2M_CMD` | Enable local neural Text-to-Motion (HY-Motion / MoMask) |
+| `ASSET_STUDIO_T2M_ENDPOINT` / `ASSET_STUDIO_T2M_API_KEY` | Connect an external HTTP Text-to-Motion API |
+| `ASSET_STUDIO_BLENDER` | Pin explicit path to Blender executable |
+
+</details>
+
+---
+
+## 🎮 Native Engine Delivery
+
+| Target Engine | 3D Models & Materials | Skeletal Motion | Real-Time VFX (B1 + B3 Runtime API) | Combat Scene Assembly |
+| :--- | :---: | :---: | :---: | :---: |
+| **Godot 4.3–4.7+** | ✅ `GLB` + ORM + `ALPHA_SCISSOR` / `cull_disabled` + Colliders + LODs | ✅ Multi-clip `GLB` + `Skeleton3D` | ✅ `Effect.tscn` + `Surface.gdshader` + `play/trigger_hit/cancel/set_quality/reset_for_pool` | ✅ Runnable `project.godot` + `timeline.gd` |
+| **Unity 6 (URP/HDRP)** | ✅ `GLB`/`FBX` + `AssetStudioBridge.cs` + `materialMapping` | ✅ Humanoid / Generic `FBX`/`GLB` | ✅ `Flow.shader` + `Surface.cs` / `StudioEffect.cs` (zero-churn pooling + LOD) | ✅ `AssembleAssetStudioScene.cs` + `StudioSceneTimeline.cs` |
+| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `Surface.hlsl` + uncompressed `PF_FloatRGBA` EXR + `AAssetStudioSurfaceEffect` + Niagara `NS_Effect` | ✅ `assemble_in_unreal.py` |
+| **Blender 4.2 / 5.2** | ✅ `.blend` + `GLB` + `import_glb.py` | ✅ Rigging, `rig_linter`, Draco decode | ✅ Baked `GLB` preview | ✅ `assemble_in_blender.py` |
+
+---
+
+## 📂 Repository Structure
+
+```text
+AssetStudio/
+├── core_daemon/              # Python 3.11 FastAPI daemon, MCP server, 3D/Motion/VFX/SFX/UI/Scene engines
+│   ├── workflow/             # Checkpointed LangGraph workflows (model3d, motion, vfx, scene, ui, sfx)
+│   ├── glb_codec.py          # Draco / Meshopt inspection & transparent decompression
+│   ├── motion_mocap.py       # Pluggable 3D video mocap protocol (GVHMR + MediaPipe)
+│   ├── motion_t2m.py         # Pluggable T2M adapters (Agent IK, Local Neural, Cloud HTTP)
+│   ├── vfx_surface_native.py # Cross-engine Surface.glsl -> Godot / Unity / Unreal HLSL + EXR packager
+│   └── locales/              # 13-language daemon i18n
+├── src/                      # React 19 + TypeScript + Three.js studio UI (5 workshops + Scene Director)
+├── bridges/                  # Native Godot, Unity, Unreal Engine 5.8 (C++ & Python), and Blender bridges
+├── desktop/                  # Electron desktop shell + auto-updater
+├── .agents/skills/           # Built-in Agent skill definitions (13 studio domains)
+├── tests/                    # Backend pytest suites, counterexample tests & updater/packaging tests
+└── build/                    # Cross-platform PyInstaller & Electron packaging specs
+```
+
+---
+
+## 🧪 Verification & Testing
+
+```bash
+# Backend core, motion, VFX, 3D modeling & cross-workshop tests
+python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py tests/backend/test_phase3_cross_workshop.py
+
+# Desktop auto-updater & platform packaging checks
+node tests/backend/test_updates.mjs
+node tests/backend/test_platform_build.mjs
+
+# Frontend typecheck, i18n gates & production build
+npm run i18n:check
+python scripts/i18n_check.py
+npm run build
+```
+
+---
+
+## 🤝 Contributing
+
+Contributions are warmly welcomed! See [CONTRIBUTING.md](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) for our architectural principles (general algorithmic capabilities, zero case-specific hacks, mandatory counterexample tests).
+
+---
+
+## ⭐ Star History
+
+<div align="center">
+  <a href="https://star-history.com/#ling-kong-ran/AssetStudio&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=ling-kong-ran/AssetStudio&type=Date&theme=dark" width="760" />
+    </picture>
+  </a>
+</div>
+
+---
+
+## 📄 License
+
+Licensed under the **Apache License 2.0** — see [LICENSE](./LICENSE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for details.

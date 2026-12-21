@@ -1,0 +1,29 @@
+/* Workbench marks on Darkroom tokens: amber ink for the active mark, raised fill for selected, lemon for warnings */
+:root { --work-accent:var(--accent-ink); --work-selected:var(--bg-raised); --work-warn:var(--warning) }
+.studio-opening {display:grid;place-items:center;min-height:180px;color:var(--text-3);font-size:13px}
+.as-split-divider:focus-visible {
+  outline:2px solid var(--focus); outline-offset:-2px;
+}
+/* The one toast place: bottom centre of the window, above the status line and the model workshop composer. The app notice and the model workshop's
+   notice both use it, rendered outside any stage so no container clips or re-anchors it. */
+.toast.app-toast {
+  position:fixed; z-index:340; left:50%; transform:translateX(-50%);
+  bottom:calc(var(--h-status) + 48px);
+  width:min(440px, calc(100vw - 32px)); max-height:40vh; overflow:auto;
+  align-items:center; user-select:text;
+}
+.toast.app-toast .fill {flex:1; min-width:0; overflow-wrap:anywhere; white-space:pre-wrap}
+.toast.app-toast .t {font-size:var(--fs-md)}
+.toast.app-toast .b {font-size:var(--fs-md); margin-top:0}
+.toast.app-toast .ibtn {margin-top:0}
+/* The model workshop's one primary (SPEC §5: 交付) */
+
+.stage-header .vfx-quick-publish select {
+  display:block; border:0; min-height:26px; border-radius:4px; font-size:12px;
+  padding:0 4px; color:var(--text-2); background:var(--bg-sunken);
+}
+.stage-header .vfx-quick-publish button {color:var(--accent-ink);font-size:12px}
+.m3d-delivery-summary {font-size:12px;line-height:1.6;padding:10px;background:var(--bg-sunken);border:1px solid var(--line);border-radius:7px}
+.m3d-delivery-summary>div {padding:6px 0;border-top:1px solid var(--line);margin-top:6px}
+.m3d-delivery-summary span {float:right}
+.m3d-delivery-summary .is-warning {color:var(--work-warn)}

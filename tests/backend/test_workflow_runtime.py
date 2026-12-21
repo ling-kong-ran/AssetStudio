@@ -1,0 +1,498 @@
+from __future__ import annotations
+
+import json
+import threading
+
+import pytest
+
+import workflow_fixture as fx
+from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+from core_daemon.store import Problem
+from core_daemon.store import Store
+from core_daemon.workflow import policy as policy_rules, registry
+from core_daemon.workflow.runtime import WorkflowRuntime
+
+NORMAL = {"plan": 1, "spawn": 1, "assemble": 1, "submit": 1, "collect": 1, "grind": 1, "deliver": 1,
+          "draw": 2, "check": 2, "fin": 2}
+
+
+def pending(rt, run_id):
+    return rt.detail(run_id)["interrupts"]
+
+
+def test_run_completes_once_per_node_and_reports(rt, counter):
+    run = rt.start("demo", {"login": False})
+    run_id = run["run_id"]
+    finish(rt, run_id)
+    assert fx.node_counts(counter) == NORMAL
+    detail = rt.detail(run_id)
+    assert detail["status"] == "completed" and detail["passed"] is True
+    assert [n["id"] for n in detail["nodes"]] == [
+        "plan", "assemble", "collect", "grind", "deliver", "draw", "check", "fin"]
+    assert all(n["status"] == "done" for n in detail["nodes"])
+    assert detail["nodes"][-1]["progress"] == {"done": 2, "total": 2}
+    assert len(detail["children"]) == 2 and detail["spent"] == {"tokens": 10.0}
+    assert [h["nodeId"] for h in detail["history"]][:3] == ["plan", "assemble", "collect"]
+    kinds = [e["kind"] for e in rt.events(run_id, 0, 1000)]
+    assert kinds.count("node_done") == sum(NORMAL.values())
+    assert rt.bus.calls[-1] == ("finished", (run_id, "done"))
+    assert detail["lastSeq"] == rt.events(run_id, 0, 1000)[-1]["seq"]
+
+
+def test_node_exception_fails_with_readable_message_and_recovers(rt, counter):
+    def boom(run_id):
+        raise RuntimeError("provider exploded")
+
+    fx.hooks["collect"] = boom
+    run_id = rt.start("demo", {})["run_id"]
+    run = finish(rt, run_id, "failed")
+    assert "provider exploded" in run["error"] and "Collect" in run["error"] and "Traceback" not in run["error"]
+    errors = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_error"]
+    assert errors and errors[0]["nodeId"] == "collect"
+    # The terminal status is committed before the worker sends the notification.
+    wait_for(lambda: bool(rt.bus.calls))
+    assert rt.bus.calls[-1] == ("finished", (run_id, "failed"))
+    fx.hooks.clear()
+    recovering = rt.recover(run_id)
+    assert recovering["status"] in ("queued", "running", "completed")
+    assert not recovering.get("error")
+    if recovering["status"] != "completed":
+        assert not recovering.get("finished_at")
+    assert not finish(rt, run_id).get("error")
+    assert any(e["kind"] == "node_error" for e in rt.events(run_id, 0, 1000))
+    assert fx.node_counts(counter)["deliver"] == 1
+
+
+def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeypatch):
+    root = rt.start("demo", {"login": False})["run_id"]
+    finish(rt, root)
+    detail = rt.detail(root)
+    node = next(n for n in detail["nodes"] if n["id"] == "draw")
+    child, sibling = [row["id"] for row in detail["children"]]
+    other = next(n["id"] for n in detail["nodes"] if n["stage"] == node["stage"] and n["id"] != "draw")
+
+    def done(run, name, start, end):
+        return {"run_id": run, "node_id": name, "kind": "node_done", "ts": end,
+                "payload": {"seconds": end - start}}
+
+    events = [done("previous", "draw", 1, 7), done(child, "draw", 13, 17),
+              done(sibling, "draw", 12, 15), done(sibling, other, 14, 19)]
+    monkeypatch.setattr(rt.records, "timing_events", lambda _: (4, events))
+    root_info = rt.detail(root)
+    assert root_info["workerCapacity"] == rt._workers > 0
+    assert next(s for s in root_info["stages"] if s["id"] == node["stage"])["seconds"] == 13
+    assert next(n for n in root_info["nodes"] if n["id"] == "draw")["seconds"] == 11
+    assert next(n for n in rt.detail(child)["nodes"] if n["id"] == "draw")["seconds"] == 4
+    assert len(root_info["children"]) == 2
+
+
+def test_required_child_recovery_rejoins_only_after_its_checkpoint_finishes(rt, counter, monkeypatch):
+    from core_daemon.workflow import gates
+    wait = gates.wait_children
+    monkeypatch.setattr(gates, "wait_children", lambda jobs: wait([{**j, "required":True} for j in jobs]))
+
+    def fail_b(run_id):
+        if run_id.endswith(":b"):
+            raise RuntimeError("child b broke")
+
+    fx.hooks["fin"] = fail_b
+    run_id = rt.start("demo", {})["run_id"]
+    finish(rt, run_id, "failed")
+    before = fx.node_counts(counter)
+    assert not before.get("assemble") and before["draw"] == 2
+    fx.hooks.clear()
+    rt.recover(run_id)
+    finish(rt, run_id)
+    children = rt.records.children(run_id)
+    assert len(children) == 2 and all(c["status"]=="completed" for c in children)
+    after = fx.node_counts(counter)
+    assert after["assemble"] == 1 and after["draw"] == 2
+
+
+def test_failed_child_does_not_fail_parent(rt):
+    def fail_b(run_id):
+        if run_id.endswith(":b"):
+            raise RuntimeError("child b broke")
+
+    fx.hooks["fin"] = fail_b
+    run_id = rt.start("demo", {})["run_id"]
+    finish(rt, run_id)
+    summary = json.loads(rt.detail(run_id)["digest"]["summary"])
+    parts = {key: status for key, status, _ in summary["parts"]}
+    assert parts == {"a": "completed", "b": "failed"}
+    assert any(c["status"] == "failed" and "child b broke" in c["error"] for c in rt.detail(run_id)["children"])
+
+
+def test_login_child_waits_while_sibling_finishes_then_continues_at_once(rt):
+    run_id = rt.start("demo", {"login": True})["run_id"]
+    wait_for(lambda: pending(rt, run_id) and {c["status"] for c in rt.detail(run_id)["children"]} ==
+             {"completed", "waiting_human"})
+    detail = rt.detail(run_id)
+    children = {c["componentId"]: c for c in detail["children"]}
+    assert children["a"]["status"] == "completed" and children["b"]["status"] == "waiting_human"
+    assert detail["status"] == "waiting_children"
+    request = detail["interrupts"][0]
+    assert request["kind"] == "manual_action" and request["runId"] == children["b"]["id"]
+    rt.resume(children["b"]["id"], {"action": "approve", "interruptId": request["interruptId"]}, "in_app")
+    finish(rt, run_id)
+    assert rt.records.run(children["b"]["id"])["status"] == "completed"
+    assert rt.bus.calls[0][0] == "opened"
+
+
+def test_single_worker_does_not_deadlock_on_waiting_parent(tmp_path, monkeypatch, counter):
+    monkeypatch.setenv("WF_COUNTER", str(counter))
+    monkeypatch.setenv("WF_PROVIDER", str(tmp_path / "p.log"))
+    fx.register_demo()
+    runtime = WorkflowRuntime(Store(tmp_path / "store"), workers=1)
+    try:
+        run_id = runtime.start("demo", {})["run_id"]
+        finish(runtime, run_id, timeout=60)
+    finally:
+        runtime.close()
+        registry.unregister("demo")
+
+
+def test_policy_auto_while_stopped_lets_judge_answer(rt):
+    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    plan = pending(rt, run_id)[0]
+    assert plan["nodeId"] == "plan"
+    rt.set_policy(run_id, {"mode": "auto"})
+    finish(rt, run_id)
+    record = rt.records.interrupt(plan["interruptId"])
+    assert record["status"] == "resolved" and record["resolved_channel"] == "autopilot"
+    assert record["decision"]["sourceChannel"] == "autopilot"
+    assert rt.detail(run_id)["policy"]["mode"] == "auto"
+
+
+def test_an_answer_between_the_record_and_the_waiting_status_still_wakes_the_run(rt, monkeypatch):
+    """A poller sees the interrupt record before the run is marked waiting_human and answers at once."""
+    register = rt._register
+
+    def answer_at_once(run, item):
+        record, request = register(run, item)
+        if request is not None:
+            rt.resume(run["run_id"], {"action": "approve", "interruptId": record["interrupt_id"]}, "in_app")
+        return record, request
+
+    monkeypatch.setattr(rt, "_register", answer_at_once)
+    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    finish(rt, run_id)
+    assert rt.records.pending_interrupts(run_id) == []
+
+
+def test_person_only_interrupt_survives_switch_to_auto(rt):
+    cap = {"mode": "auto", "spendCap": {"tokens": 10}}
+    run_id = rt.start("demo", {}, policy=cap)["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    request = pending(rt, run_id)[0]
+    assert request["personOnly"] and request["data"]["reason"] == "spend_cap" and request["nodeId"] == "submit"
+    assert fx.provider_tasks() == []
+    rt.set_policy(run_id, cap)
+    rt.set_policy(run_id, {"mode": "auto", "spendCap": {"tokens": 10}, "stops": {}})
+    wait_for(lambda: rt._queue.empty(), 5)
+    assert [r["interruptId"] for r in pending(rt, run_id)] == [request["interruptId"]]
+    assert rt.records.run(run_id)["status"] == "waiting_human"
+
+
+def test_stop_set_while_running_applies_at_next_gate(rt):
+    entered, release = threading.Event(), threading.Event()
+    fx.hooks["plan"] = lambda run_id: (entered.set(), release.wait(20))
+    defn = registry.get("demo")
+    run_id = rt.start("demo", {})["run_id"]
+    assert entered.wait(20)
+    rt.set_policy(run_id, policy_rules.with_stop(policy_rules.DEFAULT_POLICY, defn, "deliver", True))
+    release.set()
+    wait_for(lambda: rt.records.run(run_id)["status"] == "waiting_human")
+    request = pending(rt, run_id)[0]
+    assert request["nodeId"] == "deliver"
+    detail = rt.detail(run_id)
+    assert detail["mode"] == "custom" and [n["id"] for n in detail["nodes"] if n["stops"]] == ["deliver"]
+    assert [n["status"] for n in detail["nodes"] if n["id"] == "deliver"] == ["waiting"]
+    rt.resume(run_id, {"action": "approve", "interruptId": request["interruptId"]}, "in_app")
+    finish(rt, run_id)
+
+
+def test_sixteen_threads_resume_once(rt, counter):
+    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    interrupt_id = pending(rt, run_id)[0]["interruptId"]
+    barrier = threading.Barrier(16)
+    outcomes: list[object] = []
+
+    def attempt() -> None:
+        barrier.wait()
+        try:
+            rt.resume(run_id, {"action": "approve", "interruptId": interrupt_id}, "in_app")
+            outcomes.append("ok")
+        except Problem as exc:
+            outcomes.append((exc.status, exc.code))
+
+    threads = [threading.Thread(target=attempt) for _ in range(16)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert outcomes.count("ok") == 1
+    assert outcomes.count((409, "WORKFLOW_INTERRUPT_RESOLVED")) == 15
+    wait_for(lambda: [r for r in pending(rt, run_id) if r["nodeId"] == "assemble"])
+    counts = fx.node_counts(counter)
+    assert counts["plan"] == 1 and counts["spawn"] == 1
+
+
+def test_resume_unknown_run_and_wrong_interrupt(rt):
+    with pytest.raises(Problem) as missing:
+        rt.resume("nope", {"action": "approve"}, "in_app")
+    assert missing.value.status == 404
+    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    with pytest.raises(Problem) as wrong:
+        rt.resume(run_id, {"action": "approve", "interruptId": "not-mine"}, "in_app")
+    assert wrong.value.status == 409
+
+
+def test_abort_decision_cancels_run(rt):
+    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    rt.resume(run_id, {"action": "abort"}, "in_app")
+    finish(rt, run_id, "cancelled")
+
+
+def test_a_run_that_starts_while_it_is_being_stopped_is_stopped_too(rt, monkeypatch):
+    """Stopping one part frees a worker, so the next queued part can start in the middle of the stop."""
+    jobs, seen, real = [], [], rt._set
+    monkeypatch.setattr(rt, "_submit", lambda job, key: jobs.append(job))
+    run_id = rt.start("demo", {}, policy={"mode": "auto"})["run_id"]
+
+    def settle(*args):  # the run has just started when the stop reaches its status
+        seen.append(rt._cancel[run_id].is_set())
+
+    def set_status(item, status, **cols):
+        if status == "cancelled" and jobs:
+            job = jobs.pop()
+            monkeypatch.setattr(rt, "_graph", lambda *a: (_ for _ in ()).throw(Started()))
+            with pytest.raises(Started):
+                rt._run_job(item, rt._pending[item].pop(0))
+            settle()
+            assert callable(job)
+        return real(item, status, **cols)
+
+    monkeypatch.setattr(rt, "_set", set_status)
+    rt.cancel(run_id)
+    assert seen == [False] and rt._cancel[run_id].is_set()
+    assert rt.records.run(run_id)["status"] == "cancelled"
+
+
+class Started(Exception):
+    """The run got past its status change."""
+
+
+def test_spend_cap_stops_before_ai_node_even_in_auto_and_raise_continues(rt, counter):
+    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    request = pending(rt, run_id)[0]
+    assert request["nodeId"] == "submit" and request["data"]["kinds"] == ["tokens"]
+    assert fx.node_counts(counter).get("submit", 0) == 0 and fx.provider_tasks() == []
+    rt.resume(run_id, {"action": "approve", "interruptId": request["interruptId"],
+                       "formValues": {"spendCap": {"tokens": 100}}}, "in_app")
+    finish(rt, run_id)
+    assert len(fx.provider_tasks()) == 1 and rt.detail(run_id)["policy"]["spendCap"] == {"tokens": 100.0}
+
+
+def test_spend_cap_approve_without_numbers_raises_by_itself(rt):
+    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    rt.resume(run_id, {"action": "approve"}, "in_app")
+    finish(rt, run_id)
+    assert rt.detail(run_id)["policy"]["spendCap"]["tokens"] > 10
+
+
+def test_spend_cap_abort_stops_run(rt):
+    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    wait_for(lambda: pending(rt, run_id))
+    rt.resume(run_id, {"action": "abort"}, "in_app")
+    finish(rt, run_id, "cancelled")
+
+
+@pytest.mark.parametrize("node", fx.MAIN_NODES)
+def test_rollback_reruns_from_node_on(rt, counter, node):
+    run_id = rt.start("demo", {})["run_id"]
+    finish(rt, run_id)
+    before = fx.node_counts(counter)
+    old_children = {c["run_id"] for c in rt.records.children(run_id)}
+    rt.rollback(run_id, node_id=node)
+    wait_for(lambda: rt.records.run(run_id)["status"] == "completed" and fx.node_counts(counter) != before)
+    wait_for(lambda: rt.records.run(run_id)["status"] == "completed")
+    after = fx.node_counts(counter)
+    index = fx.MAIN_NODES.index(node)
+    for name in fx.MAIN_NODES:
+        expected = before[name] + (1 if fx.MAIN_NODES.index(name) >= index else 0)
+        assert after[name] == expected, name
+    children_again = index <= fx.MAIN_NODES.index("spawn")
+    for name in fx.CHILD_NODES:
+        assert after[name] == before[name] * (2 if children_again else 1), name
+    now = {c["run_id"] for c in rt.records.children(run_id)}
+    assert (len(now - old_children) == 2) == children_again
+    assert all(c.endswith(".2") for c in now - old_children)
+    assert len(fx.provider_tasks()) == 1
+    assert rt.detail(run_id)["digest"] is not None
+    assert [n["status"] for n in rt.detail(run_id)["nodes"] if n["id"] in fx.MAIN_NODES and not n["id"] in
+            ("spawn", "submit")] == ["done"] * 5
+    assert len(rt.detail(run_id)["children"]) == 2
+
+
+def test_rollback_with_values_and_busy_refusal(rt):
+    entered, release = threading.Event(), threading.Event()
+    run_id = rt.start("demo", {})["run_id"]
+    finish(rt, run_id)
+    fx.hooks["collect"] = lambda r: (entered.set(), release.wait(20))
+    rt.rollback(run_id, node_id="collect", values={"job": "forced"})
+    assert entered.wait(20)
+    with pytest.raises(Problem) as busy:
+        rt.rollback(run_id, node_id="plan")
+    assert busy.value.status == 409
+    release.set()
+    finish(rt, run_id)
+    graph = rt._graph("demo", "main")
+    assert graph.get_state(rt._config(run_id)).values["job"] == "forced"
+
+
+def test_rollback_claims_parent_before_cancelling_last_child(rt, counter):
+    run_id = rt.start("demo", {"login": True}, policy={"mode": "key"})["run_id"]
+    wait_for(lambda: {c["status"] for c in rt.records.children(run_id)} == {"completed", "waiting_human"})
+    first = pending(rt, run_id)[0]
+    rt.rollback(run_id, node_id="plan")
+    wait_for(lambda: len(rt.records.children(run_id)) == 4 and pending(rt, run_id))
+    second, = pending(rt, run_id)
+    assert first["runId"] != second["runId"]
+    assert fx.node_counts(counter)["plan"] == 2 and "assemble" not in fx.node_counts(counter)
+    rt.resume(second["runId"], {"action": "approve", "interruptId": second["interruptId"]}, "in_app")
+    wait_for(lambda: any(i["nodeId"] == "deliver" for i in pending(rt, run_id)))
+    assert fx.node_counts(counter)["assemble"] == 1
+
+
+def test_manual_restart_reports_interrupted_child_and_only_recovers_that_child(rt):
+    started = threading.Event()
+
+    def hold_b(run_id):
+        if run_id.endswith(":b"):
+            from core_daemon.workflow import gates
+            started.set()
+            gates.context().cancel.wait(15)
+            gates.context().check_cancelled()
+
+    fx.hooks["draw"] = hold_b
+    run_id = rt.start("demo", {}, policy={"mode": "key"})["run_id"]
+    assert started.wait(10)
+    wait_for(lambda: any(c["status"] == "completed" for c in rt.records.children(run_id)))
+    rt.close()
+    fx.hooks.clear()
+    other = WorkflowRuntime(rt.store)
+    try:
+        other.startup()
+        detail = other.detail(run_id)
+        assert detail["status"] == "interrupted" and detail["recoverable"]
+        assert {c["status"] for c in detail["children"]} == {"interrupted", "completed"}
+        other.recover(run_id)
+        wait_for(lambda: any(i["nodeId"] == "deliver" for i in pending(other, run_id)))
+        assert all(c["status"] == "completed" for c in other.records.children(run_id))
+    finally:
+        other.close()
+
+
+def test_close_leaves_no_non_daemon_threads(tmp_path, monkeypatch, counter):
+    monkeypatch.setenv("WF_COUNTER", str(counter))
+    monkeypatch.setenv("WF_PROVIDER", str(tmp_path / "p.log"))
+    fx.register_demo()
+    before = {t for t in threading.enumerate()}
+    runtime = WorkflowRuntime(Store(tmp_path / "store"))
+    finish(runtime, runtime.start("demo", {})["run_id"])
+    runtime.close()
+    registry.unregister("demo")
+    leftovers = [t for t in threading.enumerate() if t not in before and not t.daemon and t.is_alive()]
+    assert leftovers == []
+    assert not any(t.name.startswith("workflow-") and t.is_alive() for t in threading.enumerate())
+
+
+def test_events_are_stored_before_published_and_replayable(rt):
+    import asyncio
+
+    async def scenario():
+        run = rt.start("demo", {}, policy={"mode": "every"})
+        with rt.subscribe(run["run_id"]) as queue:
+            seen = []
+            while True:
+                event = await asyncio.wait_for(queue.get(), 20)
+                seen.append(event)
+                if event["kind"] == "interrupt":
+                    break
+        stored = {e["seq"] for e in rt.events(run["run_id"], 0, 1000)}
+        assert all(e["seq"] in stored for e in seen)
+        assert set(seen[0]) == {"seq", "runId", "rootRunId", "nodeId", "kind", "payload", "ts"}
+
+    asyncio.run(scenario())
+
+
+def test_work_of_several_trees_takes_turns_on_the_workers(tmp_path):
+    """A model split into many parts must not keep a second model waiting until all its parts are done."""
+    runtime = WorkflowRuntime(Store(tmp_path / "store"), workers=1)
+    try:
+        held, order = threading.Event(), []
+        runtime._submit(held.wait, "big")
+        wait_for(runtime._queue.empty, 5)
+        for name in ("big-1", "big-2", "big-3"):
+            runtime._submit(lambda n=name: order.append(n), "big")
+        runtime._submit(lambda: order.append("small-1"), "small")
+        held.set()
+        wait_for(lambda: len(order) == 4, 5)
+        assert order == ["big-1", "small-1", "big-2", "big-3"]
+    finally:
+        runtime.close()
+
+
+def test_reading_a_run_again_does_not_reread_unchanged_histories(rt, monkeypatch):
+    """The run page asks for the detail every few seconds: a part whose history did not move is not read again."""
+    run_id = rt.start("demo", {})["run_id"]
+    finish(rt, run_id)
+    # The status row is written before the final event. Compare snapshots at the same cursor.
+    wait_for(lambda: ("finished", (run_id, "done")) in rt.bus.calls)
+    first = rt.detail(run_id)
+    reads = []
+    lineage = rt._lineage
+    monkeypatch.setattr(rt, "_lineage", lambda graph, cfg: reads.append(cfg) or lineage(graph, cfg))
+    assert rt.detail(run_id) == first
+    assert reads == []
+
+
+def test_a_step_shows_what_it_produced_for_the_run_and_every_part(rt):
+    run_id = rt.start("demo", {}, policy={"mode": "auto"})["run_id"]
+    finish(rt, run_id)
+    out = rt.node_outputs(run_id, ["collect", "draw", "nothing"])
+    collect = out["collect"]
+    assert collect["label"] == "Collect" and len(collect["items"]) == 1
+    assert collect["items"][0]["runId"] == run_id and collect["items"][0]["values"]["result"] == "done"
+    draws = out["draw"]["items"]
+    assert sorted(i["title"] for i in draws) == ["part a", "part b"]
+    assert all(i["values"]["trail"] == ["draw"] for i in draws)
+    assert out["nothing"]["items"] == []
+
+
+def test_retry_after_completed_join_does_not_repeat_abandoned_children(rt, counter):
+    def fail_b(run_id):
+        if run_id.endswith(":b"):
+            raise RuntimeError("optional revision broke")
+
+    def fail_parent(run_id):
+        raise RuntimeError("later stage broke")
+
+    fx.hooks["fin"]=fail_b
+    fx.hooks["assemble"]=fail_parent
+    run_id=rt.start("demo", {})["run_id"]
+    finish(rt,run_id,"failed")
+    before=fx.node_counts(counter)
+    assert before["draw"]==2
+    fx.hooks.clear()
+    rt.recover(run_id)
+    finish(rt,run_id)
+    assert fx.node_counts(counter)["fin"]==before["fin"]
+    assert sorted(c["status"] for c in rt.records.children(run_id))==["completed","failed"]

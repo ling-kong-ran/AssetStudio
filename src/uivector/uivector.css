@@ -1,0 +1,168 @@
+/* UI vector workshop · Darkroom: screen layout only. Components come from design/ui.css (the root carries .dr) and
+   every chrome value from design/tokens.css. The artboards are the user's game UI and keep their own colours (set
+   inline from the document's tokens); everything around them is app chrome. */
+
+.uiv-root { height: 100%; min-height: 0; outline: none; }
+.uiv-work { height: 100%; min-height: 0; }
+.uiv-work > .uiv-rail { grid-area: rail; overflow: visible; }
+.uiv-work > .uiv-drawer { grid-area: drawer; }
+.uiv-work > .uiv-stage-plate { grid-area: stage; }
+.uiv-work > .uiv-composer { grid-area: composer; }
+.uiv-work > .uiv-insp { grid-area: insp; }
+
+/* ---------- drawer ---------- */
+.uiv-drawer .drawer-tools { flex: none; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
+.uiv-drawer .drawer-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-4); padding: 0 var(--sp-3) var(--sp-5); }
+.uiv-drawer .drawer-foot { flex: none; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-5); min-height: 36px; box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
+.uiv-drawer .drawer-note { margin: 0 var(--sp-2); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
+.uiv-drawer .drawer-block-title { margin: var(--sp-3) var(--sp-2) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.uiv-drawer .drawer-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; min-width: 0; }
+.uiv-drawer .drawer-actions { justify-content: flex-end; }
+.uiv-drawer .drawer-block { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-5); box-shadow: 0 -1px 0 var(--line) inset; }
+.uiv-drawer .drawer-block:last-child { box-shadow: none; }
+.uiv-drawer .drawer-block .drawer-note { margin: 0; }
+.uiv-drawer .drawer-card-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); min-width: 0; }
+.uiv-drawer .uiv-new-kit { padding-top: 0; }
+.uiv-drawer .uiv-none { padding: var(--sp-6) var(--sp-3); text-align: center; }
+.uiv-drawer .uiv-tpl-head { flex-wrap: nowrap; }
+.uiv-drawer .uiv-tpl-head > .i { color: var(--text-3); }
+.uiv-drawer .uiv-tpl-head .tag { margin-left: auto; }
+
+/* rows: one or two lines, actions on hover / selection */
+.uiv-drawer .row, .uiv-insp .row { padding: 0; }
+.uiv-drawer .row-main { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; height: 100%; padding: 0 var(--sp-3) 0 var(--sp-4); color: inherit; text-align: left; border-radius: var(--r-control); }
+.uiv-drawer .row-main > .i { color: var(--text-3); }
+.uiv-drawer .row.is-selected .row-main > .i { color: var(--accent-ink); }
+.uiv-drawer .row .trail { display: none; padding-right: var(--sp-1); }
+.uiv-drawer .row:hover .trail, .uiv-drawer .row:focus-within .trail, .uiv-drawer .row.is-selected .trail { display: flex; }
+.uiv-drawer .row.uiv-two-line { height: auto; min-height: 44px; }
+.uiv-drawer .uiv-two-line .row-main { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
+.uiv-drawer .uiv-two-line.is-selected::before { top: 10px; bottom: 10px; }
+.uiv-row-text { display: flex; flex-direction: column; min-width: 0; line-height: var(--lh-tight); }
+.uiv-row-text .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uiv-row-text .sub { font-size: var(--fs-xs); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uiv-swatch { position: relative; width: 22px; height: 22px; flex: none; border-radius: var(--r-inner); box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.uiv-swatch > i { position: absolute; right: 3px; bottom: 3px; width: 8px; height: 8px; border-radius: 50%; }
+.uiv-drawer .ibtn.is-danger:hover, .uiv-insp .ibtn.is-danger:hover { color: var(--danger); }
+
+/* layer tree */
+.uiv-layers .list { gap: 0; }
+.row.uiv-layer-row { gap: 0; }
+.uiv-layer-row .row-main { padding-left: var(--sp-1); }
+.uiv-layer-row[data-type="artboard"] .row-main { font-weight: var(--fw-medium); }
+.uiv-disc { width: 18px; height: 100%; flex: none; display: grid; place-items: center; color: var(--text-3); border-radius: var(--r-inner); margin-left: var(--sp-2); }
+button.uiv-disc:hover { color: var(--text-1); }
+button.uiv-disc:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.uiv-disc .i { transition: transform var(--dur-base) var(--ease); }
+.uiv-disc .i.is-closed { transform: rotate(-90deg); }
+
+/* components: primitive cards */
+.uiv-prims { padding: 0 var(--sp-2); }
+.card.uiv-prim { align-items: flex-start; gap: var(--sp-2); padding: var(--sp-5); min-height: 96px; text-align: left; color: var(--text-1); }
+.card.uiv-prim .glyph { width: 28px; height: 28px; border-radius: var(--r-control); display: grid; place-items: center; background: var(--bg-sunken); color: var(--text-2); box-shadow: 0 0 0 1px var(--line) inset; margin-bottom: var(--sp-2); }
+.card.uiv-prim .title { font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
+.card.uiv-prim .meta { font-size: var(--fs-xs); color: var(--text-3); line-height: var(--lh-tight); }
+.card.uiv-prim:disabled { color: var(--text-disabled); }
+
+/* styles: tokens */
+.uiv-tokens { padding: 0 var(--sp-2); }
+.uiv-tokens .prop > .k .mono { font-size: var(--fs-xs); color: var(--text-2); }
+.uiv-color { position: relative; display: inline-flex; align-items: center; gap: var(--sp-4); height: var(--h-row); padding: 0 var(--sp-3) 0 var(--sp-2); border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; font-size: var(--fs-sm); color: var(--text-1); }
+.uiv-color:hover { box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.uiv-color:focus-within { box-shadow: 0 0 0 1px var(--focus) inset; }
+.uiv-color > input[type="color"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.uiv-color-chip { width: 16px; height: 16px; border-radius: var(--r-inner); box-shadow: 0 0 0 1px var(--line-strong) inset; }
+.uiv-token-raw { font-size: var(--fs-xs); color: var(--text-3); }
+
+/* ---------- stage: header, tool strip, canvas ---------- */
+.uiv-stage-plate { container: uiv-stage / inline-size; }
+.uiv-stage-plate .stage-head { min-width: 0; }
+.uiv-doc-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; height: var(--h-control); margin-left: calc(var(--sp-3) * -1); padding: 0 var(--sp-3); border-radius: var(--r-control); color: var(--text-1); }
+.uiv-doc-btn:hover { background: var(--bg-hover); }
+.uiv-doc-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.uiv-doc-btn .title { font-size: var(--fs-lg); font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.uiv-doc-btn > .i { color: var(--text-3); }
+.uiv-stage-plate .stage-head > .meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.uiv-save { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; flex: none; }
+.uiv-save.is-saving { color: var(--text-2); }
+.uiv-save-retry.btn { height: var(--h-row); font-size: var(--fs-sm); }
+.uiv-tools .sep-v { margin: 9px var(--sp-1); }
+.uiv-tools .zoom { flex: none; }
+.uiv-pct { min-width: 44px; height: var(--h-row); padding: 0 var(--sp-2); border-radius: var(--r-control); font-size: var(--fs-xs); color: var(--text-2); text-align: center; }
+.uiv-pct:hover { background: var(--bg-hover); color: var(--text-1); }
+.uiv-pct:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.uiv-pager-count { font-size: var(--fs-xs); color: var(--text-2); padding: 0 var(--sp-2); white-space: nowrap; }
+.uiv-tools { overflow: hidden; }
+@container uiv-stage (max-width: 640px) {
+  .uiv-stage-plate .stage-head > .meta { display: none; }
+}
+@container uiv-stage (max-width: 560px) {
+  .uiv-tools > .uiv-inserts, .uiv-tools > .uiv-inserts + .sep-v { display: none; }
+}
+
+/* the canvas: a neutral stage with a dot grid; never tints the artboards */
+.stage.uiv-canvas {
+  cursor: grab;
+  background: radial-gradient(var(--stage-grid-axis) 1px, transparent 1px) 0 0 / 20px 20px, var(--stage-wall);
+}
+.stage.uiv-canvas.is-dark-board { background: radial-gradient(var(--stage-grid-axis) 1px, transparent 1px) 0 0 / 20px 20px, var(--stage-top); }
+.uiv-canvas.is-panning { cursor: grabbing; }
+.uiv-canvas .uiv-loading { position: absolute; inset: 0; justify-content: center; color: var(--stage-text); }
+.uiv-canvas .uiv-loading .b { color: var(--stage-text-dim); }
+.uiv-world { position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform; }
+/* The world is scaled by the zoom (--z); labels, rings and outlines are divided by it so they keep their screen size. */
+.uiv-ab { position: absolute; }
+.uiv-ab-head { position: absolute; left: 0; bottom: 100%; width: calc(100% * var(--z, 1)); display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: 26px; margin-bottom: var(--sp-3); transform: scale(calc(1 / var(--z, 1))); transform-origin: 0 100%; }
+.uiv-ab-label { display: inline-flex; align-items: center; gap: var(--sp-4); min-width: 0; max-width: 100%; height: 24px; padding: 0 var(--sp-4); border-radius: var(--r-control); font-size: var(--fs-sm); color: var(--stage-text-dim); white-space: nowrap; cursor: move; user-select: none; }
+.uiv-ab-label:hover { background: var(--stage-chip); color: var(--stage-text); }
+.uiv-ab.is-selected .uiv-ab-label { background: var(--stage-chip); color: var(--stage-text); box-shadow: 0 0 0 1px var(--accent) inset; }
+.uiv-ab-label .dim { color: var(--stage-text-dim); font-size: var(--fs-xs); flex: none; }
+.uiv-ab-label .uiv-ab-title { min-width: 3em; }
+.uiv-ab-ops { display: none; gap: var(--sp-1); margin-left: auto; flex: none; }
+.uiv-ab:hover .uiv-ab-ops, .uiv-ab.is-selected .uiv-ab-ops, .uiv-ab-ops:focus-within { display: flex; }
+.uiv-ab-ops .stage-btn.is-danger:hover { color: var(--danger); }
+.uiv-ab-frame { position: relative; overflow: hidden; border-radius: var(--r-plate); box-shadow: var(--shadow-float), 0 0 0 1px var(--stage-guide); }
+.uiv-ab-frame.is-selected { box-shadow: var(--shadow-float), 0 0 0 calc(1.5px / var(--z, 1)) var(--accent); }
+/* nodes of the user's UI: hover guide and the selection outline */
+.uiv-node { box-sizing: border-box; position: relative; transition: outline-color var(--dur-fast) var(--ease); }
+.uiv-node:hover { outline: calc(1px / var(--z, 1)) dashed var(--stage-guide); outline-offset: calc(-1px / var(--z, 1)); }
+.uiv-node.is-selected { outline: calc(1.5px / var(--z, 1)) solid var(--accent); outline-offset: calc(-1px / var(--z, 1)); }
+
+/* ---------- inspector ---------- */
+.uiv-insp .insp-scroll { overflow-y: auto; }
+.uiv-insp.is-strip .rail-item { width: 36px; min-height: 36px; padding: 0; }
+.uiv-insp.is-strip .rail-item > .tooltip { left: auto; right: calc(100% + 10px); }
+.uiv-insp-obj { flex: none; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-3) var(--sp-4) var(--sp-5); box-shadow: 0 -1px 0 var(--line) inset; min-width: 0; }
+.uiv-insp-obj .glyph { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: var(--r-control); background: var(--bg-raised); box-shadow: var(--shadow-raised); color: var(--text-2); }
+.uiv-insp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.uiv-insp-text .t { font-weight: var(--fw-semibold); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uiv-insp-text .s { font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uiv-insp .section-body { display: flex; flex-direction: column; }
+.uiv-insp .prop .nf, .uiv-insp .prop .select.fill { flex: 1; min-width: 0; }
+.uiv-insp .prop input[type="range"] { flex: 1; min-width: 0; }
+.uiv-insp .prop .readval { min-width: 56px; }
+.uiv-insp .uiv-val { font-size: var(--fs-sm); color: var(--text-1); line-height: var(--lh-tight); min-width: 0; }
+.uiv-insp .uiv-vec2 { flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.uiv-insp .uiv-row-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-3); padding-top: var(--sp-2); }
+.uiv-insp .seg.shrink { max-width: 100%; }
+.uiv-insp .plate-foot { justify-content: flex-end; }
+.uiv-keys { margin: 0; padding: 0 0 var(--sp-2); list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); font-size: var(--fs-sm); line-height: var(--lh-body); color: var(--text-2); }
+.uiv-keys .kbd { margin: 0 2px; }
+.uiv-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(30px, 1fr)); gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.uiv-icon { height: 30px; display: grid; place-items: center; border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; color: var(--text-2); }
+.uiv-icon svg { width: 15px; height: 15px; fill: currentColor; }
+.uiv-icon:hover { background: var(--bg-hover); color: var(--text-1); }
+.uiv-icon.is-active { background: var(--bg-raised); color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent) inset; }
+.uiv-icon:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ---------- dialogs ---------- */
+.uiv-modal .uiv-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+.uiv-modal .d-head .fill { min-width: 0; }
+.dialog.uiv-export-dialog { width: min(860px, 94vw); max-height: 86vh; }
+.uiv-export-title { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.uiv-export-title .dim { font-size: var(--fs-xs); white-space: nowrap; }
+.uiv-export-titles .d-sub { overflow-wrap: anywhere; }
+.uiv-export-pre { flex: 1; min-height: 120px; margin: 0 var(--sp-6) var(--sp-6); padding: var(--sp-5); overflow: auto; border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-2); white-space: pre; }
+
+/* ---------- status line ---------- */
+.uiv-status { display: inline-flex; align-items: center; gap: var(--sp-3); }
