@@ -36,8 +36,11 @@ try {
   const localUpd = createUpdates({ app: devApp, configDir: tmpDir });
   const localState = localUpd.configure("http://127.0.0.1:19999/feed/");
   assert.equal(localState.url, "http://127.0.0.1:19999/feed");
-  localUpd.dispose();
   delete process.env.ASSET_STUDIO_TEST_UPDATE;
+  // Without ASSET_STUDIO_TEST_UPDATE=1, loading the persisted http:// URL must fail rather than silently dropping it.
+  assert.throws(() => createUpdates({ app: devApp, configDir: tmpDir }), /HTTPS/);
+  localUpd.configure(null);
+  localUpd.dispose();
 
   // 4. GitHub Releases generic feed URL validation & bundled update-channel.json autoload
   const ghFeed = "https://github.com/ling-kong-ran/AssetStudio/releases/latest/download/";
