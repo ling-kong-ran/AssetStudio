@@ -185,12 +185,12 @@ def _build_visual_hull_guide(vh_spec: dict, target_length: float | None = None, 
             try:
                 bm.faces.new((verts_a[i], verts_a[ni], verts_b[ni], verts_b[i]))
             except ValueError:
-                pass
+                pass  # Skip duplicate or degenerate face from repeated silhouette vertices.
         try:
             bm.faces.new(list(reversed(verts_a)))
             bm.faces.new(verts_b)
         except ValueError:
-            pass
+            pass  # Skip degenerate cap when silhouette polygon has repeated vertices.
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         me = bpy.data.meshes.new(name)
@@ -228,10 +228,7 @@ def _build_visual_hull_guide(vh_spec: dict, target_length: float | None = None, 
             bpy.ops.object.modifier_apply(modifier=mod.name)
         except Exception:
             mod.solver = "EXACT"
-            try:
-                bpy.ops.object.modifier_apply(modifier=mod.name)
-            except Exception:
-                pass
+            bpy.ops.object.modifier_apply(modifier=mod.name)
         bpy.data.objects.remove(other, do_unlink=True)
 
     # Mark guide invisible to final renders/bake while keeping it in scene.blend for scripting reference!
@@ -597,10 +594,7 @@ def _render_part_id_views(shots: list[dict], out_dir: Path) -> tuple[dict[str, s
                               ("filter_width", 0.01), ("max_bounces", 0), ("pixel_filter_type", "BOX")):
                 if hasattr(cyc, attr):
                     prev_cycles[attr] = getattr(cyc, attr)
-                    try:
-                        setattr(cyc, attr, val)
-                    except Exception:
-                        pass
+                    setattr(cyc, attr, val)
             id_mat = bpy.data.materials.new("_AS_PartId_Emission")
             id_mat.use_nodes = True
             nt = id_mat.node_tree
@@ -710,8 +704,6 @@ def _render_part_id_views(shots: list[dict], out_dir: Path) -> tuple[dict[str, s
             finally:
                 for o, prev_hide in hidden_prev:
                     o.hide_render = prev_hide
-    except Exception:
-        pass
     finally:
         for o in meshes:
             if o.name in prev_colors:
@@ -728,10 +720,7 @@ def _render_part_id_views(shots: list[dict], out_dir: Path) -> tuple[dict[str, s
         if safe_render:
             bpy.context.view_layer.material_override = None
             for attr, val in prev_cycles.items():
-                try:
-                    setattr(scene.cycles, attr, val)
-                except Exception:
-                    pass
+                setattr(scene.cycles, attr, val)
             if id_mat is not None:
                 try:
                     bpy.data.materials.remove(id_mat, do_unlink=True)
@@ -1217,26 +1206,20 @@ def _run_user_script(script_path_str: str | None):
     env_req = ss_req.get("envelopes") if isinstance(ss_req.get("envelopes"), dict) else (REQ.get("blueprint_envelopes") or ss_req)
     if isinstance(env_req, dict) and env_req:
         setattr(builtins, "ASSETSTUDIO_BLUEPRINT_ENVELOPES", env_req)
-    try:
-        import assetstudio_quad_kit as _qk
-        import assetstudio_topo_optimizer as _to
-        import assetstudio_topo_audit as _ta
-        setattr(builtins, "assetstudio_quad_kit", _qk)
-        setattr(builtins, "assetstudio_topo_optimizer", _to)
-        setattr(builtins, "assetstudio_topo_audit", _ta)
-    except Exception:
-        pass
+    import assetstudio_quad_kit as _qk
+    import assetstudio_topo_optimizer as _to
+    import assetstudio_topo_audit as _ta
+    setattr(builtins, "assetstudio_quad_kit", _qk)
+    setattr(builtins, "assetstudio_topo_optimizer", _to)
+    setattr(builtins, "assetstudio_topo_audit", _ta)
     curves_req = REQ.get("blueprint_curves")
     if isinstance(curves_req, dict) and curves_req:
         setattr(builtins, "ASSETSTUDIO_BLUEPRINT_CURVES", curves_req)
     sys.argv = [str(sp)]
     runpy.run_path(str(sp), run_name="__main__")
     # Ensure Blender returns to OBJECT mode if user script left any mesh in EDIT/SCULPT mode
-    try:
-        if bpy.context.active_object is not None and bpy.context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-    except Exception:
-        pass
+    if bpy.context.active_object is not None and bpy.context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
     bpy.context.view_layer.update()
 
 
@@ -1337,18 +1320,12 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
         for mod in list(obj.modifiers):
-            try:
-                bpy.ops.object.modifier_apply(modifier=mod.name)
-            except Exception:
-                pass
+            bpy.ops.object.modifier_apply(modifier=mod.name)
         if not preserve_parts:
-            try:
-                bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
-            except Exception:
-                pass
+            bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+        me = obj.data
+        bm = bmesh.new()
         try:
-            me = obj.data
-            bm = bmesh.new()
             bm.from_mesh(me)
             if bm.faces:
                 bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
@@ -1368,10 +1345,9 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                 for f in bm.faces:
                     f.smooth = True
             bm.to_mesh(me)
-            bm.free()
             me.update()
-        except Exception:
-            pass
+        finally:
+            bm.free()
         obj.select_set(False)
 
     bpy.context.view_layer.update()
@@ -1403,13 +1379,10 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
         for o in objs:
             o.select_set(True)
         bpy.context.view_layer.objects.active = objs[0]
-        try:
-            bpy.ops.object.join()
-            joined = bpy.context.active_object
-            joined.name = f"Part_{mname}"
-            mesh_objs.append(joined)
-        except Exception:
-            mesh_objs.extend(objs)
+        bpy.ops.object.join()
+        joined = bpy.context.active_object
+        joined.name = f"Part_{mname}"
+        mesh_objs.append(joined)
 
     # Triangulate BEFORE normal/AO baking so MikkTSpace tangents in WebGL match baked normals 100%!
     total_tris = 0
@@ -1422,10 +1395,7 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
         obj.select_set(True)
         mod = obj.modifiers.new("TriangulateBeforeBake", "TRIANGULATE")
         mod.keep_custom_normals = True
-        try:
-            bpy.ops.object.modifier_apply(modifier=mod.name)
-        except Exception:
-            pass
+        bpy.ops.object.modifier_apply(modifier=mod.name)
         obj.select_set(False)
         me.update()
         total_tris += len(me.polygons)
@@ -1502,11 +1472,14 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                     pass
                 if not _gpu_ok:
                     scene.cycles.device = "CPU"
+                _denoised = False
                 try:
                     scene.cycles.use_denoising = True
                     scene.cycles.denoiser = "OPENIMAGEDENOISE"
-                except Exception:
-                    pass
+                    _denoised = True
+                except (AttributeError, TypeError, RuntimeError):
+                    # Headless Blender builds without OpenImageDenoise; reported in bake_quality_audit.denoised.
+                    scene.cycles.use_denoising = False
                 # Strict margin <= 25% of island_margin gap so dark crevice islands NEVER bleed black specks onto metal!
                 scene.render.bake.margin = max(4, min(10, int(round(ao_res * 0.0035))))
                 if hasattr(scene.render.bake, "margin_type"):
@@ -1566,64 +1539,61 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                     ao_baked = True
                     baked_maps.append("BakedAO")
                     # Post-Bake AO Black-Artifact Gate (<0.15s): scan real UV-covered faces for black AO tear clusters!
-                    try:
-                        import numpy as np
+                    import numpy as np
 
-                        w_ao, h_ao = ao_img.size[0], ao_img.size[1]
-                        if w_ao >= 64 and h_ao >= 64:
-                            px_ao = np.empty(w_ao * h_ao * 4, dtype=np.float32)
-                            ao_img.pixels.foreach_get(px_ao)
-                            ao_lum = px_ao.reshape((h_ao, w_ao, 4))[:, :, 0]
-                            # Sample exact UV triangle centroids of EXTERIOR opaque faces (skip buried internal cavities!)
-                            # An exterior face's outward point `center + normal * 0.025` is NOT immediately occluded by another solid!
-                            deps_ao = bpy.context.evaluated_depsgraph_get()
-                            all_bvh_ao = _build_world_bvh_for_objects(opaque_objs, deps_ao)
-                            us_s: list[float] = []
-                            vs_s: list[float] = []
-                            for o_a in opaque_objs:
-                                me_a = o_a.data
-                                uv_l = me_a.uv_layers.get(target_uv_name) or me_a.uv_layers.active
-                                if not uv_l:
+                    w_ao, h_ao = ao_img.size[0], ao_img.size[1]
+                    if w_ao >= 64 and h_ao >= 64:
+                        px_ao = np.empty(w_ao * h_ao * 4, dtype=np.float32)
+                        ao_img.pixels.foreach_get(px_ao)
+                        ao_lum = px_ao.reshape((h_ao, w_ao, 4))[:, :, 0]
+                        # Sample exact UV triangle centroids of EXTERIOR opaque faces (skip buried internal cavities!)
+                        # An exterior face's outward point `center + normal * 0.025` is NOT immediately occluded by another solid!
+                        deps_ao = bpy.context.evaluated_depsgraph_get()
+                        all_bvh_ao = _build_world_bvh_for_objects(opaque_objs, deps_ao)
+                        us_s: list[float] = []
+                        vs_s: list[float] = []
+                        for o_a in opaque_objs:
+                            me_a = o_a.data
+                            uv_l = me_a.uv_layers.get(target_uv_name) or me_a.uv_layers.active
+                            if not uv_l:
+                                continue
+                            uv_d = uv_l.data
+                            mw_a = o_a.matrix_world
+                            nm_a = mw_a.to_3x3().inverted_safe().transposed()
+                            stride_p = max(1, len(me_a.polygons) // 2500)
+                            for pi_a in range(0, len(me_a.polygons), stride_p):
+                                poly_a = me_a.polygons[pi_a]
+                                if poly_a.loop_total < 3 or poly_a.area < 1e-5:
                                     continue
-                                uv_d = uv_l.data
-                                mw_a = o_a.matrix_world
-                                nm_a = mw_a.to_3x3().inverted_safe().transposed()
-                                stride_p = max(1, len(me_a.polygons) // 2500)
-                                for pi_a in range(0, len(me_a.polygons), stride_p):
-                                    poly_a = me_a.polygons[pi_a]
-                                    if poly_a.loop_total < 3 or poly_a.area < 1e-5:
+                                # Skip hidden interior faces immediately blocked within 18mm along their outward normal
+                                if all_bvh_ao is not None:
+                                    wc = mw_a @ poly_a.center
+                                    wn = (nm_a @ poly_a.normal).normalized()
+                                    hit_l, _hn, _hi, _hd = all_bvh_ao.ray_cast(wc + wn * 0.002, wn, 0.022)
+                                    if hit_l is not None:
                                         continue
-                                    # Skip hidden interior faces immediately blocked within 18mm along their outward normal
-                                    if all_bvh_ao is not None:
-                                        wc = mw_a @ poly_a.center
-                                        wn = (nm_a @ poly_a.normal).normalized()
-                                        hit_l, _hn, _hi, _hd = all_bvh_ao.ray_cast(wc + wn * 0.002, wn, 0.022)
-                                        if hit_l is not None:
-                                            continue
-                                    u_c = sum(uv_d[li].uv[0] for li in poly_a.loop_indices) / poly_a.loop_total
-                                    v_c = sum(uv_d[li].uv[1] for li in poly_a.loop_indices) / poly_a.loop_total
-                                    us_s.append(u_c)
-                                    vs_s.append(v_c)
-                            if us_s:
-                                u_idx = np.clip((np.array(us_s) * (w_ao - 1)).astype(np.int32), 0, w_ao - 1)
-                                v_idx = np.clip((np.array(vs_s) * (h_ao - 1)).astype(np.int32), 0, h_ao - 1)
-                                face_ao = ao_lum[v_idx, u_idx]
-                                pure_black_pct = round(float((face_ao < 0.05).mean()) * 100.0, 2)
-                                severe_dark_pct = round(float((face_ao < 0.14).mean()) * 100.0, 2)
-                                med_ao = round(float(np.median(face_ao)), 3)
-                                bake_quality_audit = {
-                                    "checked": True,
-                                    "sampledFaces": len(us_s),
-                                    "medianFaceAO": med_ao,
-                                    "pureBlackAoPct": pure_black_pct,
-                                    "severeDarkAoPct": severe_dark_pct,
-                                    "gpuUsed": bool(_gpu_ok),
-                                    "denoised": True,
-                                    "aoResolution": ao_res,
-                                    "passed": pure_black_pct <= 4.5,
-                                }
-                    except Exception:
-                        pass
+                                u_c = sum(uv_d[li].uv[0] for li in poly_a.loop_indices) / poly_a.loop_total
+                                v_c = sum(uv_d[li].uv[1] for li in poly_a.loop_indices) / poly_a.loop_total
+                                us_s.append(u_c)
+                                vs_s.append(v_c)
+                        if us_s:
+                            u_idx = np.clip((np.array(us_s) * (w_ao - 1)).astype(np.int32), 0, w_ao - 1)
+                            v_idx = np.clip((np.array(vs_s) * (h_ao - 1)).astype(np.int32), 0, h_ao - 1)
+                            face_ao = ao_lum[v_idx, u_idx]
+                            pure_black_pct = round(float((face_ao < 0.05).mean()) * 100.0, 2)
+                            severe_dark_pct = round(float((face_ao < 0.14).mean()) * 100.0, 2)
+                            med_ao = round(float(np.median(face_ao)), 3)
+                            bake_quality_audit = {
+                                "checked": True,
+                                "sampledFaces": len(us_s),
+                                "medianFaceAO": med_ao,
+                                "pureBlackAoPct": pure_black_pct,
+                                "severeDarkAoPct": severe_dark_pct,
+                                "gpuUsed": bool(_gpu_ok),
+                                "denoised": bool(_denoised),
+                                "aoResolution": ao_res,
+                                "passed": pure_black_pct <= 4.5,
+                            }
 
                 t_nodes: dict[int, list] = {id(s["mat"]): [] for s in mat_snaps}
                 if bake_pbr:
@@ -1755,9 +1725,8 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                     if target_uv_name in o.data.uv_layers:
                         o.data.uv_layers.active = o.data.uv_layers[target_uv_name]
                         o.data.uv_layers[target_uv_name].active_render = True
-        except Exception as exc:
-            ao_error = str(exc)
-            # CRITICAL: Always restore Principled BSDF -> Material Output & clean temp Emission bake nodes on failure!
+        except Exception:
+            # Restore Principled BSDF -> Material Output & clean temp Emission bake nodes before propagating failure.
             for s in mat_snaps:
                 nt = s["nt"]
                 if s.get("bn") and s["bn"].name in nt.nodes:
@@ -1769,6 +1738,7 @@ def _do_bake_export(out_glb: Path, tiles_dir: Path) -> dict:
                 for lnk in list(s_in.links):
                     nt.links.remove(lnk)
                 nt.links.new(s["bsdf"].outputs["BSDF"], s_in)
+            raise
 
     # 4. Export GLB (mesh is already triangulated BEFORE normal/AO baking so WebGL MikkTSpace tangents match 100%!)
     bpy.ops.object.select_all(action="DESELECT")
@@ -2204,10 +2174,7 @@ def _apply_triview_ref_projection(proj_spec: dict | None) -> dict:
             img = bpy.data.images.load(str(Path(fp).resolve()), check_existing=False)
             img.name = f"__TriViewProj_{k}"
             img.colorspace_settings.name = "sRGB"
-            try:
-                img.pack()
-            except Exception:
-                pass
+            img.pack()
             loaded_imgs[k] = img
 
     if not loaded_imgs:
@@ -2834,6 +2801,19 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
     if mode == "transform":
         try:
             for pname, _lo, _hi, _iv, cfg in params_def:
+                op_kind = str(cfg.get("op") or "translate").lower()
+                if op_kind not in ("translate", "scale", "rotate_deg"):
+                    raise ValueError(
+                        f"Transform group {pname!r} has unknown op {op_kind!r} "
+                        "(expected 'translate', 'scale', or 'rotate_deg')."
+                    )
+                axis = str(cfg.get("axis") or "z").lower()
+                valid_axes = ("x", "y", "z", "all") if op_kind == "scale" else ("x", "y", "z")
+                if axis not in valid_axes:
+                    raise ValueError(
+                        f"Transform group {pname!r} has invalid axis {axis!r} for op {op_kind!r} "
+                        f"(expected one of {', '.join(valid_axes)})."
+                    )
                 group_specs_resolved[pname] = _resolve_group_objects_and_sides(pname, cfg)
         except ValueError as exc:
             return {"ok": False, "error": str(exc)}
@@ -2970,7 +2950,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 op_kind = str(cfg.get("op") or "translate").lower()
                 axis = str(cfg.get("axis") or "z").lower()
                 mirror_x = bool(cfg.get("mirror_x", cfg.get("mirrorX", False)))
-                ax_idx = {"x": 0, "y": 1, "z": 2}.get(axis, 2)
+                ax_idx = {"x": 0, "y": 1, "z": 2}[axis] if axis != "all" else 2
                 matched_list, side_map = group_specs_resolved[pname]
                 matched_names = set(matched_list)
                 # Filter out children whose ancestor is also matched (prevents 2x double-transform!)
@@ -3035,7 +3015,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                         obj.matrix_world = Matrix.Translation(piv) @ sm @ Matrix.Translation(-piv) @ obj.matrix_world
                     elif op_kind == "rotate_deg":
                         piv = side_pivots.get(s_side, base_center.get(obj.name, Vector((0.0, 0.0, 0.0)))) if mirror_x else (group_pivot if group_pivot is not None else base_center.get(obj.name, Vector((0.0, 0.0, 0.0))))
-                        ax_ch = {"x": "X", "y": "Y", "z": "Z"}.get(axis, "Z")
+                        ax_ch = {"x": "X", "y": "Y", "z": "Z"}[axis]
                         rm = Matrix.Rotation(math.radians(sign * val), 4, ax_ch)
                         obj.matrix_world = Matrix.Translation(piv) @ rm @ Matrix.Translation(-piv) @ obj.matrix_world
                 # Flush depsgraph between params so children/subsequent transforms see exact updated matrix_world!
@@ -4400,10 +4380,7 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
             o.data = o.data.copy()
         bpy.context.view_layer.objects.active = o
         o.select_set(True)
-        try:
-            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        except Exception:
-            pass
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         o.select_set(False)
         if hs_refine and len(o.data.polygons) > 200:
             bm = bmesh.new()
@@ -4693,10 +4670,7 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
     for o in imported_meshes:
         bpy.context.view_layer.objects.active = o
         o.select_set(True)
-        try:
-            bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        except Exception:
-            pass
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         o.select_set(False)
 
     # Optional Hard-Surface Refinement (bilateral X symmetry if requested + weld + outward normals + crisp shading)
@@ -4728,12 +4702,10 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
                     mm.use_clip = True
                     mm.merge_threshold = 0.002
                     bpy.ops.object.modifier_apply(modifier=mm.name)
-                except Exception:
-                    try:
+                finally:
+                    if bpy.context.mode != "OBJECT":
                         bpy.ops.object.mode_set(mode="OBJECT")
-                    except Exception:
-                        pass
-                o.select_set(False)
+                    o.select_set(False)
             for p in o.data.polygons:
                 p.use_smooth = True
             wn = o.modifiers.new("HS_WeightedNormal", "WEIGHTED_NORMAL")
@@ -5032,20 +5004,14 @@ def _export_gbuf_4view(
                     if alb_img is not None:
                         alb_img.filepath_raw = str(init_albedo_p)
                         alb_img.file_format = "PNG"
-                        try:
-                            alb_img.save()
-                            init_alb_saved = str(init_albedo_p)
-                        except Exception:
-                            pass
+                        alb_img.save()
+                        init_alb_saved = str(init_albedo_p)
                 nrm_img = _find_upstream_image_for_socket(bsdf0.inputs.get("Normal"))
                 if nrm_img is not None:
                     nrm_img.filepath_raw = str(init_normal_p)
                     nrm_img.file_format = "PNG"
-                    try:
-                        nrm_img.save()
-                        init_nrm_saved = str(init_normal_p)
-                    except Exception:
-                        pass
+                    nrm_img.save()
+                    init_nrm_saved = str(init_normal_p)
     if init_alb_saved is None:
         # Bake initial Diffuse Color into a clean 1024px atlas so multi-mesh Pure Blender keeps authentic unseen underside!
         bake_im = bpy.data.images.new("__InitAlbBake", width=1024, height=1024, alpha=False)
@@ -5098,8 +5064,6 @@ def _export_gbuf_4view(
                 scene.render.engine = prev_eng
                 scene.cycles.device = prev_dev
                 scene.cycles.samples = prev_samp
-        except Exception:
-            pass
         finally:
             for nt, tn in temp_tex_nodes:
                 try:
@@ -5328,10 +5292,7 @@ def _apply_opt_pbr(opt_spec: dict | None) -> dict:
         im = bpy.data.images.load(str(Path(fp).resolve()), check_existing=False)
         im.name = name
         im.colorspace_settings.name = colorspace
-        try:
-            im.pack()
-        except Exception:
-            pass
+        im.pack()
         return im
 
     im_alb = _load_pack(alb_p, "__OptPBR_BaseColor", "sRGB")
@@ -5657,7 +5618,7 @@ def _build_extruded_bmesh(
             try:
                 bm.faces.new((vs[i0], vs[i1], vs[i2]))
             except ValueError:
-                pass
+                pass  # Skip duplicate triangle emitted by polygon tessellation.
         bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
         bmesh.ops.join_triangles(
             bm,
@@ -6166,14 +6127,14 @@ def _largest_region_bbox(mask: "np.ndarray", xs: list[float], ys: list[float], z
         return None
     try:
         from scipy import ndimage as _ndi
-        lab, n = _ndi.label(mask)
-        if n > 0:
-            sizes = np.bincount(lab.ravel())
-            sizes[0] = 0
-            best_id = int(np.argmax(sizes))
-            return _mask_bbox_world(lab == best_id, xs, ys, zs, dx, dy, dz)
-    except Exception:
-        pass
+    except ImportError:  # Optional scipy inside Blender's bundled Python
+        return _mask_bbox_world(mask, xs, ys, zs, dx, dy, dz)
+    lab, n = _ndi.label(mask)
+    if n > 0:
+        sizes = np.bincount(lab.ravel())
+        sizes[0] = 0
+        best_id = int(np.argmax(sizes))
+        return _mask_bbox_world(lab == best_id, xs, ys, zs, dx, dy, dz)
     return _mask_bbox_world(mask, xs, ys, zs, dx, dy, dz)
 
 

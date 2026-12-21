@@ -799,8 +799,5 @@ def finish(
                 "materialPlan": {},
                 "textureSets": [],
             }
-        try:
-            Path(report_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
-        except OSError:
-            pass
+        Path(report_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
     return result

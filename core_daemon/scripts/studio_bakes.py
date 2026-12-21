@@ -835,13 +835,11 @@ def _discover_copy_groups(objects):
         src_name = ob.get("studio_copy_source")
         mat_json = ob.get("studio_copy_matrix")
         if src_name and mat_json and src_name in by_name and src_name != ob.name:
-            try:
-                m = np.asarray(json.loads(str(mat_json)), dtype=np.float64)
-                if m.shape == (4, 4):
-                    grouped_srcs.setdefault(str(src_name), []).append((ob, m))
-                    shared_copies.add(ob.name)
-            except Exception:
-                pass
+            m = np.asarray(json.loads(str(mat_json)), dtype=np.float64)
+            if m.shape != (4, 4):
+                raise ValueError(f"studio_copy_matrix on {ob.name!r} must be 4x4, got shape {m.shape}")
+            grouped_srcs.setdefault(str(src_name), []).append((ob, m))
+            shared_copies.add(ob.name)
     for src_name, copies in grouped_srcs.items():
         copy_groups.append((by_name[src_name], copies))
     canonical = [ob for ob in objects if ob.name not in shared_copies]
@@ -981,10 +979,7 @@ def ready_check(
             for cob in c_objs:
                 arr_json = cob.get("studio_array_groups")
                 if arr_json:
-                    try:
-                        studio_uv.transfer_array_uvs(cob, json.loads(str(arr_json)))
-                    except Exception:
-                        pass
+                    studio_uv.transfer_array_uvs(cob, json.loads(str(arr_json)))
             failed_copies = []
             for src_ob, cps in s_copy_pairs:
                 # Measure canonical source UV area to detect seam-straddling stretched transfers
@@ -1001,11 +996,7 @@ def ready_check(
                     se1, se2 = su3[:, 1] - su3[:, 0], su3[:, 2] - su3[:, 0]
                     src_uv_area = float((0.5 * np.abs(se1[:, 0] * se2[:, 1] - se1[:, 1] * se2[:, 0])).sum())
                 for dst_ob, xf in cps:
-                    ok_xfer = False
-                    try:
-                        ok_xfer = bool(studio_uv.transfer_shared_uvs(src_ob, dst_ob, xf))
-                    except Exception:
-                        ok_xfer = False
+                    ok_xfer = bool(studio_uv.transfer_shared_uvs(src_ob, dst_ob, xf))
                     if ok_xfer and src_uv_area > 1e-8 and dst_ob.data.uv_layers.active:
                         dme = dst_ob.data
                         dme.calc_loop_triangles()
@@ -1035,10 +1026,7 @@ def ready_check(
                 for src_ob, cps in s_copy_pairs:
                     for dst_ob, xf in cps:
                         if dst_ob not in failed_copies:
-                            try:
-                                studio_uv.transfer_shared_uvs(src_ob, dst_ob, xf)
-                            except Exception:
-                                pass
+                            studio_uv.transfer_shared_uvs(src_ob, dst_ob, xf)
 
         # Verify UVs on canonical objects of this set
         zero_uv_tris = 0
@@ -1640,6 +1628,7 @@ def bake_geometry_maps(
         try:
             nmat = np.linalg.inv(rot3).T.astype(np.float32)
         except np.linalg.LinAlgError:
+            # Degenerate/singular world scale: fall back to the raw 3x3 basis.
             nmat = rot3
         wnor = corner.reshape(-1, 3) @ nmat.T
         wnor /= np.maximum(np.linalg.norm(wnor, axis=-1, keepdims=True), 1e-8)

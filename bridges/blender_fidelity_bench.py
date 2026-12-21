@@ -121,7 +121,7 @@ def _parts_by_size() -> list[bpy.types.Object]:
         try:
             bpy.ops.mesh.separate(type="LOOSE")
         except RuntimeError:
-            pass
+            pass  # Mesh already consists of a single connected component.
         bpy.ops.object.mode_set(mode="OBJECT")
 
     def vol(o: bpy.types.Object) -> float:

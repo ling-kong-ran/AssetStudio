@@ -197,26 +197,23 @@ def _bake_world_transforms_and_normalize(objs: list[bpy.types.Object], target_le
 
 
 def _save_image_raw_png(img: bpy.types.Image, dst: Path) -> bool:
-    try:
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if not img.packed_file and img.filepath:
-            src_fp = Path(bpy.path.abspath(img.filepath))
-            if src_fp.is_file() and src_fp.suffix.lower() == ".png":
-                if src_fp.resolve() != dst.resolve():
-                    shutil.copyfile(src_fp, dst)
-                return dst.is_file() and dst.stat().st_size > 0
-        # Write via temp copy so we never mutate the scene's original image settings
-        _ = len(img.pixels)
-        dup = img.copy()
-        try:
-            dup.filepath_raw = str(dst)
-            dup.file_format = "PNG"
-            dup.save()
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if not img.packed_file and img.filepath:
+        src_fp = Path(bpy.path.abspath(img.filepath))
+        if src_fp.is_file() and src_fp.suffix.lower() == ".png":
+            if src_fp.resolve() != dst.resolve():
+                shutil.copyfile(src_fp, dst)
             return dst.is_file() and dst.stat().st_size > 0
-        finally:
-            bpy.data.images.remove(dup)
-    except Exception:
-        return False
+    # Write via temp copy so we never mutate the scene's original image settings
+    _ = len(img.pixels)
+    dup = img.copy()
+    try:
+        dup.filepath_raw = str(dst)
+        dup.file_format = "PNG"
+        dup.save()
+        return dst.is_file() and dst.stat().st_size > 0
+    finally:
+        bpy.data.images.remove(dup)
 
 
 def _find_upstream_image_and_channel(sock) -> tuple[bpy.types.Image | None, int | None]:
@@ -621,10 +618,7 @@ def _extract_image_channel_png(
         bpy.data.images.remove(tmp_im)
 
     loaded = bpy.data.images.load(str(dst.resolve()), check_existing=True)
-    try:
-        loaded.colorspace_settings.name = "Non-Color"
-    except Exception:
-        pass
+    loaded.colorspace_settings.name = "Non-Color"
     cache[key] = loaded
     return loaded
 
@@ -799,7 +793,7 @@ def _patch_usd_occlusion_maps(usd_path: Path, usd_occ_bindings: dict[str, dict])
         return 0
     try:
         from pxr import Sdf, Usd, UsdShade
-    except Exception:
+    except ImportError:  # Optional OpenUSD Python bindings inside Blender
         return 0
 
     import re as _re
@@ -906,7 +900,7 @@ def _inspect_usd_file_occlusion_materials(usd_path: Path) -> set[str]:
         return set()
     try:
         from pxr import Usd, UsdShade
-    except Exception:
+    except ImportError:  # Optional OpenUSD Python bindings inside Blender
         return set()
 
     import re as _re
@@ -974,10 +968,7 @@ def _make_engine_material(name: str, tex_map: dict[str, str], engine: str, scala
             return None
         img = bpy.data.images.load(str(Path(path_str).resolve()), check_existing=True)
         if non_color:
-            try:
-                img.colorspace_settings.name = "Non-Color"
-            except Exception:
-                pass
+            img.colorspace_settings.name = "Non-Color"
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = img
         return tex
@@ -1230,13 +1221,10 @@ def _run_prepare(src_path: Path, spec: dict) -> dict:
         kit_dir = str(Path(__file__).resolve().parent)
         if kit_dir not in sys.path:
             sys.path.insert(0, kit_dir)
-        try:
-            from assetstudio_topo_optimizer import optimize_quad_topology
+        from assetstudio_topo_optimizer import optimize_quad_topology
 
-            for o in objs:
-                optimize_quad_topology(o, fair_iters=4, equalize_iters=3)
-        except Exception:
-            pass
+        for o in objs:
+            optimize_quad_topology(o, fair_iters=4, equalize_iters=3)
 
     stats = _mesh_stats(objs)
     raw_tex = _extract_raw_textures(objs, Path(spec["raw_tex_dir"])) if spec.get("raw_tex_dir") else {}

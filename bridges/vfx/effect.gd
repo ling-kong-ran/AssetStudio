@@ -827,7 +827,10 @@ func _parse_quality(level: Variant) -> int:
             return QUALITY_LOW
         if s == "medium":
             return QUALITY_MEDIUM
-        return QUALITY_HIGH
+        if s == "high":
+            return QUALITY_HIGH
+        push_error("AssetStudio Effect.set_quality: unknown quality tier '%s'; expected 'low', 'medium', or 'high'. Keeping current quality %d." % [level, quality])
+        return quality
     return clampi(int(level), QUALITY_LOW, QUALITY_HIGH)
 
 func get_cancel_alpha() -> float:

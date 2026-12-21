@@ -616,7 +616,10 @@ def main() -> None:
     opts = json.loads(args[2]) if len(args) >= 3 else {}
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    mode = str(opts.get("mode", "quick"))  # "quick" or "eight"
+    mode = str(opts.get("mode", "quick"))
+    valid_modes = ("quick", "eight", "concept_preview", "concept_domains", "concept_check")
+    if mode not in valid_modes:
+        raise ValueError(f"Unknown light check mode {mode!r} (expected one of {', '.join(valid_modes)})")
     res = int(opts.get("res", 512))
     samples = int(opts.get("samples", 24))
     cal_res = int(opts.get("calRes", 320))
@@ -645,14 +648,11 @@ def main() -> None:
         if opts.get("studioPreview"):
             # The first, calibrated render is the comparison baseline. Recreate
             # the exact same camera since changing lights removes old cameras.
-            try:
-                _setup_lighting("neutral", center, longest, studio_key=opts.get("studioKey"))
-                cam = _make_camera("studio_preview", center, tuple(concept_cam_dir), size, ortho=True)
-                _fit_concept_camera(cam, concept_cam_dir, size, opts.get("conceptProjection"))
-                _render_to_array(cam, res, samples=samples, transparent=True, denoise=True,
-                                 out_png=out_dir / "studio_lit.png")
-            except (RuntimeError, OSError, ValueError) as exc:
-                print(f"Studio lighting preview unavailable: {exc}", file=sys.stderr)
+            _setup_lighting("neutral", center, longest, studio_key=opts.get("studioKey"))
+            cam = _make_camera("studio_preview", center, tuple(concept_cam_dir), size, ortho=True)
+            _fit_concept_camera(cam, concept_cam_dir, size, opts.get("conceptProjection"))
+            _render_to_array(cam, res, samples=samples, transparent=True, denoise=True,
+                             out_png=out_dir / "studio_lit.png")
         return
 
     if mode == "concept_domains":

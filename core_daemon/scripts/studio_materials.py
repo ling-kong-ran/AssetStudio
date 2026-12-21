@@ -412,17 +412,15 @@ def measure_emissive_part_color(
                 col_lin = None
                 if ltype == "painted_surface" and lyr.get("image_path"):
                     p = Path(str(lyr["image_path"]))
-                    if p.is_file():
-                        try:
-                            from PIL import Image
+                    if not p.is_file():
+                        raise FileNotFoundError(f"painted_surface image_path does not exist: {p}")
+                    from PIL import Image
 
-                            with Image.open(p) as im:
-                                arr_p = np.asarray(im.convert("RGB"), dtype=np.uint8)
-                            hx_p = robust_lit_color_from_region(arr_p, np.ones(arr_p.shape[:2], dtype=bool), border_erode_px=1)
-                            if hx_p:
-                                col_lin = srgb_to_linear(hex_to_srgb(hx_p))
-                        except Exception:
-                            col_lin = None
+                    with Image.open(p) as im:
+                        arr_p = np.asarray(im.convert("RGB"), dtype=np.uint8)
+                    hx_p = robust_lit_color_from_region(arr_p, np.ones(arr_p.shape[:2], dtype=bool), border_erode_px=1)
+                    if hx_p:
+                        col_lin = srgb_to_linear(hex_to_srgb(hx_p))
                 elif lyr.get("color"):
                     c0 = srgb_to_linear(hex_to_srgb(lyr["color"]))
                     if lyr.get("secondary_color") and ltype in ("stripes", "masonry"):
@@ -2180,8 +2178,10 @@ def _blend_linear_rgb(dst: np.ndarray, src: np.ndarray, alpha: np.ndarray, mode:
             np.float32(2.0) * dst * src,
             np.float32(1.0) - np.float32(2.0) * (np.float32(1.0) - dst) * (np.float32(1.0) - src),
         )
-    else:
+    elif m == "normal":
         blended = src
+    else:
+        raise ValueError(f"Unknown blend mode: {mode!r} (expected one of: normal, multiply, screen, add, overlay)")
     return np.clip(dst * (np.float32(1.0) - a) + blended * a, 0.0, 1.0).astype(np.float32)
 
 
@@ -2967,6 +2967,8 @@ def create_check_swatch_mesh(
 
     spec = dict(shape_spec or {})
     mode = str(spec.get("shape") or "panel").strip().lower()
+    if mode not in ("panel", "bar"):
+        raise ValueError(f"Unknown swatch shape: {mode!r} (expected 'panel' or 'bar')")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.5))
     ob = bpy.context.active_object

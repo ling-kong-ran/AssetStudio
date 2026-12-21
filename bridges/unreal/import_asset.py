@@ -21,18 +21,17 @@ NON_COMMERCIAL_NOTICE = (
 
 
 def _read_glb_licence(path):
-    try:
-        with path.open("rb") as stream:
-            header = stream.read(20)
-            if len(header) != 20:
-                return None
-            magic, version, _total, size, kind = struct.unpack("<4sIII4s", header)
-            if magic != b"glTF" or version != 2 or kind != b"JSON" or size > 16 * 1024 * 1024:
-                return None
-            doc = json.loads(stream.read(size).decode("utf-8"))
-        return (((doc.get("asset") or {}).get("extras") or {}).get("assetstudio") or {}).get("licence")
-    except Exception:
+    if not path.is_file():
         return None
+    with path.open("rb") as stream:
+        header = stream.read(20)
+        if len(header) != 20:
+            raise ValueError(f"Incomplete GLB header: {path}")
+        magic, version, _total, size, kind = struct.unpack("<4sIII4s", header)
+        if magic != b"glTF" or version != 2 or kind != b"JSON" or size > 16 * 1024 * 1024:
+            raise ValueError(f"Invalid GLB JSON chunk header: {path}")
+        doc = json.loads(stream.read(size).decode("utf-8"))
+    return (((doc.get("asset") or {}).get("extras") or {}).get("assetstudio") or {}).get("licence")
 
 
 def log_licence_notice(bundle, manifest):

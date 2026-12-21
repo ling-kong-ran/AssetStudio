@@ -290,10 +290,7 @@ def _run_blender_variant(config_path: str) -> None:
         rgba = buf.reshape((h, w, 4))
         fn(rgba)
         img.pixels.foreach_set(rgba.ravel())
-        try:
-            img.pack()
-        except Exception:
-            pass
+        img.pack()
         cache[key] = img
         return img
 
@@ -400,10 +397,7 @@ def _run_blender_variant(config_path: str) -> None:
         _edit_image_pixels(img, _apply_arm, processed_arm_imgs, "arm")
 
     # Pack all modified textures and export self-contained GLB
-    try:
-        bpy.ops.file.pack_all()
-    except Exception:
-        pass
+    bpy.ops.file.pack_all()
 
     bpy.ops.export_scene.gltf(
         filepath=str(out_path),

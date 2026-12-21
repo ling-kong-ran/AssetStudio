@@ -30,18 +30,12 @@ NON_COMMERCIAL_NOTICE = (
 def log_licence_notice(source, doc):
     metadata = ((doc.get("asset") or {}).get("extras") or {}).get("assetstudio")
     if isinstance(metadata, str):
-        try:
-            metadata = json.loads(metadata)
-        except ValueError:
-            metadata = None
+        metadata = json.loads(metadata)
     mark = metadata.get("licence") if isinstance(metadata, dict) else None
     if not mark:
         manifest_path = source.parent / "manifest.json"
         if manifest_path.is_file():
-            try:
-                mark = json.loads(manifest_path.read_text(encoding="utf-8")).get("licence")
-            except (OSError, ValueError):
-                mark = None
+            mark = json.loads(manifest_path.read_text(encoding="utf-8")).get("licence")
     if mark == "non-commercial":
         ue.log(NON_COMMERCIAL_NOTICE)
 
@@ -254,10 +248,7 @@ def import_meshes(source, destination):
     mesh_pipeline.set_editor_property("build_nanite", False)
     # Preserve exported MikkTSpace tangents and normals from the GLB instead of recomputing them on import.
     for prop, val in (("recompute_normals", False), ("recompute_tangents", False), ("use_mikkt_space", True)):
-        try:
-            mesh_pipeline.set_editor_property(prop, val)
-        except Exception:
-            pass
+        mesh_pipeline.set_editor_property(prop, val)
     save(pipeline)
     if properties.bake_meshes or properties.bake_pivot_meshes:
         raise RuntimeError("Could not disable mesh baking")

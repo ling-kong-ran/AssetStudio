@@ -27,12 +27,9 @@ def _finalize_obj(
     bm.from_mesh(me)
     if bm.faces:
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
-        try:
-            if bm.edges and all(len(e.link_faces) == 2 for e in bm.edges):
-                if float(bm.calc_volume(signed=True)) < -1e-6:
-                    bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
-        except Exception:
-            pass
+        if bm.edges and all(len(e.link_faces) == 2 for e in bm.edges):
+            if float(bm.calc_volume(signed=True)) < -1e-6:
+                bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
         bm.normal_update()
         # Real Blender 5.2 hard-surface Smooth-by-Angle via bmesh edge.smooth flags!
         sharp_rad = math.radians(sharp_deg)

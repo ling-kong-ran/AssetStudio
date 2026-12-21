@@ -88,7 +88,7 @@ def _filter_op_kwargs(op: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     try:
         props = op.get_rna_type().properties
         valid = {prop.identifier for prop in props}
-    except Exception:
+    except AttributeError:  # Non-Blender operator callable without RNA metadata
         return dict(kwargs)
     return {k: v for k, v in kwargs.items() if k in valid}
 
@@ -2093,7 +2093,12 @@ def _balance_quad_density(obj, budget):
         bm.free()
 
 
-def _smart_quad_uv(obj, resolution: int = 2048, crease_deg: float = 43.0):
+def _smart_quad_uv(
+    obj,
+    resolution: int = 2048,
+    crease_deg: float = 43.0,
+    limitations: list[str] | None = None,
+):
     """Unwrap a retopologised mesh with every hard edge marked as a UV seam and resolution-scaled concave packing."""
     _select_only(obj)
     for layer in list(obj.data.uv_layers):
@@ -2125,7 +2130,10 @@ def _smart_quad_uv(obj, resolution: int = 2048, crease_deg: float = 43.0):
         if auv.sum() > 0.04 and not (auv <= 1e-12).any():
             return
     except Exception as exc:
-        print(f"{obj.name}: seam unwrap failed, trying smart projection: {exc}", file=sys.stderr)
+        msg = f"{obj.name}: seam unwrap failed ({exc}); used smart projection"
+        print(msg, file=sys.stderr)
+        if limitations is not None:
+            limitations.append(msg)
 
     # Fallback: mark sharp edges as seams + smart_project at crease angle + concave pack
     bm = bmesh.new()
@@ -2617,7 +2625,7 @@ def _op_quad_retopo(params, mesh_objects, limitations):
                         limitations.append(f"{obj.name}: {result['reason']}")
                     face.update(result)
                 prepare_graft_tessellation(obj)
-                _smart_quad_uv(obj, resolution=res)
+                _smart_quad_uv(obj, resolution=res, limitations=limitations)
                 groups = _transfer_skin(obj, high) if flags['transferWeights'] else 0
                 channels = []
                 bake_quality = None
@@ -2804,10 +2812,7 @@ def main() -> int:
                         required_maps[mat.name] = keys
         save_blend_path = params.get("saveBlendPath")
         if save_blend_path:
-            try:
-                bpy.ops.file.pack_all()
-            except Exception:
-                pass
+            bpy.ops.file.pack_all()
             bpy.ops.wm.save_as_mainfile(filepath=str(save_blend_path))
         export_info = _export_and_verify_glb(output_path, after["mesh_count"], required_maps)
 

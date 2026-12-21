@@ -117,10 +117,7 @@ for root in imported_roots:
 bpy.context.view_layer.update()
 
 # Pack all imported textures & export unified self-contained GLB (preserving all dedicated PBR maps!)
-try:
-    bpy.ops.file.pack_all()
-except Exception:
-    pass
+bpy.ops.file.pack_all()
 
 bpy.ops.object.select_all(action="DESELECT")
 for obj in scene.objects:
@@ -141,90 +138,90 @@ bpy.ops.export_scene.gltf(
 # Full Uncompressed 1024x768 4-View Studio Audit Render
 tile_paths: dict[str, str] = {}
 if RENDER_4VIEW:
-    try:
-        TILES_DIR.mkdir(parents=True, exist_ok=True)
-        world = bpy.data.worlds.new("AuditStudioWorld")
-        scene.world = world
-        world.use_nodes = True
-        w_nt = world.node_tree
-        bg = w_nt.nodes.get("Background")
-        w_out = next((n for n in w_nt.nodes if n.type == "OUTPUT_WORLD"), None)
-        if bg and w_out:
-            bg.inputs["Color"].default_value = (0.33, 0.31, 0.29, 1.0)
-            bg.inputs["Strength"].default_value = 0.80
-            lp = w_nt.nodes.new("ShaderNodeLightPath")
-            cam_bg = w_nt.nodes.new("ShaderNodeBackground")
-            cam_bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-            cam_bg.inputs["Strength"].default_value = 3.2
-            mx = w_nt.nodes.new("ShaderNodeMixShader")
-            w_nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
-            w_nt.links.new(bg.outputs[0], mx.inputs[1])
-            w_nt.links.new(cam_bg.outputs[0], mx.inputs[2])
-            w_nt.links.new(mx.outputs[0], w_out.inputs[0])
+    TILES_DIR.mkdir(parents=True, exist_ok=True)
+    world = bpy.data.worlds.new("AuditStudioWorld")
+    scene.world = world
+    world.use_nodes = True
+    w_nt = world.node_tree
+    bg = w_nt.nodes.get("Background")
+    w_out = next((n for n in w_nt.nodes if n.type == "OUTPUT_WORLD"), None)
+    if bg and w_out:
+        bg.inputs["Color"].default_value = (0.33, 0.31, 0.29, 1.0)
+        bg.inputs["Strength"].default_value = 0.80
+        lp = w_nt.nodes.new("ShaderNodeLightPath")
+        cam_bg = w_nt.nodes.new("ShaderNodeBackground")
+        cam_bg.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        cam_bg.inputs["Strength"].default_value = 3.2
+        mx = w_nt.nodes.new("ShaderNodeMixShader")
+        w_nt.links.new(lp.outputs["Is Camera Ray"], mx.inputs[0])
+        w_nt.links.new(bg.outputs[0], mx.inputs[1])
+        w_nt.links.new(cam_bg.outputs[0], mx.inputs[2])
+        w_nt.links.new(mx.outputs[0], w_out.inputs[0])
 
-        def _add_light(name: str, energy: float, loc, rot, size: float = 3.5):
-            ld = bpy.data.lights.new(name, type="AREA")
-            ld.energy = energy
-            ld.size = size
-            lo = bpy.data.objects.new(name, ld)
-            scene.collection.objects.link(lo)
-            lo.location = loc
-            lo.rotation_euler = Euler(tuple(math.radians(a) for a in rot), "XYZ")
+    def _add_light(name: str, energy: float, loc, rot, size: float = 3.5):
+        ld = bpy.data.lights.new(name, type="AREA")
+        ld.energy = energy
+        ld.size = size
+        lo = bpy.data.objects.new(name, ld)
+        scene.collection.objects.link(lo)
+        lo.location = loc
+        lo.rotation_euler = Euler(tuple(math.radians(a) for a in rot), "XYZ")
 
-        span = max(max_x - min_x, max_y - min_y, max_z - min_z, 0.5)
-        cz = 0.5 * (max_z - min_z)
-        center = Vector((0.0, 0.0, cz))
-        e_scale = max(0.25, (span / 2.2) ** 2)
-        _add_light("AuditKey", 440 * e_scale, center + Vector((-1.35 * span, -1.55 * span, 1.95 * span)), (42, 0, -40), size=1.8 * span)
-        _add_light("AuditFill", 240 * e_scale, center + Vector((1.55 * span, -0.90 * span, 1.15 * span)), (58, 0, 58), size=2.1 * span)
-        _add_light("AuditRim", 280 * e_scale, center + Vector((0.10 * span, 1.90 * span, 1.45 * span)), (-45, 0, 180), size=1.7 * span)
+    span = max(max_x - min_x, max_y - min_y, max_z - min_z, 0.5)
+    cz = 0.5 * (max_z - min_z)
+    center = Vector((0.0, 0.0, cz))
+    e_scale = max(0.25, (span / 2.2) ** 2)
+    _add_light("AuditKey", 440 * e_scale, center + Vector((-1.35 * span, -1.55 * span, 1.95 * span)), (42, 0, -40), size=1.8 * span)
+    _add_light("AuditFill", 240 * e_scale, center + Vector((1.55 * span, -0.90 * span, 1.15 * span)), (58, 0, 58), size=2.1 * span)
+    _add_light("AuditRim", 280 * e_scale, center + Vector((0.10 * span, 1.90 * span, 1.45 * span)), (-45, 0, 180), size=1.7 * span)
 
-        scene.render.engine = "CYCLES"
-        scene.cycles.device = "CPU"
-        scene.cycles.samples = 24
-        scene.cycles.use_denoising = True
-        scene.render.resolution_x = RENDER_W
-        scene.render.resolution_y = RENDER_H
-        scene.render.image_settings.file_format = "PNG"
-        scene.render.image_settings.compression = 0
-        scene.view_settings.view_transform = "AgX"
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 24
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x = RENDER_W
+    scene.render.resolution_y = RENDER_H
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.compression = 0
+    scene.view_settings.view_transform = "AgX"
 
-        cam_data = bpy.data.cameras.new("AuditCam")
-        cam = bpy.data.objects.new("AuditCam", cam_data)
-        scene.collection.objects.link(cam)
-        scene.camera = cam
-        ortho_margin = float(CAM_OPTS.get("ortho_margin", 1.24))
-        ortho_scale = span * max(1.05, min(2.0, ortho_margin))
-        iso_az = math.radians(float(CAM_OPTS.get("iso_azimuth", 42.0)))
-        iso_el = math.radians(float(CAM_OPTS.get("iso_elevation", 32.0)))
-        iso_dist = span * float(CAM_OPTS.get("iso_distance", 1.62))
-        iso_loc = Vector((
-            iso_dist * math.cos(iso_el) * math.sin(iso_az),
-            -iso_dist * math.cos(iso_el) * math.cos(iso_az),
-            cz + iso_dist * math.sin(iso_el),
-        ))
-        hide_in_views = CAM_OPTS.get("hide_in_views") if isinstance(CAM_OPTS.get("hide_in_views"), dict) else {}
-        mesh_by_name = {o.name: o for o in mesh_objs}
-        for view_tag, raw_hide in hide_in_views.items():
-            req_hide = [str(x) for x in (raw_hide or [])]
-            missing_hide = [n for n in req_hide if n not in mesh_by_name]
-            if missing_hide:
-                raise ValueError(
-                    f"hide_in_views[{view_tag!r}] references unknown object(s): {missing_hide!r} "
-                    f"(available: {sorted(mesh_by_name)})"
-                )
+    cam_data = bpy.data.cameras.new("AuditCam")
+    cam = bpy.data.objects.new("AuditCam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    ortho_margin = float(CAM_OPTS.get("ortho_margin", 1.24))
+    ortho_scale = span * max(1.05, min(2.0, ortho_margin))
+    iso_az = math.radians(float(CAM_OPTS.get("iso_azimuth", 42.0)))
+    iso_el = math.radians(float(CAM_OPTS.get("iso_elevation", 32.0)))
+    iso_dist = span * float(CAM_OPTS.get("iso_distance", 1.62))
+    iso_loc = Vector((
+        iso_dist * math.cos(iso_el) * math.sin(iso_az),
+        -iso_dist * math.cos(iso_el) * math.cos(iso_az),
+        cz + iso_dist * math.sin(iso_el),
+    ))
+    hide_in_views = CAM_OPTS.get("hide_in_views") if isinstance(CAM_OPTS.get("hide_in_views"), dict) else {}
+    mesh_by_name = {o.name: o for o in mesh_objs}
+    for view_tag, raw_hide in hide_in_views.items():
+        req_hide = [str(x) for x in (raw_hide or [])]
+        missing_hide = [n for n in req_hide if n not in mesh_by_name]
+        if missing_hide:
+            raise ValueError(
+                f"hide_in_views[{view_tag!r}] references unknown object(s): {missing_hide!r} "
+                f"(available: {sorted(mesh_by_name)})"
+            )
 
-        views = [
-            ("iso", iso_loc, center, "PERSP", float(CAM_OPTS.get("iso_lens", 45.0)), "Y"),
-            ("top", Vector((0.0, 0.0, cz + span * 2.1)), center, "ORTHO", ortho_scale, "X"),
-            ("front", Vector((0.0, -span * 2.0, cz + 0.02)), center, "ORTHO", ortho_scale, "Y"),
-            ("side", Vector((span * 2.0, 0.0, cz + 0.02)), center, "ORTHO", ortho_scale, "Y"),
-        ]
-        for tag, loc, tgt, ctype, val, up_axis in views:
-            hidden_names = [str(x) for x in (hide_in_views.get(tag) or [])]
-            hidden_objs = [mesh_by_name[n] for n in hidden_names]
-            for o in hidden_objs:
-                o.hide_render = True
+    views = [
+        ("iso", iso_loc, center, "PERSP", float(CAM_OPTS.get("iso_lens", 45.0)), "Y"),
+        ("top", Vector((0.0, 0.0, cz + span * 2.1)), center, "ORTHO", ortho_scale, "X"),
+        ("front", Vector((0.0, -span * 2.0, cz + 0.02)), center, "ORTHO", ortho_scale, "Y"),
+        ("side", Vector((span * 2.0, 0.0, cz + 0.02)), center, "ORTHO", ortho_scale, "Y"),
+    ]
+    for tag, loc, tgt, ctype, val, up_axis in views:
+        hidden_names = [str(x) for x in (hide_in_views.get(tag) or [])]
+        hidden_objs = [mesh_by_name[n] for n in hidden_names]
+        for o in hidden_objs:
+            o.hide_render = True
+        try:
             cam.location = loc
             direction = (tgt - loc).normalized()
             q = direction.to_track_quat("-Z", up_axis)
@@ -240,12 +237,9 @@ if RENDER_4VIEW:
             scene.render.filepath = str(tp)
             bpy.ops.render.render(write_still=True)
             tile_paths[tag] = str(tp)
+        finally:
             for o in hidden_objs:
                 o.hide_render = False
-    except ValueError:
-        raise
-    except Exception as exc:
-        print(f"ASSEMBLE_4VIEW_WARN: {exc}")
 
 packed_images = [
     {"name": img.name, "width": img.size[0], "height": img.size[1]}

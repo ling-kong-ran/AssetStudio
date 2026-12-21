@@ -467,36 +467,37 @@ def _stitch_2x3_sheet_blender(view_paths: list[str], out_sheet: Path) -> str | N
     if not valid:
         return None
     loaded = []
-    try:
-        for p in valid[:6]:
-            im = bpy.data.images.load(p, check_existing=False)
+    for p in valid[:6]:
+        im = bpy.data.images.load(p, check_existing=False)
+        try:
             w, h = int(im.size[0]), int(im.size[1])
             buf = np.empty(w * h * 4, dtype=np.float32)
             im.pixels.foreach_get(buf)
             loaded.append((w, h, buf.reshape((h, w, 4))))
+        finally:
             bpy.data.images.remove(im)
-        tw, th = loaded[0][0], loaded[0][1]
-        cols, rows = 3, 2
-        sheet = np.full((th * rows, tw * cols, 4), (0.12, 0.13, 0.15, 1.0), dtype=np.float32)
-        for idx, (w, h, arr) in enumerate(loaded):
-            if w != tw or h != th:
-                continue
-            r = idx // cols  # 0 = top row, 1 = bottom row
-            c = idx % cols
-            # Blender pixel buffer has y=0 at bottom -> row 0 goes to upper half
-            y0 = (rows - 1 - r) * th
-            x0 = c * tw
-            sheet[y0 : y0 + th, x0 : x0 + tw, :] = arr
+    tw, th = loaded[0][0], loaded[0][1]
+    cols, rows = 3, 2
+    sheet = np.full((th * rows, tw * cols, 4), (0.12, 0.13, 0.15, 1.0), dtype=np.float32)
+    for idx, (w, h, arr) in enumerate(loaded):
+        if w != tw or h != th:
+            continue
+        r = idx // cols  # 0 = top row, 1 = bottom row
+        c = idx % cols
+        # Blender pixel buffer has y=0 at bottom -> row 0 goes to upper half
+        y0 = (rows - 1 - r) * th
+        x0 = c * tw
+        sheet[y0 : y0 + th, x0 : x0 + tw, :] = arr
 
-        out_im = bpy.data.images.new("__TopoSheet", width=tw * cols, height=th * rows, alpha=True)
+    out_im = bpy.data.images.new("__TopoSheet", width=tw * cols, height=th * rows, alpha=True)
+    try:
         out_im.pixels.foreach_set(sheet.ravel())
         out_im.filepath_raw = str(out_sheet)
         out_im.file_format = "PNG"
         out_im.save()
+    finally:
         bpy.data.images.remove(out_im)
-        return str(out_sheet)
-    except Exception:
-        return None
+    return str(out_sheet)
 
 
 def render_topo_6view_audit(
@@ -676,10 +677,8 @@ def render_topo_6view_audit(
         scene.render.engine = orig_engine
         scene.render.resolution_x = orig_res_x
         scene.render.resolution_y = orig_res_y
-        try:
+        if hasattr(scene, "cycles") and orig_samples is not None:
             scene.cycles.samples = orig_samples
-        except Exception:
-            pass
         scene.camera = orig_cam
         scene.world = orig_world
         for o in temp_objs:
