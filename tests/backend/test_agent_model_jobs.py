@@ -656,6 +656,38 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
     tool_msg = [m for m in captured_payloads[1]["messages"] if m.get("role") == "tool"][0]
     assert json.loads(tool_msg["content"])["ok"] is False
 
+    # _system_prompt and list_catalog propagate model_library errors instead of swallowing them.
+    from core_daemon import model_library
+
+    monkeypatch.setattr(model_library, "list_model_presets", lambda: (_ for _ in ()).throw(RuntimeError("catalog down")))
+    with pytest.raises(RuntimeError, match="catalog down"):
+        studio_agent._system_prompt({})
+    cat_err = studio_agent._exec_tool(store, "list_catalog", {"scope": "models"}, {}, [], [])
+    assert cat_err["ok"] is False and "catalog down" in cat_err["error"]
+    bad_scope = studio_agent._exec_tool(store, "list_catalog", {"scope": "unknown"}, {}, [], [])
+    assert bad_scope["ok"] is False
+
+    # scene_control rejects unknown action, missing frame/name, and invalid tab instead of substituting defaults.
+    for bad_args in (
+        {"action": "bogus"},
+        {"action": "seek"},
+        {"action": "switch_tab", "tab": "bogus"},
+        {"action": "rename_scene", "name": "   "},
+    ):
+        res = studio_agent._exec_tool(store, "scene_control", bad_args, {}, [], [])
+        assert res["ok"] is False
+
+    # Empty LLM choices/candidates raise Problem(502) instead of silently returning success.
+    monkeypatch.setattr(model_library, "list_model_presets", lambda: [])
+    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"choices": []})
+    with pytest.raises(Problem) as exc_oai:
+        studio_agent._run_openai_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
+    assert exc_oai.value.status == 502
+    monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"candidates": []})
+    with pytest.raises(Problem) as exc_gem:
+        studio_agent._run_gemini_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])
+    assert exc_gem.value.status == 502
+
 
 def test_mcp_tool_scope_filtering_and_dispatch_guard(tmp_path: Path) -> None:
     from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp

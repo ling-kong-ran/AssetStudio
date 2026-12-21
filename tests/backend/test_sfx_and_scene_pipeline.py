@@ -216,8 +216,19 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     added = edata["audioToAdd"] or [{**fdata["clips"][0], "id": "aud-1", "startFrame": 24}]
 
     actor = _store.import_path(Path("bridges/mannequins/male_mannequin.glb").resolve())
-    exp = client.post("/production/scene/export-bundle", headers=headers, json={
+    bad_env = client.post("/production/scene/export-bundle", headers=headers, json={
         "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "dusk",
+        "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
+    })
+    assert bad_env.status_code == 422 and bad_env.json().get("code") == "SCENE_UNKNOWN_ENVIRONMENT"
+
+    bad_cat = client.post("/production/sfx/synthesize", headers=headers, json={
+        "soundClass": "impact", "material": "wood", "weight": "medium", "category": "invalid_cat",
+    })
+    assert bad_cat.status_code == 422
+
+    exp = client.post("/production/scene/export-bundle", headers=headers, json={
+        "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "saltlake",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
         "items": [{"id": "v1", "kind": "sparks", "name": "星光", "startFrame": 16,
                    "graph": synthetic("strike")["graph"],

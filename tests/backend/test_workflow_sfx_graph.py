@@ -565,3 +565,27 @@ def test_the_pass_bar_matches_the_listening_judges_scale():
     from core_daemon.workflow.sfx_steps import steps
 
     assert f"{steps.JUDGE_PASS_USABLE} is a passable stock sound" in sfx_judge.PROMPT
+
+
+def test_sfx_workflow_rejects_bad_params_and_unknown_review_action(runtime: WorkflowRuntime):
+    from core_daemon.workflow.graphs import sfx as sfx_graph
+    from core_daemon.workflow.sfx_steps import steps as sfx_steps
+
+    with pytest.raises(Problem) as exc_params:
+        sfx_graph.prepare(
+            runtime.store,
+            {"soundClass": "impact", "material": "wood", "weight": "medium", "params": {"weight": "heavy"}},
+        )
+    assert exc_params.value.code == "WORKFLOW_BAD_INPUT"
+
+    class _FakeCtx:
+        def policy(self):
+            return {}
+
+    tok = gates.set_context(_FakeCtx())  # type: ignore[arg-type]
+    try:
+        with pytest.raises(Problem) as exc_act:
+            sfx_steps.apply_audition({"variants": [], "round": 1, "reworkCount": 0}, {"action": "skip"})
+    finally:
+        gates.reset_context(tok)
+    assert exc_act.value.code == "WORKFLOW_BAD_INPUT"

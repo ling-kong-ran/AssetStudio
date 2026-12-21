@@ -155,3 +155,17 @@ def test_ogg_export_reports_unavailable_when_no_encoder(monkeypatch):
     monkeypatch.setattr(M, "_soundfile_module", lambda: None)
     assert M.ffmpeg_path() is None and M.ogg_encoder_available() is False
     assert M.encode_ogg(_hit(), SR) is None
+
+
+def test_ogg_export_raises_when_ffmpeg_fails(monkeypatch):
+    import subprocess
+
+    monkeypatch.setattr(M, "_soundfile_module", lambda: None)
+    monkeypatch.setattr(M, "ffmpeg_path", lambda: "/usr/bin/fake-ffmpeg")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 1, b"", b"libvorbis error"),
+    )
+    with pytest.raises(RuntimeError, match="ffmpeg OGG encoding failed.*libvorbis error"):
+        M.encode_ogg(_hit(), SR)

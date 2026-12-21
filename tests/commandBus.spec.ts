@@ -268,3 +268,36 @@ test("读不出来的草稿保持原样，之后的编辑不会覆盖它", () =>
     expect(storage.getItem(DRAFT_KEY)).toBe(raw);
   }
 });
+
+test("损坏的角色、音效和音效空位以及非法 role/category 补丁不会被静默跳过", () => {
+  const storage = new MemoryStorage();
+  const bus = new WorkspaceBus(storage);
+
+  // Malformed entries in scene.load fail instead of silently dropping entries.
+  expect(bus.dispatchCommand({
+    type: "scene.load",
+    name: "bad-actors",
+    scene: { name: "bad-actors", items: [], actors: [{ id: "a1", assetId: "m1", role: "bogus" }] },
+  } as never).ok).toBe(false);
+  expect(bus.dispatchCommand({
+    type: "scene.load",
+    name: "bad-audio",
+    scene: { name: "bad-audio", items: [], audioClips: [{ id: "s1", audioId: "a1", url: "/x.wav", category: "music" }] },
+  } as never).ok).toBe(false);
+  expect(bus.dispatchCommand({
+    type: "audio.cues.merge",
+    cues: [null as never],
+  }).ok).toBe(false);
+
+  // Invalid role/category in actor.update / audio.update fail instead of silently ignoring.
+  const addedActor = run(bus, { type: "actor.add", actor: { assetId: "m1", name: "Hero", role: "character" } });
+  const actorId = (addedActor.data as { id: string }).id;
+  expect(bus.dispatchCommand({ type: "actor.update", id: actorId, patch: { role: "invalid" as never } }).ok).toBe(false);
+
+  const addedAudio = run(bus, {
+    type: "audio.add",
+    audio: { audioId: "aud1", name: "Step", url: "/a.wav", startFrame: 0, durationSec: 1.0, volume: 0.9, muted: false, category: "sfx" },
+  });
+  const audioId = (addedAudio.data as { id: string }).id;
+  expect(bus.dispatchCommand({ type: "audio.update", id: audioId, patch: { category: "music" as never } }).ok).toBe(false);
+});

@@ -554,3 +554,69 @@ def test_the_ai_frame_edit_is_asked_once_per_note(library, monkeypatch):
 
     final, _, _ = _drive(store, _sample_input(model, audio), {"mode": "key", "maxRework": 2}, decide)
     assert final["status"] == "completed" and calls == [20]
+
+
+def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from core_daemon import quality_render, vfx_design
+    from core_daemon.workflow.graphs import scene as scene_graph
+    from core_daemon.workflow.scene_steps import steps as scene_steps
+
+    store = Store(tmp_path / "studio")
+    glb_path = tmp_path / "actor.glb"
+    glb_path.write_bytes(sample_glb())
+    model = store.import_path(glb_path)
+
+    # Unknown environment alias is rejected in prepare instead of passing through.
+    with pytest.raises(Problem) as exc_env:
+        scene_graph.prepare(store, {"actors": [{"id": "a1", "assetId": model["id"]}], "environment": "dusk"})
+    assert exc_env.value.code == "WORKFLOW_BAD_INPUT"
+
+    # Unknown review decision action is rejected instead of silently approving.
+    class _FakeCtx:
+        def policy(self):
+            return {}
+
+    tok = gates.set_context(_FakeCtx())  # type: ignore[arg-type]
+    try:
+        with pytest.raises(Problem) as exc_act:
+            scene_steps.apply_review({"frameChecks": {}}, {"action": "skip"})
+    finally:
+        gates.reset_context(tok)
+    assert exc_act.value.code == "WORKFLOW_BAD_INPUT"
+
+    # Actor mesh load failure during keyframe rendering propagates as SCENE_RENDER_FAILED.
+    scene_payload = {
+        "name": "RenderFail",
+        "fps": 30,
+        "durationFrames": 60,
+        "actors": [{"id": "a1", "assetId": model["id"], "startFrame": 0, "visible": True}],
+        "items": [],
+        "audioClips": [],
+    }
+    monkeypatch.setattr(quality_render, "load_scene", lambda _p: (_ for _ in ()).throw(RuntimeError("mesh decode failed")))
+    with pytest.raises(Problem) as exc_mesh:
+        scene_steps._run_existing_checks(store, scene_payload, [0, 30])
+    assert exc_mesh.value.code == "SCENE_RENDER_FAILED" and "mesh decode failed" in str(exc_mesh.value)
+
+    # VFX layer sampling failure during keyframe rendering propagates as SCENE_RENDER_FAILED.
+    vfx_scene = {
+        "name": "VfxRenderFail",
+        "fps": 30,
+        "durationFrames": 60,
+        "actors": [],
+        "items": [{"id": "v1", "kind": "strike", "name": "Strike", "startFrame": 0, "vfx": synthetic("strike")["graph"]}],
+        "audioClips": [],
+    }
+    monkeypatch.setattr(vfx_design, "sample", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("vfx sample boom")))
+    with pytest.raises(Problem) as exc_vfx:
+        scene_steps._run_existing_checks(store, vfx_scene, [0, 30])
+    assert exc_vfx.value.code == "SCENE_RENDER_FAILED" and "vfx sample boom" in str(exc_vfx.value)
+
+    # Actor rasterization failure during PNG render propagates as SCENE_RENDER_FAILED.
+    monkeypatch.setattr(quality_render, "orbit_frame", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("raster crash")))
+    with pytest.raises(Problem) as exc_rast:
+        scene_steps._render_keyframe_png(tmp_path / "f.png", 0, 0.0, 0.0, [(0, [(object(), None)])], [])
+    assert exc_rast.value.code == "SCENE_RENDER_FAILED" and "raster crash" in str(exc_rast.value)

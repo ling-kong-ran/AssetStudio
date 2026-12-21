@@ -154,3 +154,45 @@ def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
         deleted = client.post(f"/scenes/{sc['id']}/delete")
         assert deleted.status_code == 200
         assert deleted.json()["ok"] is True
+
+
+def test_mcp_sfx_and_scene_reject_silent_fallback_inputs(tmp_path):
+    import asyncio
+    import base64
+    import io
+    import wave
+
+    store = Store(tmp_path / "data")
+    server = create_compact_mcp(store)
+
+    async def _call(tool: str, args: dict):
+        res = await server.call_tool(tool, args)
+        return res[1] if isinstance(res, tuple) else json.loads(res[0].text)
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(44100)
+        wf.writeframes(b"\0\x01\0\xff" * 4000)
+    wav_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # Invalid category on sfx import_audio must fail instead of silently defaulting to "sfx".
+    bad_cat = asyncio.run(_call("sfx", {"action": "import_audio", "category": "music", "params": {"wavBase64": wav_b64}}))
+    assert bad_cat["ok"] is False
+
+    # scene add_actor must reject missing/invalid role instead of defaulting to "character".
+    bad_role = asyncio.run(_call("scene", {"action": "add_actor", "asset_id": "missing-id", "params": {}}))
+    assert bad_role["ok"] is False and "role" in bad_role["error"]["message"]
+
+    # scene bind_vfx_socket must require explicit boneName and valid mode instead of defaulting to "RightHand".
+    bad_bone = asyncio.run(_call("scene", {"action": "bind_vfx_socket", "item_id": "v1", "params": {"actorId": "a1"}}))
+    assert bad_bone["ok"] is False and "boneName" in bad_bone["error"]["message"]
+    bad_mode = asyncio.run(_call("scene", {"action": "bind_vfx_socket", "item_id": "v1", "params": {"actorId": "a1", "boneName": "Spine", "mode": "snap"}}))
+    assert bad_mode["ok"] is False and "mode" in bad_mode["error"]["message"]
+
+    # scene set_environment and set_camera must reject unknown presets/aliases instead of defaulting.
+    bad_env = asyncio.run(_call("scene", {"action": "set_environment", "params": {"environment": "dusk"}}))
+    assert bad_env["ok"] is False
+    bad_cam = asyncio.run(_call("scene", {"action": "set_camera", "params": {"preset": "hero"}}))
+    assert bad_cam["ok"] is False

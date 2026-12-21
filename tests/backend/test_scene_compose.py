@@ -10,7 +10,7 @@ import pytest
 from glb_fixture import sample_glb
 from vfx_designs import synthetic
 
-from core_daemon import scenes, sfx_engine
+from core_daemon import scene_director, scenes, sfx_engine
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_compose import compose_scene
 from core_daemon.store import Problem, Store
@@ -115,3 +115,27 @@ def test_mcp_compose_and_read_back_without_ui(library):
     chosen = call("compose", params={"items": [{"prompt": "一圈法阵", "kind": "rune"}], "target": "godot"})
     assert chosen["ok"] and chosen["data"]["effects"][0]["status"] == "designed"
     assert len(scenes.list_scenes(store)) == 3
+
+
+def test_compose_and_export_reject_unknown_environment_and_quality(library):
+    store, model, audio = library
+    with pytest.raises(Problem) as exc_env:
+        compose_scene(store, {"actors": [{"id": "a1", "assetId": model["id"]}], "environment": "dusk"})
+    assert exc_env.value.status == 422 and exc_env.value.code == "SCENE_UNKNOWN_ENVIRONMENT"
+
+    with pytest.raises(Problem) as exc_exp_env:
+        scene_director.export_scene_bundle(store, {
+            "target": "unity",
+            "environment": "cyber",
+            "actors": [{"id": "a1", "assetId": model["id"]}],
+        })
+    assert exc_exp_env.value.status == 422 and exc_exp_env.value.code == "SCENE_UNKNOWN_ENVIRONMENT"
+
+    with pytest.raises(Problem) as exc_q:
+        scene_director.export_scene_bundle(store, {
+            "target": "unity",
+            "actors": [{"id": "a1", "assetId": model["id"]}],
+            "items": [{"id": "v1", "kind": "strike", "name": "Strike", "startFrame": 5,
+                       "quality": "ultra", "vfx": synthetic("strike")["graph"]}],
+        })
+    assert exc_q.value.status == 422

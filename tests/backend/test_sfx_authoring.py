@@ -398,3 +398,71 @@ def test_generate_sfx_uses_planner_for_free_text_and_errors_when_unavailable(tmp
     )
     c = sfx.generate_sfx(store, prompt="fire explosion")
     assert (c["soundClass"], c["material"], c["weight"]) == ("pickup", "coin", "medium")
+
+
+def test_sfx_silent_fallbacks_removed(tmp_path: Path, monkeypatch):
+    from core_daemon import sfx_layering as L, sfx_sources as S
+
+    # 1. index_directory fails on corrupt WAV instead of silently skipping it.
+    bad_lib = tmp_path / "bad_wav_lib"
+    bad_lib.mkdir()
+    (bad_lib / "bad.wav").write_bytes(b"not a wav file")
+    (bad_lib / "tags.json").write_text(json.dumps({"bad.wav": ["impact", "wood"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid WAV file bad.wav"):
+        L.index_directory(bad_lib)
+
+    # 2. Corrupt library manifest raises SourceUnavailable, is surfaced in status() and candidates().
+    corrupt_lib = tmp_path / "corrupt_manifest_lib"
+    corrupt_lib.mkdir()
+    (corrupt_lib / L.MANIFEST).write_text("{broken json", encoding="utf-8")
+    monkeypatch.setenv(L.LIBRARY_ENV, str(corrupt_lib))
+    L._LIBRARY = None
+    with pytest.raises(L.SourceUnavailable) as exc_info:
+        L.library()
+    assert exc_info.value.code == "invalid_library"
+    st = L.status()
+    assert st["configured"] is False and st.get("error")
+    _cands, skipped = S.candidates("impact", material="wood", weight="medium", sources=("layered",))
+    assert "layered" in skipped and skipped["layered"]
+    monkeypatch.delenv(L.LIBRARY_ENV, raising=False)
+    L._LIBRARY = None
+
+    # 3. clamp_params rejects non-numeric, boolean, and non-finite inputs instead of substituting defaults.
+    for bad in ({"weight": "heavy"}, {"tightness": True}, {"brightness": float("nan")}, {"distance": float("inf")}):
+        with pytest.raises(ValueError, match="invalid parameter"):
+            L.clamp_params(bad)
+
+    # 4. sfx_engine.synthesize rejects invalid category & invalid params; DB JSON corruption raises.
+    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "recipe")
+    store = Store(tmp_path / "store")
+    with pytest.raises(Problem) as exc_cat:
+        sfx.synthesize(store, sound_class="impact", material="wood", weight="medium", category="music")
+    assert exc_cat.value.status == 422
+    with pytest.raises(Problem) as exc_params:
+        sfx.synthesize(store, sound_class="impact", material="wood", weight="medium", params={"weight": "nope"})
+    assert exc_params.value.status == 422 and exc_params.value.code == "SFX_INVALID_PARAMS"
+
+    rec = sfx.synthesize(store, sound_class="impact", material="wood", weight="medium")["audio"]
+    with store.connect() as db:
+        db.execute("UPDATE sfx_audio SET render_json = ? WHERE id = ?", ("{corrupt", rec["id"]))
+        db.commit()
+    with pytest.raises(ValueError):
+        sfx.get_audio(store, rec["id"])
+
+    # 5. plan_auto_foley propagates non-SFX_NO_SOURCE Problems instead of hiding them as unfilledReason="error".
+    def _boom(*args, **kwargs):
+        raise Problem(500, "disk full", code="STORAGE_FAILED")
+
+    monkeypatch.setattr(sfx, "synthesize", _boom)
+    with pytest.raises(Problem) as exc_foley:
+        sfx.plan_auto_foley(store, {
+            "fps": 30,
+            "vfxItems": [{
+                "id": "v1",
+                "name": "FX",
+                "startFrame": 5,
+                "durationFrames": 20,
+                "sound": {"soundClass": "impact", "material": "wood", "weight": "medium"},
+            }],
+        })
+    assert exc_foley.value.code == "STORAGE_FAILED"
