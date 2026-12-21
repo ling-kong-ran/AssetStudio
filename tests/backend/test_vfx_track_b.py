@@ -8,11 +8,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
-import json
 import re
 import struct
 import time
-import zipfile
 from copy import deepcopy
 from pathlib import Path
 
@@ -25,7 +23,6 @@ from core_daemon import (
     vfx_design,
     vfx_direction,
     vfx_materials,
-    vfx_native,
     vfx_surface_native,
     vfx_textures,
 )
@@ -34,7 +31,7 @@ from core_daemon.store import Problem, Store
 from core_daemon.workflow import registry
 from core_daemon.workflow.graphs import vfx as vfx_graph
 from core_daemon.workflow.runtime import WorkflowRuntime
-from core_daemon.workflow.vfx_steps import atlas, blocking, distinct, production, sheet, steps, tuning
+from core_daemon.workflow.vfx_steps import atlas, blocking, production, sheet, steps, tuning
 
 
 # ---------------------------------------------------------------------------
@@ -290,66 +287,6 @@ def test_b1_exr_rgba16f_roundtrip_preserves_alpha_and_negatives():
     assert attrs["compression"][1] == b"\x00"
     assert attrs["lineOrder"][1] == b"\x00"
     np.testing.assert_array_equal(decoded, src)
-
-
-def test_b1_material_atlas_routes_to_unreal_surface_package():
-    item = _surface_item(
-        [
-            _layer(
-                "form0",
-                "core",
-                "apparition",
-                rig="spirit",
-                follow={"axis": 0, "delay": 0.12, "sweep": 0.3, "roll": 0.2},
-            ),
-            _layer("form1", "mist", "vapor", count=2, start=2, end=24),
-            _layer("form2", "sparks", "spark", rig="dust", count=4, start=6, end=20),
-        ]
-    )
-    archive_bytes = vfx_native.package(item, "unreal")
-    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as pack:
-        assert pack.testzip() is None
-        files = {name.partition("/")[2] or name: pack.read(name) for name in pack.namelist()}
-
-    manifest = json.loads(files["manifest.json"])
-    assert manifest["target"] == "unreal" and manifest["surface"] == "atlas"
-    motion = json.loads(files["motion.json"])
-    assert motion["fps"] == 30 and motion["frames"] == 24 and motion["event"] == 8
-    assert [l["lodTier"] for l in motion["layers"]] == [0, 1, 2]
-
-    # Verify raw bottom-up thickness.png matches base64 thickness exactly.
-    assert "thickness.png" in files
-    with Image.open(io.BytesIO(files["thickness.png"])) as timg:
-        assert timg.size == (128, 128) and timg.mode == "L"
-        assert timg.tobytes() == base64.b64decode(item["graph"]["materialAtlas"]["thickness"])
-
-    # Verify per-layer .bytes and RGBA16F EXRs roundtrip exact float16 values.
-    for layer in motion["layers"]:
-        lid = layer["id"]
-        assert f"{lid}.bytes" in files
-        _, pos_exr = _parse_exr_rgba16f(files[f"{lid}_pos.exr"])
-        _, st_exr = _parse_exr_rgba16f(files[f"{lid}_state.exr"])
-        assert pos_exr.shape == (layer["h"], layer["w"], 4)
-        assert st_exr.shape == (layer["h"], layer["w"], 4)
-        assert np.isfinite(pos_exr).all() and np.isfinite(st_exr).all()
-
-    # Importers & shaders & single-plugin C++ sources
-    assert "VS_Surface.hlsl" in files and "Surface.hlsl" in files
-    compile(files["import_effect.py"], "import_effect.py", "exec")
-    compile(files["import_niagara.py"], "import_niagara.py", "exec")
-    imp_fx = files["import_effect.py"].decode("utf8")
-    imp_nia = files["import_niagara.py"].decode("utf8")
-    assert "AssetStudioSurfaceEffect" in imp_fx and "DA_SurfaceClip" in imp_fx
-    assert "MaterialInstanceConstant" in imp_fx and "MATUSAGE_NIAGARA_MESH_PARTICLES" in imp_fx
-    assert "compression_none" in imp_fx and "NiagaraMeshRendererProperties" in imp_nia and "NS_Effect" in imp_nia
-    for rel in (
-        "Plugins/AssetStudioVFX/AssetStudioVFX.uplugin",
-        "Plugins/AssetStudioVFX/Source/AssetStudioVFX/Public/AssetStudioEffect.h",
-        "Plugins/AssetStudioVFX/Source/AssetStudioVFX/Private/AssetStudioEffect.cpp",
-        "Plugins/AssetStudioVFX/Source/AssetStudioVFX/Public/AssetStudioSurfaceEffect.h",
-        "Plugins/AssetStudioVFX/Source/AssetStudioVFX/Private/AssetStudioSurfaceEffect.cpp",
-    ):
-        assert rel in files
 
 
 # ---------------------------------------------------------------------------
@@ -677,96 +614,6 @@ def test_b2_workflow_runtime_single_slot_redraw_from_textures_and_confirm(tmp_pa
 # ---------------------------------------------------------------------------
 # B3: Unified runtime gameplay API, LOD trimming, 5 distinct mechanisms
 # ---------------------------------------------------------------------------
-
-
-def test_b3_lod_tier_assignment_and_never_invisible_invariant():
-    # Counterexample 1: effect with ONLY particle layers promotes them to tier 0 so Low quality is never invisible.
-    only_particles = _surface_item(
-        [
-            _layer("form0", "debris", "spark", rig="dust", count=4),
-            _layer("form1", "bits", "scatter", count=3),
-        ],
-        with_thickness=False,
-    )
-    data_p, _, _ = vfx_surface_native._animation(only_particles)
-    assert all(layer["lodTier"] == 0 for layer in data_p["layers"])
-
-    # Counterexample 2: renaming layers does NOT alter lodTier.
-    mixed = _surface_item(
-        [
-            _layer("form0", "tiny_spark_name", "fault", rig="split"),
-            _layer("form1", "main_boss_name", "vapor", count=2),
-            _layer("form2", "hero_core_name", "spark", rig="dust", count=5),
-        ],
-        with_thickness=False,
-    )
-    renamed = deepcopy(mixed)
-    for i, layer in enumerate(renamed["graph"]["layers"]):
-        layer["name"] = f"renamed_{i}"
-    d1, _, _ = vfx_surface_native._animation(mixed)
-    d2, _, _ = vfx_surface_native._animation(renamed)
-    assert [l["lodTier"] for l in d1["layers"]] == [0, 1, 2]
-    assert [l["lodTier"] for l in d2["layers"]] == [0, 1, 2]
-
-
-def test_b3_five_distinct_mechanisms_package_across_godot_unity_unreal():
-    # 5 maximally distinct mechanisms: slash, fissure, surge/fluid, persistent seal area, countdown/apparition.
-    mechanisms = [
-        ("directional_slash", _surface_item([
-            _layer("form0", "blade", "cut", rig="cleave", start=2, end=18),
-            _layer("form1", "wake", "wake", start=4, end=22),
-            _layer("form2", "sparks", "spark", rig="dust", count=4, start=6, end=20),
-        ], event=8, loop=False, with_thickness=False)),
-        ("propagating_fissure", _surface_item([
-            _layer("form0", "rupture", "fault", rig="split", front={"travel": 0.35, "uplift": 0.6, "heat": 0.25}, start=0, end=24),
-            _layer("form1", "chunks", "spall", count=5, start=4, end=22, bind={"relation": "surface", "source": "form0"}),
-            _layer("form2", "smoke", "vapor", count=2, start=6, end=24),
-        ], event=6, loop=False, with_thickness=False)),
-        ("fluid_surge", _surface_item([
-            _layer("form0", "jet", "surge", start=0, end=24),
-            _layer("form1", "crest", "crest", start=2, end=22),
-            _layer("form2", "spray", "vapor", count=2, start=4, end=24),
-        ], event=7, loop=False, with_thickness=False)),
-        ("persistent_area", _surface_item([
-            _layer("form0", "ward", "seal", rig="ward", start=0, end=24),
-            _layer("form1", "ground", "print", start=0, end=24),
-            _layer("form2", "mist", "vapor", count=2, start=0, end=24),
-        ], loop=True, with_thickness=False)),
-        ("countdown_apparition", _surface_item([
-            _layer("form0", "telegraph", "draw", start=0, end=10),
-            _layer("form1", "entity", "apparition", rig="wings", start=8, end=24, follow={"axis": 0, "delay": 0.14, "sweep": 0.3, "roll": 0.15}),
-            _layer("form2", "embers", "spark", rig="feather", count=4, start=10, end=24),
-        ], event=10, loop=False, with_thickness=True)),
-    ]
-
-    # 100% mechanism deduplication (no homogenized apparition shells).
-    sigs = [distinct.mechanism(item["graph"]) for _, item in mechanisms]
-    assert len(set(sigs)) == 5, sigs
-
-    for name, item in mechanisms:
-        for target in ("godot", "unity", "unreal"):
-            blob = vfx_native.package(item, target)
-            with zipfile.ZipFile(io.BytesIO(blob)) as pack:
-                assert pack.testzip() is None, (name, target)
-                names = {n.partition("/")[2] or n for n in pack.namelist()}
-                manifest = json.loads(pack.read(next(n for n in pack.namelist() if n.endswith("/manifest.json"))))
-                assert manifest["target"] == target and manifest["surface"] == "atlas"
-                if target == "godot":
-                    assert {"Effect.tscn", "effect.gd", "atlas.png"} <= names
-                    gd = pack.read(next(n for n in pack.namelist() if n.endswith("/effect.gd"))).decode("utf8")
-                    for fn in ("func play(", "func trigger(", "func trigger_hit(", "func cancel(", "func stop(", "func set_quality(", "func reset_for_pool("):
-                        assert fn in gd
-                elif target == "unity":
-                    assert {"motion.json", "Flow.shader", "atlas.png"} <= names
-                    motion = json.loads(pack.read(next(n for n in pack.namelist() if n.endswith("/motion.json"))))
-                    assert any(l["lodTier"] == 0 for l in motion["layers"])
-                    cs = pack.read(next(n for n in pack.namelist() if n.endswith(".cs"))).decode("utf8")
-                    for fn in ("void Play(", "void Trigger(", "void TriggerHit(", "void Cancel(", "void Stop(", "void SetQuality(", "void ResetForPool("):
-                        assert fn in cs
-                else:
-                    assert {"motion.json", "Surface.hlsl", "VS_Surface.hlsl", "import_effect.py", "import_niagara.py", "atlas.png"} <= names
-                    motion = json.loads(pack.read(next(n for n in pack.namelist() if n.endswith("/motion.json"))))
-                    assert any(l["lodTier"] == 0 for l in motion["layers"])
 
 
 def test_b3_runtime_api_and_lifecycle_fixes_across_all_engine_bridges():

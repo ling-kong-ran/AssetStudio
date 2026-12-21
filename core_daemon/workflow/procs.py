@@ -78,7 +78,10 @@ def _creation_time_posix(pid: int) -> float | None:
         fields = raw[raw.rindex(")") + 2:].split()
         if fields[0] == "Z":
             return None
-        return int(fields[19]) / os.sysconf("SC_CLK_TCK")
+        # starttime counts clock ticks since boot; add the boot time so every platform returns epoch seconds.
+        with open("/proc/stat", "rb") as handle:
+            boot = next(int(line.split()[1]) for line in handle if line.startswith(b"btime "))
+        return boot + int(fields[19]) / os.sysconf("SC_CLK_TCK")
     except (OSError, ValueError, IndexError):
         pass
     try:

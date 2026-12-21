@@ -45,7 +45,10 @@ def portable_ref(ref: Any, folder: Path) -> Any:
 def _portable(ref: str, folder: Path) -> str:
     target = Path(ref)
     if not target.is_file():
-        return ref if ref.startswith("/") else ""  # a route on POSIX; a vanished file shows as no picture
+        # On POSIX a daemon route ("/production/...") is absolute too; its first segment is no directory on disk,
+        # while a vanished file's is (/tmp, /home, ...). A vanished file shows as no picture.
+        route = ref.startswith("/") and not Path("/", target.parts[1]).is_dir() if len(target.parts) > 1 else False
+        return ref if route else ""
     base = folder.resolve()
     resolved = target.resolve()
     try:
