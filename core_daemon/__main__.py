@@ -29,12 +29,6 @@ def main():
         default="stdio",
         help="MCP transport when running in `mcp` mode (default: stdio)",
     )
-    parser.add_argument(
-        "--surface",
-        choices=["compact", "legacy"],
-        default="compact",
-        help="MCP tool surface (default: compact 11-domain tools)",
-    )
     args = parser.parse_args()
     if args.mode == "check-sqlite":
         import sqlite3
@@ -64,7 +58,8 @@ def main():
             import scipy.ndimage  # noqa: F401
             import scipy.signal  # noqa: F401
         from .mcp_server import create_mcp
-        server = create_mcp(store, surface=args.surface)
+        # Clients started this way are the user's own: they get the workshops' input-box entry (mcp_workflows).
+        server = create_mcp(store, surface="compact")
         if args.transport == "streamable-http":
             from contextlib import asynccontextmanager
             from fastapi import FastAPI

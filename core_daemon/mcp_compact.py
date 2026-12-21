@@ -25,10 +25,11 @@ from typing import Any, Literal
 import uuid
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
-from . import agent_skills, frame_notes, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
+from . import agent_skills, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
 from .store import Problem, Store
 
 
@@ -6700,6 +6701,84 @@ def create_compact_mcp(
 
         return await _dispatch("ui", action, _run)
 
+    @server.tool()
+    async def workflow(
+        action: Literal["list", "run", "status"] = "list",
+        workshop: Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"] | None = None,
+        prompt: str | None = None,
+        attachments: list[str] | None = None,
+        image: str | None = None,
+        options: dict[str, Any] | None = None,
+        workflow_pack: str | None = None,
+        run_id: str | None = None,
+        wait_seconds: float = 0.0,
+    ) -> dict[str, Any]:
+        """Use AssetStudio's workshops through their input boxes.
+        list: the workshops, what each input box accepts, and the workflow packs of the account.
+        run: submit a new request to one workshop's input box (prompt, optional local file paths as attachments, and
+        image, options and workflow_pack where the workshop lists them); returns a runId.
+        status: follow a run by workshop and run_id, waiting up to wait_seconds (max 30) while it is running.
+        A run that stops for a review waits for the person in the AssetStudio app."""
+        async def _run():
+            if action == "list":
+                listed: dict[str, Any] = {"workshops": mcp_workflows.listing()}
+                try:
+                    listed["workflowPacks"] = await asyncio.to_thread(mcp_workflows.pack_listing)
+                except Problem as exc:
+                    listed["workflowPacks"], listed["workflowPacksError"] = [], str(exc)
+                return _ok("workflow", action, listed)
+            if workshop is None:
+                return _err("workflow", action, "MISSING_ARGUMENT", "workshop is required.",
+                            "Call workflow(action='list') for the workshops.")
+            if action == "run":
+                started = await asyncio.to_thread(mcp_workflows.run, store, workshop, prompt, attachments, image,
+                                                options, workflow_pack)
+                return _ok("workflow", action, started,
+                           "Follow it with workflow(action='status', workshop=..., run_id=..., wait_seconds=30).")
+            if not run_id:
+                return _err("workflow", action, "MISSING_ARGUMENT", "run_id is required.")
+            return _ok("workflow", action, await mcp_workflows.wait_status(store, workshop, run_id, wait_seconds))
+
+        return await _dispatch("workflow", action, _run)
+
+    # The protocol handlers decide what a client sees. Python callers inside the daemon use the server directly.
+    low = server._mcp_server
+
+    def _surface_info() -> dict[str, Any]:
+        return MCP_CLIENT_INFO.get() or {}
+
+    _orig_init_options = low.create_initialization_options
+
+    def _init_options(*args, **kwargs):
+        options = _orig_init_options(*args, **kwargs)
+        if not mcp_workflows.is_app_run(_surface_info()):
+            options.instructions = mcp_workflows.PUBLIC_INSTRUCTIONS
+        return options
+
+    low.create_initialization_options = _init_options  # type: ignore[method-assign]
+
+    async def _surface_call_tool(name: str, arguments: dict[str, Any]):
+        if not mcp_workflows.visible(name, _surface_info()):
+            raise ToolError(f"Unknown tool: {name}")
+        return await server.call_tool(name, arguments)
+
+    low.call_tool(validate_input=False)(_surface_call_tool)
+
+    async def _surface_list_resources():
+        return await server.list_resources() if mcp_workflows.is_app_run(_surface_info()) else []
+
+    async def _surface_list_templates():
+        return await server.list_resource_templates() if mcp_workflows.is_app_run(_surface_info()) else []
+
+    async def _surface_read_resource(uri):
+        if not mcp_workflows.is_app_run(_surface_info()):
+            raise ResourceError(f"Unknown resource: {uri}")
+        return await server.read_resource(uri)
+
+    low.list_resources()(_surface_list_resources)
+    low.list_resource_templates()(_surface_list_templates)
+    low.read_resource()(_surface_read_resource)
+
     _orig_list_tools = server.list_tools
 
     async def _scoped_list_tools():
@@ -6720,6 +6799,11 @@ def create_compact_mcp(
         return [tool for tool in tools if tool.name in allowed]
 
     server.list_tools = _scoped_list_tools  # type: ignore[method-assign]
-    server._mcp_server.list_tools()(_scoped_list_tools)
+
+    async def _surface_list_tools():
+        info = _surface_info()
+        return [tool for tool in await _scoped_list_tools() if mcp_workflows.visible(tool.name, info)]
+
+    server._mcp_server.list_tools()(_surface_list_tools)
 
     return server

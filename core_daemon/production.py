@@ -3254,23 +3254,67 @@ _VIDEO_ATT_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 _TEXT_ATT_EXTS = {".txt", ".md", ".json", ".yaml", ".yml", ".xml", ".csv", ".py", ".ts", ".tsx", ".js", ".cs", ".gd", ".glsl", ".wgsl", ".hlsl", ".html", ".css"}
 
 
+def _attachment_target(store, name: str) -> tuple[Path, str, str]:
+    """A fresh file in the shared attachment folder for a file called `name`: (path, display name, extension)."""
+    import uuid as _uuid
+
+    att_dir = store.exports / "agent_attachments"
+    att_dir.mkdir(parents=True, exist_ok=True)
+    raw_name = Path(name).name.strip() or "attachment"
+    ext = Path(raw_name).suffix.lower()
+    stem = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff._-]+", "_", Path(raw_name).stem).strip("._-") or "file"
+    return att_dir / f"{_uuid.uuid4().hex[:12]}_{stem[:80]}{ext[:16]}", raw_name, ext
+
+
+def _attachment_record(dest: Path, raw_name: str, ext: str, size: int, mime: str) -> dict[str, Any]:
+    if ext in _IMAGE_ATT_EXTS or mime.startswith("image/"):
+        kind = "image"
+    elif ext in _MODEL_ATT_EXTS:
+        kind = "model"
+    elif ext in _AUDIO_ATT_EXTS or mime.startswith("audio/"):
+        kind = "audio"
+    elif ext in _VIDEO_ATT_EXTS or mime.startswith("video/"):
+        kind = "video"
+    elif ext in _TEXT_ATT_EXTS or mime.startswith("text/"):
+        kind = "text"
+    else:
+        kind = "file"
+    return {
+        "id": dest.name.split("_", 1)[0],
+        "name": raw_name[:160],
+        "path": str(dest.resolve()),
+        "size": size,
+        "mime": mime,
+        "kind": kind,
+    }
+
+
+def stage_attachment(store, source: Path) -> dict[str, Any]:
+    """Copy a local file into the attachment folder, as dropping it onto a workshop's input box does."""
+    import mimetypes
+
+    try:
+        size = source.stat().st_size
+    except OSError:
+        raise Problem(422, tr("找不到附件：{path}", path=str(source))) from None
+    if not source.is_file():
+        raise Problem(422, tr("找不到附件：{path}", path=str(source)))
+    if size > _MAX_AGENT_ATTACHMENT_BYTES:
+        raise Problem(413, tr("附件超过 50 MiB 限制"))
+    dest, raw_name, ext = _attachment_target(store, source.name)
+    shutil.copyfile(source, dest)
+    mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+    return _attachment_record(dest, raw_name, ext, size, mime)
+
+
 @router.post("/production/agent-attachments")
 async def upload_agent_attachment_endpoint(
     request: Request,
     name: str = Query(min_length=1, max_length=200),
 ) -> dict[str, Any]:
     """Stage any pasted or dropped file on local disk so local Agent CLIs can inspect or import it."""
-    import uuid as _uuid
-
     store = _get_store(request)
-    att_dir = store.exports / "agent_attachments"
-    att_dir.mkdir(parents=True, exist_ok=True)
-    raw_name = Path(name).name.strip() or "attachment"
-    ext = Path(raw_name).suffix.lower()
-    stem = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff._-]+", "_", Path(raw_name).stem).strip("._-") or "file"
-    aid = _uuid.uuid4().hex[:12]
-    safe_filename = f"{aid}_{stem[:80]}{ext[:16]}"
-    dest = att_dir / safe_filename
+    dest, raw_name, ext = _attachment_target(store, name)
     count = 0
     try:
         with dest.open("wb") as fh:
@@ -3287,30 +3331,7 @@ async def upload_agent_attachment_endpoint(
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     mime = (request.headers.get("content-type") or "").split(";")[0].strip() or "application/octet-stream"
-    if ext in _IMAGE_ATT_EXTS or mime.startswith("image/"):
-        kind = "image"
-    elif ext in _MODEL_ATT_EXTS:
-        kind = "model"
-    elif ext in _AUDIO_ATT_EXTS or mime.startswith("audio/"):
-        kind = "audio"
-    elif ext in _VIDEO_ATT_EXTS or mime.startswith("video/"):
-        kind = "video"
-    elif ext in _TEXT_ATT_EXTS or mime.startswith("text/"):
-        kind = "text"
-    else:
-        kind = "file"
-
-    return {
-        "ok": True,
-        "attachment": {
-            "id": aid,
-            "name": raw_name[:160],
-            "path": str(dest.resolve()),
-            "size": count,
-            "mime": mime,
-            "kind": kind,
-        },
-    }
+    return {"ok": True, "attachment": _attachment_record(dest, raw_name, ext, count, mime)}
 
 
 @router.post("/production/agent-cli/turn")

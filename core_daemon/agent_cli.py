@@ -1373,9 +1373,11 @@ def resolve_mcp_connection(
     clean_scope = str(scope or "").strip().lower()
     clean_turn = str(turn_id or "").strip()[:64]
     url = f"http://127.0.0.1:{port}/mcp"
-    # `run=app` marks a CLI the app started itself (it reads untrusted material), as opposed to the
-    # user's own agent calling the MCP: the daemon confines file paths for these runs.
-    params: dict[str, str] = {"run": "app"}
+    # `run=app` with this process's key marks a CLI the app started itself (it reads untrusted material), as opposed
+    # to the user's own agent calling the MCP: the daemon confines file paths for these runs, and only they see the
+    # workshops' own tools (the user's agent gets the input-box entry of `mcp_workflows`).
+    from .mcp_workflows import app_run_params
+    params: dict[str, str] = app_run_params()
     if clean_scope and clean_scope != "all":
         params["scope"] = clean_scope
     if clean_turn:

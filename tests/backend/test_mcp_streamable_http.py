@@ -8,6 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from core_daemon import agent_cli
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import SCHEMA_VERSION, create_compact_mcp
 from core_daemon.store import Store
@@ -30,7 +31,11 @@ def _walk_schema(obj, path=""):
 def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
     store = Store(tmp_path)
     server = create_compact_mcp(store)
-    tools = asyncio.run(server.list_tools())
+    listed = asyncio.run(server.list_tools())
+    # `workflow` is the surface of clients the user connects (tests/backend/test_mcp_workshop_entry.py); the rest are the
+    # tools of the agents the app starts, which this budget is about.
+    assert "workflow" in {t.name for t in listed}
+    tools = [t for t in listed if t.name != "workflow"]
     names = sorted(t.name for t in tools)
 
     assert names == [
@@ -262,7 +267,8 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
         info = client.get("/mcp/info", headers=headers_api)
         assert info.status_code == 200
         info_data = info.json()
-        assert info_data["toolCount"] == 11
+        # A client the user connects sees the workshops' input-box entry only.
+        assert info_data["toolCount"] == 1 and [t["name"] for t in info_data["tools"]] == ["workflow"]
         assert info_data["endpoint"].endswith("/mcp")
         assert "claudeCode" in info_data["configs"]
 
@@ -274,76 +280,54 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
         )
         assert evil.status_code == 403
 
-        # 4. MCP Streamable HTTP initialize handshake
-        init_resp = client.post(
-            "/mcp",
-            headers=mcp_headers,
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {},
-                    "clientInfo": {"name": "pytest-mcp-client", "version": "1.0"},
-                },
-            },
-        )
-        assert init_resp.status_code == 200, init_resp.text
-        session_id = init_resp.headers.get("mcp-session-id")
-        assert session_id, f"Missing mcp-session-id header: {dict(init_resp.headers)}"
+        def rpc(url: str, headers: dict, body: dict) -> dict:
+            resp = client.post(url, headers=headers, json=body)
+            assert resp.status_code == 200, resp.text
+            if resp.headers.get("content-type", "").startswith("text/event-stream"):
+                for line in resp.text.splitlines():
+                    if line.startswith("data: "):
+                        return json.loads(line[6:])
+                raise AssertionError(resp.text)
+            return resp.json()
 
-        sess_headers = {**mcp_headers, "Mcp-Session-Id": session_id}
-
-        # Send initialized notification
-        notif = client.post(
-            "/mcp",
-            headers=sess_headers,
-            json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-        )
-        assert notif.status_code in (200, 202)
-
-        # 5. tools/list over Streamable HTTP
-        list_resp = client.post(
-            "/mcp",
-            headers=sess_headers,
-            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-        )
-        assert list_resp.status_code == 200, list_resp.text
-        body_text = list_resp.text
-        # Streamable HTTP may return SSE ("data: {...}") or JSON directly
-        payload = None
-        if list_resp.headers.get("content-type", "").startswith("text/event-stream"):
-            for line in body_text.splitlines():
+        def session(url: str) -> tuple[dict, dict]:
+            """4. Initialize handshake; returns the session headers and the initialize result."""
+            init_resp = client.post(url, headers=mcp_headers, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                           "clientInfo": {"name": "pytest-mcp-client", "version": "1.0"}},
+            })
+            assert init_resp.status_code == 200, init_resp.text
+            session_id = init_resp.headers.get("mcp-session-id")
+            assert session_id, f"Missing mcp-session-id header: {dict(init_resp.headers)}"
+            init = None
+            for line in init_resp.text.splitlines():
                 if line.startswith("data: "):
-                    payload = json.loads(line[6:])
-                    break
-        else:
-            payload = list_resp.json()
-        assert payload is not None
-        assert len(payload["result"]["tools"]) == 11
+                    init = json.loads(line[6:])
+            init = init or init_resp.json()
+            sess_headers = {**mcp_headers, "Mcp-Session-Id": session_id}
+            notif = client.post(url, headers=sess_headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+            assert notif.status_code in (200, 202)
+            return sess_headers, init["result"]
 
-        # 6. tools/call over Streamable HTTP
-        call_resp = client.post(
-            "/mcp",
-            headers=sess_headers,
-            json={
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "tools/call",
-                "params": {"name": "studio_info", "arguments": {"action": "overview"}},
-            },
-        )
-        assert call_resp.status_code == 200, call_resp.text
-        call_payload = None
-        if call_resp.headers.get("content-type", "").startswith("text/event-stream"):
-            for line in call_resp.text.splitlines():
-                if line.startswith("data: "):
-                    call_payload = json.loads(line[6:])
-                    break
-        else:
-            call_payload = call_resp.json()
-        assert call_payload is not None
+        # 5. A client the user connects: only the workflow entry, no internal tools or resources.
+        public, init = session("/mcp")
+        assert "workflow(action='list')" in init["instructions"]
+        listed = rpc("/mcp", public, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert [t["name"] for t in listed["result"]["tools"]] == ["workflow"]
+        refused = rpc("/mcp", public, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                       "params": {"name": "studio_info", "arguments": {"action": "overview"}}})
+        assert refused["result"]["isError"] is True
+        assert rpc("/mcp", public, {"jsonrpc": "2.0", "id": 4, "method": "resources/list", "params": {}})["result"]["resources"] == []
+
+        # 6. An agent the app started: the workshops' own tools over Streamable HTTP.
+        app_url = agent_cli.resolve_mcp_connection(store, mcp_port=4178)[0].replace("http://127.0.0.1:4178", "")
+        internal, init = session(app_url)
+        assert "11 tools" in init["instructions"]
+        listed = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        assert len(listed["result"]["tools"]) == 11 and "workflow" not in {t["name"] for t in listed["result"]["tools"]}
+        call_payload = rpc(app_url, internal, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                               "params": {"name": "studio_info", "arguments": {"action": "overview"}}})
         inner = json.loads(call_payload["result"]["content"][0]["text"])
         assert inner["ok"] is True
         assert inner["tool"] == "studio_info"
@@ -355,7 +339,6 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
         assert act_data["totalCalls"] >= 1
         assert act_data["items"][0]["tool"] == "studio_info"
         assert act_data["items"][0]["action"] == "overview"
-
 
 def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, monkeypatch):
     """Verify MCP contracts & security gates for blueprint_analyze, auto_fit, and 3-stage auto_pipeline."""

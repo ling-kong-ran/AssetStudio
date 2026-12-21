@@ -10,7 +10,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ling-kong-ran/AssetStudio/ci.yml?style=for-the-badge&label=CI&color=22c55e&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![React + Three.js](https://img.shields.io/badge/React_19_+_Three.js-18181b?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
-[![MCP Ready](https://img.shields.io/badge/MCP-11_Domain_Tools-f29e38?style=for-the-badge)](https://modelcontextprotocol.io/)
+[![MCP Ready](https://img.shields.io/badge/MCP-Workshop_Entry-f29e38?style=for-the-badge)](https://modelcontextprotocol.io/)
 [![Engines](https://img.shields.io/badge/Engines-Unity_%7C_Godot_%7C_Unreal_%7C_Blender-27272a?style=for-the-badge)](#-native-engine-delivery)
 [![GitHub Stars](https://img.shields.io/github/stars/ling-kong-ran/AssetStudio?style=for-the-badge&color=f29e38&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/stargazers)
 
@@ -42,7 +42,7 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 
 **AssetStudio** flips the paradigm into a **local, inspectable, Agent-driven workshop pipeline**:
 
-- **🔌 Bring Your Own Agent (MCP-Native)** — Plug in **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Antigravity**, or any MCP client. Your Agent plans, renders multi-view contact sheets, inspects real geometry/kinematics/VFX frames, and surgically revises only the failing part.
+- **🔌 Bring Your Own Agent (MCP-Native)** — Plug in **Claude Code**, **OpenAI Codex CLI**, **Gemini CLI**, **Antigravity**, or any MCP client. Your Agent lists the workshops, submits requests to their input boxes and follows each run; the workshop renders multi-view contact sheets, inspects real geometry/kinematics/VFX frames, and surgically revises only the failing part.
 - **🏠 100% Local-First & BYOK** — Runs on your own machine (Windows / macOS / Linux) with your own API keys, local GPUs (PyTorch / Embree / CUDA), and local Blender / Godot / Unity / Unreal installs. Zero cloud lock-in.
 - **🎯 Deterministic Engine Delivery** — Ships native **Unity 6**, **Godot 4.3+**, **Unreal Engine 5.8**, and **Blender 4.2+/5.2** packages with PBR maps, LODs, colliders, mechanical joints, HLSL/GDScript/C# runtime controllers, and `≤ 1 frame` combat hit-sync.
 
@@ -53,7 +53,7 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 | **Motion Quality** | Floating feet, humanoid-only, Draco import failures | **GVHMR** world root motion, **Draco/Meshopt** decode, foot-contact IK, 2-hand weapon sockets, **v2 non-humanoid** rigs |
 | **Real-Time VFX** | Flat sprite sheets, zero gameplay lifecycle | Native **Godot / Unity / Unreal 5.8** shaders + EXR + Niagara + unified `play / trigger_hit / cancel / set_quality / reset_for_pool` API |
 | **Cross-Asset Continuity** | Disconnected files you manually glue in engine | **Scene Director** binds character + combat hit-frame `events[]` + bone-socket VFX + foley with **≤ 1 frame** hit-sync |
-| **Ownership & Extensibility** | Hosted SaaS credits & closed models | **Apache-2.0**, 100% local, **BYOK + Local GPU**, open 11-domain **MCP** server |
+| **Ownership & Extensibility** | Hosted SaaS credits & closed models | **Apache-2.0**, 100% local, **BYOK + Local GPU**, **MCP** entry to every workshop |
 
 ---
 
@@ -89,7 +89,7 @@ flowchart LR
   end
 
   subgraph Core["AssetStudio Local Daemon (Python 3.11 + FastAPI + LangGraph)"]
-    MCP["Compact MCP Server (11 Domains)"]
+    MCP["MCP Server (Workshop Entry)"]
     WF["Checkpointed Workflow Graphs\n(Human-in-the-loop Review + Partial Rework)"]
     ST["Local SQLite + Content-Addressed Store"]
   end
@@ -169,7 +169,7 @@ Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudi
 
 ## 🤖 MCP & Agent CLI Integration
 
-AssetStudio exposes a compact **11-domain MCP server** (`stdio` and `streamable-http`) plus built-in procedural skills under [`.agents/skills/`](./.agents/skills/).
+AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops and what their boxes accept, `run` a request, and follow it with `status`. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`.agents/skills/`](./.agents/skills/) are used by the agents AssetStudio starts behind those input boxes.
 
 <details>
 <summary><b>⚡ Claude Code / Cursor / Antigravity / Codex MCP Configuration</b></summary>
@@ -181,7 +181,7 @@ Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or 
   "mcpServers": {
     "assetstudio": {
       "command": "/path/to/AssetStudio/.venv/bin/python",
-      "args": ["-m", "core_daemon", "mcp", "--transport", "stdio", "--surface", "compact"],
+      "args": ["-m", "core_daemon", "mcp", "--transport", "stdio"],
       "env": {
         "ASSET_STUDIO_DATA_DIR": "/path/to/your/assetstudio-workspace"
       }

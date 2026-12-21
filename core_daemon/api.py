@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
+from . import mcp_workflows
 from .i18n import LocaleMiddleware, tr
 from .mcp_compact import MCP_CLIENT_INFO, MCP_TOOL_SCOPES, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
 from .remote_mcp import (
@@ -142,6 +143,7 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
             query_turn = ""
             query_project = ""
             query_run = ""
+            query_run_key = ""
             query_workdir = ""
             raw_qs = scope.get("query_string") or b""
             if raw_qs:
@@ -151,6 +153,7 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                 query_turn = (qs.get("turn") or [""])[0].strip()
                 query_project = (qs.get("project") or [""])[0].strip()
                 query_run = (qs.get("run") or [""])[0].strip().lower()
+                query_run_key = (qs.get("runKey") or [""])[0].strip()
                 query_workdir = (qs.get("workdir") or [""])[0].strip()[:1024]
             req_scope = (headers.get("x-assetstudio-scope", "").strip().lower() or query_scope or "all")
             if req_scope not in MCP_TOOL_SCOPES:
@@ -268,6 +271,10 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                 if not client_version and rec.get("version"):
                     client_version = str(rec["version"])
 
+            # Only a CLI this daemon started carries its key; anyone else gets the workshop entry surface.
+            app_run = not is_remote and mcp_workflows.is_app_run_query(query_run, query_run_key)
+            if not app_run:
+                req_scope = "all"  # a scope narrows the app's own agents; the entry surface has nothing to narrow
             ctx_token = MCP_CLIENT_INFO.set({
                 "mcp": True,
                 "ip": clean_ip,
@@ -280,8 +287,8 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                 "clientVersion": client_version,
                 **({"turnId": req_turn} if req_turn else {}),
                 **({"projectId": req_project} if req_project else {}),
-                **({"appRun": True} if query_run == "app" else {}),
-                **({"workDir": query_workdir} if query_run == "app" and query_workdir else {}),
+                **({"appRun": True} if app_run else {}),
+                **({"workDir": query_workdir} if app_run and query_workdir else {}),
             })
             try:
                 if req_project:
@@ -458,7 +465,8 @@ def create_app(
         host = raw_host if _LOCAL_HOST_RE.match(raw_host) else "127.0.0.1:4178"
         base_url = f"http://{host}"
         endpoint = f"{base_url}/mcp"
-        tools = await compact_mcp.list_tools()
+        # What a client the user connects sees: the workshops' input-box entry, not the app's own agent tools.
+        tools = [t for t in await compact_mcp.list_tools() if t.name in mcp_workflows.PUBLIC_TOOLS]
         schema_bytes = len(json.dumps([{"name": t.name, "description": t.description, "inputSchema": t.inputSchema} for t in tools], ensure_ascii=False))
         py_exe = sys.executable
         data_dir = str(store.root)

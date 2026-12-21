@@ -2793,5 +2793,6 @@
     "other": ", {n} unrecognized effects skipped"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; the isometric score-drop check was not done"
+  "；未做斜视防掉分检查": "; the isometric score-drop check was not done",
+  "找不到附件：{path}": "Attachment not found: {path}"
 }

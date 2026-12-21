@@ -13,6 +13,7 @@ from PIL import Image
 from core_daemon import agent_cli, gltf_guard, single_asset
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
+from core_daemon.mcp_workflows import app_run_params
 from core_daemon.store import Problem, Store
 
 
@@ -137,10 +138,11 @@ def test_over_http_the_workdir_in_the_url_decides(tmp_path: Path) -> None:
                 break
         return json.loads((data or resp.json())["result"]["content"][0]["text"])
 
-    url = "/mcp?run=app&scope=model_3d&workdir=" + urllib.parse.quote(str(mine), safe="")
+    marked = "/mcp?" + urllib.parse.urlencode({**app_run_params(), "scope": "model_3d"})
+    url = marked + "&workdir=" + urllib.parse.quote(str(mine), safe="")
     with TestClient(app, base_url="http://127.0.0.1:4178") as client:
         assert call(client, url, mine / "ref.png")["ok"]
         refused = call(client, url, other / "ref.png")
         assert not refused["ok"] and "PATH_OUTSIDE_JOB_DIR" in json.dumps(refused)
         # Without a workdir (the earlier behaviour of a marked run) every job directory is still known.
-        assert call(client, "/mcp?run=app&scope=model_3d", other / "ref.png")["ok"]
+        assert call(client, marked, other / "ref.png")["ok"]

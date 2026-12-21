@@ -8194,6 +8194,15 @@
       "core_daemon/skill_store.py"
     ]
   },
+  "找不到附件：{path}": {
+    "text": "找不到附件：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "技术检查": {
     "text": "技术检查",
     "files": [

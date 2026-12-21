@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from PIL import Image
 from core_daemon import agent_cli
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
+from core_daemon.mcp_workflows import app_run_params
 from core_daemon.store import Store
 
 
@@ -117,11 +119,10 @@ def test_over_http_only_the_marked_url_is_confined(tmp_path: Path) -> None:
         data = data or resp.json()
         return json.loads(data["result"]["content"][0]["text"])
 
+    app_url = "/mcp?" + urllib.parse.urlencode({**app_run_params(), "scope": "model_3d"})
     with TestClient(app, base_url="http://127.0.0.1:4178") as client:
-        confined = call(client, "/mcp?run=app&scope=model_3d")
+        confined = call(client, app_url)
         assert not confined["ok"] and "PATH_OUTSIDE_JOB_DIR" in json.dumps(confined)
-        free = call(client, "/mcp?scope=model_3d")
-        assert free["ok"], free
 
 
 def test_app_run_accepts_verified_cli_brain_images_but_blocks_non_images(
