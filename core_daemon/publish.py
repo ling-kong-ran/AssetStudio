@@ -117,7 +117,96 @@ def export_blender(source, project, tmp, ident, *, delivered_blend: Path | None 
     return target, info, []
 
 
-def export_godot(source, project, tmp, ident, external, *, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def _read_glb_json(path: Path) -> dict:
+    """Return the parsed JSON chunk of a GLB file, or {} if not a readable GLB."""
+    try:
+        with Path(path).open("rb") as f:
+            header = f.read(20)
+            if len(header) < 20 or header[:4] != b"glTF":
+                return {}
+            chunk_len = int.from_bytes(header[12:16], "little")
+            chunk_type = header[16:20]
+            if chunk_type != b"JSON" or chunk_len <= 0 or chunk_len > 32 * 1024 * 1024:
+                return {}
+            raw = f.read(chunk_len)
+        doc = json.loads(raw.decode("utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except Exception:
+        return {}
+
+
+def _collect_clip_loop_metadata(source: Path, model_record: dict | None = None) -> dict[str, dict[str, bool]]:
+    """Collect explicit per-clip loop metadata from GLB extras and the producer's asset operation record."""
+    doc = _read_glb_json(source)
+    anims = doc.get("animations") if isinstance(doc.get("animations"), list) else []
+    clip_names: list[str] = []
+    clips: dict[str, dict[str, bool]] = {}
+
+    for idx, anim in enumerate(anims):
+        if not isinstance(anim, dict):
+            continue
+        name = str(anim.get("name") or f"animation_{idx}")
+        clip_names.append(name)
+        extras = anim.get("extras") if isinstance(anim.get("extras"), dict) else {}
+        if isinstance(extras.get("loop"), bool):
+            clips[name] = {"loop": extras["loop"]}
+
+    scenes = doc.get("scenes") if isinstance(doc.get("scenes"), list) else []
+    if scenes and isinstance(scenes[0], dict):
+        s_extras = scenes[0].get("extras") if isinstance(scenes[0].get("extras"), dict) else {}
+        vfx_meta = s_extras.get("assetStudioVfx") if isinstance(s_extras.get("assetStudioVfx"), dict) else None
+        if vfx_meta is not None:
+            items = vfx_meta.get("items") if isinstance(vfx_meta.get("items"), list) else []
+            vfx_loops = [
+                bool(((it.get("graph") or {}).get("design") or {}).get("loop"))
+                for it in items
+                if isinstance(it, dict) and isinstance(((it.get("graph") or {}).get("design") or {}).get("loop"), bool)
+            ]
+            if vfx_loops and "StudioTimeline" not in clips:
+                clips["StudioTimeline"] = {"loop": any(vfx_loops)}
+
+    if isinstance(model_record, dict):
+        op = model_record.get("operation") if isinstance(model_record.get("operation"), dict) else {}
+        raw_clip_loops = op.get("clipLoops")
+        if isinstance(raw_clip_loops, dict):
+            for k, v in raw_clip_loops.items():
+                if isinstance(v, bool):
+                    clips[str(k)] = {"loop": v}
+        else:
+            op_loop = op.get("loop")
+            loop_frames = op.get("loopBlendFrames")
+            explicit_loop = op_loop if isinstance(op_loop, bool) else (
+                True if isinstance(loop_frames, (int, float)) and int(loop_frames) > 0 else None
+            )
+            if explicit_loop is not None:
+                for cname in clip_names:
+                    clips.setdefault(cname, {"loop": explicit_loop})
+    return clips
+
+
+def _collect_gltf_collider_names(source: Path) -> list[str]:
+    """Read node names explicitly marked with extras.assetstudio_collider == true in a GLB."""
+    doc = _read_glb_json(source)
+    nodes = doc.get("nodes") if isinstance(doc.get("nodes"), list) else []
+    meshes = doc.get("meshes") if isinstance(doc.get("meshes"), list) else []
+    found: list[str] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        extras = node.get("extras") if isinstance(node.get("extras"), dict) else {}
+        is_col = extras.get("assetstudio_collider") is True
+        if not is_col and isinstance(node.get("mesh"), int) and 0 <= node["mesh"] < len(meshes):
+            mesh_obj = meshes[node["mesh"]]
+            m_extras = mesh_obj.get("extras") if isinstance(mesh_obj, dict) and isinstance(mesh_obj.get("extras"), dict) else {}
+            is_col = m_extras.get("assetstudio_collider") is True
+        if is_col and node.get("name"):
+            nm = str(node["name"])
+            if nm not in found:
+                found.append(nm)
+    return found
+
+
+def export_godot(source, project, tmp, ident, external, *, model_record: dict | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
     from .licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -136,9 +225,13 @@ def export_godot(source, project, tmp, ident, external, *, licence: str = "non-c
     if scene.exists():
         raise Problem(409, tr("同名 Godot 场景已有内容，请核对后重新发布"))
     copy_managed(source, model)
+    clips_meta = _collect_clip_loop_metadata(Path(source), model_record)
+    manifest_payload: dict = {"schemaVersion": 1, "assetId": ident, "target": "godot", **fields}
+    if clips_meta:
+        manifest_payload["clips"] = clips_meta
     staged_manifest = tmp / "godot_asset_manifest.json"
     staged_manifest.write_text(
-        json.dumps({"schemaVersion": 1, "assetId": ident, "target": "godot", **fields}, indent=2),
+        json.dumps(manifest_payload, indent=2),
         encoding="utf-8",
     )
     copy_managed(staged_manifest, manifest)
@@ -256,16 +349,22 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
     digest_record = fbx.parent / "model.fbx.sha256"
     digest_record.write_text(file_digest(fbx), encoding="ascii")
     manifest = project / relative / "asset_manifest.json"
+    collider_names = _collect_gltf_collider_names(Path(source))
+    manifest_payload: dict = {"schemaVersion": 1, "assetId": ident, "target": "unity", **fields}
+    if collider_names:
+        manifest_payload["colliders"] = collider_names
     staged_manifest = tmp / "unity_asset_manifest.json"
     staged_manifest.write_text(
-        json.dumps({"schemaVersion": 1, "assetId": ident, "target": "unity", **fields}, indent=2),
+        json.dumps(manifest_payload, indent=2),
         encoding="utf-8",
     )
     copy_managed(staged_manifest, manifest)
     queue = project / "Library" / "AssetStudioBridge"
     queue.mkdir(exist_ok=True, parents=True)
     job = queue / (uuid.uuid4().hex + ".job")
-    payload = {"model":(relative/"model.fbx").as_posix(),"prefab":(relative/"model.prefab").as_posix(),"licence":mark}
+    payload: dict = {"model":(relative/"model.fbx").as_posix(),"prefab":(relative/"model.prefab").as_posix(),"licence":mark}
+    if collider_names:
+        payload["colliders"] = collider_names
     materials, vfx_files = _unity_vfx_inputs(source, project, relative, tmp)
     if materials:
         payload["vfx"] = materials
@@ -657,7 +756,7 @@ def publish(
             if target == "blender":
                 path, info, deps = export_blender(stamped_source, project, tmp, ident, delivered_blend=delivered)
             elif target == "godot":
-                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, bool(project_path), licence=licence, licence_until=licence_until, account_code=account_code)
+                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, bool(project_path), model_record=model, licence=licence, licence_until=licence_until, account_code=account_code)
             elif target == "unity":
                 path, info, deps = export_unity(stamped_source, project, tmp, ident, bool(project_path), delivered_fbx=delivered, licence=licence, licence_until=licence_until, account_code=account_code)
             else:

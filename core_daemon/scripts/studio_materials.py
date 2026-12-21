@@ -162,49 +162,25 @@ DIRECTIONAL_LAYER_TYPES = frozenset(
 DIRECTIONAL_PATTERN_LAYER_TYPES = frozenset({"planks", "stripes", "masonry", "trim", "weave"})
 SECONDARY_DIRECTIONAL_LAYER_TYPES = frozenset({"grain", "brush"})
 
-_DIRECTION_ALIASES = {
-    "up": "along_up",
-    "along_up": "along_up",
-    "vertical": "along_up",
-    "along_vertical": "along_up",
-    "z": "along_up",
-    "along_z": "along_up",
-    "horizontal": "along_horizontal",
-    "along_horizontal": "along_horizontal",
-    "width": "along_horizontal",
-    "along_width": "along_horizontal",
-    "right": "along_horizontal",
-    "along_right": "along_horizontal",
-    "x": "along_horizontal",
-    "along_x": "along_horizontal",
-    "depth": "along_depth",
-    "along_depth": "along_depth",
-    "forward": "along_depth",
-    "along_forward": "along_depth",
-    "y": "along_depth",
-    "along_y": "along_depth",
-    "long_axis": "along_long_axis",
-    "along_long_axis": "along_long_axis",
-    "short_axis": "along_short_axis",
-    "along_short_axis": "along_short_axis",
-}
+CANONICAL_DIRECTIONS = frozenset(
+    {"along_up", "along_horizontal", "along_depth", "along_long_axis", "along_short_axis"}
+)
 
 
 def validate_direction_spec(val: Any, ctx: str) -> str | float | list[float]:
     """Validate an explicit direction in the part's own frame.
 
     Accepts:
-      - Named frame directions: 'along_up' ('along up'/'vertical'/'z'),
-        'along_horizontal' ('horizontal'/'x'), 'along_depth' ('depth'/'y'),
-        'along_long_axis' ('along the long axis'), 'along_short_axis'.
+      - Canonical axis names only: 'along_up', 'along_horizontal', 'along_depth',
+        'along_long_axis', 'along_short_axis'.
       - Angle in degrees (float/int or '<deg>deg'/'<deg>°') in the part's front plane
         (0 = horizontal, 90 = vertical, matching crop dominantDirectionDeg).
       - Explicit non-zero 3D vector [dx, dy, dz] in the part's frame.
     """
     if isinstance(val, bool) or val is None:
         raise ValueError(
-            f"{ctx}.direction: explicit direction required (e.g. 'along_up', 'along_horizontal', "
-            "'along_long_axis', an angle in degrees, or a 3D vector [x, y, z])"
+            f"{ctx}.direction: explicit direction required (one of 'along_up', 'along_horizontal', "
+            "'along_depth', 'along_long_axis', 'along_short_axis', an angle in degrees, or a 3D vector [x, y, z])"
         )
     if isinstance(val, (int, float)):
         fv = float(val)
@@ -221,10 +197,8 @@ def validate_direction_spec(val: Any, ctx: str) -> str | float | list[float]:
             if not math.isfinite(fv) or not (-360.0 <= fv <= 360.0):
                 raise ValueError(f"{ctx}.direction: angle {fv} out of range [-360, 360]")
             return round(fv % 180.0, 4)
-        norm = re.sub(r"[\s\-]+", "_", raw.lower())
-        norm = re.sub(r"^along_the_", "along_", norm)
-        if norm in _DIRECTION_ALIASES:
-            return _DIRECTION_ALIASES[norm]
+        if raw in CANONICAL_DIRECTIONS:
+            return raw
         raise ValueError(
             f"{ctx}.direction: unknown direction {val!r}; expected one of "
             "'along_up', 'along_horizontal', 'along_depth', 'along_long_axis', 'along_short_axis', "
@@ -1181,10 +1155,8 @@ def evaluate_mask(
             pats = mask_spec["parts"]
             if isinstance(pats, str):
                 pats = [pats]
-            for pat in pats:
-                if pat == part_name or re.search(str(pat), part_name, re.I):
-                    matched = True
-                    break
+            if part_name in [str(p) for p in pats]:
+                matched = True
         raw = np.ones(n, dtype=np.float32) if matched else np.zeros(n, dtype=np.float32)
     elif src == "edge_band":
         ax = int(mask_spec["axis"]) % 3

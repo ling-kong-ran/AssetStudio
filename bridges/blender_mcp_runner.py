@@ -613,6 +613,15 @@ if RENDER_4VIEW:
             iso_dist * math.sin(iso_el),
         ))
         hide_in_views = CAM_OPTS.get("hide_in_views") if isinstance(CAM_OPTS.get("hide_in_views"), dict) else {}
+        mesh_by_name = {o.name: o for o in mesh_objs}
+        for view_tag, raw_hide in hide_in_views.items():
+            req_hide = [str(x) for x in (raw_hide or [])]
+            missing_hide = [n for n in req_hide if n not in mesh_by_name]
+            if missing_hide:
+                raise ValueError(
+                    f"hide_in_views[{view_tag!r}] references unknown object(s): {missing_hide!r} "
+                    f"(available: {sorted(mesh_by_name)})"
+                )
 
         views = [
             ("iso", iso_loc, center, "PERSP", float(CAM_OPTS.get("iso_lens", 45.0)), "Y"),
@@ -621,13 +630,10 @@ if RENDER_4VIEW:
             ("side", center + Vector((span * 2.2, 0.0, 0.0)), center, "ORTHO", ortho_scale, "Y"),
         ]
         for tag, loc, tgt, ctype, val, up_axis in views:
-            hidden_names = set(str(x) for x in (hide_in_views.get(tag) or []))
-            hidden_objs = []
-            if hidden_names:
-                for o in mesh_objs:
-                    if any(tok.lower() in o.name.lower() for tok in hidden_names):
-                        o.hide_render = True
-                        hidden_objs.append(o)
+            hidden_names = [str(x) for x in (hide_in_views.get(tag) or [])]
+            hidden_objs = [mesh_by_name[n] for n in hidden_names]
+            for o in hidden_objs:
+                o.hide_render = True
             cam.location = loc
             direction = (tgt - loc).normalized()
             q = direction.to_track_quat("-Z", up_axis)
@@ -645,6 +651,8 @@ if RENDER_4VIEW:
             tile_paths[tag] = str(tp)
             for o in hidden_objs:
                 o.hide_render = False
+    except ValueError:
+        raise
     except Exception as exc:
         print(f"RENDER_4VIEW_WARN: {exc}")
 

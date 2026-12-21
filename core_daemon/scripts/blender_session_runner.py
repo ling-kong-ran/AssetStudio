@@ -72,7 +72,7 @@ def _look_at_euler(cam_loc: Vector, target: Vector) -> Euler:
 
 
 def _ortho_scale_for_view(view_kind: str, meshes: list[bpy.types.Object], w: int, h: int, margin: float, fallback_span: float) -> float:
-    """Compute ortho_scale safe for BOTH wide ships AND tall standing assets (characters/towers/weapons)."""
+    """Compute ortho_scale for both wide and tall assets."""
     if not meshes:
         return fallback_span * margin * max(1.0, float(w) / max(1.0, float(h)))
     mn, mx = _world_bounds(meshes)
@@ -136,12 +136,10 @@ def _import_voxel_mesh_npz(
     }
 
 
-def _build_visual_hull_guide(vh_spec: dict, target_length: float = 2.0, z_origin: float = 0.0, **kwargs) -> dict:
+def _build_visual_hull_guide(vh_spec: dict, target_length: float | None = None, z_origin: float = 0.0) -> dict:
     """Build a 3D multi-view Visual Hull envelope (prefers 6-view/3-view SDF Voxel Carving `.npz`
-    when provided; falls back to legacy 3-view polygon extrusion + Boolean intersection).
+    when provided; otherwise performs 3-view polygon extrusion + Boolean intersection).
     """
-    if "ship_len" in kwargs and kwargs["ship_len"] is not None:
-        target_length = float(kwargs["ship_len"])
     as_base = bool(vh_spec.get("asBaseMesh", False))
     obj_name = str(vh_spec.get("objectName") or ("Carved_BaseMesh" if as_base else "__Blueprint_VisualHull"))
     if not as_base:
@@ -158,6 +156,8 @@ def _build_visual_hull_guide(vh_spec: dict, target_length: float = 2.0, z_origin
                     info[k] = vh_spec[k]
             return info
 
+    if target_length is None or float(target_length) <= 0.0:
+        raise ValueError("targetLength is required and must be > 0")
     views = vh_spec.get("views") or {}
     L = float(target_length)
     pad = L * 1.4
@@ -266,26 +266,49 @@ def _world_bounds(objs: list[bpy.types.Object]) -> tuple[Vector, Vector]:
     return mn, mx
 
 
+def _resolve_target_meshes(target, all_meshes: list[bpy.types.Object]) -> list[bpy.types.Object]:
+    """Resolve an exact target object name, list of exact object names, or 'all'/'*'."""
+    if target is None:
+        return list(all_meshes)
+    by_name = {o.name: o for o in all_meshes}
+    if isinstance(target, str):
+        tok = target.strip()
+        if not tok or tok.lower() in ("all", "*"):
+            return list(all_meshes)
+        obj = by_name.get(tok)
+        if obj is None:
+            raise ValueError(f"Requested target object not found: {tok!r} (available: {sorted(by_name)})")
+        return [obj]
+    if isinstance(target, list) and all(isinstance(x, str) for x in target):
+        if not target:
+            raise ValueError("Requested target object list is empty")
+        missing = [t for t in target if t not in by_name]
+        if missing:
+            raise ValueError(f"Requested target object(s) not found: {missing!r} (available: {sorted(by_name)})")
+        return [by_name[t] for t in target]
+    raise ValueError(f"Invalid target specification: {target!r} (expected object name, list of names, [x,y,z], or 'all')")
+
+
+def _resolve_exact_objects(names: list, all_meshes: list[bpy.types.Object], field_name: str) -> list[bpy.types.Object]:
+    """Resolve a list of exact object names; raise ValueError if any name does not exist."""
+    if not names:
+        return []
+    by_name = {o.name: o for o in all_meshes}
+    req = [str(x) for x in names]
+    missing = [n for n in req if n not in by_name]
+    if missing:
+        raise ValueError(f"{field_name} references unknown object(s): {missing!r} (available: {sorted(by_name)})")
+    return [by_name[n] for n in req]
+
+
 def _resolve_target_bounds(target, all_meshes: list[bpy.types.Object]) -> tuple[Vector, float]:
-    """Return (center_point, span) for a target object name/prefix, list of names, [x,y,z] point, or 'all'."""
+    """Return (center_point, span) for an exact object name, list of exact names, [x,y,z] point, or 'all'."""
     if isinstance(target, (list, tuple)) and len(target) == 3 and all(isinstance(v, (int, float)) for v in target):
         return Vector((float(target[0]), float(target[1]), float(target[2]))), 1.0
-    if isinstance(target, str) and target.strip() and target.strip().lower() not in ("all", "*"):
-        tok = target.strip().lower()
-        matched = [o for o in all_meshes if tok in o.name.lower()]
-        if matched:
-            mn, mx = _world_bounds(matched)
-            span = max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 0.25)
-            return 0.5 * (mn + mx), span
-    elif isinstance(target, list) and target and all(isinstance(x, str) for x in target):
-        toks = [x.lower() for x in target]
-        matched = [o for o in all_meshes if any(t in o.name.lower() for t in toks)]
-        if matched:
-            mn, mx = _world_bounds(matched)
-            span = max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 0.25)
-            return 0.5 * (mn + mx), span
-    mn, mx = _world_bounds(all_meshes)
-    span = max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 0.35)
+    matched = _resolve_target_meshes(target, all_meshes)
+    mn, mx = _world_bounds(matched)
+    is_all = target is None or (isinstance(target, str) and target.strip().lower() in ("", "all", "*"))
+    span = max(mx.x - mn.x, mx.y - mn.y, mx.z - mn.z, 0.35 if is_all else 0.25)
     return 0.5 * (mn + mx), span
 
 
@@ -368,12 +391,7 @@ def _setup_studio_lighting_and_cam(
 
     ls = max(0.45, span / 5.2)
     if sl and sl.get("keyAzimuthDeg") is not None:
-        # Upgrade 5A: Adaptive Inverse Studio Lighting matched to reference concept art!
-        # Keep Key/Fill/Rim gently angled (no overhead mirror glare on flat decks) and well-balanced across flanks!
         raw_az = max(-110.0, min(110.0, float(sl.get("keyAzimuthDeg", -38.0))))
-        # Avoid dead-center az near 0 deg (which causes harsh frontal specular washout on bow & deck)
-        if abs(raw_az) < 26.0:
-            raw_az = -28.0 if raw_az <= 0.0 else 28.0
         key_az = math.radians(raw_az)
         key_el = math.radians(max(24.0, min(46.0, float(sl.get("keyElevationDeg", 42.0)))))
         key_e = max(180.0, min(320.0, float(sl.get("keyEnergy", 275.0))))
@@ -392,7 +410,6 @@ def _setup_studio_lighting_and_cam(
         _add_light("Fill", fill_e * (ls ** 2), f_loc, _look_at_euler(f_loc, center), (key_sz + 0.8) * ls)
         _add_light("Rim", rim_e * (ls ** 2), r_loc, _look_at_euler(r_loc, center), key_sz * ls)
     else:
-        # Soft directional studio softboxes (angled Key prevents overhead specular glare washing out flat wooden deck!)
         _add_light("Key", 270 * (ls ** 2), center + Vector((-3.2, -1.8, 3.8)) * ls, Euler(tuple(math.radians(a) for a in (42, -12, -32)), "XYZ"), 5.6 * ls)
         _add_light("Fill", 250 * (ls ** 2), center + Vector((3.8, 0.2, 3.4)) * ls, Euler(tuple(math.radians(a) for a in (48, 0, 80)), "XYZ"), 5.6 * ls)
         _add_light("Rim", 260 * (ls ** 2), center + Vector((-0.5, 3.8, 4.0)) * ls, Euler(tuple(math.radians(a) for a in (-36, 0, 175)), "XYZ"), 5.4 * ls)
@@ -457,18 +474,17 @@ def _render_shots(shots: list[dict], out_dir: Path, default_samples: int = 14) -
             shot_samples = int(sh["samples"]) if sh.get("samples") else int(default_samples)
             scene.cycles.samples = max(4, min(64, shot_samples))
 
-            # Hide specified objects if requested (preserving pre-existing hide_render in try/finally!)
-            hide_toks = [str(x).lower() for x in (sh.get("hide_objects") or [])]
+            # Hide specified objects if requested (exact object names; preserve pre-existing hide_render in try/finally)
+            hide_objs = _resolve_exact_objects(sh.get("hide_objects") or [], meshes, f"shots[{idx}].hide_objects")
             hidden_prev: list[tuple[bpy.types.Object, bool]] = []
             try:
-                if hide_toks:
-                    for o in meshes:
-                        if any(t in o.name.lower() for t in hide_toks):
-                            hidden_prev.append((o, bool(o.hide_render)))
-                            o.hide_render = True
+                for o in hide_objs:
+                    hidden_prev.append((o, bool(o.hide_render)))
+                    o.hide_render = True
 
                 preset = str(sh.get("preset") or "").lower()
-                target_meshes = meshes if target == "all" else [o for o in meshes if isinstance(target, str) and target.lower() in o.name.lower()] or meshes
+                is_point_target = isinstance(target, (list, tuple)) and len(target) == 3 and all(isinstance(v, (int, float)) for v in target)
+                target_meshes = meshes if is_point_target else _resolve_target_meshes(target, meshes)
                 if preset == "top":
                     cam.location = t_center + Vector((0.0, 0.0, t_span * 2.2))
                     cam.rotation_euler = Euler((0.0, 0.0, math.pi / 2.0), "XYZ")
@@ -629,16 +645,15 @@ def _render_part_id_views(shots: list[dict], out_dir: Path) -> tuple[dict[str, s
             scene.render.resolution_x = w
             scene.render.resolution_y = h
 
-            hide_toks = [str(x).lower() for x in (sh.get("hide_objects") or [])]
+            hide_objs = _resolve_exact_objects(sh.get("hide_objects") or [], meshes, f"shots[{idx}].hide_objects")
             hidden_prev: list[tuple[bpy.types.Object, bool]] = []
             try:
-                if hide_toks:
-                    for o in meshes:
-                        if any(t in o.name.lower() for t in hide_toks):
-                            hidden_prev.append((o, bool(o.hide_render)))
-                            o.hide_render = True
+                for o in hide_objs:
+                    hidden_prev.append((o, bool(o.hide_render)))
+                    o.hide_render = True
                 preset = str(sh.get("preset") or "").lower()
-                target_meshes = meshes if target == "all" else [o for o in meshes if isinstance(target, str) and target.lower() in o.name.lower()] or meshes
+                is_point_target = isinstance(target, (list, tuple)) and len(target) == 3 and all(isinstance(v, (int, float)) for v in target)
+                target_meshes = meshes if is_point_target else _resolve_target_meshes(target, meshes)
                 if preset == "top":
                     cam.location = t_center + Vector((0.0, 0.0, t_span * 2.2))
                     cam.rotation_euler = Euler((0.0, 0.0, math.pi / 2.0), "XYZ")
@@ -2025,7 +2040,7 @@ def _apply_native_pbr_calibration(pbr_spec: dict | None) -> dict:
 
 def _strip_triview_ref_projection() -> int:
     """Idempotently unwrap any previously applied __TVP_* Tri-View projection nodes back to each
-    material's original procedural Base Color & Metallic and purge stale __TriViewProj_* images."""
+    material's original procedural Base Color and purge stale __TriViewProj_* images."""
     unwrapped = 0
     for mat in list(bpy.data.materials):
         if not mat or not mat.use_nodes or not mat.node_tree:
@@ -2045,19 +2060,6 @@ def _strip_triview_ref_projection() -> int:
                 else:
                     bc_in_prev.default_value = tuple(a_sock.default_value)
                 unwrapped += 1
-        # Restore original Metallic (both scalar AND linked __TVP_MetMul!) saved before Tri-View projection clamped it!
-        if bsdf is not None:
-            met_in = bsdf.inputs.get("Metallic")
-            tvp_met = nt.nodes.get("__TVP_MetMul")
-            if met_in is not None and tvp_met is not None and any(lk.from_node == tvp_met for lk in met_in.links):
-                for lk in list(met_in.links):
-                    nt.links.remove(lk)
-                if tvp_met.inputs[0].links:
-                    nt.links.new(tvp_met.inputs[0].links[0].from_socket, met_in)
-            elif "__tvp_orig_metallic" in mat and met_in is not None and not met_in.is_linked:
-                met_in.default_value = float(mat["__tvp_orig_metallic"])
-            if "__tvp_orig_metallic" in mat:
-                del mat["__tvp_orig_metallic"]
         for old_n in [n for n in nt.nodes if n.name.startswith("__TVP_")]:
             nt.nodes.remove(old_n)
     for old_im in [im for im in bpy.data.images if im.name.startswith("__TriViewProj_")]:
@@ -2102,8 +2104,6 @@ def _apply_triview_ref_projection(proj_spec: dict | None) -> dict:
     normal_power = max(2.0, min(14.0, float(proj_spec.get("normalPower", 5.5))))
     iso_cam_cfg = proj_spec.get("isoCamera") if isinstance(proj_spec.get("isoCamera"), dict) else None
     front_el_rad = math.radians(float(proj_spec.get("frontElevationDeg", 0.0)))
-    accent_keywords = [str(k).lower() for k in (proj_spec.get("accentKeywords") or [])]
-    accent_blend_cap = float(proj_spec.get("accentBlendCap", 0.20))
 
     meshes = _scene_mesh_objects(include_guides=False)
     if not meshes:
@@ -2243,29 +2243,6 @@ def _apply_triview_ref_projection(proj_spec: dict | None) -> dict:
             al_s = bsdf.inputs.get("Alpha")
             if (em_s and not em_s.is_linked and float(em_s.default_value) > 0.4) or (tr_s and not tr_s.is_linked and float(tr_s.default_value) > 0.25) or (al_s and not al_s.is_linked and float(al_s.default_value) < 0.85):
                 continue
-
-            # Keep sharp 3D geometric accent boundaries crisp
-            is_accent = any(kw in mat.name.lower() for kw in accent_keywords)
-            mat_blend = min(blend_strength, accent_blend_cap) if is_accent else blend_strength
-
-            # Save original Metallic before reducing metallic albedo absorption (supports BOTH scalar & linked ORM textures!)
-            met_in = bsdf.inputs.get("Metallic")
-            if met_in is not None:
-                if met_in.is_linked:
-                    if not any(lk.from_node.name.startswith("__AIPBR_") for lk in met_in.links):
-                        src_m = met_in.links[0].from_socket
-                        nt.links.remove(met_in.links[0])
-                        m_tvp = nt.nodes.new("ShaderNodeMath")
-                        m_tvp.name = "__TVP_MetMul"
-                        m_tvp.operation = "MULTIPLY"
-                        m_tvp.use_clamp = True
-                        nt.links.new(src_m, m_tvp.inputs[0])
-                        m_tvp.inputs[1].default_value = 0.35
-                        nt.links.new(m_tvp.outputs[0], met_in)
-                elif float(met_in.default_value) > 0.24:
-                    if "__tvp_orig_metallic" not in mat:
-                        mat["__tvp_orig_metallic"] = float(met_in.default_value)
-                    met_in.default_value = 0.22
 
             def _add(ntype: str, tag: str):
                 nd = nt.nodes.new(ntype)
@@ -2490,7 +2467,7 @@ def _apply_triview_ref_projection(proj_spec: dict | None) -> dict:
             eff.operation = "MULTIPLY"
             eff.use_clamp = True
             nt.links.new(w_cl.outputs[0], eff.inputs[0])
-            eff.inputs[1].default_value = mat_blend
+            eff.inputs[1].default_value = blend_strength
 
             # Splice between existing BaseColor source and Principled BSDF Base Color
             bc_in = bsdf.inputs["Base Color"]
@@ -2632,12 +2609,11 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
     script_path = spec.get("scriptPath")
     param_space = dict(spec.get("paramSpace") or {})
     transform_groups = list(spec.get("transformGroups") or [])
-    auto_discover = bool(spec.get("autoDiscoverParts", False))
+    cage_autofit = bool(spec.get("cageAutofit", False))
     mode = "script" if (script_path and param_space) else "transform"
 
-    # Snapshot original transforms & baseline world bbox centroids BEFORE auto-discovering protruding sub-parts!
+    # Snapshot original transforms & baseline world bbox centroids
     base_transforms: dict[str, tuple[Vector, Euler, Vector, str, Any, Matrix]] = {}
-    base_cx: dict[str, float] = {}
     base_center: dict[str, Vector] = {}
     all_scene_meshes = _scene_mesh_objects(include_guides=False)
     if mode == "transform":
@@ -2646,14 +2622,11 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
             base_transforms[o.name] = (o.location.copy(), o.rotation_euler.copy(), o.scale.copy(), o.rotation_mode, rot_extra, o.matrix_world.copy())
             w_pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
             ctr = sum(w_pts, Vector((0.0, 0.0, 0.0))) / max(1, len(w_pts))
-            base_cx[o.name] = float(ctr.x)
             base_center[o.name] = ctr
 
-    # Upgrade 4B + Phase 2 (Zero-LLM): Automatic Protruding Symmetric Sub-Part Discovery
-    # OR Fused-Mesh Multi-Zone 3D Local Cage Rigging when scene is a single AI-generated mesh (Tripo/Meshy)!
-    auto_discovered_prefixes: list[str] = []
+    # Explicit single-mesh 3D local cage rigging when requested via cageAutofit=True
     cage_ctx: dict[str, Any] | None = None
-    if mode == "transform" and auto_discover and len(all_scene_meshes) == 1 and not transform_groups:
+    if mode == "transform" and cage_autofit and len(all_scene_meshes) == 1 and not transform_groups:
         mode = "cage"
         cage_obj = all_scene_meshes[0]
         if cage_obj.data.users > 1:
@@ -2683,7 +2656,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 t = np.minimum(d_lo, d_hi)
                 return t * t * (3.0 - 2.0 * t)
 
-            # Generic symmetrical upper-half & lower-half lateral FFD handles (works for ANY symmetric 3D asset!)
             w_uf = _smooth_box(u_v, 0.05, 0.95, 0.08) * _smooth_box(vn_v, 0.50, 1.00, 0.10) * np.clip((ax_v - 0.32) / 0.25, 0.0, 1.0)
             w_lm = _smooth_box(u_v, 0.05, 0.95, 0.08) * _smooth_box(vn_v, 0.00, 0.50, 0.10) * np.clip((ax_v - 0.32) / 0.25, 0.0, 1.0)
 
@@ -2691,7 +2663,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 wsum = float(w_arr.sum())
                 if wsum < 1e-3:
                     return c_mid.copy()
-                # Bilateral pivot using |x| centroid so left & right rotate/scale symmetrically!
                 px = float((np.abs(w_base[:, 0] - c_mid[0]) * w_arr).sum() / wsum)
                 py = float((w_base[:, 1] * w_arr).sum() / wsum)
                 pz = float((w_base[:, 2] * w_arr).sum() / wsum)
@@ -2708,7 +2679,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 "w_lm": w_lm,
                 "piv_lm": _zone_pivot(w_lm),
             }
-            auto_discovered_prefixes.extend(["cage_global", "cage_upper_fwd", "cage_lower_mid"])
             dz_lim = round(0.036 * L_c, 4)
             transform_groups.extend([
                 {"name": "cage_global_sz", "min": -0.06, "max": 0.16, "init": 0.0},
@@ -2720,60 +2690,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 {"name": "cage_lm_sz", "min": -0.22, "max": 0.30, "init": 0.0},
                 {"name": "cage_lm_rx", "min": -10.0, "max": 10.0, "init": 0.0},
                 {"name": "cage_lm_ry", "min": -8.0, "max": 8.0, "init": 0.0},
-            ])
-    elif mode == "transform" and auto_discover and all_scene_meshes:
-        mn_s, mx_s = _world_bounds(all_scene_meshes)
-        asset_L = max(0.5, float(max(mx_s.x - mn_s.x, mx_s.y - mn_s.y, mx_s.z - mn_s.z)))
-        half_X = max(0.25, 0.5 * float(mx_s.x - mn_s.x))
-        covered_prefixes: set[str] = set()
-        for g in transform_groups:
-            if isinstance(g, dict):
-                for pr in (g.get("prefixes") or ([g.get("prefix")] if g.get("prefix") else [])):
-                    covered_prefixes.add(str(pr).lower())
-        # Identify primary core volume geometrically so auto-discovery only tunes protruding symmetric sub-assemblies!
-        vols_all = []
-        for o in all_scene_meshes:
-            omn_o, omx_o = _world_bounds([o])
-            vols_all.append((max(0.0, (omx_o.x - omn_o.x) * (omx_o.y - omn_o.y) * (omx_o.z - omn_o.z)), o.name))
-        max_vol_s = max((v for v, _ in vols_all), default=1.0)
-        core_names = {n for v, n in vols_all if v >= 0.35 * max_vol_s}
-
-        # Group non-core meshes by their first semantic prefix token ("Prefix_")
-        prefix_buckets: dict[str, list[bpy.types.Object]] = {}
-        for o in all_scene_meshes:
-            if "_" not in o.name or o.name in core_names:
-                continue
-            if str(o.get("as_interface_type") or "") in ("surface_panel", "flush_joint"):
-                continue
-            tok = o.name.split("_", 1)[0] + "_"
-            tlow = tok.lower()
-            if any(tlow.startswith(cp) or cp.startswith(tlow) for cp in covered_prefixes):
-                continue
-            prefix_buckets.setdefault(tok, []).append(o)
-        # Rank candidate sub-assemblies that have L/R symmetric parts protruding laterally (> 55% of max half-span)
-        cands: list[tuple[float, str]] = []
-        for tok, objs in prefix_buckets.items():
-            xs_c = [base_cx.get(o.name, 0.0) for o in objs]
-            has_pos = any(x > 0.10 * half_X for x in xs_c)
-            has_neg = any(x < -0.10 * half_X for x in xs_c)
-            if not (has_pos and has_neg):
-                continue
-            omn, omx = _world_bounds(objs)
-            max_abs_x = max(abs(omn.x), abs(omx.x))
-            if max_abs_x >= 0.55 * half_X:
-                cands.append((max_abs_x, tok))
-        cands.sort(reverse=True)
-        for _protr, tok in cands[:2]:
-            slug = tok.rstrip("_").lower()
-            auto_discovered_prefixes.append(tok)
-            t_lim = round(0.028 * asset_L, 4)
-            transform_groups.extend([
-                {"name": f"auto_{slug}_sx", "prefix": tok, "op": "scale", "axis": "x", "mirror_x": False, "min": -0.14, "max": 0.14, "init": 0.0},
-                {"name": f"auto_{slug}_sz", "prefix": tok, "op": "scale", "axis": "z", "mirror_x": False, "min": -0.16, "max": 0.16, "init": 0.0},
-                {"name": f"auto_{slug}_rx", "prefix": tok, "op": "rotate_deg", "axis": "x", "mirror_x": False, "min": -7.5, "max": 7.5, "init": 0.0},
-                {"name": f"auto_{slug}_ry", "prefix": tok, "op": "rotate_deg", "axis": "y", "mirror_x": True, "min": -6.0, "max": 6.0, "init": 0.0},
-                {"name": f"auto_{slug}_ty", "prefix": tok, "op": "translate", "axis": "y", "mirror_x": False, "min": -t_lim, "max": t_lim, "init": 0.0},
-                {"name": f"auto_{slug}_tz", "prefix": tok, "op": "translate", "axis": "z", "mirror_x": False, "min": -t_lim, "max": t_lim, "init": 0.0},
             ])
 
     # Build unified parameter vector with validated [lo, hi] and clamped init: [(name, lo, hi, init_val, meta), ...]
@@ -2805,30 +2721,122 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
             params_def.append((pname, lo, hi, max(lo, min(hi, iv)), g))
 
     if not params_def:
-        if auto_discover:
-            return {
-                "ok": True,
-                "skipped": True,
-                "reason": "No qualifying protruding symmetric sub-parts discovered",
-                "mode": mode,
-                "autoDiscoveredParts": [],
-                "evalCount": 0,
-                "elapsedSec": round(time.monotonic() - t_start, 2),
-                "baselineScore": 0.0,
-                "bestScore": 0.0,
-                "improvement": 0.0,
-                "bestParams": {},
-                "bestMetrics": {},
-            }
-        return {"ok": False, "error": "No transformGroups or paramSpace provided for auto_fit."}
+        return {"ok": False, "error": "No transformGroups, paramSpace, or cageAutofit provided for auto_fit."}
 
-    def _mirror_sign(oname: str) -> float:
-        ol = oname.lower()
-        if ol.endswith(("_-1", "_left", ".l", "_l", "_port")) or "_-1_" in ol:
+    def _parse_side_value(raw_val: Any) -> float | None:
+        if raw_val is None:
+            return None
+        if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool):
+            if float(raw_val) == -1.0:
+                return -1.0
+            if float(raw_val) == 1.0:
+                return 1.0
+            return None
+        s = str(raw_val).strip().lower()
+        if s in ("left", "l", "-1"):
             return -1.0
-        if ol.endswith(("_1", "_right", ".r", "_r", "_stbd")) or "_1_" in ol:
+        if s in ("right", "r", "1", "+1"):
             return 1.0
-        return -1.0 if base_cx.get(oname, 0.0) < -1e-4 else 1.0
+        return None
+
+    def _resolve_group_objects_and_sides(pname: str, cfg: dict) -> tuple[list[str], dict[str, float]]:
+        if any(k in cfg for k in ("prefix", "prefixes", "match")):
+            raise ValueError(
+                f"Transform group {pname!r} uses disallowed name-prefix/substring matching "
+                "('prefix'/'prefixes'/'match'); pass explicit 'objects', 'leftObjects'/'rightObjects'/'pairs', or 'asProps'."
+            )
+        explicit_objs = cfg.get("objects")
+        if explicit_objs is None:
+            explicit_objs = cfg.get("objectIds", cfg.get("object_ids"))
+        left_objs = cfg.get("leftObjects", cfg.get("left_objects")) or []
+        right_objs = cfg.get("rightObjects", cfg.get("right_objects")) or []
+        pairs = cfg.get("pairs") or []
+        as_props = cfg.get("asProps", cfg.get("as_props"))
+
+        explicit_sides: dict[str, float] = {}
+        matched_names: set[str] = set()
+        referenced: list[str] = []
+
+        if explicit_objs is not None:
+            if not isinstance(explicit_objs, list):
+                raise ValueError(f"Transform group {pname!r} 'objects' must be a list of object names")
+            for nm in explicit_objs:
+                s = str(nm)
+                referenced.append(s)
+                matched_names.add(s)
+
+        for nm in left_objs:
+            s = str(nm)
+            referenced.append(s)
+            matched_names.add(s)
+            explicit_sides[s] = -1.0
+        for nm in right_objs:
+            s = str(nm)
+            referenced.append(s)
+            matched_names.add(s)
+            if s in explicit_sides and explicit_sides[s] != 1.0:
+                raise ValueError(f"Transform group {pname!r} lists {s!r} in both leftObjects and rightObjects")
+            explicit_sides[s] = 1.0
+        for pair in pairs:
+            if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+                raise ValueError(f"Transform group {pname!r} 'pairs' entries must be [leftObject, rightObject]")
+            l_nm, r_nm = str(pair[0]), str(pair[1])
+            referenced.extend((l_nm, r_nm))
+            matched_names.add(l_nm)
+            matched_names.add(r_nm)
+            explicit_sides[l_nm] = -1.0
+            explicit_sides[r_nm] = 1.0
+
+        if as_props is not None:
+            if not isinstance(as_props, dict) or not as_props:
+                raise ValueError(f"Transform group {pname!r} 'asProps' must be a non-empty dict of as_* properties")
+            bad_keys = [k for k in as_props if not str(k).startswith("as_")]
+            if bad_keys:
+                raise ValueError(f"Transform group {pname!r} 'asProps' keys must start with 'as_', got {bad_keys!r}")
+            for oname in base_transforms:
+                obj = bpy.data.objects.get(oname)
+                if obj is None:
+                    continue
+                if all(obj.get(str(k)) == v for k, v in as_props.items()):
+                    matched_names.add(oname)
+
+        if not matched_names and as_props is None and not referenced:
+            raise ValueError(
+                f"Transform group {pname!r} must specify explicit 'objects', 'leftObjects'/'rightObjects'/'pairs', or 'asProps'."
+            )
+
+        missing = sorted({nm for nm in referenced if nm not in base_transforms})
+        if missing:
+            raise ValueError(
+                f"Transform group {pname!r} references unknown object(s): {missing!r} (available: {sorted(base_transforms)})"
+            )
+        if not matched_names:
+            raise ValueError(f"Transform group {pname!r} matched 0 objects")
+
+        mirror_x = bool(cfg.get("mirror_x", cfg.get("mirrorX", False)))
+        resolved_sides: dict[str, float] = {}
+        if mirror_x:
+            for oname in sorted(matched_names):
+                if oname in explicit_sides:
+                    resolved_sides[oname] = explicit_sides[oname]
+                    continue
+                obj = bpy.data.objects.get(oname)
+                prop_side = _parse_side_value(obj.get("as_side") if obj is not None else None)
+                if prop_side is None:
+                    raise ValueError(
+                        f"Transform group {pname!r} with mirror_x=True cannot determine side for object {oname!r}: "
+                        "set custom property 'as_side' ('left'|'right') or supply explicit 'leftObjects'/'rightObjects'/'pairs'."
+                    )
+                resolved_sides[oname] = prop_side
+        return sorted(matched_names), resolved_sides
+
+    group_specs_resolved: dict[str, tuple[list[str], dict[str, float]]] = {}
+    if mode == "transform":
+        try:
+            for pname, _lo, _hi, _iv, cfg in params_def:
+                group_specs_resolved[pname] = _resolve_group_objects_and_sides(pname, cfg)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
 
     work_dir.mkdir(parents=True, exist_ok=True)
     tmp_png = work_dir / "_autofit_frame.png"
@@ -2959,26 +2967,15 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 val = float(vec[pname])
                 if abs(val) < 1e-7:
                     continue
-                prefixes = [str(p).lower() for p in (cfg.get("prefixes") or ([cfg.get("prefix")] if cfg.get("prefix") else []))]
-                if not prefixes:
-                    continue
-                match_mode = str(cfg.get("match") or "prefix").lower()
                 op_kind = str(cfg.get("op") or "translate").lower()
                 axis = str(cfg.get("axis") or "z").lower()
                 mirror_x = bool(cfg.get("mirror_x", cfg.get("mirrorX", False)))
                 ax_idx = {"x": 0, "y": 1, "z": 2}.get(axis, 2)
-                matched_names: set[str] = set()
-                for oname in base_transforms:
-                    olow = oname.lower()
-                    if match_mode == "contains":
-                        hit = any(pr in olow for pr in prefixes)
-                    else:
-                        hit = any(olow.startswith(pr) for pr in prefixes)
-                    if hit:
-                        matched_names.add(oname)
+                matched_list, side_map = group_specs_resolved[pname]
+                matched_names = set(matched_list)
                 # Filter out children whose ancestor is also matched (prevents 2x double-transform!)
                 roots: list[bpy.types.Object] = []
-                for oname in matched_names:
+                for oname in matched_list:
                     obj = bpy.data.objects.get(oname)
                     if obj is None:
                         continue
@@ -2993,24 +2990,33 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                         roots.append(obj)
                 if not roots:
                     continue
-                # Compute LIVE per-side world pivot (so sequential translate -> rotate/scale never drift!)
+                # Compute LIVE pivot (per-side when mirror_x=True, shared group centroid otherwise)
                 side_pivots: dict[float, Vector] = {}
+                group_pivot: Vector | None = None
                 if op_kind in ("scale", "rotate_deg"):
-                    for s_key in (-1.0, 1.0):
-                        side_objs = [o for o in roots if _mirror_sign(o.name) == s_key]
-                        if side_objs:
-                            pts = []
-                            for o_s in side_objs:
-                                wp_s = [o_s.matrix_world @ Vector(c) for c in o_s.bound_box]
-                                pts.append(sum(wp_s, Vector((0.0, 0.0, 0.0))) / max(1, len(wp_s)))
-                            if pts:
-                                side_pivots[s_key] = sum(pts, Vector((0.0, 0.0, 0.0))) / float(len(pts))
+                    if mirror_x:
+                        for s_key in (-1.0, 1.0):
+                            side_objs = [o for o in roots if side_map.get(o.name) == s_key]
+                            if side_objs:
+                                pts = []
+                                for o_s in side_objs:
+                                    wp_s = [o_s.matrix_world @ Vector(c) for c in o_s.bound_box]
+                                    pts.append(sum(wp_s, Vector((0.0, 0.0, 0.0))) / max(1, len(wp_s)))
+                                if pts:
+                                    side_pivots[s_key] = sum(pts, Vector((0.0, 0.0, 0.0))) / float(len(pts))
+                    else:
+                        pts = []
+                        for o_s in roots:
+                            wp_s = [o_s.matrix_world @ Vector(c) for c in o_s.bound_box]
+                            pts.append(sum(wp_s, Vector((0.0, 0.0, 0.0))) / max(1, len(wp_s)))
+                        if pts:
+                            group_pivot = sum(pts, Vector((0.0, 0.0, 0.0))) / float(len(pts))
                 for obj in roots:
-                    s_side = _mirror_sign(obj.name)
+                    s_side = side_map.get(obj.name, 1.0)
                     sign = 1.0
                     if mirror_x:
                         if op_kind == "rotate_deg" and axis == "x":
-                            sign = 1.0  # pitch around X stays identical on left/right!
+                            sign = 1.0  # pitch around X stays identical on left/right
                         else:
                             sign = s_side
                     if op_kind == "translate":
@@ -3018,7 +3024,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                         delta_v[ax_idx] = sign * val
                         obj.matrix_world = Matrix.Translation(delta_v) @ obj.matrix_world
                     elif op_kind == "scale":
-                        piv = side_pivots.get(s_side, base_center.get(obj.name, Vector((0.0, 0.0, 0.0))))
+                        piv = side_pivots.get(s_side, base_center.get(obj.name, Vector((0.0, 0.0, 0.0)))) if mirror_x else (group_pivot if group_pivot is not None else base_center.get(obj.name, Vector((0.0, 0.0, 0.0))))
                         fac = max(0.25, 1.0 + val)
                         if axis == "all":
                             sm = Matrix.Diagonal((fac, fac, fac, 1.0))
@@ -3028,7 +3034,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                             sm = Matrix.Diagonal(tuple(d_vec))
                         obj.matrix_world = Matrix.Translation(piv) @ sm @ Matrix.Translation(-piv) @ obj.matrix_world
                     elif op_kind == "rotate_deg":
-                        piv = side_pivots.get(s_side, base_center.get(obj.name, Vector((0.0, 0.0, 0.0))))
+                        piv = side_pivots.get(s_side, base_center.get(obj.name, Vector((0.0, 0.0, 0.0)))) if mirror_x else (group_pivot if group_pivot is not None else base_center.get(obj.name, Vector((0.0, 0.0, 0.0))))
                         ax_ch = {"x": "X", "y": "Y", "z": "Z"}.get(axis, "Z")
                         rm = Matrix.Rotation(math.radians(sign * val), 4, ax_ch)
                         obj.matrix_world = Matrix.Translation(piv) @ rm @ Matrix.Translation(-piv) @ obj.matrix_world
@@ -3429,7 +3435,6 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
     return {
         "ok": True,
         "mode": mode,
-        "autoDiscoveredParts": auto_discovered_prefixes,
         "evalCount": eval_count,
         "elapsedSec": round(time.monotonic() - t_start, 2),
         "baselineScore": baseline_score,
@@ -3516,10 +3521,10 @@ def _apply_silhouette_ffd_snap_once(snap_spec: dict | None) -> dict:
         return {"applied": False}
     is_single_mesh = len(meshes) == 1
 
-    raw_ex = snap_spec.get("excludePrefixes")
-    raw_rr = snap_spec.get("rigidRidePrefixes")
-    custom_ex = [str(p).lower() for p in raw_ex if str(p)] if raw_ex is not None else []
-    custom_rr = [str(p).lower() for p in raw_rr if str(p)] if raw_rr is not None else []
+    if "excludePrefixes" in snap_spec or "rigidRidePrefixes" in snap_spec:
+        raise ValueError("silhouette_snap no longer accepts 'excludePrefixes'/'rigidRidePrefixes'; use exact object names via 'excludeObjects'/'rigidRideObjects'")
+    custom_ex_names = {o.name for o in _resolve_exact_objects(snap_spec.get("excludeObjects") or [], meshes, "silhouette_snap.excludeObjects")}
+    custom_rr_names = {o.name for o in _resolve_exact_objects(snap_spec.get("rigidRideObjects") or [], meshes, "silhouette_snap.rigidRideObjects")}
 
     # Purely geometric classification of primary deformable shells vs small rigid attachments (zero asset-specific names!)
     bbox_vols_snap = {}
@@ -3541,13 +3546,12 @@ def _apply_silhouette_ffd_snap_once(snap_spec: dict | None) -> dict:
     excluded_objs = 0
     skipped_mod_meshes = 0
     for o in meshes:
-        ol = o.name.lower()
         role_tag = str(o.get("as_deform_role") or "").lower()
         if not is_single_mesh:
-            if role_tag == "rigid" or (custom_ex and any(ol.startswith(pr) for pr in custom_ex)):
+            if role_tag == "rigid" or o.name in custom_ex_names:
                 excluded_objs += 1
                 continue
-            if role_tag == "ride" or (custom_rr and any(ol.startswith(pr) for pr in custom_rr)) or (
+            if role_tag == "ride" or o.name in custom_rr_names or (
                 not role_tag and bbox_vols_snap.get(o.name, 0.0) < 0.04 * max_vol_snap
             ):
                 ride_objs.append(o)
@@ -4326,19 +4330,19 @@ def _apply_iso_fit_to_triview(proj_spec: dict | None, iso_fit: dict | None) -> d
 
 
 def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
-    """First-Class Tripo/Meshy/External GLB -> Blender Hard-Surface Pipeline Bridge (100% Zero-LLM).
+    """Import an external GLB into the Blender session pipeline.
 
     1. Imports GLB cleanly, flattens parent transforms, strips stray cameras/lights/empties & tiny loose islands.
-    2. Normalizes scale to `shipLen` with longest horizontal axis along Y, centered at X=Y=0, resting on `zOrigin`.
+    2. Normalizes scale to required `targetLength`, centered at X=Y=0, resting on `zOrigin`.
+       If `forwardAxis` ('-y'|'+y'|'+x'|'-x') is provided, rotates that axis to canonical -Y.
     3. If `autoAlign=True` and `bundleNpzPath` is present:
-       - Tests all 4 canonical yaw headings (0/90/180/270 deg) via 1-sample `film_transparent` Cycles renders against
-         `mask_top + mask_side + mask_front` (~0.5s) so prow ALWAYS faces -Y and stern +Y!
+       - When `forwardAxis` is not set, tests the 4 canonical yaw headings (0/90/180/270 deg) via 1-sample
+         `film_transparent` Cycles renders against `mask_top + mask_side + mask_front`.
        - Runs fast 6-DOF Hooke-Jeeves fine registration (pitch rx, roll ry, yaw rz, aspect sx/sy/sz) directly against
-         the 3-view ortho reference masks (~1.5s) before baking transforms into mesh data!
+         the 3-view ortho reference masks before baking transforms into mesh data.
     4. If `hardsurfaceRefine=True`: optional bilateral X-symmetry (`symmetryX=True`), welds seam doubles,
-       recalculates outward normals, and applies crisp angle-based smooth/weighted shading while preserving UVs/PBR!
+       recalculates outward normals, and applies crisp angle-based smooth/weighted shading while preserving UVs/PBR.
     """
-    import time
     import time
     import numpy as np
 
@@ -4349,7 +4353,24 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
     if not glb_p.is_file():
         raise FileNotFoundError(f"Base GLB not found: {glb_p}")
 
-    target_len = max(0.1, float(base_spec.get("targetLength", base_spec.get("shipLen", 2.0))))
+    if "shipLen" in base_spec:
+        raise ValueError("base_glb_spec uses disallowed 'shipLen'; pass explicit 'targetLength'")
+    raw_target_len = base_spec.get("targetLength")
+    if raw_target_len is None or float(raw_target_len) <= 0.0:
+        raise ValueError("base_glb_spec requires positive 'targetLength'")
+    target_len = max(0.05, float(raw_target_len))
+
+    raw_fwd = base_spec.get("forwardAxis")
+    forward_axis: str | None = None
+    forward_yaw_deg = 0.0
+    if raw_fwd is not None and str(raw_fwd).strip():
+        fwd_norm = str(raw_fwd).strip().lower()
+        fwd_yaw_map = {"-y": 0.0, "+y": 180.0, "+x": -90.0, "-x": 90.0}
+        if fwd_norm not in fwd_yaw_map:
+            raise ValueError(f"base_glb_spec.forwardAxis must be one of ('-y', '+y', '+x', '-x'), got {raw_fwd!r}")
+        forward_axis = fwd_norm
+        forward_yaw_deg = fwd_yaw_map[fwd_norm]
+
     z_origin = float(base_spec.get("zOrigin", 0.0))
     auto_align = bool(base_spec.get("autoAlign", True))
     hs_refine = bool(base_spec.get("hardsurfaceRefine", True))
@@ -4440,6 +4461,14 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
             o.matrix_world = Matrix.Translation(shift) @ o.matrix_world
         bpy.context.view_layer.update()
         return scale_f
+
+    if forward_axis is not None and abs(forward_yaw_deg) > 1e-6:
+        mn_f, mx_f = _world_bounds(imported_meshes)
+        ctr_f = 0.5 * (mn_f + mx_f)
+        rm_f = Matrix.Rotation(math.radians(forward_yaw_deg), 4, "Z")
+        for o in imported_meshes:
+            o.matrix_world = Matrix.Translation(ctr_f) @ rm_f @ Matrix.Translation(-ctr_f) @ o.matrix_world
+        bpy.context.view_layer.update()
 
     norm_scale = _normalize_to_canonical(imported_meshes, align_long_y=bool(base_spec.get("alignLongY", False)))
     # targetLength is only the working size. Exports go back to the size the caller asked for (exportLength,
@@ -4583,13 +4612,17 @@ def _import_and_align_base_glb(base_spec: dict | None, work_dir: Path) -> dict:
                     eval_cache[key] = sc
                     return sc
 
-                # Pass A: 4 canonical yaw headings (0/90/180/270 deg) -> pick exact prow=-Y heading!
-                best_yaw = 0.0
-                best_sc = -1.0
-                for cand_yaw in (0.0, 180.0, 90.0, 270.0):
-                    sc = _eval_3v(0.0, 0.0, cand_yaw, 1.0, 1.0, 1.0)
-                    if sc > best_sc:
-                        best_sc, best_yaw = sc, cand_yaw
+                # Pass A: if caller did not specify forwardAxis, test the 4 canonical yaw headings (0/90/180/270 deg)
+                if forward_axis is not None:
+                    best_yaw = 0.0
+                    best_sc = _eval_3v(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+                else:
+                    best_yaw = 0.0
+                    best_sc = -1.0
+                    for cand_yaw in (0.0, 180.0, 90.0, 270.0):
+                        sc = _eval_3v(0.0, 0.0, cand_yaw, 1.0, 1.0, 1.0)
+                        if sc > best_sc:
+                            best_sc, best_yaw = sc, cand_yaw
                 base_sc = best_sc
 
                 # Pass B: 6-DOF fine pose (rx, ry, rz) & aspect (sx, sy, sz) + coupled (sx, sz) Hooke-Jeeves polish!
@@ -4939,6 +4972,29 @@ def _ensure_opt_uv_atlas(meshes: list[bpy.types.Object]) -> tuple[str, bool]:
     return opt_name, True
 
 
+def _find_upstream_image_for_socket(sock) -> bpy.types.Image | None:
+    """Walk upstream shader links (up to depth 4) to find an Image Texture node feeding `sock`."""
+    if sock is None:
+        return None
+    visited = set()
+    stack = [(sock, 0)]
+    while stack:
+        s, depth = stack.pop()
+        if depth > 4 or not getattr(s, "is_linked", False):
+            continue
+        for link in s.links:
+            node = link.from_node
+            if node in visited:
+                continue
+            visited.add(node)
+            if node.type == "TEX_IMAGE" and getattr(node, "image", None) is not None:
+                return node.image
+            for inp in node.inputs:
+                if inp.is_linked:
+                    stack.append((inp, depth + 1))
+    return None
+
+
 def _export_gbuf_4view(
     out_npz_p: Path,
     init_albedo_p: Path,
@@ -4961,35 +5017,35 @@ def _export_gbuf_4view(
     uv_layer_name, created_atlas = _ensure_opt_uv_atlas(meshes)
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Export initial UV BaseColor & Normal (for unseen underside/back preservation + Cycles shading estimation!)
+    # 1. Export initial UV BaseColor & Normal from shader sockets (no image/node name guessing)
     init_alb_saved = None
     init_nrm_saved = None
     if len(meshes) == 1 and not created_atlas:
-        # Extract Tripo/AI-GLB packed Normal directly, and BaseColor directly ONLY if no __TVP_/__AIPBR_ shading nodes override it!
         mat0 = next((sl.material for sl in meshes[0].material_slots if sl.material and sl.material.use_nodes), None)
-        if mat0:
+        if mat0 and mat0.node_tree:
             nt0 = mat0.node_tree
             has_shader_override = any(nd.name.startswith(("__TVP_", "__AIPBR_")) for nd in nt0.nodes)
-            for nd in nt0.nodes:
-                if nd.type == "TEX_IMAGE" and nd.image is not None:
-                    nlow = (nd.image.name + " " + nd.name).lower()
-                    cs = str(nd.image.colorspace_settings.name).lower()
-                    if (not has_shader_override) and init_alb_saved is None and ("base" in nlow or "color" in nlow or "albedo" in nlow or "optbase" in nlow or cs == "srgb"):
-                        nd.image.filepath_raw = str(init_albedo_p)
-                        nd.image.file_format = "PNG"
+            bsdf0 = next((n for n in nt0.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if bsdf0 is not None:
+                if not has_shader_override:
+                    alb_img = _find_upstream_image_for_socket(bsdf0.inputs.get("Base Color"))
+                    if alb_img is not None:
+                        alb_img.filepath_raw = str(init_albedo_p)
+                        alb_img.file_format = "PNG"
                         try:
-                            nd.image.save()
+                            alb_img.save()
                             init_alb_saved = str(init_albedo_p)
                         except Exception:
                             pass
-                    elif init_nrm_saved is None and ("norm" in nlow or "optnorm" in nlow):
-                        nd.image.filepath_raw = str(init_normal_p)
-                        nd.image.file_format = "PNG"
-                        try:
-                            nd.image.save()
-                            init_nrm_saved = str(init_normal_p)
-                        except Exception:
-                            pass
+                nrm_img = _find_upstream_image_for_socket(bsdf0.inputs.get("Normal"))
+                if nrm_img is not None:
+                    nrm_img.filepath_raw = str(init_normal_p)
+                    nrm_img.file_format = "PNG"
+                    try:
+                        nrm_img.save()
+                        init_nrm_saved = str(init_normal_p)
+                    except Exception:
+                        pass
     if init_alb_saved is None:
         # Bake initial Diffuse Color into a clean 1024px atlas so multi-mesh Pure Blender keeps authentic unseen underside!
         bake_im = bpy.data.images.new("__InitAlbBake", width=1024, height=1024, alpha=False)
@@ -5932,19 +5988,14 @@ def _op_intersect_outlines(spec: dict) -> dict:
 
 
 def _resolve_hull_object(explicit_name: str | None) -> bpy.types.Object:
-    if explicit_name:
-        obj = bpy.data.objects.get(str(explicit_name))
-        if obj is None or obj.type != "MESH":
-            raise ValueError(f"Hull object not found: {explicit_name!r}")
-        return obj
-    for cand in ("Carved_BaseMesh", "VisualHull_Guide", "__Blueprint_VisualHull"):
-        obj = bpy.data.objects.get(cand)
-        if obj is not None and obj.type == "MESH":
-            return obj
-    meshes = _scene_mesh_objects()
-    if not meshes:
-        raise ValueError("No mesh objects found in session scene")
-    return meshes[0]
+    if not explicit_name or not str(explicit_name).strip():
+        raise ValueError("Explicit mesh object name is required (specify 'object' / 'hull_object')")
+    name = str(explicit_name).strip()
+    obj = bpy.data.objects.get(name)
+    if obj is None or obj.type != "MESH":
+        avail = sorted(o.name for o in _scene_mesh_objects())
+        raise ValueError(f"Mesh object not found: {name!r} (available: {avail})")
+    return obj
 
 
 def _op_hull_section(spec: dict) -> dict:
@@ -6308,9 +6359,12 @@ elif OP == "visual_hull_guide":
         bpy.ops.wm.open_mainfile(filepath=str(BLEND_PATH))
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
+    if "ship_len" in REQ or "shipLen" in REQ:
+        raise ValueError("visual_hull_guide does not accept 'ship_len'/'shipLen'; pass explicit 'targetLength'")
+    raw_vh_len = REQ.get("targetLength", REQ.get("target_length"))
     vh_info = _build_visual_hull_guide(
         REQ.get("visual_hull_spec") or {},
-        target_length=float(REQ.get("target_length", REQ.get("ship_len", 2.0))),
+        target_length=(float(raw_vh_len) if raw_vh_len is not None else None),
         z_origin=float(REQ.get("z_origin", 0.0)),
     )
     _cleanup_studio_rig(bpy.context.scene)
@@ -6327,9 +6381,10 @@ elif OP == "voxel_carve":
     vc_spec = dict(REQ.get("voxel_carve_spec") or REQ.get("visual_hull_spec") or {})
     vc_spec.setdefault("asBaseMesh", True)
     vc_spec.setdefault("objectName", str(REQ.get("object_name") or "Carved_BaseMesh"))
+    raw_vc_len = REQ.get("targetLength", REQ.get("target_length"))
     vc_info = _build_visual_hull_guide(
         vc_spec,
-        target_length=float(REQ.get("target_length", 2.0)),
+        target_length=(float(raw_vc_len) if raw_vc_len is not None else None),
         z_origin=float(REQ.get("z_origin", 0.0)),
     )
     if vc_info.get("created") and bool(REQ.get("optimize_topology", False)):

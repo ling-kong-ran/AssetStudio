@@ -131,7 +131,10 @@ public sealed class StudioEffect : MonoBehaviour {
     public void SetQuality(int level) { SetQuality((QualityTier)Mathf.Clamp(level, 0, 2)); }
     public void SetQuality(string tier) {
         string s = (tier ?? "").Trim().ToLowerInvariant();
-        SetQuality(s == "low" ? QualityTier.Low : s == "medium" ? QualityTier.Medium : QualityTier.High);
+        if (s == "low") { SetQuality(QualityTier.Low); return; }
+        if (s == "medium") { SetQuality(QualityTier.Medium); return; }
+        if (s == "high") { SetQuality(QualityTier.High); return; }
+        Debug.LogError($"Surface.SetQuality: unknown quality tier '{tier}'; expected 'low', 'medium', or 'high'. Keeping current quality '{quality}'.", this);
     }
     public void ResetForPool() {
         CaptureDefaults();

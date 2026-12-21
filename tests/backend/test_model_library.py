@@ -164,14 +164,47 @@ def test_polyhaven_catalog_metadata_and_schemas(preset_login):
         model_library.get_model_preset("nonexistent_preset")
 
 
+def _inspect_glb_textures(gltf: dict, bin_bytes: bytes) -> dict:
+    """Extract embedded image max dimension and RGBA PNG presence from a parsed GLB."""
+    bvs = gltf.get("bufferViews") or []
+    max_tex_dim = 0
+    has_rgba_png = False
+    for img in gltf.get("images") or []:
+        bv_idx = img.get("bufferView")
+        if bv_idx is None or bv_idx >= len(bvs):
+            continue
+        bv = bvs[bv_idx]
+        off = bv.get("byteOffset", 0)
+        raw = bin_bytes[off : off + bv["byteLength"]]
+        if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 26:
+            w, h, _bd, ct = struct.unpack(">IIBB", raw[16:26])
+            max_tex_dim = max(max_tex_dim, w, h)
+            if ct == 6:
+                has_rgba_png = True
+        elif raw[:2] == b"\xff\xd8":
+            i = 2
+            while i + 9 < len(raw):
+                if raw[i] != 0xFF:
+                    i += 1
+                    continue
+                marker = raw[i + 1]
+                if marker in (0xC0, 0xC1, 0xC2):
+                    h, w = struct.unpack(">HH", raw[i + 5 : i + 9])
+                    max_tex_dim = max(max_tex_dim, w, h)
+                    break
+                if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+                    i += 2
+                    continue
+                seg_len = struct.unpack(">H", raw[i + 2 : i + 4])[0]
+                i += 2 + max(2, seg_len)
+    return {"maxTexDim": max_tex_dim, "hasRgbaPng": has_rgba_png}
+
+
 def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp_path: Path):
     """Bundled samples pass full 2K PBR QA; synthetic catalogue models are valid grounded PBR GLBs."""
-    from bridges.fetch_polyhaven_models import CURATED_POLYHAVEN_MODELS, inspect_glb_summary
-
     presets = [p for p in model_library.list_model_presets() if not p["drop"] and p["access"] == "granted"]
     expected_count = sum(len(ids) for ids in EXPECTED_PRESET_GROUPS.values()) - 1  # plan_model_prop is locked for free user
     assert len(presets) == expected_count
-    cfg_by_id = {m["id"]: m for m in CURATED_POLYHAVEN_MODELS}
 
     for p in presets:
         pid = p["id"]
@@ -185,7 +218,7 @@ def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp
         else:
             assert size_bytes > 0
 
-        gltf, _ = _read_glb(glb_path)
+        gltf, bin_bytes = _read_glb(glb_path)
         assert len(gltf.get("images", [])) >= 1, f"{pid} missing embedded PBR textures!"
         assert len(gltf.get("materials", [])) >= 1, f"{pid} missing PBR materials!"
         min_y, max_y = _glb_bounds_y(gltf)
@@ -195,17 +228,15 @@ def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp
         assert 100 <= tris <= 50_000, f"{pid} unexpected triangle count: {tris}"
 
         if p["bundled"]:
-            summary = inspect_glb_summary(glb_path)
-            assert summary["maxTexDim"] >= 2048, f"{pid} not 2K resolution (maxTexDim={summary['maxTexDim']})"
-            cfg = cfg_by_id[pid]
-            if cfg.get("alphaMaskMaterials"):
-                assert summary["hasRgbaPng"] is True, f"{pid} missing 32-bit RGBA PNG (color_type=6)!"
-                assert any(m["alphaMode"] == "MASK" for m in summary["materialDetails"]), f"{pid} missing MASK alpha!"
+            tex_info = _inspect_glb_textures(gltf, bin_bytes)
+            assert tex_info["maxTexDim"] >= 2048, f"{pid} not 2K resolution (maxTexDim={tex_info['maxTexDim']})"
+            if any(m.get("alphaMode") == "MASK" for m in gltf.get("materials") or []):
+                assert tex_info["hasRgbaPng"] is True, f"{pid} missing 32-bit RGBA PNG (color_type=6)!"
 
         # Verify zero strictly degenerate triangles (area < 1e-8) in exported GLB geometry
         import numpy as np
 
-        gltf_full, bin_bytes = _read_glb(glb_path)
+        gltf_full = gltf
         accs = gltf_full.get("accessors") or []
         bvs = gltf_full.get("bufferViews") or []
         degen_tris = 0

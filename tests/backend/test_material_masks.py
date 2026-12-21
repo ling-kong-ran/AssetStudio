@@ -112,11 +112,17 @@ def test_every_geometry_mask_source_on_synthetic_cube():
 def test_part_id_and_near_material_masks_on_two_part_shape():
     bakes = build_synthetic_bakes(size=64, shape="ice_and_metal")
 
-    # part_id selects MetalPlate (part 0) and excludes IceShard (part 1)
-    m_p0 = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["Metal.*"]}, part_idx=0)
-    m_p1 = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["Metal.*"]}, part_idx=1)
+    # part_id matches exact part ids only (MetalPlate = part 0, IceShard = part 1)
+    m_p0 = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["MetalPlate"]}, part_idx=0)
+    m_p1 = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["MetalPlate"]}, part_idx=1)
     assert float(m_p0[bakes["part_id"] == 0].mean()) == pytest.approx(1.0)
     assert float(m_p1[bakes["part_id"] == 1].mean()) == pytest.approx(0.0)
+
+    # Counterexamples: regex and substring must NOT match MetalPlate
+    m_regex = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["Metal.*"]}, part_idx=0)
+    m_sub = _eval_on_bakes(bakes, {"source": "part_id", "parts": ["Metal"]}, part_idx=0)
+    assert float(m_regex[bakes["part_id"] == 0].mean()) == pytest.approx(0.0)
+    assert float(m_sub[bakes["part_id"] == 0].mean()) == pytest.approx(0.0)
 
     # near_material('ice') is strong on MetalPlate near X=0 and zero near X=-1
     m_near = _eval_on_bakes(bakes, {"source": "near_material", "tag": "ice", "low": 0.15, "high": 0.85}, part_idx=0)

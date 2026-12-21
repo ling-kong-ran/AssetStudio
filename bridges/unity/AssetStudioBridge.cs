@@ -14,7 +14,8 @@ namespace AssetStudio
             public bool solid; public bool bothSides;
         }
         const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
-        [Serializable] public class Job { public string model; public string prefab; public string licence; public VfxMaterial[] vfx; }
+        [Serializable] public class Job { public string model; public string prefab; public string licence; public VfxMaterial[] vfx; public string[] colliders; }
+        internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
             public string error; public string editorVersion;
             public int objects; public int meshes; public int actions; public int materials; public int vfxMaterials; public string guid;
@@ -102,6 +103,7 @@ namespace AssetStudio
                 if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/glb-[0-9a-f]{64}/model\.fbx$")
                     || job.prefab != job.model.Substring(0, job.model.Length - 9) + "model.prefab")
                     throw new InvalidDataException("Invalid managed model path");
+                ImportedColliderNodes.Clear();
                 AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
                 var importer = AssetImporter.GetAtPath(job.model) as ModelImporter;
                 if (importer == null) throw new InvalidDataException("Missing FBX ModelImporter");
@@ -133,8 +135,13 @@ namespace AssetStudio
                 if (model == null) throw new InvalidDataException("ModelImporter could not load the FBX");
                 instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
                 if (isVfx) result.vfxMaterials = ApplyVfx(job, instance);
+                var explicitColliders = new System.Collections.Generic.HashSet<string>(ImportedColliderNodes, StringComparer.Ordinal);
+                if (job.colliders != null) {
+                    foreach (var cn in job.colliders)
+                        if (!string.IsNullOrEmpty(cn)) explicitColliders.Add(cn);
+                }
                 foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true)) {
-                    if (mf.gameObject.name.EndsWith("_Collider", StringComparison.OrdinalIgnoreCase) && mf.sharedMesh != null) {
+                    if (explicitColliders.Contains(mf.gameObject.name) && mf.sharedMesh != null) {
                         var mc = mf.gameObject.GetComponent<MeshCollider>();
                         if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
                         mc.sharedMesh = mf.sharedMesh;
@@ -165,6 +172,22 @@ namespace AssetStudio
             string tmp = file + ".tmp", output = file + ".result";
             File.WriteAllText(tmp, JsonUtility.ToJson(result)); File.Move(tmp, output);
             File.Delete(claimed);
+        }
+    }
+
+    public class ColliderPropertyPostprocessor : AssetPostprocessor
+    {
+        void OnPostprocessGameObjectWithUserProperties(GameObject go, string[] propNames, object[] values) {
+            if (propNames == null || values == null) return;
+            for (int i = 0; i < propNames.Length && i < values.Length; i++) {
+                if (!string.Equals(propNames[i], "assetstudio_collider", StringComparison.Ordinal)) continue;
+                var val = values[i];
+                bool isCol = (val is bool b && b)
+                    || (val is int iv && iv != 0)
+                    || (val is float fv && fv != 0f)
+                    || (val is string sv && string.Equals(sv.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+                if (isCol) AssetBridge.ImportedColliderNodes.Add(go.name);
+            }
         }
     }
 }

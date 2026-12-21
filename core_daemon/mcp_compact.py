@@ -2868,16 +2868,18 @@ def create_compact_mcp(
                     raw_md = p.get("snap_max_disp_ratio") if "snap_max_disp_ratio" in p else p.get("snapMaxDispRatio")
                     if raw_md is not None:
                         spec["maxDispRatio"] = _as_float(raw_md, 0.055, "snap_max_disp_ratio", lo=0.01, hi=0.14)
-                    raw_ex = p.get("snap_exclude_prefixes") if "snap_exclude_prefixes" in p else p.get("snapExcludePrefixes")
+                    if "snap_exclude_prefixes" in p or "snapExcludePrefixes" in p or "snap_rigid_prefixes" in p or "snapRigidPrefixes" in p:
+                        raise Problem(422, "params.snap_exclude_prefixes / snap_rigid_prefixes are not supported; pass exact object names via snap_exclude_objects / snap_rigid_objects")
+                    raw_ex = p.get("snap_exclude_objects") if "snap_exclude_objects" in p else p.get("snapExcludeObjects")
                     if raw_ex is not None:
                         if not isinstance(raw_ex, list):
-                            raise Problem(422, "params.snap_exclude_prefixes must be a list of strings")
-                        spec["excludePrefixes"] = [str(x) for x in raw_ex]
-                    raw_rr = p.get("snap_rigid_prefixes") if "snap_rigid_prefixes" in p else p.get("snapRigidPrefixes")
+                            raise Problem(422, "params.snap_exclude_objects must be a list of strings")
+                        spec["excludeObjects"] = [str(x) for x in raw_ex]
+                    raw_rr = p.get("snap_rigid_objects") if "snap_rigid_objects" in p else p.get("snapRigidObjects")
                     if raw_rr is not None:
                         if not isinstance(raw_rr, list):
-                            raise Problem(422, "params.snap_rigid_prefixes must be a list of strings")
-                        spec["rigidRidePrefixes"] = [str(x) for x in raw_rr]
+                            raise Problem(422, "params.snap_rigid_objects must be a list of strings")
+                        spec["rigidRideObjects"] = [str(x) for x in raw_rr]
                     raw_passes = p.get("snap_passes") if "snap_passes" in p else p.get("snapPasses")
                     if raw_passes is not None:
                         spec["passes"] = _as_int(raw_passes, 2, "snap_passes", lo=1, hi=5)
@@ -3227,11 +3229,12 @@ def create_compact_mcp(
                             def _make_base_glb_spec(bundle_info: dict[str, Any] | None) -> dict[str, Any] | None:
                                 if not resolved_base_glb:
                                     return None
-                                return {
+                                raw_fwd_b = p.get("forward_axis", p.get("forwardAxis"))
+                                spec_b: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
-                                    "targetLength": _as_float(p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen")))), 2.0, "target_length", lo=0.05, hi=500.0),
+                                    "targetLength": _as_float(p.get("target_length", p.get("targetLength", p.get("asset_len", p.get("ship_len", p.get("shipLen"))))), 2.0, "target_length", lo=0.05, hi=500.0),
                                     # Size of the exported asset: the caller's real-world length, else the base model's own size.
-                                    "exportLength": (_as_float(raw_len_b, 2.0, "target_length", lo=0.05, hi=500.0) if (raw_len_b := p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen"))))) is not None else None),
+                                    "exportLength": (_as_float(raw_len_b, 2.0, "target_length", lo=0.05, hi=500.0) if (raw_len_b := p.get("target_length", p.get("targetLength", p.get("asset_len", p.get("ship_len", p.get("shipLen")))))) is not None else None),
                                     "zOrigin": _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                     "autoAlign": _as_bool(p.get("base_auto_align", p.get("baseAutoAlign")), True),
                                     "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine", p.get("baseHardsurfaceRefine")), True),
@@ -3245,6 +3248,12 @@ def create_compact_mcp(
                                     "bundleNpzPath": (bundle_info or {}).get("bundleNpzPath"),
                                     "cameraAngles": cam_angles or ((bundle_info or {}).get("cameraAngles") if bundle_info else {}),
                                 }
+                                if raw_fwd_b is not None and str(raw_fwd_b).strip():
+                                    fwd_s = str(raw_fwd_b).strip().lower()
+                                    if fwd_s not in ("-y", "+y", "+x", "-x"):
+                                        raise Problem(422, f"params.forward_axis must be one of ('-y', '+y', '+x', '-x'), got {raw_fwd_b!r}")
+                                    spec_b["forwardAxis"] = fwd_s
+                                return spec_b
 
                             raw_ref = p.get("ref_4view_path") or p.get("ref_image_path") or p.get("ref4viewPath")
                             ref_diff_img = str(_validate_local_file(raw_ref, "params.ref_4view_path")) if raw_ref else None
@@ -3581,16 +3590,13 @@ def create_compact_mcp(
                                         pipe_out["cameraAngleEstimate"] = cam_angles
                                         pipe_out["studioLightingEstimate"] = studio_lighting
 
-                                # STAGE 1: Pure Geometry Lock + 3D Silhouette FFD Snap + Auto-Part Fit + ISO/Front Camera Solver!
+                                # STAGE 1: Pure Geometry Lock + 3D Silhouette FFD Snap + Explicit Auto-Fit + ISO/Front Camera Solver
                                 do_snap = _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), True)
                                 do_iso_fit = _as_bool(p.get("fit_iso_camera", p.get("fitIsoCamera")), True)
-                                auto_disc_parts = _as_bool(
-                                    p.get("auto_discover_parts", p.get("autoDiscoverParts")),
-                                    default=bool(t_groups or _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)),
-                                )
+                                cage_af_s1 = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
                                 snap_spec_s1 = _build_silhouette_snap_spec(ref_img_str, quads_arg, cam_angles) if do_snap else None
                                 af_bundle = None
-                                if resolved_base_glb or t_groups or auto_disc_parts or (resolved_script and p_space) or do_iso_fit:
+                                if resolved_base_glb or t_groups or cage_af_s1 or (resolved_script and p_space) or do_iso_fit:
                                     af_bundle = build_autofit_ref_bundle(
                                         ref_img_str,
                                         tmp_dir / "ref_fit_bundle.npz",
@@ -3609,14 +3615,14 @@ def create_compact_mcp(
                                 )
 
                                 s1_meta: dict[str, Any] = {}
-                                if t_groups or auto_disc_parts or (resolved_script and p_space):
+                                if t_groups or cage_af_s1 or (resolved_script and p_space):
                                     if not resolved_script and not resolved_base_glb and not blend_p.is_file():
                                         raise Problem(422, "auto_pipeline needs params.script/script_path, params.base_asset_id/base_glb_path, or an existing session scene.blend")
                                     af_spec = {
                                         **(af_bundle or {}),
                                         "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 32, "max_evals", lo=4, hi=96),
                                         "transformGroups": t_groups,
-                                        "autoDiscoverParts": auto_disc_parts,
+                                        "cageAutofit": cage_af_s1,
                                         "includeIso": _as_bool(p.get("autofit_include_iso", p.get("autofitIncludeIso")), True),
                                         "paramSpace": p_space,
                                     }
@@ -4152,11 +4158,10 @@ def create_compact_mcp(
                                         raise Problem(422, "auto_refine_loop needs existing scene.blend, params.script/script_path, or params.base_asset_id/base_glb_path")
                                     snap_l = _build_silhouette_snap_spec(ref_img_str, quads_arg, cam_angles) if _as_bool(p.get("silhouette_snap", p.get("silhouetteSnap")), True) else None
                                     base_glb_l = _make_base_glb_spec(af_bundle_l)
-                                    use_af_l = _as_bool(
-                                        p.get("auto_discover_parts", p.get("autoDiscoverParts")),
-                                        bool(p_space_l or resolved_script or _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)),
-                                    )
-                                    if use_af_l or p_space_l:
+                                    cage_af_l = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
+                                    raw_tg_l = p.get("transform_groups") if "transform_groups" in p else p.get("transformGroups")
+                                    tg_l = list(raw_tg_l) if isinstance(raw_tg_l, list) else []
+                                    if tg_l or cage_af_l or p_space_l:
                                         m0 = _invoke_runner(
                                             {
                                                 "op": "auto_fit",
@@ -4171,7 +4176,8 @@ def create_compact_mcp(
                                                 "autofit_spec": {
                                                     **(af_bundle_l or {}),
                                                     "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 36, "max_evals", lo=4, hi=96),
-                                                    "autoDiscoverParts": bool(use_af_l and not p_space_l),
+                                                    "transformGroups": tg_l,
+                                                    "cageAutofit": bool(cage_af_l and not p_space_l and not tg_l),
                                                     "paramSpace": p_space_l,
                                                     "includeIso": True,
                                                 },
@@ -4684,6 +4690,9 @@ def create_compact_mcp(
                                     raise Problem(422, "params.param_space must be a dict")
                                 if raw_ps and not resolved_script:
                                     raise Problem(422, "params.param_space requires params.script or params.script_path")
+                                cage_af_std = _as_bool(p.get("base_cage_autofit", p.get("baseCageAutofit")), False)
+                                if not raw_tg and not raw_ps and not cage_af_std:
+                                    raise Problem(422, "auto_fit requires explicit params.transform_groups, params.param_space (with script), or params.base_cage_autofit=true")
                                 af_bundle_std = build_autofit_ref_bundle(
                                     ref_diff_img,
                                     tmp_dir / "ref_fit_bundle.npz",
@@ -4694,7 +4703,7 @@ def create_compact_mcp(
                                     **af_bundle_std,
                                     "maxEvals": _as_int(p.get("max_evals", p.get("maxEvals")), 32, "max_evals", lo=4, hi=96),
                                     "transformGroups": list(raw_tg or []),
-                                    "autoDiscoverParts": _as_bool(p.get("auto_discover_parts", p.get("autoDiscoverParts")), default=(not raw_tg and not raw_ps)),
+                                    "cageAutofit": cage_af_std,
                                     "includeIso": _as_bool(p.get("autofit_include_iso", p.get("autofitIncludeIso")), True),
                                     "paramSpace": dict(raw_ps or {}),
                                 }
@@ -4902,17 +4911,23 @@ def create_compact_mcp(
                                     raise Problem(422, "hull_section params.axis must be x / y / z")
                                 if p.get("at") is None:
                                     raise Problem(422, "hull_section requires params.at")
+                                obj_g = p.get("object")
+                                if not obj_g or not str(obj_g).strip():
+                                    raise Problem(422, "hull_section requires params.object (exact mesh object name)")
                                 geo_spec = {
                                     "axis": axis_g,
                                     "at": _as_float(p.get("at"), 0.0, "at"),
-                                    "object": p.get("object"),
+                                    "object": str(obj_g).strip(),
                                 }
                             elif op == "envelope_check":
+                                hull_obj_g = p.get("hull_object", p.get("hullObject"))
+                                if not hull_obj_g or not str(hull_obj_g).strip():
+                                    raise Problem(422, "envelope_check requires params.hull_object (exact mesh object name)")
                                 raw_parts_g = p.get("parts")
                                 if raw_parts_g is not None and not isinstance(raw_parts_g, list):
                                     raise Problem(422, "envelope_check params.parts must be a list of object names")
                                 geo_spec = {
-                                    "hull_object": p.get("hull_object", p.get("hullObject")),
+                                    "hull_object": str(hull_obj_g).strip(),
                                     "parts": [str(x) for x in raw_parts_g] if raw_parts_g else None,
                                     "resolution": _as_int(p.get("resolution"), 48, "resolution", lo=16, hi=96),
                                 }

@@ -470,7 +470,7 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
                     "session_id": "pipe_test",
                     "script_path": str(user_py),
                     "ref_4view_path": str(ref_p),
-                    "transform_groups": [{"name": "z", "prefix": "Hull", "op": "translate", "axis": "z", "min": -0.1, "max": 0.1}],
+                    "transform_groups": [{"name": "z", "objects": ["Hull"], "op": "translate", "axis": "z", "min": -0.1, "max": 0.1}],
                     "skip_projection": "false",
                     "bake_export": "false",
                     "auto_tone_calibrate": True,
@@ -630,3 +630,78 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
     assert recorded_reqs[3]["triview_proj_spec"]["viewWeights"] == {"top": 1.0, "side": 0.0, "front": 0.0, "iso": 0.0}
     assert recorded_reqs[3]["native_pbr_spec"]["dechrome"] is True
     assert "orthographicConsistency" in res_bp["data"]
+
+    # 3g. auto_fit rejects missing transform_groups/param_space (no autoDiscoverParts default)
+    res_af_empty = asyncio.run(
+        _call_tool_json(
+            mcp,
+            "model_3d",
+            {
+                "action": "blender_session",
+                "params": {
+                    "op": "auto_fit",
+                    "session_id": "pipe_test",
+                    "ref_4view_path": str(ref_p),
+                },
+            },
+        )
+    )
+    assert res_af_empty["ok"] is False
+    assert "transform_groups" in str(res_af_empty.get("error", ""))
+
+    # 3h. silhouette_snap rejects legacy prefix parameters and accepts explicit object lists
+    res_snap_bad = asyncio.run(
+        _call_tool_json(
+            mcp,
+            "model_3d",
+            {
+                "action": "blender_session",
+                "params": {
+                    "op": "silhouette_snap",
+                    "session_id": "pipe_test",
+                    "ref_4view_path": str(ref_p),
+                    "snap_exclude_prefixes": ["Mast"],
+                },
+            },
+        )
+    )
+    assert res_snap_bad["ok"] is False
+
+    # 3i. forward_axis validates canonical values and forwards forwardAxis in base_glb_spec
+    recorded_reqs.clear()
+    res_fwd = asyncio.run(
+        _call_tool_json(
+            mcp,
+            "model_3d",
+            {
+                "action": "blender_session",
+                "params": {
+                    "op": "init",
+                    "session_id": "pipe_fwd",
+                    "base_glb_path": str(mock_glb),
+                    "forward_axis": "+x",
+                    "base_auto_align": False,
+                },
+            },
+        )
+    )
+    assert res_fwd["ok"] is True
+    assert recorded_reqs[-1]["base_glb_spec"]["forwardAxis"] == "+x"
+
+    res_fwd_bad = asyncio.run(
+        _call_tool_json(
+            mcp,
+            "model_3d",
+            {
+                "action": "blender_session",
+                "params": {
+                    "op": "init",
+                    "session_id": "pipe_fwd",
+                    "base_glb_path": str(mock_glb),
+                    "forward_axis": "prow",
+                    "base_auto_align": False,
+                },
+            },
+        )
+    )
+    assert res_fwd_bad["ok"] is False

@@ -275,8 +275,12 @@ def test_hull_section_and_envelope_check(tmp_path: Path) -> None:
     )
     assert r_hull["ok"] is True
 
-    # hull_section at z = 0.5 should return 1 square loop
-    r_sec = _call_session(mcp, {"session_id": sid, "op": "hull_section", "axis": "z", "at": 0.5})
+    # hull_section requires explicit object name (no implicit Carved_BaseMesh fallback)
+    r_sec_missing = _call_session(mcp, {"session_id": sid, "op": "hull_section", "axis": "z", "at": 0.5})
+    assert r_sec_missing["ok"] is False
+
+    # hull_section at z = 0.5 with explicit object should return 1 square loop
+    r_sec = _call_session(mcp, {"session_id": sid, "op": "hull_section", "axis": "z", "at": 0.5, "object": "Carved_BaseMesh"})
     assert r_sec["ok"] is True
     sec = r_sec["data"]["hullSection"]
     assert sec["loopCount"] >= 1

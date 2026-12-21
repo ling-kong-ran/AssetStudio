@@ -365,18 +365,6 @@ def _extract_raw_textures(objs: list[bpy.types.Object], raw_dir: Path) -> dict:
                                 grp["files"]["thickness"] = str(dst)
                                 grp["channels"]["thickness"] = 1 if ch_idx is None else int(ch_idx)
 
-            if "ao" not in grp["files"]:
-                for node in mat.node_tree.nodes:
-                    if node.type == "TEX_IMAGE" and node.image is not None:
-                        nm = (node.name + " " + node.image.name).lower()
-                        if "ao" in nm or "occlusion" in nm or "orm" in nm:
-                            dst = sdir / "ao.png"
-                            if _save_image_raw_png(node.image, dst):
-                                grp["files"]["ao"] = str(dst)
-                                if "orm" in nm:
-                                    grp["channels"]["ao"] = 0
-                                break
-
     sets_out = [
         {
             "index": idx,
@@ -419,6 +407,8 @@ def _build_convex_collider(src_obj: bpy.types.Object, name: str, max_faces: int)
     bm.to_mesh(me)
     bm.free()
     col_obj = bpy.data.objects.new(name, me)
+    col_obj["assetstudio_collider"] = True
+    me["assetstudio_collider"] = True
     bpy.context.collection.objects.link(col_obj)
 
     if len(col_obj.data.polygons) > max_faces:
@@ -1422,6 +1412,7 @@ def _run_export(work_blend: Path, spec: dict) -> dict:
                         export_normals=True,
                         export_tangents=True,
                         export_materials="EXPORT",
+                        export_extras=True,
                     )
                 elif fmt == "fbx":
                     if engine == "unreal":
