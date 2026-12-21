@@ -47,7 +47,6 @@ import {
 import type { DirectorCameraPreset, StageQuality, ViewportCaptureResult } from "../Viewport";
 import { isShowcase } from "../stageEnvironments";
 import { sceneAudioEngine } from "../audioEngine";
-import { isLegacyDefaultSceneName } from "../commandBus";
 import { apiJson, errorCode, post, type PublishTarget } from "../coreApi";
 import { presetAsAsset, isPresetId, type PresetAsset } from "../vfxPresets";
 import { useVfxPresets } from "../useVfxPresets";
@@ -59,7 +58,7 @@ import { foleyActor } from "../sceneFoley";
 import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
 import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
 import type { FrameNote } from "../useFrameNotes";
-import type { ProductionAsset } from "../useProduction";
+import { collapseAssetLineages, type ProductionAsset } from "../useProduction";
 import type { useStudio } from "../useStudio";
 import { contentIncludes, formatFixed, tcName, useT } from "../i18n";
 import {
@@ -81,7 +80,8 @@ import {
   framesPerLane,
   inferActorRole,
   isAnimatedModel,
-  normalizeEnvironmentId,
+  parseEnvironmentId,
+  STAGE_ENVIRONMENT_IDS,
   normalizeSfxEntry,
   ratioToFrame,
   readStoredMap,
@@ -157,9 +157,28 @@ export function useDirector(input: DirectorInput) {
   const t = useT();
 
   /* ---------- stage: environment, camera, guides ---------- */
+  const invalidStoredEnvRef = useRef<string | null>(null);
   const [environment, setEnvironment] = useState<StageEnvironmentId>(() => {
-    return normalizeEnvironmentId(readStoredMap<string>(projectDraftKey(ENV_STORAGE_KEY), "studio"));
+    const stored = readStoredMap<string>(projectDraftKey(ENV_STORAGE_KEY), "");
+    if (!stored) return "studio";
+    const parsed = parseEnvironmentId(stored);
+    if (!parsed) {
+      invalidStoredEnvRef.current = stored;
+      return "studio";
+    }
+    return parsed;
   });
+  useEffect(() => {
+    if (!invalidStoredEnvRef.current) return;
+    const bad = invalidStoredEnvRef.current;
+    invalidStoredEnvRef.current = null;
+    onError?.(
+      t("保存的舞台环境无效：{env}（可选：{allowed}）", {
+        env: bad,
+        allowed: STAGE_ENVIRONMENT_IDS.join(", "),
+      }),
+    );
+  }, [onError, t]);
   const [stageQuality, setStageQuality] = useState<StageQuality>(() =>
     readStoredMap<string>(QUALITY_STORAGE_KEY, "high") === "balanced" ? "balanced" : "high",
   );
@@ -338,33 +357,8 @@ export function useDirector(input: DirectorInput) {
   }, [frameNotes]);
 
   const collapsedModels = useMemo(() => {
-    const groups = new Map<string, { head: ProductionAsset; round: number; count: number; baseName: string }>();
-    const standalone: Array<ProductionAsset & { roundCount?: number }> = [];
-    const roundRe = /\s*·\s*R(\d+)$/i;
-    for (const m of models) {
-      const match = m.name.match(roundRe);
-      if (!match) {
-        standalone.push(m);
-        continue;
-      }
-      const roundNum = parseInt(match[1], 10) || 1;
-      const baseName = m.name.replace(roundRe, "").trim() || m.name;
-      const key = baseName.toLowerCase();
-      const prev = groups.get(key);
-      if (!prev) {
-        groups.set(key, { head: m, round: roundNum, count: 1, baseName });
-      } else {
-        prev.count += 1;
-        if (roundNum >= prev.round) {
-          prev.head = m;
-          prev.round = roundNum;
-        }
-      }
-    }
-    const collapsedHeads: Array<ProductionAsset & { roundCount?: number }> = Array.from(groups.values()).map(
-      (g) => ({ ...g.head, name: g.baseName, roundCount: g.count }),
-    );
-    return [...collapsedHeads, ...standalone];
+    const { heads } = collapseAssetLineages(models, "");
+    return heads.map((h) => ({ ...h, ...(h.versionCount ? { roundCount: h.versionCount } : {}) }));
   }, [models]);
 
   const filteredModels = useMemo(() => {
@@ -375,9 +369,7 @@ export function useDirector(input: DirectorInput) {
         m.operation && typeof m.operation === "object"
           ? String((m.operation as Record<string, unknown>).kind || "").toLowerCase()
           : "";
-      const tags = (m.tags ?? []).map((tag) => tag.toLowerCase());
-      if (src === "vfx" || opKind === "vfx_bake" || tags.includes("vfx") || tags.includes("特效烘焙")) return true; // i18n-ignore: tag data written by the VFX bake
-      if (isLegacyDefaultSceneName(m.name)) return true;
+      if (src === "vfx" || opKind === "vfx_bake") return true;
       if (assetsTab === "models" && cat === "motion_clip") return true;
       return false;
     };
@@ -1870,16 +1862,26 @@ export function useDirector(input: DirectorInput) {
       applyControl: async (detail) => {
         const cmdType = String(detail.type ?? "");
         if (cmdType === "scene.environment") {
-          const mapped = normalizeEnvironmentId(detail.environment);
+          const mapped = parseEnvironmentId(detail.environment);
+          if (!mapped) {
+            return {
+              ok: false,
+              error: `Unknown scene environment '${String(detail.environment ?? "")}'; expected one of: ${STAGE_ENVIRONMENT_IDS.join(", ")}`,
+            };
+          }
           setEnvironment(mapped);
           return { ok: true, data: { environment: mapped } };
         }
         if (cmdType === "scene.camera") {
-          const raw = String(detail.preset ?? "director");
-          const mapped: DirectorCameraPreset =
-            raw === "hero" || raw === "closeup" || raw === "orbit" || raw === "top" || raw === "side" || raw === "director"
-              ? (raw as DirectorCameraPreset)
-              : "director";
+          const raw = typeof detail.preset === "string" ? detail.preset.trim() : "";
+          const allowedCameras = CAMERA_PRESETS.map((c) => c.id);
+          if (!allowedCameras.includes(raw as DirectorCameraPreset)) {
+            return {
+              ok: false,
+              error: `Unknown camera preset '${raw}'; expected one of: ${allowedCameras.join(", ")}`,
+            };
+          }
+          const mapped = raw as DirectorCameraPreset;
           setCameraPreset(mapped);
           setCameraPresetSeq((n) => n + 1);
           return { ok: true, data: { preset: mapped } };

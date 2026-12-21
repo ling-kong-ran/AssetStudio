@@ -125,6 +125,8 @@ export function BudgetConfirmDialog({
 }) {
   const t = useT();
   const [estimating, setEstimating] = useState(true);
+  const [estimateError, setEstimateError] = useState("");
+  const [hasRealEstimate, setHasRealEstimate] = useState(false);
   const [source, setSource] = useState<"agent" | "fallback">("agent");
   const [reason, setReason] = useState("");
   const [evalCategory, setEvalCategory] = useState<BudgetCategory>(category);
@@ -137,14 +139,16 @@ export function BudgetConfirmDialog({
   useEffect(() => {
     let alive = true;
     const cached = evalNonce === 0 ? readBudgetCache()[cacheKey] : undefined;
-    if (cached && cached.maxTriangles >= 500) {
+    if (cached && cached.source === "agent" && cached.maxTriangles >= 500) {
       const cat = (cached.category in gameBudgets.categories ? cached.category : category) as BudgetCategory;
       setEvalCategory(cat);
       onCategory(cat);
       setMaxTrisInput(String(cached.maxTriangles));
       setLodLevels(cached.lodLevels.length ? cached.lodLevels : [1.0, 0.5, 0.25, 0.1]);
-      setSource(cached.source);
+      setSource("agent");
       setReason(cached.reason || "");
+      setEstimateError("");
+      setHasRealEstimate(true);
       setSecondsLeft(10);
       setEstimating(false);
       return () => {
@@ -152,6 +156,8 @@ export function BudgetConfirmDialog({
       };
     }
     setEstimating(true);
+    setEstimateError("");
+    setHasRealEstimate(false);
     setReason("");
     void apiJson<{
       ok: boolean;
@@ -171,27 +177,32 @@ export function BudgetConfirmDialog({
     )
       .then((res) => {
         if (!alive) return;
+        const rawTris = Number(res.maxTriangles);
+        if (!res.ok || res.source === "fallback" || !Number.isFinite(rawTris) || rawTris < 500) {
+          setHasRealEstimate(false);
+          setEstimateError(res.reason || t("未能获取预算评估结果，请重试或手动输入三角面上限。"));
+          return;
+        }
         const cat = (res.category && res.category in gameBudgets.categories ? res.category : category) as BudgetCategory;
-        const tris = Math.max(500, Math.min(250000, Math.round(Number(res.maxTriangles) || gameBudgets.categories[cat][platform])));
+        const tris = Math.max(500, Math.min(250000, Math.round(rawTris)));
         const lods = Array.isArray(res.lodLevels) && res.lodLevels.length ? res.lodLevels : [1.0, 0.5, 0.25, 0.1];
-        const src = res.source === "fallback" ? "fallback" : "agent";
         const rsn = res.reason || "";
         setEvalCategory(cat);
         onCategory(cat);
         setMaxTrisInput(String(tris));
         setLodLevels(lods);
-        setSource(src);
+        setSource("agent");
         setReason(rsn);
+        setEstimateError("");
+        setHasRealEstimate(true);
         setSecondsLeft(10);
-        writeBudgetCache(cacheKey, { category: cat, maxTriangles: tris, lodLevels: lods, source: src, reason: rsn });
+        writeBudgetCache(cacheKey, { category: cat, maxTriangles: tris, lodLevels: lods, source: "agent", reason: rsn });
       })
-      .catch(() => {
+      .catch((err) => {
         if (!alive) return;
-        const fallbackTris = gameBudgets.categories[category][platform];
-        setEvalCategory(category);
-        setMaxTrisInput(String(fallbackTris));
-        setSource("fallback");
-        setSecondsLeft(10);
+        const detail = err instanceof Error ? err.message : String(err || "");
+        setHasRealEstimate(false);
+        setEstimateError(detail ? t("预算评估失败：{error}", { error: detail }) : t("未能获取预算评估结果，请重试或手动输入三角面上限。"));
       })
       .finally(() => {
         if (alive) setEstimating(false);
@@ -201,45 +212,50 @@ export function BudgetConfirmDialog({
     };
   }, [cacheKey, evalNonce]);
 
-  const parsedTris = Math.max(500, Math.min(250000, Math.round(Number(maxTrisInput) || 0)));
+  const parsedTris = Math.max(0, Math.min(250000, Math.round(Number(maxTrisInput) || 0)));
 
   const buildPayload = (): ModelingBudgetPayload => ({
     category: evalCategory,
     categoryLabel: gameBudgets.categories[evalCategory].label,
     platform,
-    maxTriangles: parsedTris,
+    maxTriangles: Math.max(500, parsedTris),
     lodLevels: [...lodLevels],
   });
 
   const confirmAndRemember = () => {
+    if (parsedTris < 500) return;
     const payload = buildPayload();
-    writeBudgetCache(cacheKey, {
-      category: payload.category,
-      maxTriangles: payload.maxTriangles,
-      lodLevels: payload.lodLevels,
-      source,
-      reason,
-      confirmed: true,
-      unlimited: false,
-    });
+    if (hasRealEstimate) {
+      writeBudgetCache(cacheKey, {
+        category: payload.category,
+        maxTriangles: payload.maxTriangles,
+        lodLevels: payload.lodLevels,
+        source,
+        reason,
+        confirmed: true,
+        unlimited: false,
+      });
+    }
     onConfirm(payload);
   };
 
   const confirmUnlimitedAndRemember = () => {
-    writeBudgetCache(cacheKey, {
-      category: evalCategory,
-      maxTriangles: parsedTris || gameBudgets.categories[evalCategory][platform],
-      lodLevels: [...lodLevels],
-      source,
-      reason,
-      confirmed: true,
-      unlimited: true,
-    });
+    if (hasRealEstimate && parsedTris >= 500) {
+      writeBudgetCache(cacheKey, {
+        category: evalCategory,
+        maxTriangles: parsedTris,
+        lodLevels: [...lodLevels],
+        source,
+        reason,
+        confirmed: true,
+        unlimited: true,
+      });
+    }
     onConfirmUnlimited();
   };
 
   useEffect(() => {
-    if (estimating || !parsedTris) return;
+    if (estimating || !hasRealEstimate || Boolean(estimateError) || parsedTris < 500) return;
     if (secondsLeft <= 0) {
       confirmAndRemember();
       return;
@@ -248,7 +264,7 @@ export function BudgetConfirmDialog({
       setSecondsLeft((s) => s - 1);
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [estimating, secondsLeft, parsedTris]);
+  }, [estimating, hasRealEstimate, estimateError, secondsLeft, parsedTris]);
 
   return (
     <div className="dr"><div className="modal-layer" role="dialog" aria-modal="true" aria-label={t("确认建模预算与拓扑烘焙目标")}>
@@ -264,8 +280,13 @@ export function BudgetConfirmDialog({
           <p>
             {estimating
               ? t("Agent 正在根据你的需求评估合理的最终低模面数预算（先做高模，定型后再拓扑与法线/AO 烘焙）…")
-              : t("Agent 将先完成高精度造型建模，定型后再按以下评估预算执行重拓扑与法线/AO 烘焙。若 {sec} 秒内未操作，将自动按此预算开始。", { sec: secondsLeft })}
+              : hasRealEstimate && !estimateError
+                ? t("Agent 将先完成高精度造型建模，定型后再按以下评估预算执行重拓扑与法线/AO 烘焙。若 {sec} 秒内未操作，将自动按此预算开始。", { sec: secondsLeft })
+                : t("请重试评估或手动输入最终三角面上限，也可以直接选择不限面数。")}
           </p>
+          {!estimating && estimateError && (
+            <p className="err" role="alert" style={{ marginTop: 6 }}>{estimateError}</p>
+          )}
           {summary && <p className="dim trunc" title={summary}>{t("本次任务：{text}", { text: summary })}</p>}
           <Prop label={t("目标平台")}>
             <div className="seg" role="group" aria-label={t("目标平台")}>
@@ -336,7 +357,11 @@ export function BudgetConfirmDialog({
             disabled={estimating || parsedTris < 500}
             onClick={confirmAndRemember}
           >
-            {estimating ? t("评估中…") : t("同意并开始 ({sec}s)", { sec: secondsLeft })}
+            {estimating
+              ? t("评估中…")
+              : hasRealEstimate && !estimateError
+                ? t("同意并开始 ({sec}s)", { sec: secondsLeft })
+                : t("确认并开始")}
           </button>
         </div>
       </div>

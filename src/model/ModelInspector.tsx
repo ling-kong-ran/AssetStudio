@@ -567,16 +567,30 @@ export default function ModelInspector({
                   <>
                     <div className="menu-label insp-sublabel">{t("模型历史产物（点击切换预览）")} <span className="num">{formatNumber(showList.length)}</span></div>
                     {showList.map((item, idx) => {
-                      const rMatch = item.name.match(/·\s*(R\d+)$/i);
-                      const scoreTag = (item.tags ?? []).find((tag) => /^评分\d+$/.test(tag));
+                      const op = item.operation && typeof item.operation === "object"
+                        ? (item.operation as Record<string, unknown>)
+                        : null;
+                      const roundNum =
+                        typeof item.round === "number"
+                          ? item.round
+                          : typeof op?.round === "number"
+                            ? op.round
+                            : null;
+                      const scoreVal =
+                        typeof item.score === "number"
+                          ? item.score
+                          : typeof op?.score === "number"
+                            ? op.score
+                            : null;
+                      const roundTag = roundNum !== null ? `R${roundNum}` : null;
                       const current = item.id === versions.selected;
                       return (
                         <button key={item.id} type="button" className={"ver" + (current ? " cur" : "")} onClick={() => versions.onSelect(item.id)}>
-                          <span className="id">{rMatch ? rMatch[1] : `v${showList.length - idx}`}</span>
+                          <span className="id">{roundTag ?? `v${showList.length - idx}`}</span>
                           <span className="d">
-                            {rMatch ? t("{round} 轮产物", { round: rMatch[1] }) : tcName(item.name)}
+                            {roundTag ? t("{round} 轮产物", { round: roundTag }) : tcName(item.name)}
                             {idx === 0 ? " · " + t("最新成品") : ""}
-                            {scoreTag ? ` · ${scoreTag}` : ""}
+                            {scoreVal !== null ? ` · ${t("评分 {score}", { score: formatNumber(scoreVal) })}` : ""}
                           </span>
                           <span className="t">{item.createdAt ? ago(item.createdAt) : ""}</span>
                         </button>

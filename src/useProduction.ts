@@ -15,6 +15,14 @@ export interface ProductionAsset {
   tags?: string[];
   operation?: Record<string, unknown> | string | null;
   projectId?: string;
+  /** Explicit workflow round number when written by a producer. */
+  round?: number | null;
+  /** Explicit quality/review score when written by a producer. */
+  score?: number | null;
+  /** Explicit GLB skin count when provided by the asset record. */
+  skinCount?: number;
+  /** Explicit GLB animation count when provided by the asset record. */
+  animationCount?: number;
   /** Set by the model library on an entry that stands for several rounds of one model. */
   versionCount?: number;
 }
@@ -25,19 +33,18 @@ export const jsonPost=(data:unknown):RequestInit=>({method:"POST",headers:{"Cont
 export function messageOf(error:unknown) {return error instanceof Error ? error.message : String(error)}
 
 /**
- * Collapse parent->child revision chains (and optionally same-canonical-name user assets) so
- * libraries (3D Model Library & Motion Library) show ONLY the latest version per lineage,
- * while the right-hand Inspector still receives the full version history for preview/rollback.
+ * Collapse explicit parent->child revision chains so libraries (3D Model Library & Motion Library)
+ * show ONLY the latest version per lineage, while the Inspector receives the full version history.
  */
 export function collapseAssetLineages(
   items: ProductionAsset[],
   selectedId: string,
   options: {
-    canonicalName: (raw: string) => string;
+    canonicalName?: (raw: string) => string;
     preferRootName?: boolean;
     cleanTags?: (tags: string[]) => string[];
     tieBreak?: (a: ProductionAsset, b: ProductionAsset) => number;
-  },
+  } = {},
 ): {
   heads: ProductionAsset[];
   historyById: Map<string, ProductionAsset[]>;
@@ -62,7 +69,7 @@ export function collapseAssetLineages(
     if (ra !== rb) uf.set(ra, rb);
   };
 
-  // 1. Unite explicit parent -> child revision lineage
+  // Unite explicit parent -> child revision lineage only (never join by name similarity)
   for (const a of items) {
     const parentId =
       a.parentAssetId ||
@@ -72,18 +79,6 @@ export function collapseAssetLineages(
     if (parentId && byId.has(parentId)) {
       unite(a.id, parentId);
     }
-  }
-
-  // 2. Unite non-builtin assets sharing the same canonical base name
-  const firstByCanon = new Map<string, string>();
-  for (const a of items) {
-    const src = String(a.source || "").toLowerCase();
-    if (src === "builtin" || src === "preset") continue;
-    const key = options.canonicalName(a.name).toLowerCase();
-    if (!key) continue;
-    const existing = firstByCanon.get(key);
-    if (existing) unite(a.id, existing);
-    else firstByCanon.set(key, a.id);
   }
 
   const groups = new Map<string, ProductionAsset[]>();
@@ -107,7 +102,7 @@ export function collapseAssetLineages(
     });
     const head = sorted[0];
     const nameSource = options.preferRootName ? sorted[sorted.length - 1] : head;
-    const displayName = options.canonicalName(nameSource.name);
+    const displayName = options.canonicalName ? options.canonicalName(nameSource.name) : nameSource.name;
     const nextTags = options.cleanTags ? options.cleanTags(head.tags ?? []) : head.tags;
     heads.push({
       ...head,
@@ -137,7 +132,7 @@ function persistJob(key:string,job:PendingJob|null) {
   try {if(job)sessionStorage.setItem(key,JSON.stringify(job));else sessionStorage.removeItem(key)} catch { /* Private storage can be unavailable. */ }
 }
 
-const MODEL_CATEGORIES = new Set(["rigged_char", "character_anim", "weapon_prop", "scene_prop", "draft"]);
+const MODEL_CATEGORIES = new Set(["rigged_char", "character_anim", "weapon_prop", "scene_prop", "draft", "uncategorized"]);
 const MOTION_CATEGORIES = new Set(["motion_clip"]);
 
 export function belongsToMode(asset: ProductionAsset, mode: "model" | "motion"): boolean {
@@ -168,7 +163,8 @@ export function useProduction(mode:"model"|"motion"){
       setAssets(scoped);
       const preferred =
         mode === "model"
-          ? scoped.find(a => a.category === "scene_prop" && !a.name.includes("演示人偶")) // i18n-ignore: matches asset name data
+          ? scoped.find(a => a.category === "scene_prop" && a.source !== "builtin")
+            ?? scoped.find(a => a.category === "scene_prop")
             ?? scoped.find(a => a.category === "weapon_prop")
             ?? scoped[0]
           : scoped.find(a => a.category === "character_anim") ?? scoped[0];

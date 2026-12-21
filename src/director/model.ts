@@ -163,24 +163,22 @@ export const ENVIRONMENT_PRESETS: ReadonlyArray<{
   },
 ];
 
-/** Earlier stage ids and loose names (MCP commands) mapped to the current stages; anything else is the studio. */
-const ENVIRONMENT_ALIASES: Record<string, StageEnvironmentId> = {
-  dusk: "saltlake",
-  sunset: "saltlake",
-  cyber: "starport",
-  night: "starport",
-  space: "starport",
-  forest: "aurora",
-  snow: "aurora",
-  volcano: "lava",
-  ruins: "sanctum",
-  temple: "sanctum",
-};
+export const STAGE_ENVIRONMENT_IDS: readonly StageEnvironmentId[] = ENVIRONMENT_PRESETS.map((env) => env.id);
+
+export function parseEnvironmentId(raw: unknown): StageEnvironmentId | null {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim().toLowerCase();
+  return ENVIRONMENT_PRESETS.some((env) => env.id === id) ? (id as StageEnvironmentId) : null;
+}
 
 export function normalizeEnvironmentId(raw: unknown): StageEnvironmentId {
-  const id = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (ENVIRONMENT_PRESETS.some((env) => env.id === id)) return id as StageEnvironmentId;
-  return ENVIRONMENT_ALIASES[id] ?? "studio";
+  const parsed = parseEnvironmentId(raw);
+  if (!parsed) {
+    throw new Error(
+      `Unknown stage environment '${String(raw ?? "")}'; expected one of: ${STAGE_ENVIRONMENT_IDS.join(", ")}`,
+    );
+  }
+  return parsed;
 }
 
 export const CAMERA_PRESETS: ReadonlyArray<{
@@ -311,8 +309,19 @@ export function isAnimatedModel(asset: ProductionAsset): boolean {
   ) {
     return true;
   }
-  const tags = (asset.tags ?? []).join(" ");
-  return /动作|动画|绑定|Mixamo|rig|anim|施法|人偶/i.test(`${asset.name} ${tags}`); // i18n-ignore: regex matched against asset names and tags
+  if ((asset.skinCount ?? 0) > 0 || (asset.animationCount ?? 0) > 0) {
+    return true;
+  }
+  const op =
+    asset.operation && typeof asset.operation === "object"
+      ? (asset.operation as Record<string, unknown>)
+      : null;
+  if (op) {
+    const skins = Number(op.skinCount ?? op.skin_count ?? 0);
+    const anims = Number(op.animationCount ?? op.animation_count ?? 0);
+    if (skins > 0 || anims > 0) return true;
+  }
+  return false;
 }
 
 export function inferActorRole(asset: ProductionAsset): ActorRole {

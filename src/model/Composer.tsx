@@ -101,7 +101,6 @@ export default function Composer(p: ComposerProps) {
     ? [
         { label: t("修掉红圈穿模"), text: "红圈标出的部件穿模打架了，请重新分层贴合并消除穿模" /* i18n-ignore: text sent to the AI as an instruction */ },
         { label: t("悬浮部件贴合"), text: "红圈里的零件浮空没有支撑，请加上轴柱并贴合到主体上" /* i18n-ignore: text sent to the AI as an instruction */ },
-        { label: t("齿轮正确啮合"), text: "红圈里的齿轮没有正确啮合且穿进表圈，请调整间距精准咬合" /* i18n-ignore: text sent to the AI as an instruction */ },
         { label: t("摆正对齐"), text: "红圈里的结构歪斜了，请摆正对齐" /* i18n-ignore: text sent to the AI as an instruction */ },
       ]
     : [

@@ -129,18 +129,6 @@ export function generateId() {
 }
 export function nameOf(value: unknown): string { return typeof value === "string" ? value.trim().slice(0,80) : ""; }
 
-// Drafts, revisions and agent commands from before `defaultName` store the default as this text.
-const LEGACY_DEFAULT_NAMES: Record<string, DefaultSceneName> = {
-  "未命名场景": "untitled",
-  "未命名特效组合": "untitled",
-  "星环试验场": "starter",
-  "未命名特效": "starter",
-  "未命名关卡舞台": "stage",
-  "未命名舞台": "stage",
-};
-function legacyDefaultName(name: string): DefaultSceneName | undefined {
-  return Object.hasOwn(LEGACY_DEFAULT_NAMES, name) ? LEGACY_DEFAULT_NAMES[name] : undefined;
-}
 function readDefaultName(value: unknown): DefaultSceneName | undefined {
   return value === "untitled" || value === "starter" || value === "stage" ? value : undefined;
 }
@@ -150,10 +138,6 @@ export function defaultSceneTitle(kind: DefaultSceneName): string {
 /** A scene's name as shown, exported and sent to the daemon: a default name in the interface language. */
 export function sceneTitle(scene: {name: string; defaultName?: DefaultSceneName | null}): string {
   return scene.defaultName ? defaultSceneTitle(scene.defaultName) : scene.name;
-}
-/** Asset names that older versions derived from a default scene name (VFX bakes were named after the scene). */
-export function isLegacyDefaultSceneName(name: string): boolean {
-  return Object.entries(LEGACY_DEFAULT_NAMES).some(([text, kind]) => kind !== "stage" && name.startsWith(text));
 }
 function withName(scene: Draft, name: string, defaultName: DefaultSceneName | undefined): Draft {
   const {defaultName: _old, ...rest} = scene;
@@ -224,12 +208,6 @@ function normalizeVfxCategory(raw: unknown): VfxCategory | null {
   return typeof raw === "string" && (VFX_CATEGORIES as readonly string[]).includes(raw)
     ? raw as VfxCategory : null;
 }
-/** Drafts saved by earlier versions carry a category that no longer exists; the effect's kind names its successor. */
-const SAVED_VFX_CATEGORIES = new Set(["技能特效", "动作特效", "法阵光环", "冲击爆发", "轨迹拖尾", "环境氛围"]); // i18n-ignore: saved category data
-function savedVfxCategory(raw: unknown, kind: Asset["kind"]): VfxCategory | null {
-  if (typeof raw !== "string" || !SAVED_VFX_CATEGORIES.has(raw)) return normalizeVfxCategory(raw);
-  return kind === "portal" ? "交互特效" : kind === "mist" ? "环境特效" : "战斗特效"; // i18n-ignore: category data
-}
 function normalizeVfxTags(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
@@ -245,7 +223,7 @@ function effectAsset(raw:unknown,id:string,strict:boolean):Asset {
   if(!isObject(raw) || !EFFECT_KINDS.has(raw.kind as string)||typeof raw.color!=="string"||!/^#[0-9a-f]{6}$/i.test(raw.color))
     fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
   const kind=raw.kind as Asset["kind"];
-  const category=strict?normalizeVfxCategory(raw.category):savedVfxCategory(raw.category,kind);
+  const category=normalizeVfxCategory(raw.category);
   if(!category) fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
   const input=raw.graph??raw.vfx;
   if(!isObject(input)||input.version!==1||!Array.isArray(input.layers))fail("INVALID",t("需要版本 1 的特效图。"));
@@ -456,7 +434,7 @@ function decodeScene(raw:unknown):Draft {
   if(!isObject(raw)) fail("INVALID",t("无效场景。"));
   const customAssets=readCustomAssets(raw.customAssets),items=readItems(raw.items ?? [],customAssets);
   const actors=readActors(raw.actors), audioClips=readAudioClips(raw.audioClips), audioCues=readAudioCues(raw.audioCues);
-  const name=nameOf(raw.name), defaultName=readDefaultName(raw.defaultName)??(name?legacyDefaultName(name):"untitled");
+  const name=nameOf(raw.name), defaultName=readDefaultName(raw.defaultName)??(name?undefined:"untitled");
   return {
     name:name||defaultSceneTitle("untitled"),
     ...(defaultName?{defaultName}:{}),
@@ -527,7 +505,7 @@ function applyDelta(scene:Draft,d:Delta,strict=false):Draft {
   const audioClips = d.audioClips !== undefined ? readAudioClips(d.audioClips) : (scene.audioClips ?? []);
   const audioCues = d.audioCues !== undefined ? readAudioCues(d.audioCues) : (scene.audioCues ?? []);
   const name=d.name??scene.name;
-  const defaultName=d.name===undefined?scene.defaultName:d.defaultName===undefined?legacyDefaultName(d.name):readDefaultName(d.defaultName);
+  const defaultName=d.name===undefined?scene.defaultName:readDefaultName(d.defaultName);
   return {name,...(defaultName?{defaultName}:{}),selectedId:items.some(i=>i.id===d.selectedId)?d.selectedId:null,items,actors,audioClips,audioCues,customAssets};
 }
 function info(r:Revision):RevisionInfo {
@@ -971,9 +949,8 @@ export class WorkspaceBus {
         return {state:commit({...next,customAssets:[...merged.values()]},t("载入场景 {name}",{name:next.name}))};
       }
       case "scene.rename": {
-        // A rename keeps the name as written; agents that send the old default text get the default back.
-        const name=checkedName(command.name), defaultName=legacyDefaultName(name);
-        return {state:scene.name===name&&scene.defaultName===defaultName?state:commit(withName(scene,name,defaultName),t("场景命名"))};
+        const name=checkedName(command.name);
+        return {state:scene.name===name&&scene.defaultName===undefined?state:commit(withName(scene,name,undefined),t("场景命名"))};
       }
       case "history.branch":return {state:commit(scene,t("分支 · {name}",{name:checkedName(command.name)}))};
       case "history.undo":

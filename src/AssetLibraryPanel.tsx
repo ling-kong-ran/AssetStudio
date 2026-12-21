@@ -55,17 +55,19 @@ function formatSize(bytes?: number): string {
 }
 
 function isBuiltInAsset(asset: ProductionAsset): boolean {
-  const tags = asset.tags ?? [];
   return (
     asset.source === "builtin" ||
     asset.source === "polyhaven" ||
-    asset.source === "procedural" ||
-    tags.some((tag) => tag === "内置模型" || tag === "内置" || tag === "PolyHaven") // i18n-ignore: tag data
+    asset.source === "procedural"
   );
 }
 
 function isMasterAIAsset(asset: ProductionAsset): boolean {
-  return asset.source === "agent_model" || (asset.tags ?? []).some((tag) => tag.includes("Agent建模")); // i18n-ignore: tag data
+  const opKind =
+    asset.operation && typeof asset.operation === "object"
+      ? String((asset.operation as Record<string, unknown>).kind || "")
+      : "";
+  return asset.source === "agent_model" || opKind === "agent_model" || opKind === "blender_build";
 }
 
 function renderAssetIcon(asset: ProductionAsset) {

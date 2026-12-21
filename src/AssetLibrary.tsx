@@ -50,37 +50,6 @@ import { contentIncludes, tagLabels, tc, useT } from "./i18n";
 import { localizeEffectKind, localizeVfxCategory } from "./i18nTerms";
 import "./library.css";
 
-const PRIORITY_TAGS = new Set([
-  "武侠", // i18n-ignore: tag data compared with asset tags
-  "写实", // i18n-ignore: tag data compared with asset tags
-  "暗黑", // i18n-ignore: tag data compared with asset tags
-  "科幻", // i18n-ignore: tag data compared with asset tags
-  "治疗", // i18n-ignore: tag data compared with asset tags
-  "预警", // i18n-ignore: tag data compared with asset tags
-  "天气", // i18n-ignore: tag data compared with asset tags
-  "建筑", // i18n-ignore: tag data compared with asset tags
-  "交互", // i18n-ignore: tag data compared with asset tags
-  "圣光", // i18n-ignore: tag data compared with asset tags
-  "自然", // i18n-ignore: tag data compared with asset tags
-  "氛围", // i18n-ignore: tag data compared with asset tags
-  "裂地", // i18n-ignore: tag data compared with asset tags
-  "电弧", // i18n-ignore: tag data compared with asset tags
-  "刀光", // i18n-ignore: tag data compared with asset tags
-  "射线", // i18n-ignore: tag data compared with asset tags
-  "护盾", // i18n-ignore: tag data compared with asset tags
-  "爆发", // i18n-ignore: tag data compared with asset tags
-  "拖尾", // i18n-ignore: tag data compared with asset tags
-  "法阵", // i18n-ignore: tag data compared with asset tags
-  "虚空", // i18n-ignore: tag data compared with asset tags
-  "火焰", // i18n-ignore: tag data compared with asset tags
-  "冰霜", // i18n-ignore: tag data compared with asset tags
-  "雷电", // i18n-ignore: tag data compared with asset tags
-  "毒雾", // i18n-ignore: tag data compared with asset tags
-  "道具", // i18n-ignore: tag data compared with asset tags
-  "机关", // i18n-ignore: tag data compared with asset tags
-  "传送门", // i18n-ignore: tag data compared with asset tags
-]);
-
 const filters: ReadonlyArray<{ label: string; category: VfxCategory | null }> = [
   { label: "全部", category: null }, // i18n-ignore: filter key compared with state and category data
   { label: "战斗", category: "战斗特效" }, // i18n-ignore: filter key compared with state and category data
@@ -219,9 +188,7 @@ export default function AssetLibrary({
         const ca = customTags.has(a[0]) ? 1 : 0;
         const cb = customTags.has(b[0]) ? 1 : 0;
         if (cb !== ca) return cb - ca;
-        const pa = PRIORITY_TAGS.has(a[0]) ? 1 : 0;
-        const pb = PRIORITY_TAGS.has(b[0]) ? 1 : 0;
-        return pb - pa || b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN");
+        return b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN");
       })
       .map(([tag]) => tag)
       .filter((tag) => tagText(tag))

@@ -4172,6 +4172,16 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "保存的舞台环境无效：{env}（可选：{allowed}）": {
+    "text": "保存的舞台环境无效：{env}（可选：{allowed}）",
+    "params": [
+      "env",
+      "allowed"
+    ],
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "保存组合": {
     "text": "保存组合",
     "files": [
@@ -16677,6 +16687,12 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
+  "未能获取预算评估结果，请重试或手动输入三角面上限。": {
+    "text": "未能获取预算评估结果，请重试或手动输入三角面上限。",
+    "files": [
+      "src/model/ModelDialogs.tsx"
+    ]
+  },
   "未见": {
     "text": "未见",
     "files": [
@@ -20726,6 +20742,12 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "确认并开始": {
+    "text": "确认并开始",
+    "files": [
+      "src/model/ModelDialogs.tsx"
+    ]
+  },
   "确认建模视图": {
     "text": "确认建模视图",
     "files": [
@@ -23133,6 +23155,15 @@
       "src/model/ModelDialogs.tsx"
     ]
   },
+  "评分 {score}": {
+    "text": "评分 {score}",
+    "params": [
+      "score"
+    ],
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "评审依据": {
     "text": "评审依据",
     "files": [
@@ -23379,6 +23410,12 @@
     "text": "请选择有效的 source.json 文件",
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "请重试评估或手动输入最终三角面上限，也可以直接选择不限面数。": {
+    "text": "请重试评估或手动输入最终三角面上限，也可以直接选择不限面数。",
+    "files": [
+      "src/model/ModelDialogs.tsx"
     ]
   },
   "读取中…": {
@@ -26278,6 +26315,15 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "预算评估失败：{error}": {
+    "text": "预算评估失败：{error}",
+    "params": [
+      "error"
+    ],
+    "files": [
+      "src/model/ModelDialogs.tsx"
+    ]
+  },
   "预览": {
     "text": "预览",
     "files": [
@@ -26594,12 +26640,6 @@
     "text": "鼓出",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "齿轮正确啮合": {
-    "text": "齿轮正确啮合",
-    "files": [
-      "src/model/Composer.tsx"
     ]
   },
   "（{error}）": {

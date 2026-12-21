@@ -1,7 +1,7 @@
 // node --experimental-transform-types --import ./tests/ts-resolve.mjs --test tests/check-scene-names.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DRAFT_KEY, WorkspaceBus, isLegacyDefaultSceneName, sceneTitle } from "../src/commandBus.ts";
+import { DRAFT_KEY, WorkspaceBus, sceneTitle } from "../src/commandBus.ts";
 
 class MemoryStorage {
   values = new Map();
@@ -16,7 +16,7 @@ const run = (bus, command) => {
   return result;
 };
 
-test("new scenes carry a default-name flag that survives a reload and clears on rename", () => {
+test("new scenes carry an explicit defaultName flag that survives reload, undo, and redo", () => {
   const storage = new MemoryStorage();
   const bus = new WorkspaceBus(storage);
   assert.equal(view(bus).sceneDefaultName, "starter");
@@ -26,7 +26,6 @@ test("new scenes carry a default-name flag that survives a reload and clears on 
   run(bus, { type: "scene.rename", name: "Boss arena" });
   assert.equal(view(bus).sceneDefaultName, null);
   assert.equal(title(bus), "Boss arena");
-  // Undo walks back through the stored deltas, flag included.
   run(bus, { type: "history.undo" });
   assert.equal(view(bus).sceneDefaultName, "untitled");
   const reloaded = new WorkspaceBus(storage);
@@ -35,51 +34,44 @@ test("new scenes carry a default-name flag that survives a reload and clears on 
   assert.equal(view(reloaded).sceneDefaultName, null);
 });
 
-test("drafts saved with the Chinese default names are still recognised", () => {
+test("drafts without explicit defaultName treat any non-empty name literally (no legacy name guessing)", () => {
   const storage = new MemoryStorage();
   storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, name: "星环试验场", items: [], selectedId: null }));
-  assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, "starter");
-  storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, name: "未命名场景", items: [], selectedId: null }));
-  assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, "untitled");
-  storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, name: "旧项目", items: [], selectedId: null }));
   assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, null);
+  assert.equal(view(new WorkspaceBus(storage)).sceneName, "星环试验场");
+  storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, name: "未命名场景", items: [], selectedId: null }));
+  assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, null);
+  assert.equal(view(new WorkspaceBus(storage)).sceneName, "未命名场景");
+  storage.setItem(DRAFT_KEY, JSON.stringify({ version: 1, name: "", items: [], selectedId: null }));
+  assert.equal(view(new WorkspaceBus(storage)).sceneDefaultName, "untitled");
 });
 
-test("revision history saved before the flag replays old name deltas", () => {
-  const storage = new MemoryStorage();
-  const bus = new WorkspaceBus(storage);
-  run(bus, { type: "scene.rename", name: "Arena" });
-  run(bus, { type: "scene.new" });
-  // Rewrite the saved history the way older versions wrote it: names only, no flag.
-  const saved = JSON.parse(storage.getItem(DRAFT_KEY));
-  delete saved.defaultName;
-  saved.name = "未命名场景";
-  for (const row of saved.history.revisions) {
-    if (row.initial) { delete row.initial.defaultName; row.initial.name = "星环试验场"; }
-    if (row.delta?.name !== undefined) {
-      delete row.delta.defaultName;
-      if (row.delta.name !== "Arena") row.delta.name = "未命名场景";
-    }
-  }
-  storage.setItem(DRAFT_KEY, JSON.stringify(saved));
-  const old = new WorkspaceBus(storage);
-  assert.equal(view(old).sceneDefaultName, "untitled");
-  run(old, { type: "history.undo" });
-  assert.equal(view(old).sceneDefaultName, null);
-  assert.equal(view(old).sceneName, "Arena");
-  run(old, { type: "history.undo" });
-  assert.equal(view(old).sceneDefaultName, "starter");
-});
-
-test("an agent rename to the old default text gives the default back", () => {
+test("renaming a scene to any literal name clears defaultName", () => {
   const bus = new WorkspaceBus(null);
   run(bus, { type: "scene.rename", name: "未命名场景" });
-  assert.equal(view(bus).sceneDefaultName, "untitled");
+  assert.equal(view(bus).sceneDefaultName, null);
+  assert.equal(view(bus).sceneName, "未命名场景");
 });
 
-test("asset names made from the old default names", () => {
-  assert.ok(isLegacyDefaultSceneName("星环试验场"));
-  assert.ok(isLegacyDefaultSceneName("未命名场景 2"));
-  assert.ok(!isLegacyDefaultSceneName("未命名关卡舞台"));
-  assert.ok(!isLegacyDefaultSceneName("Untitled scene"));
+test("custom VFX drafts require an explicit valid category (no legacy category fallback)", () => {
+  const storage = new MemoryStorage();
+  const bus = new WorkspaceBus(storage);
+  const badRes = bus.dispatchCommand({
+    type: "scene.restore",
+    draft: {
+      name: "Test",
+      items: [],
+      customAssets: [
+        {
+          id: "legacy_fx_1",
+          name: "Legacy FX",
+          kind: "portal",
+          color: "#ff8800",
+          category: "法阵光环",
+          graph: { version: 1, layers: [] },
+        },
+      ],
+    },
+  });
+  assert.ok(badRes.error, "legacy category should be rejected");
 });

@@ -25,7 +25,6 @@ import {
   type PublishReceipt,
   type PublishTarget,
 } from "./coreApi";
-import { isLegacyDefaultSceneName } from "./commandBus";
 import { collapseAssetLineages, jsonPost, messageOf, useProduction, type ProductionAsset } from "./useProduction";
 import { jointKindLabel } from "./modelJoints";
 import type { InspectionMode } from "./modelInspection";
@@ -324,17 +323,16 @@ export default function ModelStudio({
     return rawPartId.replace(/[_-]+/g, " ").trim() || rawPartId;
   }, []);
 
-  // Collapse all versions of the same model (revision lineage via parentAssetId + same canonical name / R1..Rn rounds)
-  // so the Model Library shows ONLY the latest version of each model, while every version stays switchable in the
-  // right-hand Inspector "版本" panel.
+  // Collapse explicit parent->child revision lineage so the Model Library shows the latest version
+  // of each lineage while every version stays switchable in the right-hand Inspector panel.
   const { collapsedLibraryAssets, modelHistoryById, selectedCanonicalId } = useMemo(() => {
-    const roundRe = /\s*·\s*R(\d+)$/i;
-    const canonicalModelName = (raw: string): string =>
-      raw
-        .replace(/\.glb$/i, "")
-        .replace(roundRe, "")
-        .replace(/(?:_lod_\d+k?|_decimate|_quad_retopo|_normalize|_smooth|_v\d+)$/i, "")
-        .trim() || raw;
+    const roundOf = (a: ProductionAsset): number => {
+      if (typeof a.round === "number") return a.round;
+      if (a.operation && typeof a.operation === "object" && typeof (a.operation as Record<string, unknown>).round === "number") {
+        return Number((a.operation as Record<string, unknown>).round);
+      }
+      return 0;
+    };
 
     const isNonModelGlb = (a: ProductionAsset): boolean => {
       const cat = String(a.category || "").toLowerCase();
@@ -343,18 +341,14 @@ export default function ModelStudio({
         a.operation && typeof a.operation === "object"
           ? String((a.operation as Record<string, unknown>).kind || "").toLowerCase()
           : "";
-      const tags = (a.tags ?? []).map((t) => t.toLowerCase());
       if (cat === "motion_clip") return true;
-      if (src === "vfx" || opKind === "vfx_bake" || tags.includes("vfx") || tags.includes("特效烘焙")) return true; // i18n-ignore: tag data
-      if (isLegacyDefaultSceneName(a.name)) return true;
+      if (src === "vfx" || opKind === "vfx_bake") return true;
       return false;
     };
 
     const models = prod.assets.filter((a) => !isNonModelGlb(a));
     const { heads, historyById, selectedCanonicalId } = collapseAssetLineages(models, prod.selected, {
-      canonicalName: canonicalModelName,
-      cleanTags: (tags) => tags.filter((t) => !/^评分\d+$/.test(t)),
-      tieBreak: (a, b) => Number(b.name.match(roundRe)?.[1] ?? 0) - Number(a.name.match(roundRe)?.[1] ?? 0),
+      tieBreak: (a, b) => roundOf(b) - roundOf(a),
     });
     return {
       collapsedLibraryAssets: heads,
@@ -1134,11 +1128,7 @@ export default function ModelStudio({
     <TryOnSection
       bones={previewInfo.bones}
       morphs={morphs}
-      outfits={prod.assets.filter(
-        (a) =>
-          a.id !== prod.selected &&
-          ((a.tags ?? []).includes("独立服装") || /独立服装|比基尼|服装|罩衫|热裤|连衣裙|外套|套装/.test(a.name)), // i18n-ignore: tag and name patterns matched as data
-      )}
+      outfits={prod.assets.filter((a) => a.id !== prod.selected && a.category === "scene_prop")}
       outfitId={overlayOutfitId}
       onOutfit={setOverlayOutfitId}
       motions={prod.allAssets.filter((a) => a.category === "motion_clip")}
@@ -1157,7 +1147,7 @@ export default function ModelStudio({
           }),
         );
       }}
-      weapons={prod.allAssets.filter((a) => a.category === "weapon_prop" || (a.tags ?? []).includes("武器挂件"))} // i18n-ignore: tag matched as data
+      weapons={prod.allAssets.filter((a) => a.category === "weapon_prop")}
       weapon={{ grip: weaponGripPreset, bone: weaponBone, assetId: weaponAssetId, scale: weaponScale, live: weaponLivePreview, fingers: weaponGripFingers }}
       onWeapon={(patch) => {
         if (patch.grip !== undefined) setWeaponGripPreset(patch.grip);
