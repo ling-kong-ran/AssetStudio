@@ -30,7 +30,7 @@ const bundle = await build({
   write: false,
   platform: "node",
   format: "esm",
-  loader: { ".json": "json", ".png": "dataurl", ".css": "empty" },
+  loader: { ".json": "json", ".png": "dataurl", ".css": "empty", ".glsl": "text" },
   logLevel: "error",
 });
 const file = join(tmpdir(), `vfx-forms-golden-${process.pid}.mjs`);

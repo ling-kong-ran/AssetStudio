@@ -1,16 +1,40 @@
 // Run with node tests/check-ui-editor.mjs. No server, account or saved projects required.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { buildSync } from "esbuild";
 import { chromium, expect } from "@playwright/test";
 
+function cachedPlaywrightChromium() {
+  const cacheDir = process.env.PLAYWRIGHT_BROWSERS_PATH || (
+    process.platform === "win32"
+      ? join(process.env.LOCALAPPDATA ?? "", "ms-playwright")
+      : process.platform === "darwin"
+        ? join(homedir(), "Library", "Caches", "ms-playwright")
+        : join(homedir(), ".cache", "ms-playwright")
+  );
+  if (!cacheDir || !existsSync(cacheDir)) return [];
+  const entries = readdirSync(cacheDir)
+    .filter(name => /^chromium-\d+$/.test(name))
+    .sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1]));
+  const rel = process.platform === "win32"
+    ? join("chrome-win", "chrome.exe")
+    : process.platform === "darwin"
+      ? join("chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium")
+      : join("chrome-linux64", "chrome");
+  return entries.map(name => join(cacheDir, name, rel));
+}
+
 test("editing survives delayed acknowledgements, split focus, failed saves and immediate export", async () => {
-  const exe = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, chromium.executablePath(),
+  const exe = [
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
+    chromium.executablePath(),
+    ...cachedPlaywrightChromium(),
     ...["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].map(k =>
-      join(process.env[k] ?? "", "Microsoft", "Edge", "Application", "msedge.exe"))]
-    .find(p => p && existsSync(p));
+      join(process.env[k] ?? "", "Microsoft", "Edge", "Application", "msedge.exe")),
+  ].find(p => p && existsSync(p));
   const { outputFiles } = buildSync({
     stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
       import { createRoot } from "react-dom/client";
