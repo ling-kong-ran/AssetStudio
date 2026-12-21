@@ -580,8 +580,9 @@ def validate_motion_plan(
 
     from .store import MOTION_CATEGORIES
 
+    # A library label only: when the model leaves it out the clip is shown as uncategorised.
     category = raw.get("motionCategory")
-    if category not in MOTION_CATEGORIES:
+    if category is not None and category not in MOTION_CATEGORIES:
         raise PlannerValidationError(tr("动作分类无效，应为 {allowed} 之一", allowed=", ".join(MOTION_CATEGORIES)))
     plan_name = sanitize_name(raw.get("name"), fallback_name, max_len=60)
     return {

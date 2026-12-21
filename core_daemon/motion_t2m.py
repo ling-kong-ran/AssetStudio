@@ -215,7 +215,7 @@ class AgentIKAdapter:
             provider=self.id,
             metadata={"plan": plan, "kinematics": kin},
             skeleton_standard="assetstudio_engine",
-            motion_category=plan["motionCategory"],
+            motion_category=plan.get("motionCategory"),
         )
 
 
