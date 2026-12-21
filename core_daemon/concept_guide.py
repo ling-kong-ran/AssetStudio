@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from .i18n import tr
+from .store import Problem
 
 MIN_SHORT_SIDE = 1024
 WARN_SHORT_SIDE = 512
@@ -197,12 +198,12 @@ def build_concept_prompt(
 ) -> str:
     """Build an image generation prompt from an object description, project brief, user notes, and every rule."""
     clean_desc = str(description or "").strip()
+    if not clean_desc:
+        raise Problem(422, tr("概念图主体描述不能为空"))
     brief = str(project_brief or "").strip() or active_project_brief(store)
     extra_notes = str(notes or "").strip()
     parts = [
-        f"3D game asset concept illustration of {clean_desc}."
-        if clean_desc
-        else "3D game asset concept illustration of a single prop.",
+        f"3D game asset concept illustration of {clean_desc}.",
     ]
     if brief:
         parts.append(f"Project art direction and style: {brief}.")

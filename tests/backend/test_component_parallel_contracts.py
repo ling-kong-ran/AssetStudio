@@ -198,9 +198,81 @@ def test_invalid_joint_range_raises_problem(tmp_path: Path) -> None:
                     "interfaces": [
                         {
                             "neighbour_id": "a",
+                            "attachPointYUp": [0.25, 0.5, 0.0],
+                            "attachNormalYUp": [-1.0, 0.0, 0.0],
+                            "matingShape": "planar",
+                            "matingSizeM": [0.2, 0.2],
                             "joint": {"type": "hinge", "axis": "X", "range": [10, 45]},
                         }
                     ],
                 },
             ],
         )
+
+
+def test_declared_interface_missing_geometry_or_unknown_mating_shape_raises_problem(tmp_path: Path) -> None:
+    with pytest.raises(Problem):
+        make_manifest(
+            "am_contract_0004",
+            tmp_path,
+            [
+                {"id": "a", "centerYUp": [0.0, 0.5, 0.0]},
+                {"id": "b", "centerYUp": [0.5, 0.5, 0.0], "interfaces": [{"neighbour_id": "a"}]},
+            ],
+        )
+    with pytest.raises(Problem):
+        make_manifest(
+            "am_contract_0005",
+            tmp_path,
+            [
+                {"id": "a", "centerYUp": [0.0, 0.5, 0.0]},
+                {
+                    "id": "b",
+                    "centerYUp": [0.5, 0.5, 0.0],
+                    "interfaces": [
+                        {
+                            "neighbour_id": "a",
+                            "attachPointYUp": [0.25, 0.5, 0.0],
+                            "attachNormalYUp": [-1.0, 0.0, 0.0],
+                            "matingShape": "bogus_shape",
+                            "matingSizeM": [0.2, 0.2],
+                        }
+                    ],
+                },
+            ],
+        )
+
+
+def test_collect_component_output_requires_structured_result_json(tmp_path: Path) -> None:
+    import json
+    from core_daemon import component_parallel
+    from core_daemon.store import Store
+    from glb_fixture import sample_glb
+
+    store = Store(tmp_path / "store")
+    work = tmp_path / "work"
+    work.mkdir()
+    # Presence of output.glb, another .glb, or prose mentioning an asset ID is NOT accepted without component_result.json.
+    glb = work / "output.glb"
+    glb.write_bytes(sample_glb())
+    with pytest.raises(Problem) as missing_err:
+        component_parallel._collect_component_output(
+            store,
+            job_id="am_test_01",
+            component_id="turret_01",
+            work_dir=work,
+            output_text="Finished building glb-1234567890ab in output.glb",
+        )
+    assert missing_err.value.status == 422
+    assert "turret_01" in str(missing_err.value)
+
+    # Structured component_result.json is accepted cleanly.
+    (work / "component_result.json").write_text(json.dumps({"glbPath": str(glb)}), encoding="utf-8")
+    aid, persisted, sha = component_parallel._collect_component_output(
+        store,
+        job_id="am_test_01",
+        component_id="turret_01",
+        work_dir=work,
+        output_text="",
+    )
+    assert aid.startswith("glb-") and persisted.is_file() and sha

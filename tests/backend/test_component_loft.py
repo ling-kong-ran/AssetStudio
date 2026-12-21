@@ -50,6 +50,9 @@ def _mcp(server, action, *, asset_id=None, **params):
     return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
 
 
+MAT = {"metallic": 0.3, "roughness": 0.5}
+
+
 def test_reviewed_independent_enclosure_needs_no_attached_pair(tmp_path):
     path, images = panels(tmp_path)
     images["top"].paste((0, 0, 0, 0), (0, 0, 200, 76))
@@ -65,6 +68,7 @@ def test_reviewed_independent_enclosure_needs_no_attached_pair(tmp_path):
         ref_4view_path=path,
         method="component_loft",
         resolution=48,
+        material_plan=MAT,
         _refine={"independent": True},
     )
     assert not result["pairedCandidates"]
@@ -76,7 +80,7 @@ def test_automatic_loft_and_reopen_through_mcp(tmp_path):
     store = Store(tmp_path / "db")
     mcp = create_compact_mcp(store)
     sheet, images = panels(tmp_path)
-    response = _mcp(mcp, "reconstruct", ref_4view_path=sheet, target_length=3)
+    response = _mcp(mcp, "reconstruct", ref_4view_path=sheet, target_length=3, material_plan=MAT)
     assert response["ok"], response
     data = response["data"]
     assert data["audit"]["method"] == "component_loft"
@@ -107,7 +111,7 @@ def test_automatic_loft_and_reopen_through_mcp(tmp_path):
     original = Image.open(sheet)
     original.paste("#77aa00", (20, 12, 179, 183))
     original.save(sheet)
-    again = reconstruct(store, ref_4view_path=sheet, method="component_loft", target_length=3)
+    again = reconstruct(store, ref_4view_path=sheet, method="component_loft", target_length=3, material_plan=MAT)
     assert again["asset"]["sha256"] == data["asset"]["sha256"]
     assert again["audit"]["heldOut"] != report["heldOut"]
     paths = {}
@@ -116,7 +120,7 @@ def test_automatic_loft_and_reopen_through_mcp(tmp_path):
             img = img.transpose(Image.Transpose.ROTATE_90)
         paths[k] = tmp_path / (k + ".png")
         img.save(paths[k])
-    loose = reconstruct(store, views=paths, method="component_loft", target_length=3)
+    loose = reconstruct(store, views=paths, method="component_loft", target_length=3, material_plan=MAT)
     assert loose["asset"]["sha256"] == data["asset"]["sha256"]
     assert loose["audit"]["heldOut"] is None
     assert loose["stats"]["topOrientation"] == "x_horiz"
@@ -125,7 +129,7 @@ def test_automatic_loft_and_reopen_through_mcp(tmp_path):
 def test_explicit_mode_and_conservative_fallback(tmp_path):
     sheet, _ = panels(tmp_path)
     db = Store(tmp_path / "models")
-    baseline = reconstruct(db, ref_4view_path=sheet, method="visual_hull", resolution=40)
+    baseline = reconstruct(db, ref_4view_path=sheet, method="visual_hull", resolution=40, material_plan=MAT)
     assert baseline["audit"]["method"] == "visual_hull"
     assert baseline["stats"]["silhouetteStage"] == "voxel_grid"
     assert baseline["audit"]["delivery"]["structure"]["status"] == "single_mesh"
@@ -133,9 +137,9 @@ def test_explicit_mode_and_conservative_fallback(tmp_path):
     im.paste("#606060", (228, 80, 372, 120))
     im.save(sheet)
     with pytest.raises(Problem):
-        reconstruct(db, ref_4view_path=sheet, method="component_loft")
+        reconstruct(db, ref_4view_path=sheet, method="component_loft", material_plan=MAT)
     assert len(db.list_assets()) == 1
-    fallback = reconstruct(db, ref_4view_path=sheet, resolution=40)
+    fallback = reconstruct(db, ref_4view_path=sheet, resolution=40, material_plan=MAT)
     assert fallback["audit"]["method"] == "visual_hull"
     assert fallback["audit"]["pairCount"] == 1
     assert fallback["audit"]["fallbackReason"]
@@ -155,7 +159,7 @@ def test_mirrored_top_applies_to_both_loft_and_readback(tmp_path, monkeypatch):
 
     db = Store(tmp_path / "db")
     sheet, images = panels(tmp_path)
-    baseline = reconstruct(db, ref_4view_path=sheet)
+    baseline = reconstruct(db, ref_4view_path=sheet, material_plan=MAT)
     image = Image.open(sheet)
     image.paste(images["top"].transpose(Image.Transpose.FLIP_LEFT_RIGHT), (200, 0))
     image.save(sheet)
@@ -167,7 +171,7 @@ def test_mirrored_top_applies_to_both_loft_and_readback(tmp_path, monkeypatch):
         return {**align(*args, **kwargs), "flip": (True, False)}
 
     monkeypatch.setattr(fidelity, "hull_alignment", mirrored)
-    result = reconstruct(db, ref_4view_path=sheet)
+    result = reconstruct(db, ref_4view_path=sheet, material_plan=MAT)
     assert result["audit"]["method"] == "component_loft"
     assert result["audit"]["topFlip"] == [True, False]
     before = baseline["audit"]["delivery"]["perViewIoU"]
@@ -192,12 +196,12 @@ def test_auto_retries_if_the_loft_glb_is_rejected(tmp_path, monkeypatch):
         return original(path, **kwargs)
 
     monkeypatch.setattr(delivery_audit, "audit_delivery", reject_parts)
-    result = reconstruct(db, ref_4view_path=sheet, resolution=40)
+    result = reconstruct(db, ref_4view_path=sheet, resolution=40, material_plan=MAT)
     assert result["audit"]["method"] == "visual_hull"
     assert "invalid candidate" in result["audit"]["fallbackReason"]
     assert result["audit"]["delivery"]["meshCount"] == 1
     with pytest.raises(Problem, match="invalid candidate"):
-        reconstruct(db, ref_4view_path=sheet, resolution=40, method="component_loft")
+        reconstruct(db, ref_4view_path=sheet, resolution=40, method="component_loft", material_plan=MAT)
     assert len(db.list_assets()) == 1
 
 
@@ -212,23 +216,29 @@ def test_mcp_rejects_noop_scripts_before_session_is_created(tmp_path, action):
         assert "params.script" in response["error"]["message"]
 
 
-def test_right_is_not_a_held_out_side(tmp_path):
+def test_side_view_is_explicit_and_right_alias_is_rejected(tmp_path):
     sheet, images = panels(tmp_path)
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     paths = {}
     for key, im in images.items():
-        paths[key] = str(tmp_path / (key + ".png"))
-        im.save(paths[key])
+        name = "side" if key == "right" else key
+        paths[name] = str(tmp_path / (name + ".png"))
+        im.save(paths[name])
     response = _mcp(
         server,
         "fidelity_score",
         ref_4view_path=sheet,
         render_views=paths,
-        construction_views=["front", "right", "top"],
+        construction_views=["front", "side", "top"],
     )
     assert response["ok"], response
     assert set(response["data"]["constructionViews"]) == {"front", "side", "top"}
     assert "side" not in response["data"]["heldOutViews"]
+    # Aliasing "right" -> "side" in render_views is rejected.
     assert not _mcp(
-        server, "fidelity_score", ref_4view_path=sheet, render_views={**paths, "side": paths["right"]}
+        server,
+        "fidelity_score",
+        ref_4view_path=sheet,
+        render_views={"front": paths["front"], "right": paths["side"], "top": paths["top"]},
+        construction_views=["front", "side", "top"],
     )["ok"]

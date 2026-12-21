@@ -288,10 +288,14 @@ def test_a_derived_run_starts_with_the_touch_up_of_its_source(ctx, tmp_path, mon
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: types.SimpleNamespace(
         get_tuple=lambda config: types.SimpleNamespace(checkpoint={"channel_values": saved})))
     monkeypatch.setattr(ctx.store, "asset", lambda ident: {"id": ident})
-    loaded = plan.load_source(ctx, {"sourceAssetId": "a1", "parts": ["gate"]}, tmp_path)
+    loaded = plan.load_source(
+        ctx, {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}, tmp_path
+    )
     assert "touchUps" not in loaded
     assert [op["id"] for op in records.edits(ctx.root_run_id)] == ["m"]
     # What the person does with them afterwards is kept when the step runs again.
     records.put_edits(ctx.root_run_id, [])
-    plan.load_source(ctx, {"sourceAssetId": "a1", "parts": ["gate"]}, tmp_path)
+    plan.load_source(
+        ctx, {"sourceAssetId": "a1", "parts": ["gate"], "prompt": "touch up gate", "buildFrom": "mat"}, tmp_path
+    )
     assert records.edits(ctx.root_run_id) == []

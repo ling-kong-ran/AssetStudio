@@ -230,7 +230,7 @@ def _wrap(front, right, heights, length):
     )
 
 
-def _mesh(views, frame, profile, bore, sides, scale):
+def _mesh(views, frame, profile, bore, sides, scale, *, metallic, roughness):
     front, right, top = views
     dz, dr = np.diff(profile, axis=0).T
     distance = np.r_[0.0, np.cumsum(np.where(dz == 0, 0, np.hypot(dz, dr)))]
@@ -240,11 +240,12 @@ def _mesh(views, frame, profile, bore, sides, scale):
         front, right, np.column_stack((v, profile[:, 0] / height)), distance[-1]
     )
     writer = _GLB()
-    side = surface_material(writer, "Side", image=chart)
+    side = surface_material(writer, "Side", image=chart, metallic=metallic, roughness=roughness)
     unseen = writer.inferred(side)
-    end = surface_material(writer, "End", image=top[0], mask=top[1])
+    end = surface_material(writer, "End", image=top[0], mask=top[1], metallic=metallic, roughness=roughness)
     hidden = surface_material(
-        writer, "Hidden", color=np.median(chart[-1], axis=0), donor=(chart, None)
+        writer, "Hidden", color=np.median(chart[-1], axis=0), donor=(chart, None),
+        metallic=metallic, roughness=roughness,
     )
 
     theta = np.linspace(-np.pi, np.pi, sides + 1)
@@ -348,13 +349,16 @@ def _mesh(views, frame, profile, bore, sides, scale):
 
 
 def reconstruct_axial(
-    sheet: Path, output: Path, *, resolution: int, target_length: float
+    sheet: Path, output: Path, *, resolution: int, target_length: float,
+    metallic: float | None = None, roughness: float | None = None,
 ) -> dict:
     """Revolve the measured meridian, preferring the vertical axis if ambiguous."""
     if type(resolution) is not int or not 32 <= resolution <= 192:
         raise Problem(422, "resolution 需要 32 至 192 的整数")
     if type(target_length) not in (int, float) or not 0.001 <= target_length <= 10000:
         raise Problem(422, "target_length 需要 0.001 到 10000 米")
+    if metallic is None or roughness is None:
+        raise Problem(422, "回转件重建需要显式提供 metallic 和 roughness 材质参数")
     if Path(sheet).resolve() == Path(output).resolve():
         raise Problem(422, "输出不能覆盖参考图")
     inputs, _ = reference_inputs(sheet, None)
@@ -372,7 +376,7 @@ def reconstruct_axial(
         profile = _profile(radius, height, resolution)
         scale = target_length / max(1.0, height)
         sides = max(36, round(resolution / 12) * 12)
-        writer, triangles = _mesh(views, frame, profile, bore, sides, scale)
+        writer, triangles = _mesh(views, frame, profile, bore, sides, scale, metallic=metallic, roughness=roughness)
         size = [scale] * 3
         size["XYZ".index(axis)] *= height
         warnings = ["背面、底面和其他不可见区域的颜色由邻近表面推断。"]

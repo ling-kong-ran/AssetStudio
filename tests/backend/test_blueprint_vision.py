@@ -60,47 +60,23 @@ def test_blueprint_analyze_and_dual_diff(tmp_path: Path):
     assert diff_res["contractViolations"] == []
 
 
-def test_internal_blue_green_ruler_catches_inverted_height_and_angle_under_identical_silhouette(tmp_path: Path):
-    """Astra 6.2 regression gate: keep outer silhouette 100% IDENTICAL while warping rear purple/lower split
-    from ~1:1 (blue:green ~1.0) to ~1:3 (blue:green ~0.35) and lower seam slant from ~9 deg to ~24 deg.
-    AssetStudio MUST automatically reject (passed=False) and pinpoint the exact ratio & slant errors!
-    """
-    def _draw_side(purple_bot_y: int, lead_dx: int, seam_dx: int) -> Image.Image:
-        im = Image.new("RGB", (400, 300), (246, 248, 252))
-        d = ImageDraw.Draw(im)
-        # Identical outer hull silhouette (y in [100, 210], x in [40, 360])
-        hull = [(40, 165), (90, 100), (360, 100), (335, 160), (295, 210), (95, 210)]
-        d.polygon(hull, fill=(172, 170, 175))
-        # Rear purple panel (top at y=108, bottom at purple_bot_y, front edge slanted by lead_dx)
-        d.polygon(
-            [(240, 108), (350, 108), (335, purple_bot_y), (240 + lead_dx, purple_bot_y)],
-            fill=(102, 66, 178),
-        )
-        # Lower stern armor seam below purple panel (from y=purple_bot_y+2 down to y=206, slanted by seam_dx)
-        d.line((255, purple_bot_y + 2, 255 - seam_dx, 206), fill=(42, 40, 46), width=4)
-        d.line((278, purple_bot_y + 2, 278 - seam_dx, 206), fill=(42, 40, 46), width=4)
-        return im
+def test_coordinate_frame_validation_and_no_sample_specific_rulers(tmp_path: Path):
+    """Generic coordinate-frame parameters validate forward_axis and omit sample-specific side rulers."""
+    import pytest
+    from core_daemon import blueprint_vision as bv
 
-    # Reference: BLUE height ~55px (100->155), GREEN height ~55px (155->210) -> ratio ~1.0; lower seam ~9 deg (dx=9px)
-    ref_side = _draw_side(purple_bot_y=155, lead_dx=22, seam_dx=9)
-    sheet = Image.new("RGB", (800, 600), (246, 248, 252))
-    sheet.paste(ref_side, (400, 300))  # side = bottom-right
-    ref_p = tmp_path / "ref_blue_green.png"
-    sheet.save(ref_p)
+    ref_p = _make_mock_4view(tmp_path / "ref_generic.png")
+    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=4.5, forward_axis="-Z", forward_origin=-2.25)
+    assert bp["semanticAnchors"]["coordinateFrame"] == {
+        "targetLength": 4.5,
+        "forwardAxis": "-Z",
+        "forwardOrigin": -2.25,
+        "zOrigin": 0.0,
+    }
+    assert "internalRulers" not in bp["views"]["side"]
 
-    # Bad Render: IDENTICAL outer silhouette, but purple squashed to y=128 (ratio ~0.34!) and seam slanted 26 deg (dx=38px)!
-    bad_side = _draw_side(purple_bot_y=128, lead_dx=4, seam_dx=38)
-    bad_p = tmp_path / "bad_side.png"
-    bad_side.save(bad_p)
-
-    diff_res = compute_dual_layer_diff({"side": str(bad_p)}, str(ref_p), tmp_path / "bad_diff.png", tile_size=384)
-    assert diff_res["orthoSilhouetteIoU"] >= 98.0  # outer silhouette is identical!
-    assert diff_res["passed"] is False
-    assert len(diff_res["contractViolations"]) >= 2
-    joined = " | ".join(diff_res["contractViolations"])
-    assert "BLUE:GREEN vertical ratio mismatch" in joined
-    assert "zone_bottom too high" in joined
-    assert "GREEN lower-seam slant" in joined
+    with pytest.raises(ValueError, match="forward_axis"):
+        bv.extract_semantic_anchors(str(ref_p), target_length=4.5, forward_axis="diagonal")
 
 
 def test_shading_curvature_detector_catches_flat_slab_vs_curved_cylinder(tmp_path: Path):
@@ -280,21 +256,20 @@ def test_extract_semantic_anchors_and_analyze_integration(tmp_path: Path):
     draw.rectangle((400 + 132, 0 + 144, 400 + 150, 0 + 156), fill=(156, 156, 160))
     im.save(ref_p)
 
-    anc = bv.extract_semantic_anchors(str(ref_p), asset_len=6.0, y_origin=-3.0, z_origin=0.1)
-    assert anc["coordinateFrame"] == {"assetLen": 6.0, "yOrigin": -3.0, "zOrigin": 0.1}
+    anc = bv.extract_semantic_anchors(str(ref_p), target_length=6.0, forward_axis="+Y", forward_origin=-3.0, z_origin=0.1)
+    assert anc["coordinateFrame"] == {"targetLength": 6.0, "forwardAxis": "+Y", "forwardOrigin": -3.0, "zOrigin": 0.1}
     assert len(anc["envelopeMeters"]["sideZTopM"]) == 25
     assert len(anc["envelopeMeters"]["topHalfWidthM"]) == 25
     assert len(anc["envelopeMeters"]["frontHalfWidthByZM"]) == 25
-    assert set(anc) == {"coordinateFrame", "envelopeMeters", "chromaticZones", "topPrimaryZone"}
-    assert len(anc["chromaticZones"]) >= 1
+    assert set(anc) == {"coordinateFrame", "envelopeMeters", "topPrimaryZone"}
     top = anc["topPrimaryZone"]
-    assert set(top) == {"zoneName", "uRange", "yStartM", "yEndM", "maxHalfWidthM"}
-    assert top["yStartM"] < top["yEndM"] and top["maxHalfWidthM"] > 0
+    assert set(top) == {"zoneName", "uRange", "forwardStartM", "forwardEndM", "maxHalfWidthM"}
+    assert top["forwardStartM"] < top["forwardEndM"] and top["maxHalfWidthM"] > 0
 
-    bp = analyze_4view_blueprint(str(ref_p), samples=17, asset_len=6.0, y_origin=-3.0, z_origin=0.1)
+    bp = analyze_4view_blueprint(str(ref_p), samples=17, target_length=6.0, forward_axis="+Y", forward_origin=-3.0, z_origin=0.1)
     assert "cameraAngles" in bp
     assert "semanticAnchors" in bp
-    assert bp["semanticAnchors"]["coordinateFrame"]["assetLen"] == 6.0
+    assert bp["semanticAnchors"]["coordinateFrame"]["targetLength"] == 6.0
 
 
 def test_build_autofit_ref_bundle_exports_compact_npz(tmp_path: Path):
@@ -308,8 +283,7 @@ def test_build_autofit_ref_bundle_exports_compact_npz(tmp_path: Path):
     assert info["size"] == 192
     assert info["detected"] == {"top": True, "side": True, "front": True, "iso": True}
     assert "frontElevationDeg" in info["cameraAngles"]
-    assert isinstance(info["sideRulers"], list)
-    assert len(info["sideRulers"]) >= 1
+    assert "sideRulers" not in info
     with np.load(npz_p) as data:
         for vk in ("top", "side", "front"):
             for prefix in ("mask", "edge", "edge_raw", "accent0", "accent1", "dark"):
@@ -436,43 +410,19 @@ def test_option_a_delight_material_aware_and_silhouette_envelope_curves(tmp_path
     assert Path(res_tvp4["maps"]["iso"]).is_file()
 
 
-def test_monotonic_ruler_penalty_never_rewards_missing_zones():
-    """Making a dark/missing semantic zone visible with sub-errors MUST score strictly better than missing it."""
-    from core_daemon.blueprint_vision import _compute_monotonic_ruler_penalty
-
-    missing_pts, missing_u = _compute_monotonic_ruler_penalty([
-        "RULER[purpleAccent_front_hi]: missing semantic zone in render (ref u=[0.05, 0.22])",
-    ])
-    visible_3err_pts, visible_3err_u = _compute_monotonic_ruler_penalty([
-        "RULER[purpleAccent_front_hi]: BLUE:GREEN vertical ratio mismatch 0.56 vs ref 0.97 (-42.3%)",
-        "RULER[purpleAccent_front_hi]: zone height 0.052L vs ref 0.078L (-33.3%)",
-        "RULER[purpleAccent_front_hi]: GREEN lower-seam slant -15.4deg vs ref -26.9deg",
-    ])
-    visible_1err_pts, visible_1err_u = _compute_monotonic_ruler_penalty([
-        "RULER[purpleAccent_front_hi]: GREEN lower-seam slant -19.5deg vs ref -26.9deg",
-    ])
-    assert missing_pts > visible_3err_pts > visible_1err_pts > 0.0
-    assert missing_u > visible_3err_u > visible_1err_u > 0.0
-    assert _compute_monotonic_ruler_penalty([]) == (0.0, 0.0)
-
-
 def test_universal_asset_agnostic_scoring_red_rifle_and_green_mech(tmp_path: Path):
-    """Prove the entire scoring, palette, chromatic ruler, and critique engine works with ZERO purple/wood:
-    1. Red-and-charcoal sci-fi rifle (red optic/receiver accent + dark stock): auto-discovers `chroma_red`,
-       passes at >=96 when matched, and FAILS via Layer-F BLUE:GREEN ruler when red receiver height is squashed!
-    2. Emerald-green & white armored mech torso: auto-discovers `chroma_green` and builds valid rulers!
-    3. Monochrome charcoal/silver mechanical prop (ZERO saturated colors): automatically falls back to
-       `darkNeutral` structural rulers without crashing or returning empty checks!
+    """Prove palette discovery and dual-layer scoring work generically across arbitrary colour palettes
+    without sample-specific side ruler heuristics:
+    1. Red-and-charcoal prop: auto-discovers `chroma_red`, passes when matched, and drops colour/edge score when warped.
+    2. Emerald-green & white prop: auto-discovers `chroma_green`.
+    3. Monochrome charcoal/silver prop: extracts neutral palette cleanly without crashing.
     """
-    # --- Case 1: Red & Charcoal Sci-Fi Rifle (ZERO purple, ZERO wood!) ---
+    # --- Case 1: Red & Charcoal prop ---
     def _draw_rifle_side(red_bot_y: int) -> Image.Image:
         im = Image.new("RGB", (400, 300), (246, 248, 252))
         d = ImageDraw.Draw(im)
-        # Main charcoal receiver + barrel + stock (x in [35..365], y in [100..210])
         d.rectangle((35, 115, 365, 200), fill=(96, 98, 104))
-        # Crimson-red upper receiver shroud (completely non-purple, non-wood!)
         d.polygon([(190, 115), (340, 115), (332, red_bot_y), (202, red_bot_y)], fill=(205, 42, 48))
-        # Vertical seam grooves below red shroud
         d.line((220, red_bot_y + 2, 212, 198), fill=(36, 38, 42), width=3)
         return im
 
@@ -487,21 +437,19 @@ def test_universal_asset_agnostic_scoring_red_rifle_and_green_mech(tmp_path: Pat
     assert "chroma_red" in bp_r["materialPalette"], f"Expected chroma_red auto-discovered, got {bp_r['materialPalette']}"
     assert "purpleAccent" not in bp_r["materialPalette"]
 
-    # Matching rifle render -> passes cleanly with 0 violations
     good_rp = tmp_path / "good_rifle_side.png"
     ref_rifle.save(good_rp)
     dd_good = compute_dual_layer_diff({"side": str(good_rp)}, str(ref_rp), tmp_path / "rifle_good.png", tile_size=320)
     assert dd_good["contractViolations"] == []
     assert dd_good["overallScore"] >= 95.0
 
-    # Warped red receiver shroud (same silhouette, squashed red zone!) -> MUST fail universal Layer-F ruler!
+    # Warped red region lowers general colour-match score compared to exact match.
     bad_rp = tmp_path / "bad_rifle_side.png"
     _draw_rifle_side(red_bot_y=130).save(bad_rp)
     dd_bad = compute_dual_layer_diff({"side": str(bad_rp)}, str(ref_rp), tmp_path / "rifle_bad.png", tile_size=320)
-    assert dd_bad["passed"] is False
-    assert any("chroma_red" in v for v in dd_bad["contractViolations"]), dd_bad["contractViolations"]
+    assert dd_bad["orthoColorMatchPct"] < dd_good["orthoColorMatchPct"]
 
-    # --- Case 2: Emerald-Green & White Armored Mech ---
+    # --- Case 2: Emerald-Green & White prop ---
     mech_tile = Image.new("RGB", (400, 300), (246, 248, 252))
     md = ImageDraw.Draw(mech_tile)
     md.rectangle((80, 70, 320, 230), fill=(210, 212, 216))
@@ -513,9 +461,9 @@ def test_universal_asset_agnostic_scoring_red_rifle_and_green_mech(tmp_path: Pat
     sheet_m.save(ref_mp)
     bp_m = analyze_4view_blueprint(str(ref_mp), samples=17)
     assert "chroma_green" in bp_m["materialPalette"], bp_m["materialPalette"]
-    assert len(bp_m["views"]["side"]["internalRulers"]) >= 1
+    assert "internalRulers" not in bp_m["views"]["side"]
 
-    # --- Case 3: Pure Monochrome Prop (ZERO chromatic colors -> darkNeutral fallback rulers!) ---
+    # --- Case 3: Pure Monochrome prop ---
     mono_tile = Image.new("RGB", (400, 300), (246, 248, 252))
     nd = ImageDraw.Draw(mono_tile)
     nd.rectangle((60, 80, 340, 220), fill=(168, 168, 172))
@@ -526,4 +474,4 @@ def test_universal_asset_agnostic_scoring_red_rifle_and_green_mech(tmp_path: Pat
     ref_np = tmp_path / "ref_mono.png"
     sheet_n.save(ref_np)
     bp_n = analyze_4view_blueprint(str(ref_np), samples=17)
-    assert any(r["zone"] == "darkNeutral" for r in bp_n["views"]["side"]["internalRulers"]), bp_n["views"]["side"]["internalRulers"]
+    assert "neutralBase" in bp_n["materialPalette"]

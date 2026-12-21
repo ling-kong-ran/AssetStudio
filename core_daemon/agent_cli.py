@@ -44,13 +44,6 @@ BUILTIN_CLI_SPECS: tuple[dict[str, Any], ...] = (
 )
 BUILTIN_CLI_IDS: tuple[str, ...] = tuple(spec["id"] for spec in BUILTIN_CLI_SPECS)
 CLI_SPEC_BY_ID: dict[str, dict[str, Any]] = {spec["id"]: spec for spec in BUILTIN_CLI_SPECS}
-CLI_ALIASES: dict[str, str] = {
-    "agy": "antigravity",
-    "cursor-agent": "cursor",
-    "cursor_agent": "cursor",
-    "claude-code": "claude",
-    "claude_code": "claude",
-}
 VALID_CLIS: tuple[str, ...] = ("auto", *BUILTIN_CLI_IDS, "custom")
 DEFAULT_TIMEOUT_MINUTES = 60
 
@@ -64,7 +57,7 @@ UNRESTRICTED_CLIS: tuple[str, ...] = ("cursor", "opencode", "qwen", "custom")
 
 # The reasons are user-facing, so each is a literal tr() call (the i18n scan reads these).
 def cli_sandbox_reason(cli_name: str) -> str:
-    cid = normalize_cli_id(cli_name)
+    cid = str(cli_name or "").strip().lower()
     if cid == "cursor":
         return tr("无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行")
     if cid == "opencode":
@@ -77,7 +70,7 @@ def cli_sandbox_reason(cli_name: str) -> str:
 
 
 def cli_sandbox(cli_name: str) -> str:
-    return "unrestricted" if normalize_cli_id(cli_name) in UNRESTRICTED_CLIS else "restricted"
+    return "unrestricted" if str(cli_name or "").strip().lower() in UNRESTRICTED_CLIS else "restricted"
 
 
 # Added once, in front of every instruction `build_mcp_command` sends, whichever workflow made it.
@@ -655,11 +648,6 @@ def _get_or_create_session(session_id: str, cli_name: str, store: Store | None =
 # Normalization & settings
 # ---------------------------------------------------------------------------
 
-def normalize_cli_id(raw: str | None) -> str:
-    val = str(raw or "").strip().lower()
-    return CLI_ALIASES.get(val, val)
-
-
 def split_custom_args(template: str) -> list[str]:
     if not template.strip():
         return []
@@ -1026,7 +1014,7 @@ def get_cli_settings(store: Store | None) -> dict[str, Any]:
                     data = loaded
             except Exception:
                 data = {}
-    pref = normalize_cli_id(data.get("preferredCli") or "auto")
+    pref = str(data.get("preferredCli") or "auto").strip().lower()
     if pref not in VALID_CLIS:
         pref = "auto"
     timeout_m = int(data.get("timeoutMinutes") or DEFAULT_TIMEOUT_MINUTES)
@@ -1079,7 +1067,7 @@ def save_cli_settings(
             raise Problem(422, tr("无限制运行的开关格式无效"))
         allow = dict(cur["allowUnrestricted"])
         for raw_id, flag in allow_unrestricted.items():
-            cid = normalize_cli_id(raw_id)
+            cid = str(raw_id or "").strip().lower()
             if cid not in UNRESTRICTED_CLIS or not isinstance(flag, bool):
                 raise Problem(422, tr("无限制运行的开关格式无效"))
             if flag:
@@ -1104,11 +1092,11 @@ def save_cli_settings(
         split_custom_args(args_val)
         cur["customCliArgs"] = args_val[:600]
     if preferred_cli is not None:
-        v = normalize_cli_id(preferred_cli)
+        v = str(preferred_cli).strip().lower()
         if v not in VALID_CLIS:
             raise Problem(
                 422,
-                tr("无效的 agent 命令行选项：{preferred_cli}", preferred_cli=preferred_cli),
+                tr("无效的 agent 命令行选项：{preferred_cli}（可选：{allowed}）", preferred_cli=preferred_cli, allowed=", ".join(VALID_CLIS)),
             )
         if v == "custom" and not cur.get("customCliCommand"):
             raise Problem(422, tr("启用自定义 Agent 命令行前请先填写可执行命令"))
@@ -1197,7 +1185,7 @@ def _sandbox_fields(cid: str, settings: dict[str, Any]) -> dict[str, Any]:
 
 def require_cli_allowed(store: Store | None, cli_name: str) -> None:
     """Refuse to run an unrestricted CLI until the user switched it on in the CLI settings."""
-    cid = normalize_cli_id(cli_name)
+    cid = str(cli_name or "").strip().lower()
     if cli_sandbox(cid) == "restricted":
         return
     if get_cli_settings(store)["allowUnrestricted"].get(cid):
@@ -1288,7 +1276,7 @@ def resolve_cli(
     An unrestricted CLI the user has not switched on is refused (code='AGENT_CLI_UNRESTRICTED'),
     for MCP jobs and for single-turn text runs alike.
     """
-    req = normalize_cli_id(requested)
+    req = str(requested or "").strip().lower()
     # For a known installed preference, avoid searching the entire PATH
     # for unrelated CLIs on every job. Recheck installation AND permission
     # each time. Custom commands and automatic selection use full discovery.
@@ -1303,7 +1291,11 @@ def resolve_cli(
     clis = caps["clis"]
     if req and req != "auto":
         if req not in clis:
-            raise Problem(422, tr("不支持的 agent 命令行：{requested}", requested=requested), code="INVALID_AGENT_CLI")
+            raise Problem(
+                422,
+                tr("不支持的 agent 命令行：{requested}（可选：{allowed}）", requested=requested, allowed=", ".join(VALID_CLIS)),
+                code="INVALID_AGENT_CLI",
+            )
         if not clis[req]["installed"] or not clis[req]["path"]:
             if req == "custom":
                 raise Problem(
@@ -1332,7 +1324,7 @@ def resolve_cli(
 
 def active_cli_label(store: Store | None, cli_name: str, *, which_fn: Callable[[str], str | None] | None = None) -> str:
     caps = list_cli_capabilities(store, which_fn=which_fn)
-    info = caps["clis"].get(normalize_cli_id(cli_name))
+    info = caps["clis"].get(str(cli_name or "").strip().lower())
     return str(info.get("label") or cli_name) if info else cli_name
 
 
@@ -1342,7 +1334,7 @@ def active_cli_label(store: Store | None, cli_name: str, *, which_fn: Callable[[
 
 def build_isolated_env(*, extra: dict[str, str] | None = None, cli_name: str | None = None) -> dict[str, str]:
     env = dict(os.environ)
-    keep = CLI_OWN_ENV_KEYS.get(normalize_cli_id(cli_name), frozenset())
+    keep = CLI_OWN_ENV_KEYS.get(str(cli_name or "").strip().lower(), frozenset())
     for k in _STRIPPED_ENV_KEYS - keep:
         env.pop(k, None)
     cur_np = env.get("NO_PROXY") or env.get("no_proxy") or ""
@@ -1532,7 +1524,7 @@ def install_native_skills(cli_name: str, work_dir: Path) -> Path | None:
     was copied. Idempotent (a file is rewritten only when its bytes differ) and never raises:
     a missing skills root (frozen build) or an unwritable directory is logged and the job goes on.
     """
-    rel = NATIVE_SKILLS_DIR_BY_CLI.get(normalize_cli_id(cli_name))
+    rel = NATIVE_SKILLS_DIR_BY_CLI.get(str(cli_name or "").strip().lower())
     if not rel:
         return None
     try:
@@ -1688,7 +1680,7 @@ def build_mcp_command(
     `read_dirs` are folders outside the job directory the agent may only read: the tools write the
     previews, rulers and sheets they tell it to look at into the app's export folder.
     """
-    cli_name = normalize_cli_id(cli_name)
+    cli_name = str(cli_name or "").strip().lower()
     read_dirs = [Path(d).resolve() for d in read_dirs]
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
@@ -2015,7 +2007,7 @@ def build_print_command(
     output_schema: dict[str, Any] | None = None,
 ) -> tuple[list[str], bytes | None, dict[str, str], bool]:
     """Build `(cmd, stdin_bytes, extra_env, stop_on_result_event)` for single-turn text/JSON generation."""
-    cli_name = normalize_cli_id(cli_name)
+    cli_name = str(cli_name or "").strip().lower()
     effective_prompt = prompt_text
     if study_png is not None:
         (work_dir / "study.png").write_bytes(study_png)

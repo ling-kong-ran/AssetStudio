@@ -85,7 +85,7 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
     uris = {str(r.uri) for r in resources}
     assert "assetstudio://guide" in uris
     assert "assetstudio://catalog/summary" in uris
-    assert "assetstudio://skills/blender-hardsurface" in uris
+    assert "assetstudio://skills/blender-hardsurface" not in uris
 
 
 def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
@@ -184,6 +184,9 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     # 6. UI Vector Studio MCP domain (multi-game projects, templates, themes, batch_design, exports)
     ui_tpls = call("ui", {"action": "list_templates"})
     assert ui_tpls["ok"] is True and len(ui_tpls["data"]["templates"]) == 6
+    # Fresh store starts empty; creating a project requires explicit template_id and theme_id.
+    ui_bad = call("ui", {"action": "create_project", "project_name": "Missing Template"})
+    assert ui_bad["ok"] is False
     ui_p2 = call(
         "ui",
         {
@@ -194,15 +197,15 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
             "theme_id": "cyber_neon",
         },
     )
-    assert ui_p2["ok"] is True and ui_p2["data"]["totalProjects"] == 2
+    assert ui_p2["ok"] is True and ui_p2["data"]["totalProjects"] == 1
     p2_id = ui_p2["data"]["project"]["projectId"]
     ui_list = call("ui", {"action": "list_projects"})
-    assert ui_list["ok"] is True and ui_list["data"]["total"] == 2 and ui_list["data"]["activeProjectId"] == p2_id
+    assert ui_list["ok"] is True and ui_list["data"]["total"] == 1 and ui_list["data"]["activeProjectId"] == p2_id
     ui_dup = call("ui", {"action": "duplicate_project", "project_id": p2_id, "project_name": "星穹战纪DLC"})
-    assert ui_dup["ok"] is True and ui_dup["data"]["totalProjects"] == 3
+    assert ui_dup["ok"] is True and ui_dup["data"]["totalProjects"] == 2
     dup_id = ui_dup["data"]["project"]["projectId"]
     ui_del = call("ui", {"action": "delete_project", "project_id": dup_id})
-    assert ui_del["ok"] is True and ui_del["data"]["totalProjects"] == 2
+    assert ui_del["ok"] is True and ui_del["data"]["totalProjects"] == 1
     ui_sw = call("ui", {"action": "switch_project", "project_id": p2_id})
     assert ui_sw["ok"] is True and ui_sw["data"]["activeProjectId"] == p2_id
 
@@ -522,6 +525,7 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
                 "params": {
                     "op": "auto_pipeline",
                     "session_id": "pipe_halt",
+                    "category": "scene_prop",
                     "script_path": str(user_py),
                     "ref_4view_path": str(ref_p),
                     "strict_geometry_gate": True,

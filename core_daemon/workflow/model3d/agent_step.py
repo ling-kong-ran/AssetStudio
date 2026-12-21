@@ -462,7 +462,7 @@ def pick_reviewer_cli(store: Any, preferred: str | None) -> str | None:
     except Exception:
         logger.exception("could not list agent CLIs")
         return preferred
-    current = agent_cli.normalize_cli_id(preferred) or str(caps.get("activeCli") or "")
+    current = str(preferred or "").strip().lower() or str(caps.get("activeCli") or "")
     for cid, info in caps["clis"].items():
         if cid == current or cid == "custom" or not info.get("installed"):
             continue

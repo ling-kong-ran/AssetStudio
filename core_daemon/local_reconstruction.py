@@ -13,7 +13,6 @@ from .i18n import tr
 from .store import Problem, Store, file_digest, inspect_glb_meta
 from .voxel_carving import (
     CANONICAL_VIEWS,
-    VIEW_ALIASES,
     carve_multiview_voxel_mesh,
     refine_orthographic_views,
 )
@@ -52,9 +51,9 @@ def _read_views(paths):
         raise Problem(422, tr("views 需为视角名称到文件路径的映射"))
     sources = {}
     for raw, path in paths.items():
-        k = VIEW_ALIASES.get(raw)
-        if k is None or k in sources:
-            raise Problem(422, tr("视角无效或重复 {raw}", raw=raw))
+        k = str(raw).strip().lower()
+        if k not in CANONICAL_VIEWS or k in sources:
+            raise Problem(422, tr("视角无效或重复 {raw}（可选：{views}）", raw=raw, views=", ".join(CANONICAL_VIEWS)))
         sources[k] = local_file(path, image=True)
     axes = sum(
         bool(set(sources).intersection(pair))
@@ -160,6 +159,7 @@ def reconstruct(
     concept=False,
     edited_views=None,
     method="auto",
+    material_plan=None,
     _reference=None,
     _refine=None,
 ):
@@ -208,6 +208,8 @@ def reconstruct(
         type(target_length) not in (float, int) or not 0.001 <= target_length <= 10000
     ):
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
+    if not isinstance(material_plan, dict) or material_plan.get("metallic") is None or material_plan.get("roughness") is None:
+        raise Problem(422, tr("本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan"))
     extent = float(target_length or (1.0 if concept else 2.0))
     inputs, iso = _reference if _reference is not None else reference_inputs(ref_4view_path, views)
     refine = _refine or {}
@@ -270,7 +272,9 @@ def reconstruct(
                         detail=True,
                         zones=longitudinal_zones(refine.get("regions", ()), top_y, flip),
                     )
-                blob, stats = component_loft(normalized, measured, resolution, **options)
+                blob, stats = component_loft(
+                    normalized, measured, resolution, material_plan=material_plan, **options
+                )
                 path.write_bytes(blob)
                 delivery = audit_delivery(
                     path,
@@ -327,7 +331,13 @@ def reconstruct(
             if chunks and not mesh["isWatertight"]:
                 raise Problem(422, tr("分件后的网格未闭合，未发布该候选"))
             blob, stats = build_textured_glb(
-                mesh, inputs, inferred_views=audit.get("inferredViews", ()), complete=bool(refine)
+                mesh,
+                inputs,
+                inferred_views=audit.get("inferredViews", ()),
+                complete=bool(refine),
+                metallic=float(material_plan["metallic"]),
+                roughness=float(material_plan["roughness"]),
+                unobserved_fill=material_plan.get("unobservedFill"),
             )
             if "surfaceFit" in mesh:
                 stats["surfaceFit"] = mesh["surfaceFit"]

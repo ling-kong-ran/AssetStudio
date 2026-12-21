@@ -290,7 +290,7 @@ def test_rectify_4view_blueprint_fixes_cross_view_contradictions_and_preserves_e
     out_p = tmp_path / "rectified_4view.png"
     sheet.save(src_p)
 
-    res = bv.rectify_4view_blueprint(str(src_p), out_p, asset_len=5.25, enforce_symmetry=True)
+    res = bv.rectify_4view_blueprint(str(src_p), out_p, target_length=5.25, enforce_symmetry=True)
     assert res["ok"] is True and out_p.is_file()
     raw_d = res["rawDiagnostics"]
     aft_d = res["afterDiagnostics"]
@@ -302,7 +302,7 @@ def test_rectify_4view_blueprint_fixes_cross_view_contradictions_and_preserves_e
     curves = res["canonicalCurves"]
     assert "bodyHalfWidthM" not in curves and "zBotBodyM" not in curves
     assert abs(max(v for _, v in curves["totalHalfWidthM"]) - 5.25 * 120 / 360) < 0.1
-    raw = bv.rectify_4view_blueprint(str(src_p), out_p, asset_len=5.25)
+    raw = bv.rectify_4view_blueprint(str(src_p), out_p, target_length=5.25)
     assert raw["afterDiagnostics"]["topSymmetryIoU"] < aft_d["topSymmetryIoU"]
 
 

@@ -16,10 +16,12 @@ from bridges.blender_face_mask import _build_concentric_face_mask_mesh, _tps_war
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("op", ["quad_retopo", "retopo", "retopology", "remesh", "quad_remesh"])
-def test_quad_aliases(op):
+def test_quad_retopo_canonical_op_and_alias_rejection():
     args = dict(targetFaces=15000, faceRetopo=True, symmetry=False, transferWeights=True, preserveSharp=False)
-    assert _build_refine_args(RefineRequest(operation=op, **args)) == {"op": "quad_retopo", **args}
+    assert _build_refine_args(RefineRequest(operation="quad_retopo", **args)) == {"op": "quad_retopo", **args}
+    for alias in ("retopo", "retopology", "remesh", "quad_remesh"):
+        with pytest.raises(HTTPException):
+            _build_refine_args(RefineRequest(operation=alias, **args))
 
 
 @pytest.mark.parametrize("args", [{"targetFaces": 499}, {"targetFaces": 150001}, {"targetFaces": 800.5},
@@ -27,7 +29,7 @@ def test_quad_aliases(op):
                                  {"faceRetopo": "false"}, {"bakeResolution": 4097}])
 def test_quad_validation(args):
     with pytest.raises((HTTPException, ValidationError)):
-        _build_refine_args(RefineRequest(operation="retopo", **args))
+        _build_refine_args(RefineRequest(operation="quad_retopo", **args))
 
 
 def test_template_connected_annuli_and_tps():

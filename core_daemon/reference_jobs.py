@@ -402,10 +402,11 @@ def _prepare_views(store: Store, job: dict[str, Any], jd: Path) -> None:
 
 
 def start_concept(store: Store, *, source_path: Path, name: str | None = None, target_length: float | None = None,
-                  run_async: bool = False, platform: str | None = None) -> dict[str, Any]:
+                  run_async: bool = False, platform: str | None = None,
+                  material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     """Copy the source before returning. Preparation always stops at review."""
     source_path = Path(source_path)
-    return _start_concept(store, _load_image(source_path), name or source_path.stem, target_length, run_async, platform)
+    return _start_concept(store, _load_image(source_path), name or source_path.stem, target_length, run_async, platform, material_plan)
 
 
 def start_concept_upload(store: Store, *, image_base64: str, name: str, target_length: float | None) -> dict[str, Any]:
@@ -413,7 +414,8 @@ def start_concept_upload(store: Store, *, image_base64: str, name: str, target_l
 
 
 def _start_concept(store: Store, image: Image.Image, name: str, target_length: float | None,
-                   run_async: bool, platform: str | None = None) -> dict[str, Any]:
+                   run_async: bool, platform: str | None = None,
+                   material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     from .deliver import resolve_budget
     budget = resolve_budget("medium_prop", platform) if platform is not None else None
     if target_length is not None and (type(target_length) not in (float, int) or not .001 <= target_length <= 10000):
@@ -427,7 +429,7 @@ def _start_concept(store: Store, image: Image.Image, name: str, target_length: f
         "id": job_id, "name": name.strip()[:60] or tr("概念模型 {time}", time=time.strftime('%m-%d %H:%M')),
         "kind": "concept", "stage": "preparing", "method": "local", "createdAt": time.time(),
         "referenceFile": src.name, "referencePath": str(src), "sourcePath": str(src),
-        "params": {"targetLength": target_length, "method": "local", "budget": budget},
+        "params": {"targetLength": target_length, "method": "local", "budget": budget, "materialPlan": material_plan},
     }
     from . import projects
     projects.record_item(store, "reference_job", job_id)
@@ -482,7 +484,13 @@ def _run_local(store: Store, job: dict[str, Any], ref: str) -> None:
             inputs["edited_views"] = job["editedViews"]
     else:
         inputs = {"ref_4view_path": ref, "resolution": 96}
-    result = reconstruct(store, name=job["name"], target_length=job["params"].get("targetLength"), **inputs)
+    result = reconstruct(
+        store,
+        name=job["name"],
+        target_length=job["params"].get("targetLength"),
+        material_plan=job["params"].get("materialPlan"),
+        **inputs,
+    )
     budget = job["params"].get("budget")
     if budget:
         stats = result["stats"]

@@ -449,7 +449,7 @@ def _cap(model, name, view, center, radii, image):
             if valid[disk].mean() >= 0.88:
                 pixels = _sample(rgb, rows, cols)
                 material = model.material(
-                    name, image=np.rint(pixels).astype(np.uint8), mask=disk & valid, metallic=0.3
+                    name, image=np.rint(pixels).astype(np.uint8), mask=disk & valid, **model.pbr("cap")
                 )
                 return material, "cap_xz"
     # End the surface in its own local finish. The other end and the main
@@ -461,7 +461,7 @@ def _cap(model, name, view, center, radii, image):
     rim = _sample(smooth[:, None], angle * (len(image) - 1), np.zeros_like(x))
     mean = np.median(image, axis=0)
     pixels = mean + (rim - mean) * np.minimum(np.hypot(x, z), 1)[..., None] ** 2
-    material = model.material(name, image=np.rint(pixels).astype(np.uint8), metallic=0.3, inferred=True)
+    material = model.material(name, image=np.rint(pixels).astype(np.uint8), inferred=True, **model.pbr("cap"))
     return material, "cap_xz"
 
 
@@ -503,7 +503,7 @@ def round_pair(model, pair, samples, *, views):
         x, z, groups = _surface(phi, sign, radius, relief, stations, regions, pads)
         rings = np.stack(np.broadcast_arrays(cx + rx * x, ys[:, None], cz + rz * z), axis=-1)
         tex = _wrap(ys, radius, tops[int(sign > 0)], side, sign, arc, scale, y, front)
-        material = model.material(name + " surface", image=tex, metallic=0.35, roughness=0.42)
+        material = model.material(name + " surface", image=tex, **model.pbr("round_surface"))
         hidden = model.writer.inferred(material)
         mid = -(phi + np.r_[phi[1:], 2 * np.pi]) * 0.5
         observed = (np.sin(mid) > 0.55) | ((np.cos(mid) > 0.55) & (sign > 0) & (side is not None))

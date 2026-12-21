@@ -525,55 +525,6 @@ def _invoke_agy_json(
     )
 
 
-def validate_model_spec(raw: Any, fallback_name: str = "model") -> dict[str, Any]:
-    if not isinstance(raw, Mapping):
-        raise PlannerValidationError(tr("模型规划结果必须是 JSON 对象"))
-    objects_raw = raw.get("objects")
-    if not isinstance(objects_raw, list) or not objects_raw:
-        raise PlannerValidationError(tr("模型规划结果缺少有效的 objects 列表"))
-    if len(objects_raw) > MAX_MODEL_OBJECTS:
-        raise PlannerValidationError(tr("模型部件数量超过上限（最多 {MAX_MODEL_OBJECTS} 个）", MAX_MODEL_OBJECTS=MAX_MODEL_OBJECTS))
-
-    spec_name = sanitize_name(raw.get("name"), fallback_name, max_len=60)
-    validated_objects: list[dict[str, Any]] = []
-    seen_names: set[str] = set()
-
-    for idx, item in enumerate(objects_raw):
-        if not isinstance(item, Mapping):
-            raise PlannerValidationError(tr("第 {index} 个模型部件必须是对象", index=idx + 1))
-        shape_raw = item.get("shape")
-        if not isinstance(shape_raw, str) or shape_raw.strip().lower() not in ALLOWED_SHAPES:
-            raise PlannerValidationError(tr("第 {index} 个部件包含不支持的几何形状", index=idx + 1))
-        shape = shape_raw.strip().lower()
-
-        part_name = sanitize_name(item.get("name"), f"{shape}_{idx + 1}", max_len=48)
-        base_part_name = part_name
-        suffix = 2
-        while part_name in seen_names:
-            part_name = f"{base_part_name[:42]}_{suffix}"
-            suffix += 1
-        seen_names.add(part_name)
-
-        position = validate_vec(item.get("position"), 3, -50.0, 50.0, f"objects[{idx}].position")
-        size = validate_vec(item.get("size"), 3, 0.01, 50.0, f"objects[{idx}].size")
-        rot_raw = item.get("rotation", [0.0, 0.0, 0.0])
-        rotation = validate_vec(rot_raw, 3, -360.0, 360.0, f"objects[{idx}].rotation")
-        color = validate_hex_color(item.get("color"), default="#cccccc")
-
-        validated_objects.append(
-            {
-                "name": part_name,
-                "shape": shape,
-                "position": position,
-                "size": size,
-                "rotation": rotation,
-                "color": color,
-            }
-        )
-
-    return {"name": spec_name, "objects": validated_objects}
-
-
 def validate_motion_plan(
     raw: Any,
     allowed_joints: Sequence[str] | None = None,

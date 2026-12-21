@@ -138,7 +138,7 @@ const MODEL_CATEGORIES = new Set(["rigged_char", "character_anim", "weapon_prop"
 const MOTION_CATEGORIES = new Set(["motion_clip"]);
 
 export function belongsToMode(asset: ProductionAsset, mode: "model" | "motion"): boolean {
-  const cat = asset.category || "draft";
+  const cat = asset.category || "uncategorized";
   if (mode === "motion") return MOTION_CATEGORIES.has(cat);
   return MODEL_CATEGORIES.has(cat);
 }

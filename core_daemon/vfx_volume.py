@@ -287,7 +287,9 @@ def _profile(layer, count):
         return PRESETS["cluster" if count > 1 else "single"]
     if motion == "billow":
         return PRESETS["burst" if layer["shape"] == "flame" else "cloud"]
-    return PRESETS.get(motion, PRESETS["updraft"])
+    if motion not in PRESETS:
+        raise ValueError(f"Unsupported volume motion profile: {motion!r} (allowed: {', '.join(sorted(PRESETS))})")
+    return PRESETS[motion]
 
 
 def _clamp(x):

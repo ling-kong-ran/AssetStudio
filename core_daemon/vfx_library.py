@@ -172,7 +172,7 @@ def describe(entry: dict[str, Any]) -> dict[str, Any]:
         "description": str(_zh(entry).get("description") or ""),
         "i18n": entry.get("i18n") or {},
         "kind": meta.get("kind"),
-        "color": meta.get("color") or "#ffffff",
+        "color": meta.get("color"),
         "category": meta.get("category"),
         "tags": list(meta.get("tags") or []),
         "tagLabels": display_tags(entry.get("i18n"), list(meta.get("tags") or [])),

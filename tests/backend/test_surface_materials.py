@@ -69,7 +69,7 @@ def test_projected_maps_obey_linear_gb_and_share_images_across_provenance():
 def test_dielectric_detail_is_bounded_without_inventing_metal_or_normals():
     image = _grain(128, 1088)
     writer = _GLB()
-    idx = surface_material(writer, "Inset", image=image)
+    idx = surface_material(writer, "Inset", image=image, metallic=0.0, roughness=0.55)
     _, _, pixels = _material(writer, idx)
     packed = pixels("metallicRoughnessTexture")
     assert max(packed.shape) <= 512
@@ -87,7 +87,7 @@ def test_borrow_only_same_finish_variation_with_a_matching_seam():
     patches = []
     for donor in (rgb, rgb[:, ::-1]):
         writer = _GLB()
-        idx = surface_material(writer, "Lip", color=target, donor=(donor, mask), metallic=.5)
+        idx = surface_material(writer, "Lip", color=target, donor=(donor, mask), metallic=.5, roughness=.55)
         _, source, pixels = _material(writer, idx)
         assert source == "inferred"
         patch = pixels("baseColorTexture")
@@ -116,7 +116,7 @@ def test_unreliable_donor_leaves_real_scalar_color(case):
         rgb = _grain()
         mask[3:] = False
     writer = _GLB()
-    idx = surface_material(writer, "Bottom", color=[128] * 3, donor=(rgb, mask), metallic=.23)
+    idx = surface_material(writer, "Bottom", color=[128] * 3, donor=(rgb, mask), metallic=.23, roughness=.55)
     pbr, source, _ = _material(writer, idx)
     assert source == "constant" and not writer.textures
     np.testing.assert_allclose(pbr["baseColorFactor"], [.215861] * 3 + [1], atol=1e-6)
@@ -127,7 +127,7 @@ def test_unreliable_donor_leaves_real_scalar_color(case):
 def test_inferred_solid_color_does_not_create_texture_coverage():
     writer = _GLB()
     image = np.full((32, 32, 3), 193, np.uint8)
-    idx = surface_material(writer, "Back", image=image, inferred=True)
+    idx = surface_material(writer, "Back", image=image, metallic=0.0, roughness=0.55, inferred=True)
     assert not writer.textures and writer.materials[idx]["extras"]["surfaceSource"] == "constant"
 
 
@@ -135,14 +135,14 @@ def test_flat_color_regions_do_not_generate_roughness_along_borders():
     writer = _GLB()
     image = np.full((72, 85, 3), 137, np.uint8)
     image[21:36, 48:62] = [56, 130, 82]
-    idx = surface_material(writer, "Strip", image=image, metallic=.27)
+    idx = surface_material(writer, "Strip", image=image, metallic=.27, roughness=.55)
     pbr, source, _ = _material(writer, idx)
     assert source == "projected" and pbr["metallicFactor"] == .27
     assert "metallicRoughnessTexture" not in pbr
 
 
 @pytest.mark.parametrize("flat", [False, True])
-def test_generated_camera_alias_is_never_counted_as_observed(flat):
+def test_generated_camera_is_never_counted_as_observed_and_aliases_rejected(flat):
     # Perpendicular planes, two triangles apiece with a 2:1 surface area ratio.
     mesh = {
         "_verts": [[-1, -1, 0], [1, -1, 0], [1, -1, 2], [-1, -1, 2], [1, 0, 0], [1, 0, 2]],
@@ -150,10 +150,15 @@ def test_generated_camera_alias_is_never_counted_as_observed(flat):
     }
     rgb = _grain()
     mask = np.ones(rgb.shape[:2], bool)
-    side = np.full_like(rgb, 80) if flat else rgb
-    views = {"front": (rgb, mask), "side": (side, mask)}
-    data, stats = build_textured_glb(mesh, views, inferred_views=["right"])
-    assert data == build_textured_glb(mesh, views, inferred_views=["side"])[0]
+    right = np.full_like(rgb, 80) if flat else rgb
+    views = {"front": (rgb, mask), "right": (right, mask)}
+    with pytest.raises(ValueError):
+        build_textured_glb(mesh, {"front": (rgb, mask), "side": (right, mask)}, metallic=0.0, roughness=0.74)
+    with pytest.raises(ValueError):
+        build_textured_glb(mesh, views, inferred_views=["side"], metallic=0.0, roughness=0.74)
+    with pytest.raises(ValueError):
+        build_textured_glb(mesh, views)
+    data, stats = build_textured_glb(mesh, views, inferred_views=["right"], metallic=0.0, roughness=0.74)
     size, = struct.unpack_from("<I", data, 12)
     doc = json.loads(data[20 : 20 + size])
     labels = {m["name"]: m["extras"]["surfaceSource"] for m in doc["materials"]}

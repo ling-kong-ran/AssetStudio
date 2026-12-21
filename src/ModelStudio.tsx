@@ -1316,7 +1316,7 @@ export default function ModelStudio({
               onError={prod.setError}
               onNotice={prod.setNotice}
               onClose={() => setLeftDrawer(null)}
-              allowedCategories={["rigged_char", "character_anim", "weapon_prop", "scene_prop", "draft"]}
+              allowedCategories={["rigged_char", "character_anim", "weapon_prop", "scene_prop", "draft", "uncategorized"]}
             />
           </div>
         )}

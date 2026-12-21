@@ -580,7 +580,12 @@ def test_local_opacity_edit_reuses_art_and_rechecks_updated_version(runtime, vie
 
 def test_a_supplied_design_is_used_as_it_is(runtime, viewport):
     graph = existing_graph()
-    run_id = start(runtime, {"mode": "auto"}, graph=graph, kind="rune", textureLayers=[])
+    # Missing colour is rejected rather than defaulting to #ffffff.
+    bad_id = start(runtime, {"mode": "auto"}, graph=graph, kind="rune", textureLayers=[])
+    bad_run, _ = drive(runtime, bad_id)
+    assert bad_run["status"] == "failed"
+
+    run_id = start(runtime, {"mode": "auto"}, graph=graph, kind="rune", color="#38bdf8", textureLayers=[])
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed", run.get("error")
     state = final_state(runtime, run_id)

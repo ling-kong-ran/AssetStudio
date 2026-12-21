@@ -260,6 +260,7 @@ ASSET_CATEGORIES = (
     "weapon_prop",     # 武器与挂件
     "scene_prop",      # 场景与道具
     "draft",           # 待清理/草稿
+    "uncategorized",   # 未分类
 )
 
 
@@ -310,50 +311,6 @@ def normalize_tags(raw) -> list[str]:
         if len(cleaned) >= 16:
             break
     return cleaned
-
-
-def infer_category(name: str, source: str, operation, size: int, glb_meta: dict | None = None) -> str:
-    op_kind = ""
-    if isinstance(operation, dict):
-        op_kind = str(operation.get("kind") or operation.get("type") or "").lower()
-    low = name.lower()
-    joint_count = int((glb_meta or {}).get("joint_count", 0))
-    anim_count = int((glb_meta or {}).get("animation_count", 0))
-    mesh_count = int((glb_meta or {}).get("mesh_count", 0))
-    has_rig = joint_count >= 5
-    has_skinned_mesh = has_rig and mesh_count > 0
-    is_outfit = any(tok in low for tok in ("独立服装", "bikini", "比基尼", "罩衫", "热裤", "outfit", "garment", "clothing"))
-    is_weapon = any(tok in low for tok in ("sword", "staff", "weapon", "axe", "bow", "dagger", "rifle", "法杖", "武器"))
-
-    if op_kind in ("retarget", "trim_loop", "motion_edit") or op_kind.startswith("motion_"):
-        if op_kind.endswith("_retarget"):
-            return "character_anim"
-        if glb_meta is not None:
-            return "character_anim" if has_skinned_mesh else "motion_clip"
-        return "character_anim" if size >= 400_000 else "motion_clip"
-    if source == "motion":
-        if glb_meta is not None:
-            return "character_anim" if has_skinned_mesh else "motion_clip"
-        if "staff" in low or "animated" in low or size >= 500_000:
-            return "character_anim"
-        return "motion_clip"
-    if is_outfit:
-        return "scene_prop"
-    if glb_meta is not None:
-        if has_rig and mesh_count == 0 and anim_count > 0:
-            return "motion_clip"
-        if has_skinned_mesh:
-            return "character_anim" if anim_count > 0 else "rigged_char"
-        if is_weapon:
-            return "weapon_prop"
-        return "scene_prop"
-    if is_weapon:
-        return "weapon_prop"
-    if any(tok in low for tok in ("rig", "mixamo", "character", "hero", "mage", "summoner", "角色", "召唤师")):
-        return "rigged_char"
-    if source in ("tripo", "meshy") or any(tok in low for tok in ("altar", "pillar", "monolith", "prop", "祭坛", "石柱")):
-        return "scene_prop"
-    return "draft"
 
 
 def _parse_tags(raw: str | None) -> list[str]:
@@ -611,16 +568,12 @@ class Store:
 
         if len(data) > MAX_GLB_BYTES:
             raise Problem(413, tr("模型超过 128 MiB"))
-        glb_meta = inspect_glb_bytes_meta(data)
+        inspect_glb_bytes_meta(data)
         digest = hashlib.sha256(data).hexdigest()
         ident = "glb-" + digest
         filename = name.strip()[:160] or tr("模型.glb")
         size = len(data)
-        cat = (
-            normalize_category(category)
-            if category is not None
-            else infer_category(filename, source, operation, size, glb_meta=glb_meta)
-        )
+        cat = normalize_category(category) or "uncategorized"
         tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
         target_project = projects.resolve_write_project(self)
         origins_json = json.dumps([preset_asset_id], ensure_ascii=False)
@@ -663,16 +616,12 @@ class Store:
                    skeleton_standard: str | None = None, motion_category: str | None = None):
         from . import preset_store, projects
 
-        glb_meta = inspect_glb_meta(temp, authoring=_authoring)
+        inspect_glb_meta(temp, authoring=_authoring)
         digest = file_digest(temp)
         ident = "glb-" + digest
         filename = name.strip()[:160] or tr("模型.glb")
         size = temp.stat().st_size
-        cat = (
-            normalize_category(category)
-            if category is not None
-            else infer_category(filename, source, operation, size, glb_meta=glb_meta)
-        )
+        cat = normalize_category(category) or "uncategorized"
         tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
         target_project = projects.resolve_write_project(self)
         # Check inherited protection before sealing so we can encrypt outside the write lock if needed.
@@ -772,16 +721,12 @@ class Store:
             _, inherited = self._parent_origins(rdb, parent_id)
         origins = sorted(set(inherited) | set(explicit_origins))
         if origins:
-            glb_meta = inspect_glb_bytes_meta(data)
+            inspect_glb_bytes_meta(data)
             digest = hashlib.sha256(data).hexdigest()
             ident = "glb-" + digest
             filename = name.strip()[:160] or tr("模型.glb")
             size = len(data)
-            cat = (
-                normalize_category(category)
-                if category is not None
-                else infer_category(filename, source, operation, size, glb_meta=glb_meta)
-            )
+            cat = normalize_category(category) or "uncategorized"
             tag_json = json.dumps(normalize_tags(tags), ensure_ascii=False)
             target_project = projects.resolve_write_project(self)
             enc_blob, origin_versions = preset_store.seal_derivative(origins, data, ident)
@@ -838,10 +783,6 @@ class Store:
                 (SELECT p.asset FROM revisions r JOIN revisions p ON r.parent=p.id
                  WHERE r.asset=assets.id AND r.parent IS NOT NULL ORDER BY r.created DESC LIMIT 1) AS parentAssetId
               FROM assets WHERE workflow_only=0 ORDER BY createdAt DESC,id""")]
-        # Auto-fill inferred category in read view for legacy rows without one
-        for r in rows:
-            if not r["category"]:
-                r["category"] = infer_category(r["name"], r["source"], None, int(r.get("size") or 0))
         if category and category != "all":
             cat = normalize_category(category)
             rows = [r for r in rows if r["category"] == cat]
@@ -873,7 +814,7 @@ class Store:
                 if not cleaned_name:
                     raise Problem(422, tr("资产名称不能为空"))
                 new_name = cleaned_name
-            new_cat = row["category"] if category is None else normalize_category(category)
+            new_cat = row["category"] if category is None else (normalize_category(category) or "uncategorized")
             new_tags = row["tags"] if tags is None else json.dumps(normalize_tags(tags), ensure_ascii=False)
             new_skel = row["skeleton_standard"] if skeleton_standard is None else str(skeleton_standard).strip()
             new_mcat = row["motion_category"] if motion_category is None else str(motion_category).strip()
@@ -884,8 +825,6 @@ class Store:
             updated = _format_asset_row(db.execute("""
               SELECT assets.*, (SELECT id FROM revisions WHERE asset=assets.id
                 ORDER BY created DESC LIMIT 1) AS revisionId FROM assets WHERE id=?""", (ident,)).fetchone())
-            if not updated["category"]:
-                updated["category"] = infer_category(updated["name"], updated["source"], None, int(updated.get("size") or 0))
             return updated
 
     def delete_assets(self, idents: list[str]) -> dict:
@@ -955,8 +894,6 @@ class Store:
             if not row:
                 raise Problem(404, tr("模型未入库"))
             out = _format_asset_row(row)
-            if not out["category"]:
-                out["category"] = infer_category(out["name"], out["source"], None, int(out.get("size") or 0))
             return out
 
     def joints(self, ident: str) -> list:

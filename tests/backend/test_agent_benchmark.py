@@ -6,8 +6,11 @@ import sys
 import textwrap
 from pathlib import Path
 
-from core_daemon import agent_benchmark, agent_model_jobs, tripo_client
+from core_daemon import agent_model_jobs, tripo_client
 from core_daemon.store import Store
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import agent_benchmark  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fidelity import _shape, _sheet, _views  # noqa: E402

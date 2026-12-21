@@ -1,7 +1,6 @@
 {
   "version": 1,
   "defaultPlatform": "pc",
-  "defaultCategory": "medium_prop",
   "quadRatioMin": 0.99,
   "maxRetopoRetries": 3,
   "retopoBudgetBumpFactor": 1.25,

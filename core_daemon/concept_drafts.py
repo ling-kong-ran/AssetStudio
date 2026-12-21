@@ -449,10 +449,8 @@ def redraw_from_upload(
         from . import single_asset
 
         sa_root = single_asset._folder(store, source_job_id)
-        sa_state = single_asset._read(sa_root)
+        single_asset._read(sa_root)
         _save_image_file(src_dest, src_path=sa_root / "concept.png")
-        if not clean_desc:
-            clean_desc = str(sa_state.get("name") or sa_state.get("purpose") or "").strip()[:1000]
     elif image_base64:
         raw = _decode_base64_image(image_base64)
         _save_image_file(src_dest, raw_bytes=raw)
@@ -471,7 +469,7 @@ def redraw_from_upload(
     )
     state: dict[str, Any] = {
         "id": ident,
-        "description": clean_desc or tr("重画为干净概念图"),
+        "description": clean_desc,
         "assumption": "",
         "notes": str(notes or "").strip()[:1000],
         "state": "generating",
@@ -571,15 +569,18 @@ def approve(
     if not cand_path.is_file():
         raise Problem(404, tr("候选图片文件不存在"))
 
+    resolved_usage = str(usage if usage is not None else (state.get("description") or "")).strip()[:500]
+    create_params: dict[str, Any] = {
+        "reference": str(cand_path),
+        "quality": quality,
+        "engine": engine,
+        "articulated": articulated,
+    }
+    if resolved_usage:
+        create_params["usage"] = resolved_usage
     job = single_asset.create(
         store,
-        {
-            "reference": str(cand_path),
-            "quality": quality,
-            "engine": engine,
-            "articulated": articulated,
-            "usage": (usage or state.get("description") or "game_prop")[:500],
-        },
+        create_params,
         name=_short_name(state.get("description") or ""),
         turn_id=state.get("turnId"),
         draft_id=state["id"],

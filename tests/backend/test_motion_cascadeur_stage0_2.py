@@ -393,7 +393,7 @@ def test_empty_contacts_never_hallucinate_ballistic_jump(tmp_path):
     np.testing.assert_allclose(y, 0.94, atol=1e-6)
 
 
-def test_store_auto_categorizes_by_actual_glb_rig_structure(tmp_path):
+def test_store_preserves_explicit_category_and_never_guesses_from_filename(tmp_path):
     store = Store(tmp_path / "store")
     base = make_clip(tmp_path / "base.glb")
 
@@ -403,38 +403,39 @@ def test_store_auto_categorizes_by_actual_glb_rig_structure(tmp_path):
         doc.gltf["nodes"][0]["mesh"] = 0
         return doc
 
-    # 1) Static unrigged prop/statue (even if named "hero") -> scene_prop (never rigged_char!)
+    # 1) Importing without explicit category stores "uncategorized" regardless of filename or mesh/rig structure.
     static_doc = _attach_dummy_mesh(edit._load_glb(base))
     static_doc.gltf.pop("animations", None)
     static_doc.gltf.pop("skins", None)
     statue = tmp_path / "cyberpunk_hero_statue.glb"
     statue.write_bytes(edit._dump_glb(static_doc))
-    assert store.import_path(statue, source="tripo")["category"] == "scene_prop"
+    assert store.import_path(statue, source="tripo")["category"] == "uncategorized"
 
-    # 2) Unrigged weapon -> weapon_prop
     weapon_doc = copy.deepcopy(static_doc)
     weapon_doc.gltf["nodes"][0]["name"] = "NeonSwordRoot"
     sword = tmp_path / "neon_sword.glb"
     sword.write_bytes(edit._dump_glb(weapon_doc))
-    assert store.import_path(sword, source="tripo")["category"] == "weapon_prop"
+    assert store.import_path(sword, source="tripo")["category"] == "uncategorized"
+    # 2) Explicit category is preserved verbatim (independent of filename).
+    explicit_store = Store(tmp_path / "store_explicit")
+    assert explicit_store.import_path(sword, source="tripo", category="weapon_prop")["category"] == "weapon_prop"
+    assert explicit_store.import_path(statue, source="tripo", category="scene_prop")["category"] == "scene_prop"
 
-    # 3) Rigged AI character with mesh + arbitrary Chinese name -> rigged_char (automatically eligible!)
+    # 3) Rigged / animated / pure-motion GLBs respect explicit category and stay uncategorized when omitted.
     rig_doc = _attach_dummy_mesh(edit._load_glb(base))
     rig_doc.gltf.pop("animations", None)
     rig_doc.gltf["skins"] = [{"joints": list(range(17))}]
     ai_girl = tmp_path / "赛博机甲少女.glb"
     ai_girl.write_bytes(edit._dump_glb(rig_doc))
-    assert store.import_path(ai_girl, source="tripo")["category"] == "rigged_char"
+    assert store.import_path(ai_girl, source="tripo")["category"] == "uncategorized"
+    assert explicit_store.import_path(ai_girl, source="tripo", category="rigged_char")["category"] == "rigged_char"
 
-    # 4) Rigged + animated AI character with mesh -> character_anim
     anim_doc = _attach_dummy_mesh(edit._load_glb(base))
     anim_doc.gltf["skins"] = [{"joints": list(range(17))}]
     ai_anim = tmp_path / "赛博机甲少女_待机.glb"
     ai_anim.write_bytes(edit._dump_glb(anim_doc))
-    assert store.import_path(ai_anim, source="meshy")["category"] == "character_anim"
-
-    # 5) Pure-skeleton animated GLB (no meshes) -> motion_clip
-    assert store.import_path(base, source="local")["category"] == "motion_clip"
+    assert explicit_store.import_path(ai_anim, source="meshy", category="character_anim")["category"] == "character_anim"
+    assert explicit_store.import_path(base, source="local", category="motion_clip")["category"] == "motion_clip"
 
 
 def test_spatial_auto_bone_mapping_and_model_preview_endpoint(tmp_path):

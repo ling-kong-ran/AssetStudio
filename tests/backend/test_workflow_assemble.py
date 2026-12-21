@@ -306,7 +306,7 @@ def test_judge_accepts_and_reworks_only_named_parts_until_the_limit(tmp_path, st
 def test_mixed_rework_preserves_the_geometry_of_material_only_parts(tmp_path):
     from core_daemon.workflow.model3d import plan
 
-    state = {**review_state(tmp_path), "verdict": verdict(4, [
+    state = {**review_state(tmp_path), "assetType": "rigid_assembly", "verdict": verdict(4, [
         issue("skirt", "shape", "spikes missing"), issue("wall", "mat", "too dark"),
     ])}
     update = assemble.apply_highpoly(state, {"action": "revise", "selectedParts": ["skirt", "wall"], "note": "keep ice"})

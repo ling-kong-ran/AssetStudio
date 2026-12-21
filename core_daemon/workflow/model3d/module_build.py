@@ -1151,10 +1151,12 @@ def dry_run_module_contacts(
 
 
 def module_check(state):
+    from .plan import asset_type_of
+
     ctx = gates.context()
     directory = ctx.new_dir()
     drafts = dict(state["drafts"])
-    asset_type = str(state.get("assetType") or "rigid_assembly")
+    asset_type = asset_type_of(state)
     for cid in _active(state):
         ctx.check_cancelled()
         report = _check_member(drafts[cid], state["members"][cid], state["platform"], asset_type=asset_type)

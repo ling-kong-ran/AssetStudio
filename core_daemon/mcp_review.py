@@ -5,39 +5,46 @@ together with its text, so it never has to read the text to know what the user d
 """
 from __future__ import annotations
 
-import re
 from typing import Any
+
+from .store import Problem
 
 KINDS = ("approve", "reject", "option")
 # Used when the agent sends no options. Stored and returned as written: agents may compare
 # selectedOption with these exact strings; the app shows them in the interface language.
 DEFAULT_OPTIONS = (("确认并继续", "approve"), ("打回重做", "reject"))
-# Options an agent writes as plain strings: the first approves, the last rejects when it says so.
-_REJECT = re.compile(r"打回|取消|重修|重做|拒绝|reject|cancel", re.I)
 MAX_OPTIONS = 5
 
 
 def review_options(raw: Any) -> tuple[list[str], list[str]]:
-    """Labels and decision kinds of the options an agent sent.
+    """Validate and unpack review option objects sent by an agent.
 
-    Each option is a string or {"label": str, "kind": "approve" | "reject" | "option"}.
+    Each option must be {"label": str, "kind": "approve" | "reject" | "option"}.
     """
-    labels: list[str] = []
-    kinds: list[str | None] = []
-    for item in raw if isinstance(raw, list) else []:
-        if isinstance(item, dict):
-            label, kind = str(item.get("label") or "").strip(), item.get("kind")
-        else:
-            label, kind = str(item).strip(), None
-        if label:
-            labels.append(label)
-            kinds.append(kind if kind in KINDS else None)
-    labels, kinds = labels[:MAX_OPTIONS], kinds[:MAX_OPTIONS]
-    if not labels:
+    if raw is None:
         return [label for label, _ in DEFAULT_OPTIONS], [kind for _, kind in DEFAULT_OPTIONS]
-    last = len(labels) - 1
-    resolved = [
-        kind or ("approve" if i == 0 else "reject" if i == last and _REJECT.search(label) else "option")
-        for i, (label, kind) in enumerate(zip(labels, kinds))
-    ]
-    return labels, resolved
+    if not isinstance(raw, list) or not raw:
+        raise Problem(
+            422,
+            f"review options must be a non-empty list of {{\"label\": str, \"kind\": {' | '.join(KINDS)}}} objects",
+        )
+    labels: list[str] = []
+    kinds: list[str] = []
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise Problem(
+                422,
+                f"review option[{idx}] must be an object with 'label' and 'kind' (allowed kinds: {', '.join(KINDS)}); plain strings are not allowed",
+            )
+        label = str(item.get("label") or "").strip()
+        if not label:
+            raise Problem(422, f"review option[{idx}].label must be a non-empty string")
+        kind = item.get("kind")
+        if kind not in KINDS:
+            raise Problem(
+                422,
+                f"review option[{idx}].kind must be one of: {', '.join(KINDS)} (got {kind!r})",
+            )
+        labels.append(label)
+        kinds.append(kind)
+    return labels[:MAX_OPTIONS], kinds[:MAX_OPTIONS]

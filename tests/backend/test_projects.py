@@ -114,7 +114,7 @@ def test_create_and_list_all_kinds_across_projects(tmp_path: Path):
         a_asset = store.import_bytes(_minimal_glb("model-a"), "hero_a.glb", source="local", category="scene_prop")
         a_audio = sfx_engine.import_sfx(store, wav_base64=base64.b64encode(_minimal_wav(440)).decode(), name="boom_a")
         a_scene = scenes.save_scene(store, name="Scene A", scene={"name": "Scene A", "actors": [], "items": [], "audioClips": []})
-        a_ui = ui_vector.create_project(store, name="HUD A")["document"]["projectId"]
+        a_ui = ui_vector.create_project(store, name="HUD A", template_id="combat_hud", theme_id="tactical_slate")["document"]["projectId"]
         a_asm = assemblies.save_assembly(store, name="Hero Rig A", rig_asset_id=a_asset["id"])
         a_note = frame_notes.create_note(store, frame=10, comment="Note A", scope="scene")
         png_a = _minimal_png(tmp_path / "concept_a.png")
@@ -135,7 +135,7 @@ def test_create_and_list_all_kinds_across_projects(tmp_path: Path):
         b_asset = store.import_bytes(_minimal_glb("model-b"), "hero_b.glb", source="local", category="scene_prop")
         b_audio = sfx_engine.import_sfx(store, wav_base64=base64.b64encode(_minimal_wav(660)).decode(), name="boom_b")
         b_scene = scenes.save_scene(store, name="Scene B", scene={"name": "Scene B", "actors": [], "items": [], "audioClips": []})
-        b_ui = ui_vector.create_project(store, name="HUD B")["document"]["projectId"]
+        b_ui = ui_vector.create_project(store, name="HUD B", template_id="combat_hud", theme_id="tactical_slate")["document"]["projectId"]
         b_asm = assemblies.save_assembly(store, name="Hero Rig B", rig_asset_id=b_asset["id"])
         b_note = frame_notes.create_note(store, frame=20, comment="Note B", scope="scene")
         png_b = _minimal_png(tmp_path / "concept_b.png", (60, 120, 220, 255))
@@ -351,3 +351,41 @@ def test_mcp_listing_default_and_all_and_studio_info_overview(tmp_path: Path):
         assert [x["id"] for x in list_b["data"]["items"]] == [b_id]
 
     asyncio.run(_run())
+
+
+def test_project_asset_classification_uses_glb_structure_not_filename(tmp_path: Path):
+    """Uncategorized assets classify from GLB contents (animations vs meshes), never from filenames."""
+    from core_daemon.motion_edit import _dump_glb, _GLBDocument
+
+    store = Store(tmp_path)
+    # 1. Static mesh named like a motion clip -> still classified as "model".
+    mesh_doc = _GLBDocument(
+        {
+            "asset": {"version": "2.0"},
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "Mesh", "mesh": 0}],
+            "meshes": [{"name": "Mesh", "primitives": [{"attributes": {}}]}],
+        },
+        b"",
+        True,
+        [],
+    )
+    a_mesh = store.import_bytes(_dump_glb(mesh_doc), "walk_cycle_motion_clip.glb")
+    assert a_mesh["category"] == "uncategorized"
+    assert projects._classify_asset({"id": a_mesh["id"], "source": "local", "category": "uncategorized", "sha256": a_mesh["sha256"]}, store) == "model"
+
+    # 2. Pure animation GLB (no meshes) named like a statue -> classified as "motion".
+    anim_doc = _GLBDocument(
+        {
+            "asset": {"version": "2.0"},
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "Hips"}],
+            "animations": [{"name": "Clip", "channels": [], "samplers": []}],
+        },
+        b"",
+        True,
+        [],
+    )
+    a_anim = store.import_bytes(_dump_glb(anim_doc), "stone_statue_prop.glb")
+    assert a_anim["category"] == "uncategorized"
+    assert projects._classify_asset({"id": a_anim["id"], "source": "local", "category": "uncategorized", "sha256": a_anim["sha256"]}, store) == "motion"

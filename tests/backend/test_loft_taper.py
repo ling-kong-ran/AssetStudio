@@ -63,10 +63,10 @@ def _fixture(upward=False, *, projection=True, offset=0.064):
 
 
 def _fit(pair, views):
-    model = _Assembly(np.array([1.2, 2.0, 0.9]))
+    model = _Assembly(np.array([1.2, 2.0, 0.9]), material_plan={"metallic": 0.25, "roughness": 0.52})
     body = ([0, 1], [0.2, 0.2], [1, 1], [0, 0], lambda y, z: 0.2)
-    trim = model.material("Edge", color=[108, 104, 101])
-    under = model.material("Base", color=[50, 55, 50])
+    trim = model.material("Edge", color=[108, 104, 101], metallic=0.25, roughness=0.52)
+    under = model.material("Base", color=[50, 55, 50], metallic=0.25, roughness=0.52)
     tapered_pair(model, pair, views["top"][1], body, trim, under, views["front"][1], views=views)
     return model
 

@@ -12,7 +12,7 @@ from .delivery_audit import _INPUT_ERRORS
 from .fidelity import _fit_canvas
 from .quality_render import PAD, SIZE, load_scene, render
 from .store import Problem
-from .voxel_carving import VIEW_ALIASES
+from .voxel_carving import CANONICAL_VIEWS
 
 # A strong edge in a painted source need not be a geometric crease. These
 # overlays localize hypotheses for inspection, not ground truth segmentation.
@@ -254,9 +254,12 @@ def evaluate_model(
     scores["material"] = _percent(authored * (1 - (invalid + 0.1 * constant) / max(1, slots)))
     refs = {}
     for key, pair in (masks or {}).items():
-        name = VIEW_ALIASES.get(str(key).lower())
-        if name in ("front", "right", "top", "back", "left", "bottom"):
-            refs[name] = pair
+        name = str(key).strip().lower()
+        if name == "iso":
+            continue
+        if name not in CANONICAL_VIEWS:
+            raise ValueError(f"Unsupported view name '{key}'; expected one of {list(CANONICAL_VIEWS)}")
+        refs[name] = pair
     cameras = dict.fromkeys(["front", "right", "top"] if output_dir is not None else [])
     cameras.update(refs)
     for view in cameras:

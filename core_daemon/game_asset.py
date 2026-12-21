@@ -218,7 +218,10 @@ def _run_candidate(scratch, directory, index, best, budget, resolution, referenc
     if "reviewed" in options:
         from .component_build import build_reviewed
 
-        result = build_reviewed(scratch, directory, options["reviewed"], reference, density)
+        result = build_reviewed(
+            scratch, directory, options["reviewed"], reference, density,
+            material_plan=options.get("material_plan"),
+        )
         strategy = "independent_components"
     else:
         result = reconstruct(
@@ -320,6 +323,7 @@ def build_game_asset(
     inspect_depth=False,
     joints=None,
     expected_credits: int | None = None,
+    material_plan: dict[str, Any] | None = None,
 ):
     """Use scratch storage for all candidates. Publish a single revision and a portable receipt.
 
@@ -329,9 +333,12 @@ def build_game_asset(
         raise Problem(422, tr("max_passes 需要 1 至 3 的整数"))
     if sum(v is not None for v in (asset_id, source_glb_path, views, ref_4view_path, component_set_id)) != 1:
         raise Problem(422, tr("请选择一种输入，组件参考集、资产 ID、本地 GLB、四视图或正交视图"))
-    policy = resolve_budget(category, platform)
-    if budget is None:
-        budget = policy["maxTriangles"]
+    if budget is None or category is not None:
+        policy = resolve_budget(category, platform)
+        if budget is None:
+            budget = policy["maxTriangles"]
+    else:
+        policy = {"platform": platform, "category": None, "maxTriangles": budget}
     if type(budget) is not int or not 1 <= budget <= 2000000:
         raise Problem(422, tr("budget 需要 1 至 2000000 的整数"))
     if type(resolution) is not int or not 32 <= resolution <= 192:
@@ -371,7 +378,7 @@ def build_game_asset(
         reviewed, masks = reviewed_inputs(store, component_set_id)
         if component_assets is not None:
             bind_component_assets(store, reviewed, component_assets)
-        opts = {"reviewed": reviewed}
+        opts = {"reviewed": reviewed, "material_plan": material_plan}
         max_passes = 1
     else:
         opts = None
@@ -388,6 +395,7 @@ def build_game_asset(
                 ref_4view_path=ref_4view_path,
                 target_length=target_length,
                 method=method,
+                material_plan=material_plan,
             )
         scratch = Store(Path(tmp) / "candidates")
         folder = Path(tmp) / "receipt"

@@ -523,7 +523,9 @@ def _finalize_delivery(
     cs_id = manifest.get("componentSetId")
     budget = int(manifest.get("overallTriangleBudget") or 8000)
     platform = str(manifest.get("platform") or "pc")
-    category = str(manifest.get("category") or "medium_prop")
+    category = str(manifest.get("category") or "").strip()
+    if not category:
+        raise Problem(422, tr("装配清单缺少资产类别 category"))
     eff_joints = joint_records if joint_records else None
 
     if cs_id and not placement_overrides:

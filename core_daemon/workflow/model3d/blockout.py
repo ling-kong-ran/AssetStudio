@@ -500,7 +500,7 @@ def boxes_glb(placements: list[dict[str, Any]], path: Path, colors: list[tuple[i
             nor.extend([normal.tolist()] * 4)
             idx.extend([base, base + 1, base + 2, base, base + 2, base + 3])
         rgb = colors[i] if colors else _color(p["id"], i)
-        material = writer.material(p["id"], color=np.array(rgb))
+        material = writer.material(p["id"], color=np.array(rgb), metallic=0.0, roughness=0.8)
         prim = {"attributes": {"POSITION": writer.array(np.array(pos), "VEC3", True),
                                "NORMAL": writer.array(np.array(nor), "VEC3")},
                 "indices": writer.array(np.array(idx, dtype=np.uint32), "SCALAR"), "material": material}

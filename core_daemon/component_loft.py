@@ -105,15 +105,19 @@ def _cap(profile):
 class _Assembly:
     """Watertight rings, one local coordinate system per moving part."""
 
-    def __init__(self, dims):
+    def __init__(self, dims, *, material_plan=None):
         self.writer = _GLB()
         self.dims = dims
+        self.material_plan = material_plan
         self.components = []
         self.pending = {}
         self.evidence = {}
         self.triangles = self.vertices = self.textured = 0
         self.min = np.full(3, np.inf)
         self.max = -self.min
+
+    def pbr(self, slot: str) -> dict[str, float]:
+        return _surface_pbr(self.material_plan, slot)
 
     def material(self, name, **kwargs):
         return surface_material(self.writer, name, **kwargs)
@@ -323,7 +327,19 @@ def _panel_height(mask):
     return float(np.median(z))
 
 
-def _wall_finishes(model, side, side_fg, front, front_fg, section):
+def _surface_pbr(material_plan: dict, slot: str) -> dict[str, float]:
+    if not isinstance(material_plan, dict):
+        raise ValueError("component_loft requires an explicit material_plan with metallic and roughness")
+    sub = material_plan.get(slot)
+    src = sub if isinstance(sub, dict) else material_plan
+    m = src.get("metallic", material_plan.get("metallic"))
+    r = src.get("roughness", material_plan.get("roughness"))
+    if m is None or r is None:
+        raise ValueError(f"material_plan.{slot} requires explicit metallic and roughness")
+    return {"metallic": float(m), "roughness": float(r)}
+
+
+def _wall_finishes(model, side, side_fg, front, front_fg, section, *, side_pbr):
     """Reproject the observed end onto turning walls, fading into the side.
 
     An abrupt change of camera halfway around a convex corner cuts through
@@ -335,7 +351,7 @@ def _wall_finishes(model, side, side_fg, front, front_fg, section):
     stop = int(np.argmax(width >= 0.95 * broad))
 
     def single():
-        material = model.material("Side finish", image=side, mask=side_fg, metallic=0.18)
+        material = model.material("Side finish", image=side, mask=side_fg, **side_pbr)
         return material, model.writer.inferred(material)
 
     if stop < 3 or width[0] > 0.8 * broad:
@@ -368,7 +384,7 @@ def _wall_finishes(model, side, side_fg, front, front_fg, section):
         atlas = side.copy()
         atlas[:, cols] = np.rint(weight * pixels + (1 - weight) * side[:, cols])
         name = "Side finish" if sign > 0 else "Side finish (inferred)"
-        materials.append(model.material(name, image=atlas, mask=side_fg, metallic=0.18, inferred=sign < 0))
+        materials.append(model.material(name, image=atlas, mask=side_fg, inferred=sign < 0, **side_pbr))
     return materials
 
 
@@ -426,6 +442,7 @@ def _body(
     detail=False,
     zones=(),
     front_observed=None,
+    side_pbr=None,
 ):
     """Estimate transverse sections from the registered boundary in each view."""
     from .local_detail import transverse_bands, detail_grid, band_height
@@ -582,7 +599,7 @@ def _body(
     rings = np.asarray(rings)
     section = rings[:, 1 + len(angles) // 2 : 1 + len(angles) + len(levels), :]
     shell, opposite = _wall_finishes(
-        model, side if clean_side is None else clean_side, side_fg, clean_front, front_fg, section
+        model, side if clean_side is None else clean_side, side_fg, clean_front, front_fg, section, side_pbr=side_pbr
     )
     wall = [(trim, "lip")] * (len(angles) - 1) + [(shell, "side")] * len(levels)
     mirror = [(opposite, "side") if plane == "side" else (mat, plane) for mat, plane in reversed(wall)]
@@ -647,8 +664,15 @@ def _body(
     return ys, width, ceiling, base, radius_at
 
 
-def component_loft(inputs, measured, resolution, *, fusion=False, detail=False, zones=(), independent=False):
+def component_loft(
+    inputs, measured, resolution, *, fusion=False, detail=False, zones=(), independent=False, material_plan=None
+):
     """Return a GLB only when this constrained shape family has sufficient evidence."""
+    front_pbr = _surface_pbr(material_plan, "front")
+    upper_pbr = _surface_pbr(material_plan, "upper")
+    edge_pbr = _surface_pbr(material_plan, "edge")
+    under_pbr = _surface_pbr(material_plan, "underside")
+    side_pbr = _surface_pbr(material_plan, "side")
     pairs = measured["pairedCandidates"]
     if (not independent and not pairs) or any(p["shape"] not in ("rounded", "tapered") or p["confidence"] < 0.68 for p in pairs):
         raise UnsupportedShape("缺少可可靠放样的对称部件")
@@ -659,7 +683,7 @@ def component_loft(inputs, measured, resolution, *, fusion=False, detail=False, 
         raise UnsupportedShape("需要沿纵向展开的主体")
     top, fg = _crop(inputs["top"])
     side, side_fg = _crop(inputs["right"])
-    model = _Assembly(dims)
+    model = _Assembly(dims, material_plan=material_plan)
     front, front_fg = _crop(inputs["front"])
     center = np.median(side[side_fg], axis=0)
     # Identify the central coating by chromaticity. Ignore its projection
@@ -682,8 +706,8 @@ def component_loft(inputs, measured, resolution, *, fusion=False, detail=False, 
     clean_side, clean_front, model.evidence["completion"] = complete_shell(
         side, side_fg, clean_front, front_fg, pairs
     )
-    front_material = model.material("Forward finish", image=clean_front, mask=front_fg, metallic=0.30)
-    finish = model.material("Upper surface", image=top, mask=fg)
+    front_material = model.material("Forward finish", image=clean_front, mask=front_fg, **front_pbr)
+    finish = model.material("Upper surface", image=top, mask=fg, **upper_pbr)
     donor = (side, side_fg)
     # Derive the ancillary finishes from actual material samples, preserving
     # their RGB relationships even when the enclosure itself is coloured.
@@ -694,8 +718,8 @@ def component_loft(inputs, measured, resolution, *, fusion=False, detail=False, 
         level = np.percentile(intensity, percentile, method="nearest")
         return np.median(pixels[np.abs(intensity - level) <= 2], axis=0)
 
-    trim = model.material("Edge", color=swatch(88), donor=donor, metallic=0.5, roughness=0.38)
-    under = model.material("Underside", color=swatch(25), donor=donor, metallic=0.22)
+    trim = model.material("Edge", color=swatch(88), donor=donor, **edge_pbr)
+    under = model.material("Underside", color=swatch(25), donor=donor, **under_pbr)
     body = _body(
         model,
         top,
@@ -713,6 +737,7 @@ def component_loft(inputs, measured, resolution, *, fusion=False, detail=False, 
         front_panel=same,
         clean_side=clean_side,
         fusion=fusion,
+        side_pbr=side_pbr,
         detail=detail,
         zones=zones,
         front_observed=front_fg & (front == clean_front).all(axis=2),

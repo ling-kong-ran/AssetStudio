@@ -100,17 +100,20 @@ def test_task_get_and_studio_info_skill_delivery(tmp_path: Path) -> None:
     assert trav["ok"] is False
     assert "404" in str(trav["error"]["code"])
 
-    # Legacy resource assetstudio://skills/blender-hardsurface returns new INDEX.md
+    # Legacy alias assetstudio://skills/blender-hardsurface was removed; canonical resources work.
     async def _read_resources():
-        r_legacy = await mcp.read_resource("assetstudio://skills/blender-hardsurface")
+        r_idx = await mcp.read_resource("assetstudio://skills/INDEX")
         r_one = await mcp.read_resource("assetstudio://skills/materials")
         r_guide = await mcp.read_resource("assetstudio://guide")
-        return r_legacy, r_one, r_guide
+        return r_idx, r_one, r_guide
 
-    r_legacy, r_one, r_guide = asyncio.run(_read_resources())
-    legacy_txt = r_legacy[0].content if isinstance(r_legacy, list) else str(r_legacy)
+    r_idx, r_one, r_guide = asyncio.run(_read_resources())
+    idx_txt = r_idx[0].content if isinstance(r_idx, list) else str(r_idx)
     one_txt = r_one[0].content if isinstance(r_one, list) else str(r_one)
     guide_txt = r_guide[0].content if isinstance(r_guide, list) else str(r_guide)
-    assert "read-and-split" in legacy_txt
+    assert "read-and-split" in idx_txt
     assert "Principled BSDF" in one_txt
     assert "task_get" in guide_txt and "deliver" in guide_txt
+
+    legacy_skill = asyncio.run(_call(mcp, "studio_info", {"action": "skill", "params": {"name": "blender-hardsurface"}}))
+    assert legacy_skill["ok"] is False

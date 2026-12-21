@@ -5,6 +5,7 @@ import math
 import hashlib
 import io
 import json
+import re
 import zipfile
 from copy import deepcopy
 
@@ -33,7 +34,10 @@ def scene(item, target=None):
     sprite layers the engine computes (vfx_atmosphere)."""
     graph = editable(item)["graph"]
     design = vfx_design.validate(graph)["design"]
-    color = bytes.fromhex(item.get("color", "#ffffff")[1:])
+    raw_color = str(item.get("color") or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", raw_color):
+        raise Problem(422, tr("特效颜色需要六位 RGB"))
+    color = bytes.fromhex(raw_color[1:])
     linear = [
         (v / 255 / 12.92 if v < 11 else ((v / 255 + 0.055) / 1.055) ** 2.4)
         for v in color

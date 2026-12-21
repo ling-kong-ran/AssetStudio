@@ -12,13 +12,13 @@ from PIL import Image
 import pytest
 
 from core_daemon import ui_vector, ui_raster
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
 
 
 @pytest.mark.parametrize("template", list(ui_vector.UI_TEMPLATES))
 def test_engine_ui_packages(tmp_path, template):
     store = Store(tmp_path)
-    doc = ui_vector.build_template_document(template)
+    doc = ui_vector.build_template_document(template, "tactical_slate")
     special = 'A "quoted" & <escaped> name'
     doc["artboards"][0]["root"]["children"].append({"id":"probe","type":"text","text":special})
     ui_vector.save_document(store, doc)
@@ -62,7 +62,7 @@ def test_engine_ui_packages(tmp_path, template):
 
 def test_exports_do_not_overwrite_and_icon_paths_render(tmp_path):
     store = Store(tmp_path)
-    doc = ui_vector.build_template_document("inventory_backpack")
+    doc = ui_vector.build_template_document("inventory_backpack", "tactical_slate")
     doc["artboards"][0]["id"] = "../board"
     ui_vector.save_document(store,doc)
     a,b = [ui_vector.export_ui(store, fmt="unity") for _ in range(2)]
@@ -75,7 +75,7 @@ def test_exports_do_not_overwrite_and_icon_paths_render(tmp_path):
 
 def test_concurrent_mutations_preserve_all_fields(tmp_path):
     store = Store(tmp_path)
-    doc = ui_vector.build_template_document("inventory_backpack")
+    doc = ui_vector.build_template_document("inventory_backpack", "tactical_slate")
     ui_vector.save_document(store, doc)
     def write(i):
         ui_vector.apply_operations(store,[{"op":"set_tokens","tokens":{f"field{i}":i}}],project_id=doc["projectId"])
@@ -83,3 +83,43 @@ def test_concurrent_mutations_preserve_all_fields(tmp_path):
         list(pool.map(write,range(12)))
     saved = ui_vector.load_document(store)
     assert all(saved["tokens"][f"field{i}"]==i for i in range(12))
+
+
+def test_ui_vector_rejects_implicit_defaults_and_unknown_refs(tmp_path):
+    store = Store(tmp_path)
+    # Fresh store does not seed apocalypse_suite automatically.
+    assert ui_vector.list_projects(store)["total"] == 0
+    with pytest.raises(Problem) as no_proj:
+        ui_vector.load_document(store)
+    assert no_proj.value.status == 404
+
+    # Unknown template/theme rejected rather than falling back.
+    with pytest.raises(Problem) as bad_tpl:
+        ui_vector.build_template_document("unknown_template", "tactical_slate")
+    assert bad_tpl.value.status == 422
+    with pytest.raises(Problem) as bad_thm:
+        ui_vector.build_template_document("combat_hud", "unknown_theme")
+    assert bad_thm.value.status == 422
+
+    # Unspecified gameTag stays empty (no genre default).
+    doc = ui_vector.build_template_document("combat_hud", "tactical_slate")
+    assert doc["gameTag"] == ""
+
+    # Missing $token reference raises 422 instead of returning raw token string.
+    with pytest.raises(Problem) as bad_tok:
+        ui_vector.resolve_token("$nonexistent_token", doc["tokens"])
+    assert bad_tok.value.status == 422
+
+    # Unknown icon raises 422 instead of substituting "diamond".
+    doc["artboards"][0]["root"]["children"].append({"id": "bad_icon", "type": "path", "icon": "no_such_icon", "size": 20})
+    with pytest.raises(Problem) as bad_icon:
+        ui_vector.export_artboard_svg(doc, doc["artboards"][0]["id"])
+    assert bad_icon.value.status == 422
+
+    # UE5 radial wheel export leaves centerTitle empty when omitted (no "WHEEL" fallback).
+    wheel_doc = ui_vector.build_template_document("radial_wheel", "tactical_slate")
+    for node in wheel_doc["artboards"][0]["root"]["children"]:
+        if node.get("type") == "radial_wheel":
+            node.pop("centerTitle", None)
+    ue_py = ui_vector.export_ue5_umg_python(wheel_doc, wheel_doc["artboards"][0]["id"])
+    assert '"WHEEL"' not in ue_py

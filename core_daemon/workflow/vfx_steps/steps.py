@@ -154,8 +154,10 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     note = (state.get("revision") or "").strip()
     supplied = state.get("graph")
     if supplied and not note:
-        # The same default colour as opening a design in the workshop (POST /production/vfx/source).
-        return {"graph": valid_graph(supplied), "color": state.get("color") or "#ffffff",
+        color = str(state.get("color") or "").strip()
+        if not color:
+            raise Problem(422, tr("缺少特效颜色 color"), code="VFX_BAD_INPUT")
+        return {"graph": valid_graph(supplied), "color": color,
                 "plan": {"planner": "given", "notices": [], "checks": []}, "revision": ""}
     ctx.check_cancelled()
     prompt = state["prompt"]

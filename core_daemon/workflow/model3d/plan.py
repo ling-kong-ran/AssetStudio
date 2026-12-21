@@ -23,7 +23,6 @@ from . import agent_step, blockout, module_plan
 
 KINDS = ("concept", "sheet", "text", "edit", "model")
 ASSET_TYPES = ("rigid_assembly", "organic_character", "cutout_foliage")
-DEFAULT_ASSET_TYPE = "rigid_assembly"
 ENGINES = ("generic", "unity", "unreal", "godot")
 MAX_PART_TYPES = 24
 MAX_PLACEMENTS = 80
@@ -84,10 +83,16 @@ def _file_sha(path: Path) -> str:
 def asset_type_of(state: State) -> str:
     """Return explicit structural asset type from state. Never infer from prompt keywords or filenames."""
     value = state.get("assetType")
-    if value is None or value == "":
-        return DEFAULT_ASSET_TYPE
-    if value not in ASSET_TYPES:
-        raise Problem(422, tr("不支持的资产结构类型：{asset_type}", asset_type=str(value)), code="WORKFLOW_BAD_INPUT")
+    if value is None or value == "" or value not in ASSET_TYPES:
+        raise Problem(
+            422,
+            tr(
+                "必须提供有效的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
+                asset_type=str(value or ""),
+                allowed=", ".join(ASSET_TYPES),
+            ),
+            code="WORKFLOW_BAD_INPUT",
+        )
     return str(value)
 
 
@@ -119,8 +124,11 @@ def kind_of(state: State) -> str:
 
 
 def _concept_for_text(ctx: Any, state: State) -> bytes:
+    raw_prompt = str(state.get("prompt") or "").strip()
+    if not raw_prompt:
+        raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
     prompt = (
-        f"Concept art of a game asset: {state.get('prompt') or state.get('name')}. One object, three-quarter view "
+        f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
         "from slightly above, the whole object in frame, plain light background, even lighting, no text."
     )
     made = concept_drafts._generate_via_channel(ctx.store, prompt)
@@ -165,7 +173,7 @@ def intake(state: State) -> dict[str, Any]:
     asset_type = asset_type_of(state)
     update: dict[str, Any] = {
         "inputKind": kind, "assetType": asset_type, "platform": state.get("platform") or "pc",
-        "engines": list(state.get("engines") or ["generic"]), "name": state.get("name") or "model",
+        "engines": list(state.get("engines") or ["generic"]), "name": str(state.get("name") or "").strip(),
         "planRound": 0,
     }
     if kind == "model" and not state.get("sourceAssetId"):
@@ -258,8 +266,8 @@ def split_model_nodes(glb: Path, folder: Path) -> dict[str, Any]:
                 "id": cid, "path": str(glb), "centerYUp": center, "sizeYUp": size, "sourceNodes": [name],
             }], target)
             components[cid] = {
-                "id": cid, "label": name, "assembly": "main", "description": f"The part {name} of the existing model.",
-                "details": [name], "material": "", "embedIn": [], "thin": False, "inferred": [],
+                "id": cid, "label": name, "assembly": "main", "description": "",
+                "details": [], "material": "", "embedIn": [], "thin": False, "inferred": [],
                 "placements": [{"id": f"{cid}_1", "centerYUp": center, "sizeYUp": size, "rotationYDeg": 0.0,
                                 "mirrorX": False}],
             }
@@ -272,14 +280,17 @@ def split_model_nodes(glb: Path, folder: Path) -> dict[str, Any]:
 
 def _selected(state: State, components: dict[str, Any]) -> list[str]:
     wanted = list(state.get("parts") or [])
-    by_label = {str(c.get("label") or "").casefold(): cid for cid, c in components.items()}
     chosen, unknown = [], []
-    for name in wanted:
-        cid = name if name in components else by_label.get(str(name).casefold())
-        (chosen if cid else unknown).append(cid or name)
+    for cid in wanted:
+        if cid in components:
+            chosen.append(cid)
+        else:
+            unknown.append(str(cid))
     if unknown:
         raise Problem(
-            422, tr("原模型里没有这些零件：{names}", names="、".join(unknown)), code="WORKFLOW_BAD_INPUT"
+            422,
+            tr("原模型里没有这些零件：{names}", names="、".join(unknown)),
+            code="WORKFLOW_BAD_INPUT",
         )
     return list(dict.fromkeys(chosen))
 
@@ -296,7 +307,9 @@ def _build_from(state: State, chosen: list[str]) -> str:
     given = state.get("buildFrom")
     if given in BUILD_FROM:
         return given
-    request = state.get("prompt") or "Improve these parts."
+    request = str(state.get("prompt") or "").strip()
+    if not request:
+        raise Problem(422, tr("局部修改需要提供修改说明 prompt 或显式指定 buildFrom"), code="WORKFLOW_BAD_INPUT")
     return agent_step.ask_json(
         "build_from", BUILD_FROM_PROMPT.format(parts=", ".join(chosen), request=request), check=_check_build_from,
         cli=state.get("cli"), output_schema=BUILD_FROM_SCHEMA,
@@ -313,7 +326,9 @@ def load_source(ctx: Any, state: State, folder: Path) -> dict[str, Any]:
         ctx.records.put_edits(ctx.root_run_id, touch_ups)
         ctx.records.once_done(ctx.run_id, "source-touch-ups", len(touch_ups))
     chosen = _selected(state, loaded["components"])
-    request = str(state.get("prompt") or "").strip() or "Improve this part as asked."
+    request = str(state.get("prompt") or "").strip()
+    if not request:
+        raise Problem(422, tr("局部修改需要提供修改说明 prompt"), code="WORKFLOW_BAD_INPUT")
     return {
         **loaded, "rebuild": chosen, "buildFeedback": {cid: request for cid in chosen},
         "buildFrom": _build_from(state, chosen),
@@ -426,12 +441,20 @@ def budget(state: State) -> dict[str, Any]:
     cache = _budget_cache(ctx, key)
     if cache.is_file():
         return {"budget": json.loads(cache.read_text(encoding="utf-8"))}
+    raw_length = state.get("targetLength")
+    if type(raw_length) not in (int, float) or not math.isfinite(float(raw_length)) or float(raw_length) <= 0:
+        raise Problem(422, tr("估算预算需要有效的目标长度 targetLength"), code="WORKFLOW_BAD_INPUT")
+    user_prompt = str(state.get("prompt") or "").strip()
+    prompt_body = BUDGET_PROMPT.format(
+        platform="mobile" if platform == "mobile" else "PC",
+        request=user_prompt,
+        length=float(raw_length), listing=listing, cap=MAX_TRIANGLES,
+        categories=", ".join(CATEGORIES), language=language,
+    )
+    if not user_prompt:
+        prompt_body = prompt_body.replace("The whole model: . ", "")
     raw = agent_step.ask_json(
-        "budget", BUDGET_PROMPT.format(
-            platform="mobile" if platform == "mobile" else "PC", request=state.get("prompt") or "as in the image",
-            length=state.get("targetLength") or 2.0, listing=listing, cap=MAX_TRIANGLES,
-            categories=", ".join(CATEGORIES), language=language,
-        ),
+        "budget", prompt_body,
         files={"concept.png": Path(concept)} if concept else {}, cli=state.get("cli"),
         check=_check_budget({cid: len(state["components"][cid]["placements"]) for cid in state["order"]}),
         output_schema=_budget_schema(list(state["order"])),
@@ -1050,7 +1073,7 @@ def split(state: State) -> dict[str, Any]:
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
         type_guidance = ""
-        effective_for_prompt = explicit_asset_type if explicit_asset_type != DEFAULT_ASSET_TYPE else (plan_asset_type or DEFAULT_ASSET_TYPE)
+        effective_for_prompt = explicit_asset_type
         if effective_for_prompt == "organic_character":
             type_guidance = (
                 "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
@@ -1222,8 +1245,69 @@ def representative(component: dict[str, Any]) -> dict[str, Any]:
     return max(component["placements"], key=score)
 
 
+def _declared_interface_entry(
+    comp: dict[str, Any],
+    neighbour: dict[str, Any] | None,
+    neighbour_id: str,
+    *,
+    joint: dict[str, Any] | None = None,
+    source: str = "declared",
+) -> dict[str, Any]:
+    """Build a geometrically grounded interface entry from two components' placements."""
+    import numpy as np
+
+    copy_a = representative(comp)
+    c_a, s_a, lo_a, hi_a = component_contracts.placement_box(copy_a)
+    if neighbour and neighbour.get("placements"):
+        boxes_b = [component_contracts.placement_box(pl) for pl in neighbour["placements"]]
+        c_b, s_b, lo_b, hi_b = min(
+            boxes_b,
+            key=lambda b: float(np.linalg.norm(np.maximum(0.0, np.maximum(lo_a - b[3], b[2] - hi_a)))),
+        )
+        ov_lo = np.maximum(lo_a, lo_b)
+        ov_hi = np.minimum(hi_a, hi_b)
+        mid = np.where(ov_hi >= ov_lo, (ov_lo + ov_hi) / 2.0, (np.minimum(hi_a, hi_b) + np.maximum(lo_a, lo_b)) / 2.0)
+        delta = c_b - c_a
+        dominant = int(np.argmax(np.abs(delta))) if float(np.linalg.norm(delta)) > 1e-6 else 1
+        normal = [0.0, 0.0, 0.0]
+        normal[dominant] = 1.0 if float(delta[dominant]) >= 0 else -1.0
+        other_axes = [ax for ax in (0, 1, 2) if ax != dominant]
+        mating_size = [
+            round(max(0.01, float(max(0.0, ov_hi[ax] - ov_lo[ax]) or min(s_a[ax], s_b[ax]) * 0.5)), 5)
+            for ax in other_axes
+        ]
+        attach_pt = [round(float(v), 6) for v in mid]
+    else:
+        attach_pt = [round(float(v), 6) for v in c_a]
+        normal = [0.0, 1.0, 0.0]
+        mating_size = [round(max(0.01, float(s_a[0]) * 0.5), 5), round(max(0.01, float(s_a[2]) * 0.5), 5)]
+    if isinstance(joint, dict) and isinstance(joint.get("origin"), (list, tuple)) and len(joint["origin"]) == 3:
+        attach_pt = [round(float(v), 6) for v in joint["origin"]]
+    shape = "flat_seam"
+    if isinstance(joint, dict):
+        jt = str(joint.get("type") or "").strip().lower()
+        if jt in ("hinge", "spin"):
+            shape = "cylindrical_pin"
+        elif jt == "slide":
+            shape = "rail_slot"
+    entry: dict[str, Any] = {
+        "neighbourId": neighbour_id,
+        "attachPointYUp": attach_pt,
+        "attachNormalYUp": normal,
+        "matingShape": shape,
+        "matingSizeM": mating_size,
+        "source": source,
+    }
+    if joint is not None:
+        entry["joint"] = joint
+    return entry
+
+
 def component_set(state: State) -> dict[str, Any]:
     """The reviewed component set in the shape `component_contracts` reads."""
+    raw_length = state.get("targetLength")
+    if type(raw_length) not in (int, float) or not math.isfinite(float(raw_length)) or float(raw_length) <= 0:
+        raise Problem(422, tr("缺少有效的目标长度 targetLength"), code="WORKFLOW_BAD_INPUT")
     rows = []
     components, sheets = state.get("components") or {}, state.get("sheets") or {}
     triangles = (state.get("budget") or {}).get("parts") or {}
@@ -1242,12 +1326,16 @@ def component_set(state: State) -> dict[str, Any]:
         }
         parent = (comp.get("joint") or {}).get("parent")
         if parent:
-            row["interfaces"] = [{"neighbourId": parent, "joint": comp["joint"]}]
+            row["interfaces"] = [
+                _declared_interface_entry(comp, components.get(parent), parent, joint=comp["joint"])
+            ]
         for target in comp.get("mountOn") or []:
-            if target!=parent:
-                row.setdefault("interfaces",[]).append({"neighbourId":target,"source":"declared"})
+            if target != parent:
+                row.setdefault("interfaces", []).append(
+                    _declared_interface_entry(comp, components.get(target), target, source="declared")
+                )
         rows.append(row)
-    return {"id": None, "targetLength": state.get("targetLength") or 2.0, "components": rows, "specs": []}
+    return {"id": None, "targetLength": float(raw_length), "components": rows, "specs": []}
 
 
 def fit_budgets(manifest: dict[str, Any], total: int) -> None:
@@ -1266,10 +1354,13 @@ def fit_budgets(manifest: dict[str, Any], total: int) -> None:
 def game_contract(state: State) -> dict[str, Any]:
     """Per-prototype shares for low-poly derivation. Never mutate the master contracts."""
     budget = state.get("budget") or {}
+    cat = str(budget.get("category") or "").strip()
+    if not cat:
+        raise Problem(422, tr("缺少资产预算类别 category"), code="WORKFLOW_BAD_INPUT")
     manifest = component_contracts.build_contracts_from_component_set(
-        component_set(state),job_id=gates.context().run_id,overall_budget=budget.get("maxTriangles"),
-        platform=state.get("platform") or "pc", category=budget.get("category") or "medium_prop")
-    fit_budgets(manifest,int(manifest["overallTriangleBudget"]))
+        component_set(state), job_id=gates.context().run_id, overall_budget=budget.get("maxTriangles"),
+        platform=state.get("platform") or "pc", category=cat)
+    fit_budgets(manifest, int(manifest["overallTriangleBudget"]))
     return manifest
 
 
@@ -1278,7 +1369,7 @@ def contract(state: State) -> dict[str, Any]:
     # Platform-specific shares belong to the derivative. Keep the editable
     # master independent of both the initial and any subsequent game target.
     manifest = component_contracts.build_contracts_from_component_set(
-        component_set({**state, "budget": {}}), job_id=ctx.run_id, platform="pc", category="medium_prop",
+        component_set({**state, "budget": {}}), job_id=ctx.run_id, platform="pc", category=None, include_budget=False,
     )
     manifest.pop("overallTriangleBudget", None)
     for c in manifest["components"]:
@@ -1345,6 +1436,13 @@ def part_children(state: State) -> list[ChildSpec]:
             direction = blockout.part_camera_direction(state["camera"], representative(comp))
             if direction is not None:
                 contract["conceptCameraDir"] = direction
+        start_stage = (state.get("buildFromByPart") or {}).get(cid) or state.get("buildFrom")
+        if (state.get("rebuild") or state.get("inputKind") == "edit") and not start_stage:
+            raise Problem(
+                422,
+                tr("重做或编辑部件 {cid} 必须显式指定起始阶段 buildFrom", cid=cid),
+                code="WORKFLOW_BAD_INPUT",
+            )
         specs.append({
             "graph": "build", "key": cid, "title": comp.get("label") or cid,
             "input": {
@@ -1353,7 +1451,7 @@ def part_children(state: State) -> list[ChildSpec]:
                 "assetType": asset_type,
                 "platform": state.get("platform") or "pc",
                 "feedback": (state.get("buildFeedback") or {}).get(cid),
-                "start": (state.get("buildFromByPart") or {}).get(cid) or state.get("buildFrom") or "shape",
+                "start": start_stage,
                 "previous": (state.get("built") or {}).get(cid),
                 "assemblyRevision": int(state.get("reviewRound") or 0) if state.get("rebuild") else 0,
                 "cli": state.get("cli"),

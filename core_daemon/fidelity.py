@@ -973,26 +973,19 @@ def reference_check(ref_image_path: str | Path, *, quadrants: dict[str, list[int
 # ---------------------------------------------------------------------------
 
 _CONSTRUCTION_FILENAME = "construction.json"
-_CONSTRUCTION_VIEW_CANON = {
-    "iso": "iso",
-    "top": "top",
-    "bottom": "top",
-    "side": "side",
-    "right": "side",
-    "left": "side",
-    "front": "front",
-    "back": "front",
-}
-_CONSTRUCTION_VIEW_ORDER = {"top": 0, "side": 1, "front": 2, "iso": 3}
+CONSTRUCTION_VIEWS = ("top", "bottom", "side", "right", "left", "front", "back", "iso")
+_CONSTRUCTION_VIEW_ORDER = {v: i for i, v in enumerate(CONSTRUCTION_VIEWS)}
 
 
 def normalize_construction_views(views: list[str] | tuple[str, ...] | set[str] | None) -> list[str]:
     seen: list[str] = []
     for raw in views or ():
-        canon = _CONSTRUCTION_VIEW_CANON.get(str(raw).strip().lower())
-        if canon and canon not in seen:
-            seen.append(canon)
-    seen.sort(key=lambda k: _CONSTRUCTION_VIEW_ORDER.get(k, 99))
+        name = str(raw).strip().lower()
+        if name not in _CONSTRUCTION_VIEW_ORDER:
+            raise ValueError(f"Unsupported construction view '{raw}'; expected one of {list(CONSTRUCTION_VIEWS)}")
+        if name not in seen:
+            seen.append(name)
+    seen.sort(key=lambda k: _CONSTRUCTION_VIEW_ORDER[k])
     return seen
 
 

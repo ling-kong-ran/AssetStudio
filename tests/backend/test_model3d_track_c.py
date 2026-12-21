@@ -388,6 +388,7 @@ def test_c1_preserve_face_evidence_across_rebuild_and_4_accents(tmp_path: Path):
         "placements": [{"id": "body_1", "centerYUp": [0, 0.5, 0], "sizeYUp": [1, 1, 1], "rotationYDeg": 0}],
     }
     base_state = {
+        "assetType": "rigid_assembly",
         "order": ["body"],
         "components": {"body": comp},
         "modulePlan": {"titles": {"core": "Core"}, "palette": {"coat": ["445566", 0.5, 0.2, {}, 0, 1, 1]}, "conceptSha256": sha},
@@ -844,6 +845,7 @@ def test_c2_disk_peak_repair_skip_hardlink_and_prune(tmp_path: Path, monkeypatch
     with run_context(store) as ctx:
         ctx.node_id = "repair"
         rep_out = ds.repair({
+            "assetType": "rigid_assembly",
             "master": {"path": str(clean_glb), "sha256": file_digest(clean_glb)},
             "budget": {"category": "medium_prop", "platform": "pc", "maxTriangles": 5000},
         })
@@ -869,8 +871,15 @@ def test_c3_asset_type_never_inferred_from_prompt_or_name(tmp_path: Path, prompt
     concept = tmp_path / f"{name}.png"
     Image.new("RGB", (64, 64), (110, 120, 130)).save(concept)
 
-    # Without explicit assetType, renaming/negating prompts MUST stay default "rigid_assembly"!
-    prepared = model_3d.prepare(store, {"conceptPath": str(concept), "prompt": prompt, "name": name})
+    # Without explicit assetType, model_3d.prepare refuses rather than guessing or silently defaulting!
+    with pytest.raises(Problem) as missing_exc:
+        model_3d.prepare(store, {"conceptPath": str(concept), "prompt": prompt, "name": name})
+    assert missing_exc.value.code == "WORKFLOW_BAD_INPUT"
+
+    # Explicit assetType is preserved verbatim regardless of prompt/name wording.
+    prepared = model_3d.prepare(
+        store, {"conceptPath": str(concept), "prompt": prompt, "name": name, "assetType": "rigid_assembly"}
+    )
     assert prepared["assetType"] == "rigid_assembly"
     with run_context(store):
         intake_out = plan.intake(prepared)

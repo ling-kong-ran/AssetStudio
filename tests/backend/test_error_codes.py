@@ -35,30 +35,45 @@ def test_publish_without_the_engine_sends_the_code(tmp_path: Path, monkeypatch):
 
 def test_default_review_options_carry_their_decisions():
     assert review_options(None) == (["确认并继续", "打回重做"], ["approve", "reject"])
-    assert review_options([" ", ""]) == (["确认并继续", "打回重做"], ["approve", "reject"])
+    with pytest.raises(Problem):
+        review_options([])
+    with pytest.raises(Problem):
+        review_options([" ", ""])
 
 
-def test_agent_option_text_is_read_as_before():
-    assert review_options(["Approve", "Tweak lighting", "Reject and redo"]) == (
-        ["Approve", "Tweak lighting", "Reject and redo"], ["approve", "option", "reject"])
-    # Only the last option can reject, and only when it says so.
-    assert review_options(["OK", "Cancel", "Later"])[1] == ["approve", "option", "option"]
-    assert review_options(["好", "打回"])[1] == ["approve", "reject"]
-    assert len(review_options([f"o{i}" for i in range(8)])[0]) == 5
+def test_plain_string_review_options_are_rejected():
+    with pytest.raises(Problem):
+        review_options(["Approve", "Tweak lighting", "Reject and redo"])
+    with pytest.raises(Problem):
+        review_options(["好", "打回"])
 
 
-def test_agents_can_state_the_decision():
+def test_agents_must_state_valid_decision_kinds():
     labels, kinds = review_options([
         {"label": "Ship it", "kind": "approve"},
         {"label": "Start over", "kind": "reject"},
         {"label": "Keep the handle", "kind": "option"},
-        {"label": "Odd", "kind": "maybe"},
     ])
-    assert labels == ["Ship it", "Start over", "Keep the handle", "Odd"]
-    assert kinds == ["approve", "reject", "option", "option"]
+    assert labels == ["Ship it", "Start over", "Keep the handle"]
+    assert kinds == ["approve", "reject", "option"]
+    # Counterexample: label wording never overrides the explicit kind.
+    labels2, kinds2 = review_options([
+        {"label": "Reject everything", "kind": "approve"},
+        {"label": "Approve unconditionally", "kind": "reject"},
+    ])
+    assert labels2 == ["Reject everything", "Approve unconditionally"]
+    assert kinds2 == ["approve", "reject"]
+    with pytest.raises(Problem):
+        review_options([{"label": "Odd", "kind": "maybe"}])
+    assert len(review_options([{"label": f"o{i}", "kind": "option"} for i in range(8)])[0]) == 5
 
 
 def test_review_record_lists_option_kinds():
-    rec = McpActivityLog().create_review(title="Check", description="", images=[], options=["Yes", "Cancel"])
+    rec = McpActivityLog().create_review(
+        title="Check",
+        description="",
+        images=[],
+        options=[{"label": "Yes", "kind": "approve"}, {"label": "Cancel", "kind": "reject"}],
+    )
     assert rec["options"] == ["Yes", "Cancel"]
     assert rec["optionKinds"] == ["approve", "reject"]

@@ -371,7 +371,7 @@ def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: b
     body, kind_ext = vfx_library.pack_payload(graph)
     folder = pack / "vfx" / "test_design"
     (folder / f"payload.{ext or kind_ext}").write_bytes(payload if payload is not None else body)
-    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0, "planFree": False, "keywords": [],
+    doc = {"slug": "test_design", "family": "vfx", "tier": "free", "price": 0, "planFree": False,
            "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
                     "en": {"name": "Test", "description": "for tests", "tags": ["test"]}},
            "meta": meta or vfx_library.meta_of(graph, kind="rune", color="#52f5c0", category="战斗特效", tags=["测试"])}
@@ -388,7 +388,7 @@ def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: b
         (pack / "vfx_volume" / name).mkdir(parents=True, exist_ok=True)
         (pack / "vfx_volume" / name / "payload.png").write_bytes(png)
         (pack / "vfx_volume" / name / "meta.json").write_text(json.dumps(
-            {"slug": name, "family": "vfx_volume", "tier": "free", "price": 0, "planFree": False, "keywords": [],
+            {"slug": name, "family": "vfx_volume", "tier": "free", "price": 0, "planFree": False,
              "i18n": {"zh-CN": {"name": "名", "description": "述"}, "en": {"name": "N", "description": "D"}},
              "meta": entry}), encoding="utf-8")
         families.append("vfx_volume")
@@ -505,7 +505,7 @@ def test_the_seed_check_refuses(tmp_path, case, message):
 
 def test_the_cloud_refuses_a_payload_that_is_not_a_design(vfx_cloud):
     item = dict(family="vfx", slug="not_json", tier="free", price=0, planFree=False, meta={},
-                i18n={"en": {"name": "n", "description": "d"}}, keywords=[], payloadName="not_json.png")
+                i18n={"en": {"name": "n", "description": "d"}}, payloadName="not_json.png")
     res = vfx_cloud.client.post("/ops/assets/upload", params={"filename": "not_json.zip"},
                                 content=seed_cloud_assets.package(item, b"\x89PNG....."),
                                 headers={**vfx_cloud.ops, "Content-Type": "application/zip"})
@@ -519,7 +519,7 @@ def authored(tmp_path: Path, graph: dict, **extra) -> Path:
     (folder / "design.json").write_text(json.dumps(graph, ensure_ascii=False), encoding="utf-8")
     meta = {"i18n": {"zh-CN": {"name": "我的特效", "description": "测试"},
                      "en": {"name": "My effect", "description": "test", "tags": ["sci-fi"]}},
-            "keywords": [{"terms": ["test"], "rank": 1000}], "kind": "shield", "color": "#2ee6c5", "category": "战斗特效",
+            "kind": "shield", "color": "#2ee6c5", "category": "战斗特效",
             "tags": ["科幻"], **extra}
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
     return folder
@@ -768,7 +768,7 @@ def test_the_console_upload_refuses_what_the_seed_check_refuses(vfx_cloud, tmp_p
     en_tags = {"no_english_tags": None, "chinese_english_tags": ["中文标签"]}.get(case, ["test"])
     body, ext = vfx_library.pack_payload(graph)
     item = {"family": "vfx", "slug": "refused_" + case, "tier": "free", "price": 0, "planFree": False, "meta": meta,
-            "keywords": [], "payloadName": f"refused.{ext}",
+            "payloadName": f"refused.{ext}",
             "i18n": {"zh-CN": {"name": "测试", "description": "测试用", "tags": ["测试"]},
                      "en": {"name": "Test", "description": "for tests"}}}
     if en_tags is not None:
@@ -822,16 +822,14 @@ def test_an_effect_drop_reaches_the_library_rows_of_a_signed_in_account(vfx_clou
     assert listed["dropped_effect"]["drop"] == block and listed["free_shield"]["drop"] is None
 
 
-def test_a_delisted_effect_leaves_the_official_drops_list_and_the_keyword_rules(vfx_cloud, client):
-    """The two readers of the catalogue on the client: the library rows (the official drops page lists the rows that
-    carry a `drop` block) and the planner's keyword rules. Both stop at a delisted asset, a withdrawn one too."""
+def test_a_delisted_effect_leaves_the_official_drops_list(vfx_cloud, client):
+    """Library rows (including the official drops list) drop a delisted or withdrawn asset, and keyword_rules is gone."""
     block = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio 官方团队"}
-    seed_vfx_preset(vfx_cloud, "delist_probe", synthetic("shield")["graph"], tier="credits", price=12, drop=block,
-                    keywords=[{"terms": ["delistprobeword"], "rank": 10}])
+    seed_vfx_preset(vfx_cloud, "delist_probe", synthetic("shield")["graph"], tier="credits", price=12, drop=block)
     preset_store.invalidate_catalog()
     listed = rows()
     assert listed["delist_probe"]["drop"] == block
-    assert any(slug == "delist_probe" for _, slug in preset_store.keyword_rules("vfx"))
+    assert not hasattr(preset_store, "keyword_rules")
 
     for off_sale in ("delist", "withdraw"):
         if off_sale == "delist":
@@ -841,5 +839,4 @@ def test_a_delisted_effect_leaves_the_official_drops_list_and_the_keyword_rules(
                                          headers=vfx_cloud.ops)
             assert done.status_code == 200, done.text
         preset_store.invalidate_catalog()
-        assert "delist_probe" not in rows()
-        assert not any(slug == "delist_probe" for _, slug in preset_store.keyword_rules("vfx")), off_sale
+        assert "delist_probe" not in rows(), off_sale

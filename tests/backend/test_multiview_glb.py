@@ -85,8 +85,8 @@ def test_real_six_camera_images_reproject_to_correct_pixels(orientation, flip):
     mesh = carve_multiview_voxel_mesh({k: m for k, (_, m) in sources.items()}, resolution=40,
                                        target_extent=2., z_origin=.25, top_orientation=orientation)
     mesh["_projection"]["flip_top"] = flip
-    data, stats = build_textured_glb(mesh, sources)
-    assert data == build_textured_glb(mesh, {**sources, "iso": sources["left"]})[0]
+    data, stats = build_textured_glb(mesh, sources, metallic=0.0, roughness=0.74)
+    assert data == build_textured_glb(mesh, {**sources, "iso": sources["left"]}, metallic=0.0, roughness=0.74)[0]
     assert stats["textureCount"] == 6 and stats["textureCoveragePct"] == 100
     assert stats["fallbackTriangles"] == 0 and stats["warnings"] == []
     assert stats["texturedTriangles"] == 2*mesh["quadCount"] == sum(stats["trianglesByView"].values())
@@ -131,8 +131,8 @@ def _paint(hole=False):
     return rgb, mask
 
 
-def test_hidden_faces_and_missing_cameras_do_not_receive_copied_artwork():
-    data, stats = build_textured_glb(_boxes(2), {"front": _paint()})
+def test_hidden_faces_and_missing_cameras_stay_unobserved_unless_fill_given():
+    data, stats = build_textured_glb(_boxes(2), {"front": _paint()}, metallic=0.0, roughness=0.74)
     assert stats["texturedTriangles"] == 2 and stats["fallbackTriangles"] == 22
     assert stats["fallbackReasons"] == {"noView": 20, "occluded": 2, "outsideMask": 0}
     assert stats["textureCoveragePct"] == 8.33
@@ -143,11 +143,19 @@ def test_hidden_faces_and_missing_cameras_do_not_receive_copied_artwork():
             assert np.all(triangles[:, :, 2] == 1) and image is not None
         else:
             assert image is None
+            assert "baseColorFactor" not in pbr
+    # Explicit fill paints unobserved faces with the caller's color instead of median guessing.
+    filled, _ = build_textured_glb(_boxes(2), {"front": _paint()}, metallic=0.0, roughness=0.74, unobserved_fill=[128, 64, 32])
+    for name, _, _, image, pbr in _decode(filled, stats):
+        if name != "front":
+            assert image is None
             np.testing.assert_allclose(pbr["baseColorFactor"], [.215861, .051269, .014444, 1], atol=1e-6)
 
 
 def test_inside_hole_excluded_and_background_bled_for_mipmaps():
-    data, stats = build_textured_glb(_boxes(1), {"side": _paint(True)})
+    with pytest.raises(ValueError):
+        build_textured_glb(_boxes(1), {"side": _paint(True)}, metallic=0.0, roughness=0.74)
+    data, stats = build_textured_glb(_boxes(1), {"right": _paint(True)}, metallic=0.0, roughness=0.74)
     assert stats["trianglesByView"] == {"right": 1}
     assert stats["fallbackReasons"]["outsideMask"] == 1
     tex = next(image for name, _, _, image, _ in _decode(data, stats) if name == "right")
@@ -159,8 +167,8 @@ def test_invalid_texture_and_geometry_rejected():
     for views in [{"iso": (rgb, mask)}, {"top": (rgb, ~np.ones_like(mask))},
                   {"right": (rgb[:-1], mask)}, {"left": (rgb.astype(float), mask)}]:
         with pytest.raises(ValueError):
-            build_textured_glb(_boxes(1), views)
+            build_textured_glb(_boxes(1), views, metallic=0.0, roughness=0.74)
     mesh = _boxes(1)
     mesh["_quads"][0, 0] = -1
     with pytest.raises(ValueError):
-        build_textured_glb(mesh, {"front": (rgb, mask)})
+        build_textured_glb(mesh, {"front": (rgb, mask)}, metallic=0.0, roughness=0.74)

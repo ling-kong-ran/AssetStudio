@@ -671,8 +671,10 @@ def _single_instruction(store, job, directory):
     create_params: dict[str, Any] = {
         "reference": str(directory / job["input"]["referenceFile"]),
         "quality": job["singleQuality"],
-        "usage": job["input"]["prompt"] or "game_prop",
     }
+    raw_prompt = str(job["input"].get("prompt") or "").strip()
+    if raw_prompt:
+        create_params["usage"] = raw_prompt
     if isinstance(budget_cfg, dict) and isinstance(budget_cfg.get("maxTriangles"), (int, float)):
         tris_cap = max(256, min(2_000_000, int(round(float(budget_cfg["maxTriangles"])))))
         create_params["triangle_budget"] = tris_cap
@@ -938,10 +940,9 @@ def estimate_modeling_budget(
 ) -> dict[str, Any]:
     """Ask the user's selected local Agent CLI to dynamically evaluate a fitting low-poly triangle budget."""
     clean_prompt = str(prompt or "").strip()
-    plat = "mobile" if str(platform or "").strip().lower() == "mobile" else "pc"
-    from .deliver import resolve_budget
-
-    defaults = resolve_budget(None, plat)
+    plat = str(platform or "").strip().lower()
+    if plat not in ("pc", "mobile"):
+        raise Problem(422, tr("无效的目标平台：{platform}（可选：pc, mobile）", platform=platform))
     valid_cats = tuple(_load_game_budgets()["categories"])
 
     study_png: bytes | None = None
@@ -952,14 +953,17 @@ def estimate_modeling_budget(
             buf = io.BytesIO()
             im.save(buf, format="PNG")
             study_png = buf.getvalue()
-        except Exception:
-            study_png = None
+        except Exception as exc:
+            raise Problem(422, tr("参考图无法解码：{exc}", exc=exc)) from exc
 
     asset_note = ""
     if asset_id and str(asset_id).strip():
         rec = store.asset(str(asset_id).strip())
         if isinstance(rec, dict):
             asset_note = f"Editing existing asset: {rec.get('name') or asset_id}."
+
+    if not clean_prompt and study_png is None and not asset_note:
+        raise Problem(422, tr("估算建模预算至少需要提供文字描述、参考图或已有资产"))
 
     locale = current_locale()
     reason_lang = "Chinese" if locale.startswith("zh") else locale
@@ -968,7 +972,7 @@ def estimate_modeling_budget(
         f"Target platform: {plat.upper()}.",
         *(["Inspect study.png in cwd for visual complexity."] if study_png is not None else []),
         *([asset_note] if asset_note else []),
-        f"User request: {clean_prompt or 'Build/refine 3D asset from reference image.'}",
+        *([f"User request: {clean_prompt}"] if clean_prompt else []),
         "Account for visible geometry, instance counts, intended viewing distance and the target platform.",
         f'Return ONLY valid JSON: {{"maxTriangles": <int 500..250000>, "category": "<one of: {", ".join(valid_cats)}>", "lodLevels": [1.0, 0.5, 0.25, 0.1], "reason": "<one concise sentence in {reason_lang}>"}}',
     ]
@@ -981,39 +985,43 @@ def estimate_modeling_budget(
             study_png=study_png,
             cli=cli,
         )
-        max_tris = int(round(float(raw.get("maxTriangles") or 0)))
-        if max_tris < 500 or max_tris > 250000:
-            raise ValueError("out of range")
-        cat = str(raw.get("category") or "").strip().lower()
-        if cat not in valid_cats:
-            cat = defaults["category"]
-        raw_lods = raw.get("lodLevels")
-        lods = (
-            [round(max(0.05, min(1.0, float(x))), 2) for x in raw_lods[:4] if isinstance(x, (int, float))]
-            if isinstance(raw_lods, list)
-            else []
-        ) or [1.0, 0.5, 0.25, 0.1]
-        reason = str(raw.get("reason") or "").strip()[:220]
-        return {
-            "ok": True,
-            "source": "agent",
-            "platform": plat,
-            "category": cat,
-            "maxTriangles": max_tris,
-            "lodLevels": lods,
-            "reason": reason,
-        }
-    except Exception:
-        # Never classify a model from keywords when estimation is unavailable.
-        return {
-            "ok": True,
-            "source": "fallback",
-            "platform": plat,
-            "category": defaults["category"],
-            "maxTriangles": defaults["maxTriangles"],
-            "lodLevels": defaults["lodLevels"],
-            "reason": tr("无法取得智能体估算，暂用目标平台的默认预算。"),
-        }
+    except Problem:
+        raise
+    except Exception as exc:
+        raise Problem(502, tr("无法取得智能体预算估算：{exc}", exc=exc)) from exc
+
+    if not isinstance(raw, dict):
+        raise Problem(502, tr("智能体预算估算返回格式无效"))
+    try:
+        max_tris = int(round(float(raw.get("maxTriangles"))))
+    except (TypeError, ValueError) as exc:
+        raise Problem(502, tr("智能体预算估算缺少有效的 maxTriangles")) from exc
+    if max_tris < 500 or max_tris > 250000:
+        raise Problem(502, tr("智能体返回的 maxTriangles 超出范围（500..250000）：{val}", val=max_tris))
+    cat = str(raw.get("category") or "").strip().lower()
+    if cat not in valid_cats:
+        raise Problem(
+            502,
+            tr("智能体返回了无效的资产分类：{cat}（可选：{allowed}）", cat=cat or "(empty)", allowed=", ".join(valid_cats)),
+        )
+    raw_lods = raw.get("lodLevels")
+    lods = (
+        [round(max(0.05, min(1.0, float(x))), 2) for x in raw_lods[:4] if isinstance(x, (int, float))]
+        if isinstance(raw_lods, list)
+        else []
+    )
+    if not lods:
+        raise Problem(502, tr("智能体预算估算缺少有效的 lodLevels"))
+    reason = str(raw.get("reason") or "").strip()[:220]
+    return {
+        "ok": True,
+        "source": "agent",
+        "platform": plat,
+        "category": cat,
+        "maxTriangles": max_tris,
+        "lodLevels": lods,
+        "reason": reason,
+    }
 
 
 def start_job(
@@ -1724,7 +1732,7 @@ def attach_component_set(store: Store, task_id: str, parent: str | None, set_id:
                     job_id=task_id,
                     overall_budget=budget_cfg.get("maxTriangles"),
                     platform=str(budget_cfg.get("platform") or "pc"),
-                    category=str(budget_cfg.get("category") or "medium_prop"),
+                    category=str(budget_cfg.get("category") or "").strip() or None,
                     budgets_data=_load_game_budgets(),
                 )
                 cli_cfg = get_cli_settings(store)
@@ -2038,7 +2046,7 @@ def run_component_parallel_job(
                 job_id=job_id,
                 overall_budget=bcfg.get("maxTriangles"),
                 platform=str(bcfg.get("platform") or "pc"),
-                category=str(bcfg.get("category") or "medium_prop"),
+                category=str(bcfg.get("category") or "").strip() or None,
                 budgets_data=_load_game_budgets(),
             )
         else:
@@ -2112,34 +2120,6 @@ def run_component_parallel_job(
                 _LIVE.discard(job_id)
 
 
-def _find_related_script(store: Store, asset_id: str, job_id: str | None) -> str | None:
-    """Locate the latest modeling script for a single-asset or modeling job if one exists."""
-    sa_root = store.exports / "single_assets"
-    candidates: list[Path] = []
-    if job_id and _SINGLE_JOB_ID_RE.fullmatch(job_id) and (sa_root / job_id).is_dir():
-        candidates.append(sa_root / job_id)
-    elif sa_root.is_dir():
-        for d in sorted(sa_root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)[:12]:
-            jp = d / "job.json"
-            if not jp.is_file():
-                continue
-            try:
-                jdata = json.loads(jp.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            deliv_id = ((jdata.get("delivery") or {}).get("asset") or {}).get("id")
-            rev_ids = [r.get("sourceAsset") for r in (jdata.get("revisions") or []) if isinstance(r, dict)]
-            if asset_id == deliv_id or asset_id in rev_ids:
-                candidates.append(d)
-                break
-    for d in candidates:
-        for script_name in ("build.py", "model.py", "script.py"):
-            for found in sorted(d.glob(f"**/{script_name}"), key=lambda p: p.stat().st_mtime, reverse=True):
-                if found.is_file():
-                    return str(found)
-    return None
-
-
 def refine_model_with_cli(
     store: Store,
     *,
@@ -2150,6 +2130,7 @@ def refine_model_with_cli(
     reference_image_base64: str | None = None,
     attachments: list[dict[str, Any]] | None = None,
     job_id: str | None = None,
+    script_path: str | None = None,
     mcp_port: int | None = None,
     cli: str | None = None,
     timeout_s: float | None = None,
@@ -2190,7 +2171,12 @@ def refine_model_with_cli(
             raise Problem(404, tr("当前 3D 模型文件不存在"))
 
     before_ids = {a["id"] for a in store.list_assets()}
-    related_script = _find_related_script(store, clean_asset_id, job_id) if clean_asset_id else None
+    related_script: str | None = None
+    if script_path is not None and str(script_path).strip():
+        sp = Path(str(script_path).strip()).expanduser().resolve()
+        if not sp.is_file():
+            raise Problem(422, tr("指定的建模脚本文件不存在：{path}", path=str(script_path)))
+        related_script = str(sp)
 
     import contextlib
     import tempfile

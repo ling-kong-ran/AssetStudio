@@ -19,7 +19,7 @@ from .motion_edit import _get_buffer_bytes, _load_glb, _read_accessor
 from .i18n import tr
 from .store import Problem, inspect_glb_meta
 from .surface_seams import SurfaceSeams
-from .voxel_carving import VIEW_ALIASES
+from .voxel_carving import CANONICAL_VIEWS
 
 _INPUT_ERRORS = (
     OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError,
@@ -366,11 +366,11 @@ def _projections(geometry, masks, lo, hi, top_orientation, flip_top, any_heading
     scores = {}
     center = (lo + hi) / 2
     for key, source in masks.items():
-        if key == "iso":
+        view = str(key).strip().lower()
+        if view == "iso":
             continue
-        view = VIEW_ALIASES.get(str(key).lower())
-        if view is None or view in scores:
-            raise ValueError(tr("视角无效或重复 {key}", key=key))
+        if view not in CANONICAL_VIEWS or view in scores:
+            raise ValueError(tr("视角无效或重复 {key}（可选：{views}）", key=key, views=", ".join(CANONICAL_VIEWS)))
         mask = np.asarray(source[1] if isinstance(source, tuple) else source, dtype=bool)
         if mask.ndim != 2 or mask.sum() < 4:
             raise ValueError(tr("{view} 的参考轮廓无效", view=view))

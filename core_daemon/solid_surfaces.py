@@ -671,7 +671,7 @@ def export_glb(
             if flags.get("doubleSided"):
                 mat_obj["doubleSided"] = True
         else:
-            mat = writer.material(key, color=[165, 169, 174])
+            mat = writer.material(key, color=[165, 169, 174], metallic=0.0, roughness=0.8)
         corners = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]])
         if compact:
             face_corners = atlas.pop().reshape(-1, 3)

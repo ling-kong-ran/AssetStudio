@@ -136,7 +136,7 @@ def read_skill_layered(
     skill_id: str
     chapter_id: str
 
-    if not ch and (key.upper() == "INDEX" or key.lower() == "blender-hardsurface"):
+    if not ch and key.upper() == "INDEX":
         canon, skill_id, chapter_id = "INDEX", "assetstudio-modeling", "INDEX"
     elif _NAME_RE.fullmatch(key) and (root / key).is_dir():
         skill_id = key

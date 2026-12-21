@@ -10,7 +10,7 @@ Reuses `core_daemon.fidelity_benchmark` for ground-truth reference rendering (st
 and bbox-normalized 3D surface error (`dense_mesh_metrics`).
 
 Usage:
-  python -m core_daemon.agent_benchmark --out docs/fidelity [--rows A,C,D] [--cases ...]
+  python scripts/agent_benchmark.py --out docs/fidelity [--rows A,C,D] [--cases ...]
 """
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ from typing import Any
 
 import numpy as np
 
-from . import agent_model_jobs, fidelity, fidelity_benchmark as fb
-from .mcp_compact import create_compact_mcp
-from .store import Store
+from core_daemon import agent_model_jobs, fidelity, fidelity_benchmark as fb
+from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.store import Store
 
 REPO = Path(__file__).resolve().parent.parent
 AI_FIXTURES_DIR = REPO / "tests" / "fixtures" / "agent_benchmark"
@@ -43,7 +43,7 @@ def _free_port() -> int:
 
 def _extract_mesh_npz(blend_or_glb: Path, out_npz: Path, tmp_dir: Path) -> Path | None:
     """Export triangulated world-space verts & faces from a .blend or .glb into `.npz` for `dense_mesh_metrics`."""
-    from .production import find_blender_executable, run_subprocess_bounded
+    from core_daemon.production import find_blender_executable, run_subprocess_bounded
 
     expr = "\n".join([
         "import bpy, bmesh, numpy as np, sys",
@@ -306,7 +306,7 @@ def run_row_a(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
 
 def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     """Row B: Tripo API (only when configured; otherwise honestly report 未运行)."""
-    from . import reference_jobs, tripo_client
+    from core_daemon import reference_jobs, tripo_client
 
     settings = tripo_client.resolve_settings(store)
     if not settings.get("configured"):
@@ -352,7 +352,7 @@ def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
 def _start_ephemeral_mcp_server(store: Store) -> tuple[int, Any, threading.Thread]:
     """Start an ephemeral uvicorn server exposing `/mcp` so launched agent CLIs can connect."""
     import uvicorn
-    from .api import create_app
+    from core_daemon.api import create_app
 
     port = _free_port()
     app = create_app(store, "bench-internal-token")

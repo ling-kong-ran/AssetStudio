@@ -686,7 +686,7 @@ class McpActivityLog:
         title: str,
         description: str,
         images: list[dict[str, str]],
-        options: list[str] | None = None,
+        options: list[dict[str, str]] | None = None,
         target_tab: str | None = "models",
         client_ip: str = "127.0.0.1",
         is_remote: bool = False,
@@ -1550,12 +1550,6 @@ def create_compact_mcp(
         telemetry.record_skill(jkey, canon, mode="requested", inlined=True, tool=source_tool, action="skill")
         return canon, sid, cid, content
 
-    @server.resource("assetstudio://skills/blender-hardsurface")
-    def resource_blender_hardsurface_skill() -> str:
-        """Index of built-in AssetStudio modeling skills."""
-        _, _, _, content = _read_skill_recorded("INDEX")
-        return content
-
     @server.resource("assetstudio://skills/{name}")
     def resource_modeling_skill(name: str) -> str:
         """Read a built-in AssetStudio skill or legacy modeling chapter by name (e.g. assetstudio-modeling, assetstudio-vfx, materials)."""
@@ -1813,7 +1807,7 @@ def create_compact_mcp(
                     title=title,
                     description=description,
                     images=staged_imgs,
-                    options=payload.get("options") if isinstance(payload.get("options"), list) else None,
+                    options=payload.get("options"),
                     target_tab=str(payload.get("tab") or tab or "models"),
                     client_ip=str(cinfo.get("ip") or "127.0.0.1"),
                     is_remote=bool(cinfo.get("isRemote")),
@@ -2200,11 +2194,12 @@ def create_compact_mcp(
                 if action == "concept_views":
                     from .local_reconstruction import local_file
                     source = local_file(p.get("ref_image_path"), image=True)
-                    if set(p) - {"ref_image_path", "target_length", "platform"}:
-                        raise Problem(422, "concept_views accepts ref_image_path, target_length and platform")
+                    if set(p) - {"ref_image_path", "target_length", "platform", "material_plan"}:
+                        raise Problem(422, "concept_views accepts ref_image_path, target_length, platform and material_plan")
                     job = await asyncio.to_thread(reference_jobs.start_concept, store, source_path=source,
                                                   name=name, target_length=p.get("target_length"),
-                                                  platform=p.get("platform"), run_async=True)
+                                                  platform=p.get("platform"), material_plan=p.get("material_plan"),
+                                                  run_async=True)
                 elif action == "concept_status":
                     job = await asyncio.to_thread(reference_jobs.get_job, store, _require_str(job_id, "job_id"))
                 else:
@@ -2224,7 +2219,8 @@ def create_compact_mcp(
             if action == "build_game_asset":
                 from .game_asset import build_game_asset
                 unknown = set(p) - {"ref_4view_path", "source_glb_path", "views", "target_length", "resolution",
-                                    "method", "max_passes", "budget", "category", "platform","component_set_id","component_assets"}
+                                    "method", "max_passes", "budget", "category", "platform", "component_set_id",
+                                    "component_assets", "material_plan"}
                 if unknown:
                     raise Problem(422, f"Unknown game asset options: {sorted(unknown)}")
                 result = await asyncio.to_thread(build_game_asset, store, asset_id=asset_id, name=name, **p)
@@ -2234,7 +2230,7 @@ def create_compact_mcp(
                 return _ok("model_3d", action, result, next_hint=hint)
             if action == "reconstruct":
                 from .local_reconstruction import reconstruct
-                unknown = set(p) - {"ref_4view_path", "source_glb_path", "views", "target_length", "resolution", "method"}
+                unknown = set(p) - {"ref_4view_path", "source_glb_path", "views", "target_length", "resolution", "method", "material_plan"}
                 if unknown:
                     raise Problem(422, f"Unknown reconstruction options: {sorted(unknown)}")
                 result = await asyncio.to_thread(reconstruct, store, name=name, parent_id=asset_id, **p)
@@ -2380,8 +2376,14 @@ def create_compact_mcp(
                 ao_strength = float(p.get("ao_strength", p.get("aoStrength", 0.0)))
                 stage_args = list(p.get("stage_args") or p.get("stageArgs") or [])
                 out_name = (name or str(p.get("name") or "blender_mcp_model")).strip()
-                raw_cat = str(p.get("category") or "scene_prop")
-                out_category = raw_cat if raw_cat in {"character_anim", "motion_clip", "rigged_char", "weapon_prop", "scene_prop", "draft"} else "scene_prop"
+                from .store import ASSET_CATEGORIES, normalize_category
+                if action == "asset_preview":
+                    out_category: str | None = None
+                else:
+                    raw_cat = str(p.get("category") or "").strip()
+                    if not raw_cat:
+                        raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
+                    out_category = normalize_category(raw_cat)
                 out_tags = list(p.get("tags") or ["blender", "mcp"])
                 parent_id = str(p.get("parent_id") or asset_id or "") or None
 
@@ -2633,8 +2635,6 @@ def create_compact_mcp(
                 rv = {}
                 for k, v in raw_rv.items():
                     view = str(k).strip().lower()
-                    if view == "right":
-                        view = "side"
                     if view not in ("iso", "top", "side", "front") or view in rv:
                         raise Problem(422, f"Invalid or duplicate render view: {k}")
                     rv[view] = str(_validate_local_file(v, f"params.render_views.{k}"))
@@ -2723,9 +2723,10 @@ def create_compact_mcp(
                 )
                 samples_n = _as_int(p.get("samples"), 33, "samples", lo=9, hi=65)
                 quadrants = p.get("quadrants") if isinstance(p.get("quadrants"), dict) else None
-                asset_len_a = _as_float(p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen")))), 2.0, "target_length", lo=0.05, hi=500.0)
-                raw_y0 = p.get("y_origin", p.get("yOrigin", p.get("y_prow", p.get("yProw"))))
-                y_origin_a = _as_float(raw_y0, -0.5 * asset_len_a, "y_origin", lo=-500.0, hi=500.0)
+                target_len_a = _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0)
+                forward_axis_a = str(p.get("forwardAxis", p.get("forward_axis")) or "+Y").strip().upper()
+                raw_origin_a = p.get("forwardOrigin", p.get("forward_origin"))
+                forward_origin_a = _as_float(raw_origin_a, -0.5 * target_len_a, "forwardOrigin", lo=-500.0, hi=500.0)
                 z_origin_a = _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0)
                 do_rectify = _as_bool(p.get("rectify_reference", p.get("rectifyReference")), False)
                 cap_dir = store.root / "captures"
@@ -2741,7 +2742,7 @@ def create_compact_mcp(
                         rect_p,
                         quadrants=quadrants,
                         samples=samples_n,
-                        asset_len=asset_len_a,
+                        target_length=target_len_a,
                     )
                     if rect_info.get("ok") and rect_info.get("rectifiedPath"):
                         analyze_src = str(rect_info["rectifiedPath"])
@@ -2753,8 +2754,9 @@ def create_compact_mcp(
                     quadrants=analyze_quads,
                     samples=samples_n,
                     out_debug_path=str(dbg_path),
-                    asset_len=asset_len_a,
-                    y_origin=y_origin_a,
+                    target_length=target_len_a,
+                    forward_axis=forward_axis_a,
+                    forward_origin=forward_origin_a,
                     z_origin=z_origin_a,
                 )
                 if rect_info is not None:
@@ -2824,8 +2826,19 @@ def create_compact_mcp(
                     _require_blender_script(store, script_code, script_path)
                 preserve_parts = _as_bool(p.get("preserve_parts", p.get("preserveParts")))
                 out_name = (name or str(p.get("name") or sid)).strip() or sid
-                raw_cat = str(p.get("category") or "scene_prop")
-                out_category = raw_cat if raw_cat in {"character_anim", "motion_clip", "rigged_char", "weapon_prop", "scene_prop", "draft"} else "scene_prop"
+                from .store import ASSET_CATEGORIES, normalize_category
+                raw_cat = str(p.get("category") or "").strip()
+                if op == "deliver":
+                    out_category: str | None = None
+                elif raw_cat:
+                    out_category = normalize_category(raw_cat)
+                elif op == "bake_export" or (
+                    op in ("auto_pipeline", "auto_refine_loop", "reference_to_3d")
+                    and _as_bool(p.get("bake_export", p.get("bakeExport")), True)
+                ):
+                    raise Problem(422, f"params.category is required for {op} (allowed: {', '.join(ASSET_CATEGORIES)})")
+                else:
+                    out_category = None
                 raw_tags = p.get("tags")
                 if raw_tags is None:
                     out_tags = ["blender", "mcp", "interactive-session"]
@@ -3117,6 +3130,9 @@ def create_compact_mcp(
                 def _import_baked_export(meta: dict[str, Any], out_glb_p: Path, cap_dir: Path, ts_tag_v: str, ref_4view_v: Any, ref_views_v: Any) -> dict[str, Any]:
                     from .agent_cli import hand_to_workflow, workflow_work_dir
 
+                    if not out_category:
+                        raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
+
                     rec = _import_asset(
                         store,
                         out_glb_p,
@@ -3232,9 +3248,9 @@ def create_compact_mcp(
                                 raw_fwd_b = p.get("forward_axis", p.get("forwardAxis"))
                                 spec_b: dict[str, Any] = {
                                     "baseGlbPath": resolved_base_glb,
-                                    "targetLength": _as_float(p.get("target_length", p.get("targetLength", p.get("asset_len", p.get("ship_len", p.get("shipLen"))))), 2.0, "target_length", lo=0.05, hi=500.0),
+                                    "targetLength": _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
                                     # Size of the exported asset: the caller's real-world length, else the base model's own size.
-                                    "exportLength": (_as_float(raw_len_b, 2.0, "target_length", lo=0.05, hi=500.0) if (raw_len_b := p.get("target_length", p.get("targetLength", p.get("asset_len", p.get("ship_len", p.get("shipLen")))))) is not None else None),
+                                    "exportLength": (_as_float(raw_len_b, 2.0, "targetLength", lo=0.05, hi=500.0) if (raw_len_b := p.get("targetLength", p.get("target_length"))) is not None else None),
                                     "zOrigin": _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                     "autoAlign": _as_bool(p.get("base_auto_align", p.get("baseAutoAlign")), True),
                                     "hardsurfaceRefine": _as_bool(p.get("base_hardsurface_refine", p.get("baseHardsurfaceRefine")), True),
@@ -3473,7 +3489,10 @@ def create_compact_mcp(
                                     iso_spec_b = {"bundleNpzPath": af_bundle_b["bundleNpzPath"],
                                                   "cameraAngles": cam_angles or af_bundle_b.get("cameraAngles") or {},
                                                   "maxEvals": _as_int(p.get("iso_max_evals", p.get("isoMaxEvals")), 40, "iso_max_evals", lo=12, hi=48)}
-                                built_b = _fid.normalize_construction_views(p.get("construction_views") or p.get("constructionViews") or ["iso"]) or ["iso"]
+                                raw_cviews_b = p.get("construction_views") if "construction_views" in p else p.get("constructionViews")
+                                built_b = _fid.normalize_construction_views(raw_cviews_b)
+                                if not built_b:
+                                    raise Problem(422, "construction_views must be a non-empty list of view names")
                                 base_source_b = re.sub(r"[^a-z0-9_-]", "", str(p.get("base_source") or p.get("baseSource") or "external").lower())[:24] or "external"
                                 preview_b = tmp_dir / "r2d_base.glb"
                                 m_base = _invoke_runner(
@@ -3577,7 +3596,7 @@ def create_compact_mcp(
                                         ref_img_str,
                                         rect_p_pipe,
                                         quadrants=quads_arg,
-                                        asset_len=_as_float(p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen")))), 2.0, "target_length", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
                                     )
                                     if rect_res_pipe.get("ok") and rect_res_pipe.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_pipe["rectifiedPath"])
@@ -4049,7 +4068,7 @@ def create_compact_mcp(
                                         ref_img_str,
                                         rect_p_loop,
                                         quadrants=quads_arg,
-                                        asset_len=_as_float(p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen")))), 2.0, "target_length", lo=0.05, hi=500.0),
+                                        target_length=_as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
                                     )
                                     if rect_res_loop.get("ok") and rect_res_loop.get("rectifiedPath"):
                                         ref_img_str = str(rect_res_loop["rectifiedPath"])
@@ -4620,7 +4639,7 @@ def create_compact_mcp(
                                         ref_4view_path=ref_diff_img,
                                         quadrants=quads_arg,
                                         resolution=_as_int(p.get("resolution"), 96, "resolution", lo=24, hi=192),
-                                        target_extent=_as_float(p.get("target_length", p.get("target_extent", p.get("asset_len", p.get("ship_len")))), 2.0, "target_extent", lo=0.05, hi=500.0),
+                                        target_extent=_as_float(p.get("targetLength", p.get("target_length", p.get("target_extent"))), 2.0, "targetLength", lo=0.05, hi=500.0),
                                         z_origin=_as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
                                         sdf_smooth_sigma=_as_float(p.get("sdf_smooth_sigma"), 0.85, "sdf_smooth_sigma", lo=0.0, hi=4.0),
                                         taubin_iters=(_as_int(raw_taubin, 3, "taubin_iters", lo=0, hi=12) if raw_taubin is not None else None),
@@ -4969,7 +4988,7 @@ def create_compact_mcp(
                                 "iso_camera_spec": iso_camera_spec,
                                 "autofit_spec": autofit_spec,
                                 "triview_proj_spec": triview_proj_spec,
-                                "target_length": _as_float(p.get("target_length", p.get("asset_len", p.get("ship_len", p.get("shipLen")))), 2.0, "target_length", lo=0.05, hi=500.0),
+                                "target_length": _as_float(p.get("targetLength", p.get("target_length")), 2.0, "targetLength", lo=0.05, hi=500.0),
                                 "z_origin": _as_float(p.get("z_origin", p.get("zOrigin")), 0.0, "z_origin", lo=-500.0, hi=500.0),
                             }
                             meta = _invoke_runner(
@@ -5114,8 +5133,11 @@ def create_compact_mcp(
                 if not isinstance(raw_comps, list) or not raw_comps:
                     raise Problem(422, "Provide params.components: [{asset_id, label?, offset?, rotation_deg?, scale?}, ...]")
                 out_name = (name or str(p.get("name") or "assembled_modular_model")).strip()
-                raw_cat = str(p.get("category") or "scene_prop")
-                out_category = raw_cat if raw_cat in {"character_anim", "motion_clip", "rigged_char", "weapon_prop", "scene_prop", "draft"} else "scene_prop"
+                from .store import ASSET_CATEGORIES, normalize_category
+                raw_cat = str(p.get("category") or "").strip()
+                if not raw_cat:
+                    raise Problem(422, f"params.category is required (allowed: {', '.join(ASSET_CATEGORIES)})")
+                out_category = normalize_category(raw_cat)
                 out_tags = list(p.get("tags") or ["blender", "mcp", "modular-assembly"])
                 render_4view = bool(p.get("render_4view", p.get("render4view", True)))
 
@@ -5243,7 +5265,7 @@ def create_compact_mcp(
                 return _ok("model_3d", action, await asyncio.to_thread(inspect_model_asset, store, aid))
             if action == "refine":
                 from .production import (
-                    REFINE_OP_ALIASES,
+                    ALLOWED_REFINE_OPS,
                     RefineRequest,
                     _bake_revision_metadata,
                     _build_refine_args,
@@ -5256,17 +5278,11 @@ def create_compact_mcp(
                 )
                 aid = _require_str(asset_id, "asset_id")
                 op_raw = _require_str(operation, "operation")
-                op = REFINE_OP_ALIASES.get(op_raw.lower())
-                if not op:
-                    raise ValueError(f"Unsupported refine operation: {op_raw}")
+                op = op_raw.strip().lower()
+                if op not in ALLOWED_REFINE_OPS:
+                    raise ValueError(f"Unsupported refine operation: {op_raw} (allowed: {', '.join(sorted(ALLOWED_REFINE_OPS))})")
                 source_path = store.asset_path(aid)
-                payload = (
-                    {**p, "op": op}
-                    if op != "quad_retopo"
-                    else _build_refine_args(RefineRequest(**{**p, "operation": op_raw}))
-                )
-                if op_raw.lower() == "shade_smooth" and ("levels" in payload or "mode" in payload):
-                    payload["mode"] = "shading"
+                payload = _build_refine_args(RefineRequest(**{**p, "operation": op}))
 
                 def _do_refine():
                     tmp_dir = _make_stage_tempdir(store, "mcp_refine_")
@@ -5473,7 +5489,7 @@ def create_compact_mcp(
                             )
                             out_path = _write_glb_result(retargeted, tmp_dir / "motion_retargeted.glb", "关键帧动作重定向")
                             rec = _import_asset(
-                                store, out_path, source="mcp", parent_id=target_model_id,
+                                store, out_path, source="mcp", parent_id=target_model_id, category="character_anim",
                                 operation={"kind": "motion_keyframes_retarget", "mode": build_mode, "modelId": target_model_id, "plan": plan},
                                 name=f"{Path(target_meta['name']).stem}_{plan['name']}.glb",
                                 skeleton_standard=target_meta.get("skeletonStandard"),
@@ -5489,6 +5505,7 @@ def create_compact_mcp(
                         return {
                             "asset": _import_asset(
                                 store, out_path, source="mcp", parent_id=asset_id,
+                                category="motion_clip",
                                 operation={"kind": "motion_keyframes_ik" if build_mode == "ik" else "motion_keyframes", "mode": build_mode, "plan": plan},
                                 name=plan["name"],
                                 skeleton_standard="assetstudio_engine",
@@ -6788,12 +6805,14 @@ def create_compact_mcp(
                 return _ok("ui", action, await asyncio.to_thread(ui_vector.list_projects, store))
             if action == "create_project":
                 pname = _require_str(project_name, "project_name")
+                tid = _require_str(template_id, "template_id")
+                th = _require_str(theme_id, "theme_id")
                 res = await asyncio.to_thread(
                     ui_vector.create_project,
                     store,
                     name=pname,
-                    template_id=template_id or "apocalypse_suite",
-                    theme_id=theme_id,
+                    template_id=tid,
+                    theme_id=th,
                     game_tag=game_tag or "",
                 )
                 await _notify_ui_sync(res["document"]["revision"])
@@ -6827,7 +6846,8 @@ def create_compact_mcp(
                 return _ok("ui", action, {"icons": sorted(ui_vector.VECTOR_ICONS.keys()), "count": len(ui_vector.VECTOR_ICONS)})
             if action == "apply_template":
                 tid = _require_str(template_id, "template_id")
-                res = await asyncio.to_thread(ui_vector.apply_template_to_project, store, tid, theme_id=theme_id, project_id=project_id)
+                th = _require_str(theme_id, "theme_id")
+                res = await asyncio.to_thread(ui_vector.apply_template_to_project, store, tid, theme_id=th, project_id=project_id)
                 saved = res["document"]
                 await _notify_ui_sync(saved["revision"])
                 return _ok("ui", action, ui_vector.summarize_document(saved), next_hint="Use ui(action='capture') to visually verify or ui(action='export', export_format='ue5').")

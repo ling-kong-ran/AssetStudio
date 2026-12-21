@@ -30,7 +30,7 @@ description: Use at the start of a session or before creating assets to read the
    - Show live build status: `studio_info(action="broadcast_progress", command={"stage": "Modeling", "message": "Previewing v2", "progress": 60, "tab": "models"})`.
    - Ask the user to review images & pick an option:
      ```json
-     studio_info(action="request_review", command={"title": "Review v2 renders", "description": "Approve silhouette or request changes", "images": [{"path": "/abs/path/check.jpg", "label": "Turnaround check"}], "options": ["Approve", "Revise"]}, wait_seconds=120)
+     studio_info(action="request_review", command={"title": "Review v2 renders", "description": "Approve silhouette or request changes", "images": [{"path": "/abs/path/check.jpg", "label": "Turnaround check"}], "options": [{"label": "Approve", "kind": "approve"}, {"label": "Revise", "kind": "reject"}]}, wait_seconds=120)
      ```
      Poll if still pending via `studio_info(action="review_status", command_id="<review_id>", wait_seconds=120)`.
 5. **Load any skill or reference on demand**:

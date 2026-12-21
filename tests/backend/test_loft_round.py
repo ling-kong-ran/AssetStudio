@@ -60,7 +60,7 @@ def _rollers(shape="cylinder", *, shift=0, marked=True):
     front[disk] = [50, 60, 170]
     front[disk & (row < depth / 2)] = [175, 160, 25]
     views["front"] = (front, disk)
-    return views, {"members": members}, _Assembly(np.array([h, w, depth]))
+    return views, {"members": members}, _Assembly(np.array([h, w, depth]), material_plan={"metallic": 0.35, "roughness": 0.42})
 
 
 def _image(model, material):
@@ -188,7 +188,7 @@ def test_flat_lugs_require_both_a_tangent_and_a_local_material_boundary():
     assert model.pending["posX"]["rings"][..., 2].max() == pytest.approx(0.5 + 18 / 80)
     mask[17:22, 128:141] = True
     side[17:22, 128:141] = 130
-    model = _Assembly(model.dims)
+    model = _Assembly(model.dims, material_plan=model.material_plan)
     round_pair(model, pair, 32, views=views)
     left, right = (model.pending[name]["rings"] for name in ("negX", "posX"))
     assert left.shape == right.shape

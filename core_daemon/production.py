@@ -69,42 +69,23 @@ CONTENT_TYPE_TO_EXT = {
     "video/mpeg": ".mpeg",
 }
 
-REFINE_OP_ALIASES: dict[str, str] = {
-    "normalize": "normalize",
-    "normalize_height": "normalize",
-    "height": "normalize",
-    "set_height": "normalize",
-    "resize": "normalize",
-    "ground": "normalize",
-    "center": "normalize",
-    **dict.fromkeys(("quad_retopo", "retopo", "retopology", "remesh", "quad_remesh"), "quad_retopo"),
-    "decimate": "decimate",
-    "simplify": "decimate",
-    "lod": "decimate",
-    "smooth": "smooth",
-    "shade_smooth": "smooth",
-    "recalc_normals": "recalc_normals",
-    "normals": "recalc_normals",
-    "merge_vertices": "merge_vertices",
-    "merge": "merge_vertices",
-    "merge_by_distance": "merge_vertices",
-    "weld": "merge_vertices",
-    "smart_uv": "smart_uv",
-    "uv": "smart_uv",
-    "subdivide": "subdivide",
-    "material_color": "material_color",
-    "color": "material_color",
-    "recolor": "material_color",
-    "set_color": "material_color",
-    "paint": "material_color",
-    "tint": "material_color",
-}
+ALLOWED_REFINE_OPS = frozenset({
+    "normalize",
+    "quad_retopo",
+    "decimate",
+    "smooth",
+    "shade_smooth",
+    "recalc_normals",
+    "merge_vertices",
+    "smart_uv",
+    "subdivide",
+    "material_color",
+})
 RATIO_REFINE_OPS = frozenset({"decimate"})
 HEIGHT_REFINE_OPS = frozenset({"normalize"})
 LEVELS_REFINE_OPS = frozenset({"subdivide", "smooth"})
 DISTANCE_REFINE_OPS = frozenset({"merge_vertices"})
 COLOR_REFINE_OPS = frozenset({"material_color"})
-ALLOWED_REFINE_OPS = frozenset(REFINE_OP_ALIASES.keys())
 
 _MANAGERS_LOCK = threading.Lock()
 
@@ -131,7 +112,7 @@ class QueueFullError(ProductionError):
 class ModelPromptRequest(BaseModel):
     prompt: str
     provider: Literal["meshy_api"] = "meshy_api"
-    artStyle: str = "realistic"
+    artStyle: Optional[str] = None
     refine: bool = False
 
 
@@ -467,6 +448,7 @@ def _import_asset(
     parent_id: str | None,
     operation: Mapping[str, Any],
     name: str,
+    category: str | None = None,
     origin_presets: Sequence[str] | None = None,
     skeleton_standard: str | None = None,
     motion_category: str | None = None,
@@ -477,6 +459,7 @@ def _import_asset(
         parent_id=parent_id,
         operation=dict(operation),
         name=name,
+        category=category,
         origin_presets=origin_presets,
         skeleton_standard=skeleton_standard,
         motion_category=motion_category,
@@ -913,10 +896,12 @@ def _submit_or_http(manager: ProductionJobManager, kind: str, fn: Callable[[], d
 
 
 def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
-    raw_op = (body.operation or "").strip().lower()
-    if raw_op not in REFINE_OP_ALIASES:
-        raise HTTPException(status_code=400, detail=tr("不支持的精修操作类型"))
-    op = REFINE_OP_ALIASES[raw_op]
+    op = (body.operation or "").strip().lower()
+    if op not in ALLOWED_REFINE_OPS:
+        raise HTTPException(
+            status_code=400,
+            detail=tr("不支持的精修操作类型：{op}（可选：{allowed}）", op=body.operation, allowed=", ".join(sorted(ALLOWED_REFINE_OPS))),
+        )
 
     args: dict[str, Any] = {"op": op}
     if body.part is not None and body.part.strip():
@@ -975,11 +960,11 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
             args["roughness"] = validate_finite_float(body.roughness, 0.0, 1.0, "roughness")
 
         if body.value is not None:
-            if op in RATIO_REFINE_OPS and "ratio" not in args and "targetTriangles" not in args:
-                if body.value > 1.0:
-                    args["targetTriangles"] = validate_finite_int(int(round(body.value)), 100, 2_000_000, "value")
-                else:
-                    args["ratio"] = validate_finite_float(body.value, 0.01, 1.0, "value")
+            if op in RATIO_REFINE_OPS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=tr("decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value"),
+                )
             elif op in HEIGHT_REFINE_OPS and "height" not in args:
                 args["height"] = validate_finite_float(body.value, 0.05, 100.0, "value")
             elif op in LEVELS_REFINE_OPS and "levels" not in args:
@@ -992,7 +977,9 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
     except PlannerValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.user_message) from exc
 
-    if raw_op == "shade_smooth" and ("levels" in args or "mode" in args):
+    if op == "shade_smooth":
+        if args.get("mode") not in (None, "shading"):
+            raise HTTPException(status_code=400, detail=tr("shade_smooth 操作仅支持 mode='shading'"))
         args["mode"] = "shading"
     if op in COLOR_REFINE_OPS and "color" not in args:
         raise HTTPException(status_code=400, detail=tr("该精修操作需要提供有效的 #RRGGBB 颜色值"))
@@ -1125,7 +1112,7 @@ def _infer_video_ext(raw_name: str | None, content_type: str | None) -> str:
 
 
 def generate_model_asset(store: Any, prompt: str, provider: str = "meshy_api",
-                         art_style: str = "realistic", *, refine: bool = False,
+                         art_style: str | None = None, *, refine: bool = False,
                          local_source: str = "model") -> dict[str, Any]:
     prompt = validate_prompt(prompt)
     if provider != "meshy_api":
@@ -2174,7 +2161,10 @@ async def open_vfx_source(body: dict[str, Any]):
         raise Problem(402, tr("请先解锁正式特效"))
     source={k:body[k] for k in ("name","kind","color","category","description","tags","graph") if k in body}
     source.setdefault("name",tr("导入特效"))
-    source.setdefault("color","#ffffff")
+    raw_color = str(source.get("color") or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", raw_color):
+        raise Problem(422, tr("特效颜色需要六位 RGB（#RRGGBB）"))
+    source["color"] = raw_color
     source["graph"] = await run_in_threadpool(vfx_delivery.editable_graph, source)
     return {**source,"planner":"import"}
 

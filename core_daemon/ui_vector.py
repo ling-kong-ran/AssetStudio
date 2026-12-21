@@ -1162,17 +1162,24 @@ UI_TEMPLATES: dict[str, dict[str, Any]] = {
 
 def build_template_document(
     template_id: str,
-    theme_id: str | None = None,
+    theme_id: str,
     *,
     name: str | None = None,
     game_tag: str = "",
     project_id: str | None = None,
 ) -> dict[str, Any]:
-    if template_id not in UI_TEMPLATES:
-        raise Problem(404, f"Unknown UI template: {template_id}")
+    if not template_id or template_id not in UI_TEMPLATES:
+        raise Problem(
+            422,
+            f"Unknown or missing UI template: {template_id!r} (allowed: {', '.join(UI_TEMPLATES)})",
+        )
+    if not theme_id or theme_id not in UI_THEMES:
+        raise Problem(
+            422,
+            f"Unknown or missing UI theme: {theme_id!r} (allowed: {', '.join(UI_THEMES)})",
+        )
     meta = UI_TEMPLATES[template_id]
-    tid = theme_id if (theme_id and theme_id in UI_THEMES) else meta["themeId"]
-    theme = UI_THEMES[tid]
+    theme = UI_THEMES[theme_id]
 
     if template_id == "apocalypse_suite":
         artboards = [
@@ -1192,14 +1199,14 @@ def build_template_document(
     elif template_id == "crafting_station":
         artboards = [_build_artboard_crafting(0, 0)]
     else:
-        artboards = [_build_artboard_inventory(0, 0)]
+        raise Problem(422, f"Unsupported UI template builder: {template_id!r}")
 
     return {
         "projectId": project_id or f"ui_{uuid.uuid4().hex[:8]}",
         "name": (name or meta["name"]).strip() or meta["name"],
-        "gameTag": game_tag.strip() or (tr("末日生存") if template_id == "apocalypse_suite" else tr("默认游戏")),
+        "gameTag": str(game_tag or "").strip(),
         "templateId": template_id,
-        "themeId": tid,
+        "themeId": theme_id,
         "revision": 1,
         "updatedAt": round(time.time(), 3),
         "tokens": copy.deepcopy(theme["tokens"]),
@@ -1318,13 +1325,11 @@ def _write_json_atomic(path: Path, data: Any) -> None:
 
 
 def _read_index_locked(store: Store) -> dict[str, Any]:
-    pdir = _projects_dir(store)
     idx_path = _index_path(store)
     if idx_path.is_file():
         try:
             idx = json.loads(idx_path.read_text(encoding="utf-8"))
             if isinstance(idx, dict) and isinstance(idx.get("order"), list) and idx["order"]:
-                # Filter out missing files
                 valid = [pid for pid in idx["order"] if _project_path(store, pid).is_file()]
                 if valid:
                     active = idx.get("activeProjectId")
@@ -1333,31 +1338,7 @@ def _read_index_locked(store: Store) -> dict[str, Any]:
                     return {"activeProjectId": active, "order": valid}
         except (OSError, ValueError):
             pass
-
-    # Migrate legacy active_document.json if present
-    legacy = pdir / "active_document.json"
-    if legacy.is_file():
-        try:
-            doc = json.loads(legacy.read_text(encoding="utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("artboards"), list):
-                pid = str(doc.get("projectId") or f"ui_{uuid.uuid4().hex[:8]}")
-                doc["projectId"] = pid
-                doc.setdefault("gameTag", tr("末日生存"))
-                _write_json_atomic(_project_path(store, pid), doc)
-                idx = {"activeProjectId": pid, "order": [pid]}
-                _write_json_atomic(idx_path, idx)
-                legacy.unlink(missing_ok=True)
-                return idx
-        except (OSError, ValueError):
-            pass
-
-    # Bootstrap default starter suite
-    doc = build_template_document("apocalypse_suite", "tactical_slate", game_tag=tr("末日生存"))
-    pid = doc["projectId"]
-    _write_json_atomic(_project_path(store, pid), doc)
-    idx = {"activeProjectId": pid, "order": [pid]}
-    _write_json_atomic(idx_path, idx)
-    return idx
+    return {"activeProjectId": "", "order": []}
 
 
 def _load_project_locked(store: Store, project_id: str) -> dict[str, Any]:
@@ -1367,7 +1348,7 @@ def _load_project_locked(store: Store, project_id: str) -> dict[str, Any]:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not isinstance(data.get("artboards"), list):
         raise Problem(500, f"Corrupted UI project: {project_id}")
-    data.setdefault("gameTag", tr("默认游戏"))
+    data.setdefault("gameTag", "")
     return data
 
 
@@ -1378,15 +1359,15 @@ def _project_card_meta(doc: dict[str, Any], active_id: str) -> dict[str, Any]:
     return {
         "projectId": doc.get("projectId"),
         "name": doc.get("name"),
-        "gameTag": doc.get("gameTag") or tr("默认游戏"),
+        "gameTag": str(doc.get("gameTag") or ""),
         "templateId": doc.get("templateId"),
         "themeId": doc.get("themeId"),
         "artboardCount": len(abs_list),
         "totalNodes": total_nodes,
         "revision": doc.get("revision", 1),
         "updatedAt": doc.get("updatedAt", 0),
-        "accent": toks.get("accent", "#E8DFC8"),
-        "bg": toks.get("bg", "#0C1016"),
+        "accent": toks.get("accent", ""),
+        "bg": toks.get("bg", ""),
         "active": doc.get("projectId") == active_id,
     }
 
@@ -1419,6 +1400,8 @@ def load_document(store: Store, project_id: str | None = None) -> dict[str, Any]
     with _UI_LOCK:
         idx = _read_index_locked(store)
         pid = project_id or idx["activeProjectId"]
+        if not pid:
+            raise Problem(404, tr("当前没有可用的 UI 工程，请先创建 UI 工程"))
         return _load_project_locked(store, pid)
 
 
@@ -1431,7 +1414,7 @@ def save_document(
 ) -> dict[str, Any]:
     with _UI_LOCK:
         idx = _read_index_locked(store)
-        pid = str(doc.get("projectId") or idx["activeProjectId"])
+        pid = str(doc.get("projectId") or idx["activeProjectId"] or f"ui_{uuid.uuid4().hex[:8]}")
         if record_undo and _project_path(store, pid).is_file():
             try:
                 prev_doc = _load_project_locked(store, pid)
@@ -1439,7 +1422,7 @@ def save_document(
             except Exception:
                 pass
         doc["projectId"] = pid
-        doc.setdefault("gameTag", tr("默认游戏"))
+        doc.setdefault("gameTag", "")
         doc["revision"] = int(doc.get("revision", 0)) + 1
         doc["updatedAt"] = round(time.time(), 3)
         _write_json_atomic(_project_path(store, pid), doc)
@@ -1460,8 +1443,8 @@ def create_project(
     store: Store,
     *,
     name: str,
-    template_id: str = "apocalypse_suite",
-    theme_id: str | None = None,
+    template_id: str,
+    theme_id: str,
     game_tag: str = "",
 ) -> dict[str, Any]:
     doc = build_template_document(
@@ -1507,7 +1490,7 @@ def rename_project(
     if name is not None and name.strip():
         doc["name"] = name.strip()
     if game_tag is not None:
-        doc["gameTag"] = game_tag.strip() or tr("默认游戏")
+        doc["gameTag"] = game_tag.strip()
     saved = save_document(store, doc, make_active=False)
     return {"document": saved, **list_projects(store)}
 
@@ -1538,15 +1521,15 @@ def apply_template_to_project(
     store: Store,
     template_id: str,
     *,
-    theme_id: str | None = None,
+    theme_id: str,
     project_id: str | None = None,
 ) -> dict[str, Any]:
     cur = load_document(store, project_id)
     fresh = build_template_document(
         template_id,
-        theme_id=theme_id or cur.get("themeId"),
+        theme_id=theme_id,
         name=cur.get("name"),
-        game_tag=str(cur.get("gameTag") or tr("默认游戏")),
+        game_tag=str(cur.get("gameTag") or ""),
         project_id=str(cur.get("projectId")),
     )
     fresh["revision"] = int(cur.get("revision", 0))
@@ -1562,7 +1545,8 @@ def append_template_to_project(
 ) -> dict[str, Any]:
     """Non-destructively append a template's artboard(s) onto the current project canvas."""
     cur = load_document(store, project_id)
-    tpl_doc = build_template_document(template_id, theme_id=cur.get("themeId"))
+    cur_theme = str(cur.get("themeId") or "").strip()
+    tpl_doc = build_template_document(template_id, theme_id=cur_theme)
     existing = cur.setdefault("artboards", [])
     existing_ids = {str(a.get("id")) for a in existing}
     max_x = max((int(a.get("x", 0)) + int(a.get("width", 960)) for a in existing), default=-60)
@@ -1669,7 +1653,7 @@ def summarize_document(doc: dict[str, Any]) -> dict[str, Any]:
     return {
         "projectId": doc.get("projectId"),
         "name": doc.get("name"),
-        "gameTag": doc.get("gameTag") or tr("默认游戏"),
+        "gameTag": str(doc.get("gameTag") or ""),
         "templateId": doc.get("templateId"),
         "themeId": doc.get("themeId"),
         "revision": doc.get("revision", 1),
@@ -1870,7 +1854,7 @@ def _apply_operations_locked(store: Store, operations: list[dict[str, Any]], pro
         elif kind == "rename_project":
             doc["name"] = str(op.get("name") or doc.get("name") or tr("未命名 UI 工程"))
             if "gameTag" in op and op["gameTag"] is not None:
-                doc["gameTag"] = str(op["gameTag"]).strip() or tr("默认游戏")
+                doc["gameTag"] = str(op["gameTag"]).strip()
             applied.append({"op": kind, "name": doc["name"], "gameTag": doc.get("gameTag")})
 
         else:
@@ -1888,7 +1872,10 @@ def resolve_token(value: Any, tokens: dict[str, Any], default: Any = "") -> Any:
     if value is None:
         return default
     if isinstance(value, str) and value.startswith("$"):
-        return tokens.get(value[1:], default)
+        key = value[1:]
+        if key not in tokens:
+            raise Problem(422, f"Missing UI design token: {value}")
+        return tokens[key]
     return value
 
 
@@ -2079,7 +2066,16 @@ def _render_node_svg(
         )
 
     elif ntype == "path":
-        d = node.get("d") or VECTOR_ICONS.get(str(node.get("icon") or ""), VECTOR_ICONS["diamond"])
+        if node.get("d"):
+            d = node["d"]
+        else:
+            icon_name = str(node.get("icon") or "").strip()
+            if icon_name not in VECTOR_ICONS:
+                raise Problem(
+                    422,
+                    f"Unknown or missing UI vector icon: {icon_name!r} (allowed: {', '.join(sorted(VECTOR_ICONS))})",
+                )
+            d = VECTOR_ICONS[icon_name]
         sz = float(node.get("size", min(w, h) or 20))
         scale = sz / 24.0
         fill = resolve_token(node.get("fill"), tokens, "$accent")
@@ -2145,8 +2141,15 @@ def _render_node_svg(
             mid = (a0 + a1) / 2.0
             mr = (r_in + r_out) / 2.0
             ix, iy = cx + mr * math.cos(mid), cy + mr * math.sin(mid)
-            ico_d = VECTOR_ICONS.get(str(sl.get("icon") or ""), VECTOR_ICONS["diamond"])
-            out.append(f'    <g transform="translate({ix - 10:.1f},{iy - 14:.1f}) scale(0.83)"><path d="{ico_d}" fill="{accent if is_act else txt_col}" /></g>')
+            sl_icon = str(sl.get("icon") or "").strip()
+            if sl_icon:
+                if sl_icon not in VECTOR_ICONS:
+                    raise Problem(
+                        422,
+                        f"Unknown UI vector icon in radial slice: {sl_icon!r} (allowed: {', '.join(sorted(VECTOR_ICONS))})",
+                    )
+                ico_d = VECTOR_ICONS[sl_icon]
+                out.append(f'    <g transform="translate({ix - 10:.1f},{iy - 14:.1f}) scale(0.83)"><path d="{ico_d}" fill="{accent if is_act else txt_col}" /></g>')
             out.append(
                 f'    <text x="{ix:.1f}" y="{iy + 16:.1f}" text-anchor="middle" fill="{accent if is_act else muted}" font-size="10" font-weight="600">{xmlutils.escape(str(sl.get("label") or ""))}</text>'
             )
@@ -2180,8 +2183,14 @@ def _render_node_svg(
                     f'fill="{accent_soft if is_act else surf}" stroke="{accent if is_act else border}" stroke-width="{1.5 if is_act else 1}" />'
                 )
                 if cell:
-                    ico_d = VECTOR_ICONS.get(str(cell.get("icon") or ""), "")
-                    if ico_d:
+                    cell_icon = str(cell.get("icon") or "").strip()
+                    if cell_icon:
+                        if cell_icon not in VECTOR_ICONS:
+                            raise Problem(
+                                422,
+                                f"Unknown UI vector icon in slot_grid cell: {cell_icon!r} (allowed: {', '.join(sorted(VECTOR_ICONS))})",
+                            )
+                        ico_d = VECTOR_ICONS[cell_icon]
                         out.append(f'    <g transform="translate({sx + ss / 2 - 11:.1f},{sy + ss / 2 - 14:.1f}) scale(0.92)"><path d="{ico_d}" fill="{accent if is_act else txt_col}" /></g>')
                     if cell.get("label"):
                         out.append(f'    <text x="{sx + ss / 2:.1f}" y="{sy + ss - 6:.1f}" text-anchor="middle" fill="{muted}" font-size="9">{xmlutils.escape(str(cell["label"]))}</text>')
@@ -2195,7 +2204,9 @@ def export_artboard_svg(doc: dict[str, Any], artboard_id: str | None = None) -> 
     if not artboards:
         raise Problem(404, "No artboards in document")
     ab = next((a for a in artboards if a.get("id") == artboard_id), artboards[0]) if artboard_id else artboards[0]
-    tokens = doc.get("tokens") or UI_THEMES["tactical_slate"]["tokens"]
+    tokens = doc.get("tokens")
+    if not isinstance(tokens, dict) or not tokens:
+        raise Problem(422, tr("UI 文档缺少设计令牌 tokens"))
     w = float(ab.get("width", 960))
     h = float(ab.get("height", 540))
     bg = resolve_token("$bg", tokens, "#0C1016")
@@ -2276,7 +2287,7 @@ def build_widget_node(tree, node, tokens):
     if ntype == "radial":
         ov = tree.construct_widget(unreal.Overlay, wname)
         title = tree.construct_widget(unreal.TextBlock, f"{{wname}}_center")
-        title.set_text(str(node.get("centerTitle") or "WHEEL"))
+        title.set_text(str(node.get("centerTitle") or ""))
         ov.add_child_to_overlay(title)
         return ov
     if ntype == "frame":
@@ -2325,7 +2336,10 @@ def _engine_files(doc: dict[str, Any], artboard_id: str | None, engine: str):
     ab = next((item for item in boards if not artboard_id or item.get("id") == artboard_id), None)
     if not ab:
         raise Problem(404, tr("找不到要导出的画板，请重新选择"))
-    return build_files(ab, doc.get("tokens") or UI_THEMES["tactical_slate"]["tokens"], engine)
+    tokens = doc.get("tokens")
+    if not isinstance(tokens, dict) or not tokens:
+        raise Problem(422, tr("UI 文档缺少设计令牌 tokens"))
+    return build_files(ab, tokens, engine)
 
 
 def export_unity_uitoolkit(doc: dict[str, Any], artboard_id: str | None = None) -> tuple[str, str]:

@@ -37,14 +37,14 @@ def test_chart_tracks_both_flanks_without_repeating_paint_onto_the_bottom():
             for t, r in zip(y, radius)
         ]
     )
-    model = _Assembly(np.array([1.0, 1.5, 0.8]))
+    model = _Assembly(np.array([1.0, 1.5, 0.8]), material_plan={"metallic": 0.2, "roughness": 0.55})
     top = _solid([38, 90, 144])
     front = _solid([140, 48, 43])
     front[0][:, 96:] = [35, 155, 70]
     side = _solid(103)
     side[0][:, 96:99] = 45
     side[0][:, 99:102] = 175
-    initial = model.material("Initial", color=(100, 100, 100))
+    initial = model.material("Initial", color=(100, 100, 100), metallic=0.2, roughness=0.55)
     surfaces = [(initial, name) for name in ("top", "side", "wrap", "side")]
     old = {(i, j): (initial, "front") for i in range(6) for j in (1, 3)}
     patch = SimpleNamespace(skip={(17, 1)})

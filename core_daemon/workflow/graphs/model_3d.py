@@ -185,9 +185,15 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if data.get("inputKind") not in (None, *plan.KINDS):
         raise _fail(tr("不支持的输入类型：{kind}", kind=str(data.get("inputKind"))))
     raw_asset_type = data.get("assetType")
-    if raw_asset_type not in (None, *plan.ASSET_TYPES):
-        raise _fail(tr("不支持的资产结构类型：{asset_type}", asset_type=str(raw_asset_type)))
-    asset_type = str(raw_asset_type or plan.DEFAULT_ASSET_TYPE)
+    if raw_asset_type not in plan.ASSET_TYPES:
+        raise _fail(
+            tr(
+                "必须提供有效的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
+                asset_type=str(raw_asset_type or ""),
+                allowed=", ".join(plan.ASSET_TYPES),
+            )
+        )
+    asset_type = str(raw_asset_type)
     kind = plan.kind_of(data)
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))
@@ -218,7 +224,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         assetType=asset_type,
         platform=platform,
         engines=list(engines),
-        name=str(data.get("name") or "").strip() or "model",
+        name=str(data.get("name") or "").strip(),
     )
     return data
 

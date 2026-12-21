@@ -23,11 +23,11 @@ def _quad(writer, x0, x1, z, color=None, texture=None):
     attrs = {"POSITION": writer.array(points, "VEC3", True)}
     prim = {"attributes": attrs, "indices": writer.array(np.array([0, 1, 2, 0, 2, 3]), "SCALAR")}
     if color is not None:
-        prim["material"] = writer.material("Swatch", color=color)
+        prim["material"] = writer.material("Swatch", color=color, metallic=0.0, roughness=0.74)
     if texture is not None:
         buffer = BytesIO()
         Image.fromarray(texture).save(buffer, format="PNG")
-        prim["material"] = writer.material("Print", texture=buffer.getvalue())
+        prim["material"] = writer.material("Print", texture=buffer.getvalue(), metallic=0.0, roughness=0.74)
         attrs["TEXCOORD_0"] = writer.array(np.array([[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]), "VEC2")
     writer.primitives.append(prim)
 
@@ -144,7 +144,9 @@ def test_opaque_depth_order_and_invalid_evidence(tmp_path):
     rgb, mask = _reference()
     rgb[:] = _R
     path = tmp_path / "panels.glb"
-    result = _make(path, writer, masks={"front": (rgb, mask), "rear": (rgb, mask)})
+    with pytest.raises(ValueError):
+        _make(path, writer, masks={"front": (rgb, mask), "rear": (rgb, mask)})
+    result = _make(path, writer, masks={"front": (rgb, mask), "back": (rgb, mask)})
     assert result["views"]["front"]["baseColorMatch"] > 99
     assert result["views"]["back"]["baseColorMatch"] < 20
     assert result["scores"]["detail"] is result["scores"]["texture"] is None

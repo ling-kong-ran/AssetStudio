@@ -40,9 +40,12 @@ def resolve_budget(category: str | None, platform: str | None) -> dict[str, Any]
     if plat not in VALID_PLATFORMS:
         raise Problem(422, tr("不支持的目标平台：{platform}（可选 pc / mobile）", platform=platform))
     cats = data.get("categories") or {}
-    cat_key = str(category or data.get("defaultCategory") or "medium_prop").strip().lower()
-    if cat_key not in cats:
-        raise Problem(422, tr("不支持的资产类别：{category}（可选 {categories}）", category=category, categories=', '.join(cats.keys())))
+    cat_key = str(category or "").strip().lower()
+    if not cat_key or cat_key not in cats:
+        raise Problem(
+            422,
+            tr("不支持的资产类别：{category}（可选 {categories}）", category=category or "", categories=", ".join(cats.keys())),
+        )
     cat = cats[cat_key]
     return {
         "category": cat_key,

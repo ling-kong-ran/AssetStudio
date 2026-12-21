@@ -86,7 +86,7 @@ def test_texture_capabilities_are_per_mesh_and_respect_optional_normal_maps():
 def _box(path, steps=8):
     writer = _GLB()
     writer.material("Ceramic", color=[120, 175, 201], metallic=0.22, roughness=0.48)
-    writer.material("Paint", texture=_image((63, 181, 200)), packed=_image((0, 151, 78)))
+    writer.material("Paint", texture=_image((63, 181, 200)), packed=_image((0, 151, 78)), metallic=0.0, roughness=0.74)
     axis = np.linspace(-1, 1, steps + 1)
     u, v = np.meshgrid(axis, axis)
     uv = np.column_stack((u.ravel(), v.ravel())) * 0.5 + 0.5

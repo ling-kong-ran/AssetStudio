@@ -165,7 +165,7 @@ class PartCharts:
                 (ids[lo:hi], normals[lo:hi], uv[lo:hi], indices[owners == i] - lo, material)
             )
 
-    def write(self, writer):
+    def write(self, writer, *, metallic, roughness):
         components, materials = [], {}
         inferred = np.zeros(len(self.area), bool)
         peers = np.zeros(len(self.area), bool)
@@ -200,11 +200,13 @@ class PartCharts:
                     missing |= hidden
                 else:
                     inferred |= hidden
-                source = "inferred" if colors is not None else "constant"
+                source = "inferred" if colors is not None else "unobserved"
                 if source not in materials:
                     materials[source] = writer.material(
                         "Local paint" if colors is not None else "Unobserved",
-                        color=[255 if colors is not None else 128] * 3,
+                        color=[255, 255, 255] if colors is not None else None,
+                        metallic=metallic,
+                        roughness=roughness,
                         source=source,
                     )
                 writer.primitive(

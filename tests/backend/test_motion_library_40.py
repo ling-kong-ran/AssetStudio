@@ -1,5 +1,5 @@
 """The synthetic pack's 52-bone motion presets as the cloud catalogue delivers them (in-process cloud seeded from
-a temporary synthetic pack, tests/backend/cloud_fixture.py), their keywords and the three motion drops."""
+a temporary synthetic pack, tests/backend/cloud_fixture.py) and the three motion drops."""
 from __future__ import annotations
 
 import json
@@ -17,24 +17,24 @@ CATEGORY_TAGS = {"基础移动", "近战格斗", "施法远程", "闪避受击",
 
 CONTINUOUS_GROUNDED_GAITS = ("walk_cycle",)
 
-PROMPT_ROUTING_CASES: dict[str, tuple[str, str]] = {
-    "casual_idle_breath": ("写实角色休闲待机呼吸", "relaxed casual idle breath"),
-    "walk_cycle": ("海滩自然行走循环", "natural walk cycle stroll"),
-    "run_cycle": ("敏捷慢跑奔跑循环", "athletic jog run cycle"),
-    "sprint_dash_loop": ("极速冲刺疾跑循环", "full sprint dash loop"),
-    "jump_start": ("蓄力原地起跳腾空", "jump start takeoff"),
-    "jump_land": ("高空落地缓冲动作", "jump land absorb"),
-    "unarmed_punch_combo": ("格斗重直拳出拳攻击", "unarmed boxing punch"),
-    "sword_slash": ("单手剑斜劈斩击", "diagonal sword slash"),
-    "staff_idle_breath": ("持杖施法待机呼吸", "wizard staff idle"),
-    "staff_summon_cast": ("举手唤法召唤咏唱", "summon cast spell"),
-    "staff_ground_slam": ("高举重掷裂地投击", "heavy ground slam"),
-    "dodge_roll_forward": ("前滚翻战术闪避", "tactical forward dodge roll"),
-    "death_collapse": ("战败倒地终结无循环", "defeated death collapse"),
-    "lay_to_idle": ("躺地起身恢复站立", "lay to idle stand up"),
-    "wave_greet": ("亲切招手打招呼问好", "friendly wave greet hello"),
-    "beach_catwalk_idle": ("海滩时尚猫步抱臂摆拍", "fashion catwalk showcase"),
-}
+FREE_MOTION_PRESET_IDS: tuple[str, ...] = (
+    "casual_idle_breath",
+    "walk_cycle",
+    "run_cycle",
+    "sprint_dash_loop",
+    "jump_start",
+    "jump_land",
+    "unarmed_punch_combo",
+    "sword_slash",
+    "staff_idle_breath",
+    "staff_summon_cast",
+    "staff_ground_slam",
+    "dodge_roll_forward",
+    "death_collapse",
+    "lay_to_idle",
+    "wave_greet",
+    "beach_catwalk_idle",
+)
 
 
 def _clip(preset_id: str, tmp_path) -> "Path":
@@ -53,7 +53,7 @@ def test_synthetic_motion_presets_metadata_and_uniqueness():
     assert len(listed) == len(SYNTHETIC_MOTION_SPECS)
     drops = {pid: (p["tier"], p["price"], p["planFree"], p["drop"]["presetSlug"]) for pid, p in everything.items() if p["drop"]}
     assert drops == SYNTHETIC_MOTION_DROPS
-    assert set(PROMPT_ROUTING_CASES.keys()) == {pid for pid, p in presets.items() if p["tier"] == "free"}
+    assert set(FREE_MOTION_PRESET_IDS) == {pid for pid, p in presets.items() if p["tier"] == "free"}
     assert presets["plan_motion_combo"]["tier"] == "plan" and presets["plan_motion_combo"]["access"] == "plan"
 
     seen_names: set[str] = set()
@@ -80,7 +80,7 @@ def test_synthetic_motion_presets_metadata_and_uniqueness():
             assert 25_000 <= len(motion_library.load_preset_glb_bytes(pid)) <= 250_000
 
 
-@pytest.mark.parametrize("preset_id", sorted(PROMPT_ROUTING_CASES))
+@pytest.mark.parametrize("preset_id", sorted(FREE_MOTION_PRESET_IDS))
 def test_cc0_preset_glb_is_valid_52bone_30fps_with_real_motion(preset_id, tmp_path):
     glb_path = _clip(preset_id, tmp_path)
     inspect_glb(glb_path)

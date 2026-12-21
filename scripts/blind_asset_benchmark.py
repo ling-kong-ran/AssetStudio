@@ -104,7 +104,8 @@ def evaluate(work, judge, receipt):
         path = judge / f"{key}.png"
         if file_digest(path) != protocol["tiles"][key]:
             raise ValueError("Held-out tile changed")
-        refs[key] = load_view(path, is_ref=True)
+        audit_key = "right" if key == "side" else key
+        refs[audit_key] = load_view(path, is_ref=True)
     audit = audit_delivery(frozen, masks=refs, top_orientation="y_horiz")
     rows = {
         "sha256": file_digest(frozen),

@@ -9,7 +9,7 @@ import numpy as np
 
 from .i18n import tr
 from .surface_materials import surface_material
-from .voxel_carving import VIEW_ALIASES
+from .voxel_carving import CANONICAL_VIEWS
 
 
 # Camera axis, sign, and signed (one-based) source axes for image right/down.
@@ -221,14 +221,18 @@ class _GLB:
             self.images.append({"name": name, "mimeType": "image/png", "bufferView": self.view(png)})
         return {"index": self._images_by_digest[digest]}
 
-    def material(self, name, *, texture=None, color=None, metallic=0, roughness=.74, packed=None, source=None):
-        pbr = {"metallicFactor": float(metallic), "roughnessFactor": float(roughness)}
+    def material(self, name, *, texture=None, color=None, metallic=None, roughness=None, packed=None, source=None):
+        if packed is None and (metallic is None or roughness is None):
+            raise ValueError("Both metallic and roughness material parameters are required")
+        pbr = {} if packed is not None else {"metallicFactor": float(metallic), "roughnessFactor": float(roughness)}
         if texture is not None:
             pbr["baseColorTexture"] = self._image(name, texture)
-        else:
+        elif color is not None:
             srgb = np.asarray(color)/255
             linear = np.where(srgb <= .04045, srgb/12.92, ((srgb+.055)/1.055)**2.4)
             pbr["baseColorFactor"] = [*linear.tolist(), 1.]
+        elif source != "unobserved":
+            raise ValueError("Material requires either texture, color, or source='unobserved'")
         if packed is not None:
             # The linear G/B bytes already include the material priors.
             pbr.update(metallicFactor=1, roughnessFactor=1,
@@ -281,7 +285,8 @@ class _GLB:
 
 
 def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray]], *,
-                       inferred_views=(), complete=False) -> tuple[bytes, dict]:
+                       inferred_views=(), complete=False, metallic: float | None = None,
+                       roughness: float | None = None, unobserved_fill=None) -> tuple[bytes, dict]:
     """Project visible camera samples, retaining provenance for synthesized views.
 
     Optional _parts describe disjoint [start, stop) vertex intervals with a
@@ -289,14 +294,31 @@ def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray
     all faces without image textures. inferredColorTriangles measures vertex
     paint within that count, including peerInferredTriangles where applicable.
     """
+    if metallic is None or roughness is None:
+        raise ValueError("metallic and roughness are required from the caller's material plan")
+    if not (0 <= float(metallic) <= 1 and 0 <= float(roughness) <= 1):
+        raise ValueError("metallic and roughness must be in [0, 1]")
+    fill_rgb: np.ndarray | None = None
+    if unobserved_fill is not None:
+        fill_rgb = np.asarray(unobserved_fill, dtype=np.float32)
+        if fill_rgb.shape != (3,) or not np.isfinite(fill_rgb).all():
+            raise ValueError("unobserved_fill must be a 3-element finite RGB sequence")
+        fill_rgb = np.clip(fill_rgb, 0.0, 255.0)
     if isinstance(inferred_views, str):
         inferred_views = (inferred_views,)
-    inferred = {VIEW_ALIASES.get(str(name).strip().lower()) for name in inferred_views}
+    inferred: set[str] = set()
+    for name in inferred_views:
+        key = str(name).strip().lower()
+        if key not in CANONICAL_VIEWS:
+            raise ValueError(f"Unsupported inferred view name '{name}'; expected one of {list(CANONICAL_VIEWS)}")
+        inferred.add(key)
     sources = {}
     for raw_name, pair in views.items():
-        name = VIEW_ALIASES.get(str(raw_name).strip().lower())
-        if name not in _VIEWS:  # The isometric reference is not a calibrated camera.
+        name = str(raw_name).strip().lower()
+        if name == "iso":  # The isometric reference is not a calibrated camera.
             continue
+        if name not in _VIEWS:
+            raise ValueError(f"Unsupported view name '{raw_name}'; expected one of {list(CANONICAL_VIEWS)}")
         rgb, mask = np.asarray(pair[0]), np.asarray(pair[1], dtype=bool)
         if rgb.dtype != np.uint8 or mask.ndim != 2 or rgb.shape != (*mask.shape, 3) or not mask.any():
             raise ValueError(f"Invalid RGB or mask for {name}")
@@ -336,7 +358,8 @@ def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray
                 rgb, mask = sources[name]
                 pixels = _project(mesh, vertices, name, mask)[ids]
                 image, inside, uv = _texture(rgb, mask, pixels)
-                material = surface_material(writer, name, image=image, mask=inside, roughness=.74,
+                material = surface_material(writer, name, image=image, mask=inside,
+                                            metallic=metallic, roughness=roughness,
                                             inferred=name in inferred)
                 source = writer.materials[material]["extras"]["surfaceSource"]
                 if parts and source == "projected":
@@ -356,16 +379,24 @@ def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray
                 uv = _project({}, vertices, name, np.ones((1, 1), dtype=bool))[ids]
             else:
                 if base_material is None:
-                    # A neutral estimate of paint colour, never mirrored lettering
-                    # from the opposite side or a baked-in studio background.
-                    medians = [np.median(rgb[mask], axis=0) for rgb, mask in sources.values()]
-                    target = np.median(medians, axis=0)
-                    if complete:
-                        nearest = int(np.argmin(np.linalg.norm(medians - target, axis=1)))
-                        base_material = surface_material(writer, "Unobserved", color=target,
-                                                         donor=list(sources.values())[nearest], roughness=.74)
+                    if fill_rgb is not None:
+                        if complete:
+                            medians = [np.median(rgb[mask], axis=0) for rgb, mask in sources.values()]
+                            nearest = int(np.argmin(np.linalg.norm(medians - fill_rgb, axis=1)))
+                            base_material = surface_material(
+                                writer, "Unobserved", color=fill_rgb,
+                                donor=list(sources.values())[nearest],
+                                metallic=metallic, roughness=roughness,
+                            )
+                        else:
+                            base_material = writer.material(
+                                "Unobserved", color=fill_rgb,
+                                metallic=metallic, roughness=roughness, source="constant",
+                            )
                     else:
-                        base_material = writer.material("Unobserved", color=target, source="constant")
+                        base_material = writer.material(
+                            "Unobserved", metallic=metallic, roughness=roughness, source="unobserved",
+                        )
                 material = base_material
                 if writer.materials[material]["extras"]["surfaceSource"] == "inferred":
                     counts["inferred"] += len(indices)
@@ -382,7 +413,7 @@ def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray
     warnings = []
     components, part_stats = None, {}
     if parts:
-        components, part_stats = parts.write(writer)
+        components, part_stats = parts.write(writer, metallic=metallic, roughness=roughness)
         peer_count = part_stats["peerInferredTriangles"]
         local_count = part_stats["inferredColorTriangles"] - peer_count
         if local_count:
@@ -390,9 +421,9 @@ def build_textured_glb(mesh: dict, views: dict[str, tuple[np.ndarray, np.ndarray
         if peer_count:
             warnings.append(tr("{n} 个未见三角面缺少本件实测颜色，使用多个同类部件的一致色调推断", n=peer_count))
         if part_stats["noEvidenceTriangles"]:
-            warnings.append(tr("{n} 个未见三角面缺少本部件颜色依据，已使用中性灰", n=part_stats['noEvidenceTriangles']))
+            warnings.append(tr("{n} 个未见三角面缺少本部件颜色依据，已标记为未观测表面", n=part_stats['noEvidenceTriangles']))
     elif fallback:
-        warnings.append(tr("{n} 个三角面缺少可用纹理，已使用前景基础色填充", n=sum(fallback.values())))
+        warnings.append(tr("{n} 个三角面缺少可用纹理，已标记为未观测表面", n=sum(fallback.values())))
     if not mesh.get("_projection"):
         warnings.append(tr("缺少视图标定参数，已按轮廓包围盒对齐贴图"))
     total_area = float(area.sum())

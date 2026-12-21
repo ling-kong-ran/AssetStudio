@@ -47,7 +47,7 @@ def _scene():
 
 def test_independent_pivots_shared_camera_and_cross_part_occlusion(tmp_path):
     mesh, views = _scene()
-    data, stats = build_textured_glb(mesh, views, complete=True)
+    data, stats = build_textured_glb(mesh, views, complete=True, metallic=0.1, roughness=0.65)
     path = tmp_path / "pieces.glb"
     path.write_bytes(data)
     doc = _load_glb(path)
@@ -85,8 +85,8 @@ def test_independent_pivots_shared_camera_and_cross_part_occlusion(tmp_path):
                 assert mat["extras"]["surfaceSource"] == "inferred"
                 assert np.allclose(color, ((rgb + 0.055) / 1.055) ** 2.4)
             else:
-                assert "COLOR_0" not in attr and mat["extras"]["surfaceSource"] == "constant"
-                assert np.ptp(pbr["baseColorFactor"][:3]) == 0
+                assert "COLOR_0" not in attr and mat["extras"]["surfaceSource"] == "unobserved"
+                assert "baseColorFactor" not in pbr
         assert set(map(tuple, points)) == set(map(tuple, mesh["_verts"][i * 8 : i * 8 + 8]))
     audit = audit_delivery(path, expected_parts=stats["partNames"])
     assert audit["structure"]["independentPivotCandidates"]
@@ -101,7 +101,7 @@ def test_broad_regions_survive_local_completion_and_lods(tmp_path):
     rgb[:32], rgb[32:] = (20, 192, 65), (200, 40, 42)
     mesh = carve_multiview_voxel_mesh({"front": mask, "right": mask}, resolution=32)
     mesh["_parts"] = [dict(name="block", pivot=[0, 0, 1], start=0, stop=len(mesh["_verts"]))]
-    data, stats = build_textured_glb(mesh, {"front": (rgb, mask)})
+    data, stats = build_textured_glb(mesh, {"front": (rgb, mask)}, metallic=0.1, roughness=0.65)
     path = tmp_path / "source.glb"
     path.write_bytes(data)
     assert stats["noEvidenceTriangles"] == 0
@@ -122,7 +122,7 @@ def test_broad_regions_survive_local_completion_and_lods(tmp_path):
 
 def test_synthetic_cameras_do_not_supply_real_paint_evidence():
     mesh, views = _scene()
-    _, stats = build_textured_glb(mesh, views, inferred_views=["front"])
+    _, stats = build_textured_glb(mesh, views, inferred_views=["front"], metallic=0.1, roughness=0.65)
     assert stats["projectedTriangles"] == stats["inferredColorTriangles"] == 0
     assert stats["inferredTriangles"] == 4 and stats["noEvidenceTriangles"] == 32
 
@@ -143,7 +143,7 @@ def test_fully_occluded_peer_requires_two_matching_observed_colors(tmp_path, mis
         mesh["_verts"][8:16, 2] += 0.20
     elif mismatch == "pattern":
         rgb[4:28, 104:152] = (20, 200, 40)
-    data, stats = build_textured_glb(mesh, views)
+    data, stats = build_textured_glb(mesh, views, metallic=0.1, roughness=0.65)
     if mismatch:
         assert not stats["peerColorSources"]
         assert stats["peerInferredTriangles"] == 0 and stats["noEvidenceTriangles"] == 12
@@ -172,11 +172,11 @@ def test_reject_invalid_parts(change):
     mesh, views = _scene()
     mesh["_parts"][1].update(change)
     with pytest.raises(ValueError, match="part"):
-        build_textured_glb(mesh, views)
+        build_textured_glb(mesh, views, metallic=0.1, roughness=0.65)
 
 
 def test_reject_faces_spanning_multiple_parts():
     mesh, views = _scene()
     mesh["_parts"][0]["stop"] = mesh["_parts"][1]["start"] = 7
     with pytest.raises(ValueError, match="part"):
-        build_textured_glb(mesh, views)
+        build_textured_glb(mesh, views, metallic=0.1, roughness=0.65)

@@ -87,7 +87,7 @@ def crop_part(concept: Path, box: list[float], folder: Path) -> Path:
 
 def _details(component: dict[str, Any]) -> list[str]:
     seen = list(dict.fromkeys(d.strip()[:160] for d in component.get("details") or [] if d.strip()))
-    return seen[:24] or [str(component.get("description") or component.get("label") or component["id"])[:160]]
+    return seen[:24]
 
 
 def _summary(check: dict[str, Any]) -> dict[str, Any]:
@@ -257,7 +257,9 @@ def _revise(state: State, decision: ResumeDecision) -> dict[str, Any] | None:
     mine = (decision.get("itemDecisions") or {}).get(cid) or {}
     if decision.get("action") in ("revise", "replan") or mine.get("accept") is False:
         notes = list(dict.fromkeys(filter(None, [decision.get("note"), mine.get("note")])))
-        sheet["feedback"] = " ".join(notes) or "redraw this part"
+        if not notes:
+            raise Problem(422, tr("重画部件需要提供修改意见"), code="WORKFLOW_BAD_INPUT")
+        sheet["feedback"] = " ".join(notes)
         return {"sheet": sheet}
     return None
 

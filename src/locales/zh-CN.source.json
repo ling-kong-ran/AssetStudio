@@ -16456,8 +16456,8 @@
   "未分类": {
     "text": "未分类",
     "files": [
-      "src/motion/MotionLibrary.tsx",
-      "src/motion/model.ts"
+      "src/AssetLibraryPanel.tsx",
+      "src/coreApi.ts"
     ]
   },
   "未分类游戏": {

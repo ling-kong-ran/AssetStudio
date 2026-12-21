@@ -86,7 +86,7 @@ def bind_component_assets(store, data, bindings):
         }
 
 
-def _rebuild(scratch, item, source, path, density):
+def _rebuild(scratch, item, source, path, density, *, material_plan=None):
     method = item["method"]
     length = max(item["sizeYUp"])
     if "precisionSource" in item:
@@ -110,10 +110,18 @@ def _rebuild(scratch, item, source, path, density):
         if part["preserveNodes"]:
             stats["sourceNodes"] = info["components"][0]["nodes"]
         return "component_asset", check, stats
+    mat_plan = item.get("materialPlan") or material_plan
     if method == "axial":
         from .axial_sheet import reconstruct_axial
 
-        stats = reconstruct_axial(source, path, resolution=density, target_length=length)
+        stats = reconstruct_axial(
+            source,
+            path,
+            resolution=density,
+            target_length=length,
+            metallic=mat_plan.get("metallic") if isinstance(mat_plan, dict) else None,
+            roughness=mat_plan.get("roughness") if isinstance(mat_plan, dict) else None,
+        )
         refs, _ = reference_inputs(source, None)
         check = audit_delivery(path, masks=refs, top_orientation="y_horiz")
         return method, check, stats
@@ -126,6 +134,7 @@ def _rebuild(scratch, item, source, path, density):
         target_length=length,
         resolution=density,
         method=method,
+        material_plan=mat_plan,
         _reference=(references, None),
         _refine={"detail": True, "fusion": True, "independent": True},
     )
@@ -151,7 +160,7 @@ def _assembly_checks(items):
     return result
 
 
-def build_reviewed(scratch, folder, data, masks, density):
+def build_reviewed(scratch, folder, data, masks, density, *, material_plan=None):
     root = folder / "components"
     root.mkdir()
     instances, files, models = [], {}, {}
@@ -168,7 +177,7 @@ def build_reviewed(scratch, folder, data, masks, density):
                 raise Problem(409, tr("组件图在重建过程中发生变化"))
             path = component / "master.glb"
             try:
-                method, report, fit = _rebuild(scratch, item, sheet, path, density)
+                method, report, fit = _rebuild(scratch, item, sheet, path, density, material_plan=material_plan)
             except (ValueError, Problem) as exc:
                 raise Problem(422, tr("组件 {key} 无法重建，请单独修订该件。{reason}", key=key, reason=exc)) from exc
             if report["degenerateTriangles"] or report["zeroAreaTexturedUVs"] or not report["triangles"]:

@@ -16,7 +16,7 @@ from contextlib import closing, contextmanager
 from typing import Any, Iterator
 
 from .i18n import tr
-from .store import Problem, Store, infer_category
+from .store import Problem, Store, inspect_glb_meta
 
 PROJECT_HEADER = b"x-studio-project"
 ALL_PROJECTS = "all"
@@ -380,13 +380,24 @@ def _empty_counts() -> dict[str, int]:
     }
 
 
-def _classify_asset(row) -> str:
+def _classify_asset(row, store: Store | None = None) -> str:
     source = (row["source"] or "").lower()
     if source == "vfx":
         return "effect"
-    cat = row["category"] or infer_category(row["name"] or "", source, None, int(row["size"] or 0))
+    cat = (row["category"] or "").strip().lower()
     if cat in ("motion_clip", "character_anim") or source == "motion":
         return "motion"
+    if not cat or cat == "uncategorized":
+        sha = row["sha256"] if "sha256" in row.keys() else None
+        if store is not None and sha:
+            glb = store.objects / (sha + ".glb")
+            if glb.is_file():
+                try:
+                    meta = inspect_glb_meta(glb)
+                    if meta.get("animation_count", 0) > 0 and meta.get("mesh_count", 0) == 0:
+                        return "motion"
+                except Exception:
+                    pass
     return "model"
 
 
@@ -406,10 +417,11 @@ def _collect_counts(store: Store, valid_ids: set[str], default_id: str) -> dict[
         if "assets" in tables:
             columns = {r[1] for r in db.execute("PRAGMA table_info(assets)")}
             visible = " WHERE workflow_only=0" if "workflow_only" in columns else ""
-            for r in db.execute("SELECT id, name, source, size, category FROM assets" + visible).fetchall():
+            sha_col = ", sha256" if "sha256" in columns else ""
+            for r in db.execute(f"SELECT id, name, source, size, category{sha_col} FROM assets" + visible).fetchall():
                 c = counts[owner("asset", r["id"])]
                 c["asset"] += 1
-                c[_classify_asset(r)] += 1
+                c[_classify_asset(r, store)] += 1
                 c["total"] += 1
 
         for table, kind in (

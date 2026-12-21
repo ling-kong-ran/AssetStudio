@@ -148,6 +148,11 @@ def test_rules_localized_and_prompts_contain_every_rule(tmp_path: Path):
     assert "Never start modelling from a picture the user has not approved" in guide
     assert "emissive" in guide.lower()
 
+    # Empty description is rejected instead of substituting "a single prop".
+    with pytest.raises(Problem) as empty_err:
+        concept_guide.build_concept_prompt("   ")
+    assert empty_err.value.status == 422
+
 
 # ---------------------------------------------------------------------------
 # 2. Measured checks & vision checklist on synthetic images
@@ -347,6 +352,7 @@ def test_draft_lifecycle_mcp_cannot_approve_and_user_approval_starts_job(tmp_pat
         assert payload["job"]["id"] == sa_id
         assert payload["job"]["draftId"] == draft_id
         assert payload["job"]["conceptCheck"]["ok"] is True
+        assert payload["job"]["purpose"] == "brass lantern with handle"
 
         # Agent polls again via MCP and sees approved + singleAssetJobId.
         done_poll = _call_mcp(server, "model_3d", {"action": "concept_draft", "job_id": draft_id, "operation": "status"})
@@ -422,6 +428,11 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
         assert rd.json()["draft"]["state"] == "waiting"
         assert len(rd.json()["draft"]["candidates"]) == 1
         assert calls["conditioned"] == 1
+
+        # Redraw without description keeps empty description instead of inventing placeholder prose.
+        rd_empty = client.post("/concept-drafts/redraw", json={"imageBase64": shadow_uri})
+        assert rd_empty.status_code == 200
+        assert rd_empty.json()["draft"]["description"] == ""
 
 
 def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, monkeypatch):

@@ -1247,17 +1247,3 @@ def require(family: str) -> None:
         raise _auth_required()
     if not [e for e in catalog(family) if not e.get("bundled")] and _net["online"] is False:
         raise _offline(family)
-
-
-def keyword_rules(family: str = "motion", *, max_rank: int | None = None) -> list[tuple[tuple[str, ...], str]]:
-    """Planner keyword groups from the catalogue in rank order, [(terms, slug)], first match wins. Empty when
-    logged out. Keywords are matching data and never shown."""
-    groups = []
-    for entry in catalog(family):
-        for group in entry.get("keywords") or []:
-            rank = int(group.get("rank", 1000))
-            terms = tuple(str(t) for t in group.get("terms") or [] if t)
-            if terms and (max_rank is None or rank <= max_rank):
-                groups.append((rank, entry["slug"], terms))
-    groups.sort(key=lambda g: (g[0], g[1]))
-    return [(terms, slug) for _, slug, terms in groups]

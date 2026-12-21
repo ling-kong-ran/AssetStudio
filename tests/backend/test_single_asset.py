@@ -53,6 +53,7 @@ def test_mcp_create_status_and_input_lock(studio):
     assert job["turnaround"]["status"] == "needed" and "orthographic" in job["turnaround"]["prompt"]
     assert job["suggestedStep"] == "asset_views"
     assert job["timeBudget"] == 600 and job["usage"]["imageCalls"] == 0
+    assert job["purpose"] == ""
     assert call(action="asset_status", job_id=job["id"])["data"]["stage"] == "planning"
     # Without drawings nothing can be measured, so a preview has to wait for them.
     blocked = call(action="asset_preview", job_id=job["id"], params={"script": "import bpy", "inventory": {"A": "box"}})

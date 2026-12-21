@@ -42,6 +42,7 @@ const COMPACT_CAT_LABEL: Record<string, string> = {
   get scene_prop() { return t("道具"); },
   get motion_clip() { return t("动作"); },
   get draft() { return t("草稿"); },
+  get uncategorized() { return t("未分类"); },
 };
 
 function categoryShort(id: string): string | undefined {
@@ -72,7 +73,7 @@ function isMasterAIAsset(asset: ProductionAsset): boolean {
 
 function renderAssetIcon(asset: ProductionAsset) {
   if (isMasterAIAsset(asset)) return <Sparkles className="i" />;
-  const cat = asset.category || "draft";
+  const cat = asset.category || "uncategorized";
   if (cat === "weapon_prop") return <Sword className="i" />;
   if (cat === "rigged_char" || cat === "character_anim") return <User className="i" />;
   return <Box className="i" />;

@@ -776,7 +776,8 @@ def create_app(
     async def upload(request: Request, name: str = Query(min_length=1, max_length=160),
                      source: Literal["local", "tripo", "meshy", "mcp"] = "local",
                      parentId: str | None = Query(default=None,max_length=128),
-                     operation: str | None = Query(default=None,max_length=8192)):
+                     operation: str | None = Query(default=None,max_length=8192),
+                     category: str | None = Query(default=None,max_length=40)):
         from .model_import import CONVERTIBLE_MODEL_EXTS, convert_model_to_glb, is_glb_magic
 
         ext = Path(name).suffix.lower()
@@ -816,7 +817,7 @@ def create_app(
                 ingest_name = f"{stem}.glb"
                 if op is None:
                     op = {"type": "import", "sourceFormat": ext.lstrip(".")}
-            return await run_in_threadpool(store.add_staged, ingest_path, ingest_name, source, parentId, op)
+            return await run_in_threadpool(store.add_staged, ingest_path, ingest_name, source, parentId, op, category)
         finally:
             path.unlink(missing_ok=True)
             if converted_path is not None:
@@ -1001,14 +1002,18 @@ def create_app(
     def ui_create_project(payload: dict):
         from . import ui_vector
         name = str(payload.get("name") or "").strip() or tr("新游戏 UI 套件")
-        template_id = str(payload.get("templateId") or "apocalypse_suite")
-        theme_id = payload.get("themeId")
+        template_id = str(payload.get("templateId") or "").strip()
+        theme_id = str(payload.get("themeId") or "").strip()
+        if not template_id:
+            raise Problem(422, tr("缺少 UI 模板 templateId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_TEMPLATES)))
+        if not theme_id:
+            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
         game_tag = str(payload.get("gameTag") or "").strip()
         res = ui_vector.create_project(
             store,
             name=name,
             template_id=template_id,
-            theme_id=str(theme_id) if theme_id else None,
+            theme_id=theme_id,
             game_tag=game_tag,
         )
         return {"ok": True, **res}
@@ -1047,8 +1052,10 @@ def create_app(
     @app.post("/ui/template", dependencies=auth)
     def ui_apply_template(payload: dict):
         from . import ui_vector
-        template_id = str(payload.get("templateId") or "apocalypse_suite")
-        theme_id = payload.get("themeId")
+        template_id = str(payload.get("templateId") or "").strip()
+        if not template_id:
+            raise Problem(422, tr("缺少 UI 模板 templateId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_TEMPLATES)))
+        theme_id = str(payload.get("themeId") or "").strip()
         project_id = payload.get("projectId")
         mode = str(payload.get("mode") or "append").strip().lower()
         if mode == "append":
@@ -1058,10 +1065,12 @@ def create_app(
                 project_id=str(project_id) if project_id else None,
             )
             return {"ok": True, **res}
+        if not theme_id:
+            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
         res = ui_vector.apply_template_to_project(
             store,
             template_id,
-            theme_id=str(theme_id) if theme_id else None,
+            theme_id=theme_id,
             project_id=str(project_id) if project_id else None,
         )
         return {"ok": True, **res}
@@ -1069,7 +1078,9 @@ def create_app(
     @app.post("/ui/theme", dependencies=auth)
     def ui_apply_theme(payload: dict):
         from . import ui_vector
-        theme_id = str(payload.get("themeId") or "tactical_slate")
+        theme_id = str(payload.get("themeId") or "").strip()
+        if not theme_id:
+            raise Problem(422, tr("缺少 UI 主题 themeId（可选：{allowed}）", allowed=", ".join(ui_vector.UI_THEMES)))
         project_id = payload.get("projectId")
         res = ui_vector.apply_operations(
             store,

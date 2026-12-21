@@ -87,7 +87,7 @@ def test_stepped_solid_and_bore_are_supported_by_the_orthographic_views(
 ):
     sheet = _sheet(tmp_path / "views.png", axis=axis, hole=hole, rgb=rgb)
     output = tmp_path / "part.glb"
-    report = reconstruct_axial(sheet, output, resolution=48, target_length=2)
+    report = reconstruct_axial(sheet, output, resolution=48, target_length=2, metallic=0.25, roughness=0.45)
     json.dumps(report, allow_nan=False)
     assert report["axis"] == axis
     assert report["throughHole"] is hole
@@ -126,7 +126,7 @@ def test_refuse_inconsistent_or_non_axial_silhouettes(tmp_path, bad):
     sheet = _sheet(tmp_path / "views.png", bad=bad)
     dst = tmp_path / "reject.glb"
     with pytest.raises(Problem) as exc:
-        reconstruct_axial(sheet, dst, resolution=48, target_length=1.0)
+        reconstruct_axial(sheet, dst, resolution=48, target_length=1.0, metallic=0.25, roughness=0.45)
     assert exc.value.status == 422
     assert not dst.exists()
 
@@ -166,8 +166,13 @@ def test_different_panel_scales_do_not_create_steps_on_a_smooth_profile(tmp_path
         tmp_path / "scaled.png",
     )
     dst = tmp_path / "model.glb"
-    report = reconstruct_axial(sheet, dst, resolution=72, target_length=0.1)
+    report = reconstruct_axial(sheet, dst, resolution=72, target_length=0.1, metallic=0.25, roughness=0.45)
     assert report["stepCount"] == 0
+
+    # Omitting metallic/roughness is rejected cleanly.
+    with pytest.raises(Problem) as mat_err:
+        reconstruct_axial(sheet, tmp_path / "missing_mat.glb", resolution=72, target_length=0.1)
+    assert mat_err.value.status == 422
     refs, _ = reference_inputs(sheet, None)
     audit = audit_delivery(dst, masks=refs, top_orientation="y_horiz")
     assert min(audit["perViewIoU"].values()) > 96

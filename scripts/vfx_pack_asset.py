@@ -11,7 +11,6 @@ The directory is named by the slug (lowercase letters, digits, underscore and hy
                textures/<layer id>.png next to design.json with layer.texture.url left out.
   meta.json    required. i18n          {"zh-CN": {"name", "description"}, "en": {"name", "description"}, ...}; zh-CN and
                                         en are required, other languages are used when given
-                            keywords      list of {"terms": [...], "rank": 1000} or []
                             kind          one of rune portal sparks trail shockwave mist fissure lightning slash beam
                                           shield vortex meteor frost flame (what the scene item is called)
                             color         "#rrggbb", the item colour the design is drawn with
@@ -155,7 +154,7 @@ def build(source: Path, pack: Path, *, tier: str | None = None, price: int | Non
         "slug": slug, "family": vfx_library.FAMILY, "tier": chosen_tier,
         "price": price if price is not None else int(authored.get("price", 0)),
         "planFree": plan_free if plan_free is not None else bool(authored.get("planFree", False)),
-        "i18n": authored["i18n"], "keywords": authored.get("keywords", []), "meta": meta_fields,
+        "i18n": authored["i18n"], "meta": meta_fields,
     }
     target = pack / vfx_library.FAMILY / slug
     if target.exists() and not force:

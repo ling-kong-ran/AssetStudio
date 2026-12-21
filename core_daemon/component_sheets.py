@@ -1485,7 +1485,7 @@ def component_views(
         source = local_file(ref_image_path or ref_4view_path, image=True)
         kind = "sheet" if ref_4view_path is not None else "concept"
     if target_length is None:
-        target_length = 2.0
+        raise Problem(422, tr("必须提供 target_length（0.001 到 10000 米）"))
     if type(target_length) not in (int, float) or not 0.001 <= target_length <= 10000:
         raise Problem(422, tr("target_length 需要 0.001 到 10000 米"))
     if components is None:

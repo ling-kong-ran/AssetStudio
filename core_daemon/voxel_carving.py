@@ -26,17 +26,6 @@ from .fidelity import load_reference_views, load_view
 from .surface_fit import fit_multiview_surface
 
 CANONICAL_VIEWS = ("front", "back", "right", "left", "top", "bottom")
-VIEW_ALIASES = {
-    "front": "front",
-    "back": "back",
-    "rear": "back",
-    "right": "right",
-    "side": "right",
-    "left": "left",
-    "top": "top",
-    "bottom": "bottom",
-    "under": "bottom",
-}
 
 
 def _to_bool_mask(src: Any) -> np.ndarray:
@@ -581,18 +570,20 @@ def carve_multiview_voxel_mesh(
         loaded = load_reference_views(ref_4view_path, quadrants=quadrants)
         if refine_shape:
             loaded = refine_orthographic_views(loaded)
-        for k in ("top", "side", "front"):
-            if k in loaded:
-                canon = VIEW_ALIASES[k]
+        for k in loaded:
+            if k == "iso":
+                continue
+            canon = "right" if k == "side" else k
+            if canon in CANONICAL_VIEWS:
                 raw_masks[canon] = loaded[k][1].astype(bool)
         from_4view = True
 
     if views:
         for raw_k, val in views.items():
             key_l = str(raw_k).strip().lower()
-            if key_l not in VIEW_ALIASES:
-                raise ValueError(f"Unsupported view name '{raw_k}'; expected one of {sorted(VIEW_ALIASES)}")
-            raw_masks[VIEW_ALIASES[key_l]] = _to_bool_mask(val)
+            if key_l not in CANONICAL_VIEWS:
+                raise ValueError(f"Unsupported view name '{raw_k}'; expected one of {list(CANONICAL_VIEWS)}")
+            raw_masks[key_l] = _to_bool_mask(val)
 
     if len(raw_masks) < 2:
         raise ValueError(f"Voxel space carving requires at least 2 views, got {len(raw_masks)}")

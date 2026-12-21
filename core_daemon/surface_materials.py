@@ -301,8 +301,8 @@ def surface_material(
     mask=None,
     color=None,
     donor=None,
-    metallic=0.0,
-    roughness=0.55,
+    metallic=None,
+    roughness=None,
     inferred=False,
     delit=False,
 ):
@@ -313,6 +313,8 @@ def surface_material(
     original view coordinates, including the masked margins. Set delit on
     charts built from views whose lighting was already separated upstream.
     """
+    if metallic is None or roughness is None:
+        raise ValueError("Both metallic and roughness material parameters are required")
     if not (0 <= metallic <= 1 and 0 <= roughness <= 1):
         raise ValueError("Material factors must be in [0,1]")
     swatch_level = None

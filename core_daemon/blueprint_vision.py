@@ -559,21 +559,37 @@ def _extract_material_palette(rgb_arr: np.ndarray, mask: np.ndarray) -> dict[str
     return palette
 
 
+VALID_FORWARD_AXES = ("+Y", "-Y", "+X", "-X", "+Z", "-Z")
+
+
+def _validate_target_length(target_length: float) -> float:
+    if type(target_length) not in (int, float) or not math.isfinite(float(target_length)) or float(target_length) <= 0:
+        raise ValueError(f"target_length must be a positive finite number, got {target_length!r}")
+    return float(target_length)
+
+
+def _validate_forward_axis(forward_axis: str) -> str:
+    val = str(forward_axis or "").strip().upper()
+    if val not in VALID_FORWARD_AXES:
+        raise ValueError(f"forward_axis must be one of {list(VALID_FORWARD_AXES)}, got {forward_axis!r}")
+    return val
+
+
 def analyze_4view_blueprint(
     ref_image_path: str,
     *,
     quadrants: dict[str, list[int]] | None = None,
     samples: int = 33,
     out_debug_path: str | None = None,
-    asset_len: float | None = None,
-    ship_len: float | None = None,
-    y_origin: float | None = None,
-    y_prow: float | None = None,
+    target_length: float = 1.0,
+    forward_axis: str = "+Y",
+    forward_origin: float | None = None,
     z_origin: float = 0.0,
 ) -> dict[str, Any]:
     """Extract dense normalized orthographic silhouette curves, interior edge clusters & universal pigment palette."""
-    resolved_len = float(asset_len if asset_len is not None else (ship_len if ship_len is not None else 1.0))
-    resolved_y0 = float(y_origin if y_origin is not None else (y_prow if y_prow is not None else -0.5 * resolved_len))
+    resolved_len = _validate_target_length(target_length)
+    resolved_axis = _validate_forward_axis(forward_axis)
+    resolved_origin = float(forward_origin if forward_origin is not None else -0.5 * resolved_len)
     ref_p = Path(ref_image_path).expanduser().resolve()
     if not ref_p.is_file():
         raise FileNotFoundError(f"Blueprint image not found: {ref_p}")
@@ -697,16 +713,6 @@ def analyze_4view_blueprint(
                 if val > 0.06:
                     hot_cols.append([round((c0 + c1) / (2.0 * bw), 2), round(val, 3)])
             vinfo["interiorDetailHotspotsU"] = hot_cols
-            side_rulers = _extract_side_internal_rulers(sub_rgb.astype(np.float32), sub_m)
-            vinfo["internalRulers"] = side_rulers
-            for rl in side_rulers:
-                if rl.get("upperToLowerRatio") is not None:
-                    result["modelingHints"].append(
-                        f"SIDE RULER [{rl['id']}]: zoneZ=[{rl['zoneBotZOverLen']:.3f}L, {rl['zoneTopZOverLen']:.3f}L], "
-                        f"BLUE:GREEN vertical ratio={rl['upperToLowerRatio']:.2f}, "
-                        f"BLUE leading slant={rl['leadingEdgeSlantDeg']:+.1f}deg, "
-                        f"GREEN lower-seam slant={rl['lowerSeamSlantDeg']}deg"
-                    )
 
         elif key == "front":
             vinfo["widthOverHeight"] = round(bw / bh, 4)
@@ -777,8 +783,9 @@ def analyze_4view_blueprint(
     try:
         result["semanticAnchors"] = extract_semantic_anchors(
             str(ref_p),
-            asset_len=resolved_len,
-            y_origin=resolved_y0,
+            target_length=resolved_len,
+            forward_axis=resolved_axis,
+            forward_origin=resolved_origin,
             z_origin=z_origin,
             quadrants=quadrants,
         )
@@ -824,316 +831,6 @@ def _material_zone_masks(
     """Asset-agnostic semantic material zone masks (auto-discovered chromatic clusters + darkNeutral + neutralBase)."""
     zones, _ = _segment_universal_zones(rgb_arr, fg_mask, prototypes=prototypes)
     return zones
-
-
-def _extract_side_internal_rulers(
-    rgb_arr: np.ndarray,
-    fg_mask: np.ndarray,
-    gx: np.ndarray | None = None,
-    gy: np.ndarray | None = None,
-    mag: np.ndarray | None = None,
-    prototypes: list[dict[str, Any]] | None = None,
-) -> list[dict[str, Any]]:
-    """Asset-agnostic semantic boundary & vertical cross-section rulers ('auto blue/green lines').
-
-    Automatically discovers dominant chromatic semantic clusters from the asset (red/amber/green/cyan/blue/violet/etc.,
-    falling back to darkNeutral on monochrome assets!) and measures:
-      - Along-edge leading boundary (BLUE): vertical height/L, slant deg from vertical
-      - Vertical cross-section ratio (BLUE vs GREEN): upper height vs lower height & upperToLowerRatio
-      - Dominant lower-zone interior seam slant angle (GREEN)
-    """
-    ys_f, xs_f = np.where(fg_mask)
-    if len(xs_f) < 64:
-        return []
-    x0, x1 = int(xs_f.min()), int(xs_f.max())
-    y0, y1 = int(ys_f.min()), int(ys_f.max())
-    L = max(1, x1 - x0)
-    fg_area = int(fg_mask.sum())
-
-    if gx is None or gy is None or mag is None:
-        gray = 0.299 * rgb_arr[:, :, 0] + 0.587 * rgb_arr[:, :, 1] + 0.114 * rgb_arr[:, :, 2]
-        gx, gy, mag = _sobel_xy(gray.astype(np.float32))
-
-    zones, used_protos = _segment_universal_zones(rgb_arr, fg_mask, prototypes=prototypes)
-    rulers: list[dict[str, Any]] = []
-    # Scale minimum pixel area proportionally to image span so size=192..256 matches tile_size=512!
-    min_zone_px = max(12, int(round(45.0 * (L / 460.0) ** 2)))
-    min_cols = max(3, int(round(6.0 * (L / 460.0))))
-
-    # Track ALL discovered chromatic accent zones (up to 2 strongest); fallback to darkNeutral on monochrome assets!
-    target_znames = [str(pr["name"]) for pr in used_protos[:2]]
-    if not target_znames:
-        target_znames = ["darkNeutral"]
-
-    for zname in target_znames:
-        zm = zones.get(zname)
-        if zm is None:
-            continue
-        if int(zm.sum()) < max(min_zone_px, int(fg_area * 0.012)):
-            continue
-        # Split disjoint horizontal clusters (e.g. bow pod accent vs rear tail accent) by column presence
-        col_counts = zm.sum(axis=0)
-        active_cols = np.where(col_counts >= 2)[0]
-        if len(active_cols) < min_cols:
-            continue
-        gap_thr = max(3, int(L * 0.04))
-        clusters: list[tuple[int, int]] = []
-        cs = int(active_cols[0])
-        prev = cs
-        for c in active_cols[1:]:
-            ci = int(c)
-            if ci - prev > gap_thr:
-                clusters.append((cs, prev))
-                cs = ci
-            prev = ci
-        clusters.append((cs, prev))
-
-        for c0, c1 in clusters:
-            sub_m = np.zeros_like(zm)
-            sub_m[:, c0 : c1 + 1] = zm[:, c0 : c1 + 1]
-            c_area = int(sub_m.sum())
-            if c_area < max(min_zone_px, int(fg_area * 0.014)):
-                continue
-            cys, cxs = np.where(sub_m)
-            u_min = (c0 - x0) / L
-            u_max = (c1 - x0) / L
-            u_center = (float(cxs.mean()) - x0) / L
-            span_u = max(0.01, u_max - u_min)
-            # Tag position deterministically by (horizontal, vertical) quadrant so e.g. bow pod vs winglet never collide!
-            pos_tag = "front" if u_center < 0.35 else ("mid" if u_center < 0.65 else "rear")
-            z_center_norm = (y1 - float(cys.mean())) / L
-            v_tag = "hi" if z_center_norm > 0.17 else "lo"
-            ruler_id = f"{zname}_{pos_tag}_{v_tag}"
-
-            # 1. Sample vertical cross-section near the leading quarter of the island (where blue & green meet)
-            u_probe = min(u_max - 0.01, u_min + min(0.06, span_u * 0.22))
-            px_probe = max(x0, min(x1, int(round(x0 + u_probe * L))))
-            # Average over a narrow ±2px window for sub-pixel stability
-            z_tops, z_bots, fg_tops, fg_bots = [], [], [], []
-            for dx in range(-2, 3):
-                px = max(x0, min(x1, px_probe + dx))
-                zc = np.where(sub_m[:, px])[0]
-                fc = np.where(fg_mask[:, px])[0]
-                if len(zc) >= 2 and len(fc) >= 4:
-                    z_tops.append((y1 - float(zc.min())) / L)
-                    z_bots.append((y1 - float(zc.max())) / L)
-                    fg_tops.append((y1 - float(fc.min())) / L)
-                    fg_bots.append((y1 - float(fc.max())) / L)
-            if not z_tops:
-                continue
-            z_zone_top = float(np.median(z_tops))
-            z_zone_bot = float(np.median(z_bots))
-            z_fg_top = float(np.median(fg_tops))
-            z_fg_bot = float(np.median(fg_bots))
-            zone_h = max(0.0, z_zone_top - z_zone_bot)
-            upper_h = max(0.0, z_fg_top - z_zone_bot)
-            lower_h = max(0.0, z_zone_bot - z_fg_bot)
-            upper_to_lower = round(upper_h / max(0.008, lower_h), 3) if lower_h > 0.015 else None
-
-            # 2. Trace leading edge (leftmost pixel per row across the leading 35% of the cluster) -> BLUE line!
-            lead_c_max = min(c1, c0 + max(8, int((c1 - c0) * 0.42)))
-            lead_rows_y = []
-            lead_rows_x = []
-            for ry in range(int(cys.min()), int(cys.max()) + 1):
-                row_xs = np.where(sub_m[ry, c0 : lead_c_max + 1])[0]
-                if len(row_xs) >= 2:
-                    lead_rows_y.append(ry)
-                    lead_rows_x.append(c0 + int(row_xs.min()))
-            if len(lead_rows_y) >= 5:
-                ly = np.array(lead_rows_y, dtype=np.float32)
-                lx = np.array(lead_rows_x, dtype=np.float32)
-                # Fit robust linear slope dx/dy over the central 80% of rows to ignore corner rounding
-                n_r = len(ly)
-                sl = slice(max(0, int(n_r * 0.10)), max(2, int(n_r * 0.90)))
-                ly_c, lx_c = ly[sl], lx[sl]
-                if len(ly_c) >= 3 and (ly_c.max() - ly_c.min()) >= 3:
-                    slope_dx_dy = float(np.polyfit(ly_c, lx_c, 1)[0])
-                    # Positive angle = slants down-and-right (\), Negative = slants down-and-left (/)
-                    lead_slant_deg = round(math.degrees(math.atan(slope_dx_dy)), 1)
-                    x_top_fit = float(lx_c[0])
-                    x_bot_fit = float(lx_c[-1])
-                    y_top_fit = float(ly_c[0])
-                    y_bot_fit = float(ly_c[-1])
-                else:
-                    lead_slant_deg = 0.0
-                    x_top_fit, x_bot_fit = float(lx[0]), float(lx[-1])
-                    y_top_fit, y_bot_fit = float(ly[0]), float(ly[-1])
-            else:
-                lead_slant_deg = 0.0
-                x_top_fit = x_bot_fit = float(px_probe)
-                y_top_fit = y1 - z_zone_top * L
-                y_bot_fit = y1 - z_zone_bot * L
-
-            # 3. Measure dominant near-vertical seam slant angle directly BELOW the leading zone -> GREEN line!
-            lower_seam_deg = None
-            y_below_top = int(round(y1 - z_zone_bot * L)) + 2
-            y_below_bot = int(round(y1 - z_fg_bot * L)) - 3
-            x_win0 = max(x0 + 2, int(round(x0 + (u_min - 0.07) * L)))
-            x_win1 = min(x1 - 2, int(round(x0 + (u_min + 0.09) * L)))
-            if y_below_bot - y_below_top >= 8 and x_win1 - x_win0 >= 8:
-                sub_fg = _erode_mask(fg_mask, radius=2)[y_below_top:y_below_bot, x_win0:x_win1]
-                sub_gx = gx[y_below_top:y_below_bot, x_win0:x_win1]
-                sub_gy = gy[y_below_top:y_below_bot, x_win0:x_win1]
-                sub_mag = mag[y_below_top:y_below_bot, x_win0:x_win1]
-                # Near-vertical seams have strong horizontal gradient |gx| > 0.7 * |gy|
-                seam_sel = sub_fg & (sub_mag > 0.16) & (np.abs(sub_gx) > np.abs(sub_gy) * 0.70)
-                if int(seam_sel.sum()) >= 12:
-                    # Edge tangent vector perpendicular to gradient (gx, gy) pointing downward (dy > 0):
-                    # t = (-gy, gx) if gx >= 0 else (gy, -gx) -> dx/dy = -gy / gx
-                    sgx = sub_gx[seam_sel]
-                    sgy = sub_gy[seam_sel]
-                    wgt = sub_mag[seam_sel]
-                    # Angle from vertical: atan2(dx, dy) where dy > 0 -> atan(-sgy / sgx)
-                    angles = np.degrees(np.arctan(-sgy / np.where(np.abs(sgx) > 1e-4, sgx, 1e-4)))
-                    # Weighted median angle (robust to outlier horizontal grooves)
-                    order = np.argsort(angles)
-                    cdf = np.cumsum(wgt[order])
-                    med_idx = int(np.searchsorted(cdf, 0.5 * cdf[-1]))
-                    lower_seam_deg = round(float(angles[order[min(med_idx, len(order) - 1)]]), 1)
-
-            rulers.append({
-                "id": ruler_id,
-                "zone": zname,
-                "uRange": [round(u_min, 3), round(u_max, 3)],
-                "uProbe": round(u_probe, 3),
-                "zoneTopZOverLen": round(z_zone_top, 4),
-                "zoneBotZOverLen": round(z_zone_bot, 4),
-                "zoneHeightOverLen": round(zone_h, 4),
-                "upperSpanOverLen": round(upper_h, 4),
-                "lowerSpanOverLen": round(lower_h, 4),
-                "upperToLowerRatio": upper_to_lower,
-                "leadingEdgeSlantDeg": lead_slant_deg,
-                "lowerSeamSlantDeg": lower_seam_deg,
-                "blueLinePx": [round(x_top_fit, 1), round(y_top_fit, 1), round(x_bot_fit, 1), round(y_bot_fit, 1)],
-                "greenLinePx": [
-                    px_probe,
-                    int(round(y1 - z_zone_bot * L)),
-                    px_probe,
-                    int(round(y1 - z_fg_bot * L)),
-                ],
-            })
-    return rulers
-
-
-def _compute_monotonic_ruler_penalty(violations: list[str]) -> tuple[float, float]:
-    """Compute strictly monotonic per-zone ruler penalty so making a missing/dark feature visible
-    NEVER scores worse than leaving it completely missing!
-    - Missing semantic zone: 12.0 pts (2.0 cap units)
-    - Visible semantic zone with k>=1 sub-errors: 5.5 + 1.8*(k-1), capped at 10.0 pts (1.55 cap units)
-    All detailed sub-violations remain in contractViolations and 0 violations is still strictly required to pass.
-    """
-    if not violations:
-        return 0.0, 0.0
-    grouped: dict[str, list[str]] = {}
-    for idx, v in enumerate(violations):
-        s = str(v)
-        if "RULER[" in s and "]" in s:
-            zkey = s.split("RULER[", 1)[1].split("]", 1)[0].strip() or f"v_{idx}"
-        else:
-            zkey = f"other_{idx}"
-        grouped.setdefault(zkey, []).append(s)
-    total_pts = 0.0
-    total_units = 0.0
-    for zkey, errs in grouped.items():
-        if any("missing semantic zone" in e.lower() for e in errs):
-            total_pts += 12.0
-            total_units += 2.0
-        else:
-            k = len(errs)
-            total_pts += min(10.0, 5.5 + 1.8 * (k - 1))
-            total_units += min(1.55, 0.90 + 0.25 * (k - 1))
-    return round(min(38.0, total_pts), 2), round(total_units, 3)
-
-
-def _compare_side_internal_rulers(
-    ref_rulers: list[dict[str, Any]],
-    ren_rulers: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[str]]:
-    """Compare auto-extracted BLUE/GREEN internal rulers between Reference and Render, producing hard contract checks."""
-    ren_by_id = {r["id"]: r for r in ren_rulers}
-    comparisons: list[dict[str, Any]] = []
-    violations: list[str] = []
-
-    for rr in ref_rulers:
-        rid = rr["id"]
-        # Pair by nearest (uProbe, zoneBotZOverLen) within same material zone so disjoint clusters never collide
-        same_z = [
-            x for x in ren_rulers
-            if x["zone"] == rr["zone"]
-            and abs(x["uProbe"] - rr["uProbe"]) < 0.16
-            and abs(x["zoneBotZOverLen"] - rr["zoneBotZOverLen"]) < 0.12
-        ]
-        cand = None
-        if same_z:
-            same_z.sort(key=lambda x: math.hypot(x["uProbe"] - rr["uProbe"], x["zoneBotZOverLen"] - rr["zoneBotZOverLen"]))
-            cand = same_z[0]
-        elif rid in ren_by_id and abs(ren_by_id[rid]["uProbe"] - rr["uProbe"]) < 0.22:
-            cand = ren_by_id[rid]
-        if cand is None:
-            violations.append(f"RULER[{rid}]: missing semantic zone in render (ref u={rr['uRange']})")
-            comparisons.append({"id": rid, "status": "missing", "ref": rr})
-            continue
-
-        item_errs: list[str] = []
-        # 1. Check the vertical offset at the interface.
-        dz_bot = round(cand["zoneBotZOverLen"] - rr["zoneBotZOverLen"], 4)
-        if abs(dz_bot) > 0.018:
-            direction = "too high" if dz_bot > 0 else "too low"
-            item_errs.append(f"zone_bottom {direction} by {abs(dz_bot):.3f}L (render {cand['zoneBotZOverLen']:.3f} vs ref {rr['zoneBotZOverLen']:.3f})")
-
-        # 2. BLUE:GREEN vertical height split ratio check (Astra 6.2 core metric!)
-        ratio_rel_err = None
-        if rr["upperToLowerRatio"] is not None and cand["upperToLowerRatio"] is not None:
-            r_ref = rr["upperToLowerRatio"]
-            r_ren = cand["upperToLowerRatio"]
-            ratio_rel_err = round((r_ren - r_ref) / max(0.05, r_ref) * 100.0, 1)
-            if abs(ratio_rel_err) > 15.0:
-                item_errs.append(
-                    f"BLUE:GREEN vertical ratio mismatch {r_ren:.2f} vs ref {r_ref:.2f} ({ratio_rel_err:+.1f}%)"
-                )
-
-        # 3. Zone vertical thickness check
-        if rr["zoneHeightOverLen"] > 0.025:
-            zh_err = (cand["zoneHeightOverLen"] - rr["zoneHeightOverLen"]) / rr["zoneHeightOverLen"] * 100.0
-            if abs(zh_err) > 18.0:
-                item_errs.append(
-                    f"zone height {cand['zoneHeightOverLen']:.3f}L vs ref {rr['zoneHeightOverLen']:.3f}L ({zh_err:+.1f}%)"
-                )
-
-        # 4. BLUE leading-edge slant angle check
-        d_blue_ang = round(cand["leadingEdgeSlantDeg"] - rr["leadingEdgeSlantDeg"], 1)
-        if rr["zoneHeightOverLen"] > 0.035 and abs(d_blue_ang) > 8.0:
-            item_errs.append(
-                f"BLUE leading-edge slant {cand['leadingEdgeSlantDeg']:+.1f}deg vs ref {rr['leadingEdgeSlantDeg']:+.1f}deg"
-            )
-
-        # 5. GREEN lower-armor seam slant angle check
-        d_green_ang = None
-        if rr["lowerSeamSlantDeg"] is not None and cand["lowerSeamSlantDeg"] is not None:
-            d_green_ang = round(cand["lowerSeamSlantDeg"] - rr["lowerSeamSlantDeg"], 1)
-            if abs(d_green_ang) > 6.5:
-                item_errs.append(
-                    f"GREEN lower-seam slant {cand['lowerSeamSlantDeg']:+.1f}deg vs ref {rr['lowerSeamSlantDeg']:+.1f}deg"
-                )
-
-        for e in item_errs:
-            violations.append(f"RULER[{rid}]: {e}")
-        comparisons.append({
-            "id": rid,
-            "passed": len(item_errs) == 0,
-            "refUpperToLowerRatio": rr["upperToLowerRatio"],
-            "renderUpperToLowerRatio": cand["upperToLowerRatio"],
-            "ratioRelErrPct": ratio_rel_err,
-            "refZoneBotZ": rr["zoneBotZOverLen"],
-            "renderZoneBotZ": cand["zoneBotZOverLen"],
-            "zoneBotDeltaL": dz_bot,
-            "refBlueSlantDeg": rr["leadingEdgeSlantDeg"],
-            "renderBlueSlantDeg": cand["leadingEdgeSlantDeg"],
-            "refGreenSeamSlantDeg": rr["lowerSeamSlantDeg"],
-            "renderGreenSeamSlantDeg": cand["lowerSeamSlantDeg"],
-            "errors": item_errs,
-        })
-    return comparisons, violations
 
 
 def _box_blur_2d(img: np.ndarray, radius: int = 2) -> np.ndarray:
@@ -1560,34 +1257,7 @@ def compute_dual_layer_diff(
                 cx1, cy1 = min(sz, bx1 + pad_z), min(sz, by1 + pad_z)
                 worst_zoom_rows.append((hs["severity"], f"{key.upper()} #{hi+1}", r_can.crop((cx0, cy0, cx1, cy1)), o_can.crop((cx0, cy0, cx1, cy1)), hs))
 
-        # Layer F: Universal Auto BLUE/GREEN Internal Control Rulers (using Reference's exact discovered chromatic prototypes!)
         r_annotated = r_can.copy()
-        ruler_comparisons: list[dict[str, Any]] = []
-        ruler_violations: list[str] = []
-        if key == "side":
-            ref_rulers = _extract_side_internal_rulers(r_arr, r_mask, rgx, rgy, rmag, prototypes=ref_protos)
-            ren_rulers = _extract_side_internal_rulers(o_arr, o_mask, ogx, ogy, omag, prototypes=ref_protos)
-            ruler_comparisons, ruler_violations = _compare_side_internal_rulers(ref_rulers, ren_rulers)
-            all_contract_violations.extend(ruler_violations)
-            view_notes.extend(ruler_violations)
-            # Draw auto-extracted BLUE & GREEN rulers directly on Ref and Render columns!
-            rdraw = ImageDraw.Draw(r_annotated)
-            for rr in ref_rulers:
-                bx0, by0, bx1, by1 = rr["blueLinePx"]
-                gx0, gy0, gx1, gy1 = rr["greenLinePx"]
-                rdraw.line((bx0, by0, bx1, by1), fill=(30, 175, 255), width=3)
-                if gy1 - gy0 >= 6:
-                    rdraw.line((gx0, gy0, gx1, gy1), fill=(80, 235, 95), width=3)
-                if rr["upperToLowerRatio"] is not None:
-                    rdraw.text((max(4, int(bx0) - 22), max(2, int(by0) - 14)), f"B/G:{rr['upperToLowerRatio']:.2f}", fill=(20, 120, 220))
-            for cr in ren_rulers:
-                bx0, by0, bx1, by1 = cr["blueLinePx"]
-                gx0, gy0, gx1, gy1 = cr["greenLinePx"]
-                odraw.line((bx0, by0, bx1, by1), fill=(30, 175, 255), width=3)
-                if gy1 - gy0 >= 6:
-                    odraw.line((gx0, gy0, gx1, gy1), fill=(80, 235, 95), width=3)
-                if cr["upperToLowerRatio"] is not None:
-                    odraw.text((max(4, int(bx0) - 22), max(2, int(by0) - 14)), f"B/G:{cr['upperToLowerRatio']:.2f}", fill=(20, 120, 220))
 
         # Layer H: Directional Top/Bottom Envelope & Excess-Dark-Band Diagnostics (100% Zero-LLM!)
         ry_idx, rx_idx = np.where(r_mask)
@@ -1654,8 +1324,6 @@ def compute_dual_layer_diff(
             "renderTightCropBBox": [int(v) for v in o_bbox],
             "envelopeDiag": env_diag,
             "materialZones": zone_metrics,
-            "internalRulers": ruler_comparisons,
-            "contractViolations": ruler_violations,
             "autoHotspots": enriched_hotspots,
             "notes": view_notes,
         }
@@ -1663,8 +1331,6 @@ def compute_dual_layer_diff(
             sil_scores.append(sil_iou * 100.0)
             edge_scores.append(balanced_edge * 100.0)
             color_scores.append(color_match * 100.0)
-        if ruler_violations:
-            actionable.extend([f"{key}: {v}" for v in ruler_violations[:4]])
         if sil_iou < 0.92 or interior_recall < 0.72 or interior_precision < 0.65 or color_match < 0.78:
             actionable.extend([f"{key}: {n}" for n in view_notes[:2]])
         for hs in enriched_hotspots[:3]:
@@ -1703,8 +1369,7 @@ def compute_dual_layer_diff(
     sil_avg = round(float(np.mean(sil_scores)), 2) if sil_scores else 0.0
     edge_avg = round(float(np.mean(edge_scores)), 2) if edge_scores else 0.0
     col_avg = round(float(np.mean(color_scores)), 2) if color_scores else 0.0
-    ruler_penalty, _ = _compute_monotonic_ruler_penalty(all_contract_violations)
-    strict_total = round(max(0.0, 0.50 * sil_avg + 0.25 * edge_avg + 0.25 * col_avg - ruler_penalty), 2)
+    strict_total = round(max(0.0, 0.50 * sil_avg + 0.25 * edge_avg + 0.25 * col_avg), 2)
     pass_threshold = 99.0
 
     # Compute zero-LLM auto tone correction multipliers across orthographic views so PBR shaders can converge in 1 pass
@@ -2135,17 +1800,14 @@ def _build_local_cv_critic_report(
     if p0_3d_cnt > 0:
         # 3D BVH interface P0 (floating part, proud step >18mm, flipped normals) strictly caps score!
         raw_local = min(raw_local, max(25.0, 72.0 - 8.0 * p0_3d_cnt))
-    if violations:
-        _, pen_units = _compute_monotonic_ruler_penalty(violations)
-        raw_local = min(raw_local, max(20.0, 84.0 - 5.0 * pen_units))
-    elif p0_cnt > 0:
+    if p0_cnt > 0:
         raw_local = min(raw_local, 85.0)
     local_score = round(max(0.0, min(100.0, raw_local)), 1)
     verdict = (
         f"纯本地零API确定性裁判打分 {local_score:.1f}/100（不依赖任何云端/GPT账号）："
         f"检出 {p0_cnt} 个 P0（含 {p0_3d_cnt} 个 3D 装配接口缺陷）、{p1_cnt} 个 P1 结构/轮廓/3D曲面坡度缺陷；最差视角轮廓 {min_sil:.1f}% / 内部边 {min_edge:.1f}%。"
         if local_score < 99.0
-        else f"纯本地确定性裁判打分 {local_score:.1f}/100，全部轮廓、蓝绿比例标尺、3D装配接口与曲面坡度均达到 99+ 门槛。"
+        else f"纯本地确定性裁判打分 {local_score:.1f}/100，全部轮廓、3D装配接口与曲面坡度均达到 99+ 门槛。"
     )
     return {
         "criticScore": local_score,
@@ -3019,10 +2681,9 @@ def prepare_triview_projection_maps(
 def extract_semantic_anchors(
     ref_image_path: str,
     *,
-    asset_len: float | None = None,
-    ship_len: float | None = None,
-    y_origin: float | None = None,
-    y_prow: float | None = None,
+    target_length: float = 1.0,
+    forward_axis: str = "+Y",
+    forward_origin: float | None = None,
     z_origin: float = 0.0,
     quadrants: dict[str, list[int]] | None = None,
 ) -> dict[str, Any]:
@@ -3030,11 +2691,11 @@ def extract_semantic_anchors(
 
     Extracts universal geometric & chromatic landmarks from any 4-view orthographic blueprint:
       - `envelopeMeters`: `topHalfWidthM`, `sideZTopM`, `sideZBotM`, `frontHalfWidthByZM`
-      - `chromaticZones`: SIDE auto-discovered chromatic accent clusters + Layer-F ruler targets
       - `topPrimaryZone`: bounds of the largest measured TOP color region
     """
-    resolved_len = float(asset_len if asset_len is not None else (ship_len if ship_len is not None else 1.0))
-    resolved_y0 = float(y_origin if y_origin is not None else (y_prow if y_prow is not None else -0.5 * resolved_len))
+    resolved_len = _validate_target_length(target_length)
+    resolved_axis = _validate_forward_axis(forward_axis)
+    resolved_origin = float(forward_origin if forward_origin is not None else -0.5 * resolved_len)
     ref_p = Path(ref_image_path).expanduser().resolve()
     if not ref_p.is_file():
         raise FileNotFoundError(f"Blueprint image not found: {ref_p}")
@@ -3042,22 +2703,25 @@ def extract_semantic_anchors(
     quads = _split_4view_quadrants(ref_im, quadrants=quadrants)
 
     def u2y(u: float) -> float:
-        return round(resolved_y0 + u * resolved_len, 4)
+        return round(resolved_origin + u * resolved_len, 4)
 
     def zl2z(zl: float) -> float:
         return round(z_origin + zl * resolved_len, 4)
 
     out: dict[str, Any] = {
-        "coordinateFrame": {"assetLen": resolved_len, "yOrigin": resolved_y0, "zOrigin": z_origin},
+        "coordinateFrame": {
+            "targetLength": resolved_len,
+            "forwardAxis": resolved_axis,
+            "forwardOrigin": resolved_origin,
+            "zOrigin": z_origin,
+        },
         "envelopeMeters": {},
-        "chromaticZones": [],
         "topPrimaryZone": {},
     }
 
     # --- SIDE VIEW LANDMARKS ---
     sim = quads["side"]
     sm = _foreground_mask(sim, is_ref=True)
-    sarr = np.array(sim, dtype=np.float32)
     sys_, sxs = np.where(sm)
     side_h_over_l = None
     if len(sxs) > 40:
@@ -3080,20 +2744,6 @@ def extract_semantic_anchors(
             z_bot_m.append([round(u, 3), u2y(u), last_zb])
         out["envelopeMeters"]["sideZTopM"] = z_top_m
         out["envelopeMeters"]["sideZBotM"] = z_bot_m
-
-        rulers = _extract_side_internal_rulers(sarr, sm)
-        for r in rulers:
-            ur = r["uRange"]
-            out["chromaticZones"].append({
-                "id": r["id"],
-                "zone": r.get("zone"),
-                "uRange": ur,
-                "yRangeM": [u2y(ur[0]), u2y(ur[1])],
-                "zRangeM": [zl2z(r["zoneBotZOverLen"]), zl2z(r["zoneTopZOverLen"])],
-                "upperToLowerRatio": r["upperToLowerRatio"],
-                "leadingEdgeSlantDeg": r["leadingEdgeSlantDeg"],
-                "lowerSeamSlantDeg": r["lowerSeamSlantDeg"],
-            })
 
     # --- TOP VIEW LANDMARKS ---
     tim = quads["top"]
@@ -3127,8 +2777,8 @@ def extract_semantic_anchors(
                 top_z_info: dict[str, Any] = {
                     "zoneName": top_zname,
                     "uRange": [round(wu0, 3), round(wu1, 3)],
-                    "yStartM": u2y(wu0),
-                    "yEndM": u2y(wu1),
+                    "forwardStartM": u2y(wu0),
+                    "forwardEndM": u2y(wu1),
                     "maxHalfWidthM": round(whw, 4),
                 }
                 out["topPrimaryZone"] = top_z_info
@@ -3249,7 +2899,6 @@ def build_autofit_ref_bundle(
     sz = max(128, min(384, int(size)))
     arrays: dict[str, np.ndarray] = {}
     detected: dict[str, bool] = {}
-    side_rulers: list[dict[str, Any]] = []
     chromatic_prototypes: dict[str, list[dict[str, Any]]] = {}
     for k in ("top", "side", "front", "iso"):
         r_can, r_mask, _ = _tight_crop_fit(quads[k], size=sz, is_ref=True, pad=max(8, sz // 20))
@@ -3271,8 +2920,6 @@ def build_autofit_ref_bundle(
         arrays[f"accent0_{k}"] = zones[str(protos[0]["name"])].astype(np.uint8) if len(protos) >= 1 else z_empty
         arrays[f"accent1_{k}"] = zones[str(protos[1]["name"])].astype(np.uint8) if len(protos) >= 2 else z_empty
         arrays[f"dark_{k}"] = zones["darkNeutral"].astype(np.uint8)
-        if k == "side":
-            side_rulers = _extract_side_internal_rulers(r_arr, r_mask, prototypes=protos)
 
     npz_p = Path(out_npz_path)
     npz_p.parent.mkdir(parents=True, exist_ok=True)
@@ -3283,7 +2930,6 @@ def build_autofit_ref_bundle(
         "detected": detected,
         "cameraAngles": cam_angles,
         "chromaticPrototypes": chromatic_prototypes,
-        "sideRulers": side_rulers,
     }
 
 
@@ -3296,12 +2942,11 @@ def rectify_4view_blueprint(
     normalize_lighting: bool = True,
     align_aspects: bool = True,
     samples: int = 41,
-    asset_len: float | None = None,
-    ship_len: float | None = None,
+    target_length: float = 1.0,
     tile_size: int = 768,
 ) -> dict[str, Any]:
     """Zero-LLM, Asset-Agnostic 4-View Blueprint Cross-View Rectifier & Canonical Envelope Extractor."""
-    resolved_len = float(asset_len if asset_len is not None else (ship_len if ship_len is not None else 1.0))
+    resolved_len = _validate_target_length(target_length)
     ref_p = Path(ref_image_path).expanduser().resolve()
     if not ref_p.is_file():
         raise FileNotFoundError(f"Blueprint image not found: {ref_p}")

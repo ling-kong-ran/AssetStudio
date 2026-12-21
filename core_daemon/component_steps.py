@@ -382,7 +382,7 @@ def _run_fresh_step(
         # Optional updated GLB/asset hand-over for generative post-steps (e.g. material-first texture baking)
         updated_asset: dict[str, Any] = {}
         if step.get("collectOutput"):
-            if (work_dir / "component_result.json").is_file() or (work_dir / "output.glb").is_file():
+            if (work_dir / "component_result.json").is_file():
                 new_aid, new_master, new_sha = _collect_component_output(
                     store,
                     job_id=job_id,

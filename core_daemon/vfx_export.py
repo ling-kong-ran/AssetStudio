@@ -245,8 +245,8 @@ def build_item(doc, item):
         raise Problem(422,tr("特效图结构无效"))
     if "design" not in graph:
         graph = _as_design(item)["graph"]
-    color = item.get("color", "#ffffff")
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
+    color = item.get("color")
+    if not color or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
         raise Problem(422,tr("特效颜色需要六位 RGB"))
     rgb = []
     for pos in (1,3,5):

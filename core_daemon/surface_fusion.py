@@ -270,7 +270,7 @@ def fuse_shell(
     image, contribution, offsets = _blend(samples, _lower_finish(side, observed, y), normals, front_bias)
     measured = contribution[..., 0] * samples[0][2] * (x >= 0.5)
     measured += contribution[..., 1] * samples[1][2] + contribution[..., 2] * samples[2][2]
-    projected = model.material("Fused surface", image=image, metallic=0.20, delit=True)
+    projected = model.material("Fused surface", image=image, delit=True, **model.pbr("fused"))
     inferred = model.writer.inferred(projected)
     # Classify at face granularity, not by the number of atlas pixels.
     ids = np.arange(area.size).reshape(area.shape)[index].ravel()

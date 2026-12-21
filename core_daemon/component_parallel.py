@@ -43,8 +43,6 @@ DEFAULT_MAX_ATTEMPTS = 3
 
 COMPONENT_STATES = ("queued", "modeling", "checking", "done", "retrying", "failed", "cancelled")
 
-_ASSET_ID_RE = re.compile(r"\bglb-[a-zA-Z0-9_-]{6,80}\b")
-
 
 # ---------------------------------------------------------------------------
 # Paths and atomic state persistence
@@ -291,7 +289,7 @@ def _component_skill_excerpt() -> str:
         "- Respect every neighbour interface in `contract.interfaces` (exact attach point, mating shape/size, clearance, joint axis/limits).\n"
         "- Keep triangles within `contract.budget.triangleBudget`, unwrap clean non-overlapping UVs, and author PBR materials matching `contract.material` / `contract.palette`.\n"
         "- Author Blender scripts inside your cwd and run them via AssetStudio MCP `model_3d(action='blender_build', params={'script_path': '...', 'preserve_parts': true})`.\n"
-        "- When finished, write `component_result.json` in your cwd containing `{\"asset_id\": \"<imported asset id>\", \"notes\": \"...\"}` (or export `output.glb` in your cwd)."
+        "- When finished, write `component_result.json` in your cwd containing `{\"asset_id\": \"<imported asset id>\", \"notes\": \"...\"}` or `{\"glb_path\": \"<relative path to .glb in cwd>\", \"notes\": \"...\"}`."
     )
 
 
@@ -422,53 +420,31 @@ def _collect_component_output(
     job_id: str,
     component_id: str,
     work_dir: Path,
-    output_text: str,
+    output_text: str = "",
 ) -> tuple[str, Path, str]:
-    """Read the component run's output BEFORE scratch cleanup and persist it to exports + asset store."""
+    """Read the component run's explicit `component_result.json` BEFORE scratch cleanup and persist it to exports + asset store."""
+    del output_text
+    res_file = work_dir / "component_result.json"
+    if not res_file.is_file():
+        raise Problem(422, tr("组件 {cid} 缺少结果文件 component_result.json", cid=component_id))
+    try:
+        payload = json.loads(res_file.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise Problem(422, tr("组件 {cid} 的结果文件无法解析：{exc}", cid=component_id, exc=exc)) from exc
+    if not isinstance(payload, dict):
+        raise Problem(422, tr("组件 {cid} 的结果文件格式无效，需要 JSON 对象", cid=component_id))
+
     asset_id: str | None = None
     glb_src: Path | None = None
-
-    # 1. Explicit `component_result.json` written inside the component's own work_dir
-    res_file = work_dir / "component_result.json"
-    if res_file.is_file():
-        try:
-            payload = json.loads(res_file.read_text(encoding="utf-8"))
-            if isinstance(payload, dict):
-                cand_aid = str(payload.get("asset_id") or payload.get("assetId") or "").strip()
-                if cand_aid:
-                    asset_id = cand_aid
-                cand_glb = str(payload.get("glb_path") or payload.get("glbPath") or "").strip()
-                if cand_glb:
-                    p = (work_dir / cand_glb).resolve() if not Path(cand_glb).is_absolute() else Path(cand_glb).resolve()
-                    if p.is_file() and p.is_relative_to(work_dir.resolve()):
-                        glb_src = p
-        except Exception as exc:
-            raise Problem(422, tr("组件 {cid} 的结果文件无法解析：{exc}", cid=component_id, exc=exc)) from exc
-
-    # 2. Direct `output.glb` in work_dir
-    if glb_src is None and asset_id is None:
-        direct = work_dir / "output.glb"
-        if direct.is_file():
-            glb_src = direct
-        else:
-            glbs = sorted(work_dir.glob("*.glb"), key=lambda p: p.stat().st_mtime, reverse=True)
-            if glbs:
-                glb_src = glbs[0]
-
-    # 3. Fallback: extract asset_id from CLI output text
-    if asset_id is None and glb_src is None and output_text:
-        reply_text, _logs, _err = agent_cli.extract_output_text(output_text)
-        for blob in (reply_text, output_text):
-            matches = _ASSET_ID_RE.findall(blob or "")
-            for cand in reversed(matches):
-                try:
-                    store.asset(cand)
-                    asset_id = cand
-                    break
-                except Exception:
-                    continue
-            if asset_id:
-                break
+    cand_aid = str(payload.get("asset_id") or payload.get("assetId") or "").strip()
+    if cand_aid:
+        asset_id = cand_aid
+    cand_glb = str(payload.get("glb_path") or payload.get("glbPath") or "").strip()
+    if cand_glb:
+        p = (work_dir / cand_glb).resolve() if not Path(cand_glb).is_absolute() else Path(cand_glb).resolve()
+        if not p.is_relative_to(work_dir.resolve()) or not p.is_file():
+            raise Problem(422, tr("组件 {cid} 的 glb_path 无效或文件不存在：{path}", cid=component_id, path=cand_glb))
+        glb_src = p
 
     if asset_id is not None:
         store.asset(asset_id)
@@ -486,7 +462,7 @@ def _collect_component_output(
         )
         asset_id = str(rec["id"])
     else:
-        raise Problem(422, tr("组件 {cid} 运行结束但未产出 GLB 模型或 asset_id", cid=component_id))
+        raise Problem(422, tr("组件 {cid} 的 component_result.json 缺少 asset_id 或 glb_path", cid=component_id))
 
     # Persist canonical copy in `<data>/exports/component_parallel/<job_id>/components/<cid>/master.glb`
     out_dir = component_export_dir(store, job_id, component_id)

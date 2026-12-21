@@ -481,8 +481,8 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
             image.convert("RGBA").save(concept)
     try:
         concept_check = concept_guide.check(concept, store=store, use_vision=False)
-    except Exception:
-        concept_check = {"ok": True, "findings": []}
+    except Exception as exc:
+        concept_check = {"ok": False, "error": str(exc), "findings": []}
     state = {
         "id": ident,
         "name": name or "Concept",
@@ -498,7 +498,7 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
         "triangleBudget": budget,
         "maxImageCalls": calls,
         "maxPreviews": previews,
-        "purpose": p.get("usage", "game_prop"),
+        "purpose": str(p.get("usage") or "").strip(),
         "articulated": p.get("articulated", False),
         "usage": {
             "imageCalls": 0,

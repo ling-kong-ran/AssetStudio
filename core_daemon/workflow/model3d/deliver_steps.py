@@ -83,15 +83,14 @@ def _safe_name(raw: str | None, fallback: str = "Asset") -> str:
 
 def _effective_budget(state: Model3DState) -> dict[str, Any]:
     """Merge `deliver.resolve_budget` defaults with any explicit budget fields on state."""
+    from .plan import asset_type_of
+
     raw = state.get("budget") or {}
     platform = raw.get("platform") or state.get("platform") or "pc"
     category = raw.get("category")
-    if not category and str(state.get("assetType") or "rigid_assembly") == "organic_character":
+    if not category and asset_type_of(state) == "organic_character":
         category = "character"
-    try:
-        base = deliver.resolve_budget(category, platform)
-    except Problem:
-        base = deliver.resolve_budget(None, "mobile" if str(platform).lower() == "mobile" else "pc")
+    base = deliver.resolve_budget(category, platform)
     merged = dict(base)
     for key in ("maxTriangles", "texMax", "texelDensity", "colliderMaxFaces", "maxRetopoRetries"):
         if raw.get(key) is not None:
@@ -109,7 +108,9 @@ def _store_category(state: Model3DState) -> str:
 
     Uses valid `store.ASSET_CATEGORIES` values (`rigged_char` for characters, `scene_prop` otherwise).
     """
-    if str(state.get("assetType") or "rigid_assembly") == "organic_character":
+    from .plan import asset_type_of
+
+    if asset_type_of(state) == "organic_character":
         return "rigged_char"
     return "scene_prop"
 
@@ -132,10 +133,12 @@ def prune_superseded_intermediates(
 
 def delivery_spec(state: Model3DState) -> dict[str, Any]:
     """Keep the approved game cap and the actual LOD targets with this revision."""
+    from .plan import asset_type_of
+
     budget = _effective_budget(state)
     spec = {
         **{key: budget[key] for key in ("category", "platform", "maxTriangles")},
-        "assetType": str(state.get("assetType") or "rigid_assembly"),
+        "assetType": asset_type_of(state),
     }
     levels = (state.get("lods") or {}).get("levels") or []
     if levels and all(isinstance(level, dict) for level in levels):
@@ -1499,9 +1502,11 @@ def arc(state: Model3DState) -> dict[str, Any]:
 
     def _do_import() -> dict[str, Any]:
         from ...store import MAX_GLB_BYTES
+        from .plan import asset_type_of
         # A hand-edited assembly is no longer analytic, but it is still our own local build.
         assembly = state.get("assembly") or {}
         internal = bool(version or assembly.get("procedural") or assembly.get("local"))
+        asset_type = asset_type_of(state)
         rec = store.import_path(
             master_copy,
             source="local",
@@ -1509,13 +1514,13 @@ def arc(state: Model3DState) -> dict[str, Any]:
             operation={
                 "kind": "highpoly_master",
                 "version": 1,
-                "assetType": str(state.get("assetType") or "rigid_assembly"),
+                "assetType": asset_type,
                 "runId": ctx.run_id,
                 "sha256": sha,
             },
             name=asset_name,
             category=_store_category(state),
-            tags=["master", "v1", *(["character"] if str(state.get("assetType") or "") == "organic_character" else [])],
+            tags=["master", "v1", *(["character"] if asset_type == "organic_character" else [])],
             **({"_authoring":True} if internal and master_copy.stat().st_size > MAX_GLB_BYTES else {}),
         )
         return {

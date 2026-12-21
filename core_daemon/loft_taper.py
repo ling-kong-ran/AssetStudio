@@ -287,7 +287,7 @@ def _rim(model, views, member, rings, exposed, upper):
         facing = abs(np.gradient(y, axis=1)) * model.dims[1] > abs(np.gradient(z, axis=1)) * model.dims[2]
         choose = overhang & facing & visible & valid & (q > 0.5)
         color[choose] = 0.7 * color[choose] + 0.3 * top[choose]
-    edge = model.material(member["id"] + " Edge", image=color, mask=valid, metallic=0.32)
+    edge = model.material(member["id"] + " Edge", image=color, mask=valid, **model.pbr("taper_edge"))
     uv = np.zeros((*rings.shape[:2], 2))
     uv[:, : upper + 1, 0] = arc
     uv[:, :, 1] = span[:, None]
@@ -354,7 +354,7 @@ def _coating(model, views, pair, member, rings, exposed, upper):
     blur = ndi.gaussian_filter(top * valid[:, :, None].astype(float), (sigma, sigma, 0))
     detail = top - blur / np.maximum(support[:, :, None], 1e-6)
     top = np.rint(np.clip(top + np.clip(0.65 * detail, -14, 14), 0, 255)).astype(np.uint8)
-    paint = model.material(member["id"] + " Surface", image=top, mask=valid, metallic=0.16)
+    paint = model.material(member["id"] + " Surface", image=top, mask=valid, **model.pbr("taper_surface"))
     uv = np.zeros((*rings.shape[:2], 2))
     uv[:, upper + 1, 0] = 1
     uv[:, :, 1] = span[:, None]

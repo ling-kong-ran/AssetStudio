@@ -111,6 +111,7 @@ def test_full_production_pipeline(preset_login):
 
         # 2. Offline modeling uses the public Blender MCP tool. /production/model requires Meshy.
         build = call_mcp("model_3d", "blender_build", name="Pedestal", script=PEDESTAL_SCRIPT,
+                         category="scene_prop",
                          preserve_parts=True, bake_ao=False, bake_pbr=False, render_4view=False)
         assert build["preserveParts"] is True
         assert sorted(build["partNames"]) == ["Base", "Collar", "Column", "Foot", "Platform"]
@@ -237,21 +238,26 @@ def test_full_production_pipeline(preset_login):
         print("ALL E2E BACKEND CHECKS PASSED!")
 
 
-def test_refine_lod_param_validation():
+def test_refine_decimate_param_validation():
     from fastapi import HTTPException
     from core_daemon.production import RefineRequest, _build_refine_args
 
-    lod_args = _build_refine_args(
-        RefineRequest(operation="lod", targetTriangles=15000, preserveUv=True)
+    dec_args = _build_refine_args(
+        RefineRequest(operation="decimate", targetTriangles=15000, preserveUv=True)
     )
-    assert lod_args["op"] == "decimate"
-    assert lod_args["targetTriangles"] == 15000
-    assert lod_args["preserveUv"] is True
+    assert dec_args["op"] == "decimate"
+    assert dec_args["targetTriangles"] == 15000
+    assert dec_args["preserveUv"] is True
 
-    # Value > 1.0 on decimate maps to targetTriangles for convenience
-    lod_val_args = _build_refine_args(RefineRequest(operation="decimate", value=8000))
-    assert lod_val_args["op"] == "decimate"
-    assert lod_val_args["targetTriangles"] == 8000
+    # Legacy alias "lod" is rejected
+    with pytest.raises(HTTPException) as alias_err:
+        _build_refine_args(RefineRequest(operation="lod", targetTriangles=15000))
+    assert alias_err.value.status_code == 400
+
+    # Ambiguous value on decimate is rejected; callers must pass ratio or targetTriangles explicitly
+    with pytest.raises(HTTPException) as val_err:
+        _build_refine_args(RefineRequest(operation="decimate", value=8000))
+    assert val_err.value.status_code == 400
 
     # Invalid out-of-range targetTriangles rejected
     try:
@@ -265,8 +271,8 @@ def test_refine_lod_param_validation():
 def test_refine_bake_parameters(resolution, enabled):
     from core_daemon.production import RefineRequest, _build_refine_args
 
-    lod = dict(bakeMaps=enabled, bakeResolution=resolution, ratio=0.5)
-    assert _build_refine_args(RefineRequest(operation="lod", **lod)) == {"op": "decimate", **lod}
+    dec = dict(bakeMaps=enabled, bakeResolution=resolution, ratio=0.5)
+    assert _build_refine_args(RefineRequest(operation="decimate", **dec)) == {"op": "decimate", **dec}
 
 
 @pytest.mark.parametrize("field,value", [
@@ -283,7 +289,7 @@ def test_invalid_refine_bake_parameter(field, value):
     from core_daemon.production import RefineRequest, _build_refine_args
 
     with pytest.raises((HTTPException, ValidationError)):
-        _build_refine_args(RefineRequest(operation="lod", **{field: value}))
+        _build_refine_args(RefineRequest(operation="decimate", **{field: value}))
 
 
 def test_projection_and_smoothing_args():
@@ -294,11 +300,13 @@ def test_projection_and_smoothing_args():
         return _build_refine_args(RefineRequest(operation=op, **params))
 
     projection = dict(cageExtrusion=0, maxRayDistance=1000, useAutoCage=False, sharpAngle=180)
-    assert args("lod", **projection) == {"op": "decimate", **projection}
-    assert args("shade_smooth", value=3, autoSmoothAngle=0) == {
-        "op": "smooth", "mode": "shading", "levels": 3, "sharpAngle": 0,
+    assert args("decimate", **projection) == {"op": "decimate", **projection}
+    assert args("shade_smooth", autoSmoothAngle=0) == {
+        "op": "shade_smooth", "mode": "shading", "sharpAngle": 0,
     }
     assert args("smooth", mode="geometry", levels=4)["levels"] == 4
+    with pytest.raises(HTTPException):
+        args("shade_smooth", mode="geometry")
     assert args("smart_uv", averageScale=False, seamsFromSharp=True) == {
         "op": "smart_uv", "averageScale": False, "seamsFromSharp": True,
     }
@@ -327,7 +335,7 @@ def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
     monkeypatch.setattr(production, "_run_blender_script", bake)
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         response = client.post(f"/production/refine/{parent['id']}", json={
-            "operation": "lod", "ratio": 0.5, "bakeMaps": True, "useAutoCage": True})
+            "operation": "decimate", "ratio": 0.5, "bakeMaps": True, "useAutoCage": True})
         job = _wait_job(client, response.json()["jobId"])
         assert job["status"] == "succeeded", job
         revisions = client.get(f"/assets/{job['asset']['id']}/history").json()["revisions"]

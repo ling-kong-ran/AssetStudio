@@ -55,8 +55,18 @@ def read_dump(folder, glow=None, hot=0.0):
     if meta.get("format") != "assetstudio.gas-fields":
         raise ValueError("不是气体解算的场数据")
     shape = tuple(meta["shape"])
-    m = re.search(r"([\d.]+) \* flame \+ ([\d.]+) \* temperature", meta.get("emission", ""))
-    flame_weight, temperature_weight = glow or ((float(m[1]), float(m[2])) if m else (1.0, 0.25))
+    if glow is not None:
+        if not isinstance(glow, (list, tuple)) or len(glow) != 2:
+            raise ValueError("glow 必须为 (flame_weight, temperature_weight) 二元组")
+        flame_weight, temperature_weight = float(glow[0]), float(glow[1])
+    else:
+        ew = meta.get("emissionWeights")
+        if isinstance(ew, dict) and "flame" in ew and "temperature" in ew:
+            flame_weight, temperature_weight = float(ew["flame"]), float(ew["temperature"])
+        elif isinstance(ew, (list, tuple)) and len(ew) == 2:
+            flame_weight, temperature_weight = float(ew[0]), float(ew[1])
+        else:
+            raise ValueError("fields.json 缺少结构化 emissionWeights（flame / temperature），且未提供 glow")
 
     def grid(field, f):
         name = meta["fields"][field]["file"] % f

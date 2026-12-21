@@ -210,6 +210,18 @@ def test_meshy_job_download_and_provenance(workspace, monkeypatch, refine):
         assert posts[1]["preview_task_id"] == op["previewTaskId"]
 
 
+def test_meshy_omits_art_style_when_not_supplied(workspace, monkeypatch):
+    _, client = workspace
+    monkeypatch.setenv("MESHY_API_KEY", TEST_KEY)
+    with meshy_server(monkeypatch, sample_glb()) as calls:
+        job = wait_job(client, client.post("/production/model", json={"prompt": "A wooden crate", "provider": "meshy_api"}))
+    assert job["status"] == "succeeded", job
+    posts = [payload for _, _, payload in calls if payload is not None]
+    assert posts[0]["prompt"] == "A wooden crate"
+    assert "Art style:" not in posts[0]["prompt"]
+    assert "realistic" not in posts[0]["prompt"]
+
+
 def test_meshy_rejects_invalid_download(workspace, monkeypatch):
     store, client = workspace
     monkeypatch.setenv("MESHY_API_KEY", TEST_KEY)

@@ -144,7 +144,7 @@ def test_voxel_carve_records_ortho_views_and_audit_scores_only_iso(tmp_path: Pat
     cjson = store.root / "blender_sessions" / sid / "construction.json"
     assert cjson.is_file()
     rec = json.loads(cjson.read_text(encoding="utf-8"))
-    assert rec["views"] == ["top", "side", "front"]
+    assert rec["views"] == ["top", "right", "front"]
     assert any(ev["op"] == "voxel_carve" for ev in rec["events"])
 
     # Audit with iso_camera_fitted=True and explicit attempt to pass construction_views=[]

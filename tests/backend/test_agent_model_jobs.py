@@ -450,10 +450,17 @@ def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypa
     for cid in ("antigravity", "claude", "gemini", "cursor", "opencode", "qwen", "copilot"):
         assert caps["clis"][cid]["installed"] is True
 
-    # Alias normalization (`agy` -> `antigravity`)
-    saved = agent_model_jobs.save_cli_settings(store, preferred_cli="agy")
+    # Unknown CLI aliases (such as legacy "agy") are rejected; callers must use canonical IDs.
+    with pytest.raises(Problem) as alias_save_err:
+        agent_model_jobs.save_cli_settings(store, preferred_cli="agy")
+    assert alias_save_err.value.status == 422
+    with pytest.raises(Problem) as alias_res_err:
+        agent_model_jobs.resolve_cli(store, "agy")
+    assert alias_res_err.value.status == 422
+
+    saved = agent_model_jobs.save_cli_settings(store, preferred_cli="antigravity")
     assert saved["preferredCli"] == "antigravity"
-    cli_name, cli_exe = agent_model_jobs.resolve_cli(store, "agy")
+    cli_name, cli_exe = agent_model_jobs.resolve_cli(store, "antigravity")
     assert cli_name == "antigravity"
     assert cli_exe.endswith("agy")
 
@@ -1053,6 +1060,22 @@ def test_failed_turn_preserves_context_recovers_after_restart_and_retries(tmp_pa
     assert est["maxTriangles"] == 19500
     assert est["category"] == "architecture"
     assert "19,500" in est["reason"]
+
+    # Missing inputs or failing estimator raises Problem instead of returning a silent fallback.
+    with pytest.raises(Problem):
+        agent_model_jobs.estimate_modeling_budget(store, platform="pc")
+    bad_estimator = tmp_path / "bad_estimator.py"
+    bad_estimator.write_text('import sys; sys.exit(1)\n', encoding="utf-8")
+    agent_cli.save_cli_settings(
+        store,
+        preferred_cli="custom",
+        allow_unrestricted={"custom": True},
+        custom_cli_name="BrokenEstimator",
+        custom_cli_command=sys.executable,
+        custom_cli_args=f'"{bad_estimator}" --prompt {{prompt}}',
+    )
+    with pytest.raises(Problem):
+        agent_model_jobs.estimate_modeling_budget(store, prompt="冰霜科幻要塞", platform="pc")
 
 
 def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: Path) -> None:

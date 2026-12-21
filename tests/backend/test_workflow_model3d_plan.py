@@ -116,7 +116,7 @@ def test_result_file_wins_over_the_chat_reply(store, monkeypatch):
 def test_fortress_plan_with_14_part_types_and_40_placements_is_accepted(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store) as ctx:
-        update = plan.split({"conceptPath": concept, "planRound": 0})
+        update = plan.split({"conceptPath": concept, "planRound": 0, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 14
     assert sum(len(c["placements"]) for c in update["components"].values()) == 40
     assert update["components"]["corner_tower"]["placements"][1]["mirrorX"] is True
@@ -133,7 +133,7 @@ def test_fortress_plan_with_14_part_types_and_40_placements_is_accepted(store, c
 def test_inferred_sides_become_doubts_in_chinese(store, concept, monkeypatch):
     install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store) as ctx:
-        plan.split({"conceptPath": concept})
+        plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert ctx.doubts[0]["what"] == "概念图里看不到wall的back side，是推断的，请过目"
     assert ctx.doubts[0]["nodeId"] == "split"
 
@@ -143,7 +143,7 @@ def test_full_plan_never_calls_a_reviewer_that_cannot_add_a_part(store, concept,
     monkeypatch.setattr(plan, limit, value)
     cli = install_cli(monkeypatch, [answer(fortress_parts())])
     with run_context(store):
-        update = plan.split({"conceptPath": concept})
+        update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 14 and len(cli.calls) == 1
 
 
@@ -151,7 +151,7 @@ def test_second_look_respects_both_remaining_limits(store, concept, monkeypatch)
     monkeypatch.setattr(plan, "MAX_PLACEMENTS", 41)
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
-        plan.split({"conceptPath": concept})
+        plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert "new part types <= 1, new placements <= 1" in cli.calls[1]["instruction"]
 
 
@@ -188,7 +188,7 @@ def test_proportional_correction_does_not_repeat_coverage_review(store, concept,
 def test_replan_removes_obsolete_components_and_their_artifacts(store, concept, monkeypatch):
     from core_daemon.workflow.model3d.state import merge
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
-    state = {"conceptPath": concept, "components": {"old": {"id": "old"}},
+    state = {"conceptPath": concept, "assetType": "rigid_assembly", "components": {"old": {"id": "old"}},
              "sheets": {"old": {"approved": True}}, "built": {"old": {"glbPath": "old.glb"}}}
     with run_context(store):
         update = plan.split(state)
@@ -203,7 +203,8 @@ def test_placement_evidence_drives_crop_size_contract_and_calibration():
            "placements": [{"centerYUp": [1, 0, 0], "sizeYUp": [3, 1, 2], "imageBox": [0.1, 0.1, 0.2, 0.2]},
                           {"centerYUp": [0, 0, 0], "sizeYUp": [1, 2, 1], "imageBox": [0.35, 0.2, 0.6, 0.7]}]}
     comp = plan.normalise_part(raw)
-    state = {"components": {"rod": comp}, "order": ["rod"], "camera": {"azimuthDeg": 0, "elevationDeg": 0}}
+    state = {"components": {"rod": comp}, "order": ["rod"], "targetLength": 2.0, "assetType": "rigid_assembly",
+             "camera": {"azimuthDeg": 0, "elevationDeg": 0}}
     assert comp["cropBox"] == raw["placements"][1]["imageBox"]
     assert [p["imageBox"] for p in blockout.placements_of(state)] == [p["imageBox"] for p in raw["placements"]]
     assert sheets.size_of(comp) == plan.component_set(state)["components"][0]["sizeYUp"] == [1, 2, 1]
@@ -252,7 +253,7 @@ def test_a_refused_plan_is_repeated_with_the_reason(store, concept, monkeypatch)
     bad["parts"][1]["placements"][0]["sizeYUp"] = [2, 0, 2]
     cli = install_cli(monkeypatch, [answer(bad), answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
-        update = plan.split({"conceptPath": concept})
+        update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 14
     assert "zero or negative size" in cli.calls[1]["instruction"]
 
@@ -263,7 +264,7 @@ def test_a_part_missed_in_the_first_pass_is_added_by_the_second_look(store, conc
     first["visibleKinds"] = 13
     cli = install_cli(monkeypatch, [answer(first), answer({"missing": [missed]})])
     with run_context(store) as ctx:
-        update = plan.split({"conceptPath": concept})
+        update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert "antenna" in update["components"] and len(update["order"]) == 14
     assert update["order"][-1] == "antenna"
     assert "- wall:" in cli.calls[1]["instruction"] and "- antenna:" not in cli.calls[1]["instruction"]
@@ -275,14 +276,14 @@ def test_a_second_look_that_repeats_a_listed_part_is_sent_back(store, concept, m
         answer(fortress_parts()), answer({"missing": [fortress_parts()["parts"][0]]}), answer({"missing": []}),
     ])
     with run_context(store):
-        update = plan.split({"conceptPath": concept})
+        update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 14
     assert "unique" in cli.calls[2]["instruction"]
 
 
 def test_replanning_hands_the_measured_deviations_to_the_model(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
-    state = {"conceptPath": concept, "planRound": 1, "order": ["wall"],
+    state = {"conceptPath": concept, "assetType": "rigid_assembly", "planRound": 1, "order": ["wall"],
              "components": {"wall": {"placements": [{"id": "wall_1"}]}},
              "blockout": {"issues": ["wall is 30% too low"]}}
     with run_context(store):
@@ -307,8 +308,9 @@ def test_replanning_replaces_only_changed_drawings(store, concept, monkeypatch):
 
     install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})] * 2)
     with run_context(store):
-        old = plan.split({"conceptPath": concept})
+        old = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
         old["conceptPath"] = concept
+        old["assetType"] = "rigid_assembly"
         old["sheets"] = {cid: {"path": f"{cid}.png", "approved": True} for cid in old["order"]}
         old["components"]["wall"]["placements"][0]["sizeYUp"][0] *= 2
         old["components"]["wall"]["cropPath"] = "expired.png"
@@ -322,7 +324,7 @@ def test_replanning_replaces_only_changed_drawings(store, concept, monkeypatch):
 def _split_state(**extra):
     parts = plan.check_split(fortress_parts())["parts"]
     return {"components": {p["id"]: p for p in parts}, "order": [p["id"] for p in parts], "targetLength": 20.0,
-            "platform": "pc", "sheets": {}, **extra}
+            "platform": "pc", "assetType": "rigid_assembly", "sheets": {}, **extra}
 
 
 def _estimate(state, triangles=1000, **extra):
@@ -432,30 +434,37 @@ def test_triangle_budget_split_sums_to_the_total_and_passes_embed_and_thin(store
 def test_contract_without_embed_or_thin_is_unchanged_for_other_callers():
     row = {"id": "a", "placements": [], "centerYUp": [0, 1, 0], "sizeYUp": [1, 2, 1]}
     manifest = component_contracts.build_contracts_from_component_set(
-        {"id": "s", "targetLength": 2.0, "components": [row], "specs": []}, job_id="j", overall_budget=4000,
+        {"id": "s", "targetLength": 2.0, "components": [row], "specs": []},
+        job_id="j",
+        category="medium_prop",
+        overall_budget=4000,
     )
     assert "embedIn" not in manifest["components"][0] and "thin" not in manifest["components"][0]
 
 
 def test_queue_prioritizes_complex_prototypes_without_changing_assembly_order():
     order = ["one", "two", "three", "four"]
-    state = {"order": order, "components": {cid: {"id": cid, "details": ["d"] * count}
+    state = {"order": order, "assetType": "rigid_assembly", "components": {cid: {"id": cid, "details": ["d"] * count}
              for cid, count in zip(order, [1, 2, 2, 3])}, "sheets": {"four": {"direct": True}}}
     assert [job["key"] for job in plan.part_children(state)] == ["two", "three", "one", "four"]
     assert state["order"] == ["one", "two", "three", "four"]
-    assert [job["key"] for job in plan.part_children({**state, "rebuild": ["one", "two"]})] == ["one", "two"]
+    assert [job["key"] for job in plan.part_children({**state, "rebuild": ["one", "two"], "buildFrom": "shape"})] == ["one", "two"]
 
 
 def test_part_children_carry_contract_and_only_the_wanted_parts(store, tmp_path):
     parts = plan.check_split(fortress_parts())["parts"]
     state = {
         "components": {p["id"]: p for p in parts}, "order": [p["id"] for p in parts], "targetLength": 20.0,
+        "assetType": "rigid_assembly",
         "budget": {"maxTriangles": 60000}, "platform": "pc", "sheets": {"wall": {"path": "w.png"}},
         "conceptPath": "c.png", "built": {"wall": {"assetId": "old"}},
     }
     with run_context(store):
         state["manifestPath"] = plan.contract(state)["manifestPath"]
     assert len(plan.part_children(state)) == 14
+    # Rebuilding without explicit buildFrom raises Problem rather than defaulting to "shape".
+    with pytest.raises(Problem):
+        plan.part_children({**state, "rebuild": ["wall"]})
     state.update(rebuild=["wall"], buildFeedback={"wall": "door too small"}, buildFrom="mat")
     (spec,) = plan.part_children(state)
     assert spec["graph"] == "build" and spec["key"] == "wall"
@@ -466,7 +475,7 @@ def test_part_children_carry_contract_and_only_the_wanted_parts(store, tmp_path)
 
 def test_intake_saves_the_concept_and_routes_by_kind(store, tmp_path, concept):
     with run_context(store):
-        update = plan.intake({"conceptPath": concept, "prompt": "fort"})
+        update = plan.intake({"conceptPath": concept, "prompt": "fort", "assetType": "rigid_assembly"})
     assert update["inputKind"] == "concept" and Path(update["conceptPath"]).name == "concept.png"
     assert Path(update["conceptPath"]).parent != Path(concept).parent
     assert plan.route_intake({"inputKind": "concept"}) is None
@@ -487,7 +496,7 @@ def test_text_without_image_makes_a_concept_with_the_image_channel(store, monkey
 
     monkeypatch.setattr(concept_drafts, "_generate_via_channel", channel)
     with run_context(store):
-        update = plan.intake({"prompt": "an ice fortress"})
+        update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
     assert update["inputKind"] == "text" and "ice fortress" in seen[0]
     assert Image.open(update["conceptPath"]).size == (64, 64)
 
@@ -496,7 +505,7 @@ def test_text_without_image_channel_fails_readably_when_unattended(store, monkey
     monkeypatch.setattr(concept_drafts, "_generate_via_channel", lambda *a, **k: None)
     with run_context(store, mode="auto"):
         with pytest.raises(Problem) as err:
-            plan.intake({"prompt": "an ice fortress"})
+            plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
     assert err.value.code == "WORKFLOW_NO_CONCEPT" and "生图渠道" in str(err.value)
 
 
@@ -515,7 +524,7 @@ def four_view_sheet(path):
 def test_a_sheet_without_a_concept_takes_its_3_4_view_as_the_concept(store, tmp_path):
     sheet = four_view_sheet(tmp_path / "sheet.png")
     with run_context(store):
-        update = plan.intake({"sheetPath": sheet, "inputKind": "sheet"})
+        update = plan.intake({"sheetPath": sheet, "inputKind": "sheet", "assetType": "rigid_assembly"})
     concept = Image.open(update["conceptPath"]).convert("RGB")
     assert concept.size[0] < 400 and concept.getpixel((concept.width // 2, concept.height // 2)) == (200, 30, 30)
     assert Path(update["sheetPath"]).name == "sheet_input.png" and update["inputKind"] == "sheet"
@@ -526,7 +535,7 @@ def test_a_sheet_without_a_concept_takes_its_3_4_view_as_the_concept(store, tmp_
 
 def test_the_ai_s_own_notes_are_never_shown_as_the_person_s_words(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})] * 2)
-    state = {"conceptPath": concept, "planRound": 1, "planNotes": "AI: walls look tall", "order": ["wall"],
+    state = {"conceptPath": concept, "assetType": "rigid_assembly", "planRound": 1, "planNotes": "AI: walls look tall", "order": ["wall"],
              "components": {"wall": {"placements": []}}, "blockout": {"issues": ["wall too low"]}}
     with run_context(store):
         update = plan.split(state)
@@ -555,7 +564,8 @@ GOOD = {"glbPath": "good.glb", "sha256": "a", "failed": False}
 
 def test_a_failed_rebuild_keeps_the_good_part_and_says_so(store, monkeypatch):
     children_returning(monkeypatch, [{"key": "wall", "status": "failed", "error": "boom"}])
-    state = {"built": {"wall": GOOD}, "components": {"wall": {"id": "wall"}}, "order": ["wall"], "rebuild": ["wall"]}
+    state = {"assetType": "rigid_assembly", "built": {"wall": GOOD}, "components": {"wall": {"id": "wall"}},
+             "order": ["wall"], "rebuild": ["wall"], "buildFrom": "shape"}
     with run_context(store) as ctx:
         update = plan.wait_parts(state)
     assert update["built"] == {} and ctx.doubts[0]["what"] == "这个零件重做失败，保留了上一版"
@@ -564,7 +574,7 @@ def test_a_failed_rebuild_keeps_the_good_part_and_says_so(store, monkeypatch):
 
 def test_a_failed_first_build_is_marked_failed_and_a_later_success_resets_it(store, monkeypatch):
     children_returning(monkeypatch, [{"key": "wall", "status": "failed", "error": "boom"}])
-    state = {"components": {"wall": {"id": "wall"}}, "order": ["wall"]}
+    state = {"assetType": "rigid_assembly", "components": {"wall": {"id": "wall"}}, "order": ["wall"]}
     with run_context(store) as ctx:
         failed = plan.wait_parts(state)["built"]["wall"]
         assert failed == {"failed": True, "error": "boom"} and ctx.doubts[0]["what"].startswith("这个零件没有建成")
@@ -577,7 +587,8 @@ def test_a_failed_first_build_is_marked_failed_and_a_later_success_resets_it(sto
 def test_a_child_that_reports_failed_output_counts_as_failed(store, monkeypatch):
     children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": {"failed": True, "error": "x"}}])
     with run_context(store):
-        update = plan.wait_parts({"built": {"wall": GOOD}, "components": {"wall": {"id": "wall"}}, "order": ["wall"]})
+        update = plan.wait_parts({"assetType": "rigid_assembly", "built": {"wall": GOOD},
+                                  "components": {"wall": {"id": "wall"}}, "order": ["wall"]})
     assert update["built"] == {}
 
 
@@ -585,7 +596,7 @@ def test_a_child_that_reports_failed_output_counts_as_failed(store, monkeypatch)
 
 
 def test_the_chosen_cli_is_passed_to_part_children():
-    state = {"components": {"a": {"id": "a"}}, "order": ["a"], "cli": "codex"}
+    state = {"components": {"a": {"id": "a"}}, "order": ["a"], "cli": "codex", "assetType": "rigid_assembly"}
     assert plan.part_children(state)[0]["input"]["cli"] == "codex"
 
 
@@ -629,7 +640,7 @@ def test_bad_joints_are_refused_with_the_reason(joint, message):
 def test_the_split_prompt_asks_for_joints(store, concept, monkeypatch):
     cli = install_cli(monkeypatch, [answer(fortress_parts()), answer({"missing": []})])
     with run_context(store):
-        plan.split({"conceptPath": concept})
+        plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert '"joint"' in cli.calls[0]["instruction"] and "hinge" in cli.calls[0]["instruction"]
 
 
@@ -686,7 +697,7 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
     assert len(names) >= 2
     chosen = names[0]
     with run_context(store):
-        update = plan.intake({"inputKind": "edit", "sourceAssetId": "a1", "parts": [chosen], "prompt": "make it red"})
+        update = plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1", "parts": [chosen], "prompt": "make it red"})
     assert sorted(update["components"]) == names and update["order"] == names
     assert update["rebuild"] == [chosen] and update["buildFeedback"] == {chosen: "make it red"}
     assert update["buildFrom"] == "mat" and "make it red" in cli.calls[0]["instruction"]
@@ -696,7 +707,7 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
         place = update["components"][cid]["placements"][0]
         assert min(place["sizeYUp"]) > 0 and len(update["components"][cid]["placements"]) == 1
     assert update["targetLength"] > 0
-    specs = plan.part_children({**update})
+    specs = plan.part_children({**update, "assetType": "rigid_assembly"})
     assert [s["key"] for s in specs] == [chosen] and specs[0]["input"]["previous"]["glbPath"] == update["built"][chosen]["glbPath"]
     assert plan.route_intake({"inputKind": "edit"}) == "wait_parts"
 
@@ -706,9 +717,16 @@ def test_edit_with_a_given_build_start_asks_nobody(tmp_path, model_glb, monkeypa
     cli = install_cli(monkeypatch, [])
     chosen = sorted(plan.split_model_nodes(model_glb, tmp_path / "p")["components"])[0]
     with run_context(store):
-        update = plan.intake({"inputKind": "edit", "sourceAssetId": "a1", "parts": [chosen], "buildFrom": "shape"})
+        update = plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                              "parts": [chosen], "buildFrom": "shape", "prompt": "widen rim"})
     assert update["buildFrom"] == "shape" and cli.calls == []
-    assert update["buildFeedback"][chosen]
+    assert update["buildFeedback"][chosen] == "widen rim"
+
+    # Missing prompt is refused rather than substituting placeholder prose.
+    with run_context(store):
+        with pytest.raises(Problem):
+            plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                         "parts": [chosen], "buildFrom": "shape"})
 
 
 def test_edit_with_unknown_part_names_is_refused_naming_them(tmp_path, model_glb, monkeypatch):
@@ -716,7 +734,8 @@ def test_edit_with_unknown_part_names_is_refused_naming_them(tmp_path, model_glb
     install_cli(monkeypatch, [])
     with run_context(store):
         with pytest.raises(Problem) as err:
-            plan.intake({"inputKind": "edit", "sourceAssetId": "a1", "parts": ["nonesuch", "ghost"], "buildFrom": "mat"})
+            plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                         "parts": ["nonesuch", "ghost"], "buildFrom": "mat", "prompt": "repaint"})
     assert err.value.status == 422 and "nonesuch" in str(err.value) and "ghost" in str(err.value)
 
 
@@ -740,15 +759,23 @@ def test_edit_takes_the_final_state_of_the_run_that_made_the_asset(tmp_path, mod
 
     monkeypatch.setattr(plan.checkpointer, "open_saver", lambda store: Saver())
     store = EditStore(tmp_path, model_glb)
+    # Matching by display label instead of exact component ID is rejected.
     with run_context(store) as ctx:
         ctx.records = Records()
-        update = plan.intake({"inputKind": "edit", "sourceAssetId": "a1", "parts": ["Gate"], "buildFrom": "mat"})
+        with pytest.raises(Problem):
+            plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                         "parts": ["Gate"], "buildFrom": "mat", "prompt": "dark bronze"})
+    with run_context(store) as ctx:
+        ctx.records = Records()
+        update = plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                              "parts": ["gate"], "buildFrom": "mat", "prompt": "dark bronze"})
     assert update["order"] == ["gate"] and update["rebuild"] == ["gate"] and update["manifestPath"] == str(manifest)
     assert update["sheets"] == saved["sheets"] and update["budget"] == {"maxTriangles": 9000}
     glb.unlink()
     with run_context(store) as ctx:
         ctx.records = Records()
-        again = plan.intake({"inputKind": "edit", "sourceAssetId": "a1", "parts": [], "buildFrom": "mat"})
+        again = plan.intake({"inputKind": "edit", "assetType": "rigid_assembly", "sourceAssetId": "a1",
+                             "parts": [], "buildFrom": "mat", "prompt": "dark bronze"})
     assert again["order"] != ["gate"]
 
 
@@ -774,7 +801,7 @@ def test_asking_for_a_concept_image_is_a_path_field(store, monkeypatch):
     monkeypatch.setattr(gates, "ask_person", ask)
     with run_context(store, mode="every"):
         with pytest.raises(RuntimeError):
-            plan.intake({"prompt": "fort"})
+            plan.intake({"prompt": "fort", "assetType": "rigid_assembly"})
     assert asked[0]["data"]["fields"] == [{"id": "conceptPath", "label": "概念图文件", "type": "path", "value": ""}]
 
 
@@ -823,20 +850,21 @@ def test_a_retry_after_a_failed_second_look_reuses_the_accepted_inventory(store,
     with run_context(store) as ctx:
         ctx.records = kept
         with pytest.raises(Problem):
-            plan.split({"conceptPath": concept})
+            plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(cli.calls) == 4
     # The recovered node asks only the second look again.
     cli = install_cli(monkeypatch, [answer({"missing": []})])
     with run_context(store) as ctx:
         ctx.records = kept
-        update = plan.split({"conceptPath": concept})
+        update = plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     assert len(update["order"]) == 13 and len(cli.calls) == 1
     assert "Look again" in cli.calls[0]["instruction"]
     assert any("reusing" in line for line in ctx.logs)
     # Another plan round or another concept image is a new request.
     other = tmp_path / "other.png"
     Image.new("RGB", (300, 200), (90, 60, 30)).save(other)
-    for state in ({"conceptPath": concept, "planRound": 1}, {"conceptPath": str(other)}):
+    for state in ({"conceptPath": concept, "planRound": 1, "assetType": "rigid_assembly"},
+                  {"conceptPath": str(other), "assetType": "rigid_assembly"}):
         cli = install_cli(monkeypatch, [answer(first), answer({"missing": []})])
         with run_context(store) as ctx:
             ctx.records = kept
@@ -857,7 +885,7 @@ def test_every_refused_part_is_reported_with_the_answer_written_to_result_json(s
 
     cli = install_cli(monkeypatch, [answer(first), to_file, answer({"missing": []})])
     with run_context(store):
-        plan.split({"conceptPath": concept})
+        plan.split({"conceptPath": concept, "assetType": "rigid_assembly"})
     retry = cli.calls[2]["instruction"]
     assert "inferred of 'fin'" in retry and "joint of 'vane'" in retry
     assert '"type": "ball"' in retry and "Done, the answer" not in retry

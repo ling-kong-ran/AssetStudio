@@ -62,8 +62,13 @@ def test_supported_cli_gets_skills_in_its_directory(tmp_path: Path, fake_root: P
     assert (dest / "assetstudio-vfx" / "layers.md").read_text(encoding="utf-8") == "chapter\n"
 
 
-def test_alias_resolves_to_the_same_directory(tmp_path: Path, fake_root: Path) -> None:
-    _build("claude-code", tmp_path)
+def test_cli_aliases_are_rejected(tmp_path: Path, fake_root: Path) -> None:
+    from core_daemon.store import Problem
+
+    for alias in ("claude-code", "claude_code", "agy", "cursor-agent"):
+        with pytest.raises(Problem):
+            _build(alias, tmp_path)
+    _build("claude", tmp_path)
     assert (tmp_path / ".claude" / "skills" / "assetstudio-vfx" / "SKILL.md").is_file()
 
 

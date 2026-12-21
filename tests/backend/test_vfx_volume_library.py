@@ -41,7 +41,7 @@ def dump(folder, shape=(24, 32, 24), frames=8, loop=True, fire=True):
         frames=frames,
         loop=loop,
         fields=names,
-        emission="flipbook heat = %d * flame + %s * temperature" % ((1, 0.25) if fire else (0, 0)),
+        emissionWeights={"flame": 1.0, "temperature": 0.25} if fire else {"flame": 0.0, "temperature": 0.0},
     )
     (folder / "fields.json").write_text(json.dumps(meta))
     return folder
@@ -372,3 +372,20 @@ def test_named_volume_drives_tracks_and_package(monkeypatch, tmp_path):
         monkeypatch.undo()
         vfx_volume.bundled.cache_clear()
         vfx_volume._strips.cache_clear()
+
+
+def test_volume_bake_rejects_missing_emission_weights_and_unknown_motion(tmp_path):
+    folder = dump(tmp_path / "no_weights")
+    meta = json.loads((folder / "fields.json").read_text())
+    meta.pop("emissionWeights")
+    meta["emission"] = "flipbook heat = 1 * flame + 0.25 * temperature"
+    (folder / "fields.json").write_text(json.dumps(meta))
+    # Prose-only emission without structured emissionWeights or explicit glow raises ValueError.
+    with pytest.raises(ValueError, match="emissionWeights"):
+        vfx_volume_bake.read_dump(folder)
+    # Explicit glow argument still works.
+    assert vfx_volume_bake.read_dump(folder, glow=(1.0, 0.25))[0] is not None
+
+    # Unknown volume motion raises ValueError instead of falling back to updraft.
+    with pytest.raises(ValueError, match="unknown_motion"):
+        vfx_volume._profile({"motion": "unknown_motion", "shape": "flame"}, 4)

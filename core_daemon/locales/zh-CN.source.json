@@ -1195,6 +1195,12 @@
       "core_daemon/ui_vector.py"
     ]
   },
+  "UI 文档缺少设计令牌 tokens": {
+    "text": "UI 文档缺少设计令牌 tokens",
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
   "UV 不合格：{detail}": {
     "text": "UV 不合格：{detail}",
     "params": [
@@ -1518,6 +1524,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value": {
+    "text": "decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "details 需列出 1 到 24 项互不重复的关键细节，每项最多 160 字": {
     "text": "details 需列出 1 到 24 项互不重复的关键细节，每项最多 160 字",
     "files": [
@@ -1765,6 +1777,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "shade_smooth 操作仅支持 mode='shading'": {
+    "text": "shade_smooth 操作仅支持 mode='shading'",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
   "sheet_path 不能直接使用整机原图，请传入该组件的独立四视图": {
     "text": "sheet_path 不能直接使用整机原图，请传入该组件的独立四视图",
     "files": [
@@ -1964,6 +1982,15 @@
     ],
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "{field} 不能为零向量": {
+    "text": "{field} 不能为零向量",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/component_contracts.py"
     ]
   },
   "{field} 包含无效数值": {
@@ -2791,8 +2818,8 @@
       "core_daemon/workflow/model3d/agent_step.py"
     ]
   },
-  "{n} 个三角面缺少可用纹理，已使用前景基础色填充": {
-    "text": "{n} 个三角面缺少可用纹理，已使用前景基础色填充",
+  "{n} 个三角面缺少可用纹理，已标记为未观测表面": {
+    "text": "{n} 个三角面缺少可用纹理，已标记为未观测表面",
     "params": [
       "n"
     ],
@@ -2831,8 +2858,8 @@
       "core_daemon/multiview_glb.py"
     ]
   },
-  "{n} 个未见三角面缺少本部件颜色依据，已使用中性灰": {
-    "text": "{n} 个未见三角面缺少本部件颜色依据，已使用中性灰",
+  "{n} 个未见三角面缺少本部件颜色依据，已标记为未观测表面": {
+    "text": "{n} 个未见三角面缺少本部件颜色依据，已标记为未观测表面",
     "params": [
       "n"
     ],
@@ -3232,9 +3259,10 @@
       "core_daemon/agent_cli.py"
     ]
   },
-  "不支持的 agent 命令行：{requested}": {
-    "text": "不支持的 agent 命令行：{requested}",
+  "不支持的 agent 命令行：{requested}（可选：{allowed}）": {
+    "text": "不支持的 agent 命令行：{requested}（可选：{allowed}）",
     "params": [
+      "allowed",
       "requested"
     ],
     "files": [
@@ -3494,8 +3522,12 @@
       "core_daemon/deliver.py"
     ]
   },
-  "不支持的精修操作类型": {
-    "text": "不支持的精修操作类型",
+  "不支持的精修操作类型：{op}（可选：{allowed}）": {
+    "text": "不支持的精修操作类型：{op}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "op"
+    ],
     "files": [
       "core_daemon/production.py"
     ]
@@ -3563,16 +3595,6 @@
     ],
     "files": [
       "core_daemon/projects.py"
-    ]
-  },
-  "不支持的资产结构类型：{asset_type}": {
-    "text": "不支持的资产结构类型：{asset_type}",
-    "params": [
-      "asset_type"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "不支持的输入类型：{kind}": {
@@ -4132,6 +4154,18 @@
     "text": "会话里对齐过的斜视相机（先做 fit_iso_camera）",
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "估算建模预算至少需要提供文字描述、参考图或已有资产": {
+    "text": "估算建模预算至少需要提供文字描述、参考图或已有资产",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "估算预算需要有效的目标长度 targetLength": {
+    "text": "估算预算需要有效的目标长度 targetLength",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "低模": {
@@ -5305,6 +5339,15 @@
     "text": "参考图左上角的斜视图是空的，无法交给 Tripo 生成",
     "files": [
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "参考图无法解码：{exc}": {
+    "text": "参考图无法解码：{exc}",
+    "params": [
+      "exc"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "参考图未包含完整的四格前景视图": {
@@ -6885,6 +6928,18 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "局部修改需要提供修改说明 prompt": {
+    "text": "局部修改需要提供修改说明 prompt",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "局部修改需要提供修改说明 prompt 或显式指定 buildFrom": {
+    "text": "局部修改需要提供修改说明 prompt 或显式指定 buildFrom",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "局部修改需要选择要改的零件": {
     "text": "局部修改需要选择要改的零件",
     "files": [
@@ -7824,6 +7879,12 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "当前没有可用的 UI 工程，请先创建 UI 工程": {
+    "text": "当前没有可用的 UI 工程，请先创建 UI 工程",
+    "files": [
+      "core_daemon/ui_vector.py"
+    ]
+  },
   "当前版本尚未完成所需检查": {
     "text": "当前版本尚未完成所需检查",
     "files": [
@@ -7991,6 +8052,23 @@
     ],
     "files": [
       "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "必须提供 target_length（0.001 到 10000 米）": {
+    "text": "必须提供 target_length（0.001 到 10000 米）",
+    "files": [
+      "core_daemon/component_sheets.py"
+    ]
+  },
+  "必须提供有效的资产结构类型 assetType：{asset_type}（可选：{allowed}）": {
+    "text": "必须提供有效的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "asset_type"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "成功拉取 {n} 个可用模型（耗时 {latency_ms} ms）": {
@@ -8527,6 +8605,15 @@
       "core_daemon/production.py"
     ]
   },
+  "指定的建模脚本文件不存在：{path}": {
+    "text": "指定的建模脚本文件不存在：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
   "按你的选择建造": {
     "text": "按你的选择建造",
     "files": [
@@ -8709,6 +8796,18 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "接口缺少连接法线 attach_normal_y_up": {
+    "text": "接口缺少连接法线 attach_normal_y_up",
+    "files": [
+      "core_daemon/component_contracts.py"
+    ]
+  },
+  "接口缺少连接点 attach_point_y_up": {
+    "text": "接口缺少连接点 attach_point_y_up",
+    "files": [
+      "core_daemon/component_contracts.py"
+    ]
+  },
   "接口缺少邻接组件 neighbour_id": {
     "text": "接口缺少邻接组件 neighbour_id",
     "files": [
@@ -8722,6 +8821,22 @@
     ],
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值": {
+    "text": "接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值",
+    "files": [
+      "core_daemon/component_contracts.py"
+    ]
+  },
+  "接口配合形状 mating_shape 无效：{shape}（可选：{allowed}）": {
+    "text": "接口配合形状 mating_shape 无效：{shape}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "shape"
+    ],
+    "files": [
+      "core_daemon/component_contracts.py"
     ]
   },
   "接收视频数据失败": {
@@ -8933,6 +9048,12 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
+  "文字生成概念图需要提供 prompt 描述": {
+    "text": "文字生成概念图需要提供 prompt 描述",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
@@ -9090,9 +9211,10 @@
       "core_daemon/publish.py"
     ]
   },
-  "无效的 agent 命令行选项：{preferred_cli}": {
-    "text": "无效的 agent 命令行选项：{preferred_cli}",
+  "无效的 agent 命令行选项：{preferred_cli}（可选：{allowed}）": {
+    "text": "无效的 agent 命令行选项：{preferred_cli}（可选：{allowed}）",
     "params": [
+      "allowed",
       "preferred_cli"
     ],
     "files": [
@@ -9250,6 +9372,15 @@
       "core_daemon/frame_notes.py"
     ]
   },
+  "无效的目标平台：{platform}（可选：pc, mobile）": {
+    "text": "无效的目标平台：{platform}（可选：pc, mobile）",
+    "params": [
+      "platform"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
   "无效的组件参考集编号": {
     "text": "无效的组件参考集编号",
     "files": [
@@ -9324,8 +9455,11 @@
       "core_daemon/concept_views.py"
     ]
   },
-  "无法取得智能体估算，暂用目标平台的默认预算。": {
-    "text": "无法取得智能体估算，暂用目标平台的默认预算。",
+  "无法取得智能体预算估算：{exc}": {
+    "text": "无法取得智能体预算估算：{exc}",
+    "params": [
+      "exc"
+    ],
     "files": [
       "core_daemon/agent_model_jobs.py"
     ]
@@ -9567,6 +9701,43 @@
     "text": "显卡预览已中断，正在重建视口并重新采样",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
+    "text": "智能体返回了无效的资产分类：{cat}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "cat"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "智能体返回的 maxTriangles 超出范围（500..250000）：{val}": {
+    "text": "智能体返回的 maxTriangles 超出范围（500..250000）：{val}",
+    "params": [
+      "val"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "智能体预算估算缺少有效的 lodLevels": {
+    "text": "智能体预算估算缺少有效的 lodLevels",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "智能体预算估算缺少有效的 maxTriangles": {
+    "text": "智能体预算估算缺少有效的 maxTriangles",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "智能体预算估算返回格式无效": {
+    "text": "智能体预算估算返回格式无效",
+    "files": [
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "暂不支持协议 {proto} 拉取模型列表": {
@@ -10268,12 +10439,6 @@
       "core_daemon/store.py"
     ]
   },
-  "末日生存": {
-    "text": "末日生存",
-    "files": [
-      "core_daemon/ui_vector.py"
-    ]
-  },
   "本地 T2M 目录缺少 infer.py 或 adapter.json": {
     "text": "本地 T2M 目录缺少 infer.py 或 adapter.json",
     "files": [
@@ -10343,6 +10508,12 @@
   },
   "本地重建": {
     "text": "本地重建",
+    "files": [
+      "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan": {
+    "text": "本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan",
     "files": [
       "core_daemon/local_reconstruction.py"
     ]
@@ -10603,6 +10774,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "概念图主体描述不能为空": {
+    "text": "概念图主体描述不能为空",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "概念图体积超出限制": {
     "text": "概念图体积超出限制",
     "files": [
@@ -10773,18 +10950,6 @@
       "core_daemon/workflow/bend.py"
     ]
   },
-  "模型规划结果必须是 JSON 对象": {
-    "text": "模型规划结果必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "模型规划结果缺少有效的 objects 列表": {
-    "text": "模型规划结果缺少有效的 objects 列表",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "模型资产": {
     "text": "模型资产",
     "files": [
@@ -10796,15 +10961,6 @@
     "files": [
       "core_daemon/api.py",
       "core_daemon/store.py"
-    ]
-  },
-  "模型部件数量超过上限（最多 {MAX_MODEL_OBJECTS} 个）": {
-    "text": "模型部件数量超过上限（最多 {MAX_MODEL_OBJECTS} 个）",
-    "params": [
-      "MAX_MODEL_OBJECTS"
-    ],
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "正在下载…": {
@@ -11991,7 +12147,15 @@
   "特效颜色需要六位 RGB": {
     "text": "特效颜色需要六位 RGB",
     "files": [
-      "core_daemon/vfx_export.py"
+      "core_daemon/vfx_export.py",
+      "core_daemon/vfx_native.py",
+      "core_daemon/vfx_surface_native.py"
+    ]
+  },
+  "特效颜色需要六位 RGB（#RRGGBB）": {
+    "text": "特效颜色需要六位 RGB（#RRGGBB）",
+    "files": [
+      "core_daemon/production.py"
     ]
   },
   "独立四视图 {sheets} 套 · 镜像实例 {mirrors} 个 · 本轮沿用 {reused} 套": {
@@ -12864,15 +13028,6 @@
       "core_daemon/planner.py"
     ]
   },
-  "第 {index} 个模型部件必须是对象": {
-    "text": "第 {index} 个模型部件必须是对象",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "第 {index} 个特效项格式无效": {
     "text": "第 {index} 个特效项格式无效",
     "params": [
@@ -12899,15 +13054,6 @@
     ],
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "第 {index} 个部件包含不支持的几何形状": {
-    "text": "第 {index} 个部件包含不支持的几何形状",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "第 {n} 帧": {
@@ -13225,11 +13371,39 @@
       "core_daemon/component_steps.py"
     ]
   },
+  "组件 {cid} 的 component_result.json 缺少 asset_id 或 glb_path": {
+    "text": "组件 {cid} 的 component_result.json 缺少 asset_id 或 glb_path",
+    "params": [
+      "cid"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
+  "组件 {cid} 的 glb_path 无效或文件不存在：{path}": {
+    "text": "组件 {cid} 的 glb_path 无效或文件不存在：{path}",
+    "params": [
+      "cid",
+      "path"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
   "组件 {cid} 的结果文件无法解析：{exc}": {
     "text": "组件 {cid} 的结果文件无法解析：{exc}",
     "params": [
       "cid",
       "exc"
+    ],
+    "files": [
+      "core_daemon/component_parallel.py"
+    ]
+  },
+  "组件 {cid} 的结果文件格式无效，需要 JSON 对象": {
+    "text": "组件 {cid} 的结果文件格式无效，需要 JSON 对象",
+    "params": [
+      "cid"
     ],
     "files": [
       "core_daemon/component_parallel.py"
@@ -13244,8 +13418,8 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
-  "组件 {cid} 运行结束但未产出 GLB 模型或 asset_id": {
-    "text": "组件 {cid} 运行结束但未产出 GLB 模型或 asset_id",
+  "组件 {cid} 缺少结果文件 component_result.json": {
+    "text": "组件 {cid} 缺少结果文件 component_result.json",
     "params": [
       "cid"
     ],
@@ -13332,6 +13506,12 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
+  "组件参考集缺少有效的目标长度 targetLength": {
+    "text": "组件参考集缺少有效的目标长度 targetLength",
+    "files": [
+      "core_daemon/component_contracts.py"
+    ]
+  },
   "组件各边长度必须为正": {
     "text": "组件各边长度必须为正",
     "files": [
@@ -13411,6 +13591,16 @@
     "text": "组件契约",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "组件契约缺少或不支持的资产类别：{category}（可选：{allowed}）": {
+    "text": "组件契约缺少或不支持的资产类别：{category}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "category"
+    ],
+    "files": [
+      "core_daemon/component_contracts.py"
     ]
   },
   "组件存在 {n} 个退化三角面，请清理零面积面": {
@@ -13766,6 +13956,24 @@
       "core_daemon/production.py"
     ]
   },
+  "缺少 UI 主题 themeId（可选：{allowed}）": {
+    "text": "缺少 UI 主题 themeId（可选：{allowed}）",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/api.py"
+    ]
+  },
+  "缺少 UI 模板 templateId（可选：{allowed}）": {
+    "text": "缺少 UI 模板 templateId（可选：{allowed}）",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/api.py"
+    ]
+  },
   "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。": {
     "text": "缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。",
     "files": [
@@ -13898,6 +14106,12 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "缺少有效的目标长度 targetLength": {
+    "text": "缺少有效的目标长度 targetLength",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "缺少概念图文件": {
     "text": "缺少概念图文件",
     "files": [
@@ -13930,6 +14144,12 @@
     "text": "缺少特效预览组件",
     "files": [
       "core_daemon/workflow/vfx_steps/render.py"
+    ]
+  },
+  "缺少特效颜色 color": {
+    "text": "缺少特效颜色 color",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "缺少独立的 LOD0、LOD1 或 LOD2 文件": {
@@ -13966,6 +14186,12 @@
     "text": "缺少资产库上下文，跳过骨架体检",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "缺少资产预算类别 category": {
+    "text": "缺少资产预算类别 category",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "缺少运行或资产标识": {
@@ -14455,6 +14681,12 @@
       "core_daemon/store.py"
     ]
   },
+  "装配清单缺少资产类别 category": {
+    "text": "装配清单缺少资产类别 category",
+    "files": [
+      "core_daemon/component_parallel_assembly.py"
+    ]
+  },
   "规划拆件": {
     "text": "规划拆件",
     "files": [
@@ -14589,19 +14821,21 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "视角无效或重复 {key}": {
-    "text": "视角无效或重复 {key}",
+  "视角无效或重复 {key}（可选：{views}）": {
+    "text": "视角无效或重复 {key}（可选：{views}）",
     "params": [
-      "key"
+      "key",
+      "views"
     ],
     "files": [
       "core_daemon/delivery_audit.py"
     ]
   },
-  "视角无效或重复 {raw}": {
-    "text": "视角无效或重复 {raw}",
+  "视角无效或重复 {raw}（可选：{views}）": {
+    "text": "视角无效或重复 {raw}（可选：{views}）",
     "params": [
-      "raw"
+      "raw",
+      "views"
     ],
     "files": [
       "core_daemon/local_reconstruction.py"
@@ -16266,6 +16500,15 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "重做或编辑部件 {cid} 必须显式指定起始阶段 buildFrom": {
+    "text": "重做或编辑部件 {cid} 必须显式指定起始阶段 buildFrom",
+    "params": [
+      "cid"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "重命名场景": {
     "text": "重命名场景",
     "files": [
@@ -16430,10 +16673,10 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "重画为干净概念图": {
-    "text": "重画为干净概念图",
+  "重画部件需要提供修改意见": {
+    "text": "重画部件需要提供修改意见",
     "files": [
-      "core_daemon/concept_drafts.py"
+      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "重算活跃图层和发射量": {
@@ -17026,12 +17269,6 @@
     "text": "默认审批设置必须为对象",
     "files": [
       "core_daemon/workflow/policy.py"
-    ]
-  },
-  "默认游戏": {
-    "text": "默认游戏",
-    "files": [
-      "core_daemon/ui_vector.py"
     ]
   },
   "默认项目": {

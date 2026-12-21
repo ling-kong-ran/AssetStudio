@@ -125,7 +125,9 @@ def _track(part, track, color):
 def _animation(item):
     graph = item["graph"]
     d = graph["design"]
-    color = item.get("color", "#ffffff")
+    color = str(item.get("color") or "").strip()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        raise Problem(422, tr("特效颜色需要六位 RGB"))
     tracks = vfx_mesh_tracks.read(graph, color)
     atlas = graph["materialAtlas"]
     features = atlas.get("features", {})

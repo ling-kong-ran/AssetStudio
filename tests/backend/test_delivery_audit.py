@@ -24,7 +24,7 @@ def _triangle(path, *, texture=False):
     if texture:
         stream = BytesIO()
         Image.new("RGB", (2, 2), "blue").save(stream, format="PNG")
-        prim["material"] = writer.material("Paint", texture=stream.getvalue())
+        prim["material"] = writer.material("Paint", texture=stream.getvalue(), metallic=0.0, roughness=0.74)
         texture_info = writer.materials[0]["pbrMetallicRoughness"]["baseColorTexture"]
         texture_info["extensions"] = {"KHR_texture_transform": {"texCoord": 1}}
         attrs["TEXCOORD_0"] = writer.array(np.zeros((4, 2)), "VEC2")
@@ -76,7 +76,9 @@ def test_fixed_ortho_axes_alias_and_unused_vertex(tmp_path):
     front = _mask([(15, 109), (214, 109), (15, 10)])
     right = _mask([(15, 109), (214, 109), (214, 10)])
     top = _mask([(15, 10), (214, 209), (214, 10)], (230, 220))
-    result = audit_delivery(path, masks={"front": (None, front), "side": right, "top": top})
+    with pytest.raises(Problem):
+        audit_delivery(path, masks={"front": (None, front), "side": right, "top": top})
+    result = audit_delivery(path, masks={"front": (None, front), "right": right, "top": top})
     assert result["bounds"]["size"] == [2, 1, 2]
     assert result["meshCount"] == result["triangles"] == 1
     assert result["plainAreaPct"] == 100
@@ -191,7 +193,7 @@ def test_surface_materials_are_weighted_by_world_area_and_actual_channels(tmp_pa
 def test_partial_uv_collapse_excludes_only_affected_area_of_each_map(tmp_path):
     path = tmp_path / "partial.glb"
     writer = _GLB()
-    writer.material("paint", texture=_ramp("B"), packed=_ramp("G"), source="inferred")
+    writer.material("paint", texture=_ramp("B"), packed=_ramp("G"), metallic=0.0, roughness=0.74, source="inferred")
     mat = writer.materials[0]
     mat["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"] = 1
     mat["normalTexture"] = {**writer._image("normal", _ramp("RG")), "texCoord": 1}
@@ -226,7 +228,7 @@ def test_interpolation_noise_at_one_code_step_is_not_pbr_detail(tmp_path):
     rgb[:, :8] = [128, 129, 130]
     stream = BytesIO()
     Image.fromarray(rgb).save(stream, format="PNG")
-    mat = writer.material("Paint", color=[128] * 3, packed=stream.getvalue())
+    mat = writer.material("Paint", color=[128] * 3, packed=stream.getvalue(), metallic=0.0, roughness=0.74)
     writer.primitive(np.eye(3), np.eye(3), np.eye(3, 2), np.array([[0, 1, 2]]), mat)
     path.write_bytes(writer.pack({}))
     surface = audit_delivery(path)["surfaceMaterials"]
@@ -238,7 +240,7 @@ def test_interpolation_noise_at_one_code_step_is_not_pbr_detail(tmp_path):
 def test_shared_slot_can_vary_on_only_one_primitive(tmp_path, offsets):
     path = tmp_path / "shared.glb"
     writer = _GLB()
-    mat = writer.material("Edge", color=[100] * 3, packed=_ramp("GB"))
+    mat = writer.material("Edge", color=[100] * 3, packed=_ramp("GB"), metallic=0.0, roughness=0.74)
     for offset in offsets:
         # Clamp-to-edge makes only the offset UV region constant.
         uv = np.eye(3, 2) + [offset, 0]

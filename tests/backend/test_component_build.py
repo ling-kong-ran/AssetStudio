@@ -141,10 +141,10 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     assert (
         info["passCriteria"]["requiresGeneratedSheets"] and info["passCriteria"]["requiresComponentReviews"]
     )
-    start = call("component_views", task_id=tid)
+    start = call("component_views", task_id=tid, target_length=2.0)
     assert start["stage"] == "planning"
     assert start["workflow"] == "image_model_v1" and start["imageRedrawAvailable"]
-    call("component_views", task_id=tid, ref_image_path=part, error=409)
+    call("component_views", task_id=tid, ref_image_path=part, target_length=2.0, error=409)
     call("component_views", start["id"], task_id=tid, components=[{"id": "a", "sheet_path": part}], error=422)
     parts = [_piece(), {"id": "b", "mirror_of": "a"}]
     draft = _wait_for_sheets(call, call("component_views", start["id"], task_id=tid, components=parts))
@@ -185,7 +185,12 @@ def test_task_assembly_revision_delivery_and_media(pipeline, tmp_path, monkeypat
     result = client.get(status_url).json()["data"]
     assert result["id"] == reviewed["id"] and not result["pendingReview"]
     assert result["components"][0]["review"]["details"] == review["details"]
-    kwargs = {"component_set_id": reviewed["id"], "resolution": 32, "budget": 3400}
+    kwargs = {
+        "component_set_id": reviewed["id"],
+        "resolution": 32,
+        "budget": 3400,
+        "material_plan": {"metallic": 0.2, "roughness": 0.55},
+    }
     package = call("build_game_asset", **kwargs)
     assert len(package["components"]) == 2 and len(package["componentModels"]) == 1
     assert len(store.list_assets()) == 1
@@ -265,9 +270,15 @@ def test_uncertain_clay_counts_need_per_view_observations(pipeline, tmp_path, mo
     tid = call("task_start", ref_image_path=source, component_workflow=True)["taskId"]
     assert "radialReviews" in call("task_get", task_id=tid)["componentInstructions"]
     piece = dict(_piece(), radial_counts={"front": 12, "top": 6})
-    draft = _wait_for_sheets(call, call("component_views", task_id=tid, components=[piece]))
+    draft = _wait_for_sheets(call, call("component_views", task_id=tid, target_length=2.0, components=[piece]))
     reviewed = _submit_review(call, tid, draft, _review(draft))
-    package = call("build_game_asset", component_set_id=reviewed["id"], resolution=32, budget=3400)
+    package = call(
+        "build_game_asset",
+        component_set_id=reviewed["id"],
+        resolution=32,
+        budget=3400,
+        material_plan={"metallic": 0.2, "roughness": 0.55},
+    )
     model = package["componentModels"][0]
     assert {view: row["status"] for view, row in model["clayRadialCounts"].items()} == {
         "front": "uncertain", "top": "uncertain",
@@ -309,6 +320,7 @@ def test_single_concept_and_tampered_references(pipeline, tmp_path):
     draft = call(
         "component_views",
         task_id=tid,
+        target_length=2.0,
         components=[dict(_piece(), center_y_up=[0, 0.5, 0])],
     )
     draft = _wait_for_sheets(call, draft)
@@ -316,7 +328,7 @@ def test_single_concept_and_tampered_references(pipeline, tmp_path):
     assert len(generated) == 1 and generated[0][0] == file_digest(path)
     reviewed = _submit_review(call, tid, draft, _review(draft))
     foreign = call("task_start", ref_image_path=str(path))["taskId"]
-    call("component_views", task_id=foreign, error=422)
+    call("component_views", task_id=foreign, target_length=2.0, error=422)
     assert (
         client.get(f"/production/agent-model/jobs/{foreign}/components/{reviewed['id']}/a.png").status_code
         == 404
@@ -336,9 +348,21 @@ def test_single_concept_and_tampered_references(pipeline, tmp_path):
         prior = target[field]
         target[field] = value
         manifest.write_text(json.dumps(data), encoding="utf8")
-        call("build_game_asset", component_set_id=reviewed["id"], error=409)
+        call(
+            "build_game_asset",
+            component_set_id=reviewed["id"],
+            budget=3400,
+            material_plan={"metallic": 0.2, "roughness": 0.55},
+            error=409,
+        )
         target[field] = prior
     manifest.write_bytes(original)
     Path(reviewed["components"][0]["sheetPath"]).write_bytes(b"changed")
-    call("build_game_asset", component_set_id=reviewed["id"], error=409)
+    call(
+        "build_game_asset",
+        component_set_id=reviewed["id"],
+        budget=3400,
+        material_plan={"metallic": 0.2, "roughness": 0.55},
+        error=409,
+    )
     assert not store.list_assets()

@@ -31,11 +31,14 @@ def _images(root):
     return paths
 
 
+MAT = {"metallic": 0.1, "roughness": 0.65}
+
+
 def test_reconstruct_mcp_local_measures_parts_and_preserves_source_bytes(tmp_path, monkeypatch):
     server = create_compact_mcp(Store(tmp_path / "catalog"))
     views = _images(tmp_path)
     monkeypatch.setattr(socket, "create_connection", lambda *args, **kw: pytest.fail("network access"))
-    got = _call(server, "reconstruct", params={"views": views, "target_length": 1.5, "resolution": 48})
+    got = _call(server, "reconstruct", params={"views": views, "target_length": 1.5, "resolution": 48, "material_plan": MAT})
     assert got["ok"], got
     result = got["data"]
     assert result["audit"]["exact"] is False and result["audit"]["heldOut"] is None
@@ -63,11 +66,11 @@ def test_held_out_camera_does_not_modify_geometry(tmp_path):
     path = tmp_path / "sheet.png"
     ImageDraw.Draw(sheet).ellipse((20, 15, 170, 173), fill="red")
     sheet.save(path)
-    a = reconstruct(st, ref_4view_path=path, resolution=40)
+    a = reconstruct(st, ref_4view_path=path, resolution=40, material_plan=MAT)
     ImageDraw.Draw(sheet).rectangle((0, 0, 191, 191), fill=(0, 0, 0, 0))
     ImageDraw.Draw(sheet).rectangle((78, 15, 114, 173), fill="green")
     sheet.save(path)
-    b = reconstruct(st, ref_4view_path=path, resolution=40)
+    b = reconstruct(st, ref_4view_path=path, resolution=40, material_plan=MAT)
     assert a["asset"]["sha256"] == b["asset"]["sha256"]
     assert a["audit"]["heldOut"]["silhouetteIoU"] > b["audit"]["heldOut"]["silhouetteIoU"]
     assert "iso" not in b["audit"]["constructionViews"]
@@ -99,7 +102,7 @@ def test_offline_concept_mcp_requires_review_before_asset_import(tmp_path, no_im
     st = Store(tmp_path / "catalog")
     server = create_compact_mcp(st)
     views = _images(tmp_path)
-    result = _call(server, "concept_views", params={"ref_image_path": views["front"]})
+    result = _call(server, "concept_views", params={"ref_image_path": views["front"], "material_plan": MAT})
     assert result["ok"], result
     jid = result["data"]["id"]
     until = time.monotonic()+15

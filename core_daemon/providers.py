@@ -244,7 +244,7 @@ def _download_glb(task: dict, output: Path, deadline: float) -> None:
         Path(name).unlink(missing_ok=True)
 
 
-def generate_meshy_glb(store: Store, prompt: str, art_style: str = "realistic",
+def generate_meshy_glb(store: Store, prompt: str, art_style: str | None = None,
                        output_path: Path | None = None, *, refine: bool = False,
                        provenance: dict | None = None) -> Path:
     """Generate a verified GLB. Refine optionally submits a second paid texturing task."""
@@ -253,17 +253,25 @@ def generate_meshy_glb(store: Store, prompt: str, art_style: str = "realistic",
         raise Problem(422, tr("请先配置 Meshy API Key"))
     if not isinstance(prompt, str) or not prompt.strip():
         raise Problem(422, tr("Meshy 提示词不能为空"))
-    if not isinstance(art_style, str) or not 1 <= len(art_style.strip()) <= 80:
-        raise Problem(422, tr("Meshy 艺术风格必须为 1 至 80 个字符"))
-    prompt, art_style = prompt.strip(), art_style.strip()
+    prompt = prompt.strip()
+    clean_style: str | None = None
+    if art_style is not None:
+        if not isinstance(art_style, str):
+            raise Problem(422, tr("Meshy 艺术风格必须为 1 至 80 个字符"))
+        clean_style = art_style.strip()
+        if clean_style and len(clean_style) > 80:
+            raise Problem(422, tr("Meshy 艺术风格必须为 1 至 80 个字符"))
+        if not clean_style:
+            clean_style = None
     # Meshy deprecated art_style. The current API accepts visual direction in the prompt.
-    styled = f"{prompt}\nArt style: {art_style}."
+    styled = f"{prompt}\nArt style: {clean_style}." if clean_style else prompt
     if len(styled) > 800:
         raise Problem(422, tr("Meshy 提示词和风格描述合计最多 800 个字符"))
     deadline = time.monotonic() + MESHY_TIMEOUT_SECONDS
     preview = {"mode": "preview", "prompt": styled, "target_formats": ["glb"]}
     preview_id, task = _run_task(key, preview, deadline)
-    operation = {"kind": "model", "provider": "meshy_api", "prompt": prompt, "artStyle": art_style,
+    operation = {"kind": "model", "provider": "meshy_api", "prompt": prompt,
+                 **({"artStyle": clean_style} if clean_style else {}),
                  "endpoint": MESHY_TEXT_TO_3D_URL, "refine": refine, "previewTaskId": preview_id}
     stages = [(preview_id, preview, task)]
     if refine:

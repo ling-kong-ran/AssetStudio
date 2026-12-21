@@ -31,7 +31,9 @@ def call(tmp_path, monkeypatch):
         assert result["action"] == "component_views"
         return result
 
-    def request(job_id=None, *, error=None, hint_contains=None, wait=True, **params):
+    def request(job_id=None, *, error=None, hint_contains=None, wait=True, omit_target_length=False, **params):
+        if job_id is None and not omit_target_length and "target_length" not in params:
+            params["target_length"] = 2.0
         args = {"action": "component_views", "params": params}
         if job_id is not None:
             args["job_id"] = job_id
@@ -265,7 +267,9 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
 
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_conditioned)
     source = _sheet(tmp_path / "whole.png")
-    job = component_sheets.component_views(store, ref_4view_path=source, components=[_spec("mcp_part")])
+    job = component_sheets.component_views(
+        store, ref_4view_path=source, target_length=2.0, components=[_spec("mcp_part")]
+    )
     # Poll async worker to completion
     import time as _time
     for _ in range(80):

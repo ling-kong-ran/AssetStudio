@@ -78,17 +78,18 @@ def _vec3(val: Any, field: str, *, positive: bool = False) -> list[float]:
     return out
 
 
-def _normalize_unit_vec3(val: Any, fallback: list[float]) -> list[float]:
-    if not isinstance(val, (list, tuple)) or len(val) != 3:
-        return list(fallback)
-    try:
-        arr = np.asarray([float(x) for x in val], dtype=float)
-        n = float(np.linalg.norm(arr))
-        if not np.isfinite(arr).all() or n < 1e-9:
-            return list(fallback)
-        return [round(float(x), 6) for x in (arr / n)]
-    except Exception:
-        return list(fallback)
+def _require_unit_vec3(val: Any, field: str) -> list[float]:
+    if (
+        not isinstance(val, (list, tuple))
+        or len(val) != 3
+        or any(type(x) not in (int, float) or not math.isfinite(float(x)) for x in val)
+    ):
+        raise Problem(422, tr("{field} 需要 3 个有限数值", field=field))
+    arr = np.asarray([float(x) for x in val], dtype=float)
+    n = float(np.linalg.norm(arr))
+    if n < 1e-9:
+        raise Problem(422, tr("{field} 不能为零向量", field=field))
+    return [round(float(x), 6) for x in (arr / n)]
 
 
 def _normalize_joint(raw: Any) -> dict[str, Any] | None:
@@ -106,7 +107,7 @@ def _normalize_joint(raw: Any) -> dict[str, Any] | None:
     if isinstance(axis, str) and axis.upper() in ("X", "Y", "Z"):
         out["axis"] = axis.upper()
     elif isinstance(axis, (list, tuple)) and len(axis) == 3:
-        out["axis"] = _normalize_unit_vec3(axis, [0.0, 1.0, 0.0])
+        out["axis"] = _require_unit_vec3(axis, "joint.axis")
     else:
         raise Problem(422, tr("活动关节需要提供 axis（X/Y/Z 或三维向量）"))
     if jtype == "spin":
@@ -136,18 +137,33 @@ def _normalize_interface(raw: dict[str, Any], default_tol: float) -> dict[str, A
     neighbour = str(raw.get("neighbourId") or raw.get("neighbour_id") or "").strip()
     if not neighbour:
         raise Problem(422, tr("接口缺少邻接组件 neighbour_id"))
-    attach_raw = raw.get("attachPointYUp") or raw.get("attach_point_y_up")
-    attach_pt = _vec3(attach_raw, "attach_point_y_up") if attach_raw is not None else [0.0, 0.0, 0.0]
-    normal_raw = raw.get("attachNormalYUp") or raw.get("attach_normal_y_up")
-    attach_normal = _normalize_unit_vec3(normal_raw, [0.0, 1.0, 0.0])
-    shape = str(raw.get("matingShape") or raw.get("mating_shape") or "flat_seam").strip().lower()
-    if shape not in _VALID_MATING_SHAPES:
-        shape = "custom"
-    mating_raw = raw.get("matingSizeM") or raw.get("mating_size_m")
-    if isinstance(mating_raw, (list, tuple)) and len(mating_raw) in (2, 3):
-        mating_size = [round(max(0.001, float(v)), 5) for v in mating_raw]
-    else:
-        mating_size = [round(max(0.01, default_tol * 5.0), 5), round(max(0.01, default_tol * 5.0), 5)]
+    attach_raw = raw.get("attachPointYUp") if "attachPointYUp" in raw else raw.get("attach_point_y_up")
+    if attach_raw is None:
+        raise Problem(422, tr("接口缺少连接点 attach_point_y_up"))
+    attach_pt = _vec3(attach_raw, "attach_point_y_up")
+    normal_raw = raw.get("attachNormalYUp") if "attachNormalYUp" in raw else raw.get("attach_normal_y_up")
+    if normal_raw is None:
+        raise Problem(422, tr("接口缺少连接法线 attach_normal_y_up"))
+    attach_normal = _require_unit_vec3(normal_raw, "attach_normal_y_up")
+    shape_raw = raw.get("matingShape") if "matingShape" in raw else raw.get("mating_shape")
+    shape = str(shape_raw or "").strip().lower()
+    if not shape or shape not in _VALID_MATING_SHAPES:
+        raise Problem(
+            422,
+            tr(
+                "接口配合形状 mating_shape 无效：{shape}（可选：{allowed}）",
+                shape=shape or "",
+                allowed=", ".join(sorted(_VALID_MATING_SHAPES)),
+            ),
+        )
+    mating_raw = raw.get("matingSizeM") if "matingSizeM" in raw else raw.get("mating_size_m")
+    if (
+        not isinstance(mating_raw, (list, tuple))
+        or len(mating_raw) not in (2, 3)
+        or any(type(v) not in (int, float) or not math.isfinite(float(v)) or float(v) <= 0 for v in mating_raw)
+    ):
+        raise Problem(422, tr("接口配合尺寸 mating_size_m 需要 2 或 3 个大于 0 的有限数值"))
+    mating_size = [round(float(v), 5) for v in mating_raw]
     tol_raw = raw.get("clearanceToleranceM") if "clearanceToleranceM" in raw else raw.get("clearance_tolerance_m")
     tol = round(max(0.0005, float(tol_raw)), 5) if isinstance(tol_raw, (int, float)) else round(default_tol, 5)
     entry: dict[str, Any] = {
@@ -324,8 +340,9 @@ def build_contracts_from_component_set(
     job_id: str,
     overall_budget: int | None = None,
     platform: str = "pc",
-    category: str = "medium_prop",
+    category: str | None = None,
     budgets_data: dict[str, Any] | None = None,
+    include_budget: bool = True,
 ) -> dict[str, Any]:
     """Derive isolated per-component contracts from a reviewed component set.
 
@@ -337,10 +354,35 @@ def build_contracts_from_component_set(
         p = _budgets_file()
         budgets_data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
     plat = "mobile" if str(platform or "").lower() == "mobile" else "pc"
-    cat = str(category or budgets_data.get("defaultCategory") or "medium_prop")
-    cat_cfg = (budgets_data.get("categories") or {}).get(cat) or {}
-    eff_budget = int(overall_budget or cat_cfg.get(plat) or (3000 if plat == "mobile" else 8000))
-    target_length = float(component_set.get("targetLength") or 2.0)
+    cats = budgets_data.get("categories") or {}
+    cat = str(category or "").strip().lower()
+    if include_budget:
+        if not cat or cat not in cats:
+            raise Problem(
+                422,
+                tr(
+                    "组件契约缺少或不支持的资产类别：{category}（可选：{allowed}）",
+                    category=category or "",
+                    allowed=", ".join(cats.keys()),
+                ),
+            )
+        cat_cfg = cats[cat]
+        eff_budget: int | None = int(overall_budget if overall_budget is not None else cat_cfg[plat])
+    else:
+        if cat and cat not in cats:
+            raise Problem(
+                422,
+                tr(
+                    "组件契约缺少或不支持的资产类别：{category}（可选：{allowed}）",
+                    category=category or "",
+                    allowed=", ".join(cats.keys()),
+                ),
+            )
+        eff_budget = int(overall_budget) if overall_budget is not None else None
+    raw_len = component_set.get("targetLength")
+    if type(raw_len) not in (int, float) or not math.isfinite(float(raw_len)) or float(raw_len) <= 0:
+        raise Problem(422, tr("组件参考集缺少有效的目标长度 targetLength"))
+    target_length = float(raw_len)
     default_tol = max(0.002, 0.003 * target_length)
 
     raw_rows = list(component_set.get("components") or [])
@@ -493,13 +535,42 @@ def build_contracts_from_component_set(
             if d_inf["neighbourId"] not in declared_neighbours:
                 item["interfaces"].append(d_inf)
 
-    _allocate_budgets(
-        unique_list,
-        overall_budget=eff_budget,
-        platform=plat,
-        category=cat,
-        budgets_data=budgets_data,
-    )
+    if include_budget:
+        assert eff_budget is not None
+        _allocate_budgets(
+            unique_list,
+            overall_budget=eff_budget,
+            platform=plat,
+            category=cat,
+            budgets_data=budgets_data,
+        )
+    else:
+        tex_cap = int((((cats.get(cat) or {}).get("texMax") or {}).get(plat)) or (2048 if plat == "pc" else 1024))
+        texture_areas = []
+        for item in unique_list:
+            sx, sy, sz = item["bounds"]["sizeYUp"]
+            area = 2.0 * (sx * sy + sy * sz + sz * sx)
+            detail_factor = 1.0 + 0.12 * len(item.get("details") or [])
+            texture_areas.append(max(area, 1e-4) * detail_factor)
+        total_texture_area = sum(texture_areas)
+        for texture_area, item in zip(texture_areas, unique_list):
+            item.pop("_explicitTriangleBudget", None)
+            explicit_tex = item.pop("_explicitTextureBudgetPx", None)
+            inst_count = max(1, len(item["placements"]))
+            if isinstance(explicit_tex, int) and 128 <= explicit_tex <= 4096:
+                tex_px = explicit_tex
+            else:
+                frac = texture_area / max(total_texture_area, 1e-6)
+                if plat == "mobile":
+                    tex_px = min(tex_cap, 1024 if frac >= 0.25 else 512)
+                else:
+                    tex_px = min(tex_cap, 2048 if frac >= 0.30 else (1024 if frac >= 0.12 else 512))
+            item["budget"] = {
+                "instanceCount": inst_count,
+                "textureBudgetPx": int(tex_px),
+                "platform": plat,
+                **({"category": cat} if cat else {}),
+            }
 
     repeated_ids = [u["id"] for u in unique_list if len(u["placements"]) > 1]
     total_instances = sum(len(u["placements"]) for u in unique_list)
@@ -513,14 +584,12 @@ def build_contracts_from_component_set(
     total_interfaces = len(iface_pairs)
     total_joints = sum(1 for u in unique_list for inf in (u.get("interfaces") or []) if inf.get("joint"))
 
-    return {
+    result: dict[str, Any] = {
         "schemaVersion": CONTRACT_SCHEMA_VERSION,
         "jobId": job_id,
         "componentSetId": component_set.get("id"),
         "targetLengthM": round(target_length, 6),
         "platform": plat,
-        "category": cat,
-        "overallTriangleBudget": eff_budget,
         "uniqueComponentCount": len(unique_list),
         "totalInstanceCount": total_instances,
         "repeatedComponents": repeated_ids,
@@ -534,6 +603,11 @@ def build_contracts_from_component_set(
         },
         "components": unique_list,
     }
+    if cat:
+        result["category"] = cat
+    if include_budget and eff_budget is not None:
+        result["overallTriangleBudget"] = eff_budget
+    return result
 
 
 def decide_parallel_mode(

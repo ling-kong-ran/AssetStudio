@@ -328,7 +328,8 @@ export type AssetCategory =
   | "rigged_char"
   | "weapon_prop"
   | "scene_prop"
-  | "draft";
+  | "draft"
+  | "uncategorized";
 
 // Labels are getters so they read the current language on every access.
 export const ASSET_CATEGORIES: readonly { id: AssetCategory; readonly label: string; readonly short: string }[] = [
@@ -338,6 +339,7 @@ export const ASSET_CATEGORIES: readonly { id: AssetCategory; readonly label: str
   { id: "weapon_prop", get label() { return t("武器与挂件"); }, get short() { return t("武器挂件"); } },
   { id: "scene_prop", get label() { return t("场景与道具"); }, get short() { return t("场景道具"); } },
   { id: "draft", get label() { return t("待清理/草稿"); }, get short() { return t("待清理"); } },
+  { id: "uncategorized", get label() { return t("未分类"); }, get short() { return t("未分类"); } },
 ];
 
 /** Suggested tags in the current language; a picked tag is stored as the user's own text. */
