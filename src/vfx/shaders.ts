@@ -285,8 +285,8 @@ export const litFragmentHead = `${data}${surface}`;
 
 export const volumeVertex = /* glsl */ `
 ${data}${rowReader}
-varying vec3 entry, ray, metres, vKey, vLampBox;
-varying float viewDepth, rayDepth;
+varying vec3 eye, ray, metres, vKey, vLampBox;
+varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
 flat varying float lampRange, show, seed;
@@ -311,13 +311,17 @@ void main() {
   metres = vec3(length(box[0].xyz), length(box[1].xyz), length(box[2].xyz));
   mat4 localView = viewMatrix * box;
   mat4 viewToBox = inverse(localView);
+  // From the eye (0) to the far side of the box (1), in box coordinates. The far side is drawn so that the gas stays
+  // when the camera walks into it.
   vec3 corner = position;
-  entry = corner + .5;
-  ray = isOrthographic ? -viewToBox[2].xyz : corner - viewToBox[3].xyz;
+  vec3 from = isOrthographic
+    ? corner + viewToBox[2].xyz * 4. * max(metres.x, max(metres.y, metres.z)) : viewToBox[3].xyz;
+  eye = from + .5;
+  ray = corner - from;
   // Directions stay in metres so that a flat box does not bend the light.
   vKey = transpose(mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z)) * normalize(keyDirection);
   vLampBox = transpose(r) * (lamp.xyz - centre) * length(modelMatrix[0].xyz);
-  viewDepth = (localView * vec4(corner, 1.)).z;
+  eyeDepth = (localView * vec4(from, 1.)).z;
   rayDepth = (localView * vec4(ray, 0.)).z;
   gl_Position = show > 0. && min(metres.x, min(metres.y, metres.z)) > 1e-4
     ? projectionMatrix * localView * vec4(corner, 1.) : vec4(2., 2., 2., 1.);
@@ -326,8 +330,8 @@ void main() {
 export const volumeFragment = /* glsl */ `
 ${data}
 precision highp sampler3D;
-varying vec3 entry, ray, metres, vKey, vLampBox;
-varying float viewDepth, rayDepth;
+varying vec3 eye, ray, metres, vKey, vLampBox;
+varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
 flat varying float lampRange, show, seed;
@@ -386,26 +390,28 @@ vec3 gasAt(vec3 p, vec4 n) {
   return vec3(body, body, 1.);
 }
 void main() {
-  vec3 stepOut = mix((step(0., ray) - entry) / ray, vec3(1e6), lessThan(abs(ray), vec3(1e-7)));
-  float exit = min(stepOut.x, min(stepOut.y, stepOut.z));
+  vec3 way = mix(ray, vec3(1e-7), lessThan(abs(ray), vec3(1e-7)));
+  vec3 t0 = -eye / way, t1 = (1. - eye) / way;
+  vec3 lo = min(t0, t1), hi = max(t0, t1);
+  float start = max(0., max(lo.x, max(lo.y, lo.z))), exit = min(hi.x, min(hi.y, hi.z));
   if (depthClip) {
     float d = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
     float z = isOrthographic ? d * (cameraNear - cameraFar) - cameraNear
       : cameraNear * cameraFar / ((cameraFar - cameraNear) * d - cameraFar);
-    if (rayDepth < -1e-6) exit = min(exit, (z - viewDepth) / rayDepth);
+    if (rayDepth < -1e-6) exit = min(exit, (z - eyeDepth) / rayDepth);
   }
-  if (exit <= 0.) discard;
-  float along = length(ray * metres) * exit;
+  if (exit <= start) discard;
+  float along = length(ray * metres) * (exit - start);
   float finest = min(metres.x, min(metres.y, metres.z));
   float count = clamp(ceil(along / finest * 72.), 8., 150.);
-  float ds = along / count, dt = exit / count;
+  float ds = along / count, dt = (exit - start) / count;
   float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float clear = 1.;
   vec3 light = vec3(0.);
   vec3 key = vKey / metres;
   for (float i = 0.; i < 150.; i++) {
     if (i >= count || clear < .008) break;
-    vec3 p = entry + ray * dt * (i + jitter);
+    vec3 p = eye + ray * (start + dt * (i + jitter));
     vec4 n = turbulence(p);
     vec3 gas = gasAt(p, n);
     float heat = clamp(gas.r, 0., 1.);

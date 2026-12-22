@@ -294,8 +294,15 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           ...sceneLight,
         });
         const geometry = instanced(box, draw.count);
-        // Back faces, so the camera may stand inside the gas; the ray starts where it enters or at the eye.
-        const material = new THREE.ShaderMaterial({ ...blending, uniforms: u, vertexShader: volumeVertex, fragmentShader: volumeFragment });
+        const material = new THREE.ShaderMaterial({
+          ...blending,
+          uniforms: u,
+          vertexShader: volumeVertex,
+          fragmentShader: volumeFragment,
+          side: THREE.BackSide,
+          // The march itself stops at solid things, which may stand in front of the far side.
+          depthTest: false,
+        });
         throwaway.push(geometry, material);
         mesh = new THREE.Mesh(geometry, material);
         mesh.onBeforeRender = useSceneDepth as THREE.Mesh["onBeforeRender"];
