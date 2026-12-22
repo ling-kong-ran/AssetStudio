@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { SceneItem } from "./types";
 import type { VfxGraph } from "./vfx";
 import { compiledEffect } from "./vfxCompiled";
+import type { Way } from "./vfx/effect";
 import { daemonGas } from "./vfx/gas";
 import { createEffectPlayer } from "./vfx/player";
 
@@ -67,16 +68,17 @@ export function createSceneEffect(onChange: () => void) {
       const at = local.intersectBox(box, hit);
       return at ? at.applyMatrix4(player.group.matrixWorld).distanceTo(ray.ray.origin) : Infinity;
     },
-    /** Puts the effect where the item stands, `offset` metres from its own place, and shows a frame of it. */
-    update(next: SceneItem, frame: number, offset: THREE.Vector3 | null, soloLayerId: string | null = null) {
+    /** Puts the effect where the item stands, `offset` metres from its own place, and shows a frame of it. `outside` are
+     * the ways of the points that actors move, null while one of them cannot be told: then nothing is shown. */
+    update(next: SceneItem, frame: number, offset: THREE.Vector3 | null, soloLayerId: string | null = null, outside: Record<string, Way> | null = {}) {
       item = next;
       if (next.vfx) void fetchLatest(wanted);
-      group.visible = !!next.vfx && next.visible && frame >= 0 && next.intensity > 0;
+      group.visible = !!next.vfx && !!outside && next.visible && frame >= 0 && next.intensity > 0;
       group.position.set(next.x, next.y ?? 0, next.z);
       if (offset) group.position.add(offset);
       group.scale.setScalar(next.scale);
       group.rotation.y = (next.rotation * Math.PI) / 180;
-      if (group.visible) player.update(frame, { intensity: next.intensity, only: soloLayerId });
+      if (group.visible) player.update(frame, { intensity: next.intensity, only: soloLayerId, outside: outside! });
     },
     /** How far this effect throws a camera at `eye`; adds to `out` (metres, last in degrees). */
     shake(frame: number, eye: THREE.Vector3, out: THREE.Vector4) {

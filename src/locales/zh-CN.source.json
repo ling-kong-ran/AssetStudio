@@ -4415,6 +4415,12 @@
       "src/director/DirectorPresetDrawers.tsx"
     ]
   },
+  "倒角程度": {
+    "text": "倒角程度",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "候选图 {index}": {
     "text": "候选图 {index}",
     "params": [
@@ -4428,6 +4434,12 @@
     "text": "倾斜角度",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "偏移": {
+    "text": "偏移",
+    "files": [
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "偏移到点击处 ({offset})": {
@@ -6073,6 +6085,12 @@
       "src/vfxFields.tsx"
     ]
   },
+  "到转动中心的距离": {
+    "text": "到转动中心的距离",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "刷新": {
     "text": "刷新",
     "files": [
@@ -6194,6 +6212,12 @@
     "text": "力度",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "加一个外部点": {
+    "text": "加一个外部点",
+    "files": [
+      "src/VfxComposer.tsx"
     ]
   },
   "加一个点": {
@@ -6526,6 +6550,12 @@
     "text": "单图进度",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "单张图案长度": {
+    "text": "单张图案长度",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "单张概念图": {
@@ -7553,6 +7583,12 @@
     "plural": true,
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "同一个外部点只能绑定一次。": {
+    "text": "同一个外部点只能绑定一次。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "同一局域网内的设备可通过私网 IP 连接。": {
@@ -9023,6 +9059,71 @@
     "text": "外部四视图",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "外部点": {
+    "text": "外部点",
+    "files": [
+      "src/VfxComposer.tsx",
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部点 {point}": {
+    "text": "外部点 {point}",
+    "params": [
+      "point"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部点 {point} 关联的角色不存在": {
+    "text": "外部点 {point} 关联的角色不存在",
+    "params": [
+      "point"
+    ],
+    "files": [
+      "src/Viewport.tsx"
+    ]
+  },
+  "外部点 {point} 沿骨骼 {axis} 轴的偏移（米）": {
+    "text": "外部点 {point} 沿骨骼 {axis} 轴的偏移（米）",
+    "params": [
+      "point",
+      "axis"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部点名称": {
+    "text": "外部点名称",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
+  "外部点是特效以外、由骨骼带动的位置。偏移沿骨骼自身的轴，用于骨骼之外的位置，例如手持物的一端。": {
+    "text": "外部点是特效以外、由骨骼带动的位置。偏移沿骨骼自身的轴，用于骨骼之外的位置，例如手持物的一端。",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "外部点的偏移需要三个 -100 到 100 之间的数，单位是米。": {
+    "text": "外部点的偏移需要三个 -100 到 100 之间的数，单位是米。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
+  "外部点的绑定需要写明 point、actorId 和 boneName。": {
+    "text": "外部点的绑定需要写明 point、actorId 和 boneName。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
+  "外部点的绑定需要是列表。": {
+    "text": "外部点的绑定需要是列表。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "外部编辑 PNG": {
@@ -12032,6 +12133,17 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "已绑定 {n} / {total}": {
+    "text": "已绑定 {n} / {total}",
+    "params": [
+      "n",
+      "total"
+    ],
+    "plural": true,
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "已绑定骨骼挂点：{bone}": {
     "text": "已绑定骨骼挂点：{bone}",
     "params": [
@@ -12304,6 +12416,24 @@
       "src/sfx/model.ts"
     ]
   },
+  "带动外部点 {point} 的角色": {
+    "text": "带动外部点 {point} 的角色",
+    "params": [
+      "point"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "带动外部点 {point} 的骨骼": {
+    "text": "带动外部点 {point} 的骨骼",
+    "params": [
+      "point"
+    ],
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "带标尺的四视图": {
     "text": "带标尺的四视图",
     "files": [
@@ -12405,6 +12535,12 @@
   },
   "平放": {
     "text": "平放",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "平板": {
+    "text": "平板",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -12677,12 +12813,6 @@
     "text": "开",
     "files": [
       "src/vfxFields.tsx"
-    ]
-  },
-  "开刃程度": {
-    "text": "开刃程度",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "开发模式（打包为桌面安装包后启用自动更新）": {
@@ -13118,6 +13248,7 @@
     ],
     "files": [
       "src/Inspector.tsx",
+      "src/Viewport.tsx",
       "src/director/DirectorInspector.tsx"
     ]
   },
@@ -14484,6 +14615,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "按预览运动": {
+    "text": "按预览运动",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "按风险列出 {shown} / {count} 对邻近部件。重叠按较小实体的体积计算，嵌装时可能符合设计意图。": {
     "text": "按风险列出 {shown} / {count} 对邻近部件。重叠按较小实体的体积计算，嵌装时可能符合设计意图。",
     "params": [
@@ -15550,6 +15687,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "新外部点的名称": {
+    "text": "新外部点的名称",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "新密码": {
     "text": "新密码",
     "files": [
@@ -15798,6 +15941,12 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "无": {
+    "text": "无",
+    "files": [
+      "src/vfxFields.tsx"
     ]
   },
   "无人托管": {
@@ -20066,12 +20215,6 @@
       "src/sfx/model.ts"
     ]
   },
-  "片": {
-    "text": "片",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "片段": {
     "text": "片段",
     "files": [
@@ -20191,6 +20334,12 @@
       "src/App.tsx"
     ]
   },
+  "特效以外、由游戏移动的位置，例如骨骼、目标或物体的一端。条带可以由它们带动。这里写的运动只用于预览。": {
+    "text": "特效以外、由游戏移动的位置，例如骨骼、目标或物体的一端。条带可以由它们带动。这里写的运动只用于预览。",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "特效分层轨 (VFX)": {
     "text": "特效分层轨 (VFX)",
     "files": [
@@ -20278,6 +20427,16 @@
     "text": "特效标签筛选",
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "特效没有外部点 {point}，可用：{names}。": {
+    "text": "特效没有外部点 {point}，可用：{names}。",
+    "params": [
+      "point",
+      "names"
+    ],
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "特效源资产必须是对象。": {
@@ -20763,6 +20922,12 @@
     "text": "由单张概念图推算，未提供独立验收视图。",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "由外部点带动": {
+    "text": "由外部点带动",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "电平复位": {
@@ -21538,6 +21703,12 @@
     ],
     "files": [
       "src/settings/EngineFoldersSection.tsx"
+    ]
+  },
+  "移除绑定": {
+    "text": "移除绑定",
+    "files": [
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "移除角色": {
@@ -22356,6 +22527,12 @@
       "src/workflow/useWorkflowSurface.tsx"
     ]
   },
+  "绕位置转动": {
+    "text": "绕位置转动",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "给站立的人形模型加上骨架和蒙皮，绑好后可以套用动作。最好是 T 形或 A 形站姿；不含手指、表情、衣物和四足动物。": {
     "text": "给站立的人形模型加上骨架和蒙皮，绑好后可以套用动作。最好是 T 形或 A 形站姿；不含手指、表情、衣物和四足动物。",
     "files": [
@@ -23023,6 +23200,15 @@
   },
   "英文名称，如 impact": {
     "text": "英文名称，如 impact",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
+  "英文名称，如 {example}": {
+    "text": "英文名称，如 {example}",
+    "params": [
+      "example"
+    ],
     "files": [
       "src/VfxComposer.tsx"
     ]
@@ -23735,6 +23921,12 @@
     "text": "设计主题",
     "files": [
       "src/uivector/UiDrawers.tsx"
+    ]
+  },
+  "设计里已经没有这个外部点，请移除绑定": {
+    "text": "设计里已经没有这个外部点，请移除绑定",
+    "files": [
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "访问令牌": {
@@ -25007,17 +25199,17 @@
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
+  "还有图层、触发点或外部点在这一段里": {
+    "text": "还有图层、触发点或外部点在这一段里",
+    "files": [
+      "src/VfxComposer.tsx"
+    ]
+  },
   "还有图层依赖它：{names}": {
     "text": "还有图层依赖它：{names}",
     "params": [
       "names"
     ],
-    "files": [
-      "src/VfxComposer.tsx"
-    ]
-  },
-  "还有图层或触发点在这一段里": {
-    "text": "还有图层或触发点在这一段里",
     "files": [
       "src/VfxComposer.tsx"
     ]
@@ -26431,8 +26623,8 @@
       "src/vfxLabels.ts"
     ]
   },
-  "阶段与触发点": {
-    "text": "阶段与触发点",
+  "阶段、触发点与外部点": {
+    "text": "阶段、触发点与外部点",
     "files": [
       "src/VfxComposer.tsx"
     ]
@@ -27288,6 +27480,12 @@
     "files": [
       "src/model/AutoRig.tsx",
       "src/poseGizmo.ts"
+    ]
+  },
+  "骨骼": {
+    "text": "骨骼",
+    "files": [
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "骨骼 {index}": {

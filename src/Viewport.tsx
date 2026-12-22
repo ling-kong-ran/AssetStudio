@@ -6,6 +6,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createDarkStudioEnvironment } from "./studioEnv";
 import { createSceneEffect, type SceneEffect } from "./sceneEffect";
 import { clearActorBytesCache, createActorRuntime, type ActorMeta, type ActorRuntime } from "./sceneActors";
+import { wayOf, type Way } from "./vfx/effect";
 import { openAccountDialog, openPlansDialog } from "./presets";
 import type { SceneActor, SceneItem } from "./types";
 import { createEffectOutput } from "./vfx/output";
@@ -481,6 +482,8 @@ export default function Viewport(props: ViewportProps) {
     controls.maxPolarAngle = Math.PI * 0.46;
     controls.enablePan = true;
     const effects = new Map<string, SceneEffect>();
+    // The ways of outside points that actors move, by effect and point, until what they follow from changes.
+    const ways = new Map<string, { key: string; rt: ActorRuntime; way: Way }>();
     const actorRuntimes = new Map<string, ActorRuntime>();
     const socketPos = new THREE.Vector3();
     const output = createEffectOutput(renderer);
@@ -1131,6 +1134,7 @@ export default function Viewport(props: ViewportProps) {
           effect.dispose();
           effects.delete(id);
         }
+        for (const id of ways.keys()) if (!live.has(id.slice(0, id.lastIndexOf(" ")))) ways.delete(id);
         previousItems = state.items;
       }
       const actors = state.actors ?? [];
@@ -1235,6 +1239,31 @@ export default function Viewport(props: ViewportProps) {
         }
       }
 
+      /** The ways of the outside points of an effect that actors move, null while one of them cannot be told. */
+      const heldPoints = (item: SceneItem, frame: number): { outside: Record<string, Way> | null; problem?: string } => {
+        const outside: Record<string, Way> = {};
+        for (const { point, actorId, boneName, offset: aside } of item.pointBindings ?? []) {
+          const offset = aside ?? [0, 0, 0];
+          const actor = actorMap.get(actorId), rt = actorRuntimes.get(actorId);
+          if (!actor || !rt) return { outside: null, problem: t("外部点 {point} 关联的角色不存在", { point }) };
+          if (!rt.loaded) return { outside: null }; // The actor itself says what it waits for.
+          const key = JSON.stringify([actorId, boneName, offset, item.startFrame, actor.x, actor.y, actor.z, actor.rotation, actor.scale,
+            actor.clipIndex, actor.speed, actor.loop, actor.startFrame]);
+          const id = `${item.id} ${point}`;
+          let known = ways.get(id);
+          if (known?.key !== key || known.rt !== rt) {
+            if (!rt.placeAt(actor, boneName, offset, item.startFrame))
+              return { outside: null, problem: t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: boneName }) };
+            known = { key, rt, way: wayOf((n) => rt.placeAt(actor, boneName, offset, item.startFrame + n)!) };
+            ways.set(id, known);
+          }
+          // Looking ahead poses the actor at other moments; it goes back to the shown one.
+          known.way(Math.floor(frame) + 2);
+          rt.update(actor, state.frame);
+          outside[point] = known.way;
+        }
+        return { outside };
+      };
       for (const item of state.items) {
         if (item.unavailable && !item.vfx) {
           if (item.visible) {
@@ -1312,7 +1341,8 @@ export default function Viewport(props: ViewportProps) {
           offset = anchorPos;
         }
         const isSelected = item.id === state.selectedId;
-        effect.update(item, localFrame, offset, isSelected ? state.soloLayerId ?? null : null);
+        const held = heldPoints(item, localFrame);
+        effect.update(item, localFrame, offset, isSelected ? state.soloLayerId ?? null : null, held.outside);
         if (item.socketBinding && offset && effect.group.visible) {
           const { boneName, actorId } = item.socketBinding;
           const showSocket =
@@ -1322,7 +1352,16 @@ export default function Viewport(props: ViewportProps) {
             sockets.push({ name: boneName, pos: socketPos.clone() });
           }
         }
-        if (item.visible && effect.problem) {
+        if (item.visible && held.problem) {
+          placeholderPills.push({
+            key: `item:${item.id}`,
+            pos: effect.group.position.clone().setY(effect.group.position.y + 0.9 * item.scale),
+            name: item.name,
+            status: held.problem,
+            actionLabel: null,
+            onAction: () => {},
+          });
+        } else if (item.visible && effect.problem) {
           const failed = effect;
           placeholderPills.push({
             key: `item:${item.id}`,

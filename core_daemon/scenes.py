@@ -24,8 +24,11 @@ _ROW_FIELDS = frozenset({"id", "assetId", "name", "x", "y", "z", "rotation", "sc
                          "durationFrames", "sound"})
 # Starts an effect with an event of an actor. With `marker` that moment of the effect meets the event, else its start.
 TRIGGER_FIELDS = frozenset({"actorId", "eventName", "marker", "frameOffset"})
+# Lets an actor move an outside point of an effect: a bone, or `Root` for the actor itself. `offset` is metres along the
+# axes of that bone, for a place that is no bone, such as the end of something it holds. Without it the point is the bone.
+POINT_BINDING_FIELDS = frozenset({"point", "actorId", "boneName", "offset"})
 ITEM_FIELDS = _ROW_FIELDS | {
-    "category", "color", "tags", "intensity", "anchor", "socketBinding", "triggerEvent", "quality", "enabled",
+    "category", "color", "tags", "intensity", "anchor", "socketBinding", "pointBindings", "triggerEvent", "quality", "enabled",
     "description", "vfx", "originPreset", "previewOnly", "previewWatermarked", "unavailable", "vfxProtected", "vfxWithheld",
 }
 ACTOR_FIELDS = _ROW_FIELDS | {
@@ -96,6 +99,30 @@ def check_scene_rows(scene: dict) -> None:
                 raise Problem(422, tr("{where} 的 id 重复：{id}。", where=where, id=ident), code="INVALID_SCENE")
             if ident is not None:
                 seen.add(ident)
+            if key == "items" and row.get("pointBindings") is not None:
+                check_point_rows(row["pointBindings"], f"{where}.pointBindings")
+
+
+def check_point_rows(rows, where: str) -> None:
+    """The shape of the bindings of an effect's outside points. Which points and actors there are is checked with the scene."""
+    if not isinstance(rows, list):
+        raise Problem(422, tr("{where} 需要是列表。", where=where), code="INVALID_SCENE")
+    seen: set[str] = set()
+    for index, row in enumerate(rows):
+        at = f"{where}[{index}]"
+        if not isinstance(row, dict):
+            raise Problem(422, tr("{where} 需要是对象。", where=at), code="INVALID_SCENE")
+        check_fields(row, POINT_BINDING_FIELDS, at)
+        for field in ("point", "actorId", "boneName"):
+            if not isinstance(row.get(field), str) or not row[field].strip():
+                raise Problem(422, tr("{where} 缺少 {field}。", where=at, field=field), code="INVALID_SCENE")
+        if row["point"] in seen:
+            raise Problem(422, tr("{where} 重复绑定了外部点 {point}。", where=at, point=row["point"]), code="INVALID_SCENE")
+        seen.add(row["point"])
+        offset = row.get("offset")
+        if offset is not None and (not isinstance(offset, list) or len(offset) != 3
+                                   or any(type(v) not in (int, float) or not -100 <= v <= 100 for v in offset)):
+            raise Problem(422, tr("{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。", where=at), code="INVALID_SCENE")
 
 
 def bake_item(item: dict) -> dict:

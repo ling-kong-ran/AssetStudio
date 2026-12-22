@@ -13,6 +13,7 @@ class UStudioEffectData;
 class UTexture2D;
 struct FStudioEffectDraw;
 struct FStudioEffectPhase;
+struct FStudioEffectPoint;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FStudioEffectNamed, const FString&, Name);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FStudioEffectEnded);
@@ -61,6 +62,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Effect") EStudioEffectQuality Quality = EStudioEffectQuality::High;
 	/** The light that shades smoke. The strongest directional light of the level when empty. */
 	UPROPERTY(BlueprintReadWrite, Category = "Effect") TObjectPtr<UDirectionalLightComponent> KeyLight;
+	/** What moves each outside place of the effect in this level. A game can use BindPoint and SetPoint instead. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect", meta = (GetKeyOptions = "GetPoints")) TMap<FName, TObjectPtr<AActor>> PointActors;
 #if WITH_EDITORONLY_DATA
 	/** The frame shown in the level editor, 30 for each second. */
 	UPROPERTY(EditAnywhere, Category = "Preview", meta = (ClampMin = 0)) float PreviewFrame = 0;
@@ -83,6 +86,13 @@ public:
 	 * when there is no such socket.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Effect") bool AttachEffectTo(USceneComponent* Target, FName Socket = NAME_None);
+	/**
+	 * Lets a place outside the effect, such as one end of a line, follow a component or one of its sockets or bones. Every
+	 * such place has to be bound or set before the effect can play. False when there is no such place or socket.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Effect") bool BindPoint(FName Point, USceneComponent* Target, FName Socket = NAME_None);
+	/** Puts such a place somewhere. Call it every frame for one that moves. False when there is no such place. */
+	UFUNCTION(BlueprintCallable, Category = "Effect") bool SetPoint(FName Point, FVector Location);
 	/** Fades out what is on stage. */
 	UFUNCTION(BlueprintCallable, Category = "Effect") void Cancel(float FadeSeconds = 0.15f);
 	UFUNCTION(BlueprintCallable, Category = "Effect") void Stop();
@@ -109,6 +119,8 @@ public:
 	/** The phases of the effect in their order. */
 	UFUNCTION(BlueprintPure, Category = "Effect") TArray<FString> GetPhases() const;
 	UFUNCTION(BlueprintPure, Category = "Effect") TArray<FString> GetMarkers() const;
+	/** The places outside the effect that it needs before it can play. */
+	UFUNCTION(BlueprintPure, Category = "Effect") TArray<FString> GetPoints() const;
 	/** How many layers and lamps are to be seen right now. */
 	UFUNCTION(BlueprintPure, Category = "Effect") int32 CountShown() const;
 
@@ -147,6 +159,23 @@ private:
 		FVector At = FVector::ZeroVector;
 		FQuat Turn = FQuat::Identity;
 	};
+	// An outside place: what moves it, and where it was, with the way it had come by then, in centimetres.
+	struct FSpot
+	{
+		float Age = 0;
+		float Way = 0;
+		FVector At = FVector::ZeroVector;
+	};
+	struct FOutside
+	{
+		float Step = 1;
+		bool bBound = false;
+		bool bFollows = false;
+		TWeakObjectPtr<USceneComponent> Source;
+		FName Socket;
+		FVector At = FVector::ZeroVector;
+		TArray<FSpot> Past;
+	};
 	struct FBetween
 	{
 		int32 A = 0;
@@ -162,7 +191,13 @@ private:
 	void Enter(int32 Index, float Clock);
 	void Fly(float Seconds);
 	void Follow();
-	void Remember(float Seconds);
+	/** `Frame` is the frame of the preview, or -1 while playing. */
+	void Remember(float Seconds, float Frame = -1);
+	FOutside* FindPoint(FName Point);
+	bool IsBound(int32 Index);
+	bool AllBound();
+	void Track(FOutside& One, float Seconds) const;
+	FSpot Previewed(const FStudioEffectPoint& Point, float Frame) const;
 	void Show();
 	void ShowLamps(FPart& Part, const FRunning* State, bool bOn, const FBetween& At, float Power);
 	void FindKey(FLinearColor& Way, FLinearColor& Colour, FLinearColor& Base);
@@ -183,6 +218,8 @@ private:
 	TArray<FPart> Parts;
 	TArray<FRunning> Running;
 	TArray<FMoment> Past;
+	TArray<FOutside> Outside; // in the order of the header
+	TArray<float> Spread; // how far each of them has been from the anchor, in centimetres
 	FString Problem;
 	FVector Anchor = FVector::ZeroVector; // where the layers stand; the shaders reckon from there
 	FVector Offset = FVector::ZeroVector; // where the preview is on its way, in metres, before turning and scaling

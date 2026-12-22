@@ -7,11 +7,11 @@
 namespace StudioEffectParameters
 {
 	// Bumped whenever the materials have to be built anew.
-	constexpr int32 MaterialVersion = 1;
+	constexpr int32 MaterialVersion = 2;
 
 	inline const FName Rows = TEXT("Rows"), Steady = TEXT("Steady"), Looks = TEXT("Looks"), Moment = TEXT("Moment"), State = TEXT("State"),
 		Tint = TEXT("Tint"), Turned = TEXT("Turned"), Placed = TEXT("Placed");
-	inline const FName Kinds = TEXT("Kinds"), Lines = TEXT("Lines"), More = TEXT("More"), Axis = TEXT("Axis"), Channel = TEXT("Channel"),
+	inline const FName Kinds = TEXT("Kinds"), Lines = TEXT("Lines"), More = TEXT("More"), Axis = TEXT("Axis"), Held = TEXT("Held"), Rope = TEXT("Rope"), Channel = TEXT("Channel"),
 		ScaleFlow = TEXT("ScaleFlow"), Sheet = TEXT("Sheet"), Wear = TEXT("Wear");
 	inline const FName GasKind = TEXT("GasKind"), Drift = TEXT("Drift"), GasMore = TEXT("GasMore"), KeyWay = TEXT("KeyWay"), KeyColor = TEXT("KeyColor"),
 		Base = TEXT("Base");

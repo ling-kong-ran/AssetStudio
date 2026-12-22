@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { offsetFrom, wayOf, type Way } from "./effect";
 import { createEffectOutput } from "./output";
 import { createEffectPlayer, readSceneLight, type EffectPlayer, type EffectView } from "./player";
 import type { GasSource } from "./gas";
@@ -14,6 +15,8 @@ export type Placement = {
 export type EffectPlacement = Placement & { intensity: number };
 /** Keeps an effect at a bone of an actor, or at the actor itself when `bone` is empty, until `releaseFrame`. */
 export type Hold = { actor: number; bone: string; releaseFrame: number | null };
+/** An outside point that a bone of an actor moves, or the actor itself when `bone` is empty. `offset` is metres along its axes. */
+export type OutsidePoint = { point: string; actor: number; bone: string; offset: [number, number, number] };
 export type ActorPlacement = Placement & { clip: number; speed: number; loop: boolean; visible: boolean };
 
 export type StageOptions = {
@@ -87,7 +90,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   const output = createEffectOutput(renderer);
   const moved = new THREE.Vector4(), target = new THREE.Vector3(...options.target);
   const eye = new THREE.Vector3(...options.eye);
-  const effects: { player: EffectPlayer; place: EffectPlacement; root: THREE.Object3D; hold?: Hold; at?: THREE.Object3D }[] = [];
+  const effects: { player: EffectPlayer; place: EffectPlacement; root: THREE.Object3D; hold?: Hold; at?: THREE.Object3D; outside: Record<string, Way> }[] = [];
   const actors: { mixer?: THREE.AnimationMixer; length: number; place: ActorPlacement; root: THREE.Object3D }[] = [];
   const seat = (place: Placement) => {
     const root = new THREE.Group();
@@ -97,28 +100,38 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     scene.add(root);
     return root;
   };
+  const poseAt = ({ mixer, length, place }: (typeof actors)[number], frame: number) => {
+    const seconds = (Math.max(0, frame - place.startFrame) / 30) * place.speed;
+    mixer?.setTime(place.loop && length ? seconds % length : Math.min(seconds, length));
+  };
+  const nodeOf = (actor: number, bone: string) => {
+    let at: THREE.Object3D | undefined = bone ? undefined : actors[actor].root;
+    // The loader renames nodes and keeps the name of the file beside it.
+    if (bone) actors[actor].root.traverse((o) => {
+      if (!at && (o.userData.name ?? o.name) === bone) at = o;
+    });
+    if (!at) throw new Error(`No bone ${bone}`);
+    return at;
+  };
   return {
     renderer,
     camera,
     light,
     /** Actors an effect is held by have to be there first. */
-    async addEffect(bytes: ArrayBuffer, place: EffectPlacement, hold?: Hold) {
+    async addEffect(bytes: ArrayBuffer, place: EffectPlacement, hold?: Hold, points: OutsidePoint[] = []) {
       const player = createEffectPlayer(gas);
       const root = seat(place);
       root.add(player.group);
-      let at: THREE.Object3D | undefined;
-      if (hold) {
-        at = actors[hold.actor].root;
-        if (hold.bone) {
-          at = undefined;
-          // The loader renames nodes and keeps the name of the file beside it.
-          actors[hold.actor].root.traverse((o) => {
-            if (!at && (o.userData.name ?? o.name) === hold.bone) at = o;
-          });
-          if (!at) throw new Error(`No bone ${hold.bone}`);
-        }
-      }
-      effects.push({ player, place, root, hold, at });
+      const at = hold && nodeOf(hold.actor, hold.bone);
+      const outside = Object.fromEntries(points.map(({ point, actor, bone, offset }) => {
+        const node = nodeOf(actor, bone);
+        return [point, wayOf((n) => {
+          poseAt(actors[actor], place.startFrame + n);
+          actors[actor].root.updateWorldMatrix(true, true);
+          return offsetFrom(node.matrixWorld, offset);
+        })];
+      }));
+      effects.push({ player, place, root, hold, at, outside });
       await player.load(bytes);
       if (player.errors.length) throw new Error(player.errors.join("; "));
       return player;
@@ -147,22 +160,23 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       target.set(...at);
     },
     render(frame: number, layers: Pick<EffectView, "only" | "without"> = {}) {
-      for (const { mixer, length, place, root } of actors) {
-        const seconds = (Math.max(0, frame - place.startFrame) / 30) * place.speed;
-        mixer?.setTime(place.loop && length ? seconds % length : Math.min(seconds, length));
-        root.visible = place.visible && frame >= place.startFrame;
+      // The ways of outside points pose the actors at other moments, so they come first.
+      for (const { place, outside } of effects) for (const way of Object.values(outside)) way(Math.floor(frame - place.startFrame) + 2);
+      for (const actor of actors) {
+        poseAt(actor, frame);
+        actor.root.visible = actor.place.visible && frame >= actor.place.startFrame;
       }
       camera.position.copy(eye);
       camera.up.set(0, 1, 0);
       camera.lookAt(target);
       scene.updateMatrixWorld();
       const shift = new THREE.Vector4();
-      for (const { player, place, root, hold, at } of effects) {
+      for (const { player, place, root, hold, at, outside } of effects) {
         if (at && (hold!.releaseFrame === null || frame <= hold!.releaseFrame)) {
           at.getWorldPosition(root.position);
           root.updateMatrixWorld();
         }
-        player.update(frame - place.startFrame, { intensity: place.intensity, ...layers });
+        player.update(frame - place.startFrame, { intensity: place.intensity, outside, ...layers });
         shift.add(player.shake(frame - place.startFrame, camera.position, moved));
       }
       camera.translateX(shift.x);

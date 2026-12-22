@@ -142,7 +142,7 @@ def test_unknown_engine_is_refused_with_the_known_ones():
 @pytest.mark.skipif(not GODOT, reason="ASSET_STUDIO_GODOT is not set")
 def test_godot_plays_the_package(tmp_path):
     effects = []
-    for name in ("travelling_shot", "shield"):
+    for name in ("travelling_shot", "shield", "swept_surface"):
         pack = unpack(name)
         pack.extractall(tmp_path)
         effects.append("res://" + next(n for n in pack.namelist() if n.endswith("effect.tres")))

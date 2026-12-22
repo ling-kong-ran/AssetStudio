@@ -35,7 +35,7 @@ Bent vert(Corner v) {
 float4 frag(Bent b) : SV_Target {
     Carried i = b.c;
     Lens l = lens_now();
-    float3 p = pattern(i.uv_soft.xy, i.shown.x, i.shown.w);
+    float3 p = pattern(i.uv_soft.xy, i.shown.x, i.shown.y, i.shown.w);
     float4 state = lut(AV_INT(av_lut_base), 1, i.shown.x);
     float alpha = p.x * p.y * state.y * i.shown.z * soft_edge(l, i);
     // Rows of pixels run upward or downward depending on the target, so the slope is measured against the height.

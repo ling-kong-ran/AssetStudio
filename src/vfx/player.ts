@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { BEND_ORDER, bindScene } from "./behind";
 import {
   phasesAt,
+  pointAt,
+  previewed,
   readEffect,
   travelAt,
   type CompiledEffect,
@@ -10,6 +12,8 @@ import {
   type Look,
   type PhaseState,
   type ShakeDraw,
+  type Vec4,
+  type Way,
 } from "./effect";
 import { holdGas, type GasSource } from "./gas";
 import {
@@ -174,6 +178,8 @@ export type EffectView = {
   only?: string | null;
   // Draws everything but this layer.
   without?: string | null;
+  // The ways of outside points in the world. A point that is not named moves as the design's preview says.
+  outside?: Record<string, Way>;
 };
 
 /**
@@ -183,7 +189,8 @@ export type EffectView = {
 export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
   const group = new THREE.Group();
   group.name = "Effect";
-  const history = new THREE.DataTexture(new Float32Array(HISTORY * 2 * 4), HISTORY, 2, THREE.RGBAFormat, THREE.FloatType);
+  // Two rows for where the effect was, place and turn, and one for each outside place.
+  let history = historyTexture(0);
   const box = new THREE.BoxGeometry(1, 1, 1);
   let effect: CompiledEffect | undefined;
   let parts: Part[] = [];
@@ -264,6 +271,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       return geometry;
     };
     historySpan = header.memory;
+    history.dispose();
+    history = historyTexture(header.points.length);
     header.phases.forEach((phase, index) => {
       for (const draw of phase.draws) {
         if (draw.type === "light") parts.push(lightPart(draw, index, floats));
@@ -361,6 +370,11 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             trail: { value: draw.rows < 0 },
             facing: { value: draw.facing === "flat" ? 0 : 1 },
             normalAxis: { value: draw.normal },
+            held: { value: draw.held },
+            heldStep: { value: draw.held.map((i) => (i < 0 ? 1 : header.points[i].memory / (HISTORY - 2))) },
+            chord: { value: draw.chord },
+            metres: { value: draw.metres },
+            tile: { value: draw.tile },
             curved: { value: false },
           });
         } else {
@@ -368,6 +382,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           Object.assign(u, {
             facing: { value: draw.facing === "none" ? 0 : draw.facing === "camera" ? 1 : 2 },
             relief: { value: !!draw.relief },
+            tile: { value: 0 },
             curved: { value: draw.curved },
           });
         }
@@ -475,7 +490,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
   type Seat = { frame: number; at: THREE.Vector3; turn: THREE.Quaternion; size: number; matrix: THREE.Matrix4 };
   let seats: Seat[] = [];
   /** Remembers where the effect was, so that what it leaves behind stays there. After a jump it stood here all the time. */
-  function remember(frame: number) {
+  function remember(frame: number, outside: Record<string, Way>) {
     const span = historySpan * effect!.header.fps;
     const base = group.parent ?? group;
     base.updateWorldMatrix(true, false);
@@ -493,19 +508,35 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     while (seats.length > 2 && frame - seats[seats.length - 2].frame > span) seats.pop();
     const values = history.image.data as unknown as Float32Array;
     const at = new THREE.Vector3(), turn = new THREE.Quaternion();
-    for (let i = 0, k = 0; i < HISTORY; i++) {
-      const then = frame - (i / (HISTORY - 2)) * span;
-      while (k + 1 < seats.length && seats[k + 1].frame > then) k++;
-      const a = seats[k], b = seats[Math.min(k + 1, seats.length - 1)];
-      const f = a.frame > b.frame ? Math.min(1, Math.max(0, (a.frame - then) / (a.frame - b.frame))) : 0;
-      at.lerpVectors(a.at, b.at, f);
-      turn.slerpQuaternions(a.turn, b.turn, f);
-      const size = a.size + (b.size - a.size) * f;
+    /** Goes back in time from now: `each` gets the frame, and the size the effect had; `at` and `turn` are set. */
+    const back = (seconds: number, each: (i: number, then: number, size: number) => void) => {
+      for (let i = 0, k = 0; i < HISTORY; i++) {
+        const then = frame - (i / (HISTORY - 2)) * seconds * effect!.header.fps;
+        while (k + 1 < seats.length && seats[k + 1].frame > then) k++;
+        const a = seats[k], b = seats[Math.min(k + 1, seats.length - 1)];
+        const f = a.frame > b.frame ? Math.min(1, Math.max(0, (a.frame - then) / (a.frame - b.frame))) : 0;
+        at.lerpVectors(a.at, b.at, f);
+        turn.slerpQuaternions(a.turn, b.turn, f);
+        each(i, then, a.size + (b.size - a.size) * f);
+      }
+    };
+    back(historySpan, (i, then, size) => {
       travelAt(effect!.header, then, scratch);
       scratch.multiplyScalar(size).applyQuaternion(turn).add(at);
       values.set([scratch.x, scratch.y, scratch.z, size], i * 4);
       values.set([turn.x, turn.y, turn.z, turn.w], (HISTORY + i) * 4);
-    }
+    });
+    const place: Vec4 = [0, 0, 0, 0];
+    effect!.header.points.forEach((point, row) => {
+      const way = outside[point.name] ?? previewed(effect!, row);
+      const own = !outside[point.name];
+      back(point.memory, (i, then, size) => {
+        pointAt(way, then, place);
+        if (!own) return values.set(place, (HISTORY * (2 + row) + i) * 4);
+        scratch.set(place[0], place[1], place[2]).multiplyScalar(size).applyQuaternion(turn).add(at);
+        values.set([scratch.x, scratch.y, scratch.z, place[3] * size], (HISTORY * (2 + row) + i) * 4);
+      });
+    });
     history.needsUpdate = true;
   }
 
@@ -525,7 +556,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       if (!effect) return;
       const states = phasesAt(effect.header, frame);
       travelAt(effect.header, frame, group.position);
-      remember(frame);
+      remember(frame, view.outside ?? {});
       for (const part of parts) {
         const state = states.find((s) => s.index === part.phase);
         const hidden = (view.only && view.only !== part.draw.layer) || view.without === part.draw.layer;
@@ -573,6 +604,11 @@ function place(draw: Draw, loop: boolean, state: PhaseState) {
   if (at < 0 || at > draw.frames - 1) return undefined;
   const a = Math.floor(at);
   return { a, b: Math.min(a + 1, draw.frames - 1), f: at - a };
+}
+
+function historyTexture(points: number) {
+  const rows = 2 + points;
+  return new THREE.DataTexture(new Float32Array(HISTORY * rows * 4), HISTORY, rows, THREE.RGBAFormat, THREE.FloatType);
 }
 
 function stripGeometry(strips: number, points: number, count: number) {

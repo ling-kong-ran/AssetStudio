@@ -41,6 +41,7 @@ func _run() -> void:
 	var paths := OS.get_cmdline_user_args()
 	_travelling(paths[0])
 	_looping(paths[1])
+	_held(paths[2])
 	_broken()
 	print("CHECKED ", failures)
 	quit(failures)
@@ -138,6 +139,88 @@ func _looping(path: String) -> void:
 	expect(not effect.is_playing(), "leaving the last loop ends the effect")
 	effect.free()
 	skeleton.free()
+
+
+## `row` 0 is the first outside place of the effect; `i` 0 is now, 127 the longest ago.
+func remembered(effect: Node3D, row: int, i: int) -> Vector4:
+	var k := (128 * (2 + row) + i) * 4
+	return Vector4(effect._places[k], effect._places[k + 1], effect._places[k + 2], effect._places[k + 3])
+
+
+func near(a: Vector4, b: Vector3) -> bool:
+	return Vector3(a.x, a.y, a.z).distance_to(b) < 0.01
+
+
+func _held(path: String) -> void:
+	var effect := make(path)
+	var names: PackedStringArray = effect.get_points()
+	expect(names.size() == 2, "names its outside places, got %s" % names)
+
+	# The preview needs nothing from the game.
+	effect.seek(10)
+	expect(effect.problem == "", "the preview plays without the game")
+	var first := remembered(effect, 0, 0)
+	effect.seek(20)
+	expect(first != remembered(effect, 0, 0), "the preview moves the places as designed")
+
+	# Playing does.
+	var layer: String = effect._parts[0].draw.layer
+	expect(shown(effect, layer), "the preview is on the stage")
+	effect.play()
+	expect(not shown(effect, layer), "an effect that cannot play leaves the stage")
+	expect(not effect.is_playing() and names[0] in effect.problem, "says which place is not bound, got '%s'" % effect.problem)
+	expect(not effect.set_point(&"nowhere", Vector3.ZERO), "an unknown place is refused")
+	var skeleton := Skeleton3D.new()
+	skeleton.add_bone("end")
+	skeleton.set_bone_rest(0, Transform3D(Basis.IDENTITY, Vector3(0, 1, 0)))
+	skeleton.reset_bone_poses()
+	root.add_child(skeleton)
+	expect(not effect.bind_point(names[0], skeleton, &"foot"), "an unknown bone is refused for a place")
+	expect(effect.bind_point(names[0], skeleton, &"end"), "a bone is accepted for a place")
+	effect.play()
+	expect(not effect.is_playing() and names[1] in effect.problem, "one place alone is not enough")
+	effect.set_point(names[1], Vector3(0, 2, 0))
+	effect.play()
+	expect(effect.is_playing() and effect.problem == "", "plays once every place is bound")
+	step(effect, 0.1)
+	expect(near(remembered(effect, 0, 0), Vector3(0, 1, 0)) and near(remembered(effect, 1, 0), Vector3(0, 2, 0)), "the places are where the game put them")
+
+	# A quarter turn in few steps: the way between them is round, not cut off at the corners.
+	for i in 7:
+		var angle := i * PI / 12.0
+		effect.set_point(names[1], Vector3(2 * sin(angle), 2, 2 * cos(angle)))
+		skeleton.position.x = i * 0.1
+		step(effect, 1.0 / 30.0, 1.0 / 30.0)
+	expect(near(remembered(effect, 0, 0), Vector3(0.6, 1, 0)), "a place follows its bone")
+	var worst := 0.0
+	for i in 128:
+		var at := remembered(effect, 1, i)
+		if i * effect._ways[1].step < 5.0 / 30.0:
+			worst = maxf(worst, absf(Vector2(at.x, at.z).length() - 2.0))
+	expect(worst < 0.03, "a fast turn stays round, off by %.3f" % worst)
+	expect(remembered(effect, 1, 0).w > remembered(effect, 1, 20).w, "the way come so far grows")
+
+	# What followed something that is gone stays where it was.
+	skeleton.free()
+	step(effect, 0.1)
+	expect(near(remembered(effect, 0, 0), Vector3(0.6, 1, 0)), "stays where its source was last")
+	effect.reset_for_pool()
+	effect.play()
+	expect(not effect.is_playing(), "a pooled effect forgets its places")
+
+	# The same through the inspector.
+	var nodes: Array[Node3D] = []
+	for i in 2:
+		nodes.append(Node3D.new())
+		root.add_child(nodes[i])
+		nodes[i].position = Vector3(i, 0, 0)
+		effect.set("points/" + names[i], effect.get_path_to(nodes[i]))
+	effect.play()
+	step(effect, 0.05)
+	expect(effect.is_playing() and near(remembered(effect, 1, 0), Vector3(1, 0, 0)), "nodes chosen in the inspector count")
+	effect.free()
+	for node in nodes:
+		node.free()
 
 
 func _broken() -> void:

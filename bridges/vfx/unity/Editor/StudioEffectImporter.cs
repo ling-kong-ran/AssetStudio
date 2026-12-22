@@ -73,7 +73,14 @@ namespace AssetStudio
                     draw.reach = Reach(draw, floats);
                 }
 
+            foreach (var point in header.points)
+            {
+                point.way = new float[point.frames * 4];
+                Array.Copy(floats, point.rows * 4, point.way, 0, point.way.Length);
+            }
             effect.Data = data;
+            // The game has to say first what moves the outside places.
+            effect.autoPlay = header.points.Length == 0;
             ctx.AddObjectToAsset("effect", prefab);
             ctx.AddObjectToAsset("data", data);
             ctx.SetMainObject(prefab);

@@ -37,6 +37,8 @@ Choose the kind by how the thing exists in space. Gas that has depth is a `volum
 - `volume`: `density` is per metre. Flames 4 to 15, thick smoke 4 to 12, haze 0.2 to 1. `detail` 0.6 to 0.95 gives broken edges. `detailScale` near 3 suits a body of two metres, higher values suit smaller ones. `drift` is what makes it live: hot gas rises at 2 to 10 m/s. Leave room in the box for what rises.
 - `particles`: sparks and droplets 0.01 to 0.06 m, splinters 0.03 to 0.15 m, chunks 0.15 to 0.5 m. Bursts have `release` [0, 0], streams [0, 1]. Give falling things gravity 9.8 and contact with the ground; give light things drag and turbulence. A `streak` with `smear` 0.02 to 0.05 s shows speed.
 - A moving thing needs its trace. Use a `wake` ribbon for the thing itself and unattached particles for what it sheds. `travel` moves the effect in its phase, so do not move the layers as well.
+- Some lines belong to things the effect does not own: they join two of them, or trace one the game moves in its own way. Name those places in `design.points` and let ribbons be `heldBy` them, instead of guessing the way with an arc or a track. Give each point the movement and the distances it will have in play, since pictures and preview show that; the game replaces it. Everything else of the effect stays at the place of the effect.
+- `tile` is for a pattern with a size of its own, which has to stay the same however long the ribbon gets. Without it the picture is stretched, which suits a glow that thins out towards its ends.
 - Break up symmetry with `noise`, `variation`, `irregular` and different lives. Let `erode` eat a shape away instead of fading it evenly.
 
 ## Cost

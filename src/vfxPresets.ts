@@ -20,6 +20,8 @@ export interface VfxPreset extends PresetEntry {
   /** Its phases, and the named moments sounds and scenes can hang on to. */
   phases: { id: string; frames: number; loop: boolean }[];
   markers: string[];
+  /** Places outside the effect that a game has to provide, such as the two ends of a line. */
+  points: string[];
   /** Gas volumes the design draws. */
   volumes: string[];
 }

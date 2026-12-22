@@ -24,6 +24,7 @@ import { NumField, Prop, RangeField, Section, Switch } from "./controls";
 import { FootstepFields, SoundFields } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import { classLabel, materialLabel } from "../sfx/model";
+import type { PointBinding, SceneItem } from "../types";
 import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
@@ -144,6 +145,69 @@ function ActorInspector() {
   );
 }
 
+/** Which bone of which actor moves each outside point of the effect. */
+function PointsSection({ item }: { item: SceneItem }) {
+  const t = useT();
+  const d = useDirectorContext();
+  const { studio } = d;
+  const rows = item.pointBindings ?? [];
+  const names = Object.keys(item.vfx?.design.points ?? {});
+  // A binding of a point the design no longer has stays in sight until the user removes it.
+  const all = [...names, ...rows.map((r) => r.point).filter((p) => !names.includes(p))];
+  if (!all.length) return null;
+  const put = (point: string, next: PointBinding | null) =>
+    studio.update(item.id, { pointBindings: next && !rows.some((r) => r.point === point) ? [...rows, next] : rows.flatMap((r) => (r.point !== point ? [r] : next ? [next] : [])) });
+  return (
+    <Section id="vfx.points" title={t("外部点")} collapsed={Boolean(d.collapsedSections["vfx.points"])} onToggle={d.toggleSection}
+      summary={t("已绑定 {n} / {total}", { n: names.filter((p) => rows.some((r) => r.point === p)).length, total: names.length })}>
+      {all.map((point) => {
+        const row = rows.find((r) => r.point === point);
+        const known = names.includes(point);
+        const bones = (row && d.actorMeta[row.actorId]?.bones) || [];
+        const offset = row?.offset ?? [0, 0, 0];
+        return (
+          <div key={point} className="point-binding" role="group" aria-label={t("外部点 {point}", { point })}>
+            <Prop label={point}>
+              <select className="fill" aria-label={t("带动外部点 {point} 的角色", { point })} value={row?.actorId ?? ""}
+                onChange={(e) => put(point, e.target.value ? { point, actorId: e.target.value, boneName: "Root" } : null)}>
+                <option value="">{known ? t("按预览运动") : t("移除绑定")}</option>
+                {known && studio.actors.map((a) => <option key={a.id} value={a.id}>{tcName(a.name)}</option>)}
+                {row && (!known || studio.actors.every((a) => a.id !== row.actorId)) && <option value={row.actorId}>{row.actorId}</option>}
+              </select>
+            </Prop>
+            {!known && <p className="section-note" role="alert">{t("设计里已经没有这个外部点，请移除绑定")}</p>}
+            {row && known && (
+              <>
+                <Prop label={t("骨骼")}>
+                  <select className="fill" aria-label={t("带动外部点 {point} 的骨骼", { point })} value={bones.includes(row.boneName) ? row.boneName : ""}
+                    onChange={(e) => e.target.value && put(point, { ...row, boneName: e.target.value })}>
+                    {!bones.length && <option value="">{t("角色骨骼未加载")}</option>}
+                    {bones.length > 0 && !bones.includes(row.boneName) && <option value="">{t("请选择已加载骨骼…")}</option>}
+                    {bones.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                </Prop>
+                {bones.length > 0 && !bones.includes(row.boneName) && (
+                  <p className="section-note" role="alert">{t("当前角色不含骨骼「{bone}」，请重新选择已加载骨骼", { bone: row.boneName })}</p>
+                )}
+                <Prop label={t("偏移")}>
+                  <div className="vec fill">
+                    {(["x", "y", "z"] as const).map((axis, i) => (
+                      <NumField key={axis} axis={axis} min={-100} max={100} step={0.05} value={offset[i]}
+                        label={t("外部点 {point} 沿骨骼 {axis} 轴的偏移（米）", { point, axis: axis.toUpperCase() })}
+                        onChange={(v) => put(point, { ...row, offset: offset.map((o, k) => (k === i ? v : o)) as [number, number, number] })} />
+                    ))}
+                  </div>
+                </Prop>
+              </>
+            )}
+          </div>
+        );
+      })}
+      <p className="section-note">{t("外部点是特效以外、由骨骼带动的位置。偏移沿骨骼自身的轴，用于骨骼之外的位置，例如手持物的一端。")}</p>
+    </Section>
+  );
+}
+
 function VfxInspector() {
   const t = useT();
   const d = useDirectorContext();
@@ -252,6 +316,7 @@ function VfxInspector() {
           </>
         )}
       </Section>
+      <PointsSection item={item} />
       <Section id="vfx.render" title={t("渲染")} collapsed={sec("vfx.render")} onToggle={d.toggleSection}
         summary={formatPercent(item.intensity * 100)}>
         <Prop label={t("主题色")}>

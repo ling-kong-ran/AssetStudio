@@ -87,8 +87,11 @@
 
 .vfx-phase { border-radius: var(--r-control); }
 .vfx-phase > summary { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--h-row); cursor: pointer; }
+.vfx-phase > summary .i { width: 12px; height: 12px; color: var(--text-3); transition: transform 120ms; }
+.vfx-phase[open] > summary .i { transform: rotate(90deg); }
 .vfx-phase .meta { font-size: var(--fs-xs); font-family: var(--font-mono); color: var(--text-3); }
 .vfx-phase[open] { padding-bottom: var(--sp-3); }
+.vfx-held { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1); }
 .vfx-marker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-1); margin-bottom: var(--sp-1); }
 .vfx-name { min-width: 0; display: grid; gap: 2px; }
 .vfx-name small { font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--danger); }

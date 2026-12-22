@@ -106,8 +106,8 @@ async def effect_format() -> dict[str, Any]:
     """The definitions behind the format, from which the workshop builds its forms."""
     from . import native
 
-    return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES,
-            "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "layer": schema.COMMON, "kinds": schema.KINDS,
+    return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES, "maxPoints": schema.MAX_POINTS,
+            "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS,
             "gases": sorted(schema.gas_names()), "targets": list(native.TARGETS)}
 
 

@@ -28,11 +28,13 @@ ENTRY = {"godot": ".tscn", "unity": ".studioeffect", "unreal": ".studioeffect"}
 # The names of the player's functions, as each engine writes them.
 CALLS = {
     "godot": dict(play="play()", advance="advance()", hit="trigger_hit(point, normal)", attach="attach_to(node, bone)", cancel="cancel(seconds)",
+                  bind="bind_point(name, node, bone)", place="set_point(name, position)",
                   fly="fly_to(point, normal)", shake="camera_shake(position)", radius="radius", quality="quality"),
     "unity": dict(play="Play()", advance="Advance()", hit="TriggerHit(point, normal)", attach="AttachTo(transform)", cancel="Cancel(seconds)",
+                  bind="BindPoint(name, transform)", place="SetPoint(name, position)",
                   fly="FlyTo(point, normal)", shake="CameraShake(position)", radius="radius", quality="quality"),
     "unreal": dict(play="Play", advance="Advance", hit="TriggerHit", attach="AttachEffectTo", cancel="Cancel", fly="FlyTo", shake="CameraShake",
-                   radius="Radius", quality="Quality"),
+                   bind="BindPoint", place="SetPoint", radius="Radius", quality="Quality"),
 }
 
 
@@ -52,6 +54,7 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
     folder, name = f"{EFFECTS[target]}/{ident}", item.get("name") or ident
     manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
                     phases=[p["id"] for p in compiled.header["phases"]], markers=compiled.header["markers"],
+                    points=[p["name"] for p in compiled.header["points"]],
                     radius=compiled.header["radius"], **manifest_fields(mark, licence_until, account_code=account_code))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as files:
@@ -60,7 +63,7 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
         for path, source in player(target):
             files.write(source, path)
         if target == "godot":
-            _godot(files, folder, _node_name(name), packed, gases, mark)
+            _godot(files, folder, _node_name(name), packed, gases, mark, waits=bool(compiled.header["points"]))
             use = tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn")
         else:
             entry = f"{folder}/{_file_name(name)}.studioeffect"
@@ -109,6 +112,9 @@ def _usage(header, target):
         tr("{play} 从头播放，{attach} 跟随节点或骨骼，{cancel} 淡出，{radius} 按米缩放整个特效，{quality} 分三档。",
            **{key: calls[key] for key in ("play", "attach", "cancel", "radius", "quality")}),
     ]
+    if header["points"]:
+        lines.append(tr("这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。",
+                        points=", ".join(p["name"] for p in header["points"]), bind=calls["bind"], place=calls["place"]))
     if any(any(p["travel"]) for p in header["phases"]):
         lines.append(tr("{fly} 按设计速度飞向目标并在到达时命中。", fly=calls["fly"]))
     if any(d["type"] == "shake" for p in header["phases"] for d in p["draws"]):
@@ -145,7 +151,8 @@ def _listed(compiled, gases, name, licence):
     return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
 
 
-def _godot(files, folder, name, packed, gases, licence):
+def _godot(files, folder, name, packed, gases, licence, waits):
+    """`waits`: the game has to bind the outside places first, so the scene does not play by itself."""
     folder_of_player = PLAYER["godot"]
 
     def raw(data):
@@ -163,4 +170,4 @@ def _godot(files, folder, name, packed, gases, licence):
         f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect.gd" id="1"]',
         f'[ext_resource type="Resource" path="res://{folder}/effect.tres" id="2"]', "",
         f'[node name={json.dumps(name, ensure_ascii=False)} type="Node3D"]',
-        'script = ExtResource("1")', 'data = ExtResource("2")', ""]))
+        'script = ExtResource("1")', 'data = ExtResource("2")', *(["auto_play = false"] if waits else []), ""]))

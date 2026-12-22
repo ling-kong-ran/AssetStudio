@@ -19,7 +19,7 @@ struct Solid {
 // Drops the pixels that are not there and tells how the others look.
 Solid solid(Carried i, bool front) {
     Lens l = lens_now();
-    float3 p = pattern(i.uv_soft.xy, i.shown.x, i.shown.w);
+    float3 p = pattern(i.uv_soft.xy, i.shown.x, i.shown.y, i.shown.w);
     float4 state = lut(AV_INT(av_lut_base), 1, i.shown.x);
     float there = smoothstep(0.25, 0.5, p.z) * p.y * state.y * i.shown.z;
     if (there < 0.004 + 0.992 * frac(52.9829 * frac(dot(i.clip_at.xy, float2(0.06711056, 0.00583715))))) {

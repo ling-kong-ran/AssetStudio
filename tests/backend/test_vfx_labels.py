@@ -33,6 +33,7 @@ def test_every_name_of_the_format_has_a_label_and_no_label_is_left_over():
     seen = {"fields": set(), "options": set(), "units": set()}
     walk(schema.DESIGN, ("design",), seen)
     walk(schema.PHASE, ("phase",), seen)
+    walk(schema.POINT, ("point",), seen)
     walk(schema.COMMON, ("layer",), seen)
     for kind, fields in schema.KINDS.items():
         walk(fields, (kind,), seen)

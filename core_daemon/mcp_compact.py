@@ -1544,7 +1544,7 @@ def create_compact_mcp(
             "params.revision it changes that design. To write a design yourself get the format with contract and check it with "
             "check. Pass the returned spec unchanged to add_to_scene. Read assetstudio-vfx/design first.\n"
             "7. `sfx`: status, list_classes, list_library, synthesize (by sound class or description; recipes and sample layering, mastered and gated), auto_foley (cue plan; unfilled cues marked), import_audio, master_audio, delete_audio\n"
-            "8. `scene`: list_saved, get_saved, save, load, delete, add_actor, add_audio, bind_vfx_socket, seek_timeline, capture_viewport, set_environment, set_camera, ai_frame_edit, export_bundle\n"
+            "8. `scene`: list_saved, get_saved, save, load, delete, add_actor, add_audio, bind_vfx_socket, bind_vfx_points, seek_timeline, capture_viewport, set_environment, set_camera, ai_frame_edit, export_bundle\n"
             "9. `frame_notes`: list, add, update_progress, delete, wait_open (supports scope='vfx'|'scene')\n"
             "10. `provider_browser`: open, snapshot, act, generate_web (Tripo / Meshy browser automation)\n"
             "11. `ui`: state, create_project, batch_design, export\n\n"
@@ -6155,7 +6155,7 @@ def create_compact_mcp(
                 # The cloud catalogue of finished presets, as the workshop library shows it: access (granted, plan,
                 # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
                 all_rows = await asyncio.to_thread(vfx_library.presets)
-                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "volumes", "tier", "price", "yourPrice",
+                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "volumes", "tier", "price", "yourPrice",
                         "planFree", "access", "state")
                 rows = [{k: r[k] for k in keys} for r in all_rows]
                 if category:
@@ -6405,6 +6405,7 @@ def create_compact_mcp(
             "add_actor",
             "add_audio",
             "bind_vfx_socket",
+            "bind_vfx_points",
             "seek_timeline",
             "capture_viewport",
             "set_environment",
@@ -6427,7 +6428,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Compose, direct, preview, and export multi-asset 3D scenes combining models, characters, VFX, audio, environments, and cameras.
         Use for headless scene assembly and engine export (compose/export_bundle) or live Scene Director staging, timeline seeking, socket binding, and viewport capture. Do not use to create raw 3D models, motions, VFX graphs, or audio clips from scratch (use model_3d, motion, vfx, or sfx first).
-        Actions: compose (headlessly build and optionally export a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips), list_saved (browse saved scenes), get_saved (fetch full scene payload), save (store or update a named scene), load (push a saved scene into the live viewport), delete (remove a saved scene), add_actor (place a model/character actor on timeline frames 0..179), add_audio (place a library audio clip on the timeline), bind_vfx_socket (attach a VFX item to an actor bone), seek_timeline (move playhead to frame 0..179), capture_viewport (save a local PNG screenshot of the live viewport), set_environment (switch scene lighting/sky preset), set_camera (apply camera preset), ai_frame_edit (plan and apply structured scene patches from an instruction via planner.plan_scene_edit), apply_patches (directly validate and apply explicit structured patches: [{targetId, field, op, value}] or [{addSound: {soundClass, material, weight, name, frame}}]), export_bundle (export scene package for Unity/Godot/Unreal).
+        Actions: compose (headlessly build and optionally export a new scene from assetIds/audioIds/vfxIds or actors/items/audioClips), list_saved (browse saved scenes), get_saved (fetch full scene payload), save (store or update a named scene), load (push a saved scene into the live viewport), delete (remove a saved scene), add_actor (place a model/character actor on timeline frames 0..179), add_audio (place a library audio clip on the timeline), bind_vfx_socket (attach a VFX item to an actor bone), bind_vfx_points (params.pointBindings: which bones move the outside points of a VFX item), seek_timeline (move playhead to frame 0..179), capture_viewport (save a local PNG screenshot of the live viewport), set_environment (switch scene lighting/sky preset), set_camera (apply camera preset), ai_frame_edit (plan and apply structured scene patches from an instruction via planner.plan_scene_edit), apply_patches (directly validate and apply explicit structured patches: [{targetId, field, op, value}] or [{addSound: {soundClass, material, weight, name, frame}}]), export_bundle (export scene package for Unity/Godot/Unreal).
         Skill: assetstudio-scene."""
         async def _run():
             p = dict(params or {})
@@ -6517,6 +6518,13 @@ def create_compact_mcp(
                     "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)), "z": float(p.get("z", 0.0)),
                 }
                 return _command_envelope("scene", action, await _run_command({"type": "item.update", "id": iid, "patch": patch, "target": "scene"}, wait_seconds=wait_seconds))
+            if action == "bind_vfx_points":
+                iid = _require_str(item_id, "item_id")
+                _check_params(p, "pointBindings", "waitSeconds")
+                rows = p.get("pointBindings")
+                scenes.check_point_rows(rows, "params.pointBindings")
+                return _command_envelope("scene", action, await _run_command(
+                    {"type": "item.update", "id": iid, "patch": {"pointBindings": rows}, "target": "scene"}, wait_seconds=wait_seconds))
             if action == "seek_timeline":
                 f = 0 if frame is None else max(0, min(179, int(frame)))
                 return _command_envelope("scene", action, await _run_command({"type": "timeline.seek", "frame": f, "itemId": item_id}, wait_seconds=wait_seconds))

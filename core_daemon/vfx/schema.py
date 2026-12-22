@@ -17,6 +17,7 @@ FPS = 30
 VERSION = 2
 MAX_LAYERS = 24
 MAX_FRAMES = 600
+MAX_POINTS = 8
 ID = re.compile(r"[a-z][a-z0-9_]{0,23}")
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 EASES = ("linear", "in", "out", "smooth", "hold")
@@ -204,7 +205,7 @@ GEOMETRY = {
         width=curve(0.001, 20, "diameter along the path", "m"),
         sides=integer(3, 32, "segments around"),
     ),
-    "blade": dict(
+    "plate": dict(
         outline=points(2, 3, 32, -100, 100, "x, y corner points of the flat outline in order", "m"),
         thickness=number(0.001, 5, "thickness at the middle", "m"),
         bevel=number(0, 1, "0 flat plate, 1 sharp all the way from the middle"),
@@ -292,8 +293,14 @@ KINDS = {
     ),
     "ribbon": dict(
         path=variant(PATHS, "centre line; wake is the way this layer has just come, by its own tracks and by the game moving the effect, and ends where the layer is now"),
-        width=curve(0, 30, "width along the ribbon", "m"),
-        facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake along the layer's own X axis like a blade"),
+        heldBy=dict(type="held", most=2, optional=True, help=(
+            "design.points that hold the ribbon. A wake held by one point is the way that point has come, held by two it is the surface "
+            "the line between them has swept. Any other path needs two: its first and last point are carried to them and the rest keeps "
+            "its shape between them. `position` is then an offset from the points; for a path other than wake its x lies across the line, "
+            "y up and z along it, `rotation` may only roll it around the line, and ring or scatter copies stand around the line")),
+        width=curve(0, 30, "width along the ribbon, required except for a wake held by two points, whose width is their distance", "m", optional=True),
+        tile=number(0.01, 100, "length of ribbon one picture covers before it repeats; without it one picture is stretched over the whole ribbon. Not for a wake without heldBy", "m", optional=True),
+        facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake stands along the layer's own X axis; flat for a wake held by one point lies level, and one held by two is always flat"),
         look=group(LOOK, "appearance, the picture runs along the ribbon"),
     ),
     "surface": dict(
@@ -363,6 +370,7 @@ COMMON = dict(
         outward=flag("turn each copy to face away from the centre"),
     ), "several copies, not for particles", optional=True),
 )
+LISTS = ("phases", "markers", "points")  # what a design names for its layers and for the game
 SWITCHES = {"visible": True, "locked": False}
 PHASE = dict(
     frames=integer(3, MAX_FRAMES, "length", "frames"),
@@ -370,6 +378,17 @@ PHASE = dict(
     repeats=integer(1, 20, "how often the preview plays it, 1 unless it loops"),
     fade=integer(0, 60, "loop only: how long its steady layers take to appear and to go, 0 when it does not loop", "frames"),
     travel=vector(-100, 100, 3, "speed at which the game carries the effect in this phase, [0, 0, 0] when it stays", "m/s"),
+)
+# A place outside the effect: a bone, a target, the tip of something. The game moves it; the preview uses what is written here.
+POINT = dict(
+    phase=dict(type="phase", help="phase in which it moves in the preview, again with every turn of a loop"),
+    start=integer(0, MAX_FRAMES, "first frame of that movement in the phase, before it the point waits where the movement begins", "frames"),
+    length=integer(1, MAX_FRAMES, "how long it moves, afterwards it stays where the movement ends", "frames"),
+    position=track(-200, 200, 3, "where it is, measured from the place of the effect; `travel` does not carry it along", "m"),
+    turn=group(dict(
+        rotation=track(-3600, 3600, 3, "pitch, yaw, roll", "deg"),
+        arm=vector(-100, 100, 3, "from `position` to the point before it is turned", "m"),
+    ), "the point sits at the end of an arm that turns about `position`, for swings and orbits", optional=True),
 )
 DESIGN = dict(
     radius=number(0.1, 100, "gameplay radius; games scale the effect through it", "m"),
@@ -509,6 +528,12 @@ def check(value, spec, path, ctx):
     elif kind == "texture":
         if value not in ctx["textures"]:
             _fail(path, f"没有贴图 {value}")
+    elif kind == "held":
+        if not isinstance(value, list) or not 1 <= len(value) <= spec["most"] or any(not isinstance(v, str) for v in value) or len(set(value)) < len(value):
+            _fail(path, f"需要 1 到 {spec['most']} 个不同的外部点名称")
+        for i, name in enumerate(value):
+            if name not in ctx["points"]:
+                _fail(f"{path}[{i}]", f"没有外部点 {name}；已有 {', '.join(ctx['points']) or '无'}")
     elif kind == "gas":
         if value not in ctx["gases"]():
             _fail(path, f"没有体积数据 {value}；可用 {', '.join(sorted(ctx['gases']()))}")
@@ -555,7 +580,7 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
     if graph["version"] != VERSION:
         _fail("version", f"只支持版本 {VERSION}")
     design = graph["design"]
-    _object(design, (*DESIGN, "phases", "markers", "locks"), ("phases", "markers"), "design")
+    _object(design, (*DESIGN, *LISTS, "locks"), ("phases", "markers"), "design")
     for key, spec in DESIGN.items():
         with _noting(found):
             _object(design, design, (key,), "design")
@@ -593,9 +618,19 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
         if marker["phase"] not in names:
             _fail(f"{path}.phase", f"没有阶段 {marker['phase']}")
         _real(marker["frame"], 0, phase_of(design, marker["phase"])["frames"] - 1, f"{path}.frame", True)
+    points = design.get("points", {})
+    if not isinstance(points, dict) or len(points) > MAX_POINTS:
+        _fail("design.points", f"需要对象，最多 {MAX_POINTS} 个外部点")
+    for name, point in points.items():
+        path = f"design.points.{name}"
+        if not ID.fullmatch(name):
+            _fail(path, "名称用小写字母、数字和下划线")
+        _fields(point, POINT, path, dict(phases=names, found=found))
+        if len(found or ()) == before and point["start"] >= phase_of(design, point["phase"])["frames"]:
+            _fail(f"{path}.start", f"需要在 0 到 {phase_of(design, point['phase'])['frames'] - 1} 之间")
     locks = design.get("locks") or []
-    if not isinstance(locks, list) or any(k not in (*DESIGN, "phases", "markers") for k in locks):
-        _fail("design.locks", f"只能锁定 {', '.join((*DESIGN, 'phases', 'markers'))}")
+    if not isinstance(locks, list) or any(k not in (*DESIGN, *LISTS) for k in locks):
+        _fail("design.locks", f"只能锁定 {', '.join((*DESIGN, *LISTS))}")
     textures = graph.get("textures") or {}
     if not isinstance(textures, dict) or len(textures) > 12:
         _fail("textures", "需要对象，最多 12 张贴图")
@@ -624,7 +659,7 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             if layer.get("phase") not in names:
                 _fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
             mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
-            ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, gases=gas_names, found=found,
+            ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, gases=gas_names, points=points, found=found,
                        markers=[k for k, m in markers.items() if m["phase"] == layer["phase"]])
             _layer(layer, layers, fields, path, ctx, design)
     if len(found or ()) == before:
@@ -663,8 +698,51 @@ def _layer(layer, layers, fields, path, ctx, design):
         _particles(layer, layers, path, design)
     if layer["kind"] == "shake" and layer.get("repeat"):
         _fail(f"{path}.repeat", "震屏图层不能重复")
-    if layer["kind"] == "ribbon" and layer["look"]["blend"] == "lit":
+    if layer["kind"] == "ribbon":
+        _ribbon(layer, path)
+
+
+def _ribbon(layer, path):
+    if layer["look"]["blend"] == "lit":
         _fail(f"{path}.look.blend", "带状图层没有实体可受光，请用 add 或 mix")
+    held, wake = layer.get("heldBy"), layer["path"]["type"] == "wake"
+    between = wake and held is not None and len(held) == 2
+    if between and layer.get("width") is not None:
+        _fail(f"{path}.width", "两个外部点扫过的面以两点的距离为宽度，不能再写 width")
+    if between and layer["facing"] != "flat":
+        _fail(f"{path}.facing", "两个外部点扫过的面只能是 flat")
+    if not between and layer.get("width") is None:
+        _fail(f"{path}.width", "需要写明这一项")
+    if layer.get("tile") is not None and wake and not held:
+        _fail(f"{path}.tile", "没有 heldBy 的 wake 不能平铺图案")
+    if not held:
+        return
+    for key in ("follow", *(("rotation", "scale", "repeat") if wake else ())):
+        if layer.get(key) is not None:
+            _fail(f"{path}.{key}", "由外部点带动的条带不能写这一项")
+    if wake:
+        return
+    if len(held) != 2:
+        _fail(f"{path}.heldBy", "除 wake 以外的路径需要两个外部点，对应它的两端")
+    turned = layer.get("rotation")
+    if turned is not None:
+        keys = [k[1] for k in turned] if isinstance(turned[0], list) else [turned]
+        if any(pitch or yaw for pitch, yaw, _ in keys):
+            _fail(f"{path}.rotation", "由外部点带动时只能绕这条线转动，前两个数写 0")
+    if math.dist(*ends_of(layer["path"])) < 1e-3:
+        _fail(f"{path}.path", "首尾是同一个点的路径不能拉到两个外部点之间")
+
+
+def ends_of(path):
+    """First and last point of a path that is not a wake, in metres."""
+    if path["type"] == "points":
+        return path["points"][0], path["points"][-1]
+    if path["type"] == "bolt":
+        return [0, 0, 0], path["end"]
+    first, last = math.radians(path["start"]), math.radians(path["start"] + path["sweep"])
+    radius = path["radius"] * (1 - path["shrink"])
+    return ([path["radius"] * math.sin(first), 0, path["radius"] * math.cos(first)],
+            [radius * math.sin(last), path["rise"], radius * math.cos(last)])
 
 
 def _particles(layer, layers, path, design):
@@ -730,6 +808,8 @@ def _words(spec, depth):
         return f"{kind}{spec['size'] if spec['size'] > 1 else ''} {_range(spec)}{note}"
     if kind == "points":
         return f"points{spec['size']} {spec['least']}..{spec['most']} of them, {_range(spec)}{note}"
+    if kind == "held":
+        return f"list of 1..{spec['most']} names of design.points{note}"
     if kind == "choice":
         return " | ".join(f'"{o}"' for o in spec["options"]) + note
     if kind == "gas":
@@ -794,6 +874,9 @@ DESIGN
 {fields_in_words(PHASE, 2)}
   }}
   markers: object of up to 12 named moments, each {{"phase": id, "frame": integer}}, may be {{}}
+  points?: object of up to {MAX_POINTS} named places outside the effect that the game moves, such as a bone, a target or the tip of something, only for ribbons with heldBy, each {{
+{fields_in_words(POINT, 2)}
+  }}
 
 LAYER
   id: lower case letters, digits and _, unique

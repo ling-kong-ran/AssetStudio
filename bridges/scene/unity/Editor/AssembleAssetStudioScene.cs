@@ -16,12 +16,14 @@ namespace AssetStudio.Editor
     {
         // The names of scene_timeline.json. Values the file may leave out carry the same default as in the director.
         [Serializable] class Binding { public string actorId = "", boneName = "", mode = ""; }
+        [Serializable] class PointBinding : Binding { public string point = ""; public float[] offset = new float[0]; }
         [Serializable] class Row
         {
             public string id, bundlePath = "", clipName = "", scene = "", quality = "";
             public float x, y, z, rotation, scale = 1, startFrame, speed = 1, intensity = 1, volume = 1;
             public bool loop = true, visible = true, muted;
             public Binding socketBinding = new Binding();
+            public PointBinding[] pointBindings = new PointBinding[0];
         }
         [Serializable] class View { public float fov; public float[] position, target; }
         [Serializable] class Bundle
@@ -71,7 +73,13 @@ namespace AssetStudio.Editor
                 effect.quality = (StudioEffect.Quality)Enum.Parse(typeof(StudioEffect.Quality), row.quality, true);
                 timeline.effects.Add(new StudioSceneTimeline.EffectTrack
                 {
-                    effect = effect, holder = Place(row, root, effect.transform), socket = Socket(row, bundle, timeline),
+                    effect = effect, holder = Place(row, root, effect.transform),
+                    socket = row.socketBinding.actorId == "" ? null : Socket(row.socketBinding, row.id, bundle, timeline),
+                    points = row.pointBindings.Select(p => new StudioSceneTimeline.OutsidePoint
+                    {
+                        name = p.point, source = Socket(p, row.id + ", " + p.point, bundle, timeline),
+                        offset = p.offset.Length == 3 ? Flip(p.offset[0], p.offset[1], p.offset[2]) : Vector3.zero,
+                    }).ToList(),
                     detachAtStart = row.socketBinding.mode == "detach_at_start", start = row.startFrame / bundle.fps, visible = row.visible,
                 });
             }
@@ -133,12 +141,10 @@ namespace AssetStudio.Editor
             return clip;
         }
 
-        static Transform Socket(Row row, Bundle bundle, StudioSceneTimeline timeline)
+        static Transform Socket(Binding binding, string wantedBy, Bundle bundle, StudioSceneTimeline timeline)
         {
-            var binding = row.socketBinding;
-            if (binding.actorId == "") return null;
             int index = Array.FindIndex(bundle.actors, a => a.id == binding.actorId);
-            if (index < 0) throw new InvalidDataException("AssetStudio: missing actor " + binding.actorId + " for " + row.id);
+            if (index < 0) throw new InvalidDataException("AssetStudio: missing actor " + binding.actorId + " for " + wantedBy);
             var model = timeline.actors[index].model.transform;
             // "Root" is the actor itself.
             if (binding.boneName == "Root") return model.parent;

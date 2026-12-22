@@ -19,6 +19,14 @@ namespace AssetStudio
             public float start, speed = 1;
             public bool loop = true;
         }
+        [Serializable] public sealed class OutsidePoint
+        {
+            [Tooltip("A place of the effect that something else moves, as StudioEffect.Points lists them.")]
+            public string name;
+            public Transform source;
+            [Tooltip("In metres along the axes of the source.")]
+            public Vector3 offset;
+        }
         [Serializable] public sealed class EffectTrack
         {
             public StudioEffect effect;
@@ -28,6 +36,7 @@ namespace AssetStudio
             public bool detachAtStart;
             public float start;
             public bool visible = true;
+            public List<OutsidePoint> points = new List<OutsidePoint>();
             [NonSerialized] public bool placed;
         }
         [Serializable] public sealed class AudioTrack
@@ -85,6 +94,8 @@ namespace AssetStudio
                 bool shown = track.visible && seconds >= track.start;
                 track.holder.gameObject.SetActive(shown);
                 if (!shown) continue;
+                foreach (var point in track.points)
+                    if (point.source) track.effect.SetPoint(point.name, point.source.position + point.source.rotation * point.offset);
                 // Effects are drawn at 30 frames a second whatever the rate of the scene.
                 track.effect.Seek((seconds - track.start) * 30);
                 if (view) shake += track.effect.CameraShake(view.transform.position);

@@ -342,3 +342,23 @@ test("损坏的角色、音效和音效空位以及非法 role/category 补丁�
   const audioId = (addedAudio.data as { id: string }).id;
   expect(bus.dispatchCommand({ type: "audio.update", id: audioId, patch: { category: "music" as never } }).ok).toBe(false);
 });
+
+test("外部点的绑定：不认识的点、缺字段、重复和多余字段都报错；删掉角色只去掉它带动的点；重开后还在", () => {
+  const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
+  const id = (run(bus, placed("held_lines")).data as { id: string }).id;
+  const [one, two] = ["One", "Two"].map((name) => (run(bus, { type: "actor.add", actor: { assetId: "m1", name, role: "character" } }).data as { id: string }).id);
+  const update = (pointBindings: unknown) => bus.dispatchCommand({ type: "item.update", id, patch: { pointBindings } } as never);
+  const item = () => bus.readWorkspace().items.find((i) => i.id === id)!;
+  const a = { point: "a", actorId: one, boneName: "Root", offset: [0, 1, 0.5] }, b = { point: "b", actorId: two, boneName: "Hand_R" };
+  for (const wrong of [{ a }, [{ ...a, point: "tip" }], [{ point: "a", actorId: one }], [a, a], [{ ...a, mode: "follow" }], [{ ...a, offset: [0, 1] }], [{ ...a, offset: [0, 0, 101] }]])
+    expect(update(wrong).ok, JSON.stringify(wrong)).toBe(false);
+  expect(update([{ ...a, point: "tip" }]).error).toContain("a, b");
+  expect(item().pointBindings).toBeUndefined();
+  expect(update([a, b]).ok).toBe(true);
+  expect(new WorkspaceBus(storage).readWorkspace().items.find((i) => i.id === id)!.pointBindings).toEqual([a, b]);
+  run(bus, { type: "actor.remove", id: one });
+  expect(item().pointBindings).toEqual([b]);
+  run(bus, { type: "actor.remove", id: two });
+  expect(item().pointBindings).toBeUndefined();
+  expect(bus.dispatchCommand({ type: "item.update", id, patch: { pointBindings: null } } as never).ok).toBe(true);
+});

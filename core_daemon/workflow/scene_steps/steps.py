@@ -398,10 +398,13 @@ def _run_existing_checks(
         try:
             scene_director.check_binding(item, valid_actor_ids)
             effect = vfx_item.source(scenes.bake_item(item), item["id"])
+            loose = scene_director.check_point_bindings(item, effect["graph"], valid_actor_ids)
         except Problem as exc:
             add_issue("VFX_CHECK_FAILED", str(exc), frame=start_f, target_id=item["id"], kind="vfx")
             continue
         drawable_vfx_count += 1
+        if loose:
+            warnings.append(scene_director.loose_points(effect["name"], loose))
         compiled = compile_design(effect["graph"], color=effect["color"])
         warnings.extend(f"{effect['name']}：{note}" for note in compiled.header["notes"])
         if item.get("visible", True) and float(item.get("intensity", 1.0)) > 0:
@@ -434,11 +437,16 @@ def _render_keyframes(ctx: Any, scene: dict[str, Any], frames: list[int], actors
         return {"actor": order.index(binding["actorId"]), "bone": "" if binding["boneName"] == "Root" else binding["boneName"],
                 "releaseFrame": row["startFrame"] * clock if binding["mode"] == "detach_at_start" else None}
 
+    def outside(row: dict[str, Any]) -> list[dict[str, Any]]:
+        return [{"point": b["point"], "actor": order.index(b["actorId"]), "bone": "" if b["boneName"] == "Root" else b["boneName"],
+                 "offset": b.get("offset") or [0, 0, 0]} for b in row.get("pointBindings") or []]
+
     with stage.stage(
         actors=[stage.Actor(data, **place(row), clip=int(row.get("clipIndex") or 0), speed=float(row.get("speed", 1)),
                             loop=bool(row.get("loop", True)),
                             visible=bool(row.get("visible", True))) for row, data in actors],
-        effects=[stage.Effect(data, **place(row), intensity=float(row.get("intensity", 1)), hold=hold(row)) for row, data in effects],
+        effects=[stage.Effect(data, **place(row), intensity=float(row.get("intensity", 1)), hold=hold(row), points=outside(row))
+                 for row, data in effects],
         eye=camera["position"], target=camera["target"], fov=camera["fov"], daylight=0.5, check_cancelled=ctx.check_cancelled,
     ) as capture:
         return {frame: capture(frame * clock, *FRAME_SIZE) for frame in frames}

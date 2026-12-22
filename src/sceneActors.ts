@@ -4,6 +4,7 @@ import { apiBytes, errorCode, errorPayload } from "./coreApi";
 import { t } from "./i18n";
 import { FPS } from "./sceneLimits";
 import type { SceneActor } from "./types";
+import { offsetFrom } from "./vfx/effect";
 import { fileNodeName } from "./gltfNames";
 
 export interface ActorMeta {
@@ -40,6 +41,9 @@ export interface ActorRuntime {
     currentFrame: number,
     out: THREE.Vector3,
   ): boolean;
+  /** Where a bone, or the actor itself for `Root`, is at any frame of the scene, `offset` metres along its axes. Null while
+   * the model is not there or has no such bone. Afterwards the actor may stand in another pose: `update` brings it back. */
+  placeAt(actor: SceneActor, boneName: string, offset: [number, number, number], frame: number): [number, number, number] | null;
   pick(raycaster: THREE.Raycaster): number;
   dispose(): void;
 }
@@ -274,6 +278,14 @@ export function createActorRuntime(
       root.updateMatrixWorld(true);
       bone.getWorldPosition(out);
       return true;
+    },
+
+    placeAt(actor, boneName, offset, frame) {
+      if (!runtime.loaded) return null;
+      const bone = boneName === "Root" ? root : findMatchingBone(runtime.bones, boneName);
+      if (!bone) return null;
+      runtime.update(actor, frame);
+      return offsetFrom(bone.matrixWorld, offset);
     },
 
     pick(raycaster) {

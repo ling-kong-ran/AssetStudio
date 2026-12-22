@@ -11,6 +11,8 @@ namespace AssetStudio
         public const int TableWidth = 2048;
 
         [Serializable] public sealed class Marker { public string name, phase; public float frame; }
+        /// <summary>A place outside the effect that the game moves. `way` is its preview: place and the way come so far, for each frame.</summary>
+        [Serializable] public sealed class Point { public string name; public float memory; public int rows, frames; public float[] way; }
         [Serializable] public sealed class Picture { public string name; public int at, length; [NonSerialized] public Texture2D made; }
         [Serializable] public sealed class Recording { public string name; public int at, length, frames; public int[] size; }
         [Serializable] public sealed class Geometry { public int vertices, positions, normals, uvs, indices, count; }
@@ -28,7 +30,8 @@ namespace AssetStudio
             public string layer, type, facing, field, gas;
             public int order, first, frames, count, rows, length, geometry, lines, sets, strips, points, texels, hold, ramp;
             public bool attached, body, curved, relief, shadows;
-            public float param, detail, detailScale;
+            public float param, detail, detailScale, chord, metres, tile;
+            public int[] held;
             public float[] normal, drift;
             public Look look;
             // Worked out by the importer.
@@ -56,6 +59,7 @@ namespace AssetStudio
             public float radius, memory;
             public string name, licence;
             public Marker[] markers;
+            public Point[] points;
             public Phase[] phases;
             public Geometry[] geometries;
             public Picture[] pictures;
@@ -93,6 +97,9 @@ namespace AssetStudio
                         if (material) DestroyImmediate(material);
             materials = null;
         }
+
+        /// <summary>Seconds between two remembered moments of an outside place.</summary>
+        internal float StepOf(int point) { return point < 0 ? 1 : header.points[point].memory / (StudioEffect.History - 2); }
 
         static float On(bool value) { return value ? 1 : 0; }
 
@@ -176,6 +183,11 @@ namespace AssetStudio
             m.SetFloat("av_line_texels", draw.texels);
             m.SetFloat("av_hold", draw.hold);
             m.SetVector("av_normal_axis", Four(draw.normal));
+            m.SetVector("av_held", new Vector4(draw.held[0], draw.held[1]));
+            m.SetVector("av_held_step", new Vector4(StepOf(draw.held[0]), StepOf(draw.held[1])));
+            m.SetFloat("av_chord", draw.chord);
+            m.SetFloat("av_metres", draw.metres);
+            m.SetFloat("av_tile", draw.tile);
             return m;
         }
     }

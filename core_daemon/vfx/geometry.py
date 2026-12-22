@@ -151,7 +151,7 @@ def _tube(s):
     return q, _smooth_normals(q, faces), np.stack([np.tile(u, len(v)), np.repeat(v, len(u))], 1), faces.ravel()
 
 
-def _blade(s):
+def _plate(s):
     """A flat outline with thickness. It has to be star shaped around its middle."""
     p = np.array(s["outline"], float)
     area = 0.5 * np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1])
@@ -195,7 +195,7 @@ def _cached(raw, seed):
         return _revolve(s)
     if kind == "tube":
         return _tube(s)
-    return _blade(s)
+    return _plate(s)
 
 
 def build(shape, seed, load=None):

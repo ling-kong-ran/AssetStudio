@@ -104,6 +104,22 @@ def test_locked_parts_survive_any_answer():
     assert before["layers"][1]["id"] in model.questions[1]
 
 
+def test_outside_points_can_be_locked_with_and_without_any():
+    without = fixture("melee_slash")
+    without["design"]["locks"] = ["points"]
+    after = copy.deepcopy(without)
+    after["design"]["points"] = dict(new=dict(phase=after["design"]["phases"][0]["id"], start=0, length=1, position=[0, 1, 0]))
+    out = design.plan(None, "x", revision="more", previous=without, invoke=Model(answer(after)))["graph"]
+    assert "points" not in out["design"]
+    held = fixture("held_lines")
+    held["design"]["locks"] = ["points"]
+    moved = copy.deepcopy(held)
+    for point in moved["design"]["points"].values():
+        point["position"] = [0, 9, 0]
+    out = design.plan(None, "x", revision="higher", previous=held, invoke=Model(answer(moved)))["graph"]
+    assert out["design"]["points"] == held["design"]["points"]
+
+
 def test_what_the_user_fixed_is_checked():
     g = fixture("melee_slash")
     with pytest.raises(planner.PlannerValidationError, match="#123456"):

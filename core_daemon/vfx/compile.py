@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import curves, geometry, images, particles
-from .schema import FPS, SpecError, start_of, validate
+from .schema import FPS, SpecError, length_of, phase_of, start_of, validate
 
 LUT = 64
 NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
@@ -63,6 +63,13 @@ class _Blob:
         return self.seen[key]
 
 
+def upright(way):
+    """Axes across, up and along a direction, as the players build them between two places."""
+    side = np.cross([0.0, 1, 0], way)
+    side = side / np.linalg.norm(side) if np.linalg.norm(side) > 1e-3 else np.array([1.0, 0, 0])
+    return np.stack([side, np.cross(way, side), way])
+
+
 class _Build:
     """Compiles the layers of one phase at a time; shapes, pictures and tables are shared between phases."""
 
@@ -74,7 +81,43 @@ class _Build:
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
+        self.points = {}  # outside places that layers are held by: their preview, and how long a player remembers them
         self.wide = self.high = 0.0  # metres most of it covers around and above its origin
+
+    # ---------------------------------------------------------------------------------------------- outside places
+    def begins(self, ident):
+        """First preview frame of a phase."""
+        before = self.design["phases"][:self.design["phases"].index(phase_of(self.design, ident))]
+        return sum(p["frames"] * p["repeats"] for p in before)
+
+    def point(self, name, seconds):
+        """Number of an outside place in the header. `seconds` is how far back the layer looks for it."""
+        if name not in self.points:
+            point, phase = self.design["points"][name], phase_of(self.design, self.design["points"][name]["phase"])
+            lasts = phase["frames"] * phase["repeats"]
+            at = np.arange(length_of(self.design) + 1) - self.begins(phase["id"])
+            local = np.where((at >= 0) & (at < lasts), at % phase["frames"], np.where(at < 0, 0, phase["frames"]))
+            t = (local - point["start"]) / point["length"]
+            p = curves.track(point["position"], t, 3)
+            if point.get("turn"):
+                p = p + curves.rotate(curves.quat_euler(curves.track(point["turn"]["rotation"], t, 3)), np.tile(np.asarray(point["turn"]["arm"], float), (len(t), 1)))
+            way = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+            self.points[name] = dict(number=len(self.points), way=np.concatenate([p, way[:, None]], 1), memory=1 / FPS)
+        held = self.points[name]
+        held["memory"] = max(held["memory"], seconds)
+        return held["number"]
+
+    def held(self, layer, first, last, seconds=0.0):
+        """Numbers of the places that hold a layer, -1 for none. They count as part of the effect while the layer is there."""
+        names = layer.get("heldBy") or ()
+        numbers = [self.point(name, seconds) for name in names]
+        begin = self.begins(self.phase["id"])
+        turns = self.phase["repeats"] if self.phase["loop"] else 1
+        frames = np.arange(begin + first, begin + (turns - 1) * self.phase["frames"] + last + 1)
+        for name in names:
+            way = self.points[name]["way"]
+            self.cover(way[np.minimum(frames, len(way) - 1), :3], 0, 100)
+        return [*numbers, -1, -1][:2]
 
     # ---------------------------------------------------------------------------------------------- timelines
     def path_of(self, layer):
@@ -123,6 +166,9 @@ class _Build:
         yaw = yaw + r["vary"] * gen.uniform(-180, 180, n) * (0 if r["outward"] else 1)
         q = curves.quat_euler(np.stack([np.zeros(n), yaw, np.zeros(n)], 1))
         size = 1 + r["vary"] * gen.uniform(-0.45, 0.45, n)
+        if layer.get("heldBy"):
+            # Copies stand around the line between the two places, which runs along z.
+            p, q = p[:, [0, 2, 1]], curves.quat_euler(np.stack([np.zeros(n), np.zeros(n), -yaw], 1))
         return p, q, size, np.arange(n) * r["stagger"]
 
     def window(self, layer, delay=0):
@@ -210,11 +256,11 @@ class _Build:
             out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
         return out
 
-    def cover(self, places, half):
+    def cover(self, places, half, share=85):
         """Counts these places as part of the effect, without the few that lie farthest out."""
         if len(places):
-            self.wide = max(self.wide, float(np.percentile(np.hypot(places[:, 0], places[:, 2]) + half, 85)))
-            self.high = max(self.high, float(np.percentile(places[:, 1] + half, 85)))
+            self.wide = max(self.wide, float(np.percentile(np.hypot(places[:, 0], places[:, 2]) + half, share)))
+            self.high = max(self.high, float(np.percentile(places[:, 1] + half, share)))
 
     def draw(self, layer, kind, rows, first, **more):
         if kind in ("instances", "volume"):
@@ -248,13 +294,17 @@ class _Build:
 
     def trail(self, layer, lines, first, look, facing, body):
         """Lines drawn anew every frame. Each point knows how long ago the effect was at the place it belongs to."""
-        self.memory = max(self.memory, float(lines[..., 7].max()))
-        seen = lines[(lines[..., 5] >= 0) & (lines[..., 5] <= 1)]
-        self.cover(seen[:, :3], seen[:, 3] / 2)
+        ago = float(lines[..., 7].max())
+        self.memory = max(self.memory, ago)
+        held = self.held(layer, first, first + len(lines) - 1, ago)
+        if held[0] < 0:
+            seen = lines[(lines[..., 5] >= 0) & (lines[..., 5] <= 1)]
+            self.cover(seen[:, :3], seen[:, 3] / 2)
         self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
                                frames=len(lines), count=1, rows=-1, length=layer["length"], attached=False, body=body,
                                lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1], points=lines.shape[2],
-                               texels=lines.shape[3] // 4, hold=1, facing=facing, normal=[0, 1, 0], look=look))
+                               texels=lines.shape[3] // 4, hold=1, facing=facing, normal=[0, 1, 0],
+                               held=held, chord=0, metres=0, tile=layer.get("tile") or 0, look=look))
 
     def simulation(self, layer):
         ident = layer["id"]
@@ -311,6 +361,8 @@ class _Build:
                   geometry=self.shape(layer["shape"]), facing="none", curved=True)
 
     def wake(self, layer, points=32):
+        standing = layer["facing"] == "flat" and not layer.get("heldBy")
+        between = layer.get("width") is None  # As wide as the two places are apart, which only the player knows.
         offsets, turn, size, delay = self.copies(layer)
         first, last = self.window(layer, int(delay.max()))
         frames = np.arange(first, last + 1)
@@ -318,7 +370,7 @@ class _Build:
         endless = self.phase["loop"] and length == total
         share = np.linspace(1, 0, points)
         along = 1 - share
-        lines = np.zeros((len(frames), len(offsets), points, 12 if layer["facing"] == "flat" else 8), "f4")
+        lines = np.zeros((len(frames), len(offsets), points, 12 if standing else 8), "f4")
         for i in range(len(offsets)):
             age = (frames - begin - delay[i]) % total if self.phase["loop"] else frames - begin - delay[i]
             alive = (age >= 0) & (age <= length)
@@ -328,12 +380,12 @@ class _Build:
             p, q, s = self.pose(layer, (then % total if endless else then).ravel(), offsets[i], turn[i])
             row = lines[:, i]
             row[..., :3] = p.reshape(row.shape[0], points, 3)
-            row[..., 3] = curves.curve(layer["width"], along)[None, :] * s.reshape(-1, points) * size[i]
+            row[..., 3] = (0 if between else curves.curve(layer["width"], along)[None, :]) * s.reshape(-1, points) * size[i]
             row[..., 4] = along
             row[..., 5] = np.where(alive, np.clip(age / length, 0, 1), -1)[:, None]
             row[..., 6] = length / FPS
             row[..., 7] = np.maximum(age[:, None] - then, 0) / FPS
-            if layer["facing"] == "flat":
+            if standing:
                 row[..., 8:11] = curves.rotate(q, np.array([1.0, 0, 0])).reshape(row.shape[0], points, 3)
         self.trail(layer, lines, first, self.look(layer, total / FPS), layer["facing"], True)
 
@@ -361,14 +413,26 @@ class _Build:
                 if np.linalg.matrix_rank(spread, tol=1e-6) >= 2:
                     normal = np.linalg.svd(spread, full_matrices=False)[2][-1]
             sets = [np.concatenate([p, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((len(u), 3))], 1)[None]]
-        lines = np.stack(sets).astype("f4")
-        seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
-        course = lines[0].reshape(-1, lines.shape[-1])[:, :3]
-        turned = curves.rotate(np.repeat(seen[:, 4:8], len(course), 0), np.tile(course, (len(seen), 1)) * np.repeat(seen[:, 8:9], len(course), 0))
-        self.cover(turned + np.repeat(seen[:, :3], len(course), 0), 0)
+        lines, chord = np.stack(sets), 0.0
+        metres = float(np.linalg.norm(np.diff(lines[0, 0, :, :3], axis=0), axis=1).sum())
+        held = self.held(layer, first, first + len(rows) - 1)
+        if held[0] >= 0:
+            # Told in the frame of its own two ends, x across, y up and z along, so that a player only has to put that
+            # frame between the two places.
+            begin, way = lines[0, 0, 0, :3].copy(), lines[0, 0, -1, :3] - lines[0, 0, 0, :3]
+            chord = float(np.linalg.norm(way))
+            frame = upright(way / chord)
+            lines[..., :3] = (lines[..., :3] - begin) @ frame.T
+            normal = frame @ normal
+        lines = lines.astype("f4")
+        if held[0] < 0:
+            seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
+            course = lines[0].reshape(-1, lines.shape[-1])[:, :3]
+            turned = curves.rotate(np.repeat(seen[:, 4:8], len(course), 0), np.tile(course, (len(seen), 1)) * np.repeat(seen[:, 8:9], len(course), 0))
+            self.cover(turned + np.repeat(seen[:, :3], len(course), 0), 0)
         self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
                   points=lines.shape[2], texels=2, hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
-                  look=self.look(layer, self.phase["frames"] / FPS))
+                  held=held, chord=chord, metres=metres, tile=layer.get("tile") or 0, look=self.look(layer, self.phase["frames"] / FPS))
 
     def bolt(self, path, layer, gen):
         """A broken line by midpoint displacement, with branches that leave it and die out."""
@@ -507,7 +571,10 @@ class _Build:
         phases = [self.play(p) for p in d["phases"]]
         last = phases[-1]
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
-        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"], phases=phases,
+        # Preview of the outside places, one texel per frame: place, and the way it has come so far.
+        points = [dict(name=name, memory=p["memory"], rows=self.blob.add(p["way"]) // 4, frames=len(p["way"])) for name, p in self.points.items()]
+        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"],
+                      points=points, phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
         return Compiled(header, b"".join(self.blob.parts), self.images)
 

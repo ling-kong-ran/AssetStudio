@@ -10,7 +10,7 @@ import type {
   SceneAudioClip,
   SceneAudioCue,
   SceneItem,
-  SocketBinding,
+  PointBinding, SocketBinding,
   VfxCategory,
 } from "./types";
 import { SOUND_WEIGHTS } from "./types";
@@ -31,9 +31,10 @@ export interface Draft {
   audioCues?: SceneAudioCue[];
   customAssets?: Asset[];
 }
-export type ItemPatch = Partial<Omit<SceneItem, "id" | "category" | "assetId" | "anchor" | "socketBinding" | "unavailable" | "sound">> & {
+export type ItemPatch = Partial<Omit<SceneItem, "id" | "category" | "assetId" | "anchor" | "socketBinding" | "pointBindings" | "unavailable" | "sound">> & {
   anchor?: "preview" | null;
   socketBinding?: SocketBinding | null;
+  pointBindings?: PointBinding[] | null;
   sound?: RowSoundSpec | null;
   unavailable?: SceneItem["unavailable"] | null;
 };
@@ -123,7 +124,7 @@ function standaloneAsset(row:Record<string,unknown>):PlacedAsset {
   if(typeof row.color!=="string"||!COLOR.test(row.color)) fail("INVALID",t("特效颜色需要六位 RGB（#RRGGBB）"));
   return {id,name:nameOf(row.name)||id,color:row.color,category};
 }
-const patchKeys = ["name","color","anchor","socketBinding","x","y","z","rotation","scale","intensity","startFrame","visible","sound","vfx","originPreset","previewOnly","unavailable"] as const;
+const patchKeys = ["name","color","anchor","socketBinding","pointBindings","x","y","z","rotation","scale","intensity","startFrame","visible","sound","vfx","originPreset","previewOnly","unavailable"] as const;
 const jsonEqual = (a:unknown,b:unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export function isObject(value: unknown): value is Record<string,unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -222,6 +223,7 @@ function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
       const mode = val.mode === "detach_at_start" ? "detach_at_start" : "follow";
       item.socketBinding = { actorId: val.actorId.trim().slice(0, 128), boneName: val.boneName.trim().slice(0, 128), mode };
     }
+    else if(key==="pointBindings") { const rows=val==null?[]:readPointBindings(val); if(rows.length) item.pointBindings=rows; else delete item.pointBindings; }
     else if(key==="sound") { if(val==null) delete item.sound; else item.sound=readSound(val); }
     else if(key==="vfx" && val==null) delete item.vfx;
     else if(key==="vfx" && isGraph(val)) {
@@ -242,7 +244,26 @@ function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
       };
     } else if(strict) fail("INVALID",t("不支持的属性或值：{key}",{key}));
   }
+  // A scene that names a point the design no longer has still opens; the inspector shows it.
+  if(strict && raw.pointBindings!=null && item.vfx) {
+    const points=Object.keys(item.vfx.design.points??{}), wrong=item.pointBindings?.find(b=>!points.includes(b.point));
+    if(wrong) fail("INVALID",t("特效没有外部点 {point}，可用：{names}。",{point:wrong.point,names:points.join(", ")||"-"}));
+  }
   return item;
+}
+function readPointBindings(raw:unknown):PointBinding[] {
+  if(!Array.isArray(raw)) fail("INVALID",t("外部点的绑定需要是列表。"));
+  const rows=raw.map((row):PointBinding=>{
+    if(!isObject(row)||[row.point,row.actorId,row.boneName].some(v=>typeof v!=="string"||!v.trim())) fail("INVALID",t("外部点的绑定需要写明 point、actorId 和 boneName。"));
+    const unknown=Object.keys(row).find(k=>!["point","actorId","boneName","offset"].includes(k));
+    if(unknown) fail("INVALID",t("不支持的属性或值：{key}",{key:`pointBindings.${unknown}`}));
+    const {point,actorId,boneName,offset}=row as {point:string;actorId:string;boneName:string;offset?:unknown};
+    if(offset==null) return {point,actorId,boneName};
+    if(!Array.isArray(offset)||offset.length!==3||offset.some(v=>typeof v!=="number"||!(Math.abs(v)<=100))) fail("INVALID",t("外部点的偏移需要三个 -100 到 100 之间的数，单位是米。"));
+    return {point,actorId,boneName,offset:offset as [number,number,number]};
+  });
+  if(new Set(rows.map(r=>r.point)).size<rows.length) fail("INVALID",t("同一个外部点只能绑定一次。"));
+  return rows;
 }
 function normalizeVfxCategory(raw: unknown): VfxCategory | null {
   return typeof raw === "string" && (VFX_CATEGORIES as readonly string[]).includes(raw)
@@ -904,7 +925,12 @@ export class WorkspaceBus {
         const target = actors.find(a=>a.id===command.id);
         if(!target) fail("NOT_FOUND",t("找不到场景模型。"));
         const nextActors = actors.filter(a=>a.id!==command.id);
-        const nextItems = scene.items.map(it=>it.socketBinding?.actorId===command.id ? (({socketBinding:_sb,...rest})=>rest)(it) : it);
+        const nextItems = scene.items.map(it=>it.socketBinding?.actorId===command.id ? (({socketBinding:_sb,...rest})=>rest)(it) : it)
+          .map(it=>{
+            if(!it.pointBindings?.some(b=>b.actorId===command.id)) return it;
+            const {pointBindings,...rest}=it, left=pointBindings.filter(b=>b.actorId!==command.id);
+            return left.length?{...rest,pointBindings:left}:rest;
+          });
         return {state:commit({...scene,actors:nextActors,items:nextItems},t("移除模型 {name}",{name:target.name}))};
       }
       case "audio.add": {

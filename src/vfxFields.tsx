@@ -391,6 +391,19 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
       return list(Object.entries(graph.design.markers).filter(([, m]) => m.phase === phase).map(([id]) => ({ value: id, label: id })), t("阶段开头"));
     case "layer":
       return list(graph.layers.filter((l) => l.phase === phase && l.id !== layerId).map((l) => ({ value: l.id, label: l.name })));
+    case "held": {
+      // Names of places in their order; the first empty choice ends the list.
+      const names = Array.isArray(value) ? (value as string[]) : [];
+      const known = Object.keys(graph.design.points ?? {});
+      return row(
+        <div className="vfx-held">
+          {Array.from({ length: Math.min(spec.most, names.length + 1) }, (_, i) => (
+            <Select key={i} className={bad ? "is-invalid" : ""} label={`${label} ${i + 1}`} disabled={disabled} value={names[i] ?? ""}
+              options={[{ value: "", label: i ? t("无") : t("请选择") }, ...known.filter((k) => k === names[i] || !names.includes(k)).map((k) => ({ value: k, label: k }))]}
+              onChange={(next) => onChange(next ? names.map((n, j) => (j === i ? next : n)).concat(i === names.length ? [next] : []) : names.slice(0, i))} />
+          ))}
+        </div>, undefined, true);
+    }
     case "texture":
       return list(Object.keys(graph.textures ?? {}).map((id) => ({ value: id, label: id })));
     case "gas":

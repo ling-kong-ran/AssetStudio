@@ -47,6 +47,7 @@ var _parts: Array[Dictionary] = []
 var _history: ImageTexture
 var _history_step := 1.0
 var _past: Array = []
+# What the history texture holds: a row of places with sizes, a row of turns, and a row for each outside place.
 var _places: PackedFloat32Array
 var _settled := false
 var _sought := 0.0
@@ -57,7 +58,12 @@ var _playing := false
 var _fading := -1.0
 var _fade_from := 0.15
 var _clock := 0.0
-var _hand: Callable
+# Places the game moves. A source is {"node": weak reference, "bone": index or -1} or {"at": Vector3}.
+var _hand := {}
+var _sources := {}
+var _paths := {}
+# One entry for each outside place of the header: {past: [[age, place, way come so far]], step}
+var _ways: Array[Dictionary] = []
 static var _licence_told := false
 
 
@@ -77,9 +83,13 @@ func play() -> void:
 	_fading = -1.0
 	if _root != null:
 		_root.position = Vector3.ZERO
-	_playing = not _header.is_empty()
+	for way in _ways:
+		way.past.clear()
+	_playing = not _header.is_empty() and _all_bound()
 	if _playing:
 		_enter(0)
+	else:
+		_show() # takes a preview off the stage
 
 
 ## Leaves the running phase and starts the next one. The way a flight becomes an impact.
@@ -96,7 +106,7 @@ func advance() -> void:
 
 ## Moves the effect to where something was hit and goes on with the next phase there. +Y turns along the normal.
 func trigger_hit(point: Vector3, normal := Vector3.UP) -> void:
-	_hand = Callable()
+	_hand = {}
 	_flight = {}
 	global_position = point
 	var up := normal.normalized()
@@ -122,17 +132,44 @@ func fly_to(point: Vector3, normal := Vector3.UP, metres_per_second := 0.0) -> b
 ## Follows a node, or a bone of a skeleton, until the effect is moved, stopped or attached elsewhere.
 func attach_to(target: Node3D, bone := &"") -> bool:
 	if target == null:
-		_hand = Callable()
+		_hand = {}
 		return true
-	if bone != &"":
-		var skeleton := target as Skeleton3D
-		if skeleton == null or skeleton.find_bone(bone) < 0:
-			push_error("StudioEffect: no bone '%s' in %s" % [bone, target.name])
-			return false
-		_hand = func(): return skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone))
-	else:
-		_hand = func(): return target.global_transform
+	var source := _source(target, bone)
+	if source.is_empty():
+		return false
+	_hand = source
 	_follow()
+	return true
+
+
+## The places outside the effect that it needs before it can play, such as the two ends of a line.
+func get_points() -> PackedStringArray:
+	var names := PackedStringArray()
+	if data != null and data.prepare() == "":
+		for point in data.header.points:
+			names.append(point.name)
+	return names
+
+
+## Lets such a place follow a node, or a bone of a skeleton. The inspector offers the same for nodes.
+func bind_point(point: StringName, target: Node3D, bone := &"") -> bool:
+	if not _knows(point):
+		return false
+	if target == null:
+		_sources.erase(String(point))
+		return true
+	var source := _source(target, bone)
+	if source.is_empty():
+		return false
+	_sources[String(point)] = source
+	return true
+
+
+## Puts such a place somewhere. Call it every frame for one that moves.
+func set_point(point: StringName, at: Vector3) -> bool:
+	if not _knows(point):
+		return false
+	_sources[String(point)] = {"at": at}
 	return true
 
 
@@ -156,7 +193,8 @@ func is_playing() -> bool:
 func reset_for_pool() -> void:
 	stop()
 	_past.clear()
-	_hand = Callable()
+	_hand = {}
+	_sources = {}
 	_flight = {}
 	_fading = -1.0
 	transform = Transform3D.IDENTITY
@@ -209,8 +247,10 @@ func seek(frame: float) -> void:
 			var age := i * _history_step
 			_past.append([age, global_transform * _travelled(frame - age * float(_header.fps)),
 				basis_now.get_rotation_quaternion(), basis_now.get_scale().x, basis_now])
+		for way in _ways:
+			way.past.clear()
 		passed = 0.0
-	_remember(passed)
+	_remember(passed, frame)
 	_show()
 
 
@@ -303,13 +343,83 @@ func _passed(before: float, now: float, frame: float, phase: Dictionary) -> bool
 
 
 func _follow() -> void:
-	if _hand.is_valid():
-		var at: Transform3D = _hand.call()
-		global_transform = at.orthonormalized()
+	if not _hand.is_empty() and _is_there(_hand):
+		global_transform = _where(_hand).orthonormalized()
 
 
-# Remembers where the effect was, so that what it leaves behind stays there.
-func _remember(seconds: float) -> void:
+func _knows(point: StringName) -> bool:
+	if String(point) in get_points():
+		return true
+	push_error("StudioEffect: this effect has no place '%s', it has %s" % [point, ", ".join(get_points())])
+	return false
+
+
+func _source(target: Node3D, bone: StringName) -> Dictionary:
+	var index := -1
+	if bone != &"":
+		var skeleton := target as Skeleton3D
+		index = skeleton.find_bone(bone) if skeleton != null else -1
+		if index < 0:
+			push_error("StudioEffect: no bone '%s' in %s" % [bone, target.name])
+			return {}
+	return {"node": weakref(target), "bone": index}
+
+
+# False once the node is gone: what followed it stays where it was last.
+func _is_there(source: Dictionary) -> bool:
+	return source.has("at") or (source.node.get_ref() != null and source.node.get_ref().is_inside_tree())
+
+
+func _where(source: Dictionary) -> Transform3D:
+	if source.has("at"):
+		return Transform3D(Basis.IDENTITY, source.at)
+	var node: Node3D = source.node.get_ref()
+	return node.global_transform if source.bone < 0 else node.global_transform * (node as Skeleton3D).get_bone_global_pose(source.bone)
+
+
+# What moves an outside place, or nothing. A node chosen in the inspector counts until the game binds another one.
+func _bound(point: String) -> Dictionary:
+	if not _sources.has(point) and _paths.has(point):
+		var node := get_node_or_null(_paths[point]) as Node3D
+		if node != null:
+			_sources[point] = {"node": weakref(node), "bone": -1}
+	return _sources.get(point, {})
+
+
+func _all_bound() -> bool:
+	problem = ""
+	for point in get_points():
+		if _bound(point).is_empty():
+			problem = "nothing is bound to the place '%s'. Choose a node in the inspector, or call bind_point() or set_point() before play()" % point
+			push_error("StudioEffect: %s" % problem)
+			return false
+	return true
+
+
+func _get_property_list() -> Array[Dictionary]:
+	var list: Array[Dictionary] = []
+	for point in get_points():
+		list.append({"name": "points/" + point, "type": TYPE_NODE_PATH, "hint": PROPERTY_HINT_NODE_PATH_VALID_TYPES, "hint_string": "Node3D"})
+	return list
+
+
+func _get(property: StringName) -> Variant:
+	var key := String(property)
+	return _paths.get(key.trim_prefix("points/"), NodePath()) if key.begins_with("points/") else null
+
+
+func _set(property: StringName, value: Variant) -> bool:
+	var key := String(property)
+	if not key.begins_with("points/"):
+		return false
+	_paths[key.trim_prefix("points/")] = value
+	_sources.erase(key.trim_prefix("points/"))
+	return true
+
+
+# Remembers where the effect and the outside places were, so that what is left behind stays there. `frame` is the frame
+# of the preview, or -1 while playing.
+func _remember(seconds: float, frame := -1.0) -> void:
 	if _root == null:
 		return
 	var now := _root.global_transform
@@ -324,38 +434,116 @@ func _remember(seconds: float) -> void:
 		_past.push_front([0.0, now.origin, now.basis.get_rotation_quaternion(), now.basis.get_scale().x, now.basis])
 	while _past.size() > 2 and _past[-2][0] > span:
 		_past.pop_back()
-	var settled: bool = still and (_past.size() == 1 or _past[1][0] >= span)
+	var settled: bool = still and _ways.is_empty() and (_past.size() == 1 or _past[1][0] >= span)
 	if settled and _settled:
 		return
 	_settled = settled
-	var k := [0]
-	_write_history(func(age: float):
-		while k[0] + 1 < _past.size() and _past[k[0] + 1][0] < age:
-			k[0] += 1
-		var a: Array = _past[k[0]]
-		var b: Array = _past[mini(k[0] + 1, _past.size() - 1)]
-		var f := 0.0 if b[0] <= a[0] else clampf((age - a[0]) / (b[0] - a[0]), 0.0, 1.0)
-		return [a[1].lerp(b[1], f), a[2].slerp(b[2], f), lerpf(a[3], b[3], f)])
-
-
-# `at` tells for an age in seconds: place, turn, size.
-func _write_history(at: Callable) -> void:
-	var values := PackedFloat32Array()
-	values.resize(HISTORY * 8)
+	_places.resize(HISTORY * (2 + _ways.size()) * 4)
+	var k := 0
 	for i in HISTORY:
-		var state: Array = at.call(i * _history_step)
-		var o := i * 4
-		values[o] = state[0].x
-		values[o + 1] = state[0].y
-		values[o + 2] = state[0].z
-		values[o + 3] = state[2]
-		o += HISTORY * 4
-		values[o] = state[1].x
-		values[o + 1] = state[1].y
-		values[o + 2] = state[1].z
-		values[o + 3] = state[1].w
-	_places = values
-	_history.update(Image.create_from_data(HISTORY, 2, false, Image.FORMAT_RGBAF, values.to_byte_array()))
+		var age := i * _history_step
+		while k + 1 < _past.size() and _past[k + 1][0] < age:
+			k += 1
+		var a: Array = _past[k]
+		var b: Array = _past[mini(k + 1, _past.size() - 1)]
+		var f := 0.0 if b[0] <= a[0] else clampf((age - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+		var at: Vector3 = a[1].lerp(b[1], f)
+		var turn: Quaternion = a[2].slerp(b[2], f)
+		_put(i, Vector4(at.x, at.y, at.z, lerpf(a[3], b[3], f)))
+		_put(HISTORY + i, Vector4(turn.x, turn.y, turn.z, turn.w))
+	for w in _ways.size():
+		var source := _bound(_header.points[w].name)
+		if frame >= 0.0 and source.is_empty():
+			for i in HISTORY:
+				_put(HISTORY * (2 + w) + i, _previewed(w, frame - i * _ways[w].step * float(_header.fps)))
+		else:
+			_track(_ways[w], source, seconds)
+			for i in HISTORY:
+				_put(HISTORY * (2 + w) + i, _back(_ways[w].past, i * _ways[w].step))
+	_history.update(Image.create_from_data(HISTORY, 2 + _ways.size(), false, Image.FORMAT_RGBAF, _places.to_byte_array()))
+
+
+func _put(i: int, v: Vector4) -> void:
+	for k in 4:
+		_places[i * 4 + k] = v[k]
+
+
+# Adds where an outside place is now to the way it has come.
+func _track(way: Dictionary, source: Dictionary, seconds: float) -> void:
+	var past: Array = way.past
+	for entry in past:
+		entry[0] += seconds
+	var at: Vector3 = _where(source).origin if not source.is_empty() and _is_there(source) else (past[0][1] if not past.is_empty() else global_position)
+	if past.size() > 1 and past[0][1] == at and past[1][1] == at:
+		past[0][0] = 0.0
+	else:
+		past.push_front([0.0, at, past[0][2] + past[0][1].distance_to(at) if not past.is_empty() else 0.0])
+	while past.size() > 3 and past[-3][0] > way.step * (HISTORY - 1):
+		past.pop_back()
+
+
+# Where an outside place was some seconds ago, and the way it had come by then.
+func _back(past: Array, age: float) -> Vector4:
+	var k := 0
+	while k + 1 < past.size() and past[k + 1][0] < age:
+		k += 1
+	var b: Array = past[k]
+	var c: Array = past[mini(k + 1, past.size() - 1)]
+	var a: Array = past[maxi(k - 1, 0)]
+	var d: Array = past[mini(k + 2, past.size() - 1)]
+	var gap: float = c[0] - b[0]
+	var f := clampf((age - b[0]) / gap, 0.0, 1.0) if gap > 0.0 else 0.0
+	var at := _smoothly(a[1], b[1], c[1], d[1], b[0] - a[0], gap, d[0] - c[0], f)
+	return Vector4(at.x, at.y, at.z, lerpf(b[2], c[2], f))
+
+
+# Where an outside place is in the preview. See pointAt in src/vfx/effect.ts.
+func _previewed(index: int, frame: float) -> Vector4:
+	var point: Dictionary = _header.points[index]
+	var last_phase: Dictionary = _header.phases[-1]
+	var last := int(point.frames) - 1
+	var i := int(floorf(frame))
+	var rows: Array[Vector4] = []
+	for n in range(i - 1, i + 3):
+		var turns := ceili(float(n - last) / last_phase.frames) if last_phase.loop and n > last else 0
+		var row := _place(point, clampi(n - turns * int(last_phase.frames), 0, last))
+		if turns > 0:
+			row.w += turns * (_place(point, last).w - _place(point, last - int(last_phase.frames)).w)
+		rows.append(row)
+	var f := frame - i
+	var at := _smoothly(_xyz(rows[0]), _xyz(rows[1]), _xyz(rows[2]), _xyz(rows[3]), 1.0, 1.0, 1.0, f)
+	# The way of the preview itself, which moves the layers, does not carry an outside place along.
+	var home := Transform3D(_root.global_basis, global_position)
+	at = home * at
+	return Vector4(at.x, at.y, at.z, lerpf(rows[1].w, rows[2].w, f) * home.basis.x.length())
+
+
+func _place(point: Dictionary, frame: int) -> Vector4:
+	var o := (int(point.rows) + frame) * 4
+	return Vector4(_floats[o], _floats[o + 1], _floats[o + 2], _floats[o + 3])
+
+
+func _xyz(v: Vector4) -> Vector3:
+	return Vector3(v.x, v.y, v.z)
+
+
+# Between b and c on a smooth line through four places, with the seconds from one to the next. See smoothly in
+# src/vfx/effect.ts.
+func _smoothly(a: Vector3, b: Vector3, c: Vector3, d: Vector3, ab: float, bc: float, cd: float, f: float) -> Vector3:
+	var p0 := a.distance_to(b) / ab if ab > 0.0 else 0.0
+	var p1 := b.distance_to(c) / bc if bc > 0.0 else 0.0
+	var p2 := c.distance_to(d) / cd if cd > 0.0 else 0.0
+	var m := _bend(a, c, ab + bc, minf(p0, p1)) * bc
+	var n := _bend(b, d, bc + cd, minf(p1, p2)) * bc
+	return b.bezier_interpolate(b + m / 3.0, c - n / 3.0, c, f)
+
+
+# Speed at a place between two others, no faster than three times the slower side.
+func _bend(from: Vector3, to: Vector3, seconds: float, slower: float) -> Vector3:
+	if seconds <= 0.0 or from == to:
+		return Vector3.ZERO
+	var way := (to - from) / seconds
+	return way.limit_length(3.0 * slower)
 
 
 func _strength() -> float:
@@ -508,7 +696,11 @@ func _build() -> void:
 		return
 	_header = data.header
 	_floats = data.floats
-	_history = ImageTexture.create_from_image(Image.create_empty(HISTORY, 2, false, Image.FORMAT_RGBAF))
+	_ways.clear()
+	for point in _header.points:
+		_ways.append({"past": [], "step": float(point.memory) / (HISTORY - 2)})
+	notify_property_list_changed()
+	_history = ImageTexture.create_from_image(Image.create_empty(HISTORY, 2 + _ways.size(), false, Image.FORMAT_RGBAF))
 	_history_step = float(_header.memory) / (HISTORY - 2)
 	_root = Node3D.new()
 	_root.name = "Layers"
@@ -580,6 +772,8 @@ func _part(draw: Dictionary, index: int) -> Dictionary:
 				"strips": true, "trail": int(draw.rows) < 0, "line_base": int(draw.lines), "line_sets": int(draw.sets),
 				"line_strips": int(draw.strips), "line_points": int(draw.points), "line_texels": int(draw.texels), "hold": int(draw.hold),
 				"facing": 0 if draw.facing == "flat" else 1, "normal_axis": Vector3(draw.normal[0], draw.normal[1], draw.normal[2]),
+				"held": Vector2i(int(draw.held[0]), int(draw.held[1])), "chord": draw.chord, "metres": draw.metres, "tile": draw.tile,
+				"held_step": Vector2(_ways[draw.held[0]].step if draw.held[0] >= 0 else 1.0, _ways[draw.held[1]].step if draw.held[1] >= 0 else 1.0),
 			})
 		else:
 			mesh = data.shapes[int(draw.geometry)]

@@ -13,6 +13,11 @@ uniform int line_points;
 uniform int line_texels;
 uniform int hold;
 uniform vec3 normal_axis;
+uniform ivec2 held = ivec2(-1, -1);
+uniform vec2 held_step = vec2(1.0, 1.0);
+uniform float chord;
+uniform float metres;
+uniform float tile;
 uniform int lut_base;
 uniform int color_by;
 uniform vec4 noise_channel;
@@ -81,13 +86,19 @@ void read_instance(int id, mat4 model, mat4 view, mat4 camera, bool flat_lens, v
 	}
 }
 
+// Where an outside place was some seconds ago, and the way it had come by then.
+vec4 outside(int row, float step_size, float ago) {
+	float f = clamp(ago / step_size, 0.0, 126.0);
+	int i = int(f);
+	return mix(texelFetch(history, ivec2(i, 2 + row), 0), texelFetch(history, ivec2(i + 1, 2 + row), 0), f - float(i));
+}
 int line_at(int line_set, int strip, int point) {
 	return line_base + ((line_set * line_strips + strip) * line_points + point) * line_texels;
 }
 
 // station: strip, point, side
 void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
-		out vec3 point, out vec3 normal, out vec4 state) {
+		out vec3 point, out vec3 normal, out vec4 state, out float pictures) {
 	int strip = int(station.x + 0.5);
 	int here = int(station.y + 0.5);
 	vec3 centre = vec3(0.0);
@@ -137,49 +148,96 @@ void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
 		ago0 = mix(texel(line_at(set_a, strip, before) + 1).w, texel(line_at(set_b, strip, before) + 1).w, f);
 		ago1 = mix(texel(line_at(set_a, strip, after) + 1).w, texel(line_at(set_b, strip, after) + 1).w, f);
 	}
-	float along = texel(line_at(set_a, strip, here) + 1).x;
+	float share = texel(line_at(set_a, strip, here) + 1).x;
 	float size = scale.x;
 	float one = 1.0;
 	vec3 at = centre + turn(q, p.xyz * scale);
 	a0 = centre + turn(q, a0 * scale);
 	a1 = centre + turn(q, a1 * scale);
 	// Lines with a third texel carry their own width direction in it.
-	bool blade = line_texels > 2;
+	bool standing = line_texels > 2;
 	normal = turn(q, normal_axis);
-	if (blade) {
+	if (standing) {
 		normal = mix(texel(line_at(set_a, strip, here) + 2).xyz, texel(line_at(set_b, strip, here) + 2).xyz, f);
 	}
 	vec3 skip = normal;
-	// A point of a trail belongs to the place where the effect was that long ago.
-	place(model, ago, at, normal, size);
-	place(model, ago0, a0, skip, one);
-	place(model, ago1, a1, skip, one);
+	vec3 gap = vec3(0.0);
+	bool swept = trail && held.y >= 0;
+	// How many pictures of the pattern lie before this point.
+	pictures = tile > 0.0 ? share * metres * scale.x / tile : share;
+	if (held.x < 0) {
+		// A point of a trail belongs to the place where the effect was that long ago.
+		place(model, ago, at, normal, size);
+		place(model, ago0, a0, skip, one);
+		place(model, ago1, a1, skip, one);
+	} else if (trail) {
+		// The way of an outside place, or of the line between two of them. The table only holds an offset from it.
+		int other = swept ? held.y : held.x;
+		float other_step = swept ? held_step.y : held_step.x;
+		vec4 b = outside(held.x, held_step.x, ago);
+		vec4 e = outside(other, other_step, ago);
+		vec3 origin = vec3(0.0);
+		place(model, ago, at, normal, size);
+		place(model, ago, origin, skip, one);
+		at += mix(b.xyz, e.xyz, swept ? station.z : 0.0) - origin;
+		a0 = mix(outside(held.x, held_step.x, ago0).xyz, outside(other, other_step, ago0).xyz, 0.5);
+		a1 = mix(outside(held.x, held_step.x, ago1).xyz, outside(other, other_step, ago1).xyz, 0.5);
+		gap = e.xyz - b.xyz;
+		if (tile > 0.0) {
+			pictures = (b.w + e.w) * 0.5 / (tile * size);
+		}
+	} else {
+		// The line between two outside places: as wide as designed and as long as they are apart.
+		vec3 from = outside(held.x, held_step.x, 0.0).xyz;
+		vec3 way = outside(held.y, held_step.y, 0.0).xyz - from;
+		float apart = length(way);
+		float whole = length(model[0].xyz);
+		float pull = apart / chord;
+		vec3 ahead = apart > 0.00001 ? way / apart : normalize(model[2].xyz);
+		vec3 across = cross(normalize(model[1].xyz), ahead);
+		across = length(across) > 0.001 ? normalize(across) : normalize(model[0].xyz);
+		mat3 axes = mat3(across, cross(ahead, across), ahead);
+		at = from + axes * (centre * whole + turn(q, p.xyz * scale) * pull);
+		a0 = from + axes * (centre * whole + (a0 - centre) * pull);
+		a1 = from + axes * (centre * whole + (a1 - centre) * pull);
+		normal = axes * normal;
+		size *= whole;
+		if (tile > 0.0) {
+			pictures *= pull / whole;
+		}
+	}
 	vec3 to_eye = flat_lens ? camera[2].xyz : normalize(camera[3].xyz - at);
-	vec3 side = blade ? normal : cross(a1 - a0, facing == 0 ? normal : to_eye);
+	vec3 side = swept ? gap : (standing ? normal : cross(a1 - a0, facing == 0 ? normal : to_eye));
 	float len = length(side);
 	side = len > 0.0000001 ? side / len : camera[0].xyz;
-	point = at + side * (station.z - 0.5) * p.w * size;
-	if (blade) {
+	point = swept ? at : at + side * (station.z - 0.5) * p.w * size;
+	if (standing || swept) {
 		normal = cross(a1 - a0, side);
 	} else if (facing != 0) {
 		normal = to_eye;
 	}
-	state = vec4(life, along, presence(life, lasts), fract(float(id) * 0.618034 + station.x * 0.3819));
+	state = vec4(life, share, presence(life, lasts), fract(float(id) * 0.618034 + station.x * 0.3819));
 	if (state.z <= 0.0) {
 		point = vec3(0.0, -1000000.0, 0.0);
 	}
 }
 
 vec4 picture(vec2 uv, float life) {
-	uv = clamp(uv, vec2(0.0), vec2(1.0));
+	// Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
+	vec2 cell = vec2(clamp(uv.x, 0.0, 1.0), 1.0 - (tile > 0.0 ? uv.y : clamp(uv.y, 0.0, 1.0)));
+	vec2 dx = dFdx(cell);
+	vec2 dy = dFdy(cell);
+	if (tile > 0.0) {
+		cell.y = fract(cell.y);
+	}
 	if (sheet.x * sheet.y < 1.5) {
-		return texture(mask, vec2(uv.x, 1.0 - uv.y));
+		return tile > 0.0 ? textureGrad(mask, cell, dx, dy) : texture(mask, cell);
 	}
 	float at = life * sheet.z * sheet.x * sheet.y;
 	float i = floor(at);
-	vec2 cell = vec2(uv.x, 1.0 - uv.y) / sheet.xy;
-	vec2 dx = dFdx(cell);
-	vec2 dy = dFdy(cell);
+	cell /= sheet.xy;
+	dx /= sheet.xy;
+	dy /= sheet.xy;
 	// Stay one pixel inside the frame, and never let a step between frames count as a slope.
 	vec2 inset = max(max(abs(dx), abs(dy)), 1.0 / vec2(textureSize(mask, 0)));
 	cell = clamp(cell, inset, max(inset, 1.0 / sheet.xy - inset));
@@ -188,7 +246,7 @@ vec4 picture(vec2 uv, float life) {
 	return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
 // The pattern, the coverage after wearing away and uncovering, and the bare outline.
-vec3 pattern(vec2 uv, float life, float seed) {
+vec3 pattern(vec2 uv, float life, float along, float seed) {
 	float n = 1.0;
 	vec2 bend = vec2(0.0);
 	if (noise_amount + noise_warp > 0.0) {
@@ -205,7 +263,7 @@ vec3 pattern(vec2 uv, float life, float seed) {
 	float order = mix(m.b, n, noise_amount);
 	float worn = state.z * (1.0 + edge);
 	float open = state.w * (1.0 + edge);
-	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, m.g));
+	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, tile > 0.0 ? along : m.g));
 	return vec3(value, cover, drawn);
 }
 vec3 paint(float value, float life, float along) {

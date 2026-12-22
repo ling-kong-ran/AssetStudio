@@ -41,6 +41,7 @@ class Effect:
     startFrame: int = 0
     intensity: float = 1
     hold: dict | None = None  # {actor, bone, releaseFrame}: stays at a bone of an actor until then
+    points: list | tuple = ()  # {point, actor, bone, offset}: outside points that an actor moves
 
 
 @dataclass

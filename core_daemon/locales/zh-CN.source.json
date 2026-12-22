@@ -3153,6 +3153,15 @@
       "core_daemon/scenes.py"
     ]
   },
+  "{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。": {
+    "text": "{where} 的 offset 需要三个 -100 到 100 之间的数，单位是米。",
+    "params": [
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
   "{where} 的 {field} 需要是 {allowed} 之一。": {
     "text": "{where} 的 {field} 需要是 {allowed} 之一。",
     "params": [
@@ -3173,6 +3182,16 @@
     "files": [
       "core_daemon/scenes.py",
       "core_daemon/vfx/item.py"
+    ]
+  },
+  "{where} 重复绑定了外部点 {point}。": {
+    "text": "{where} 重复绑定了外部点 {point}。",
+    "params": [
+      "point",
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
     ]
   },
   "{where} 需要六位 RGB（#RRGGBB）": {
@@ -12195,11 +12214,32 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
+  "特效「{id}」没有外部点 {point}，可用：{names}。": {
+    "text": "特效「{id}」没有外部点 {point}，可用：{names}。",
+    "params": [
+      "id",
+      "names",
+      "point"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "特效「{id}」的 socketBinding 缺少 {field}。": {
     "text": "特效「{id}」的 socketBinding 缺少 {field}。",
     "params": [
       "field",
       "id"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
+  "特效「{id}」的外部点 {point} 关联的角色不存在。": {
+    "text": "特效「{id}」的外部点 {point} 关联的角色不存在。",
+    "params": [
+      "id",
+      "point"
     ],
     "files": [
       "core_daemon/scene_director.py"
@@ -12213,6 +12253,16 @@
     ],
     "files": [
       "core_daemon/sfx_engine.py"
+    ]
+  },
+  "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": {
+    "text": "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。",
+    "params": [
+      "name",
+      "points"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。": {
@@ -16267,6 +16317,17 @@
     ],
     "files": [
       "core_daemon/publish.py"
+    ]
+  },
+  "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": {
+    "text": "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。",
+    "params": [
+      "bind",
+      "place",
+      "points"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "这个确认已经处理过了": {

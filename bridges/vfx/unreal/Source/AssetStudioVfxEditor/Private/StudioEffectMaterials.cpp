@@ -33,7 +33,7 @@ namespace
 	const TCHAR* const Eye = TEXT("float3 eye = Local - (GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin);\n");
 
 	const TCHAR* const SurfaceVertex = TEXT(R"(
-av_shape(Kinds, Lines, More, Axis);
+av_shape(Kinds, Lines, More, Axis, Held, Rope);
 FAvCorner corner;
 corner.at = Local;
 corner.normal = Up;
@@ -48,7 +48,7 @@ return av_to_world(made.spot) - Local;
 )");
 
 	const TCHAR* const SurfaceSeen = TEXT(R"(
-av_shape(Kinds, 0.0, 0.0, 0.0);
+av_shape(Kinds, 0.0, 0.0, 0.0, 0.0, Rope);
 av_look(Channel, ScaleFlow, Sheet, Wear);
 FAvSeen seen = av_see(Data, History, Mask, MaskSampler, Noise, NoiseSampler, Shown, UvSoft, Facing, from_eye, SceneZ, PixelZ);
 )");
@@ -231,7 +231,7 @@ return seen.rgb;
 	{
 		UMaterialExpressionCustom* Made = B.Code(TEXT("Vertex"), SurfaceFile, FString(Eye) + SurfaceVertex, CMOT_Float3,
 			{ { TEXT("Shown"), CMOT_Float4 }, { TEXT("UvSoft"), CMOT_Float3 }, { TEXT("Facing"), CMOT_Float3 } }, -600);
-		for (const FName& Name : { P::Kinds, P::Lines, P::More, P::Axis }) B.Vector(Made, Name);
+		for (const FName& Name : { P::Kinds, P::Lines, P::More, P::Axis, P::Held, P::Rope }) B.Vector(Made, Name);
 		for (const FName& Name : { P::Data, P::History, P::Mask }) B.Flat(Made, Name);
 		B.Feed(Made, TEXT("Local"), B.Node<UMaterialExpressionPreSkinnedPosition>(-1200, -100));
 		B.Feed(Made, TEXT("Up"), B.Node<UMaterialExpressionVertexNormalWS>(-1200, -150));
@@ -246,7 +246,7 @@ return seen.rgb;
 	{
 		UMaterialExpressionCustom* Corners = Vertices(B);
 		UMaterialExpressionCustom* Made = B.Code(Name, SurfaceFile, FString(FromEye) + SurfaceSeen + Text, Returns, Outputs, 0);
-		for (const FName& Input : { P::Kinds, P::Channel, P::ScaleFlow, P::Sheet, P::Wear }) B.Vector(Made, Input);
+		for (const FName& Input : { P::Kinds, P::Rope, P::Channel, P::ScaleFlow, P::Sheet, P::Wear }) B.Vector(Made, Input);
 		for (const FName& Input : { P::Data, P::History, P::Mask, P::Noise }) B.Flat(Made, Input);
 		B.Feed(Made, TEXT("Shown"), B.Across(Corners, 1));
 		B.Feed(Made, TEXT("UvSoft"), B.Across(Corners, 2));

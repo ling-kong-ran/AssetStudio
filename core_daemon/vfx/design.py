@@ -192,7 +192,10 @@ def _keep_locked(graph, previous):
         if locks:
             design["locks"] = list(locks)
         for key in locks:
-            design[key] = copy.deepcopy(previous["design"][key])
+            if key in previous["design"]:
+                design[key] = copy.deepcopy(previous["design"][key])
+            else:
+                design.pop(key, None)  # locked while there were none, as with outside points
     layers = graph.get("layers")
     if isinstance(layers, list):
         places = {layer.get("id"): i for i, layer in enumerate(layers) if isinstance(layer, dict)}

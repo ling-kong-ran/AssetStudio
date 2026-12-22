@@ -11,6 +11,15 @@ export interface SocketBinding {
   mode: "follow" | "detach_at_start";
 }
 
+/** Lets an actor move an outside point of an effect: a bone, or `Root` for the actor itself. */
+export interface PointBinding {
+  point: string;
+  actorId: string;
+  boneName: string;
+  /** Metres along the axes of the bone, for a place that is no bone, such as the end of something it holds. */
+  offset?: [number, number, number];
+}
+
 export const SOUND_WEIGHTS = ["light", "medium", "heavy"] as const;
 
 /** The sound chosen for an actor or an effect; auto-foley places it (core_daemon/sfx_engine.py, `sound`). */
@@ -112,6 +121,8 @@ export interface SceneItem {
   /** x and z are local offsets when a preview anchor or socketBinding is bound. */
   anchor?: "preview";
   socketBinding?: SocketBinding;
+  /** Outside points of the design that actors move; the others move as the design's preview says. */
+  pointBindings?: PointBinding[];
   x: number;
   y: number;
   z: number;

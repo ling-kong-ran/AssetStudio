@@ -31,7 +31,7 @@ from .vfx.images import DATA_URL
 FAMILY = "vfx"
 DESIGN = "design.json"
 MAX_PAYLOAD = 24 << 20
-META_KEYS = ("category", "tags", "color", "phases", "markers", "volumes")
+META_KEYS = ("category", "tags", "color", "phases", "markers", "points", "volumes")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
 CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
@@ -138,6 +138,7 @@ def describe(entry: dict[str, Any]) -> dict[str, Any]:
         "tagLabels": display_tags(entry.get("i18n"), list(meta.get("tags") or [])),
         "phases": meta.get("phases"),
         "markers": meta.get("markers"),
+        "points": meta.get("points"),
         "volumes": meta.get("volumes"),
         "drop": meta.get("drop"),
         "tier": entry.get("tier", "free"),

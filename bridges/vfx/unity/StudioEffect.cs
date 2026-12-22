@@ -32,6 +32,10 @@ namespace AssetStudio
         public Quality quality = Quality.High;
         [Tooltip("The light that shades smoke. Taken from the scene when empty.")]
         public Light keyLight;
+        [SerializeField] List<PointSource> points = new List<PointSource>();
+
+        /// <summary>What moves an outside place in this scene, as chosen in the inspector.</summary>
+        [Serializable] sealed class PointSource { public string name; public Transform source; }
 
         /// <summary>Why the effect cannot be shown, empty when it can.</summary>
         public string Problem { get; private set; } = "";
@@ -58,13 +62,25 @@ namespace AssetStudio
         // Where the effect was: seconds ago, and place, turn and size in the space of the shaders.
         struct Moment { public float age, size; public Vector3 at; public Quaternion turn; }
         struct Between { public int a, b; public float f, seconds; }
+        // An outside place: what moves it, and where it was, with the way it had come by then.
+        sealed class Outside
+        {
+            public StudioEffectData.Point point;
+            public float step;
+            public bool follows, bound;
+            public Transform source;
+            public Vector3 at;
+            public readonly List<Spot> past = new List<Spot>();
+        }
+        struct Spot { public float age, way; public Vector3 at; }
 
         GameObject stage;
         readonly List<Part> parts = new List<Part>();
         readonly List<Running> running = new List<Running>();
         readonly List<Moment> past = new List<Moment>();
         Texture2D history;
-        readonly Vector4[] places = new Vector4[History * 2];
+        readonly List<Outside> outside = new List<Outside>();
+        Vector4[] places;
         bool settled;
         Vector3 offset; // where the preview is on its way, before turning and scaling
         float sought, fading = -1, fadeFrom = .15f;
@@ -79,10 +95,15 @@ namespace AssetStudio
         {
             running.Clear();
             past.Clear();
+            foreach (var one in outside) one.past.Clear();
             fading = -1;
             offset = Vector3.zero;
-            IsPlaying = Build();
-            if (!IsPlaying) return;
+            IsPlaying = Build() && AllBound();
+            if (!IsPlaying)
+            {
+                Show(); // takes a preview off the stage
+                return;
+            }
             if (data.header.licence == "non-commercial" && !licenceTold)
             {
                 licenceTold = true;
@@ -148,6 +169,30 @@ namespace AssetStudio
             Follow();
         }
 
+        /// <summary>The places outside the effect that it needs before it can play, such as the two ends of a line.</summary>
+        public string[] Points { get { return data ? Array.ConvertAll(data.header.points, p => p.name) : new string[0]; } }
+
+        /// <summary>Lets such a place follow an object, such as a bone. The inspector offers the same. False when there is no such place.</summary>
+        public bool BindPoint(string point, Transform source)
+        {
+            var one = Find(point);
+            if (one == null) return false;
+            one.bound = one.follows = source;
+            one.source = source;
+            return true;
+        }
+
+        /// <summary>Puts such a place somewhere. Call it every frame for one that moves. False when there is no such place.</summary>
+        public bool SetPoint(string point, Vector3 position)
+        {
+            var one = Find(point);
+            if (one == null) return false;
+            one.bound = true;
+            one.follows = false;
+            one.at = position;
+            return true;
+        }
+
         /// <summary>Fades out what is on stage.</summary>
         public void Cancel(float fadeSeconds = .15f)
         {
@@ -167,6 +212,11 @@ namespace AssetStudio
         {
             Stop();
             past.Clear();
+            foreach (var one in outside)
+            {
+                one.past.Clear();
+                one.bound = false;
+            }
             hand = null;
             flying = false;
             fading = -1;
@@ -229,9 +279,10 @@ namespace AssetStudio
                     past.Add(new Moment { age = i * Step, at = Flip(Position), turn = now.turn, size = now.size });
                 }
                 offset = Travelled(frame);
+                foreach (var one in outside) one.past.Clear();
                 passed = 0;
             }
-            Remember(passed);
+            Remember(passed, frame);
             Show();
         }
 
@@ -289,6 +340,7 @@ namespace AssetStudio
                 Discard(stage);
             }
             parts.Clear();
+            outside.Clear();
             stage = null;
             if (history) Discard(history);
             history = null;
@@ -386,8 +438,113 @@ namespace AssetStudio
             return a.at == b.at && a.size == b.size && a.turn.x == b.turn.x && a.turn.y == b.turn.y && a.turn.z == b.turn.z && a.turn.w == b.turn.w;
         }
 
-        // Remembers where the effect was, so that what it leaves behind stays there.
-        void Remember(float seconds)
+        Outside Find(string point)
+        {
+            if (Build())
+            {
+                foreach (var one in outside)
+                    if (one.point.name == point) return one;
+                Debug.LogError("StudioEffect: this effect has no place '" + point + "', it has " + string.Join(", ", Points), this);
+            }
+            return null;
+        }
+
+        // An object chosen in the inspector counts until the game binds another one.
+        bool Bound(Outside one)
+        {
+            if (one.bound) return true;
+            var chosen = points.Find(p => p.name == one.point.name);
+            if (chosen == null || !chosen.source) return false;
+            one.source = chosen.source;
+            return one.bound = one.follows = true;
+        }
+
+        bool AllBound()
+        {
+            Problem = "";
+            foreach (var one in outside)
+            {
+                if (Bound(one)) continue;
+                Problem = "nothing is bound to the place '" + one.point.name + "'. Choose an object in the inspector, or call BindPoint or SetPoint before Play";
+                Debug.LogError("StudioEffect: " + Problem, this);
+                return false;
+            }
+            return true;
+        }
+
+        // Adds where an outside place is now to the way it has come. One whose object is gone stays where it was.
+        void Track(Outside one, float seconds)
+        {
+            var spots = one.past;
+            for (int i = 0; i < spots.Count; i++)
+            {
+                var s = spots[i];
+                s.age += seconds;
+                spots[i] = s;
+            }
+            if (one.follows && one.source) one.at = one.source.position;
+            var at = Flip(one.at);
+            if (spots.Count > 1 && spots[0].at == at && spots[1].at == at)
+            {
+                var s = spots[0];
+                s.age = 0;
+                spots[0] = s;
+            }
+            else spots.Insert(0, new Spot { at = at, way = spots.Count > 0 ? spots[0].way + Vector3.Distance(spots[0].at, at) : 0 });
+            while (spots.Count > 3 && spots[spots.Count - 3].age > one.step * (History - 1)) spots.RemoveAt(spots.Count - 1);
+        }
+
+        static Vector4 Back(List<Spot> spots, ref int k, float age)
+        {
+            while (k + 1 < spots.Count && spots[k + 1].age < age) k++;
+            Spot a = spots[Mathf.Max(k - 1, 0)], b = spots[k], c = spots[Mathf.Min(k + 1, spots.Count - 1)], d = spots[Mathf.Min(k + 2, spots.Count - 1)];
+            float gap = c.age - b.age, f = gap > 0 ? Mathf.Clamp01((age - b.age) / gap) : 0;
+            Vector4 at = Smoothly(a.at, b.at, c.at, d.at, b.age - a.age, gap, d.age - c.age, f);
+            at.w = Mathf.Lerp(b.way, c.way, f);
+            return at;
+        }
+
+        // Where an outside place is in the preview. See pointAt in src/vfx/effect.ts.
+        Vector4 Previewed(StudioEffectData.Point point, float frame)
+        {
+            int i = Mathf.FloorToInt(frame);
+            Vector4 a = Row(point, i - 1), b = Row(point, i), c = Row(point, i + 1), d = Row(point, i + 2);
+            float f = frame - i, size = Size;
+            var at = Smoothly(a, b, c, d, 1, 1, 1, f);
+            // The way of the preview itself, which moves the layers, does not carry an outside place along.
+            Vector4 spot = Flip(transform.position + transform.rotation * Flip(at) * size);
+            spot.w = Mathf.Lerp(b.w, c.w, f) * size;
+            return spot;
+        }
+
+        Vector4 Row(StudioEffectData.Point point, int i)
+        {
+            // A loop at the end goes on after the preview; anything else stays where it was.
+            var phase = data.header.phases[data.header.phases.Length - 1];
+            int last = point.frames - 1, turns = phase.loop && i > last ? (i - last + phase.frames - 1) / phase.frames : 0;
+            int at = Mathf.Clamp(i - turns * phase.frames, 0, last) * 4;
+            float turn = turns > 0 ? point.way[last * 4 + 3] - point.way[(last - phase.frames) * 4 + 3] : 0;
+            return new Vector4(point.way[at], point.way[at + 1], point.way[at + 2], point.way[at + 3] + turns * turn);
+        }
+
+        // Between b and c on a smooth line through four places, with the seconds from one to the next. See smoothly in src/vfx/effect.ts.
+        static Vector3 Smoothly(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float ab, float bc, float cd, float f)
+        {
+            float p0 = ab > 0 ? Vector3.Distance(a, b) / ab : 0, p1 = bc > 0 ? Vector3.Distance(b, c) / bc : 0, p2 = cd > 0 ? Vector3.Distance(c, d) / cd : 0;
+            Vector3 m = Bend(a, c, ab + bc, Mathf.Min(p0, p1)) * bc, n = Bend(b, d, bc + cd, Mathf.Min(p1, p2)) * bc;
+            float f2 = f * f, f3 = f2 * f;
+            return b * (2 * f3 - 3 * f2 + 1) + m * (f3 - 2 * f2 + f) + c * (3 * f2 - 2 * f3) + n * (f3 - f2);
+        }
+
+        // Speed at a place between two others, no faster than three times the slower side.
+        static Vector3 Bend(Vector3 from, Vector3 to, float seconds, float slower)
+        {
+            return seconds > 0 ? Vector3.ClampMagnitude((to - from) / seconds, 3 * slower) : Vector3.zero;
+        }
+
+        // Remembers where the effect and the outside places were, so that what is left behind stays there. `frame` is the frame
+        // of the preview, or -1 while playing.
+        void Remember(float seconds, float frame = -1)
         {
             if (!stage) return;
             var now = Now();
@@ -402,7 +559,7 @@ namespace AssetStudio
             if (still && past.Count > 1 && Same(past[1], now)) past[0] = now; // standing still needs only its first and last moment
             else past.Insert(0, now);
             while (past.Count > 2 && past[past.Count - 2].age > span) past.RemoveAt(past.Count - 1);
-            bool rests = still && (past.Count == 1 || past[1].age >= span);
+            bool rests = still && outside.Count == 0 && (past.Count == 1 || past[1].age >= span);
             if (rests && settled) return;
             settled = rests;
             for (int i = 0, k = 0; i < History; i++)
@@ -415,6 +572,14 @@ namespace AssetStudio
                 var turn = Quaternion.Slerp(a.turn, b.turn, f);
                 places[i] = new Vector4(at.x, at.y, at.z, Mathf.Lerp(a.size, b.size, f));
                 places[History + i] = new Vector4(turn.x, turn.y, turn.z, turn.w);
+            }
+            for (int w = 0; w < outside.Count; w++)
+            {
+                var one = outside[w];
+                bool previews = frame >= 0 && !Bound(one);
+                if (!previews) Track(one, seconds);
+                for (int i = 0, k = 0; i < History; i++)
+                    places[History * (2 + w) + i] = previews ? Previewed(one.point, frame - i * one.step * data.header.fps) : Back(one.past, ref k, i * one.step);
             }
             history.SetPixelData(places, 0);
             history.Apply(false);
@@ -477,7 +642,16 @@ namespace AssetStudio
                 part.renderer.enabled = on;
                 if (!on) continue;
                 var bounds = draw.attached ? new Bounds(Position, Vector3.zero) : trail;
-                bounds.Expand(2 * draw.reach * (draw.attached ? size : largest) + .01f);
+                float times = draw.attached ? size : largest;
+                if (draw.type == "strips" && draw.held[0] >= 0)
+                {
+                    // Wherever the outside places are, and as far around them as the line is stretched.
+                    bounds = new Bounds(Flip(places[History * (2 + draw.held[0])]), Vector3.zero);
+                    foreach (int w in draw.held)
+                        for (int i = 0; w >= 0 && i < (draw.rows < 0 ? History : 1); i++) bounds.Encapsulate(Flip(places[History * (2 + w) + i]));
+                    times = largest + (draw.chord > 0 ? bounds.size.magnitude / draw.chord : 0);
+                }
+                bounds.Expand(2 * draw.reach * times + .01f);
                 part.renderer.bounds = bounds;
                 var block = part.block;
                 block.SetMatrix(Ids.model, model);
@@ -600,7 +774,10 @@ namespace AssetStudio
                 Debug.LogError("StudioEffect: " + Problem, this);
                 return false;
             }
-            history = new Texture2D(History, 2, TextureFormat.RGBAFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            foreach (var point in data.header.points) outside.Add(new Outside { point = point, step = point.memory / (History - 2) });
+            // Two rows for where the effect was, place and turn, and one for each outside place.
+            places = new Vector4[History * (2 + outside.Count)];
+            history = new Texture2D(History, 2 + outside.Count, TextureFormat.RGBAFloat, false, true) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
             stage = new GameObject("Layers") { hideFlags = HideFlags.HideAndDontSave, layer = gameObject.layer };
             stage.transform.SetParent(transform, false);
             for (int p = 0; p < data.header.phases.Length; p++)
@@ -610,7 +787,7 @@ namespace AssetStudio
                     if (draws[d].type != "shake") parts.Add(draws[d].type == "light" ? Lamps(p, draws[d]) : Layer(p, d, draws[d]));
             }
             EffectCameras.Need(parts.Exists(p => NeedsDepth(p.draw)), parts.Exists(p => Bends(p.draw)), 1);
-            Remember(0);
+            Remember(0, 0);
             Show();
             return true;
         }

@@ -10,11 +10,12 @@ void vertex() {
 	vec3 normal;
 	vec4 state;
 	float softness = 0.0;
+	float pictures;
 	bool flat_lens = PROJECTION_MATRIX[3][3] > 0.5;
 	int id = int(INSTANCE_CUSTOM.x + 0.5);
 	if (strips) {
-		read_strip(id, MODEL_MATRIX, INV_VIEW_MATRIX, flat_lens, vec3(UV2.x, UV.y, UV.x), point, normal, state);
-		at_uv = vec2(UV.x, state.y);
+		read_strip(id, MODEL_MATRIX, INV_VIEW_MATRIX, flat_lens, vec3(UV2.x, UV.y, UV.x), point, normal, state, pictures);
+		at_uv = vec2(UV.x, pictures);
 	} else {
 		read_instance(id, MODEL_MATRIX, VIEW_MATRIX, INV_VIEW_MATRIX, flat_lens, VERTEX, NORMAL, UV, point, normal, state, softness);
 		at_uv = UV;
@@ -27,7 +28,7 @@ void vertex() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normal, 0.0)).xyz);
 }
 void fragment() {
-	vec3 p = pattern(at_uv, shown.x, shown.w);
+	vec3 p = pattern(at_uv, shown.x, shown.y, shown.w);
 	vec4 state = lut(lut_base, 1, shown.x);
 	float solid = smoothstep(0.25, 0.5, p.z) * p.y * state.y * shown.z;
 	if (solid < 0.004 + 0.992 * fract(52.9829 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) {

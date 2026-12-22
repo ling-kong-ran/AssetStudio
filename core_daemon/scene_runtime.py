@@ -104,10 +104,17 @@ func bind(pivot: Node3D, row: Dictionary) -> void:
     var binding: Dictionary = row.get("socketBinding", {})
     if binding.is_empty():
         return
+    var seat := socket(binding, str(row.id))
+    if not seat.is_empty():
+        seat.merge({"pivot": pivot, "detach": binding.mode == "detach_at_start", "start": float(row.startFrame) / fps, "frozen": false})
+        bindings.append(seat)
+
+# The actor and the bone a binding names, or nothing.
+func socket(binding: Dictionary, wanted_by: String) -> Dictionary:
     var actor: Node3D = actors.get(binding.actorId)
     if actor == null:
-        report("Missing actor " + str(binding.actorId) + " for " + str(row.id))
-        return
+        report("Missing actor " + str(binding.actorId) + " for " + wanted_by)
+        return {}
     var skeleton: Skeleton3D
     var bone := -1
     if str(binding.boneName) != "Root":
@@ -119,9 +126,11 @@ func bind(pivot: Node3D, row: Dictionary) -> void:
                 break
         if bone < 0:
             report("Missing socket bone " + wanted + " on actor " + str(binding.actorId))
-            return
-    bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": bone,
-        "detach": binding.mode == "detach_at_start", "start": float(row.startFrame) / fps, "frozen": false})
+            return {}
+    return {"actor": actor, "skeleton": skeleton, "bone": bone}
+
+func where(link: Dictionary) -> Transform3D:
+    return link.actor.global_transform if link.bone < 0 else link.skeleton.global_transform * link.skeleton.get_bone_global_pose(link.bone)
 
 func load_effect(row: Dictionary) -> void:
     var packed := load("res://" + str(row.scene)) as PackedScene
@@ -137,7 +146,13 @@ func load_effect(row: Dictionary) -> void:
     if effect.problem != "":
         report(str(row.id) + ": " + effect.problem)
     bind(pivot, row)
-    effects.append({"id": str(row.id), "pivot": pivot, "effect": effect, "start": float(row.startFrame) / fps,
+    var points: Array[Dictionary] = []
+    for binding in row.get("pointBindings", []):
+        var seat := socket(binding, str(row.id) + ", " + str(binding.point))
+        if not seat.is_empty():
+            seat.merge({"point": str(binding.point), "offset": xyz(binding.get("offset", [0, 0, 0]))})
+            points.append(seat)
+    effects.append({"id": str(row.id), "pivot": pivot, "effect": effect, "points": points, "start": float(row.startFrame) / fps,
         "visible": row.get("visible", true)})
 
 func load_model(row: Dictionary) -> void:
@@ -178,12 +193,15 @@ func play_at(seconds: float) -> void:
         if seconds < link.start:
             link.frozen = false
         if not link.frozen:
-            link.pivot.global_position = link.actor.global_position if link.bone < 0 else (
-                link.skeleton.global_transform * link.skeleton.get_bone_global_pose(link.bone)).origin
+            link.pivot.global_position = where(link).origin
             link.frozen = link.detach and seconds >= link.start
     for row in effects:
         row.pivot.visible = row.visible and seconds >= row.start
         if row.pivot.visible:
+            for link in row.points:
+                # The offset is in metres, however large the bone is drawn.
+                var at := where(link)
+                row.effect.set_point(link.point, at.origin + at.basis.get_rotation_quaternion() * link.offset)
             # Effects are drawn at 30 frames a second whatever the rate of the scene.
             row.effect.seek((seconds - row.start) * 30.0)
     camera.transform = view

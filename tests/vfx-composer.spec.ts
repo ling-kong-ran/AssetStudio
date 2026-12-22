@@ -117,7 +117,7 @@ test("图层锁定、复制和删除，触发点和贴图的增删，源文件�
 
   // A named moment on the playhead.
   const editor = page.locator(".vfx-editor");
-  await editor.getByRole("button", { name: /^阶段与触发点/ }).click();
+  await editor.getByRole("button", { name: /^阶段、触发点与外部点/ }).click();
   await editor.getByRole("textbox", { name: "新触发点的名称" }).fill("impact");
   await editor.getByRole("button", { name: /^加在第 \d+ 帧$/ }).click();
   await expect.poll(async () => Object.keys((await placed(page)).design.markers)).toEqual(["impact"]);
@@ -145,6 +145,45 @@ test("图层锁定、复制和删除，触发点和贴图的增删，源文件�
   // The file holds the edited design, which the library did not have yet: it comes in as an effect of its own.
   await expect.poll(async () => (await draft(page)).items.map((i: { vfx: unknown }) => i.vfx)).toEqual([{ ...graph, textures }, { ...graph, textures }]);
   expect(errors).toEqual([]);
+});
+
+test("外部点：改名时条带跟着改，新点补全位置前不生效，还有条带用着的点不能删", async ({ page }) => {
+  test.setTimeout(400_000);
+  await openWorkshop(page);
+  await openDesign(page, "swept_surface", "扫面");
+  await expect(track(page, "扫面")).toBeVisible();
+  const editor = page.locator(".vfx-editor");
+  await editor.getByRole("button", { name: /^阶段、触发点与外部点/ }).click();
+  const point = (name: string) => editor.locator("details.vfx-phase", { has: page.locator(".name", { hasText: new RegExp(`^${name}$`) }) });
+
+  await point("near").locator("summary").click();
+  const name = point("near").getByRole("textbox", { name: "外部点名称" });
+  await name.fill("inner_end");
+  await name.press("Enter");
+  await expect.poll(async () => (await placed(page)).layers[0].heldBy).toEqual(["inner_end", "far"]);
+  expect(Object.keys((await placed(page)).design.points)).toEqual(["inner_end", "far"]);
+  await expect(point("inner_end").getByRole("button", { name: "删除", exact: true })).toBeDisabled();
+
+  await editor.getByRole("textbox", { name: "新外部点的名称" }).fill("third");
+  await editor.getByRole("button", { name: "加一个外部点" }).click();
+  // It is open at once, as its place is still missing, and stays open when that is filled in.
+  for (const [axis, value] of [["X", "1"], ["Y", "2"], ["Z", "3"]]) {
+    expect(Object.keys((await placed(page)).design.points)).not.toContain("third");
+    const field = point("third").getByRole("textbox", { name: `位置 ${axis}`, exact: true });
+    await field.fill(value);
+    await field.press("Enter");
+  }
+  await expect.poll(async () => (await placed(page)).design.points.third).toEqual({ phase: "on", start: 0, length: 30, position: [1, 2, 3] });
+  await expect(point("third").getByRole("textbox", { name: "外部点名称" })).toBeVisible();
+
+  // The ribbon can be handed to another point.
+  await page.locator(".vfx-layer-name").first().click();
+  const second = page.locator(".vfx-layer-body").getByRole("combobox", { name: "由外部点带动 2" });
+  await second.selectOption("third");
+  await expect.poll(async () => (await placed(page)).layers[0].heldBy).toEqual(["inner_end", "third"]);
+  await point("far").locator("summary").click();
+  await point("far").getByRole("button", { name: "删除", exact: true }).click();
+  await expect.poll(async () => Object.keys((await placed(page)).design.points)).toEqual(["inner_end", "third"]);
 });
 
 test("检查并入库：把整份设计和它的名称、分类、颜色交给工作流，不带工作流不认识的字段", async ({ page }) => {

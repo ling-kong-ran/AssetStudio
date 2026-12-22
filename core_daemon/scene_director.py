@@ -482,6 +482,28 @@ def check_binding(item: dict[str, Any], actor_ids) -> None:
         raise Problem(422, tr("特效绑定模式无效。"))
 
 
+def check_point_bindings(item: dict[str, Any], graph: dict[str, Any], actor_ids) -> list[str]:
+    """Bindings name a point of the design and an actor of the scene. Returns the points that nothing in the scene moves:
+    they move as the design's preview says."""
+    from .vfx import item as vfx_item
+
+    rows = item.get("pointBindings")
+    rows = [] if rows is None else rows
+    scenes.check_point_rows(rows, f"{item['id']}.pointBindings")
+    known = graph["design"].get("points", {})
+    for row in rows:
+        if row["point"] not in known:
+            raise Problem(422, tr("特效「{id}」没有外部点 {point}，可用：{names}。", id=item["id"], point=row["point"], names=", ".join(known) or "-"))
+        if row["actorId"] not in actor_ids:
+            raise Problem(422, tr("特效「{id}」的外部点 {point} 关联的角色不存在。", id=item["id"], point=row["point"]))
+    bound = {row["point"] for row in rows}
+    return [name for name in vfx_item.points(graph) if name not in bound]
+
+
+def loose_points(name: str, points: list[str]) -> str:
+    return tr("特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。", name=name, points=", ".join(points))
+
+
 def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
     from . import paid_export
     from .publish import bridge_scripts
@@ -561,6 +583,9 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         for item, portable in zip(items, bake_items, strict=True):
             effect = vfx_item.source(portable, item["id"])
             check_binding(item, placed)
+            loose = check_point_bindings(item, effect["graph"], placed)
+            if loose and target in native.TARGETS:
+                warnings.append(loose_points(effect["name"], loose))
             if target not in native.TARGETS:
                 omitted.append({"id": item["id"], "name": effect["name"], "reason": "NO_PLAYER"})
                 continue

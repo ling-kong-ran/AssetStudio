@@ -20,6 +20,19 @@ struct FStudioEffectMarker
 	UPROPERTY() float Frame = 0;
 };
 
+/** A place outside the effect that the game moves. */
+USTRUCT()
+struct FStudioEffectPoint
+{
+	GENERATED_BODY()
+	UPROPERTY() FString Name;
+	UPROPERTY() float Memory = 0;
+	UPROPERTY() int32 Rows = 0;
+	UPROPERTY() int32 Frames = 0;
+	/** Its preview, worked out by the importer: place and the way come so far, for each frame. */
+	UPROPERTY() TArray<float> Way;
+};
+
 USTRUCT()
 struct FStudioEffectBlock
 {
@@ -94,6 +107,10 @@ struct FStudioEffectDraw
 	UPROPERTY() float Param = 0;
 	UPROPERTY() float Detail = 0;
 	UPROPERTY() float DetailScale = 0;
+	UPROPERTY() float Chord = 0;
+	UPROPERTY() float Metres = 0;
+	UPROPERTY() float Tile = 0;
+	UPROPERTY() TArray<int32> Held;
 	UPROPERTY() TArray<float> Normal;
 	UPROPERTY() TArray<float> Drift;
 	UPROPERTY() FStudioEffectLook Look;
@@ -140,6 +157,7 @@ struct FStudioEffectHeader
 	UPROPERTY() FString Name;
 	UPROPERTY() FString Licence;
 	UPROPERTY() TArray<FStudioEffectMarker> Markers;
+	UPROPERTY() TArray<FStudioEffectPoint> Points;
 	UPROPERTY() TArray<FStudioEffectPhase> Phases;
 	UPROPERTY() TArray<FStudioEffectGeometry> Geometries;
 	UPROPERTY() TArray<FStudioEffectBlock> Pictures;

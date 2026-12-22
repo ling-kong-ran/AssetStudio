@@ -50,11 +50,16 @@ def gases(graph: dict[str, Any]) -> list[str]:
                    if layer["kind"] == "volume" and layer["field"]["type"] == "recorded" and layer.get("visible", True)})
 
 
+def points(graph: dict[str, Any]) -> list[str]:
+    """The outside places a game has to provide before the effect can play."""
+    return sorted({name for layer in graph["layers"] if layer.get("visible", True) for name in layer.get("heldBy") or ()})
+
+
 def facts(graph: dict[str, Any]) -> dict[str, Any]:
     """What a catalogue says about a design without opening it."""
     design = graph["design"]
     return {"color": design["color"], "phases": [{k: p[k] for k in ("id", "frames", "loop")} for p in design["phases"]],
-            "markers": sorted(design["markers"]), "volumes": gases(graph)}
+            "markers": sorted(design["markers"]), "points": points(graph), "volumes": gases(graph)}
 
 
 def marker_frame(design: dict[str, Any], name: str) -> int:

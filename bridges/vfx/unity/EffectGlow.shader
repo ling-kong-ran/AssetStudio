@@ -38,6 +38,11 @@ Shader "AssetStudio/Effect/Glow" {
         [HideInInspector] av_line_texels ("", Float) = 0
         [HideInInspector] av_hold ("", Float) = 0
         [HideInInspector] av_normal_axis ("", Vector) = (0, 0, 0, 0)
+        [HideInInspector] av_held ("", Vector) = (-1, -1, 0, 0)
+        [HideInInspector] av_held_step ("", Vector) = (1, 1, 0, 0)
+        [HideInInspector] av_chord ("", Float) = 0
+        [HideInInspector] av_metres ("", Float) = 0
+        [HideInInspector] av_tile ("", Float) = 0
     }
     SubShader {
         PackageRequirements { "com.unity.render-pipelines.universal": "12.0" }

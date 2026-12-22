@@ -234,6 +234,8 @@ def _effects(store, rows, actors, fps):
                 raise Problem(422, tr("特效绑定模式无效。"))
             item["socketBinding"] = {"actorId": binding["actorId"], "mode": mode,
                                      "boneName": _text(binding.get("boneName", "Root"), "boneName")}
+        if row.get("pointBindings") is not None:
+            item["pointBindings"] = row["pointBindings"]
         if row.get("quality") is not None:
             if row["quality"] not in ("low", "medium", "high"):
                 raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
@@ -267,8 +269,13 @@ def _effects(store, rows, actors, fps):
             item["unavailable"] = unavailable
         items.append(item)
     for item in items:
-        if not item.get("unavailable"):
-            vfx_item.source(scenes.bake_item(item), item["id"])
+        if item.get("unavailable"):
+            continue
+        source = vfx_item.source(scenes.bake_item(item), item["id"])
+        loose = scene_director.check_point_bindings(item, source["graph"], {a["id"] for a in actors})
+        if loose:
+            notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
+                          "message": scene_director.loose_points(item["name"], loose)})
     return items, notes
 
 
@@ -344,7 +351,8 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
             result["warnings"].append(tr("没有能打进引擎包的内容（特效现在都打不开），只保存了场景。"))
     # Report unavailable explicit references without substituting an unrelated design.
     result["effects"] = effect_notes
-    result["warnings"].extend(n["message"] for n in effect_notes)
+    # The export says some of it already.
+    result["warnings"].extend(n["message"] for n in effect_notes if n["message"] not in result["warnings"])
     if not items and not actors:
         result["warnings"].append(tr("仅含声音，场景没有可见模型或特效。"))
     if fps != 30 or length != 180:

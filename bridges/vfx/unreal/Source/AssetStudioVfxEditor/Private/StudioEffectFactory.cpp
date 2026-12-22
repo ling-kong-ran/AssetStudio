@@ -66,6 +66,7 @@ namespace
 			for (const FStudioEffectBlock& Recording : Data->Header.Recordings) ReadRecording(Recording);
 			if (!Problem.IsEmpty()) return;
 			TMap<FString, UStaticMesh*> Meshes;
+			for (FStudioEffectPoint& Point : Data->Header.Points) Point.Way = TArray<float>(Floats.GetData() + Point.Rows * 4, Point.Frames * 4);
 			for (FStudioEffectPhase& Phase : Data->Header.Phases)
 			{
 				for (FStudioEffectDraw& Draw : Phase.Draws)
@@ -439,6 +440,8 @@ void UStudioEffectActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 	Super::PostSpawnActor(Asset, NewActor);
 	UStudioEffectComponent* Player = CastChecked<AStudioEffect>(NewActor)->Player;
 	Player->Effect = CastChecked<UStudioEffectData>(Asset);
+	// The game has to say first what moves the outside places.
+	Player->bAutoPlay = Player->Effect->Header.Points.Num() == 0;
 	// Something is to be seen at once; the first frames of an effect are often empty.
 	Player->PreviewFrame = Player->GetPreviewFrames() / 3.f;
 	Player->ReregisterComponent();

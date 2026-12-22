@@ -472,7 +472,7 @@ def resolve_stage_chapter(
     if tool == "scene":
         if action in ("compose", "list_saved", "get_saved", "save", "load"):
             return "assetstudio-scene"
-        if action in ("add_actor", "add_audio", "bind_vfx_socket", "seek_timeline", "capture_viewport", "set_environment", "set_camera", "ai_frame_edit", "export_bundle"):
+        if action in ("add_actor", "add_audio", "bind_vfx_socket", "bind_vfx_points", "seek_timeline", "capture_viewport", "set_environment", "set_camera", "ai_frame_edit", "export_bundle"):
             return "assetstudio-scene/direct-and-export"
         return None
 

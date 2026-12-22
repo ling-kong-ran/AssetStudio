@@ -1,5 +1,5 @@
 import type { GasSource } from "./gas";
-import { createEffectStage, type ActorPlacement, type EffectPlacement, type Hold, type StageOptions } from "./stage";
+import { createEffectStage, type ActorPlacement, type EffectPlacement, type Hold, type OutsidePoint, type StageOptions } from "./stage";
 
 // The page the daemon opens to take pictures of effects and scenes. It has no network: files come from the daemon.
 const bytes = async (path: string) => {
@@ -14,14 +14,14 @@ const gas: GasSource = async (name) => ({
 
 export async function open(input: {
   stage: StageOptions;
-  effects: (EffectPlacement & { file: string; hold: Hold | null })[];
+  effects: (EffectPlacement & { file: string; hold: Hold | null; points: OutsidePoint[] })[];
   actors: (ActorPlacement & { file: string })[];
 }) {
   const canvas = document.createElement("canvas");
   document.body.append(canvas);
   const stage = createEffectStage(canvas, gas, input.stage);
   for (const actor of input.actors) await stage.addActor(await bytes(actor.file), actor);
-  for (const effect of input.effects) await stage.addEffect(await bytes(effect.file), effect, effect.hold ?? undefined);
+  for (const effect of input.effects) await stage.addEffect(await bytes(effect.file), effect, effect.hold ?? undefined, effect.points);
   return {
     async capture(shot: {
       frame: number;

@@ -7,6 +7,10 @@
   ```json
   scene(action="bind_vfx_socket", item_id="<vfx_item_id>", params={"actorId": "<actor_id>", "boneName": "RightHand", "mode": "follow", "x": 0, "y": 0, "z": 0})
   ```
+- A design with `points` is moved from outside. Say which bone moves each one; `offset` is in metres along the axes of that bone, for a place that is no bone, such as the end of something it holds. The list replaces the one before, and a point you leave out moves as in the design's preview:
+  ```json
+  scene(action="bind_vfx_points", item_id="<vfx_item_id>", params={"pointBindings": [{"point": "<name in design.points>", "actorId": "<actor_id>", "boneName": "RightHand", "offset": [0, 0.8, 0]}]})
+  ```
 - Adjust lighting and camera: `scene(action="set_environment", params={"environment": "saltlake"})` (`studio`, `saltlake`, `aurora`, `desert`, `lava`, `rainstreet`, `starport`, `sanctum`), `scene(action="set_camera", params={"preset": "closeup"})` (`director`, `top`, `closeup`, `orbit`).
 
 ## 2. Visual check loop (`capture_viewport` + `frame_notes`)

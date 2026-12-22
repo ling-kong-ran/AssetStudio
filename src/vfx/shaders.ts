@@ -118,10 +118,19 @@ const stripReader = /* glsl */ `
 uniform int lineBase, lineSets, lineStrips, linePoints, lineTexels, hold, facing, lutBase;
 uniform bool trail;
 uniform vec3 normalAxis;
+uniform ivec2 held;
+uniform vec2 heldStep;
+uniform float chord, metres, tile;
 attribute vec3 station; // strip, point, side
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed, vSoft;
 vec3 instancePoint, instanceNormal;
+// Where an outside place was some seconds ago, and the way it had come by then.
+vec4 outside(int row, float step, float ago) {
+  float f = clamp(ago / step, 0., 126.);
+  int i = int(f);
+  return mix(texelFetch(history, ivec2(i, 2 + row), 0), texelFetch(history, ivec2(i + 1, 2 + row), 0), f - float(i));
+}
 int lineAt(int set, int point) { return lineBase + ((set * lineStrips + int(station.x)) * linePoints + point) * lineTexels; }
 void readStrip() {
   int here = int(station.y);
@@ -163,22 +172,54 @@ void readStrip() {
   float size = scale.x, width = p.w;
   vec3 at = centre + turn(q, p.xyz * scale), a0 = centre + turn(q, p0.xyz * scale), a1 = centre + turn(q, p1.xyz * scale);
   // Lines with a third texel carry their own width direction in it.
-  bool blade = lineTexels > 2;
-  vec3 n = blade ? mix(texel(lineAt(setA, here) + 2).xyz, texel(lineAt(setB, here) + 2).xyz, f) : turn(q, normalAxis);
-  vec3 skip = n;
+  bool standing = lineTexels > 2;
+  vec3 n = standing ? mix(texel(lineAt(setA, here) + 2).xyz, texel(lineAt(setB, here) + 2).xyz, f) : turn(q, normalAxis);
+  vec3 skip = n, gap = vec3(0.);
   float one = 1.;
-  // A point of a trail belongs to the place where the effect was that long ago.
-  place(ago, at, n, size);
-  place(ago0, a0, skip, one);
-  place(ago1, a1, skip, one);
+  bool swept = trail && held.y >= 0;
+  // How many pictures of the pattern lie before this point.
+  float pictures = tile > 0. ? vAlong * metres * scale.x / tile : vAlong;
+  if (held.x < 0) {
+    // A point of a trail belongs to the place where the effect was that long ago.
+    place(ago, at, n, size);
+    place(ago0, a0, skip, one);
+    place(ago1, a1, skip, one);
+  } else if (trail) {
+    // The way of an outside place, or of the line between two of them. The table only holds an offset from it.
+    int other = swept ? held.y : held.x;
+    float otherStep = swept ? heldStep.y : heldStep.x;
+    vec4 b = outside(held.x, heldStep.x, ago), e = outside(other, otherStep, ago);
+    vec3 origin = vec3(0.);
+    place(ago, at, n, size);
+    place(ago, origin, skip, one);
+    at += mix(b.xyz, e.xyz, swept ? station.z : 0.) - origin;
+    a0 = mix(outside(held.x, heldStep.x, ago0).xyz, outside(other, otherStep, ago0).xyz, .5);
+    a1 = mix(outside(held.x, heldStep.x, ago1).xyz, outside(other, otherStep, ago1).xyz, .5);
+    gap = e.xyz - b.xyz;
+    if (tile > 0.) pictures = (b.w + e.w) * .5 / (tile * size);
+  } else {
+    // The line between two outside places: as wide as designed and as long as they are apart.
+    vec3 from = outside(held.x, heldStep.x, 0.).xyz, way = outside(held.y, heldStep.y, 0.).xyz - from;
+    float apart = length(way), whole = length(modelMatrix[0].xyz), pull = apart / chord;
+    vec3 ahead = apart > 1e-5 ? way / apart : normalize(modelMatrix[2].xyz);
+    vec3 across = cross(normalize(modelMatrix[1].xyz), ahead);
+    across = length(across) > 1e-3 ? normalize(across) : normalize(modelMatrix[0].xyz);
+    mat3 axes = mat3(across, cross(ahead, across), ahead);
+    at = from + axes * (centre * whole + turn(q, p.xyz * scale) * pull);
+    a0 = from + axes * (centre * whole + turn(q, p0.xyz * scale) * pull);
+    a1 = from + axes * (centre * whole + turn(q, p1.xyz * scale) * pull);
+    n = axes * n;
+    size *= whole;
+    if (tile > 0.) pictures *= pull / whole;
+  }
   vec3 tangent = a1 - a0;
   vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - at);
-  vec3 side = blade ? n : cross(tangent, facing == 0 ? n : toEye);
+  vec3 side = swept ? gap : standing ? n : cross(tangent, facing == 0 ? n : toEye);
   float len = length(side);
   side = len > 1e-7 ? side / len : vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-  instancePoint = at + side * (station.z - .5) * width * size;
-  instanceNormal = blade ? cross(tangent, side) : facing == 0 ? n : toEye;
-  vUv = vec2(station.z, vAlong);
+  instancePoint = swept ? at : at + side * (station.z - .5) * width * size;
+  instanceNormal = standing || swept ? cross(tangent, side) : facing == 0 ? n : toEye;
+  vUv = vec2(station.z, pictures);
   vSeed = fract(float(gl_InstanceID) * .618034 + station.x * .3819);
   vSoft = 0.;
   if (vShow <= 0.) instancePoint = vec3(0., -1e6, 0.);
@@ -192,14 +233,18 @@ uniform int lutBase, colorBy;
 uniform vec4 noiseChannel;
 uniform vec2 noiseScale, noiseFlow;
 uniform vec3 sheet;
-uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity;
+uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity, tile;
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed;
 vec4 picture(vec2 uv) {
-  uv = clamp(uv, 0., 1.);
-  if (sheet.x * sheet.y < 1.5) return texture2D(mask, vec2(uv.x, 1. - uv.y));
+  // Slopes are taken before the ribbon is cut into pictures, or the step from one to the next would count as one.
+  vec2 cell = vec2(clamp(uv.x, 0., 1.), 1. - (tile > 0. ? uv.y : clamp(uv.y, 0., 1.))), dx = dFdx(cell), dy = dFdy(cell);
+  if (tile > 0.) cell.y = fract(cell.y);
+  if (sheet.x * sheet.y < 1.5) return tile > 0. ? textureGrad(mask, cell, dx, dy) : texture2D(mask, cell);
   float at = vLife * sheet.z * sheet.x * sheet.y, i = floor(at);
-  vec2 cell = vec2(uv.x, 1. - uv.y) / sheet.xy, dx = dFdx(cell), dy = dFdy(cell);
+  cell /= sheet.xy;
+  dx /= sheet.xy;
+  dy /= sheet.xy;
   // Stay one pixel inside the frame, and never let a step between frames count as a slope.
   vec2 inset = max(max(abs(dx), abs(dy)), 1. / vec2(textureSize(mask, 0)));
   cell = clamp(cell, inset, max(inset, 1. / sheet.xy - inset));
@@ -224,7 +269,7 @@ vec3 pattern() {
   float value = drawn * mix(1., n, noiseAmount);
   float order = mix(m.b, n, noiseAmount);
   float worn = state.z * (1. + edge), open = state.w * (1. + edge);
-  float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, m.g));
+  float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, tile > 0. ? vAlong : m.g));
   return vec3(value, cover, drawn);
 }
 vec3 paint(float value) {

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, Eye, EyeOff, Focus, ImagePlus, Lock, LockOpen, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
+import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Lock, LockOpen, Plus, Sparkles, Trash2, Upload } from "lucide-react";
 import { apiBytes, post } from "./coreApi";
 import { rememberTextures } from "./draftTextures";
 import { useT } from "./i18n";
@@ -97,8 +97,16 @@ function renamedPhase(graph: VfxGraph, from: string, to: string): VfxGraph {
       ...design,
       phases: design.phases.map((p) => (p.id === from ? { ...p, id: to } : p)),
       markers: Object.fromEntries(Object.entries(design.markers).map(([k, m]) => [k, m.phase === from ? { ...m, phase: to } : m])),
+      ...(design.points && { points: Object.fromEntries(Object.entries(design.points).map(([k, p]) => [k, p.phase === from ? { ...p, phase: to } : p])) }),
     },
     layers: graph.layers.map((l) => (l.phase === from ? { ...l, phase: to } : l)),
+  };
+}
+const heldBy = (layer: VfxLayer) => (Array.isArray(layer.heldBy) ? (layer.heldBy as string[]) : []);
+function renamedPoint(graph: VfxGraph, from: string, to: string): VfxGraph {
+  return {
+    ...withDesign(graph, { points: Object.fromEntries(Object.entries(graph.design.points ?? {}).map(([k, p]) => [k === from ? to : k, p])) }),
+    layers: graph.layers.map((l) => (heldBy(l).includes(from) ? { ...l, heldBy: heldBy(l).map((k) => (k === from ? to : k)) } : l)),
   };
 }
 function renamedMarker(graph: VfxGraph, from: string, to: string): VfxGraph {
@@ -154,7 +162,7 @@ export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelect
         <p className="section-note">{t("要增加新的图层，在下方输入框告诉 AI；也可以复制一个图层再改。")}</p>
       </Section>
       <FormProvider value={context}>
-        <Section id="design" title={t("阶段与触发点")} summary={t("{n} 帧", { n: previewLength(design) })} collapsed={sections.collapsed("design")} onToggle={() => sections.toggle("design")}>
+        <Section id="design" title={t("阶段、触发点与外部点")} summary={t("{n} 帧", { n: previewLength(design) })} collapsed={sections.collapsed("design")} onToggle={() => sections.toggle("design")}>
           <DesignFields graph={graph} format={format} edit={edit} frame={frame} onSeek={onSeek} context={context} />
         </Section>
         <Section id="textures" title={t("贴图")} count={textures.length} collapsed={sections.collapsed("textures")} onToggle={() => sections.toggle("textures")}>
@@ -240,7 +248,7 @@ function LockButton({ name, design, edit }: { name: string; design: VfxDesign; e
   );
 }
 const lockLabel = (name: string, t: ReturnType<typeof useT>) =>
-  name === "phases" ? t("阶段") : name === "markers" ? t("触发点") : fieldLabel("design", name);
+  name === "phases" ? t("阶段") : name === "markers" ? t("触发点") : name === "points" ? t("外部点") : fieldLabel("design", name);
 
 function DesignFields({ graph, format, edit, frame, onSeek, context }: {
   graph: VfxGraph; format: VfxFormat; edit: Edit; frame: number; onSeek: (frame: number) => void; context: FormContext;
@@ -248,7 +256,9 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
   const t = useT();
   const { design } = graph;
   const [name, setName] = useState("");
+  const [place, setPlace] = useState("");
   const markers = Object.entries(design.markers);
+  const points = Object.entries(design.points ?? {});
   // Where the shown frame lies: its phase and the frame in it.
   let left = Math.max(0, Math.min(frame, previewLength(design) - 1));
   const here = design.phases.find((p) => {
@@ -260,6 +270,14 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
   const spot = { phase: here.id, frame: left % here.frames };
   const radius = format.design.radius, seed = format.design.seed;
   const taken = name in design.markers;
+  // Which panels the user folded or unfolded. A renamed one stays as it was.
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
+  const panel = (key: string, first: boolean) => {
+    const open = unfolded[key] ?? first;
+    return { open, onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => { const now = e.currentTarget.open; if (now !== open) setUnfolded((all) => ({ ...all, [key]: now })); } };
+  };
+  // Whoever works in a panel keeps it open: when it is renamed, and when the last thing missing in it is filled in.
+  const keep = (key: string) => setUnfolded((all) => (all[key] ? all : { ...all, [key]: true }));
   return (
     <>
       <div className="prop"><span className="k">{fieldLabel("design", "radius")}</span><div className="v">
@@ -273,12 +291,12 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
 
       <h4 className="vfx-sub">{t("阶段")}<LockButton name="phases" design={design} edit={edit} /></h4>
       {design.phases.map((phase, i) => {
-        const used = graph.layers.some((l) => l.phase === phase.id) || markers.some(([, m]) => m.phase === phase.id);
+        const used = graph.layers.some((l) => l.phase === phase.id) || markers.some(([, m]) => m.phase === phase.id) || points.some(([, p]) => p.phase === phase.id);
         const put = (next: typeof phase) => edit((g) => withDesign(g, { phases: g.design.phases.map((p) => (p.id === phase.id ? next : p)) }));
         return (
-          <details key={phase.id} className="vfx-phase" open={design.phases.length === 1}>
-            <summary><span className="name">{phase.id}</span><span className="meta">{phase.frames} {unitLabel("frames")}{phase.loop ? ` · ${t("循环")} ×${phase.repeats}` : ""}</span></summary>
-            <NameField label={t("阶段名称")} value={phase.id} taken={design.phases.map((p) => p.id)} onChange={(to) => edit((g) => renamedPhase(g, phase.id, to))} />
+          <details key={phase.id} className="vfx-phase" {...panel(`phase ${phase.id}`, design.phases.length === 1)}>
+            <summary><ChevronRight className="i" aria-hidden /><span className="name">{phase.id}</span><span className="meta">{phase.frames} {unitLabel("frames")}{phase.loop ? ` · ${t("循环")} ×${phase.repeats}` : ""}</span></summary>
+            <NameField label={t("阶段名称")} value={phase.id} taken={design.phases.map((p) => p.id)} onChange={(to) => { keep(`phase ${to}`); edit((g) => renamedPhase(g, phase.id, to)); }} />
             <Fields fields={phase.loop ? format.phase : Object.fromEntries(Object.entries(format.phase).filter(([k]) => k !== "repeats" && k !== "fade"))} value={phase} owner="phase" path={`design.phases[${i}]`}
               onChange={(next) => {
                 const value = next as typeof phase;
@@ -289,7 +307,7 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
               <button type="button" className="btn btn-quiet" onClick={() => onSeek(phaseStart(design, phase.id))}>{t("看这一段")}</button>
               <button type="button" className="btn btn-quiet" disabled={design.phases.length >= 8}
                 onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.flatMap((p) => (p.id === phase.id ? [p, { ...p, id: freeId(g.design.phases.map((x) => x.id), p.id) }] : [p])) }))}>{t("在后面加一段")}</button>
-              <button type="button" className="btn btn-quiet" disabled={used || design.phases.length < 2} title={used ? t("还有图层或触发点在这一段里") : undefined}
+              <button type="button" className="btn btn-quiet" disabled={used || design.phases.length < 2} title={used ? t("还有图层、触发点或外部点在这一段里") : undefined}
                 onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.filter((p) => p.id !== phase.id) }))}>{t("删除")}</button>
             </div>
           </details>
@@ -326,11 +344,44 @@ function DesignFields({ graph, format, edit, frame, onSeek, context }: {
         <span className="input fill"><input value={name} aria-label={t("新触发点的名称")} placeholder={t("英文名称，如 impact")} maxLength={24} onChange={(e) => setName(e.target.value)} /></span>
         <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(name) || taken || markers.length >= 12}><Plus className="i" />{t("加在第 {frame} 帧", { frame: String(phaseStart(design, spot.phase) + spot.frame) })}</button>
       </form>
+
+      <h4 className="vfx-sub">{t("外部点")}<LockButton name="points" design={design} edit={edit} /></h4>
+      <p className="section-note">{t("特效以外、由游戏移动的位置，例如骨骼、目标或物体的一端。条带可以由它们带动。这里写的运动只用于预览。")}</p>
+      {points.map(([id, point]) => {
+        const users = graph.layers.filter((l) => heldBy(l).includes(id));
+        const first = points.length === 1 || [...context.wrong].some((p) => p === `design.points.${id}` || p.startsWith(`design.points.${id}.`));
+        return (
+          <details key={id} className="vfx-phase" {...panel(`point ${id}`, first)}>
+            <summary><ChevronRight className="i" aria-hidden /><span className="name">{id}</span><span className="meta">{design.phases.length > 1 ? String(point.phase) : ""}</span></summary>
+            <NameField label={t("外部点名称")} value={id} taken={points.map(([k]) => k)} onChange={(to) => { keep(`point ${to}`); edit((g) => renamedPoint(g, id, to)); }} />
+            <Fields fields={format.point} value={point} owner="point" path={`design.points.${id}`}
+              onChange={(next) => { keep(`point ${id}`); edit((g) => withDesign(g, { points: { ...g.design.points, [id]: next as typeof point } })); }} />
+            <div className="vfx-acts">
+              <button type="button" className="btn btn-quiet" disabled={users.length > 0}
+                title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : undefined}
+                onClick={() => edit((g) => {
+                  const { [id]: _gone, ...rest } = g.design.points ?? {};
+                  return withDesign(g, { points: rest });
+                })}>{t("删除")}</button>
+            </div>
+          </details>
+        );
+      })}
+      <form className="vfx-new" onSubmit={(e) => {
+        e.preventDefault();
+        if (!NAME.test(place) || points.some(([k]) => k === place)) return;
+        // It moves over the whole phase; where it is stays open until the user says so.
+        edit((g) => withDesign(g, { points: { ...g.design.points, [place]: { phase: here.id, start: 0, length: here.frames } } }));
+        setPlace("");
+      }}>
+        <span className="input fill"><input value={place} aria-label={t("新外部点的名称")} placeholder={t("英文名称，如 {example}", { example: "end_a" })} maxLength={24} onChange={(e) => setPlace(e.target.value)} /></span>
+        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(place) || points.some(([k]) => k === place) || points.length >= format.maxPoints}><Plus className="i" />{t("加一个外部点")}</button>
+      </form>
     </>
   );
 }
 
-/** Phases and markers are named for code: small letters, digits and underscores. */
+/** Phases, markers and outside places are named for code: small letters, digits and underscores. */
 function NameField({ value, label, taken, onChange }: { value: string; label: string; taken: string[]; onChange: (name: string) => void }) {
   const t = useT();
   const [refused, setRefused] = useState("");

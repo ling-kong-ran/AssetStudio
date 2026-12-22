@@ -321,6 +321,9 @@
 .dr.sd .vec .nf > input.v { padding-right: 5px; }
 .dr.sd .vec .nf:has(.u) > input.v { padding-right: 0; }
 .dr.sd .vec .nf .u { margin-right: 5px; }
+/* One outside point: its name leads the rows that say what moves it. */
+.dr.sd .point-binding > .prop:first-child .k { font-family: var(--font-mono); color: var(--text-1); overflow: hidden; text-overflow: ellipsis; }
+.dr.sd .point-binding + .point-binding { margin-top: var(--sp-3); padding-top: var(--sp-3); box-shadow: 0 -1px 0 var(--line); }
 .dr.sd .vec.one { grid-template-columns: minmax(0, 1fr); }
 
 /* slider: the design's 4 px track and 12 px knob on a native range input */

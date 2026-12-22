@@ -28,6 +28,19 @@ namespace
 	}
 	float On(bool bValue) { return bValue ? 1 : 0; }
 
+	// Speed at a place between two others, no faster than three times the slower side.
+	FVector Bent(const FVector& From, const FVector& To, float Seconds, double Slower)
+	{
+		return Seconds > 0 ? ((To - From) / Seconds).GetClampedToMaxSize(3 * Slower) : FVector::ZeroVector;
+	}
+	// Between B and C on a smooth line through four places, with the seconds from one to the next. See smoothly in src/vfx/effect.ts.
+	FVector Smoothly(const FVector& A, const FVector& B, const FVector& C, const FVector& D, float AB, float BC, float CD, float F)
+	{
+		const double P0 = AB > 0 ? FVector::Distance(A, B) / AB : 0, P1 = BC > 0 ? FVector::Distance(B, C) / BC : 0, P2 = CD > 0 ? FVector::Distance(C, D) / CD : 0;
+		const FVector M = Bent(A, C, AB + BC, FMath::Min(P0, P1)) * BC, N = Bent(B, D, BC + CD, FMath::Min(P1, P2)) * BC;
+		return FMath::CubicInterp(B, M, C, N, F);
+	}
+
 	bool Bends(const FStudioEffectDraw& Draw) { return Draw.Blends(TEXT("refract")); }
 	bool IsLit(const FStudioEffectDraw& Draw) { return Draw.Blends(TEXT("lit")); }
 }
@@ -76,10 +89,15 @@ void UStudioEffectComponent::Play()
 {
 	Running.Reset();
 	Past.Reset();
+	for (FOutside& One : Outside) One.Past.Reset();
 	Fading = -1;
 	Offset = FVector::ZeroVector;
-	bPlaying = Build();
-	if (!bPlaying) return;
+	bPlaying = Build() && AllBound();
+	if (!bPlaying)
+	{
+		Show(); // takes a preview off the stage
+		return;
+	}
 	static bool bLicenceTold = false;
 	if (Effect->Header.Licence == TEXT("non-commercial") && !bLicenceTold)
 	{
@@ -147,6 +165,53 @@ bool UStudioEffectComponent::AttachEffectTo(USceneComponent* Target, FName Socke
 	return true;
 }
 
+TArray<FString> UStudioEffectComponent::GetPoints() const
+{
+	TArray<FString> Names;
+	if (Effect)
+		for (const FStudioEffectPoint& Point : Effect->Header.Points) Names.Add(Point.Name);
+	return Names;
+}
+
+UStudioEffectComponent::FOutside* UStudioEffectComponent::FindPoint(FName Point)
+{
+	if (!Build())
+	{
+		UE_LOG(LogStudioEffect, Error, TEXT("StudioEffect: cannot bind the place '%s' yet. The component needs an effect that loads, and has to be registered first"), *Point.ToString());
+		return nullptr;
+	}
+	const int32 At = Effect->Header.Points.IndexOfByPredicate([&](const FStudioEffectPoint& Known) { return Known.Name == Point.ToString(); });
+	if (At != INDEX_NONE) return &Outside[At];
+	UE_LOG(LogStudioEffect, Error, TEXT("StudioEffect: this effect has no place '%s', it has %s"), *Point.ToString(), *FString::Join(GetPoints(), TEXT(", ")));
+	return nullptr;
+}
+
+bool UStudioEffectComponent::BindPoint(FName Point, USceneComponent* Target, FName Socket)
+{
+	FOutside* One = FindPoint(Point);
+	if (!One) return false;
+	if (!Target || (!Socket.IsNone() && !Target->DoesSocketExist(Socket)))
+	{
+		UE_LOG(LogStudioEffect, Error, TEXT("StudioEffect: nothing to follow, there is no socket '%s' on %s"), *Socket.ToString(), *GetNameSafe(Target));
+		return false;
+	}
+	One->Source = Target;
+	One->Socket = Socket;
+	One->bBound = One->bFollows = true;
+	AddTickPrerequisiteComponent(Target);
+	return true;
+}
+
+bool UStudioEffectComponent::SetPoint(FName Point, FVector Location)
+{
+	FOutside* One = FindPoint(Point);
+	if (!One) return false;
+	One->At = Location;
+	One->bBound = true;
+	One->bFollows = false;
+	return true;
+}
+
 void UStudioEffectComponent::Cancel(float FadeSeconds)
 {
 	FadeFrom = FMath::Max(FadeSeconds, 0.001f);
@@ -164,6 +229,11 @@ void UStudioEffectComponent::ResetForPool()
 {
 	Stop();
 	Past.Reset();
+	for (FOutside& One : Outside)
+	{
+		One.Past.Reset();
+		One.bBound = false;
+	}
 	bHeld = false;
 	bFlying = false;
 	Fading = -1;
@@ -223,9 +293,10 @@ void UStudioEffectComponent::Seek(float Frame)
 			Past.Add({ i * HistoryStep(), SizeNow(), Position(), GetComponentQuat() });
 		}
 		Offset = Travelled(Frame);
+		for (FOutside& One : Outside) One.Past.Reset();
 		Gone = 0;
 	}
-	Remember(Gone);
+	Remember(Gone, Frame);
 	Show();
 }
 
@@ -280,6 +351,7 @@ void UStudioEffectComponent::Release()
 	bSettled = false;
 	bBuilt = false;
 	Parts.Reset();
+	Outside.Reset();
 	for (USceneComponent* Thing : Made)
 		if (Thing) Thing->DestroyComponent();
 	Made.Reset();
@@ -424,8 +496,72 @@ void UStudioEffectComponent::Follow()
 	SetWorldLocationAndRotation(At.GetLocation(), At.GetRotation());
 }
 
-// Remembers where the effect was, so that what it leaves behind stays there.
-void UStudioEffectComponent::Remember(float Seconds)
+// An actor chosen in the level counts until the game binds something else.
+bool UStudioEffectComponent::IsBound(int32 Index)
+{
+	FOutside& One = Outside[Index];
+	if (One.bBound) return true;
+	const TObjectPtr<AActor>* Chosen = PointActors.Find(FName(*Effect->Header.Points[Index].Name));
+	if (!Chosen || !*Chosen || !(*Chosen)->GetRootComponent()) return false;
+	One.Source = (*Chosen)->GetRootComponent();
+	One.Socket = NAME_None;
+	One.bBound = One.bFollows = true;
+	AddTickPrerequisiteComponent(One.Source.Get());
+	return true;
+}
+
+bool UStudioEffectComponent::AllBound()
+{
+	Problem.Reset();
+	for (int32 i = 0; i < Outside.Num(); ++i)
+	{
+		if (IsBound(i)) continue;
+		Problem = FString::Printf(TEXT("nothing is bound to the place '%s'. Choose an actor under Point Actors, or call BindPoint or SetPoint before Play"),
+			*Effect->Header.Points[i].Name);
+		UE_LOG(LogStudioEffect, Error, TEXT("StudioEffect: %s"), *Problem);
+		return false;
+	}
+	return true;
+}
+
+// Adds where an outside place is now to the way it has come. One whose component is gone stays where it was.
+void UStudioEffectComponent::Track(FOutside& One, float Seconds) const
+{
+	for (FSpot& Spot : One.Past) Spot.Age += Seconds;
+	if (One.bFollows && One.Source.IsValid()) One.At = One.Source->GetSocketLocation(One.Socket);
+	TArray<FSpot>& Spots = One.Past;
+	if (Spots.Num() > 1 && Spots[0].At == One.At && Spots[1].At == One.At) Spots[0].Age = 0;
+	else
+	{
+		const float Way = Spots.Num() > 0 ? Spots[0].Way + float(FVector::Distance(Spots[0].At, One.At)) : 0;
+		Spots.Insert(FSpot{ 0, Way, One.At }, 0);
+	}
+	while (Spots.Num() > 3 && Spots[Spots.Num() - 3].Age > One.Step * (History - 1)) Spots.Pop();
+}
+
+// Where an outside place is in the preview. See pointAt in src/vfx/effect.ts.
+UStudioEffectComponent::FSpot UStudioEffectComponent::Previewed(const FStudioEffectPoint& Point, float Frame) const
+{
+	const FStudioEffectPhase& Phase = Effect->Header.Phases.Last();
+	const int32 Last = Point.Frames - 1, First = FMath::FloorToInt32(Frame) - 1;
+	FVector At[4];
+	float Way[4];
+	for (int32 k = 0; k < 4; ++k)
+	{
+		// A loop at the end goes on after the preview; anything else stays where it was.
+		const int32 i = First + k, Turns = Phase.Loop && i > Last ? (i - Last + Phase.Frames - 1) / Phase.Frames : 0;
+		const float* Row = Point.Way.GetData() + FMath::Clamp(i - Turns * Phase.Frames, 0, Last) * 4;
+		At[k] = FVector(Row[0], Row[1], Row[2]);
+		Way[k] = Row[3] + (Turns > 0 ? Turns * (Point.Way[Last * 4 + 3] - Point.Way[(Last - Phase.Frames) * 4 + 3]) : 0);
+	}
+	const float F = Frame - FMath::FloorToFloat(Frame), Size = SizeNow();
+	// The way of the preview itself, which moves the layers, does not carry an outside place along.
+	const FVector Local = ToWorldAxes(Smoothly(At[0], At[1], At[2], At[3], 1, 1, 1, F)) * 100 * Size;
+	return { 0, FMath::Lerp(Way[1], Way[2], F) * 100 * Size, GetComponentLocation() + GetComponentQuat().RotateVector(Local) };
+}
+
+// Remembers where the effect and the outside places were, so that what is left behind stays there.
+void UStudioEffectComponent::Remember(float Seconds, float Frame)
 {
 	if (!bBuilt) return;
 	const FMoment Now{ 0, SizeNow(), Position(), GetComponentQuat() };
@@ -436,11 +572,12 @@ void UStudioEffectComponent::Remember(float Seconds)
 	if (bStill && Past.Num() > 1 && Same(Past[1], Now)) Past[0] = Now; // standing still needs only its first and last moment
 	else Past.Insert(Now, 0);
 	while (Past.Num() > 2 && Past[Past.Num() - 2].Age > Span) Past.Pop();
-	const bool bRests = bStill && (Past.Num() == 1 || Past[1].Age >= Span);
+	const bool bRests = bStill && Outside.Num() == 0 && (Past.Num() == 1 || Past[1].Age >= Span);
 	if (bRests && bSettled) return;
 	bSettled = bRests;
 	Anchor = Now.At;
-	FVector4f* Places = new FVector4f[History * 2];
+	const int32 Rows = 2 + Outside.Num();
+	FVector4f* Places = new FVector4f[History * Rows];
 	for (int32 i = 0, k = 0; i < History; ++i)
 	{
 		const float Age = i * HistoryStep();
@@ -452,7 +589,32 @@ void UStudioEffectComponent::Remember(float Seconds)
 		Places[i] = FVector4f(At.X, At.Y, At.Z, FMath::Lerp(A.Size, B.Size, F));
 		Places[History + i] = FVector4f(Turn.R, Turn.G, Turn.B, Turn.A);
 	}
-	HistoryTexture->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(0, 0, 0, 0, History, 2), History * sizeof(FVector4f), sizeof(FVector4f),
+	Spread.Init(0, Outside.Num());
+	for (int32 w = 0; w < Outside.Num(); ++w)
+	{
+		FOutside& One = Outside[w];
+		const bool bPreviews = Frame >= 0 && !IsBound(w);
+		if (!bPreviews) Track(One, Seconds);
+		const TArray<FSpot>& Spots = One.Past;
+		for (int32 i = 0, k = 0; i < History; ++i)
+		{
+			const float Age = i * One.Step;
+			FSpot Spot;
+			if (bPreviews) Spot = Previewed(Effect->Header.Points[w], Frame - Age * Effect->Header.Fps);
+			else
+			{
+				while (k + 1 < Spots.Num() && Spots[k + 1].Age < Age) ++k;
+				const FSpot &A = Spots[FMath::Max(k - 1, 0)], &B = Spots[k], &C = Spots[FMath::Min(k + 1, Spots.Num() - 1)], &D = Spots[FMath::Min(k + 2, Spots.Num() - 1)];
+				const float Gap = C.Age - B.Age, F = Gap > 0 ? FMath::Clamp((Age - B.Age) / Gap, 0.f, 1.f) : 0;
+				Spot.At = Smoothly(A.At, B.At, C.At, D.At, B.Age - A.Age, Gap, D.Age - C.Age, F);
+				Spot.Way = FMath::Lerp(B.Way, C.Way, F);
+			}
+			Spread[w] = FMath::Max(Spread[w], float(FVector::Distance(Spot.At, Anchor)));
+			const FVector At = FromWorldAxes((Spot.At - Anchor) * 0.01);
+			Places[History * (2 + w) + i] = FVector4f(At.X, At.Y, At.Z, Spot.Way * 0.01f);
+		}
+	}
+	HistoryTexture->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(0, 0, 0, 0, History, Rows), History * sizeof(FVector4f), sizeof(FVector4f),
 		reinterpret_cast<uint8*>(Places), [](uint8* Data, const FUpdateTextureRegion2D* Region)
 		{
 			delete[] reinterpret_cast<FVector4f*>(Data);
@@ -520,7 +682,14 @@ void UStudioEffectComponent::Show()
 		if (!Layer || !Material) continue; // destroyed from outside together with its actor
 		Layer->SetVisibility(bOn);
 		if (!bOn) continue;
-		Layer->Reach = 1 + 100 * Draw.Reach * (Draw.Attached ? Size : Largest) + (Draw.Attached ? 100 * float(Here.Length()) : Way);
+		float Times = Draw.Attached ? Size : Largest, Away = Draw.Attached ? 100 * float(Here.Length()) : Way;
+		if (Draw.IsStrip() && Draw.Held[0] >= 0)
+		{
+			// Wherever the outside places are, and as far around them as the line is stretched.
+			Away = FMath::Max(Spread[Draw.Held[0]], Draw.Held[1] >= 0 ? Spread[Draw.Held[1]] : 0);
+			Times = Largest + (Draw.Chord > 0 ? 2 * Away * 0.01f / Draw.Chord : 0);
+		}
+		Layer->Reach = 1 + 100 * Draw.Reach * Times + Away;
 		Layer->SetWorldLocation(Anchor);
 		Layer->UpdateBounds();
 		Layer->MarkRenderTransformDirty();
@@ -618,7 +787,9 @@ bool UStudioEffectComponent::Build()
 		return false;
 	}
 	if (!IsRegistered()) return false;
-	HistoryTexture = UTexture2D::CreateTransient(History, 2, PF_A32B32G32R32F);
+	for (const FStudioEffectPoint& Point : Effect->Header.Points) Outside.AddDefaulted_GetRef().Step = Point.Memory / (History - 2);
+	// Two rows for where the effect was, place and turn, and one for each outside place.
+	HistoryTexture = UTexture2D::CreateTransient(History, 2 + Outside.Num(), PF_A32B32G32R32F);
 	HistoryTexture->SRGB = false;
 	HistoryTexture->Filter = TF_Nearest;
 	HistoryTexture->AddressX = HistoryTexture->AddressY = TA_Clamp;
@@ -700,6 +871,9 @@ void UStudioEffectComponent::AddLayer(int32 PhaseIndex, int32 Index)
 		M->SetVectorParameterValue(P::Lines, FLinearColor(Draw.Lines, Draw.Sets, Draw.Strips, Draw.Points));
 		M->SetVectorParameterValue(P::More, FLinearColor(Draw.Texels, Draw.Hold, Look.Roughness, Look.Metallic));
 		M->SetVectorParameterValue(P::Axis, Four(Draw.Normal));
+		const auto StepOf = [&](int32 Which) { return Outside.IsValidIndex(Which) ? Outside[Which].Step : 1.f; };
+		M->SetVectorParameterValue(P::Held, bStrip ? FLinearColor(Draw.Held[0], Draw.Held[1], StepOf(Draw.Held[0]), StepOf(Draw.Held[1])) : FLinearColor(-1, -1, 1, 1));
+		M->SetVectorParameterValue(P::Rope, FLinearColor(Draw.Chord, Draw.Metres, Draw.Tile, 0));
 		M->SetVectorParameterValue(P::Channel, Four(Look.Noise));
 		M->SetVectorParameterValue(P::ScaleFlow, FLinearColor(Look.Scale[0], Look.Scale[1], Look.Flow[0], Look.Flow[1]));
 		M->SetVectorParameterValue(P::Sheet, FLinearColor(Look.Sheet[0], Look.Sheet[1], Look.Sheet[2], On(Look.Blend == TEXT("mix"))));

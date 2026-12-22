@@ -14,7 +14,7 @@ export type VfxField = { optional?: boolean; help?: string } & (
   | { type: "group"; fields: VfxFields }
   | { type: "rows"; fields: VfxFields; most: number }
   | { type: "variant"; options: Record<string, VfxFields> }
-  | { type: "text"; most: number }
+  | { type: "text" | "held"; most: number }
   | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "texture" | "gas" }
 );
 export type VfxFields = Record<string, VfxField>;
@@ -23,9 +23,12 @@ export type VfxFormat = {
   fps: number;
   maxLayers: number;
   maxFrames: number;
+  maxPoints: number;
   eases: string[];
   design: VfxFields;
   phase: VfxFields;
+  /** A place outside the effect, and how it moves in the preview. */
+  point: VfxFields;
   layer: VfxFields;
   kinds: Record<string, VfxFields>;
   gases: string[];

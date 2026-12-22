@@ -1,3 +1,5 @@
+import * as THREE from "three";
+
 // The compiled effect as the daemon sends it (core_daemon/vfx/compile.py): a header, one block of numbers, pictures.
 
 export type Look = {
@@ -49,6 +51,13 @@ export type StripsDraw = Table & {
   hold: number;
   facing: "camera" | "flat";
   normal: [number, number, number];
+  // Outside places that hold the line, as numbers in the header's list, -1 for none.
+  held: [number, number];
+  // A line held at both ends: how far apart they were in the design. Its points are told across, up and along.
+  chord: number;
+  // Length of the line in the design, 0 for a trail, and the length one picture covers, 0 when it is stretched.
+  metres: number;
+  tile: number;
 };
 export type VolumeDraw = Table & {
   type: "volume";
@@ -93,6 +102,8 @@ export type EffectHeader = {
   // Half width and height of the whole effect in metres.
   extent: [number, number];
   markers: Record<string, { phase: string; frame: number }>;
+  // Places outside the effect that a game moves. One texel for each preview frame: place, and the way come so far.
+  points: { name: string; memory: number; rows: number; frames: number }[];
   phases: Phase[];
   geometries: Shape[];
   gases: string[];
@@ -154,6 +165,67 @@ export function phasesAt(header: EffectHeader, frame: number): PhaseState[] {
       out.push({ index, frame: phase.loop ? at % phase.frames : at, entered: at, left: at - lasts });
   });
   return out;
+}
+
+export type Vec4 = [number, number, number, number];
+/**
+ * Between b and c on a smooth line through four places, with the time that passes from one to the next. Where the
+ * movement stops or jumps the line never swings past the places. The engines' players do the same.
+ */
+export function smoothly(a: Vec4, b: Vec4, c: Vec4, d: Vec4, ab: number, bc: number, cd: number, f: number, out: Vec4) {
+  const pace = (p: Vec4, q: Vec4, t: number) => (t > 0 ? Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / t : 0);
+  const p0 = pace(a, b, ab), p1 = pace(b, c, bc), p2 = pace(c, d, cd);
+  // Slope at a place in units of the stretch b to c, no steeper than three times the slower side.
+  const bend = (p: Vec4, q: Vec4, t: number, u: number, v: number) => {
+    const full = pace(p, q, t);
+    return full > 0 ? (Math.min(1, (3 * Math.min(u, v)) / full) * bc) / t : 0;
+  };
+  const m = bend(a, c, ab + bc, p0, p1), n = bend(b, d, bc + cd, p1, p2);
+  const f2 = f * f, f3 = f2 * f;
+  for (let k = 0; k < 3; k++)
+    out[k] = (2 * f3 - 3 * f2 + 1) * b[k] + (f3 - 2 * f2 + f) * m * (c[k] - a[k]) + (3 * f2 - 2 * f3) * c[k] + (f3 - f2) * n * (d[k] - b[k]);
+  out[3] = b[3] + (c[3] - b[3]) * f;
+}
+
+/** The way of an outside place, one row per frame since the effect began: where it is, and how far it has come. */
+export type Way = (frame: number) => Vec4;
+
+/** The way of an outside place in the preview, in the effect's own metres. */
+export function previewed({ header, floats }: CompiledEffect, index: number): Way {
+  const point = header.points[index], last = point.frames - 1;
+  const phase = header.phases[header.phases.length - 1];
+  return (i) => {
+    // A loop at the end goes on after the preview; anything else stays where it was.
+    const turns = phase.loop && i > last ? Math.ceil((i - last) / phase.frames) : 0;
+    const at = (point.rows + Math.min(last, Math.max(0, i - turns * phase.frames))) * 4;
+    const turn = turns ? floats[(point.rows + last) * 4 + 3] - floats[(point.rows + last - phase.frames) * 4 + 3] : 0;
+    return [floats[at], floats[at + 1], floats[at + 2], floats[at + 3] + turns * turn];
+  };
+}
+
+/** The way of something else, such as a bone. It is asked for its place once a frame, and before the effect began it stood still. */
+export function wayOf(place: (frame: number) => [number, number, number]): Way {
+  const rows: Vec4[] = [];
+  return (i) => {
+    for (let n = rows.length; n <= Math.max(0, i); n++) {
+      const [x, y, z] = place(n), last = rows[n - 1];
+      rows.push([x, y, z, last ? last[3] + Math.hypot(x - last[0], y - last[1], z - last[2]) : 0]);
+    }
+    return rows[Math.max(0, i)];
+  };
+}
+
+/** A place `offset` metres along the axes of something, however large that is drawn. */
+export function offsetFrom(matrix: THREE.Matrix4, offset: readonly [number, number, number]): [number, number, number] {
+  const at = new THREE.Vector3(), turn = new THREE.Quaternion();
+  matrix.decompose(at, turn, new THREE.Vector3());
+  return at.add(new THREE.Vector3(...offset).applyQuaternion(turn)).toArray();
+}
+
+/** Where an outside place is between two frames. */
+export function pointAt(way: Way, frame: number, out: Vec4) {
+  const i = Math.floor(frame);
+  smoothly(way(i - 1), way(i), way(i + 1), way(i + 2), 1, 1, 1, frame - i, out);
 }
 
 /** Where the effect is at a frame: phases that travel arrive at the origin when the last phase begins. */

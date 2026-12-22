@@ -23,8 +23,12 @@ namespace AssetStudio
 
         public override void OnInspectorGUI()
         {
-            DrawDefaultInspector();
             var effect = Effect;
+            serializedObject.Update();
+            DrawPropertiesExcluding(serializedObject, "m_Script", "points");
+            if (effect.Data)
+                foreach (var point in effect.Data.header.points) Source(point.name);
+            serializedObject.ApplyModifiedProperties();
             if (effect.Problem != "") EditorGUILayout.HelpBox(effect.Problem, MessageType.Error);
             if (!effect.Data) return;
             EditorGUILayout.Space();
@@ -46,6 +50,25 @@ namespace AssetStudio
                 Show();
             }
             EditorGUILayout.EndHorizontal();
+        }
+
+        // What moves an outside place of the effect in this scene.
+        void Source(string point)
+        {
+            var list = serializedObject.FindProperty("points");
+            SerializedProperty entry = null;
+            for (int i = 0; i < list.arraySize; i++)
+                if (list.GetArrayElementAtIndex(i).FindPropertyRelative("name").stringValue == point) entry = list.GetArrayElementAtIndex(i);
+            var now = entry == null ? null : entry.FindPropertyRelative("source").objectReferenceValue;
+            var next = EditorGUILayout.ObjectField(new GUIContent(point, "What moves this outside place. A script can also use BindPoint or SetPoint."), now, typeof(Transform), true);
+            if (next == now) return;
+            if (entry == null)
+            {
+                list.InsertArrayElementAtIndex(list.arraySize);
+                entry = list.GetArrayElementAtIndex(list.arraySize - 1);
+                entry.FindPropertyRelative("name").stringValue = point;
+            }
+            entry.FindPropertyRelative("source").objectReferenceValue = next;
         }
 
         void Step()

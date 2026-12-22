@@ -11,12 +11,19 @@ export interface VfxPhase {
   fade: number;
   travel: [number, number, number];
 }
+/** A place outside the effect that the game moves. What is written here is its movement in the preview. */
+export interface VfxPoint {
+  phase: string;
+  /** Everything else; the forms read it with the definitions of the format. */
+  [field: string]: unknown;
+}
 export interface VfxDesign {
   radius: number;
   color: string;
   seed: number;
   phases: VfxPhase[];
   markers: Record<string, { phase: string; frame: number }>;
+  points?: Record<string, VfxPoint>;
   /** Design fields a revision has to keep. */
   locks?: string[];
 }
@@ -55,7 +62,7 @@ const isCount = (value: unknown, least: number) => Number.isInteger(value) && (v
 export function isGraph(value: unknown): value is VfxGraph {
   if (!isRow(value) || value.version !== 2 || !isRow(value.design) || !Array.isArray(value.layers) || !value.layers.length)
     return false;
-  const { phases, markers, radius, color } = value.design;
+  const { phases, markers, points, radius, color } = value.design;
   if (typeof radius !== "number" || typeof color !== "string" || !isRow(markers) || !Array.isArray(phases) || !phases.length)
     return false;
   const names = new Set<unknown>();
@@ -66,6 +73,7 @@ export function isGraph(value: unknown): value is VfxGraph {
   }
   return (
     Object.values(markers).every((m) => isRow(m) && names.has(m.phase) && isCount(m.frame, 0)) &&
+    (points === undefined || (isRow(points) && Object.values(points).every((p) => isRow(p) && names.has(p.phase)))) &&
     value.layers.every(
       (l) =>
         isRow(l) && typeof l.id === "string" && typeof l.name === "string" && typeof l.kind === "string" &&

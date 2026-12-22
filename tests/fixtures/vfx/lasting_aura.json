@@ -318,7 +318,7 @@
     "draw": {
      "type": "solid",
      "shape": {
-      "type": "blade",
+      "type": "plate",
       "outline": [
        [
         0,
