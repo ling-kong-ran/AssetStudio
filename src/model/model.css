@@ -187,3 +187,14 @@
 
 /* ---------- status line slots ---------- */
 .ms-status-sel, .ms-status-count { display: inline-flex; align-items: center; gap: var(--sp-3); }
+
+/* Automatic rigging: joints of the proposed skeleton, coloured like their markers on the stage. */
+.ms-root .ms-rig-joints { max-height: 260px; overflow-y: auto; }
+.ms-root .ms-rig-joints .row { width: 100%; text-align: left; }
+.ms-root .ms-rig-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.ms-root .ms-rig-dot.is-measured { background: #ffa040; }
+.ms-root .ms-rig-dot.is-mirrored { background: #ffe14a; }
+.ms-root .ms-rig-dot.is-estimated { background: #ff4fd0; }
+.ms-root .ms-rig-dot.is-placed { background: #4ade80; }
+.ms-root [data-section="autorig"] .section-body { display: flex; flex-direction: column; gap: var(--sp-4); }
+.ms-root [data-section="autorig"] .btn-group { justify-content: flex-end; }

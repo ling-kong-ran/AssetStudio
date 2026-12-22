@@ -6,6 +6,7 @@ import { t, useT } from "./i18n";
 import { inspectMaterials, type InspectionMode } from "./modelInspection";
 import { attachMannequin, type MannequinMode } from "./mannequin";
 import { PoseRigController, type PoseBoneOverride, type PoseGizmoOptions } from "./poseGizmo";
+import { RigMarkers, type RigJoints } from "./rigMarkers";
 import { createJointPoser, sanitizedPartName, tintMeshes, type CheckedJoint, type JointPoser, type JointValues } from "./modelJoints";
 import { createStageBackdrop, stageColor, stageColorOver } from "./stageTokens";
 import { fileNodeName } from "./gltfNames";
@@ -199,6 +200,10 @@ interface ModelViewerProps {
   poseResetToken?: number;
   onSelectBone?: (info: { bone: string; canonical: string; label: string } | null) => void;
   onPoseCommit?: (overrides: PoseBoneOverride[]) => void;
+  /** Joints of a skeleton still to be built, shown for checking and dragging. */
+  rigJoints?: RigJoints | null;
+  onRigJointSelect?: (joint: string) => void;
+  onRigJointMove?: (joint: string, position: [number, number, number]) => void;
   hideOverlayControls?: boolean;
   /** Enable interactive click part highlight & screenshot-snip visual annotation inside the viewport. */
   partSelectEnabled?: boolean;
@@ -432,6 +437,7 @@ type ViewerRuntime = {
   setInspection: (mode: InspectionMode) => void;
   setMannequinMode: (mode: MannequinMode) => void;
   setPoseGizmo: (opts?: PoseGizmoOptions) => void;
+  setRigJoints: (joints: RigJoints | null) => void;
   clearPoseOverrides: () => void;
   setCameraView: (view: "iso" | "front" | "side" | "back") => void;
   setSelectedParts: (parts: string[]) => void;
@@ -751,6 +757,17 @@ export default function ModelViewer(props: ModelViewerProps) {
           onPoseCommit: (overrides) => latest.current.onPoseCommit?.(overrides),
         })
       : null;
+    const rigMarkers = renderer
+      ? new RigMarkers({
+          scene,
+          camera,
+          domElement: canvas,
+          orbit: controls,
+          onInvalidate: () => invalidate(),
+          onSelect: (joint) => latest.current.onRigJointSelect?.(joint),
+          onMove: (joint, position) => latest.current.onRigJointMove?.(joint, position),
+        })
+      : null;
     const applyMannequin = (mode: MannequinMode) => {
       removeMannequin?.();
       removeMannequin = undefined;
@@ -840,6 +857,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       clearPartHighlights?.();
       clearPartHighlights = undefined;
       poseController?.bindRig(null, 0);
+      rigMarkers?.bind(null);
       removeMannequin?.();
       removeMannequin = undefined;
       removeEdges?.();
@@ -988,6 +1006,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       }
       scene.updateMatrixWorld(true);
       camera.updateMatrixWorld();
+      rigMarkers?.update(height);
       if (renderer) renderer.render(scene, camera);
       else if (ctx) wireframe(ctx, camera, asset?.scene, width, height);
       updateOverlays();
@@ -1068,6 +1087,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           if (latest.current.poseGizmo) {
             poseController?.setOptions(latest.current.poseGizmo);
           }
+          rigMarkers?.bind(next.scene);
           if (!box.isEmpty()) {
             const size = box.getSize(new THREE.Vector3());
             const center = box.getCenter(new THREE.Vector3());
@@ -1256,6 +1276,10 @@ export default function ModelViewer(props: ModelViewerProps) {
           poseController.setOptions(opts);
         }
       },
+      setRigJoints(joints) {
+        rigMarkers?.set(joints);
+        invalidate();
+      },
       clearPoseOverrides() {
         poseController?.clearLocalOverrides();
         invalidate();
@@ -1337,6 +1361,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       collideMat.dispose();
       focusMat.dispose();
       poseController?.dispose();
+      rigMarkers?.dispose();
       shadowPlaneGeo.dispose();
       shadowPlaneMat.dispose();
       themeObserver?.disconnect();
@@ -1355,6 +1380,7 @@ export default function ModelViewer(props: ModelViewerProps) {
   useEffect(() => runtime.current?.setInspection(inspection), [inspection]);
   useEffect(() => runtime.current?.setMannequinMode(props.mannequinMode ?? "none"), [props.mannequinMode]);
   useEffect(() => runtime.current?.setPoseGizmo(props.poseGizmo), [props.poseGizmo]);
+  useEffect(() => runtime.current?.setRigJoints(props.rigJoints ?? null), [props.rigJoints]);
   useEffect(() => {
     if (props.poseResetToken) runtime.current?.clearPoseOverrides();
   }, [props.poseResetToken]);

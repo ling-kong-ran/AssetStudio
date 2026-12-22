@@ -38,6 +38,7 @@ import EngineDrawer, { isTerminalStage, stageLabel, useEngineGenerate } from "./
 import ImportDrawer, { MODEL_IMPORT_ACCEPT, useModelImport } from "./model/ImportDrawer";
 import PartsDrawerBody from "./model/PartsDrawer";
 import ModelInspector, { ENGINE_LABELS, type InspectReport } from "./model/ModelInspector";
+import { useAutoRig } from "./model/AutoRig";
 import Composer from "./model/Composer";
 import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments, type AgentAttachmentPayload } from "./agentAttachments";
 import { cancelAgentTurn, fetchAgentTurn, listAgentTurns, parseAgentLogEvents, retryAgentTurn, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
@@ -165,7 +166,7 @@ export default function ModelStudio({
     return () => resize.disconnect();
   }, []);
   const [railPref, setRailPref] = useRailCollapsed();
-  const sections = useSections("model", { "delivery-dirs": true });
+  const sections = useSections("model", { "delivery-dirs": true, autorig: true });
   const [inspForced, setInspForced] = useState(false);
   const [dockPref, setDockPref] = useState(() => {
     try { return localStorage.getItem(DOCK_KEY) === "1"; } catch { return false; }
@@ -921,6 +922,7 @@ export default function ModelStudio({
   }, [prod.assets, prod.selected]);
 
   const tryout = useJointTryout(showingParent ? null : prod.selected, jointApi, prod.setError);
+  const autoRig = useAutoRig(showingParent ? null : prod.selected, prod.start, prod.setError);
   const partNames = previewInfo?.parts ?? [];
   const shortPart = useMemo(() => shortNames(partNames), [partNames]);
   const selectedJoint = tryout.selected;
@@ -1367,7 +1369,10 @@ export default function ModelStudio({
               showGroundGrid={showGrid}
               hiddenParts={hiddenParts}
               viewRequest={viewRequest}
-              clickPickEnabled={clickPickMode}
+              clickPickEnabled={clickPickMode && !autoRig.overlay}
+              rigJoints={autoRig.overlay}
+              onRigJointSelect={autoRig.select}
+              onRigJointMove={autoRig.move}
               selectedParts={viewportSelectedParts}
               onSelectParts={(next) => {
                 lastPartAnchorRef.current = next[next.length - 1] ?? null;
@@ -1575,6 +1580,7 @@ export default function ModelStudio({
           selectedParts={viewportSelectedParts}
           onSelectPart={selectPart}
           tryout={tryout}
+          autoRig={{ state: autoRig, busy: prod.busy }}
           delivery={{
             fileName: selectedAssetName,
             onError: (e) => prod.setError(messageOf(e)),

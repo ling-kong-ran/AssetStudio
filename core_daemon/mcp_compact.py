@@ -1537,7 +1537,7 @@ def create_compact_mcp(
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
             "   Model and motion presets come from the account's cloud catalogue (three sample models work logged out). list_presets shows access "
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
-            "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
+            "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, propose_rig, bind_rig, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
             "5. `character_assembly`: list, save, delete, bake\n"
             "6. `vfx`: list_presets, contract, check, plan, add_to_scene, update_item, unlock_preset, generate_texture, set_texture\n"
             "vfx(plan) designs from a brief and optional reference pictures with the configured model; with params.graph and "
@@ -5387,6 +5387,8 @@ def create_compact_mcp(
             "get_doc",
             "commit_doc",
             "edit_joint",
+            "propose_rig",
+            "bind_rig",
             "get_rig_map",
             "update_rig_map",
             "diagnose_rig",
@@ -5411,6 +5413,7 @@ def create_compact_mcp(
         Use to generate clips from presets, explicit IK/FK keyframes, mocap, or video, retarget clips onto a character GLB, fix rig/bone maps, edit joints or curves, or pack multi-clip exports. Do not use for rigid mechanical hinges/spins on static props (use model_3d action='joints') or for saving/baking reusable character presets (use character_assembly).
         Actions:
         - Generate & import: list_presets (browse cloud CC0 motions), generate_preset (create clip from explicit preset_id), keyframe_build (build clip from explicit IK/FK poses at fps), import_mocap (import BVH/FBX/GLB mocap), extract_video (extract pose motion from video).
+        - Rig a static humanoid: propose_rig (read joint positions from the shape of asset_id; params.front is the axis its face points to: +Z, -Z, +X or -X; saves nothing), bind_rig (save a skinned version; params.joints, params.skeletonStandard, params.front all required). Check every joint whose source is not "measured" and all warnings before binding. No fingers, faces, clothes or four-legged bodies.
         - Rig & retarget: retarget (52-bone retarget onto target_model_id), apply_hand_pose (solve left/right hand pose), get_rig_map/update_rig_map (inspect or save bone mapping), diagnose_rig/repair_rig (lint and fix skeleton issues), audit_quality (render audit frames/video + linter).
         - Edit & pack: analyze (clip stats/duration), get_doc/commit_doc (read and bake keyframe curve doc), edit_joint (adjust single joint track), stylize (speed, amplitude, posture, root motion), mirror (flip left/right), trim_loop (trim and blend seamless loop), blend_layers (mask-blend overlay clip), sequence (chain clips with transitions), pack_clips (embed multiple clips on one rig GLB), export_pack (export engine motion package).
         Skill: assetstudio-motion."""
@@ -5967,6 +5970,21 @@ def create_compact_mcp(
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 return _ok("motion", action, await asyncio.to_thread(_ej))
+            if action == "propose_rig":
+                from . import auto_rig
+                aid = _require_str(asset_id, "asset_id")
+                _check_params(p, "front")
+                front = _require_str(p.get("front"), "params.front")
+                return _ok("motion", action, await asyncio.to_thread(auto_rig.propose_for_asset, store, aid, front=front))
+            if action == "bind_rig":
+                from . import auto_rig
+                aid = _require_str(asset_id, "asset_id")
+                _check_params(p, "joints", "skeletonStandard", "front")
+                standard = _require_str(p.get("skeletonStandard"), "params.skeletonStandard")
+                front = _require_str(p.get("front"), "params.front")
+                return _ok("motion", action, await asyncio.to_thread(
+                    auto_rig.rig_asset, store, aid, joints=p.get("joints"), skeleton_standard=standard, front=front, name=name,
+                ))
             if action == "get_rig_map":
                 from . import motion_edit
                 mid = _require_str(target_model_id or asset_id, "target_model_id")

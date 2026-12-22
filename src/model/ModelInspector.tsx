@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  AlertTriangle, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
+  AlertTriangle, Bone, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
   Loader2, PackageCheck, Sparkles, Stethoscope, X, XCircle,
 } from "lucide-react";
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
@@ -14,6 +14,7 @@ import { jointKindLabel } from "../modelJoints";
 import type { EngineFolders } from "./deliveryPrefs";
 import { Prop, Section, Select } from "../shell/Plate";
 import { LicenceNoticeLine } from "../LicenceNoticeLine";
+import { AutoRigSection, type AutoRigState } from "./AutoRig";
 
 export const ENGINE_LABELS: Record<PublishTarget, string> = {
   blender: "Blender",
@@ -102,6 +103,7 @@ export default function ModelInspector({
   selectedParts,
   onSelectPart,
   tryout,
+  autoRig,
   delivery,
   inspect,
   versions,
@@ -121,6 +123,7 @@ export default function ModelInspector({
   selectedParts: string[];
   onSelectPart: (part: string, opts: { ctrl: boolean; shift: boolean }) => void;
   tryout: JointTryoutState;
+  autoRig: { state: AutoRigState; busy: boolean };
   delivery: DeliveryState;
   inspect: { report: InspectReport | null; busy: boolean; run: () => void };
   versions: VersionsState;
@@ -207,8 +210,11 @@ export default function ModelInspector({
   const engineList: PublishTarget[] = ["blender", "godot", "unity", "unreal"];
   const deliverBlocked = !hasModel || versions.showingParent || !!delivery.publishing || delivery.engines.length === 0;
 
+  // A skeleton can only be added to a model that has none and does not move by itself.
+  const canRig = hasModel && !versions.showingParent && !!info && info.parts.length > 0 && info.bones.length === 0 && info.clips.length === 0;
   const sectionIcons: Array<{ id: string; icon: ReactNode; label: string }> = [
     { id: "parts", icon: <Box className="i" />, label: t("部件") },
+    ...(canRig ? [{ id: "autorig", icon: <Bone className="i" />, label: t("自动绑骨") }] : []),
     { id: "delivery", icon: <PackageCheck className="i" />, label: t("交付") },
     { id: "checks", icon: <CheckCircle2 className="i" />, label: t("交付检查") },
     { id: "versions", icon: <History className="i" />, label: t("版本") },
@@ -304,6 +310,11 @@ export default function ModelInspector({
                 {parts.length === 0 && <p className="section-note">{t("模型读取后在这里列出部件。")}</p>}
               </div>
             </Section>
+
+            {canRig && (
+              <AutoRigSection rig={autoRig.state} busy={autoRig.busy} collapsed={sections.collapsed("autorig")}
+                onToggle={() => sections.toggle("autorig")} />
+            )}
 
             <Section
               id="delivery"

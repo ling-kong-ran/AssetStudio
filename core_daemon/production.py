@@ -185,6 +185,17 @@ class MotionBoneMapRequest(RequestBody):
     chains: Optional[list[list[str]]] = None
 
 
+class AutoRigProposeRequest(RequestBody):
+    front: str
+
+
+class AutoRigBindRequest(RequestBody):
+    joints: dict[str, list[float]]
+    skeletonStandard: str
+    front: str
+    name: Optional[str] = None
+
+
 class MotionTrimRequest(RequestBody):
     clipIndex: int = Field(default=0, ge=0)
     preserveRootMotion: bool = False
@@ -2537,6 +2548,37 @@ async def repair_rig_endpoint(id: str, request: Request) -> dict[str, str]:
             raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
 
     return _submit_or_http(manager, "rig_repair", _run)
+
+
+@router.post("/production/rig/propose/{id}")
+async def propose_rig_endpoint(id: str, body: AutoRigProposeRequest, request: Request) -> dict[str, Any]:
+    """Joint positions read from the shape of an unrigged model; nothing is saved."""
+    store = _get_store(request)
+    asset_id = _validate_asset_id(id, tr("角色资产"))
+    _check_existing_asset(store, asset_id, tr("角色资产"))
+    from core_daemon import auto_rig
+    return await asyncio.to_thread(auto_rig.propose_for_asset, store, asset_id, front=body.front)
+
+
+@router.post("/production/rig/bind/{id}")
+async def bind_rig_endpoint(id: str, body: AutoRigBindRequest, request: Request) -> dict[str, str]:
+    store = _get_store(request)
+    manager = _get_manager(request)
+    asset_id = _validate_asset_id(id, tr("角色资产"))
+    _check_existing_asset(store, asset_id, tr("角色资产"))
+
+    def _run() -> dict[str, Any]:
+        from core_daemon import auto_rig
+        try:
+            done = auto_rig.rig_asset(store, asset_id, joints=body.joints, skeleton_standard=body.skeletonStandard,
+                                      front=body.front, name=body.name)
+        except Problem:
+            raise
+        except Exception as exc:
+            raise ProductionError(tr("自动绑骨失败"), str(exc)) from exc
+        return {**done["asset"], "warnings": done["warnings"]}
+
+    return _submit_or_http(manager, "auto_rig", _run)
 
 
 @router.get("/production/assemblies")

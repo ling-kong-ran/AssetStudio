@@ -29,7 +29,7 @@ export interface ProductionAsset {
   versionCount?: number;
 }
 interface PendingJob {id:string;label:string}
-interface JobResult {status:string;asset?:ProductionAsset;error?:string}
+interface JobResult {status:string;asset?:ProductionAsset&{warnings?:string[]};error?:string}
 
 export const jsonPost=(data:unknown):RequestInit=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
 export function messageOf(error:unknown) {return error instanceof Error ? error.message : String(error)}
@@ -221,7 +221,7 @@ export function useProduction(mode:"model"|"motion"){
         if(data.status==="succeeded"||data.status==="failed"){
           persistJob(key,null);setJob(null);setProgress("");
           if(data.status==="succeeded"&&data.asset?.id){
-            setNotice(t("{label}完成",{label:job!.label}));
+            setNotice([t("{label}完成",{label:job!.label}),...(data.asset.warnings??[])].join(" · "));
             window.dispatchEvent(new Event("studio-assets-changed"));
             void refresh(data.asset.id);
           } else setError(data.error||t("任务结束，未收到资产结果"));

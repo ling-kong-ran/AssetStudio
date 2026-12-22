@@ -1639,6 +1639,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "joints 必须是关节名到 [x, y, z] 的对应表": {
+    "text": "joints 必须是关节名到 [x, y, z] 的对应表",
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
   "label 必须是字符串": {
     "text": "label 必须是字符串",
     "files": [
@@ -3321,6 +3327,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": {
+    "text": "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
   "一次规划": {
     "text": "一次规划",
     "files": [
@@ -4794,6 +4806,34 @@
     ],
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "关节 {name} 与 {parent} 重合": {
+    "text": "关节 {name} 与 {parent} 重合",
+    "params": [
+      "name",
+      "parent"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "关节 {name} 在模型外面": {
+    "text": "关节 {name} 在模型外面",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "关节 {name} 的位置必须是三个数字": {
+    "text": "关节 {name} 的位置必须是三个数字",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
     ]
   },
   "关节参数无效（{part}）：{detail}": {
@@ -7102,6 +7142,12 @@
     "text": "左上斜视，右上俯视，左下正视，右下右视。点击图片检查原始分辨率。",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "左右关节放反了，或者正面方向选错了：角色的左手应在它自己的左边。": {
+    "text": "左右关节放反了，或者正面方向选错了：角色的左手应在它自己的左边。",
+    "files": [
+      "core_daemon/auto_rig.py"
     ]
   },
   "左视": {
@@ -9848,6 +9894,15 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "无法读取模型的几何数据：{reason}": {
+    "text": "无法读取模型的几何数据：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
   "无法读取游戏预算配置文件：{exc}": {
     "text": "无法读取游戏预算配置文件：{exc}",
     "params": [
@@ -10520,6 +10575,16 @@
       "core_daemon/publish.py"
     ]
   },
+  "未知的关节 {names}，可选值：{allowed}": {
+    "text": "未知的关节 {names}，可选值：{allowed}",
+    "params": [
+      "allowed",
+      "names"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
   "未知的四视图建模方式": {
     "text": "未知的四视图建模方式",
     "files": [
@@ -10534,6 +10599,16 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "未知的正面方向 {front}，可选值：{allowed}": {
+    "text": "未知的正面方向 {front}，可选值：{allowed}",
+    "params": [
+      "allowed",
+      "front"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
     ]
   },
   "未知的生成方式：{method}": {
@@ -10562,6 +10637,7 @@
       "standard"
     ],
     "files": [
+      "core_daemon/auto_rig.py",
       "core_daemon/motion_edit.py",
       "core_daemon/production.py"
     ]
@@ -11132,6 +11208,12 @@
       "core_daemon/ai_keys.py"
     ]
   },
+  "模型前后比左右宽得多，正面方向可能选错了。": {
+    "text": "模型前后比左右宽得多，正面方向可能选错了。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
   "模型在{label}检查中未通过：{what}": {
     "text": "模型在{label}检查中未通过：{what}",
     "params": [
@@ -11140,6 +11222,18 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "模型已经有骨架，不需要自动绑骨。骨骼对不上时请在动作工坊设置骨骼映射。": {
+    "text": "模型已经有骨架，不需要自动绑骨。骨骼对不上时请在动作工坊设置骨骼映射。",
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "模型带有部件动画，自动绑骨会让它失效。请先导出不含动画的静态模型。": {
+    "text": "模型带有部件动画，自动绑骨会让它失效。请先导出不含动画的静态模型。",
+    "files": [
+      "core_daemon/auto_rig.py"
     ]
   },
   "模型所有部件均标记为细长件，无法在 LOD2 剔除全部细件，已保留完整网格": {
@@ -11166,6 +11260,12 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "模型有四条腿。自动绑骨只支持站立的人形角色。": {
+    "text": "模型有四条腿。自动绑骨只支持站立的人形角色。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
   "模型未入库": {
     "text": "模型未入库",
     "files": [
@@ -11188,6 +11288,24 @@
     "text": "模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入",
     "files": [
       "core_daemon/model_import.py"
+    ]
+  },
+  "模型没有体积，无法绑骨": {
+    "text": "模型没有体积，无法绑骨",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
+  "模型用 MSFT_lod 扩展保存多级细节，自动绑骨不支持。请使用只含最高精度的模型。": {
+    "text": "模型用 MSFT_lod 扩展保存多级细节，自动绑骨不支持。请使用只含最高精度的模型。",
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "模型的外壳有大面积缺口，内部无法填满，关节和权重可能不准。": {
+    "text": "模型的外壳有大面积缺口，内部无法填满，关节和权重可能不准。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
     ]
   },
   "模型的骨架里没有「{joint}」这个关节": {
@@ -11222,6 +11340,27 @@
     "files": [
       "core_daemon/api.py",
       "core_daemon/store.py"
+    ]
+  },
+  "模型里有被压成零厚度的部件，无法绑骨": {
+    "text": "模型里有被压成零厚度的部件，无法绑骨",
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "模型里没有可以绑骨的网格": {
+    "text": "模型里没有可以绑骨的网格",
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
+  "模型里的碰撞体（{count}）不会跟随骨骼，请在引擎里为角色另设碰撞。": {
+    "text": "模型里的碰撞体（{count}）不会跟随骨骼，请在引擎里为角色另设碰撞。",
+    "params": [
+      "count"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
     ]
   },
   "正在下载…": {
@@ -11607,6 +11746,18 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "没有找到与身体分开的手臂，手臂关节是按比例估计的。T 形或 A 形站姿的模型才能量出手臂。": {
+    "text": "没有找到与身体分开的手臂，手臂关节是按比例估计的。T 形或 A 形站姿的模型才能量出手臂。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
+  "没有找到分开的两条腿，腿部关节是按比例估计的，请逐个核对。": {
+    "text": "没有找到分开的两条腿，腿部关节是按比例估计的，请逐个核对。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
   "没有找到可用的高模母版": {
     "text": "没有找到可用的高模母版",
     "files": [
@@ -11618,6 +11769,12 @@
     "text": "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装后或配置自定义命令再试，也可直接在你的 Agent 中调用 AssetStudio MCP。",
     "files": [
       "core_daemon/agent_cli.py"
+    ]
+  },
+  "没有找到明显变细的脖子，脖子和头的关节是按比例估计的，请核对。": {
+    "text": "没有找到明显变细的脖子，脖子和头的关节是按比例估计的，请核对。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
     ]
   },
   "没有指出要返工哪一件，请在视口里选中要返工的件": {
@@ -12722,6 +12879,12 @@
     "text": "相机视野",
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "看不出人形：没有找到分开的双腿、手臂和脖子。自动绑骨只支持站立的人形角色。": {
+    "text": "看不出人形：没有找到分开的双腿、手臂和脖子。自动绑骨只支持站立的人形角色。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
     ]
   },
   "真峰值 {tp} dBTP": {
@@ -13932,6 +14095,15 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
+  "缺少关节位置：{names}。请先识别关节，再补齐这些位置。": {
+    "text": "缺少关节位置：{names}。请先识别关节，再补齐这些位置。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/auto_rig.py"
+    ]
+  },
   "缺少内置人形白模文件：{filename}": {
     "text": "缺少内置人形白模文件：{filename}",
     "params": [
@@ -14200,6 +14372,12 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": {
+    "text": "脚尖朝后，角色可能背对选定的正面，请先核对朝向。",
+    "files": [
+      "core_daemon/auto_rig_shape.py"
+    ]
+  },
   "脚本、网格、在线建模任务的编号": {
     "text": "脚本、网格、在线建模任务的编号",
     "files": [
@@ -14310,6 +14488,12 @@
     "text": "自动站位 x",
     "files": [
       "core_daemon/scene_compose.py"
+    ]
+  },
+  "自动绑骨失败": {
+    "text": "自动绑骨失败",
+    "files": [
+      "core_daemon/production.py"
     ]
   },
   "自定义 Agent": {
@@ -14859,8 +15043,8 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": {
-    "text": "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": {
+    "text": "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]

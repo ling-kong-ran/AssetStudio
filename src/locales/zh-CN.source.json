@@ -77,6 +77,12 @@
       "src/ConceptReview.tsx"
     ]
   },
+  "+Z（glTF 标准）": {
+    "text": "+Z（glTF 标准）",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "0–179 帧": {
     "text": "0–179 帧",
     "files": [
@@ -2926,6 +2932,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "上胸": {
+    "text": "上胸",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "上部": {
     "text": "上部",
     "files": [
@@ -3894,6 +3906,12 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "估计": {
+    "text": "估计",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "位于产品实测范围内（{tested}）": {
     "text": "位于产品实测范围内（{tested}）",
     "params": [
@@ -4617,6 +4635,12 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "先选择骨架标准，它决定骨骼的名字": {
+    "text": "先选择骨架标准，它决定骨骼的名字",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "光强": {
     "text": "光强",
     "files": [
@@ -4884,6 +4908,7 @@
   "关节": {
     "text": "关节",
     "files": [
+      "src/model/AutoRig.tsx",
       "src/motion/MotionInspector.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
@@ -6902,6 +6927,7 @@
       "src/ConceptReview.tsx",
       "src/ModelViewer.tsx",
       "src/SceneDialog.tsx",
+      "src/model/AutoRig.tsx",
       "src/model/ConceptDraftCard.tsx",
       "src/model/ModelDialogs.tsx",
       "src/settings/AccountPane.tsx",
@@ -7377,10 +7403,34 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "右手腕": {
+    "text": "右手腕",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "右肘": {
+    "text": "右肘",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "右肩": {
+    "text": "右肩",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "右脚": {
     "text": "右脚",
     "files": [
       "src/poseGizmo.ts"
+    ]
+  },
+  "右脚掌": {
+    "text": "右脚掌",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "右脚着地": {
@@ -7409,6 +7459,18 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "右脚踝": {
+    "text": "右脚踝",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "右膝": {
+    "text": "右膝",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "右视": {
     "text": "右视",
     "files": [
@@ -7421,6 +7483,12 @@
     "text": "右视图和顶视图的前后方向相反，已把右视图左右镜像。",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "右锁骨": {
+    "text": "右锁骨",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "右键图层可复制、添加子元素或删除；Delete 删除选中": {
@@ -7445,6 +7513,12 @@
     ],
     "files": [
       "src/uivector/UiInspector.tsx"
+    ]
+  },
+  "右髋": {
+    "text": "右髋",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": {
@@ -8295,6 +8369,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "在模型上点选关节并拖动到正确位置，确认后再绑定。粉色关节是按比例估计的，请重点核对。": {
+    "text": "在模型上点选关节并拖动到正确位置，确认后再绑定。粉色关节是按比例估计的，请重点核对。",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "在模型或平铺图上画。右键拖动转视角，按住 Alt 点一下取色。": {
     "text": "在模型或平铺图上画。右键拖动转视角，按住 Alt 点一下取色。",
     "files": [
@@ -9034,6 +9114,7 @@
   "头部": {
     "text": "头部",
     "files": [
+      "src/model/AutoRig.tsx",
       "src/poseGizmo.ts"
     ]
   },
@@ -10290,6 +10371,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "左右同步移动": {
+    "text": "左右同步移动",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "左右拖动调整分屏宽度 · 双击复位 54/46": {
     "text": "左右拖动调整分屏宽度 · 双击复位 54/46",
     "files": [
@@ -10327,10 +10414,34 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
+  "左手腕": {
+    "text": "左手腕",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "左肘": {
+    "text": "左肘",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "左肩": {
+    "text": "左肩",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "左脚": {
     "text": "左脚",
     "files": [
       "src/poseGizmo.ts"
+    ]
+  },
+  "左脚掌": {
+    "text": "左脚掌",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "左脚着地": {
@@ -10359,10 +10470,34 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "左脚踝": {
+    "text": "左脚踝",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "左膝": {
+    "text": "左膝",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "左视": {
     "text": "左视",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "左锁骨": {
+    "text": "左锁骨",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
+  "左髋": {
+    "text": "左髋",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "已下架": {
@@ -13480,6 +13615,12 @@
     "text": "手、脚与重心的运动路径",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "手动": {
+    "text": "手动",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "手动指定": {
@@ -18122,6 +18263,12 @@
       "src/sceneActors.ts"
     ]
   },
+  "模型正面": {
+    "text": "模型正面",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "模型生成底座": {
     "text": "模型生成底座",
     "files": [
@@ -18541,6 +18688,12 @@
     "text": "正在评估面数…",
     "files": [
       "src/model/ModelDialogs.tsx"
+    ]
+  },
+  "正在识别关节…": {
+    "text": "正在识别关节…",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "正在读取…": {
@@ -22166,6 +22319,12 @@
       "src/settings/AccountPane.tsx"
     ]
   },
+  "绑定骨骼": {
+    "text": "绑定骨骼",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "绑定骨骼名称": {
     "text": "绑定骨骼名称",
     "files": [
@@ -22195,6 +22354,12 @@
     "text": "结果已保存，可以预览，但没有自动发布到引擎工程。",
     "files": [
       "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
+  "给站立的人形模型加上骨架和蒙皮，绑好后可以套用动作。最好是 T 形或 A 形站姿；不含手指、表情、衣物和四足动物。": {
+    "text": "给站立的人形模型加上骨架和蒙皮，绑好后可以套用动作。最好是 T 形或 A 形站姿；不含手指、表情、衣物和四足动物。",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "统一四轨 {fps} FPS Sequencer": {
@@ -22533,6 +22698,7 @@
   "胸腔": {
     "text": "胸腔",
     "files": [
+      "src/model/AutoRig.tsx",
       "src/poseGizmo.ts"
     ]
   },
@@ -22561,6 +22727,12 @@
     "text": "脉络",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "脊柱": {
+    "text": "脊柱",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "脚步": {
@@ -22675,6 +22847,13 @@
     "text": "自动检测",
     "files": [
       "src/shell/AppBar.tsx"
+    ]
+  },
+  "自动绑骨": {
+    "text": "自动绑骨",
+    "files": [
+      "src/model/AutoRig.tsx",
+      "src/model/ModelInspector.tsx"
     ]
   },
   "自动绕过": {
@@ -23597,6 +23776,12 @@
       "src/workflow/NodeOutputs.tsx"
     ]
   },
+  "识别关节": {
+    "text": "识别关节",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "试动": {
     "text": "试动",
     "files": [
@@ -23788,6 +23973,7 @@
   "请选择": {
     "text": "请选择",
     "files": [
+      "src/model/AutoRig.tsx",
       "src/vfxFields.tsx"
     ]
   },
@@ -26051,6 +26237,12 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "量出": {
+    "text": "量出",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "金属": {
     "text": "金属",
     "files": [
@@ -26135,6 +26327,12 @@
     "text": "镂空",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "镜像": {
+    "text": "镜像",
+    "files": [
+      "src/model/AutoRig.tsx"
     ]
   },
   "镜像到另一侧": {
@@ -26962,6 +27160,12 @@
       "src/Inspector.tsx"
     ]
   },
+  "颈部": {
+    "text": "颈部",
+    "files": [
+      "src/model/AutoRig.tsx"
+    ]
+  },
   "颜色": {
     "text": "颜色",
     "files": [
@@ -27075,12 +27279,14 @@
     "text": "骨架标准",
     "files": [
       "src/MotionExportModal.tsx",
+      "src/model/AutoRig.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },
   "骨盆": {
     "text": "骨盆",
     "files": [
+      "src/model/AutoRig.tsx",
       "src/poseGizmo.ts"
     ]
   },
