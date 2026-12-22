@@ -170,38 +170,32 @@ def test_settings_are_local_and_persistent(store):
 def test_image_channel_precedes_agent_image_capability(store, monkeypatch):
     from core_daemon import ai_keys, agent_cli
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("codex", "codex.exe"))
-    raw = {"prompt": "brief", "textureProvider": "local"}
+    raw = {"prompt": "brief"}
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: None)
     assert vfx.prepare(store, raw)["mediaChannel"] == "codex_image"
     for protocol in ("mcp_image", "openai_image", "gemini_image", "google_flow"):
         monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"protocol": protocol})
         expected = "google_flow" if protocol == "google_flow" else "image_channel"
         assert vfx.prepare(store, raw)["mediaChannel"] == expected
-    assert vfx.prepare(store, dict(raw, mode="local"))["mediaChannel"] == "local"
 
 
 def test_supplied_state_and_paths_are_not_authoritative(store, monkeypatch):
     from core_daemon import agent_cli
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda store: ("other", "/unused"))
-    raw = {
-        "prompt": "brief",
-        "passed": True,
-        "critic": {"score": 100},
-        "references": [str(FIXTURE)],
-        "mediaChannel": "google_flow",
-        "baked": {"assetId": "bogus"},
-        "reviewRound": 99,
-    }
+    raw = {"prompt": "brief"}
+    for field, value in {"passed": True, "critic": {"score": 100}, "pictures": [str(FIXTURE)], "mediaChannel": "google_flow",
+                         "delivered": {"path": "bogus"}, "rounds": 99}.items():
+        with pytest.raises(Problem, match=field):
+            vfx.prepare(store, {**raw, field: value})
     prepared = vfx.prepare(store, raw)
-    assert not {"passed", "critic", "baked", "reviewRound"}.intersection(prepared)
-    assert prepared["references"] == [] and prepared["mediaChannel"] == "default"
+    assert prepared["pictures"] == [] and prepared["mediaChannel"] == "default"
     with pytest.raises(Problem):
         references.workshop_images(store, [{"path": str(FIXTURE)}])
     target = store.exports / "agent_attachments" / "reference.png"
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURE, target)
     prepared = vfx.prepare(store, dict(raw, attachments=[{"path": str(target)}]))
-    saved = Path(prepared["references"][0])
+    saved = Path(prepared["pictures"][0]["path"])
     assert saved.is_file() and saved.parent == store.root / "workflow_inputs" / "images"
     target.write_bytes(b"not an image")
     with pytest.raises(Problem):

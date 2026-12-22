@@ -51,8 +51,8 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
         "new": {}, "target": None, "needs": (("agentCli",), ("blender",)),
     },
     "vfx": {
-        "name": "Visual effects", "entry": "workflow", "image": False, "attachments": {"max": 8, "kinds": "image"},
-        "options": {}, "new": {}, "target": None, "needs": (("agentCli", "dialogueModel"),),
+        "name": "Visual effects", "entry": "workflow", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "options": {"engines": "List of engines to build packages for, any of godot. The editable effect is always delivered."}, "new": {}, "target": None, "needs": (("agentCli", "dialogueModel"),),
     },
     "motion": {
         "name": "Motion", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},
@@ -148,7 +148,7 @@ def listing(checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
             accepts["image"] = "Path of a concept image on this machine (the box's picture slot)."
         limit = spec["attachments"]
         accepts["attachments"] = (f"Up to {limit['max']} paths of files on this machine dropped onto the box"
-                                  + (" (images only)." if limit["kinds"] == "image" else "."))
+                                  + ("." if limit["kinds"] == "any" else f" ({' or '.join(limit['kinds'])} files only)."))
         accepts.update({f"options.{k}": v for k, v in spec["options"].items()})
         if spec["entry"] == "workflow":
             accepts["workflow_pack"] = "Optional id of a workflow pack from workflowPacks that adapts this workshop."
@@ -181,8 +181,8 @@ def _stage(store, paths: list[str] | None, limit: dict[str, Any]) -> list[dict[s
     if len(paths) > limit["max"]:
         raise ValueError(f"at most {limit['max']} attachments")
     staged = [stage_attachment(store, Path(p).expanduser()) for p in paths]
-    if limit["kinds"] == "image" and any(item["kind"] != "image" for item in staged):
-        raise ValueError("this workshop's input box takes images only")
+    if limit["kinds"] != "any" and any(item["kind"] not in limit["kinds"] for item in staged):
+        raise ValueError(f"this workshop's input box takes {' or '.join(limit['kinds'])} files only")
     return staged
 
 

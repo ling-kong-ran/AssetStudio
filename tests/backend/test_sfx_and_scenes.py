@@ -85,7 +85,6 @@ def test_unified_scene_save_load_delete_and_mcp_tools(tmp_path):
                     "id": "vfx-1",
                     "assetId": "vortex",
                     "name": "枯萎旋涡",
-                    "kind": "vortex",
                     "color": "#7b35d9",
                     "socketBinding": {
                         "actorId": "actor-summoner",

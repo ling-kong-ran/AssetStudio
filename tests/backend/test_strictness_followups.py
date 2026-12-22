@@ -200,7 +200,8 @@ def test_a_missing_material_is_refused_before_anything_is_drawn(plan):
 
 def test_godot_looks_for_a_bone_under_the_name_its_importer_gives_it():
     script = Path(scene_runtime.__file__).read_text(encoding="utf-8")
-    assert script.count("imported_bone_name(") >= 3 and "func imported_bone_name" in script
+    assert "func imported_bone_name" in script
+    assert "wanted := imported_bone_name(" in script and script.count("find_bone(") == script.count("find_bone(wanted)") == 1
 
 
 # --- Skill packages --------------------------------------------------------------------------------------------------

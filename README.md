@@ -47,10 +47,10 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 
 | Dimension | One-Shot Black-Box AI Tools | AssetStudio (Local-First Agent Studio) |
 | :--- | :--- | :--- |
-| **Iteration & Rework** | Reroll entire asset from scratch on any flaw | **Checkpointed surgical rework** (single 3D module rebake, bit-exact 1-of-4 VFX atlas slot redraw, single motion clip cleanup) |
+| **Iteration & Rework** | Reroll entire asset from scratch on any flaw | **Checkpointed surgical rework** (single 3D module rebake, single VFX layer or texture redraw, single motion clip cleanup) |
 | **3D Structure & Rigging** | Single fused mesh, broken pivots, no foliage/rig path | Explicit **`rigid_assembly` / `organic_character` / `cutout_foliage`** dispatch, mechanical joints, LODs, colliders & `rig_linter` |
 | **Motion Quality** | Floating feet, humanoid-only, Draco import failures | **GVHMR** world root motion, **Draco/Meshopt** decode, foot-contact IK, 2-hand weapon sockets, **v2 non-humanoid** rigs |
-| **Real-Time VFX** | Flat sprite sheets, zero gameplay lifecycle | Native **Godot / Unity / Unreal 5.8** shaders + EXR + Niagara + unified `play / trigger_hit / cancel / set_quality / reset_for_pool` API |
+| **Real-Time VFX** | Flat sprite sheets, zero gameplay lifecycle | Particles, ribbons, meshes, true volumes and lights in one editable design, replayed in **Godot** by a native player with a gameplay API (`play / fly_to / trigger_hit / cancel / attach_to`) |
 | **Cross-Asset Continuity** | Disconnected files you manually glue in engine | **Scene Director** binds character + combat hit-frame `events[]` + bone-socket VFX + foley with **≤ 1 frame** hit-sync |
 | **Ownership & Extensibility** | Hosted SaaS credits & closed models | **Apache-2.0**, 100% local, **BYOK + Local GPU**, **MCP** entry to every workshop |
 
@@ -62,10 +62,10 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 | :--- | :--- | :--- |
 | **🧊 3D Modeling** | Explicit `assetType` dispatch (`rigid_assembly` · `organic_character` · `cutout_foliage`), modular component decomposition, rigid mechanical joints (`hinge`/`spin`/`slide`/`fixed`), palette refinement & texel-space weathering, dry-run sibling clearance pre-checks, selective prototype rebake, `rig_linter` character handoff, double-sided `MASK` alpha-cutout foliage. | `GLB`, `FBX`, `.blend`, Godot/Unity/Unreal packs (`LOD0–LOD2`, colliders, ORM PBR, `materialMapping`) |
 | **🏃 Skeletal Motion** | Pluggable world-space 3D video mocap (**GVHMR** SMPL world root motion + **MediaPipe** CPU), pluggable Text-to-Motion (**Agent IK**, **Local Neural HY-Motion/MoMask**, **Cloud HTTP T2M**), transparent **Draco / Meshopt** GLB decompression, single/dual-leg **Foot-Contact IK** + ankle leveling, two-hand **Weapon Socket IK** + blade anti-clipping, v2 **Non-Humanoid** bone mapping (quadrupeds, wings, tails, cranes), physical kinematics linter (foot skating, penetration, angular spikes). | `GLB` (52-bone / custom), `FBX`, `BVH`, multi-clip baked character assemblies |
-| **🔥 Layered VFX** | 2×2 `materialAtlas` spatial effects with **bit-exact single-slot redraw** (100% SHA-256 preservation of untouched 3 slots) & partial invalidation, native **Godot 4 (`Surface.gdshader`)**, **Unity 6 (`Flow.shader`)**, and **Unreal Engine 5.8 (`Surface.hlsl` + uncompressed `PF_FloatRGBA` EXR + Niagara `NS_Effect` + `AAssetStudioSurfaceEffect`)**, unified runtime gameplay API (`play`, `trigger_hit`, `cancel`, `set_quality`, `reset_for_pool`) with structural **High/Medium/Low LOD trimming**. | Native Godot `.tscn`, Unity `.cs`+`.shader`, Unreal C++ plugin + `import_effect.py` / `import_niagara.py`, baked `GLB` |
+| **🔥 Layered VFX** | One layered design of particles, ribbons and lightning, surface patterns, meshes, ray-marched volumes and recorded gas, lights and camera shake, in phases (wind-up, flight, impact, loop). Reference pictures and videos go to the design model as timed key frames. A compiler turns the design into tables that the workshop and the engine player replay identically. | Godot 4 package: `effect.tscn`, compiled tables and the player with its shaders |
 | **🔊 Game SFX** | Material-aware procedural sound synthesis by sound class (footsteps, slashes, impacts, blasts, ambience, UI clicks), multi-layer mastering with true-peak limiting, auto-foley cue timing aligned to motion frames. | `48 kHz WAV`, `OGG` (bundled `libsndfile`) |
 | **🎨 Vector Game UI** | Editable vector HUD documents (health/mana bars, radial wheels, inventories, skill bars, tech trees, crafting screens) driven by shared design tokens and live screenshot inspection. | `SVG`, sliced `PNG`, Unity/Godot UI packages |
-| **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), native B1/B3 VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene importer, Blender assembly script |
+| **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), layered VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene importer, Blender assembly script |
 
 ---
 
@@ -96,7 +96,7 @@ flowchart LR
   subgraph Workshops["Specialized Production Engines"]
     M3D["3D Solid / Organic / Foliage"]
     MOT["Motion (GVHMR / T2M / IK / Retarget)"]
-    VFX["VFX (MaterialAtlas / HLSL / LOD)"]
+    VFX["VFX (Layered Design / Compiler / Player)"]
     SFX["SFX (48 kHz Mastering)"]
     UIV["Vector UI Studio"]
     SCN["Scene Director (Hit-Frame Sync)"]
@@ -205,12 +205,12 @@ Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or 
 
 ## 🎮 Native Engine Delivery
 
-| Target Engine | 3D Models & Materials | Skeletal Motion | Real-Time VFX (B1 + B3 Runtime API) | Combat Scene Assembly |
+| Target Engine | 3D Models & Materials | Skeletal Motion | Real-Time VFX | Combat Scene Assembly |
 | :--- | :---: | :---: | :---: | :---: |
-| **Godot 4.3–4.7+** | ✅ `GLB` + ORM + `ALPHA_SCISSOR` / `cull_disabled` + Colliders + LODs | ✅ Multi-clip `GLB` + `Skeleton3D` | ✅ `Effect.tscn` + `Surface.gdshader` + `play/trigger_hit/cancel/set_quality/reset_for_pool` | ✅ Runnable `project.godot` + `timeline.gd` |
-| **Unity 6 (URP/HDRP)** | ✅ `GLB`/`FBX` + `AssetStudioBridge.cs` + `materialMapping` | ✅ Humanoid / Generic `FBX`/`GLB` | ✅ `Flow.shader` + `Surface.cs` / `StudioEffect.cs` (zero-churn pooling + LOD) | ✅ `AssembleAssetStudioScene.cs` + `StudioSceneTimeline.cs` |
-| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `Surface.hlsl` + uncompressed `PF_FloatRGBA` EXR + `AAssetStudioSurfaceEffect` + Niagara `NS_Effect` | ✅ `assemble_in_unreal.py` |
-| **Blender 4.2 / 5.2** | ✅ `.blend` + `GLB` + `import_glb.py` | ✅ Rigging, `rig_linter`, Draco decode | ✅ Baked `GLB` preview | ✅ `assemble_in_blender.py` |
+| **Godot 4.3–4.7+** | ✅ `GLB` + ORM + `ALPHA_SCISSOR` / `cull_disabled` + Colliders + LODs | ✅ Multi-clip `GLB` + `Skeleton3D` | ✅ `effect.tscn` + player (`play/fly_to/trigger_hit/cancel/attach_to`) | ✅ Runnable `project.godot` + `timeline.gd` |
+| **Unity 6 (URP/HDRP)** | ✅ `GLB`/`FBX` + `AssetStudioBridge.cs` + `materialMapping` | ✅ Humanoid / Generic `FBX`/`GLB` | — | ✅ `AssembleAssetStudioScene.cs` + `StudioSceneTimeline.cs` |
+| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | — | ✅ `assemble_in_unreal.py` |
+| **Blender 4.2 / 5.2** | ✅ `.blend` + `GLB` + `import_glb.py` | ✅ Rigging, `rig_linter`, Draco decode | — | ✅ `assemble_in_blender.py` |
 
 ---
 
@@ -223,7 +223,7 @@ AssetStudio/
 │   ├── glb_codec.py          # Draco / Meshopt inspection & transparent decompression
 │   ├── motion_mocap.py       # Pluggable 3D video mocap protocol (GVHMR + MediaPipe)
 │   ├── motion_t2m.py         # Pluggable T2M adapters (Agent IK, Local Neural, Cloud HTTP)
-│   ├── vfx_surface_native.py # Cross-engine Surface.glsl -> Godot / Unity / Unreal HLSL + EXR packager
+│   ├── vfx/                  # Effects: one compiler, played back by the workshop and the engine players
 │   └── locales/              # 13-language daemon i18n
 ├── src/                      # React 19 + TypeScript + Three.js studio UI (5 workshops + Scene Director)
 ├── bridges/                  # Native Godot, Unity, Unreal Engine 5.8 (C++ & Python), and Blender bridges
@@ -239,7 +239,7 @@ AssetStudio/
 
 ```bash
 # Backend core, motion, VFX & 3D modeling tests
-python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py
+python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_core.py tests/backend/test_model3d_track_c.py
 
 # Desktop auto-updater & platform packaging checks
 node tests/backend/test_updates.mjs

@@ -1,4 +1,5 @@
-"""State of the VFX graph. Files are referenced by path; the design itself is small JSON and lives in the state."""
+"""State of the VFX graph. Every checkpoint keeps the whole state, so pictures are paths here: `graph` holds its
+textures without their bytes and `textures` says where these lie."""
 
 from __future__ import annotations
 
@@ -7,50 +8,34 @@ from typing import Annotated, Any, TypedDict
 
 
 class VfxState(TypedDict, total=False):
-    # input
+    # A batch: its items, the results so far, and for the first item how many there are.
     batchItems: list[dict[str, Any]]
     batchResults: list[dict[str, Any]]
     batchFirst: int
-    briefFields: dict[str, str]
+    # What was asked for. `category`, `color` and `name` are fixed by the user when they are there.
     prompt: str
-    name: str
-    kind: str
     category: str | None
-    color: str
-    mode: str
+    color: str | None
+    name: str | None
     engines: list[str]
-    textureLayers: list[str] | None
-    references: list[str]
+    pictures: list[dict[str, Any]]  # references: {"path", "seconds"}
     mediaChannel: str
-    manualEdit: bool
-    previousMotionPath: str
-    draft: bool
-    inspection: dict[str, Any]
-    frozen: dict[str, Any]
-    # Production decisions kept independently of the rendered asset.
-    brief: dict[str, Any]
-    intent: dict[str, Any]
-    schedule: dict[str, Any]
-    layoutBase: dict[str, Any]
-    blocking: dict[str, Any]
-    timingEdits: dict[str, Any]
-    materialReport: dict[str, Any]
-    composition: dict[str, Any]
-    # design
+    # The effect: name, category, colour and design.
+    effect: dict[str, Any]
     graph: dict[str, Any]
+    textures: dict[str, Any]  # name in the design to {"path", "textureId", "source", "prompt"}
     plan: dict[str, Any]
-    revision: str
-    planRound: int
-    # textures: {layerId: {"textureId", "path", "label", "source"}}
-    textures: dict[str, Any]
-    atlasRedraw: dict[str, str]
-    invalidatedSlots: list[str]
-    # Images and local technical measurements for this version.
+    # What the next pass has to change, and the step it begins with.
+    change: str
+    redraw: dict[str, str]
+    goto: str
+    rounds: dict[str, int]
+    # Pictures and measurements of the current version.
     preview: dict[str, Any]
-    # User revisions
-    reviewRound: int
-    history: Annotated[list[dict[str, Any]], operator.add]
-    # delivery
-    baked: dict[str, Any]
-    native: list[dict[str, Any]]
+    previousMotionPath: str
+    # Outcome
     passed: bool
+    draft: bool
+    approved: str
+    delivered: dict[str, Any]
+    history: Annotated[list[dict[str, Any]], operator.add]

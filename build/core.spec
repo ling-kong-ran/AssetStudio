@@ -14,7 +14,7 @@ embree_libs = [
 ]
 skills_root = root / ".agents" / "skills"
 bundled_skills_override = root / ".cache" / "bundled-skills"
-# The VFX preview node needs exactly the same render modules as the editor.
+# Pictures of effects and scenes are drawn with the same modules as the editor.
 subprocess.run(["node", str(root / "scripts" / "build-vfx-review.mjs")], cwd=root, check=True)
 skill_datas = [
     (
@@ -31,18 +31,11 @@ if (bundled_skills_override / "bundled_versions.json").is_file():
     skill_datas.append((str(bundled_skills_override / "bundled_versions.json"), ".agents/skills"))
 datas = [
     (str(root / "bridges"), "bridges"),
-    (str(root / "public" / "vfx" / "flow"), "public/vfx/flow"),
-    (str(root / "public" / "vfx" / "art"), "public/vfx/art"),
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
-    # Gas grids for volume layers in engine packages.
+    # The basic gas recordings. Finished effects are cloud presets, not bundled.
     (str(root / "public" / "vfx" / "volume"), "public/vfx/volume"),
-    (str(root / "core_daemon" / "data" / "vfx_motion.json"), "core_daemon/data"),
-    (str(root / "core_daemon" / "data" / "vfx_forms.json"), "core_daemon/data"),
     (str(root / "core_daemon" / "data" / "game_budgets.json"), "core_daemon/data"),
     (str(root / "core_daemon" / "data" / "materials.json"), "core_daemon/data"),
-    # Effect material and layer form tables (vfx_art, vfx_forms). Finished presets are cloud presets, not bundled.
-    (str(root / "core_daemon" / "data" / "vfx_effect_materials.json"), "core_daemon/data"),
-    (str(root / "core_daemon" / "data" / "vfx_layer_forms.json"), "core_daemon/data"),
     # Cloud URL and pinned licence key, written by scripts/write_cloud_client_config.py before a release build.
     *([(str(root / "core_daemon" / "data" / "cloud_public_key.json"), "core_daemon/data")] if (root / "core_daemon" / "data" / "cloud_public_key.json").is_file() else []),
     *skill_datas,

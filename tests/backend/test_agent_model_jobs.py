@@ -632,20 +632,25 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
         studio_agent.run_studio_agent(store, message="添加特效")
     assert err.value.code == "AGENT_NOT_CONFIGURED"
 
-    # update_vfx_item / tune_vfx_node must NOT fall back to items[0] when id and selectedItemId are absent.
+    # update_vfx_item / set_vfx_layer must NOT fall back to items[0] when id and selectedItemId are absent.
     ctx_with_item = {"workspaceSummary": {"items": [{"id": "fx-first"}], "selectedItemId": None}}
     commands, logs = [], []
     upd = studio_agent._exec_tool(store, "update_vfx_item", {"scale": 2.0}, ctx_with_item, commands, logs)
     assert upd["ok"] is False and not commands
     tune = studio_agent._exec_tool(
         store,
-        "tune_vfx_node",
-        {"layerId": "form0", "nodeId": "form0", "param": "opacity", "value": 0.5},
+        "set_vfx_layer",
+        {"layerId": "glow", "field": "opacity", "value": "0.5"},
         ctx_with_item,
         commands,
         logs,
     )
     assert tune["ok"] is False and not commands
+    selected = {"workspaceSummary": {"selectedItemId": "fx-first"}}
+    broken = studio_agent._exec_tool(store, "set_vfx_layer", {"layerId": "glow", "field": "opacity", "value": "half"}, selected, commands, logs)
+    assert broken["ok"] is False and not commands
+    studio_agent._exec_tool(store, "set_vfx_layer", {"layerId": "glow", "field": "motion.gravity", "value": "[0, -9.8, 0]"}, selected, commands, logs)
+    assert commands.pop() == {"type": "vfx.layer.set", "id": "fx-first", "layerId": "glow", "field": "motion.gravity", "value": [0, -9.8, 0]}
 
     # add_scene_actor requires an explicit valid role.
     bad_actor = studio_agent._exec_tool(store, "add_scene_actor", {"assetId": "a1"}, {}, commands, logs)

@@ -17,6 +17,7 @@ from core_daemon.api import create_app
 from core_daemon.editors import discover_editor
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, inspect_glb_meta
+from core_daemon.vfx import native
 from glb_fixture import assert_glb_matches_except_licence
 from vfx_designs import synthetic
 
@@ -188,11 +189,11 @@ def sample(tmp_path):
         wav.writeframes((np.sin(np.arange(22050) * 440 * 2 * np.pi / 44100) * 1000).astype("<i2").tobytes())
     tone = sfx_engine.import_audio(store, wav_base64=base64.b64encode(audio.getvalue()).decode())
     return store, {
-        "actors": [{"id": "walker", "assetId": rig["id"], "x": 3, "y": 1, "z": 2,
+        "actors": [{"id": "walker", "assetId": rig["id"], "role": "character", "x": 3, "y": 1, "z": 2,
                     "startFrame": 12, "speed": 0.8, "clipIndex": 1}],
-        "items": [{"id": "glow", "kind": "sparks", "color": "#ffaa22", "startFrame": 29, "vfx": synthetic("strike")["graph"],
+        "items": [{"id": "glow", "assetId": "designed.glow", "name": "Glow", "category": "战斗特效", "color": "#ffaa22", "startFrame": 29, "vfx": synthetic("lightning")["graph"],
                    "socketBinding": {"actorId": "walker", "boneName": "RightHand", "mode": "follow"}}],
-        "audioClips": [{"id": "cue", "audioId": tone["id"], "startFrame": 35}],
+        "audioClips": [{"id": "cue", "audioId": tone["id"], "url": tone["url"], "category": "sfx", "startFrame": 35}],
         "durationFrames": 140, "fps": 30, "camera": {"position": [4, 3, 5], "fov": 35},
     }
 
@@ -205,7 +206,8 @@ def test_export_by_scene_id_and_validation(sample):
         result = mcp(server, "scene", "export_bundle", scene_id=sid, params={"target": target})
         assert result["ok"], result
         data = result["data"]
-        assert data["counts"] == {"models": 1, "vfx": 1, "audio": 1}
+        plays = target in native.TARGETS
+        assert data["counts"] == {"models": 1, "vfx": int(plays), "audio": 1}
         base = Path(data["bundleDir"])
         doc = json.loads(Path(data["manifestPath"]).read_text(encoding="utf-8"))
         assert doc["actors"][0]["clipName"] == "Run" and doc["camera"]["fov"] == 35
@@ -216,8 +218,12 @@ def test_export_by_scene_id_and_validation(sample):
             "non-commercial",
         )
         assert doc["durationFrames"] == 140 and doc["audioClips"][0]["startFrame"] == 35
-        for key in ("actors", "vfxItems", "audioClips"):
+        for key in ("actors", "audioClips"):
             assert (base / doc[key][0]["bundlePath"]).is_file()
+        # An engine without a player for effects gets none, and the result says which were left out.
+        assert [e["id"] for e in doc["vfxItems"]] == (["glow"] if plays else [])
+        assert [e["id"] for e in doc["omittedEffects"]] == ([] if plays else ["glow"])
+        assert plays or any("glow" in w or "特效" in w for w in data["warnings"])
         if target == "godot":
             assert doc["delivery"] == "godot_project"
             assert Path(data["projectPath"]).is_file() and (base / "main.tscn").is_file()
@@ -232,7 +238,7 @@ def test_export_by_scene_id_and_validation(sample):
             assert doc["delivery"] == "blender_script"
             assert (base / "assemble_in_blender.py").is_file()
     for params in ({}, {"actors": [{"assetId": "glb-" + "f" * 64}]}, {"audioClips": [{"audioId": "missing"}]},
-                   {"actors": scene["actors"], "items": [{"kind": "sparks", "previewOnly": True}]}):
+                   {"actors": scene["actors"], "items": [{"previewOnly": True}]}):
         result = mcp(server, "scene", "export_bundle", params=params)
         assert not result["ok"], result
     assert len(list((store.root / "exports/scenes").iterdir())) == 4
@@ -244,7 +250,7 @@ def test_animation_only_export_requires_concrete_character_binding(tmp_path):
     with pytest.raises(Problem) as err:
         scene_director.export_scene_bundle(
             store,
-            {"target": "godot", "actors": [{"id": "walker", "assetId": clip["id"]}]},
+            {"name": "Walk", "target": "godot", "actors": [{"id": "walker", "assetId": clip["id"]}]},
         )
     assert err.value.status == 422
     assert err.value.code == "CHARACTER_BINDING_REQUIRED"
@@ -256,7 +262,7 @@ def test_godot_4_scene_readback(sample):
     if not editor["available"]:
         pytest.skip("Godot 4 is not installed")
     store, scene = sample
-    package = scene_director.export_scene_bundle(store, {**scene, "target": "godot"})
+    package = scene_director.export_scene_bundle(store, {**scene, "name": "Walk", "target": "godot"})
     base = Path(package["bundleDir"])
     (base / "verify.gd").write_text('''extends SceneTree
 func _initialize():
@@ -266,9 +272,9 @@ func check():
     var stage = load("res://main.tscn").instantiate()
     root.add_child(stage)
     stage.set_process(false)
-    if stage.tracks.size() < 1 or stage.native_effects.size() < 1 or stage.bindings.size() < 1 or stage.cues.size() < 1:
-        push_error("Unexpected stage counts: tracks=%d native_effects=%d bindings=%d cues=%d" % [
-            stage.tracks.size(), stage.native_effects.size(), stage.bindings.size(), stage.cues.size()])
+    if stage.tracks.size() < 1 or stage.effects.size() < 1 or stage.bindings.size() < 1 or stage.cues.size() < 1:
+        push_error("Unexpected stage counts: tracks=%d effects=%d bindings=%d cues=%d" % [
+            stage.tracks.size(), stage.effects.size(), stage.bindings.size(), stage.cues.size()])
         quit(2)
         return
     for f in [12, 28, 29, 34, 35]:
@@ -277,7 +283,7 @@ func check():
             "time": stage.tracks[0].player.current_animation_position,
             "position": stage.actors.walker.position == Vector3(3, 1, 2),
             "camera": stage.camera.fov, "socket": stage.bindings[0].bone,
-            "vfx": stage.native_effects[0].pivot.visible, "sound": stage.cues[0].audio.playing,
+            "vfx": stage.effects[0].pivot.visible, "sound": stage.cues[0].audio.playing,
             "failures": stage.failures}
         print("CHECK=" + JSON.stringify(row))
     stage.cues[0].audio.stop()

@@ -1,4 +1,4 @@
-// Build only. A preview can only be requested by the VFX workflow.
+// The page behind core_daemon/vfx/stage.py, which takes pictures of effects and scenes.
 import {build} from "esbuild";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -8,12 +8,11 @@ const dir = path.join(root, ".cache", "vfx-render");
 await fs.mkdir(dir, {recursive:true});
 const result = await build({
   absWorkingDir: root,
-  entryPoints: ["src/vfxReview.ts"],
+  entryPoints: ["src/vfx/review.ts"],
   platform: "browser",
   format: "iife",
   globalName: "StudioReview",
   bundle: true,
-  loader: { ".glsl": "text" },
   write: false,
   minify: true,
   target: "chrome124",

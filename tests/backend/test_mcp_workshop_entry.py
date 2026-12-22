@@ -243,12 +243,12 @@ def test_run_refuses_what_the_input_box_does_not_have(entry, args, text) -> None
     assert not svc.runtime.started and not turns
 
 
-def test_effect_box_takes_images_only(entry, tmp_path: Path) -> None:
+def test_effect_box_takes_pictures_and_videos_only(entry, tmp_path: Path) -> None:
     _store, svc, _turns, _live, _checks, call = entry
-    clip = tmp_path / "ref.mp4"
-    clip.write_bytes(b"\x00" * 16)
-    out = call(action="run", workshop="vfx", prompt="x", attachments=[str(clip)])
-    assert not out["ok"] and "images only" in out["error"]["message"]
+    model = tmp_path / "ref.glb"
+    model.write_bytes(b"glTF" + b"\x00" * 16)
+    out = call(action="run", workshop="vfx", prompt="x", attachments=[str(model)])
+    assert not out["ok"] and "image or video files only" in out["error"]["message"], out
     assert not svc.runtime.started
 
 

@@ -13,14 +13,13 @@ from typing import Literal, get_args
 
 from .i18n import tr
 from .store import MAX_CAPTURE_BASE64_CHARS, MAX_CAPTURE_BYTES, Problem, Store
+from .vfx.schema import ID
 
 
 NoteStatus = Literal["open", "in_progress", "resolved", "accepted", "reverted"]
 NoteScope = Literal["vfx", "scene"]
 _STATUSES = get_args(NoteStatus)
 _SCOPES = get_args(NoteScope)
-# Layers of a layered effect design (core_daemon/vfx_design.py).
-_LAYER_IDS = tuple(f"form{index}" for index in range(10))
 _NOTE_FIELDS = """
     SELECT id, frame, item_id AS itemId, item_name AS itemName, layer_id AS layerId,
            layer_name AS layerName, comment, status, before_revision AS beforeRevision,
@@ -142,7 +141,7 @@ def create_note(store: Store, *, frame: int, comment: str, item_id: str | None =
     _validate_scope(scope)
     if not isinstance(comment, str) or not 1 <= len(comment.strip()) <= 1000:
         raise Problem(422, tr("批注内容须为 1 至 1000 个字符"))
-    if layer_id is not None and layer_id not in _LAYER_IDS:
+    if layer_id is not None and not ID.fullmatch(layer_id):
         raise Problem(422, tr("无效的特效图层"))
     with _changes_lock:
         with store.write() as db:

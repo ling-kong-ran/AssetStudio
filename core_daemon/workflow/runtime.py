@@ -834,7 +834,13 @@ class WorkflowRuntime:
             spec = registry.get(run["domain"]).node(record["node_id"])
             if spec and spec.validate_decision:
                 graph = self._graph(run["domain"], run["graph"])
-                spec.validate_decision(answer, graph.get_state(self._config(run_id)).values)
+                state = graph.get_state(self._config(run_id)).values
+                # In the run's context, so that a refusal can depend on its policy.
+                token = gates.set_context(RunCtx(self, run, threading.Event()))
+                try:
+                    spec.validate_decision(answer, state)
+                finally:
+                    gates.reset_context(token)
         if not self.records.resolve_interrupt(interrupt_id, answer, channel):
             raise Problem(409, tr("这个确认已经处理过了"), code="WORKFLOW_INTERRUPT_RESOLVED")
         self._emit(

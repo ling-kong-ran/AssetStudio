@@ -97,21 +97,14 @@ class ExportAuthorization:
 
 def _vfx_item_paid_volumes(item: dict[str, Any]) -> list[str]:
     graph = item.get("graph")
-    if not isinstance(graph, dict):
-        return []
-    layers = graph.get("layers")
-    if not isinstance(layers, list) or not layers:
+    if graph is None:
         return []
     from . import vfx_volume
+    from .vfx import api, item as effect
 
     out: list[str] = []
-    for layer in layers:
-        if not isinstance(layer, dict):
-            continue
-        if not vfx_volume.volume_layer(layer):
-            continue
-        vol = vfx_volume.kind(layer)
-        if not vol or vol in vfx_volume.BASIC:
+    for vol in effect.gases(api.checked(graph)):
+        if vol in vfx_volume.BASIC:
             continue
         aid = f"{vfx_volume.FAMILY}.{vol}"
         if preset_store.is_paid_preset(aid):

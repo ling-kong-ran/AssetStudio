@@ -100,7 +100,7 @@ def test_list_orders_by_frame_then_creation_time(tmp_path):
 
 @pytest.mark.parametrize("invalid", [
     {"frame": -1}, {"frame": 180}, {"frame": 3.5}, {"frame": True},
-    {"layer_id": "lighting"}, {"comment": None}, {"comment": 8}, {"comment": ""}, {"comment": "   "},
+    {"layer_id": "Not an id"}, {"comment": None}, {"comment": 8}, {"comment": ""}, {"comment": "   "},
     pytest.param({"comment": "光" * 1001}, id="overlong-comment"),
 ])
 def test_store_rejects_invalid_note_without_inserting(tmp_path, invalid):
@@ -143,7 +143,7 @@ def test_http_note_lifecycle_auth_and_validation(tmp_path):
         assert client.post(route + "/delete").status_code == 401
         client.headers.update(HEADERS)
         assert client.get("/notes?status=open").json() == {"notes": [note]}
-        for invalid in ({"frame": -1}, {"frame": 180}, {"frame": 4.5}, {"layerId": "invalid"}):
+        for invalid in ({"frame": -1}, {"frame": 180}, {"frame": 4.5}, {"layerId": "Not an id"}):
             assert client.post("/notes", json={**initial, **invalid}).status_code == 422
         assert client.post(route + "/progress", json={"status": "unknown"}).status_code == 422
         assert client.get("/notes?status=open").json() == {"notes": [note]}

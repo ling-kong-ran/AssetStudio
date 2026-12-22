@@ -371,7 +371,7 @@ class Records:
             ).fetchall()
         return [_decode_run(row) for row in rows]
 
-    def baked_vfx(self, project: str | None) -> list[dict[str, Any]]:
+    def finished_vfx(self, project: str | None) -> list[dict[str, Any]]:
         """Read only lightweight release digests. Never hydrate all source graphs for a gallery."""
         with closing(self.connect()) as db:
             rows = db.execute(
@@ -380,6 +380,7 @@ class Records:
                      WHERE domain = 'vfx' AND graph = 'main' AND status = 'completed'
                        AND (? IS NULL OR project_id = ?)
                        AND json_extract(output_json, '$.digest.passed') = 1
+                       AND json_extract(output_json, '$.digest.file') IS NOT NULL
                      ORDER BY updated_at DESC, run_id DESC""",
                 (project, project),
             ).fetchall()

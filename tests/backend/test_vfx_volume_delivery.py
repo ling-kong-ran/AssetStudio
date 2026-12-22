@@ -4,8 +4,7 @@ uses, the seed script's payload check and the bake option that writes a content 
 cloud over HTTP seeded from a tiny synthetic pack built here (no content pack, no network beyond loopback)."""
 from __future__ import annotations
 
-import asyncio
-import copy
+import base64
 import io
 import json
 import re
@@ -21,8 +20,11 @@ from PIL import Image
 
 from cloud_fixture import _serve, closed_url, make_cloud, preset_account
 from vfx_designs import synthetic
-from core_daemon import api, cloud_client, preset_store, vfx_design, vfx_native, vfx_volume, vfx_volume_bake
+from core_daemon import api, cloud_client, preset_store, vfx_volume, vfx_volume_bake
 from core_daemon.store import Problem, Store
+from core_daemon.vfx import native
+from core_daemon.vfx.api import checked
+from core_daemon.vfx.compile import compile_design
 from test_vfx_volume_library import dump
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -133,19 +135,18 @@ def code(fn, *args) -> str | None:
     return err.value.code
 
 
-def design(volume: str | None = None) -> dict:
-    """A looping campfire design; every layer drawn as a volume names `volume` when given."""
-    item = synthetic("campfire")
-    graph = copy.deepcopy(item["graph"])
-    for layer in graph["layers"]:
-        if volume and vfx_volume.volume_layer(layer):
-            layer["volume"] = volume
-    return {**item, "graph": graph}
+def design(volume: str) -> dict:
+    """An effect whose recorded gas is `volume`."""
+    item = synthetic("projectile_impact")
+    for layer in item["graph"]["layers"]:
+        if layer["kind"] == "volume" and layer["field"]["type"] == "recorded":
+            layer["field"]["name"] = volume
+    return item
 
 
-def package_files(item: dict, engine: str = "godot") -> dict[str, bytes]:
-    with zipfile.ZipFile(io.BytesIO(vfx_native.package(item, engine))) as zipped:
-        return {n.partition("/")[2] or n: zipped.read(n) for n in zipped.namelist()}
+def package_files(item: dict) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(native.package(item, "godot"))) as zipped:
+        return {n.rpartition("/")[2]: zipped.read(n) for n in zipped.namelist()}
 
 
 # ------------------------------------------------------------------------------------------------ the merged list
@@ -170,20 +171,6 @@ def test_signed_in_list_merges_bundled_and_delivered(client):
     assert vfx_volume.manifest()["test_puff"]["burst"] is True
     # Nothing is downloaded by listing.
     assert not list((Path(preset_store._root()) / "blobs").iterdir())
-
-
-def test_the_ai_tool_text_is_built_from_the_list(client, tmp_path):
-    text = vfx_volume.agent_text()
-    assert "rise a steadily burning camp fire" in text and "test_flame a looping test flame" in text
-    assert text.index("looping:") < text.index("test_flame") < text.index("One-shot:") < text.index("test_puff")
-    from core_daemon.mcp_compact import create_compact_mcp
-
-    mcp = create_compact_mcp(Store(tmp_path / "mcp"))
-    guide = asyncio.run(mcp.read_resource("assetstudio://guide"))
-    guide = guide[0].content if isinstance(guide, list) else str(guide)
-    assert "assetstudio-vfx" in guide
-    cloud_client.logout(client)
-    assert "test_flame a looping test flame (needs sign-in)" in vfx_volume.agent_text()
 
 
 def test_signed_out_the_known_volumes_need_a_login(client):
@@ -222,57 +209,29 @@ def test_an_expired_licence_is_its_own_state(client):
 def test_delivered_bytes_are_the_payload_and_never_on_disk(client):
     png = atlas(FLAME)
     assert vfx_volume.gas_png("test_flame") == png
-    strips = vfx_volume.gas_frames("test_flame")
-    assert len(strips) == FLAME["frames"]
-    with Image.open(io.BytesIO(strips[0])) as strip:
-        assert strip.size == (64, 8)
     for path in Path(client.root).rglob("*"):
         if path.is_file():
             assert png[:2048] not in path.read_bytes(), path
     assert vfx_volume.gas_png("rise") == (vfx_volume.ROOT / "rise.png").read_bytes()
 
 
-# ---------------------------------------------------------------------------------------------------- layer check
-def test_layer_check_knows_delivered_volumes(client):
-    base = dict(shape="flame", motion="burn", layout="center", visible=True)
-    vfx_volume.check_layer({**base, "volume": "test_flame"})
-    with pytest.raises(ValueError, match="单次"):
-        vfx_volume.check_layer({**base, "volume": "test_puff"})
-    with pytest.raises(ValueError, match="火焰数据"):
-        vfx_volume.check_layer(dict(shape="flame", motion="billow", layout="center", volume="test_puff"))
-    with pytest.raises(ValueError, match="未知体积"):
-        vfx_volume.check_layer({**base, "volume": "no_such_volume"})
-    with pytest.raises(ValueError, match="未知体积"):
-        vfx_volume.check_layer({**base, "volume": 3})
-    # The same design validates through the design check, volume name and all.
-    graph = design("test_flame")["graph"]
-    vfx_design.validate(graph)
+# ------------------------------------------------------------------------------------------ the check of a design
+def test_a_design_may_name_a_volume_the_catalogue_knows(client):
+    assert compile_design(checked(design("test_flame")["graph"])).header["gases"] == ["test_flame"]
+    with pytest.raises(Problem, match="no_such_volume"):
+        checked(design("no_such_volume")["graph"])
 
 
-def test_layer_check_signed_out(client, stranger):
-    layer = dict(shape="flame", motion="burn", layout="center", volume="test_flame")
-    assert code(vfx_volume.check_layer, layer) == "AUTH_REQUIRED"  # never saw the catalogue: cannot tell
-
-
-def test_layer_check_signed_out_with_a_remembered_catalogue(client):
+def test_signed_out_the_remembered_catalogue_still_checks_a_design(client):
     vfx_volume.manifest()
     cloud_client.logout(client)
-    vfx_volume.check_layer(dict(shape="flame", motion="burn", layout="center", volume="test_flame"))
-    with pytest.raises(ValueError, match="单次"):
-        vfx_volume.check_layer(dict(shape="flame", motion="burn", layout="center", volume="test_puff"))
+    checked(design("test_flame")["graph"])
 
 
 # --------------------------------------------------------------------------------------------------------- export
 def test_export_carries_a_delivered_volume(client):
-    item = design("test_flame")
-    pack = package_files(item)
-    assert pack["volume_test_flame.png"] == atlas(FLAME)
-    assert 'gas = {"test_flame": ExtResource("volume_test_flame")}' in pack["Effect.tscn"].decode()
-    tracks = vfx_volume.tracks(item["graph"], [1, 0.5, 0.2])
-    assert {t["gas"] for t in tracks} == {"test_flame"} and all(t["grid"] == [8, 8, 8] and t["gasFrames"] == 4 for t in tracks)
-    assert all(t["smoke"] == [0.5, 0.5, 0.5] for t in tracks)
-    unreal = package_files(item, "unreal")
-    assert len([n for n in unreal if "/Volume/test_flame_" in n or n.startswith("Volume/test_flame_")]) == 4
+    assert f'"test_flame": {{"png": PackedByteArray("{base64.b64encode(atlas(FLAME)).decode()}")' in (
+        package_files(design("test_flame"))["effect.tres"].decode())
 
 
 def test_export_is_refused_when_the_volume_cannot_be_loaded(client, monkeypatch):
@@ -282,19 +241,18 @@ def test_export_is_refused_when_the_volume_cannot_be_loaded(client, monkeypatch)
     vfx_volume.manifest()
     cloud_client.logout(client)
     with pytest.raises(Problem) as err:
-        vfx_native.package(item, "godot")
+        native.package(item, "godot")
     assert (err.value.status, err.value.code, err.value.extra["volume"]) == (401, "AUTH_REQUIRED", "test_flame")
     assert "test_flame" in str(err.value)
-    assert code(vfx_volume.tracks, item["graph"], [1, 1, 1]) == "AUTH_REQUIRED"
     # The basic volumes still export without any account.
-    assert package_files(design())["volume_rise.png"] == (vfx_volume.ROOT / "rise.png").read_bytes()
+    assert package_files(design("rise"))
 
 
 def test_export_is_refused_offline_for_a_volume_that_was_never_downloaded(client, monkeypatch):
     item = design("test_flame")
     vfx_volume.manifest()
     go_offline(monkeypatch)
-    err = pytest.raises(Problem, vfx_native.package, item, "godot").value
+    err = pytest.raises(Problem, native.package, item, "godot").value
     assert (err.status, err.code, err.extra["volume"]) == (503, "OFFLINE_NOT_CACHED", "test_flame")
 
 
@@ -302,7 +260,7 @@ def test_export_works_offline_once_the_volume_is_downloaded(client, monkeypatch)
     item = design("test_flame")
     package_files(item)
     go_offline(monkeypatch)
-    assert package_files(item)["volume_test_flame.png"] == atlas(FLAME)
+    assert package_files(item)
 
 
 # --------------------------------------------------------------------------------------------------------- routes

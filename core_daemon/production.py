@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, vfx_textures
+from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -32,7 +32,6 @@ from .planner import (
     PlannerValidationError,
     get_humanoid_joints,
     plan_motion,
-    plan_vfx,
     run_subprocess_bounded,
     sanitize_name,
     validate_finite_float,
@@ -40,7 +39,6 @@ from .planner import (
     validate_hex_color,
     validate_prompt,
     validate_vec,
-    validate_vfx_graph_input,
 )
 from .store import Problem, inspect_glb_meta
 from .request_body import RequestBody
@@ -53,8 +51,6 @@ MAX_VIDEO_BYTES = 128 * 1024 * 1024
 WORKER_COUNT = 2
 DEFAULT_MAX_QUEUE = 32
 BLENDER_TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT", "300") or 300.0)
-MAX_VFX_BAKE_ITEMS = 32
-
 JOB_ID_RE = re.compile(r"^[0-9a-fA-F]{16,64}$")
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 PART_NAME_RE = re.compile(r"^[\w\-. \u4e00-\u9fff]{1,64}$")
@@ -272,50 +268,12 @@ class CharacterAssemblySaveRequest(RequestBody):
     notes: str = ""
 
 
-class VfxBakeRequest(RequestBody):
-    name: str
-    items: list[dict[str, Any]]
-    parentId: Optional[str] = None
-
-
-# An older client may still send a baked `sheet`; it is ignored (every layer is drawn in 3D).
-class VfxNativeRequest(VfxBakeRequest):
-    expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
-
-
-class VfxPlanRequest(RequestBody):
-    mode: Literal["auto","local","ai"]="auto"
-    prompt: str
-    kind: str
-    category: Optional[str] = None
-    graph: dict[str, Any] | None = None
-
-
-class VfxTextureSettings(RequestBody):
-    layerId: vfx_textures.LayerId = "form0"
-    strength: float = 1.0
-    tile: float = 1.0
-    alphaFromLuma: bool = True
-
-
-class VfxTextureGenerateRequest(VfxTextureSettings):
-    prompt: str
-    kind: str | None = None
-    color: str | None = None
-
-
-class VfxTextureImportRequest(VfxTextureSettings):
-    imagePath: str | None = None
-    imageBase64: str | None = None
-    label: str | None = None
-
-
 class FrameNoteCreateRequest(RequestBody):
     frame: StrictInt
     comment: str
     itemId: str | None = None
     itemName: str | None = None
-    layerId: vfx_textures.LayerId | None = None
+    layerId: str | None = Field(default=None, max_length=40)
     layerName: str | None = None
     beforeRevision: str | None = None
     scope: frame_notes.NoteScope = "vfx"
@@ -1043,69 +1001,6 @@ def _build_motion_edit_params(body: MotionEditRequest) -> dict[str, Any]:
     if not params:
         raise HTTPException(status_code=400, detail=tr("请至少提供有效的骨骼编辑参数或速度倍率"))
     return params
-
-
-def _validate_vfx_bake_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not isinstance(items, list) or not items:
-        raise HTTPException(status_code=400, detail=tr("特效烘焙项列表不能为空"))
-    if len(items) > MAX_VFX_BAKE_ITEMS:
-        raise HTTPException(status_code=400, detail=tr("特效烘焙项数量超过上限（最多 {n} 项）", n=MAX_VFX_BAKE_ITEMS))
-
-    cleaned_items: list[dict[str, Any]] = []
-    for idx, raw_item in enumerate(items):
-        if not isinstance(raw_item, Mapping):
-            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项格式无效", index=idx + 1))
-        kind = raw_item.get("kind")
-        if not isinstance(kind, str) or not kind.strip() or len(kind.strip()) > 64:
-            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项缺少有效的 kind", index=idx + 1))
-        raw_graph = raw_item.get("graph")
-        if not isinstance(raw_graph, dict) or not raw_graph.get("design") or not raw_graph.get("layers"):
-            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项：{user_message}", index=idx + 1, user_message=tr("需要组合特效图")))
-        try:
-            graph = validate_vfx_graph_input(raw_graph)
-        except PlannerValidationError as exc:
-            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项：{user_message}", index=idx + 1, user_message=exc.user_message)) from exc
-
-        item_clean: dict[str, Any] = {"kind": kind.strip(), "graph": graph}
-        if isinstance(raw_item.get("name"), str) and raw_item["name"].strip():
-            item_clean["name"] = sanitize_name(raw_item["name"], f"vfx_{idx + 1}", max_len=60)
-        if isinstance(raw_item.get("category"), str) and raw_item["category"].strip():
-            item_clean["category"] = raw_item["category"].strip()[:64]
-        if isinstance(raw_item.get("description"), str):
-            item_clean["description"] = raw_item["description"].strip()[:300]
-        if isinstance(raw_item.get("id"), str) and ASSET_ID_RE.fullmatch(raw_item["id"]):
-            item_clean["id"] = raw_item["id"]
-        if isinstance(raw_item.get("assetId"), str) and raw_item["assetId"].strip():
-            item_clean["assetId"] = raw_item["assetId"].strip()[:80]
-        if isinstance(raw_item.get("previewOnly"), bool):
-            item_clean["previewOnly"] = raw_item["previewOnly"]
-        if isinstance(raw_item.get("visible"), bool):
-            item_clean["visible"] = raw_item["visible"]
-        if isinstance(raw_item.get("enabled"), bool):
-            item_clean["enabled"] = raw_item["enabled"]
-        if raw_item.get("anchor") == "preview":
-            item_clean["anchor"] = "preview"
-        try:
-            if raw_item.get("color") is not None:
-                item_clean["color"] = validate_hex_color(raw_item["color"])
-            for axis in ("x", "y", "z"):
-                if raw_item.get(axis) is not None:
-                    item_clean[axis] = validate_finite_float(raw_item[axis], -10000.0, 10000.0, axis)
-            if raw_item.get("startFrame") is not None:
-                item_clean["startFrame"] = validate_finite_int(raw_item["startFrame"], 0, 179, "startFrame")
-            if raw_item.get("intensity") is not None:
-                item_clean["intensity"] = validate_finite_float(raw_item["intensity"], 0.0, 50.0, "intensity")
-            if raw_item.get("scale") is not None:
-                item_clean["scale"] = validate_finite_float(raw_item["scale"], 0.01, 100.0, "scale")
-            rot = raw_item.get("rotation")
-            if isinstance(rot, (int, float)) and not isinstance(rot, bool):
-                item_clean["rotation"] = validate_finite_float(rot, -36000.0, 36000.0, "rotation")
-            elif isinstance(rot, list):
-                item_clean["rotation"] = validate_vec(rot, 3, -360.0, 360.0, "rotation")
-        except PlannerValidationError as exc:
-            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项：{user_message}", index=idx + 1, user_message=exc.user_message)) from exc
-        cleaned_items.append(item_clean)
-    return cleaned_items
 
 
 def _infer_video_ext(raw_name: str | None, content_type: str | None) -> str:
@@ -2151,191 +2046,6 @@ def delete_frame_note(note_id: str, request: Request) -> dict:
     return frame_notes.delete_note(_get_store(request), note_id)
 
 
-@router.post("/vfx/textures/generate")
-def generate_layer_texture(body: VfxTextureGenerateRequest, request: Request) -> dict:
-    texture = vfx_textures.generate_vfx_texture(
-        _get_store(request), prompt=body.prompt, kind=body.kind, color=body.color, layer_id=body.layerId,
-        strength=body.strength, tile=body.tile, alpha_from_luma=body.alphaFromLuma,
-    )
-    return {"ok": True, "texture": texture}
-
-
-@router.post("/vfx/textures/import")
-def import_layer_texture(body: VfxTextureImportRequest, request: Request) -> dict:
-    texture = vfx_textures.import_vfx_texture(
-        _get_store(request), image_path=body.imagePath, image_base64=body.imageBase64, label=body.label,
-        layer_id=body.layerId, strength=body.strength, tile=body.tile, alpha_from_luma=body.alphaFromLuma,
-    )
-    return {"ok": True, "texture": texture}
-
-
-@router.get("/vfx/textures/{texture_id}")
-def get_layer_texture(texture_id: str, request: Request) -> FileResponse:
-    if not re.fullmatch(r"[0-9a-f]{16}", texture_id):
-        raise Problem(422, tr("无效的贴图 ID"))
-    path = vfx_textures.texture_directory(_get_store(request)) / f"{texture_id}.png"
-    if not path.is_file():
-        raise Problem(404, tr("找不到指定的贴图"))
-    return FileResponse(path, media_type="image/png")
-
-
-@router.post("/production/vfx/source")
-async def open_vfx_source(body: dict[str, Any]):
-    from . import vfx_delivery
-    if body.get("previewOnly") or (isinstance(body.get("graph"), dict) and body["graph"].get("previewWatermarked")):
-        raise Problem(402, tr("请先解锁正式特效"))
-    source={k:body[k] for k in ("name","kind","color","category","description","tags","graph") if k in body}
-    source.setdefault("name",tr("导入特效"))
-    raw_color = str(source.get("color") or "").strip()
-    if not re.fullmatch(r"#[0-9a-fA-F]{6}", raw_color):
-        raise Problem(422, tr("特效颜色需要六位 RGB（#RRGGBB）"))
-    source["color"] = raw_color
-    source["graph"] = await run_in_threadpool(vfx_delivery.editable_graph, source)
-    return {**source,"planner":"import"}
-
-
-@router.post("/production/vfx/review")
-async def review_vfx(body: dict[str, Any]):
-    from .vfx_raster import review
-    try:
-        graph=validate_vfx_graph_input(body.get("graph"))
-        if not graph.get("design"):raise HTTPException(400,tr("需要组合特效图"))
-        return await run_in_threadpool(review,graph)
-    except PlannerValidationError as exc:
-        raise HTTPException(400,exc.user_message) from exc
-
-
-@router.post("/production/vfx/native/{target}")
-async def native_vfx_package(target: Literal["godot", "unity", "unreal"], body: VfxNativeRequest, request: Request):
-    from . import paid_export, vfx_native
-
-    store = _get_store(request)
-    if len(body.items) != 1:
-        raise Problem(422, tr("请先选择一个特效"))
-    raw_item = body.items[0] if isinstance(body.items[0], dict) else {}
-    item, = _validate_vfx_bake_items(body.items)
-    export_auth = paid_export.authorize_export(
-        store,
-        target=f"vfx_{target}",
-        vfx_items=[raw_item, item],
-        expected_credits=body.expectedCredits,
-    )
-    content = await run_in_threadpool(
-        vfx_native.package,
-        item,
-        target,
-        licence=export_auth.licence,
-        licence_until=export_auth.licence_until,
-        account_code=export_auth.account_code,
-        perpetual_after_months=0 if export_auth.contains_paid else export_auth.perpetual_after_months,
-    )
-    content = export_auth.apply_export_bytes(content, family="vfx")
-    return Response(content, media_type="application/zip", headers={
-        "Content-Disposition": f'attachment; filename="AssetStudio-{target}.zip"'})
-
-
-def _authorized_effect(store, body):
-    from . import preset_store
-    from .scenes import _item_paid_origin
-
-    if len(body.items) != 1:
-        raise Problem(422, tr("请先选择一个特效"))
-    item, = _validate_vfx_bake_items(body.items)
-    paid_origin = _item_paid_origin(body.items[0] if isinstance(body.items[0], dict) else {}) or _item_paid_origin(item)
-    if paid_origin:
-        preset_store.require_live_grant(paid_origin)
-    return item
-
-
-@router.post("/production/vfx/bake")
-async def create_vfx_bake_job(body: VfxBakeRequest, request: Request) -> dict[str, str]:
-    from . import preset_store
-    from .scenes import _item_paid_origin
-
-    store = _get_store(request)
-    manager = _get_manager(request)
-    if not isinstance(body.name, str) or not body.name.strip():
-        raise HTTPException(status_code=400, detail=tr("特效名称不能为空"))
-    clean_name = sanitize_name(body.name, "vfx_baked", max_len=60)
-    cleaned_items = _validate_vfx_bake_items(body.items)
-    paid_origins: list[str] = []
-    for raw_item, cleaned_item in zip(body.items, cleaned_items):
-        origin = _item_paid_origin(raw_item if isinstance(raw_item, dict) else {}) or _item_paid_origin(cleaned_item)
-        if origin:
-            preset_store.require_live_grant(origin)
-            paid_origins.append(origin)
-
-    parent_id: str | None = None
-    if body.parentId is not None and body.parentId.strip():
-        parent_id = _validate_asset_id(body.parentId.strip(), tr("父级资产"))
-        _check_existing_asset(store, parent_id, tr("父级资产"))
-
-    def _run() -> dict[str, Any]:
-        try:
-            from core_daemon import vfx_export
-        except Exception as exc:
-            raise ProductionError(tr("特效烘焙导出模块不可用"), str(exc)) from exc
-
-        ext = getattr(vfx_export, "DEFAULT_EXT", None) or getattr(vfx_export, "OUTPUT_EXT", None) or ".glb"
-        if not isinstance(ext, str) or not re.fullmatch(r"\.[A-Za-z0-9]{1,8}", ext):
-            ext = ".glb"
-
-        tmp_dir = _make_stage_tempdir(store, "prod_vfx_bake_")
-        try:
-            from . import commercial
-
-            target_path = tmp_dir / f"{sanitize_name(clean_name, 'vfx', max_len=40)}{ext}"
-            lic = commercial.licence_info(store)
-            try:
-                result = vfx_export.compile_vfx(cleaned_items, target_path, licence=lic["licence"], licence_until=lic["licenceUntil"])
-            except Exception as exc:
-                raise ProductionError(tr("特效烘焙编译失败，请检查特效参数配置"), str(exc)) from exc
-
-            final_path = target_path
-            if isinstance(result, (Path, str)) and Path(result).is_file():
-                final_path = Path(result)
-            elif isinstance(result, (bytes, bytearray)) and result and not target_path.is_file():
-                target_path.write_bytes(bytes(result))
-                final_path = target_path
-
-            if not final_path.is_file() or final_path.stat().st_size == 0:
-                raise ProductionError(tr("特效烘焙未生成有效的输出文件"))
-
-            operation = {
-                "kind": "vfx_bake",
-                "name": clean_name,
-                "itemCount": len(cleaned_items),
-                "items": (
-                    [
-                        {
-                            "id": it.get("id"),
-                            "kind": it.get("kind"),
-                            "name": it.get("name"),
-                            "originPreset": it.get("originPreset"),
-                        }
-                        for it in cleaned_items
-                    ]
-                    if paid_origins
-                    else cleaned_items
-                ),
-            }
-            if parent_id is not None:
-                operation["parentId"] = parent_id
-            return _import_asset(
-                store,
-                final_path,
-                source="vfx",
-                parent_id=parent_id,
-                operation=operation,
-                name=clean_name,
-                origin_presets=paid_origins or None,
-            )
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-
-    return _submit_or_http(manager, "vfx_bake", _run)
-
-
 @router.get("/production/jobs/{jobId}")
 async def get_production_job(jobId: str, request: Request) -> dict[str, Any]:
     clean_id = _validate_job_id(jobId)
@@ -2344,24 +2054,6 @@ async def get_production_job(jobId: str, request: Request) -> dict[str, Any]:
     if status is None:
         raise HTTPException(status_code=404, detail=tr("未找到对应的任务记录"))
     return status
-
-
-@router.post("/production/vfx")
-async def plan_vfx_sync(body: VfxPlanRequest, request: Request = None) -> dict[str, Any]:
-    try:
-        return await run_in_threadpool(plan_vfx, body.prompt, body.kind, body.category, body.graph,
-                                       mode=body.mode, store=_get_store(request) if request else None)
-    except PlannerValidationError as exc:
-        raise HTTPException(status_code=400, detail=exc.user_message) from exc
-    except PlannerUnavailableError as exc:
-        raise HTTPException(status_code=503, detail=exc.user_message) from exc
-    except PlannerTimeoutError as exc:
-        raise HTTPException(status_code=504, detail=exc.user_message) from exc
-    except PlannerError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
-    except Exception as exc:
-        logger.exception("Unexpected error during synchronous VFX planning")
-        raise HTTPException(status_code=500, detail=tr("特效规划服务发生内部错误，请稍后重试")) from exc
 
 
 def get_production_status(store: Any = None) -> dict[str, Any]:
@@ -2730,60 +2422,6 @@ def preset_unlock(asset_id: str, payload: dict[str, Any] | None = Body(default=N
     expected = payload.get("expectedCredits") if isinstance(payload, dict) else None
     result = preset_store.unlock(asset_id, expected=int(expected) if expected is not None else None)
     return {"ok": True, **{k: v for k, v in result.items() if k != "licence"}}
-
-
-@router.get("/production/vfx/volumes")
-def vfx_volume_list() -> dict[str, Any]:
-    """Every gas volume the workshop can draw, with whether this account can load it right now (state:
-    available, login, offline, licence, locked). The two basic volumes are static files; the rest are
-    delivered presets of the family vfx_volume."""
-    from core_daemon import vfx_volume
-    return {"volumes": vfx_volume.library()}
-
-
-@router.get("/production/vfx/volumes/{name}/png")
-def vfx_volume_png(name: str, preview: bool = False) -> Response:
-    """The atlas PNG of a delivered volume, downloaded when needed and decrypted in memory (never written to disk),
-    the way the retargeted motion preview is served. Fails with the preset store's codes unless `preview=True`."""
-    from core_daemon import preset_store, vfx_volume
-    entry = vfx_volume.manifest().get(name)
-    if entry is not None and "asset" not in entry:
-        raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=f"{vfx_volume.FAMILY}.{name[:40]}"), code="PRESET_NOT_FOUND")
-    asset = entry["asset"] if entry else f"{vfx_volume.FAMILY}.{name[:40]}"
-    data = preset_store.open_preview(asset) if preview else preset_store.open(asset)
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "no-store"})
-
-
-@router.get("/production/vfx/presets")
-def vfx_preset_list(refresh: bool = False) -> dict[str, Any]:
-    """The VFX library: the cloud catalogue of finished presets for this account, with what each one is now (state:
-    ready, download, downloading, locked, offline, online_required, expired, or login when nobody is signed in).
-    Public thumbnails come from /production/presets/{assetId}/thumbnail. Live 3D viewport preview is available through
-    /production/vfx/presets/{preset_id}/preview (short-lived signed cloud links, previewOnly), while /design and
-    export require a grant."""
-    from core_daemon import preset_store, vfx_library
-    if refresh:
-        preset_store.invalidate_catalog()
-    return {"presets": vfx_library.presets(), "store": preset_store.status()}
-
-
-@router.get("/production/vfx/presets/{preset_id}/preview")
-def vfx_preset_preview(preset_id: str) -> Response:
-    """Live 3D viewport preview of a VFX preset without requiring login; marks `previewOnly` when unentitled so export
-    and save remain strictly gated."""
-    from core_daemon import vfx_library
-    body = json.dumps(vfx_library.preview_design(preset_id), ensure_ascii=False, separators=(",", ":"))
-    return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
-
-
-@router.get("/production/vfx/presets/{preset_id}/design")
-def vfx_preset_design(preset_id: str) -> Response:
-    """The design of a preset, fetched through the preset store and decrypted in memory (never written to disk as a
-    preset): the answer is the scene data of a placed effect. Fails with the store's codes (AUTH_REQUIRED, NOT_ENTITLED,
-    OFFLINE_NOT_CACHED, LICENCE_EXPIRED)."""
-    from core_daemon import vfx_library
-    body = json.dumps(vfx_library.design(preset_id), ensure_ascii=False, separators=(",", ":"))
-    return Response(content=body, media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/production/motion/import-mocap")

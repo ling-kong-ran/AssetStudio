@@ -91,7 +91,7 @@ def pending(env, run_id):
 ROUTES = [
     ("GET", "/workflow/media/google-flow"), ("PUT", "/workflow/media/google-flow"),
     ("POST", "/workflow/media/google-flow/login"), ("POST", "/workflow/media/google-flow/check"),
-    ("GET", "/workflow/vfx/baked"),
+    ("GET", "/workflow/vfx/finished"),
     ("GET", "/workflow/providers"), ("POST", "/workflow/providers/tripo/check"),
     ("GET", "/workflow/definitions"), ("GET", "/workflow/defaults"), ("PUT", "/workflow/defaults"),
     ("GET", "/workflow/packs"),
@@ -359,8 +359,9 @@ def test_sse_replays_after_last_event_id_then_streams_live(env):
                 seen.append((ident, kind))
                 if json.loads(line[6:])["payload"].get("text") == "live":
                     break
-    expected = [(e["seq"], e["kind"]) for e in stored if e["seq"] > cut]
-    assert seen[:-1] == expected and seen[-1][1] == "log" and seen[-1][0] == stored[-1]["seq"] + 1
+    # Everything the store holds after that id, in order and once. The runtime may add its own events after a run ended.
+    stored = env.client.get(f"/workflow/runs/{run_id}/events?after={cut}", headers=H).json()["events"]
+    assert seen == [(e["seq"], e["kind"]) for e in stored][:len(seen)] and stored[len(seen) - 1]["payload"].get("text") == "live"
 
 
 # -------------------------------------------------------------- webhook

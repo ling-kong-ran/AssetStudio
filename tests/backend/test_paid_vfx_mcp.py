@@ -26,7 +26,7 @@ DROP = {"badge": "官方上新", "version": "2026.12.W3", "author": "AssetStudio
 
 
 def _marked(marker: str) -> dict:
-    graph = deepcopy(synthetic("campfire")["graph"])
+    graph = deepcopy(synthetic("projectile_impact")["graph"])
     graph["layers"][0]["name"] = "Layer_" + marker
     return graph
 
@@ -36,9 +36,9 @@ def cloud_with_drop(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("paid_vfx_mcp_cloud"), patch)
     stop = _serve(made)
-    seed_vfx_preset(made, "bought_drop", _marked(PAID), kind="flame", color="#ff6a2b", tags=("火焰",), tier="credits",
+    seed_vfx_preset(made, "bought_drop", _marked(PAID), tags=("火焰",), tier="credits",
                     price=10, drop=DROP)
-    seed_vfx_preset(made, "free_flame", _marked(FREE), kind="flame", color="#ff6a2b", tags=("火焰",), tier="free")
+    seed_vfx_preset(made, "free_flame", _marked(FREE), tags=("火焰",), tier="free")
     try:
         yield made
     finally:
@@ -227,26 +227,3 @@ def test_composing_a_scene_with_a_bought_drop_returns_no_design(buyer):
     result = scene_compose.compose_scene(buyer, {"name": "Composed", "items": [{"assetId": "vfx.bought_drop"}]})
     assert PAID not in json.dumps(result)
     assert result["counts"]["vfx"] == 1
-
-
-def test_bake_glb_of_a_paid_effect_makes_a_sealed_asset_behind_the_export_gate_and_returns_no_design(buyer):
-    """bake_glb: the baked asset belongs to the preset (`origin_presets`, stored sealed), leaving the library is the
-    export gate's call, and the tool's answer carries the asset record only."""
-    from core_daemon import paid_export
-
-    server = create_compact_mcp(buyer)
-    paid_item = {"id": "bake-paid", "name": "Bought", "kind": "flame", "color": "#ff6a2b", "originPreset": "vfx.bought_drop",
-                 "assetId": "vfx.bought_drop", "vfx": vfx_library.design("bought_drop")["graph"]}
-    token = as_mcp()
-    try:
-        baked = call(server, "vfx", action="bake_glb", name="BakedDrop", items=[paid_item])
-    finally:
-        MCP_CLIENT_INFO.reset(token)
-    assert baked["ok"], baked
-    assert PAID not in json.dumps(baked)
-    asset = baked["data"]["asset"]
-    assert asset["protected"] is True and asset["originPresets"] == ["vfx.bought_drop"]
-    assert PAID not in json.dumps(buyer.asset(asset["id"]))
-    # What leaves the library goes through paid_export.authorize_export, which sees the origin of the baked asset.
-    gate = paid_export.authorize_export(buyer, target="godot", asset_ids=[asset["id"]], dry_run=True)
-    assert gate.contains_paid and [p["assetId"] for p in gate.paid_presets] == ["vfx.bought_drop"]

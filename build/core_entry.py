@@ -11,6 +11,7 @@ def check_studio_runtime():
     from scipy import ndimage, signal
     from core_daemon import deliver, model_library, preset_crypto, scene_runtime
     from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library, vfx_volume
+    from core_daemon.vfx import native as vfx_native
     from core_daemon.api import create_app
     from core_daemon.scripts.studio_materials import load_vocabulary
     from core_daemon.store import Store
@@ -59,11 +60,22 @@ def check_studio_runtime():
     # No finished preset ships in the build (they are cloud presets); the basic gas volumes and the payload format do.
     if set(vfx_volume.bundled()) != set(vfx_volume.BASIC) or not (vfx_volume.ROOT / "rise.png").is_file():
         raise RuntimeError("Missing basic volumes")
-    design = {"version": 1, "design": {"version": 1, "frames": 30, "radius": 1, "seed": 1, "loop": True}, "layers": []}
+    design = {
+        "version": 2,
+        "design": {"radius": 1, "color": "#ffffff", "seed": 1, "markers": {}, "phases": [
+            {"id": "only", "frames": 30, "loop": True, "repeats": 1, "fade": 0, "travel": [0, 0, 0]}]},
+        "layers": [{"id": "light", "name": "light", "kind": "light", "phase": "only", "marker": None, "start": 0, "length": 30,
+                    "position": [0, 1, 0], "color": [[0, "#ffffff"]], "intensity": [[0, 1]], "range": 2, "flicker": 0,
+                    "flickerRate": 1, "shadows": False}],
+    }
     packed, extension = vfx_library.pack_payload(design)
     if extension != "json" or vfx_library.parse_payload(packed) != design:
         raise RuntimeError("VFX preset payload round trip failed")
-    doc = ui_vector.build_template_document("inventory_backpack")
+    effect = {"name": "probe", "category": vfx_library.CATEGORIES[0], "color": "#ffffff", "graph": design}
+    for target in vfx_native.TARGETS:
+        if not vfx_native.package(effect, target).startswith(b"PK"):
+            raise RuntimeError(f"Incomplete {target} effect package")
+    doc = ui_vector.build_template_document("inventory_backpack", "tactical_slate")
     for target in ("unity", "godot"):
         main, files = ui_engine.build_files(doc["artboards"][0], doc["tokens"], target)
         if not files.get(main) or not any(key.endswith(".png") for key in files):
@@ -72,13 +84,13 @@ def check_studio_runtime():
     # silently fail at first Flow login or VFX preview render.
     from playwright._impl._driver import compute_driver_executable
     from playwright.sync_api import sync_playwright
-    from core_daemon.workflow.vfx_steps import render as vfx_render
+    from core_daemon.vfx import stage as vfx_stage
 
     driver_node, driver_cli = compute_driver_executable()
     if not Path(driver_node).is_file() or not Path(driver_cli).is_file():
         raise RuntimeError(f"Missing packaged Playwright driver: {driver_node} / {driver_cli}")
     if getattr(sys, "frozen", False):
-        review_js = vfx_render.bundle()
+        review_js = vfx_stage.script()
         if not review_js.is_file() or review_js.stat().st_size == 0:
             raise RuntimeError(f"Missing packaged VFX preview bundle: {review_js}")
     return {"sampleModels": len(model_library.SAMPLE_MODEL_PRESETS),

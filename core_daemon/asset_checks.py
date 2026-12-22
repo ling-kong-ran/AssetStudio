@@ -41,24 +41,24 @@ def check_tags(meta: dict[str, Any], i18n: dict[str, dict[str, Any]]) -> None:
 
 
 def check_vfx_design(payload: bytes, volumes: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A vfx payload is a layered design (JSON, or a zip with design.json and the layer pictures): it passes the product's
-    own design check, every layer that is drawn draws something, at most 192 instances, and every gas it names exists
-    (bundled, or among `volumes`: name -> manifest entry of the volumes delivered from the cloud). Returns the design."""
-    graph = vfx_library.parse_payload(payload)
-    vfx_library.check_design(graph, volumes or {})
+    """A vfx payload is a design (JSON, or a zip with design.json and its pictures): it follows the format, compiles, and
+    every gas it plays exists (bundled, or among `volumes`: name -> manifest entry of the recordings delivered from the
+    cloud). Returns the design."""
+    graph = vfx_library.parse_payload(payload, volumes)
+    vfx_library.check_design(graph, volumes)
     return graph
 
 
 def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[str, Any]], *,
                     volumes: dict[str, Any] | None = None, thumbnail: bool | None = None) -> None:
     """A finished effect, as it is published: the design, `meta` (exactly the keys of vfx_library.META_KEYS; the facts
-    derived from the design must match; kind, colour, category and tags in range), Simplified Chinese and English name,
+    derived from the design must match; category and tags in range), Simplified Chinese and English name,
     description and tag text, and a thumbnail (`thumbnail=None` leaves the thumbnail unchecked: a draft that has not got
     one yet)."""
-    from .vfx_export import KINDS
+    from .vfx.item import facts as facts_of
 
     graph = check_vfx_design(payload, volumes)
-    facts = vfx_library.facts(graph)
+    facts = facts_of(graph)
     if "drop" in meta:
         vfx_library.check_drop(meta["drop"])
     fixed = {k: v for k, v in meta.items() if k != "drop"}
@@ -68,10 +68,6 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
     for key, value in facts.items():
         if fixed[key] != value:
             raise ValueError(f"meta.{key} is {meta[key]!r} but the design says {value!r}")
-    if meta["kind"] not in KINDS:
-        raise ValueError(f"unknown kind {meta['kind']!r}")
-    if not isinstance(meta["color"], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", meta["color"]):
-        raise ValueError("color must be #rrggbb")
     if meta["category"] not in vfx_library.CATEGORIES:
         raise ValueError(f"category must be one of {list(vfx_library.CATEGORIES)}")
     tags = meta["tags"]
@@ -82,7 +78,7 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
             raise ValueError(f"i18n[{locale!r}] needs a name and a description")
     check_tags(meta, i18n)
     if thumbnail is False:
-        raise ValueError("a vfx preset needs thumb.png (python scripts/vfx_pack_asset.py renders it)")
+        raise ValueError("a vfx preset needs thumb.png")
 
 
 def check_workflow_pack(payload: bytes) -> dict:

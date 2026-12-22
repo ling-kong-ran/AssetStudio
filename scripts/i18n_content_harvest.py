@@ -67,10 +67,6 @@ def harvest() -> None:
     fields("model_library.PBR_VARIANT_PARAM_SCHEMA", model_library.PBR_VARIANT_PARAM_SCHEMA, "label", "unit")
 
     # Finished VFX presets are cloud presets that carry their own translations (asset i18n).
-    # Shape and motion names of VFX forms (core_daemon/data/vfx_motion.json, also read by src/vfx.ts)
-    forms = json.loads((ROOT / "core_daemon" / "data" / "vfx_motion.json").read_text(encoding="utf-8"))
-    add("data/vfx_motion.json shapes", list(forms.get("shapes", {}).values()))
-    add("data/vfx_motion.json motions", list(forms.get("motions", {}).values()))
 
     # UI kit templates and themes
     fields("ui_vector.UI_TEMPLATES", ui_vector.UI_TEMPLATES, "name", "category", "desc")

@@ -8,7 +8,7 @@ import wave
 
 import pytest
 from glb_fixture import sample_glb
-from vfx_designs import synthetic
+from vfx_designs import planned, synthetic
 
 from core_daemon import scene_director, scenes, sfx_engine
 from core_daemon.mcp_compact import create_compact_mcp
@@ -63,8 +63,8 @@ def test_compose_godot_with_timed_rows(library):
     store, model, audio = library
     result = compose_scene(store, {
         "target": "godot", "actors": [{"id": "marker", "assetId": model["id"], "x": 1.2}],
-        "items": [{"id": "light", "assetId": "rune", "name": "light", "kind": "shield", "color": "#2ee6c5",
-                   "vfx": synthetic("shield")["graph"], "startFrame": 20, "socketBinding": {"actorId": "marker"}}],
+        "items": [{"id": "light", "assetId": "rune", "name": "light", "category": "战斗特效", "color": "#2ee6c5",
+                   "vfx": synthetic("shield")["graph"], "startFrame": 20, "socketBinding": {"actorId": "marker", "boneName": "Root", "mode": "follow"}}],
         "audioClips": [{"audioId": audio["id"], "startFrame": 15, "volume": .55, "url": "invalid"}],
     })
     manifest = json.loads(Path(result["manifestPath"]).read_text(encoding="utf-8"))
@@ -74,8 +74,8 @@ def test_compose_godot_with_timed_rows(library):
     assert manifest["audioClips"][0]["url"] == audio["url"] and manifest["audioClips"][0]["startFrame"] == 15
     assert result["counts"] == {"models": 1, "vfx": 1, "audio": 1}
     assert result["effects"] == []
-    for key in ("actors", "vfxItems", "audioClips"):
-        assert Path(result["bundleDir"], manifest[key][0]["bundlePath"]).is_file()
+    for key, field in (("actors", "bundlePath"), ("vfxItems", "scene"), ("audioClips", "bundlePath")):
+        assert Path(result["bundleDir"], manifest[key][0][field]).is_file()
 
 
 def test_compose_rejects_bad_references_before_save(library):
@@ -92,10 +92,10 @@ def test_compose_rejects_bad_references_before_save(library):
 
 
 def test_mcp_compose_and_read_back_without_ui(library, monkeypatch):
-    from core_daemon import planner
+    from core_daemon.vfx import api as effects
 
     # A fixed design-model answer: the composer's own effect comes from the model, never from the prompt text.
-    monkeypatch.setattr(planner, "plan_vfx", lambda *a, **k: {"name": "法阵", "kind": "rune", "color": "#7fd0ff", "graph": synthetic("strike")["graph"], "planner": "fixed"})
+    monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("lightning"))
     store, model, audio = library
     server = create_compact_mcp(store)
 
@@ -119,10 +119,10 @@ def test_mcp_compose_and_read_back_without_ui(library, monkeypatch):
     paid = call("compose", params={"vfxIds": ["abyssal_ocean_bubbles"], "target": "godot"})
     assert paid["ok"] and paid["data"]["effects"][0]["status"] == "unavailable"
     # An effect described in words is designed by the design model: the scene holds that model's graph.
-    chosen = call("compose", params={"items": [{"prompt": "一圈法阵", "kind": "rune"}], "target": "godot"})
+    chosen = call("compose", params={"items": [{"prompt": "一圈法阵"}], "target": "godot"})
     assert chosen["ok"] and chosen["data"]["counts"]["vfx"] == 1
     (item,) = json.loads(Path(chosen["data"]["scenePath"]).read_text(encoding="utf-8"))["items"]
-    assert item["assetId"].startswith("designed.") and item["vfx"] == synthetic("strike")["graph"]
+    assert item["assetId"].startswith("designed.") and item["vfx"] == synthetic("lightning")["graph"]
     assert len(scenes.list_scenes(store)) == 3
 
 
@@ -146,7 +146,7 @@ def test_compose_and_export_reject_unknown_environment_and_quality(library):
             "target": "unity",
             "name": "Harbour",
             "actors": [{"id": "a1", "assetId": model["id"]}],
-            "items": [{"id": "v1", "kind": "strike", "name": "Strike", "startFrame": 5,
-                       "quality": "ultra", "vfx": synthetic("strike")["graph"]}],
+            "items": [{"id": "v1", "name": "Strike", "startFrame": 5,
+                       "quality": "ultra", "vfx": synthetic("lightning")["graph"]}],
         })
     assert exc_q.value.status == 422

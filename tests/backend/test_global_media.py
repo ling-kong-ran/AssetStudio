@@ -178,7 +178,7 @@ def test_global_choice_blocks_legacy_texture_key(store, monkeypatch):
 
     monkeypatch.setattr(media, "configured_image", unavailable)
     with pytest.raises(Problem, match="offline"):
-        vfx_textures.generate_vfx_texture(store, prompt="test mask", layer_id="form2", color="#3366ff", size=64)
+        vfx_textures.generate_vfx_texture(store, prompt="test mask", grid=(4, 2))
     assert len(calls) == 1 and "test mask" in calls[0]
 
 

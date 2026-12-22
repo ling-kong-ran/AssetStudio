@@ -128,7 +128,7 @@ def _answer(raw, previous, category, color):
         wrong += _keep_locked(graph, previous)
     if color is not None and isinstance(graph.get("design"), dict) and graph["design"].get("color") != color:
         wrong.append(SpecError("design.color", f"用户指定了主色 {color}"))
-    drawn = _with_blanks(graph)
+    drawn = with_blanks(graph)
     wrong += problems(drawn)
     notes = []
     if not wrong:
@@ -161,7 +161,7 @@ def _textures(graph, previous):
     return wrong
 
 
-def _with_blanks(graph):
+def with_blanks(graph):
     out = dict(graph)
     if isinstance(graph.get("textures"), dict):
         out["textures"] = {name: entry if not isinstance(entry, dict) or "url" in entry else {**entry, "url": BLANK}
@@ -205,11 +205,10 @@ def _beats(beats, phases):
 
 
 def plan(store, prompt, *, category=None, color=None, revision="", previous=None, pictures=(), draw_textures=False,
-         mode="auto", invoke=None, on_call=None):
+         invoke=None, on_call=None):
     """`pictures` are references and views of the current state, `draw_textures` tells whether textures can be drawn
     afterwards. `on_call` hears about every request to the model before it is sent."""
-    if mode == "local" or not planner._should_use_agy():
-        raise planner.PlannerUnavailableError(tr("文字设计需要已连接的模型，请检查 Agent 设置"))
+    vfx_model.require_model()
     prompt = planner.validate_prompt(prompt)
     if category not in (None, *planner.VFX_PRIMARY_CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=category, names="、".join(planner.VFX_PRIMARY_CATEGORIES)))
@@ -218,7 +217,7 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
     config = vfx_model.active(store)
     guidance, trace = guide(store)
     study = sheet(list(pictures))
-    ask = invoke or (lambda text: vfx_model.request(config, text, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS))
+    ask = invoke or (lambda text: vfx_model.request(config, text, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
     text = _instruction(guidance, prompt, category=category, color=color, revision=revision, previous=previous,
                         labels=[p.label for p in pictures], pictures=draw_textures)
     question, wrong = text, []
@@ -243,5 +242,5 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
         "name": planner.sanitize_name(result["title"], "VFX", max_len=36), "category": result["category"],
         "color": result["graph"]["design"]["color"], "graph": result["graph"], "beats": result["beats"],
         "description": prompt, "skill": trace, "notices": notices, "calls": attempt + 1, "planner": cli,
-        "model": config["model"] if config else (vfx_model.plan_model() if cli == "agy" else cli),
+        "model": config["model"] if config else (vfx_model.design_model() if cli == "agy" else cli),
     }

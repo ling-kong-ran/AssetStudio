@@ -347,11 +347,11 @@ def create_router(store) -> APIRouter:
         clicked = bool((body or {}).get("clicked")) if isinstance(body, dict) else False
         return {"ok": svc.desktop.ack(item_id, clicked)}
 
-    @router.get("/vfx/baked")
-    def baked_vfx():
-        from .vfx_steps.library import baked_library
+    @router.get("/vfx/finished")
+    def finished_vfx():
+        from .vfx_steps.library import finished
 
-        return {"items": baked_library(store, records, projects.resolve_read_project(store))}
+        return finished(store, records, projects.resolve_read_project(store))
 
     @router.get("/packs")
     def list_packs(refresh: bool = False):

@@ -12,7 +12,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import motion_edit, planner
+from core_daemon import motion_edit
 from vfx_designs import synthetic
 from cloud_fixture import offline_licence
 from core_daemon.api import create_app
@@ -56,36 +56,6 @@ def _wait_job(client: TestClient, job_id: str, timeout: float = 120.0) -> dict:
             return data
         time.sleep(0.25)
     raise AssertionError(f"Job {job_id} timed out")
-
-
-def test_bake_new_vfx_kinds(tmp_path):
-    # The family label cannot supply missing authoring data.
-    store = Store(tmp_path)
-    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
-        for kind in ("fissure", "lightning", "slash", "beam", "shield", "vortex", *POE2_DEFAULTS):
-            assert client.post("/production/vfx/bake", json={"name": kind, "items": [{"kind": kind}]}).status_code == 400
-            item = {**synthetic("strike"), "kind": kind}
-            response = client.post("/production/vfx/bake", json={"name": kind, "items": [item]})
-            assert response.status_code == 200, response.text
-            job = _wait_job(client, response.json()["jobId"])
-            assert job["status"] == "succeeded", job
-            gltf = motion_edit._load_glb(store.asset_path(job["asset"]["id"])).gltf
-            extras = gltf["scenes"][gltf["scene"]]["extras"]["assetStudioVfx"]
-            assert extras["items"][0]["kind"] == kind
-            assert extras["items"][0]["graph"]["design"], kind
-            assert gltf["animations"][0]["channels"] and gltf["meshes"], kind
-
-
-@pytest.mark.parametrize(("kind", "keywords"), [
-    ("meteor", ("陨石", "陨星", "彗星", "meteor", "comet", "烈焰陨石")),
-    ("frost", ("冰爆", "冰棱", "冰锥", "冰霜炸弹", "frost bomb", "ice spike")),
-    ("flame", ("烈焰", "火墙", "火海", "焚城", "flame wall", "firestorm", "inferno")),
-])
-def test_words_do_not_replace_a_missing_plan(monkeypatch, kind, keywords):
-    monkeypatch.setattr(planner, "_should_use_agy", lambda: False)
-    for keyword in keywords:
-        with pytest.raises(planner.PlannerUnavailableError):
-            planner.plan_vfx(keyword, kind, "auto")
 
 
 @pytest.mark.blender
@@ -177,31 +147,12 @@ def test_full_production_pipeline(preset_login):
         assert len(mot_hist) == 2
         print("MOTION + EDIT VERIFIED:", mot_id, "->", medit_id)
 
-        # 6. Bake an explicit, offline-authored layer graph to playable GLB.
-        vfx_plan = synthetic("strike")
-        r_bake = client.post(
-            "/production/vfx/bake",
-            json={
-                "name": vfx_plan["name"],
-                "items": [{
-                    "name": vfx_plan["name"],
-                    "kind": vfx_plan["kind"],
-                    "color": vfx_plan["color"],
-                    "x": 0.5, "y": 0.2, "z": -0.5,
-                    "scale": 1.2, "rotation": 30, "intensity": 1.4,
-                    "startFrame": 6, "visible": True,
-                    "graph": vfx_plan["graph"],
-                }],
-            },
-            headers=HEADERS,
-        )
-        assert r_bake.status_code == 200, r_bake.text
-        bake_job = _wait_job(client, r_bake.json()["jobId"])
-        assert bake_job["status"] == "succeeded", bake_job
-        vfx_glb_id = bake_job["asset"]["id"]
-        print("VFX PLAN + BAKE VERIFIED:", vfx_glb_id)
+        # 6. An effect authored offline leaves as an engine package.
+        effect = client.post("/production/vfx/native/godot", json={"item": synthetic("lightning")}, headers=HEADERS)
+        assert effect.status_code == 200 and effect.content.startswith(b"PK")
+        print("VFX PACKAGE VERIFIED:", len(effect.content))
 
-        # 7. Real Blender export of refined model & baked VFX
+        # 7. Real Blender export of the refined model
         pub_b = client.post(f"/assets/{colored_id}/publish/blender", json={}, headers=HEADERS)
         assert pub_b.status_code == 200, pub_b.text
         assert Path(pub_b.json()["path"]).is_file()
@@ -210,11 +161,11 @@ def test_full_production_pipeline(preset_login):
         # Standalone scene export works on free plan and stamps non-commercial mark.
         from core_daemon import licence_mark
 
-        bundle = call_mcp("scene", "compose", assetIds=[colored_id, vfx_glb_id], target="godot")
+        bundle = call_mcp("scene", "compose", assetIds=[colored_id], target="godot")
         assert Path(bundle["projectPath"]).is_file()
         manifest = json.loads(Path(bundle["manifestPath"]).read_text(encoding="utf-8"))
         assert manifest["licence"] == "non-commercial"
-        assert [actor["assetId"] for actor in manifest["actors"]] == [colored_id, vfx_glb_id]
+        assert [actor["assetId"] for actor in manifest["actors"]] == [colored_id]
         for actor in manifest["actors"]:
             exported = Path(bundle["bundleDir"], actor["bundlePath"])
             assert licence_mark.read_glb_licence(exported.read_bytes()) == "non-commercial"
@@ -222,11 +173,11 @@ def test_full_production_pipeline(preset_login):
 
         # Direct engine publishing also works on free plan (and with commercial plan writes commercial mark).
         if status_data["editors"]["godot"]["available"]:
-            published_free = client.post(f"/assets/{vfx_glb_id}/publish/godot", json={}, headers=HEADERS)
+            published_free = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
             assert published_free.status_code == 200, published_free.text
             assert published_free.json()["licence"] == "non-commercial"
             offline_licence(store, "commercial")
-            published = client.post(f"/assets/{vfx_glb_id}/publish/godot", json={}, headers=HEADERS)
+            published = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
             assert published.status_code == 200, published.text
             assert published.json()["licence"] == "commercial"
             assert Path(published.json()["path"]).is_file()
@@ -468,8 +419,3 @@ def test_rigify_palm_metacarpal_does_not_hijack_hand():
     )
     assert resolved.slot_map["left_hand"] == 2
     assert resolved.slot_map["right_hand"] == 4
-
-
-if __name__ == "__main__":
-    test_refine_lod_param_validation()
-    test_full_production_pipeline()

@@ -278,12 +278,13 @@ def mask_png(mask: dict, seed: int, textures: dict, *, square=True) -> bytes:
 @functools.lru_cache(maxsize=32)
 def _image_mask(url: str, square: bool) -> bytes:
     with Image.open(io.BytesIO(base64.b64decode(url.removeprefix(DATA_URL)))) as im:
-        rgba = np.asarray(im.convert("RGBA").resize((SIZE, SIZE), Image.Resampling.LANCZOS), float) / 255
+        side = max(SIZE, min(2 * SIZE, max(im.size)))  # Flipbooks need the pixels.
+        rgba = np.asarray(im.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS), float) / 255
     light = rgba[..., :3] @ [0.2126, 0.7152, 0.0722]
     # A picture with real transparency carries its outline there; otherwise its brightness is the pattern.
     v = light * rgba[..., 3]
-    _, _, r, _ = _grid()
-    return _png(np.stack([v, np.clip(r, 0, 1), v, v], -1))
+    c = np.abs((np.arange(side) + 0.5) / side * 2 - 1)
+    return _png(np.stack([v, np.clip(np.hypot(c[None], c[:, None]), 0, 1), v, v], -1))
 
 
 def check_texture(entry, path):

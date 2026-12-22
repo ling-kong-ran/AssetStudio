@@ -62,55 +62,7 @@ def package_file(object_path, destination, content):
     return content / (package[len("/Game/"):] + ".uasset")
 
 
-def apply_vfx_materials(bundle, objects):
-    """Restore alpha/emission after UE imports FBX textures as opaque lit surfaces."""
-    with (bundle / "model.glb").open("rb") as stream:
-        stream.seek(12)
-        size, kind = struct.unpack("<I4s", stream.read(8))
-        if kind != b"JSON" or size > 16 * 1024 * 1024:
-            raise ValueError("Invalid GLB manifest")
-        gltf = json.loads(stream.read(size))
-    if gltf.get("asset", {}).get("generator") != "AssetStudio VFX compiler":
-        return
-    specs = {spec["name"]: spec for spec in gltf["materials"]}
-    ops = unreal.MaterialEditingLibrary
-    mp = unreal.MaterialProperty
-    for mat, _, _ in objects:
-        if mat.get_class().get_name() != "Material":
-            continue
-        spec = specs.get(mat.get_name())
-        if not spec:
-            raise ValueError("Unexpected VFX material " + mat.get_name())
-        pbr = spec["pbrMetallicRoughness"]
-        transparent = spec.get("alphaMode") == "BLEND"
-        mat.set_editor_property("two_sided", spec.get("doubleSided", False))
-        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-        if transparent:
-            mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
-        if "baseColorTexture" in pbr:
-            # The Blender bridge already multiplied tint and opacity into this PNG.
-            color = ops.get_material_property_input_node(mat, mp.MP_BASE_COLOR)
-            if not color:
-                color = ops.get_material_property_input_node(mat, mp.MP_EMISSIVE_COLOR)
-            if not color:
-                raise ValueError("Missing imported texture for " + mat.get_name())
-            alpha, alpha_pin = color, "A"
-        else:
-            r, g, b, a = pbr["baseColorFactor"]
-            color = ops.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -420, 0)
-            color.set_editor_property("constant", unreal.LinearColor(r, g, b, 1.0))
-            if transparent:
-                alpha = ops.create_material_expression(mat, unreal.MaterialExpressionConstant, -420, 200)
-                alpha.set_editor_property("r", a)
-                alpha_pin = ""
-        if not ops.connect_material_property(color, "", mp.MP_EMISSIVE_COLOR):
-            raise ValueError("Cannot bind VFX emission " + mat.get_name())
-        if transparent and not ops.connect_material_property(alpha, alpha_pin, mp.MP_OPACITY):
-            raise ValueError("Cannot bind VFX opacity " + mat.get_name())
-        ops.recompile_material(mat)
-
-
-def fbx_options(animated, armatures, is_vfx=False):
+def fbx_options(animated, armatures):
     skeletal = bool(armatures or animated)
     options = unreal.FbxImportUI()
     options.set_editor_property("automated_import_should_detect_type", False)
@@ -122,11 +74,6 @@ def fbx_options(animated, armatures, is_vfx=False):
     options.set_editor_property("import_mesh", True)
     options.set_editor_property("import_materials", True)
     options.set_editor_property("import_textures", True)
-    if is_vfx and animated:
-        # Match the Blender bridge. Rigid-only takes bind at F000, while
-        # skinned effects supply an explicit pose with the layers expanded.
-        settings = options.get_editor_property("skeletal_mesh_import_data")
-        settings.set_editor_property("use_t0_as_ref_pose", not armatures)
     for property_name in ("static_mesh_import_data", "skeletal_mesh_import_data", "anim_sequence_import_data"):
         settings = options.get_editor_property(property_name)
         settings.set_editor_property("convert_scene", True)
@@ -196,7 +143,7 @@ def import_bundle(source_format="fbx"):
     restore = None
     if source_format == "fbx":
         task.set_editor_property("factory", unreal.FbxFactory())
-        task.set_editor_property("options", fbx_options(animated, conversion["armatures"], conversion.get("isVfx")))
+        task.set_editor_property("options", fbx_options(animated, conversion["armatures"]))
         restore = unreal.SystemLibrary.get_console_variable_int_value(flag)
     try:
         if restore:
@@ -219,8 +166,6 @@ def import_bundle(source_format="fbx"):
     classes = {obj.get_class().get_name() for obj, _, _ in objects}
     if ("SkeletalMesh" if skeletal else "StaticMesh") not in classes or (animated and "AnimSequence" not in classes):
         raise RuntimeError("Import did not produce the expected mesh and animation assets: " + str(sorted(classes)))
-    if source_format == "fbx" and conversion.get("isVfx"):
-        apply_vfx_materials(bundle, objects)
     assets = []
     for obj, path, disk in objects:
         if not editor.save_loaded_asset(obj, only_if_is_dirty=False):

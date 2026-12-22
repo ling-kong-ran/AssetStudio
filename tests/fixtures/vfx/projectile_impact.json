@@ -1,7 +1,7 @@
 {
  "name": "火球坠落",
  "color": "#ff8a2a",
- "category": "combat",
+ "category": "战斗特效",
  "graph": {
   "version": 2,
   "design": {

@@ -1,4 +1,4 @@
-// Port of vfx_flipbook.shade, the reference runtime shader: premultiplied
+// The reference runtime shader of the lit flipbook: premultiplied
 // RGBA in 0..1 for one cell, atlases read as byte / 255.
 import type { Atlases } from "./pack";
 

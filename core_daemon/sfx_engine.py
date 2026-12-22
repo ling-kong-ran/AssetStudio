@@ -554,16 +554,13 @@ def export_set(store: Store, audio_ids: list[str], base_name: str, fmt: str = "w
 # Auto-foley: explicit contact frames and explicit sound specs only
 # ---------------------------------------------------------------------------
 
-def _explicit_event_offset(row: dict[str, Any]) -> int:
-    raw_ev = row.get("eventFrame")
-    if isinstance(raw_ev, int) and not isinstance(raw_ev, bool) and raw_ev >= 0:
-        return raw_ev
-    graph = row.get("vfx")
-    if isinstance(graph, dict):
-        design_ev = (graph.get("design") or {}).get("event")
-        if isinstance(design_ev, (int, float)) and not isinstance(design_ev, bool) and design_ev >= 0:
-            return int(round(design_ev))
-    return 0
+def _marker_offset(row: dict[str, Any], marker: Any, fps: float) -> int:
+    """Scene frames from the start of an effect to one of the moments its design names."""
+    from .vfx import api as vfx_api, item as vfx_item
+
+    if row.get("vfx") is None or not isinstance(marker, str):
+        raise Problem(422, tr("sound.marker 需要写特效方案里的触发点名称。"), code="SFX_INVALID_SPEC")
+    return round(vfx_item.marker_frame(vfx_api.checked(row["vfx"])["design"], marker) * fps / 30)
 
 
 def _cue_from_sound_spec(
@@ -588,15 +585,10 @@ def _cue_from_sound_spec(
         if isinstance(raw_at, bool) or not isinstance(raw_at, int) or raw_at < 0:
             raise Problem(422, tr("sound.at 必须是非负整数帧号。"), code="SFX_INVALID_SPEC")
         cue_frame = start_f + raw_at
+    elif spec.get("marker") is not None:
+        cue_frame = start_f + _marker_offset(row, spec["marker"], fps)
     else:
-        raw_hit = row.get("hitFrame")
-        ev_offset = _explicit_event_offset(row)
-        if ev_offset > 0:
-            cue_frame = start_f + ev_offset
-        elif isinstance(raw_hit, int) and not isinstance(raw_hit, bool) and raw_hit >= 0:
-            cue_frame = raw_hit
-        else:
-            cue_frame = start_f
+        cue_frame = start_f
     dur_sec: float | None = None
     if spec.get("durationSec") is not None:
         raw_d = spec["durationSec"]

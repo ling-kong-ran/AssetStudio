@@ -6,8 +6,7 @@ import json
 import math
 import struct
 import uuid
-
-from fastapi import HTTPException
+from typing import Any
 
 from . import scene_director, scenes, sfx_engine
 from .i18n import tr
@@ -165,7 +164,7 @@ def _actors(store, rows):
     return actors, radii
 
 
-def _effects(store, rows, actors):
+def _effects(store, rows, actors, fps):
     """(items, notes). Three kinds of row:
 
     - a design in the row (`vfx`): used as it is;
@@ -177,7 +176,8 @@ def _effects(store, rows, actors):
     - a text-only request goes to the selected planner. Neither a matching
       title nor an available preset authorizes substituting a design.
     """
-    from . import planner, vfx_library
+    from . import vfx_library
+    from .vfx import api as vfx_api, item as vfx_item
 
     items, notes = [], []
     for row in rows:
@@ -186,17 +186,13 @@ def _effects(store, rows, actors):
         paid_origin = None
         if graph is not None:
             aid = _text(row.get("assetId"), tr("特效 assetId"))
-            preset = {"name": _text(row.get("name", aid), "name"), "kind": _text(row.get("kind"), "kind"),
-                      "color": _text(row.get("color"), "color"), "category": row.get("category")}
+            preset = {"name": _text(row.get("name", aid), "name"), "color": _text(row.get("color"), "color"),
+                      "category": _text(row.get("category"), "category")}
             paid_origin = row.get("originPreset")
         elif row.get("assetId") is None:
             if not row.get("prompt"):
                 raise Problem(422, tr("请写一句话描述要做的特效"), code="VFX_INPUT")
-            try:
-                plan = planner.plan_vfx(row["prompt"], row.get("kind") or "auto", row.get("category"), store=store)
-            except planner.PlannerError as exc:
-                raise Problem(422 if isinstance(exc, planner.PlannerValidationError) else 502,
-                              exc.user_message, code="VFX_PLAN") from exc
+            plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"))
             aid = "designed." + uuid.uuid4().hex
             preset, graph = plan, plan["graph"]
         else:
@@ -208,8 +204,8 @@ def _effects(store, rows, actors):
                     raise
                 unavailable = vfx_library.unavailable(aid, exc)
                 hint = next((r for r in vfx_library.presets() if r["assetId"] == unavailable["assetId"]), None) or {}
-                preset = {"name": hint.get("name") or aid, "kind": hint.get("kind") or row.get("kind"),
-                          "color": hint.get("color"), "category": hint.get("category") or row.get("category")}
+                preset = {"name": hint.get("name") or aid, "color": hint.get("color"),
+                          "category": hint.get("category") or row.get("category")}
                 paid_origin = unavailable["assetId"]
                 notes.append({"assetId": aid, "status": "unavailable", "code": unavailable["code"],
                               "reason": unavailable["detail"],
@@ -222,7 +218,7 @@ def _effects(store, rows, actors):
                 # A paid preset's origin travels with the item (the scene store seals such designs).
                 paid_origin = preset["assetId"] if preset_store.is_paid_tier(preset.get("tier")) else None
         item = {
-            **_spatial(row, preset["name"], 20), "assetId": aid, "kind": preset["kind"],
+            **_spatial(row, preset["name"], 20), "assetId": aid,
             "color": row.get("color", preset["color"]),
             **({"category": preset["category"]} if preset.get("category") else {}),
             "intensity": _number(row.get("intensity", 1), "intensity", 0, 2),
@@ -254,41 +250,26 @@ def _effects(store, rows, actors):
             actor_ev = next((e for e in (target_actor.get("events") or []) if e["name"] == ev_name), None)
             if actor_ev is None:
                 raise Problem(422, tr("角色「{actor}」不存在显式事件「{event}」。", actor=target_actor["id"], event=ev_name))
-            align = str(trigger.get("align", "hit")).strip().lower()
-            if align not in ("start", "hit"):
-                raise Problem(422, tr("特效对齐方式仅支持 start 或 hit。"))
-            frame_offset = _number(trigger.get("frameOffset", 0), "triggerEvent.frameOffset", -600, 600, integer=True)
-            actor_hit_frame = int(target_actor["startFrame"]) + int(actor_ev["frame"])
-            vfx_event_frame = 0
-            if align == "hit" and isinstance(graph, dict):
-                raw_ev = (graph.get("design") or {}).get("event")
-                if isinstance(raw_ev, (int, float)) and raw_ev >= 0:
-                    vfx_event_frame = int(round(raw_ev))
-            aligned_hit = max(0, actor_hit_frame + frame_offset)
-            aligned_start = max(0, aligned_hit - vfx_event_frame)
-            item["startFrame"] = aligned_start
-            item["hitFrame"] = aligned_hit
-            item["triggerEvent"] = {
-                "actorId": target_actor["id"],
-                "eventName": ev_name,
-                "align": align,
-                "frameOffset": frame_offset,
-                "actorHitFrame": actor_hit_frame,
-                "vfxEventOffset": vfx_event_frame,
-            }
-        elif row.get("hitFrame") is not None:
-            item["hitFrame"] = _number(row["hitFrame"], "hitFrame", 0, 1000000, integer=True)
+            scenes.check_fields(trigger, scenes.TRIGGER_FIELDS, "triggerEvent")
+            offset = _number(trigger.get("frameOffset", 0), "triggerEvent.frameOffset", -600, 600, integer=True)
+            marker = trigger.get("marker")
+            before = 0
+            if marker is not None and graph is not None:
+                # Designs run at 30 frames a second, the scene at its own rate.
+                before = round(vfx_item.marker_frame(vfx_api.checked(graph)["design"], _text(marker, "triggerEvent.marker")) * fps / 30)
+            elif marker is not None:
+                notes.append({"assetId": aid, "status": "unaligned", "code": "VFX_MARKER", "reason": unavailable["detail"],
+                              "message": tr("「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。", name=item["name"], marker=marker)})
+            item["startFrame"] = max(0, int(target_actor["startFrame"]) + int(actor_ev["frame"]) + offset - before)
+            item["triggerEvent"] = {"actorId": target_actor["id"], "eventName": ev_name, "frameOffset": offset,
+                                    **({"marker": marker} if marker is not None else {})}
         item["vfx"] = graph
         if unavailable:
             item["unavailable"] = unavailable
         items.append(item)
-    drawable = [item for item in items if not item.get("unavailable")]
-    if drawable:
-        from .production import _validate_vfx_bake_items
-        try:
-            _validate_vfx_bake_items([scenes.bake_item(item) for item in drawable])
-        except HTTPException as exc:
-            raise Problem(exc.status_code, str(exc.detail)) from exc
+    for item in items:
+        if not item.get("unavailable"):
+            vfx_item.source(scenes.bake_item(item), item["id"])
     return items, notes
 
 
@@ -321,7 +302,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     length = _number(params.get("durationFrames", 180), "durationFrames", 1, 1000000, integer=True)
     fps = _number(params.get("fps", 30), "fps", 1, 240, integer=True)
     actors, radii = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
-    items, effect_notes = _effects(store, _rows(params, "items", "vfxIds", "assetId", "vfx", length), actors)
+    items, effect_notes = _effects(store, _rows(params, "items", "vfxIds", "assetId", "vfx", length), actors, fps)
     audio = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
     if not actors and not items and not audio:
         raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。") +
@@ -363,7 +344,6 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
         else:
             result["warnings"].append(tr("没有能打进引擎包的内容（特效现在都打不开），只保存了场景。"))
     # Report unavailable explicit references without substituting an unrelated design.
-    # instead, and why.
     result["effects"] = effect_notes
     result["warnings"].extend(n["message"] for n in effect_notes)
     if not items and not actors:

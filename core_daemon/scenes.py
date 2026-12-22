@@ -21,9 +21,11 @@ SCENE_FIELDS = frozenset({
     "fps", "durationFrames", "camera", "environment", "bindingModes", "audioLinks",
 })
 _ROW_FIELDS = frozenset({"id", "assetId", "name", "x", "y", "z", "rotation", "scale", "visible", "startFrame",
-                         "durationFrames", "eventFrame", "hitFrame", "sound"})
+                         "durationFrames", "sound"})
+# Starts an effect with an event of an actor. With `marker` that moment of the effect meets the event, else its start.
+TRIGGER_FIELDS = frozenset({"actorId", "eventName", "marker", "frameOffset"})
 ITEM_FIELDS = _ROW_FIELDS | {
-    "kind", "category", "color", "intensity", "anchor", "socketBinding", "triggerEvent", "quality", "enabled",
+    "category", "color", "tags", "intensity", "anchor", "socketBinding", "triggerEvent", "quality", "enabled",
     "description", "vfx", "originPreset", "previewOnly", "previewWatermarked", "unavailable", "vfxProtected", "vfxWithheld",
 }
 ACTOR_FIELDS = _ROW_FIELDS | {
@@ -97,9 +99,12 @@ def check_scene_rows(scene: dict) -> None:
 
 
 def bake_item(item: dict) -> dict:
-    """A scene item keeps its design in `vfx`; an item to bake, package or export keeps it in `graph`. This is the only
-    place that turns one into the other. A missing design stays missing: the bake check names the item."""
-    return {**{key: value for key, value in item.items() if key != "vfx"}, "graph": item.get("vfx")}
+    """A scene item keeps its design in `vfx`; an item to package or export keeps it in `graph`, without its place in
+    the scene. This is the only place that turns one into the other. A missing design stays missing: the check of the
+    item names it."""
+    from .vfx.item import ORIGIN, SOURCE
+
+    return {**{key: item[key] for key in (*SOURCE, *ORIGIN) if key in item}, "graph": item.get("vfx")}
 
 
 def _item_paid_origin(item: dict) -> str | None:

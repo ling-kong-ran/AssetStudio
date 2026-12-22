@@ -171,6 +171,9 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
     for key in _PATH_PARAMS:
         if key in p and not (key == "views" and not isinstance(p[key], dict)):  # views: "auto"/"off" is a mode, not a file
             walk(p[key], key, allow_cli_images=(key in _IMAGE_PATH_PARAMS))
+    for picture in p.get("pictures") or []:
+        if isinstance(picture, dict):
+            walk(picture.get("image_path"), "pictures.image_path", allow_cli_images=True)
     for component in p.get("components") or []:
         if isinstance(component, dict):
             for key in ("sheet_path", "image_path", "path"):
@@ -1535,11 +1538,10 @@ def create_compact_mcp(
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
             "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
             "5. `character_assembly`: list, save, delete, bake\n"
-            "6. `vfx`: list_presets, plan (auto-kind), add_to_scene, update_item, unlock_preset, generate_texture, set_texture, bake_glb\n"
-            "VFX plan accepts a text brief or an explicit plan with title, kind, color, category, design and parts. "
-            "Text and text revisions use the configured agent. For a direct compile include every field in the "
-            "assetstudio-vfx/layers contract. Pass one existing graph with feedback to edit it. "
-            "Use the returned graph unchanged for placement or baking. Read assetstudio-vfx for the contract.\n"
+            "6. `vfx`: list_presets, contract, check, plan, add_to_scene, update_item, unlock_preset, generate_texture, set_texture\n"
+            "vfx(plan) designs from a brief and optional reference pictures with the configured model; with params.graph and "
+            "params.revision it changes that design. To write a design yourself get the format with contract and check it with "
+            "check. Pass the returned spec unchanged to add_to_scene. Read assetstudio-vfx/design first.\n"
             "7. `sfx`: status, list_classes, list_library, synthesize (by sound class or description; recipes and sample layering, mastered and gated), auto_foley (cue plan; unfilled cues marked), import_audio, master_audio, delete_audio\n"
             "8. `scene`: list_saved, get_saved, save, load, delete, add_actor, add_audio, bind_vfx_socket, seek_timeline, capture_viewport, set_environment, set_camera, ai_frame_edit, export_bundle\n"
             "9. `frame_notes`: list, add, update_progress, delete, wait_open (supports scope='vfx'|'scene')\n"
@@ -6093,33 +6095,39 @@ def create_compact_mcp(
             "unlock_preset",
             "generate_texture",
             "set_texture",
-            "bake_glb",
         ] = "list_presets",
         preset_id: str | None = None,
         item_id: str | None = None,
         prompt: str | None = None,
         category: str | None = None,
-        layer_id: Literal["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"] | None = None,
+        texture: str | None = None,
         target: Literal["vfx", "scene"] = "vfx",
-        name: str | None = None,
         params: dict[str, Any] | None = None,
-        items: list[dict[str, Any]] | None = None,
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Plan, stage, texture, unlock, and bake real-time game visual effects in VFX Lab or Scene Director.
-        Use to design layered particle/surface/energy/volume effects from a prompt or structured params.parts, place them in the viewport, replace layer textures, or bake an effect into a portable GLB. Do not use to place actors/audio/cameras (use scene) or manage timeline review notes (use frame_notes).
-        Actions: list_presets (browse the account's cloud VFX presets with access state and price, by category or search), contract (the design format with every field, range and unit), check (params.graph: every problem of a design with its place, or what the compiler notes), plan (generate or edit a validated VFX graph from prompt, optional params.parts, or params.graph), add_to_scene (place a planned params.spec or preset_id into target='vfx'|'scene'), update_item (patch transform, scale, intensity, color, or startFrame on a placed VFX), unlock_preset (unlock a cloud VFX preset with plan or credits), generate_texture (generate and assign a layer texture for surface/particles/energy), set_texture (import or clear a layer texture from file/base64), bake_glb (compile VFX items into an archived GLB).
+        """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
+        Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
+        Actions: list_presets (the account's cloud presets with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, optional category, params.color, params.pictures [{image_path, shows: 'reference'|'current', seconds?}]; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
         Skill: assetstudio-vfx."""
+        from .vfx import api as effects
+        from .vfx import design as designing
+
+        async def _change(command, wait_seconds):
+            return await _run_command({**command, "target": target}, wait_seconds=wait_seconds)
+
+        def _failed(job):
+            return job.get("status") == "failed" or (job.get("result") or {}).get("ok") is False
+
         async def _run():
             p = dict(params or {})
             _confine_run_paths(store, p)
-            wait_seconds = float(p.get("waitSeconds", 8.0))
+            wait_seconds = float(p.pop("waitSeconds", 8.0))
             if action == "list_presets":
                 # The cloud catalogue of finished presets, as the workshop library shows it: access (granted, plan,
                 # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
                 all_rows = await asyncio.to_thread(vfx_library.presets)
-                keys = ("id", "name", "kind", "category", "tags", "tagLabels", "loop", "frames", "volumes", "tier", "price", "yourPrice",
+                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "volumes", "tier", "price", "yourPrice",
                         "planFree", "access", "state")
                 rows = [{k: r[k] for k in keys} for r in all_rows]
                 if category:
@@ -6132,58 +6140,74 @@ def create_compact_mcp(
                 from .vfx.schema import contract
                 return _ok("vfx", action, {"contract": contract(pictures=True)})
             if action == "check":
-                from .vfx.api import report
-                return _ok("vfx", action, await asyncio.to_thread(report, p.get("graph")))
+                _check_params(p, "graph")
+                graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))
+                found = await asyncio.to_thread(effects.report, designing.with_blanks(graph) if isinstance(graph, dict) else graph)
+                missing = designing.missing_textures(graph) if found["ok"] else {}
+                return _ok("vfx", action, {**found, "texturesToDraw": missing})
             if action == "plan":
-                from . import planner
-                if "parts" in p:
-                    from . import vfx_design
-                    if "graph" in p:
-                        from .i18n import tr
-                        raise Problem(422, tr("约束无效"))
-                    spec = dict(p)
-                    if category is not None:
-                        spec["category"] = category
-                    planned = vfx_design.explicit_plan(spec)
-                else:
-                    pr = _require_str(prompt, "prompt")
-                    kind = str(p.get("kind", "auto")).strip().lower()
-                    planned = await asyncio.to_thread(planner.plan_vfx, pr, kind, category, p.get("graph"), store=store)
-                return _ok("vfx", action, {"plan": planned})
+                _check_params(p, "color", "graph", "revision", "pictures")
+                rows = []
+                for row in p.get("pictures") or []:
+                    if not isinstance(row, dict):
+                        raise Problem(422, "params.pictures: a list of {image_path, shows, seconds?}")
+                    _check_params(row, "image_path", "shows", "seconds")
+                    if row.get("shows") not in ("reference", "current"):
+                        raise Problem(422, "params.pictures[].shows must be reference or current")
+                    path = _validate_local_file(row.get("image_path"), "params.pictures[].image_path")
+                    rows.append({"shows": row["shows"], "seconds": row.get("seconds"),
+                                 "image": vfx_textures.data_url(path.read_bytes())})
+                previous = p.get("graph")
+                if previous is not None:
+                    previous = effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, previous))
+                out = await asyncio.to_thread(
+                    effects.planned, store, prompt=_require_str(prompt, "prompt"), category=category, color=p.get("color"),
+                    revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows), draw_textures=True)
+                spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
+                return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),
+                                           **{k: out[k] for k in ("beats", "notices", "planner", "model")}})
             if action == "add_to_scene":
-                if "spec" in p:
-                    from .vfx_delivery import verify
-                    spec = verify(p["spec"])
-                    source = {k: spec[k] for k in ("name","kind","color","category","tags","graph","description") if k in spec}
-                    creation = await _run_command({"type":"vfx.create", "target":target, **source}, wait_seconds=wait_seconds)
+                place = {k: float(p.pop(k, 0.0)) for k in ("x", "y", "z")}
+                spec = p.pop("spec", None)
+                _check_params(p, "scale", "intensity", "color", "startFrame", "rotation")
+                if spec is not None:
+                    from .vfx.item import SOURCE, source
+                    if not isinstance(spec, dict):
+                        raise Problem(422, "params.spec: an object with name, category, color and graph")
+                    _check_params(spec, *SOURCE)
+                    item = source({**spec, "graph": await asyncio.to_thread(vfx_textures.with_pictures, store, spec.get("graph"))})
+                    creation = await _change({"type": "vfx.create", **item}, wait_seconds)
                     pid = ((creation.get("result") or {}).get("data") or {}).get("assetId")
                     if not pid:
                         return _command_envelope("vfx", action, creation)
-                    cmd: dict[str, Any] = {"type": "item.add", "assetId": pid, "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0)), "z": float(p.get("z", 0.0)), "target": target}
+                    cmd: dict[str, Any] = {"type": "item.add", "assetId": pid, **place}
                 else:
                     # A cloud preset (session, licence and entitlement are checked here: AUTH_REQUIRED,
                     # NOT_ENTITLED, OFFLINE_NOT_CACHED as for any preset). A free preset travels with its design; a
                     # paid one only as a reference, the app fetches the design with its own session and the agent
                     # never sees it.
-                    cmd = await asyncio.to_thread(vfx_library.place_command, _require_str(preset_id, "preset_id"),
-                                                  x=float(p.get("x", 0.0)), y=float(p.get("y", 0.0)), z=float(p.get("z", 0.0)))
-                    cmd["target"] = target
-                job = await _run_command(cmd, wait_seconds=wait_seconds)
-                if job.get("status") == "failed" or ((job.get("result") or {}).get("ok") is False):
+                    cmd = await asyncio.to_thread(vfx_library.place_command, _require_str(preset_id, "preset_id"), **place)
+                job = await _change(cmd, wait_seconds)
+                if _failed(job):
                     return _command_envelope("vfx", action, job)
-                res_data = (job.get("result") or {}).get("data") or {}
-                created_id = res_data.get("id") or (res_data.get("item") or {}).get("id")
-                up = {k: v for k, v in p.items() if k in ("scale", "intensity", "color", "startFrame", "rotation")}
-                if created_id and up:
-                    upd_job = await _run_command({"type": "item.update", "id": created_id, "patch": up, "target": target}, wait_seconds=wait_seconds)
-                    if upd_job.get("status") == "failed" or ((upd_job.get("result") or {}).get("ok") is False):
-                        return _command_envelope("vfx", action, upd_job, extra={"itemId": created_id})
+                created_id = ((job.get("result") or {}).get("data") or {}).get("id")
+                if p and not created_id:
+                    return _command_envelope("vfx", action, job, next_hint="The effect is not placed yet, so "
+                                             f"{', '.join(sorted(p))} were not applied. Set them with update_item once it is.")
+                if p:
+                    changed = await _change({"type": "item.update", "id": created_id, "patch": p}, wait_seconds)
+                    if _failed(changed):
+                        return _command_envelope("vfx", action, changed, extra={"itemId": created_id})
                 return _command_envelope("vfx", action, job, extra={"itemId": created_id})
             if action == "update_item":
-                iid = _require_str(item_id, "item_id")
-                up = dict(p.get("patch") if isinstance(p.get("patch"), dict) else p)
-                job = await _run_command({"type": "item.update", "id": iid, "patch": up, "target": target}, wait_seconds=wait_seconds)
-                return _command_envelope("vfx", action, job)
+                _check_params(p, "patch")
+                patch = p.get("patch")
+                if not isinstance(patch, dict) or not patch:
+                    raise Problem(422, "params.patch: an object with the fields to change")
+                if "vfx" in patch:
+                    patch = {**patch, "vfx": effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, patch["vfx"]))}
+                return _command_envelope("vfx", action, await _change(
+                    {"type": "item.update", "id": _require_str(item_id, "item_id"), "patch": patch}, wait_seconds))
             if action == "unlock_preset":
                 from . import preset_store
                 row = await asyncio.to_thread(vfx_library.get, _require_str(preset_id, "preset_id"))
@@ -6191,69 +6215,22 @@ def create_compact_mcp(
                 result = await asyncio.to_thread(preset_store.unlock, row["assetId"], int(expected) if expected is not None else None)
                 shown = {k: v for k, v in result.items() if k not in ("licence", "entry")}
                 return _ok("vfx", action, {**shown, "preset": vfx_library.describe(result["entry"])})
-            if action == "generate_texture":
-                iid = _require_str(item_id, "item_id")
-                lid = _require_str(layer_id, "layer_id")
-                pr = _require_str(prompt, "prompt")
-                tex = await asyncio.to_thread(
-                    vfx_textures.generate_vfx_texture,
-                    store,
-                    prompt=pr,
-                    kind=p.get("kind"), color=p.get("color"),
-                    layer_id=lid,  # type: ignore[arg-type]
-                    alpha_from_luma=bool(p.get("alphaFromLuma", True)),
-                )
-                layer_tex = {f: tex[f] for f in vfx_textures.LAYER_TEXTURE_FIELDS}
-                job = await _run_command({"type": "vfx.layer.texture", "id": iid, "layerId": lid, "texture": layer_tex, "target": target}, wait_seconds=wait_seconds)
-                return _command_envelope("vfx", action, job, extra={"texture": _summarize_texture(tex)})
-            if action == "set_texture":
-                iid = _require_str(item_id, "item_id")
-                lid = _require_str(layer_id, "layer_id")
-                tex = None
-                if not p.get("clear"):
-                    tex = await asyncio.to_thread(
-                        vfx_textures.import_vfx_texture,
-                        store,
-                        image_path=p.get("image_path"),
-                        image_base64=p.get("image_base64"),
-                        label=name or "AI 替换贴图",
-                        layer_id=lid,  # type: ignore[arg-type]
-                        alpha_from_luma=bool(p.get("alphaFromLuma", True)),
-                    )
-                layer_tex = None if tex is None else {f: tex[f] for f in vfx_textures.LAYER_TEXTURE_FIELDS}
-                job = await _run_command({"type": "vfx.layer.texture", "id": iid, "layerId": lid, "texture": layer_tex, "target": target}, wait_seconds=wait_seconds)
-                return _command_envelope("vfx", action, job, extra={"texture": _summarize_texture(tex)})
-            if action == "bake_glb":
-                from . import vfx_export
-                from .production import _import_asset, _make_stage_tempdir, _validate_vfx_bake_items
-                nm = _require_str(name, "name")
-                item_list = list(items or [])
-                if not item_list:
-                    raise Problem(422, "Provide non-empty items array to bake")
-
-                def _bake():
-                    from . import commercial, paid_export, preset_store
-
-                    validated = _validate_vfx_bake_items(item_list)
-                    paid_refs = paid_export.collect_paid_presets(store, vfx_items=[*item_list, *validated])
-                    paid_origins = [r["assetId"] for r in paid_refs]
-                    for pid in paid_origins:
-                        preset_store.require_live_grant(pid)
-                    tmp_dir = _make_stage_tempdir(store, "mcp_vfx_")
-                    try:
-                        out_path = tmp_dir / "vfx.glb"
-                        lic = commercial.licence_info(store)
-                        vfx_export.compile_vfx(validated, out_path, licence=lic["licence"], licence_until=lic["licenceUntil"])
-                        return {
-                            "asset": _import_asset(store, out_path, source="mcp", parent_id=None,
-                                operation={"kind": "vfx_bake", "name": nm, "itemCount": len(validated)}, name=nm,
-                                origin_presets=paid_origins or None),
-                            "delivery": vfx_export.BAKE_INFO,
-                        }
-                    finally:
-                        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-                return _ok("vfx", action, await asyncio.to_thread(_bake))
+            if action in ("generate_texture", "set_texture"):
+                if (item_id is None) != (texture is None):
+                    raise Problem(422, "item_id and texture (its name in the design) belong together")
+                shows = _require_str(prompt, "prompt")
+                if action == "generate_texture":
+                    _check_params(p, "grid")
+                    tex = await asyncio.to_thread(vfx_textures.generate_vfx_texture, store, prompt=shows, grid=p.get("grid"))
+                else:
+                    _check_params(p, "image_path", "image_base64")
+                    tex = await asyncio.to_thread(vfx_textures.import_vfx_texture, store, prompt=shows,
+                                                  image_path=p.get("image_path"), image_base64=p.get("image_base64"))
+                shown = {"texture": _summarize_texture(tex), "entry": {k: tex[k] for k in ("textureId", "prompt")}}
+                if item_id is None:
+                    return _ok("vfx", action, shown)
+                job = await _change({"type": "vfx.texture", "id": item_id, "name": texture, "texture": vfx_textures.entry(tex)}, wait_seconds)
+                return _command_envelope("vfx", action, job, extra=shown)
             return _err("vfx", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 
         return await _dispatch("vfx", action, _run)
@@ -6622,7 +6599,7 @@ def create_compact_mcp(
         project: str = "",
         item_id: str | None = None,
         item_name: str | None = None,
-        layer_id: Literal["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"] | None = None,
+        layer_id: str | None = None,
         layer_name: str | None = None,
         step_message: str = "",
         reply: str | None = None,

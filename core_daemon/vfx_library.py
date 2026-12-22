@@ -1,16 +1,14 @@
 """Finished VFX presets: cloud presets of the family `vfx` (docs/PRESET_DELIVERY.md).
 
-A preset is its layered design and nothing else. The payload of the asset is that design as the product stores it:
+A preset is its design and nothing else. The payload of the asset is that design as the product stores it:
 
-    payload.json   the design (a graph with `design` and `layers`), for a design without pictures
-    payload.zip    design.json plus textures/<layer id>.png, for a design with mask or texture pictures
-                   (the layer's `texture` has no `url` in design.json; the picture is the file)
+    payload.json   the design, when it has no pictures
+    payload.zip    design.json plus textures/<name>.png (the entry in `textures` has no `url` in design.json)
 
-`meta` carries what the program needs without downloading the payload: kind, color, category, tags, loop, frames,
-event and the gas volumes the design draws. Names and descriptions are the asset's `i18n`.
+`meta` carries what the program needs without downloading the payload: category, tags, main colour, phases, markers
+and the gas recordings the design plays. Names and descriptions are the asset's `i18n`.
 
-This module has three halves. `pack_payload`, `parse_payload`, `facts` and `check_design` are shared by the content
-pack scripts and the client. `presets()`, `design()` and `describe()` are the client side: they list the catalogue with
+`pack_payload`, `parse_payload`, `meta_of` and `check_design` are shared by the content pack scripts and the client. `presets()`, `design()` and `describe()` are the client side: they list the catalogue with
 what each preset is for this account and fetch one design through preset_store (decrypted in memory, never written to
 disk as a preset). Once a design is placed in a scene it is the user's own scene data.
 """
@@ -20,45 +18,33 @@ import base64
 import copy
 import io
 import json
-import re
 import zipfile
 from typing import Any
 
-from . import preset_store, vfx_design, vfx_volume
+from . import preset_store, vfx_volume
 from .i18n import display_tags, tr
 from .store import Problem
+from .vfx import item, schema
+from .vfx.compile import compile_design
+from .vfx.images import DATA_URL
 
 FAMILY = "vfx"
 DESIGN = "design.json"
 MAX_PAYLOAD = 24 << 20
-_LAYER_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
-_PNG_URL = "data:image/png;base64,"
-META_KEYS = ("kind", "color", "category", "tags", "loop", "frames", "event", "volumes")
+META_KEYS = ("category", "tags", "color", "phases", "markers", "volumes")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
 CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
 
 
 # ---------------------------------------------------------------------------------------------- payload format
-def _texture_file(layer_id: str) -> str:
-    if not _LAYER_ID.fullmatch(str(layer_id)):
-        raise ValueError(f"图层编号不能用作贴图文件名：{str(layer_id)[:40]}")
-    return f"textures/{layer_id}.png"
-
-
 def pack_payload(graph: dict[str, Any]) -> tuple[bytes, str]:
     """(bytes, extension) of the payload for a design: JSON when it has no pictures, else a zip of design.json and
-    one PNG per textured layer. The design given may carry its pictures as data URLs (the workshop's form)."""
+    one PNG per texture. The design given carries its pictures as data URLs, as everywhere in the product."""
     graph = copy.deepcopy(graph)
     pictures: dict[str, bytes] = {}
-    for layer in graph.get("layers", []):
-        texture = layer.get("texture")
-        if not isinstance(texture, dict) or "url" not in texture:
-            continue
-        url = texture.pop("url")
-        if not isinstance(url, str) or not url.startswith(_PNG_URL):
-            raise ValueError("贴图需要内嵌 PNG")
-        pictures[_texture_file(layer["id"])] = base64.b64decode(url[len(_PNG_URL):], validate=True)
+    for name, entry in (graph.get("textures") or {}).items():
+        pictures[f"textures/{name}.png"] = base64.b64decode(entry.pop("url").removeprefix(DATA_URL), validate=True)
     body = json.dumps(graph, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if not pictures:
         return body, "json"
@@ -70,69 +56,45 @@ def pack_payload(graph: dict[str, Any]) -> tuple[bytes, str]:
     return out.getvalue(), "zip"
 
 
-def parse_payload(data: bytes) -> dict[str, Any]:
-    """The design of a payload with its pictures inlined as data URLs, ready for the workshop and the exports."""
-    if data[:2] == b"PK":
-        try:
+def parse_payload(data: bytes, pack_volumes: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The design of a payload with its pictures inlined as data URLs, checked. Raises ValueError. `pack_volumes`: gas
+    recordings that ship together with it (name -> manifest entry)."""
+    try:
+        if data[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(data)) as packed:
                 names = packed.namelist()
                 if sum(i.file_size for i in packed.infolist()) > MAX_PAYLOAD or DESIGN not in names:
                     raise ValueError("特效包无效")
                 graph = json.loads(packed.read(DESIGN).decode("utf-8"))
-                for layer in graph["layers"]:
-                    texture = layer.get("texture")
-                    if isinstance(texture, dict) and "url" not in texture:
-                        name = _texture_file(layer["id"])
-                        if name not in names:
-                            raise ValueError(f"特效包缺少贴图 {name}")
-                        texture["url"] = _PNG_URL + base64.b64encode(packed.read(name)).decode("ascii")
-        except (zipfile.BadZipFile, KeyError, UnicodeError, TypeError) as exc:
-            raise ValueError("特效包无效") from exc
-    else:
-        if len(data) > MAX_PAYLOAD:
-            raise ValueError("特效包无效")
-        try:
+                for key, entry in (graph.get("textures") or {}).items():
+                    name = f"textures/{key}.png"
+                    if name not in names:
+                        raise ValueError(f"特效包缺少贴图 {name}")
+                    entry["url"] = DATA_URL + base64.b64encode(packed.read(name)).decode("ascii")
+        else:
+            if len(data) > MAX_PAYLOAD:
+                raise ValueError("特效包无效")
             graph = json.loads(data.decode("utf-8"))
-        except (UnicodeError, ValueError) as exc:
-            raise ValueError("特效包无效") from exc
-    if not isinstance(graph, dict) or not isinstance(graph.get("design"), dict) or not isinstance(graph.get("layers"), list):
-        raise ValueError("特效包里不是分层设计")
-    return graph
+    except (zipfile.BadZipFile, KeyError, UnicodeError, TypeError, AttributeError, json.JSONDecodeError) as exc:
+        raise ValueError("特效包无效") from exc
+    with _known(pack_volumes):
+        return schema.validate(graph)
+
+
+def _known(pack_volumes: dict[str, Any] | None):
+    return vfx_volume.provisional({k: v for k, v in (pack_volumes or {}).items() if k not in vfx_volume.bundled()})
 
 
 # ------------------------------------------------------------------------------------------------ what a design is
-def facts(graph: dict[str, Any]) -> dict[str, Any]:
-    """What the catalogue says about a design without opening it: loop or one-shot, length, the hit frame, and the
-    gas volumes it draws (the layer's own choice, else the basic one for its kind)."""
-    design = graph["design"]
-    volumes = sorted({
-        vfx_volume.kind(layer) for layer in graph["layers"] if layer["visible"] and vfx_volume.volume_layer(layer)
-    })
-    return {"loop": design["loop"], "frames": design["frames"], "event": design.get("event"), "volumes": volumes}
-
-
 def check_design(graph: dict[str, Any], pack_volumes: dict[str, Any] | None = None) -> None:
-    """Raise ValueError unless this design can ship: it passes the product's design check (types, ranges, at most 192
-    instances), every layer that is drawn draws something at some frame (the design review's `missing`), and every gas
-    it names exists, either bundled or among `pack_volumes` (name -> manifest entry of the content pack's volumes)."""
-    from . import vfx_raster
-
-    known = {**vfx_volume.bundled(), **(pack_volumes or {})}
-    for layer in graph.get("layers", []):
-        name = layer.get("volume")
-        if name is not None and name not in known:
-            raise ValueError(f"图层 {layer.get('id')} 用到的体积数据 {str(name)[:40]} 不存在（既不是基础体积，也不在内容包里）")
-    with vfx_volume.provisional({k: v for k, v in (pack_volumes or {}).items() if k not in vfx_volume.bundled()}):
-        try:
-            vfx_design.validate(copy.deepcopy(graph))
-        except Problem as exc:
-            raise ValueError(str(exc)) from exc
-        missing = vfx_raster.review(graph)["missing"]
-    if missing:
-        raise ValueError("这些图层从不绘制出任何东西：" + "、".join(missing))
-    for name in facts(graph)["volumes"]:
-        if name not in known:
-            raise ValueError(f"体积数据 {name} 不存在")
+    """Raise ValueError unless this design can ship: it follows the format and compiles, with the gas recordings that
+    are bundled or among `pack_volumes` (name -> manifest entry of the content pack's recordings)."""
+    with _known(pack_volumes):
+        available = {**vfx_volume.bundled(), **(pack_volumes or {})}
+        for name in item.gases(schema.validate(graph)):
+            if name not in available:
+                raise ValueError(f"体积数据 {name} 不存在（既不是基础体积，也不在内容包里）")
+        compile_design(graph)
 
 
 def check_drop(drop: Any) -> dict[str, str]:
@@ -145,10 +107,9 @@ def check_drop(drop: Any) -> dict[str, str]:
     return {key: drop[key].strip() for key in DROP_KEYS}
 
 
-def meta_of(graph: dict[str, Any], *, kind: str, color: str, category: str, tags: list[str],
-            drop: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The `meta` of an asset: the facts that come from the design, and the fields the scene item needs."""
-    meta = {"kind": kind, "color": color, "category": category, "tags": list(tags), **facts(graph)}
+def meta_of(graph: dict[str, Any], *, category: str, tags: list[str], drop: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The `meta` of an asset: the facts that come from the design, and how the library files it."""
+    meta = {"category": category, "tags": list(tags), **item.facts(graph)}
     if drop is not None:
         meta["drop"] = check_drop(drop)
     return meta
@@ -171,14 +132,13 @@ def describe(entry: dict[str, Any]) -> dict[str, Any]:
         "name": str(_zh(entry).get("name") or entry["slug"]),
         "description": str(_zh(entry).get("description") or ""),
         "i18n": entry.get("i18n") or {},
-        "kind": meta.get("kind"),
         "color": meta.get("color"),
         "category": meta.get("category"),
         "tags": list(meta.get("tags") or []),
         "tagLabels": display_tags(entry.get("i18n"), list(meta.get("tags") or [])),
-        "loop": bool(meta.get("loop", True)),
-        "frames": int(meta.get("frames") or 0),
-        "volumes": list(meta.get("volumes") or []),
+        "phases": meta.get("phases"),
+        "markers": meta.get("markers"),
+        "volumes": meta.get("volumes"),
         "drop": meta.get("drop"),
         "tier": entry.get("tier", "free"),
         "price": price,
@@ -253,7 +213,7 @@ def check_access(preset_id: str) -> dict[str, Any]:
     return describe(preset_store.check(f"{FAMILY}.{preset_id}"))
 
 
-PRESET_FIELDS = ("name", "kind", "color", "category", "tags", "description")
+PRESET_FIELDS = ("name", "color", "category", "tags", "description")
 
 
 def unavailable(ref: str, exc: Problem) -> dict[str, Any]:

@@ -1059,8 +1059,8 @@ class Store:
             plain_body = canonical(command)
         except (TypeError, ValueError):
             raise Problem(422, tr("命令不是合法 JSON"))
-        # A 512x512 RGBA PNG can exceed 1 MiB once encoded for the editor.
-        limit_mib = 2 if command["type"] in ("vfx.layer.texture", "provider.automate") else 1
+        # A design carries its drawn textures.
+        limit_mib = {"vfx.create": 16, "vfx.texture": 4, "item.add": 16, "item.update": 16, "provider.automate": 2}.get(command["type"], 1)
         if len(plain_body.encode()) > limit_mib * 1024 * 1024:
             raise Problem(413, tr("命令超过 {limit_mib} MiB", limit_mib=limit_mib))
         stored_cmd, sealed_hash = self._seal_command_for_storage(command)

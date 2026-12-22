@@ -1,4 +1,4 @@
-// CPU half of the bake, a port of vfx_flipbook.pack: emissive scale, the
+// CPU half of the bake: emissive scale, the
 // next-frame motion check, padding of empty texels, 8-bit atlases and the
 // sidecar. It needs every frame at once (percentiles, scales), so it runs
 // after readback.
@@ -87,7 +87,7 @@ function channel(frame: RawFrame, key: "a" | "b" | "m", c: number) {
   return out;
 }
 
-// vfx_flipbook.verify: scale each motion vector by the share of it that the
+// Scale each motion vector by the share of it that the
 // next frame confirms.
 export function verify(frames: RawFrame[], loop: boolean, emissiveScale: number, steps = 5): Motion[] {
   const w = frames[0].width, h = frames[0].height;

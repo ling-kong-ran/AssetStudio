@@ -102,27 +102,6 @@ def test_publish_clip_loop_metadata_uses_explicit_flags_not_names(tmp_path: Path
         "Walk_Loop": {"loop": False},
     }
 
-    # VFX scene extras design.loop controls StudioTimeline explicitly
-    glb_vfx_loop = _write_glb(
-        tmp_path / "vfx_loop.glb",
-        {
-            "asset": {"version": "2.0"},
-            "scenes": [{"extras": {"assetStudioVfx": {"items": [{"graph": {"design": {"loop": True}}}]}}}],
-            "animations": [{"name": "StudioTimeline"}],
-        },
-    )
-    assert publish._collect_clip_loop_metadata(glb_vfx_loop, None) == {"StudioTimeline": {"loop": True}}
-
-    glb_vfx_once = _write_glb(
-        tmp_path / "vfx_once.glb",
-        {
-            "asset": {"version": "2.0"},
-            "scenes": [{"extras": {"assetStudioVfx": {"items": [{"graph": {"design": {"loop": False}}}]}}}],
-            "animations": [{"name": "StudioTimeline"}],
-        },
-    )
-    assert publish._collect_clip_loop_metadata(glb_vfx_once, None) == {"StudioTimeline": {"loop": False}}
-
 
 def test_publish_gltf_collider_names_from_explicit_extras_only(tmp_path: Path) -> None:
     glb = _write_glb(
@@ -140,7 +119,7 @@ def test_publish_gltf_collider_names_from_explicit_extras_only(tmp_path: Path) -
     assert publish._collect_gltf_collider_names(glb) == ["HullEnvelope", "ShieldHull"]
 
 
-def test_engine_importers_and_vfx_quality_contracts() -> None:
+def test_engine_importers_read_explicit_data() -> None:
     gd = (ROOT / "bridges" / "godot" / "import_model.gd").read_text("utf-8")
     assert '"idle"' not in gd and '"walk"' not in gd and '"run"' not in gd
     assert "studio_timeline" not in gd
@@ -150,16 +129,6 @@ def test_engine_importers_and_vfx_quality_contracts() -> None:
     assert 'EndsWith("_Collider"' not in unity
     assert "assetstudio_collider" in unity
     assert "job.colliders" in unity
-
-    for rel in ("bridges/vfx/StudioEffect.cs", "bridges/vfx/Surface.cs"):
-        cs = (ROOT / rel).read_text("utf-8")
-        assert "Debug.LogError" in cs
-        assert 's == "high"' in cs
-
-    for rel in ("bridges/vfx/Surface.gd", "bridges/vfx/effect.gd"):
-        gd_vfx = (ROOT / rel).read_text("utf-8")
-        assert 'if s == "high":' in gd_vfx
-        assert "push_error(" in gd_vfx
 
 
 def test_studio_materials_rejects_unknown_blend_mode_and_missing_painted_image(tmp_path: Path) -> None:

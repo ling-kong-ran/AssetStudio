@@ -60,7 +60,7 @@ def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
     return target
 
 
-def workshop_images(store, attachments) -> list[str]:
+def _uploaded(store, attachments) -> list[Path]:
     if not attachments:
         return []
     if not isinstance(attachments, list) or len(attachments) > 8:
@@ -74,5 +74,56 @@ def workshop_images(store, attachments) -> list[str]:
                 raise ValueError
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             raise Problem(422, tr("找不到上传的参考图"), code="MEDIA_REFERENCE") from exc
-        result.append(str(clean_image(store, path)))
+        result.append(path)
+    return result
+
+
+def workshop_images(store, attachments) -> list[str]:
+    return [str(clean_image(store, path)) for path in _uploaded(store, attachments)]
+
+
+VIDEO_FRAMES = 12
+VIDEO_SECONDS = 60
+
+
+def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Image.Image]] | None:
+    """Moments spread evenly over a video with their time in seconds, or None when the file is not a video."""
+    import cv2
+
+    video = cv2.VideoCapture(str(path))
+    try:
+        total, rate = int(video.get(cv2.CAP_PROP_FRAME_COUNT)), video.get(cv2.CAP_PROP_FPS)
+        if not video.isOpened() or total < 2 or not rate > 0:
+            return None
+        if total / rate > VIDEO_SECONDS:
+            raise Problem(422, tr("参考视频最长 {n} 秒，请先剪出要参考的那一段", n=VIDEO_SECONDS), code="MEDIA_REFERENCE")
+        wanted, out = sorted({round(i * (total - 1) / (count - 1)) for i in range(count)}), []
+        for at in range(wanted[-1] + 1):
+            # Reading on is exact, seeking lands on key frames in many formats.
+            if not video.grab():
+                break
+            if at in wanted:
+                ok, frame = video.retrieve()
+                if ok:
+                    out.append((round(at / rate, 2), Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))))
+        return out or None
+    finally:
+        video.release()
+
+
+def workshop_pictures(store, attachments) -> list[dict]:
+    """Uploaded pictures and videos as pictures with the second they show, None for a still."""
+    result = []
+    for path in _uploaded(store, attachments):
+        moments = video_frames(path)
+        if moments is None:
+            result.append({"path": str(clean_image(store, path)), "seconds": None})
+            continue
+        for seconds, image in moments:
+            image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            with tempfile.TemporaryDirectory(dir=store.stage) as folder:
+                image.save(Path(folder) / "frame.png")
+                result.append({"path": str(clean_image(store, Path(folder) / "frame.png")), "seconds": seconds})
+    if len(result) > 24:
+        raise Problem(422, tr("参考画面最多 24 张，一段视频会取 {n} 张", n=VIDEO_FRAMES), code="MEDIA_REFERENCE")
     return result

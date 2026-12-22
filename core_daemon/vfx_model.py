@@ -4,6 +4,12 @@ import base64
 import os
 
 from . import ai_keys, planner
+from .i18n import tr
+
+
+def require_model(mode="auto"):
+    if mode == "local" or not planner._should_use_agy():
+        raise planner.PlannerUnavailableError(tr("文字设计需要已连接的模型，请检查 Agent 设置"))
 
 
 def plan_model():
@@ -12,20 +18,27 @@ def plan_model():
     ).strip() or "gemini-4-neon-low"
 
 
+def design_model():
+    """For the one call that decides how an effect looks: the strong model, unless the user chose one."""
+    return (
+        os.getenv("ASSET_STUDIO_VFX_MODEL") or os.getenv("ASSET_STUDIO_AGY_MODEL") or ""
+    ).strip() or "gemini-4-neon-high"
+
+
 def active(store):
     if store is None or not planner._should_use_agy():
         return None
     return ai_keys.get_active_llm_config(store)
 
 
-def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=4096):
+def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=4096, model=None):
     if not config:
         if study_png is None:
             return planner._invoke_agy_json(
-                instruction, timeout=timeout, model=plan_model(), store=store
+                instruction, timeout=timeout, model=model or plan_model(), store=store
             )
         return planner._invoke_agy_json(
-            instruction, timeout=timeout, study_png=study_png, store=store
+            instruction, timeout=timeout, study_png=study_png, model=model, store=store
         )
 
     protocol = config["protocol"]

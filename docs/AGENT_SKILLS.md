@@ -18,7 +18,7 @@ AssetStudio exposes 11 domain MCP tools (`core_daemon/mcp_compact.py`). Because 
      - `assetstudio-game-delivery` — budgets, LODs, re-import checks, engine publishing
      - `assetstudio-motion` — skeletal motion generation, retargeting, rig repair, editing
      - `assetstudio-character-assembly` — saving and baking rig + clips + weapons
-     - `assetstudio-vfx` — real-time VFX planning, layers, textures, baking
+     - `assetstudio-vfx` — real-time VFX planning, layers, textures, placement
      - `assetstudio-sfx` — sound classes, layering, variations, auto-foley, mastering
      - `assetstudio-ui` — Game UI Vector Studio documents, `batch_design`, engine export
      - `assetstudio-scene` — headless compose, live Scene Director, frame notes, export

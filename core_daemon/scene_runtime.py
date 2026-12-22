@@ -28,15 +28,15 @@ GODOT_SCRIPT = r'''extends Node3D
 var timeline: Dictionary
 var actors: Dictionary = {}
 var tracks: Array = []
-var native_effects: Array = []
+var effects: Array = []
 var cues: Array = []
 var bindings: Array = []
 var elapsed := 0.0
 var fps := 30.0
 var duration := 6.0
 var camera: Camera3D
+var view: Transform3D
 var failures: Array[String] = []
-var sync_log: Array = []
 
 func report(message: String) -> void:
     failures.append(message)
@@ -71,10 +71,11 @@ func _ready() -> void:
     add_child(camera)
     camera.look_at(xyz(timeline.camera.target))
     camera.current = true
+    view = camera.transform
     for actor in timeline.actors:
-        load_model(actor, false)
+        load_model(actor)
     for effect in timeline.vfxItems:
-        load_model(effect, true)
+        load_effect(effect)
     for cue in timeline.audioClips:
         var audio := AudioStreamPlayer.new()
         audio.name = str(cue.id)
@@ -89,97 +90,65 @@ func _ready() -> void:
             "muted": cue.get("muted", false) or float(cue.get("volume", 1.0)) <= 0, "fired": false})
     play_at(0.0)
 
-func load_model(row: Dictionary, effect: bool) -> void:
-    if effect and row.has("nativePackageDir"):
-        var native_scene := "res://" + str(row.nativePackageDir) + "/Effect.tscn"
-        if ResourceLoader.exists(native_scene):
-            var packed_fx := load(native_scene) as PackedScene
-            if packed_fx:
-                var fx_pivot := Node3D.new()
-                fx_pivot.name = str(row.id)
-                add_child(fx_pivot)
-                var fx_inst := packed_fx.instantiate()
-                fx_pivot.add_child(fx_inst)
-                fx_pivot.position = Vector3(row.get("x", 0), row.get("y", 0), row.get("z", 0))
-                fx_pivot.rotation_degrees.y = float(row.get("rotation", 0))
-                fx_pivot.scale = Vector3.ONE * float(row.get("scale", 1))
-                if fx_inst.has_method("set_quality"):
-                    fx_inst.call("set_quality", str(row.get("quality", "high")))
-                if fx_inst.has_method("stop"):
-                    fx_inst.call("stop")
-                var bind_fx: Dictionary = row.get("socketBinding", {})
-                if not bind_fx.is_empty() and actors.has(bind_fx.actorId):
-                    var act_fx: Node3D = actors[bind_fx.actorId]
-                    var skel_fx: Skeleton3D
-                    var skels_fx := act_fx.find_children("*", "Skeleton3D", true, false)
-                    var b_idx := -1
-                    var b_name: String = str(bind_fx.get("boneName", ""))
-                    if b_name == "Root":
-                        bindings.append({"pivot": fx_pivot, "actor": act_fx, "skeleton": skel_fx, "bone": -1,
-                            "detach": bind_fx.get("mode", "follow") == "detach_at_start",
-                            "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
-                    else:
-                        if not skels_fx.is_empty():
-                            skel_fx = skels_fx[0] as Skeleton3D
-                            b_name = imported_bone_name(b_name)
-                            for bi in range(skel_fx.get_bone_count()):
-                                if str(skel_fx.get_bone_name(bi)) == b_name:
-                                    b_idx = bi
-                                    break
-                        if b_idx < 0:
-                            push_error("Missing socket bone " + b_name + " on actor " + str(bind_fx.actorId))
-                        else:
-                            bindings.append({"pivot": fx_pivot, "actor": act_fx, "skeleton": skel_fx, "bone": b_idx,
-                                "detach": bind_fx.get("mode", "follow") == "detach_at_start",
-                                "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
-                native_effects.append({
-                    "id": str(row.id), "pivot": fx_pivot, "node": fx_inst,
-                    "start_frame": int(row.get("startFrame", 0)),
-                    "hit_frame": int(row.get("hitFrame", -1)) if row.has("hitFrame") else -1,
-                    "visible": row.get("visible", true), "started": false, "hit_fired": false,
-                })
-                return
+func place(row: Dictionary, instance: Node) -> Node3D:
+    var pivot := Node3D.new()
+    pivot.name = str(row.id)
+    pivot.position = Vector3(row.get("x", 0), row.get("y", 0), row.get("z", 0))
+    pivot.rotation_degrees.y = float(row.get("rotation", 0))
+    pivot.scale = Vector3.ONE * float(row.get("scale", 1))
+    pivot.add_child(instance)
+    add_child(pivot)
+    return pivot
+
+func bind(pivot: Node3D, row: Dictionary) -> void:
+    var binding: Dictionary = row.get("socketBinding", {})
+    if binding.is_empty():
+        return
+    var actor: Node3D = actors.get(binding.actorId)
+    if actor == null:
+        report("Missing actor " + str(binding.actorId) + " for " + str(row.id))
+        return
+    var skeleton: Skeleton3D
+    var bone := -1
+    if str(binding.boneName) != "Root":
+        var wanted := imported_bone_name(str(binding.boneName))
+        for found in actor.find_children("*", "Skeleton3D", true, false):
+            skeleton = found
+            bone = skeleton.find_bone(wanted)
+            if bone >= 0:
+                break
+        if bone < 0:
+            report("Missing socket bone " + wanted + " on actor " + str(binding.actorId))
+            return
+    bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": bone,
+        "detach": binding.mode == "detach_at_start", "start": float(row.startFrame) / fps, "frozen": false})
+
+func load_effect(row: Dictionary) -> void:
+    var packed := load("res://" + str(row.scene)) as PackedScene
+    if packed == null:
+        report("Cannot open " + str(row.scene))
+        return
+    # Not typed: a scene without effects does not bring their player.
+    var effect = packed.instantiate()
+    effect.auto_play = false
+    effect.quality = ["low", "medium", "high"].find(row.quality)
+    effect.intensity = float(row.get("intensity", 1.0))
+    var pivot := place(row, effect)
+    if effect.problem != "":
+        report(str(row.id) + ": " + effect.problem)
+    bind(pivot, row)
+    effects.append({"id": str(row.id), "pivot": pivot, "effect": effect, "start": float(row.startFrame) / fps,
+        "visible": row.get("visible", true)})
+
+func load_model(row: Dictionary) -> void:
     var packed := load("res://" + row.bundlePath) as PackedScene
     if not packed:
         report("Cannot open " + str(row.bundlePath))
         return
-    var pivot := Node3D.new()
-    pivot.name = str(row.id)
-    add_child(pivot)
     var instance := packed.instantiate()
-    pivot.add_child(instance)
-    if not effect:
-        actors[row.id] = pivot
-        pivot.position = Vector3(row.get("x", 0), row.get("y", 0), row.get("z", 0))
-        pivot.rotation_degrees.y = float(row.get("rotation", 0))
-        pivot.scale = Vector3.ONE * float(row.get("scale", 1))
-        pivot.visible = row.get("visible", true)
-    else:
-        var binding: Dictionary = row.get("socketBinding", {})
-        if not binding.is_empty() and actors.has(binding.actorId):
-            var actor: Node3D = actors[binding.actorId]
-            var skeleton: Skeleton3D
-            var skeletons := actor.find_children("*", "Skeleton3D", true, false)
-            var bone := -1
-            var bone_name: String = str(binding.get("boneName", ""))
-            if bone_name == "Root":
-                bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": -1,
-                    "detach": binding.get("mode", "follow") == "detach_at_start",
-                    "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
-            else:
-                if not skeletons.is_empty():
-                    skeleton = skeletons[0] as Skeleton3D
-                    bone_name = imported_bone_name(bone_name)
-                    for i in range(skeleton.get_bone_count()):
-                        if str(skeleton.get_bone_name(i)) == bone_name:
-                            bone = i
-                            break
-                if bone < 0:
-                    push_error("Missing socket bone " + bone_name + " on actor " + str(binding.actorId))
-                else:
-                    bindings.append({"pivot": pivot, "actor": actor, "skeleton": skeleton, "bone": bone,
-                        "detach": binding.get("mode", "follow") == "detach_at_start",
-                        "start": float(row.get("startFrame", 0)) / fps, "frozen": false})
+    var pivot := place(row, instance)
+    actors[row.id] = pivot
+    pivot.visible = row.get("visible", true)
     var players := instance.find_children("*", "AnimationPlayer", true, false)
     var clip: String = str(row.get("clipName", ""))
     if players.is_empty():
@@ -195,19 +164,14 @@ func load_model(row: Dictionary, effect: bool) -> void:
         return
     player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
     player.play(clip)
-    tracks.append({"node": pivot, "player": player, "effect": effect,
-        "length": player.get_animation(clip).length, "visible": row.get("visible", true),
+    tracks.append({"node": pivot, "player": player, "length": player.get_animation(clip).length,
         "start": float(row.get("startFrame", 0)) / fps,
         "speed": float(row.get("speed", 1.0)), "loop": row.get("loop", true)})
 
 func play_at(seconds: float) -> void:
     for track in tracks:
         var t := maxf(0, seconds - track.start) * float(track.speed)
-        if track.effect:
-            track.node.visible = track.visible and seconds >= track.start
-            # StudioTimeline has its own delay and a fixed 30 fps sample rate.
-            t = seconds * fps / 30.0
-        elif track.loop and track.length > 0.0:
+        if track.loop and track.length > 0.0:
             t = fmod(t, track.length)
         track.player.seek(minf(t, track.length), true)
     for link in bindings:
@@ -217,30 +181,18 @@ func play_at(seconds: float) -> void:
             link.pivot.global_position = link.actor.global_position if link.bone < 0 else (
                 link.skeleton.global_transform * link.skeleton.get_bone_global_pose(link.bone)).origin
             link.frozen = link.detach and seconds >= link.start
-    var cur_frame := int(round(seconds * fps))
-    for fx in native_effects:
-        var start_s := float(fx.start_frame) / fps
-        if seconds < start_s:
-            if fx.started and fx.node.has_method("reset_for_pool"):
-                fx.node.call("reset_for_pool")
-            fx.started = false
-            fx.hit_fired = false
-            fx.pivot.visible = false
-        else:
-            fx.pivot.visible = fx.visible
-            if not fx.started:
-                fx.started = true
-                if fx.node.has_method("play"):
-                    fx.node.call("play")
-                sync_log.append({"id": fx.id, "event": "start", "expectedFrame": fx.start_frame, "actualFrame": cur_frame})
-            var local_f := maxf(0.0, (seconds - start_s) * 30.0)
-            if fx.node.has_method("seek_frame"):
-                fx.node.call("seek_frame", local_f)
-            if fx.hit_frame >= 0 and not fx.hit_fired and cur_frame >= fx.hit_frame:
-                fx.hit_fired = true
-                if fx.node.has_method("trigger_hit"):
-                    fx.node.call("trigger_hit")
-                sync_log.append({"id": fx.id, "event": "hit", "expectedFrame": fx.hit_frame, "actualFrame": cur_frame})
+    for row in effects:
+        row.pivot.visible = row.visible and seconds >= row.start
+        if row.pivot.visible:
+            # Effects are drawn at 30 frames a second whatever the rate of the scene.
+            row.effect.seek((seconds - row.start) * 30.0)
+    camera.transform = view
+    var shake := Vector4.ZERO
+    for row in effects:
+        if row.pivot.visible:
+            shake += row.effect.camera_shake(view.origin)
+    camera.translate_object_local(Vector3(shake.x, shake.y, shake.z))
+    camera.rotate_object_local(Vector3.BACK, deg_to_rad(shake.w))
     for cue in cues:
         if seconds < cue.start:
             cue.fired = false
@@ -270,7 +222,7 @@ base = Path(__file__).resolve().parent
 manifest = json.loads((base / "scene_timeline.json").read_text(encoding="utf-8"))
 if manifest.get("licence") == "non-commercial":
     print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
-for role in ("actors", "vfxItems", "audioClips"):
+for role in ("actors", "audioClips"):
     for row in manifest[role]:
         path = base / row["bundlePath"]
         with path.open("rb") as handle:
@@ -300,7 +252,7 @@ scene.frame_end = data["durationFrames"] - 1
 def blender_xyz(xyz):
     return Vector((xyz[0], -xyz[2], xyz[1]))
 
-def import_row(row, effect=False):
+def import_actor(row):
     old = set(scene.objects)
     bpy.ops.import_scene.gltf(filepath=str(root / row["bundlePath"]))
     imported = set(scene.objects) - old
@@ -308,10 +260,9 @@ def import_row(row, effect=False):
         raise RuntimeError("Cannot load " + row["bundlePath"])
     pivot = bpy.data.objects.new(row["id"], None)
     scene.collection.objects.link(pivot)
-    if not effect:
-        pivot.location = blender_xyz([row["x"], row["y"], row["z"]])
-        pivot.rotation_euler[2] = math.radians(row["rotation"])
-        pivot.scale = (row["scale"],) * 3
+    pivot.location = blender_xyz([row["x"], row["y"], row["z"]])
+    pivot.rotation_euler[2] = math.radians(row["rotation"])
+    pivot.scale = (row["scale"],) * 3
     for obj in imported:
         if obj.parent not in imported:
             obj.parent = pivot
@@ -336,18 +287,16 @@ def import_row(row, effect=False):
         animation.use_nla = True
         for other in animation.nla_tracks:
             other.mute = other != track
-        strip.frame_start = 0 if effect else row["startFrame"]
-        strip.scale = 30 / data["fps"] if effect else 1 / row["speed"]
+        strip.frame_start = row["startFrame"]
+        strip.scale = 1 / row["speed"]
         strip.extrapolation = "HOLD"
-        if not effect and row.get("loop", True):
+        if row.get("loop", True):
             period = max(1, strip.frame_end - strip.frame_start)
             strip.repeat = max(1, math.ceil((scene.frame_end - strip.frame_start) / period))
     scene.timeline_markers.new(row["id"], frame=row["startFrame"])
 
 for actor in data["actors"]:
-    import_row(actor)
-for item in data["vfxItems"]:
-    import_row(item, effect=True)
+    import_actor(actor)
 if data["audioClips"]:
     editor = scene.sequence_editor_create()
     strips = editor.strips if hasattr(editor, "strips") else editor.sequences
@@ -529,14 +478,10 @@ namespace AssetStudio.Editor
 #endif
 '''
 
-UNREAL_SCENE_SCRIPT = r'''"""Unreal Engine 5.8 Python importer for a 3-in-1 AssetStudio combat scene bundle.
+UNREAL_SCENE_SCRIPT = r'''"""Unreal Engine 5.8: imports the characters of an AssetStudio scene bundle (SkeletalMesh and AnimSequence).
 
-Imports rigged character GLB(s) (with SkeletalMesh + AnimSequence), executes each native
-B1/B3 VFX package importer (`effects/effect_N_native/.../import_effect.py`), spawns actors
-in the current level, binds VFX sockets (`follow` / `detach_at_start`), and writes exact
-hit-frame sync cues from `scene_timeline.json`.
+Where and when they stand is in `scene_timeline.json`.
 """
-import importlib.util
 import json
 from pathlib import Path
 
@@ -558,14 +503,6 @@ def _import_glb(glb_path: Path, dest_path: str) -> list:
     return list(task.get_editor_property("imported_object_paths") or [])
 
 
-def _run_native_vfx_importer(importer_py: Path) -> None:
-    spec = importlib.util.spec_from_file_location(f"as_vfx_{importer_py.parent.name}", str(importer_py))
-    if spec is None or spec.loader is None:
-        raise RuntimeError(f"Cannot load VFX importer: {importer_py}")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-
 def main() -> dict:
     if MANIFEST.get("licence") == "non-commercial":
         unreal.log("AssetStudio: exported under a non-commercial licence.")
@@ -575,25 +512,8 @@ def main() -> dict:
         paths = _import_glb(glb, f"{DEST_ROOT}/Actors/{actor['id']}")
         imported_actors[actor["id"]] = paths
 
-    imported_vfx = {}
-    for item in MANIFEST.get("vfxItems", []):
-        native_dir = item.get("nativePackageDir")
-        if native_dir:
-            importer = ROOT / native_dir / "import_effect.py"
-            if importer.is_file():
-                _run_native_vfx_importer(importer)
-                imported_vfx[item["id"]] = str(importer)
-                continue
-        glb = ROOT / item["bundlePath"]
-        imported_vfx[item["id"]] = _import_glb(glb, f"{DEST_ROOT}/Effects/{item['id']}")
-
-    combat_sync = MANIFEST.get("combatSync") or {}
-    unreal.log(
-        f"AssetStudio scene assembled: {MANIFEST.get('sceneName')} "
-        f"(actors={len(imported_actors)}, vfx={len(imported_vfx)}, "
-        f"maxSyncErrorFrames={combat_sync.get('maxSyncErrorFrames', 0)})"
-    )
-    return {"actors": imported_actors, "vfx": imported_vfx, "combatSync": combat_sync}
+    unreal.log(f"AssetStudio scene assembled: {MANIFEST.get('sceneName')} (actors={len(imported_actors)})")
+    return {"actors": imported_actors, "combatSync": MANIFEST["combatSync"]}
 
 
 if __name__ == "__main__":

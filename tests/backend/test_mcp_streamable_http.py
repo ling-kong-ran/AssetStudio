@@ -91,10 +91,10 @@ def test_compact_mcp_schema_stability_and_token_budget(tmp_path: Path):
 def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     # Exercise the tool contract without invoking a configured external planner.
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
-    from core_daemon import planner
-    from vfx_designs import synthetic
+    from core_daemon.vfx import api as effects, schema
+    from vfx_designs import planned, synthetic
 
-    monkeypatch.setattr(planner, "plan_vfx", lambda *a, **k: {"name": "法阵", "kind": "rune", "color": "#7fd0ff", "graph": synthetic("strike")["graph"], "planner": "fixed"})
+    monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("lightning"))
     store = Store(tmp_path)
     server = create_compact_mcp(store)
 
@@ -151,26 +151,16 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     placed = call("vfx", {"action": "add_to_scene", "preset_id": "rune"})
     assert placed["ok"] is False and placed["error"]["details"]["code"] == "AUTH_REQUIRED"
 
-    # 4c. vfx.plan returns a valid version-1 graph with layers and nodes (M2)
+    # 4c. vfx.plan returns a design that add_to_scene takes as it is
     plan_res = call("vfx", {"action": "plan", "prompt": "炽热陨石坠落"})
-    assert plan_res["ok"] is True
-    g = plan_res["data"]["plan"]["graph"]
-    assert g["version"] == 1
-    if "design" in g:
-        from core_daemon.vfx_design import validate
-        assert validate(g) == g
-        # The planner varies the number of forms with the requested effect.
-        assert 1 <= len(g["layers"]) <= 10
-        assert [layer["id"] for layer in g["layers"]] == [f"form{i}" for i in range(len(g["layers"]))]
-    else:
-        assert isinstance(g["layers"], list) and len(g["layers"]) == 3
-    assert all(isinstance(layer.get("nodes"), list) and len(layer["nodes"]) > 0 for layer in g["layers"])
+    assert plan_res["ok"] is True and plan_res["data"]["texturesToDraw"] == {}
+    assert schema.validate(plan_res["data"]["spec"]["graph"]) == synthetic("lightning")["graph"]
 
     # 4d. scene.export_bundle names the bundle after `name` & returns both bundleDir/bundlePath
     empty = call("scene", {"action": "export_bundle", "params": {"target": "unity", "actors": [], "items": [], "audioClips": []}})
     assert empty["ok"] is False and empty["error"]["code"] == "HTTP_422"
     exp = call("scene", {"action": "export_bundle", "name": "Boss_Fight_Test",
-                         "params": {"target": "unity", "items": [{"id": "light1", "kind": "sparks", "color": "#ffd27f", "vfx": synthetic("strike")["graph"]}]}})
+                         "params": {"target": "godot", "items": [{"id": "light1", "name": "Light", "category": "战斗特效", "color": "#ffd27f", "vfx": synthetic("lightning")["graph"]}]}})
     assert exp["ok"] is True
     assert exp["data"]["counts"] == {"models": 0, "vfx": 1, "audio": 0}
     assert "Boss_Fight_Test" in exp["data"]["bundleDir"]

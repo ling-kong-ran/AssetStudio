@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import json
 import math
 import os
@@ -25,10 +24,6 @@ MIN_MOTION_DURATION = 0.2
 MAX_MOTION_DURATION = 20.0
 MOTION_FPS = 30
 MAX_MOTION_POSES = 240
-MAX_VFX_GRAPH_BYTES = 256 * 1024
-MAX_VFX_GRAPH_DEPTH = 12
-MAX_VFX_COLLECTION_ITEMS = 64
-
 ALLOWED_SHAPES = frozenset({"cube", "sphere", "cylinder", "cone", "torus"})
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 SAFE_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
@@ -60,9 +55,6 @@ STANDARD_HUMANOID_JOINTS: tuple[str, ...] = (
     "RightFoot",
     "RightToes",
 )
-
-
-_VFX_STRUCTURAL_COLLECTIONS = frozenset({"layers", "nodes", "emitters", "passes", "stages"})
 
 
 _SANDBOX_CACHE_LOCK = threading.Lock()
@@ -608,93 +600,6 @@ def validate_motion_plan(
     }
 
 
-def _check_json_depth_and_finiteness(obj: Any, depth: int = 0) -> None:
-    if depth > MAX_VFX_GRAPH_DEPTH:
-        raise PlannerValidationError(tr("特效图嵌套层级过深"))
-    if isinstance(obj, bool) or obj is None:
-        return
-    if isinstance(obj, (int, float)):
-        if not math.isfinite(float(obj)):
-            raise PlannerValidationError(tr("特效图包含非法数值（NaN/Infinity）"))
-        return
-    if isinstance(obj, str):
-        if len(obj) > 2048:
-            raise PlannerValidationError(tr("特效图包含过长字符串"))
-        return
-    if isinstance(obj, list):
-        if len(obj) > 256:
-            raise PlannerValidationError(tr("特效图数组长度超过限制"))
-        for elem in obj:
-            _check_json_depth_and_finiteness(elem, depth + 1)
-        return
-    if isinstance(obj, Mapping):
-        if len(obj) > 128:
-            raise PlannerValidationError(tr("特效图对象键数量超过限制"))
-        for k, v in obj.items():
-            if not isinstance(k, str) or len(k) > 64:
-                raise PlannerValidationError(tr("特效图键名无效"))
-            _check_json_depth_and_finiteness(v, depth + 1)
-        return
-    raise PlannerValidationError(tr("特效图包含不支持的数据类型"))
-
-
-def _graph_without_inline_images(graph: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Keep image bytes out of the graph structure budget and the text planner's prompt."""
-    from .vfx_textures import MAX_BASE64_LENGTH, PNG_DATA_URL
-
-    layers = graph.get("layers")
-    if not isinstance(layers, list):
-        return graph
-    if len(layers) > MAX_VFX_COLLECTION_ITEMS:
-        raise PlannerValidationError(tr("特效图 layers 数量超过上限"))
-    compact_layers = list(layers)
-    textured_ids = set()
-    for index, layer in enumerate(layers):
-        if not isinstance(layer, Mapping):
-            continue
-        if layer.get("id") not in ("surface", "particles", "energy") and not ("design" in graph and layer.get("id")==f"form{index}"):
-            continue
-        texture = layer.get("texture")
-        url = texture.get("url") if isinstance(texture, Mapping) else None
-        if not isinstance(url, str) or not url.startswith(PNG_DATA_URL):
-            continue
-        if len(url) > len(PNG_DATA_URL) + MAX_BASE64_LENGTH or layer["id"] in textured_ids:
-            raise PlannerValidationError(tr("图层贴图过大或图层 ID 重复"))
-        textured_ids.add(layer["id"])
-        compact_layers[index] = {**layer, "texture": {k: v for k, v in texture.items() if k != "url"}}
-    if "materialAtlas" in graph and "design" in graph:
-        return {**graph, "layers": compact_layers,
-                "materialAtlas": {k:v for k,v in graph["materialAtlas"].items() if k not in {"url","thickness"}}}
-    return {**graph, "layers": compact_layers} if textured_ids else graph
-
-
-def validate_vfx_graph_input(graph: Any) -> dict[str, Any]:
-    if not isinstance(graph, Mapping):
-        raise PlannerValidationError(tr("特效图必须是 JSON 对象"))
-    if "design" in graph:
-        from .vfx_design import validate
-        try:
-            validate(graph)
-        except (TypeError, KeyError, ValueError, IndexError, AttributeError) as exc:
-            raise PlannerValidationError(tr("特效组件无效，请检查类型、数量和关键帧"), str(exc)) from exc
-    structure = _graph_without_inline_images(graph)
-    try:
-        encoded = json.dumps(structure, ensure_ascii=False, allow_nan=False)
-    except Exception as exc:
-        raise PlannerValidationError(tr("特效图包含非法数值或无法序列化"), str(exc)) from exc
-    if len(encoded.encode("utf-8")) > MAX_VFX_GRAPH_BYTES:
-        raise PlannerValidationError(tr("特效图体积超过限制"))
-    _check_json_depth_and_finiteness(structure, 0)
-    for col_key in _VFX_STRUCTURAL_COLLECTIONS:
-        col_val = graph.get(col_key)
-        if col_val is not None:
-            if not isinstance(col_val, list) or len(col_val) > MAX_VFX_COLLECTION_ITEMS:
-                raise PlannerValidationError(tr("特效图 {col_key} 数量超过上限", col_key=col_key))
-    return copy.deepcopy(dict(graph))
-
-
-
-
 VFX_PRIMARY_CATEGORIES: tuple[str, ...] = ("战斗特效", "环境特效", "交互特效")
 
 
@@ -737,50 +642,6 @@ def plan_motion(
     )
 
 
-def plan_vfx(
-    prompt: str,
-    kind: str,
-    category: str | None,
-    graph: dict[str, Any] | None = None,
-    *,
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
-    mode: str = "auto",
-    store=None,
-    revision: str = "",
-) -> dict[str, Any]:
-    from . import agent_cli, vfx_design, vfx_direction, vfx_materials, vfx_model
-    from .vfx_export import KINDS
-
-    clean_prompt = validate_prompt(prompt)
-    if not isinstance(kind, str):
-        raise PlannerValidationError(tr("特效类型（kind）无效"))
-    family = kind.strip().lower()
-    if family != "auto" and family not in KINDS:
-        raise PlannerValidationError(tr("未知特效类别"))
-    if category not in (None, "", "auto", *VFX_PRIMARY_CATEGORIES):
-        raise PlannerValidationError(tr("未知特效类别"))
-    if graph is not None:
-        graph = validate_vfx_graph_input(graph)
-        if not graph.get("design"):
-            raise PlannerValidationError(tr("需要组合特效图"))
-    vfx_direction.require_model(mode)
-    if graph and any(layer.get("medium") for layer in graph["layers"]):
-        return vfx_materials.plan(store, clean_prompt, family, category, revision, graph)
-
-    config = vfx_model.active(store)
-    try:
-        result = vfx_design.compose_ai(
-            clean_prompt, family, category,
-            lambda instruction: vfx_model.request(config, instruction, timeout=timeout, store=store),
-            revision=revision, previous=graph, store=store,
-        )
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError) as exc:
-        raise PlannerValidationError(tr("缺少特效分层方案"), str(exc)) from exc
-    cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
-    result.update(planner=cli, model=config["model"] if config else (vfx_model.plan_model() if cli == "agy" else cli))
-    return result
-
-
 def plan_sound(
     prompt: str,
     *,
@@ -789,10 +650,10 @@ def plan_sound(
     store: Any = None,
 ) -> dict[str, str]:
     """Ask the configured dialogue model to map a free-text sound description to (soundClass, material, weight)."""
-    from . import sfx_classes, vfx_direction, vfx_model
+    from . import sfx_classes, vfx_model
 
     clean_prompt = validate_prompt(prompt)
-    vfx_direction.require_model(mode)
+    vfx_model.require_model(mode)
     config = vfx_model.active(store)
 
     vocab_lines = []
@@ -833,7 +694,7 @@ def plan_scene_edit(
     store: Any = None,
 ) -> list[dict[str, Any]]:
     """Ask the configured dialogue model to return structured scene edit patches."""
-    from . import sfx_classes, vfx_direction, vfx_model
+    from . import sfx_classes, vfx_model
 
     clean_instruction = str(instruction or "").strip()
     issue_list = [dict(i) for i in (issues or []) if isinstance(i, Mapping)]
@@ -841,7 +702,7 @@ def plan_scene_edit(
         raise PlannerValidationError(tr("请提供场景修改指令或结构化检查问题"))
     if clean_instruction:
         clean_instruction = validate_prompt(clean_instruction)
-    vfx_direction.require_model(mode)
+    vfx_model.require_model(mode)
     config = vfx_model.active(store)
 
     vocab_lines = []

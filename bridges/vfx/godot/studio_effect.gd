@@ -49,6 +49,7 @@ var _history_step := 1.0
 var _past: Array = []
 var _places: PackedFloat32Array
 var _settled := false
+var _sought := 0.0
 var _flight := {}
 # Phases on stage: {index, clock (frames since it began), left (frames since it was left, -1 while running)}
 var _stage: Array[Dictionary] = []
@@ -175,7 +176,8 @@ func camera_shake(eye: Vector3) -> Vector4:
 	return out * _strength()
 
 
-## Shows one frame of the preview, where every looping phase runs its number of repeats. For tools and pictures.
+## Shows one frame of the preview, where every looping phase runs its number of repeats. For timelines, tools and
+## pictures. Called frame after frame it remembers where the effect was, like playing does.
 func seek(frame: float) -> void:
 	_playing = false
 	_stage.clear()
@@ -192,9 +194,19 @@ func seek(frame: float) -> void:
 		elif at - lasts <= phase.tail:
 			_stage.append({"index": i, "clock": at, "left": at - lasts})
 	_root.position = _travelled(frame)
-	_write_history(func(age: float): return [
-		global_transform * (_travelled(frame - age * float(_header.fps))),
-		_root.global_basis.get_rotation_quaternion(), _root.global_basis.get_scale().x])
+	var passed := (frame - _sought) / float(_header.fps)
+	_sought = frame
+	if _past.is_empty() or passed < 0.0 or passed > 0.25:
+		# A jump: it stood here all the time, apart from what the design travels.
+		_past.clear()
+		_settled = false
+		var basis_now := _root.global_basis
+		for i in HISTORY:
+			var age := i * _history_step
+			_past.append([age, global_transform * _travelled(frame - age * float(_header.fps)),
+				basis_now.get_rotation_quaternion(), basis_now.get_scale().x, basis_now])
+		passed = 0.0
+	_remember(passed)
 	_show()
 
 
@@ -247,7 +259,7 @@ func _process(delta: float) -> void:
 		return
 	_follow()
 	_fly(delta)
-	_remember(delta)
+	_remember(delta * speed)
 	var step: float = delta * speed * float(_header.fps)
 	for state in _stage.duplicate():
 		var phase: Dictionary = _header.phases[state.index]
@@ -293,12 +305,12 @@ func _follow() -> void:
 
 
 # Remembers where the effect was, so that what it leaves behind stays there.
-func _remember(delta: float) -> void:
+func _remember(seconds: float) -> void:
 	if _root == null:
 		return
 	var now := _root.global_transform
 	for entry in _past:
-		entry[0] += delta * speed
+		entry[0] += seconds
 	var span := _history_step * (HISTORY - 1)
 	var still: bool = not _past.is_empty() and _past[0][1] == now.origin and _past[0][4] == now.basis
 	if still and _past.size() > 1 and _past[1][1] == now.origin and _past[1][4] == now.basis:

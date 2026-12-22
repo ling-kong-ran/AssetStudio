@@ -9,6 +9,8 @@ from pathlib import Path
 from core_daemon import agent_skills
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
+from core_daemon.vfx import api as effects
+from vfx_designs import planned
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS_ROOT = REPO_ROOT / ".agents" / "skills"
@@ -124,22 +126,8 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert "content" not in r2["skill"]
 
     # 2. VFX workflow stage progression: plan -> assetstudio-vfx, frame_notes(vfx) -> design
-    v1 = _call(
-        server,
-        "vfx",
-        {
-            "action": "plan",
-            "prompt": "cyan arcane ring burst",
-            "params": {
-                "title": "Typed study", "kind": "rune", "category": "战斗特效", "color": "#22DDFF",
-                "design": {"version": 1, "frames": 45, "radius": 3, "seed": 15, "loop": False},
-                "parts": [
-                    {"shape": "ring", "layout": "center", "motion": "open", "order": "all", "tone": "light",
-                     "count": 2, "size": 2.0, "spin": 0, "speed": 1, "opacity": 1},
-                ]
-            },
-        },
-    )
+    monkeypatch.setattr(effects, "planned", lambda *a, **k: planned("shield"))
+    v1 = _call(server, "vfx", {"action": "plan", "prompt": "cyan arcane ring burst"})
     assert v1["ok"] is True
     assert v1["skill"]["name"] == "assetstudio-vfx"
     assert v1["skill"]["inlined"] is True

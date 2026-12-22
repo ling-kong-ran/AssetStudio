@@ -312,7 +312,7 @@
 
 动作描述可用“然后”分隔多个片段，例如“向前走两步，然后挥手”。检查动作名、帧数、播放速度和脚部接触。只有骨架的单动作在舞台预览时会使用演示人偶。已有网格的角色保留自身外观。
 
-特效工坊可直接烘焙 GLB 网格动画。原生着色器、透明度和发光效果可能因引擎而异。导入后检查首帧、峰值帧与末帧。音效工坊显示实际模型输入、引擎、变体与波形。GPU 权重和运行环境需单独配置，未知声源描述可能无法准确识别。
+特效以引擎包交付，由引擎里的播放器实时播放同一份编译结果；还没有播放器的引擎会在导出结果里写明没有带上哪些特效。导入后检查首帧、峰值帧与末帧。音效工坊显示实际模型输入、引擎、变体与波形。GPU 权重和运行环境需单独配置，未知声源描述可能无法准确识别。
 
 游戏 UI 导出时先保存编辑。失败后可手动重试。Unity 包需一起保留 UXML、USS 和图片目录。Godot 控件可以直接实例化，游戏按钮的业务回调需要在项目内绑定。
 
@@ -326,6 +326,6 @@
 
 ## 本地验证
 
-- 通过 `python -m pytest -q tests/backend/test_motion_scene_workflow.py tests/backend/test_sfx_authoring.py tests/backend/test_vfx_delivery.py tests/backend/test_ui_delivery.py` 验证主要交付契约。
+- 通过 `python -m pytest -q tests/backend/test_motion_scene_workflow.py tests/backend/test_sfx_authoring.py tests/backend/test_vfx_engine_package.py tests/backend/test_ui_delivery.py` 验证主要交付契约。
 - 通过 `node tests/check-ui-editor.mjs` 验证并发编辑、失败重试与跨工坊恢复。
 - 通过 `python -m build.core_entry --self-test` 或打包后的 `assetstudio-core.exe --self-test` 校验本地服务依赖和资源。

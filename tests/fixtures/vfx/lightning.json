@@ -1,7 +1,7 @@
 {
  "name": "落雷",
  "color": "#7a4cff",
- "category": "combat",
+ "category": "战斗特效",
  "graph": {
   "version": 2,
   "design": {

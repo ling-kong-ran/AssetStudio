@@ -1,31 +1,26 @@
 """Nodes, reviews, pure judges, apply handlers, and routers for the Scene Director workflow.
 
 Wraps the existing scene pipeline (`scene_compose.compose_scene`, `scenes.save_scene` / `get_scene`,
-`scene_director.ai_edit_scene_frame`, `scene_director.export_scene_bundle`) plus headless keyframe
-sampling using the repo's existing renderers (`quality_render`, `vfx_raster`) and existing checks.
+`scene_director.ai_edit_scene_frame`, `scene_director.export_scene_bundle`) plus existing checks and
+keyframes drawn by the workshop's own player (`vfx.stage`).
 """
 
 from __future__ import annotations
 
 import copy
-import dataclasses
 import hashlib
 import json
 import logging
-import math
 import operator
 import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
 
-import numpy as np
-from fastapi import HTTPException
-from PIL import Image, ImageChops
-
-from ... import quality_render, scene_compose, scene_director, scenes, sfx_engine, vfx_design, vfx_export, vfx_raster
+from ... import scene_compose, scene_director, scenes, sfx_engine
 from ...i18n import tr
-from ...store import Problem, inspect_glb_bytes_meta, inspect_glb_meta
-from ...vfx_flow import opacity_at
+from ...store import Problem, inspect_glb_bytes_meta
+from ...vfx import api as vfx_api, item as vfx_item, stage
+from ...vfx.compile import compile_design
 from .. import gates
 from ..types import InterruptItem, InterruptRequest, ResumeDecision, State
 
@@ -33,10 +28,8 @@ logger = logging.getLogger(__name__)
 
 VALID_TARGETS: tuple[str, ...] = ("unity", "godot", "unreal", "blender")
 DEFAULT_MAX_REWORK = 2
-FRAME_SIZE = 320
+FRAME_SIZE = (640, 360)
 MAX_AUTO_SAMPLE_FRAMES = 6
-_BACKDROP_RGB = (14, 17, 22)
-_HEX_RE = re.compile(r"^#([0-9a-fA-F]{6})$")
 
 
 class SceneState(TypedDict, total=False):
@@ -106,20 +99,6 @@ def _write_scene_snapshot(folder: Path, scene: dict[str, Any]) -> Path:
     return target
 
 
-def _parse_hex_rgb(value: Any) -> tuple[int, int, int]:
-    match = _HEX_RE.match(str(value or "").strip())
-    if not match:
-        return (255, 255, 255)
-    raw = match.group(1)
-    return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
-
-
-def _rot_y_matrix(deg: float) -> np.ndarray:
-    rad = math.radians(deg)
-    c, s = math.cos(rad), math.sin(rad)
-    return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=float)
-
-
 def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = None) -> list[int]:
     """Select sorted unique timeline frame indices to sample and inspect."""
     duration = max(1, int(scene.get("durationFrames") or 180))
@@ -137,10 +116,11 @@ def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = No
         start = max(0, min(last, int(item.get("startFrame") or 0)))
         events.add(start)
         graph = item.get("vfx")
-        if isinstance(graph, dict) and isinstance(graph.get("design"), dict):
-            ev = graph["design"].get("event")
-            if isinstance(ev, int) and not isinstance(ev, bool):
-                events.add(max(0, min(last, start + ev)))
+        if graph is not None:
+            design = vfx_api.checked(graph)["design"]
+            for marker in design["markers"]:
+                after = round(vfx_item.marker_frame(design, marker) * int(scene.get("fps") or 30) / 30)
+                events.add(max(0, min(last, start + after)))
     for clip in scene.get("audioClips") or []:
         if isinstance(clip, dict) and clip.get("filled") is not False:
             events.add(max(0, min(last, int(clip.get("startFrame") or 0))))
@@ -158,45 +138,6 @@ def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = No
         if candidate not in selected:
             selected.append(candidate)
     return sorted(set(selected))
-
-
-def _camera_angles(scene: dict[str, Any]) -> tuple[float, float]:
-    cam = scene.get("camera") if isinstance(scene.get("camera"), dict) else {}
-    pos = np.asarray(cam.get("position") or [6.4, 3.6, 7.6], dtype=float)
-    tgt = np.asarray(cam.get("target") or [0.0, 0.9, 0.0], dtype=float)
-    delta = pos - tgt
-    horiz = math.hypot(float(delta[0]), float(delta[2]))
-    az = math.degrees(math.atan2(float(delta[0]), float(delta[2]))) if horiz > 1e-6 else 0.0
-    el = math.degrees(math.atan2(float(delta[1]), max(horiz, 1e-6)))
-    return az, max(-85.0, min(85.0, el))
-
-
-def _transform_primitives(
-    prims: list[tuple[Any, np.ndarray | None]],
-    actor: dict[str, Any],
-) -> list[tuple[Any, np.ndarray | None]]:
-    scale = float(actor.get("scale", 1.0))
-    rot = _rot_y_matrix(float(actor.get("rotation", 0.0)))
-    offset = np.array(
-        [float(actor.get("x", 0.0)), float(actor.get("y", 0.0)), float(actor.get("z", 0.0))],
-        dtype=float,
-    )
-    out: list[tuple[Any, np.ndarray | None]] = []
-    for prim, normals in prims:
-        points = (prim.points * scale) @ rot.T + offset
-        moved_normals = normals @ rot.T if normals is not None else None
-        out.append((dataclasses.replace(prim, points=points), moved_normals))
-    return out
-
-
-def _screen_tint(canvas: Image.Image, mask: Image.Image, rgb: tuple[int, int, int]) -> Image.Image:
-    alpha = np.asarray(mask, dtype=np.float32) / 255.0
-    if not np.any(alpha > 0):
-        return canvas
-    base = np.asarray(canvas, dtype=np.float32) / 255.0
-    tint = alpha[..., None] * (np.asarray(rgb, dtype=np.float32) / 255.0)
-    mixed = 1.0 - (1.0 - base) * (1.0 - np.clip(tint, 0.0, 1.0))
-    return Image.fromarray(np.rint(np.clip(mixed, 0.0, 1.0) * 255.0).astype(np.uint8), mode="RGB")
 
 
 # ---------------------------------------------------------------------------
@@ -338,18 +279,14 @@ def _run_existing_checks(
 ) -> tuple[
     list[dict[str, Any]],
     list[str],
-    dict[str, dict[str, Any]],
-    list[tuple[int, list[tuple[Any, np.ndarray | None]]]],
-    list[dict[str, Any]],
+    list[tuple[dict[str, Any], bytes]],
+    list[tuple[dict[str, Any], bytes]],
 ]:
-    """Run only checks that existing scene/VFX/audio modules already perform, and preload render data."""
-    from ...production import _validate_vfx_bake_items
-
+    """What would stop the export or is worth knowing, and the actors and effects to draw with their data."""
     issues: list[dict[str, Any]] = []
     warnings: list[str] = []
-    vfx_reviews: dict[str, dict[str, Any]] = {}
-    actor_meshes: list[tuple[int, list[tuple[Any, np.ndarray | None]]]] = []
-    vfx_renderers: list[dict[str, Any]] = []
+    drawn_actors: list[tuple[dict[str, Any], bytes]] = []
+    drawn_effects: list[tuple[dict[str, Any], bytes]] = []
 
     default_frame = sample_frames[0] if sample_frames else 0
 
@@ -372,11 +309,6 @@ def _run_existing_checks(
         })
 
     duration = max(1, int(scene.get("durationFrames") or 180))
-    try:
-        scene_director._camera(scene)
-    except (Problem, TypeError, ValueError, OverflowError) as exc:
-        add_issue("CAMERA_INVALID", str(exc), kind="camera")
-
     try:
         actors = scene_director._rows(scene.get("actors") or [], "actor", duration)
     except Problem as exc:
@@ -430,18 +362,7 @@ def _run_existing_checks(
             )
             continue
         valid_actor_ids.add(actor["id"])
-        if meta["mesh_count"] > 0 and actor.get("visible", True):
-            try:
-                with store.open_asset_path(aid) as path:
-                    if inspect_glb_meta(path)["mesh_count"] > 0:
-                        loaded = quality_render.load_scene(path)[0]
-                        actor_meshes.append((start_f, _transform_primitives(loaded, actor)))
-            except Exception as exc:
-                raise Problem(
-                    500,
-                    tr("场景抽帧加载角色「{id}」网格失败：{reason}", id=actor["id"], reason=str(exc)),
-                    code="SCENE_RENDER_FAILED",
-                ) from exc
+        drawn_actors.append((actor, raw_bytes))
 
     # Audio WAV checks (matching `scene_director._assemble`).
     valid_audio_count = 0
@@ -458,7 +379,6 @@ def _run_existing_checks(
         except Problem as exc:
             add_issue("AUDIO_INVALID", str(exc), frame=start_f, target_id=clip["id"], kind="audio")
 
-    # VFX validation + existing `vfx_raster.review` check + layer preloading.
     drawable_vfx_count = 0
     for item in items:
         start_f = int(item.get("startFrame") or 0)
@@ -475,122 +395,53 @@ def _run_existing_checks(
                 kind="vfx",
             )
             continue
-        binding = item.get("socketBinding")
-        if isinstance(binding, dict) and binding.get("actorId") not in valid_actor_ids:
-            add_issue(
-                "VFX_BAD_SOCKET",
-                tr("特效「{id}」关联的角色不存在。", id=item["id"]),
-                frame=start_f,
-                target_id=item["id"],
-                kind="vfx",
-            )
-            continue
         try:
-            baked = scenes.bake_item(item)
-            _validate_vfx_bake_items([baked])
-            graph = vfx_export.design_of(baked)
-            review_out = vfx_raster.review(graph)
-        except (HTTPException, Problem, ValueError) as exc:
-            detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
-            add_issue("VFX_CHECK_FAILED", str(detail), frame=start_f, target_id=item["id"], kind="vfx")
+            scene_director.check_binding(item, valid_actor_ids)
+            effect = vfx_item.source(scenes.bake_item(item), item["id"])
+        except Problem as exc:
+            add_issue("VFX_CHECK_FAILED", str(exc), frame=start_f, target_id=item["id"], kind="vfx")
             continue
-
         drawable_vfx_count += 1
-        vfx_reviews[item["id"]] = {
-            "visiblePixels": review_out["visiblePixels"],
-            "changes": review_out["changes"],
-            "layers": review_out["layers"],
-            "missing": list(review_out.get("missing") or []),
-            "instances": review_out["instances"],
-        }
-        missing = list(review_out.get("missing") or [])
-        if missing:
-            add_issue(
-                "VFX_MISSING_LAYERS",
-                tr("特效「{id}」存在未绘制像素的图层：{layers}", id=item["id"], layers="、".join(missing)),
-                frame=start_f,
-                target_id=item["id"],
-                kind="vfx",
-            )
-        elif int(review_out.get("visiblePixels") or 0) <= 0:
-            add_issue(
-                "VFX_INVISIBLE",
-                tr("特效「{id}」在抽检帧中没有可见像素。", id=item["id"]),
-                frame=start_f,
-                target_id=item["id"],
-                kind="vfx",
-            )
-
+        compiled = compile_design(effect["graph"], color=effect["color"])
+        warnings.extend(f"{effect['name']}：{note}" for note in compiled.header["notes"])
         if item.get("visible", True) and float(item.get("intensity", 1.0)) > 0:
-            try:
-                layers = list(vfx_design.sample(graph, [1.0, 1.0, 1.0]))
-                for layer in layers:
-                    layer["count"] = len(layer["frames"][0])
-                vfx_renderers.append({
-                    "id": item["id"],
-                    "startFrame": start_f,
-                    "color": _parse_hex_rgb(item.get("color")),
-                    "scale": float(item.get("scale", 1.0)),
-                    "intensity": float(item.get("intensity", 1.0)),
-                    "layers": layers,
-                })
-            except Exception as exc:
-                raise Problem(
-                    500,
-                    tr("场景抽帧准备特效「{id}」渲染失败：{reason}", id=item["id"], reason=str(exc)),
-                    code="SCENE_RENDER_FAILED",
-                ) from exc
+            drawn_effects.append((item, compiled.pack()))
 
     if not valid_actor_ids and drawable_vfx_count == 0 and valid_audio_count == 0:
         add_issue("SCENE_EMPTY", tr("场景没有可导出的模型、特效或音频。请先添加素材。"), kind="scene")
 
-    return issues, warnings, vfx_reviews, actor_meshes, vfx_renderers
+    return issues, warnings, drawn_actors, drawn_effects
 
 
-def _render_keyframe_png(
-    out_path: Path,
-    frame: int,
-    az: float,
-    el: float,
-    actor_meshes: list[tuple[int, list[tuple[Any, np.ndarray | None]]]],
-    vfx_renderers: list[dict[str, Any]],
-) -> None:
-    canvas = Image.new("RGB", (FRAME_SIZE, FRAME_SIZE), _BACKDROP_RGB)
+def _render_keyframes(ctx: Any, scene: dict[str, Any], frames: list[int], actors, effects) -> dict[int, bytes]:
+    """The scene through its own camera. Effects and the page count 30 frames a second, the scene its own."""
+    clock = 30 / int(scene.get("fps") or 30)
+    camera = scene_director._camera(scene)
+    order = [actor["id"] for actor, _ in actors]
 
-    active_prims = [prim for start_f, prims in actor_meshes if frame >= start_f for prim in prims]
-    if active_prims:
-        try:
-            rendered = quality_render.orbit_frame(active_prims, az, el, size=FRAME_SIZE)
-            fg = Image.fromarray(rendered.rgba, mode="RGBA")
-            canvas = Image.alpha_composite(canvas.convert("RGBA"), fg).convert("RGB")
-        except Exception as exc:
-            raise Problem(
-                500,
-                tr("场景第 {frame} 帧渲染角色失败：{reason}", frame=frame, reason=str(exc)),
-                code="SCENE_RENDER_FAILED",
-            ) from exc
+    def place(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "position": tuple(float(row.get(axis, 0)) for axis in ("x", "y", "z")),
+            "rotation": float(row.get("rotation", 0)),
+            "scale": float(row.get("scale", 1)),
+            "startFrame": row["startFrame"] * clock,
+        }
 
-    for fx in vfx_renderers:
-        if frame < fx["startFrame"]:
-            continue
-        local_f = frame - fx["startFrame"]
-        fx_mask = Image.new("L", (FRAME_SIZE, FRAME_SIZE), 0)
-        scale_px = max(16.0, min(180.0, 40.0 * (FRAME_SIZE / 96.0) * max(0.25, min(2.5, fx["scale"]))))
-        intensity = min(2.0, max(0.0, fx["intensity"]))
-        for layer in fx["layers"]:
-            lf = min(len(layer["frames"]) - 1, max(0, local_f))
-            op = opacity_at(layer, lf) * intensity
-            if op <= 0:
-                continue
-            layer["samples"] = [v for p in layer["frames"][lf] for v in p]
-            stamp = vfx_raster.render(layer, 0, FRAME_SIZE, scale_px, sampled_at=lf).point(
-                lambda b, factor=op: min(255, round(factor * b))
-            )
-            fx_mask = ImageChops.screen(fx_mask, stamp)
-        canvas = _screen_tint(canvas, fx_mask, fx["color"])
+    def hold(row: dict[str, Any]) -> dict[str, Any] | None:
+        binding = row.get("socketBinding")
+        if not binding:
+            return None
+        return {"actor": order.index(binding["actorId"]), "bone": "" if binding["boneName"] == "Root" else binding["boneName"],
+                "releaseFrame": row["startFrame"] * clock if binding["mode"] == "detach_at_start" else None}
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(out_path)
+    with stage.stage(
+        actors=[stage.Actor(data, **place(row), clip=int(row.get("clipIndex") or 0), speed=float(row.get("speed", 1)),
+                            loop=bool(row.get("loop", True)),
+                            visible=bool(row.get("visible", True))) for row, data in actors],
+        effects=[stage.Effect(data, **place(row), intensity=float(row.get("intensity", 1)), hold=hold(row)) for row, data in effects],
+        eye=camera["position"], target=camera["target"], fov=camera["fov"], daylight=0.5, check_cancelled=ctx.check_cancelled,
+    ) as capture:
+        return {frame: capture(frame * clock, *FRAME_SIZE) for frame in frames}
 
 
 def sample(state: State) -> dict[str, Any]:
@@ -600,10 +451,8 @@ def sample(state: State) -> dict[str, Any]:
     scene = state.get("scene") or {}
     out_dir = ctx.new_dir()
     frame_numbers = choose_sample_frames(scene, state.get("sampleFrames"))
-    issues, warnings, vfx_reviews, actor_meshes, vfx_renderers = _run_existing_checks(
-        ctx.store, scene, frame_numbers
-    )
-    az, el = _camera_angles(scene)
+    issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, frame_numbers)
+    pictures = _render_keyframes(ctx, scene, frame_numbers, drawn_actors, drawn_effects)
 
     actors = scene.get("actors") if isinstance(scene.get("actors"), list) else []
     items = scene.get("items") if isinstance(scene.get("items"), list) else []
@@ -618,7 +467,7 @@ def sample(state: State) -> dict[str, Any]:
         ctx.check_cancelled()
         frame_id = f"frame_{frame:03d}"
         png_path = out_dir / f"{frame_id}.png"
-        _render_keyframe_png(png_path, frame, az, el, actor_meshes, vfx_renderers)
+        png_path.write_bytes(pictures[frame])
         active_actors = [
             str(a.get("id") or f"actor_{idx + 1}")
             for idx, a in enumerate(actors)
@@ -651,7 +500,6 @@ def sample(state: State) -> dict[str, Any]:
         "passed": len(issues) == 0,
         "issues": issues,
         "warnings": warnings,
-        "vfxReviews": vfx_reviews,
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {

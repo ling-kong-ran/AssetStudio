@@ -451,7 +451,7 @@ def resolve_stage_chapter(
     if tool == "vfx":
         if action in ("contract", "check"):
             return "assetstudio-vfx/design"
-        if action in ("list_presets", "plan", "add_to_scene", "update_item", "generate_texture", "set_texture", "bake_glb"):
+        if action in ("list_presets", "plan", "add_to_scene", "update_item", "generate_texture", "set_texture"):
             return "assetstudio-vfx"
         return None
 
@@ -593,7 +593,6 @@ def _extract_outcome_signals(
             signals["finalize"] = True
     elif (tool, action) in (
         ("assets", "publish"),
-        ("vfx", "bake_glb"),
         ("motion", "export_pack"),
         ("character_assembly", "bake"),
         ("ui", "export"),

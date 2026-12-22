@@ -10,8 +10,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from vfx_designs import form
-from core_daemon import vfx_design, vfx_native, vfx_volume, vfx_volume_bake
+from vfx_designs import synthetic
+from core_daemon import vfx_volume, vfx_volume_bake
+from core_daemon.vfx import native, schema
+from core_daemon.vfx.compile import compile_design
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -202,7 +204,7 @@ def test_crop_mass_ignores_faint_far_wisps_and_domain_walls_are_reported(tmp_pat
     assert by_level["domainWalls"]["side"] > 0
 
 
-def test_smoke_colour_goes_from_preset_to_manifest_to_tracks(monkeypatch, tmp_path):
+def test_smoke_colour_goes_from_preset_to_manifest(tmp_path):
     folder = dump(tmp_path / "d", loop=False)
     entry, _ = vfx_volume_bake.write(folder, tmp_path / "vol" / "dust.png", smoke=(1.3, 1.0, 0.6))
     assert entry["dust"]["smoke"] == [1.3, 1.0, 0.6]
@@ -222,13 +224,6 @@ def test_smoke_colour_goes_from_preset_to_manifest_to_tracks(monkeypatch, tmp_pa
     del bare["volumes"]["rise"]["smoke"]
     with pytest.raises(ValueError):
         vfx_volume.check_manifest(bare)
-    # The manifest value reaches every track of the volume.
-    graph = form("explosion", "shockwave")["graph"]
-    assert all(t["smoke"] == entries["volumes"]["blast"]["smoke"] for t in vfx_volume.tracks(graph, [1, 1, 1]))
-    entries["volumes"]["blast"]["smoke"] = [1.3, 1.0, 0.6]
-    monkeypatch.setattr(vfx_volume, "manifest", lambda: vfx_volume.check_manifest(entries)["volumes"])
-    tracks = vfx_volume.tracks(graph, [1, 1, 1])
-    assert tracks and all(t["smoke"] == [1.3, 1.0, 0.6] for t in tracks)
 
 
 def test_product_volumes_are_not_cut_by_their_box():
@@ -265,8 +260,7 @@ def test_product_manifest_volumes_decode():
     assert entries["rise"]["size"] == [64, 96, 64] and entries["blast"]["size"] == [64, 64, 64]
     assert entries["rise"]["frames"] == entries["blast"]["frames"] == 32
     assert not entries["rise"]["burst"] and entries["blast"]["burst"]
-    for name, entry in entries.items():
-        assert len(vfx_volume.gas_frames(name)) == entry["frames"]
+    for name in entries:
         assert vfx_volume.gas_png(name) == (vfx_volume.ROOT / f"{name}.png").read_bytes()
 
 
@@ -296,85 +290,39 @@ def test_manifest_validation_rejects(change):
         vfx_volume.check_manifest(data)
 
 
-@pytest.fixture(scope="module")
-def design():
-    return form("explosion", "shockwave")["graph"]["design"]
+def recorded(name):
+    """A design whose recorded gas is `name`."""
+    item = synthetic("projectile_impact")
+    fields = [x["field"] for x in item["graph"]["layers"] if x["kind"] == "volume" and x["field"]["type"] == "recorded"]
+    assert fields
+    for field in fields:
+        field["name"] = name
+    return item
 
 
-def test_layer_option_names_a_volume(design):
-    graph = vfx_design.assemble(
-        design,
-        [
-            dict(shape="flame", motion="billow", volume="blast"),
-            dict(shape="mist", motion="updraft", volume="rise"),
-            dict(shape="flame", motion="burn"),
-        ],
-    )
-    assert [l.get("volume") for l in graph["layers"]] == ["blast", "rise", None]
-    assert [vfx_volume.kind(l) for l in graph["layers"][:2]] == ["blast", "rise"]
-    assert [vfx_volume.volume_layer(l) for l in graph["layers"]] == [True, True, False]
-    for bad, message in (
-        (dict(shape="flame", motion="billow", volume="rise"), "单次"),
-        (dict(shape="glow", motion="pulse", volume="rise"), "三维体积"),
-        (dict(shape="flame", motion="burn", layout="scatter", volume="rise"), "三维体积"),
-        (dict(shape="mist", motion="updraft", volume=3), "未知体积"),
-    ):
-        with pytest.raises(ValueError, match=message):
-            vfx_design.assemble(design, [bad])
-
-
-def test_named_volume_drives_tracks_and_package(monkeypatch, tmp_path):
-    item = form("explosion", "shockwave")
-    plain = vfx_volume.tracks(item["graph"], [1, 0.5, 0.2])
-    assert {t["gas"] for t in plain} == {"blast"}
-    assert all(t["grid"] == [64, 64, 64] and t["gasFrames"] == 32 for t in plain)
-
-    # A library entry with other dimensions and frame count.
+def test_a_design_plays_any_recording_of_the_library_and_the_package_carries_it(monkeypatch, tmp_path):
     folder = tmp_path / "vol"
     folder.mkdir()
-    entries = {**vfx_volume.manifest()}
     entry, _ = vfx_volume_bake.write(dump(tmp_path / "d", loop=False, frames=12), folder / "puff.png")
     for name in ("rise", "blast"):
         (folder / f"{name}.png").write_bytes((vfx_volume.ROOT / f"{name}.png").read_bytes())
-    (folder / "manifest.json").write_text(json.dumps(dict(version=1, volumes={**entries, **entry})))
+    (folder / "manifest.json").write_text(json.dumps(dict(version=1, volumes={**vfx_volume.manifest(), **entry})))
+    with pytest.raises(schema.SpecError, match="puff"):
+        compile_design(recorded("puff")["graph"])
     monkeypatch.setattr(vfx_volume, "ROOT", folder)
     vfx_volume.bundled.cache_clear()
-    vfx_volume._strips.cache_clear()
     try:
-        graph = copy.deepcopy(item["graph"])
-        for layer in graph["layers"]:
-            if vfx_volume.volume_layer(layer):
-                layer["volume"] = "puff"
-        vfx_design.validate(graph)
-        named = vfx_volume.tracks(graph, [1, 0.5, 0.2])
-        assert {t["gas"] for t in named} == {"puff"}
-        assert all(t["grid"] == [24, 32, 24] and t["gasFrames"] == 12 for t in named)
-        # Burst frame index runs over 0..count-1 instead of 0..31.
-        for a, b in zip(plain, named):
-            span = 6 + 7 * a["boxes"]
-            first = a["samples"][:: a["groups"] * span]
-            second = b["samples"][:: b["groups"] * span]
-            assert second == pytest.approx([v * 11 / 31 for v in first], abs=1e-4)
-        strips = vfx_volume.gas_frames("puff")
-        assert len(strips) == 12
-        package = vfx_native.package({**item, "graph": graph}, "unreal")
-        with zipfile.ZipFile(io.BytesIO(package)) as pack:
-            names = pack.namelist()
-            assert len([n for n in names if "/Volume/puff_" in n]) == 12
-            payload = json.loads(pack.read(next(n for n in names if n.endswith("/volume.json"))))
-            assert payload["layers"][0]["grid"] == [24, 32, 24]
-        godot = vfx_native.package({**item, "graph": graph}, "godot")
-        with zipfile.ZipFile(io.BytesIO(godot)) as pack:
-            assert any(n.endswith("/volume_puff.png") for n in pack.namelist())
-            readme = pack.read("README.txt").decode()
-            assert "采样 12 帧气体数据" in readme
+        item = recorded("puff")
+        assert compile_design(item["graph"]).header["gases"] == ["puff"]
+        with zipfile.ZipFile(io.BytesIO(native.package(item, "godot"))) as pack:
+            data = pack.read(next(n for n in pack.namelist() if n.endswith("effect.tres"))).decode()
+        assert '"puff": {"png"' in data and '"blast": {"png"' not in data
     finally:
         monkeypatch.undo()
         vfx_volume.bundled.cache_clear()
-        vfx_volume._strips.cache_clear()
 
 
-def test_volume_bake_rejects_missing_emission_weights_and_unknown_motion(tmp_path):
+def test_volume_bake_rejects_missing_emission_weights(tmp_path):
     folder = dump(tmp_path / "no_weights")
     meta = json.loads((folder / "fields.json").read_text())
     meta.pop("emissionWeights")
@@ -385,7 +333,3 @@ def test_volume_bake_rejects_missing_emission_weights_and_unknown_motion(tmp_pat
         vfx_volume_bake.read_dump(folder)
     # Explicit glow argument still works.
     assert vfx_volume_bake.read_dump(folder, glow=(1.0, 0.25))[0] is not None
-
-    # Unknown volume motion raises ValueError instead of falling back to updraft.
-    with pytest.raises(ValueError, match="unknown_motion"):
-        vfx_volume._profile({"motion": "unknown_motion", "shape": "flame"}, 4)

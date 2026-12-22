@@ -1,6 +1,6 @@
 ---
 name: assetstudio-vfx
-description: Design and edit real-time visual effects, place them in a scene, bake them and export them to game engines inside AssetStudio.
+description: Design and edit real-time visual effects, place them in a scene and export them to game engines inside AssetStudio.
 ---
 
 # Real-time effects
@@ -17,4 +17,4 @@ An effect is a list of layers in one or more phases, named by how they are drawn
 
 ## Verify the result
 
-Look at the requested camera and time range with scene(action="capture_viewport"). Check the beats, contact, silhouette, brightness order, clipping and the seam of a loop. Handle frame_notes for the selected item only. Save the confirmed graph before vfx(action="bake_glb"). Report missing dependencies or unsupported export features. Say apart what was designed, what was baked and what was seen running in an engine.
+Look at the requested camera and time range with scene(action="capture_viewport"). Check the beats, contact, silhouette, brightness order, clipping and the seam of a loop. Handle frame_notes for the selected item only. Report missing dependencies and engines that have no player for effects. Say apart what was designed, what was exported and what was seen running in an engine.

@@ -23,10 +23,14 @@ PLAYER = "addons/assetstudio_vfx"
 EFFECTS = "assetstudio_vfx"
 
 
+def check_target(target):
+    if target not in TARGETS:
+        raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)), code="VFX_TARGET")
+
+
 def package(item, target, *, licence="non-commercial", licence_until=None, account_code=None, perpetual_after_months=12) -> bytes:
     """Zip to unpack into the root of a game project."""
-    if target not in TARGETS:
-        raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)))
+    check_target(target)
     mark = normalize_licence(licence)
     compiled = compile_design(item["graph"], color=item.get("color"))
     packed = compiled.pack()

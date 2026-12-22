@@ -14,9 +14,9 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from . import planner, scenes, scene_runtime, sfx_classes, sfx_engine, vfx_export, vfx_native
+from . import planner, scenes, scene_runtime, sfx_classes, sfx_engine
 from .i18n import tr
-from .store import Problem, Store, inspect_glb, inspect_glb_bytes_meta, inspect_glb_meta
+from .store import Problem, Store, inspect_glb_bytes_meta
 
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -469,10 +469,22 @@ def _rows(raw: Any, kind: str, length: int) -> list[dict]:
     return result
 
 
+def check_binding(item: dict[str, Any], actor_ids) -> None:
+    """An effect held by an actor names the actor, the bone (`Root` for the actor itself) and the mode."""
+    binding = item.get("socketBinding")
+    if not binding:
+        return
+    if binding.get("actorId") not in actor_ids:
+        raise Problem(422, tr("特效「{id}」关联的角色不存在。", id=item["id"]))
+    if not isinstance(binding.get("boneName"), str) or not binding["boneName"]:
+        raise Problem(422, tr("特效「{id}」的 socketBinding 缺少 {field}。", id=item["id"], field="boneName"))
+    if binding.get("mode") not in ("follow", "detach_at_start"):
+        raise Problem(422, tr("特效绑定模式无效。"))
+
+
 def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
-    from fastapi import HTTPException
     from . import paid_export
-    from .production import _validate_vfx_bake_items
+    from .vfx import item as vfx_item, native
 
     fps = int(_check_range(int(payload.get("fps", 30)), 1, 240, tr("帧率")))
     length = int(_check_range(int(payload.get("durationFrames", 180)), 1, 1000000, tr("场景帧数")))
@@ -489,7 +501,8 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         store,
         target=f"scene_{target}",
         asset_ids=actor_asset_ids,
-        vfx_items=bake_items,
+        # Effects that stay out of the bundle are not paid for.
+        vfx_items=bake_items if target in native.TARGETS else [],
         expected_credits=expected_credits,
     )
     licence = export_auth.licence
@@ -498,7 +511,8 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     licence_fields = export_auth.manifest_fields()
     licence_line = export_auth.report_line()
     warnings: list[str] = []
-    for folder in ("models", "audio", "effects"):
+    omitted: list[dict[str, str]] = []
+    for folder in ("models", "audio"):
         (root / folder).mkdir()
     models = []
     for index, actor in enumerate(actors, 1):
@@ -540,74 +554,24 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         shutil.copyfile(wav, root / cue["bundlePath"])
 
     if items:
-        try:
-            clean = _validate_vfx_bake_items(bake_items)
-        except HTTPException as exc:
-            raise Problem(exc.status_code, str(exc.detail)) from exc
-        warnings.append(tr("特效已烘焙成 GLB 网格动画，材质和粒子表现与实时预览可能有差异。"))
-        if length > vfx_export.FRAMES:
-            warnings.append(tr("特效动画只覆盖前 180 帧。"))
-        for index, (item, validated) in enumerate(zip(items, clean, strict=True), 1):
-            item["bundlePath"] = f"effects/effect_{index}.glb"
-            out = vfx_export.compile_vfx(
-                [validated],
-                root / item["bundlePath"],
-                licence=licence,
-                licence_until=licence_until,
-                account_code=account_code,
-            )
-            if export_auth.contains_paid:
-                export_auth.stamp_glb_file(out, family="vfx")
-            inspect_glb(out)
-            item["clipName"] = _animation_name(out, 0)
-            if target in ("godot", "unity", "unreal") and isinstance(validated.get("graph"), dict):
-                native_dir_rel = f"effects/fx_{index}"
-                native_dir = root / native_dir_rel
-                native_dir.mkdir(parents=True, exist_ok=True)
-                pkg_item = {
-                    "id": str(item["id"]),
-                    "name": str(item.get("name") or item["id"]),
-                    "color": str(item.get("color") or "#ffffff"),
-                    "graph": validated["graph"],
-                }
-                try:
-                    raw_zip = vfx_native.package(
-                        pkg_item,
-                        target,
-                        licence=licence,
-                        licence_until=licence_until,
-                        account_code=account_code,
-                    )
-                    with zipfile.ZipFile(io.BytesIO(raw_zip), "r") as zf:
-                        names = [m.filename for m in zf.infolist() if not m.is_dir()]
-                        tops = {n.split("/", 1)[0] for n in names if "/" in n}
-                        strip_prefix = f"{next(iter(tops))}/" if len(tops) == 1 else ""
-                        for info in zf.infolist():
-                            if info.is_dir():
-                                continue
-                            rel_name = info.filename[len(strip_prefix):] if strip_prefix and info.filename.startswith(strip_prefix) else info.filename
-                            dest = (native_dir / rel_name).resolve()
-                            if not str(dest).startswith(str(native_dir.resolve())):
-                                continue
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            dest.write_bytes(zf.read(info))
-                    item["nativePackageDir"] = native_dir_rel
-                    item["nativeDelivery"] = (
-                        "material_atlas" if validated["graph"].get("materialAtlas") else "native_runtime"
-                    )
-                    design_ev = (validated["graph"].get("design") or {}).get("event")
-                    if isinstance(design_ev, (int, float)) and design_ev >= 0:
-                        item["eventFrame"] = int(round(design_ev))
-                except Exception as exc:
-                    warnings.append(
-                        tr("特效「{id}」原生引擎包生成跳过，保留 GLB 烘焙版：{reason}", id=item["id"], reason=str(exc))
-                    )
-            binding = item.get("socketBinding")
-            if binding and binding.get("actorId") not in {a["id"] for a in models}:
-                raise Problem(422, tr("特效「{id}」关联的角色不存在。", id=item['id']))
-            if binding and target == "blender":
-                warnings.append(tr("特效「{id}」的骨骼绑定需要在目标软件中设置。", id=item['id']))
-    if not models and not items and not audio:
+        placed = {a["id"] for a in models}
+        for item, portable in zip(items, bake_items, strict=True):
+            effect = vfx_item.source(portable, item["id"])
+            check_binding(item, placed)
+            if target not in native.TARGETS:
+                omitted.append({"id": item["id"], "name": effect["name"], "reason": "NO_PLAYER"})
+                continue
+            packed = export_auth.apply_export_bytes(native.package(
+                effect, target, licence=licence, licence_until=licence_until, account_code=account_code,
+                perpetual_after_months=0 if export_auth.contains_paid else export_auth.perpetual_after_months), family="vfx")
+            with zipfile.ZipFile(io.BytesIO(packed)) as files:
+                files.extractall(root)
+                item["scene"] = next(n for n in files.namelist() if n.endswith("/effect.tscn"))
+        if omitted:
+            warnings.append(tr("{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。", engine=target,
+                               names="、".join(o["name"] for o in omitted), targets="、".join(native.TARGETS)))
+            items = []
+    if not models and not items and not audio and not omitted:
         raise Problem(422, tr("场景没有可导出的模型、特效或音频。请先添加素材。"))
 
     # Structured combat hit-frame sync manifest (zero heuristic inference; explicit events only)
@@ -624,45 +588,26 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     vfx_triggers: list[dict[str, Any]] = []
     max_sync_err = 0
     for item in items:
-        raw_quality = item.get("quality")
-        if raw_quality is not None and str(raw_quality).strip() != "":
-            item_quality = str(raw_quality).strip().lower()
-            if item_quality not in VFX_QUALITIES:
-                raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
-        else:
-            item_quality = "high"
-        trig = item.get("triggerEvent")
-        vfx_start = int(item.get("startFrame", 0))
-        vfx_ev_off = int(item.get("eventFrame", 0)) if isinstance(item.get("eventFrame"), int) else 0
-        if isinstance(trig, dict):
-            target_hit = int(trig.get("actorHitFrame", vfx_start)) + int(trig.get("frameOffset", 0))
-            eff_off = vfx_ev_off if trig.get("align") == "hit" else 0
-            actual_hit = vfx_start + eff_off
-            delta = actual_hit - target_hit
-            max_sync_err = max(max_sync_err, abs(delta))
-            vfx_triggers.append({
-                "vfxId": item["id"],
-                "actorId": trig.get("actorId"),
-                "eventName": trig.get("eventName"),
-                "align": trig.get("align", "hit"),
-                "actorHitFrame": int(trig.get("actorHitFrame", vfx_start)),
-                "vfxStartFrame": vfx_start,
-                "vfxHitFrame": actual_hit,
-                "frameDelta": delta,
-                "quality": item_quality,
-            })
-        elif item.get("hitFrame") is not None:
-            vfx_triggers.append({
-                "vfxId": item["id"],
-                "actorId": (item.get("socketBinding") or {}).get("actorId"),
-                "eventName": "hit",
-                "align": "hit",
-                "actorHitFrame": int(item["hitFrame"]),
-                "vfxStartFrame": vfx_start,
-                "vfxHitFrame": int(item["hitFrame"]),
-                "frameDelta": 0,
-                "quality": item_quality,
-            })
+        quality = item.get("quality")
+        if quality is None:
+            item["quality"] = "high"
+        elif quality not in VFX_QUALITIES:
+            raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
+        trigger = item.get("triggerEvent")
+        if not trigger:
+            continue
+        # Judged by what is exported: the actor's event and the design's marker, not by what was worked out earlier.
+        event = next((e for e in actor_events if e["actorId"] == trigger.get("actorId") and e["eventName"] == trigger.get("eventName")), None)
+        if event is None:
+            raise Problem(422, tr("角色「{actor}」不存在显式事件「{event}」。", actor=trigger.get("actorId"), event=trigger.get("eventName")))
+        marker = trigger.get("marker")
+        lead = round(vfx_item.marker_frame(item["vfx"]["design"], marker) * fps / 30) if marker is not None else 0
+        wanted, actual = event["sceneFrame"] + int(trigger.get("frameOffset", 0)), int(item["startFrame"]) + lead
+        max_sync_err = max(max_sync_err, abs(actual - wanted))
+        vfx_triggers.append({"vfxId": item["id"], "actorId": event["actorId"], "eventName": event["eventName"], "marker": marker,
+                             "eventFrame": wanted, "effectFrame": actual, "frameDelta": actual - wanted})
+    for item in items:
+        item.pop("vfx")  # the effect's own folder holds its design
     combat_sync = {
         "actorEvents": actor_events,
         "vfxTriggers": vfx_triggers,
@@ -678,7 +623,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         "schema": "assetstudio.scene_bundle.v1", "sceneName": name, "targetEngine": target,
         **licence_fields, "licenceNotice": licence_line,
         "fps": fps, "durationFrames": length, "environment": environment,
-        "camera": camera, "actors": models, "vfxItems": items, "audioClips": audio,
+        "camera": camera, "actors": models, "vfxItems": items, "omittedEffects": omitted, "audioClips": audio,
         "combatSync": combat_sync,
         "audioLinks": payload.get("audioLinks", {}), "bindingModes": payload.get("bindingModes", {}),
         "exportedAt": int(time.time()), "warnings": warnings,

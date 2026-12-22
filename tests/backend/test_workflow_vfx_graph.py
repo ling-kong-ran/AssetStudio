@@ -1,595 +1,437 @@
-"""Workflow routing contract: real checkpoints and gates, all media and model providers stubbed.
-
-Live generation goes through the running studio's composer. Never generate an asset in this suite.
-"""
+"""The VFX workflow on the real runtime and checkpoints. The design model, the image provider and the browser are fakes."""
 
 from __future__ import annotations
 
+import copy
+import io
 import json
 import sys
+import threading
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from core_daemon import media, planner, vfx_model
 from core_daemon.store import Problem, Store
+from core_daemon.vfx import review, schema
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
-from core_daemon.workflow.vfx_steps import sheet, steps
+from core_daemon.workflow.vfx_steps import library
+from core_daemon.workflow.vfx_steps.state import VfxState
 
-PROMPT = "a test brief"
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "vfx-designs.json"
-
-
-def existing_graph():
-    return json.loads(FIXTURE.read_text(encoding="utf8"))["designs"]["campfire"]
+FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
+CATEGORY = planner.VFX_PRIMARY_CATEGORIES[0]
 
 
-class Viewport:
+def fixture(name="lightning"):
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
+
+
+def png(shade=200):
+    data = io.BytesIO()
+    Image.new("RGB", (64, 64), (shade,) * 3).save(data, "PNG")
+    return data.getvalue()
+
+
+def textured(prompt="a crack"):
+    """A design whose first masked layer draws a picture instead of its built-in pattern."""
+    graph = fixture("shield")
+    layer = next(x for x in graph["layers"] if (x.get("look") or {}).get("mask"))
+    layer["look"]["mask"] = {"type": "image", "texture": "sign", "grid": [1, 1], "cycles": 1}
+    graph["textures"] = {"sign": {"prompt": prompt}}
+    return graph
+
+
+class World:
+    """Everything outside the workflow, with what it was asked."""
+
     def __init__(self):
-        self.sheets = []
-        self.blocked = False
+        self.graph, self.questions, self.sheets = fixture(), [], []
+        self.drawn, self.captures, self.blocked, self.issues = [], [], False, []
 
-    def capture(self, ctx, graph, color):
-        self.sheets.append(graph)
-        paths = {}
-        # Distinct non-image sentinels, never rendered. Hash-based cache must bind to one round only.
-        folder = ctx.new_dir()
-        for name in ("sheetPath", "anglesPath", "heroPath", "motionPath"):
-            path = folder / (name + ".png")
-            path.write_text(name+str(len(self.sheets)), encoding="ascii")
-            paths[name] = str(path)
-        return dict(paths, render="studio-webgl", frames=[0,5,10,17,24],
-            technical={"axes":dict.fromkeys(["coverage","framing","motion","contrast","lifecycle","budget"],5),
-                       "points":30,"issues":[],"calls":4,"blocked":self.blocked})
+    def model(self, config, instruction, **options):
+        self.questions.append(instruction)
+        self.sheets.append(options["study_png"])
+        phase = self.graph["design"]["phases"][0]["id"]
+        return {"title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
+                "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
+
+    def image(self, ctx, prompt, refs, task, *, channel):
+        self.drawn.append((prompt, task, channel))
+        target = ctx.new_dir() / "original.png"
+        target.write_bytes(png(100 + len(self.drawn)))
+        return {"path": str(target), "media": {}}
+
+    def capture(self, compiled, folder, *, layers, beats, check_cancelled, log):
+        self.captures.append(compiled)
+        paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),
+                                                      ("sheetPath", "moments.png"), ("anglesPath", "angles.png"))}
+        for path in paths.values():
+            path.write_bytes(png(len(self.captures)))
+        return {**{k: str(v) for k, v in paths.items()}, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
+                "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
+
 
 @pytest.fixture
 def store(tmp_path):
-    return Store(tmp_path / "catalog")
+    return Store(tmp_path / "studio")
 
 
 @pytest.fixture
-def runtime(store):
+def world(monkeypatch):
+    fake = World()
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    monkeypatch.setattr(vfx_model, "request", fake.model)
+    monkeypatch.setattr(media, "image", fake.image)
+    monkeypatch.setattr(media, "image_route", lambda store, **_: "image_channel")
+    monkeypatch.setattr(review, "capture", fake.capture)
+    return fake
+
+
+@pytest.fixture
+def runtime(store, world):
     registry.register(vfx.DEFINITION)
     runtime = WorkflowRuntime.for_store(store)
     yield runtime
     runtime.close()
 
 
-@pytest.fixture
-def viewport(monkeypatch):
-    fake=Viewport()
-    monkeypatch.setattr(steps, "_plan", lambda *args: dict(graph=existing_graph(),planner="fixture",
-        notices=[],name="test", kind="flame",color="#f47842",category="环境特效"))
-    monkeypatch.setattr(sheet, "capture", fake.capture)
-    monkeypatch.setattr(steps, "_bake_once", lambda *args: dict(assetId="approved-asset",glbPath="mock.glb"))
-    monkeypatch.setattr(steps, "_package", lambda *args:"test.zip")
-    return fake
+def wait(runtime, run_id, *statuses, timeout=40):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        run = runtime.records.run(run_id)
+        if run["status"] in (statuses or ("completed", "failed", "cancelled")):
+            return run
+        time.sleep(0.03)
+    raise AssertionError(f"still {runtime.records.run(run_id)['status']}")
 
 
-def drive(runtime, run_id, decide=None, timeout=120):
-    """Answer every stop with `decide(request) -> decision` (approve by default) until the run ends."""
-    asked: list[dict] = []
-    end = time.time() + timeout
-    while time.time() < end:
+def drive(runtime, run_id, decide=lambda request: {"action": "approve"}, timeout=40):
+    """Answers every question with `decide` until the run ends."""
+    asked, end = [], time.monotonic() + timeout
+    while time.monotonic() < end:
         run = runtime.records.run(run_id)
         if run["status"] in ("completed", "failed", "cancelled"):
             return run, asked
         for item in runtime.records.pending_interrupts(run_id):
-            request = item["payload"]
-            asked.append(request)
-            decision = (decide or (lambda r: {"action": "approve"}))(request)
-            try:
-                runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], **decision}, "in_app")
-            except Problem as exc:
-                if exc.status != 409:
-                    raise
-        time.sleep(0.05)
-    raise AssertionError(f"run did not end, status {runtime.records.run(run_id)['status']}")
+            asked.append(item["payload"])
+            runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], **decide(item["payload"])}, "in_app")
+        time.sleep(0.03)
+    raise AssertionError(f"still {runtime.records.run(run_id)['status']}")
 
 
-def final_state(runtime, run_id):
+def pending(runtime, run_id):
+    wait(runtime, run_id, "waiting_human")
+    (item,) = runtime.records.pending_interrupts(run_id)
+    return item
+
+
+def state_of(runtime, run_id):
     run = runtime.records.run(run_id)
     return runtime._graph(run["domain"], run["graph"]).get_state(runtime._config(run_id)).values
 
 
-def count(runtime, run_id, node):
-    return sum(1 for e in runtime.records.timing_events(run_id)[1] if e["kind"] == "node_start" and e["node_id"] == node)
+def start(runtime, mode="auto", **given):
+    policy = given.pop("policy", {"mode": mode})
+    return runtime.start("vfx", {"prompt": "a brief", **given}, policy=policy)["run_id"]
 
 
-def start(runtime, policy, **extra):
-    return runtime.start("vfx", {"prompt": PROMPT, "mode": "local", **extra}, policy=policy)["run_id"]
-
-
-def test_baked_shelf_requires_current_project_and_completed_asset(store, runtime):
-    from contextlib import closing
-
-    from core_daemon.workflow.vfx_steps.library import baked_library
-
-    records = runtime.records
-    assert baked_library(store, records, "first") == []
-
-    def receipt(key, project="first", **overrides):
-        data = dict(assetId=key, passed=True, technical=30)
-        data.update(overrides)
-        records.create_run(
-            run_id="proof-" + key, domain="vfx", project_id=project,
-            status="completed", title="Brief", output={"digest": data},
-        )
-        with closing(store.connect()) as db:
-            db.execute(
-                "INSERT INTO assets(id,name,sha256,size,source,createdAt) VALUES(?,?,?,0,'vfx',0)",
-                (key, key + ".glb", "sha-" + key),
-            )
-
-    receipt("a")
-    receipt("b", "second", previewIndex="1")
-    receipt("d", passed=False)
-    for key in ["a", "b"]:
-        for i in range(1, 4):
-            path = store.root / "workflow_runs" / ("proof-" + key) / "preview" / "_" / str(i)
-            path.mkdir(parents=True)
-            (path / "stage.png").touch()
-            if i < 3:
-                frames = [Image.new("RGBA", (360, 360), (40 * n, 90, 200, 255)) for n in range(4)]
-                frames[0].save(path / "sequence.webp", format="WEBP", save_all=True, append_images=frames[1:], duration=40)
-    rows = baked_library(store, records, "first")
-    assert not ({"visual","score"} & rows[0].keys())
-    assert [(row["name"], row["preview"]) for row in rows] == [("a", "preview/_/2")]
-    assert [row["preview"] for row in baked_library(store, records, "second")] == ["preview/_/1"]
-    with closing(store.connect()) as db:
-        db.execute("DELETE FROM assets WHERE id='a'")
-    assert baked_library(store, records, "first") == []
-
-
-# ---------------------------------------------------------------- structure
-
-
-def test_definition_loads_through_the_registry_and_compiles():
+# ------------------------------------------------------------------------------------------------------- structure
+def test_the_definition_loads_and_every_target_exists():
     registry.unregister("vfx")
     sys.modules.pop("core_daemon.workflow.graphs.vfx")
     registry.load_builtin()
     defn = registry.get("vfx")
     graph = defn.graphs["main"]
     ids = [spec.id for spec in graph.nodes if not spec.hidden]
-    assert ids == ["intake", "design", "budget", "blockout", "textures", "materials", "combine", "preview", "inspect",
-                   "confirm", "freeze", "bake", "export"]
-    assert defn.key_stops == {"blockout", "confirm"} and defn.key_stops <= defn.every_stops <= set(ids)
+    assert ids == ["design", "textures", "preview", "confirm", "deliver"]
+    assert defn.key_stops <= defn.every_stops <= set(ids)
     gates.build(graph, defn).compile()
     for spec in graph.nodes:
-        if spec.hidden:
-            continue
-        assert spec.label and spec.saves and spec.redo and spec.fn
-        assert any("\u4e00" <= ch <= "\u9fff" for ch in spec.label + spec.saves + spec.redo)
         assert spec.stage in {s.id for s in defn.stages}
-        for target in (*spec.routes, spec.next):
-            assert target is None or target in ids or target == "__end__", (spec.id, target)
-        if spec.route:
-            assert spec.routes
+        assert all(t is None or t in ids or t in ("__end__", "batch_next") for t in (*spec.routes, spec.next))
+        if spec.review:
+            assert spec.judge and spec.apply and spec.validate_decision, spec.id
     assert {spec.id for spec in graph.nodes if spec.by == "ai"} == {"design", "textures"}
 
 
-def test_prepare_completes_and_refuses_input(store):
-    ok = vfx.prepare(store, {"prompt": "  rune  ", "engines": ["unity", "unity"]})
-    assert ok["prompt"] == "rune" and ok["kind"] == "auto" and ok["mode"] == "auto"
-    assert ok["engines"] == ["unity"] and ok["name"] == "rune"
-    for bad in (
-        {}, {"prompt": "x", "kind": "nope"}, {"prompt": "x", "mode": "fast"}, {"prompt": "x", "engines": ["quake"]},
-        {"prompt": "x", "textureLayers": ["layer9"]}, {"prompt": "x", "color": "blue"},
-        {"prompt": "x", "graph": {"version": 1, "layers": []}}, {"prompt": "x", "graph": "no"},
-        {"prompt": "x", "graph": existing_graph()},
-    ):
+def test_bad_input_is_refused_before_anything_starts(store, world):
+    good = {"prompt": "x"}
+    for bad in ({}, {**good, "kind": "flame"}, {**good, "engines": ["quake"]}, {**good, "color": "blue"}, {**good, "category": "fire"},
+                {**good, "change": "bigger"}, {**good, "graph": "no", "name": "n", "category": CATEGORY}, {**good, "graph": fixture()},
+                {**good, "graph": {"version": 1, "layers": []}, "name": "n", "category": CATEGORY}, {**good, "batch": ["one"]},
+                {"batch": ["Same line", "same  LINE"]}):
         with pytest.raises(Problem) as err:
             vfx.prepare(store, bad)
         assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT", bad
+    assert not world.questions
 
 
-def test_digest_does_not_trust_missing_measurements_or_stale_asset():
-    for state in [{"name":"rune","passed":True,"baked":{"assetId":"a1"}},{"passed":False}]:
-        digest=vfx.digest(state)
-        assert digest["assetId"] is None and not digest["passed"] and digest["native"]==[]
-        assert digest["unmetNode"]=="inspect"
-    assert steps.route_confirm({"history":[{"node":"confirm","decision":"revise","redesign":True}]})=="design"
-    assert steps.route_confirm({"history":[{"node":"confirm","decision":"revise","redesign":False}]})=="combine"
-    assert steps.judge_design({})=={"action":"approve"}
-    assert steps.judge_confirm({})["action"]=="retain"
-    assert steps.route_confirm({"history":[{"node":"confirm","decision":"approve"}]})=="__end__"
-    assert steps.route_bake({"engines":[]})=="__end__"
-    assert steps.route_bake({"engines":["godot"]}) is None
-
-
-def test_tuning_is_checked_before_it_is_applied():
-    graph = existing_graph()
-    tuned = steps._tune(graph, {"layers": {"form0": {"opacity": 0.25, "count": 3}}})
-    assert tuned["layers"][0]["nodes"][0]["params"]["opacity"] == 0.25
-    assert graph["layers"][0]["nodes"][0]["params"]["opacity"] != 0.25
-    for bad in ({"form0": {"opacity": 7}}, {"form0": {"colour": 1}}, {"form9": {"size": 1}},
-                {"form0": {"size": True}}, {"form0": {"size": "big"}}):
-        with pytest.raises(Problem) as err:
-            steps._tune(graph, {"layers": bad})
-        assert err.value.code == "WORKFLOW_BAD_TUNING"
-    with pytest.raises(Problem) as err:
-        steps._rework({"graph": graph, "color": "#ffffff"}, {"action": "revise"}, 0)
-    assert err.value.code == "WORKFLOW_NOTE_REQUIRED"
-
-
-# ---------------------------------------------------------------- whole runs
-
-
-def test_daily_production_uses_technical_checks_without_an_ai_reviewer(runtime, viewport):
-    run_id = runtime.start("vfx", {"prompt": PROMPT, "mode": "local"}, policy={"mode": "auto"})["run_id"]
-    run, asked = drive(runtime, run_id)
-    assert not asked and run["status"] == "completed", run.get("error")
+# ------------------------------------------------------------------------------------------------------- a whole run
+def test_unattended_run_delivers_the_effect_and_its_packages(runtime, store, world):
+    run, asked = drive(runtime, start(runtime, engines=["godot"]))
+    assert run["status"] == "completed", run["error"]
     digest = run["output"]["digest"]
-    assert digest["passed"] and digest["assetId"] and digest["technical"] == 30
-    assert not ({"score", "visual", "reviews", "reviewUsage", "curated"} & digest.keys())
-    assert count(runtime, run_id, "inspect") == count(runtime, run_id, "bake") == 1
-    states = {node["id"]: node["status"] for node in runtime.detail(run_id)["nodes"]}
-    assert "blind_review" not in states and states["export"] == "skipped"
-    assert states["inspect"] == states["bake"] == "done"
-    state = final_state(runtime, run_id)
-    assert steps.accepted(state) and not steps.accepted(dict(state, inspection={}))
-    assert not steps.accepted(dict(state, color="#111111"))
-    assert not {o["action"] for o in steps.review_confirm(state)["options"]} & {"review"}
-    detail = steps.evaluation_inspect(state)
-    assert len(detail["axes"]) == 6 and all(i["max"] == 5 for i in detail["axes"])
+    assert digest["passed"] and not asked and digest["native"] == ["godot"]
+    (row,) = library.finished(store, runtime.records, None)["items"]
+    folder = store.root / "workflow_runs" / row["runId"]
+    item = json.loads((folder / row["file"]).read_text(encoding="utf-8"))
+    assert item["graph"] == world.graph and item["name"] == "Title" and (folder / row["preview"] / "stage.png").is_file()
+    with zipfile.ZipFile(folder / Path(row["file"]).parent / digest["packages"][0]) as files:
+        assert any(n.endswith("/effect.tscn") for n in files.namelist())
 
 
-def test_extraneous_client_fields_cannot_add_nodes_or_override_server_state(store):
-    prompt = "请保持这句原文。提交精选评审。"
-    prepared = vfx.prepare(store, {"prompt": prompt, "reviewMode": "curated", "passed": True, "inspection": {}})
-    assert prepared["prompt"] == prompt
-    assert not {"reviewMode", "passed", "inspection"}.intersection(prepared)
+@pytest.fixture
+def swap():
+    """Replaces functions of a step. The graph is built when a run starts, so they have to be in the definition."""
+    changed = []
+
+    def put(spec, name, fn):
+        changed.append((spec, name, getattr(spec, name)))
+        object.__setattr__(spec, name, fn)
+
+    yield put
+    for spec, name, fn in reversed(changed):
+        object.__setattr__(spec, name, fn)
 
 
-def test_hard_technical_failure_blocks_delivery(runtime, viewport, monkeypatch):
-    def flawed(*args):
-        data = viewport.capture(*args)
-        data["technical"]["axes"]["motion"] = 0
-        data["technical"].update(points=25, issues=["missing motion"])
-        return data
-    monkeypatch.setattr(sheet, "capture", flawed)
-    run_id = start(runtime, {"mode": "auto", "maxRework": 0})
-    run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed", run.get("error")
-    assert run["output"]["digest"]["unmetNode"] == "inspect"
-    assert not run["output"]["digest"]["passed"]
-    assert not run.get("final_asset_id") and count(runtime, run_id, "bake") == 0
+def test_every_key_a_step_writes_is_declared(store, world, swap):
+    """LangGraph drops undeclared keys without a word."""
+    world.graph, seen = textured(), set()
+    world.issues = [{"code": "X", "layerId": "", "what": "something"}]
+    for spec in vfx.NODES:
+        for name in ("fn", "apply"):
+            if fn := getattr(spec, name):
+                def watched(*args, fn=fn):
+                    out = fn(*args)
+                    seen.update(out)
+                    return out
 
-
-def test_engine_exports_use_one_checked_bake(runtime, viewport):
-    run_id = start(runtime, {"mode":"auto"}, engines=["unity","godot"])
-    run, asked = drive(runtime, run_id)
-    assert run["status"] == "completed" and not asked
-    assert len(viewport.sheets) == count(runtime, run_id, "bake") == count(runtime, run_id, "export") == 1
-    assert run["output"]["digest"]["native"] == ["unity","godot"]
-
-
-def test_batch_runs_one_at_a_time_and_first_cannot_be_auto_approved(runtime, viewport):
-    prompts = [f"effect {i}" for i in range(4)]
-    root = runtime.start("vfx", {"batch": prompts, "mode": "local"}, policy={"mode": "auto"})["run_id"]
-    def approve(request):
-        assert request["personOnly"] and request["nodeId"] == "confirm"
-        assert len(runtime.records.children(root)) == len(viewport.sheets) == 1
-        assert "3" in request["summary"]
-        assert runtime.detail(root)["status"] == "waiting_children"
-        return {"action": "approve"}
-    run, asked = drive(runtime, root, approve)
-    assert run["status"] == "completed" and len(asked) == 1, run.get("error")
-    result = run["output"]["digest"]
-    assert result["passed"] and result["remaining"] == 0
-    assert [row["name"] for row in result["batchResults"]] == prompts
-    assert len(runtime.records.children(root)) == len(viewport.sheets) == 4
-
-
-@pytest.mark.parametrize("stop_at", [1, 2])
-def test_retaining_draft_at_any_batch_item_never_starts_the_next(runtime, viewport, monkeypatch, stop_at):
-    def capture(*args):
-        media = viewport.capture(*args)
-        if len(viewport.sheets) == stop_at:
-            media["technical"]["blocked"] = True
-        return media
-    monkeypatch.setattr(sheet, "capture", capture)
-    root = runtime.start("vfx", {"batch": ["one", "two", "three"], "mode": "local"},
-                         policy={"mode": "auto"})["run_id"]
-    run, _ = drive(runtime, root, lambda req: {"action": "retain" if len(viewport.sheets) == stop_at else "approve"})
-    assert run["status"] == "completed", run.get("error")
-    assert not run["output"]["digest"]["passed"] and run["output"]["digest"]["remaining"] == 3-stop_at
-    assert len(runtime.records.children(root)) == len(viewport.sheets) == stop_at
-
-
-def motion_fixture():
-    # A stored design with deterministic time gates. No planner, renderer or media generation.
-    graph = existing_graph()
-    graph["design"].update(event=12, loop=False)
-    graph["layers"] = graph["layers"][:2]
-    for layer, mode, start in zip(graph["layers"], ["fault","spall"], [12,15]):
-        m = {"mode":mode, "start":start, "end":55, "heading":0, "width":.32, "height":.24, "x":.4,
-             "z":0, "spread":10, "reach":1, "stagger":.14, "bend":.1}
-        if mode == "fault":
-            m["rig"] = "split"
-        layer["medium"] = m
-        node = layer["nodes"][0]
-        node["keys"] = {"opacity": [{"frame":f,"value":v} for f,v in (
-            (start-1,0), (start,node["params"]["opacity"]), (54,node["params"]["opacity"]), (55,0))]}
-    return graph
-
-
-def test_locked_impact_bounds_end_without_limiting_other_layers():
-    from core_daemon.workflow.vfx_steps import tuning
-
-    graph = motion_fixture()
-    design = graph["design"]
-    design["locks"] = ["event"]
-    fixed, movable = (tuning.describe(layer, design) for layer in graph["layers"])
-    assert "start" not in fixed["editableFields"]
-    assert fixed["meta"]["ranges"]["end"] == [14, design["frames"]]
-    assert movable["editableFields"]["start"] == 15
-    assert movable["meta"]["ranges"]["end"][0] == 2
-    with pytest.raises(Problem) as error:
-        steps._tune(graph, {"layers": {"form0": {"end": 13}}})
-    assert error.value.code == "WORKFLOW_BAD_TUNING"
-    saved = steps._tune(graph, {"layers": {"form0": {"end": 14}, "form1": {"start": 0, "end": 2}}})
-    assert [layer["medium"]["end"] for layer in saved["layers"]] == [14, 2]
-
-
-def test_layer_controls_follow_generated_gates_and_protect_hand_drawn_curves():
-    from core_daemon.workflow.vfx_steps import tuning
-
-    graph = motion_fixture()
-    hero, chips = graph["layers"]
-    hero["medium"]["front"] = {"travel":.45, "heat":.18, "uplift":.7}
-    panel = tuning.describe(hero, graph["design"])
-    fields = panel["editableFields"]
-    assert {"opacity", "heading", "reach", "height", "width", "start", "end", "travel", "heat", "uplift"} <= fields.keys()
-    assert not {"speed", "spin", "count"} & fields.keys()
-    assert panel["meta"]["ranges"]["heat"] == [.09, .48]
-    changes = {"opacity":.56, "end":52, "width":.41, "travel":.32, "heading":25, "heat":.23}
-    updated = steps._tune(graph, {"layers": {"form0": changes}})
-    layer = updated["layers"][0]
-    assert layer["medium"]["front"] == {"travel":.32, "heat":.23, "uplift":.7}
-    assert layer["medium"]["width"] == .41 and layer["medium"]["heading"] == 25
-    assert [(k["frame"],k["value"]) for k in layer["nodes"][0]["keys"]["opacity"]] == [
-        (11,0), (12,.56), (51,.56), (52,0)]
-    assert updated["layers"][1] == chips and hero["medium"]["end"] == 55
-    for bad in ({"start":54}, {"end":21.5}, {"speed":.8}, {"travel":.95},
-                {"heat":float("nan")}, {"width":False}, {"uplift":-1}, {}):
-        with pytest.raises(Problem, match="."):
-            steps._tune(graph, {"layers":{"form0":bad}})
-    chips["nodes"][0]["keys"]["opacity"][1]["value"] = .293
-    assert not {"opacity","start","end"} & tuning.controls(chips, graph["design"]).keys()
-    with pytest.raises(Problem):
-        steps._tune(graph, {"layers":{"form1":{"opacity":.4}}})
-    chips["locked"] = True
-    assert not tuning.controls(chips, graph["design"])
-    with pytest.raises(Problem):
-        steps._tune(graph, {"layers":{"form1":{"height":.5}}})
-
-
-def test_review_reuses_motion_views_from_both_checkpoints():
-    state = {"graph": motion_fixture(), "color": "#fa3402", "preview": {
-        "motionPath": "one.webp", "sheetPath": "one.png", "heroPath": "stage.png", "anglesPath": "angles.png"}}
-    patch = steps._rework(state, {"formValues":{"layers":{"form0":{"height":.44}}}}, 0)
-    assert patch["previousMotionPath"] == "one.webp"
-    panel = steps.review_confirm({**state, **patch, "preview": {**state["preview"], "motionPath": "two.webp"}})
-    assert [(item["id"],item["imagePath"]) for item in panel["items"] if "imagePath" in item] == [
-        ("motion","two.webp"), ("before","one.webp"), ("stage","stage.png"),
-        ("angles","angles.png"), ("contact-sheet","one.png")]
-
-
-def test_blockout_retime_preserves_origin_and_round_trip():
-    from core_daemon.workflow.vfx_steps import blocking
-    original = motion_fixture()
-    changed = blocking.apply({"graph":original}, {"action":"approve",
-                             "formValues":{"event":27, "radius":4, "heading":90}})
-    graph = changed["graph"]
-    assert original == motion_fixture()
-    assert graph["design"]["event"] == 27 and graph["design"]["radius"] == 4
-    assert graph["layers"][0]["nodes"][0]["keys"]["opacity"][1]["frame"] == 27
-    for layer in graph["layers"]:
-        m = layer["medium"]
-        assert m["heading"] == 90 and m["x"] == 0 and m["z"] == .4
-        assert 27 <= m["start"] < m["end"] <= 60
-    again = blocking.apply(changed, {"formValues":{"event":12, "radius":2, "heading":0}})
-    assert again["graph"] == original
-    approved = blocking.apply(changed, {"action":"approve"})
-    assert set(approved["graph"]["design"]["locks"]) == {"event","radius"}
-    assert {25,26,27,28,29} <= set(blocking._sample_indices(150,27))
-    for bad in ({"event":1.1},{"event":0},{"event":60},{"heading":361},{"unknown":1},{"radius":True},
-                {"event":float("nan")},{"radius":float("inf")}):
-        with pytest.raises(Problem):
-            blocking.retime(original, bad)
-    original["layers"][0]["locked"] = True
-    assert not blocking.editable(original)
-    with pytest.raises(Problem):
-        blocking.retime(original, {"heading":10})
-
-
-def test_reopen_before_and_after_art_preserves_gate_and_never_resubmits(store, viewport, monkeypatch):
-    import base64
-    import hashlib
-    from core_daemon import media
-    from core_daemon.workflow.vfx_steps import atlas, blocking
-
-    called = []
-    def plan(*args):
-        called.append("plan")
-        return dict(graph=motion_fixture(), planner="codex",name="layout",kind="fissure",color="#f47542")
-
-    def capture(folder, graph, *_a, **_kw):
-        called.append("blockout")
-        for name in ("layout","layoutTop"):
-            (folder / (name+".webp")).write_text(name, encoding="ascii")
-        return {**{name:str(folder/(name+".webp")) for name in ("layout","layoutTop")}, "frames":[0,12,59]}
-
-    def texture(ctx,state):
-        called.append("art")
-        assert state["graph"]["design"]["event"] == 20
-        path = Path(__file__).resolve().parents[2]/"build"/"icon.png"
-        raw = path.read_bytes()
-        handle = hashlib.sha256(raw).hexdigest()
-        return ({"layout":"material-grid-v1", "id":handle, "url":"data:image/png;base64," +
-                 base64.b64encode(raw).decode("ascii")},
-                {"textureId":handle[:16],"source":"mock","label":"fixture","path":str(path)})
-
-    def waiting(rt):
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
-            run = rt.records.run(run_id)
-            assert run["status"] not in ("failed","cancelled","completed"), run.get("error")
-            pending = rt.records.pending_interrupts(run_id)
-            if run["status"] == "waiting_human" and pending:
-                return pending[0]["payload"]
-            time.sleep(.04)
-        raise AssertionError(rt.records.run(run_id)["status"])
-
-    monkeypatch.setattr(media,"image_route",lambda *a,**kw:"google_flow")
-    monkeypatch.setattr(steps,"_plan",plan)
-    monkeypatch.setattr(blocking,"_save",capture)
-    monkeypatch.setattr(atlas,"prepare",texture)
-    monkeypatch.setattr(atlas,"fit_roots",lambda *args:None)
+                swap(spec, name, watched)
     registry.register(vfx.DEFINITION)
-    rt = WorkflowRuntime.for_store(store)
+    runtime = WorkflowRuntime.for_store(store)
+    answers = iter([{"action": "revise", "note": "larger"}, {"action": "approve"},
+                    {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}, {"action": "approve"},
+                    {"action": "revise", "note": "brighter"}, {"action": "approve"}, {"action": "approve"}, {"action": "approve"}])
     try:
-        run_id = rt.start("vfx", {"prompt":PROMPT},policy={"mode":"key", "maxRework":0})["run_id"]
-        first = waiting(rt)
-        assert first["nodeId"] == "blockout" and called == ["plan","blockout"]
-        assert first["data"]["referenceUrl"].endswith("layout.webp")
-        assert first["data"]["alternateUrl"].endswith("layoutTop.webp")
-        assert not Path(first["data"]["alternateUrl"]).is_absolute()
-        rt.close()
-        rt = WorkflowRuntime.for_store(store)
-        rt.recover(run_id)
-        assert waiting(rt)["interruptId"] == first["interruptId"]
-        rt.resume(run_id, {"action":"approve", "formValues":{"event":20,"heading":45}}, "in_app")
-        second = waiting(rt)
-        assert second["nodeId"] == "blockout" and second["interruptId"] != first["interruptId"]
-        assert called == ["plan","blockout","blockout"]
-        rt.resume(run_id, {"action":"approve"}, "in_app")
-        final = waiting(rt)
-        assert final["nodeId"] == "confirm" and called.count("art") == 1
-        rt.close()
-        rt = WorkflowRuntime.for_store(store)
-        rt.recover(run_id)
-        assert waiting(rt)["interruptId"] == final["interruptId"]
-        rt.resume(run_id, {"action":"revise", "formValues":{"layers":{"form1":{"speed":.7, "opacity":.4}}}}, "in_app")
-        adjusted = waiting(rt)
-        assert adjusted["nodeId"] == "confirm"
-        fields = next(item["editableFields"] for item in adjusted["items"] if item["id"] == "form1")
-        assert fields["opacity"] == .4 and fields["speed"] == .7
-        rt.resume(run_id, {"action":"revise", "formValues":{"layers":{"form0":{"height":.31}}}}, "in_app")
-        assert waiting(rt)["nodeId"] == "confirm"
-        rt.resume(run_id, {"action":"approve"}, "in_app")
-        run, _ = drive(rt, run_id)
-        assert run["status"] == "completed" and run["output"]["digest"]["passed"]
-        assert called == ["plan","blockout","blockout","art"]
-        assert count(rt,run_id,"combine") == count(rt,run_id,"preview") == 3
-        state = final_state(rt,run_id)
-        assert state["composition"]["modifiedLayers"] == ["form0"]
-        assert state["composition"]["layers"][1]["params"]["opacity"] == .4
-        assert state["composition"]["event"] == 20 and state["graph"]["layers"][0]["medium"]["heading"] == 45
+        run, asked = drive(runtime, start(runtime, "every"), lambda request: next(answers))
     finally:
-        rt.close()
+        runtime.close()
+    assert run["status"] == "completed", run["error"]
+    assert len(asked) == 8
+    assert {"graph", "textures", "preview", "approved", "delivered", "redraw", "change", "rounds"} <= seen <= set(VfxState.__annotations__)
 
 
-def test_whole_batch_validated_before_first_item(store):
-    for items in (["one"], ["one", ""], ["Ｏne", "o ne"], ["x", "y", " x "], ["x"] * 101):
-        with pytest.raises(Problem):
-            vfx.prepare(store, {"batch": items, "mode": "local"})
+def test_the_state_holds_paths_and_never_pictures(runtime, world):
+    world.graph = textured()
+    run, _ = drive(runtime, start(runtime))
+    assert run["status"] == "completed", run["error"]
+    state = state_of(runtime, run["run_id"])
+    assert "base64" not in json.dumps(state)
+    delivered = json.loads(Path(state["delivered"]["path"]).read_text(encoding="utf-8"))
+    assert delivered["graph"]["textures"]["sign"]["url"].startswith("data:image/png;base64,")
+    assert schema.validate(delivered["graph"])
 
 
-def test_every_mode_stops_at_visible_gates_without_dummy_texture_stop(runtime,viewport):
-    run_id=start(runtime, {"mode":"every"})
-    run,asked=drive(runtime,run_id)
-    assert run["status"]=="completed",run.get("error")
-    assert [r["nodeId"] for r in asked]==["design","confirm"]
-    assert steps.review_textures({"textures":{"atlas":{"label":"test","path":"image.png"}}})["kind"]=="gallery_review"
+# -------------------------------------------------------------------------------------------------- pictures to the model
+def test_references_and_the_current_view_reach_the_model(runtime, store, world):
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "still.png").write_bytes(png())
+    answers = iter([{"action": "revise", "note": "slower"}, {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "key", attachments=[{"path": str(folder / "still.png")}]), lambda request: next(answers))
+    assert run["status"] == "completed", run["error"]
+    first, second = world.questions
+    assert '"pictures":["REFERENCE 1"]' in first and '"pictures":["REFERENCE 1","CURRENT, moments in order"]' in second
+    assert '"change":"slower"' in second and '"currentDesign"' in second and '"change"' not in first
+    assert all(world.sheets)
 
 
-def test_a_note_redesigns_and_parameter_changes_only_repreview(runtime, viewport):
-    run_id = start(runtime, {"mode": "key", "maxRework": 3})
-    seen = []
+def test_a_reference_video_becomes_moments_with_their_time(store, world):
+    import cv2
+    import numpy as np
 
-    def decide(request):
-        seen.append(request)
-        if len(seen) == 1:
-            return {"action": "revise", "note": "不要花瓣"}
-        if len(seen) == 2:
-            return {"action": "revise", "formValues": {"layers": {"form0": {"opacity": 0.25}}, "color": "#ff8800"}}
-        return {"action": "approve"}
-
-    run, _ = drive(runtime, run_id, decide)
-    assert run["status"] == "completed", run.get("error")
-    assert len(seen) == len(viewport.sheets) == 3
-    assert "approve" in {o["action"] for o in seen[2]["options"]}
-    assert count(runtime, run_id, "design") == 2          # the note re-planned the design
-    assert count(runtime, run_id, "preview") == 3         # the tuning only re-rendered the preview
-    assert count(runtime, run_id, "bake") == 1
-    assert count(runtime, run_id, "export") == 0
-    state = final_state(runtime, run_id)
-    assert state["graph"]["layers"][0]["nodes"][0]["params"]["opacity"] == 0.25
-    assert state["color"] == "#ff8800" and state["reviewRound"] == 2 and state["passed"] is True
-    assert seen[2]["data"]["reviewRound"] == 2
-    assert next(i for i in seen[2]["items"] if i["id"] == "form0")["editableFields"]["opacity"] == 0.25
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    video = cv2.VideoWriter(str(folder / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 10, (64, 48))
+    for i in range(40):
+        video.write(np.full((48, 64, 3), i * 6, np.uint8))
+    video.release()
+    pictures = vfx.prepare(store, {"prompt": "x", "attachments": [{"path": str(folder / "clip.mp4")}]})["pictures"]
+    times = [p["seconds"] for p in pictures]
+    assert len(times) == 12 and times[0] == 0 and times[-1] == 3.9 and times == sorted(times)
+    shades = [np.asarray(Image.open(p["path"]).convert("L")).mean() for p in pictures]
+    assert shades == sorted(shades) and shades[-1] - shades[0] > 150
 
 
-def test_revising_is_capped_and_delivery_is_blocked_with_doubts(runtime, viewport):
-    run_id = start(runtime, {"mode": "key", "maxRework": 1})
-    run, asked = drive(runtime, run_id, lambda r: {"action": "revise", "note": "更亮一点"})
-    assert run["status"] == "completed", run.get("error")
-    assert [r["nodeId"] for r in asked] == ["confirm", "confirm"]
-    assert count(runtime, run_id, "design") == 2 and count(runtime, run_id, "bake") == 0
-    digest = run["output"]["digest"]
-    assert digest["passed"] is False and digest["assetId"] is None and digest["draft"]
-    doubts = runtime.records.doubts(run_id)
-    assert doubts and all(d["nodeId"] == "confirm" for d in doubts)
+def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
+    given = dict(graph=fixture("shield"), name="Mine", category=CATEGORY)
+    run, _ = drive(runtime, start(runtime, **given))
+    assert run["status"] == "completed" and not world.questions
+    assert state_of(runtime, run["run_id"])["graph"] == given["graph"]
+    world.graph = fixture("weather")
+    run, _ = drive(runtime, start(runtime, change="rain instead", **given))
+    state = state_of(runtime, run["run_id"])
+    assert len(world.questions) == 1 and state["graph"] == world.graph and state["effect"]["name"] == "Mine"
 
 
-def test_unattended_blocked_inspection_remains_interrupted_when_policy_is_reapplied(runtime, viewport):
-    viewport.blocked = True
-    run_id = start(runtime, {"mode": "auto", "maxRework": 3})
-    def retain(request):
-        assert request["personOnly"] and request["nodeId"] == "confirm"
-        runtime.set_policy(run_id, {"mode": "auto"})
-        assert runtime.records.pending_interrupts(run_id)
-        return {"action": "retain"}
-    run, asked = drive(runtime, run_id, retain)
-    assert run["status"] == "completed" and len(asked) == 1
-    assert len(viewport.sheets) == count(runtime, run_id, "design") == 1
-    assert run["output"]["digest"]["draft"] and not run["output"]["digest"]["passed"]
-    assert runtime.records.doubts(run_id) and count(runtime, run_id, "bake") == 0
-    assert final_state(runtime, run_id)["history"][-1]["decision"] == "retain"
+# ------------------------------------------------------------------------------------------------------------- textures
+def test_only_missing_and_rejected_textures_are_drawn(runtime, world):
+    world.graph = textured()
+    answers = iter([{"action": "approve"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}},
+                    {"action": "approve"}, {"action": "revise", "note": "slower"}, {"action": "approve"}, {"action": "approve"},
+                    {"action": "approve"}])
+    run, _ = drive(runtime, start(runtime, "every"), lambda request: next(answers))
+    assert run["status"] == "completed", run["error"]
+    # Drawn, drawn again with the remark. The new design described the first picture again, so that one is drawn as well.
+    prompts = [prompt for prompt, _, _ in world.drawn]
+    assert "thinner" not in prompts[0] and "thinner" in prompts[1] and len({task for _, task, _ in world.drawn}) == len(world.drawn)
 
 
-def test_local_opacity_edit_reuses_art_and_rechecks_updated_version(runtime, viewport):
-    viewport.blocked = True
-    run_id = start(runtime, {"mode": "auto", "maxRework": 3})
-    def decide(request):
-        assert request["personOnly"]
-        if request["data"]["reviewRound"] == 0:
-            viewport.blocked = False
-            return {"action": "revise", "formValues": {"layers": {"form0": {"opacity": .35}}}}
-        assert not any(o["action"] == "review" for o in request["options"])
-        return {"action": "approve"}
-    run, asked = drive(runtime, run_id, decide)
-    assert run["status"] == "completed", run.get("error")
-    assert len(viewport.sheets) == 2 and final_state(runtime, run_id)["reviewRound"] == 1
-    assert count(runtime, run_id, "design") == count(runtime, run_id, "textures") == 1
-    assert len(asked) == 2 and run["output"]["digest"]["passed"]
+def test_a_texture_request_that_was_cut_off_is_only_repeated_after_asking(runtime, world, monkeypatch):
+    world.graph = textured()
+    began = threading.Event()
 
+    def cut_off(ctx, prompt, refs, task, *, channel):
+        ctx.records.once_begin(ctx.run_id, "global-image:" + task)
+        began.set()
+        raise RuntimeError("connection lost")
 
-def test_a_supplied_design_is_used_as_it_is(runtime, viewport):
-    graph = existing_graph()
-    # Missing colour is rejected rather than defaulting to #ffffff.
-    bad_id = start(runtime, {"mode": "auto"}, graph=graph, kind="rune", textureLayers=[])
-    bad_run, _ = drive(runtime, bad_id)
-    assert bad_run["status"] == "failed"
-
-    run_id = start(runtime, {"mode": "auto"}, graph=graph, kind="rune", color="#38bdf8", textureLayers=[])
+    monkeypatch.setattr(media, "image", cut_off)
+    run_id = start(runtime)
+    assert wait(runtime, run_id, "failed")
+    monkeypatch.setattr(media, "image", world.image)
+    runtime.recover(run_id)
+    item = pending(runtime, run_id)
+    assert item["payload"]["personOnly"] and not world.drawn
     run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed", run.get("error")
-    state = final_state(runtime, run_id)
-    assert state["graph"] == graph and state["plan"]["planner"] == "given" and not state.get("textures")
-    assert all("texture" not in layer for layer in state["graph"]["layers"])
+    assert run["status"] == "completed" and len(world.drawn) == 1
+
+
+def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the_step(runtime, world, monkeypatch):
+    world.graph = textured()
+    pictures, requests = [b"not a picture", png(), png()], []
+
+    def once(ctx, prompt, refs, task, *, channel):
+        """Like the real one: a request that was answered is not sent again."""
+        def draw():
+            requests.append(task)
+            target = ctx.new_dir() / "original.png"
+            target.write_bytes(pictures.pop(0))
+            return {"path": str(target), "media": {}}
+
+        return media.once(ctx, "global-image:" + task, draw)
+
+    monkeypatch.setattr(media, "image", once)
+    run_id = start(runtime)
+    assert wait(runtime, run_id, "failed") and len(requests) == 1
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(requests) == 2
+
+
+# ------------------------------------------------------------------------------------------------------------- decisions
+def test_an_answer_that_cannot_be_carried_out_leaves_the_question_open(runtime, world):
+    world.graph = textured()
+    run_id = start(runtime, "every", policy={"mode": "every", "maxRework": 1})
+    refused = {
+        "design": [{"action": "revise"}],
+        "textures": [{"action": "revise"}, {"action": "revise", "itemDecisions": {"sign": {"accept": False}}},
+                     {"action": "revise", "itemDecisions": {"other": {"accept": False, "note": "x"}}}],
+        "confirm": [{"action": "revise", "note": " "}],
+    }
+    for node, answers in refused.items():
+        item = pending(runtime, run_id)
+        assert item["payload"]["nodeId"] == node
+        for answer in answers:
+            with pytest.raises(Problem) as err:
+                runtime.resume(run_id, {"interruptId": item["interrupt_id"], **answer}, "in_app")
+            assert err.value.status == 422
+            assert pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+        end = time.monotonic() + 20
+        while time.monotonic() < end and any(p["interrupt_id"] == item["interrupt_id"] for p in runtime.records.pending_interrupts(run_id)):
+            time.sleep(0.02)
+    assert wait(runtime, run_id)["status"] == "completed"
+
+
+def test_rework_ends_at_the_limit_with_a_reason(runtime, world):
+    run_id = start(runtime, policy={"mode": "key", "maxRework": 1})
+    item = pending(runtime, run_id)
+    runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "revise", "note": "slower"}, "in_app")
+    end = time.monotonic() + 20
+    while time.monotonic() < end and len(world.questions) < 2:
+        time.sleep(0.02)
+    item = pending(runtime, run_id)
+    with pytest.raises(Problem) as err:
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "revise", "note": "again"}, "in_app")
+    assert err.value.code == "WORKFLOW_REWORK_LIMIT"
+    run, _ = drive(runtime, run_id, lambda request: {"action": "retain"})
+    assert run["status"] == "completed" and run["output"]["digest"]["draft"] and not run["output"]["digest"]["passed"]
+
+
+def test_an_effect_nobody_can_see_is_never_delivered(runtime, store, world):
+    world.blocked, world.issues = True, [{"code": "NOTHING_SEEN", "layerId": "", "what": "nothing"}]
+    run, _ = drive(runtime, start(runtime))
+    assert run["status"] == "completed" and not run["output"]["digest"]["passed"]
+    assert library.finished(store, runtime.records, None) == {"items": [], "missing": 0}
+    run_id = start(runtime, "key")
+    item = pending(runtime, run_id)
+    assert "approve" not in {o["action"] for o in item["payload"]["options"]}
+    with pytest.raises(Problem):
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+
+
+# ------------------------------------------------------------------------------------------------------ stop and go on
+@pytest.mark.parametrize("node", ["design", "textures", "preview", "deliver"])
+def test_a_run_stopped_in_any_step_goes_on_to_the_end(store, world, swap, node):
+    world.graph = textured()
+    begun, release = threading.Event(), threading.Event()
+    spec = next(n for n in vfx.NODES if n.id == node)
+    fn, calls = spec.fn, []
+
+    def held(state):
+        calls.append(1)
+        if len(calls) == 1:
+            begun.set()
+            release.wait(20)
+        return fn(state)
+
+    swap(spec, "fn", held)
+    registry.register(vfx.DEFINITION)
+    runtime = WorkflowRuntime.for_store(store)
+    try:
+        run_id = start(runtime, engines=["godot"])
+        assert begun.wait(20)
+        runtime.cancel(run_id)
+        release.set()
+        wait(runtime, run_id, "cancelled", "interrupted")
+        end = time.monotonic() + 20
+        while runtime.records.run(run_id)["status"] != "queued" and time.monotonic() < end:
+            try:
+                runtime.recover(run_id)
+                break
+            except Problem as exc:  # the stopped worker is still on its way out
+                assert exc.status == 409, exc
+                time.sleep(0.05)
+        run, _ = drive(runtime, run_id)
+    finally:
+        runtime.close()
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run
+
+
+def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):
+    run_id = runtime.start("vfx", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
+    item = None
+    end = time.monotonic() + 20
+    while time.monotonic() < end and not item:
+        item = next(iter(runtime.records.pending_interrupts(run_id)), None)
+        time.sleep(0.02)
+    assert item["payload"]["personOnly"] and len(world.questions) == 1
+    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+    run = wait(runtime, run_id)
+    assert run["output"]["digest"]["passed"] and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True]

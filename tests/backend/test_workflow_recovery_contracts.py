@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import types
 import urllib.error
 
-import numpy as np
 import pytest
-from PIL import Image
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
@@ -24,7 +21,6 @@ from core_daemon.workflow.records import Records
 from core_daemon.workflow.runtime import RunCtx
 from core_daemon.workflow.scene_steps import steps as scene_steps
 from core_daemon.workflow.sfx_steps import steps as sfx_steps
-from core_daemon.workflow.vfx_steps import atlas
 
 
 @pytest.fixture
@@ -99,33 +95,6 @@ def test_a_failure_after_the_picture_arrived_stays_unresolved(ctx, channel):
     with pytest.raises(gates.Unsure):
         media.once(ctx, "k", action)
     assert channel == ["ok"]
-
-
-def test_a_rejected_material_sheet_is_drawn_anew_only_on_the_next_run_of_the_step(ctx, monkeypatch, tmp_path):
-    monkeypatch.setattr(atlas, "directive", lambda materials: json.dumps(materials))
-    keys = []
-
-    def origin(ctx, channel, prompt, refs, key):
-        keys.append(key)
-        path = tmp_path / f"{len(keys)}.png"
-        tone = 0 if len(keys) == 1 else 255
-        Image.fromarray(np.full((1024, 1024, 3), tone, np.uint8)).save(path)
-        return {"path": str(path)}
-
-    baked = []
-    real = atlas._bake
-    monkeypatch.setattr(atlas, "_origin", origin)
-    monkeypatch.setattr(atlas, "_bake", lambda ctx, state, channel, source: (
-        real(ctx, state, channel, source) if len(keys) == 1 else baked.append(source) or {"ok": True}))
-    state = {"mediaChannel": "image_channel", "plan": {"materials": ["a"]}}
-    with pytest.raises(Problem) as bad:
-        atlas.prepare(ctx, state)
-    assert bad.value.code == "VFX_ATLAS_EMPTY" and len(keys) == 1
-    assert atlas.prepare(ctx, state) == {"ok": True} == atlas.prepare(ctx, state)
-    assert len(keys) == len(set(keys)) == 2, "one new request, then the accepted sheet is reused"
-    # Another material is another picture and has no rejection behind it.
-    atlas.prepare(ctx, {**state, "plan": {"materials": ["b"]}})
-    assert len(keys) == 3 and not keys[2].endswith(":1")
 
 
 # ------------------------------------------------------------- rollback

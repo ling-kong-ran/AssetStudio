@@ -1,7 +1,7 @@
 {
  "name": "冰锥爆发",
  "color": "#7fc4ff",
- "category": "combat",
+ "category": "战斗特效",
  "graph": {
   "version": 2,
   "design": {

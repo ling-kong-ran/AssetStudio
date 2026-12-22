@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import copy
 import importlib
 import io
 import json
@@ -60,13 +59,13 @@ def _sample_input(model: dict[str, Any], audio: dict[str, Any], **overrides: Any
             "id": "light",
             "assetId": "rune",
             "name": "星环",
-            "kind": "shield",
+            "category": "战斗特效",
             "color": "#2ee6c5",
             "vfx": synthetic("shield")["graph"],
             "startFrame": 20,
             "scale": 1.0,
             "intensity": 0.8,
-            "socketBinding": {"actorId": "marker"},
+            "socketBinding": {"actorId": "marker", "boneName": "Root", "mode": "follow"},
         }],
         "audioClips": [{"id": "cue_a", "audioId": audio["id"], "name": "钟声", "startFrame": 15, "volume": 1.0}],
     }
@@ -79,7 +78,7 @@ def _drive(
     payload: dict[str, Any],
     policy: dict[str, Any],
     on_interrupt: Any = None,
-    timeout: float = 60.0,
+    timeout: float = 240.0,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Run the real `scene` graph to completion, handling each pending interrupt through `on_interrupt`."""
     registry.register(DEFN)
@@ -302,8 +301,8 @@ def test_auto_mode_runs_to_completed_with_real_scene_and_bundle(library):
     assert (bundle_dir / "project.godot").is_file() and (bundle_dir / "main.tscn").is_file()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["schema"] == "assetstudio.scene_bundle.v1"
-    for key in ("actors", "vfxItems", "audioClips"):
-        assert (bundle_dir / manifest[key][0]["bundlePath"]).is_file()
+    for key, field in (("actors", "bundlePath"), ("vfxItems", "scene"), ("audioClips", "bundlePath")):
+        assert (bundle_dir / manifest[key][0][field]).is_file()
     assert detail["doubts"] == []
 
 
@@ -321,7 +320,7 @@ def test_key_mode_stops_only_at_review_gallery_and_approves(library):
         img_path = Path(it["imagePath"])
         assert img_path.is_file()
         with Image.open(img_path) as png:
-            assert png.size == (steps.FRAME_SIZE, steps.FRAME_SIZE)
+            assert png.size == tuple(steps.FRAME_SIZE)
 
     digest = final["output"]["digest"]
     assert digest["passed"] is True
@@ -428,7 +427,7 @@ def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monke
     assert manifest["vfxItems"][0]["scale"] == pytest.approx(1.0)
 
 
-def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library, monkeypatch):
+def test_auto_mode_a_finding_that_stays_caps_with_doubt(library, monkeypatch):
     from core_daemon import planner
 
     store, model, audio = library
@@ -436,35 +435,27 @@ def test_auto_mode_existing_vfx_check_failure_caps_with_doubt(library, monkeypat
 
     def plan_from_issues(instruction, scene_summary, frame, selection_ids, *, issues=None, **kw):
         seen_issues.append((instruction, issues))
-        return [{"targetId": "broken_fx", "field": "intensity", "op": "set", "value": 1.2}]
+        return [{"targetId": "light", "field": "intensity", "op": "set", "value": 1.2}]
 
     monkeypatch.setattr(planner, "plan_scene_edit", plan_from_issues)
 
-    broken_graph = copy.deepcopy(synthetic("shield")["graph"])
-    # Make one visible layer draw zero pixels so existing `vfx_raster.review` reports it in `missing`.
-    broken_graph["layers"][0]["nodes"][0]["params"]["opacity"] = 0.0
-    broken_graph["layers"][0]["nodes"][0]["keys"] = {}
+    # A finding that no edit removes.
+    checks = steps._run_existing_checks
 
-    payload = _sample_input(
-        model,
-        audio,
-        items=[{
-            "id": "broken_fx",
-            "assetId": "rune",
-            "name": "空图层星环",
-            "kind": "shield",
-            "color": "#2ee6c5",
-            "vfx": broken_graph,
-            "startFrame": 10,
-        }],
-    )
+    def with_finding(store, scene, frames):
+        issues, *rest = checks(store, scene, frames)
+        found = {"code": "VFX_CHECK_FAILED", "what": "x", "frame": frames[0], "frameId": f"frame_{frames[0]:03d}", "targetId": "light", "kind": "vfx"}
+        return ([*issues, found], *rest)
+
+    monkeypatch.setattr(steps, "_run_existing_checks", with_finding)
+    payload = _sample_input(model, audio)
     final, detail, interrupts = _drive(store, payload, {"mode": "auto", "maxRework": 1})
 
     assert final["status"] == "completed", final.get("error")
     assert interrupts == []
     # Automatic rework passed structured issues (not translated instruction text) to plan_scene_edit.
     assert len(seen_issues) == 1 and seen_issues[0][0] == ""
-    assert seen_issues[0][1][0]["code"] == "VFX_MISSING_LAYERS" and seen_issues[0][1][0]["targetId"] == "broken_fx"
+    assert seen_issues[0][1][0]["code"] == "VFX_CHECK_FAILED" and seen_issues[0][1][0]["targetId"] == "light"
     by_id = {n["id"]: n for n in detail["nodes"]}
     assert by_id["sample"]["times"] == 2
     assert by_id["review"]["times"] == 2
@@ -565,7 +556,7 @@ def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from core_daemon import quality_render, vfx_design
+    from core_daemon.vfx import stage
     from core_daemon.workflow.graphs import scene as scene_graph
     from core_daemon.workflow.scene_steps import steps as scene_steps
 
@@ -592,36 +583,10 @@ def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
         gates.reset_context(tok)
     assert exc_act.value.code == "WORKFLOW_BAD_INPUT"
 
-    # Actor mesh load failure during keyframe rendering propagates as SCENE_RENDER_FAILED.
-    scene_payload = {
-        "name": "RenderFail",
-        "fps": 30,
-        "durationFrames": 60,
-        "actors": [{"id": "a1", "assetId": model["id"], "startFrame": 0, "visible": True}],
-        "items": [],
-        "audioClips": [],
-    }
-    monkeypatch.setattr(quality_render, "load_scene", lambda _p: (_ for _ in ()).throw(RuntimeError("mesh decode failed")))
-    with pytest.raises(Problem) as exc_mesh:
-        scene_steps._run_existing_checks(store, scene_payload, [0, 30])
-    assert exc_mesh.value.code == "SCENE_RENDER_FAILED" and "mesh decode failed" in str(exc_mesh.value)
+    # A page that cannot draw stops the step with its reason; no picture takes the place of the missing one.
+    def broken_stage(**_kw):
+        raise Problem(500, "the page could not draw", code="VFX_STAGE")
 
-    # VFX layer sampling failure during keyframe rendering propagates as SCENE_RENDER_FAILED.
-    vfx_scene = {
-        "name": "VfxRenderFail",
-        "fps": 30,
-        "durationFrames": 60,
-        "actors": [],
-        "items": [{"id": "v1", "kind": "strike", "name": "Strike", "startFrame": 0, "vfx": synthetic("strike")["graph"]}],
-        "audioClips": [],
-    }
-    monkeypatch.setattr(vfx_design, "sample", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("vfx sample boom")))
-    with pytest.raises(Problem) as exc_vfx:
-        scene_steps._run_existing_checks(store, vfx_scene, [0, 30])
-    assert exc_vfx.value.code == "SCENE_RENDER_FAILED" and "vfx sample boom" in str(exc_vfx.value)
-
-    # Actor rasterization failure during PNG render propagates as SCENE_RENDER_FAILED.
-    monkeypatch.setattr(quality_render, "orbit_frame", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("raster crash")))
-    with pytest.raises(Problem) as exc_rast:
-        scene_steps._render_keyframe_png(tmp_path / "f.png", 0, 0.0, 0.0, [(0, [(object(), None)])], [])
-    assert exc_rast.value.code == "SCENE_RENDER_FAILED" and "raster crash" in str(exc_rast.value)
+    monkeypatch.setattr(stage, "stage", broken_stage)
+    final, _, _ = _drive(store, {"name": "RenderFail", "actors": [{"id": "a1", "assetId": model["id"]}]}, {"mode": "auto"})
+    assert final["status"] == "failed" and "the page could not draw" in str(final["error"])

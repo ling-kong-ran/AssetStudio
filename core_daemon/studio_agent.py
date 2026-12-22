@@ -79,18 +79,17 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "name": "tune_vfx_node",
-        "description": "精细调节场景特效内部某个图层节点的参数（如粒子数量 count、速度 speed、尺寸 size、透明度 opacity、旋转 spin）。",
+        "name": "set_vfx_layer",
+        "description": "修改场景中一个特效的某个图层的一项设置。图层和它现有的设置见工作区上下文的 selectedEffect；值按该项现有的写法给出。改完的设计会先检查，不合格就不生效并返回原因。",
         "parameters": {
             "type": "object",
             "properties": {
                 "id": {"type": "string", "description": "特效实例 id；省略则修改当前选中项"},
-                "layerId": {"type": "string", "enum": ["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"], "description": "分层设计的图层编号，第一个图层是 form0"},
-                "nodeId": {"type": "string", "enum": ["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"], "description": "与 layerId 相同：每个图层只有一个同名节点"},
-                "param": {"type": "string", "enum": ["opacity", "size", "spin", "count", "speed"]},
-                "value": {"type": "number"},
+                "layerId": {"type": "string", "description": "图层 id"},
+                "field": {"type": "string", "description": "图层里的设置，嵌套的用点隔开，如 opacity、motion.speed"},
+                "value": {"type": "string", "description": "新的值，JSON 文本，如 0.5、[0, 1, 0]、\"add\""},
             },
-            "required": ["layerId", "nodeId", "param", "value"],
+            "required": ["layerId", "field", "value"],
         },
     },
     {
@@ -318,20 +317,20 @@ def _exec_tool(
             tool_logs.append({"tool": name, "ok": True, "summary": tr("更新特效 {target_id} 属性", target_id=target_id[:8])})
             return {"ok": True, "queued": cmd}
 
-        if name == "tune_vfx_node":
+        if name == "set_vfx_layer":
             target_id = str(args.get("id") or selected_item_id or "").strip()
             if not target_id:
                 return {"ok": False, "error": "缺少目标特效 id，且当前没有选中特效实例。"}
-            cmd = {
-                "type": "vfx.node.update",
-                "id": target_id,
-                "layerId": str(args["layerId"]),
-                "nodeId": str(args["nodeId"]),
-                "param": str(args["param"]),
-                "value": float(args["value"]),
-            }
+            layer_id, field = str(args.get("layerId") or ""), str(args.get("field") or "")
+            if not layer_id or not field:
+                return {"ok": False, "error": "layerId, field"}
+            try:
+                value = json.loads(args["value"])
+            except (KeyError, TypeError, ValueError):
+                return {"ok": False, "error": "value: JSON"}
+            cmd = {"type": "vfx.layer.set", "id": target_id, "layerId": layer_id, "field": field, "value": value}
             workspace_commands.append(cmd)
-            tool_logs.append({"tool": name, "ok": True, "summary": tr("调节特效节点 {nodeId}.{param}={value}", nodeId=args['nodeId'], param=args['param'], value=args['value'])})
+            tool_logs.append({"tool": name, "ok": True, "summary": tr("修改特效图层 {layer} 的 {field}", layer=layer_id, field=field)})
             return {"ok": True, "queued": cmd}
 
         if name == "remove_vfx_item":

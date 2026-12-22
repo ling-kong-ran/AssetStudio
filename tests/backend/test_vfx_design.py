@@ -144,9 +144,11 @@ def test_a_change_needs_words_and_shows_the_current_design():
     assert "twice as bright" in model.questions[0] and json.dumps(g["layers"][0]["id"]) in model.questions[0]
 
 
-def test_no_model_no_design():
-    with pytest.raises(planner.PlannerUnavailableError):
-        design.plan(None, "x", mode="local", invoke=Model(answer(fixture("shield"))))
+def test_no_model_no_design(monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
+    for words in ("x", "陨石 meteor", "冰棱 ice spike"):
+        with pytest.raises(planner.PlannerUnavailableError):
+            design.plan(None, words)
 
 
 def test_the_sheet_shows_every_picture():

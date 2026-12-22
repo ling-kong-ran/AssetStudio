@@ -228,10 +228,10 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     assert bad_cat.status_code == 422
 
     exp = client.post("/production/scene/export-bundle", headers=headers, json={
-        "name": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "saltlake",
+        "name": "骑士斩击演示场", "target": "godot", "fps": 30, "environment": "saltlake",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
-        "items": [{"id": "v1", "kind": "sparks", "name": "星光", "color": "#ffaa22", "startFrame": 16,
-                   "vfx": synthetic("strike")["graph"],
+        "items": [{"id": "v1", "name": "星光", "category": "战斗特效", "color": "#ffaa22", "startFrame": 16,
+                   "vfx": synthetic("lightning")["graph"],
                    "socketBinding": {"actorId": "a1", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": added + [{"id": "cue-inline", "startFrame": 40, "filled": False, "soundClass": "land"}],
         "audioCues": [{"id": "cue-unfilled", "startFrame": 52, "soundClass": "footstep", "unfilledReason": "no_source"}],

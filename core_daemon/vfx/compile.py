@@ -74,6 +74,7 @@ class _Build:
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
+        self.wide = self.high = 0.0  # metres most of it covers around and above its origin
 
     # ---------------------------------------------------------------------------------------------- timelines
     def path_of(self, layer):
@@ -208,7 +209,16 @@ class _Build:
             out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
         return out
 
+    def cover(self, places, half):
+        """Counts these places as part of the effect, without the few that lie farthest out."""
+        if len(places):
+            self.wide = max(self.wide, float(np.percentile(np.hypot(places[:, 0], places[:, 2]) + half, 85)))
+            self.high = max(self.high, float(np.percentile(places[:, 1] + half, 85)))
+
     def draw(self, layer, kind, rows, first, **more):
+        if kind in ("instances", "volume"):
+            seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
+            self.cover(seen[:, :3], np.abs(seen[:, 8:11]).max(-1) / 2)
         self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type=kind, first=first,
                                frames=len(rows), count=rows.shape[1], rows=self.blob.add(rows) // 4, length=layer["length"],
                                attached=layer["attached"] if layer["kind"] == "particles" else True,
@@ -238,6 +248,8 @@ class _Build:
     def trail(self, layer, lines, first, look, facing, body):
         """Lines drawn anew every frame. Each point knows how long ago the effect was at the place it belongs to."""
         self.memory = max(self.memory, float(lines[..., 7].max()))
+        seen = lines[(lines[..., 5] >= 0) & (lines[..., 5] <= 1)]
+        self.cover(seen[:, :3], seen[:, 3] / 2)
         self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
                                frames=len(lines), count=1, rows=-1, length=layer["length"], attached=False, body=body,
                                lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1], points=lines.shape[2],
@@ -349,6 +361,10 @@ class _Build:
                     normal = np.linalg.svd(spread, full_matrices=False)[2][-1]
             sets = [np.concatenate([p, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((len(u), 3))], 1)[None]]
         lines = np.stack(sets).astype("f4")
+        seen = rows[(rows[..., 3] >= 0) & (rows[..., 3] <= 1)]
+        course = lines[0].reshape(-1, lines.shape[-1])[:, :3]
+        turned = curves.rotate(np.repeat(seen[:, 4:8], len(course), 0), np.tile(course, (len(seen), 1)) * np.repeat(seen[:, 8:9], len(course), 0))
+        self.cover(turned + np.repeat(seen[:, :3], len(course), 0), 0)
         self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
                   points=lines.shape[2], texels=2, hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
                   look=self.look(layer, self.phase["frames"] / FPS))
@@ -490,7 +506,7 @@ class _Build:
         phases = [self.play(p) for p in d["phases"]]
         last = phases[-1]
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
-        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], memory=self.memory, markers=d["markers"], phases=phases,
+        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"], phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
         return Compiled(header, b"".join(self.blob.parts), self.images)
 

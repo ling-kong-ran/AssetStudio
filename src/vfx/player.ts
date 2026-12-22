@@ -149,6 +149,8 @@ export type EffectView = {
   intensity: number;
   // Draws only this layer at full strength and leaves the others out.
   only?: string | null;
+  // Draws everything but this layer.
+  without?: string | null;
 };
 
 /**
@@ -447,17 +449,39 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     }
   }
 
-  const scratch = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), spot = new THREE.Vector3();
-  /** Remembers where the effect was, so that what it leaves behind stays there. */
+  const scratch = new THREE.Vector3();
+  type Seat = { frame: number; at: THREE.Vector3; turn: THREE.Quaternion; size: number; matrix: THREE.Matrix4 };
+  let seats: Seat[] = [];
+  /** Remembers where the effect was, so that what it leaves behind stays there. After a jump it stood here all the time. */
   function remember(frame: number) {
+    const span = historySpan * effect!.header.fps;
+    const base = group.parent ?? group;
+    base.updateWorldMatrix(true, false);
+    const passed = seats.length ? frame - seats[0].frame : -1;
+    if (passed < 0 || passed > 8) seats = [];
+    if (seats.length > 1 && seats[0].matrix.equals(base.matrixWorld) && seats[1].matrix.equals(base.matrixWorld)) seats[0].frame = frame;
+    else {
+      if (passed === 0) seats.shift();
+      const seat: Seat = { frame, at: new THREE.Vector3(), turn: new THREE.Quaternion(), size: 1, matrix: base.matrixWorld.clone() };
+      const size = new THREE.Vector3();
+      base.matrixWorld.decompose(seat.at, seat.turn, size);
+      seat.size = size.x;
+      seats.unshift(seat);
+    }
+    while (seats.length > 2 && frame - seats[seats.length - 2].frame > span) seats.pop();
     const values = history.image.data as unknown as Float32Array;
-    const parent = group.parent;
-    parent?.updateWorldMatrix(true, false);
-    (parent?.matrixWorld ?? group.matrixWorld).decompose(spot, turn, size);
-    for (let i = 0; i < HISTORY; i++) {
-      travelAt(effect!.header, frame - ((i * historySpan) / (HISTORY - 2)) * effect!.header.fps, scratch);
-      if (parent) scratch.applyMatrix4(parent.matrixWorld);
-      values.set([scratch.x, scratch.y, scratch.z, size.x], i * 4);
+    const at = new THREE.Vector3(), turn = new THREE.Quaternion();
+    for (let i = 0, k = 0; i < HISTORY; i++) {
+      const then = frame - (i / (HISTORY - 2)) * span;
+      while (k + 1 < seats.length && seats[k + 1].frame > then) k++;
+      const a = seats[k], b = seats[Math.min(k + 1, seats.length - 1)];
+      const f = a.frame > b.frame ? Math.min(1, Math.max(0, (a.frame - then) / (a.frame - b.frame))) : 0;
+      at.lerpVectors(a.at, b.at, f);
+      turn.slerpQuaternions(a.turn, b.turn, f);
+      const size = a.size + (b.size - a.size) * f;
+      travelAt(effect!.header, then, scratch);
+      scratch.multiplyScalar(size).applyQuaternion(turn).add(at);
+      values.set([scratch.x, scratch.y, scratch.z, size], i * 4);
       values.set([turn.x, turn.y, turn.z, turn.w], (HISTORY + i) * 4);
     }
     history.needsUpdate = true;
@@ -482,7 +506,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       remember(frame);
       for (const part of parts) {
         const state = states.find((s) => s.index === part.phase);
-        part.show(view.only && view.only !== part.draw.layer ? undefined : state, view.intensity);
+        const hidden = (view.only && view.only !== part.draw.layer) || view.without === part.draw.layer;
+        part.show(hidden ? undefined : state, view.intensity);
       }
     },
     /** Camera offset in metres and tilt in degrees for someone standing at `eye`. */

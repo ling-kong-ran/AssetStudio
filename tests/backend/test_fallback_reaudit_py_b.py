@@ -28,7 +28,6 @@ from core_daemon.workflow.channels import desktop_os, settings as channel_settin
 from core_daemon.workflow.graphs import model_3d as model_3d_graph
 from core_daemon.workflow.model3d import assemble, build as model3d_build, placement_fit, surface, visible_review
 from core_daemon.workflow.records import Records
-from core_daemon.workflow.vfx_steps import distinct
 
 
 def _load_script(rel: str, name: str):
@@ -281,7 +280,7 @@ def test_ui_engine_and_ui_vector_reject_invalid_color_and_corrupt_files(tmp_path
         ui_vector._load_project_locked(store, "p1")
 
 
-def test_vfx_volume_propagates_bad_catalog_unknown_problem_and_silent_bugs(
+def test_vfx_volume_propagates_bad_catalog_and_unknown_problem(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Invalid catalog entry raises ValueError instead of silent drop
@@ -307,12 +306,6 @@ def test_vfx_volume_propagates_bad_catalog_unknown_problem_and_silent_bugs(
     with pytest.raises(Problem) as e_lib:
         vfx_volume.library()
     assert e_lib.value.code == "INTEGRITY_FAILED"
-
-    # silent() must propagate non-availability exceptions from tracks()
-    monkeypatch.setattr(vfx_volume, "active", lambda g: True)
-    monkeypatch.setattr(vfx_volume, "tracks", lambda g, c: (_ for _ in ()).throw(ZeroDivisionError("boom")))
-    with pytest.raises(ZeroDivisionError):
-        vfx_volume.silent({"layers": []})
 
 
 def test_desktop_os_pending_rejects_invalid_cursor() -> None:
@@ -521,14 +514,6 @@ def test_workflow_registry_and_runtime_error_reporting(tmp_path: Path, monkeypat
     auto_evts = rt.events("r-auto")
     assert any(e["kind"] == "log" and "judge exploded" in e["payload"].get("text", "") for e in auto_evts)
     rt.close()
-
-
-def test_vfx_distinct_captured_raises_on_corrupt_file(tmp_path: Path) -> None:
-    assert distinct.captured(tmp_path / "missing.webp") is None
-    corrupt = tmp_path / "corrupt.webp"
-    corrupt.write_bytes(b"not a valid webp image")
-    with pytest.raises(OSError):
-        distinct.captured(corrupt)
 
 
 def test_scripts_sync_write_config_and_agent_benchmark_propagate_errors(

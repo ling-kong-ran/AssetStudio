@@ -1,27 +1,24 @@
-"""Import, generate and archive the PNGs used by workspace VFX layers."""
+"""Import, generate and archive the pictures an effect uses as patterns."""
 from __future__ import annotations
 
 import base64
 import hashlib
 import io
 import json
-import math
+import re
 from pathlib import Path
 import struct
-from typing import Literal
+from typing import Any
 
-import numpy as np
-from PIL import Image, ImageChops, ImageOps
+from PIL import Image, ImageOps
 
 from .flow_media.references import archive_once
 from .image_limits import MAX_FILE_BYTES, MAX_PIXELS
+from .i18n import tr
 from .store import Problem, Store, default_root
 
 
-# Layers of a layered design (form0 .. form9, core_daemon/vfx_design.py).
-LayerId = Literal["form0", "form1", "form2", "form3", "form4", "form5", "form6", "form7", "form8", "form9"]
-LAYER_IDS = tuple(f"form{i}" for i in range(10))
-LAYER_TEXTURE_FIELDS = ("url", "textureId", "label", "strength", "tile", "alphaFromLuma")
+ENTRY_FIELDS = ("textureId", "prompt", "url")
 PNG_DATA_URL = "data:image/png;base64,"
 # A picture inside a request. A file on this computer may be as large as what the app archives (image_limits).
 MAX_TEXTURE_BYTES = 16 * 1024 * 1024
@@ -76,62 +73,41 @@ def _encode_png(image: Image.Image) -> bytes:
     return stream.getvalue()
 
 
-def process_texture_bytes(raw_bytes: bytes, *, max_size: int = 512,
-                          alpha_from_luma: bool = True, feather_radial: bool = False) -> tuple[bytes, int, int]:
-    if type(max_size) is not int or max_size < 1:
-        raise Problem(422, "贴图尺寸必须是正整数")
+def process_texture_bytes(raw_bytes: bytes, *, max_size: int = 1024) -> tuple[bytes, int, int]:
+    """A picture as a pattern: upright, within `max_size`, only its brightness and transparency matter."""
     with read_texture_image(raw_bytes) as source:
-        image = ImageOps.exif_transpose(source).convert("RGBA")
-    # Check before resampling, so even a small authored cutout is preserved.
-    alpha_min, alpha_max = image.getchannel("A").getextrema()
-    use_luma = alpha_from_luma and alpha_min == alpha_max and alpha_min > 245
+        image = ImageOps.exif_transpose(source).convert("RGBA").convert("LA")
     image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-    if use_luma:
-        red, green, blue, alpha = image.split()
-        peak = ImageChops.lighter(ImageChops.lighter(red, green), blue)
-        mask = peak.point([round(255 * (max(0, v - 6) / 249) ** 0.82) for v in range(256)])
-        image.putalpha(ImageChops.multiply(alpha, mask))
-    if feather_radial:
-        y, x = np.ogrid[:image.height, :image.width]
-        radius = np.hypot((2 * x - image.width + 1) / max(1, image.width - 1),
-                          (2 * y - image.height + 1) / max(1, image.height - 1))
-        fade = np.clip((1 - radius) / 0.3, 0, 1)
-        mask = np.rint(255 * fade * fade * (3 - 2 * fade)).astype(np.uint8)
-        image.putalpha(ImageChops.multiply(image.getchannel("A"), Image.fromarray(mask)))
     return _encode_png(image), image.width, image.height
 
 
-def _validate_layer_settings(layer_id: str, strength: float, tile: float) -> None:
-    if layer_id not in LAYER_IDS:
-        raise Problem(422, "无效的特效图层")
-    if not math.isfinite(strength) or strength < 0 or not math.isfinite(tile) or tile <= 0:
-        raise Problem(422, "贴图强度须为非负有限数，平铺比例须为正有限数")
-
-
-def archive_texture_png(store: Store, png_bytes: bytes, *, label: str, layer_id: str,
-                        alpha_from_luma: bool = True, strength: float = 1.0, tile: float = 1.0,
-                        source: str = "agent", prompt: str | None = None) -> dict:
-    _validate_layer_settings(layer_id, strength, tile)
+def archive_texture_png(store: Store, png_bytes: bytes, *, source: str, prompt: str) -> dict:
+    """Keep the picture under its own hash. The answer is an entry of `textures` in a design, plus what the caller shows."""
     with read_texture_image(png_bytes, formats=("PNG",)) as image:
         width, height = image.size
     texture_id = hashlib.sha256(png_bytes).hexdigest()[:16]
     path = texture_directory(store) / f"{texture_id}.png"
-    metadata = {"textureId": texture_id, "label": label, "strength": strength, "tile": tile,
-                "alphaFromLuma": alpha_from_luma, "width": width, "height": height,
-                "source": source, "path": str(path)}
-    provenance = {**metadata, "layerId": layer_id}
-    if prompt is not None:
-        provenance["prompt"] = prompt
+    about = {"textureId": texture_id, "prompt": prompt, "width": width, "height": height, "source": source}
     path.parent.mkdir(parents=True, exist_ok=True)
     archive_once(path, png_bytes)
-    archive_once(path.with_suffix(".json"), json.dumps(provenance, ensure_ascii=False).encode("utf-8"))
-    return {**metadata, "url": PNG_DATA_URL + base64.b64encode(png_bytes).decode("ascii")}
+    archive_once(path.with_suffix(".json"), json.dumps(about, ensure_ascii=False).encode("utf-8"))
+    return {**about, "path": str(path), "url": data_url(png_bytes)}
+
+
+def data_url(png_bytes: bytes) -> str:
+    return PNG_DATA_URL + base64.b64encode(png_bytes).decode("ascii")
+
+
+def entry(texture: dict) -> dict:
+    """The part of an archived texture a design keeps."""
+    return {key: texture[key] for key in ENTRY_FIELDS}
 
 
 def import_vfx_texture(store: Store, *, image_path: str | None = None, image_base64: str | None = None,
-                       layer_id: str = "form0", label: str | None = None, alpha_from_luma: bool = True,
-                       strength: float = 1.0, tile: float = 1.0, source: str = "agent") -> dict:
-    _validate_layer_settings(layer_id, strength, tile)
+                       prompt: str, source: str = "import") -> dict:
+    """`prompt` says what the picture shows; the planner reads it, since it never sees the bytes."""
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise Problem(422, tr("请写一句话说明贴图画的是什么"), code="VFX_TEXTURE")
     if (image_path is None) == (image_base64 is None):
         raise Problem(422, "请提供 imagePath 或 imageBase64 其中之一")
     if image_path is not None:
@@ -143,47 +119,60 @@ def import_vfx_texture(store: Store, *, image_path: str | None = None, image_bas
                 raw = stream.read(MAX_FILE_BYTES + 1)
         except (OSError, ValueError) as exc:
             raise Problem(422, "无法读取指定的图像文件") from exc
-        label = label or path.stem
     else:
         raw = decode_image_base64(image_base64)
-    png, _, _ = process_texture_bytes(raw, alpha_from_luma=alpha_from_luma)
-    return archive_texture_png(store, png, label=label or "导入贴图", layer_id=layer_id,
-                               alpha_from_luma=alpha_from_luma, strength=strength, tile=tile, source=source)
+    png, _, _ = process_texture_bytes(raw)
+    return archive_texture_png(store, png, source=source, prompt=prompt.strip()[:300])
 
 
-def texture_prompt(prompt: str, kind: str | None, layer_id: str, color: str | None, alpha_from_luma: bool) -> str:
-    surface = ("Isolate the artwork on pure black. Luminance becomes opacity."
-               if alpha_from_luma else "Fill the square with seamless tileable albedo.")
-    spec = {k: v for k, v in {"layer": layer_id, "kind": kind, "color": color, "brief": prompt}.items() if v}
-    return (f"One square game texture. {surface} No labels, mockup, text or rendered scene. "
-            + json.dumps(spec, ensure_ascii=False))
+def texture_prompt(prompt: str, grid: list[int]) -> str:
+    """White on black: the brightness of the picture is the pattern, the effect brings the colours."""
+    layout = "One centred shape that stays clear of the borders."
+    if grid != [1, 1]:
+        layout = (f"A flipbook of {grid[0]} columns and {grid[1]} rows with equal square cells and no lines between them. "
+                  "The cells show one motion from first to last, read left to right and top to bottom, each shape centred in its cell.")
+    return ("One square greyscale picture for a game effect: white and grey shapes on pure black, no colour, no text, "
+            f"no frame, no background scene. {layout} " + json.dumps({"brief": prompt}, ensure_ascii=False))
 
 
-def generate_vfx_texture(store: Store, *, prompt: str, kind: str | None = None, layer_id: str = "form0",
-                         color: str | None = None, alpha_from_luma: bool = True, strength: float = 1.0,
-                         tile: float = 1.0, size: int = 512, media_task: str | None = None,
-                         reference_paths: tuple[Path,...] = (), channel: str | None = None) -> dict:
-    from .planner import PlannerValidationError, validate_hex_color, validate_prompt
+def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None, media_task: str | None = None,
+                         reference_paths: tuple[Path, ...] = (), channel: str | None = None) -> dict:
+    from . import media as shared_media
+    from .planner import PlannerValidationError, validate_prompt
 
-    _validate_layer_settings(layer_id, strength, tile)
     try:
         prompt = validate_prompt(prompt)
-        if color is not None:
-            color = validate_hex_color(color)
     except PlannerValidationError as exc:
         raise Problem(422, exc.user_message) from exc
-    if type(size) is not int or not 1 <= size <= 2048:
-        raise Problem(422, "生成贴图的边长须为 1 至 2048 像素")
-    from . import media as shared_media
+    result = shared_media.configured_image(store, texture_prompt(prompt, grid or [1, 1]), reference_paths, task=media_task, expected=channel)
+    png, _, _ = process_texture_bytes(result["imageBytes"])
+    texture = archive_texture_png(store, png, source=result["source"], prompt=prompt)
+    if result.get("media") is not None:
+        texture["media"] = result["media"]
+    return texture
 
-    directive = texture_prompt(prompt, kind, layer_id, color, alpha_from_luma)
-    result = shared_media.configured_image(store, directive, reference_paths, task=media_task, expected=channel)
-    media = result.get("media")
-    png, _, _ = process_texture_bytes(result["imageBytes"], max_size=size, alpha_from_luma=alpha_from_luma)
-    source = result["source"]
-    result = archive_texture_png(store, png, label=prompt[:80], layer_id=layer_id,
-                                 alpha_from_luma=alpha_from_luma, strength=strength, tile=tile,
-                                 source=source, prompt=prompt)
-    if media is not None:
-        result["media"] = media
-    return result
+
+def with_pictures(store: Store, graph: Any) -> Any:
+    """A design whose textures are named by `textureId`, with their bytes from the archive."""
+    textures = graph.get("textures") if isinstance(graph, dict) else None
+    if not isinstance(textures, dict):
+        return graph
+    filled = {}
+    for name, entry in textures.items():
+        if isinstance(entry, dict) and "url" not in entry and "textureId" in entry:
+            ident = entry["textureId"]
+            path = texture_directory(store) / f"{ident}.png"
+            if not isinstance(ident, str) or not re.fullmatch(r"[0-9a-f]{16}", ident) or not path.is_file():
+                raise Problem(404, tr("找不到指定的贴图"), code="VFX_TEXTURE", extra={"texture": name})
+            entry = {**entry, "url": data_url(path.read_bytes())}
+        filled[name] = entry
+    return {**graph, "textures": filled}
+
+
+def grid_of(graph: dict, name: str) -> list[int]:
+    """The flipbook layout the layers that draw a texture ask for."""
+    grids = {tuple(mask["grid"]) for layer in graph["layers"] for mask in [(layer.get("look") or {}).get("mask") or {}]
+             if mask.get("type") == "image" and mask["texture"] == name}
+    if len(grids) != 1:
+        raise Problem(422, tr("贴图 {name} 需要恰好一种帧格布局，现在是 {grids}", name=name, grids=sorted(grids)), code="VFX_TEXTURE")
+    return list(grids.pop())

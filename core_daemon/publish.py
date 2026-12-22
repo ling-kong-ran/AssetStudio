@@ -152,20 +152,6 @@ def _collect_clip_loop_metadata(source: Path, operation: dict | None = None) -> 
         if isinstance(extras.get("loop"), bool):
             clips[name] = {"loop": extras["loop"]}
 
-    scenes = doc.get("scenes") if isinstance(doc.get("scenes"), list) else []
-    if scenes and isinstance(scenes[0], dict):
-        s_extras = scenes[0].get("extras") if isinstance(scenes[0].get("extras"), dict) else {}
-        vfx_meta = s_extras.get("assetStudioVfx") if isinstance(s_extras.get("assetStudioVfx"), dict) else None
-        if vfx_meta is not None:
-            items = vfx_meta.get("items") if isinstance(vfx_meta.get("items"), list) else []
-            vfx_loops = [
-                bool(((it.get("graph") or {}).get("design") or {}).get("loop"))
-                for it in items
-                if isinstance(it, dict) and isinstance(((it.get("graph") or {}).get("design") or {}).get("loop"), bool)
-            ]
-            if vfx_loops and "StudioTimeline" not in clips:
-                clips["StudioTimeline"] = {"loop": any(vfx_loops)}
-
     if operation is not None:
         raw_clip_loops = operation.get("clipLoops")
         if isinstance(raw_clip_loops, dict):
@@ -249,47 +235,6 @@ def export_godot(source, project, tmp, ident, external, *, operation: dict | Non
         candidate.unlink(missing_ok=True)
 
 
-def _unity_vfx_inputs(source, project, relative, tmp):
-    """Keep the original PNG and tint. FBX import can drop transparent texture links."""
-    from .motion_edit import _load_glb
-
-    # Our compiler writes asset.generator at the start of the JSON chunk.
-    # Avoid loading unrelated models (including large binary payloads) into memory.
-    with Path(source).open("rb") as stream:
-        header = stream.read(512)
-    if not header.startswith(b"glTF") or b"AssetStudio VFX compiler" not in header:
-        return [], []
-    glb = _load_glb(source)
-    doc = glb.gltf
-    if doc.get("asset", {}).get("generator") != "AssetStudio VFX compiler":
-        return [], []
-    shader = project / "Assets/AssetStudioAssets/AssetStudioVfx.shader"
-    copy_managed(bridge_scripts() / "unity/AssetStudioVfx.shader", shader)
-    files = [shader]
-    materials = []
-    for spec in doc["materials"]:
-        pbr = spec["pbrMetallicRoughness"]
-        index = -1
-        if "baseColorTexture" in pbr:
-            tex = doc["textures"][pbr["baseColorTexture"]["index"]]
-            index = tex["source"]
-            image = doc["images"][index]
-            view = doc["bufferViews"][image["bufferView"]]
-            start = view.get("byteOffset", 0)
-            stop = start + view["byteLength"]
-            if not (0 <= index < len(doc["images"]) and 0 <= start < stop <= len(glb.bin_data)):
-                raise Problem(422, tr("特效内嵌贴图范围无效"))
-            path = project / relative / f"vfx_{index}.png"
-            if path not in files:
-                png = tmp / path.name
-                png.write_bytes(glb.bin_data[start:stop])
-                copy_managed(png, path)
-                files.append(path)
-        materials.append({"name": spec["name"], "image": index, "tint": pbr["baseColorFactor"],
-                          "solid": spec.get("alphaMode") == "OPAQUE", "bothSides": spec.get("doubleSided", False)})
-    return materials, files
-
-
 def _unity_has_open(project: Path) -> bool:
     """Whether a Unity editor has the project open now. One that crashed or was stopped leaves its lock file behind."""
     lock = project / "Temp" / "UnityLockfile"
@@ -332,7 +277,9 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
                      "0a024cc6c6ff1781a06d5182c4335a246dd9c0cb7e9a92393da8dc5f96e01ed3",
                      "850ae8e1f6cd75fca483648ba68be11cc4dacb07b3b63eacc9fab3aa8af77fee",
                      "be0d583d1e60fa0dda60416885b467bc2cf55cedf8e4f12cb7585e1e556f1b99",
-                     "e56950a3d73249934ee074b927ac432010082a84ad02bf39d247b64eb3742f61"}
+                     "e56950a3d73249934ee074b927ac432010082a84ad02bf39d247b64eb3742f61",
+                     "02a98fc3ad3ac990c26e53786faad89a6d14591e2b803a115c0680a011e16872",
+                     "8c27847bcbf31fe49546205ef9164504f20d2d16d2fa9dbb5c3a3c2049aedcd0"}
     if receiver.is_file() and file_digest(receiver) in legacy_hashes:
         updated = receiver.with_name("." + uuid.uuid4().hex + ".tmp")
         try:
@@ -383,9 +330,6 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
                      "existing" if unconfirmed else "prefab":(relative/"model.prefab").as_posix(),"licence":mark}
     if collider_names:
         payload["colliders"] = collider_names
-    materials, vfx_files = _unity_vfx_inputs(source, project, relative, tmp)
-    if materials:
-        payload["vfx"] = materials
     staging_job = job.with_suffix(".tmp")
     staging_job.write_text(json.dumps(payload), encoding="utf-8")
     os.replace(staging_job, job)
@@ -408,13 +352,7 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
         info = json.loads(receipt.read_text(encoding="utf-8-sig"))
         if info.get("error") or not info.get("guid") or not prefab.is_file():
             raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=info.get("error")))
-        if materials:
-            if not info.get("vfxMaterials"):
-                raise Problem(502, tr("Unity 未确认特效贴图，请等待接收脚本编译完成"))
-            vfx_files.extend(fbx.parent.glob("vfx_*.mat"))
-            vfx_files.append(fbx.parent / "vfx.controller")
-            vfx_files += [Path(str(f) + ".meta") for f in vfx_files]
-        return prefab, info, [fbx, fbx.with_suffix(".fbx.meta"), prefab.with_suffix(".prefab.meta"), manifest, *vfx_files]
+        return prefab, info, [fbx, fbx.with_suffix(".fbx.meta"), prefab.with_suffix(".prefab.meta"), manifest]
     finally:
         job.unlink(missing_ok=True)
         receipt.unlink(missing_ok=True)

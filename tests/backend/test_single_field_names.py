@@ -11,17 +11,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import scene_compose, scene_director, scenes, sfx_engine, vfx_export
+from core_daemon import scene_compose, scene_director, scenes, sfx_engine
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from core_daemon.vfx import item as effect_item
 from core_daemon.workflow.graphs import scene as scene_graph
 from vfx_designs import synthetic
 
 ROOT = Path(__file__).resolve().parents[2]
 TOKEN = "t" * 32
-GRAPH = synthetic("strike")["graph"]
-EFFECT = {"id": "spark", "kind": "sparks", "color": "#ffaa22", "vfx": GRAPH}
+GRAPH = synthetic("lightning")["graph"]
+EFFECT = {"id": "spark", "name": "Spark", "category": "战斗特效", "color": "#ffaa22", "vfx": GRAPH}
 
 
 def _refused(call, *fields: str) -> None:
@@ -77,15 +78,13 @@ def test_export_needs_a_name_and_a_camera_object(tmp_path):
     assert json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))["camera"]["preset"] == "closeup"
 
 
-def test_scene_items_and_bake_items_do_not_stand_in_for_each_other(tmp_path):
-    # A bake item carries `graph`. The scene's `vfx` is not read, and nothing empty is baked in its place.
+def test_scene_items_and_effect_records_do_not_stand_in_for_each_other():
+    # An effect on its own carries `graph`, a scene item carries it as `vfx`; neither is read in the place of the other.
     with pytest.raises(Problem):
-        vfx_export.compile_vfx([EFFECT], tmp_path / "scene_item.glb")
-    with pytest.raises(Problem):
-        vfx_export.build_item(None, {"kind": "sparks", "color": "#ffaa22"})
-    baked = scenes.bake_item(EFFECT)
-    assert baked["graph"] is GRAPH and "vfx" not in baked
-    assert vfx_export.compile_vfx([baked], tmp_path / "ok.glb").is_file()
+        effect_item.source(EFFECT)
+    made = scenes.bake_item(EFFECT)
+    assert made["graph"] is GRAPH and "vfx" not in made
+    assert effect_item.source(made)["graph"] == GRAPH
 
 
 def test_http_routes_refuse_a_second_name(tmp_path):
@@ -98,8 +97,7 @@ def test_http_routes_refuse_a_second_name(tmp_path):
     assert post("/production/export/preflight", {"target": "vfx_godot", "vfxItems": [EFFECT]}).status_code == 422
     assert post("/production/export/preflight", {"target": "vfx_godot", "items": [{**EFFECT, "graph": GRAPH}]}).status_code == 422
     assert post("/production/export/preflight", {"target": "vfx_godot", "items": [EFFECT]}).json()["containsPaid"] is False
-    bake = post("/production/vfx/bake", {"name": "Spark", "items": [EFFECT]})
-    assert bake.status_code == 400 and "1" in bake.json()["detail"]
+    assert post("/production/vfx/native/godot", {"item": EFFECT}).status_code == 422
     assert post("/production/sfx/auto-foley", {"vfxItems": []}).status_code == 422
     assert post("/production/scene/export-bundle", {"sceneName": "Harbour", "items": [EFFECT]}).status_code == 422
 
