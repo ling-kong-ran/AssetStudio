@@ -4952,5 +4952,16 @@
   "顶部宽度": "Üst genişlik",
   "预览播放次数": "Önizleme tekrarı",
   "颜色位置": "Renk konumu",
-  "颜色随": "Renk ölçütü"
+  "颜色随": "Renk ölçütü",
+  "作为新模型加入": "Yeni model olarak ekle",
+  "工程里已有这个模型的其他版本，它们不会改变。": "Projede bu modelin başka sürümleri zaten var. Onlar değişmez.",
+  "已更新 {engine} 中的模型，工程里的引用保持不变：{path}": "{engine} içindeki model güncellendi. Projedeki referanslar korundu: {path}",
+  "更新 {name}": "{name} modelini güncelle",
+  "{engine} 工程": "{engine} projesi",
+  "交付到 {engine} 的方式": "{engine} için teslim şekli",
+  "无法读取 {engine} 工程里已交付的版本：{reason}": "{engine} projesine teslim edilen sürümler okunamadı: {reason}",
+  "替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。": "Projedeki bu sürümün yerini alır. Referanslar ve projede yaptığınız değişiklikler korunur.",
+  "新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}": "Yeni sürümde bu parçalar veya animasyonlar yok; projede bunlara yapılan değişiklikler artık geçerli değil: {names}",
+  "新版本没有这些部件或动画，工程里的旧版保持原样：{names}": "Yeni sürümde bu parçalar veya animasyonlar yok. Projedeki eskileri olduğu gibi kalır: {names}",
+  "这些你在工程里改过，保留了你的版本：{names}": "Bunları projede değiştirmiştiniz, sizin sürümleriniz korundu: {names}"
 }

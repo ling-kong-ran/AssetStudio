@@ -2880,5 +2880,15 @@
   "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Preview frames: {frames}; at most, draw calls: {calls}, fire and smoke volumes: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "Nothing is visible in the preview, so it cannot be finished. Write what to change, or keep the draft.",
   "首件满意，继续批量制作": "First item approved, continue the batch",
-  "与参考对照": "Next to the reference"
+  "与参考对照": "Next to the reference",
+  "{target} 还不支持原位更新，请作为新资产交付": "{target} does not support updating in place yet. Deliver it as a new asset",
+  "工程里没有要更新的模型 {id} 的交付记录": "The project has no delivery record of the model to update, {id}",
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "This model's place in the project now holds another version of it, {name}. Choose to update that version",
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": "Could not write the model files in the project. The version that was there is unchanged: {detail}",
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": "The update did not finish and the previous model files could not be restored. Check {path}: {detail}",
+  "这个版本已经在工程里：{path}": "This version is already in the project: {path}",
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "The Unreal editor has this project open. Save and close it, then update",
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} in the project is a {before} and would become a {after}. It cannot be updated in place; deliver this version as a new asset",
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "No part of the new version matches one delivered to the project ({parts}), so an update would change nothing that is in use. Deliver it as a new asset",
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "This UE5 bundle has not been imported into the project, so it cannot be updated in place. Deliver it as a new asset"
 }

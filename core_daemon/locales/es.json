@@ -2998,5 +2998,15 @@
   "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Fotogramas de vista previa: {frames}; como máximo, llamadas de dibujo: {calls}, volúmenes de fuego y humo: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "No se ve nada en la vista previa, por lo que no se puede finalizar. Indica qué cambiar o conserva el borrador.",
   "首件满意，继续批量制作": "Primer elemento aprobado, continuar el lote",
-  "与参考对照": "Comparación con la referencia"
+  "与参考对照": "Comparación con la referencia",
+  "{target} 还不支持原位更新，请作为新资产交付": "{target} aún no admite la actualización en el mismo sitio. Entrégalo como asset nuevo",
+  "工程里没有要更新的模型 {id} 的交付记录": "El proyecto no tiene registro de entrega del modelo que se va a actualizar, {id}",
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "El lugar de este modelo en el proyecto lo ocupa ahora otra versión, {name}. Elige actualizar esa versión",
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": "No se pudieron escribir los archivos del modelo en el proyecto. La versión anterior no ha cambiado: {detail}",
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": "La actualización no terminó y no se pudieron restaurar los archivos anteriores del modelo. Revisa {path}: {detail}",
+  "这个版本已经在工程里：{path}": "Esta versión ya está en el proyecto: {path}",
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "El editor de Unreal tiene abierto este proyecto. Guarda y ciérralo antes de actualizar",
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} es {before} en el proyecto y pasaría a ser {after}. No se puede actualizar en el mismo sitio; entrega esta versión como asset nuevo",
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Ninguna pieza de la nueva versión coincide con las entregadas al proyecto ({parts}), así que actualizar no cambiaría nada de lo que se usa. Entrégala como asset nuevo",
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Este paquete UE5 aún no se ha importado en el proyecto, así que no se puede actualizar en el mismo sitio. Entrégalo como asset nuevo"
 }

@@ -2958,5 +2958,15 @@
   "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Vorschau: {frames} Frames; gleichzeitig maximal {calls} Draw Calls, {volumes} Feuer- und Rauchvolumen",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "In der Vorschau ist nichts sichtbar, daher kann der Effekt nicht abgeschlossen werden. Bitte Änderungswünsche angeben oder den Entwurf behalten.",
   "首件满意，继续批量制作": "Erstes Element freigegeben, Stapelverarbeitung fortsetzen",
-  "与参考对照": "Vergleich mit der Vorlage"
+  "与参考对照": "Vergleich mit der Vorlage",
+  "{target} 还不支持原位更新，请作为新资产交付": "{target} unterstützt das Aktualisieren an Ort und Stelle noch nicht. Bitte als neues Asset liefern",
+  "工程里没有要更新的模型 {id} 的交付记录": "Für das zu aktualisierende Modell {id} gibt es im Projekt keinen Lieferungseintrag",
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "An der Stelle dieses Modells im Projekt liegt jetzt eine andere Version, {name}. Bitte diese Version aktualisieren",
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": "Die Modelldateien im Projekt konnten nicht geschrieben werden. Die bisherige Version ist unverändert: {detail}",
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": "Die Aktualisierung wurde nicht abgeschlossen, und die vorherigen Modelldateien konnten nicht wiederhergestellt werden. Bitte {path} prüfen: {detail}",
+  "这个版本已经在工程里：{path}": "Diese Version ist bereits im Projekt: {path}",
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "Der Unreal-Editor hat dieses Projekt geöffnet. Bitte speichern, schließen und dann aktualisieren",
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} ist im Projekt {before} und wäre in der neuen Version {after}. Das geht nicht an Ort und Stelle; bitte als neues Asset liefern",
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Kein Teil der neuen Version entspricht einem ins Projekt gelieferten ({parts}). Eine Aktualisierung würde nichts Verwendetes ändern. Bitte als neues Asset liefern",
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Dieses UE5-Paket wurde noch nicht ins Projekt importiert und kann nicht an Ort und Stelle aktualisiert werden. Bitte als neues Asset liefern"
 }

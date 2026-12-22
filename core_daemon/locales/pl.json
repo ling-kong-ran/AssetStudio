@@ -3090,5 +3090,15 @@
   "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Klatki podglądu: {frames}; maksymalnie wywołań rysowania: {calls}, wolumenów ognia i dymu: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "W podglądzie nic nie widać, więc nie można zakończyć. Opisz, co należy zmienić, lub zachowaj wersję roboczą.",
   "首件满意，继续批量制作": "Pierwszy element zatwierdzony, kontynuuj partię",
-  "与参考对照": "Porównanie z materiałem referencyjnym"
+  "与参考对照": "Porównanie z materiałem referencyjnym",
+  "{target} 还不支持原位更新，请作为新资产交付": "{target} nie obsługuje jeszcze aktualizacji w miejscu. Dostarcz jako nowy zasób",
+  "工程里没有要更新的模型 {id} 的交付记录": "Projekt nie ma zapisu dostarczenia modelu do zaktualizowania, {id}",
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "Miejsce tego modelu w projekcie zajmuje teraz inna jego wersja, {name}. Wybierz aktualizację tamtej wersji",
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": "Nie można zapisać plików modelu w projekcie. Poprzednia wersja pozostała bez zmian: {detail}",
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": "Aktualizacja nie została ukończona i nie udało się przywrócić poprzednich plików modelu. Sprawdź {path}: {detail}",
+  "这个版本已经在工程里：{path}": "Ta wersja jest już w projekcie: {path}",
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "Ten projekt jest otwarty w edytorze Unreal. Zapisz go i zamknij, a potem zaktualizuj",
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} w projekcie to {before}, a w nowej wersji {after}. Nie można zaktualizować w miejscu; dostarcz tę wersję jako nowy zasób",
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Żadna część nowej wersji nie odpowiada dostarczonym do projektu ({parts}), więc aktualizacja nie zmieni niczego, co jest używane. Dostarcz jako nowy zasób",
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Ten pakiet UE5 nie został jeszcze zaimportowany do projektu, więc nie można go zaktualizować w miejscu. Dostarcz jako nowy zasób"
 }

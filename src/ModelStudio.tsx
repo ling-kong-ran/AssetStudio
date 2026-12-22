@@ -13,6 +13,7 @@ import SampleModels from "./SampleModels";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
 import { formatNumber, t, tcName, tRich, useT } from "./i18n";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
+import { useDeliveredVersions } from "./model/deliveredVersions";
 import { projectDraftKey } from "./projects";
 import {
   apiBytes,
@@ -139,6 +140,7 @@ export default function ModelStudio({
   const [publishing, setPublishing] = useState<string>("");
   const [receipt, setReceipt] = useState<PublishReceipt | null>(null);
   const { engines, toggleEngine, engineFolders, setEngineFolder, platform: projectPlatform } = useDeliveryPrefs();
+  const deliveredVersions = useDeliveredVersions(prod.selected || null, engines, engineFolders);
   const t = useT();
   const [leftDrawer, setLeftDrawer] = useState<LeftDrawerTab | null>(null);
   const [clickPickMode, setClickPickMode] = useState(false);
@@ -858,17 +860,29 @@ export default function ModelStudio({
         const engine = ENGINE_LABELS[target];
         setPublishing(target);
         try {
-          const res = await publishAsset(asset, target, engineFolders[target] ?? null, true);
+          const replaces = await deliveredVersions.resolve(target);
+          const res = await publishAsset(asset, target, engineFolders[target] ?? null, true, null, replaces);
           setReceipt(res);
-          done.push(res.engineLaunched ? t("已导出并自动打开 {engine}：{path}", { engine, path: res.path })
+          if (res.updated) done.push(t("已更新 {engine} 中的模型，工程里的引用保持不变：{path}", { engine, path: res.path }));
+          else done.push(res.engineLaunched ? t("已导出并自动打开 {engine}：{path}", { engine, path: res.path })
             : res.mode === "ue5_bundle" ? t("已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}", { path: res.path })
               : t("已导入 {engine}：{path}", { engine, path: res.path }));
+          if (res.missingParts?.length) {
+            const names = res.missingParts.join(", ");
+            // Unreal keeps every part as an asset of its own, so the old one is still there.
+            done.push(target === "unreal" ? t("新版本没有这些部件或动画，工程里的旧版保持原样：{names}", { names })
+              : t("新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}", { names }));
+          }
+          if (res.keptAssets?.length) {
+            done.push(t("这些你在工程里改过，保留了你的版本：{names}", { names: res.keptAssets.join(", ") }));
+          }
         } catch (error) {
           failed.push({ engine, error });
         }
       }
     } finally {
       setPublishing("");
+      deliveredVersions.reload();
     }
     if (!failed.length) prod.setNotice(done.join("\n"));
     else {
@@ -1603,6 +1617,7 @@ export default function ModelStudio({
             engineFolders,
             pickProject: (target) => void pickProject(target),
             clearProject: (target) => setEngineFolder(target, null),
+            deliveredVersions,
             publishing,
             onDecimateToBudget: showingParent ? undefined : handleDecimateToBudget,
             decimating: prod.busy,

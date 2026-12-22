@@ -1428,6 +1428,15 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{engine} 工程": {
+    "text": "{engine} 工程",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "{engine} 没有交付成功：{reason}": {
     "text": "{engine} 没有交付成功：{reason}",
     "params": [
@@ -3368,6 +3377,15 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
+  "交付到 {engine} 的方式": {
+    "text": "交付到 {engine} 的方式",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "交付引擎": {
     "text": "交付引擎",
     "files": [
@@ -3967,6 +3985,12 @@
     "files": [
       "src/settings/DropsPane.tsx",
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "作为新模型加入": {
+    "text": "作为新模型加入",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "你": {
@@ -10233,6 +10257,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "工程里已有这个模型的其他版本，它们不会改变。": {
+    "text": "工程里已有这个模型的其他版本，它们不会改变。",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "左": {
     "text": "左",
     "files": [
@@ -11538,6 +11568,16 @@
     "text": "已更新",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "已更新 {engine} 中的模型，工程里的引用保持不变：{path}": {
+    "text": "已更新 {engine} 中的模型，工程里的引用保持不变：{path}",
+    "params": [
+      "engine",
+      "path"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
     ]
   },
   "已更新界面稿名称与游戏标签": {
@@ -15454,6 +15494,24 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}": {
+    "text": "新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
+  "新版本没有这些部件或动画，工程里的旧版保持原样：{names}": {
+    "text": "新版本没有这些部件或动画，工程里的旧版保持原样：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "新触发点的名称": {
     "text": "新触发点的名称",
     "files": [
@@ -15723,6 +15781,16 @@
     "text": "无法读取 GLB 2.0 文件头",
     "files": [
       "src/ModelDelivery.tsx"
+    ]
+  },
+  "无法读取 {engine} 工程里已交付的版本：{reason}": {
+    "text": "无法读取 {engine} 工程里已交付的版本：{reason}",
+    "params": [
+      "engine",
+      "reason"
+    ],
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "无法读取图片": {
@@ -16337,6 +16405,15 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "更新 {name}": {
+    "text": "更新 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "更新与参与改进": {
     "text": "更新与参与改进",
     "files": [
@@ -16410,6 +16487,12 @@
     "text": "替换图",
     "files": [
       "src/Master3DStudioPanel.tsx"
+    ]
+  },
+  "替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。": {
+    "text": "替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "替换贴图 {name}": {
@@ -24929,6 +25012,15 @@
     "text": "这个零件没有贴图，不能画。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "这些你在工程里改过，保留了你的版本：{names}": {
+    "text": "这些你在工程里改过，保留了你的版本：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
     ]
   },
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": {

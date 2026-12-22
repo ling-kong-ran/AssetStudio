@@ -8,6 +8,7 @@ import type { ModelInfo } from "../ModelViewer";
 import { budgetCategories, gameBudgets, inspectGlb, type BudgetCategory } from "../ModelDelivery";
 import { apiJson, saveMaster, type ModelMasters, type AssetRevision, type PublishTarget } from "../coreApi";
 import type { ProductionAsset } from "../useProduction";
+import type { EngineVersions } from "./deliveredVersions";
 import type { JointTryoutState } from "../JointTryout";
 import { jointKindLabel } from "../modelJoints";
 import type { EngineFolders } from "./deliveryPrefs";
@@ -65,6 +66,7 @@ export interface DeliveryState {
   engineFolders: EngineFolders;
   pickProject: (e: PublishTarget) => void;
   clearProject: (e: PublishTarget) => void;
+  deliveredVersions: { list: EngineVersions[]; choose: (e: PublishTarget, replaces: string | null) => void };
   publishing: string;
   onDecimateToBudget?: (targetTris: number) => void;
   decimating?: boolean;
@@ -484,6 +486,38 @@ export default function ModelInspector({
                   </div>
                 </SubDisclosure>
               )}
+              {delivery.deliveredVersions.list.map(({ engine: e, options, error, replaces }) => {
+                const engine = ENGINE_LABELS[e];
+                if (error != null) {
+                  return (
+                    <p className="section-note" key={e}>
+                      {t("无法读取 {engine} 工程里已交付的版本：{reason}", { engine, reason: error instanceof Error ? error.message : String(error) })}
+                    </p>
+                  );
+                }
+                return options.length > 0 && (
+                  <Prop label={t("{engine} 工程", { engine })} top key={e}>
+                    <div className="engine-update">
+                      <Select
+                        className="fill"
+                        label={t("交付到 {engine} 的方式", { engine })}
+                        disabled={versions.showingParent}
+                        value={replaces ?? ""}
+                        onChange={(v) => delivery.deliveredVersions.choose(e, v || null)}
+                        options={[
+                          ...options.map((o) => ({ value: o.assetId, label: t("更新 {name}", { name: o.name.replace(/\.glb$/i, "") }) })),
+                          { value: "", label: t("作为新模型加入") },
+                        ]}
+                      />
+                      <p className="section-note">
+                        {replaces
+                          ? t("替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。")
+                          : t("工程里已有这个模型的其他版本，它们不会改变。")}
+                      </p>
+                    </div>
+                  </Prop>
+                );
+              })}
               <LicenceNoticeLine />
             </Section>
 

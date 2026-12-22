@@ -11,14 +11,16 @@ namespace AssetStudio
     {
         const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
         // `prefab` is a prefab to create. `existing` instead names one an unconfirmed delivery left behind, which is only checked:
-        // the project may use or have edited it since.
-        [Serializable] public class Job { public string model; public string prefab; public string existing; public string licence; public string[] colliders; }
+        // the project may use or have edited it since. `update` names one whose FBX was replaced by a newer version of the model.
+        [Serializable] public class Job { public string model; public string prefab; public string existing; public string update; public string licence; public string[] colliders; }
         internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
             public string error; public string editorVersion;
             public int objects; public int meshes; public int actions; public int materials; public string guid;
             // The prefab was already there and was checked, not written.
             public bool existingPrefab;
+            // The prefab stayed and follows the new FBX.
+            public bool updatedPrefab;
         }
         static double nextScan;
         static string Inbox => Path.GetFullPath("Library/AssetStudioBridge");
@@ -34,6 +36,32 @@ namespace AssetStudio
             if (String.IsNullOrEmpty(file) || !File.Exists(file)) throw new InvalidOperationException("Missing import request");
             Process(file);
         }
+        static void AddColliders(GameObject root, System.Collections.Generic.HashSet<string> names) {
+            foreach (var mf in root.GetComponentsInChildren<MeshFilter>(true)) {
+                if (!names.Contains(mf.gameObject.name) || mf.sharedMesh == null) continue;
+                var mc = mf.gameObject.GetComponent<MeshCollider>();
+                if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
+                mc.sharedMesh = mf.sharedMesh;
+                mc.convex = true;
+                var mr = mf.gameObject.GetComponent<MeshRenderer>();
+                if (mr != null) mr.enabled = false;
+            }
+        }
+        // The prefab is a variant of the FBX: reimporting the FBX is what updates it. Its GUID, the import settings and whatever
+        // the project changed on it stay. `job.colliders` lists only the collider parts this version adds.
+        static void UpdatePrefab(Job job) {
+            if (!File.Exists(job.update)) throw new FileNotFoundException("Missing prefab " + job.update);
+            AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(job.model) == null) throw new InvalidDataException("ModelImporter could not load the FBX");
+            AssetDatabase.ImportAsset(job.update, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+            if (job.colliders == null || job.colliders.Length == 0) return;
+            var contents = PrefabUtility.LoadPrefabContents(job.update);
+            try {
+                AddColliders(contents, new System.Collections.Generic.HashSet<string>(job.colliders, StringComparer.Ordinal));
+                PrefabUtility.SaveAsPrefabAsset(contents, job.update, out bool saved);
+                if (!saved) throw new InvalidDataException("Prefab could not be saved");
+            } finally { PrefabUtility.UnloadPrefabContents(contents); }
+        }
         static void Process(string file) {
             string claimed = file + ".processing";
             try { File.Move(file, claimed); } catch (IOException) { return; }
@@ -45,11 +73,14 @@ namespace AssetStudio
                     Debug.Log(NonCommercialNotice);
                 // Jobs may only write a prefab next to the managed FBX.
                 if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/glb-[0-9a-f]{64}/model\.fbx$")
-                    || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? ""))
+                    || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? "") + (job.update ?? ""))
                     throw new InvalidDataException("Invalid managed model path");
                 result.existingPrefab = !string.IsNullOrEmpty(job.existing);
-                string prefabPath = result.existingPrefab ? job.existing : job.prefab;
-                if (result.existingPrefab) {
+                result.updatedPrefab = !string.IsNullOrEmpty(job.update);
+                string prefabPath = result.updatedPrefab ? job.update : result.existingPrefab ? job.existing : job.prefab;
+                if (result.updatedPrefab) {
+                    UpdatePrefab(job);
+                } else if (result.existingPrefab) {
                     AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport);
                     AssetDatabase.ImportAsset(prefabPath, ImportAssetOptions.ForceSynchronousImport);
                 } else {
@@ -84,16 +115,7 @@ namespace AssetStudio
                         foreach (var cn in job.colliders)
                             if (!string.IsNullOrEmpty(cn)) explicitColliders.Add(cn);
                     }
-                    foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true)) {
-                        if (explicitColliders.Contains(mf.gameObject.name) && mf.sharedMesh != null) {
-                            var mc = mf.gameObject.GetComponent<MeshCollider>();
-                            if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
-                            mc.sharedMesh = mf.sharedMesh;
-                            mc.convex = true;
-                            var mr = mf.gameObject.GetComponent<MeshRenderer>();
-                            if (mr != null) mr.enabled = false;
-                        }
-                    }
+                    AddColliders(instance, explicitColliders);
                     PrefabUtility.SaveAsPrefabAsset(instance, prefabPath, out bool saved);
                     if (!saved) throw new InvalidDataException("Prefab could not be saved");
                     AssetDatabase.SaveAssets();

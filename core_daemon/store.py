@@ -881,6 +881,27 @@ class Store:
             """, (ident,))
             return [{**dict(r), "operation": json.loads(r["operation"])} for r in rows]
 
+    def versions(self, ident: str) -> tuple[set[str], set[str]]:
+        """Assets made from one another by editing or processing: (those `ident` was made from or that were made from it, the
+        whole family, which also has the other results made from its sources). Neither includes `ident` itself."""
+        def walk(db, start: set[str], step: str) -> set[str]:
+            marks = ",".join("?" * len(start))
+            return {r["id"] for r in db.execute(
+                f"WITH RECURSIVE line(id) AS (SELECT id FROM revisions WHERE id IN ({marks}) UNION {step}) SELECT id FROM line",
+                tuple(start))}
+
+        up = "SELECT r.parent FROM revisions r JOIN line ON r.id=line.id WHERE r.parent IS NOT NULL"
+        down = "SELECT r.id FROM revisions r JOIN line ON r.parent=line.id"
+
+        def assets(db, ids: set[str]) -> set[str]:
+            marks = ",".join("?" * len(ids))
+            return {r["asset"] for r in db.execute(f"SELECT DISTINCT asset FROM revisions WHERE id IN ({marks})", tuple(ids))} - {ident}
+
+        with closing(self.connect()) as db:
+            own = {r["id"] for r in db.execute("SELECT id FROM revisions WHERE asset=?", (ident,))}
+            sources = walk(db, own, up)
+            return assets(db, sources | walk(db, own, down)), assets(db, walk(db, sources, down))
+
     def operation(self, ident: str) -> dict:
         """The record of what made the asset itself, not one of its sources. `asset()` does not carry it."""
         with closing(self.connect()) as db:

@@ -349,7 +349,7 @@ def resolve_stage_chapter(
     if tool == "assets":
         if action in ("list", "import_glb"):
             return "assetstudio-game-delivery"
-        if action == "publish":
+        if action in ("publish", "deliveries"):
             return "assetstudio-game-delivery/engine-import"
         return None
 

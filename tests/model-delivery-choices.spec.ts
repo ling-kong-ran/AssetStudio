@@ -5,11 +5,17 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 const expect = baseExpect.configure({ timeout: 20_000 });
 test.setTimeout(240_000); // WebGL is drawn in software here
 
+type Version = { assetId: string; name: string; path: string; direct: boolean };
 type Sent = { target: string; projectPath: string | null };
 
 /** The workshop with a model loaded, a project with these settings, and a daemon in which `missing` is not installed. */
-async function open(page: Page, settings: Record<string, string>, missing: string[] = []) {
-  const sent: Sent[] = [], current = { settings };
+async function open(page: Page, settings: Record<string, string>, missing: string[] = [], updatable: Version[] = []) {
+  const sent: Sent[] = [], current = { settings, updatable };
+  // The versions are in the Unity project, or in the one of the engine named in their path.
+  await page.route(/\/__studio\/api\/assets\/[^/]+\/deliveries\/\w+/, (r) => {
+    const engine = /deliveries\/(\w+)/.exec(r.request().url())![1];
+    return r.fulfill({ json: { delivered: false, updatable: current.updatable.filter((v) => v.path.startsWith(`/${engine}/`)) } });
+  });
   await page.route(/\/__studio\/api\/projects(\?.*)?$/, async (r) => {
     if (r.request().method() !== "GET") return r.fallback();
     const real = await (await r.fetch()).json();
@@ -96,6 +102,70 @@ test("项目的目标引擎和平台是默认值；手动选择会记住，直�
   await expect(pill(page, "Godot")).toHaveAttribute("aria-pressed", "true", { timeout: 60_000 });
   await expect(pill(page, "Blender")).toHaveAttribute("aria-pressed", "false");
   await expect(platform.getByRole("button", { name: "PC" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("工程里已有旧版本时可以原位更新，也可以作为新模型加入", async ({ page }, info) => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const old = { assetId: "glb-old", name: "旧木箱.glb", path: "/unity/old", direct: true };
+  const { current } = await open(page, { targetEngine: "unity" }, [], [old]);
+  await page.route(/\/__studio\/api\/assets\/[^/]+\/publish\/unity/, (r) => {
+    const body = r.request().postDataJSON();
+    bodies.push(body);
+    return r.fulfill({ json: { assetId: "a", status: "succeeded", target: "unity", path: "/game/old/model.prefab", projectPath: "/game", sha256: "0",
+      ...(body.replaces ? { updated: true, missingParts: ["Body/Handle"] } : {}) } });
+  });
+  const how = page.getByLabel("交付到 Unity 的方式");
+  await expect(how).toHaveValue("glb-old");
+  await how.scrollIntoViewIfNeeded();
+  await expect(how.locator("option", { hasText: "更新 旧木箱" })).toHaveCount(1);
+  await deliver(page).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0].replaces).toBe("glb-old");
+  await expect(page.getByText(/已更新 Unity 中的模型，工程里的引用保持不变/).first()).toBeVisible();
+  await expect(page.getByText(/新版本没有这些部件或动画，工程里对它们的修改不再生效.*Body\/Handle/).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("update.png") });
+
+  await expect(deliver(page)).toBeEnabled();
+  await how.selectOption({ label: "作为新模型加入" });
+  await deliver(page).click();
+  await expect.poll(() => bodies.length).toBe(2);
+  expect(bodies[1].replaces).toBeUndefined();
+
+  // Several versions, or one that only shares a source, are never picked for the user.
+  current.updatable = [{ ...old, direct: false }, { assetId: "glb-other", name: "另一版", path: "/unity/other", direct: false }];
+  await page.reload();
+  await expect(how).toHaveValue("", { timeout: 60_000 });
+  await expect(how.locator("option")).toHaveCount(3);
+  current.updatable = [old, { ...old, assetId: "glb-older", name: "更早的木箱" }];
+  await page.reload();
+  await expect(how.locator("option")).toHaveCount(3, { timeout: 60_000 });
+  await expect(how).toHaveValue("");
+});
+
+test("每个引擎各自选择更新哪个版本，结果里说明保留了什么", async ({ page }, info) => {
+  const bodies: Record<string, Record<string, unknown>> = {};
+  const old = { assetId: "glb-old", name: "旧木箱.glb", direct: true };
+  await open(page, { targetEngine: "unreal" }, [], [{ ...old, path: "/godot/a" }, { ...old, assetId: "glb-ue", path: "/unreal/a" }]);
+  await page.getByRole("button", { name: "Godot", exact: true }).click();
+  await page.route(/\/__studio\/api\/assets\/[^/]+\/publish\/\w+/, (r) => {
+    const engine = /publish\/(\w+)/.exec(r.request().url())![1];
+    bodies[engine] = r.request().postDataJSON();
+    return r.fulfill({ json: { assetId: "a", status: "succeeded", target: engine, path: `/${engine}/a`, projectPath: "/game", sha256: "0",
+      ...(bodies[engine].replaces ? { updated: true, missingParts: ["model_Lid"], keptAssets: ["Paint"] } : {}) } });
+  });
+  const godot = page.getByLabel("交付到 Godot 的方式"), unreal = page.getByLabel("交付到 Unreal 的方式");
+  await expect(godot).toHaveValue("glb-old");
+  await expect(unreal).toHaveValue("glb-ue");
+  await godot.selectOption({ label: "作为新模型加入" });
+  await expect(unreal).toHaveValue("glb-ue");
+  await unreal.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("engines.png") });
+  await deliver(page).click();
+  await expect.poll(() => Object.keys(bodies).sort()).toEqual(["godot", "unreal"]);
+  expect(bodies.godot.replaces).toBeUndefined();
+  expect(bodies.unreal.replaces).toBe("glb-ue");
+  await expect(page.getByText(/工程里的旧版保持原样：model_Lid/).first()).toBeVisible();
+  await expect(page.getByText(/这些你在工程里改过，保留了你的版本：Paint/).first()).toBeVisible();
 });
 
 test("读不出的音效单独列出并能删除，其余音效照常显示", async ({ page }, info) => {

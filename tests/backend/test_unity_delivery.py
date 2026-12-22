@@ -4,12 +4,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import struct
 from pathlib import Path
 
 import pytest
 from glb_fixture import sample_glb
 
-from core_daemon import publish
+from core_daemon import paid_export, publish
 from core_daemon.store import Problem, Store
 
 
@@ -18,6 +19,7 @@ class FakeUnity:
 
     def __init__(self, project: Path) -> None:
         self.project, self.jobs, self.logs, self.dies = project, [], [], False
+        self.conversion = b""  # FBX files are not byte-identical from one conversion to the next
 
     def run(self, args, *, env=None, timeout=180):
         log = open(args[args.index("-logFile") + 1], "w", encoding="utf-8")  # closed by the test, long after the editor is gone
@@ -31,10 +33,13 @@ class FakeUnity:
             prefab.write_text("made by the import", encoding="utf-8")
             for made in (prefab, prefab.with_suffix(".fbx")):
                 made.with_name(made.name + ".meta").write_text("guid: 0", encoding="utf-8")
+        if "update" in job:
+            assert (self.project / job["update"]).is_file()
+            self.imported = (self.project / job["model"]).read_bytes()
         if self.dies:
             raise Problem(504, "the editor took too long")
         path.with_name(path.name + ".result").write_text(json.dumps(
-            {"guid": "0" * 32, "meshes": 1, "existingPrefab": "existing" in job}), encoding="utf-8")
+            {"guid": "0" * 32, "meshes": 1, "existingPrefab": "existing" in job, "updatedPrefab": "update" in job}), encoding="utf-8")
         return ""
 
 
@@ -47,7 +52,7 @@ def unity(tmp_path: Path, monkeypatch):
     fake = FakeUnity(project)
 
     def convert(source, output, report, ident, **_):
-        output.write_bytes(b"fbx of " + ident.encode())
+        output.write_bytes(b"fbx of " + ident.encode() + fake.conversion)
         return {}
 
     monkeypatch.setattr(publish, "editor_path", lambda kind, store=None: str(tmp_path / "6000.0.1f1" / "Editor" / "Unity"))
@@ -132,3 +137,175 @@ def test_a_receiver_script_changed_in_the_project_is_left_alone(unity):
     assert refused.value.status == 409 and receiver.read_text(encoding="utf-8") == "// the project's own changes"
     current = hashlib.sha256((publish.bridge_scripts() / "unity" / "AssetStudioBridge.cs").read_bytes()).hexdigest()
     assert current not in Path(publish.__file__).read_text(encoding="utf-8"), "only earlier versions are listed for replacement"
+
+
+def _model(*parts: str, colliders: tuple[str, ...] = ()) -> bytes:
+    """A GLB with these named parts, each below the one before it."""
+    nodes = [{"name": name, **({"children": [i + 1]} if i + 1 < len(parts) else {}),
+              **({"extras": {"assetstudio_collider": True}} if name in colliders else {})} for i, name in enumerate(parts)]
+    raw = json.dumps({"asset": {"version": "2.0", "generator": "test"}, "scenes": [{"nodes": [0]}], "nodes": nodes}).encode()
+    raw += b" " * (-len(raw) % 4)
+    return struct.pack("<4sII", b"glTF", 2, 20 + len(raw)) + struct.pack("<I4s", len(raw), b"JSON") + raw
+
+
+@pytest.fixture()
+def crate(unity):
+    """v1 is in the project and was worked on there; v2 was made from it."""
+    unity.v1 = unity.store.import_bytes(_model("Body", "Lid", "Handle", colliders=("Hull",)), "crate.glb")["id"]
+    unity.v2 = unity.store.import_bytes(_model("Body", "Lid", "Hull", colliders=("Hull",)), "crate 2.glb", parent_id=unity.v1)["id"]
+    unity.prefab = Path(publish.publish(unity.store, unity.v1, "unity", unity.project)["path"])
+    unity.fbx = unity.prefab.with_suffix(".fbx")
+    unity.prefab.write_text("a light was added", encoding="utf-8")
+    unity.fbx.with_name("model.fbx.meta").write_text("guid: 0, other import settings", encoding="utf-8")
+    return unity
+
+
+def _put(crate, ident: str, **kw) -> dict:
+    return publish.publish(crate.store, ident, "unity", crate.project, **kw)
+
+
+def _files(crate) -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in crate.prefab.parent.iterdir()}
+
+
+def test_a_new_version_takes_the_place_of_the_delivered_one(crate):
+    meta = crate.fbx.with_name("model.fbx.meta").read_bytes()
+    done = _put(crate, crate.v2, replaces=crate.v1)
+    assert done["updated"] is True and done["replaced"] == crate.v1 and Path(done["path"]) == crate.prefab
+    assert done["missingParts"] == ["Body/Lid/Handle"]
+    assert crate.jobs[-1]["colliders"] == ["Hull"]
+    assert crate.fbx.read_bytes() == b"fbx of " + crate.v2.encode()
+    assert json.loads(crate.prefab.with_name("asset_manifest.json").read_text())["assetId"] == crate.v2
+    # What belongs to the project was not written.
+    assert crate.prefab.read_text(encoding="utf-8") == "a light was added"
+    assert crate.fbx.with_name("model.fbx.meta").read_bytes() == meta
+    assert len(list(crate.prefab.parent.parent.iterdir())) == 1
+
+    again = _put(crate, crate.v2)
+    assert again["reused"] is True and "updated" not in again and "missingParts" not in again
+    # And back. Colliders the project may have removed from older parts are not added a second time.
+    assert _put(crate, crate.v1, replaces=crate.v2)["missingParts"] == ["Body/Lid/Hull"]
+    assert crate.fbx.read_bytes() == b"fbx of " + crate.v1.encode() and crate.jobs[-1]["colliders"] == []
+
+
+def test_without_a_named_version_nothing_in_the_project_is_replaced(crate):
+    before = _files(crate)
+    done = _put(crate, crate.v2)
+    assert Path(done["path"]).parent.name == crate.v2 and "updated" not in done and _files(crate) == before
+    with pytest.raises(Problem) as both:
+        _put(crate, crate.v2, replaces=crate.v1)
+    assert both.value.status == 409
+
+
+def test_a_failed_update_leaves_the_delivered_version_as_it_was(crate):
+    before = _files(crate)
+    crate.dies = True
+    with pytest.raises(Problem) as failed:
+        _put(crate, crate.v2, replaces=crate.v1)
+    assert failed.value.status == 504 and crate.imported == b"fbx of " + crate.v2.encode()
+    assert _files(crate) == before
+    crate.dies = False
+    assert _put(crate, crate.v1)["reused"] is True
+
+
+@pytest.mark.parametrize("retry", ["v1", "v2"])
+def test_an_update_that_was_cut_short_can_be_finished_or_taken_back(crate, monkeypatch, retry):
+    class Killed(BaseException):
+        pass
+
+    def killed(*_a, **_k):
+        raise Killed
+
+    monkeypatch.setattr(publish, "_unity_import", killed)
+    with pytest.raises(Killed):
+        _put(crate, crate.v2, replaces=crate.v1)
+    monkeypatch.undo()
+    assert crate.fbx.read_bytes() == b"fbx of " + crate.v2.encode()
+    monkeypatch.setattr(publish, "editor_path", lambda *a, **k: "Unity")
+    monkeypatch.setattr(publish, "run", crate.run)
+    monkeypatch.setattr(publish, "blender_worker", lambda _s, out, _r, ident, **_: out.write_bytes(b"fbx of " + ident.encode()))
+    done = _put(crate, crate.v1) if retry == "v1" else _put(crate, crate.v2, replaces=crate.v1)
+    assert done["reused"] is False and crate.fbx.read_bytes() == b"fbx of " + getattr(crate, retry).encode()
+
+
+def test_a_model_file_edited_in_the_project_is_not_overwritten(crate):
+    crate.fbx.write_bytes(b"edited in a modelling tool")
+    with pytest.raises(Problem) as refused:
+        _put(crate, crate.v2, replaces=crate.v1)
+    assert refused.value.status == 409 and crate.fbx.read_bytes() == b"edited in a modelling tool"
+
+
+def test_the_old_place_of_a_version_is_not_mixed_up_with_what_is_there_now(crate):
+    _put(crate, crate.v2, replaces=crate.v1)
+    before = _files(crate)
+    with pytest.raises(Problem) as refused:
+        _put(crate, crate.v1)
+    assert refused.value.status == 409 and "crate 2" in str(refused.value) and _files(crate) == before
+
+
+def test_an_update_is_refused_where_it_cannot_be_done(crate):
+    stranger = crate.store.import_bytes(_model("Tree"), "tree.glb")["id"]
+    for ident, target, replaces, status in ((crate.v2, "unity", stranger, 404), (crate.v2, "godot", crate.v1, 404), (crate.v2, "blender", crate.v1, 422)):
+        with pytest.raises(Problem) as refused:
+            publish.publish(crate.store, ident, target, crate.project, replaces=replaces)
+        assert refused.value.status == status
+
+
+def test_a_licence_change_does_not_replace_what_the_project_refers_to(crate, monkeypatch):
+    real = paid_export.authorize_export
+
+    def commercial(*a, **k):
+        auth = real(*a, **k)
+        object.__setattr__(auth, "licence", "commercial")
+        object.__setattr__(auth, "licence_until", "perpetual")
+        return auth
+
+    monkeypatch.setattr(paid_export, "authorize_export", commercial)
+    crate.conversion = b" again"
+    done = _put(crate, crate.v1)
+    assert done["reused"] is False and done["licence"] == "commercial" and "replaced" not in done
+    assert crate.prefab.read_text(encoding="utf-8") == "a light was added"
+    assert "other import settings" in crate.fbx.with_name("model.fbx.meta").read_text(encoding="utf-8")
+
+
+def test_the_versions_offered_for_an_update_come_from_recorded_sources(crate):
+    store = crate.store
+    v3 = store.import_bytes(_model("Body", "Wheel"), "completely renamed.glb", parent_id=crate.v2)["id"]
+    sibling = store.import_bytes(_model("Body", "Rope"), "crate.glb", parent_id=crate.v1)["id"]
+    namesake = store.import_bytes(_model("Body", "Moss"), "crate.glb")["id"]
+
+    def offered(ident):
+        return {v["assetId"]: v["direct"] for v in publish.deliveries(store, ident, "unity", crate.project)["updatable"]}
+
+    assert offered(v3) == {crate.v1: True} and offered(namesake) == {}
+    _put(crate, sibling)
+    # Made from the same source, not from one another: listed, and not marked as the one to replace.
+    assert offered(v3) == {crate.v1: True, sibling: False}
+    store.update_asset_meta(crate.v1, category="motion_clip")
+    assert offered(v3)[crate.v1] is False
+    crate.prefab.unlink()
+    assert offered(v3) == {sibling: False}
+    assert publish.deliveries(store, sibling, "unity", crate.project)["delivered"] is True
+
+
+def test_the_interface_and_agents_reach_the_same_update(crate):
+    from fastapi.testclient import TestClient
+
+    from core_daemon.api import create_app
+
+    folder = str(crate.project)
+    with TestClient(create_app(crate.store, "t" * 32), headers={"Authorization": "Bearer " + "t" * 32}) as client:
+        listed = client.get(f"/assets/{crate.v2}/deliveries/unity", params={"projectPath": folder}).json()
+        assert [v["assetId"] for v in listed["updatable"]] == [crate.v1]
+        assert client.get(f"/assets/{crate.v2}/deliveries/blender").status_code == 422
+        done = client.post(f"/assets/{crate.v2}/publish/unity", json={"projectPath": folder, "replaces": crate.v1})
+        assert done.status_code == 200 and done.json()["updated"] is True
+
+
+def test_a_unity_that_is_already_running_is_not_started_again(crate, monkeypatch):
+    started = []
+    monkeypatch.setattr(publish, "_resolve_gui_executable", lambda *a, **k: "Unity")
+    monkeypatch.setattr(publish, "launch_editor_gui", lambda *a, **k: started.append(a) or {"pid": 1, "engineExecutable": "Unity"})
+    assert _put(crate, crate.v1, open_engine=True)["engineLaunched"] is True
+    monkeypatch.setattr(publish, "_unity_has_open", lambda _project: True)
+    assert "engineLaunched" not in _put(crate, crate.v1, open_engine=True) and len(started) == 1

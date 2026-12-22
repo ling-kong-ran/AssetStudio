@@ -1355,6 +1355,12 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": {
+    "text": "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新",
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "Webhook 地址必须以 http:// 或 https:// 开头": {
     "text": "Webhook 地址必须以 http:// 或 https:// 开头",
     "files": [
@@ -2999,6 +3005,15 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "{target} 还不支持原位更新，请作为新资产交付": {
+    "text": "{target} 还不支持原位更新，请作为新资产交付",
+    "params": [
+      "target"
+    ],
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "{title} · 生成参考": {
@@ -7014,6 +7029,35 @@
       "core_daemon/workflow/policy.py"
     ]
   },
+  "工程里没有要更新的模型 {id} 的交付记录": {
+    "text": "工程里没有要更新的模型 {id} 的交付记录",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": {
+    "text": "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付",
+    "params": [
+      "after",
+      "before",
+      "path"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": {
+    "text": "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "左上斜视，右上俯视，左下正视，右下右视。点击图片检查原始分辨率。": {
     "text": "左上斜视，右上俯视，左下正视，右下右视。点击图片检查原始分辨率。",
     "files": [
@@ -9075,6 +9119,15 @@
       "core_daemon/api.py"
     ]
   },
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": {
+    "text": "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付",
+    "params": [
+      "parts"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "新画板": {
     "text": "新画板",
     "files": [
@@ -9430,6 +9483,15 @@
     ],
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": {
+    "text": "无法写入工程里的模型文件，原来的版本没有改动：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "无法分离物体，请使用透明或纯色背景的概念图": {
@@ -9940,6 +10002,16 @@
     "text": "更新检查请求必须为 JSON",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": {
+    "text": "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}",
+    "params": [
+      "detail",
+      "path"
+    ],
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "更新特效 {target_id} 属性": {
@@ -15948,6 +16020,15 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "这个版本已经在工程里：{path}": {
+    "text": "这个版本已经在工程里：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "这个确认已经处理过了": {
     "text": "这个确认已经处理过了",
     "files": [
@@ -16006,6 +16087,12 @@
     ],
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": {
+    "text": "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付",
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "这几张图之间的比例不一致，建议修改视图或重新生成。": {

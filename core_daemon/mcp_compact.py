@@ -292,6 +292,7 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("assets", "tag"): "更新 3D 模型名称与标签",
     ("assets", "delete"): "删除资产记录",
     ("assets", "publish"): "导出资产到游戏引擎",
+    ("assets", "deliveries"): "查看工程里已交付的版本",
     ("model_3d", "inspect"): "检测 3D 网格与材质结构",
     ("model_3d", "joints"): "声明并检查活动部件的关节",
     ("model_3d", "refine"): "Blender 精修 3D 网格与 PBR 材质",
@@ -1531,7 +1532,7 @@ def create_compact_mcp(
             "Then scene(action='compose', params={'assetIds':[id], 'audioIds':[], 'vfxIds':[], 'target':'godot'}) "
             "creates a new scene and engine bundle without a viewport. Omit target for save only.\n\n"
             "1. `studio_info`: overview, status, editor_updates, providers, ai_providers, set_view, workspace_state, workspace_command, command_status\n"
-            "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal)\n"
+            "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal), deliveries (versions of a model already in a Godot/Unity/Unreal project)\n"
             "3. `model_3d`: list_presets, generate_builtin, generate_variant, generate_model, inspect, refine, task_get/start/update/complete/fail, "
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
             "   Model and motion presets come from the account's cloud catalogue (three sample models work logged out). list_presets shows access "
@@ -1873,7 +1874,7 @@ def create_compact_mcp(
 
     @server.tool()
     async def assets(
-        action: Literal["list", "get", "import_glb", "history", "tag", "delete", "publish"] = "list",
+        action: Literal["list", "get", "import_glb", "history", "tag", "delete", "publish", "deliveries"] = "list",
         asset_id: str | None = None,
         asset_ids: list[str] | None = None,
         path: str | None = None,
@@ -1887,13 +1888,14 @@ def create_compact_mcp(
         target: Literal["blender", "godot", "unity", "unreal"] | None = None,
         project_path: str | None = None,
         open_engine: bool = False,
+        replaces: str | None = None,
         detail: Literal["summary", "full"] = "summary",
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
         """Manage stored GLB assets in the studio library and publish them into external game engines.
         Use to find existing models/motions, import a local GLB, inspect revision lineage, tag or delete entries, or export an asset into Blender, Godot, Unity, or Unreal. Do not use to generate or modify 3D geometry (use model_3d) or manage audio clips (use sfx).
-        Actions: list (paginated library query filtered by category, tag, source, query, or project='all'|id), get (full metadata and local GLB path), import_glb (archive a local GLB file), history (revision chain for an asset), tag (rename or update category/tags), delete (remove one or more asset IDs), publish (export and wire asset into blender, godot, unity, or unreal project).
+        Actions: list (paginated library query filtered by category, tag, source, query, or project='all'|id), get (full metadata and local GLB path), import_glb (archive a local GLB file), history (revision chain for an asset), tag (rename or update category/tags), delete (remove one or more asset IDs), publish (export and wire asset into blender, godot, unity, or unreal project; except for blender, replaces=<delivered asset id> puts it in the place of that version and keeps the project's references), deliveries (target godot, unity or unreal: other versions of asset_id already in the project, usable as replaces).
         Skill: assetstudio-game-delivery."""
         async def _run():
             if action == "list":
@@ -1935,8 +1937,16 @@ def create_compact_mcp(
                 from . import engine_projects
 
                 engine_projects.require_approved(store, project_path)
-                res = await asyncio.to_thread(publish, store, aid, tgt, project_path, open_engine=open_engine)
+                res = await asyncio.to_thread(publish, store, aid, tgt, project_path, open_engine=open_engine, replaces=replaces)
                 return _ok("assets", action, res)
+            if action == "deliveries":
+                from . import engine_projects
+                from .publish import deliveries
+
+                aid = _require_str(asset_id, "asset_id")
+                engine_projects.require_approved(store, project_path)
+                found = await asyncio.to_thread(deliveries, store, aid, _require_str(target, "target"), project_path)
+                return _ok("assets", action, found)
             return _err("assets", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 
         return await _dispatch("assets", action, _run)

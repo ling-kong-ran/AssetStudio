@@ -52,6 +52,8 @@ class PublishRequest(RequestBody):
     projectPath: str | None = Field(default=None, max_length=1024)
     openEngine: bool = False
     expectedCredits: int | None = Field(default=None, ge=0, le=10_000_000)
+    # Another version of this model in the same project, whose place it takes.
+    replaces: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class AssetMetaUpdate(RequestBody):
@@ -964,7 +966,15 @@ def create_app(
             options.projectPath if options else None,
             open_engine=bool(options.openEngine) if options else False,
             expected_credits=options.expectedCredits if options else None,
+            replaces=options.replaces if options else None,
         )
+
+    @app.get("/assets/{ident}/deliveries/{target}", dependencies=auth)
+    def delivered_versions(ident: str, target: Literal["blender", "godot", "unity", "unreal"],
+                           projectPath: str | None = Query(default=None, max_length=1024)):
+        from .publish import deliveries
+
+        return deliveries(store, ident, target, projectPath)
 
     @app.post("/commands", dependencies=auth)
     def submit(request: Command):

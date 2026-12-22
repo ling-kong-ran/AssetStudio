@@ -2998,5 +2998,15 @@
   "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Aperçu : {frames} images · au maximum {calls} appels de dessin et {volumes} volumes de feu et de fumée",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "Rien n'est visible dans l'aperçu ; l'élément ne peut pas être finalisé. Indiquez les modifications souhaitées ou conservez le brouillon.",
   "首件满意，继续批量制作": "Premier élément validé, poursuivre le lot",
-  "与参考对照": "Comparaison avec la référence"
+  "与参考对照": "Comparaison avec la référence",
+  "{target} 还不支持原位更新，请作为新资产交付": "{target} ne permet pas encore la mise à jour sur place. Livrez-le comme nouvel asset",
+  "工程里没有要更新的模型 {id} 的交付记录": "Le projet n'a aucune trace de livraison du modèle à mettre à jour, {id}",
+  "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "L'emplacement de ce modèle dans le projet contient maintenant une autre version, {name}. Choisissez de mettre à jour cette version",
+  "无法写入工程里的模型文件，原来的版本没有改动：{detail}": "Impossible d'écrire les fichiers du modèle dans le projet. La version en place est inchangée : {detail}",
+  "更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}": "La mise à jour n'a pas abouti et les fichiers précédents n'ont pas pu être restaurés. Vérifiez {path} : {detail}",
+  "这个版本已经在工程里：{path}": "Cette version est déjà dans le projet : {path}",
+  "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "L'éditeur Unreal a ce projet ouvert. Enregistrez et fermez-le, puis mettez à jour",
+  "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} est de type {before} dans le projet et deviendrait {after}. Mise à jour sur place impossible ; livrez cette version comme nouvel asset",
+  "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Aucune pièce de la nouvelle version ne correspond à celles livrées dans le projet ({parts}) ; une mise à jour ne changerait rien de ce qui est utilisé. Livrez-la comme nouvel asset",
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Ce paquet UE5 n'a pas encore été importé dans le projet et ne peut pas être mis à jour sur place. Livrez-le comme nouvel asset"
 }

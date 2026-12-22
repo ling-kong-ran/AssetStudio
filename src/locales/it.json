@@ -5100,5 +5100,16 @@
   "顶部宽度": "Larghezza superiore",
   "预览播放次数": "Ripetizioni anteprima",
   "颜色位置": "Posizione colore",
-  "颜色随": "Colore per"
+  "颜色随": "Colore per",
+  "作为新模型加入": "Aggiungi come nuovo modello",
+  "工程里已有这个模型的其他版本，它们不会改变。": "Il progetto contiene già altre versioni di questo modello. Non verranno modificate.",
+  "已更新 {engine} 中的模型，工程里的引用保持不变：{path}": "Modello aggiornato in {engine}. I riferimenti nel progetto sono stati mantenuti: {path}",
+  "更新 {name}": "Aggiorna {name}",
+  "{engine} 工程": "Progetto {engine}",
+  "交付到 {engine} 的方式": "Modalità di consegna a {engine}",
+  "无法读取 {engine} 工程里已交付的版本：{reason}": "Impossibile leggere le versioni consegnate al progetto {engine}: {reason}",
+  "替换工程里的这个版本，对它的引用和你在工程里做的修改都会保留。": "Sostituisce questa versione nel progetto. I riferimenti e le modifiche che hai fatto nel progetto vengono mantenuti.",
+  "新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}": "La nuova versione non ha queste parti o animazioni: le modifiche apportate nel progetto non valgono più: {names}",
+  "新版本没有这些部件或动画，工程里的旧版保持原样：{names}": "La nuova versione non ha queste parti o animazioni. Quelle vecchie restano invariate nel progetto: {names}",
+  "这些你在工程里改过，保留了你的版本：{names}": "Li avevi modificati nel progetto, quindi sono state mantenute le tue versioni: {names}"
 }

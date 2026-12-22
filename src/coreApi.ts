@@ -273,6 +273,12 @@ export interface PublishReceipt {
   projectPath: string;
   sha256: string;
   reused?: boolean;
+  /** It took the place of a delivered version; references in the project were kept. */
+  updated?: boolean;
+  /** Parts and clips that version had and this one does not. */
+  missingParts?: string[];
+  /** Materials, textures and clips the project had changed, left as they were. */
+  keptAssets?: string[];
   mode?: string;
   fbxPath?: string;
   importScript?: string;
@@ -286,6 +292,7 @@ export function publishAsset(
   projectPath?: string | null,
   openEngine = true,
   expectedCredits?: number | null,
+  replaces?: string | null,
 ) {
   return apiJson<PublishReceipt>(
     "/assets/" + encodeURIComponent(assetId) + "/publish/" + target,
@@ -293,8 +300,16 @@ export function publishAsset(
       ...(projectPath ? { projectPath } : {}),
       openEngine,
       ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
+      ...(replaces ? { replaces } : {}),
     }),
   );
+}
+/** Another version of a model that is in the engine project. `direct`: one was made from the other. */
+export interface DeliveredVersion { assetId: string; name: string; path: string; direct: boolean }
+export function fetchDeliveries(assetId: string, target: PublishTarget, projectPath: string | null) {
+  return apiJson<{ delivered: boolean; updatable: DeliveredVersion[] }>(
+    "/assets/" + encodeURIComponent(assetId) + "/deliveries/" + target
+      + (projectPath ? "?projectPath=" + encodeURIComponent(projectPath) : ""));
 }
 export function fetchStorageInfo() {
   return apiJson<StorageInfo>("/storage/info");

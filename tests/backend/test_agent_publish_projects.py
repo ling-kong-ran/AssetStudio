@@ -63,6 +63,7 @@ def test_a_uproject_file_counts_for_its_folder(store: Store, tmp_path: Path) -> 
 def test_mcp_publish_refuses_an_unapproved_folder_before_doing_anything(store: Store, tmp_path: Path, monkeypatch) -> None:
     calls: list[tuple] = []
     monkeypatch.setattr(publish, "publish", lambda *a, **k: calls.append((a, k)) or {"ok": True})
+    monkeypatch.setattr(publish, "deliveries", lambda *a, **k: calls.append((a, k)) or {"updatable": []})
     project = tmp_path / "MyGame"
     project.mkdir()
 
@@ -78,15 +79,22 @@ def test_mcp_publish_refuses_an_unapproved_folder_before_doing_anything(store: S
     # A refusal must say the folder is not an engine project folder, and must not have published anything.
     out = compact(action="publish", asset_id="a1", target="unity", project_path=str(project))
     assert not out["ok"] and "not an engine project folder" in json.dumps(out) and calls == []
+    # Nor is what was delivered there told.
+    out = compact(action="deliveries", asset_id="a1", target="unity", project_path=str(project))
+    assert not out["ok"] and "PROJECT_NOT_APPROVED" in json.dumps(out) and calls == []
 
     engine_projects.approve(store, project)
     out = compact(action="publish", asset_id="a1", target="unity", project_path=str(project), open_engine=True)
-    assert out["ok"] and calls and calls[0][1] == {"open_engine": True}
+    assert out["ok"] and calls and calls[0][1] == {"open_engine": True, "replaces": None}
     assert compact(action="publish", asset_id="a1", target="unity", project_path=str(project))["ok"]
     assert len(calls) == 2
     # Without a path the app's own export folder is used, as before.
     assert compact(action="publish", asset_id="a1", target="unity")["ok"]
     assert len(calls) == 3
+    assert compact(action="publish", asset_id="a2", target="unity", project_path=str(project), replaces="a1")["ok"]
+    assert calls[3][1]["replaces"] == "a1"
+    assert compact(action="deliveries", asset_id="a2", target="unity", project_path=str(project))["data"] == {"updatable": []}
+    assert calls[4][0][1:] == ("a2", "unity", str(project))
 
 
 def test_the_ui_route_remembers_the_folder_it_publishes_to(store: Store, tmp_path: Path, monkeypatch) -> None:

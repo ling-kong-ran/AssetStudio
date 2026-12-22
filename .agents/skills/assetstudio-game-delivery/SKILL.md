@@ -28,6 +28,7 @@ Workflow reviewers inspect supplied outputs only. Record generation, independent
    assets(action="publish", asset_id="<glb_id>", target="godot", project_path="/abs/path/godot_proj", open_engine=false)
    ```
    Supported targets: `blender`, `godot`, `unity`, `unreal`.
+   For a new version of a model that is already in a Godot, Unity or Unreal project, see "Updating a delivered model" in `engine-import.md`.
 
 ## Complete worked example
 ```json
