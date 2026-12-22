@@ -1,5 +1,5 @@
 Shader "AssetStudio/StudioEffect/Effect" {
-    // The effect material (docs/VFX_EFFECT_MATERIAL.md): one surface shader for the art
+    // The effect material: one surface shader for the art
     // meshes. Same lines as src/vfxArt/material.ts and bridges/vfx/effect.gd; keep them
     // identical. The settings below come from core_daemon/data/vfx_effect_materials.json;
     // StudioEffect writes them into the material when the prefab is built and passes the

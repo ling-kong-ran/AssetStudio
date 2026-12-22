@@ -1,6 +1,6 @@
 """Non-destructive touch-up edits (parts, textures, joints) applied directly to GLB 2.0 assets.
 
-Design: docs/LANGGRAPH_WORKFLOW_DESIGN.md chapter 5 and Phase 2c contract.
+Overview: docs/WORKFLOW.md.
 """
 
 from __future__ import annotations

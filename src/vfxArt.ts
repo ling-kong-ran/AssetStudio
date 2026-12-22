@@ -19,7 +19,7 @@ import {
   type EffectPass,
 } from "./vfxArt/material";
 
-// Surface passes draw with the effect material (docs/VFX_EFFECT_MATERIAL.md); these are
+// Surface passes draw with the effect material; these are
 // sprites and ribbons (src/vfxArt/particles.ts).
 const particlePasses = new Set(["orbit", "star", "dust", "trail"]);
 

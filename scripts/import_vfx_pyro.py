@@ -1,6 +1,6 @@
 """Extract solved Pyro caches with hython, then pack the sampled NPZ with Python.
 
-See docs/VFX_PYRO.md. Only the extract command imports hou. Both commands
+Only the extract command imports hou. Both commands
 write a new file at the requested path and leave existing assets untouched.
 """
 

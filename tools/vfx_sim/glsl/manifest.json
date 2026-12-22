@@ -1,5 +1,5 @@
 {
- "about": "GLSL of the gas solver kernels for the Blender host; generated, do not edit. See docs/VFX_SIM.md.",
+ "about": "GLSL of the gas solver kernels for the Blender host; generated, do not edit.",
  "generator": "tools/vfx_sim/glsl/generate.mjs",
  "naga": "naga-wasm@31.1.0",
  "kernels": {

@@ -1,4 +1,4 @@
-// The effect material (docs/VFX_EFFECT_MATERIAL.md): one surface shader for art meshes,
+// The effect material: one surface shader for art meshes,
 // with every look in data (core_daemon/data/vfx_effect_materials.json). The shader
 // computes a fixed list of generic features (rim, noise samples, bands, edges, highlights,
 // rings, height) and each region of a mesh mixes them with its own weights:

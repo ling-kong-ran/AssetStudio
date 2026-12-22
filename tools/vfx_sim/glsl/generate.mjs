@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Translates the gas solver's WGSL kernels (src/vfxSim/kernels) to GLSL for
-// the Blender host (tools/vfx_sim/blender/run.py). See docs/VFX_SIM.md.
+// the Blender host (tools/vfx_sim/blender/run.py).
 //
 // naga-wasm is not a project dependency. Install it into any folder first:
 //
@@ -218,7 +218,7 @@ async function main() {
   const naga = await loadNaga(o.naga);
   const names = kernelNames();
   const manifest = {
-    about: "GLSL of the gas solver kernels for the Blender host; generated, do not edit. See docs/VFX_SIM.md.",
+    about: "GLSL of the gas solver kernels for the Blender host; generated, do not edit.",
     generator: "tools/vfx_sim/glsl/generate.mjs",
     naga: `naga-wasm@${NAGA_VERSION}`,
     kernels: Object.fromEntries(names.map((n) => [n, sha256(sources(n).full)])),

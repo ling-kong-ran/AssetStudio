@@ -22,7 +22,7 @@ enum class EAssetStudioQuality : uint8
 };
 
 /**
- * An art pass (docs/VFX_EFFECT_MATERIAL.md) drawn as a real mesh: non-indexed triangles in
+ * An art pass drawn as a real mesh: non-indexed triangles in
  * design axes and radii with the effect material baked into per-vertex colour and
  * coverage (RGBA), and per frame and piece x, y, z, quaternion x, y, z, w, scale x, y, z.
  */

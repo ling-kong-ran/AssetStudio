@@ -1,4 +1,4 @@
-"""Numpy reference of the effect material (docs/VFX_EFFECT_MATERIAL.md): the same lines as
+"""Numpy reference of the effect material: the same lines as
 src/vfxArt/material.ts, bridges/vfx/effect.gd and bridges/vfx/Effect.shader, evaluated on
 arrays of surface points. The GLB export bakes per-vertex colours with it; the fitting tool
 (tools/vfx_verify/effect_fit.py) fitted the weights with it."""
@@ -335,8 +335,7 @@ SCALARS = ("p2", "l2", "l3", "d1", "p1", "l1", "a1")
 
 
 def named_weights(region):
-    """One region's weight list from named entries, for writing a look by hand
-    (docs/VFX_EFFECT_MATERIAL.md, "Making a new look"):
+    """One region's weight list from named entries, for writing a look by hand:
     {"paint": {"one": 0.3, "fr": 0.6}, "alpha": {"rimp": 0.8}, "p1": 0.4, ...}. Blocks are
     deep, paint, light, alpha and the two factors of the product b (patternB, patternC);
     features not named weigh zero."""

@@ -314,7 +314,7 @@ def _art_clock(design, frames):
 
 
 def _art_mesh(part, layer, graph, design, frames, linear, meshes, sizes, derive=True):
-    """An art layer drawn as real meshes (docs/VFX_EFFECT_MATERIAL.md): per surface pass
+    """An art layer drawn as real meshes: per surface pass
     the geometry name, the material and per-frame instance transforms (x, y, z,
     quaternion x, y, z, w, scale x, y, z in design radii). The layer's quads are not
     drawn (a standing layer keeps its glow). Particle passes (grains, sparkles, dust,
@@ -576,7 +576,7 @@ def package(item, target, *, licence: str = "non-commercial", licence_until: str
             )
             out.writestr(f"{ident}/{ident}.cs", code)
             if data.get("effectMaterials"):
-                # The effect material of the art meshes (docs/VFX_EFFECT_MATERIAL.md).
+                # The effect material of the art meshes.
                 features = data["materialFeatures"]
                 out.writestr(
                     f"{ident}/Effect.shader",

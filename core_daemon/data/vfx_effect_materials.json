@@ -1,5 +1,5 @@
 {
- "about": "Effect material entries (docs/VFX_EFFECT_MATERIAL.md): feature settings and per-region weights fitted to the old art shaders by tools/vfx_verify/effect_fit.py. Weights per region: D, P, L, A, B, C over the features, then p2, l2, l3, d1, p1, l1, a1.",
+ "about": "Effect material entries: feature settings and per-region weights fitted to the old art shaders by tools/vfx_verify/effect_fit.py. Weights per region: D, P, L, A, B, C over the features, then p2, l2, l3, d1, p1, l1, a1.",
  "features": [
   "one",
   "rim",

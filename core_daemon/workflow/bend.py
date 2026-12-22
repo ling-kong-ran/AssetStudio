@@ -1,5 +1,5 @@
 """Bend tool backend (touch-up batch two): find the places where bending tears the skin, offer program-made weight
-fixes, and apply the chosen one to a copy of the model. Design: docs/LANGGRAPH_WORKFLOW_DESIGN.md section 5.3.
+fixes, and apply the chosen one to a copy of the model. Overview: docs/WORKFLOW.md.
 
 Nothing is tied to a body plan: joints, their names and their order come from the model's own skin. Every joint is
 bent with linear blend skinning about the axis of its own frame that is most perpendicular to its bone, and the

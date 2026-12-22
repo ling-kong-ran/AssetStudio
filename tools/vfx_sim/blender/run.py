@@ -1,6 +1,6 @@
 """Blender host for the gas solver: the WebGPU solver's kernels (src/vfxSim)
 run through Blender's gpu module, as a build tool for volume sequences and to
-measure real GPU speed. See docs/VFX_SIM.md, section "Blender 宿主".
+measure real GPU speed.
 
 Needs Blender 4.x/5.x with a live GPU context (not -b/--background) and the
 OpenGL or Vulkan backend; uses only bpy, gpu and numpy.
@@ -956,7 +956,7 @@ def main():
     jobs = load_jobs(root, cli, params if isinstance(params, dict) else None)
     if bpy is None or bpy.app.background:
         raise RuntimeError("run.py needs Blender with a GPU context: start Blender normally (not -b/--background); "
-                           "on a Linux machine without a display use xvfb-run (see docs/VFX_SIM.md)")
+                           "on a Linux machine without a display use xvfb-run")
     quit_after = jobs[0]["quit"] if jobs[0]["quit"] is not None else from_command_line
     mode = jobs[0]["mode"]
     gen = run_all(root, jobs)

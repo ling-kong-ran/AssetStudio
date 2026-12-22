@@ -894,7 +894,7 @@ def _trail_glb(doc, root, layer, mat, indices, radius, gains):
 
 
 def _art_glb(doc, root, graph, layer, color, indices, intensity):
-    """Art layers (docs/VFX_EFFECT_MATERIAL.md) as their real meshes in glTF: one node per
+    """Art layers as their real meshes in glTF: one node per
     piece with keyframed translation, rotation and scale (the workshop's transforms). glTF
     has no custom shaders, so the effect material is baked into the nearest standard one:
     per-vertex colour and coverage (a texture for flat passes) from vfx_material, averaged

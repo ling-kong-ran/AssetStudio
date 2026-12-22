@@ -24,7 +24,7 @@ export type Preset = {
 
 export const PRESETS = presets as unknown as Record<string, Preset>;
 
-// Format constants of the lit flipbook (docs/VFX_LIT_FLIPBOOK.md).
+// Format constants of the lit flipbook.
 export const SIGMA = 36 / 64;
 export const LIFT = 0.5;
 

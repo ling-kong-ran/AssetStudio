@@ -11,7 +11,7 @@ preset in src/vfxSim/presets.json (--no-preset ignores it).
 A basic volume (rise, blast) goes into public/vfx/volume/: copy the PNG there and the entry into manifest.json under
 "volumes". Every other volume is a cloud preset: with --pack the bake writes vfx_volume/<name>/{payload.png, meta.json,
 thumb.png} into the content pack instead of <out> (and refuses a volume whose box cuts the gas); see
-docs/VFX_VOLUME_EXPORT.md and docs/PRESET_DELIVERY.md.
+docs/PRESET_DELIVERY.md.
 """
 
 import argparse

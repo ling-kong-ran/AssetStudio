@@ -29,7 +29,7 @@ EDITOR_SPECS: dict[EditorKind, dict[str, Any]] = {
         "recommended": "4.2+ / 5.x LTS",
         "downloadUrl": "https://www.blender.org/download/",
         "purpose": "四边面重拓扑、AI 五官环形布线、PBR 烘焙、减面 LOD、武器挂装、骨架体检与 UE5 FBX 转换",
-        # min: docs/DESIGN.md "Blender 4.2+ LTS"; tested: docs/HANDOFF_NOTES.md measured on Blender 5.2.2 LTS
+        # min: the "4.2+" recommendation above; tested: agent modelling measured on Blender 5.2.2 LTS
         "supported": {"min": "4.2", "tested": "5.2", "note": "最低 4.2；开发与实测基于 5.2.x LTS"},
         "exeNames": ("blender.exe", "blender") if os.name == "nt" else ("blender", "Blender"),
     },
@@ -40,7 +40,7 @@ EDITOR_SPECS: dict[EditorKind, dict[str, Any]] = {
         "recommended": "4.2+",
         "downloadUrl": "https://godotengine.org/download/",
         "purpose": "一键将模型/特效/动作导入 Godot 工程（可选）",
-        # min: the "4.2+" recommendation above; tested: docs/VFX_*.md headless runs on Godot 4.7.2
+        # min: the "4.2+" recommendation above; tested: headless effect runs on Godot 4.7.2
         "supported": {"min": "4.2", "tested": "4.7", "note": "最低 4.2（沿用推荐版本，未逐版验证）；实测 4.7.2"},
         "exeNames": ("godot.exe", "Godot_v4.exe", "godot") if os.name == "nt" else ("godot", "godot4", "Godot"),
     },
@@ -51,7 +51,7 @@ EDITOR_SPECS: dict[EditorKind, dict[str, Any]] = {
         "recommended": "2022 LTS / Unity 6",
         "downloadUrl": "https://unity.com/download",
         "purpose": "一键将模型/特效/动作导入 Unity 工程（可选）",
-        # min: the "2022 LTS / Unity 6" recommendation above; tested: bridges/unity header + docs/VFX_*.md on 6000.3.27f1
+        # min: the "2022 LTS / Unity 6" recommendation above; tested: bridges/unity header + effect runs on 6000.3.27f1
         "supported": {"min": "2022.3", "tested": "6000.3", "note": "桥接脚本与特效实测基于 Unity 6000.3（含 glTFast）；2022.3 为推荐下限，未逐版验证"},
         "exeNames": ("Unity.exe", "Unity") if os.name == "nt" else ("Unity",),
     },
@@ -62,7 +62,7 @@ EDITOR_SPECS: dict[EditorKind, dict[str, Any]] = {
         "recommended": "UE 5.3+",
         "downloadUrl": "https://www.unrealengine.com/download",
         "purpose": "一键导入 UE5 工程（未安装时仍可自动生成标准 UE5 交换包）",
-        # min: the "UE 5.3+" recommendation above; tested: bridges/unreal + docs/VFX_*.md on UE 5.8.3
+        # min: the "UE 5.3+" recommendation above; tested: bridges/unreal + effect runs on UE 5.8.3
         "supported": {"min": "5.3", "tested": "5.8", "note": "最低 5.3（沿用推荐版本，未逐版验证）；导入脚本与特效实测基于 UE 5.8.3"},
         "exeNames": ("UnrealEditor-Cmd.exe", "UnrealEditor.exe") if os.name == "nt" else ("UnrealEditor-Cmd", "UnrealEditor"),
     },

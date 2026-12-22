@@ -80,7 +80,7 @@ def _volumes(out, ident, template, volumes, payload):
 
 
 def _art(layer, data):
-    """Art passes for the plugin (docs/VFX_EFFECT_MATERIAL.md): the effect material needs a
+    """Art passes for the plugin: the effect material needs a
     custom shader per engine; Unreal gets the same nearest standard material as the GLB,
     the material baked into per-vertex colour and coverage (vfx_material, averaged over
     views at clock 0), on non-indexed triangles in design axes, with the per-frame piece

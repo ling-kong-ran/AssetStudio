@@ -1,4 +1,4 @@
-// Art passes that are particles, not surfaces (docs/VFX_EFFECT_MATERIAL.md): the grains
+// Art passes that are particles, not surfaces: the grains
 // orbiting a gate, the sparkles and dust around a core, the trails behind tumbling debris.
 // Drawn as ordinary camera-facing sprites or ribbons, from the same formulas as the
 // engine export (core_daemon/vfx_art.py), pinned by tests/vfx-art-golden.mjs.

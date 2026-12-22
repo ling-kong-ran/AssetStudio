@@ -168,7 +168,7 @@ void fragment() {
 }
 """
 
-# The effect material for art meshes (docs/VFX_EFFECT_MATERIAL.md, src/vfxArt/material.ts):
+# The effect material for art meshes (src/vfxArt/material.ts):
 # generic features (rim, two noise samples with a mapping, bands, edges, highlights,
 # rings, height) mixed per region by weights from CLIP.materials. Same lines as the
 # workshop's shader; three.js flips textures, so the field is sampled at (u, 1 - v).

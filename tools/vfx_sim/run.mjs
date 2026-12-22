@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs one solver preset in Chromium's WebGPU and writes everything to one
-// folder. No interactive steps; see docs/VFX_SIM.md.
+// folder. No interactive steps.
 //
 //   node tools/vfx_sim/run.mjs --preset campfire --size 128 --frames 64 --out .cache/vfx_sim/campfire
 //

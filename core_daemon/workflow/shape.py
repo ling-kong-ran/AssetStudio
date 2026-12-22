@@ -1,6 +1,6 @@
 """Non-destructive shape sculpting and edge-sharpness touch-up tools for GLB 2.0 assets.
 
-Design: docs/LANGGRAPH_WORKFLOW_DESIGN.md chapter 5 (§5.3 "形状") and Phase 4 contract (P4-SHAPE).
+Overview: docs/WORKFLOW.md.
 """
 
 from __future__ import annotations

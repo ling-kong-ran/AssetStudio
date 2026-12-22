@@ -15,7 +15,7 @@ public sealed class StudioEffect : MonoBehaviour {
     // facing the camera with its in-plane angle; `face` turns the layer about its vertical
     // axis toward the camera; `shells` adds depth shells and a centre glow; `path` layers
     // draw a ribbon strip (bolt/slash polylines in `lines`, trails from `samples`).
-    // Art layers (docs/VFX_EFFECT_MATERIAL.md) draw real meshes with the effect material
+    // Art layers draw real meshes with the effect material
     // instead of their quads (`quads` false; a standing layer keeps its glow): per pass the
     // geometry, the material and per-frame piece transforms (x, y, z, quaternion x, y, z, w,
     // scale x, y, z in design radii, workshop axes), with the clock, hit pulse and fade.
@@ -1143,7 +1143,7 @@ public sealed class StudioEffect : MonoBehaviour {
         return mat;
     }
 
-    // The effect material's settings (docs/VFX_EFFECT_MATERIAL.md); the weights are
+    // The effect material's settings; the weights are
     // passed per renderer at run time (material arrays are not saved with the asset).
     static void ArtSettings(Material m, ArtMaterial s, Texture2D field) {
         Vector4 V(float[] a) => new Vector4(a[0], a.Length > 1 ? a[1] : 0, a.Length > 2 ? a[2] : 0, a.Length > 3 ? a[3] : 0);

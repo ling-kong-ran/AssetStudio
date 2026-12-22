@@ -1,4 +1,4 @@
-// WebGPU gas solver and lit-flipbook bake; see docs/VFX_SIM.md.
+// WebGPU gas solver and lit-flipbook bake.
 export { openDevice, Kernels, KERNELS, SimError, readTexture } from "./gpu";
 export { GasSolver } from "./solver";
 export { FlipbookBaker, type RawFrame } from "./bake";

@@ -21,7 +21,7 @@ M32 = 0xFFFFFFFF
 # Engines that draw art layers as meshes (pilot: Godot). Others keep the baked sheet.
 MESH_ENGINES = {"godot", "unity", "unreal"}
 
-# Every setting of the effect material with its neutral value (docs/VFX_EFFECT_MATERIAL.md);
+# Every setting of the effect material with its neutral value;
 # a pass's data entry lists only what it changes.
 SETTING_DEFAULTS = {
     "map": 0, "mapU": [1, 0, 0], "mapV": [0, 1, 0], "radius": 2, "twist": [0, 0], "twistEps": 0.026,
