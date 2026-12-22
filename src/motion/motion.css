@@ -186,10 +186,3 @@
 .mo-export .mo-pack-count { font-size: var(--fs-xs); color: var(--text-3); }
 .mo-export .pill:disabled { color: var(--text-1); }
 .mo-export .banner { margin-top: var(--sp-3); }
-.mo-export .d-foot { justify-content: space-between; }
-.mo-engines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
-.mo-engines-label { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-3); margin-right: var(--sp-2); }
-.mo-engine { display: inline-flex; align-items: center; }
-.mo-engine > .btn { border-radius: var(--r-control) 0 0 var(--r-control); padding: 0 var(--sp-4); }
-.mo-engine > .ibtn { border-radius: 0 var(--r-control) var(--r-control) 0; width: 24px; box-shadow: var(--shadow-raised), -1px 0 0 var(--line); background: var(--bg-raised); }
-.mo-engine > .ibtn.is-on { color: var(--accent-ink); }

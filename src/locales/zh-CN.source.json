@@ -6755,12 +6755,6 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "发送到": {
-    "text": "发送到",
-    "files": [
-      "src/MotionExportModal.tsx"
-    ]
-  },
   "发送到场景": {
     "text": "发送到场景",
     "files": [
@@ -8987,7 +8981,6 @@
     "text": "完成",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/MotionExportModal.tsx",
       "src/workflow/WorkflowProgress.tsx"
     ]
   },
@@ -9537,12 +9530,6 @@
       "src/settings/StoragePane.tsx"
     ]
   },
-  "导出中…": {
-    "text": "导出中…",
-    "files": [
-      "src/MotionExportModal.tsx"
-    ]
-  },
   "导出为独立的 {file} 场景文件": {
     "text": "导出为独立的 {file} 场景文件",
     "params": [
@@ -9577,24 +9564,6 @@
     ],
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "导出到 {engine} 默认工程": {
-    "text": "导出到 {engine} 默认工程",
-    "params": [
-      "engine"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
-    ]
-  },
-  "导出到 {target}": {
-    "text": "导出到 {target}",
-    "params": [
-      "target"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
     ]
   },
   "导出动作": {
@@ -9646,15 +9615,6 @@
     "text": "导出当前画板的文件",
     "files": [
       "src/uivector/UiStage.tsx"
-    ]
-  },
-  "导出成功：{file}": {
-    "text": "导出成功：{file}",
-    "params": [
-      "file"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
     ]
   },
   "导出成功：{file}（{size}）": {
@@ -10976,17 +10936,6 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "已导出 {format} 至 {engine}：{target}": {
-    "text": "已导出 {format} 至 {engine}：{target}",
-    "params": [
-      "format",
-      "engine",
-      "target"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
-    ]
-  },
   "已导出 {name}": {
     "text": "已导出 {name}",
     "params": [
@@ -11816,15 +11765,6 @@
     ],
     "files": [
       "src/Timeline.tsx"
-    ]
-  },
-  "已绑定：{path}": {
-    "text": "已绑定：{path}",
-    "params": [
-      "path"
-    ],
-    "files": [
-      "src/MotionExportModal.tsx"
     ]
   },
   "已解锁": {
@@ -17154,6 +17094,7 @@
     "text": "材质",
     "files": [
       "src/VfxComposer.tsx",
+      "src/director/DirectorAssets.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx"
     ]
@@ -23982,6 +23923,7 @@
   "轻重": {
     "text": "轻重",
     "files": [
+      "src/director/DirectorAssets.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx"
     ]
@@ -24730,7 +24672,6 @@
       "engine"
     ],
     "files": [
-      "src/MotionExportModal.tsx",
       "src/model/ModelInspector.tsx"
     ]
   },
@@ -24779,13 +24720,10 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
-  "选择本地 {engine} 工程目录": {
-    "text": "选择本地 {engine} 工程目录",
-    "params": [
-      "engine"
-    ],
+  "选择材质与轻重后生成": {
+    "text": "选择材质与轻重后生成",
     "files": [
-      "src/MotionExportModal.tsx"
+      "src/director/DirectorAssets.tsx"
     ]
   },
   "选择格式、骨架标准与目标引擎": {

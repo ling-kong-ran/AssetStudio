@@ -4957,7 +4957,6 @@
   "挂载到选中角色「{name}」骨骼…": "An Bone des ausgewählten Akteurs „{name}“ anhängen…",
   "放入并挂载到「{name}」骨骼…": "Platzieren und an Bone von „{name}“ anhängen…",
   "显式选择左右手手势；留空时保持原动画手指不变": "Linke/rechte Handpose explizit wählen; leer lassen, um die ursprünglichen animierten Finger unverändert zu behalten",
-  "未分类": "Nicht kategorisiert",
   "未指定（仅用手动映射 / VRM）": "Nicht angegeben (nur manuelle Zuordnung / VRM)",
   "未配置骨架映射，姿态手柄不可用": "Keine Rig-Zuordnung konfiguriert; Pose-Gizmos nicht verfügbar",
   "自定义朝向": "Benutzerdefinierte Ausrichtung",
@@ -4972,5 +4971,6 @@
   "骨骼跟随": "Bone-Verfolgung",
   "视口截帧失败": "Viewport-Frame konnte nicht aufgenommen werden",
   "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Dieses Bewegungs-Asset enthält kein Charakter-Mesh; retargeten Sie es zuerst im Motion Studio auf einen Charakter",
-  "需绑定角色": "Charakter erforderlich"
+  "需绑定角色": "Charakter erforderlich",
+  "选择材质与轻重后生成": "Material und Gewicht wählen, dann erzeugen"
 }

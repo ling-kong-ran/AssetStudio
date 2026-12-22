@@ -194,6 +194,11 @@ export function GlobalContextMenu() {
     const top = Math.max(margin, Math.min(rect.top - 4, vh - subRect.height - margin));
     sub.style.left = `${left}px`;
     sub.style.top = `${top}px`;
+    // The menu's backdrop-filter makes it the containing block of its fixed children, so the coordinates above
+    // land shifted by the menu's own position: measure where the submenu ended up and take that shift back out.
+    const placed = sub.getBoundingClientRect();
+    sub.style.left = `${2 * left - placed.left}px`;
+    sub.style.top = `${2 * top - placed.top}px`;
   }, [openSubIdx, subAnchor]);
 
   useEffect(() => {

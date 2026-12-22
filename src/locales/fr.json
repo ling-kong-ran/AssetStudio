@@ -4938,7 +4938,6 @@
   "挂载到选中角色「{name}」骨骼…": "Attacher à un os de l'acteur sélectionné « {name} »…",
   "放入并挂载到「{name}」骨骼…": "Placer et attacher à un os de « {name} »…",
   "显式选择左右手手势；留空时保持原动画手指不变": "Sélectionnez explicitement les poses des mains gauche/droite ; laissez vide pour conserver les doigts animés d'origine",
-  "未分类": "Non classé",
   "未指定（仅用手动映射 / VRM）": "Non spécifié (mappage manuel / VRM uniquement)",
   "未配置骨架映射，姿态手柄不可用": "Mappage de rig non configuré ; gizmos de pose indisponibles",
   "自定义朝向": "Orientation personnalisée",
@@ -4953,5 +4952,6 @@
   "骨骼跟随": "Suivi d'os",
   "视口截帧失败": "Échec de la capture d’image de la vue",
   "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Cet actif d’animation ne contient aucun maillage de personnage ; recibler d’abord sur un personnage dans le Studio d’animation",
-  "需绑定角色": "Personnage requis"
+  "需绑定角色": "Personnage requis",
+  "选择材质与轻重后生成": "Choisissez la matière et le poids, puis générez"
 }

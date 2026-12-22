@@ -57,6 +57,7 @@ import { startStudioRun } from "../workflow/start";
 import { foleyActor } from "../sceneFoley";
 import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
 import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
+import type { SoundClass, SoundSpec } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
 import { collapseAssetLineages, type ProductionAsset } from "../useProduction";
 import type { useStudio } from "../useStudio";
@@ -280,7 +281,7 @@ export function useDirector(input: DirectorInput) {
   const [models, setModels] = useState<ProductionAsset[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
   const [sfxLibrary, setSfxLibrary] = useState<SfxLibraryEntry[]>([]);
-  const [sfxClasses, setSfxClasses] = useState<string[]>([]);
+  const [sfxClasses, setSfxClasses] = useState<SoundClass[]>([]);
   const foleyCues = studio.audioCues;
   const [sfxLoading, setSfxLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -486,10 +487,10 @@ export function useDirector(input: DirectorInput) {
 
     try {
       const [classRes, status] = await Promise.all([
-        apiJson<{ classes?: Array<{ id: string }> }>("/production/sfx/classes"),
+        apiJson<{ classes: SoundClass[] }>("/production/sfx/classes"),
         apiJson<{ sources?: string[] }>("/production/sfx/status"),
       ]);
-      setSfxClasses((status.sources ?? []).length ? (classRes.classes ?? []).map((c) => c.id) : []);
+      setSfxClasses((status.sources ?? []).length ? classRes.classes : []);
     } catch (err) {
       setSfxClasses([]);
       onError?.(err instanceof Error ? err.message : t("加载音效分类失败"));
@@ -999,12 +1000,14 @@ export function useDirector(input: DirectorInput) {
 
   /* ---------- AI SFX synthesis & auto-foley ---------- */
   const generateSingleSfx = useCallback(
-    async (prompt: string, name: string, targetFrame: number, category: AudioCategory = "sfx", durationSec = 1.8, soundClass?: string) => {
+    async (prompt: string, name: string, targetFrame: number, category: AudioCategory = "sfx", durationSec = 1.8, sound?: SoundSpec) => {
       setQuickSfxBusy(true);
       try {
         const res = await apiJson<{ audio?: Record<string, unknown>; variations?: Array<Record<string, unknown>> }>(
           "/production/sfx/synthesize",
-          post(soundClass ? { soundClass, name, variations: 1 } : { prompt, name, category, durationSec: category === "ambient" ? durationSec : undefined, variations: 1 }),
+          post(sound
+            ? { soundClass: sound.soundClass, material: sound.material || undefined, weight: sound.weight, name, variations: 1 }
+            : { prompt, name, category, durationSec: category === "ambient" ? durationSec : undefined, variations: 1 }),
         );
         const entry = normalizeSfxEntry(res.audio ?? res.variations?.[0] ?? {});
         if (!entry) throw new Error(t("音效生成未返回有效音频数据"));
@@ -1012,7 +1015,7 @@ export function useDirector(input: DirectorInput) {
         void refreshSfxLibrary();
       } catch (err) {
         if (errorCode(err) === "SFX_NO_SOURCE") {
-          studio.mergeAudioCues(cuesFrom([{ filled: false, startFrame: targetFrame, soundClass: soundClass ?? "", name,
+          studio.mergeAudioCues(cuesFrom([{ filled: false, startFrame: targetFrame, soundClass: sound?.soundClass ?? "", name,
             reason: prompt, unfilledReason: "no_source" }]));
           onNotice?.(t("还没有可用的音源，已在 F{frame} 标出音效空位", { frame: fNum(targetFrame) }));
         } else {

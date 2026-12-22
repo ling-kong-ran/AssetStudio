@@ -5080,7 +5080,6 @@
   "挂载到选中角色「{name}」骨骼…": "Dołącz do kości wybranego aktora „{name}”…",
   "放入并挂载到「{name}」骨骼…": "Umieść i dołącz do kości „{name}”…",
   "显式选择左右手手势；留空时保持原动画手指不变": "Jawnie wybierz pozy lewej/prawej dłoni; pozostaw puste, aby nie zmieniać oryginalnej animacji palców",
-  "未分类": "Bez kategorii",
   "未指定（仅用手动映射 / VRM）": "Nie określono (tylko ręczna mapa / VRM)",
   "未配置骨架映射，姿态手柄不可用": "Mapa rigu nie jest skonfigurowana; gizma pozy są niedostępne",
   "自定义朝向": "Niestandardowa orientacja",
@@ -5095,5 +5094,6 @@
   "骨骼跟随": "Śledzenie kości",
   "视口截帧失败": "Nie udało się przechwycić klatki z widoku",
   "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "Ten zasób animacji nie zawiera siatki postaci; najpierw przeprowadź retargeting na postać w Studiu Animacji",
-  "需绑定角色": "Wymagana postać"
+  "需绑定角色": "Wymagana postać",
+  "选择材质与轻重后生成": "Wybierz materiał i ciężar, a potem generuj"
 }

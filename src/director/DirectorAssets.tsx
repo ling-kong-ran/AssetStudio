@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Box, ChevronDown, Copy, Link2, Play, Plus, RefreshCw, Search, X } from "lucide-react";
 import AssetThumb from "../AssetThumb";
 import { getAssetThumbnail } from "../assetThumbCache";
-import { openContextMenu } from "../ContextMenu";
+import { openContextMenu, type ContextMenuEntry } from "../ContextMenu";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { buildMoveToProjectEntry } from "../projectMenu";
 import { sceneAudioEngine } from "../audioEngine";
@@ -12,7 +12,7 @@ import { VFX_CATEGORIES } from "../library";
 import { presetErrorText, presetName } from "../presets";
 import { isPresetId, presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
-import { classLabel } from "../sfx/model";
+import { WEIGHTS, classLabel, materialLabel, weightLabel, type SoundClass } from "../sfx/model";
 import { fNum, inferActorRole, isAnimatedModel, type AssetsTab } from "./model";
 import { useDirectorContext } from "./useDirector";
 
@@ -65,6 +65,16 @@ export default function DirectorAssets() {
   const [presetsOpen, setPresetsOpen] = useState(false);
   const showPresets = presetsOpen || d.sfxLibrary.length === 0;
   const loading = tab === "sfx" ? d.sfxLoading : d.modelsLoading;
+  /** A class sound is rendered only after the material (when the class has any) and the weight are chosen. */
+  const openSoundChoice = (e: React.MouseEvent, cls: SoundClass) => {
+    const weights = (material: string): ContextMenuEntry[] => WEIGHTS.map((weight) => ({
+      label: weightLabel(weight),
+      onClick: () => void d.generateSingleSfx("", classLabel(cls.id), frame, "sfx", 1.8, { soundClass: cls.id, material, weight }),
+    }));
+    openContextMenu(e, cls.materials.length
+      ? [{ type: "header", label: t("材质") }, ...cls.materials.map((m): ContextMenuEntry => ({ type: "submenu", label: materialLabel(m), items: weights(m) }))]
+      : [{ type: "header", label: t("轻重") }, ...weights("")]);
+  };
   return (
     <section className="plate drawer assets" aria-label={t("资产库")}>
       <div className="plate-head">
@@ -289,16 +299,18 @@ export default function DirectorAssets() {
                 </button>
                 {showPresets && (
                   <div className="chips">
-                    {d.sfxClasses.map((id) => (
+                    {d.sfxClasses.map((cls) => (
                       <button
-                        key={id}
+                        key={cls.id}
                         type="button"
                         className="chip outline"
                         disabled={d.quickSfxBusy}
-                        onClick={() => void d.generateSingleSfx("", classLabel(id), frame, "sfx", 1.8, id)}
+                        aria-haspopup="menu"
+                        title={t("选择材质与轻重后生成")}
+                        onClick={(e) => openSoundChoice(e, cls)}
                       >
                         <Plus className="i xs" aria-hidden />
-                        {classLabel(id)}
+                        {classLabel(cls.id)}
                       </button>
                     ))}
                   </div>

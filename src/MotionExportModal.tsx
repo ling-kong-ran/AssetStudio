@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, Check, Download, FolderOpen, Send, X } from "lucide-react";
-import { apiBytes, apiJson, chooseProject, type PublishTarget } from "./coreApi";
+import { AlertTriangle, Check, Download, X } from "lucide-react";
+import { apiBytes, apiJson } from "./coreApi";
 import { jsonPost, messageOf, type ProductionAsset } from "./useProduction";
 import { formatNumber, useT } from "./i18n";
 import { CheckRow, Prop, Select } from "./shell/Plate";
@@ -37,8 +37,7 @@ export default function MotionExportModal({
   const [onlyAnimation, setOnlyAnimation] = useState(false);
   const [modelId, setModelId] = useState(defaultModelId);
   const [extraMotionIds, setExtraMotionIds] = useState<string[]>([]);
-  const [projectPaths, setProjectPaths] = useState<Record<string, string>>({});
-  const [busyAction, setBusyAction] = useState("");
+  const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<string>("");
   const [lastFailed, setLastFailed] = useState(false);
   const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
@@ -56,29 +55,15 @@ export default function MotionExportModal({
     setExtraMotionIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
-  async function pickProject(target: PublishTarget) {
-    const dir = await chooseProject(target);
-    if (dir) setProjectPaths((prev) => ({ ...prev, [target]: dir }));
-  }
-
-  async function runExport(targetEngine: PublishTarget | null) {
-    if (activeMotionIds.length === 0 || busyAction) return;
-    setBusyAction(targetEngine || "download");
+  async function runExport() {
+    if (activeMotionIds.length === 0 || busy) return;
+    setBusy(true);
     setLastResult("");
     setLastFailed(false);
     onError("");
     try {
       const baseName = cleanTitle(selectedMotion?.name || "MotionExport").slice(0, 40);
-      const res = await apiJson<{
-        ok: boolean;
-        downloadUrl?: string;
-        filename?: string;
-        path?: string;
-        format?: string;
-        size?: number;
-        clipCount?: number;
-        target?: string;
-      }>(
+      const res = await apiJson<{ ok: boolean; downloadUrl: string; filename: string; sizeBytes: number; clipCount: number }>(
         "/production/motion/export",
         jsonPost({
           motionIds: activeMotionIds,
@@ -88,58 +73,36 @@ export default function MotionExportModal({
           fps,
           rootMotionMode,
           onlyAnimation: format === "bvh" ? true : onlyAnimation,
-          targetEngine,
-          projectPath: targetEngine ? projectPaths[targetEngine] || null : null,
           name: `${baseName}_${skeletonStandard}_${fps}fps`,
           ...(preflight?.willCostCredits && preflight.cost > 0 ? { expectedCredits: preflight.cost } : {}),
         }),
       );
       setPreflightTick((n) => n + 1);
-      if (targetEngine) {
-        const msg = t("已导出 {format} 至 {engine}：{target}", {
-          format: format.toUpperCase(),
-          engine: targetEngine.toUpperCase(),
-          target: res.path || res.filename || t("完成"),
-        });
-        setLastResult(msg);
-        onNotice(msg);
-      } else if (res.downloadUrl) {
-        const bytes = await apiBytes(res.downloadUrl);
-        const blob = new Blob([bytes], { type: "application/octet-stream" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = res.filename || `${baseName}.${format}`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        const file = `${res.filename || baseName}.${format}`;
-        const msg = res.size
-          ? t("导出成功：{file}（{size}）", {
-              file,
-              size: formatNumber(Math.max(1, Math.round(res.size / 1024)), { style: "unit", unit: "kilobyte" }),
-            })
-          : t("导出成功：{file}", { file });
-        setLastResult(msg);
-        onNotice(msg);
-      }
+      const bytes = await apiBytes(res.downloadUrl);
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      const msg = t("导出成功：{file}（{size}）", {
+        file: res.filename,
+        size: formatNumber(Math.max(1, Math.round(res.sizeBytes / 1024)), { style: "unit", unit: "kilobyte" }),
+      });
+      setLastResult(msg);
+      onNotice(msg);
     } catch (err) {
       const msg = messageOf(err);
       setLastResult(t("导出失败：{message}", { message: msg }));
       setLastFailed(true);
       onError(msg);
     } finally {
-      setBusyAction("");
+      setBusy(false);
     }
   }
-
-  const ENGINE_LABELS: Record<PublishTarget, string> = {
-    unreal: "Unreal",
-    unity: "Unity",
-    godot: "Godot",
-    blender: "Blender",
-  };
 
   const formats = [
     { value: "fbx" as const, label: "FBX", note: "Unreal · Unity · Maya" },
@@ -246,42 +209,14 @@ export default function MotionExportModal({
         </div>
 
         <div className="d-foot">
-          <div className="mo-engines">
-            <span className="mo-engines-label">
-              <Send className="i sm" />{t("发送到")}
-            </span>
-            {(["unreal", "unity", "godot", "blender"] as const).map((eng) => (
-              <span key={eng} className="mo-engine">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={activeMotionIds.length === 0 || !!busyAction}
-                  onClick={() => void runExport(eng)}
-                  title={projectPaths[eng] ? t("导出到 {target}", { target: projectPaths[eng] }) : t("导出到 {engine} 默认工程", { engine: ENGINE_LABELS[eng] })}
-                >
-                  {busyAction === eng ? t("导出中…") : ENGINE_LABELS[eng]}
-                </button>
-                <button
-                  type="button"
-                  className={"ibtn" + (projectPaths[eng] ? " is-on" : "")}
-                  title={projectPaths[eng] ? t("已绑定：{path}", { path: projectPaths[eng] }) : t("选择本地 {engine} 工程目录", { engine: ENGINE_LABELS[eng] })}
-                  aria-label={t("选择 {engine} 工程目录", { engine: ENGINE_LABELS[eng] })}
-                  onClick={() => void pickProject(eng)}
-                >
-                  <FolderOpen className="i sm" />
-                </button>
-              </span>
-            ))}
-          </div>
-
           <button
             type="button"
             className="btn btn-primary has-icon"
-            disabled={activeMotionIds.length === 0 || !!busyAction}
-            onClick={() => void runExport(null)}
+            disabled={activeMotionIds.length === 0 || busy}
+            onClick={() => void runExport()}
           >
             <Download className="i" />
-            {busyAction === "download"
+            {busy
               ? t("正在导出…")
               : preflight?.willCostCredits && preflight.cost > 0
                 ? t("下载 .{format}（{cost} 点）", { format: format.toUpperCase(), cost: preflight.cost })

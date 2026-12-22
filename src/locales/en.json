@@ -4945,7 +4945,6 @@
   "挂载到选中角色「{name}」骨骼…": "Attach to selected actor \"{name}\" bone…",
   "放入并挂载到「{name}」骨骼…": "Place and attach to \"{name}\" bone…",
   "显式选择左右手手势；留空时保持原动画手指不变": "Explicitly select left/right hand poses; leave empty to keep the original animated fingers unchanged",
-  "未分类": "Uncategorized",
   "未指定（仅用手动映射 / VRM）": "Unspecified (manual map / VRM only)",
   "未配置骨架映射，姿态手柄不可用": "Rig map not configured; pose gizmos unavailable",
   "自定义朝向": "Custom orientation",
@@ -4960,5 +4959,6 @@
   "骨骼跟随": "Bone follow",
   "视口截帧失败": "Failed to capture viewport frame",
   "该动作资产不含角色网格，请先在动作工坊重定向绑定角色": "This motion asset has no character mesh; retarget it onto a character in Motion Studio first",
-  "需绑定角色": "Character required"
+  "需绑定角色": "Character required",
+  "选择材质与轻重后生成": "Choose material and weight, then generate"
 }

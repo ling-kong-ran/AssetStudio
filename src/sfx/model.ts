@@ -20,6 +20,13 @@ export interface SoundClass {
   loudness: number;
 }
 
+/** An explicit sound to render: a class, one of its materials ("" for a class without any) and a weight. */
+export interface SoundSpec {
+  soundClass: string;
+  material: string;
+  weight: string;
+}
+
 /** One layer of a rendered sound: a recipe voice or a library source, after its gain, offset and pitch. */
 export interface LayerInfo {
   role: string;
