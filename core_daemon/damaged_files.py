@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
+from . import shared_files
 from .store import Problem
 
 logger = logging.getLogger(__name__)
@@ -73,10 +74,25 @@ def for_saving(store: Any, path: Path, read: Callable[[], T]) -> T:
 
     When the file is damaged, reading it answers with its error everywhere else. Saving must still work, or nothing in the
     app could repair it: the damaged file is kept next to its place, listed for the user, and `read()` starts anew.
+
+    A file the system does not let us open is not damaged. It is tried again for a moment, as another thread or program may be
+    using it; after that the error goes to the caller and the file stays where it is.
     """
+    def occupied(exc: Problem) -> bool:
+        return isinstance(exc.__cause__, PermissionError)
+
+    for wait in shared_files.WAITS:
+        try:
+            return read()
+        except Problem as exc:
+            if not occupied(exc):
+                break
+            time.sleep(wait)
     try:
         return read()
     except Problem as exc:
+        if occupied(exc):
+            raise
         kept = path.with_name(f"{path.name}.damaged-{int(time.time())}")
         try:
             os.replace(path, kept)

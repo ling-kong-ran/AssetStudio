@@ -29,7 +29,7 @@ from typing import Any, Callable, Iterator, Sequence
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import damaged_files, preset_crypto
+from . import damaged_files, preset_crypto, shared_files
 from .i18n import tr
 from .store import Problem, Store, default_root
 
@@ -40,6 +40,7 @@ DEFAULT_PAID_GRANT_TTL = 180.0
 _DERIVATIVE_INFO = b"assetstudio-derivative-v1|"
 
 _lock = threading.RLock()
+_file_lock = threading.Lock()  # held only while a cache file is read or replaced
 _cfg: dict[str, Any] = {"store": None, "root": None, "client": None, "cache_limit": None, "pinned": False, "clock": None}
 _bundled: dict[str, dict[str, Any]] = {}
 _progress: dict[str, dict[str, Any]] = {}
@@ -294,7 +295,8 @@ def _read(name: str, default: Any) -> Any:
 
 def _read_file(path: Path, name: str, default: Any) -> Any:
     try:
-        raw_text = path.read_text(encoding="utf-8")
+        with _file_lock:
+            raw_text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return default
     except OSError as exc:
@@ -308,8 +310,12 @@ def _read_file(path: Path, name: str, default: Any) -> Any:
 def _write(name: str, doc: Any) -> None:
     path = _root() / name
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        with _file_lock:
+            shared_files.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def cache_limit() -> int:
@@ -399,13 +405,18 @@ def _headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str, Any]:
+def _catalog_cache(session: str) -> dict[str, Any]:
+    """The cached catalogue. Access in it is per account: a new session (new token) starts from an empty one."""
     cache = _read("catalog.json", {})
-    # Access in the catalogue is per account: a new session (new token) starts from an empty cache.
-    session = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
     if cache.get("session") != session:
         cache = {"session": session, "families": {}}
         _fetched.clear()
+    return cache
+
+
+def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str, Any]:
+    session = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+    cache = _catalog_cache(session)
     current = cache["families"].get(family) or {}
     now = _now()
     fresh = (now - _fetched.get(family, 0) < CATALOG_TTL) and not _local_plan_lapsed()
@@ -433,6 +444,7 @@ def _fetch_catalog(family: str, token: str, *, force: bool = False) -> dict[str,
     doc = resp.json()
     current = {"etag": resp.headers.get("etag"), "fetchedAt": now, "items": list(doc.get("items") or [])}
     with _lock:
+        cache = _catalog_cache(session)  # another family may have been saved during the request
         cache["families"][family] = current
         _write("catalog.json", cache)
     _fetched[family] = now
@@ -451,9 +463,18 @@ def _catalog_tiers() -> dict[str, str]:
 
 def _index() -> dict[str, Any]:
     """Read presets/index.json and strip any persisted wrappedKey from non-free records (including legacy builds)."""
+    raw, dirty = _stripped_index()
+    if dirty:
+        with _lock:
+            raw, _ = _stripped_index()  # as it is now: a download may have added a record
+            _write("index.json", raw)
+    return raw
+
+
+def _stripped_index() -> tuple[dict[str, Any], bool]:
     raw = _read("index.json", {})
     if not isinstance(raw, dict):
-        return {}
+        return {}, False
     tiers = _catalog_tiers()
     dirty = False
     for aid, rec in list(raw.items()):
@@ -463,10 +484,7 @@ def _index() -> dict[str, Any]:
         if "wrappedKey" in rec and (tier is not None and is_paid_tier(tier)):
             rec.pop("wrappedKey", None)
             dirty = True
-    if dirty:
-        with _lock:
-            _write("index.json", raw)
-    return raw
+    return raw, dirty
 
 
 def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = False) -> dict[str, Any]:
@@ -532,10 +550,15 @@ def signed_in() -> bool:
     return bool(_token())
 
 
-def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]:
+def _public_cache() -> dict[str, Any]:
     cache = _read("public_catalog.json", {})
     if not isinstance(cache, dict) or not isinstance(cache.get("families"), dict):
-        cache = {"families": {}}
+        return {"families": {}}
+    return cache
+
+
+def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]:
+    cache = _public_cache()
     current = cache["families"].get(family) or {}
     now = _now()
     fresh = now - _public_fetched.get(family, 0) < CATALOG_TTL
@@ -560,6 +583,7 @@ def _fetch_public_catalog(family: str, *, force: bool = False) -> dict[str, Any]
     doc = resp.json()
     current = {"etag": resp.headers.get("etag"), "fetchedAt": now, "items": list(doc.get("items") or [])}
     with _lock:
+        cache = _public_cache()  # another family may have been saved during the request
         cache["families"][family] = current
         _write("public_catalog.json", cache)
     _public_fetched[family] = now

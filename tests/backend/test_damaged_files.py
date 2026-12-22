@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import (
     agent_cli, agent_model_jobs, ai_keys, commercial, concept_drafts, damaged_files, editor_updates, editors,
-    engine_projects, preset_store, providers, reference_jobs, remote_mcp, single_review, skill_store, ui_vector,
+    engine_projects, preset_store, providers, reference_jobs, remote_mcp, shared_files, single_review, skill_store, ui_vector,
 )
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
@@ -198,3 +201,101 @@ def test_a_damaged_preset_cache_is_fetched_again_instead_of_blocking_presets(tmp
     _write(tmp_path / "catalog.json", "{broken")
     assert preset_store._read("catalog.json", {}) == {}
     assert len(_aside(tmp_path / "catalog.json")) == 1
+
+
+@pytest.mark.parametrize("name", SETTINGS)
+def test_settings_in_use_elsewhere_are_not_taken_for_damaged(tmp_path, monkeypatch, name):
+    """A virus scanner, or another thread replacing the file, keeps it from being opened for a moment or longer."""
+    monkeypatch.setattr(shared_files, "WAITS", (0, 0, 0))
+    store = Store(tmp_path)
+    where, _, save = SETTINGS[name]
+    save(store)
+    path = where(store)
+    if not path.is_file():
+        _write(path, {})
+    before, real, refusals = path.read_bytes(), type(path).read_text, []
+
+    def busy(self, *a, **k):
+        if self == path and len(refusals) < limit:
+            refusals.append(self)
+            raise PermissionError(13, "in use", str(self))
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(type(path), "read_text", busy)
+    limit = 99
+    with pytest.raises(Problem):
+        save(store)
+    assert path.read_bytes() == before and _aside(path) == []
+    refusals.clear()
+    limit = 2
+    assert save(store) and _aside(path) == []
+
+
+@pytest.fixture()
+def presets(tmp_path, monkeypatch):
+    store = Store(tmp_path / "library")
+    monkeypatch.setattr(preset_store, "_root", lambda: tmp_path)
+    monkeypatch.setattr(preset_store, "_store", lambda: store)
+    monkeypatch.setattr(preset_store, "_public_fetched", {})
+    monkeypatch.setattr(preset_store, "_fetched", {})
+    return tmp_path
+
+
+def test_a_preset_cache_that_stays_in_use_reports_it_and_leaves_no_copy(presets, monkeypatch):
+    monkeypatch.setattr(shared_files, "WAITS", (0, 0, 0))
+    preset_store._write("index.json", {"a": 1})
+    real, tries = os.replace, []
+
+    def busy(source, target):
+        tries.append(target)
+        if len(tries) <= limit:
+            raise PermissionError(13, "in use", str(target))
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", busy)
+    limit = 99
+    with pytest.raises(PermissionError):
+        preset_store._write("index.json", {"a": 2})
+    assert preset_store._read("index.json", {}) == {"a": 1} and list(presets.glob("*.tmp")) == []
+    tries.clear()
+    limit = 3
+    preset_store._write("index.json", {"a": 2})
+    assert preset_store._read("index.json", {}) == {"a": 2}
+
+
+def test_a_preset_cache_is_read_and_written_by_threads_at_once(presets):
+    doc = {"families": {str(i): {"items": [{"id": "x" * 100}] * 50} for i in range(4)}}
+    preset_store._write("public_catalog.json", doc)
+    end, wrong = time.time() + 1.5, []
+
+    def work(step):
+        try:
+            while time.time() < end:
+                step()
+                time.sleep(0.001)
+        except Exception as exc:  # noqa: BLE001  (reported by the assertion)
+            wrong.append(exc)
+
+    def read():
+        assert preset_store._read("public_catalog.json", {}) == doc
+
+    threads = [threading.Thread(target=work, args=(step,)) for step in (read, read, lambda: preset_store._write("public_catalog.json", doc))]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert wrong == [] and _aside(presets / "public_catalog.json") == []
+
+
+@pytest.mark.parametrize("name", ["catalog.json", "public_catalog.json"])
+def test_two_kinds_of_presets_fetched_at_once_are_both_kept(presets, monkeypatch, name):
+    both_asked = threading.Barrier(2)
+
+    def get(_url, *, params, headers):
+        both_asked.wait(10)
+        return SimpleNamespace(status_code=200, headers={}, json=lambda: {"items": [{"id": params["family"] + ".one"}]})
+
+    monkeypatch.setattr(preset_store, "_client", lambda: SimpleNamespace(get=get))
+    fetch = preset_store._fetch_public_catalog if name == "public_catalog.json" else lambda family: preset_store._fetch_catalog(family, "token")
+    threads = [threading.Thread(target=fetch, args=(family,)) for family in ("model", "motion")]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert set(preset_store._read(name, {})["families"]) == {"model", "motion"}
