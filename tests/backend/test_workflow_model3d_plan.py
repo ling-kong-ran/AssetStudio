@@ -907,3 +907,62 @@ def test_the_part_schema_names_the_motions_the_joint_check_accepts():
         plan.normalise_part({**_bad_extra("fin"), "inferred": [], "joint": {"parent": "wall", "type": motion}})
     with pytest.raises(ValueError):
         plan.normalise_part({**_bad_extra("fin"), "inferred": [], "joint": {"parent": "wall", "type": "fixed"}})
+
+
+# ---------------------------------------------------------------- structural type: given, recorded or planned
+
+
+def test_the_planner_chooses_the_structural_type_when_the_caller_gave_none(store, concept, monkeypatch):
+    without_type = fortress_parts()
+    with_type = {**fortress_parts(), "assetType": "cutout_foliage"}
+    cli = install_cli(monkeypatch, [answer(without_type), answer(with_type), answer({"missing": []})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, "planRound": 0, "assetType": None})
+    assert update["assetType"] == "cutout_foliage"
+    assert plan.ASSET_TYPE_CHOICE in cli.calls[0]["instruction"]
+    assert '"assetType" is required' in cli.calls[1]["instruction"]
+
+
+@pytest.mark.parametrize("prompt", ["a leafy fern", "NOT a plant: a rigid steel gate", "an elf, then a tree"])
+def test_a_given_structural_type_is_kept_whatever_the_planner_or_the_wording_says(store, concept, monkeypatch, prompt):
+    cli = install_cli(monkeypatch, [answer({**fortress_parts(), "assetType": "cutout_foliage"}), answer({"missing": []})])
+    with run_context(store):
+        update = plan.split({"conceptPath": concept, "planRound": 0, "prompt": prompt, "assetType": "rigid_assembly"})
+    assert update["assetType"] == "rigid_assembly"
+    assert plan.ASSET_TYPE_CHOICE not in cli.calls[0]["instruction"]
+
+
+class _LineageStore(FakeStore):
+    def __init__(self, root, rows):
+        super().__init__(root)
+        self.rows = rows
+
+    def asset(self, ident):
+        return {"id": ident}
+
+    def history(self, ident):
+        return self.rows
+
+
+@pytest.mark.parametrize("rows,expected", [
+    ([{"operation": {"kind": "deliver_package", "deliverySpec": {"assetType": "organic_character"}}}], "organic_character"),
+    ([{"operation": {"kind": "import"}},
+      {"operation": {"kind": "highpoly_master", "assetType": "cutout_foliage"}}], "cutout_foliage"),
+    # Nearest revision first: the asset's own delivery wins over an older master.
+    ([{"operation": {"kind": "deliver_package", "deliverySpec": {"assetType": "rigid_assembly"}}},
+      {"operation": {"kind": "highpoly_master", "assetType": "organic_character"}}], "rigid_assembly"),
+])
+def test_an_existing_model_keeps_the_type_its_own_run_recorded(tmp_path, rows, expected):
+    with run_context(_LineageStore(tmp_path, rows)):
+        out = plan.intake({"inputKind": "model", "sourceAssetId": "glb-a", "name": "Knight"})
+    assert out["assetType"] == expected
+
+
+def test_an_existing_model_without_a_recorded_type_needs_one_from_the_caller(tmp_path):
+    lineage = _LineageStore(tmp_path, [{"operation": {"kind": "import", "assetType": "organic_character"}}])
+    with run_context(lineage), pytest.raises(Problem) as err:
+        plan.intake({"inputKind": "model", "sourceAssetId": "glb-a", "name": "organic character"})
+    assert err.value.status == 422 and err.value.code == "WORKFLOW_BAD_INPUT"
+    with run_context(lineage):
+        out = plan.intake({"inputKind": "model", "sourceAssetId": "glb-a", "assetType": "rigid_assembly"})
+    assert out["assetType"] == "rigid_assembly"

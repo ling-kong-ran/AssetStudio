@@ -26,10 +26,11 @@ from urllib.parse import urlsplit
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from .i18n import current_locale, tr
 from .store import Problem, Store
+from .request_body import RequestBody
 
 SECRET_MARKER = "@@assetstudio-secrets@@ "
 BUILD_FILE = Path(__file__).with_name("data") / "cloud_public_key.json"
@@ -437,36 +438,36 @@ def unlock(store: Store, asset_id: str, expected: int | None) -> dict[str, Any]:
 
 # ---------------------------------------------------------------------------------------------- local routes
 
-class LoginBody(BaseModel):
+class LoginBody(RequestBody):
     username: str = Field(default="", max_length=128)
     password: str = Field(default="", max_length=4096)
     replaceDeviceId: str | None = Field(default=None, max_length=64)
 
 
-class EmailBody(BaseModel):
+class EmailBody(RequestBody):
     email: str = Field(default="", max_length=320)
 
 
-class CodeBody(BaseModel):
+class CodeBody(RequestBody):
     code: str = Field(default="", max_length=32)
 
 
-class PasswordBody(BaseModel):
+class PasswordBody(RequestBody):
     currentPassword: str = Field(default="", max_length=4096)
     newPassword: str = Field(default="", max_length=4096)
 
 
-class ResetStart(BaseModel):
+class ResetStart(RequestBody):
     login: str = Field(default="", max_length=320)
 
 
-class ResetConfirm(BaseModel):
+class ResetConfirm(RequestBody):
     login: str = Field(default="", max_length=320)
     code: str = Field(default="", max_length=32)
     newPassword: str = Field(default="", max_length=4096)
 
 
-class OrderBody(BaseModel):
+class OrderBody(RequestBody):
     product: str = Field(default="", max_length=60)
     channel: str | None = Field(default=None, max_length=60)
 

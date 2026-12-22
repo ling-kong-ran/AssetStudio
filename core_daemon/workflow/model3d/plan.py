@@ -96,6 +96,44 @@ def asset_type_of(state: State) -> str:
     return str(value)
 
 
+def requested_asset_type(value: Any) -> str | None:
+    """A structural type the caller gave, or None when it gave none. An unknown value is refused."""
+    if value is None or value == "":
+        return None
+    if value not in ASSET_TYPES:
+        raise Problem(
+            422,
+            tr(
+                "不支持的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
+                asset_type=str(value),
+                allowed=", ".join(ASSET_TYPES),
+            ),
+            code="WORKFLOW_BAD_INPUT",
+        )
+    return str(value)
+
+
+def recorded_asset_type(store: Any, asset_id: str) -> str | None:
+    """The structural type a modelling run recorded on this asset or, nearest first, on the revisions it came from."""
+    for row in store.history(asset_id):
+        op = row.get("operation") or {}
+        if op.get("kind") == "highpoly_master":
+            value = op.get("assetType")
+        elif op.get("kind") == "deliver_package":
+            value = (op.get("deliverySpec") or {}).get("assetType")
+        else:
+            continue
+        if value in ASSET_TYPES:
+            return str(value)
+    return None
+
+
+def _given_asset_type(state: State) -> str | None:
+    """The type the split planner has to keep: given by the caller, recorded on the source model or chosen by an
+    earlier split of this run. None leaves the choice to the planner."""
+    return requested_asset_type(state.get("assetType"))
+
+
 def shape_guidance(asset_type: str | None) -> str | None:
     """Explicit structural modelling guidance dispatched strictly by `assetType`."""
     if asset_type == "organic_character":
@@ -170,9 +208,9 @@ def _png_bytes(image: Image.Image) -> bytes:
 def intake(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     kind = kind_of(state)
-    asset_type = asset_type_of(state)
+    asset_type = requested_asset_type(state.get("assetType"))
     update: dict[str, Any] = {
-        "inputKind": kind, "assetType": asset_type, "platform": state.get("platform") or "pc",
+        "inputKind": kind, "platform": state.get("platform") or "pc",
         "engines": list(state.get("engines") or ["generic"]), "name": str(state.get("name") or "").strip(),
         "planRound": 0,
     }
@@ -189,6 +227,22 @@ def intake(state: State) -> dict[str, Any]:
         update["conceptPath"] = str(save_concept(_concept_for_text(ctx, state), folder))
     if kind == "edit":
         update.update(load_source(ctx, state, folder))
+    if asset_type is None and kind in ("edit", "model"):
+        # An existing model keeps the type its own run decided; one made elsewhere needs it from the caller.
+        asset_type = requested_asset_type(update.get("assetType")) or recorded_asset_type(
+            ctx.store, str(state["sourceAssetId"])
+        )
+        if asset_type is None:
+            raise Problem(
+                422,
+                tr(
+                    "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）",
+                    allowed=", ".join(ASSET_TYPES),
+                ),
+                code="WORKFLOW_BAD_INPUT",
+            )
+    # A new model without a given type gets one from the split planner.
+    update["assetType"] = asset_type
     return update
 
 
@@ -742,6 +796,21 @@ def check_split(raw: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+ASSET_TYPE_CHOICE = (
+    'Also set "assetType" to how this model is built: "rigid_assembly" for separate rigid parts fitted together, '
+    '"organic_character" for one continuous deformable body meant for skeletal rigging, or "cutout_foliage" for '
+    "open double-sided alpha-masked leaf or frond cards."
+)
+
+
+def _check_split_with_type(raw: dict[str, Any]) -> dict[str, Any]:
+    """The split of a new model whose caller gave no structural type: the planner has to choose one."""
+    out = check_split(raw)
+    if "assetType" not in out:
+        raise ValueError(f'"assetType" is required: choose one of {", ".join(ASSET_TYPES)}')
+    return out
+
+
 def _check_missing(length: float, existing: list[dict[str, Any]]):
     def check(raw: dict[str, Any]) -> dict[str, Any]:
         missing = raw.get("missing")
@@ -992,11 +1061,15 @@ def _module_split(state, files, limits):
         outline = module_plan.reference_outline(image)
     concept_sha = _file_sha(files["concept.png"])
 
+    given = _given_asset_type(state)
+
     def check(raw):
         raw = module_plan.grouped(raw)
         raw_asset_type = raw.get("assetType")
         if raw_asset_type is not None and raw_asset_type not in ASSET_TYPES:
             raise ValueError(f'"assetType" must be one of {", ".join(ASSET_TYPES)}')
+        if given is None and raw_asset_type is None and raw.get("freeform") is not True:
+            raise ValueError(f'"assetType" is required: choose one of {", ".join(ASSET_TYPES)}')
         if raw.get("freeform") is True:
             return {"assetType": raw_asset_type} if raw_asset_type else {}
         if "parts" in raw and "modules" not in raw:  # Existing planner integrations.
@@ -1016,8 +1089,8 @@ def _module_split(state, files, limits):
             design["cameraPrior"] = prior
         return {**validated, **({"assetType": raw_asset_type} if raw_asset_type else {}), "modulePlan": design}
 
-    extra_note = ""
-    if asset_type_of(state) == "cutout_foliage":
+    extra_note = "" if given else "\n" + ASSET_TYPE_CHOICE
+    if given == "cutout_foliage":
         extra_note = (
             "\nStructural assetType is cutout_foliage: declare explicit alphaMode='MASK', alphaCutoff, and "
             "doubleSided=true on foliage cutout finishes where needed."
@@ -1059,7 +1132,7 @@ def split(state: State) -> dict[str, Any]:
         raise Problem(422, tr("拆件需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
     files = {"concept.png": Path(concept)}
     limits = f"{1} to {MAX_PART_TYPES} part types and at most {MAX_PLACEMENTS} placements in total"
-    explicit_asset_type = asset_type_of(state)
+    explicit_asset_type = _given_asset_type(state)
     correcting = bool(state.get("order") and state.get("targetLength") and not state.get("planFeedback")
                       and (state.get("blockout") or {}).get("issues")
                       and (state.get("blockout") or {}).get("passed") is False)
@@ -1073,8 +1146,10 @@ def split(state: State) -> dict[str, Any]:
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
         type_guidance = ""
-        effective_for_prompt = explicit_asset_type
-        if effective_for_prompt == "organic_character":
+        effective_for_prompt = explicit_asset_type or plan_asset_type
+        if effective_for_prompt is None:
+            type_guidance = "\n" + ASSET_TYPE_CHOICE
+        elif effective_for_prompt == "organic_character":
             type_guidance = (
                 "\nStructural assetType is organic_character: plan a continuous deformable organic/character body "
                 "mesh (plus only explicitly separate attached props if needed) suitable for skeletal rigging and "
@@ -1088,16 +1163,17 @@ def split(state: State) -> dict[str, Any]:
         plan = agent_step.ask_json(
             "split",
             SPLIT_PROMPT.format(limits=limits, feedback=_feedback(state), primitives=", ".join(PRIMITIVES)) + type_guidance,
-            files=files, check=check_split, cli=state.get("cli"),
+            files=files, check=check_split if effective_for_prompt else _check_split_with_type, cli=state.get("cli"),
             output_schema=SPLIT_SCHEMA, reuse=_plan_scope(state),
         )
         if plan_asset_type and "assetType" not in plan:
             plan["assetType"] = plan_asset_type
-    resolved_asset_type = (
-        explicit_asset_type
-        if state.get("assetType") in ("organic_character", "cutout_foliage")
-        else (plan.get("assetType") if plan.get("assetType") in ASSET_TYPES else explicit_asset_type)
-    )
+    if explicit_asset_type:
+        resolved_asset_type = explicit_asset_type
+    elif plan.get("assetType") in ASSET_TYPES:
+        resolved_asset_type = plan["assetType"]
+    else:
+        raise Problem(502, tr("拆件规划没有给出资产结构类型"), code="WORKFLOW_PLAN_INVALID")
     parts, length = plan["parts"], plan["targetLength"]
     kinds = MAX_PART_TYPES - len(parts)
     copies = MAX_PLACEMENTS - sum(len(p["placements"]) for p in parts)

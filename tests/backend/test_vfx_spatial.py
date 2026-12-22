@@ -55,9 +55,9 @@ def atlas(size=1536, empty=False):
 
 
 @pytest.mark.parametrize("engine", ["godot", "unity", "unreal"])
-def test_engine_package_ignores_an_old_sheet(tmp_path, engine):
-    """Clients before phase 3c baked some layers into a fixed-camera sheet; the daemon now
-    ignores it: art layers are meshes and nothing becomes a flat picture."""
+def test_engine_package_refuses_a_retired_sheet_and_builds_mesh_layers(tmp_path, engine):
+    """Clients before phase 3c baked some layers into a fixed-camera sheet. That field is retired: a body that
+    still carries it is refused by name instead of being dropped, and art layers are meshes, never a flat picture."""
     store = Store(tmp_path)
     token = "test-native-spatial-integration"
     with TestClient(
@@ -67,9 +67,14 @@ def test_engine_package_ignores_an_old_sheet(tmp_path, engine):
         item["graph"]["design"]["frames"] = 6
         item["graph"]["design"]["loop"] = True
         sheet = dict(width=2.3, height=0.8, pitch=0.14, layers=["form2"], png=atlas())
-        body = dict(name="test", items=[item], sheet=sheet)
         path = "/production/vfx/native/" + engine
-        res = client.post(path, json=body)
+        refused = client.post(path, json=dict(name="test", items=[item], sheet=sheet))
+        assert refused.status_code == 422 and refused.json()["code"] == "REQUEST_INVALID"
+        assert refused.json()["errors"] == [
+            {"field": "sheet", "type": "extra_forbidden", "message": "Extra inputs are not permitted"}
+        ]
+        assert "sheet" in refused.json()["detail"]
+        res = client.post(path, json=dict(name="test", items=[item]))
         assert res.status_code == 200, res.text[:200] if res.status_code != 200 else ""
         with zipfile.ZipFile(io.BytesIO(res.content)) as z:
             names = z.namelist()

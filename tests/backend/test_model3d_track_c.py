@@ -871,10 +871,11 @@ def test_c3_asset_type_never_inferred_from_prompt_or_name(tmp_path: Path, prompt
     concept = tmp_path / f"{name}.png"
     Image.new("RGB", (64, 64), (110, 120, 130)).save(concept)
 
-    # Without explicit assetType, model_3d.prepare refuses rather than guessing or silently defaulting!
-    with pytest.raises(Problem) as missing_exc:
-        model_3d.prepare(store, {"conceptPath": str(concept), "prompt": prompt, "name": name})
-    assert missing_exc.value.code == "WORKFLOW_BAD_INPUT"
+    # Without an explicit assetType nothing is guessed from the wording or defaulted: it stays open for the planner.
+    open_type = model_3d.prepare(store, {"conceptPath": str(concept), "prompt": prompt, "name": name})
+    assert open_type["assetType"] is None
+    with run_context(store):
+        assert plan.intake(open_type)["assetType"] is None
 
     # Explicit assetType is preserved verbatim regardless of prompt/name wording.
     prepared = model_3d.prepare(

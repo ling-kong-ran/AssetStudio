@@ -124,8 +124,10 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
     assert DEFN.prepare(store, {"prompt": "an ice fort", "assetType": "rigid_assembly"})["inputKind"] == "text"
     assert DEFN.prepare(store, {"sourceAssetId": "a", "parts": ["gate"], "assetType": "rigid_assembly"})["inputKind"] == "edit"
     assert DEFN.prepare(store, {"sourceAssetId": "a", "assetType": "rigid_assembly"})["inputKind"] == "model"
+    # The workshop's own input carries no structural type: it is left for the split planner, not defaulted.
+    assert DEFN.prepare(store, {"prompt": "an ice fort"})["assetType"] is None
     for bad in (
-        {}, {"prompt": "x"}, {"prompt": "x", "assetType": "nope"},
+        {}, {"prompt": "x", "assetType": "nope"},
         {"conceptPath": str(tmp_path / "none.png"), "assetType": "rigid_assembly"},
         {"prompt": "x", "assetType": "rigid_assembly", "platform": "console"},
         {"prompt": "x", "assetType": "rigid_assembly", "engines": ["quake"]},

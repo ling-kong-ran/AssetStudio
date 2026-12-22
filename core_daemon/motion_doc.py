@@ -5,13 +5,14 @@ from contextlib import closing
 import sqlite3
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, FiniteFloat, model_validator
+from pydantic import Field, FiniteFloat, model_validator
 
 from .i18n import tr
 from .store import Problem, Store
+from .request_body import RequestBody
 
 
-class PoseKeyOverride(BaseModel):
+class PoseKeyOverride(RequestBody):
     frame: int = Field(ge=0)
     bone: str = Field(min_length=1)
     rotation: Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)] | None = None
@@ -27,7 +28,7 @@ class PoseKeyOverride(BaseModel):
         return self
 
 
-class ContactInterval(BaseModel):
+class ContactInterval(RequestBody):
     effector: Literal["left_foot", "right_foot", "left_hand", "right_hand"]
     startFrame: int = Field(ge=0)
     endFrame: int = Field(ge=0)
@@ -40,13 +41,13 @@ class ContactInterval(BaseModel):
         return self
 
 
-class SocketCapsule(BaseModel):
+class SocketCapsule(RequestBody):
     start: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
     end: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
     radius: FiniteFloat = Field(default=0.035, gt=0)
 
 
-class SecondaryHandTarget(BaseModel):
+class SecondaryHandTarget(RequestBody):
     bone: str = Field(min_length=1)
     gripOffset: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)] = Field(
         default_factory=lambda: [0.0, 0.0, 0.0]
@@ -64,7 +65,7 @@ class SecondaryHandTarget(BaseModel):
         return self
 
 
-class SocketConstraint(BaseModel):
+class SocketConstraint(RequestBody):
     id: str = Field(min_length=1)
     primaryBone: str = Field(min_length=1)
     localOffset: Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)] = Field(
@@ -77,7 +78,7 @@ class SocketConstraint(BaseModel):
     collisionCapsules: list[SocketCapsule] = Field(default_factory=list)
 
 
-class RigProfileModel(BaseModel):
+class RigProfileModel(RequestBody):
     version: Literal[2] = 2
     rigType: Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"] = "humanoid"
     skeletonStandard: str | None = None
@@ -87,7 +88,7 @@ class RigProfileModel(BaseModel):
     chains: list[list[str]] = Field(default_factory=list)
 
 
-class MotionDocumentModel(BaseModel):
+class MotionDocumentModel(RequestBody):
     assetId: str
     clipIndex: int = Field(default=0, ge=0)
     fps: FiniteFloat = Field(default=30.0, gt=0)

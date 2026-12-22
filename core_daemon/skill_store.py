@@ -27,12 +27,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from . import cloud_client, projects, skill_packages
 from .i18n import tr
 from .store import Problem, Store
+from .request_body import RequestBody
 
 MAX_LESSONS_PER_CHAPTER = 20
 MAX_SITUATION_LEN = 200
@@ -1780,11 +1781,11 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
     }
 
 
-class OverrideBody(BaseModel):
+class OverrideBody(RequestBody):
     content: str | None = Field(default=None, max_length=65536)
 
 
-class LessonCreateBody(BaseModel):
+class LessonCreateBody(RequestBody):
     skill: str = Field(min_length=1, max_length=64)
     chapter: str = Field(default="SKILL", max_length=64)
     situation: str = Field(min_length=1, max_length=300)
@@ -1792,17 +1793,17 @@ class LessonCreateBody(BaseModel):
     scope: str = Field(default="project", max_length=16)
 
 
-class LessonUpdateBody(BaseModel):
+class LessonUpdateBody(RequestBody):
     situation: str | None = Field(default=None, max_length=300)
     lesson: str | None = Field(default=None, max_length=600)
     scope: str | None = Field(default=None, max_length=16)
 
 
-class SettingsUpdateBody(BaseModel):
+class SettingsUpdateBody(RequestBody):
     telemetryEnabled: bool | None = None
 
 
-class ShareLessonsBody(BaseModel):
+class ShareLessonsBody(RequestBody):
     lessonIds: list[str] = Field(min_length=1, max_length=100)
 
 

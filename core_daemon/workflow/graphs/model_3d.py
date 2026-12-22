@@ -184,16 +184,9 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             data[key] = _image_file(store, data[key], what)
     if data.get("inputKind") not in (None, *plan.KINDS):
         raise _fail(tr("不支持的输入类型：{kind}", kind=str(data.get("inputKind"))))
-    raw_asset_type = data.get("assetType")
-    if raw_asset_type not in plan.ASSET_TYPES:
-        raise _fail(
-            tr(
-                "必须提供有效的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
-                asset_type=str(raw_asset_type or ""),
-                allowed=", ".join(plan.ASSET_TYPES),
-            )
-        )
-    asset_type = str(raw_asset_type)
+    # Absent means: the split planner chooses it for a new model, the source's recorded type is used for an
+    # existing one (see plan.intake). A given value must be one of the known types.
+    asset_type = plan.requested_asset_type(data.get("assetType"))
     kind = plan.kind_of(data)
     if type(data.get("deriveFromMaster",False)) is not bool or (data.get("deriveFromMaster") and kind!="model"):
         raise _fail(tr("母版派生需要选择一个已有模型"))

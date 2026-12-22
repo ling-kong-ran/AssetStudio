@@ -20,7 +20,7 @@ from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, StrictBool, StrictFloat, StrictInt
+from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from . import frame_notes, motion_doc, providers, scenes, sfx_engine, vfx_textures
@@ -43,6 +43,7 @@ from .planner import (
     validate_vfx_graph_input,
 )
 from .store import Problem
+from .request_body import RequestBody
 
 logger = logging.getLogger(__name__)
 
@@ -109,14 +110,14 @@ class QueueFullError(ProductionError):
     pass
 
 
-class ModelPromptRequest(BaseModel):
+class ModelPromptRequest(RequestBody):
     prompt: str
     provider: Literal["meshy_api"] = "meshy_api"
     artStyle: Optional[str] = None
     refine: bool = False
 
 
-class RefineRequest(BaseModel):
+class RefineRequest(RequestBody):
     operation: str
     part: Optional[str] = None
     value: Optional[float] = None
@@ -148,7 +149,7 @@ class RefineRequest(BaseModel):
     roughness: Optional[float] = None
 
 
-class MotionTextRequest(BaseModel):
+class MotionTextRequest(RequestBody):
     prompt: str
     targetModelId: Optional[str] = None
     provider: Literal["auto", "agent_ik", "local_neural", "cloud_api"] = "auto"
@@ -158,7 +159,7 @@ class MotionTextRequest(BaseModel):
     rootMotionMode: Literal["world", "in_place"] = "world"
 
 
-class MotionEditRequest(BaseModel):
+class MotionEditRequest(RequestBody):
     clipIndex: int = Field(default=0, ge=0)
     joint: Optional[str] = None
     frame: Optional[int] = None
@@ -166,7 +167,7 @@ class MotionEditRequest(BaseModel):
     speed: Optional[float] = None
 
 
-class MotionRetargetRequest(BaseModel):
+class MotionRetargetRequest(RequestBody):
     modelId: str
     alignRestPose: bool = True
     groundFeet: bool = True
@@ -179,7 +180,7 @@ class MotionRetargetRequest(BaseModel):
     antiClip: bool = True
 
 
-class MotionBoneMapRequest(BaseModel):
+class MotionBoneMapRequest(RequestBody):
     boneMap: dict[str, str] = Field(default_factory=dict)
     skeletonStandard: Optional[str] = None
     rigType: Optional[Literal["humanoid", "quadruped", "winged", "multi_limb", "custom"]] = None
@@ -188,7 +189,7 @@ class MotionBoneMapRequest(BaseModel):
     chains: Optional[list[list[str]]] = None
 
 
-class MotionTrimRequest(BaseModel):
+class MotionTrimRequest(RequestBody):
     clipIndex: int = Field(default=0, ge=0)
     preserveRootMotion: bool = False
     startFrame: int = 0
@@ -197,7 +198,7 @@ class MotionTrimRequest(BaseModel):
     replaceSource: bool = False
 
 
-class MotionStylizeRequest(BaseModel):
+class MotionStylizeRequest(RequestBody):
     speed: float = 1.0
     amplitude: float = 1.0
     armSpace: float = 0.0
@@ -207,20 +208,20 @@ class MotionStylizeRequest(BaseModel):
     clipIndex: int = Field(default=0, ge=0)
 
 
-class MotionSequenceClipItem(BaseModel):
+class MotionSequenceClipItem(RequestBody):
     assetId: str
     clipIndex: int = Field(default=0, ge=0)
     speed: float = 1.0
     blendFrames: int = Field(default=8, ge=0)
 
 
-class MotionSequenceRequest(BaseModel):
+class MotionSequenceRequest(RequestBody):
     name: Optional[str] = None
     clips: list[MotionSequenceClipItem] = Field(default_factory=list)
     loopBlendFrames: int = Field(default=0, ge=0)
 
 
-class MotionExportRequest(BaseModel):
+class MotionExportRequest(RequestBody):
     motionId: Optional[str] = None
     motionIds: list[str] = Field(default_factory=list)
     format: Literal["fbx", "glb", "bvh"] = "fbx"
@@ -233,7 +234,7 @@ class MotionExportRequest(BaseModel):
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class MotionAuditRequest(BaseModel):
+class MotionAuditRequest(RequestBody):
     numFrames: int = 12
     makeMp4: bool = True
     includeHandCloseup: bool = True
@@ -242,12 +243,12 @@ class MotionAuditRequest(BaseModel):
     mannequin: Optional[Literal["female", "male"]] = None
 
 
-class MotionPresetGenerateRequest(BaseModel):
+class MotionPresetGenerateRequest(RequestBody):
     presetId: str
     targetModelId: Optional[str] = None
 
 
-class MotionBlendRequest(BaseModel):
+class MotionBlendRequest(RequestBody):
     clipIndex: int = Field(default=0, ge=0)
     baseAssetId: str
     overlayAssetId: str
@@ -256,13 +257,13 @@ class MotionBlendRequest(BaseModel):
     name: Optional[str] = None
 
 
-class MotionPackClipsRequest(BaseModel):
+class MotionPackClipsRequest(RequestBody):
     rigAssetId: str
     clips: list[dict[str, Any]]
     name: Optional[str] = None
 
 
-class CharacterAssemblySaveRequest(BaseModel):
+class CharacterAssemblySaveRequest(RequestBody):
     id: Optional[str] = None
     name: str
     rigAssetId: str
@@ -271,7 +272,7 @@ class CharacterAssemblySaveRequest(BaseModel):
     notes: str = ""
 
 
-class VfxBakeRequest(BaseModel):
+class VfxBakeRequest(RequestBody):
     name: str
     items: list[dict[str, Any]]
     parentId: Optional[str] = None
@@ -282,7 +283,7 @@ class VfxNativeRequest(VfxBakeRequest):
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class VfxPlanRequest(BaseModel):
+class VfxPlanRequest(RequestBody):
     mode: Literal["auto","local","ai"]="auto"
     prompt: str
     kind: str
@@ -290,7 +291,7 @@ class VfxPlanRequest(BaseModel):
     graph: dict[str, Any] | None = None
 
 
-class VfxTextureSettings(BaseModel):
+class VfxTextureSettings(RequestBody):
     layerId: vfx_textures.LayerId = "form0"
     strength: float = 1.0
     tile: float = 1.0
@@ -309,7 +310,7 @@ class VfxTextureImportRequest(VfxTextureSettings):
     label: str | None = None
 
 
-class FrameNoteCreateRequest(BaseModel):
+class FrameNoteCreateRequest(RequestBody):
     frame: StrictInt
     comment: str
     itemId: str | None = None
@@ -320,7 +321,7 @@ class FrameNoteCreateRequest(BaseModel):
     scope: frame_notes.NoteScope = "vfx"
 
 
-class FrameNoteProgressRequest(BaseModel):
+class FrameNoteProgressRequest(RequestBody):
     status: frame_notes.NoteStatus | None = None
     progress: str | None = None
     stepMessage: str | None = None
@@ -2484,7 +2485,7 @@ async def inspect_model_endpoint(id: str, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=exc.user_message) from exc
 
 
-class SfxGenerateRequest(BaseModel):
+class SfxGenerateRequest(RequestBody):
     prompt: str = ""
     soundClass: Optional[str] = None
     material: Optional[str] = None
@@ -2495,13 +2496,13 @@ class SfxGenerateRequest(BaseModel):
     durationSec: float = 2.0
 
 
-class SfxImportRequest(BaseModel):
+class SfxImportRequest(RequestBody):
     wavBase64: str
     name: Optional[str] = None
     category: Literal["sfx", "ambient", "voice"] = "sfx"
 
 
-class UnifiedSceneSaveRequest(BaseModel):
+class UnifiedSceneSaveRequest(RequestBody):
     id: Optional[str] = None
     name: str
     description: Optional[str] = ""
@@ -3159,7 +3160,7 @@ def download_exported_motion_file(token: str, filename: str, request: Request) -
 # ---------------------------------------------------------------------------
 
 
-class AiKeyConfigRequest(BaseModel):
+class AiKeyConfigRequest(RequestBody):
     providerId: str
     apiKey: Optional[str] = None
     clearKey: bool = False
@@ -3173,21 +3174,21 @@ class AiKeyConfigRequest(BaseModel):
     cachedModels: Optional[list[str]] = None
 
 
-class AiKeyTestRequest(BaseModel):
+class AiKeyTestRequest(RequestBody):
     providerId: str
     apiKey: Optional[str] = None
     baseUrl: Optional[str] = None
     protocol: Optional[str] = None
 
 
-class AiKeyModelsRequest(BaseModel):
+class AiKeyModelsRequest(RequestBody):
     providerId: Optional[str] = None
     apiKey: Optional[str] = None
     baseUrl: Optional[str] = None
     protocol: Optional[str] = None
 
 
-class StudioAgentChatRequest(BaseModel):
+class StudioAgentChatRequest(RequestBody):
     message: str
     history: list[dict[str, Any]] = Field(default_factory=list)
     context: dict[str, Any] = Field(default_factory=dict)
@@ -3195,13 +3196,13 @@ class StudioAgentChatRequest(BaseModel):
     sessionId: Optional[str] = Field(default=None, max_length=80)
 
 
-class GenerateSheetRequest(BaseModel):
+class GenerateSheetRequest(RequestBody):
     prompt: str = Field(min_length=1, max_length=400)
     source: Optional[Literal["byok"]] = None
     size: str = Field(default="1024x1024", max_length=32)
 
 
-class AssetExportRequest(BaseModel):
+class AssetExportRequest(RequestBody):
     format: Literal["glb", "gltf", "obj", "blend", "fbx", "usd"] = "glb"
     engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
     category: Optional[str] = None
@@ -3209,14 +3210,14 @@ class AssetExportRequest(BaseModel):
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class AssetBatchExportRequest(BaseModel):
+class AssetBatchExportRequest(RequestBody):
     assetIds: list[str] = Field(min_length=1, max_length=64)
     format: Literal["glb", "gltf", "obj", "blend", "fbx", "usd"] = "glb"
     engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
-class ProceduralModelGenerateRequest(BaseModel):
+class ProceduralModelGenerateRequest(RequestBody):
     params: Optional[dict[str, Any]] = None
     name: Optional[str] = None
 
@@ -3339,7 +3340,7 @@ async def studio_agent_turn_start_endpoint(body: StudioAgentChatRequest, request
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
-class WorkshopAgentTurnRequest(BaseModel):
+class WorkshopAgentTurnRequest(RequestBody):
     scope: Literal["motion", "vfx", "sfx", "ui", "scene"]
     prompt: str = Field(default="", max_length=4000)
     context: dict[str, Any] = Field(default_factory=dict)
@@ -3631,7 +3632,7 @@ async def generate_asset_variant_endpoint(
         raise HTTPException(status_code=502, detail=tr("PBR 变体生成失败：{exc}", exc=exc)) from exc
 
 
-class Reference3DImageRequest(BaseModel):
+class Reference3DImageRequest(RequestBody):
     imageBase64: str = Field(min_length=64)
     name: str = Field(default="", max_length=60)
     # The object's real longest dimension in metres; omitted keeps the generated model's own size.
@@ -3645,7 +3646,7 @@ class Reference3DStartRequest(Reference3DImageRequest):
     textureQuality: Literal["standard", "detailed"] = "standard"
 
 
-class Reference3DApprovalRequest(BaseModel):
+class Reference3DApprovalRequest(RequestBody):
     replacements: dict[Literal["front", "right", "top", "back", "left", "bottom"], str] = Field(default_factory=dict)
 
 
@@ -3746,7 +3747,7 @@ def reference3d_media_endpoint(job_id: str, filename: str, request: Request):
 # Agent-driven 3D Modeling Jobs & Local CLI Launcher (M4)
 # ---------------------------------------------------------------------------
 
-class AgentModelStartRequest(BaseModel):
+class AgentModelStartRequest(RequestBody):
     componentWorkflow: bool = False
     singleQuality: Literal["quick", "balanced", "premium"] | None = None
     imageBase64: str | None = Field(default=None, max_length=35_000_000)
@@ -3758,7 +3759,7 @@ class AgentModelStartRequest(BaseModel):
     parallelConcurrency: int | None = Field(default=None, ge=1, le=8)
 
 
-class AgentCliSettingsRequest(BaseModel):
+class AgentCliSettingsRequest(RequestBody):
     preferredCli: str | None = Field(default=None, max_length=32)
     timeoutMinutes: int | None = Field(default=None, ge=1, le=240)
     customCliName: str | None = Field(default=None, max_length=48)
@@ -3769,7 +3770,7 @@ class AgentCliSettingsRequest(BaseModel):
     componentParallelConcurrency: int | None = Field(default=None, ge=1, le=8)
 
 
-class AgentModelRefineRequest(BaseModel):
+class AgentModelRefineRequest(RequestBody):
     assetId: str | None = Field(default=None, max_length=128)
     instruction: str = Field(default="", max_length=1200)
     parts: list[str] = Field(default_factory=list)
@@ -3832,7 +3833,7 @@ async def agent_model_turn_start_endpoint(body: AgentModelRefineRequest, request
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
-class AgentBudgetEstimateRequest(BaseModel):
+class AgentBudgetEstimateRequest(RequestBody):
     prompt: str = Field(default="", max_length=1200)
     platform: Literal["pc", "mobile"] = "pc"
     imageBase64: str | None = Field(default=None, max_length=35_000_000)
@@ -3869,7 +3870,7 @@ async def agent_model_get_settings_endpoint(request: Request) -> dict[str, Any]:
     return {"ok": True, **(await run_in_threadpool(agent_model_jobs.get_cli_settings, _get_store(request)))}
 
 
-class EngineFolderRemoveRequest(BaseModel):
+class EngineFolderRemoveRequest(RequestBody):
     path: str = Field(min_length=1, max_length=2048)
 
 
@@ -4161,7 +4162,7 @@ def agent_model_media_endpoint(job_id: str, filename: str, request: Request):
 # Sound-class SFX Studio, Mastering & Auto-Foley Routes
 # ---------------------------------------------------------------------------
 
-class SfxSynthesizeRequest(BaseModel):
+class SfxSynthesizeRequest(RequestBody):
     soundClass: str | None = Field(default=None, max_length=32)
     material: str | None = Field(default=None, max_length=32)
     weight: str | None = Field(default=None, max_length=16)
@@ -4176,15 +4177,15 @@ class SfxSynthesizeRequest(BaseModel):
     name: str | None = Field(default=None, max_length=120)
 
 
-class SfxMasterRequest(BaseModel):
+class SfxMasterRequest(RequestBody):
     soundClass: str = Field(..., min_length=1, max_length=32)
 
 
-class SfxRenameRequest(BaseModel):
+class SfxRenameRequest(RequestBody):
     name: str = Field(default="", max_length=256)
 
 
-class SfxExportSetRequest(BaseModel):
+class SfxExportSetRequest(RequestBody):
     ids: list[str] = Field(min_length=1, max_length=16)
     name: str = Field(default="sfx", max_length=64)
     format: Literal["wav", "ogg"] = "wav"

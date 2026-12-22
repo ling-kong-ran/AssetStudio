@@ -111,7 +111,7 @@ class Model3DState(TypedDict, total=False):
     sourceAssetId: str | None        # edit / import: the model to start from
     parts: list[str]                 # edit: selected part names
     inputKind: Literal["concept", "sheet", "text", "edit", "model"]
-    assetType: AssetType
+    assetType: AssetType | None      # None until the split planner chooses it for a new model; then kept
     platform: Literal["pc", "mobile"]
     engines: list[str]
     projectPath: str | None

@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Annotated, Any, Callable, Literal
 
 from fastapi import Depends, FastAPI, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
@@ -30,14 +31,15 @@ from .remote_mcp import (
     update_remote_config,
 )
 from .store import MAX_GLB_BYTES, Problem, Store
+from .request_body import RequestBody
 
 
-class Command(BaseModel):
+class Command(RequestBody):
     id: str = Field(min_length=1, max_length=128)
     command: dict
 
 
-class CommandLease(BaseModel):
+class CommandLease(RequestBody):
     clientId: str = Field(min_length=1, max_length=128)
     lease: str = Field(min_length=1, max_length=128)
 
@@ -46,39 +48,39 @@ class Completion(CommandLease):
     result: dict
 
 
-class PublishRequest(BaseModel):
+class PublishRequest(RequestBody):
     projectPath: str | None = Field(default=None, max_length=1024)
     openEngine: bool = False
     expectedCredits: int | None = Field(default=None, ge=0, le=10_000_000)
 
 
-class AssetMetaUpdate(BaseModel):
+class AssetMetaUpdate(RequestBody):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     category: str | None = Field(default=None, max_length=40)
     tags: list[str] | None = Field(default=None, max_length=24)
 
 
-class JointsUpdate(BaseModel):
+class JointsUpdate(RequestBody):
     joints: dict = Field(default_factory=dict)
 
 
-class AssetBatchDelete(BaseModel):
+class AssetBatchDelete(RequestBody):
     ids: list[str] = Field(min_length=1, max_length=200)
 
 
-class McpRemoteConfigUpdate(BaseModel):
+class McpRemoteConfigUpdate(RequestBody):
     remoteEnabled: bool | None = None
     lanEnabled: bool | None = None
     rotateToken: bool = False
 
 
-class McpReviewResponse(BaseModel):
+class McpReviewResponse(RequestBody):
     decision: Literal["approve", "reject", "option"] = "approve"
     selectedOption: str | None = Field(default=None, max_length=120)
     note: str = Field(default="", max_length=500)
 
 
-class ConceptDraftApproveRequest(BaseModel):
+class ConceptDraftApproveRequest(RequestBody):
     candidateId: str | None = Field(default=None, max_length=16)
     quality: Literal["quick", "balanced", "premium"] = "balanced"
     engine: Literal["all", "unity", "godot", "unreal"] = "all"
@@ -86,19 +88,19 @@ class ConceptDraftApproveRequest(BaseModel):
     usage: str | None = Field(default=None, max_length=500)
 
 
-class ConceptDraftDeclineRequest(BaseModel):
+class ConceptDraftDeclineRequest(RequestBody):
     note: str = Field(min_length=1, max_length=1000)
 
 
-class ConceptDraftAnotherRequest(BaseModel):
+class ConceptDraftAnotherRequest(RequestBody):
     notes: str | None = Field(default=None, max_length=1000)
 
 
-class ConceptCheckRequest(BaseModel):
+class ConceptCheckRequest(RequestBody):
     imageBase64: str = Field(min_length=16)
 
 
-class ConceptRedrawRequest(BaseModel):
+class ConceptRedrawRequest(RequestBody):
     imageBase64: str | None = Field(default=None)
     sourceJobId: str | None = Field(default=None, max_length=40)
     description: str = Field(default="", max_length=1000)
@@ -447,6 +449,28 @@ def create_app(
         if isinstance(extra, dict) and extra:
             body.update(extra)
         return JSONResponse(status_code=exc.status, content=body)
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_invalid_request(request: Request, exc: RequestValidationError):
+        """A body that breaks its contract: name every offending field in one readable sentence."""
+        problems: list[str] = []
+        errors: list[dict[str, Any]] = []
+        for err in exc.errors():
+            path = [str(part) for part in err.get("loc", ()) if part not in ("body", "query", "path")]
+            field = ".".join(path) or "body"
+            kind = str(err.get("type") or "")
+            if kind == "extra_forbidden":
+                problems.append(tr("接口不认识字段 {field}", field=field))
+            elif kind == "missing":
+                problems.append(tr("缺少字段 {field}", field=field))
+            else:
+                problems.append(f"{field}: {err.get('msg')}")
+            errors.append({"field": field, "type": kind, "message": str(err.get("msg") or "")})
+        return JSONResponse(
+            status_code=422,
+            content={"detail": tr("请求不符合接口约定：{problems}", problems=tr("；", _="list separator").join(problems)),
+                     "code": "REQUEST_INVALID", "errors": errors},
+        )
 
     @app.get("/health")
     def health():

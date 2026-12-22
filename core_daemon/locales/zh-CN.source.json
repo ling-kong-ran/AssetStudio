@@ -3644,6 +3644,16 @@
       "core_daemon/projects.py"
     ]
   },
+  "不支持的资产结构类型 assetType：{asset_type}（可选：{allowed}）": {
+    "text": "不支持的资产结构类型 assetType：{asset_type}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "asset_type"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "不支持的输入类型：{kind}": {
     "text": "不支持的输入类型：{kind}",
     "params": [
@@ -8224,7 +8234,6 @@
       "asset_type"
     ],
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
@@ -8701,6 +8710,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "拆件规划没有给出资产结构类型": {
+    "text": "拆件规划没有给出资产结构类型",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
   "拆件需要一张概念图": {
     "text": "拆件需要一张概念图",
     "files": [
@@ -8939,6 +8954,15 @@
     "text": "接受这一版",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "接口不认识字段 {field}": {
+    "text": "接口不认识字段 {field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/api.py"
     ]
   },
   "接口与关节": {
@@ -14596,6 +14620,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "缺少字段 {field}": {
+    "text": "缺少字段 {field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/api.py"
+    ]
+  },
   "缺少工作流类型": {
     "text": "缺少工作流类型",
     "files": [
@@ -16035,6 +16068,15 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "请求不符合接口约定：{problems}": {
+    "text": "请求不符合接口约定：{problems}",
+    "params": [
+      "problems"
+    ],
+    "files": [
+      "core_daemon/api.py"
+    ]
+  },
   "请求内容必须是对象": {
     "text": "请求内容必须是对象",
     "files": [
@@ -16743,6 +16785,15 @@
     "text": "这个回调已经处理过了",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）": {
+    "text": "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "这个渠道还没有启用或没有配置好": {
@@ -17976,6 +18027,7 @@
     "text": "；",
     "context": "list separator",
     "files": [
+      "core_daemon/api.py",
       "core_daemon/component_contracts.py",
       "core_daemon/scene_director.py"
     ]
