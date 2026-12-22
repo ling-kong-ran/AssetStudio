@@ -555,7 +555,7 @@ def _budget_number(decision: ResumeDecision) -> int | None:
     return number
 
 
-def validate_budget(decision: ResumeDecision) -> None:
+def validate_budget(decision: ResumeDecision, state: State) -> None:
     _budget_number(decision)
 
 
@@ -1271,7 +1271,7 @@ def judge_split(state: State) -> ResumeDecision:
     return {"action": "approve"}
 
 
-def validate_split(decision: ResumeDecision) -> None:
+def validate_split(decision: ResumeDecision, state: State) -> None:
     choices = decision.get("itemDecisions", {})
     if not isinstance(decision.get("note", ""), str) or not isinstance(choices, dict) or any(
         not isinstance(item, dict) or not isinstance(item.get("note", ""), str)

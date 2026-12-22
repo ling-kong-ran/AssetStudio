@@ -530,9 +530,48 @@ class WorkflowRuntime:
         snap = graph.get_state(cfg)
         if snap.created_at is None:
             return _json_field(run, "input", {})
-        if snap.interrupts or not snap.next:
+        if snap.interrupts or not (snap.next or self._unfinished(graph, cfg, snap)):
             return _RECOVER_SETTLE
         return None
+
+    @staticmethod
+    def _unfinished(graph, cfg: dict[str, Any], snap: Any) -> bool:
+        """Whether a graph with nothing next still has steps to run.
+
+        An empty `next` alone does not mean the end. A step whose result was saved, but not yet the checkpoint after it
+        (the run was stopped or the process died in between), leaves it empty too, and so does a step whose route
+        failed or a graph that no longer has the step the run stands on.
+        """
+        failed = next((task.name for task in snap.tasks if task.error is not None), None)
+        if failed:
+            raise Problem(
+                409, tr("步骤“{node}”只完成了一部分就出错了，请回退到这一步重做", node=failed.removeprefix("gate_")),
+                code="WORKFLOW_STEP_INCOMPLETE",
+            )
+        if snap.tasks:
+            return True
+        saved = graph.checkpointer.get_tuple(cfg)
+        waiting = [key.removeprefix("branch:to:") for key in (saved.checkpoint["channel_values"] if saved else {})
+                   if key.startswith("branch:to:")]
+        gone = sorted({name.removeprefix("gate_") for name in waiting if name not in graph.nodes})
+        if gone:
+            raise Problem(
+                409, tr("工作流已经更新，不再有步骤“{node}”，请回退到更早的步骤", node="、".join(gone)),
+                code="WORKFLOW_STEP_GONE",
+            )
+        return False
+
+    @staticmethod
+    def _delivered(graph, cfg: dict[str, Any], interrupt_id: str) -> bool:
+        """Whether the step already received this answer and then failed. Sending it again would answer its next
+        question with it."""
+        saved = graph.checkpointer.get_tuple(cfg)
+        return any(
+            isinstance(answer, dict) and answer.get("interruptId") == interrupt_id
+            for _, channel, value in (saved.pending_writes or [] if saved else [])
+            if channel == "__resume__"
+            for answer in (value if isinstance(value, list) else [value])
+        )
 
     def _after_stop(self, run_id: str, *, closing: bool) -> None:
         if closing:
@@ -567,7 +606,7 @@ class WorkflowRuntime:
         """Look at where the graph stopped and bring the records in line with it. Safe to repeat."""
         run = self._need(run_id)
         snap = graph.get_state(cfg)
-        if not snap.next:
+        if not snap.next and not snap.interrupts and not self._unfinished(graph, cfg, snap):
             self._complete(run, snap)
             return
         if not snap.interrupts:
@@ -581,7 +620,8 @@ class WorkflowRuntime:
             record, request = self._register(run, item)
             registered.append((item, record["interrupt_id"]))
             if record["status"] == "resolved":
-                command = Command(resume={item.id: record["decision"]})
+                delivered = self._delivered(graph, cfg, record["interrupt_id"])
+                command = None if delivered else Command(resume={item.id: record["decision"]})
                 if self._set(run_id, "queued", expect=["running"]):
                     self._dispatch(run_id, command)
                 return
@@ -793,7 +833,8 @@ class WorkflowRuntime:
         if data.get("origin") == "gate" and answer.get("action") != "abort":
             spec = registry.get(run["domain"]).node(record["node_id"])
             if spec and spec.validate_decision:
-                spec.validate_decision(answer)
+                graph = self._graph(run["domain"], run["graph"])
+                spec.validate_decision(answer, graph.get_state(self._config(run_id)).values)
         if not self.records.resolve_interrupt(interrupt_id, answer, channel):
             raise Problem(409, tr("这个确认已经处理过了"), code="WORKFLOW_INTERRUPT_RESOLVED")
         self._emit(
