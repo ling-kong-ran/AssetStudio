@@ -7,7 +7,6 @@
 <br/>
 
 [![License](https://img.shields.io/badge/License-Apache--2.0-f29e38?style=for-the-badge)](./LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/ling-kong-ran/AssetStudio/ci.yml?style=for-the-badge&label=CI&color=22c55e&labelColor=18181b)](https://github.com/ling-kong-ran/AssetStudio/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776ab?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![React + Three.js](https://img.shields.io/badge/React_19_+_Three.js-18181b?style=for-the-badge&logo=threedotjs&logoColor=white)](https://threejs.org/)
 [![MCP Ready](https://img.shields.io/badge/MCP-工坊入口-f29e38?style=for-the-badge)](https://modelcontextprotocol.io/)
