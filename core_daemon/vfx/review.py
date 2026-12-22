@@ -35,6 +35,15 @@ def starts(header) -> dict[str, int]:
     return out
 
 
+def travelled(header, frame) -> tuple[float, float, float]:
+    """Where the player has the effect at a preview frame, see travelAt in src/vfx/effect.ts."""
+    begin, at = starts(header), np.zeros(3)
+    for phase in header["phases"]:
+        lasts = phase["frames"] * phase["repeats"]
+        at -= np.multiply(phase["travel"], min(lasts, max(0, begin[phase["id"]] + lasts - frame)) / FPS)
+    return tuple(float(x) for x in at)
+
+
 def key_frames(header, beats=()) -> list[int]:
     """Moments that tell the story: named ones first, then the middle of the longest gaps."""
     begin, last = starts(header), header["total"] - 1
@@ -114,39 +123,54 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
     issues, keys = [], key_frames(header, beats)
     with stage.stage(effects=[stage.Effect(compiled.pack())], eye=eye, target=target,
                      figures=[(side, 0.4), (-side, -0.4)], check_cancelled=check_cancelled) as shot:
-        empty = _pixels(shot(-1, *WIDE))
+        stages, shown, change = {}, {}, {}
+
+        def film(frame, size, *, eye=eye, target=target, empty=False, **options):
+            """The camera goes along with an effect that travels. `empty` leaves the effect out."""
+            at = travelled(header, frame)
+            eye, target = (tuple(np.add(point, at).tolist()) for point in (eye, target))
+            return shot(-1 if empty else frame, *size, eye=eye, target=target, **options)
+
+        def nothing(frame, size, daylight=0.0):
+            key = travelled(header, frame), size, daylight
+            if key not in stages:
+                stages[key] = _pixels(film(frame, size, daylight=daylight, empty=True))
+            return stages[key]
+
+        def look(frame):
+            shown[frame] = film(frame, WIDE)
+            change[frame] = np.abs(_pixels(shown[frame]) - nothing(frame, WIDE)).max(-1)
+
         begun = time.monotonic()
-        shown = {frame: shot(frame, *WIDE) for frame in keys}
+        for frame in keys:
+            look(frame)
+        pace = (time.monotonic() - begun) / len(keys)
         # After the effect has ended there is nothing left of it to compare: the empty stage.
         at = {seconds: round(seconds * FPS) for seconds, _ in references}
         pairs = []
         for seconds, path in references:
-            size, camera = _as_filmed(view, path) if view else (WIDE, {})
-            pairs.append((seconds, beside(path, shot(at[seconds] if at[seconds] < total else -1, *size, **camera))))
-        pace = (time.monotonic() - begun) / len(keys)
+            frame, over = at[seconds], at[seconds] >= total
+            if view:
+                size, camera = _as_filmed(view, path)
+                picture = shot(-1 if over else frame, *size, **camera)
+            else:
+                picture = film(frame, WIDE, empty=over)
+            pairs.append((seconds, beside(path, picture)))
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
         for frame in moving:
             if frame not in shown:
-                shown[frame] = shot(frame, *WIDE)
-        change = {f: np.abs(_pixels(png) - empty).max(-1) for f, png in shown.items()}
+                look(frame)
         peak = max(moving, key=lambda f: int(change[f].sum()))
         poses = sorted({peak, *(min(keys, key=lambda f, w=wanted: abs(f - w)) for wanted in (total * 0.25, total * 0.75))})
-        angles = [Picture(f"{name} F{frame:03}", shot(frame, *WIDE, **view)) for name, view in views.items() for frame in poses]
-        hero = shot(peak, 1280, 720)
-
-        nothing = {}
+        angles = [Picture(f"{name} F{frame:03}", film(frame, WIDE, **view)) for name, view in views.items() for frame in poses]
+        hero = film(peak, (1280, 720))
 
         def shows(layer, draws, frame, daylight):
             """A layer that bends what is behind it changes nothing on an empty stage: it is compared with the rest."""
             bends = any((d.get("look") or {}).get("blend") == "refract" for _, d in draws)
-            alone = shot(frame, *SMALL, daylight=daylight, **({} if bends else {"only": layer["id"]}))
-            if bends:
-                rest = _pixels(shot(frame, *SMALL, daylight=daylight, without=layer["id"]))
-            else:
-                if daylight not in nothing:
-                    nothing[daylight] = _pixels(shot(-1, *SMALL, daylight=daylight))
-                rest = nothing[daylight]
+            alone = film(frame, SMALL, daylight=daylight, **({} if bends else {"only": layer["id"]}))
+            rest = _pixels(film(frame, SMALL, daylight=daylight, without=layer["id"])) if bends else nothing(frame, SMALL, daylight)
             return bool((np.abs(_pixels(alone) - rest) > SEEN).any())
 
         for layer in layers:

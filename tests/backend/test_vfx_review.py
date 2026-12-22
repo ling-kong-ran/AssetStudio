@@ -37,6 +37,7 @@ def scene(monkeypatch):
     def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None):
         calls.append(frame)
         Scene.cameras[(width, height)] = (eye, target)
+        Scene.views.append((frame, eye, target, (width, height)))
         return png(10, width, height, 0 if frame < 0 else Scene.shows(frame, only, without, daylight))
 
     @contextlib.contextmanager
@@ -44,7 +45,7 @@ def scene(monkeypatch):
         yield shot
 
     monkeypatch.setattr(stage, "stage", opened)
-    Scene.calls, Scene.cameras = calls, {}
+    Scene.calls, Scene.cameras, Scene.views = calls, {}, []
     return Scene
 
 
@@ -97,6 +98,33 @@ def test_a_layer_is_unseen_only_when_neither_night_nor_day_shows_it(tmp_path, sc
                                0.0 if only == gone or (only == dark and not daylight) else 0.5)
     _, _, seen = look(tmp_path, "area_burst")
     assert [i["layerId"] for i in seen["issues"] if i["code"] == "LAYER_UNSEEN"] == [gone]
+
+
+def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
+    compiled, _, _ = look(tmp_path, "travelling_shot")
+    header = compiled.header
+    flight = next(p for p in header["phases"] if any(p["travel"]))
+    begin = review.starts(header)
+    lasts = flight["frames"] * flight["repeats"]
+    seen = {frame: np.subtract(target, stage.framing(header["extent"])[1]) for frame, _, target, _ in scene.views if frame >= 0}
+    way = np.multiply(flight["travel"], lasts / review.FPS)
+    assert seen[0] == pytest.approx(-way), "it begins where the flight begins"
+    assert seen[header["total"] - 1] == pytest.approx((0, 0, 0)), "it ends where something is hit"
+    middle = [f for f in seen if begin[flight["id"]] < f < begin[flight["id"]] + lasts]
+    assert middle and all(0 < np.linalg.norm(seen[f]) < np.linalg.norm(way) for f in middle)
+    # The stage without the effect is seen from the same places, or everything would count as a change. Pictures from
+    # the side and from above are only looked at.
+    ahead = np.subtract(*stage.framing(header["extent"]))
+
+    def places(empty):
+        return {tuple(np.round(target, 6)) for frame, eye, target, size in scene.views
+                if (frame < 0) == empty and size == review.WIDE and np.allclose(np.subtract(eye, target), ahead)}
+
+    assert places(False) == places(True) and len(places(True)) > 3
+
+    scene.views.clear()
+    look(tmp_path, "shield")
+    assert len({target for _, _, target, _ in scene.views if target[0] or target[2]}) == 0, "one that stays is filmed from one place"
 
 
 def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
