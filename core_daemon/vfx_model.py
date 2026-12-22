@@ -18,7 +18,7 @@ def active(store):
     return ai_keys.get_active_llm_config(store)
 
 
-def request(config, instruction, *, timeout, study_png=None, store=None):
+def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=4096):
     if not config:
         if study_png is None:
             return planner._invoke_agy_json(
@@ -69,7 +69,7 @@ def request(config, instruction, *, timeout, study_png=None, store=None):
             )
         body = {
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": max_tokens,
             "messages": [{"role": "user", "content": content}],
         }
     elif protocol == "gemini":

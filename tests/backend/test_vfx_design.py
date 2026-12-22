@@ -1,100 +1,166 @@
-"""Exercise the same description, agent, layer, package and commerce routes as the studio."""
+"""The planner of effects with fixed answers of the model: what is asked, what is accepted, what goes back."""
 
+import copy
 import io
 import json
-import zipfile
+from pathlib import Path
 
-from fastapi.testclient import TestClient
 import pytest
+from PIL import Image
 
-from core_daemon import (
-    planner,
-    vfx_design,
-    vfx_export,
-    vfx_native,
-)
-from core_daemon.api import create_app
-from core_daemon.store import Store
+from core_daemon import planner
+from core_daemon.store import Problem
+from core_daemon.vfx import design, schema
+
+FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
+
+
+def answer(graph, **changes):
+    phase = graph["design"]["phases"][0]["id"]
+    beats = [{"phase": phase, "frame": 0, "shows": "begins"}, {"phase": phase, "frame": 2, "shows": "peaks"}]
+    return {"title": "Title", "category": planner.VFX_PRIMARY_CATEGORIES[0], "beats": beats, "graph": design.without_pictures(graph), **changes}
+
+
+class Model:
+    def __init__(self, *answers):
+        self.answers, self.questions = list(answers), []
+
+    def __call__(self, question):
+        self.questions.append(question)
+        return copy.deepcopy(self.answers[min(len(self.questions), len(self.answers)) - 1])
 
 
 @pytest.fixture(autouse=True)
-def local(monkeypatch):
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
+def connected(monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
 
 
-def structured(*parts, loop=False, radius=2, frames=60):
-    return vfx_design.explicit_plan(dict(
-        title="layer study", kind="rune", category="交互特效", color="#11cccc",
-        design=dict(version=1, radius=radius, frames=frames, seed=12, loop=loop),
-        parts=list(parts),
-    ))
+def test_a_design_that_fits_is_returned_unchanged():
+    g = fixture("lightning")
+    model = Model(answer(g))
+    out = design.plan(None, "anything", invoke=model)
+    assert out["graph"] == g and out["calls"] == 1 and out["color"] == g["design"]["color"]
+    assert schema.contract(pictures=False) in model.questions[0]
 
 
-def test_forms_are_independent_of_catalog_and_export(tmp_path):
-    for shape in ("petal", "koi", "cell"):
-        item = structured(vfx_design.part(shape, "radial", "open", 3))
-        g = item["graph"]
-        assert g["layers"][0]["nodes"][0]["params"]["count"] == 3
-        assert len(g["layers"]) == 1 and "variants" not in item
-        glb = vfx_export.compile_vfx([item], tmp_path / f"{shape}.glb").read_bytes()
-        doc = json.loads(glb[20 : 20 + int.from_bytes(glb[12:16], "little")])
-        assert shape in {m["name"] for m in doc["meshes"]}
-        assert doc["scenes"][0]["extras"]["assetStudioVfx"]["items"][0]["graph"] == g
+def test_the_result_follows_the_answer_and_never_the_words():
+    g = fixture("shield")
+    results = [design.plan(None, words, invoke=Model(answer(g)))["graph"]
+               for words in ("fire", "no fire at all, at 2 s and again at 5 s", "火焰护盾", "shield without lightning")]
+    assert all(r == g for r in results)
+    other = design.plan(None, "fire", invoke=Model(answer(fixture("weather"))))["graph"]
+    assert other != g
 
 
-def test_explicit_combination_order_and_radius():
-    parts = [vfx_design.part("petal", "radial", "open", 9, order="left"),
-             vfx_design.part("koi", "radial", "chase", 5)]
-    first, second = [structured(*parts, radius=r) for r in (1, 3)]
-    assert [vfx_native.scene(s)["radius"] for s in (first, second)] == [1, 3]
-    assert first["graph"]["layers"] == second["graph"]["layers"]
-    flower, fish = first["graph"]["layers"]
-    assert flower["order"] == "left" and fish["nodes"][0]["params"]["count"] == 5
+def test_every_problem_goes_back_in_one_question():
+    g = fixture("lightning")
+    broken = answer(g)
+    broken["graph"]["design"]["radius"] = -1
+    broken["graph"]["layers"][0]["width"] = "wide"
+    del broken["graph"]["layers"][3]["life"]
+    model, asked = Model(broken, answer(g)), []
+    out = design.plan(None, "x", invoke=model, on_call=asked.append)
+    assert out["calls"] == 2 and asked == [0, 1] and "1" in out["notices"][0]
+    correction = model.questions[1]
+    assert all(place in correction for place in ("design.radius", "layers[0].width", "layers[3]"))
 
 
-def test_incomplete_or_invalid_parts_do_not_fall_back():
-    for part in ({"shape": "petal"}, vfx_design.part("unknown"), vfx_design.part("petal", count=9999)):
-        with pytest.raises(planner.PlannerValidationError):
-            structured(part)
+def test_a_model_that_never_gets_it_right_is_an_error_after_a_fixed_number_of_calls():
+    broken = answer(fixture("lightning"))
+    broken["graph"]["layers"][0]["kind"] = "sparkle"
+    model = Model(broken)
+    with pytest.raises(planner.PlannerValidationError) as caught:
+        design.plan(None, "x", invoke=model)
+    assert len(model.questions) == 1 + design.CORRECTIONS and "layers[0].kind" in caught.value.user_message
 
 
-@pytest.mark.parametrize(
-    "target,ext",
-    [("godot", ".tscn"), ("unity", ".cs"), ("unreal", "import_niagara.py")],
-)
-def test_native_delivery_from_source(tmp_path, target, ext):
-    store = Store(tmp_path)
-    token = "test-native-design-integration"
-    with TestClient(
-        create_app(store, token), headers={"Authorization": f"Bearer {token}"}
-    ) as client:
-        item = structured(vfx_design.part("cell", "grid", "pulse", 7), frames=15)
-        body = {"name": "test", "items": [item]}
-        url = "/production/vfx/native/" + target
-        content = client.post(url, json=body)
-        assert content.status_code == 200, content.text[:100]
-        with zipfile.ZipFile(io.BytesIO(content.content)) as z:
-            assert any(s.endswith(ext) for s in z.namelist())
-            assert not any(s.endswith(".glb") for s in z.namelist())
-            assert (
-                json.loads(
-                    z.read(next(s for s in z.namelist() if s.endswith("source.json")))
-                )["graph"]
-                == item["graph"]
-            )
-        item["previewOnly"] = True
-        assert client.post(url, json=body).status_code == 402
-        item.pop("previewOnly")
-        item["graph"]["layers"][0]["nodes"][0]["params"]["count"] = 50000
-        assert client.post(url, json=body).status_code == 400
+def test_a_design_that_does_not_compile_goes_back():
+    g = fixture("lasting_aura")
+    broken = answer(g)
+    next(l for l in broken["graph"]["layers"] if l["kind"] != "particles")["length"] += 5
+    model = Model(broken, answer(g))
+    assert design.plan(None, "x", invoke=model)["calls"] == 2
 
 
-def test_looping_chase_orbits_and_burst_has_no_flash_at_wrap():
-    g = structured(vfx_design.part("koi", "radial", "chase", 3, spin=1),
-                   vfx_design.part("shard", "scatter", "burst", 9), loop=True)["graph"]
-    samples = {p["shape"]: p["frames"] for p in vfx_design.sample(g, [1, 1, 1])}
-    path = samples["koi"]
-    assert path[0] == path[-1] and path[0][0][2] < -0.6 and path[30][0][2] > 0.6
-    burst = samples["shard"]
-    assert burst[10][0][4] > 0
-    assert burst[0][0][4] == burst[-2][0][4] == 0
+def test_locked_parts_survive_any_answer():
+    before = fixture("melee_slash")
+    before["layers"][1]["locked"] = True
+    before["design"]["locks"] = ["radius"]
+    after = copy.deepcopy(before)
+    after["layers"][1]["width"] = 0.5
+    after["layers"][0]["width"] = 0.7
+    after["design"]["radius"] = 9
+    out = design.plan(None, "x", revision="bigger", previous=before, invoke=Model(answer(after)))["graph"]
+    assert out["layers"][1] == before["layers"][1] and out["design"]["radius"] == before["design"]["radius"]
+    assert out["layers"][0]["width"] == 0.7
+    gone = copy.deepcopy(before)
+    del gone["layers"][1]
+    model = Model(answer(gone), answer(after))
+    design.plan(None, "x", revision="bigger", previous=before, invoke=model)
+    assert before["layers"][1]["id"] in model.questions[1]
+
+
+def test_what_the_user_fixed_is_checked():
+    g = fixture("melee_slash")
+    with pytest.raises(planner.PlannerValidationError, match="#123456"):
+        design.plan(None, "x", color="#123456", invoke=Model(answer(g)))
+    with pytest.raises(planner.PlannerValidationError):
+        design.plan(None, "x", category=planner.VFX_PRIMARY_CATEGORIES[1], invoke=Model(answer(g)))
+    with pytest.raises(Problem):
+        design.plan(None, "x", category="fancy", invoke=Model(answer(g)))
+
+
+def test_textures_keep_their_picture_until_their_description_changes():
+    before = fixture("travelling_shot")
+    before["textures"]["burst"]["prompt"] = "a torn ring"
+    same = answer(before)
+    assert "url" not in same["graph"]["textures"]["burst"]
+    out = design.plan(None, "x", revision="slower", previous=before, invoke=Model(same))["graph"]
+    assert out["textures"] == before["textures"] and not design.missing_textures(out)
+    other = answer(before)
+    other["graph"]["textures"]["burst"]["prompt"] = "a star"
+    out = design.plan(None, "x", revision="a star", previous=before, invoke=Model(other))["graph"]
+    assert design.missing_textures(out) == {"burst": "a star"}
+
+
+def test_pictures_may_only_be_asked_for_when_they_can_be_drawn():
+    g = fixture("shield")
+    with_, without = Model(answer(g)), Model(answer(g))
+    design.plan(None, "x", invoke=with_, draw_textures=True)
+    design.plan(None, "x", invoke=without)
+    assert '"image":' in with_.questions[0] and '"image":' not in without.questions[0]
+
+
+def test_a_change_needs_words_and_shows_the_current_design():
+    g = fixture("shield")
+    with pytest.raises(Problem):
+        design.plan(None, "x", previous=g, invoke=Model(answer(g)))
+    model = Model(answer(g))
+    design.plan(None, "x", previous=g, revision="twice as bright", invoke=model)
+    assert "twice as bright" in model.questions[0] and json.dumps(g["layers"][0]["id"]) in model.questions[0]
+
+
+def test_no_model_no_design():
+    with pytest.raises(planner.PlannerUnavailableError):
+        design.plan(None, "x", mode="local", invoke=Model(answer(fixture("shield"))))
+
+
+def test_the_sheet_shows_every_picture():
+    pictures = []
+    for i, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))):
+        data = io.BytesIO()
+        Image.new("RGB", (400 + 100 * i, 300), color).save(data, "PNG")
+        pictures.append(design.Picture(f"REFERENCE {i + 1}", data.getvalue()))
+    sheet = Image.open(io.BytesIO(design.sheet(pictures)))
+    colors = {c for _, c in sheet.getcolors(1 << 20)}
+    assert {(255, 0, 0), (0, 255, 0), (0, 0, 255)} <= colors and max(sheet.size) <= 2 * design.SHEET
+    assert design.sheet([]) is None
+
+
+def test_the_chapter_is_about_craft_and_not_about_one_effect():
+    text, trace = design.guide(None)
+    assert trace["chapters"] and "Time first" in text

@@ -123,7 +123,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert r2["skill"] == {"name": "assetstudio-project-brief", "inlined": False}
     assert "content" not in r2["skill"]
 
-    # 2. VFX workflow stage progression: plan -> assetstudio-vfx, frame_notes(vfx) -> layers-and-textures
+    # 2. VFX workflow stage progression: plan -> assetstudio-vfx, frame_notes(vfx) -> design
     v1 = _call(
         server,
         "vfx",
@@ -150,7 +150,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
 
     fn1 = _call(server, "frame_notes", {"action": "add", "frame": 10, "comment": "brighter core", "scope": "vfx"})
     assert fn1["ok"] is True
-    assert fn1["skill"]["name"] == "assetstudio-vfx/layers-and-textures"
+    assert fn1["skill"]["name"] == "assetstudio-vfx/design"
     assert fn1["skill"]["inlined"] is True
 
     # 3. SFX workflow: list_classes -> assetstudio-sfx, auto_foley -> layering-and-foley

@@ -149,20 +149,23 @@ def _branches(gen, m, n):
     value, order = np.zeros((n, n)), np.ones((n, n))
 
     def grow(p, heading, length, width, birth, depth):
-        steps = max(5, int(length * 22))
-        pts, ws, os_ = [p], [width], [birth]
+        steps = max(4, int(length * 18))
+        # Lines that meet in the middle start thin, or many of them would only make a disc.
+        root = 0.35 if depth == 2 else 1
+        pts, ws, os_ = [p], [width * root], [birth]
         lean = 0.0
         for s in range(steps):
-            lean = lean * 0.6 + gen.normal() * m["wander"] * 0.55
-            heading += lean * 0.55
-            p = p + np.array([np.cos(heading), np.sin(heading)]) * length / steps
+            # It turns off its course again and again, and always comes back to it.
+            lean = lean * 0.35 + gen.normal() * m["wander"] * 0.62
+            course = heading + lean
+            p = p + np.array([np.cos(course), np.sin(course)]) * length / steps
             f = (s + 1) / steps
             pts.append(p)
-            ws.append(width * (1 - 0.88 * f))
+            ws.append(width * min(1, root + 4 * f) * (1 - 0.88 * f))
             os_.append(birth + length * f)
             if depth and gen.random() < m["splits"] / steps and 0.08 < f < 0.85:
                 side = 1 if gen.random() < 0.5 else -1
-                grow(p, heading + side * gen.uniform(0.45, 1.1), length * (1 - f) * gen.uniform(0.45, 0.95),
+                grow(p, course + side * gen.uniform(0.45, 1.1), length * (1 - f) * gen.uniform(0.45, 0.95),
                      ws[-1] * 0.72, os_[-1], depth - 1)
         _stroke(value, order, np.array(pts), ws, os_, n, m["glow"])
 

@@ -194,7 +194,8 @@ vec3 pattern(vec2 uv, float life, float seed) {
 	if (noise_amount + noise_warp > 0.0) {
 		vec2 at = uv * noise_scale - noise_flow * seconds + seed * vec2(3.7, 5.3);
 		n = dot(texture(noise, at), noise_channel);
-		bend = (texture(noise, at * 0.5 + 0.37).rb - 0.5) * noise_warp;
+		bend = (vec2(texture(noise, at * 0.5 + 0.37, 1.5).r, texture(noise, at.yx * 0.5 + 0.71, 1.5).r) - 0.5)
+			* noise_warp * min(vec2(1.0), 1.2 / noise_scale);
 	}
 	vec4 m = picture(uv + bend, life);
 	vec4 state = lut(lut_base, 1, life);

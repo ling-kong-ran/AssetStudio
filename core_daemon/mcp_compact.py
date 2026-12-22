@@ -6085,6 +6085,8 @@ def create_compact_mcp(
     async def vfx(
         action: Literal[
             "list_presets",
+            "contract",
+            "check",
             "plan",
             "add_to_scene",
             "update_item",
@@ -6107,7 +6109,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Plan, stage, texture, unlock, and bake real-time game visual effects in VFX Lab or Scene Director.
         Use to design layered particle/surface/energy/volume effects from a prompt or structured params.parts, place them in the viewport, replace layer textures, or bake an effect into a portable GLB. Do not use to place actors/audio/cameras (use scene) or manage timeline review notes (use frame_notes).
-        Actions: list_presets (browse the account's cloud VFX presets with access state and price, by category or search), plan (generate or edit a validated VFX graph from prompt, optional params.parts, or params.graph), add_to_scene (place a planned params.spec or preset_id into target='vfx'|'scene'), update_item (patch transform, scale, intensity, color, or startFrame on a placed VFX), unlock_preset (unlock a cloud VFX preset with plan or credits), generate_texture (generate and assign a layer texture for surface/particles/energy), set_texture (import or clear a layer texture from file/base64), bake_glb (compile VFX items into an archived GLB).
+        Actions: list_presets (browse the account's cloud VFX presets with access state and price, by category or search), contract (the design format with every field, range and unit), check (params.graph: every problem of a design with its place, or what the compiler notes), plan (generate or edit a validated VFX graph from prompt, optional params.parts, or params.graph), add_to_scene (place a planned params.spec or preset_id into target='vfx'|'scene'), update_item (patch transform, scale, intensity, color, or startFrame on a placed VFX), unlock_preset (unlock a cloud VFX preset with plan or credits), generate_texture (generate and assign a layer texture for surface/particles/energy), set_texture (import or clear a layer texture from file/base64), bake_glb (compile VFX items into an archived GLB).
         Skill: assetstudio-vfx."""
         async def _run():
             p = dict(params or {})
@@ -6126,6 +6128,12 @@ def create_compact_mcp(
                     q = prompt.strip().lower()
                     rows = [r for r in rows if q in r["name"].lower() or q in r["id"].lower() or any(q in t.lower() for t in r["tags"])]
                 return _ok("vfx", action, _paginate(rows, limit, offset))
+            if action == "contract":
+                from .vfx.schema import contract
+                return _ok("vfx", action, {"contract": contract(pictures=True)})
+            if action == "check":
+                from .vfx.api import report
+                return _ok("vfx", action, await asyncio.to_thread(report, p.get("graph")))
             if action == "plan":
                 from . import planner
                 if "parts" in p:

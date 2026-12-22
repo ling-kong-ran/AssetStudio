@@ -434,6 +434,8 @@ def create_app(
     if importlib.util.find_spec("core_daemon.production") is not None:
         from .production import router
         app.include_router(router, dependencies=auth)
+    from .vfx.api import router as effects_router
+    app.include_router(effects_router, dependencies=auth)
     from .storage import router as storage_router
     app.include_router(storage_router, dependencies=auth)
     if not cloud_mode:

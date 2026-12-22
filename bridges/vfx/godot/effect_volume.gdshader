@@ -71,11 +71,12 @@ vec4 swell(vec3 w) {
 }
 vec4 turbulence(vec3 p, vec3 size, float seed) {
 	float speed = length(drift);
+	float drawn = 0.3 * speed / (1.0 + 0.3 * speed);
 	vec3 way = speed > 0.0 ? drift / speed : vec3(0.0, 1.0, 0.0);
 	vec3 m = (p - 0.5) * size;
-	m -= way * dot(m, way) * 0.55 * min(1.0, speed);
+	m -= way * dot(m, way) * drawn;
 	vec3 w = m * detail_scale / 34.0 + seed;
-	vec3 move = drift * (1.0 - 0.55 * min(1.0, speed)) * detail_scale / 34.0;
+	vec3 move = drift * (1.0 - drawn) * detail_scale / 34.0;
 	vec4 n = swell(w - move * seconds);
 	if (loop_seconds <= 0.0 || speed == 0.0) {
 		return n;
@@ -83,7 +84,19 @@ vec4 turbulence(vec3 p, vec3 size, float seed) {
 	float k = seconds / loop_seconds;
 	return mix(n, swell(w - move * (seconds - loop_seconds)), k) / sqrt(k * k + (1.0 - k) * (1.0 - k));
 }
-float depth_in(vec3 q) {
+float tongues(vec3 p, vec3 size, float seed) {
+	vec3 w = vec3((p.xz - 0.5) * size.xz * detail_scale * 0.55 / 34.0, 0.0) + seed * 1.7;
+	float rate = length(drift) * detail_scale * 0.3 / 34.0;
+	float a = textureLod(lattice, w + vec3(0.0, 0.0, seconds * rate), 0.0).x - 0.5;
+	if (loop_seconds > 0.0) {
+		float k = seconds / loop_seconds;
+		float b = textureLod(lattice, w + vec3(0.0, 0.0, (seconds - loop_seconds) * rate), 0.0).x - 0.5;
+		a = mix(a, b, k) / sqrt(k * k + (1.0 - k) * (1.0 - k));
+	}
+	vec2 c = (p.xz - 0.5) * 2.0;
+	return 1.0 - detail * clamp(0.42 - a * 1.3 + 0.3 * dot(c, c), 0.0, 0.85);
+}
+float depth_in(vec3 q, float reach) {
 	vec3 c = (q - 0.5) * 2.0;
 	if (field == 1) {
 		float r = length(c);
@@ -91,21 +104,24 @@ float depth_in(vec3 q) {
 	}
 	if (field == 2) {
 		float wide = mix(1.0, param, clamp(q.y, 0.0, 1.0)) * 0.8;
-		return min(1.0 - length(c.xz) / max(wide, 0.05), min((1.0 - q.y) * 1.1, q.y * 12.0 + 0.1));
+		return min(1.0 - length(c.xz) / max(wide, 0.05), min((reach - q.y) * 1.1, q.y * 12.0 + 0.1));
 	}
 	if (field == 3) {
 		return min((1.0 - length(c.xz)) * 2.4, (1.0 - q.y) / param);
 	}
 	return 1.0 - length(vec2((length(c.xz) - 1.0 + param * 0.5) / (param * 0.5), c.y));
 }
-vec3 gas_at(vec3 p, vec4 n) {
+vec3 gas_at(vec3 p, vec4 n, float reach) {
 	vec3 q = p + n.xyz * detail * 0.15 * smoothstep(vec3(0.0), vec3(0.08), min(p, 1.0 - p));
 	if (field == 0) {
 		vec3 g = mix(textureLod(gas_a, q.xzy, 0.0).rgb, textureLod(gas_b, q.xzy, 0.0).rgb, gas_mix);
 		return vec3(g.rg * max(0.0, 1.0 + n.w * detail * 0.9), g.b);
 	}
-	float d = depth_in(q);
-	float thick = clamp(d * 1.6 + n.w * detail * 1.7 * (1.2 - d) - detail * 0.22, 0.0, 1.0) * smoothstep(0.0, 0.16, depth_in(p));
+	float speed = length(drift);
+	float down = speed > 0.0 ? clamp(dot((p - 0.5) * 2.0, drift / speed), -1.0, 1.0) * min(1.0, speed * 0.5) : 0.0;
+	float d = depth_in(q, reach);
+	float torn = detail * (1.0 + 0.6 * down);
+	float thick = clamp(d * 1.6 + n.w * torn * 1.7 * (1.2 - d) - torn * 0.22, 0.0, 1.0) * smoothstep(0.0, 0.16, depth_in(p, 1.0));
 	return vec3(thick, thick, 1.0);
 }
 
@@ -126,23 +142,34 @@ void fragment() {
 	float along = length(ray * metres) * (stop - start);
 	float finest = min(metres.x, min(metres.y, metres.z));
 	float count = clamp(ceil(along / finest * 72.0 * step_share), 8.0, 150.0);
-	float ds = along / count;
 	float dt = (stop - start) / count;
+	float thickness = along / (stop - start);
 	float jitter = fract(52.9829 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 	float clear = 1.0;
 	vec3 light = vec3(0.0);
 	vec3 key = key_box / metres;
-	for (float i = 0.0; i < 150.0; i += 1.0) {
-		if (i >= count || clear < 0.008) {
+	float at = start;
+	float stride = dt * max(jitter, 0.05);
+	for (int i = 0; i < 220; i++) {
+		if (at >= stop || clear < 0.008) {
 			break;
 		}
-		vec3 p = eye + ray * (start + dt * (i + jitter));
+		stride = min(stride, stop - at);
+		vec3 p = eye + ray * (at + stride * 0.5);
 		vec4 n = turbulence(p, metres, shown.y);
-		vec3 gas = gas_at(p, n);
+		float reach = field == 2 ? tongues(p, metres, shown.y) : 1.0;
+		vec3 gas = gas_at(p, n, reach);
 		float heat = clamp(gas.r, 0.0, 1.0);
-		float fire = dose.z * smoothstep(0.02, 0.3, heat);
+		float fire = dose.z * smoothstep(0.0, 0.8, heat);
 		float smoke = dose.w * gas.g;
 		float total = fire + smoke;
+		float depth = total * stride * thickness;
+		if (depth > 0.2 && stride > dt * 0.04) {
+			stride *= 0.5;
+			continue;
+		}
+		at += stride;
+		stride = i == 0 || depth < 0.01 ? dt : depth < 0.08 ? min(dt, stride * 2.0) : stride;
 		if (total < 0.003) {
 			continue;
 		}
@@ -151,19 +178,19 @@ void fragment() {
 			source += fire * lut(ramp_base, 0, heat).rgb * tint * dose.y * intensity * mix(0.05, 1.0, heat * heat);
 		}
 		if (smoke > 0.0) {
-			float near = gas_at(p + key * 0.09 * finest, n).g;
-			float far = gas_at(p + key * 0.28 * finest, n).g;
+			float near = gas_at(p + key * 0.09 * finest, n, reach).g;
+			float far = gas_at(p + key * 0.28 * finest, n, reach).g;
 			float shade = exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * mix(0.35, 1.0, gas.b);
 			vec3 arrive = ambient + key_color * shade;
 			vec3 to_lamp = lamp_box - (p - 0.5) * metres;
 			float d2 = max(dot(to_lamp, to_lamp), 0.09);
 			float window = clamp(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0), 0.0, 1.0);
 			vec3 l = to_lamp / sqrt(d2) / metres;
-			float through = gas_at(p + l * 0.12 * finest, n).g + gas_at(p + l * 0.3 * finest, n).g;
+			float through = gas_at(p + l * 0.12 * finest, n, reach).g + gas_at(p + l * 0.3 * finest, n, reach).g;
 			arrive += lamp.rgb * intensity / d2 * window * window * 0.32 * mix(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
 			source += smoke * smoke_color * arrive;
 		}
-		float kept = exp(-total * ds);
+		float kept = exp(-depth);
 		light += clear * (1.0 - kept) * source / total;
 		clear *= kept;
 	}

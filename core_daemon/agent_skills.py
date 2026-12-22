@@ -449,10 +449,10 @@ def resolve_stage_chapter(
         return None
 
     if tool == "vfx":
-        if action in ("list_presets", "plan"):
+        if action in ("contract", "check"):
+            return "assetstudio-vfx/design"
+        if action in ("list_presets", "plan", "add_to_scene", "update_item", "generate_texture", "set_texture", "bake_glb"):
             return "assetstudio-vfx"
-        if action in ("add_to_scene", "update_item", "generate_texture", "set_texture", "bake_glb"):
-            return "assetstudio-vfx/layers-and-textures"
         return None
 
     if tool == "sfx":
@@ -482,7 +482,7 @@ def resolve_stage_chapter(
             notes = data.get("notes") if isinstance(data.get("notes"), list) else []
             scope = c.get("scope") or note.get("scope") or (notes[0].get("scope") if notes and isinstance(notes[0], dict) else None)
             if scope == "vfx":
-                return "assetstudio-vfx/layers-and-textures"
+                return "assetstudio-vfx/design"
             return "assetstudio-scene/direct-and-export"
         return None
 

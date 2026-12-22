@@ -8,6 +8,7 @@ ground is y = 0.
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 from typing import Any
@@ -518,7 +519,19 @@ def check(value, spec, path, ctx):
 def _fields(value, fields, path, ctx):
     _object(value, fields, [k for k, s in fields.items() if not s.get("optional") and s["type"] != "marker"], path)
     for key, item in value.items():
-        check(item, fields[key], f"{path}.{key}", ctx)
+        with _noting(ctx.get("found")):
+            check(item, fields[key], f"{path}.{key}", ctx)
+
+
+@contextlib.contextmanager
+def _noting(found):
+    """Collects a problem into `found` and goes on, or lets it pass when nothing collects."""
+    try:
+        yield
+    except SpecError as exc:
+        if found is None:
+            raise
+        found.append(exc)
 
 
 def gas_names():
@@ -527,15 +540,27 @@ def gas_names():
     return set(vfx_volume.manifest())
 
 
-def validate(graph: Any) -> dict[str, Any]:
-    """Return the graph when it follows the contract, else raise SpecError with the place that does not."""
+def problems(graph: Any) -> list[SpecError]:
+    """Everything that is wrong with a graph, so that its author can put it right in one go."""
+    found: list[SpecError] = []
+    with _noting(found):
+        validate(graph, found)
+    return found
+
+
+def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
+    """Return the graph when it follows the contract, else raise SpecError with the place that does not.
+    With `found` every field is looked at and its problems are added there."""
     _object(graph, ("version", "design", "layers", "textures"), ("version", "design", "layers"), "graph")
     if graph["version"] != VERSION:
         _fail("version", f"只支持版本 {VERSION}")
     design = graph["design"]
-    _object(design, (*DESIGN, "phases", "markers", "locks"), (*DESIGN, "phases", "markers"), "design")
+    _object(design, (*DESIGN, "phases", "markers", "locks"), ("phases", "markers"), "design")
     for key, spec in DESIGN.items():
-        check(design[key], spec, f"design.{key}", {})
+        with _noting(found):
+            _object(design, design, (key,), "design")
+            check(design[key], spec, f"design.{key}", {})
+    before = len(found or ())
     phases = design["phases"]
     if not isinstance(phases, list) or not 1 <= len(phases) <= 8:
         _fail("design.phases", "需要 1 到 8 个阶段")
@@ -547,11 +572,14 @@ def validate(graph: Any) -> dict[str, Any]:
             _fail(f"{path}.id", "需要唯一的小写英文标识")
         names.append(phase["id"])
         for key, spec in PHASE.items():
-            check(phase[key], spec, f"{path}.{key}", {})
+            with _noting(found):
+                check(phase[key], spec, f"{path}.{key}", {})
         if phase["repeats"] != 1 and not phase["loop"]:
             _fail(f"{path}.repeats", "只播一次的阶段 repeats 为 1")
         if phase["fade"] and not phase["loop"]:
             _fail(f"{path}.fade", "只播一次的阶段 fade 为 0，淡入淡出写在图层的 opacity 里")
+    if len(found or ()) > before:
+        return graph  # Layers are measured against the phases, which have to be right first.
     if length_of(design) > 1800:
         _fail("design.phases", "全部阶段合计不能超过 1800 帧")
     markers = design["markers"]
@@ -584,40 +612,52 @@ def validate(graph: Any) -> dict[str, Any]:
     for i, ident in enumerate(ids):
         if not isinstance(ident, str) or not ID.fullmatch(ident) or ids.index(ident) != i:
             _fail(f"layers[{i}].id", "需要唯一的小写英文标识")
+    before = len(found or ())
     for i, layer in enumerate(layers):
         path = f"layers[{i}]"
-        if layer.get("kind") not in KINDS:
-            _fail(f"{path}.kind", f"只能是 {', '.join(KINDS)}")
-        fields = {**COMMON, **KINDS[layer["kind"]]}
-        if layer["kind"] == "particles":
-            fields.pop("repeat")
-        if layer.get("phase") not in names:
-            _fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
-        mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
-        ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, gases=gas_names,
-                   markers=[k for k, m in markers.items() if m["phase"] == layer["phase"]])
+        with _noting(found):
+            if layer.get("kind") not in KINDS:
+                _fail(f"{path}.kind", f"只能是 {', '.join(KINDS)}")
+            fields = {**COMMON, **KINDS[layer["kind"]]}
+            if layer["kind"] == "particles":
+                fields.pop("repeat")
+            if layer.get("phase") not in names:
+                _fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
+            mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
+            ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, gases=gas_names, found=found,
+                       markers=[k for k, m in markers.items() if m["phase"] == layer["phase"]])
+            _layer(layer, layers, fields, path, ctx, design)
+    if len(found or ()) == before:
+        _cycles(layers)
+    return graph
+
+
+def _layer(layer, layers, fields, path, ctx, design):
+    found = ctx["found"]
+    before = len(found or ())
+    with _noting(found):
         _object(layer, ("id", "name", "kind", *SWITCHES, *fields),
                 ("id", "name", "kind", *(k for k, s in fields.items() if not s.get("optional") and s["type"] != "marker")), path)
-        check(layer["name"], text(60, ""), f"{path}.name", ctx)
-        for key in SWITCHES:
-            if key in layer and type(layer[key]) is not bool:
-                _fail(f"{path}.{key}", "需要 true 或 false")
-        for key in fields:
-            if key in layer:
-                check(layer[key], fields[key], f"{path}.{key}", ctx)
-        begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
-        if not 0 <= begin < frames:
-            _fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
-        if layer["kind"] == "volume" and not (layer.get("fire") or layer.get("smoke")):
-            _fail(path, "体积图层需要 fire 或 smoke")
-        if layer["kind"] == "particles":
-            _particles(layer, layers, path, design)
-        if layer["kind"] == "shake" and layer.get("repeat"):
-            _fail(f"{path}.repeat", "震屏图层不能重复")
-        if layer.get("look", {}).get("blend") == "lit" and layer["kind"] in ("ribbon",):
-            _fail(f"{path}.look.blend", "带状图层没有实体可受光，请用 add 或 mix")
-    _cycles(layers)
-    return graph
+    for key, spec in dict(fields, name=text(60, "")).items():
+        if key in layer:
+            with _noting(found):
+                check(layer[key], spec, f"{path}.{key}", ctx)
+    for key in SWITCHES:
+        if key in layer and type(layer[key]) is not bool:
+            _fail(f"{path}.{key}", "需要 true 或 false")
+    if len(found or ()) > before:
+        return  # What follows compares fields with each other and needs them whole.
+    begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
+    if not 0 <= begin < frames:
+        _fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
+    if layer["kind"] == "volume" and not (layer.get("fire") or layer.get("smoke")):
+        _fail(path, "体积图层需要 fire 或 smoke")
+    if layer["kind"] == "particles":
+        _particles(layer, layers, path, design)
+    if layer["kind"] == "shake" and layer.get("repeat"):
+        _fail(f"{path}.repeat", "震屏图层不能重复")
+    if layer["kind"] == "ribbon" and layer["look"]["blend"] == "lit":
+        _fail(f"{path}.look.blend", "带状图层没有实体可受光，请用 add 或 mix")
 
 
 def _particles(layer, layers, path, design):
@@ -665,3 +705,99 @@ def phase_of(design, ident):
 def length_of(design):
     """Frames of the whole preview."""
     return sum(p["frames"] * p["repeats"] for p in design["phases"])
+
+
+# ------------------------------------------------------------------------------------------------ the contract in words
+def _range(spec):
+    unit = f" {spec['unit']}" if spec.get("unit") else ""
+    return f"{spec['min']:g}..{spec['max']:g}{unit}"
+
+
+def _words(spec, depth):
+    """One field as text for the model that designs. Written from the definitions above, so it cannot disagree with them."""
+    kind, pad = spec["type"], "  " * depth
+    note = f"  // {spec['help']}" if spec.get("help") else ""
+    if kind in ("number", "integer", "curve", "range"):
+        return f"{'span' if kind == 'range' else kind} {_range(spec)}{note}"
+    if kind in ("track", "vector"):
+        return f"{kind}{spec['size'] if spec['size'] > 1 else ''} {_range(spec)}{note}"
+    if kind == "points":
+        return f"points{spec['size']} {spec['least']}..{spec['most']} of them, {_range(spec)}{note}"
+    if kind == "choice":
+        return " | ".join(f'"{o}"' for o in spec["options"]) + note
+    if kind == "gas":
+        from .. import vfx_volume
+
+        known = vfx_volume.manifest()
+        return " | ".join(f'"{n}" ({known[n]["i18n"]["en"]["description"]})' for n in sorted(known)) + note
+    if kind == "text":
+        return f"text up to {spec['most']} characters{note}"
+    if kind == "group":
+        return "{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + f"\n{pad}}}"
+    if kind == "rows":
+        return f"list of 1..{spec['most']} {{" + note + "\n" + fields_in_words(spec["fields"], depth + 1) + f"\n{pad}}}"
+    if kind == "variant":
+        for name, options in SHARED.items():
+            if spec["options"] is options:
+                return f"{name}{note}"
+        return f"object with type{note}\n" + _options(spec["options"], depth + 1)
+    return {"flag": "true | false", "gradient": "gradient", "color": '"#RRGGBB"', "layer": "id of a layer of the same phase",
+            "phase": "id of a phase", "marker": "marker name | null", "texture": "name of a texture of this design"}[kind] + note
+
+
+def _options(options, depth):
+    pad = "  " * depth
+    return "\n".join(f'{pad}"{name}"' + (":\n" + fields_in_words(fields, depth + 1) if fields else "") for name, fields in options.items())
+
+
+def fields_in_words(fields, depth=0):
+    pad = "  " * depth
+    return "\n".join(f"{pad}{name}{'?' if spec.get('optional') else ''}: {_words(spec, depth)}" for name, spec in fields.items())
+
+
+SHARED = {"MASK": MASKS, "SHAPE": GEOMETRY}
+
+
+def contract(*, pictures: bool) -> str:
+    """The whole format, for the model that designs. `pictures` says whether it may ask for drawn textures."""
+    masks = MASKS if pictures else {k: v for k, v in MASKS.items() if k != "image"}
+    textures = (', "textures": {name: {"prompt": what the picture shows, white on black}, up to 12, only when a mask of type image uses them}'
+                if pictures else "")
+    kinds = "\n".join(
+        f'kind "{name}"\n' + "\n".join(
+            f"  look: LOOK  // {spec['help']}" if key == "look"
+            else f"  {key}{'?' if spec.get('optional') else ''}: {_words(spec, 1)}" for key, spec in fields.items())
+        for name, fields in KINDS.items())
+    return f"""Values
+number, integer: a JSON number inside the range.
+curve: a number, or 1 to 12 [time, value] pairs with rising times 0..1 over the life.
+span: a number, or [low, high] for a random value between them.
+track, track3: a value, or 1 to 12 [time, value, ease] entries over the life; ease is optional: {', '.join(EASES)}.
+vector2, vector3: a list of that many numbers. points2, points3: a list of such lists.
+gradient: 1 to 12 [time, "#RRGGBB"] pairs.
+A field marked ? may be left out or null. Every other field is needed. Unknown fields are refused.
+All lengths are metres, +Y is up, the ground is y = 0, the effect sits at the origin. {FPS} frames are one second.
+
+Design
+{{"version": {VERSION}, "design": DESIGN, "layers": [1 to {MAX_LAYERS} LAYER, drawn in this order]{textures}}}
+DESIGN
+{fields_in_words(DESIGN, 1)}
+  phases: list of 1..8, one after another, 1800 frames at most in total {{
+    id: lower case letters, digits and _, unique
+{fields_in_words(PHASE, 2)}
+  }}
+  markers: object of up to 12 named moments, each {{"phase": id, "frame": integer}}, may be {{}}
+
+LAYER
+  id: lower case letters, digits and _, unique
+  name: text up to 60 characters in the language of the request
+  kind: one of the kinds below
+{fields_in_words(COMMON, 1)}
+{kinds}
+
+LOOK
+{fields_in_words(LOOK, 1)}
+MASK, object with type
+{_options(masks, 1)}
+SHAPE, object with type
+{_options(GEOMETRY, 1)}"""

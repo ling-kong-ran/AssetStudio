@@ -213,7 +213,9 @@ vec3 pattern() {
   if (noiseAmount + noiseWarp > 0.) {
     vec2 at = vUv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
     n = dot(texture2D(noise, at), noiseChannel);
-    bend = (texture2D(noise, at * .5 + .37).rb - .5) * noiseWarp;
+    // No farther than the grain of the noise, or the picture would fold over itself.
+    bend = (vec2(texture2D(noise, at * .5 + .37, 1.5).r, texture2D(noise, at.yx * .5 + .71, 1.5).r) - .5)
+      * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
   }
   vec4 m = picture(vUv + bend);
   vec4 state = lut(lutBase, 1, vLife);
@@ -363,20 +365,32 @@ vec4 swell(vec3 w) {
 }
 // In a loop the moving noise is blended with itself one turn earlier, so it closes at any speed.
 vec4 turbulence(vec3 p) {
-  // Gas that moves is drawn out along its way.
-  float speed = length(drift);
+  // Gas that moves is drawn out along its way, the faster the longer.
+  float speed = length(drift), drawn = .3 * speed / (1. + .3 * speed);
   vec3 way = speed > 0. ? drift / speed : vec3(0., 1., 0.);
   vec3 m = (p - .5) * metres;
-  m -= way * dot(m, way) * .55 * min(1., speed);
+  m -= way * dot(m, way) * drawn;
   vec3 w = m * detailScale / 34. + seed;
-  vec3 move = drift * (1. - .55 * min(1., speed)) * detailScale / 34.;
+  vec3 move = drift * (1. - drawn) * detailScale / 34.;
   vec4 n = swell(w - move * seconds);
   if (loopSeconds <= 0. || speed == 0.) return n;
   float k = seconds / loopSeconds;
   return mix(n, swell(w - move * (seconds - loopSeconds)), k) / sqrt(k * k + (1. - k) * (1. - k));
 }
+// A column ends in tongues: over each spot of its base it reaches another height, which changes as the gas moves.
+float tongues(vec3 p) {
+  vec3 w = vec3((p.xz - .5) * metres.xz * detailScale * .55 / 34., 0.) + seed * 1.7;
+  float rate = length(drift) * detailScale * .3 / 34.;
+  float a = texture(lattice, w + vec3(0., 0., seconds * rate)).x - .5;
+  if (loopSeconds > 0.) {
+    float k = seconds / loopSeconds, b = texture(lattice, w + vec3(0., 0., (seconds - loopSeconds) * rate)).x - .5;
+    a = mix(a, b, k) / sqrt(k * k + (1. - k) * (1. - k));
+  }
+  vec2 c = (p.xz - .5) * 2.;
+  return 1. - detail * clamp(.42 - a * 1.3 + .3 * dot(c, c), 0., .85);
+}
 // How deep inside its shape a point of the box lies: 0 at the skin, 1 at the heart.
-float depthIn(vec3 q) {
+float depthIn(vec3 q, float reach) {
   vec3 c = (q - .5) * 2.;
   if (field == 1) {
     float r = length(c);
@@ -384,21 +398,24 @@ float depthIn(vec3 q) {
   }
   if (field == 2) {
     float wide = mix(1., param, clamp(q.y, 0., 1.)) * .8;
-    return min(1. - length(c.xz) / max(wide, .05), min((1. - q.y) * 1.1, q.y * 12. + .1));
+    return min(1. - length(c.xz) / max(wide, .05), min((reach - q.y) * 1.1, q.y * 12. + .1));
   }
   if (field == 3) return min((1. - length(c.xz)) * 2.4, (1. - q.y) / param);
   return 1. - length(vec2((length(c.xz) - 1. + param * .5) / (param * .5), c.y));
 }
 // Heat, smoke and baked shade at a point of the box.
-vec3 gasAt(vec3 p, vec4 n) {
+vec3 gasAt(vec3 p, vec4 n, float reach) {
   vec3 q = p + n.xyz * detail * .15 * smoothstep(vec3(0.), vec3(.08), min(p, 1. - p));
   if (field == 0) {
     vec3 g = mix(texture(gasA, q.xzy).rgb, texture(gasB, q.xzy).rgb, gasMix);
     return vec3(g.rg * max(0., 1. + n.w * detail * .9), g.b);
   }
   // Noise tears the gas most at its skin, and never carries it out of its shape: the box must not show.
-  float d = depthIn(q);
-  float body = clamp(d * 1.6 + n.w * detail * 1.7 * (1.2 - d) - detail * .22, 0., 1.) * smoothstep(0., .16, depthIn(p));
+  // Downstream it has been torn for longer: solid where it comes from, ragged where it goes.
+  float speed = length(drift);
+  float down = speed > 0. ? clamp(dot((p - .5) * 2., drift / speed), -1., 1.) * min(1., speed * .5) : 0.;
+  float d = depthIn(q, reach), torn = detail * (1. + .6 * down);
+  float body = clamp(d * 1.6 + n.w * torn * 1.7 * (1.2 - d) - torn * .22, 0., 1.) * smoothstep(0., .16, depthIn(p, 1.));
   return vec3(body, body, 1.);
 }
 void main() {
@@ -416,35 +433,44 @@ void main() {
   float along = length(ray * metres) * (exit - start);
   float finest = min(metres.x, min(metres.y, metres.z));
   float count = clamp(ceil(along / finest * 72.), 8., 150.);
-  float ds = along / count, dt = (exit - start) / count;
+  float dt = (exit - start) / count, thickness = along / (exit - start);
   float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float clear = 1.;
   vec3 light = vec3(0.);
   vec3 key = vKey / metres;
-  for (float i = 0.; i < 150.; i++) {
-    if (i >= count || clear < .008) break;
-    vec3 p = eye + ray * (start + dt * (i + jitter));
+  // Each step is judged in its middle. Where the gas is so thick that one step would hide all behind it the step is
+  // halved and taken again, or the offset of the first step would be seen as a pattern.
+  float at = start, stride = dt * max(jitter, .05);
+  for (int i = 0; i < 220; i++) {
+    if (at >= exit || clear < .008) break;
+    stride = min(stride, exit - at);
+    vec3 p = eye + ray * (at + stride * .5);
     vec4 n = turbulence(p);
-    vec3 gas = gasAt(p, n);
+    float reach = field == 2 ? tongues(p) : 1.;
+    vec3 gas = gasAt(p, n, reach);
     float heat = clamp(gas.r, 0., 1.);
-    float fire = dose.z * smoothstep(.02, .3, heat), smoke = dose.w * gas.g;
+    float fire = dose.z * smoothstep(0., .8, heat), smoke = dose.w * gas.g;
     float total = fire + smoke;
+    float depth = total * stride * thickness;
+    if (depth > .2 && stride > dt * .04) { stride *= .5; continue; }
+    at += stride;
+    stride = i == 0 || depth < .01 ? dt : depth < .08 ? min(dt, stride * 2.) : stride;
     if (total < .003) continue;
     vec3 source = vec3(0.);
     if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * dose.y * intensity * mix(.05, 1., heat * heat);
     if (smoke > 0.) {
-      float near = gasAt(p + key * .09 * finest, n).g, far = gasAt(p + key * .28 * finest, n).g;
+      float near = gasAt(p + key * .09 * finest, n, reach).g, far = gasAt(p + key * .28 * finest, n, reach).g;
       float shade = exp(-(near + 2. * far) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
       vec3 arrive = ambient + keyColor * shade;
       vec3 toLamp = vLampBox - (p - .5) * metres;
       float d2 = max(dot(toLamp, toLamp), .09);
       float window = clamp(1. - d2 * d2 / pow(max(lampRange, .01), 4.), 0., 1.);
       vec3 l = toLamp / sqrt(d2) / metres;
-      float through = gasAt(p + l * .12 * finest, n).g + gasAt(p + l * .3 * finest, n).g;
+      float through = gasAt(p + l * .12 * finest, n, reach).g + gasAt(p + l * .3 * finest, n, reach).g;
       arrive += lampColor * intensity / d2 * window * window * .32 * mix(.12, 1., exp(-through * dose.w * .16 * finest));
       source += smoke * smokeColor * arrive;
     }
-    float kept = exp(-total * ds);
+    float kept = exp(-depth);
     light += clear * (1. - kept) * source / total;
     clear *= kept;
   }
