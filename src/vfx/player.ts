@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BEND_LAYER } from "./bend";
 import { useSceneDepth } from "./depth";
 import {
   phasesAt,
@@ -23,8 +24,6 @@ import {
   volumeVertex,
 } from "./shaders";
 
-/** Layers that bend the picture behind them live here; output.ts draws them into their own buffer. */
-export const BEND_LAYER = 7;
 const HISTORY = 128;
 const BLEND = { add: 0, mix: 1, lit: 2, refract: 3 } as const;
 const COLOR_BY = { life: 0, value: 1, along: 2 } as const;
@@ -39,12 +38,37 @@ type Part = {
   dispose(): void;
 };
 
-/** Light that gas catches from the scene; the viewport sets it to match its own lamps. */
-export const sceneLight = {
-  keyDirection: { value: new THREE.Vector3(-0.54, 1, 0.68) },
-  keyColor: { value: new THREE.Color(0.8, 0.8, 0.8) },
-  ambient: { value: new THREE.Color(0.18, 0.18, 0.2) },
+/** Light that gas catches from the scene, taken from the scene's own lamps by `readSceneLight`. */
+const sceneLight = {
+  keyDirection: { value: new THREE.Vector3(0, 1, 0) },
+  keyColor: { value: new THREE.Color(0, 0, 0) },
+  ambient: { value: new THREE.Color(0, 0, 0) },
 };
+
+/** Before a scene is drawn: gas takes the strongest of its suns as its key, and what fills the shadows as ambient. */
+export function readSceneLight(scene: THREE.Scene) {
+  let key: THREE.DirectionalLight | undefined;
+  const { keyDirection, keyColor, ambient } = sceneLight;
+  ambient.value.setRGB(0, 0, 0);
+  scene.traverseVisible((o) => {
+    if (o instanceof THREE.DirectionalLight) {
+      if (!key || o.intensity > key.intensity) key = o;
+    } else if (o instanceof THREE.HemisphereLight) {
+      // Gas is lit from all around: half of what comes from above and half of what comes from below.
+      add(o.color, o.intensity / 2);
+      add(o.groundColor, o.intensity / 2);
+    } else if (o instanceof THREE.AmbientLight) add(o.color, o.intensity);
+  });
+  function add(color: THREE.Color, intensity: number) {
+    const k = intensity / Math.PI;
+    ambient.value.r += color.r * k;
+    ambient.value.g += color.g * k;
+    ambient.value.b += color.b * k;
+  }
+  if (!key) return void keyColor.value.setRGB(0, 0, 0);
+  key.getWorldPosition(keyDirection.value).sub(key.target.getWorldPosition(new THREE.Vector3())).normalize();
+  keyColor.value.copy(key.color).multiplyScalar(key.intensity / Math.PI);
+}
 
 function dataTexture(floats: Float32Array) {
   const height = Math.max(1, Math.ceil(floats.length / 4 / DATA_WIDTH));

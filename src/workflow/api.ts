@@ -18,9 +18,11 @@ const seg = encodeURIComponent;
 const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
 const del: RequestInit = { method: "DELETE" };
 
+/** What a run is started with. Each workshop's workflow names the fields it takes and refuses others. */
 export interface StartInput {
-  prompt: string;
-  imageBase64: string | null;
+  prompt?: string;
+  /** Model workshop only. */
+  imageBase64?: string | null;
   attachments?: unknown[];
   budget?: unknown;
   platform?: string;

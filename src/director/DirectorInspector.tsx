@@ -18,7 +18,7 @@ import { sceneAudioEngine } from "../audioEngine";
 import { formatFixed, formatNumber, formatPercent, tcName, tRich, useT } from "../i18n";
 import { localizeVfxCategory } from "../i18nTerms";
 import { LAST_FRAME, MAX_INTENSITY } from "../sceneLimits";
-import { VFX_LAST_FRAME } from "../vfx";
+import { previewLength } from "../vfx";
 import { BINDING_MODE_OPTIONS, ENGINE_EXPORT_TARGETS, aiDirectorSuggestions, clampFrame, fNum } from "./model";
 import { NumField, Prop, RangeField, Section, Switch } from "./controls";
 import { FootstepFields, SoundFields } from "./SoundFields";
@@ -152,7 +152,6 @@ function VfxInspector() {
   const asset = d.allVfxAssets.find((a) => a.id === item.assetId);
   const sec = (id: string) => Boolean(d.collapsedSections[id]);
   const bound = item.socketBinding?.actorId ? studio.actors.find((a) => a.id === item.socketBinding?.actorId) : null;
-  const lengthFrames = Math.max(1, VFX_LAST_FRAME - item.startFrame + 1);
   return (
     <>
       <ObjHead
@@ -273,7 +272,7 @@ function VfxInspector() {
             onChange={(v) => studio.update(item.id, { startFrame: clampFrame(v) })} />
         </Prop>
         <Prop label={t("时长")}>
-          <span className="val">{t("{n} 帧", { n: lengthFrames })}</span>
+          <span className="val">{item.vfx ? t("{n} 帧", { n: previewLength(item.vfx.design) }) : "—"}</span>
         </Prop>
       </Section>
       <Section id="vfx.sound" title={t("配音")} collapsed={sec("vfx.sound")} onToggle={d.toggleSection}
@@ -281,7 +280,8 @@ function VfxInspector() {
         {d.sfxClasses.length === 0 ? (
           <p className="section-note">{t("还没有可用的声音来源，暂时不能配音。")}</p>
         ) : (
-          <SoundFields key={item.id} value={item.sound} classes={d.sfxClasses} onChange={(sound) => studio.update(item.id, { sound })} />
+          <SoundFields key={item.id} value={item.sound} classes={d.sfxClasses} moments={Object.keys(item.vfx?.design.markers ?? {})}
+            onChange={(sound) => studio.update(item.id, { sound })} />
         )}
       </Section>
     </>

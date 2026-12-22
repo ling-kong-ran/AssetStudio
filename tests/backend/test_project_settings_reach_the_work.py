@@ -8,9 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from glb_fixture import sample_glb
 
-from core_daemon import agent_cli, projects, studio_agent, vfx_direction
+from core_daemon import agent_cli, planner, projects, studio_agent
 from core_daemon.api import create_app
 from core_daemon.store import Store
+from core_daemon.vfx import design
 
 BRIEF = "Low-poly harbour town, one unit is one metre"
 
@@ -54,11 +55,18 @@ def test_only_the_filled_in_settings_are_named(store: Store):
     assert len(lines) == 2 and lines[1].strip() == "target engine: godot"
 
 
-def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: Store):
+def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: Store, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    graph = json.loads((Path(__file__).parents[1] / "fixtures/vfx/shield.json").read_text(encoding="utf-8"))["graph"]
+    phase = graph["design"]["phases"][0]["id"]
+    answer = {"title": "Spark", "category": planner.VFX_PRIMARY_CATEGORIES[0], "graph": graph,
+              "beats": [{"phase": phase, "frame": frame, "shows": "x"} for frame in (0, 2)]}
+
     def data(project: str) -> dict:
+        asked: list[str] = []
         with projects.use_project(project):
-            text = vfx_direction.instruction(store, "guide", {}, "a blue spark", "auto", None, "", None)
-        return json.loads(text.splitlines()[-1])
+            design.plan(store, "a blue spark", invoke=lambda text: asked.append(text) or answer)
+        return json.loads(asked[0].splitlines()[-1])
 
     with_brief = data(_project(store, brief=BRIEF))
     without = data(_project(store, targetEngine="unity"))

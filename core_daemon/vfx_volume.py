@@ -2,7 +2,7 @@
 
 Which gases exist: the two basic ones (rise, blast) ship in public/vfx/volume/ and need no account; every
 other gas is a cloud preset of the family vfx_volume (docs/PRESET_DELIVERY.md) that preset_store downloads
-after login and decrypts in memory. manifest(), library(), require() and gas_png() are the one
+after login and decrypts in memory. manifest(), library() and gas_png() are the one
 place that answers what exists and whether this account can load it right now. Grid size and frame count of each
 gas come from its entry: a bundled manifest line, or the `meta` of the catalogue asset.
 """
@@ -112,13 +112,13 @@ _provisional = {}
 
 
 @contextlib.contextmanager
-def provisional(entries):
+def provisional(entries, files=None):
     """Volumes that are not in the catalogue yet (a content pack being checked before it is seeded), as if they
-    shipped with the app: name -> entry with a file name. Only the checks of a design see them; nothing can be exported
-    against them."""
+    shipped with the app: name -> entry with a file name. The checks of a design see them; `files` (name -> PNG) lets a
+    design that plays them be drawn as well."""
     for name, entry in entries.items():
         check_entry(name, entry)
-    _provisional.update(entries)
+    _provisional.update({name: {**entry, "file": str(files[name])} if files else entry for name, entry in entries.items()})
     try:
         yield
     finally:
@@ -171,26 +171,10 @@ def _named(name, exc):
     )
 
 
-def require(names):
-    """Raise the preset store's error (AUTH_REQUIRED, LICENCE_EXPIRED, NOT_ENTITLED, OFFLINE_NOT_CACHED,
-    PRESET_NOT_FOUND) unless every named volume can be loaded now. Bundled volumes always can. Nothing is
-    downloaded here, and nothing is substituted: an export that needs a volume stops."""
-    known = manifest()
-    for name in sorted(set(names)):
-        entry = known.get(name)
-        if entry is not None and "asset" not in entry:
-            continue
-        asset = entry["asset"] if entry else f"{FAMILY}.{name}"
-        try:
-            preset_store.licence()
-            preset_store.check(asset)
-        except Problem as exc:
-            raise _named(name, exc) from None
-
-
 def gas_png(name):
-    """The atlas PNG of a volume. A delivered one is downloaded when needed and decrypted in memory."""
-    entry = manifest()[name]
+    """The atlas PNG of a volume. A delivered one is downloaded when needed and decrypted in memory. For a name this
+    installation does not know, the preset store says why (AUTH_REQUIRED, PRESET_NOT_FOUND, ...)."""
+    entry = manifest().get(name) or {"asset": f"{FAMILY}.{name}"}
     if "asset" in entry:
         try:
             return preset_store.open(entry["asset"])

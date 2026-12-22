@@ -60,7 +60,7 @@ test("质检视图切换和父版本预览保留当前精修目标", async ({ pa
   expect(parentReads).toBe(1);
 });
 
-test("分层特效节点显隐、逐帧打关键帧与历史分支追溯端到端可用", async ({ page }) => {
+test("图层显隐写进设计，历史分支可追溯", async ({ page }) => {
   test.setTimeout(600_000);
   page.setDefaultTimeout(60_000);
   await openWorkshop(page);
@@ -68,21 +68,12 @@ test("分层特效节点显隐、逐帧打关键帧与历史分支追溯端到�
   await openDesign(page, "shield", "测试护盾");
   await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
 
-  // Toggle the hexagon layer off & verify persisted graph state
-  const hideSurface = page.getByRole("button", { name: "隐藏图层 六边形" });
-  await expect(hideSurface).toBeVisible();
-  await hideSurface.click();
-  await expect(page.getByRole("button", { name: "显示图层 六边形" })).toBeVisible();
-  const hidden = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items[0].vfx.layers.map((l: { name: string; visible: boolean }) => [l.name, l.visible]),
+  await page.getByRole("button", { name: "隐藏图层 折射", exact: true }).click();
+  await expect(page.getByRole("button", { name: "显示图层 折射", exact: true })).toBeVisible();
+  const layers = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items[0].vfx.layers.map((l: { name: string; visible?: boolean }) => [l.name, l.visible]),
   );
-  expect(hidden).toContainEqual(["六边形", false]);
-
-  // Add a per-frame keyframe at the current local frame on the particle count
-  const keyBtn = page.getByRole("button", { name: /^星尘 数量 第\d+帧关键帧$/ });
-  await expect(keyBtn).toBeVisible();
-  await keyBtn.click();
-  await expect(page.getByRole("button", { name: /^F\d+:/ })).toBeVisible();
+  expect(layers).toContainEqual(["折射", false]);
 
   // Open History DAG modal, create a branch, and verify revision list
   await page.getByRole("button", { name: "历史与分支" }).click();
@@ -272,63 +263,50 @@ test("Tripo 网页版 AI 浏览器自动生成可调用桌面桥接并展示实�
   expect(clearedSessions).toEqual(["meshy"]);
 });
 
-test("单特效时间轴内部分层独奏/打帧、视口3D拖拽移动与横向对比/居中叠合完整可用", async ({ page }) => {
+test("时间轴只看一个图层、拖动图层的时间，视口拖动特效，横向对比与居中叠合", async ({ page }) => {
   test.setTimeout(600_000);
   page.setDefaultTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkshop(page);
 
-  // Open the shield and verify its internal sub-layers appear expanded in Timeline
-  await openDesign(page, "shield", "测试护盾");
-  await expect(page.getByRole("button", { name: "独奏图层 测试护盾 六边形" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "时间轴隐藏图层 测试护盾 波纹" })).toBeVisible();
+  // The layers of an opened effect are listed in the timeline.
+  await openDesign(page, "melee_slash", "测试斩击");
+  const row = page.locator(".timeline-subrow").filter({ hasText: "刀光主体" });
+  await expect(row).toBeVisible();
+  const vfx = () => page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!).items[0].vfx);
+  const before = await vfx();
 
-  // Solo 六边形 directly from Timeline, then unsolo
-  await page.getByRole("button", { name: "独奏图层 测试护盾 六边形" }).click();
-  await expect(page.getByRole("button", { name: "时间轴显示图层 测试护盾 波纹" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "时间轴显示图层 测试护盾 星尘" })).toBeVisible();
-  await page.getByRole("button", { name: "独奏图层 测试护盾 六边形" }).click();
-  await expect(page.getByRole("button", { name: "时间轴隐藏图层 测试护盾 波纹" })).toBeVisible();
+  // Looking at one layer alone is a view: the design stays as it is.
+  const solo = row.getByRole("button", { name: "只看图层「刀光主体」" });
+  await solo.click();
+  await expect(solo).toHaveAttribute("aria-pressed", "true");
+  await solo.click();
+  await expect(solo).toHaveAttribute("aria-pressed", "false");
+  expect(await vfx()).toEqual(before);
 
-  // Quick-add a keyframe on 波纹 directly from Timeline and verify diamond marker appears + layer highlight HUD activates
-  await page.getByRole("slider", { name: "时间游标" }).fill("24");
-  await page.getByRole("button", { name: "为 测试护盾 波纹 添加关键帧" }).click();
-  await expect(page.getByRole("button", { name: "测试护盾 波纹 第24帧关键帧" })).toBeVisible();
-  await expect(page.getByRole("status", { name: "当前高亮图层" })).toContainText("波纹");
-  // Selected keyframe header pill shows Delete button, and right-edge button flips to remove toggle
-  await expect(page.getByRole("button", { name: "删除选中关键帧" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "删除 测试护盾 波纹 当前帧关键帧" })).toBeVisible();
-  // Pressing Delete removes ONLY the selected keyframe (not the whole VFX instance!)
-  await page.keyboard.press("Delete");
-  await expect(page.getByRole("button", { name: "测试护盾 波纹 第24帧关键帧" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
-  // Add again, drag keyframe horizontally to retime it, then delete via right-click context menu
-  await page.getByRole("button", { name: "为 测试护盾 波纹 添加关键帧" }).click();
-  const kfDot = page.getByRole("button", { name: "测试护盾 波纹 第24帧关键帧" });
-  await expect(kfDot).toBeVisible();
-  const kfBox = (await kfDot.boundingBox())!;
-  await page.mouse.move(kfBox.x + kfBox.width / 2, kfBox.y + kfBox.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(kfBox.x + kfBox.width / 2 + 120, kfBox.y + kfBox.height / 2, { steps: 6 });
-  await page.mouse.up();
-  await expect(page.getByRole("button", { name: "测试护盾 波纹 第24帧关键帧" })).toHaveCount(0);
-  const movedKf = page.locator(".sub-keyframe-dot").first();
-  await expect(movedKf).toBeVisible();
-  await movedKf.click({ button: "right" });
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await expect(menu).toContainText(/关键帧 · 波纹 F\d+/);
-  await page.getByRole("menuitem", { name: "删除此关键帧" }).click();
-  await expect(page.locator(".sub-keyframe-dot")).toHaveCount(0);
-  await page.getByRole("button", { name: "退出图层高亮" }).click();
-  await expect(page.getByRole("status", { name: "当前高亮图层" })).toHaveCount(0);
+  // The bar moves the start of the layer, its right edge the length.
+  const drag = async (target: import("@playwright/test").Locator, by: number) => {
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + by, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag(row.locator(".sub-clip"), 24);
+  await expect.poll(async () => (await vfx()).layers[0].start).toBeGreaterThan(before.layers[0].start);
+  const moved = await vfx();
+  expect(moved.layers[0].length).toBe(before.layers[0].length);
+  await drag(row.locator(".sub-clip-end"), -20);
+  await expect.poll(async () => (await vfx()).layers[0].length).toBeLessThan(before.layers[0].length);
+  expect((await vfx()).layers[0].start).toBe(moved.layers[0].start);
+  expect((await vfx()).layers.slice(1)).toEqual(before.layers.slice(1));
 
-  // Clicking a sub-layer in Timeline highlights it in the 3D scene; clicking again toggles it off
-  const energyRowBtn = page.locator(".timeline-subrow").filter({ hasText: "六边形" }).locator(".sub-layer-name");
-  await energyRowBtn.click();
-  await expect(page.getByRole("status", { name: "当前高亮图层" })).toContainText("六边形");
-  await energyRowBtn.click();
-  await expect(page.getByRole("status", { name: "当前高亮图层" })).toHaveCount(0);
+  // The name of a layer opens its form, and closes it again.
+  const name = row.locator(".sub-layer-name");
+  await expect(name).toHaveAttribute("aria-pressed", "true"); // the drag picked it
+  await expect(page.locator(".vfx-layer-body")).toBeVisible();
+  await name.click();
+  await expect(page.locator(".vfx-layer-body")).toHaveCount(0);
 
   // Drag the selected effect directly via its ground XZ move pad in the 3D viewport and confirm X/Z coordinates change
   const canvas = page.getByTestId("scene-canvas").locator("canvas");
@@ -347,7 +325,7 @@ test("单特效时间轴内部分层独奏/打帧、视口3D拖拽移动与横�
   expect(Math.hypot(movedPos.x, movedPos.z)).toBeGreaterThan(0.5);
 
   // Open a second effect and test one-click 横向对比 vs 居中叠合
-  await openDesign(page, "strike", "测试雷击");
+  await openDesign(page, "lightning", "测试雷击");
   await page.getByRole("button", { name: "横向排列对比" }).click();
   const spread = await page.evaluate(() => {
     const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");
@@ -373,9 +351,9 @@ test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkshop(page);
 
-  // Open the shield and select its 波纹 sub-layer
+  // Open the shield and select one of its layers
   await openDesign(page, "shield", "测试护盾");
-  await page.locator(".timeline-subrow").filter({ hasText: "波纹" }).locator(".sub-layer-name").click();
+  await page.locator(".timeline-subrow").filter({ hasText: "底环" }).locator(".sub-layer-name").click();
   await page.getByRole("slider", { name: "时间游标" }).fill("24");
 
   // Open Frame Notes Drawer and create a per-frame annotation at F024
@@ -400,7 +378,7 @@ test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前
   });
   expect(noteInfo).toBeTruthy();
   expect(noteInfo.frame).toBe(24);
-  expect(noteInfo.layerId).toBe("form0");
+  expect(noteInfo.layerId).toBe("foot");
 
   // 2) Dispatch live AI progress + a live viewport.capture command through /commands
   const captureResult = await page.evaluate(async (note: { id: string; itemId: string | null; frame: number; layerId: string | null }) => {
@@ -462,8 +440,8 @@ test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前
   await expect(page.getByRole("status", { name: "AI 实时修改状态" })).toContainText("正在重绘哥特血纹地表贴图");
 
   // 3) Apply an actual edit so we have a distinct afterRevision, mark note resolved, and test 对比改前 / 采纳
-  await page.getByRole("button", { name: "隐藏图层 波纹" }).click();
-  await expect(page.getByRole("button", { name: "显示图层 波纹" })).toBeVisible();
+  await page.getByRole("button", { name: "隐藏图层 底环", exact: true }).click();
+  await expect(page.getByRole("button", { name: "显示图层 底环", exact: true })).toBeVisible();
 
   await page.evaluate(async (note: { id: string; beforeRevision: string | null }) => {
     const raw = JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft") || "{}");

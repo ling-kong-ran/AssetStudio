@@ -156,7 +156,7 @@ def test_without_an_account_only_the_basic_volumes_exist(stranger):
     assert set(vfx_volume.manifest()) == {"rise", "blast"}
     assert rows[0]["i18n"]["en"]["name"] and rows[1]["i18n"]["zh-CN"]["description"]
     # A name nobody has heard of, with no account to ask: the store's login error, not "unknown".
-    assert code(vfx_volume.require, ["test_flame"]) == "AUTH_REQUIRED"
+    assert code(vfx_volume.gas_png, "test_flame") == "AUTH_REQUIRED"
 
 
 def test_signed_in_list_merges_bundled_and_delivered(client):
@@ -179,8 +179,8 @@ def test_signed_out_the_known_volumes_need_a_login(client):
     assert states() == {"rise": "available", "blast": "available", "test_flame": "login", "test_puff": "login"}
     # The installation still knows what they are, so a design that names one stays valid; only export is refused.
     assert vfx_volume.manifest()["test_flame"]["fire"] is True
-    assert code(vfx_volume.require, ["test_flame"]) == "AUTH_REQUIRED"
-    vfx_volume.require(["rise", "blast"])
+    assert code(vfx_volume.gas_png, "test_flame") == "AUTH_REQUIRED"
+    assert vfx_volume.gas_png("rise") and vfx_volume.gas_png("blast")
 
 
 def test_offline_downloaded_volumes_work_and_the_others_say_so(client, monkeypatch):
@@ -190,8 +190,6 @@ def test_offline_downloaded_volumes_work_and_the_others_say_so(client, monkeypat
     assert vfx_volume.gas_png("test_flame") == atlas(FLAME)
     refused = pytest.raises(Problem, vfx_volume.gas_png, "test_puff").value
     assert (refused.code, refused.extra["volume"], refused.extra["assetId"]) == ("OFFLINE_NOT_CACHED", "test_puff", "vfx_volume.test_puff")
-    vfx_volume.require(["test_flame"])
-    assert code(vfx_volume.require, ["test_puff"]) == "OFFLINE_NOT_CACHED"
 
 
 def test_an_expired_licence_is_its_own_state(client):
@@ -202,7 +200,7 @@ def test_an_expired_licence_is_its_own_state(client):
     state["licence"] = None
     commercial._write_state(client, state)
     assert states()["test_flame"] == "licence"
-    assert code(vfx_volume.require, ["test_flame"]) == "LICENCE_EXPIRED"
+    assert code(vfx_volume.gas_png, "test_flame") == "LICENCE_EXPIRED"
 
 
 # --------------------------------------------------------------------------------------------- bytes in memory only

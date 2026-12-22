@@ -47,11 +47,13 @@ export function FootstepFields({ actor, classes, onChange }: {
   );
 }
 
-/** One sound for the row. `withDelay` also asks how many frames after the row's start it plays. */
-export function SoundFields({ value, classes, withDelay, onChange }: {
+/** One sound for the row. It plays at the start of the row, `withDelay` some frames later, or at one of the `moments`
+ *  the design of an effect names. */
+export function SoundFields({ value, classes, withDelay, moments = [], onChange }: {
   value: RowSoundSpec | undefined;
   classes: SoundClass[];
   withDelay?: boolean;
+  moments?: string[];
   onChange: (sound: RowSoundSpec | null) => void;
 }) {
   const t = useT();
@@ -63,7 +65,7 @@ export function SoundFields({ value, classes, withDelay, onChange }: {
     const chosen = classes.find((c) => c.id === next.soundClass);
     const weight = WEIGHTS.find((w) => w === next.weight);
     const complete = chosen && weight && (chosen.materials.length === 0 || next.material);
-    onChange(complete ? { ...(value?.at === undefined ? {} : { at: value.at }), soundClass: chosen.id, material: next.material, weight } : null);
+    onChange(complete ? { ...value, soundClass: chosen.id, material: next.material, weight } : null);
   };
   return (
     <>
@@ -93,6 +95,21 @@ export function SoundFields({ value, classes, withDelay, onChange }: {
         </Prop>
       )}
       {cls && !value && <p className="section-note">{t("选齐后才会生效。")}</p>}
+      {value && !withDelay && (moments.length > 0 || value.marker !== undefined) && (
+        <Prop label={t("播放时刻")}>
+          <select className="fill" aria-label={t("播放时刻")} value={value.marker ?? ""}
+            onChange={(e) => {
+              const { marker: _marker, at: _at, ...rest } = value;
+              onChange(e.target.value ? { ...rest, marker: e.target.value } : rest);
+            }}>
+            <option value="">{value.at ? t("开始后 {n} 帧", { n: value.at }) : t("特效开始时")}</option>
+            {moments.map((name) => <option key={name} value={name}>{name}</option>)}
+            {value.marker !== undefined && !moments.includes(value.marker) && (
+              <option value={value.marker}>{t("{name}（方案里已经没有）", { name: value.marker })}</option>
+            )}
+          </select>
+        </Prop>
+      )}
       {withDelay && value && (
         <Prop label={t("延后")}>
           <NumField label={t("延后")} value={value.at ?? 0} digits={0} step={1} min={0} max={LAST_FRAME} unit={t("帧")}

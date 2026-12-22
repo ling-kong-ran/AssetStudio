@@ -75,17 +75,30 @@ def _note(decision: ResumeDecision) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------- design
+def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
+    """What the model sees: the references and, once there is one, the current state, next to the same moment of the
+    reference where a video gives one."""
+    seen = (state.get("preview") or {}) if state.get("graph") else {}
+    pairs, out = seen.get("pairs") or [], []
+    for i, row in enumerate(state.get("pictures") or [], 1):
+        if row["seconds"] is None:
+            out.append((f"REFERENCE {i}", row["path"]))
+        elif not pairs:
+            out.append((f"REFERENCE at {row['seconds']:g} s", row["path"]))
+    out += [(f"{row['seconds']:g} s: above REFERENCE, below CURRENT", row["path"]) for row in pairs]
+    if not pairs:
+        out += [(f"CURRENT at {row['seconds']:g} s", row["path"]) for row in seen.get("moments") or []]
+    return [planning.Picture(label, Path(path).read_bytes()) for label, path in out]
+
+
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     current, change = state.get("graph"), (state.get("change") or "").strip()
     if current and not change:
         whole(state)
-        return {"plan": {"planner": "given", "notices": [], "beats": []}, "goto": ""}
-    pictures = [planning.Picture(f"REFERENCE {'at %g s' % row['seconds'] if row['seconds'] is not None else i}", Path(row["path"]).read_bytes())
-                for i, row in enumerate(state.get("pictures") or [], 1)]
-    seen = (state.get("preview") or {}).get("sheetPath")
-    if current and seen:
-        pictures.append(planning.Picture("CURRENT, moments in order", Path(seen).read_bytes()))
+        return {"plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
+    pictures, view = _pictures(state), (state.get("plan") or {}).get("view")
+    filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -93,7 +106,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
 
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
                          revision=change, previous=current, pictures=pictures, draw_textures=state["mediaChannel"] != "default",
-                         on_call=asked)
+                         filmed=filmed, on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"])
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
@@ -103,7 +116,7 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
         "graph": graph, "textures": {**kept, **drawn},
         "effect": {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
                    "description": state["prompt"]},
-        "plan": {key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")},
+        "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")}, "view": view or result["view"]},
         "change": "", "redraw": {}, "goto": "", "passed": False, "approved": "", "delivered": {},
     }
 
@@ -230,8 +243,9 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     graph = whole(state)
     folder = ctx.new_dir()
+    timed = [(row["seconds"], row["path"]) for row in state.get("pictures") or [] if row["seconds"] is not None]
     evidence = review.capture(compile_design(graph, color=state["effect"]["color"]), folder, layers=_visible(graph),
-                              beats=state["plan"]["beats"], check_cancelled=ctx.check_cancelled, log=ctx.log)
+                              beats=state["plan"]["beats"], references=timed, view=state["plan"]["view"], check_cancelled=ctx.check_cancelled, log=ctx.log)
     ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火", frames=evidence["totalFrames"],
                calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"]))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
@@ -248,6 +262,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     shown, first = state["preview"], state.get("batchFirst", 0)
     blocked, issues = shown["blocked"], shown["issues"]
     views = (("motion", tr("动态预览"), shown["motionPath"]), ("before", tr("修改前"), state.get("previousMotionPath")),
+             ("compare", tr("与参考对照"), shown["comparePath"]),
              ("stage", tr("最强的一刻"), shown["heroPath"]), ("moments", tr("关键时刻"), shown["sheetPath"]),
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
     summary = tr("检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))

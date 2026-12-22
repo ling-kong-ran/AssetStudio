@@ -16,7 +16,7 @@ Give each layer one job, and drop the ones without a job:
 - The accent: a small, very bright part that shows where the energy is. Keep it much smaller and shorter than the body.
 - The detail: many small parts that show speed, direction and material. Vary size and life widely; a few large pieces among many small ones look natural.
 - The contact: whatever ties the effect to the ground or the target. Without it the effect floats.
-- The light: a bright effect must light its surroundings. Give it the same timing, and let it cast shadows when it is the main event. Its colour is the saturated middle of the bright layer, not the near white core: on grey ground a pale yellow light turns greenish, an orange one looks hot.
+- The light: a bright effect must light its surroundings. Give it the same timing. Its colour is the saturated middle of the bright layer, not the near white core: on grey ground a pale yellow light turns greenish, an orange one looks hot.
 - The residue: what remains and fades after the peak.
 - The impact on the viewer: a bent picture or a camera shake, short, and only for strong moments.
 
@@ -25,9 +25,10 @@ Choose the kind by how the thing exists in space. Gas that has depth is a `volum
 ## Light and colour
 
 - `glow` is brightness against a white sheet of paper at 1. A visible glow needs 2 to 4, a hot accent 6 to 20, a single frame of flash up to 60. If everything glows nothing does: keep the large layers low and the small ones high.
-- Hot things go from near white in the core over a saturated middle to a dark, saturated rim. Cooling runs the same way in time. Do not end a glowing gradient in grey.
+- Hot things go from near white in the core over a saturated middle to a dark, saturated rim. Cooling runs the same way in time. Do not end a glowing gradient in grey. Give a glow or a flash of one sprite its colours by `value`: one colour over the whole sprite reads as a paper disc.
 - Bright `add` layers disappear on bright ground, dark `mix` layers disappear at night. An effect that must read everywhere needs both a bright and a dark part.
-- `light` is in candela at the distance of the camera's subject: 5 to 30 is an accent on a hand or a weapon, 50 to 200 lights the ground around a person, 300 and more is a large blast. `range` is where it ends, two to four times the radius of the effect.
+- `light` is in candela. What arrives is the intensity divided by the square of the distance in metres: on dark grey ground 3 is a faint glow, 10 a clearly lit patch, 30 strong light, 100 and more washes the ground out to near white and belongs to a flash of a few frames. So a lamp 2 m above the ground needs 40 for a clearly lit patch, one at 1 m needs 10. Lights add up: count all that shine at the same time. `range` is where it ends, two to four times the radius of the effect.
+- `shadows` are hard edged, as from a small bright source: a spark, a lamp, a muzzle flash. A flame, an explosion or a glowing field is large and casts hardly any: leave them off there.
 - Smoke, dust and rock have no light of their own. They are lit by the scene and by the lights of the effect.
 
 ## Size, density and motion
@@ -44,4 +45,4 @@ Every pixel covered several times costs time on every machine. Prefer few large 
 
 ## Changes
 
-When a current design is supplied, change what the request asks for and what depends on it. Copy every other value exactly, keep ids, order and locked parts. If the pictures show the current state, find the layer that causes what is criticised before you change numbers. Where a reference and the current state stand side by side for the same moment, compare them in this order: covered area and height, brightness and colour of the surroundings, shape of the silhouette, number and size of the parts, what is missing, what is too much. Correct the largest difference first.
+When a current design is supplied, change what the request asks for and what depends on it. Copy every other value exactly, keep ids, order and locked parts. If the pictures show the current state, find the layer that causes what is criticised before you change numbers. Where a reference and the current state stand side by side for the same moment, the camera is the same as far as it could be measured. Check it on the people in both pictures and judge sizes against them, then compare in this order: covered area and height, brightness and colour of the surroundings, shape of the silhouette, number and size of the parts, what is missing, what is too much. Correct the largest difference first.

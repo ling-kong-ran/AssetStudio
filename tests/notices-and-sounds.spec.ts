@@ -14,10 +14,13 @@ function draftAfter(commands: WorkspaceCommand[]): string {
   for (const command of commands) expect(bus.dispatchCommand(command).error).toBeUndefined();
   return values.get(DIRECTOR_DRAFT)!;
 }
-const effect = (): WorkspaceCommand => ({
-  type: "item.add", assetId: "vfx.test_shield", vfx: design("shield"),
-  preset: { ...fields("shield"), kind: fields("shield").kind as never, category: fields("shield").category as never, description: "" },
-});
+const effect = (markers: Record<string, { phase: string; frame: number }> = {}): WorkspaceCommand => {
+  const graph = design("shield");
+  return {
+    type: "item.add", assetId: "vfx.test_shield", vfx: { ...graph, design: { ...graph.design, markers } },
+    preset: { ...fields("shield"), category: fields("shield").category as never, description: "" },
+  };
+};
 
 async function start(page: Page, draft?: string) {
   test.setTimeout(240_000); // WebGL is drawn in software here
@@ -92,7 +95,7 @@ test("特效的配音：选齐类别、材质、轻重后才写进场景，自�
     bodies.push(r.request().postDataJSON());
     await r.fulfill({ json: { ok: true, summary: "已安排 0 个拟音点", clips: [], cues: [], notes: [], warnings: ["角色还没有选脚步的地面"] } });
   });
-  await start(page, draftAfter([effect()]));
+  await start(page, draftAfter([effect({ impact: { phase: "hold", frame: 10 } })]));
   await openDirector(page);
   // The effect that was just added is the selected one.
   const inspector = page.locator(".dr.sd");
@@ -119,8 +122,17 @@ test("特效的配音：选齐类别、材质、轻重后才写进场景，自�
   await expect.poll(() => bodies.length).toBe(2);
   expect((bodies[1].items as Array<Record<string, unknown>>)[0].sound).toEqual({ soundClass: "footstep", material: "stone", weight: "heavy" });
 
-  await sound.selectOption("");
+  // It plays when the effect starts, or at a moment the design names; changing the weight keeps that moment.
+  const moment = inspector.getByLabel("播放时刻");
+  await expect(moment).toHaveValue("");
+  await moment.selectOption("impact");
+  await inspector.getByLabel("轻重", { exact: true }).selectOption("light");
   await run.click();
   await expect.poll(() => bodies.length).toBe(3);
-  expect((bodies[2].items as Array<Record<string, unknown>>)[0].sound).toBeUndefined();
+  expect((bodies[2].items as Array<Record<string, unknown>>)[0].sound).toEqual({ soundClass: "footstep", material: "stone", weight: "light", marker: "impact" });
+
+  await sound.selectOption("");
+  await run.click();
+  await expect.poll(() => bodies.length).toBe(4);
+  expect((bodies[3].items as Array<Record<string, unknown>>)[0].sound).toBeUndefined();
 });

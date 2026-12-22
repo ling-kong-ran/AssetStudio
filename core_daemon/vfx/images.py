@@ -1,7 +1,8 @@
 """Pictures of a design: parametric masks, the shared noise tile and the user's own textures.
 
 A mask is RGBA: red is the pattern, green the order in which `reveal` uncovers it (0 first), blue the height for
-relief, alpha the pattern again so that the file previews well.
+relief, alpha the pattern times FAINT. A glow multiplies the pattern by up to 60, which makes the 256 steps of one channel
+visible where it fades out, so the players take the larger of red and alpha / FAINT.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from PIL import Image
 from .curves import rng
 
 SIZE = 512
+FAINT = 16
 NOISE = 256
 DATA_URL = "data:image/png;base64,"
 MAX_TEXTURE = 3_000_000
@@ -120,6 +122,11 @@ def _png(rgba):
     return out.getvalue()
 
 
+def _pattern_png(v, order, height):
+    # Rounded down, or a step of red could lie above the finer value in alpha.
+    return _png(np.stack([np.floor(np.clip(v, 0, 1) * 255) / 255, order, height, v * FAINT], -1))
+
+
 def _stroke(value, order, points, widths, orders, n, soft):
     """Rasterise a tapering polyline into the pattern (maximum) and the order it is uncovered in."""
     for (p, q), (wa, wb), (oa, ob) in zip(zip(points, points[1:]), zip(widths, widths[1:]), zip(orders, orders[1:])):
@@ -184,9 +191,10 @@ def _pattern(m, gen):
         v = np.ones_like(r)
         order = (1 - y) / 2
     elif kind == "disc":
-        # A crisp disc has an edge; the softer it is, the more it falls off like light around a lamp.
+        # A crisp disc has an edge; the softer it is, the more it falls off like light around a lamp. The two shapes are
+        # multiplied: even a small share of the crisp one added on would turn into a white ball at a high brightness.
         t = np.clip((r - m["inner"]) / max(0.01, (1 - m["inner"]) * m["softness"]), 0, 1)
-        v = (1 - _smooth(0, 1, t)) * (1 - m["softness"]) + (1 - t) ** 2 / (1 + 7 * t * t) * m["softness"]
+        v = (1 - _smooth(0, 1, t)) ** (1 - m["softness"]) * ((1 - t) ** 2 / (1 + 16 * t * t)) ** m["softness"]
     elif kind == "ring":
         edge = m["width"] / 2
         v = 1 - _smooth(edge * (1 - m["softness"]), edge * (1 + 3 * m["softness"]) + 0.004, np.abs(r - m["radius"]))
@@ -266,7 +274,7 @@ def _pattern(m, gen):
 def _mask_png(raw: str, seed: int) -> bytes:
     m = json.loads(raw)
     v, order, height = _pattern(m, rng(seed, "mask", raw))
-    return _png(np.stack([v, order, height, v], -1))
+    return _pattern_png(v, order, height)
 
 
 def mask_png(mask: dict, seed: int, textures: dict, *, square=True) -> bytes:
@@ -284,7 +292,7 @@ def _image_mask(url: str, square: bool) -> bytes:
     # A picture with real transparency carries its outline there; otherwise its brightness is the pattern.
     v = light * rgba[..., 3]
     c = np.abs((np.arange(side) + 0.5) / side * 2 - 1)
-    return _png(np.stack([v, np.clip(np.hypot(c[None], c[:, None]), 0, 1), v, v], -1))
+    return _pattern_png(v, np.clip(np.hypot(c[None], c[:, None]), 0, 1), v)
 
 
 def check_texture(entry, path):

@@ -17,14 +17,13 @@ import type {
   FrameNoteStatus,
   UpdateFrameNoteInput,
 } from "./useFrameNotes";
-import { emptyGraph } from "./vfx";
 import { t, useT } from "./i18n";
 
 interface Props {
   open: boolean;
   frame: number;
   selectedItem: SceneItem | null;
-  focusedLayerId: string | null;
+  activeLayerId: string | null;
   currentRevision: string;
   notes: FrameNote[];
   onClose: () => void;
@@ -50,7 +49,7 @@ export default function FrameNotesDrawer({
   open,
   frame,
   selectedItem,
-  focusedLayerId,
+  activeLayerId,
   currentRevision,
   notes,
   onClose,
@@ -67,13 +66,7 @@ export default function FrameNotesDrawer({
 
   if (!open) return null;
 
-  const selectedGraph = selectedItem
-    ? (selectedItem.vfx ?? emptyGraph())
-    : null;
-  const focusedLayer =
-    selectedGraph && focusedLayerId
-      ? (selectedGraph.layers.find((l) => l.id === focusedLayerId) ?? null)
-      : null;
+  const activeLayer = selectedItem?.vfx?.layers.find((l) => l.id === activeLayerId) ?? null;
 
   const filtered = notes.filter((n) => {
     if (filter === "open") return n.status === "open" || n.status === "in_progress";
@@ -93,8 +86,8 @@ export default function FrameNotesDrawer({
         comment: clean,
         itemId: selectedItem?.id ?? null,
         itemName: selectedItem?.name ?? null,
-        layerId: focusedLayer?.id ?? null,
-        layerName: focusedLayer?.name ?? null,
+        layerId: activeLayer?.id ?? null,
+        layerName: activeLayer?.name ?? null,
         beforeRevision: currentRevision,
       });
       if (saved) setComment("");   // the error is already shown; keep what was typed so it can be sent again
@@ -130,8 +123,8 @@ export default function FrameNotesDrawer({
           {selectedItem ? (
             <span className="fnd-target-tag">
               {selectedItem.name}
-              {focusedLayer
-                ? ` · ${focusedLayer.name}`
+              {activeLayer
+                ? ` · ${activeLayer.name}`
                 : ` · ${t("全部图层")}`}
             </span>
           ) : (

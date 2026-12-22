@@ -1,10 +1,15 @@
-import fixture from "./vfx-designs.json" with { type: "json" };
+import { readFileSync } from "node:fs";
 import type { VfxGraph } from "../../src/vfx";
 
-// Synthetic designs for browser tests (planned by the local planner, see tests/backend/vfx_designs.py). Finished
-// presets are cloud presets and are not in the repository.
-type Name = "campfire" | "shield" | "strike" | "rain";
-type Fields = { name: string; kind: string; color: string; category: string; tags: string[] };
+// The synthetic designs of tests/fixtures/vfx, one file each, the way the workshop saves a source file. The backend
+// tests render the same files. Finished presets are cloud presets and are not in the repository.
+export type DesignName = "area_burst" | "lasting_aura" | "lightning" | "melee_slash" | "projectile_impact" | "shield" | "travelling_shot" | "weather";
+type Source = { name: string; color: string; category: string; graph: VfxGraph };
 
-export const design = (name: Name): VfxGraph => structuredClone(fixture.designs[name] as unknown as VfxGraph);
-export const fields = (name: Name): Fields => structuredClone(fixture.items[name] as Fields);
+const read = (name: DesignName): Source => JSON.parse(readFileSync(new URL(`./vfx/${name}.json`, import.meta.url), "utf8"));
+
+export const design = (name: DesignName): VfxGraph => read(name).graph;
+export function fields(name: DesignName) {
+  const { name: title, color, category } = read(name);
+  return { name: title, color, category, tags: ["测试"] };
+}

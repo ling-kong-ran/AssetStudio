@@ -580,6 +580,8 @@ def _cue_from_sound_spec(
         raise Problem(422, tr("「{name}」的 sound 字段必须是对象。", name=target_name), code="SFX_INVALID_SPEC")
     cid, mat, wt = _check_class(spec.get("soundClass"), spec.get("material"), spec.get("weight"))
     start_f = max(0, int(row.get("startFrame") or 0))
+    if spec.get("at") is not None and spec.get("marker") is not None:
+        raise Problem(422, tr("声音的 at 和 marker 只能写一个。"), code="SFX_INVALID_SPEC")
     if "at" in spec and spec["at"] is not None:
         raw_at = spec["at"]
         if isinstance(raw_at, bool) or not isinstance(raw_at, int) or raw_at < 0:

@@ -703,10 +703,13 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "Godot 4 · 复制整个 FX 目录到项目，实例化 Effect.tscn。调用 trigger() 重新触发，兼容 play()。attach_to(target, socket) 可挂到节点、相对路径或 Skeleton3D 的骨骼。": {
-    "text": "Godot 4 · 复制整个 FX 目录到项目，实例化 Effect.tscn。调用 trigger() 重新触发，兼容 play()。attach_to(target, socket) 可挂到节点、相对路径或 Skeleton3D 的骨骼。",
+  "Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。": {
+    "text": "Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。",
+    "params": [
+      "scene"
+    ],
     "files": [
-      "core_daemon/vfx_native.py"
+      "core_daemon/vfx/native.py"
     ]
   },
   "Godot 4：直接读取 GLB 与 ORM 贴图（OpenGL +Y 法线），导入时保留原始切线即可。": {
@@ -741,12 +744,6 @@
     "text": "Godot 未确认场景可以加载",
     "files": [
       "core_daemon/publish.py"
-    ]
-  },
-  "Godot、Unity、Unreal 引擎包": {
-    "text": "Godot、Unity、Unreal 引擎包",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "Google Flow · {model} · {size} · 1 × {credits} 点": {
@@ -1154,27 +1151,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "UE 5.8 · 三维播放（推荐）\n1. 解压整个包。在具备 UE C++ 编译环境的项目中启用 Python Editor Script Plugin，关闭编辑器。将 FX 目录中的 Plugins/AssetStudioVFX 和 Plugins/AssetStudioVolume 复制到项目的 Plugins 目录下。每个项目只需安装一份。编译项目的 Development Editor 目标并重开编辑器，确认已启用 AssetStudio VFX。\n2. 在编辑器的 Execute Python Script 中执行 FX 目录里的 import_effect.py。在 /Game/AssetStudio 对应的新目录找到 BP_Effect，拖入关卡并运行游戏，或用 Spawn Actor from Class 创建。随蓝图保存的 DA_Clip 引用网格与材质。游戏运行只需该插件和导入的资产。\n3. 每个实例默认 Auto Play。取消勾选后可随时调用 Trigger，从头播放或重播。Attach And Trigger 的 Parent 接角色的 Mesh 组件，Socket Name 填骨骼或插槽名，留空则挂到组件原点。挂载失败返回 false。Stop 停止并隐藏，Seek Frame 按原始帧定位。\n4. Tint 的 RGBA 分别乘以原色和透明度，Intensity 乘以透明度。Radius 单位为米，Duration 是单次播放秒数，0 沿用设计时长。Speed 是速率，0 暂停，2 表示两倍速。\n每个图层使用独立的 Instanced Static Mesh 和动态材质。motion.json 保存合成前每个实例的三维位置、方向和尺寸，按 30 Hz 回放。Flow 动态贴图按轨迹切换 4×4 图集并应用透明度曲线。可从不同方向观察层间纵深。单个面片仍有朝向，侧视可能变薄。体积以外的空间层沿用面片轨迹。\n5. 空间 Flow 降雨默认开启 Scene Contacts。请让屋顶等碰撞体阻挡 Rain Trace Channel（默认 Visibility）。雨丝沿风向落到设计地面或预设屋顶上方的首个阻挡面，水花贴合其法线。关闭此项或未命中时沿用原轨迹。跳帧时查询当前场景。其他特效和旧版 Niagara 不查询碰撞。\n\n兼容旧版 Niagara（可选，单独导入）\n只需启用 Niagara 和 Python Editor Script Plugin，执行 import_niagara.py 生成 NS_Effect。此路径使用 layers.json 和固定方向的图层序列图，水平层取平均高度，立面压缩纵深。若附有 spatial.png，仅此路径使用该合成图，可在材质中调整 SpatialEmission。仅旧版独立触发需要在 Niagara 组件上调用 Set Custom Primitive Data Float，将索引 0 设为当前 Get Game Time in Seconds（至少 0.0001），再调用 Activate 并勾选 Reset。": {
-    "text": "UE 5.8 · 三维播放（推荐）\n1. 解压整个包。在具备 UE C++ 编译环境的项目中启用 Python Editor Script Plugin，关闭编辑器。将 FX 目录中的 Plugins/AssetStudioVFX 和 Plugins/AssetStudioVolume 复制到项目的 Plugins 目录下。每个项目只需安装一份。编译项目的 Development Editor 目标并重开编辑器，确认已启用 AssetStudio VFX。\n2. 在编辑器的 Execute Python Script 中执行 FX 目录里的 import_effect.py。在 /Game/AssetStudio 对应的新目录找到 BP_Effect，拖入关卡并运行游戏，或用 Spawn Actor from Class 创建。随蓝图保存的 DA_Clip 引用网格与材质。游戏运行只需该插件和导入的资产。\n3. 每个实例默认 Auto Play。取消勾选后可随时调用 Trigger，从头播放或重播。Attach And Trigger 的 Parent 接角色的 Mesh 组件，Socket Name 填骨骼或插槽名，留空则挂到组件原点。挂载失败返回 false。Stop 停止并隐藏，Seek Frame 按原始帧定位。\n4. Tint 的 RGBA 分别乘以原色和透明度，Intensity 乘以透明度。Radius 单位为米，Duration 是单次播放秒数，0 沿用设计时长。Speed 是速率，0 暂停，2 表示两倍速。\n每个图层使用独立的 Instanced Static Mesh 和动态材质。motion.json 保存合成前每个实例的三维位置、方向和尺寸，按 30 Hz 回放。Flow 动态贴图按轨迹切换 4×4 图集并应用透明度曲线。可从不同方向观察层间纵深。单个面片仍有朝向，侧视可能变薄。体积以外的空间层沿用面片轨迹。\n5. 空间 Flow 降雨默认开启 Scene Contacts。请让屋顶等碰撞体阻挡 Rain Trace Channel（默认 Visibility）。雨丝沿风向落到设计地面或预设屋顶上方的首个阻挡面，水花贴合其法线。关闭此项或未命中时沿用原轨迹。跳帧时查询当前场景。其他特效和旧版 Niagara 不查询碰撞。\n\n兼容旧版 Niagara（可选，单独导入）\n只需启用 Niagara 和 Python Editor Script Plugin，执行 import_niagara.py 生成 NS_Effect。此路径使用 layers.json 和固定方向的图层序列图，水平层取平均高度，立面压缩纵深。若附有 spatial.png，仅此路径使用该合成图，可在材质中调整 SpatialEmission。仅旧版独立触发需要在 Niagara 组件上调用 Set Custom Primitive Data Float，将索引 0 设为当前 Get Game Time in Seconds（至少 0.0001），再调用 Activate 并勾选 Reset。",
-    "files": [
-      "core_daemon/vfx_unreal.py"
-    ]
-  },
-  "UE 5.8 · 三维播放（推荐）\n1. 解压整个包。在具备 UE C++ 编译环境的项目中启用 Python Editor Script Plugin，关闭编辑器。将 FX 目录中的 Plugins/AssetStudioVFX 复制到项目的 Plugins 目录下。每个项目只需安装一份。编译项目的 Development Editor 目标并重开编辑器，确认已启用 AssetStudio VFX。\n2. 在编辑器的 Execute Python Script 中执行 FX 目录里的 import_effect.py。在 /Game/AssetStudio 对应的新目录找到 BP_Effect，拖入关卡并运行游戏，或用 Spawn Actor from Class 创建。随蓝图保存的 DA_Clip 引用网格与材质。游戏运行只需该插件和导入的资产。\n3. 每个实例默认 Auto Play。取消勾选后可随时调用 Trigger，从头播放或重播。Attach And Trigger 的 Parent 接角色的 Mesh 组件，Socket Name 填骨骼或插槽名，留空则挂到组件原点。挂载失败返回 false。Stop 停止并隐藏，Seek Frame 按原始帧定位。\n4. Tint 的 RGBA 分别乘以原色和透明度，Intensity 乘以透明度。Radius 单位为米，Duration 是单次播放秒数，0 沿用设计时长。Speed 是速率，0 暂停，2 表示两倍速。\n每个图层使用独立的 Instanced Static Mesh 和动态材质。motion.json 保存合成前每个实例的三维位置、方向和尺寸，按 30 Hz 回放。Flow 动态贴图按轨迹切换 4×4 图集并应用透明度曲线。可从不同方向观察层间纵深。单个面片仍有朝向，侧视可能变薄。空间层沿用面片轨迹，不还原体积着色。\n5. 空间 Flow 降雨默认开启 Scene Contacts。请让屋顶等碰撞体阻挡 Rain Trace Channel（默认 Visibility）。雨丝沿风向落到设计地面或预设屋顶上方的首个阻挡面，水花贴合其法线。关闭此项或未命中时沿用原轨迹。跳帧时查询当前场景。其他特效和旧版 Niagara 不查询碰撞。\n\n兼容旧版 Niagara（可选，单独导入）\n只需启用 Niagara 和 Python Editor Script Plugin，执行 import_niagara.py 生成 NS_Effect。此路径使用 layers.json 和固定方向的图层序列图，水平层取平均高度，立面压缩纵深。若附有 spatial.png，仅此路径使用该合成图，可在材质中调整 SpatialEmission。仅旧版独立触发需要在 Niagara 组件上调用 Set Custom Primitive Data Float，将索引 0 设为当前 Get Game Time in Seconds（至少 0.0001），再调用 Activate 并勾选 Reset。": {
-    "text": "UE 5.8 · 三维播放（推荐）\n1. 解压整个包。在具备 UE C++ 编译环境的项目中启用 Python Editor Script Plugin，关闭编辑器。将 FX 目录中的 Plugins/AssetStudioVFX 复制到项目的 Plugins 目录下。每个项目只需安装一份。编译项目的 Development Editor 目标并重开编辑器，确认已启用 AssetStudio VFX。\n2. 在编辑器的 Execute Python Script 中执行 FX 目录里的 import_effect.py。在 /Game/AssetStudio 对应的新目录找到 BP_Effect，拖入关卡并运行游戏，或用 Spawn Actor from Class 创建。随蓝图保存的 DA_Clip 引用网格与材质。游戏运行只需该插件和导入的资产。\n3. 每个实例默认 Auto Play。取消勾选后可随时调用 Trigger，从头播放或重播。Attach And Trigger 的 Parent 接角色的 Mesh 组件，Socket Name 填骨骼或插槽名，留空则挂到组件原点。挂载失败返回 false。Stop 停止并隐藏，Seek Frame 按原始帧定位。\n4. Tint 的 RGBA 分别乘以原色和透明度，Intensity 乘以透明度。Radius 单位为米，Duration 是单次播放秒数，0 沿用设计时长。Speed 是速率，0 暂停，2 表示两倍速。\n每个图层使用独立的 Instanced Static Mesh 和动态材质。motion.json 保存合成前每个实例的三维位置、方向和尺寸，按 30 Hz 回放。Flow 动态贴图按轨迹切换 4×4 图集并应用透明度曲线。可从不同方向观察层间纵深。单个面片仍有朝向，侧视可能变薄。空间层沿用面片轨迹，不还原体积着色。\n5. 空间 Flow 降雨默认开启 Scene Contacts。请让屋顶等碰撞体阻挡 Rain Trace Channel（默认 Visibility）。雨丝沿风向落到设计地面或预设屋顶上方的首个阻挡面，水花贴合其法线。关闭此项或未命中时沿用原轨迹。跳帧时查询当前场景。其他特效和旧版 Niagara 不查询碰撞。\n\n兼容旧版 Niagara（可选，单独导入）\n只需启用 Niagara 和 Python Editor Script Plugin，执行 import_niagara.py 生成 NS_Effect。此路径使用 layers.json 和固定方向的图层序列图，水平层取平均高度，立面压缩纵深。若附有 spatial.png，仅此路径使用该合成图，可在材质中调整 SpatialEmission。仅旧版独立触发需要在 Niagara 组件上调用 Set Custom Primitive Data Float，将索引 0 设为当前 Get Game Time in Seconds（至少 0.0001），再调用 Activate 并勾选 Reset。",
-    "files": [
-      "core_daemon/vfx_unreal.py"
-    ]
-  },
-  "UE 5.8 · 空间材质特效（推荐）\n1. 解压整个包。将 {ident}/Plugins/AssetStudioVFX 复制到项目的 Plugins 目录并编译 Development Editor，启用 Python Editor Script Plugin。\n2. 执行 {ident}/import_effect.py 生成静态网格、材质实例、DA_SurfaceClip 与 BP_Effect（AAssetStudioSurfaceEffect）。支持 Play / Trigger / TriggerHit / Cancel / Stop / SetQuality / ResetForPool / SeekFrame / AttachAndTrigger。\n3. 可选执行 {ident}/import_niagara.py 生成基于 NiagaraMeshRendererProperties 的 NS_Effect。": {
-    "text": "UE 5.8 · 空间材质特效（推荐）\n1. 解压整个包。将 {ident}/Plugins/AssetStudioVFX 复制到项目的 Plugins 目录并编译 Development Editor，启用 Python Editor Script Plugin。\n2. 执行 {ident}/import_effect.py 生成静态网格、材质实例、DA_SurfaceClip 与 BP_Effect（AAssetStudioSurfaceEffect）。支持 Play / Trigger / TriggerHit / Cancel / Stop / SetQuality / ResetForPool / SeekFrame / AttachAndTrigger。\n3. 可选执行 {ident}/import_niagara.py 生成基于 NiagaraMeshRendererProperties 的 NS_Effect。",
-    "params": [
-      "ident"
-    ],
-    "files": [
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
   "UE5 交换包不完整或内容已变更，请核对目标目录": {
     "text": "UE5 交换包不完整或内容已变更，请核对目标目录",
     "files": [
@@ -1292,25 +1268,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "Unity 6 · 将 {ident} 文件夹复制到 Assets 中。编译后选择 Tools > AssetStudio > Build {ident} with volume（含体积图层，会在 Volume 目录生成 {counts} 帧三维纹理）。拖入预制体，调用 Trigger() 重新触发，兼容 Play()。AttachTo(target, socket) 可传入骨骼 Transform 或指定相对路径。保留 Flow.shader，支持内置管线和 URP。": {
-    "text": "Unity 6 · 将 {ident} 文件夹复制到 Assets 中。编译后选择 Tools > AssetStudio > Build {ident} with volume（含体积图层，会在 Volume 目录生成 {counts} 帧三维纹理）。拖入预制体，调用 Trigger() 重新触发，兼容 Play()。AttachTo(target, socket) 可传入骨骼 Transform 或指定相对路径。保留 Flow.shader，支持内置管线和 URP。",
-    "params": [
-      "counts",
-      "ident"
-    ],
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
-  "Unity 6 · 将 {ident} 文件夹复制到 Assets 中。编译后选择 Tools > AssetStudio > Build {ident}。拖入预制体，调用 Trigger() 重新触发，兼容 Play()。AttachTo(target, socket) 可传入骨骼 Transform 或指定相对路径。保留 Flow.shader，支持内置管线和 URP。": {
-    "text": "Unity 6 · 将 {ident} 文件夹复制到 Assets 中。编译后选择 Tools > AssetStudio > Build {ident}。拖入预制体，调用 Trigger() 重新触发，兼容 Play()。AttachTo(target, socket) 可传入骨骼 Transform 或指定相对路径。保留 Flow.shader，支持内置管线和 URP。",
-    "params": [
-      "ident"
-    ],
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
   "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。": {
     "text": "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。",
     "files": [
@@ -1345,12 +1302,6 @@
     "text": "Unity 无法静默安装，将通过 Unity Hub 深链接打开该版本的安装页面",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "Unity 未确认特效贴图，请等待接收脚本编译完成": {
-    "text": "Unity 未确认特效贴图，请等待接收脚本编译完成",
-    "files": [
-      "core_daemon/publish.py"
     ]
   },
   "Unity 未能载入 Prefab: {error}": {
@@ -1500,6 +1451,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "camera_shake(摄像机位置) 返回这一刻的震屏位移（米）和倾斜（度），是否使用由游戏决定。": {
+    "text": "camera_shake(摄像机位置) 返回这一刻的震屏位移（米）和倾斜（度），是否使用由游戏决定。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "channel 必须为 tested 或 latest": {
     "text": "channel 必须为 tested 或 latest",
     "files": [
@@ -1620,6 +1577,12 @@
     "text": "flip_top 需要两个布尔值，分别表示水平和垂直翻转",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "fly_to(point, normal) 按设计速度飞向目标并在到达时命中。": {
+    "text": "fly_to(point, normal) 按设计速度飞向目标并在到达时命中。",
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "formats 必须是 {formats} 的非空子集": {
@@ -1756,6 +1719,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "play() 从头播放，attach_to(node, bone) 跟随节点或骨骼，cancel(秒) 淡出，radius 按米缩放整个特效，quality 分三档。": {
+    "text": "play() 从头播放，attach_to(node, bone) 跟随节点或骨骼，cancel(秒) 淡出，radius 按米缩放整个特效，quality 分三档。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "quad_retopo 未产出有效网格": {
     "text": "quad_retopo 未产出有效网格",
     "files": [
@@ -1849,6 +1818,12 @@
   },
   "sound.durationSec 必须是有效数值。": {
     "text": "sound.durationSec 必须是有效数值。",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "sound.marker 需要写特效方案里的触发点名称。": {
+    "text": "sound.marker 需要写特效方案里的触发点名称。",
     "files": [
       "core_daemon/sfx_engine.py"
     ]
@@ -1975,6 +1950,17 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。": {
+    "text": "{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。",
+    "params": [
+      "engine",
+      "names",
+      "targets"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "{error_prefix}失败，请检查参数或 Blender 环境": {
     "text": "{error_prefix}失败，请检查参数或 Blender 环境",
     "params": [
@@ -2082,7 +2068,8 @@
     ],
     "files": [
       "core_daemon/scene_compose.py",
-      "core_daemon/scene_director.py"
+      "core_daemon/scene_director.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "{field} 需且仅需填写 count 和 observation": {
@@ -2606,16 +2593,6 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
-  "{layer} 贴图来源：{source}": {
-    "text": "{layer} 贴图来源：{source}",
-    "params": [
-      "layer",
-      "source"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "{message} 检查框 {bbox}，单位为像素。": {
     "text": "{message} 检查框 {bbox}，单位为像素。",
     "params": [
@@ -2773,8 +2750,8 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "{name}已烘焙入库": {
-    "text": "{name}已烘焙入库",
+  "{name}已完成并入库": {
+    "text": "{name}已完成并入库",
     "params": [
       "name"
     ],
@@ -2820,14 +2797,14 @@
       "core_daemon/workflow/model3d/agent_step.py"
     ]
   },
-  "{name}：{n} 层，{frames} 帧": {
-    "text": "{name}：{n} 层，{frames} 帧",
+  "{name}：{layers} 层，{phases} 个阶段，{seconds} 秒": {
+    "text": "{name}：{layers} 层，{phases} 个阶段，{seconds} 秒",
     "params": [
-      "frames",
-      "n",
-      "name"
+      "layers",
+      "name",
+      "phases",
+      "seconds"
     ],
-    "plural": true,
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -3101,7 +3078,8 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py"
+      "core_daemon/scenes.py",
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "{where} 的 id 重复：{id}。": {
@@ -3132,7 +3110,26 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py"
+      "core_daemon/scenes.py",
+      "core_daemon/vfx/item.py"
+    ]
+  },
+  "{where} 需要六位 RGB（#RRGGBB）": {
+    "text": "{where} 需要六位 RGB（#RRGGBB）",
+    "params": [
+      "where"
+    ],
+    "files": [
+      "core_daemon/vfx/item.py"
+    ]
+  },
+  "{where} 需要文字。": {
+    "text": "{where} 需要文字。",
+    "params": [
+      "where"
+    ],
+    "files": [
+      "core_daemon/vfx/item.py"
     ]
   },
   "{where} 需要是列表。": {
@@ -3141,7 +3138,8 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py"
+      "core_daemon/scenes.py",
+      "core_daemon/vfx/item.py"
     ]
   },
   "{where} 需要是对象。": {
@@ -3150,7 +3148,8 @@
       "where"
     ],
     "files": [
-      "core_daemon/scenes.py"
+      "core_daemon/scenes.py",
+      "core_daemon/vfx/item.py"
     ]
   },
   "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。": {
@@ -3230,6 +3229,16 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。": {
+    "text": "「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。",
+    "params": [
+      "marker",
+      "name"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
+    ]
+  },
   "「{name}」的 sound 字段必须是对象。": {
     "text": "「{name}」的 sound 字段必须是对象。",
     "params": [
@@ -3275,8 +3284,8 @@
       "core_daemon/production.py"
     ]
   },
-  "上次规划中断，正在重新计算图层参数": {
-    "text": "上次规划中断，正在重新计算图层参数",
+  "上次出图中断": {
+    "text": "上次出图中断",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -3484,6 +3493,17 @@
       "core_daemon/media.py"
     ]
   },
+  "不支持的引擎 {target}，可用 {names}": {
+    "text": "不支持的引擎 {target}，可用 {names}",
+    "params": [
+      "names",
+      "target"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py",
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "不支持的引擎名称": {
     "text": "不支持的引擎名称",
     "files": [
@@ -3496,8 +3516,7 @@
       "engines"
     ],
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "不支持的形状微调工具：{tool}": {
@@ -3593,12 +3612,15 @@
       "core_daemon/model_import.py"
     ]
   },
-  "不支持的特效类型：{kind}": {
-    "text": "不支持的特效类型：{kind}",
+  "不支持的特效类别 {value}，可用 {names}": {
+    "text": "不支持的特效类别 {value}，可用 {names}",
     "params": [
-      "kind"
+      "names",
+      "value"
     ],
     "files": [
+      "core_daemon/vfx/design.py",
+      "core_daemon/vfx/item.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
@@ -3758,16 +3780,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "不能调整这一层：{layer}": {
-    "text": "不能调整这一层：{layer}",
-    "params": [
-      "layer"
-    ],
-    "files": [
-      "core_daemon/vfx_direction.py",
-      "core_daemon/workflow/vfx_steps/tuning.py"
-    ]
-  },
   "不要地面投影": {
     "text": "不要地面投影",
     "files": [
@@ -3778,6 +3790,12 @@
     "text": "不要文字、水印、边框或界面元素",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "与参考对照": {
+    "text": "与参考对照",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "中": {
@@ -3803,12 +3821,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "为实际场景中的物体添加 3D 碰撞体。通过场景碰撞开关及碰撞层掩码排除自身。": {
-    "text": "为实际场景中的物体添加 3D 碰撞体。通过场景碰撞开关及碰撞层掩码排除自身。",
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
   "主体在画面中占比较小，可用像素偏少，建议适当放大并居中。": {
     "text": "主体在画面中占比较小，可用像素偏少，建议适当放大并居中。",
     "files": [
@@ -3821,12 +3833,6 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "主体材质": {
-    "text": "主体材质",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
   "主体离画框边缘过近，建议四周留出更完整的空白边距。": {
     "text": "主体离画框边缘过近，建议四周留出更完整的空白边距。",
     "files": [
@@ -3837,18 +3843,6 @@
     "text": "主体边缘贴住或超出画框，可能存在裁切，建议让整个物体留白入画。",
     "files": [
       "core_daemon/concept_guide.py"
-    ]
-  },
-  "主视角可见面积过小或占满画面": {
-    "text": "主视角可见面积过小或占满画面",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
-  "主视角有明显的画面裁切": {
-    "text": "主视角有明显的画面裁切",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
     ]
   },
   "云端 AI 动作大模型 API": {
@@ -4101,12 +4095,6 @@
     "text": "仅支持有效的标准 WAV 音频文件",
     "files": [
       "core_daemon/sfx_engine.py"
-    ]
-  },
-  "仅核对本次发布版本": {
-    "text": "仅核对本次发布版本",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "仅检查静态网格，未应用骨骼、变形或动画。": {
@@ -4428,12 +4416,6 @@
       "core_daemon/providers.py"
     ]
   },
-  "作用半径": {
-    "text": "作用半径",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
   "使用这些贴图": {
     "text": "使用这些贴图",
     "files": [
@@ -4467,6 +4449,12 @@
       "core_daemon/providers.py"
     ]
   },
+  "侧面、俯视与亮背景": {
+    "text": "侧面、俯视与亮背景",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "保留草稿，结束本次制作": {
     "text": "保留草稿，结束本次制作",
     "files": [
@@ -4495,6 +4483,22 @@
     "text": "修改后的动作、修复后的角色",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "修改意见需要和现有方案 graph 一起提供": {
+    "text": "修改意见需要和现有方案 graph 一起提供",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "修改特效图层 {layer} 的 {field}": {
+    "text": "修改特效图层 {layer} 的 {field}",
+    "params": [
+      "field",
+      "layer"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
     ]
   },
   "修正动作与骨架": {
@@ -4600,18 +4604,6 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "停止制作": {
-    "text": "停止制作",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
-  "先看范围和节奏。修改数值后会重新预演，确认后再生成贴图。": {
-    "text": "先看范围和节奏。修改数值后会重新预演，确认后再生成贴图。",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
   "入口分流": {
     "text": "入口分流",
     "files": [
@@ -4622,6 +4614,12 @@
     "text": "入库",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "入库与导出": {
+    "text": "入库与导出",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "六个角度的图": {
@@ -4636,12 +4634,6 @@
       "core_daemon/game_asset.py"
     ]
   },
-  "六项指标与问题清单": {
-    "text": "六项指标与问题清单",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "共 {kinds} 种零件，{places} 处摆放": {
     "text": "共 {kinds} 种零件，{places} 处摆放",
     "params": [
@@ -4652,8 +4644,8 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "共 {n} 个独立材质槽位，可单独重绘任意未锁定槽位": {
-    "text": "共 {n} 个独立材质槽位，可单独重绘任意未锁定槽位",
+  "共 {n} 张贴图，颜色由特效决定，这里只看形状和明暗": {
+    "text": "共 {n} 张贴图，颜色由特效决定，这里只看形状和明暗",
     "params": [
       "n"
     ],
@@ -4804,18 +4796,6 @@
       "core_daemon/workflow/edits.py"
     ]
   },
-  "关键帧": {
-    "text": "关键帧",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "关键帧必须递增": {
-    "text": "关键帧必须递增",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "关键帧抽检": {
     "text": "关键帧抽检",
     "files": [
@@ -4838,6 +4818,12 @@
     "text": "关键帧渲染图与抽检结果",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "关键时刻": {
+    "text": "关键时刻",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "内嵌资源 URI 格式无效": {
@@ -4941,22 +4927,10 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "分层与动作设计": {
-    "text": "分层与动作设计",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "分层动作融合失败": {
     "text": "分层动作融合失败",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "分层特效方案": {
-    "text": "分层特效方案",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "分层结构": {
@@ -4985,6 +4959,12 @@
     "text": "分辨率过低会丢失边缘和表面细节，直接影响四视图与贴图清晰度。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "分阶段、分图层的特效方案": {
+    "text": "分阶段、分图层的特效方案",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "切换到 {tab} 工坊": {
@@ -5255,17 +5235,16 @@
       "core_daemon/production.py"
     ]
   },
-  "动态预演": {
-    "text": "动态预演",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py",
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
   "动态预览": {
     "text": "动态预览",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "动态预览、关键时刻、多视角画面和检查结果": {
+    "text": "动态预览、关键时刻、多视角画面和检查结果",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "动捕文件超过 128 MiB": {
@@ -5284,12 +5263,6 @@
     "text": "动捕清洗参数无效",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
-    ]
-  },
-  "单个设计最多同时使用 192 个实例": {
-    "text": "单个设计最多同时使用 192 个实例",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "单件检查": {
@@ -5465,25 +5438,6 @@
       "core_daemon/motion_library.py"
     ]
   },
-  "参数 {param} 不能这样调整": {
-    "text": "参数 {param} 不能这样调整",
-    "params": [
-      "param"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/tuning.py"
-    ]
-  },
-  "参数需要在 {lo} 到 {hi} 之间": {
-    "text": "参数需要在 {lo} 到 {hi} 之间",
-    "params": [
-      "hi",
-      "lo"
-    ],
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "参考四视图": {
     "text": "参考四视图",
     "files": [
@@ -5565,16 +5519,30 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "参考画面最多 24 张，一段视频会取 {n} 张": {
+    "text": "参考画面最多 24 张，一段视频会取 {n} 张",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/flow_media/references.py"
+    ]
+  },
+  "参考视频最长 {n} 秒，请先剪出要参考的那一段": {
+    "text": "参考视频最长 {n} 秒，请先剪出要参考的那一段",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/flow_media/references.py"
+    ]
+  },
   "参考集原图与任务不一致": {
     "text": "参考集原图与任务不一致",
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "双视角预演": {
-    "text": "双视角预演",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "发现 {degenerate} 个退化三角形，{zero_uv} 个基础色贴图三角形 UV 面积为零。": {
@@ -5665,6 +5633,12 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "只画还没有的和打回的贴图": {
+    "text": "只画还没有的和打回的贴图",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "只能分享状态为「已验证」的经验": {
     "text": "只能分享状态为「已验证」的经验",
     "files": [
@@ -5683,12 +5657,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "只补没有贴图的图层": {
-    "text": "只补没有贴图的图层",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "只重写材质": {
     "text": "只重写材质",
     "files": [
@@ -5696,17 +5664,17 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "只重算预演，不生成贴图": {
-    "text": "只重算预演，不生成贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "只重跑复核": {
     "text": "只重跑复核",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "可编辑的特效文件和引擎包": {
+    "text": "可编辑的特效文件和引擎包",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "右视": {
@@ -5740,12 +5708,6 @@
     "text": "合成变体",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
-  "合成时序": {
-    "text": "合成时序",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "合成音效：{name}": {
@@ -5864,18 +5826,6 @@
     "text": "启用自定义 Agent 命令行前请先填写可执行命令",
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "命中帧": {
-    "text": "命中帧",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
-  "命中帧没有可见图层，请核对触发时序": {
-    "text": "命中帧没有可见图层，请核对触发时序",
-    "files": [
-      "core_daemon/workflow/vfx_steps/production.py"
     ]
   },
   "命令不是合法 JSON": {
@@ -6084,65 +6034,13 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "图层与材质版本不一致，请恢复贴图步骤": {
-    "text": "图层与材质版本不一致，请恢复贴图步骤",
+  "图层「{name}」在采样的时刻看不见": {
+    "text": "图层「{name}」在采样的时刻看不见",
+    "params": [
+      "name"
+    ],
     "files": [
-      "core_daemon/workflow/vfx_steps/production.py"
-    ]
-  },
-  "图层参数无效": {
-    "text": "图层参数无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "图层和材质对应关系": {
-    "text": "图层和材质对应关系",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "图层摆放无效": {
-    "text": "图层摆放无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "图层时序": {
-    "text": "图层时序",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
-  "图层时序和峰值开销": {
-    "text": "图层时序和峰值开销",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "图层贴图": {
-    "text": "图层贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "图层贴图过大或图层 ID 重复": {
-    "text": "图层贴图过大或图层 ID 重复",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "图层锁定值无效": {
-    "text": "图层锁定值无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "图层颜色无效": {
-    "text": "图层颜色无效",
-    "files": [
-      "core_daemon/vfx_design.py"
+      "core_daemon/vfx/review.py"
     ]
   },
   "图片为空或超过 25 MB": {
@@ -6267,18 +6165,6 @@
       "core_daemon/motion_edit.py"
     ]
   },
-  "地表、主体、拖尾与烟雾": {
-    "text": "地表、主体、拖尾与烟雾",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
-  "地表材质": {
-    "text": "地表材质",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
   "地面上的投影会破坏物体底部的轮廓边界。": {
     "text": "地面上的投影会破坏物体底部的轮廓边界。",
     "files": [
@@ -6342,26 +6228,6 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "场景抽帧准备特效「{id}」渲染失败：{reason}": {
-    "text": "场景抽帧准备特效「{id}」渲染失败：{reason}",
-    "params": [
-      "id",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "场景抽帧加载角色「{id}」网格失败：{reason}": {
-    "text": "场景抽帧加载角色「{id}」网格失败：{reason}",
-    "params": [
-      "id",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
   "场景数据必须为对象": {
     "text": "场景数据必须为对象",
     "files": [
@@ -6415,16 +6281,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "场景第 {frame} 帧渲染角色失败：{reason}": {
-    "text": "场景第 {frame} 帧渲染角色失败：{reason}",
-    "params": [
-      "frame",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
   "场景编号必须是非空字符串": {
     "text": "场景编号必须是非空字符串",
     "files": [
@@ -6435,12 +6291,6 @@
     "text": "场景行缺少有效的 id。",
     "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "场景验证": {
-    "text": "场景验证",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "均匀柔和照明，避免强烈单侧光与死黑阴影": {
@@ -6478,6 +6328,12 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "声音的 at 和 marker 只能写一个。": {
+    "text": "声音的 at 和 marker 只能写一个。",
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "声音类别": {
     "text": "声音类别",
     "files": [
@@ -6496,12 +6352,6 @@
       "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
       "core_daemon/studio_agent.py"
-    ]
-  },
-  "复查已生成的材质": {
-    "text": "复查已生成的材质",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "复核发现缺少：{text}": {
@@ -6540,12 +6390,6 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
-  "复用已有贴图重新合成": {
-    "text": "复用已有贴图重新合成",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "外部 MCP 会话超时未更新，任务已中断": {
     "text": "外部 MCP 会话超时未更新，任务已中断",
     "files": [
@@ -6578,12 +6422,6 @@
     "files": [
       "core_daemon/production.py",
       "core_daemon/workflow/motion_steps/steps.py"
-    ]
-  },
-  "多场景对比度": {
-    "text": "多场景对比度",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
     ]
   },
   "多格疑似混入整机": {
@@ -6638,12 +6476,6 @@
     "text": "多级 LOD 生成结果",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "多视角": {
-    "text": "多视角",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "多角度渲染": {
@@ -6855,12 +6687,6 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
-  "实体只能是岩块或刀剑": {
-    "text": "实体只能是岩块或刀剑",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "实例复用 {id}": {
     "text": "实例复用 {id}",
     "params": [
@@ -6943,12 +6769,6 @@
     "text": "导入模型需要给出模型编号",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "导入特效": {
-    "text": "导入特效",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "导入音效": {
@@ -7058,24 +6878,6 @@
       "core_daemon/sfx_classes.py"
     ]
   },
-  "将 {ident} 整个目录放入 Godot 4 项目。实例化 Effect.tscn，用 trigger() 重播或 seek_frame(n) 定位。建议开启 Forward+ 和泛光。": {
-    "text": "将 {ident} 整个目录放入 Godot 4 项目。实例化 Effect.tscn，用 trigger() 重播或 seek_frame(n) 定位。建议开启 Forward+ 和泛光。",
-    "params": [
-      "ident"
-    ],
-    "files": [
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "将 {ident} 整个目录放入 Unity 的 Assets，等待编译后执行 Tools/AssetStudio/Build {ident}。把同名预制体拖入场景，调用 Trigger() 播放。使用线性色彩空间和支持顶点纹理的设备。": {
-    "text": "将 {ident} 整个目录放入 Unity 的 Assets，等待编译后执行 Tools/AssetStudio/Build {ident}。把同名预制体拖入场景，调用 Trigger() 播放。使用线性色彩空间和支持顶点纹理的设备。",
-    "params": [
-      "ident"
-    ],
-    "files": [
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
   "尚未填写 API Key": {
     "text": "尚未填写 API Key",
     "files": [
@@ -7121,15 +6923,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "尾帧残留或循环接缝比值 {value}": {
-    "text": "尾帧残留或循环接缝比值 {value}",
-    "params": [
-      "value"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "尾音未衰减干净": {
     "text": "尾音未衰减干净",
     "files": [
@@ -7171,26 +6964,6 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
-  "峰值可见面积 {area}%": {
-    "text": "峰值可见面积 {area}%",
-    "params": [
-      "area"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "峰值绘制 {n} 次 · 三角面 {m}": {
-    "text": "峰值绘制 {n} 次 · 三角面 {m}",
-    "params": [
-      "m",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "工作流包无效：{message}": {
@@ -7283,8 +7056,8 @@
       "core_daemon/preset_store.py"
     ]
   },
-  "已保留草稿和检查意见，未烘焙入库": {
-    "text": "已保留草稿和检查意见，未烘焙入库",
+  "已保留草稿和检查意见，未入库": {
+    "text": "已保留草稿和检查意见，未入库",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -7484,15 +7257,6 @@
       "core_daemon/motion_t2m.py"
     ]
   },
-  "已局部重绘材质槽位 · {slots}": {
-    "text": "已局部重绘材质槽位 · {slots}",
-    "params": [
-      "slots"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
   "已展开 {n} 个部件的 UV。": {
     "text": "已展开 {n} 个部件的 UV。",
     "params": [
@@ -7625,16 +7389,6 @@
       "core_daemon/publish.py"
     ]
   },
-  "已核对 {n} 层材质依赖": {
-    "text": "已核对 {n} 层材质依赖",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/production.py"
-    ]
-  },
   "已核对单份输出与尺寸": {
     "text": "已核对单份输出与尺寸",
     "files": [
@@ -7658,16 +7412,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "已生成游戏视角与俯视动态预演 · {n} 帧采样 · 还未请求贴图": {
-    "text": "已生成游戏视角与俯视动态预演 · {n} 帧采样 · 还未请求贴图",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
     ]
   },
   "已略过 {skipped} 个非三角网格图元。": {
@@ -7709,15 +7453,6 @@
     "plural": true,
     "files": [
       "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "已载入材质图 · {source} · 4 个通道": {
-    "text": "已载入材质图 · {source} · 4 个通道",
-    "params": [
-      "source"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
     ]
   },
   "已达到最大返工次数（{max_rework} 次），仍有未解决的帧批注或检查问题：{detail}": {
@@ -7822,22 +7557,10 @@
       "core_daemon/motion_t2m.py"
     ]
   },
-  "已锁定当前画面和图层版本": {
-    "text": "已锁定当前画面和图层版本",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "带 UV 的模型": {
     "text": "带 UV 的模型",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "帧": {
-    "text": "帧",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
     ]
   },
   "帧号": {
@@ -8012,8 +7735,7 @@
   "引擎包导出": {
     "text": "引擎包导出",
     "files": [
-      "core_daemon/workflow/graphs/motion.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/graphs/motion.py"
     ]
   },
   "引擎回执的模型与打包的 LOD0 不一致": {
@@ -8142,18 +7864,6 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "当前版本尚未完成所需检查": {
-    "text": "当前版本尚未完成所需检查",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "当前版本尚未锁定，请重新确认": {
-    "text": "当前版本尚未锁定，请重新确认",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "当前生成任务队列已满，请稍后再试": {
     "text": "当前生成任务队列已满，请稍后再试",
     "files": [
@@ -8250,19 +7960,6 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "循环接缝或尾帧残留过强": {
-    "text": "循环接缝或尾帧残留过强",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
-  "循环的首尾强度须相同": {
-    "text": "循环的首尾强度须相同",
-    "files": [
-      "core_daemon/vfx_design.py",
-      "core_daemon/vfx_materials.py"
-    ]
-  },
   "微调来源必须是 user 或 agent": {
     "text": "微调来源必须是 user 或 agent",
     "files": [
@@ -8348,12 +8045,6 @@
     "text": "成品表面检查未通过",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "战斗设计": {
-    "text": "战斗设计",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "截图必须是 PNG 数据": {
@@ -8488,12 +8179,6 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "找不到可烘焙的可见图层": {
-    "text": "找不到可烘焙的可见图层",
-    "files": [
-      "core_daemon/vfx_mesh_tracks.py"
-    ]
-  },
   "找不到导入的贴图图层文件：{path}": {
     "text": "找不到导入的贴图图层文件：{path}",
     "params": [
@@ -8581,7 +8266,8 @@
   "找不到指定的贴图": {
     "text": "找不到指定的贴图",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/vfx/api.py",
+      "core_daemon/vfx_textures.py"
     ]
   },
   "找不到指定的音效文件": {
@@ -8717,23 +8403,10 @@
       "core_daemon/production.py"
     ]
   },
-  "技术检查": {
-    "text": "技术检查",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "技术检查失败": {
     "text": "技术检查失败",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "技术检查未完成": {
-    "text": "技术检查未完成",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "技术检查未过：{names}": {
@@ -8743,12 +8416,6 @@
     ],
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "技术检查未通过，保留当前预览并返回修订": {
-    "text": "技术检查未通过，保留当前预览并返回修订",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "技术缺陷": {
@@ -8761,12 +8428,6 @@
     "text": "技能名无效",
     "files": [
       "core_daemon/skill_store.py"
-    ]
-  },
-  "技能需求": {
-    "text": "技能需求",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "抽帧审阅": {
@@ -8852,12 +8513,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "拖尾材质": {
-    "text": "拖尾材质",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
   "拾取": {
     "text": "拾取",
     "files": [
@@ -8906,14 +8561,14 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "按意见或调整的参数重做": {
-    "text": "按意见或调整的参数重做",
+  "按意见修改": {
+    "text": "按意见修改",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "按意见重做，或只改参数后重新预览": {
-    "text": "按意见重做，或只改参数后重新预览",
+  "按意见修改方案并重新预览": {
+    "text": "按意见修改方案并重新预览",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -9134,12 +8789,6 @@
       "core_daemon/projects.py"
     ]
   },
-  "推进方向": {
-    "text": "推进方向",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
   "提交任务失败，请稍后重试": {
     "text": "提交任务失败，请稍后重试",
     "files": [
@@ -9235,8 +8884,8 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "效果满意，烘焙": {
-    "text": "效果满意，烘焙",
+  "效果满意，完成": {
+    "text": "效果满意，完成",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -9244,13 +8893,8 @@
   "效果确认": {
     "text": "效果确认",
     "files": [
+      "core_daemon/workflow/graphs/vfx.py",
       "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "效果确认与局部调参": {
-    "text": "效果确认与局部调参",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "整图生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
@@ -9331,6 +8975,12 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
+  "整段预览里什么都看不见": {
+    "text": "整段预览里什么都看不见",
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
   "文字生成概念图需要提供 prompt 描述": {
     "text": "文字生成概念图需要提供 prompt 描述",
     "files": [
@@ -9341,7 +8991,7 @@
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
       "core_daemon/planner.py",
-      "core_daemon/vfx_direction.py"
+      "core_daemon/vfx_model.py"
     ]
   },
   "文本动作生成": {
@@ -9431,8 +9081,18 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "方案已经改到返工上限，保留当前版本": {
-    "text": "方案已经改到返工上限，保留当前版本",
+  "方案": {
+    "text": "方案",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "方案有不符合格式的地方，退回模型修改（第 {n} 次）": {
+    "text": "方案有不符合格式的地方，退回模型修改（第 {n} 次）",
+    "params": [
+      "n"
+    ],
+    "plural": true,
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -9446,6 +9106,22 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "方案要用的贴图": {
+    "text": "方案要用的贴图",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "方案退回修改了 {n} 次才符合格式": {
+    "text": "方案退回修改了 {n} 次才符合格式",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/vfx/design.py"
+    ]
+  },
   "施法": {
     "text": "施法",
     "files": [
@@ -9456,6 +9132,12 @@
     "text": "旋转四元数不能为零向量",
     "files": [
       "core_daemon/workflow/edits.py"
+    ]
+  },
+  "无": {
+    "text": "无",
+    "files": [
+      "core_daemon/vfx/item.py"
     ]
   },
   "无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行": {
@@ -9682,7 +9364,7 @@
   "无效的贴图 ID": {
     "text": "无效的贴图 ID",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/vfx/api.py"
     ]
   },
   "无效的资产 ID": {
@@ -10160,34 +9842,16 @@
       "core_daemon/agent_cli.py"
     ]
   },
-  "时序与预算": {
-    "text": "时序与预算",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "时长超出类别范围": {
     "text": "时长超出类别范围",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "时间曲线无效": {
-    "text": "时间曲线无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "明亮度": {
     "text": "明亮度",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "显卡预览已中断，正在重建视口并重新采样": {
-    "text": "显卡预览已中断，正在重建视口并重新采样",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "智能体返回了无效的资产分类：{cat}（可选：{allowed}）": {
@@ -10293,6 +9957,15 @@
       "core_daemon/production.py"
     ]
   },
+  "最后一帧还有 {share}% 的画面没有消失，结束时会突然断掉": {
+    "text": "最后一帧还有 {share}% 的画面没有消失，结束时会突然断掉",
+    "params": [
+      "share"
+    ],
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
   "最多添加 8 张参考图": {
     "text": "最多添加 8 张参考图",
     "files": [
@@ -10315,6 +9988,12 @@
       "core_daemon/workflow/policy.py"
     ]
   },
+  "最强的一刻": {
+    "text": "最强的一刻",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。": {
     "text": "最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。",
     "params": [
@@ -10335,12 +10014,6 @@
       "core_daemon/delivery_audit.py"
     ]
   },
-  "最终时序和改动图层": {
-    "text": "最终时序和改动图层",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": {
     "text": "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV",
     "params": [
@@ -10351,27 +10024,30 @@
       "core_daemon/component_steps.py"
     ]
   },
-  "有候选未通过生成或交付检查，详见逐轮记录。": {
-    "text": "有候选未通过生成或交付检查，详见逐轮记录。",
-    "files": [
-      "core_daemon/game_asset.py"
-    ]
-  },
-  "有效动态": {
-    "text": "有效动态",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
-  "有效帧 {n} · 相邻画面变化 {m} 次": {
-    "text": "有效帧 {n} · 相邻画面变化 {m} 次",
+  "有 {n} 个采样时刻超过八分之一的画面是纯白，看不出形状": {
+    "text": "有 {n} 个采样时刻超过八分之一的画面是纯白，看不出形状",
     "params": [
-      "m",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
+  "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
+    "text": "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
+    "params": [
       "n"
     ],
     "plural": true,
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "有候选未通过生成或交付检查，详见逐轮记录。": {
+    "text": "有候选未通过生成或交付检查，详见逐轮记录。",
+    "files": [
+      "core_daemon/game_asset.py"
     ]
   },
   "有重复指令，请先修改": {
@@ -10722,26 +10398,6 @@
       "core_daemon/publish.py"
     ]
   },
-  "未知引擎": {
-    "text": "未知引擎",
-    "files": [
-      "core_daemon/vfx_native.py",
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "未知材质模式": {
-    "text": "未知材质模式",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "未知特效类别": {
-    "text": "未知特效类别",
-    "files": [
-      "core_daemon/planner.py",
-      "core_daemon/vfx_direction.py"
-    ]
-  },
   "未知的四视图建模方式": {
     "text": "未知的四视图建模方式",
     "files": [
@@ -10756,18 +10412,6 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "未知的特效类型": {
-    "text": "未知的特效类型",
-    "files": [
-      "core_daemon/vfx_export.py"
-    ]
-  },
-  "未知的特效设计版本": {
-    "text": "未知的特效设计版本",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "未知的生成方式：{method}": {
@@ -10789,12 +10433,6 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "未知的设计参数": {
-    "text": "未知的设计参数",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "未知的骨架标准 {standard}，可选值：{allowed}": {
     "text": "未知的骨架标准 {standard}，可选值：{allowed}",
     "params": [
@@ -10804,15 +10442,6 @@
     "files": [
       "core_daemon/motion_edit.py",
       "core_daemon/production.py"
-    ]
-  },
-  "未知组件参数 {field}": {
-    "text": "未知组件参数 {field}",
-    "params": [
-      "field"
-    ],
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "未知组件字段 {fields}": {
@@ -10834,12 +10463,6 @@
     "text": "未达到质量门槛",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "未达标，已保留预览和检查意见，未烘焙入库": {
-    "text": "未达标，已保留预览和检查意见，未烘焙入库",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "未进行减面重拓扑，直接保留原始高模贴图（建议分辨率 {res}px）。": {
@@ -11098,60 +10721,10 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "材质依赖检查": {
-    "text": "材质依赖检查",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "材质分仅检查参数和贴图绑定。": {
     "text": "材质分仅检查参数和贴图绑定。",
     "files": [
       "core_daemon/game_asset.py"
-    ]
-  },
-  "材质图尺寸无效": {
-    "text": "材质图尺寸无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "材质图层缺少可重放的运动数据": {
-    "text": "材质图层缺少可重放的运动数据",
-    "files": [
-      "core_daemon/vfx_mesh_tracks.py"
-    ]
-  },
-  "材质图校验失败": {
-    "text": "材质图校验失败",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "材质图格式无效": {
-    "text": "材质图格式无效",
-    "files": [
-      "core_daemon/vfx_design.py",
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "材质图缺少可分离的图层，未继续烘焙": {
-    "text": "材质图缺少可分离的图层，未继续烘焙",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
-  "材质槽位或描述无效": {
-    "text": "材质槽位或描述无效",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "材质槽位贴图": {
-    "text": "材质槽位贴图",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "材质配方": {
@@ -11258,6 +10831,16 @@
       "core_daemon/workflow/channels/settings.py"
     ]
   },
+  "检查发现 {n} 处问题": {
+    "text": "检查发现 {n} 处问题",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "检查报告、渲染图": {
     "text": "检查报告、渲染图",
     "files": [
@@ -11274,6 +10857,12 @@
     "text": "检查结果",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "检查通过": {
+    "text": "检查通过",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "检测到 {count} 个重复单元": {
@@ -11374,15 +10963,6 @@
     ],
     "files": [
       "core_daemon/concept_drafts.py"
-    ]
-  },
-  "槽位 {slot} 的材质图不能用；恢复运行会重新生成该槽位": {
-    "text": "槽位 {slot} 的材质图不能用；恢复运行会重新生成该槽位",
-    "params": [
-      "slot"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
     ]
   },
   "模块检查结果与待复核项": {
@@ -11497,6 +11077,18 @@
       "core_daemon/workflow/bend.py"
     ]
   },
+  "模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}": {
+    "text": "模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}",
+    "params": [
+      "first",
+      "n",
+      "times"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/vfx/design.py"
+    ]
+  },
   "模型资产": {
     "text": "模型资产",
     "files": [
@@ -11559,6 +11151,12 @@
       "core_daemon/flow_media/provider.py"
     ]
   },
+  "正在按参考和需求设计方案": {
+    "text": "正在按参考和需求设计方案",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "正在校验 {algo}…": {
     "text": "正在校验 {algo}…",
     "params": [
@@ -11578,6 +11176,15 @@
     "text": "正在画的那一张",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "正在画贴图 {name}": {
+    "text": "正在画贴图 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "正在获取官方下载地址与校验和…": {
@@ -11750,12 +11357,6 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "每个实例可分别设置 radius（米）、speed（倍率）、duration（秒，0 沿用设计时长）、tint（颜色乘数）、intensity（透明度乘数）。轨迹按 30 Hz 采样后回放。": {
-    "text": "每个实例可分别设置 radius（米）、speed（倍率）、duration（秒，0 沿用设计时长）、tint（颜色乘数）、intensity（透明度乘数）。轨迹按 30 Hz 采样后回放。",
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
   "每个画笔落点必须是对象": {
     "text": "每个画笔落点必须是对象",
     "files": [
@@ -11826,12 +11427,6 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "没有可导出的可见组件": {
-    "text": "没有可导出的可见组件",
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
   "没有可拼接的审片帧": {
     "text": "没有可拼接的审片帧",
     "files": [
@@ -11878,6 +11473,16 @@
     "text": "没有可重做的操作",
     "files": [
       "core_daemon/ui_vector.py"
+    ]
+  },
+  "没有名为 {name} 的贴图，可用 {names}": {
+    "text": "没有名为 {name} 的贴图，可用 {names}",
+    "params": [
+      "name",
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "没有找到可用的高模母版": {
@@ -12012,7 +11617,7 @@
     ],
     "files": [
       "core_daemon/preset_store.py",
-      "core_daemon/production.py",
+      "core_daemon/vfx/api.py",
       "core_daemon/vfx_library.py"
     ]
   },
@@ -12160,6 +11765,12 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "渲染与检查": {
+    "text": "渲染与检查",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "渲染图只能来自本任务的建模会话或截图目录：{sp}": {
     "text": "渲染图只能来自本任务的建模会话或截图目录：{sp}",
     "params": [
@@ -12179,18 +11790,6 @@
     "text": "游戏材质与纹理",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "游戏视角": {
-    "text": "游戏视角",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "游戏视角与俯视动态预演": {
-    "text": "游戏视角与俯视动态预演",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "游戏资产": {
@@ -12217,45 +11816,10 @@
       "core_daemon/production.py"
     ]
   },
-  "火焰和烟雾图层（{names}）导出为三维体积，不是面片\nimport_effect.py 会把 Volume 目录的气体切片导入为体积纹理（无压缩、线性、无 Mip），生成 M_Volume 材质（Custom 节点，与工坊同一步进算法）和 DA_Volume，BP_Effect 的父类为 AssetStudioVolumeEffect。受光方向和颜色取关卡里的大气太阳光或最亮的定向光（可在 Volume 组件上指定 Key Light），亮度沿用发光材质，不随光照强度变化。Depth Clip 默认开启，用场景深度在不透明物体处停止步进。Quality 调整步进数，1 与工坊一致。旧版 Niagara 路径不包含体积图层。": {
-    "text": "火焰和烟雾图层（{names}）导出为三维体积，不是面片\nimport_effect.py 会把 Volume 目录的气体切片导入为体积纹理（无压缩、线性、无 Mip），生成 M_Volume 材质（Custom 节点，与工坊同一步进算法）和 DA_Volume，BP_Effect 的父类为 AssetStudioVolumeEffect。受光方向和颜色取关卡里的大气太阳光或最亮的定向光（可在 Volume 组件上指定 Key Light），亮度沿用发光材质，不随光照强度变化。Depth Clip 默认开启，用场景深度在不透明物体处停止步进。Quality 调整步进数，1 与工坊一致。旧版 Niagara 路径不包含体积图层。",
-    "params": [
-      "names"
-    ],
-    "files": [
-      "core_daemon/vfx_unreal.py"
-    ]
-  },
-  "火焰和烟雾图层（{names}）导出为三维体积，不是面片：每个图层在若干盒体内逐像素步进，采样 {counts} 帧气体数据（温度、烟尘、预烘焙阴影），从任何机位看都是立体的，与工坊同一算法。受光方向和颜色取场景主方向光（可在 Volume 上指定 key light），没有方向光时沿用工坊的默认光。depth clip 默认开启，体积遇到不透明物体会在交界处自然变淡，不会画到物体前面。quality 调整步进数，1 与工坊一致，0.5 约省一半像素开销。volume_*.png 随包附带 .import，按 Image 无损导入，请勿改成纹理或开启压缩。": {
-    "text": "火焰和烟雾图层（{names}）导出为三维体积，不是面片：每个图层在若干盒体内逐像素步进，采样 {counts} 帧气体数据（温度、烟尘、预烘焙阴影），从任何机位看都是立体的，与工坊同一算法。受光方向和颜色取场景主方向光（可在 Volume 上指定 key light），没有方向光时沿用工坊的默认光。depth clip 默认开启，体积遇到不透明物体会在交界处自然变淡，不会画到物体前面。quality 调整步进数，1 与工坊一致，0.5 约省一半像素开销。volume_*.png 随包附带 .import，按 Image 无损导入，请勿改成纹理或开启压缩。",
-    "params": [
-      "counts",
-      "names"
-    ],
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
-  "火焰和烟雾图层（{names}）导出为三维体积，不是面片：每个图层在若干盒体内逐像素步进，采样 {counts} 帧气体数据（温度、烟尘、预烘焙阴影），从任何机位看都是立体的，与工坊同一算法。受光方向和颜色取场景主方向光（可在 Volume 上指定 key light），没有方向光时沿用工坊的默认光。depth clip 默认开启，体积遇到不透明物体会在交界处自然变淡，不会画到物体前面。quality 调整步进数，1 与工坊一致，0.5 约省一半像素开销。内置管线会自动为摄像机打开深度纹理；URP 请在管线资源中勾选 Depth Texture，否则不做深度裁切。": {
-    "text": "火焰和烟雾图层（{names}）导出为三维体积，不是面片：每个图层在若干盒体内逐像素步进，采样 {counts} 帧气体数据（温度、烟尘、预烘焙阴影），从任何机位看都是立体的，与工坊同一算法。受光方向和颜色取场景主方向光（可在 Volume 上指定 key light），没有方向光时沿用工坊的默认光。depth clip 默认开启，体积遇到不透明物体会在交界处自然变淡，不会画到物体前面。quality 调整步进数，1 与工坊一致，0.5 约省一半像素开销。内置管线会自动为摄像机打开深度纹理；URP 请在管线资源中勾选 Depth Texture，否则不做深度裁切。",
-    "params": [
-      "counts",
-      "names"
-    ],
-    "files": [
-      "core_daemon/vfx_native.py"
-    ]
-  },
   "灯光渲染": {
     "text": "灯光渲染",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "烘焙入库": {
-    "text": "烘焙入库",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "烘焙报告中的网格与交付网格不一致": {
@@ -12270,29 +11834,10 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "烘焙的动画超过 GLB 容量，请分段导出特效": {
-    "text": "烘焙的动画超过 GLB 容量，请分段导出特效",
-    "files": [
-      "core_daemon/vfx_export.py",
-      "core_daemon/vfx_mesh_tracks.py"
-    ]
-  },
   "烘焙质量报告无效": {
     "text": "烘焙质量报告无效",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "烘焙首件并继续批量制作": {
-    "text": "烘焙首件并继续批量制作",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "烟雾材质": {
-    "text": "烟雾材质",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
     ]
   },
   "爆炸": {
@@ -12305,12 +11850,6 @@
     "text": "父版本不存在",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "父级资产": {
-    "text": "父级资产",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "父节点变换不可逆，无法应用零件微调": {
@@ -12329,6 +11868,7 @@
     "text": "特效",
     "files": [
       "core_daemon/sfx_engine.py",
+      "core_daemon/vfx/item.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
@@ -12363,37 +11903,7 @@
       "id"
     ],
     "files": [
-      "core_daemon/scene_director.py",
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "特效「{id}」原生引擎包生成跳过，保留 GLB 烘焙版：{reason}": {
-    "text": "特效「{id}」原生引擎包生成跳过，保留 GLB 烘焙版：{reason}",
-    "params": [
-      "id",
-      "reason"
-    ],
-    "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "特效「{id}」在抽检帧中没有可见像素。": {
-    "text": "特效「{id}」在抽检帧中没有可见像素。",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
-  "特效「{id}」存在未绘制像素的图层：{layers}": {
-    "text": "特效「{id}」存在未绘制像素的图层：{layers}",
-    "params": [
-      "id",
-      "layers"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "特效「{id}」当前不可用（{reason}），导出时将跳过。": {
@@ -12406,9 +11916,10 @@
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
-  "特效「{id}」的骨骼绑定需要在目标软件中设置。": {
-    "text": "特效「{id}」的骨骼绑定需要在目标软件中设置。",
+  "特效「{id}」的 socketBinding 缺少 {field}。": {
+    "text": "特效「{id}」的 socketBinding 缺少 {field}。",
     "params": [
+      "field",
       "id"
     ],
     "files": [
@@ -12434,140 +11945,11 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "特效内嵌贴图范围无效": {
-    "text": "特效内嵌贴图范围无效",
-    "files": [
-      "core_daemon/publish.py"
-    ]
-  },
-  "特效动画只覆盖前 180 帧。": {
-    "text": "特效动画只覆盖前 180 帧。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "特效参数或关键帧无效": {
-    "text": "特效参数或关键帧无效",
-    "files": [
-      "core_daemon/vfx_export.py"
-    ]
-  },
-  "特效名称不能为空": {
-    "text": "特效名称不能为空",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "特效品质档位仅支持 low、medium 或 high。": {
     "text": "特效品质档位仅支持 low、medium 或 high。",
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/scene_director.py"
-    ]
-  },
-  "特效图 layers 数量超过上限": {
-    "text": "特效图 layers 数量超过上限",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图 {col_key} 数量超过上限": {
-    "text": "特效图 {col_key} 数量超过上限",
-    "params": [
-      "col_key"
-    ],
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图体积超过限制": {
-    "text": "特效图体积超过限制",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图包含不支持的数据类型": {
-    "text": "特效图包含不支持的数据类型",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图包含过长字符串": {
-    "text": "特效图包含过长字符串",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图包含非法数值或无法序列化": {
-    "text": "特效图包含非法数值或无法序列化",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图包含非法数值（NaN/Infinity）": {
-    "text": "特效图包含非法数值（NaN/Infinity）",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图对象键数量超过限制": {
-    "text": "特效图对象键数量超过限制",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图层贴图需要内嵌的 PNG 图像": {
-    "text": "特效图层贴图需要内嵌的 PNG 图像",
-    "files": [
-      "core_daemon/vfx_export.py"
-    ]
-  },
-  "特效图嵌套层级过深": {
-    "text": "特效图嵌套层级过深",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图必须是 JSON 对象": {
-    "text": "特效图必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图数组长度超过限制": {
-    "text": "特效图数组长度超过限制",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效图结构无效": {
-    "text": "特效图结构无效",
-    "files": [
-      "core_daemon/vfx_export.py"
-    ]
-  },
-  "特效图键名无效": {
-    "text": "特效图键名无效",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效对齐方式仅支持 start 或 hit。": {
-    "text": "特效对齐方式仅支持 start 或 hit。",
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
-  "特效已烘焙成 GLB 网格动画，材质和粒子表现与实时预览可能有差异。": {
-    "text": "特效已烘焙成 GLB 网格动画，材质和粒子表现与实时预览可能有差异。",
-    "files": [
-      "core_daemon/scene_director.py"
-    ]
-  },
-  "特效已经修改，请重新渲染预览": {
-    "text": "特效已经修改，请重新渲染预览",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "特效方案": {
@@ -12576,116 +11958,37 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "特效材质运动参数无效": {
-    "text": "特效材质运动参数无效",
+  "特效方案不符合格式：{problem}": {
+    "text": "特效方案不符合格式：{problem}",
+    "params": [
+      "problem"
+    ],
     "files": [
-      "core_daemon/vfx_materials.py"
-    ]
-  },
-  "特效模型入库": {
-    "text": "特效模型入库",
-    "files": [
+      "core_daemon/vfx/api.py",
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "特效没有达到质量门槛": {
-    "text": "特效没有达到质量门槛",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "特效烘焙导出模块不可用": {
-    "text": "特效烘焙导出模块不可用",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "特效烘焙未生成有效的输出文件": {
-    "text": "特效烘焙未生成有效的输出文件",
-    "files": [
-      "core_daemon/production.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "特效烘焙编译失败，请检查特效参数配置": {
-    "text": "特效烘焙编译失败，请检查特效参数配置",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "特效烘焙项列表不能为空": {
-    "text": "特效烘焙项列表不能为空",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "特效烘焙项数量超过上限（最多 {n} 项）": {
-    "text": "特效烘焙项数量超过上限（最多 {n} 项）",
+  "特效没有触发点 {name}，可用 {names}": {
+    "text": "特效没有触发点 {name}，可用 {names}",
     "params": [
-      "n"
+      "name",
+      "names"
     ],
-    "plural": true,
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/vfx/item.py"
     ]
   },
-  "特效类型（kind）无效": {
-    "text": "特效类型（kind）无效",
+  "特效源文件和收据不一致，请重新下载或联系发布者。": {
+    "text": "特效源文件和收据不一致，请重新下载或联系发布者。",
     "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效组件无效，请检查类型、数量和关键帧": {
-    "text": "特效组件无效，请检查类型、数量和关键帧",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "特效组合超出 GLB 入库大小限制": {
-    "text": "特效组合超出 GLB 入库大小限制",
-    "files": [
-      "core_daemon/vfx_export.py"
+      "core_daemon/vfx_delivery.py"
     ]
   },
   "特效绑定模式无效。": {
     "text": "特效绑定模式无效。",
     "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
-  "特效网格动画超出容量，请减少粒子数量或缩短时长": {
-    "text": "特效网格动画超出容量，请减少粒子数量或缩短时长",
-    "files": [
-      "core_daemon/vfx_mesh_tracks.py",
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "特效网格数据无效": {
-    "text": "特效网格数据无效",
-    "files": [
-      "core_daemon/vfx_mesh_tracks.py",
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "特效节点格式错误": {
-    "text": "特效节点格式错误",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "特效规划服务发生内部错误，请稍后重试": {
-    "text": "特效规划服务发生内部错误，请稍后重试",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "特效视口未能渲染，已停止评审：{reason}": {
-    "text": "特效视口未能渲染，已停止评审：{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/render.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/scene_director.py"
     ]
   },
   "特效触发事件配置必须是对象。": {
@@ -12694,30 +11997,16 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "特效贴图最大边长为 1024": {
-    "text": "特效贴图最大边长为 1024",
+  "特效贴图": {
+    "text": "特效贴图",
     "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
-  "特效贴图超出 GLB 容量": {
-    "text": "特效贴图超出 GLB 容量",
-    "files": [
-      "core_daemon/vfx_export.py"
-    ]
-  },
-  "特效颜色需要六位 RGB": {
-    "text": "特效颜色需要六位 RGB",
-    "files": [
-      "core_daemon/vfx_export.py",
-      "core_daemon/vfx_native.py",
-      "core_daemon/vfx_surface_native.py"
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "特效颜色需要六位 RGB（#RRGGBB）": {
     "text": "特效颜色需要六位 RGB（#RRGGBB）",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/vfx/api.py"
     ]
   },
   "独立四视图 {sheets} 套 · 镜像实例 {mirrors} 个 · 本轮沿用 {reused} 套": {
@@ -12847,12 +12136,6 @@
       "core_daemon/storage.py"
     ]
   },
-  "生命周期": {
-    "text": "生命周期",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
   "生图 MCP stdio 命令不能为空": {
     "text": "生图 MCP stdio 命令不能为空",
     "files": [
@@ -12931,16 +12214,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "生成了 {n} 张图层贴图": {
-    "text": "生成了 {n} 张图层贴图",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "生成任务中断，{reason}": {
     "text": "生成任务中断，{reason}",
     "params": [
@@ -12965,12 +12238,6 @@
       "core_daemon/production.py"
     ]
   },
-  "生成图层贴图": {
-    "text": "生成图层贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "生成图已被修改，请通过 description 或 seed 重新生成": {
     "text": "生成图已被修改，请通过 description 或 seed 重新生成",
     "files": [
@@ -12981,12 +12248,6 @@
     "text": "生成期间原图已变化，请重建参考集",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "生成的材质图尺寸或比例不符合要求": {
-    "text": "生成的材质图尺寸或比例不符合要求",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
     ]
   },
   "生成贴图": {
@@ -13108,6 +12369,12 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "画贴图": {
+    "text": "画贴图",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "画进图里的明暗会留在贴图里，无法随游戏灯光变化；藏在死黑阴影里的部件只能靠猜。灯带与发光屏没关系，产品会按自发光处理。": {
     "text": "画进图里的明暗会留在贴图里，无法随游戏灯光变化；藏在死黑阴影里的部件只能靠猜。灯带与发光屏没关系，产品会按自发光处理。",
     "files": [
@@ -13126,12 +12393,6 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "画面占比": {
-    "text": "画面占比",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
   "画面只放一个完整物体": {
     "text": "画面只放一个完整物体",
     "files": [
@@ -13142,6 +12403,15 @@
     "text": "画面存在明显的单侧强光与明暗梯度，这些光影会被烤进贴图，建议改为均匀柔和照明。",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面没有渲染出来：{reason}": {
+    "text": "画面没有渲染出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx/stage.py"
     ]
   },
   "画面里的文字和装饰框会被当成物体表面或轮廓的一部分。": {
@@ -13347,6 +12617,12 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "确认之后特效又有改动，请重新确认": {
+    "text": "确认之后特效又有改动，请重新确认",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "确认场景编排": {
     "text": "确认场景编排",
     "files": [
@@ -13377,16 +12653,10 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "确认的特效、调整的参数": {
-    "text": "确认的特效、调整的参数",
+  "确认的版本": {
+    "text": "确认的版本",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "确认预演": {
-    "text": "确认预演",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
     ]
   },
   "碎裂": {
@@ -13439,12 +12709,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "禁止粒子": {
-    "text": "禁止粒子",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "离线模式，没有做模型评审": {
     "text": "离线模式，没有做模型评审",
     "files": [
@@ -13455,20 +12719,6 @@
     "text": "程序检查全部通过。",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
-  "空间图层缺少材质，请恢复贴图步骤": {
-    "text": "空间图层缺少材质，请恢复贴图步骤",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py",
-      "core_daemon/workflow/vfx_steps/production.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "空间效果开关无效": {
-    "text": "空间效果开关无效",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "空间距离": {
@@ -13612,34 +12862,6 @@
       "core_daemon/planner.py"
     ]
   },
-  "第 {index} 个特效项格式无效": {
-    "text": "第 {index} 个特效项格式无效",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "第 {index} 个特效项缺少有效的 kind": {
-    "text": "第 {index} 个特效项缺少有效的 kind",
-    "params": [
-      "index"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "第 {index} 个特效项：{user_message}": {
-    "text": "第 {index} 个特效项：{user_message}",
-    "params": [
-      "index",
-      "user_message"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "第 {index} 张局部截图无法解码：{exc}": {
     "text": "第 {index} 张局部截图无法解码：{exc}",
     "params": [
@@ -13678,16 +12900,6 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "第 {start}–{end} 帧": {
-    "text": "第 {start}–{end} 帧",
-    "params": [
-      "end",
-      "start"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
     ]
   },
   "第{attempt}次（目标 {targetFaces} 面）：{error}": {
@@ -13753,12 +12965,6 @@
       "core_daemon/engine_lods.py"
     ]
   },
-  "米": {
-    "text": "米",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
-    ]
-  },
   "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）": {
     "text": "类别「{cls}」· 材质 {mat} · 计划合成 {n} 个变体（目标响度 {lufs} LUFS）",
     "params": [
@@ -13814,12 +13020,6 @@
       "core_daemon/component_build.py"
     ]
   },
-  "素材与合成": {
-    "text": "素材与合成",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "紧凑度": {
     "text": "紧凑度",
     "files": [
@@ -13837,24 +13037,10 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "约束无效": {
-    "text": "约束无效",
-    "files": [
-      "core_daemon/mcp_compact.py",
-      "core_daemon/vfx_design.py",
-      "core_daemon/vfx_direction.py"
-    ]
-  },
   "纯色简洁背景，且颜色不与物体撞色": {
     "text": "纯色简洁背景，且颜色不与物体撞色",
     "files": [
       "core_daemon/concept_guide.py"
-    ]
-  },
-  "组件 ID 或节点无效": {
-    "text": "组件 ID 或节点无效",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "组件 id 与系统保留名称冲突": {
@@ -14072,12 +13258,6 @@
       "core_daemon/component_steps.py"
     ]
   },
-  "组件关键帧无效": {
-    "text": "组件关键帧无效",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "组件包含 {n} 张损坏或无法读取的材质贴图": {
     "text": "组件包含 {n} 张损坏或无法读取的材质贴图",
     "params": [
@@ -14116,12 +13296,6 @@
     "text": "组件名称或描述过长",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "组件名称无效": {
-    "text": "组件名称无效",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "组件后处理检查未通过": {
@@ -14251,13 +13425,6 @@
     "text": "组件建模失败",
     "files": [
       "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件数量超出限制": {
-    "text": "组件数量超出限制",
-    "files": [
-      "core_daemon/vfx_design.py",
-      "core_daemon/vfx_materials.py"
     ]
   },
   "组件有 {n} 张贴图分辨率超过契约上限 {cap}px": {
@@ -14401,18 +13568,6 @@
     "text": "结构定义与部件网格",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "绘制调用或三角面数量偏高": {
-    "text": "绘制调用或三角面数量偏高",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
-  "绘制预算": {
-    "text": "绘制预算",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
     ]
   },
   "继续": {
@@ -14754,26 +13909,10 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "缺少特效分层方案": {
-    "text": "缺少特效分层方案",
-    "files": [
-      "core_daemon/planner.py",
-      "core_daemon/vfx_design.py",
-      "core_daemon/vfx_direction.py",
-      "core_daemon/vfx_materials.py",
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
   "缺少特效预览组件": {
     "text": "缺少特效预览组件",
     "files": [
-      "core_daemon/workflow/vfx_steps/render.py"
-    ]
-  },
-  "缺少特效颜色 color": {
-    "text": "缺少特效颜色 color",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/vfx/stage.py"
     ]
   },
   "缺少独立的 LOD0、LOD1 或 LOD2 文件": {
@@ -15111,8 +14250,8 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "自带特效方案时需要指定特效类型": {
-    "text": "自带特效方案时需要指定特效类型",
+  "自带特效方案时需要写明 name 和 category": {
+    "text": "自带特效方案时需要写明 name 和 category",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -15350,12 +14489,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "规划方式只能是 auto、local 或 ai": {
-    "text": "规划方式只能是 auto、local 或 ai",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "规划服务响应超时，请稍后重试": {
     "text": "规划服务响应超时，请稍后重试",
     "files": [
@@ -15416,12 +14549,6 @@
       "core_daemon/planner.py"
     ]
   },
-  "视口原图、动态序列、技术检查": {
-    "text": "视口原图、动态序列、技术检查",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "视口截帧超过 8 MiB": {
     "text": "视口截帧超过 8 MiB",
     "files": [
@@ -15432,23 +14559,6 @@
     "text": "视口截帧需要 PNG 的 base64 data URL",
     "files": [
       "core_daemon/frame_notes.py"
-    ]
-  },
-  "视口采样 {frames} 帧 · 技术检查 {score}/30 · 峰值 {calls} 次绘制": {
-    "text": "视口采样 {frames} 帧 · 技术检查 {score}/30 · 峰值 {calls} 次绘制",
-    "params": [
-      "calls",
-      "frames",
-      "score"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
-  "视口预览": {
-    "text": "视口预览",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "视图几何一致性 {score}": {
@@ -15564,7 +14674,8 @@
       "event"
     ],
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/scene_director.py"
     ]
   },
   "角色「{name}」在 F{frame} 的显式声音配置": {
@@ -15684,26 +14795,16 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "触及边界最多 {n} 个像素": {
-    "text": "触及边界最多 {n} 个像素",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "触发事件数不符": {
     "text": "触发事件数不符",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "设计应包含 1 到 10 个组件": {
-    "text": "设计应包含 1 到 10 个组件",
+  "设计特效": {
+    "text": "设计特效",
     "files": [
-      "core_daemon/vfx_design.py"
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "评分 {score}": {
@@ -15827,12 +14928,6 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "请为重绘的材质槽位填写修改说明": {
-    "text": "请为重绘的材质槽位填写修改说明",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "请交付本次组件参考集装配入库的模型": {
     "text": "请交付本次组件参考集装配入库的模型",
     "files": [
@@ -15936,20 +15031,13 @@
     "text": "请先解锁正式特效",
     "files": [
       "core_daemon/paid_export.py",
-      "core_daemon/production.py",
-      "core_daemon/vfx_native.py"
+      "core_daemon/vfx/item.py"
     ]
   },
   "请先选一个关节": {
     "text": "请先选一个关节",
     "files": [
       "core_daemon/workflow/api.py"
-    ]
-  },
-  "请先选择一个特效": {
-    "text": "请先选择一个特效",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "请先配置 Meshy API Key": {
@@ -15967,12 +15055,17 @@
   "请写一句话描述要做的特效": {
     "text": "请写一句话描述要做的特效",
     "files": [
-      "core_daemon/scene_compose.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/scene_compose.py"
     ]
   },
-  "请写下修改意见，或调整参数": {
-    "text": "请写下修改意见，或调整参数",
+  "请写一句话说明贴图画的是什么": {
+    "text": "请写一句话说明贴图画的是什么",
+    "files": [
+      "core_daemon/vfx_textures.py"
+    ]
+  },
+  "请写下修改意见": {
+    "text": "请写下修改意见",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -15980,6 +15073,7 @@
   "请写下对方案的修改意见": {
     "text": "请写下对方案的修改意见",
     "files": [
+      "core_daemon/vfx/design.py",
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
@@ -16060,12 +15154,6 @@
     "text": "请指定一个资产 ID 或本地 GLB",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "请指定需要重绘的材质槽位和描述": {
-    "text": "请指定需要重绘的材质槽位和描述",
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "请按 details 顺序逐项描述核对结果，每项最多 600 字": {
@@ -16200,6 +15288,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "请给要重画的贴图写下修改说明": {
+    "text": "请给要重画的贴图写下修改说明",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "请至少提供一个要导出的 motionId 或 motionIds": {
     "text": "请至少提供一个要导出的 motionId 或 motionIds",
     "files": [
@@ -16222,12 +15316,6 @@
     "text": "请至少选择一个动作资产进行导出",
     "files": [
       "core_daemon/motion_export.py"
-    ]
-  },
-  "请至少选择一个特效实例": {
-    "text": "请至少选择一个特效实例",
-    "files": [
-      "core_daemon/vfx_export.py"
     ]
   },
   "请至少选择一个要删除的资产": {
@@ -16353,17 +15441,6 @@
       "core_daemon/model_critic.py"
     ]
   },
-  "调节特效节点 {nodeId}.{param}={value}": {
-    "text": "调节特效节点 {nodeId}.{param}={value}",
-    "params": [
-      "nodeId",
-      "param",
-      "value"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "账号授权已失效，请联网登录后再试": {
     "text": "账号授权已失效，请联网登录后再试",
     "files": [
@@ -16383,6 +15460,31 @@
     ],
     "files": [
       "core_daemon/cloud_client.py"
+    ]
+  },
+  "贴图": {
+    "text": "贴图",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "贴图 {name} 还没有画好，请回到贴图步骤": {
+    "text": "贴图 {name} 还没有画好，请回到贴图步骤",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}": {
+    "text": "贴图 {name} 需要恰好一种帧格布局，现在是 {grids}",
+    "params": [
+      "grids",
+      "name"
+    ],
+    "files": [
+      "core_daemon/vfx_textures.py"
     ]
   },
   "贴图与材质": {
@@ -16407,12 +15509,6 @@
     "text": "贴图图层只支持 PNG 格式",
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "贴图图层只能是 form0 到 form9": {
-    "text": "贴图图层只能是 form0 到 form9",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "贴图图层尺寸无效": {
@@ -16598,19 +15694,6 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "资源以局部坐标导出，保留半径、尺寸、强度、时间曲线，场景位置、朝向和触发时刻由游戏控制。源图层见 source.json。": {
-    "text": "资源以局部坐标导出，保留半径、尺寸、强度、时间曲线，场景位置、朝向和触发时刻由游戏控制。源图层见 source.json。",
-    "files": [
-      "core_daemon/vfx_native.py",
-      "core_daemon/vfx_surface_native.py"
-    ]
-  },
-  "起势、命中或余韵的有效动态不足": {
-    "text": "起势、命中或余韵的有效动态不足",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
   "起始帧": {
     "text": "起始帧",
     "files": [
@@ -16688,12 +15771,6 @@
     "text": "输入网格没有有效的空间范围",
     "files": [
       "core_daemon/engine_lods.py"
-    ]
-  },
-  "边界裁切": {
-    "text": "边界裁切",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
     ]
   },
   "边缘贴框或被裁切会丢失外形边界，主体过小则细节像素不足。": {
@@ -16803,8 +15880,17 @@
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/graphs/motion.py",
       "core_daemon/workflow/graphs/sfx.py",
-      "core_daemon/workflow/graphs/vfx.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本": {
+    "text": "这一步已经返工 {n} 次，达到设置的上限。可以调高返工上限，或使用当前版本",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "这一版没有做模型评审": {
@@ -16928,16 +16014,21 @@
       "core_daemon/concept_views.py"
     ]
   },
+  "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
+    "text": "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧",
+    "params": [
+      "n",
+      "seconds"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
   "这处手工修改在新模型上找不到原来的位置，请重新确认": {
     "text": "这处手工修改在新模型上找不到原来的位置，请重新确认",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
-    ]
-  },
-  "这张材质图不能用；恢复运行会重新生成一张，并再次消耗生图额度": {
-    "text": "这张材质图不能用；恢复运行会重新生成一张，并再次消耗生图额度",
-    "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
     ]
   },
   "进入抽帧审阅": {
@@ -17116,12 +16207,6 @@
     "text": "遮挡处的薄连接层按支撑框架推断，相同轮廓也可能对应实心层板。",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "遮挡范围无效": {
-    "text": "遮挡范围无效",
-    "files": [
-      "core_daemon/vfx_design.py"
     ]
   },
   "部件 {name} 缺少有效法线烘焙报告或投射质量未达标": {
@@ -17314,6 +16399,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "重新写出文件": {
+    "text": "重新写出文件",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "重新合成这一轮变体": {
     "text": "重新合成这一轮变体",
     "files": [
@@ -17356,12 +16447,6 @@
       "core_daemon/workflow/model3d/blockout.py"
     ]
   },
-  "重新检查已保存的序列": {
-    "text": "重新检查已保存的序列",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "重新渲染预览": {
     "text": "重新渲染预览",
     "files": [
@@ -17372,6 +16457,12 @@
     "text": "重新生成的结果与已退回图片完全相同，请修改描述或种子",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "重新画": {
+    "text": "重新画",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "重新编排并保存场景": {
@@ -17386,49 +16477,22 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "重新读取需求": {
-    "text": "重新读取需求",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "重新采样并渲染关键帧": {
     "text": "重新采样并渲染关键帧",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
-  "重画部件需要提供修改意见": {
-    "text": "重画部件需要提供修改意见",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
-  "重算活跃图层和发射量": {
-    "text": "重算活跃图层和发射量",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "重绘未通过的槽位": {
-    "text": "重绘未通过的槽位",
+  "重画打回的贴图": {
+    "text": "重画打回的贴图",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "锁定图层依赖材质槽位 {slot}，无法重绘": {
-    "text": "锁定图层依赖材质槽位 {slot}，无法重绘",
-    "params": [
-      "slot"
-    ],
+  "重画部件需要提供修改意见": {
+    "text": "重画部件需要提供修改意见",
     "files": [
-      "core_daemon/workflow/vfx_steps/atlas.py"
-    ]
-  },
-  "锁定版本": {
-    "text": "锁定版本",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "镜像共用 {id}": {
@@ -17464,10 +16528,13 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "闪电结构只用于闪电图层": {
-    "text": "闪电结构只用于闪电图层",
+  "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 advance() 或 trigger_hit(point, normal)。": {
+    "text": "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 advance() 或 trigger_hit(point, normal)。",
+    "params": [
+      "phases"
+    ],
     "files": [
-      "core_daemon/vfx_design.py"
+      "core_daemon/vfx/native.py"
     ]
   },
   "附件超过 50 MiB 限制": {
@@ -17539,12 +16606,6 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
-  "需要内嵌 PNG 贴图": {
-    "text": "需要内嵌 PNG 贴图",
-    "files": [
-      "core_daemon/vfx_design.py"
-    ]
-  },
   "需要内嵌二进制缓冲区的 GLB": {
     "text": "需要内嵌二进制缓冲区的 GLB",
     "files": [
@@ -17572,19 +16633,16 @@
       "core_daemon/store.py"
     ]
   },
+  "需要对象": {
+    "text": "需要对象",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "需要有效的 glTF 2.0 二进制 GLB": {
     "text": "需要有效的 glTF 2.0 二进制 GLB",
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "需要组合特效图": {
-    "text": "需要组合特效图",
-    "files": [
-      "core_daemon/planner.py",
-      "core_daemon/production.py",
-      "core_daemon/vfx_export.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "需要至少两个相互垂直的正交视角。单张概念图请使用 concept_views": {
@@ -17784,27 +16842,21 @@
       "core_daemon/projects.py"
     ]
   },
-  "预估最多同时激活 {n} 层 · 发射数量上限合计 {k}": {
-    "text": "预估最多同时激活 {n} 层 · 发射数量上限合计 {k}",
+  "预览与确认": {
+    "text": "预览与确认",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": {
+    "text": "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火",
     "params": [
-      "k",
-      "n"
+      "calls",
+      "frames",
+      "volumes"
     ],
-    "plural": true,
     "files": [
-      "core_daemon/workflow/vfx_steps/production.py"
-    ]
-  },
-  "预演前需要至少一个可见图层": {
-    "text": "预演前需要至少一个可见图层",
-    "files": [
-      "core_daemon/workflow/vfx_steps/production.py"
-    ]
-  },
-  "预演参数无效": {
-    "text": "预演参数无效",
-    "files": [
-      "core_daemon/workflow/vfx_steps/blocking.py"
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "预览素材拉取失败": {
@@ -17823,6 +16875,12 @@
     "text": "预览贴图、对照结果",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": {
+    "text": "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "预览重定向失败，请先配置骨架映射或选择骨架标准：{exc}": {
@@ -17896,6 +16954,12 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "首件满意，继续批量制作": {
+    "text": "首件满意，继续批量制作",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "首件确认后才会逐件制作余下 {n} 件": {
     "text": "首件确认后才会逐件制作余下 {n} 件",
     "params": [
@@ -17944,21 +17008,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "高光过曝，或换视角、换底色后轮廓丢失": {
-    "text": "高光过曝，或换视角、换底色后轮廓丢失",
-    "files": [
-      "core_daemon/workflow/vfx_steps/sheet.py"
-    ]
-  },
-  "高光饱和占比最高 {value}%": {
-    "text": "高光饱和占比最高 {value}%",
-    "params": [
-      "value"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "高模": {

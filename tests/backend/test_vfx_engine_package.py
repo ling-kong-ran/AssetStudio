@@ -47,6 +47,9 @@ def test_manifest_and_licence():
     assert manifest["phases"] == ["cast", "flight", "impact"]
     assert (manifest["licence"], manifest["licenceUntil"], manifest["accountCode"]) == ("commercial", "perpetual", "A-1")
     assert "fly_to" in pack.read(next(n for n in pack.namelist() if n.endswith("README.txt"))).decode()
+    # The player tells a project once that it holds a non-commercial export, so it has to know the licence.
+    for given, written in ((pack, "commercial"), (unpack("travelling_shot"), "non-commercial")):
+        assert f'licence = "{written}"' in given.read(next(n for n in given.namelist() if n.endswith("effect.tres"))).decode()
 
 
 def test_a_chosen_colour_reaches_the_package():

@@ -273,7 +273,7 @@ export default function DirectorAssets() {
                 title={t("点击添加或向上拖拽到 3D 监视器（支持右键菜单）")}
               >
                 <span className="thumb fx">
-                  <AssetThumb kind={asset.kind} color={asset.color} assetId={asset.id} graph={asset.vfx} thumbUrl={asset.preset ? presetThumbUrl(asset.preset) : undefined} />
+                  <AssetThumb color={asset.color} graph={asset.vfx} thumbUrl={asset.preset ? presetThumbUrl(asset.preset) : undefined} />
                 </span>
                 <span className="info">
                   <span className="title" title={label}>{label}</span>

@@ -442,23 +442,13 @@
   color: var(--text-1);
   border: 1px solid var(--line-strong);
 }
-.time-key-pill,
-.sub-add-key-btn.is-remove,
 .timeline-row.timeline-subrow.is-focused .sub-label {
   background: var(--bg-raised);
   color: var(--text-1);
 }
-.sub-add-key-btn.is-remove:hover {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
 .clip-start-tag {
   background: var(--bg-app);
   color: var(--text-2);
-}
-.kf-context-menu {
-  background: var(--bg-overlay);
-  border-color: var(--line-strong);
 }
 .frame-notes-drawer {
   background: var(--bg-panel);

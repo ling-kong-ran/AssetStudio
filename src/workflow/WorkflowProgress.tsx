@@ -74,7 +74,7 @@ function useNow() {
 /**
  * What a running workflow is making, laid over the stage: one card per part of the current step (a four-view sheet
  * being drawn, a part being built), each shimmering over its crop of the concept until its picture arrives; a step
- * without parts shows the picture the run started from, scanned.
+ * without parts shows the picture the run started from, scanned. Without either only the header remains.
  */
 export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowController; onCollapse: () => void }) {
   const t = useT();
@@ -110,20 +110,22 @@ export default function WorkflowProgress({ wf, onCollapse }: { wf: WorkflowContr
         </div>
         <button type="button" className="ibtn" aria-label={t("收起，先看视口")} title={t("收起，先看视口")} onClick={onCollapse}><Minimize2 className="i" /></button>
       </header>
-      <div className="wf-ov-body">
-        {parts.length > 0 ? (
-          <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} run={run} c={c} />)}</ul>
-        ) : (
-          <div className="wf-scan">
-            <div className="wf-sheet wf-gen is-run">
-              {run.inputPicture && <Picture runId={run.id} src={run.inputPicture} alt={t("参考图")} />}
-              <i className="wf-beam" aria-hidden="true" />
-              <span className="wf-gen-say"><span className="spinner sm is-spinning" aria-hidden="true" /><span className="trunc">{label}</span></span>
+      {(parts.length > 0 || run.inputPicture) && (
+        <div className="wf-ov-body">
+          {parts.length > 0 ? (
+            <ul className="wf-cards wf-pcards">{parts.map((c) => <PartCard key={c.id} run={run} c={c} />)}</ul>
+          ) : (
+            <div className="wf-scan">
+              <div className="wf-sheet wf-gen is-run">
+                <Picture runId={run.id} src={run.inputPicture!} alt={t("参考图")} />
+                <i className="wf-beam" aria-hidden="true" />
+                <span className="wf-gen-say"><span className="spinner sm is-spinning" aria-hidden="true" /><span className="trunc">{label}</span></span>
+              </div>
+              {last && <p className="wf-scan-last trunc" aria-live="polite">{last}</p>}
             </div>
-            {last && <p className="wf-scan-last trunc" aria-live="polite">{last}</p>}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

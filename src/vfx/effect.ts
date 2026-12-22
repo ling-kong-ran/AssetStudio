@@ -90,6 +90,8 @@ export type EffectHeader = {
   // Seconds for which a player has to remember where the effect was.
   memory: number;
   radius: number;
+  // Half width and height of the whole effect in metres.
+  extent: [number, number];
   markers: Record<string, { phase: string; frame: number }>;
   phases: Phase[];
   geometries: Shape[];

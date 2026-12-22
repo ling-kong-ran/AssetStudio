@@ -950,7 +950,9 @@
        1
       ]
      ],
-     "roughness": 0.8
+     "roughness": 0.8,
+     "metallic": 0,
+     "edge": 0.1
     }
    },
    {

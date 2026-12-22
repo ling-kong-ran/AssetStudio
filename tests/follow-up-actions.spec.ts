@@ -35,7 +35,7 @@ test("批注没有保存成功时，写好的文字留在输入框里", async ({
     return r.fulfill({ json: { ok: true, note: { id: "n1", status: "open", createdAt: 1, updatedAt: 1, steps: [], ...body } } });
   });
   await openWorkshop(page);
-  await openDesign(page, "campfire", "测试篝火");
+  await openDesign(page, "lasting_aura", "测试篝火");
   await page.getByRole("button", { name: /批注/ }).first().click();
   const comment = page.getByRole("textbox", { name: "逐帧修改留言" });
   await comment.fill("火苗再高一些");

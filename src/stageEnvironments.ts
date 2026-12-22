@@ -295,7 +295,7 @@ function disposeObjectTree(root: THREE.Object3D) {
 export function createStageEnvironmentController(
   scene: THREE.Scene,
   darkroom: DarkroomStageRefs,
-  renderer: THREE.WebGLRenderer | null,
+  renderer: THREE.WebGLRenderer,
   invalidate: () => void,
   onError?: (error: unknown, id: ShowcaseId) => void,
 ): StageEnvironmentController {
@@ -343,8 +343,6 @@ export function createStageEnvironmentController(
 
   function show(preset: StageEnvironmentPreset) {
     shown = preset;
-    // Only the showcase stages have shadow-casting lights.
-    if (renderer) renderer.shadowMap.enabled = isShowcase(preset);
     if (studio) studio.group.visible = false;
     if (showcase) showcase.stage.group.visible = false;
     if (preset === "darkroom") {
@@ -389,7 +387,7 @@ export function createStageEnvironmentController(
   async function load(id: ShowcaseId, token: number) {
     try {
       const { build } = await SHOWCASES[id]();
-      if (token !== loadToken || !renderer) return;
+      if (token !== loadToken) return;
       const stage = await build({ renderer, quality, assets: `./stage/${id}/`, invalidate });
       if (token !== loadToken) {
         stage.dispose();
@@ -420,7 +418,7 @@ export function createStageEnvironmentController(
     if (typeof showGrid === "boolean") gridVisible = showGrid;
     requested = preset;
     loadToken++;
-    if (!isShowcase(preset) || !renderer) {
+    if (!isShowcase(preset)) {
       dropShowcase();
       show(preset === "darkroom" ? "darkroom" : "studio");
       return;
@@ -462,7 +460,7 @@ export function createStageEnvironmentController(
 
   function render(camera: THREE.Camera) {
     const stage = activeShowcase();
-    if (!stage || !renderer) return false;
+    if (!stage) return false;
     tagCasters(scene);
     const shadows = renderer.shadowMap.autoUpdate;
     try {

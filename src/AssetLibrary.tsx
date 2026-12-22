@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { BakedTile, useBakedVfx } from "./BakedVfx";
+import { FinishedTile, useFinishedVfx, type FinishedEffect } from "./FinishedVfx";
 import {
   Boxes,
   CloudDownload,
@@ -36,7 +36,7 @@ import {
 import type {
   ActorRole,
   Asset,
-  EffectKind,
+  EffectSource,
   SceneAudioClip,
   VfxCategory,
 } from "./types";
@@ -45,9 +45,8 @@ import { openContextMenu, type ContextMenuEntry } from "./ContextMenu";
 import { apiJson, post } from "./coreApi";
 import { ALL_PROJECTS_ID, getEffectiveProjectId, projectDraftKey, projectNameById, useProjects } from "./projects";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
-import type { VfxGraph } from "./vfx";
 import { contentIncludes, tagLabels, tc, useT } from "./i18n";
-import { localizeEffectKind, localizeVfxCategory } from "./i18nTerms";
+import { localizeVfxCategory } from "./i18nTerms";
 import "./library.css";
 
 const filters: ReadonlyArray<{ label: string; category: VfxCategory | null }> = [
@@ -58,26 +57,11 @@ const filters: ReadonlyArray<{ label: string; category: VfxCategory | null }> = 
 ];
 type Filter = (typeof filters)[number]["label"];
 
-export interface GeneratedVfxSpec {
-  planner?: "local" | "agy" | "model" | "import";
-  model?: string;
-  name: string;
-  kind: EffectKind;
-  color: string;
-  category: Asset["category"];
-  tags?: string[];
-  description?: string;
-  graph: VfxGraph;
-  variants?: VfxGraph[];
-  checks?: Array<{instances:number;layers:number;changes:boolean;missing:string[];components:Array<{id:string;shape:string;pixels:number;clips:boolean}>}>;
-  notices?: string[];
-}
-
 export default function AssetLibrary({
   onAdd,
   customAssets = [],
-  onCreateVfx,
-  onBakedVfx,
+  onOpenEffect,
+  onOpenFinished,
   onOpenCommercial,
   headerAction,
 }: {
@@ -86,8 +70,8 @@ export default function AssetLibrary({
   onAddAudio?: (audio: Omit<SceneAudioClip, "id">) => void;
   currentFrame?: number;
   customAssets?: Asset[];
-  onCreateVfx?: (spec: GeneratedVfxSpec) => void;
-  onBakedVfx?: (id:string) => void;
+  onOpenEffect: (effect: EffectSource) => void;
+  onOpenFinished: (effect: FinishedEffect) => void;
   onOpenCommercial?: () => void;
   headerAction?: ReactNode;
 }) {
@@ -197,9 +181,9 @@ export default function AssetLibrary({
   }, [allAssets, customAssets, activeCategory, tagText]);
   const selectedTag = activeTag && tagCounts.has(activeTag) ? activeTag : null;
   const search = query.trim().toLocaleLowerCase();
-  const { items: releases, error: bakedError } = useBakedVfx(onBakedVfx ? projectsSnap.selectedProjectId || projectsSnap.activeProjectId : undefined);
-  const [shelf,setShelf] = useState<"baked"|"catalogue">("baked");
-  const showBaked = !!(onBakedVfx && releases.length && shelf==="baked");
+  const { items: releases, missing: releasesMissing, error: finishedError } = useFinishedVfx(projectsSnap.selectedProjectId || projectsSnap.activeProjectId);
+  const [shelf,setShelf] = useState<"finished"|"catalogue">("finished");
+  const showFinished = releases.length > 0 && shelf === "finished";
   const filteredReleases = releases.filter(row => !search ||
     [row.name,row.brief,row.runId].some(text=>text.toLocaleLowerCase().includes(search)));
   // What a preset is for this account comes from the cloud (access, state, the price this account pays).
@@ -257,9 +241,7 @@ export default function AssetLibrary({
   async function openSource(file: File) {
     setAiErr("");
     try {
-      if(file.size>6000000)throw Error(t("源文件超过 6 MB"));
-      const spec=await apiJson<GeneratedVfxSpec>("/production/vfx/source",post(JSON.parse(await file.text())));
-      onCreateVfx?.(spec);
+      onOpenEffect(await apiJson<EffectSource>("/production/vfx/source",post(JSON.parse(await file.text()))));
     } catch(e) {
       setAiErr(e instanceof SyntaxError ? t("请选择有效的 source.json 文件") : e instanceof Error ? e.message : t("特效导入失败"));
     }
@@ -273,11 +255,11 @@ export default function AssetLibrary({
           {t("特效资产库")}
         </h2>
         <span title={t("资产库")}>
-          {showBaked ? `${filteredReleases.length}/${releases.length}` : visible.length === allAssets.length
+          {showFinished ? `${filteredReleases.length}/${releases.length}` : visible.length === allAssets.length
             ? String(allAssets.length).padStart(2, "0")
             : `${visible.length}/${allAssets.length}`}
         </span>
-        {onCreateVfx && <label className="vfx-upload">{t("打开源文件")}<input type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0]; if(file)void openSource(file); e.target.value=""}}/></label>}
+        <label className="vfx-upload">{t("打开源文件")}<input type="file" accept=".json" onChange={e=>{const file=e.target.files?.[0]; if(file)void openSource(file); e.target.value=""}}/></label>
         {headerAction}
       </header>
       {store?.loggedIn && store.online === false && (
@@ -288,14 +270,15 @@ export default function AssetLibrary({
         </p>
       )}
       {presetNotice && <p className="asset-ai-err">{presetNotice}</p>}
-      {bakedError && <p className="asset-ai-err" role="alert">{bakedError}</p>}
+      {releasesMissing > 0 && <p className="mo-status-line" role="status"><span className="dot" /><span>{t("有 {n} 个已完成的特效找不到文件，没有列出。", { n: releasesMissing })}</span></p>}
+      {finishedError && <p className="asset-ai-err" role="alert">{finishedError}</p>}
       {aiErr && <p className="asset-ai-err">{aiErr}</p>}
       <div className="asset-library-filters">
-        {onBakedVfx && releases.length>0 && (
-          <div className="lib-mode-tabs baked-vfx-picker" role="group" aria-label={t("特效资产库")}>
-            <button type="button" className={showBaked?"active":""} aria-pressed={showBaked}
-              onClick={()=>setShelf("baked")}>{t("已入库")} {releases.length}</button>
-            <button type="button" className={showBaked?"":"active"} aria-pressed={!showBaked}
+        {releases.length > 0 && (
+          <div className="lib-mode-tabs finished-vfx-picker" role="group" aria-label={t("特效资产库")}>
+            <button type="button" className={showFinished?"active":""} aria-pressed={showFinished}
+              onClick={()=>setShelf("finished")}>{t("已入库")} {releases.length}</button>
+            <button type="button" className={showFinished?"":"active"} aria-pressed={!showFinished}
               onClick={()=>setShelf("catalogue")}>{t("素材库")}</button>
           </div>
         )}
@@ -318,7 +301,7 @@ export default function AssetLibrary({
             </button>
           )}
         </div>
-        {!showBaked && <>
+        {!showFinished && <>
         <div className="asset-filter-row" role="group" aria-label={t("特效主分类")}>
           {filters.map(({ label, category }) => (
             <button
@@ -388,10 +371,10 @@ export default function AssetLibrary({
         )}
         </>}
       </div>
-      <div className="asset-library-scroll" key={showBaked ? "baked" : "assets"}>
-        <div className={"asset-library-grid" + (showBaked ? " baked-vfx-grid" : "")}>
-          {showBaked && onBakedVfx ? filteredReleases.map((effect, i)=>(
-            <BakedTile key={effect.id} effect={effect} eager={i<6} onOpen={onBakedVfx}/>
+      <div className="asset-library-scroll" key={showFinished ? "finished" : "assets"}>
+        <div className={"asset-library-grid" + (showFinished ? " finished-vfx-grid" : "")}>
+          {showFinished ? filteredReleases.map((effect, i)=>(
+            <FinishedTile key={effect.id} effect={effect} eager={i<6} onOpen={onOpenFinished}/>
           )) : visible.map((asset) => {
             const rawTags = (asset.tags ?? []).filter((tag) => tagText(tag));
             const cardTags = rawTags[0] && rawTags[0].length > 2 ? rawTags.slice(0, 1) : rawTags.slice(0, 2);
@@ -492,7 +475,7 @@ export default function AssetLibrary({
                   onClick={() => onAdd(asset.id)}
                 >
                   <span className="asset-tile-cover">
-                    <AssetThumb kind={asset.kind} color={asset.color} assetId={asset.id} graph={asset.vfx} thumbUrl={preset ? presetThumbUrl(preset) : undefined} />
+                    <AssetThumb color={asset.color} graph={asset.vfx} thumbUrl={preset ? presetThumbUrl(preset) : undefined} />
                     {isLocked || preset?.state === "offline" ? (
                       <span className={badgeClass} title={info.hint || info.blocked}>
                         <Lock size={9} />
@@ -596,7 +579,7 @@ export default function AssetLibrary({
             );
           })}
         </div>
-        {(showBaked?filteredReleases:visible).length === 0 && (
+        {(showFinished?filteredReleases:visible).length === 0 && (
           <div className="asset-library-empty">
             <Search size={20} />
             <p>{t("没有匹配的资产")}</p>
@@ -618,7 +601,7 @@ export default function AssetLibrary({
         <span className="asset-library-grip">
           <Grip size={13} aria-hidden="true" />
         </span>
-        <span>{showBaked?t("悬停预览，点击打开编辑"):t("拖入场景，或点击添加")}</span>
+        <span>{showFinished?t("悬停预览，点击打开编辑"):t("拖入场景，或点击添加")}</span>
         <MousePointer2 size={12} aria-hidden="true" />
       </footer>
     </aside>

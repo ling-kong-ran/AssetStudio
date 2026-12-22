@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { useT } from "../i18n";
-import type { InterruptOption, InterruptRequest, ResumeDecision } from "./types";
+import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
+import { DaemonImage, Modal, runFileUrl } from "./ui";
 
 export function GateBar({ title, sub, children, mark, tone }: { title: ReactNode; sub?: ReactNode; children?: ReactNode; mark?: ReactNode; tone?: "bad" }) {
   return (
@@ -21,8 +22,9 @@ export function optionClass(o: InterruptOption, primary: boolean): string {
 }
 
 /**
- * Review of the model in the viewport (viewport_review). The parts picked and the circled snips live in the
- * workshop; with any of them and a note the main action becomes the revise option.
+ * Review of what the viewport shows (viewport_review). Of a model, parts are picked and snips circled in the workshop;
+ * with any of them and a note the main action becomes the revise option. Without a model there is nothing to pick, and
+ * a note alone is a revision. Pictures of the checks can be opened from here.
  */
 export default function StageApprovalBar({ request, more, parts, snips, note, busy, onSend, onClear, onTouchUp }: {
   request: InterruptRequest;
@@ -42,10 +44,14 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
   const approve = request.options.find((o) => o.action === "approve");
   const others = request.options.filter((o) => o !== revise && o !== approve);
   const noteMissing = !note.trim();
+  const pickable = request.assetId !== null;
+  const [zoom, setZoom] = useState<InterruptItem | null>(null);
+  const pictures = request.items.filter((i) => i.imageUrl);
+  const issues = Array.isArray(request.data?.issues) ? (request.data.issues as { what: string }[]).map((i) => i.what) : [];
   const sub = changes
     ? (parts.length > 0 ? t("只返工选中的 {n} 个部件，其余沿用。", { n: parts.length }) : t("圈到了空白处，请再点选一个部件。"))
     : request.summary;
-  return (
+  const bar = (
     <GateBar title={changes ? (revise?.label ?? t("按批注返工")) : request.title}
       sub={<>{sub}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</>}>
       {others.map((o) => (
@@ -61,11 +67,38 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
           <RotateCcw className="i" />{revise.label}
         </button>
       )}
+      {!pickable && revise && (
+        <button type="button" className={"btn has-icon " + (noteMissing ? "btn-secondary" : "btn-primary")} disabled={busy || noteMissing}
+          title={noteMissing ? t("在下方输入框写下要怎么改") : undefined}
+          onClick={() => onSend({ action: "revise", note: note.trim() })}>
+          <RotateCcw className="i" />{revise.label}
+        </button>
+      )}
       {!changes && approve && (
-        <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => onSend({ action: "approve" })}>
+        <button type="button" className={"btn has-icon " + (!pickable && !noteMissing ? "btn-secondary" : "btn-primary")} disabled={busy} onClick={() => onSend({ action: "approve" })}>
           <Check className="i" />{approve.label}
         </button>
       )}
     </GateBar>
+  );
+  if (!pictures.length && !issues.length) return bar;
+  return (
+    <>
+      {bar}
+      <div className="wf-evidence">
+        {pictures.map((it) => (
+          <button key={it.id} type="button" onClick={() => setZoom(it)} aria-label={t("放大 {name}", { name: it.label })}>
+            <DaemonImage src={runFileUrl(request.runId, it.imageUrl!)} alt="" />
+            <span>{it.label}</span>
+          </button>
+        ))}
+        {issues.length > 0 && <ul>{issues.map((what) => <li key={what}>{what}</li>)}</ul>}
+      </div>
+      {zoom && (
+        <Modal label={zoom.label} onClose={() => setZoom(null)} wide>
+          <div className="lb-grid one"><figure><DaemonImage src={runFileUrl(request.runId, zoom.imageUrl!)} alt={zoom.label} /></figure></div>
+        </Modal>
+      )}
+    </>
   );
 }

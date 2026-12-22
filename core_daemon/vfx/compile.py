@@ -191,8 +191,9 @@ class _Build:
         self.images[name] = png
         noise = look.get("noise")
         out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=name,
-                   edge=look["edge"] if look.get("edge") is not None else 0.1, rim=look.get("rim") or 0,
-                   roughness=look["roughness"] if look.get("roughness") is not None else 0.8,
+                   # The checker asks for these where they show; elsewhere the shaders do not use them.
+                   edge=look["edge"] if look.get("edge") is not None else 1, rim=look.get("rim") or 0,
+                   roughness=look["roughness"] if look.get("roughness") is not None else 1,
                    metallic=look.get("metallic") or 0, noise=[0, 0, 0, 0], scale=[1, 1], flow=[0, 0], amount=0, warp=0,
                    sheet=[*sheet["grid"], sheet["cycles"]])
         if noise:

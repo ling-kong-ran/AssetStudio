@@ -93,6 +93,10 @@ def input_picture(input: dict[str, Any] | None, folder: Path) -> str | None:
         ref = portable_ref((input or {}).get(key), folder)
         if ref:
             return ref
+    for row in (input or {}).get("pictures") or []:  # the VFX workshop's references
+        ref = portable_ref(row["path"], folder)
+        if ref:
+            return ref
     return None
 
 

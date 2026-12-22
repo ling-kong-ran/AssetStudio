@@ -149,8 +149,9 @@ class _Viewport:
             own = os.environ.get("ASSET_STUDIO_BROWSER")
             which = {"executable_path": own} if own else {"channel": _installed_channel()}
             self.driver = sync_playwright().start()
-            self.browser = self.driver.chromium.launch(**which, headless=True, timeout=40000,
-                                                         args=SOFTWARE if self.software else [])
+            # Drawing in software needs no display, and one that is named but gone (a closed X session) breaks it.
+            calm = dict(args=SOFTWARE, env={k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")})
+            self.browser = self.driver.chromium.launch(**which, headless=True, timeout=40000, **(calm if self.software else {}))
         return self.browser.new_context(service_workers="block", accept_downloads=False)
 
     def call(self, operation):
@@ -166,6 +167,9 @@ class _Viewport:
 _viewport = _Viewport()
 
 
+FOV = 40  # degrees from bottom to top
+
+
 def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
     """Eye and target from the height a player usually looks from, so that most of an effect fits a 16:9 picture."""
     wide, high = max(extent[0], 1.2), max(extent[1], 1.9)
@@ -174,7 +178,7 @@ def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, flo
 
 
 @contextmanager
-def stage(*, effects=(), actors=(), eye, target, fov=40, figures=(), daylight=0.0, check_cancelled=lambda: None):
+def stage(*, effects=(), actors=(), eye, target, fov=FOV, figures=(), daylight=0.0, check_cancelled=lambda: None):
     """Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target and light of the stage hold for every
     shot that does not name its own; `only` shows a single layer, `without` leaves one out."""
     try:

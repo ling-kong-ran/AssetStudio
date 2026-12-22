@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createEffectOutput } from "./output";
-import { createEffectPlayer, sceneLight, type EffectPlayer, type EffectView } from "./player";
+import { createEffectPlayer, readSceneLight, type EffectPlayer, type EffectView } from "./player";
 import type { GasSource } from "./gas";
 
 export type Placement = {
@@ -75,9 +75,6 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     (scene.fog as THREE.Fog).color.copy(background);
     key.intensity = 0.35 + 2.4 * day;
     sky.intensity = 0.12 + 1.1 * day;
-    sceneLight.keyDirection.value.copy(key.position).normalize();
-    sceneLight.keyColor.value.copy(key.color).multiplyScalar(key.intensity / Math.PI);
-    sceneLight.ambient.value.copy(sky.color).multiplyScalar(sky.intensity / Math.PI);
   }
   light(options.daylight);
   for (const [x, z] of options.figures) {
@@ -171,6 +168,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       camera.translateX(shift.x);
       camera.translateY(shift.y);
       camera.rotateZ((shift.w * Math.PI) / 180);
+      readSceneLight(scene);
       output.render(scene, camera);
     },
     dispose() {

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
-from core_daemon.vfx import schema
+from core_daemon.vfx import native, schema
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
@@ -48,6 +48,7 @@ def test_what_is_wrong_is_named_with_its_place(client):
 
 def test_the_form_is_built_from_the_definitions_of_the_format(client):
     out = client.get("/production/vfx/format").json()
+    assert out["targets"] == list(native.TARGETS)
     assert set(out["kinds"]) == set(schema.KINDS) and out["version"] == schema.VERSION and "blast" in out["gases"]
 
 

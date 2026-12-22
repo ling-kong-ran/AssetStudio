@@ -452,7 +452,7 @@ export default function DirectorStage() {
           actors={studio.actors}
           selectedId={studio.selectedId}
           selectedActorId={d.selectedActorId}
-          focusedLayerId={d.focusedLayer && d.focusedLayer.itemId === studio.selectedId ? d.focusedLayer.layerId : null}
+          soloLayerId={d.soloLayer && d.soloLayer.itemId === studio.selectedId ? d.soloLayer.layerId : null}
           frame={d.frame}
           grid={d.grid}
           anchorEnabled={false}
@@ -468,7 +468,6 @@ export default function DirectorStage() {
           playing={d.playing}
           captureRef={d.captureRef}
           socketMarkers
-          bloom
           onSelect={d.selectVfx}
           onSelectActor={d.selectActor}
           onActorMeta={d.handleActorMeta}

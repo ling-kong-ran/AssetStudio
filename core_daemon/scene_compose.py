@@ -235,10 +235,9 @@ def _effects(store, rows, actors, fps):
             item["socketBinding"] = {"actorId": binding["actorId"], "mode": mode,
                                      "boneName": _text(binding.get("boneName", "Root"), "boneName")}
         if row.get("quality") is not None:
-            q_val = str(row.get("quality")).strip().lower()
-            if q_val not in ("low", "medium", "high"):
+            if row["quality"] not in ("low", "medium", "high"):
                 raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
-            item["quality"] = q_val
+            item["quality"] = row["quality"]
         trigger = row.get("triggerEvent")
         if trigger is not None:
             if not isinstance(trigger, dict):

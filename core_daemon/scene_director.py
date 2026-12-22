@@ -68,7 +68,7 @@ def summarize_scene_for_edit(scene: dict[str, Any]) -> dict[str, Any]:
         vfx_rows.append({
             "id": str(row["id"]),
             "name": str(row.get("name") or ""),
-            "kind": str(row.get("kind") or ""),
+            "category": str(row.get("category") or ""),
             "startFrame": start,
             "endFrame": end_frame,
             "scale": float(row.get("scale", 1.0)),

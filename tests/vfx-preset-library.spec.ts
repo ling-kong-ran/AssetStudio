@@ -13,13 +13,13 @@ function preset(slug: string, state: string, extra: Record<string, unknown> = {}
   const f = fields("shield");
   return {
     id: slug, assetId: "vfx." + slug, name: "中文名", description: "说明", i18n: { en: { name: "Name", description: "About" } },
-    kind: f.kind, color: f.color, category: f.category, tags: f.tags, loop: true, frames: 60, volumes: [],
+    color: f.color, category: f.category, tags: f.tags, phases: [{ id: "hold", frames: 60, loop: true }], markers: [], volumes: [],
     tier: "free", price: 0, yourPrice: 0, planFree: false, thumb: true, access: "granted", state, ...extra,
   };
 }
 
 async function serve(page: Page, delivered: unknown) {
-  await page.route("**/volume-preset-test", (route) =>
+  await page.route("**/preset-test", (route) =>
     route.fulfill({ contentType: "text/html", body: "<!doctype html><html></html>" }),
   );
   await page.route("**/__studio/api/**", async (route) => {
@@ -54,7 +54,7 @@ test("库按云端目录列出预设，取到设计后放进场景：实例带�
   const expected = process.env.E2E_EXPECT ? JSON.parse(readFileSync(process.env.E2E_EXPECT, "utf8")) : design("shield");
   const slug = process.env.E2E_PRESET ?? "free_shield";
   await serve(page, expected);
-  await page.goto("/volume-preset-test");
+  await page.goto("/preset-test");
   const result = await page.evaluate(async (slug) => {
     const { loadPresetDesign, presetFields } = await import("/src/vfxPresets.ts");
     const { apiJson } = await import("/src/coreApi.ts");
@@ -77,7 +77,7 @@ test("库按云端目录列出预设，取到设计后放进场景：实例带�
     const reopened = new WorkspaceBus(memory as never).readWorkspace().items;
     return {
       list: list.presets.map((p) => [p.id, p.state, p.access, p.price]), refused, ok: added.ok, empty: placed.length,
-      item: placed[0] && { assetId: placed[0].assetId, kind: placed[0].kind, color: placed[0].color, vfx: placed[0].vfx },
+      item: placed[0] && { assetId: placed[0].assetId, color: placed[0].color, vfx: placed[0].vfx },
       reopened: reopened[0] && { assetId: reopened[0].assetId, vfx: reopened[0].vfx },
     };
   }, slug);
@@ -99,7 +99,7 @@ test("付费预设按引用到达应用：设计由应用用自己的会话取�
   test.skip(Boolean(daemon), "mocked daemon only");
   const delivered = design("shield");
   await serve(page, delivered);
-  await page.goto("/volume-preset-test");
+  await page.goto("/preset-test");
   const result = await page.evaluate(async () => {
     const { withPresetDesigns } = await import("/src/vfxPresets.ts");
     const byReference = { type: "item.add", assetId: "vfx.free_shield", originPreset: "vfx.free_shield", preset: { name: "n" }, x: 1 };

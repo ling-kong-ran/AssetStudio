@@ -44,7 +44,7 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as files:
         files.writestr(f"{folder}/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         files.writestr(f"{folder}/source.json", json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False))
-        _godot(files, folder, _node_name(item.get("name")), packed, gases)
+        _godot(files, folder, _node_name(item.get("name")), packed, gases, mark)
         files.writestr(f"{folder}/README.txt", "\n".join([
             tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn"),
             _usage(compiled.header),
@@ -79,7 +79,7 @@ def _usage(header):
     return "\n".join(lines)
 
 
-def _godot(files, folder, name, packed, gases):
+def _godot(files, folder, name, packed, gases, licence):
     for source in sorted((bridge_scripts() / "vfx" / "godot").iterdir()):
         if source.suffix in (".gd", ".gdshader", ".gdshaderinc"):
             files.write(source, f"{PLAYER}/{source.name}")
@@ -93,7 +93,7 @@ def _godot(files, folder, name, packed, gases):
     files.writestr(f"{folder}/effect.tres", "\n".join([
         '[gd_resource type="Resource" script_class="StudioEffectData" load_steps=2 format=4]', "",
         f'[ext_resource type="Script" path="res://{PLAYER}/studio_effect_data.gd" id="1"]', "",
-        "[resource]", 'script = ExtResource("1")', f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]))
+        "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(licence)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]))
     files.writestr(f"{folder}/effect.tscn", "\n".join([
         "[gd_scene load_steps=3 format=3]", "",
         f'[ext_resource type="Script" path="res://{PLAYER}/studio_effect.gd" id="1"]',

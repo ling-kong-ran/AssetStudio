@@ -198,13 +198,15 @@ vec3 pattern(vec2 uv, float life, float seed) {
 			* noise_warp * min(vec2(1.0), 1.2 / noise_scale);
 	}
 	vec4 m = picture(uv + bend, life);
+	// Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
+	float drawn = max(m.r, m.a / 16.0);
 	vec4 state = lut(lut_base, 1, life);
-	float value = m.r * mix(1.0, n, noise_amount);
+	float value = drawn * mix(1.0, n, noise_amount);
 	float order = mix(m.b, n, noise_amount);
 	float worn = state.z * (1.0 + edge);
 	float open = state.w * (1.0 + edge);
 	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, m.g));
-	return vec3(value, cover, m.r);
+	return vec3(value, cover, drawn);
 }
 vec3 paint(float value, float life, float along) {
 	return lut(lut_base, 0, color_by == 0 ? life : (color_by == 1 ? value : along)).rgb * tint;

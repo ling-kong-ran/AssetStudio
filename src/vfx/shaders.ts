@@ -218,12 +218,14 @@ vec3 pattern() {
       * noiseWarp * min(vec2(1.), 1.2 / noiseScale);
   }
   vec4 m = picture(vUv + bend);
+  // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
+  float drawn = max(m.r, m.a / 16.);
   vec4 state = lut(lutBase, 1, vLife);
-  float value = m.r * mix(1., n, noiseAmount);
+  float value = drawn * mix(1., n, noiseAmount);
   float order = mix(m.b, n, noiseAmount);
   float worn = state.z * (1. + edge), open = state.w * (1. + edge);
   float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, m.g));
-  return vec3(value, cover, m.r);
+  return vec3(value, cover, drawn);
 }
 vec3 paint(float value) {
   return lut(lutBase, 0, colorBy == 0 ? vLife : colorBy == 1 ? value : vAlong).rgb;
@@ -274,7 +276,7 @@ void main() {
   vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
   float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
   if (vSoft > 0. && depthClip) alpha *= clamp((vViewZ - sceneZ()) / vSoft, 0., 1.);
-  if (alpha <= .0005) discard;
+  if (alpha <= .00002) discard;
   vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - vWorld);
   vec3 n = normalize(vNormal);
   float away = 1. - abs(dot(n, toEye));
@@ -463,7 +465,9 @@ void main() {
       float shade = exp(-(near + 2. * far) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
       vec3 arrive = ambient + keyColor * shade;
       vec3 toLamp = vLampBox - (p - .5) * metres;
-      float d2 = max(dot(toLamp, toLamp), .09);
+      // What shines is a body, not a point: gas beside it must not burn out in a bright ball.
+      float body = max(.3, lampRange * .1);
+      float d2 = dot(toLamp, toLamp) + body * body;
       float window = clamp(1. - d2 * d2 / pow(max(lampRange, .01), 4.), 0., 1.);
       vec3 l = toLamp / sqrt(d2) / metres;
       float through = gasAt(p + l * .12 * finest, n, reach).g + gasAt(p + l * .3 * finest, n, reach).g;

@@ -1003,7 +1003,8 @@
      "mask": {
       "type": "full"
      },
-     "roughness": 0.92
+     "roughness": 0.92,
+     "metallic": 0
     },
     "collide": {
      "bounce": 0.28,
@@ -1100,7 +1101,8 @@
      "mask": {
       "type": "full"
      },
-     "roughness": 0.95
+     "roughness": 0.95,
+     "metallic": 0
     },
     "collide": {
      "bounce": 0.25,

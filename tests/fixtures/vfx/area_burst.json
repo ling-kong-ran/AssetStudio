@@ -465,7 +465,8 @@
       "type": "full"
      },
      "roughness": 0.15,
-     "rim": 1.5
+     "rim": 1.5,
+     "metallic": 0
     },
     "collide": {
      "bounce": 0.3,

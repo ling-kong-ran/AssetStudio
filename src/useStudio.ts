@@ -1,4 +1,4 @@
-import { parseDraft, serializeDraft, warmDrafts } from "./draftAtlas";
+import { parseDraft, serializeDraft, warmDrafts } from "./draftTextures";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   WorkspaceBus,
@@ -58,8 +58,8 @@ function readCompositions(prefix: string) {
         const obj: unknown = parseDraft(raw);
         if (!isObject(obj) || obj.version !== 1 || !nameOf(obj.name))
           throw Error("invalid composition");
-        const customAssets = readCustomAssets(obj.customAssets);
         const skipped: SkippedRow[] = [];
+        const customAssets = readCustomAssets(obj.customAssets, skipped);
         entries.push({
           id: key.slice(prefix.length),
           name: nameOf(obj.name),
@@ -229,7 +229,7 @@ export function useStudio(options?: UseStudioOptions) {
       const isDraft = !event.key || event.key === draftKey;
       const isComposition = !event.key || event.key.startsWith(compPrefix);
       if (!isDraft && !isComposition) return;
-      if (event.newValue?.includes("draft-atlas:")) await warmDrafts(event.newValue);
+      if (event.newValue?.includes("draft-texture:")) await warmDrafts(event.newValue);
       if (!live) return;
       if (isDraft) bus.syncStorage();
       if (isComposition) {

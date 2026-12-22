@@ -33,7 +33,7 @@ void fragment() {
 	if (soft > 0.0) {
 		alpha *= clamp((VERTEX.z - scene_z(SCREEN_UV, INV_PROJECTION_MATRIX)) / soft, 0.0, 1.0);
 	}
-	if (alpha <= 0.0005) {
+	if (alpha <= 0.00002) {
 		discard;
 	}
 	float away = 1.0 - abs(dot(normalize(NORMAL), VIEW));

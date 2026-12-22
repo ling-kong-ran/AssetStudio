@@ -1,22 +1,5 @@
 import type { VfxGraph } from "./vfx";
 
-export type EffectKind =
-  | "rune"
-  | "portal"
-  | "sparks"
-  | "trail"
-  | "shockwave"
-  | "mist"
-  | "fissure"
-  | "lightning"
-  | "slash"
-  | "beam"
-  | "shield"
-  | "vortex"
-  | "meteor"
-  | "frost"
-  | "flame";
-
 export type VfxCategory = "战斗特效" | "环境特效" | "交互特效";
 
 export type ActorRole = "character" | "prop" | "environment";
@@ -36,7 +19,10 @@ export interface RowSoundSpec {
   /** One of the class's materials, "" for a class without any. */
   material: string;
   weight: "light" | "medium" | "heavy";
+  /** Frames after the start of the row. */
   at?: number;
+  /** Marker of the effect it plays at, instead of `at`. */
+  marker?: string;
   volume?: number;
   durationSec?: number;
   name?: string;
@@ -92,12 +78,21 @@ export interface SceneAudioCue {
 export interface Asset {
   id: string;
   name: string;
-  kind: EffectKind;
   color: string;
   category: VfxCategory;
   tags?: string[];
   description: string;
   vfx?: VfxGraph;
+}
+
+/** An effect as a file: what the daemon hands out as a source and takes in again. */
+export interface EffectSource {
+  name: string;
+  category: VfxCategory;
+  color: string;
+  tags?: string[];
+  description?: string;
+  graph: VfxGraph;
 }
 
 export interface UnavailableInfo {
@@ -112,8 +107,7 @@ export interface SceneItem {
   id: string;
   assetId: string;
   name: string;
-  kind: EffectKind;
-  category?: VfxCategory;
+  category: VfxCategory;
   color: string;
   /** x and z are local offsets when a preview anchor or socketBinding is bound. */
   anchor?: "preview";

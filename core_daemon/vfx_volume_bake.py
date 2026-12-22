@@ -1,7 +1,7 @@
 """Turn a gas solver field dump into a product volume (public/vfx/volume layout).
 
 The dump is what `node tools/vfx_sim/run.mjs --fields` writes: fields.json plus
-float32 [z][y][x] grids per frame. The volume is the PNG that src/vfxVolume.ts
+float32 [z][y][x] grids per frame. The volume is the PNG that src/vfx/gas.ts
 and the engine runtimes read: each row one Y slice holding Z sections of X,
 frames stacked top to bottom, RGB = heat, soot, baked key-light transmission.
 

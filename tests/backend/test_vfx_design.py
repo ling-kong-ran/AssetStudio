@@ -166,3 +166,13 @@ def test_the_sheet_shows_every_picture():
 def test_the_chapter_is_about_craft_and_not_about_one_effect():
     text, trace = design.guide(None)
     assert trace["chapters"] and "Time first" in text
+
+
+def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
+    g, view = fixture("shield"), {"down": 35, "width": 9.5, "aim": 1.2}
+    assert design.plan(None, "x", filmed=True, invoke=Model({**answer(g), "view": view}))["view"] == view
+    plain = Model(answer(g))
+    assert design.plan(None, "x", invoke=plain)["view"] is None and '"view"' not in plain.questions[0]
+    for wrong in (None, {"down": 35, "width": 9.5}, {**view, "width": 0}, {**view, "down": "steep"}):
+        model = Model({**answer(g), "view": wrong}, {**answer(g), "view": view})
+        assert design.plan(None, "x", filmed=True, invoke=model)["calls"] == 2

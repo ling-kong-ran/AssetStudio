@@ -5,7 +5,6 @@ import type { ProductionAsset } from "../useProduction";
 import type { ActorRole, AudioCategory, SceneItem } from "../types";
 import type { ActorPatch, AudioPatch } from "../commandBus";
 import { FPS, LAST_FRAME, MAX_INTENSITY } from "../sceneLimits";
-import type { VfxLayer } from "../vfx";
 
 /* Data, constants and pure helpers of the scene director (moved out of SceneDirectorStudio.tsx). */
 
@@ -316,18 +315,6 @@ export function inferActorRole(asset: ProductionAsset): ActorRole {
   if (asset.category === "scene_prop") return "environment";
   if (asset.category === "weapon_prop") return "prop";
   return "character";
-}
-
-export function collectLayerKeyframes(layer: VfxLayer): number[] {
-  const set = new Set<number>();
-  for (const node of layer.nodes) {
-    for (const keys of Object.values(node.keys)) {
-      for (const k of keys) {
-        if (Number.isInteger(k.frame)) set.add(k.frame);
-      }
-    }
-  }
-  return Array.from(set).sort((a, b) => a - b);
 }
 
 export function readStoredMap<T>(key: string, fallback: T): T {

@@ -23,6 +23,10 @@ export interface SurfaceOptions {
   partLabel?: (id: string) => string;
   /** Load this asset in the viewer. */
   onAsset?: (assetId: string, run: WorkflowRunDetail) => void;
+  /** The review the run waits for in the viewport, null when there is none (any more). Called on every change. */
+  onReview?: (request: InterruptRequest | null) => void;
+  /** The run came to its end while it was followed here. Called once. */
+  onFinished?: (run: WorkflowRunDetail) => void;
   onDoubt?: (d: Doubt) => void;
   onClearSelection?: () => void;
   /** Hand touch-up of the model in a run (from the review bar or from a doubt). */
@@ -45,7 +49,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   // Only the options a workshop set replace the defaults: WorkflowLayer passes `onAsset: undefined` when the workshop
   // gave none, and a plain spread would let that undefined wipe out the no-op and crash the page on a finished run.
   const given = Object.fromEntries(Object.entries(opts).filter(([, value]) => value !== undefined)) as Partial<SurfaceOptions>;
-  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain };
+  const o = { parts: [], snips: [], note: "", partLabel: (id: string) => id, onAsset: () => {}, onReview: () => {}, onFinished: () => {}, onDoubt: () => {}, onClearSelection: () => {}, ...given, domain: opts.domain };
   const t = useT();
   const wf = useWorkflow(o.domain);
   const { run } = wf;
@@ -87,6 +91,19 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     loaded.current = key;
     optsRef.current.onAsset(id, run);
   }, [run, first]);
+  const review = first?.kind === "viewport_review" ? first : null;
+  useEffect(() => {
+    optsRef.current.onReview(review);
+  }, [review?.interruptId]);
+  const active = useRef("");
+  useEffect(() => {
+    if (!run) return;
+    if (run.status !== "completed") active.current = run.id;
+    else if (active.current === run.id) {
+      active.current = "";
+      optsRef.current.onFinished(run);
+    }
+  }, [run]);
 
 
   const send = (decision: Omit<ResumeDecision, "interruptId">) => {
@@ -104,9 +121,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
   let bar: ReactNode = null;
   const extra: ReactNode[] = [];
   let topState: WorkflowSurface["topState"] = "";
-  // A viewport review whose items carry editable fields is a form over a contact sheet, not a look at the 3D viewport.
-  const layers = first?.kind === "viewport_review" && first.items.some((i) => i.editableFields);
-  const showsOverlay = first && (first.kind === "gallery_review" || first.kind === "form_confirm" || first.kind === "audio_review" || layers);
+  const showsOverlay = first && (first.kind === "gallery_review" || first.kind === "form_confirm" || first.kind === "audio_review");
 
   // While the run makes things and asks nothing, what it is making is shown over the stage (until put away).
   const making = !!run && (run.status === "running" || run.status === "queued" || run.status === "waiting_children");
@@ -121,7 +136,7 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
     }
     if (first) {
       topState = "gate";
-      if (first.kind === "viewport_review" && !layers) {
+      if (first.kind === "viewport_review") {
         bar = <StageApprovalBar request={first} more={more} parts={o.parts} snips={o.snips} note={o.note} busy={wf.busy} onSend={clearAfter} onClear={o.onClearSelection}
           onTouchUp={o.onTouchUp && touchRun && first.assetId ? () => o.onTouchUp!({ runId: touchRun, assetId: first.assetId! }) : undefined} />;
       } else if (first.kind === "manual_action") {

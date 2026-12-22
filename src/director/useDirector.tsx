@@ -44,7 +44,7 @@ import {
   getActiveStudioDrag,
   readStudioDrag,
 } from "../studioDragBridge";
-import type { DirectorCameraPreset, StageQuality, ViewportCaptureResult } from "../Viewport";
+import type { CaptureViewport, DirectorCameraPreset, StageQuality } from "../Viewport";
 import { isShowcase } from "../stageEnvironments";
 import { sceneAudioEngine } from "../audioEngine";
 import { apiJson, errorCode, post, type PublishTarget } from "../coreApi";
@@ -104,7 +104,7 @@ import {
 } from "./model";
 
 export interface SceneDirectorControlHandle {
-  capture: (maxWidth?: number) => ViewportCaptureResult | null;
+  capture: CaptureViewport;
   applyControl: (command: Record<string, unknown>) => Promise<{ ok: boolean; error?: string; data?: unknown }>;
 }
 
@@ -204,7 +204,7 @@ export function useDirector(input: DirectorInput) {
   const [stageDragActive, setStageDragActive] = useState(false);
   const [audioDropActive, setAudioDropActive] = useState(false);
   const [cueDropId, setCueDropId] = useState<string | null>(null);
-  const captureRef = useRef<((maxWidth?: number) => ViewportCaptureResult | null) | null>(null);
+  const captureRef = useRef<CaptureViewport | null>(null);
 
   /* ---------- regions: rail, drawer, inspector, desk ---------- */
   // The rail preference persists; inside split view the rail starts collapsed and does not touch the preference.
@@ -267,7 +267,7 @@ export function useDirector(input: DirectorInput) {
   /* ---------- selection & actor metadata ---------- */
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null);
   const [selectedAudioId, setSelectedAudioId] = useState<string | null>(null);
-  const [focusedLayer, setFocusedLayer] = useState<{ itemId: string; layerId: string } | null>(null);
+  const [soloLayer, setSoloLayer] = useState<{ itemId: string; layerId: string } | null>(null);
   const [actorMeta, setActorMeta] = useState<Record<string, ActorMeta>>({});
   const [expandedVfx, setExpandedVfx] = useState<Record<string, boolean>>({});
   const [bindingModes, setBindingModes] = useState<Record<string, VfxBindingMode>>(() =>
@@ -363,21 +363,12 @@ export function useDirector(input: DirectorInput) {
   }, [models]);
 
   const filteredModels = useMemo(() => {
-    const isBakedVfxOrMotion = (m: ProductionAsset): boolean => {
-      const cat = String(m.category || "").toLowerCase();
-      const src = String(m.source || "").toLowerCase();
-      const opKind =
-        m.operation && typeof m.operation === "object"
-          ? String((m.operation as Record<string, unknown>).kind || "").toLowerCase()
-          : "";
-      if (src === "vfx" || opKind === "vfx_bake") return true;
-      if (assetsTab === "models" && cat === "motion_clip") return true;
-      return false;
-    };
     const base =
       assetsTab === "animated"
         ? collapsedModels.filter((m) => isAnimatedModel(m))
-        : collapsedModels.filter((m) => !isBakedVfxOrMotion(m));
+        : assetsTab === "models"
+          ? collapsedModels.filter((m) => m.category !== "motion_clip")
+          : collapsedModels;
     const q = searchQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter(
@@ -1239,8 +1230,11 @@ export function useDirector(input: DirectorInput) {
       setPlaying(false);
       setFrame(clamped);
       setInlineFoleyOpen(false);
-      const shot = captureRef.current?.(640)?.imageDataUrl;
-      setFrameEditPopover({ frame: clamped, instruction: initialInstruction, screenshotDataUrl: shot, busy: false, summary: "" });
+      setFrameEditPopover({ frame: clamped, instruction: initialInstruction, busy: false, summary: "" });
+      // The picture is taken when the effects of that frame are ready; the note can be written meanwhile.
+      void captureRef.current?.(640).then((shot) => {
+        if (shot) setFrameEditPopover((open) => (open?.frame === clamped ? { ...open, screenshotDataUrl: shot.imageDataUrl } : open));
+      });
     },
     [setPlaying, setFrame],
   );
@@ -1249,7 +1243,7 @@ export function useDirector(input: DirectorInput) {
     setAiConsoleBusy(true);
     setAiConsoleSummary("");
     try {
-      const shot = captureRef.current?.(640)?.imageDataUrl;
+      const shot = (await captureRef.current?.(640))?.imageDataUrl;
       const summary = await executeAiFrameEdit(frame, aiConsoleText, true, shot);
       if (summary) setAiConsoleSummary(summary);
       setAiConsoleText("");
@@ -1877,7 +1871,7 @@ export function useDirector(input: DirectorInput) {
   useEffect(() => {
     if (!controlRef) return;
     controlRef.current = {
-      capture: (maxWidth = 960) => captureRef.current?.(maxWidth) ?? null,
+      capture: (maxWidth = 960) => captureRef.current?.(maxWidth) ?? Promise.resolve(null),
       applyControl: async (detail) => {
         const cmdType = String(detail.type ?? "");
         if (cmdType === "scene.environment") {
@@ -1927,7 +1921,7 @@ export function useDirector(input: DirectorInput) {
     docDialog, setDocDialog, collapsedSections, toggleSection,
     // outline & selection
     outlinerOpen, setOutlinerOpen, selectedActorId, setSelectedActorId, selectedAudioId, setSelectedAudioId,
-    focusedLayer, setFocusedLayer, actorMeta, handleActorMeta, expandedVfx, setExpandedVfx, bindingModes,
+    soloLayer, setSoloLayer, actorMeta, handleActorMeta, expandedVfx, setExpandedVfx, bindingModes,
     audioLinks, setAudioLinks, nearbyAttach, setNearbyAttach,
     selectedItem, selectedActor, selectedAudio, selectVfx, selectActor, selectAudio,
     selectedItemBoneOptions, selectedItemBindingMode, unboundItems,

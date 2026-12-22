@@ -372,7 +372,8 @@
      "mask": {
       "type": "full"
      },
-     "roughness": 0.6
+     "roughness": 0.6,
+     "metallic": 0
     },
     "vortex": {
      "spin": 2.4,

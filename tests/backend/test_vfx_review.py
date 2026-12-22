@@ -1,0 +1,108 @@
+"""What the review measures and which pictures it makes, with a stage that draws plain squares instead of a browser."""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from core_daemon.vfx import review, stage
+from core_daemon.vfx.compile import compile_design
+
+FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
+
+
+def png(level, width, height, square=0.0):
+    pixels = np.full((height, width, 3), level, np.uint8)
+    pixels[: round(height * square), : round(width * square)] = 200
+    data = io.BytesIO()
+    Image.fromarray(pixels).save(data, "PNG")
+    return data.getvalue()
+
+
+@pytest.fixture
+def scene(monkeypatch):
+    """`shows(frame, only, without, daylight)` says how much of the picture the effect covers."""
+    calls = []
+
+    class Scene:
+        shows = staticmethod(lambda frame, only, without, daylight: 0.5)
+
+    def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None):
+        calls.append(frame)
+        Scene.cameras[(width, height)] = (eye, target)
+        return png(10, width, height, 0 if frame < 0 else Scene.shows(frame, only, without, daylight))
+
+    @contextlib.contextmanager
+    def opened(**options):
+        yield shot
+
+    monkeypatch.setattr(stage, "stage", opened)
+    Scene.calls, Scene.cameras = calls, {}
+    return Scene
+
+
+def look(tmp_path, name="shield", **options):
+    graph = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))["graph"]
+    compiled = compile_design(copy.deepcopy(graph))
+    return compiled, graph, review.capture(compiled, tmp_path, layers=graph["layers"], **options)
+
+
+def test_every_moment_of_a_reference_stands_above_the_same_moment_of_the_effect(tmp_path, scene):
+    reference = tmp_path / "reference.png"
+    Image.new("RGB", (100, 50), (0, 0, 250)).save(reference)
+    compiled, _, seen = look(tmp_path, references=[(0.0, str(reference)), (0.5, str(reference)), (500.0, str(reference))])
+    assert compiled.header["total"] > 15 and 15 in scene.calls
+    assert [row["seconds"] for row in seen["pairs"]] == [0.0, 0.5, 500.0]
+    during, after = (np.asarray(Image.open(seen["pairs"][i]["path"])) for i in (1, 2))
+    assert during.shape == (320 + 4 + 360, 640, 3)
+    assert tuple(during[10, 10]) == (0, 0, 250) and tuple(during[334, 10]) == (200, 200, 200)
+    assert tuple(after[334, 10]) == (10, 10, 10), "an effect that is over leaves the empty stage"
+    assert Path(seen["comparePath"]).is_file()
+
+
+def test_the_effect_is_filmed_as_the_reference_was(tmp_path, scene):
+    reference = tmp_path / "reference.png"
+    Image.new("RGB", (200, 100)).save(reference)
+    look(tmp_path, references=[(0.0, str(reference))], view={"down": 30, "width": 8, "aim": 1})
+    eye, target = scene.cameras[(640, 320)]
+    away = np.linalg.norm(np.subtract(eye, target))
+    # The picture covers eight metres at the target, twice as wide as high, and looks thirty degrees down.
+    assert 2 * away * np.tan(np.radians(stage.FOV / 2)) == pytest.approx(4)
+    assert target == (0.0, 1, 0.0) and (eye[1] - 1) / away == pytest.approx(0.5)
+    upright = tmp_path / "upright.png"
+    Image.new("RGB", (100, 200)).save(upright)
+    look(tmp_path, references=[(0.0, str(upright))], view={"down": 0, "width": 2, "aim": 1})
+    assert (320, 640) in scene.cameras
+
+
+def test_without_a_reference_video_there_is_nothing_to_compare(tmp_path, scene):
+    _, _, seen = look(tmp_path)
+    assert seen["pairs"] == [] and seen["comparePath"] is None
+    assert [round(row["seconds"] * 30) for row in seen["moments"]] == seen["keyFrames"]
+    assert all(Path(row["path"]).is_file() for row in seen["moments"])
+
+
+def test_a_layer_is_unseen_only_when_neither_night_nor_day_shows_it(tmp_path, scene):
+    layers = json.loads((FIXTURES / "area_burst.json").read_text(encoding="utf-8"))["graph"]["layers"]
+    drawn = [x["id"] for x in layers if x["kind"] not in ("shake",) and (x.get("look") or {}).get("blend") != "refract"]
+    dark, gone = drawn[0], drawn[1]
+    scene.shows = staticmethod(lambda frame, only, without, daylight:
+                               0.0 if only == gone or (only == dark and not daylight) else 0.5)
+    _, _, seen = look(tmp_path, "area_burst")
+    assert [i["layerId"] for i in seen["issues"] if i["code"] == "LAYER_UNSEEN"] == [gone]
+
+
+def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
+    scene.shows = staticmethod(lambda frame, only, without, daylight: 0.0)
+    _, _, seen = look(tmp_path, "area_burst")
+    assert seen["blocked"] and "NOTHING_SEEN" in {i["code"] for i in seen["issues"]}
+    scene.shows = staticmethod(lambda frame, only, without, daylight: 0.5)
+    _, _, seen = look(tmp_path, "area_burst")
+    assert not seen["blocked"] and "CUT_OFF" in {i["code"] for i in seen["issues"]}

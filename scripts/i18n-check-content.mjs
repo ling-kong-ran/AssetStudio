@@ -10,11 +10,11 @@
 //   - any line in src/ marked `// i18n-content: reason` (and the line after it): its CJK literals.
 // The result is the translators' source list src/locales/content/zh-CN.source.json.
 //
-// Finished presets, models and motions are not in the code: they are assets of the content pack (content/, shipped
+// Finished presets, models and motions are not in the code: they are assets of the content pack (private/content/, shipped
 // from the cloud, docs/PRESET_DELIVERY.md) and carry their own translations in their i18n blocks, the way names and
 // descriptions do. This check reads the pack too: every asset needs Simplified Chinese and English name, description
 // and tag text (the tag text parallel to meta.tags), and no language that does not write Han characters may carry
-// them. The pack itself (designs, volumes, thumbnails) is checked by scripts/seed_cloud_assets.py --dry-run, which
+// them. The pack itself (designs, volumes, thumbnails) is checked by the pack's own scripts/seed_cloud_assets.py --dry-run, which
 // this check runs as well.
 //
 //   node scripts/i18n-check-content.mjs             summary; exit 1 on errors
@@ -214,7 +214,7 @@ const PACK_FAMILIES = ["model", "motion", "vfx", "vfx_volume"];
 const packStats = new Map(); // locale -> {names, tags} of assets that carry them
 let packAssets = 0;
 function checkPack() {
-  const dir = process.env.ASSET_STUDIO_CONTENT_DIR || path.join(ROOT, "content");
+  const dir = process.env.ASSET_STUDIO_CONTENT_DIR || path.join(ROOT, "private", "content");
   if (!fs.existsSync(dir)) {
     warnings.push(`content pack not found at ${dir}: its translations were not checked`);
     return;
@@ -271,7 +271,7 @@ function checkPack() {
   const pythons = [process.env.ASSET_STUDIO_PYTHON, path.join(ROOT, ".venv", "bin", "python"), path.join(ROOT, ".venv", "Scripts", "python.exe"), "python3", "python"];
   for (const py of pythons.filter(Boolean)) {
     if (path.isAbsolute(py) && !fs.existsSync(py)) continue;
-    const res = spawnSync(py, [path.join(ROOT, "scripts", "seed_cloud_assets.py"), "--source", dir, "--dry-run"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+    const res = spawnSync(py, [path.join(dir, "..", "scripts", "seed_cloud_assets.py"), "--source", dir, "--dry-run"], { cwd: ROOT, env: { ...process.env, ASSET_STUDIO_CLIENT_DIR: ROOT }, encoding: "utf8", maxBuffer: 64 << 20 });
     if (res.error) continue;
     if (res.status !== 0) errors.push(`content pack check (seed_cloud_assets.py --dry-run) failed: ${(res.stderr || res.stdout || "").trim().split("\n").slice(-3).join(" ")}`);
     break;

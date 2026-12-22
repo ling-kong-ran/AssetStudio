@@ -94,20 +94,21 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
   await expect(page.getByText("当前离线，这个预设还没有下载到本机")).toBeVisible();
   expect(await items(page)).toHaveLength(1);
 
-  // Engine export of the placed effect: every target gives a package. The page is signed in here, the daemon behind it is
+  // Engine export of the placed effect: every engine with a player gives a package. The page is signed in here, the daemon behind it is
   // not, so it gets the design without the preset it came from (what a preset costs to export: test_paid_export.py).
   await page.route("**/production/vfx/native/*", (route) => {
-    const body = route.request().postDataJSON() as { items: Record<string, unknown>[] };
-    const items = body.items.map(({ assetId: _asset, originPreset: _origin, ...item }) => item);
-    return route.continue({ postData: JSON.stringify({ ...body, items }) });
+    const { item: { assetId: _asset, originPreset: _origin, ...item }, ...body } = route.request().postDataJSON() as { item: Record<string, unknown> };
+    return route.continue({ postData: JSON.stringify({ ...body, item }) });
   });
   const format = page.getByLabel("特效交付格式");
-  for (const [target, name] of [["godot", "godot"], ["unity", "unity"], ["unreal", "unreal"]] as const) {
-    await format.selectOption("pack-" + target);
+  await expect(format.locator('option[value="godot"]')).toHaveCount(1);
+  const engines = (await format.locator("option").evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value))).filter((v) => v !== "source");
+  for (const name of engines) {
+    await format.selectOption(name);
     const request = page.waitForRequest("**/production/vfx/native/" + name);
     const pack = page.waitForEvent("download", { timeout: SLOW });
     await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
-    expect((await request).postDataJSON().items[0].graph).toEqual(design("shield"));
+    expect((await request).postDataJSON().item.graph).toEqual(design("shield"));
     expect((await pack).suggestedFilename()).toMatch(new RegExp(`^AssetStudio-${name}-.+\\.zip$`));
   }
   expect(errors).toEqual([]);
@@ -149,7 +150,7 @@ test("点数预设：先确认价格，取消不扣点；确认后按云端价�
   // from memory while the licence lasts and needs the cloud again after a reload.
   await expect.poll(async () => (await items(page))[0]?.originPreset).toBe("vfx.paid_shield");
   expect((await items(page))[0].vfx).toBeUndefined();
-  await expect(page.locator(".timeline-subrow").filter({ hasText: "波纹" })).toHaveCount(1);
+  await expect(page.locator(".timeline-subrow").filter({ hasText: "底环" })).toHaveCount(1);
 });
 
 test("离线时说明哪些预设还能用", async ({ page }) => {

@@ -1,645 +1,455 @@
-import { useEffect, useRef, useState } from "react";
-import { formatFixed, formatList, t, tc, useT } from "./i18n";
-import { Download } from "lucide-react";
-import type { GeneratedVfxSpec } from "./AssetLibrary";
-import type { SceneItem } from "./types";
-import { apiBytes, apiJson, post } from "./coreApi";
-import { hasVolume } from "./vfxDesign";
-import { volumeNotices } from "./vfxVolume";
-import { inspectSpatial } from "./vfxSpatialBake";
-import { vertical } from "./vfxMotion";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, Download, Eye, EyeOff, Focus, ImagePlus, Lock, LockOpen, Plus, Sparkles, Trash2, Upload } from "lucide-react";
+import { apiBytes, post } from "./coreApi";
+import { rememberTextures } from "./draftTextures";
+import { useT } from "./i18n";
 import { LicenceNoticeLine } from "./LicenceNoticeLine";
+import { ENGINE_LABELS } from "./model/ModelInspector";
 import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
+import { checkDesign, type VfxProblem } from "./prepareCommand";
+import { Section, Select, useSections } from "./shell/Plate";
+import type { EffectSource, SceneItem } from "./types";
 import {
-  bakeItem,
-  formChoices,
-  formShapeName,
-  validFormBudget,
-  removeVfxLayer,
-  type VfxGraph,
-  type VfxLayer,
-  type VfxLock,
+  dependents, freeId, phaseStart, previewLength, textureUsers, withLayer,
+  type VfxDesign, type VfxGraph, type VfxLayer,
 } from "./vfx";
+import { FormProvider, Fields, Num, TextInput, type FormContext } from "./vfxFields";
+import { useVfxFormat, type VfxFormat } from "./vfxFormat";
+import { fieldLabel, kindLabel, problemPlace, unitLabel } from "./vfxLabels";
+import { drawTexture, importTexture } from "./vfxTextures";
 import "./vfxComposer.css";
 
-export function saveVfxSource(item: SceneItem, graph: VfxGraph) {
-  const json = JSON.stringify(
-    {
-      name: item.name,
-      kind: item.kind,
-      color: item.color,
-      graph,
-      category: item.category,
-    },
-    null,
-    2,
-  );
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
-  a.download = "source.json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 15000);
-}
+export const engineName = (target: string) => (ENGINE_LABELS as Record<string, string>)[target] ?? target;
 
-export async function downloadVfxPackage(
-  item: SceneItem,
-  graph: VfxGraph,
-  engine: string,
-  expectedCredits?: number,
-) {
-  // Every layer reaches the engines in 3D: art as meshes, ambient particles as sprites.
-  const bytes = await apiBytes(
-    "/production/vfx/native/" + engine,
-    post({
-      name: item.name,
-      items: [bakeItem({ ...item, vfx: graph })],
-      ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
-    }),
-  );
+function saveFile(blob: Blob, name: string) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(
-    new Blob([bytes], { type: "application/zip" }),
-  );
-  link.download = "AssetStudio-" + engine + "-" + item.id + ".zip";
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 15000);
 }
 
-export function DesignEditor({
-  item,
-  graph,
-  apply,
-}: {
-  item: SceneItem;
-  graph: VfxGraph;
-  apply: (g: VfxGraph) => void;
+export function saveVfxSource(item: SceneItem, graph: VfxGraph) {
+  const source: EffectSource = { name: item.name, category: item.category, color: item.color, graph };
+  saveFile(new Blob([JSON.stringify(source, null, 2)], { type: "application/json" }), "source.json");
+}
+
+/** The effect as it leaves a scene for an engine package: what it is and where it came from, not where it stands. */
+const packaged = ({ id, assetId, name, category, color, vfx, originPreset, previewOnly }: SceneItem) =>
+  ({ id, assetId, name, category, color, graph: vfx, originPreset, previewOnly });
+
+export async function downloadVfxPackage(item: SceneItem, engine: string, expectedCredits?: number) {
+  const bytes = await apiBytes("/production/vfx/native/" + engine,
+    post({ item: packaged(item), ...(expectedCredits === undefined ? {} : { expectedCredits }) }));
+  saveFile(new Blob([bytes], { type: "application/zip" }), `AssetStudio-${engine}-${item.id}.zip`);
+}
+
+const NAME = /^[a-z][a-z0-9_]{0,23}$/;
+type Edit = (change: (graph: VfxGraph) => VfxGraph) => void;
+
+/**
+ * Edits go into a working copy first. The copy reaches the effect as soon as the checker has nothing against it; until
+ * then the stage keeps showing the last good design and the form says what is missing.
+ */
+function useDesignEdit(vfx: VfxGraph, apply: (graph: VfxGraph) => void) {
+  const [working, setWorking] = useState<VfxGraph | null>(null);
+  const [problems, setProblems] = useState<VfxProblem[]>([]);
+  const [failure, setFailure] = useState("");
+  const latest = useRef(vfx);
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  const reset = () => {
+    latest.current = vfx;
+    setWorking(null);
+    setProblems([]);
+    setFailure("");
+  };
+  useEffect(reset, [vfx]);
+  const edit: Edit = (change) => {
+    const next = change(latest.current);
+    if (next === latest.current) return;
+    latest.current = next;
+    setWorking(next);
+    void (async () => {
+      try {
+        const found = await checkDesign(next);
+        if (latest.current !== next) return;
+        if (!found.length) await rememberTextures(next);
+        if (latest.current !== next) return;
+        setFailure("");
+        setProblems(found);
+        if (!found.length) applyRef.current(next);
+      } catch (error) {
+        if (latest.current === next) setFailure(error instanceof Error ? error.message : String(error));
+      }
+    })();
+  };
+  return { graph: working ?? vfx, edit, reset, problems, failure };
+}
+
+const withDesign = (graph: VfxGraph, change: Partial<VfxDesign>): VfxGraph => ({ ...graph, design: { ...graph.design, ...change } });
+
+function renamedPhase(graph: VfxGraph, from: string, to: string): VfxGraph {
+  const { design } = graph;
+  return {
+    ...graph,
+    design: {
+      ...design,
+      phases: design.phases.map((p) => (p.id === from ? { ...p, id: to } : p)),
+      markers: Object.fromEntries(Object.entries(design.markers).map(([k, m]) => [k, m.phase === from ? { ...m, phase: to } : m])),
+    },
+    layers: graph.layers.map((l) => (l.phase === from ? { ...l, phase: to } : l)),
+  };
+}
+function renamedMarker(graph: VfxGraph, from: string, to: string): VfxGraph {
+  return {
+    ...withDesign(graph, { markers: Object.fromEntries(Object.entries(graph.design.markers).map(([k, m]) => [k === from ? to : k, m])) }),
+    layers: graph.layers.map((l) => (l.marker === from ? { ...l, marker: to } : l)),
+  };
+}
+
+export function EffectEditor({ item, frame, activeLayerId, soloLayerId, onSelectLayer, onSoloLayer, onSeek, onUpdate }: {
+  item: SceneItem & { vfx: VfxGraph };
+  /** Frame of the effect that is shown, counted from its start. */
+  frame: number;
+  activeLayerId: string | null;
+  soloLayerId: string | null;
+  onSelectLayer: (id: string | null) => void;
+  onSoloLayer: (id: string) => void;
+  /** Shows a frame of the effect, counted from its start. */
+  onSeek: (frame: number) => void;
+  onUpdate: (vfx: VfxGraph) => void;
 }) {
   const t = useT();
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [engine, setEngine] = useState("godot");
-  const [exportPreflight, setExportPreflight] = useState<PaidExportPreflight | null>(null);
-  const [exportPreflightTick, setExportPreflightTick] = useState(0);
-  const latest = useRef(graph);
-  latest.current = graph;
-  const d = graph.design!;
-  const locks = d.locks ?? [];
-  const hasSpatialPasses = graph.layers.some((l) => Boolean(l.solid || l.volume || l.art || l.atmosphere));
-  const [report, setReport] = useState("");
-  const [inspection, setInspection] =
-    useState<Awaited<ReturnType<typeof inspectSpatial>>>();
-  useEffect(() => {
-    setReport("");
-    setInspection(undefined);
-  }, [graph, item.color, item.intensity]);
-  // Volumes this design names that the account cannot load now: the basic volume is drawn instead.
-  const [missing, setMissing] = useState<string[]>([]);
-  useEffect(() => {
-    if (!hasVolume(graph)) {
-      setMissing((was) => (was.length ? [] : was));
-      return;
-    }
-    let current = true;
-    const look = () =>
-      void volumeNotices(graph)
-        .then((lines) => {
-          if (current) setMissing((was) => (was.join() === lines.join() ? was : lines));
-        })
-        .catch((err) => {
-          if (!current) return;
-          const msg = err instanceof Error ? err.message : String(err);
-          setMissing((was) => (was.length === 1 && was[0] === msg ? was : [msg]));
-        });
-    look();
-    const timer = setInterval(look, 6000);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [graph]);
-  function resize(frames: number) {
-    const next = structuredClone(graph);
-    const design = next.design!;
-    design.frames = frames;
-    if (design.event !== undefined)
-      design.event = Math.min(design.event, frames - 1);
-    for (const layer of next.layers) {
-      if (layer.locked) continue;
-      for (const node of layer.nodes)
-        for (const [param, curve] of Object.entries(node.keys)) {
-          const points = new Map<number, number>();
-          for (const key of curve)
-            points.set(
-              Math.min(179, Math.round((key.frame * frames) / d.frames)),
-              key.value,
-            );
-          node.keys[param] = Array.from(points, ([frame, value]) => ({
-            frame,
-            value,
-          }));
-        }
-    }
-    apply(next);
-  }
-  async function review() {
-    setBusy(true);
-    setNotice("");
-    setInspection(undefined);
-    try {
-      const r = await apiJson<NonNullable<GeneratedVfxSpec["checks"]>[number]>(
-        "/production/vfx/review",
-        post({ graph }),
-      );
-      const actual =
-        d.spatial && d.surface === "flow"
-          ? await inspectSpatial(graph, item.color, item.intensity)
-          : undefined;
-      if (JSON.stringify(graph) !== JSON.stringify(latest.current)) return;
-      setInspection(actual);
-      const names = (ids: string[]) =>
-        formatList(ids.map((id) => tc(graph.layers.find((l) => l.id === id)?.name)));
-      const edge = r.components.filter((l) => l.clips).map((l) => l.id);
-      setReport(
-        [
-          actual
-            ? t("源图层采样 · {layers} 层，最多 {instances} 实例", { layers: r.layers, instances: r.instances })
-            : t("{layers} 层，最多 {instances} 实例", { layers: r.layers, instances: r.instances }),
-          r.changes ? t("有动态变化") : t("采样未见变化"),
-          r.missing.length ? t("采样未见 {views}", { views: names(r.missing), n: r.missing.length }) : "",
-          edge.length ? t("接近取景边界 {views}", { views: names(edge), n: edge.length }) : "",
-        ]
-          .filter(Boolean)
-          .join(" · "),
-      );
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : t("检查失败"));
-    } finally {
-      setBusy(false);
-    }
-  }
-  function addLayer() {
-    const id = "form" + graph.layers.length;
-    const next = {
-      ...graph,
-      layers: [
-        ...graph.layers,
-        {
-          id,
-          shape: "star",
-          layout: "center",
-          motion: "pulse",
-          order: "all",
-          tone: "base",
-          visible: true,
-          name: t("星尘"),
-          nodes: [
-            {
-              id,
-              kind: "form",
-              name: t("星尘"),
-              keys: {},
-              params: { count: 1, speed: 1, spin: 0, size: 0.2, opacity: 1 },
-            },
-          ],
-        },
-      ],
-    };
-    if (!validFormBudget(next)) setNotice(t("同时显示的实例已达到 192 个"));
-    else apply(next);
-  }
-  async function exportPackage() {
-    setBusy(true);
-    setNotice("");
-    try {
-      await downloadVfxPackage(
-        item,
-        graph,
-        engine,
-        exportPreflight?.willCostCredits && exportPreflight.cost > 0 ? exportPreflight.cost : undefined,
-      );
-      setExportPreflightTick((n) => n + 1);
-      setNotice(t("已生成资源包，安装方法见包内 README。"));
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : t("操作失败，请重试。"));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { format, error } = useVfxFormat();
+  const { graph, edit, reset, problems, failure } = useDesignEdit(item.vfx, onUpdate);
+  const sections = useSections("vfx-effect", { design: true, textures: true });
+  const wrong = useMemo(() => new Set(problems.map((p) => p.path)), [problems]);
+  if (error) return <p className="section-note" role="alert">{t("读不到特效格式，无法编辑：{reason}", { reason: error })}</p>;
+  if (!format) return <p className="section-note">{t("加载中")}…</p>;
+  const { design } = graph;
+  const context: FormContext = { format, graph, wrong, color: design.color };
+  const textures = Object.keys(graph.textures ?? {});
   return (
-    <div className="form-adjust">
-      <div>
-        <label>
-          {t("半径（米）")}
-          <input
-            type="number"
-            disabled={locks.includes("radius")}
-            key={d.radius}
-            defaultValue={d.radius}
-            min=".1"
-            max="50"
-            step=".1"
-            onBlur={(e) => {
-              const radius = e.target.valueAsNumber;
-              if (radius >= 0.1 && radius <= 50 && radius !== d.radius)
-                apply({ ...graph, design: { ...d, radius } });
-              else e.target.value = String(d.radius);
-            }}
-          />
-        </label>
-        <label>
-          {t("持续帧数")}
-          <input
-            type="number"
-            disabled={locks.includes("frames")}
-            key={d.frames}
-            defaultValue={d.frames}
-            min="6"
-            max="179"
-            onBlur={(e) => {
-              const frames = e.target.valueAsNumber;
-              if (
-                Number.isInteger(frames) &&
-                frames >= 6 &&
-                frames <= 179 &&
-                frames !== d.frames &&
-                !(locks.includes("event") && frames <= (d.event ?? 0))
-              )
-                resize(frames);
-              else e.target.value = String(d.frames);
-            }}
-          />
-        </label>
-      </div>
-      <label>
-        <input
-          type="checkbox"
-          disabled={locks.includes("loop")}
-          checked={d.loop}
-          onChange={(e) =>
-            apply({ ...graph, design: { ...d, loop: e.target.checked } })
-          }
-        />{" "}
-        {t("循环播放")}
-      </label>
-      {d.event !== undefined && (
-        <label>
-          {t("生效帧 · {frame} F", { frame: String(d.event) })}
-          <input
-            type="range"
-            min={1}
-            max={d.frames - 1}
-            value={d.event}
-            disabled={locks.includes("event")}
-            onChange={(e) =>
-              apply({ ...graph, design: { ...d, event: +e.target.value } })
-            }
-          />
-        </label>
+    <div className="dr vfx-editor">
+      {(problems.length > 0 || failure) && (
+        <div className="vfx-problems" role="alert">
+          <strong>{failure ? t("修改没有生效") : t("补齐后才会生效")}</strong>
+          <ul>
+            {failure && <li>{failure}</li>}
+            {problems.slice(0, 6).map((p) => <li key={p.path + p.message}><b>{problemPlace(p.path, graph.layers)}</b> {p.message}</li>)}
+          </ul>
+          <button type="button" className="btn btn-secondary" onClick={reset}>{t("放弃这次修改")}</button>
+        </div>
       )}
-      <label>
-        {t("材质")}
-        <select
-          aria-label={t("特效材质")}
-          value={d.surface ?? "classic"}
-          disabled={locks.includes("style") || hasSpatialPasses}
-          onChange={(e) =>
-            apply({
-              ...graph,
-              design: {
-                ...d,
-                surface: e.target.value === "flow" ? "flow" : "classic",
-              },
-            })
-          }
-        >
-          <option value="flow">{t("动态材质与淡入淡出")}</option>
-          <option value="classic">{t("经典贴图与缩放")}</option>
-        </select>
-      </label>
-      <label>
-        <input
-          type="checkbox"
-          aria-label={t("空间效果与场景交互")}
-          checked={!!d.spatial && d.surface === "flow"}
-          disabled={locks.includes("style") || d.surface !== "flow" || hasSpatialPasses}
-          onChange={(e) =>
-            apply({ ...graph, design: { ...d, spatial: e.target.checked } })
-          }
-        />
-        {t("空间效果与场景交互")}
-      </label>
-      <details className="vfx-constraints">
-        <summary>{locks.length ? t("锁定参数 · {count}", { count: locks.length }) : t("锁定参数")}</summary>
-        {(["radius", "frames", "loop", "event", "style"] as VfxLock[])
-          .filter((k) => k !== "event" || d.event !== undefined)
-          .map((k) => (
-            <label key={k}>
-              <input
-                type="checkbox"
-                checked={locks.includes(k)}
-                onChange={(e) =>
-                  apply({
-                    ...graph,
-                    design: {
-                      ...d,
-                      locks: e.target.checked
-                        ? [...locks, k]
-                        : locks.filter((l) => l !== k),
-                    },
-                  })
-                }
-              />
-              {
-                {
-                  radius: t("半径"),
-                  frames: t("时长"),
-                  loop: t("循环"),
-                  event: t("生效帧"),
-                  style: t("配色与材质"),
-                }[k]
-              }
-            </label>
+      <Section id="layers" title={t("图层")} count={graph.layers.length} collapsed={sections.collapsed("layers")} onToggle={() => sections.toggle("layers")}>
+        <div className="vfx-layers">
+          {graph.layers.map((layer, index) => (
+            <LayerRow key={layer.id} layer={layer} index={index} graph={graph} format={format} context={context} edit={edit}
+              open={activeLayerId === layer.id} solo={soloLayerId === layer.id}
+              onToggle={() => onSelectLayer(activeLayerId === layer.id ? null : layer.id)} onSolo={() => onSoloLayer(layer.id)}
+              onCopied={onSelectLayer} />
           ))}
-      </details>
-      {graph.layers.some((l) => l.motion === "fall") && (
-        <details className="vfx-constraints">
-          <summary>{d.roof ? t("屋顶遮挡 · 开") : t("屋顶遮挡 · 关")}</summary>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!d.roof}
-              onChange={(e) => {
-                const design = { ...d };
-                if (e.target.checked)
-                  design.roof = { width: 0.45, depth: 0.42, height: 0.65 };
-                else delete design.roof;
-                apply({ ...graph, design });
-              }}
-            />
-            {t("模拟中心屋顶")}
-          </label>
-          {d.roof &&
-            (["width", "depth", "height"] as const).map((key) => (
-              <label key={key}>
-                {{ width: t("半宽"), depth: t("半深"), height: t("高度") }[key]}{" "}
-                {t("{value} 米", { value: formatFixed(d.roof![key] * d.radius, 2) })}
-                <input
-                  type="range"
-                  min={0.01}
-                  max={key === "height" ? 1.6 : 1}
-                  step={0.01}
-                  value={d.roof![key]}
-                  onChange={(e) =>
-                    apply({
-                      ...graph,
-                      design: {
-                        ...d,
-                        roof: { ...d.roof!, [key]: +e.target.value },
-                      },
-                    })
-                  }
-                />
-              </label>
-            ))}
-        </details>
-      )}
-      <div>
-        <button disabled={graph.layers.length >= 10} onClick={addLayer}>
-          {t("添加图层")}
-        </button>
-        <button disabled={busy} onClick={review}>
-          {t("检查画面")}
-        </button>
-        <button onClick={() => saveVfxSource(item, graph)}>{t("存源文件")}</button>
-      </div>
-      {report && <small role="status">{report}</small>}
-      {inspection && (
-        <>
-          <img
-            src={inspection.image}
-            alt={t("空间效果多视角检查")}
-            style={{ width: "100%", borderRadius: 5 }}
-          />
-          <small>{t("第 {frame} 帧 · 正面 / 侧面 / 俯视", { frame: String(inspection.frame) })}</small>
-          <small role="status">{inspection.text}</small>
-        </>
-      )}
-      <small>{t("当前实例 · 可编辑引擎资源包")}</small>
-      <div>
-        <select
-          aria-label={t("引擎资源包")}
-          value={engine}
-          onChange={(e) => setEngine(e.target.value)}
-        >
-          <option value="godot">Godot 4</option>
-          <option value="unity">Unity 6</option>
-          <option value="unreal">UE 5</option>
-        </select>
-        <button disabled={busy} onClick={() => void exportPackage()}>
-          <Download size={13} />{" "}
-          {exportPreflight?.willCostCredits && exportPreflight.cost > 0
-            ? t("资源包（{cost} 点）", { cost: exportPreflight.cost })
-            : t("资源包")}
-        </button>
-      </div>
-      <PaidExportNotice
-        target={`vfx_${engine}`}
-        items={[{ ...item, vfx: graph }]}
-        refreshKey={exportPreflightTick}
-        onPreflight={setExportPreflight}
-      />
-      {hasVolume(graph) && (
-        <small>{t("火焰和烟雾导出为三维体积，与工坊同一算法，任意机位都是立体的。")}</small>
-      )}
-      {missing.map((line) => (
-        <small key={line} role="status">
-          {line}
-        </small>
-      ))}
-      {d.spatial &&
-        d.surface === "flow" &&
-        graph.layers.some((l) => ["fall", "stream"].includes(l.motion!)) && (
-          <small>
-            {t("Unity 和 Godot 可与场景碰撞体交互。UE 和 GLB 按原轨迹播放。")}
-          </small>
-        )}
-      {engine === "unreal" && (
-        <small>
-          {t("UE 5.8 · 三维实例版需编译 C++ 插件，可直接调用 Trigger。另附 Niagara 固定视角兼容版。")}
-        </small>
-      )}
-      {notice && <small role="status">{notice}</small>}
-      <LicenceNoticeLine />
+        </div>
+        <p className="section-note">{t("要增加新的图层，在下方输入框告诉 AI；也可以复制一个图层再改。")}</p>
+      </Section>
+      <FormProvider value={context}>
+        <Section id="design" title={t("阶段与触发点")} summary={t("{n} 帧", { n: previewLength(design) })} collapsed={sections.collapsed("design")} onToggle={() => sections.toggle("design")}>
+          <DesignFields graph={graph} format={format} edit={edit} frame={frame} onSeek={onSeek} context={context} />
+        </Section>
+        <Section id="textures" title={t("贴图")} count={textures.length} collapsed={sections.collapsed("textures")} onToggle={() => sections.toggle("textures")}>
+          <TextureFields graph={graph} edit={edit} />
+        </Section>
+      </FormProvider>
+      <Section id="export" title={t("导出")} collapsed={sections.collapsed("export")} onToggle={() => sections.toggle("export")}>
+        <ExportFields item={item} format={format} />
+      </Section>
     </div>
   );
 }
 
-const formLabels = {
-  get shape() { return t("造型"); },
-  get layout() { return t("排列"); },
-  get motion() { return t("运动"); },
-  get order() { return t("次序"); },
-  get tone() { return t("配色"); },
-};
-type FormField = keyof typeof formChoices;
-const radialMotion = new Set(["open", "chase", "burst"]);
+/** Fields that say when and where a layer plays, apart from what it draws. */
+const PLACE = ["phase", "marker", "start", "length", "position", "rotation", "scale", "follow", "repeat"];
 
-export function FormControls({
-  layer,
-  graph,
-  apply,
-}: {
-  layer: VfxLayer;
-  graph: VfxGraph;
-  apply: (graph: VfxGraph) => void;
+function LayerRow({ layer, index, graph, format, context, edit, open, solo, onToggle, onSolo, onCopied }: {
+  layer: VfxLayer; index: number; graph: VfxGraph; format: VfxFormat; context: FormContext; edit: Edit;
+  open: boolean; solo: boolean; onToggle: () => void; onSolo: () => void; onCopied: (id: string) => void;
 }) {
   const t = useT();
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) row.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+  const visible = layer.visible !== false, locked = !!layer.locked;
+  const path = `layers[${index}]`;
+  const bad = [...context.wrong].some((p) => p === path || p.startsWith(path + "."));
+  const users = dependents(graph, layer.id);
+  const change = (next: VfxLayer) => edit((g) => withLayer(g, layer.id, () => next));
+  const { repeat, ...once } = format.layer;
+  const common = layer.kind === "particles" ? once : { ...once, repeat };
+  const own = format.kinds[layer.kind];
+  return (
+    <div ref={row} className={"vfx-layer" + (open ? " is-open" : "")}>
+      <div className={"row" + (open ? " is-selected" : "") + (visible ? "" : " is-hidden")}>
+        <button type="button" className="vfx-layer-name" aria-expanded={open} onClick={onToggle}>
+          <span className="name">{layer.name}</span>
+          <span className="meta">{kindLabel(layer.kind)}{graph.design.phases.length > 1 ? ` · ${layer.phase}` : ""}</span>
+        </button>
+        {bad && <i className="dot bad" />}
+        <button type="button" className={"ibtn cmp" + (solo ? " is-on" : "")} aria-pressed={solo} aria-label={t("只看图层「{name}」", { name: layer.name })} title={t("只看这个图层，不改变特效")} onClick={onSolo}><Focus className="i" /></button>
+        <button type="button" className={"ibtn cmp" + (locked ? " is-on" : "")} aria-pressed={locked} aria-label={locked ? t("解锁图层「{name}」", { name: layer.name }) : t("锁定图层「{name}」", { name: layer.name })}
+          title={locked ? t("解锁") : t("锁定后 AI 和手工修改都不会动它")} onClick={() => change({ ...layer, locked: !locked })}>{locked ? <Lock className="i" /> : <LockOpen className="i" />}</button>
+        <button type="button" className="ibtn cmp" aria-pressed={visible} disabled={locked} aria-label={visible ? t("隐藏图层 {name}", { name: layer.name }) : t("显示图层 {name}", { name: layer.name })}
+          title={visible ? t("隐藏") : t("显示")} onClick={() => change({ ...layer, visible: !visible })}>{visible ? <Eye className="i" /> : <EyeOff className="i" />}</button>
+      </div>
+      {open && (
+        <FormProvider value={{ ...context, phase: layer.phase, layerId: layer.id, disabled: locked }}>
+          <div className="vfx-layer-body">
+            <div className="vfx-layer-acts">
+              <TextInput label={t("图层名称")} most={60} value={layer.name} onChange={(name) => change({ ...layer, name })} />
+              <button type="button" className="ibtn" disabled={graph.layers.length >= format.maxLayers} aria-label={t("复制图层")} title={t("复制图层")}
+                onClick={() => {
+                  const id = freeId(graph.layers.map((l) => l.id), layer.id);
+                  edit((g) => ({ ...g, layers: g.layers.flatMap((l) => (l.id === layer.id ? [l, { ...structuredClone(l), id, locked: false }] : [l])) }));
+                  onCopied(id);
+                }}><Copy className="i" /></button>
+              <button type="button" className="ibtn" disabled={locked || users.length > 0 || graph.layers.length < 2} aria-label={t("删除图层")}
+                title={users.length ? t("还有图层依赖它：{names}", { names: users.map((id) => graph.layers.find((l) => l.id === id)!.name).join(" / ") }) : t("删除图层")}
+                onClick={() => edit((g) => ({ ...g, layers: g.layers.filter((l) => l.id !== layer.id) }))}><Trash2 className="i" /></button>
+            </div>
+            <Fields fields={own} value={layer} onChange={(next) => change(next as VfxLayer)} owner={layer.kind} path={path} />
+            <h4 className="vfx-sub">{t("时间与位置")}</h4>
+            <Fields fields={Object.fromEntries(PLACE.filter((k) => k in common).map((k) => [k, common[k]]))} value={layer} onChange={(next) => change(next as VfxLayer)} owner="layer" path={path} />
+          </div>
+        </FormProvider>
+      )}
+    </div>
+  );
+}
+
+function LockButton({ name, design, edit }: { name: string; design: VfxDesign; edit: Edit }) {
+  const t = useT();
+  const locks = design.locks ?? [];
+  const on = locks.includes(name);
+  return (
+    <button type="button" className={"ibtn cmp" + (on ? " is-on" : "")} aria-pressed={on} title={on ? t("AI 修改时保持不变，点击取消") : t("AI 修改时保持不变")}
+      aria-label={on ? t("取消锁定「{name}」", { name: lockLabel(name, t) }) : t("锁定「{name}」", { name: lockLabel(name, t) })}
+      onClick={() => edit((g) => withDesign(g, { locks: on ? locks.filter((k) => k !== name) : [...locks, name] }))}>
+      {on ? <Lock className="i" /> : <LockOpen className="i" />}
+    </button>
+  );
+}
+const lockLabel = (name: string, t: ReturnType<typeof useT>) =>
+  name === "phases" ? t("阶段") : name === "markers" ? t("触发点") : fieldLabel("design", name);
+
+function DesignFields({ graph, format, edit, frame, onSeek, context }: {
+  graph: VfxGraph; format: VfxFormat; edit: Edit; frame: number; onSeek: (frame: number) => void; context: FormContext;
+}) {
+  const t = useT();
+  const { design } = graph;
+  const [name, setName] = useState("");
+  const markers = Object.entries(design.markers);
+  // Where the shown frame lies: its phase and the frame in it.
+  let left = Math.max(0, Math.min(frame, previewLength(design) - 1));
+  const here = design.phases.find((p) => {
+    const span = p.frames * p.repeats;
+    if (left < span) return true;
+    left -= span;
+    return false;
+  })!;
+  const spot = { phase: here.id, frame: left % here.frames };
+  const radius = format.design.radius, seed = format.design.seed;
+  const taken = name in design.markers;
+  return (
+    <>
+      <div className="prop"><span className="k">{fieldLabel("design", "radius")}</span><div className="v">
+        {"min" in radius && <Num label={fieldLabel("design", "radius")} min={radius.min} max={radius.max} unit="m" value={design.radius} onChange={(v) => v !== null && edit((g) => withDesign(g, { radius: v as number }))} />}
+        <LockButton name="radius" design={design} edit={edit} /></div></div>
+      <div className="prop"><span className="k">{fieldLabel("design", "seed")}</span><div className="v">
+        {"min" in seed && <Num label={fieldLabel("design", "seed")} min={seed.min} max={seed.max} whole value={design.seed} onChange={(v) => v !== null && edit((g) => withDesign(g, { seed: v as number }))} />}
+        <LockButton name="seed" design={design} edit={edit} /></div></div>
+      <div className="prop"><span className="k">{t("设计主色")}</span><div className="v">
+        <span className="vfx-color-chip" style={{ background: design.color }} /><span className="val">{design.color}</span><LockButton name="color" design={design} edit={edit} /></div></div>
+
+      <h4 className="vfx-sub">{t("阶段")}<LockButton name="phases" design={design} edit={edit} /></h4>
+      {design.phases.map((phase, i) => {
+        const used = graph.layers.some((l) => l.phase === phase.id) || markers.some(([, m]) => m.phase === phase.id);
+        const put = (next: typeof phase) => edit((g) => withDesign(g, { phases: g.design.phases.map((p) => (p.id === phase.id ? next : p)) }));
+        return (
+          <details key={phase.id} className="vfx-phase" open={design.phases.length === 1}>
+            <summary><span className="name">{phase.id}</span><span className="meta">{phase.frames} {unitLabel("frames")}{phase.loop ? ` · ${t("循环")} ×${phase.repeats}` : ""}</span></summary>
+            <NameField label={t("阶段名称")} value={phase.id} taken={design.phases.map((p) => p.id)} onChange={(to) => edit((g) => renamedPhase(g, phase.id, to))} />
+            <Fields fields={phase.loop ? format.phase : Object.fromEntries(Object.entries(format.phase).filter(([k]) => k !== "repeats" && k !== "fade"))} value={phase} owner="phase" path={`design.phases[${i}]`}
+              onChange={(next) => {
+                const value = next as typeof phase;
+                // Only a loop is played several times and fades in and out.
+                put(phase.loop && !value.loop ? { ...value, repeats: 1, fade: 0 } : value);
+              }} />
+            <div className="vfx-acts">
+              <button type="button" className="btn btn-quiet" onClick={() => onSeek(phaseStart(design, phase.id))}>{t("看这一段")}</button>
+              <button type="button" className="btn btn-quiet" disabled={design.phases.length >= 8}
+                onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.flatMap((p) => (p.id === phase.id ? [p, { ...p, id: freeId(g.design.phases.map((x) => x.id), p.id) }] : [p])) }))}>{t("在后面加一段")}</button>
+              <button type="button" className="btn btn-quiet" disabled={used || design.phases.length < 2} title={used ? t("还有图层或触发点在这一段里") : undefined}
+                onClick={() => edit((g) => withDesign(g, { phases: g.design.phases.filter((p) => p.id !== phase.id) }))}>{t("删除")}</button>
+            </div>
+          </details>
+        );
+      })}
+
+      <h4 className="vfx-sub">{t("触发点")}<LockButton name="markers" design={design} edit={edit} /></h4>
+      <p className="section-note">{t("命中、落地这类时刻的名字。图层可以从它开始计时，游戏和音效也按它对齐。")}</p>
+      {markers.map(([id, marker]) => {
+        const users = graph.layers.filter((l) => l.marker === id);
+        const phase = design.phases.find((p) => p.id === marker.phase)!;
+        return (
+          <div key={id} className="vfx-marker">
+            <NameField label={t("触发点名称")} value={id} taken={Object.keys(design.markers)} onChange={(to) => edit((g) => renamedMarker(g, id, to))} />
+            <Num label={t("{name} 在 {phase} 的第几帧", { name: id, phase: marker.phase })} whole min={0} max={phase.frames - 1} unit={design.phases.length > 1 ? marker.phase : unitLabel("frames")} value={marker.frame}
+              wrong={context.wrong.has(`design.markers.${id}.frame`)}
+              onChange={(v) => v !== null && edit((g) => withDesign(g, { markers: { ...g.design.markers, [id]: { ...marker, frame: v as number } } }))} />
+            <button type="button" className="ibtn cmp" aria-label={t("跳到触发点 {name}", { name: id })} title={t("跳到这一帧")} onClick={() => onSeek(phaseStart(design, marker.phase) + marker.frame)}><Focus className="i" /></button>
+            <button type="button" className="ibtn cmp" disabled={users.length > 0} aria-label={t("删除触发点 {name}", { name: id })}
+              title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : t("删除")}
+              onClick={() => edit((g) => {
+                const { [id]: _gone, ...rest } = g.design.markers;
+                return withDesign(g, { markers: rest });
+              })}><Trash2 className="i" /></button>
+          </div>
+        );
+      })}
+      <form className="vfx-new" onSubmit={(e) => {
+        e.preventDefault();
+        if (!NAME.test(name) || taken) return;
+        edit((g) => withDesign(g, { markers: { ...g.design.markers, [name]: spot } }));
+        setName("");
+      }}>
+        <span className="input fill"><input value={name} aria-label={t("新触发点的名称")} placeholder={t("英文名称，如 impact")} maxLength={24} onChange={(e) => setName(e.target.value)} /></span>
+        <button type="submit" className="btn btn-secondary has-icon" disabled={!NAME.test(name) || taken || markers.length >= 12}><Plus className="i" />{t("加在第 {frame} 帧", { frame: String(phaseStart(design, spot.phase) + spot.frame) })}</button>
+      </form>
+    </>
+  );
+}
+
+/** Phases and markers are named for code: small letters, digits and underscores. */
+function NameField({ value, label, taken, onChange }: { value: string; label: string; taken: string[]; onChange: (name: string) => void }) {
+  const t = useT();
+  const [refused, setRefused] = useState("");
+  return (
+    <span className="vfx-name">
+      <TextInput label={label} most={24} value={value} wrong={!!refused} onChange={(next) => {
+        const ok = NAME.test(next) && !taken.includes(next);
+        setRefused(ok ? "" : next);
+        if (ok) onChange(next);
+      }} />
+      {refused && <small role="alert">{taken.includes(refused) ? t("「{name}」已经有了", { name: refused }) : t("名称用小写字母开头，只含小写字母、数字和下划线")}</small>}
+    </span>
+  );
+}
+
+function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
+  const t = useT();
+  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const put = (next: VfxLayer) =>
-    apply({
-      ...graph,
-      layers: graph.layers.map((l) => (l === layer ? next : l)),
-    });
-  const restyle = graph.design?.locks?.includes("style");
-  function copy() {
-    const id = "form" + graph.layers.length;
-    const added = {
-      ...structuredClone(layer),
-      id,
-      locked: false,
-      nodes: layer.nodes.map((n) => ({ ...structuredClone(n), id })),
-    };
-    const next = { ...graph, layers: [...graph.layers, added] };
-    if (validFormBudget(next)) apply(next);
-    else setError(t("复制后超过 192 个实例，请先减少数量"));
-  }
-  function remove() {
-    apply(removeVfxLayer(graph, layer.id));
-  }
-  function importMask(file: File) {
+  const [words, setWords] = useState("");
+  const rows = Object.entries(graph.textures ?? {});
+  const make = async (name: string, work: () => ReturnType<typeof drawTexture>) => {
+    setBusy(name);
     setError("");
-    if (file.size > 310000 || file.type !== "image/png") {
-      setError(t("请选择 300 KB 以内的透明 PNG。"));
-      return;
+    try {
+      const made = await work();
+      edit((g) => ({ ...g, textures: { ...g.textures, [name]: made } }));
+      setWords("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusy("");
     }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const img = new Image();
-      img.src = String(reader.result);
-      try {
-        await img.decode();
-        if (img.width > 1024 || img.height > 1024) throw Error();
-        put({
-          ...layer,
-          texture: {
-            url: img.src,
-            strength: 1,
-            tile: 1,
-            alphaFromLuma: false,
-            label: file.name.slice(0, 120),
-          },
-        });
-      } catch {
-        setError(t("请检查图片，最大边长为 1024 像素。"));
-      }
-    };
-    reader.readAsDataURL(file);
-  }
-  function update(field: FormField, value: string) {
-    const next = { ...layer, [field]: value };
-    if (field === "shape") {
-      next.name = formShapeName(value);
-      next.nodes = layer.nodes.map((n) => ({ ...n, name: next.name }));
+  };
+  const fresh = () => {
+    for (let n = 1; ; n++) if (!graph.textures?.[`texture_${n}`]) return `texture_${n}`;
+  };
+  const upload = (name: string, shows: string, label: string) => (
+    <label className={"btn btn-quiet has-icon vfx-file" + (busy || !shows.trim() ? " is-disabled" : "")}>
+      <Upload className="i" />{label}
+      <input type="file" accept="image/png,image/jpeg,image/webp" disabled={!!busy || !shows.trim()} onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (file) void make(name, () => importTexture(file, shows.trim()));
+      }} />
+    </label>
+  );
+  return (
+    <>
+      <p className="section-note">{t("图层的图案选「贴图」后，可以使用这里的图片。亮的地方显示，黑的地方透明。")}</p>
+      {rows.map(([name, texture]) => {
+        const users = textureUsers(graph, name);
+        const prompt = texture.prompt ?? "";
+        return (
+          <div key={name} className="vfx-texture">
+            <img src={texture.url} alt={prompt || name} />
+            <div>
+              <strong>{name}</strong>
+              <TextInput label={t("{name} 画的是什么", { name })} most={400} value={prompt} placeholder={t("描述画面内容")}
+                onChange={(next) => edit((g) => ({ ...g, textures: { ...g.textures, [name]: { ...texture, prompt: next } } }))} />
+              <div className="vfx-acts">
+                <button type="button" className="btn btn-quiet has-icon" disabled={!!busy || !prompt.trim()} onClick={() => void make(name, () => drawTexture(prompt.trim()))}><Sparkles className="i" />{busy === name ? t("正在画…") : t("重画")}</button>
+                {upload(name, prompt, t("换成图片"))}
+                <button type="button" className="ibtn cmp" disabled={!!busy || users.length > 0} aria-label={t("删除贴图 {name}", { name })}
+                  title={users.length ? t("还有图层依赖它：{names}", { names: users.map((l) => l.name).join(" / ") }) : t("删除")}
+                  onClick={() => edit((g) => {
+                    const { [name]: _gone, ...rest } = g.textures!;
+                    return { ...g, textures: rest };
+                  })}><Trash2 className="i" /></button>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      <div className="vfx-new">
+        <span className="input fill"><input value={words} maxLength={400} aria-label={t("新贴图的内容")} placeholder={t("描述新贴图的内容")} onChange={(e) => setWords(e.target.value)} /></span>
+      </div>
+      <div className="vfx-acts">
+        <button type="button" className="btn btn-secondary has-icon" disabled={!!busy || !words.trim() || rows.length >= 12} onClick={() => void make(fresh(), () => drawTexture(words.trim()))}><ImagePlus className="i" />{busy && !graph.textures?.[busy] ? t("正在画…") : t("AI 画一张")}</button>
+        {rows.length < 12 && upload(fresh(), words, t("导入图片"))}
+      </div>
+      {error && <p className="vfx-error" role="alert">{error}</p>}
+    </>
+  );
+}
+
+function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; format: VfxFormat }) {
+  const t = useT();
+  const [engine, setEngine] = useState(format.targets[0]);
+  const [preflight, setPreflight] = useState<PaidExportPreflight | null>(null);
+  const [exported, setExported] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
+  const items = useMemo(() => [item], [item]);
+  const cost = preflight?.willCostCredits && preflight.cost > 0 ? preflight.cost : undefined;
+  async function exportPackage() {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await downloadVfxPackage(item, engine, cost);
+      setExported((n) => n + 1);
+      setNotice({ text: t("已生成资源包，安装方法见包内 README。") });
+    } catch (e) {
+      setNotice({ text: e instanceof Error ? e.message : t("操作失败，请重试。"), bad: true });
+    } finally {
+      setBusy(false);
     }
-    // Opening, chasing and bursting each determine their own radial paths.
-    if (field === "motion" && radialMotion.has(value)) next.layout = "radial";
-    if (
-      field === "layout" &&
-      value !== "radial" &&
-      radialMotion.has(next.motion!)
-    )
-      next.motion = "pulse";
-    put(next);
   }
   return (
-    <details className="form-controls">
-      <summary>
-        {formChoices.layout[layer.layout!]} ·{" "}
-        {formChoices.motion[layer.motion!]} · {formChoices.order[layer.order!]}{" "}
-        · {formChoices.tone[layer.tone!]}
-      </summary>
-      <div>
-        {(Object.keys(formLabels) as FormField[]).map((field) => (
-          <label key={field}>
-            {formLabels[field]}
-            <select
-              disabled={layer.locked || (field === "tone" && restyle)}
-              value={layer[field]}
-              onChange={(e) => update(field, e.target.value)}
-            >
-              {Object.entries(formChoices[field]).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
+    <>
+      <div className="vfx-acts">
+        <Select label={t("引擎资源包")} value={engine} onChange={setEngine} options={format.targets.map((target) => ({ value: target, label: engineName(target) }))} />
+        <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => void exportPackage()}>
+          <Download className="i" />{cost ? t("资源包（{cost} 点）", { cost }) : t("资源包")}
+        </button>
       </div>
-      <small>
-        {radialMotion.has(layer.motion!)
-          ? t("环形路径改为其他排列会切换到脉动。")
-          : vertical.has(layer.motion!)
-            ? t("立面图层，UE 按平面序列图播放。")
-            : t("水平图层，UE 使用平均高度。")}
-      </small>
-      <nav>
-        <button
-          type="button"
-          onClick={() => put({ ...layer, locked: !layer.locked })}
-        >
-          {layer.locked ? t("解锁") : t("锁定")}
-        </button>
-        <button
-          type="button"
-          disabled={graph.layers.length >= 10}
-          onClick={copy}
-        >
-          {t("复制")}
-        </button>
-        <button
-          type="button"
-          disabled={layer.locked || graph.layers.length === 1 ||
-            graph.layers.some(other => other.locked && (other.medium?.bind?.source === layer.id || other.emitter?.followStream === layer.id))}
-          onClick={remove}
-        >
-          {t("删除")}
-        </button>
-      </nav>
-      {!layer.locked &&
-        (layer.texture ? (
-          <button
-            onClick={() => {
-              const l = { ...layer };
-              delete l.texture;
-              put(l);
-            }}
-          >
-            {t("还原内置造型")}
-          </button>
-        ) : (
-          <label className="vfx-upload">
-            {t("导入透明 PNG")}
-            <input
-              type="file"
-              accept="image/png"
-              onChange={(e) => {
-                if (e.target.files?.[0]) importMask(e.target.files[0]);
-              }}
-            />
-          </label>
-        ))}
-      {error && <small role="alert">{error}</small>}
-    </details>
+      <PaidExportNotice target={`vfx_${engine}`} items={items} refreshKey={exported} onPreflight={setPreflight} />
+      {notice && <p className={notice.bad ? "vfx-error" : "section-note"} role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
+      <LicenceNoticeLine />
+    </>
   );
 }

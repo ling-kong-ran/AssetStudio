@@ -5,15 +5,22 @@ import { apiJson } from "./coreApi";
 import { loadWorkflowFile } from "./workflow/api";
 import { runFileUrl } from "./workflow/ui";
 import { STUDIO_RUN_EVENT } from "./workflow/start";
+import type { EffectSource } from "./types";
 
-export type BakedEffect = {
-  id:string; runId:string; name:string; brief:string;
-  projectId:string; preview:string|null;
-  variants?: Array<{name:string}>;
+/** A finished run of the effect workflow. `file` and `preview` are paths in the folder of the run. */
+export type FinishedEffect = {
+  id: string; runId: string; projectId: string; name: string; brief: string;
+  category: string; file: string; preview: string; updatedAt: number;
 };
+export const FINISHED_VFX_EVENT = "studio-finished-vfx";
 
-export function useBakedVfx(project:string|undefined){
-  const [current,setCurrent]=useState<{key:string; items:BakedEffect[]}|null>(null);
+/** The effect a run made, as a file with its pictures. */
+export async function readFinishedEffect({ runId, file }: Pick<FinishedEffect, "runId" | "file">) {
+  return JSON.parse(new TextDecoder().decode(await loadWorkflowFile(runFileUrl(runId, file)!))) as EffectSource;
+}
+
+export function useFinishedVfx(project:string|undefined){
+  const [current,setCurrent]=useState<{key:string; items:FinishedEffect[]; missing:number}|null>(null);
   const [error,setError]=useState("");
   useEffect(()=>{
     if(project===undefined){setError("");return;}
@@ -22,8 +29,8 @@ export function useBakedVfx(project:string|undefined){
       if(pending||document.hidden)return;
       pending=true;
       try{
-        const {items}=await apiJson<{items:BakedEffect[]}>("/workflow/vfx/baked");
-        if(alive){setCurrent({key:project,items});setError("");}
+        const {items,missing}=await apiJson<{items:FinishedEffect[];missing:number}>("/workflow/vfx/finished");
+        if(alive){setCurrent({key:project,items,missing});setError("");}
       }catch(err){
         if(alive)setError(err instanceof Error ? err.message : String(err));
       }
@@ -32,16 +39,18 @@ export function useBakedVfx(project:string|undefined){
     void load();
     const timer=window.setInterval(load,15000);
     document.addEventListener("visibilitychange",load);
-    window.addEventListener("studio-baked-vfx",load);
+    window.addEventListener(FINISHED_VFX_EVENT,load);
     return ()=>{
       alive=false;
       clearInterval(timer);
       document.removeEventListener("visibilitychange",load);
-      window.removeEventListener("studio-baked-vfx",load);
+      window.removeEventListener(FINISHED_VFX_EVENT,load);
     };
   },[project]);
   return {
     items: current && current.key===project?current.items:[],
+    /** Finished runs whose files are gone. */
+    missing: current && current.key===project?current.missing:0,
     error: project===undefined ? "" : error,
   };
 }
@@ -69,7 +78,7 @@ function useLocalPreview(path?:string){
   return {src:photo.src,failed:Boolean(photo.failed)};
 }
 
-export function BakedTile({effect,eager,onOpen}:{effect:BakedEffect;eager:boolean;onOpen:(id:string)=>void}){
+export function FinishedTile({effect,eager,onOpen}:{effect:FinishedEffect;eager:boolean;onOpen:(effect:FinishedEffect)=>void}){
   const t=useT();
   const ref=useRef<HTMLButtonElement>(null);
   const [visible,setVisible]=useState(false);
@@ -83,21 +92,20 @@ export function BakedTile({effect,eager,onOpen}:{effect:BakedEffect;eager:boolea
     observer.observe(el);
     return ()=>observer.disconnect();
   },[eager]);
-  const file=(name:string)=>(eager||visible) && effect.preview ? runFileUrl(effect.runId,effect.preview+"/"+name):undefined;
+  const file=(name:string)=>(eager||visible) ? runFileUrl(effect.runId,effect.preview+"/"+name):undefined;
   const poster=useLocalPreview(file("stage.png"));
   const motion=useLocalPreview(moving?file("sequence.webp"):undefined);
   const previewSrc=motion.src||poster.src;
   const previewFailed=!previewSrc && (motion.failed||poster.failed);
   const play=()=>setMoving(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const label=t("打开特效 {name}",{name:effect.name});
-  const similar=effect.variants?.length ? "\n"+t("已归组的相似版本：{names}",{names:effect.variants.map(v=>v.name).join(t("、"))}) : "";
   return (
     <div className="as-vfx-tile-wrap">
-      <button type="button" className="asset-tile baked-vfx-tile" ref={ref} aria-label={label}
-        title={effect.brief+similar} onMouseEnter={play} onMouseLeave={()=>setMoving(false)} onFocus={play} onBlur={()=>setMoving(false)}
+      <button type="button" className="asset-tile finished-vfx-tile" ref={ref} aria-label={label}
+        title={effect.brief} onMouseEnter={play} onMouseLeave={()=>setMoving(false)} onFocus={play} onBlur={()=>setMoving(false)}
         onClick={()=>{
           window.dispatchEvent(new CustomEvent(STUDIO_RUN_EVENT,{detail:{domain:"vfx",runId:effect.runId}}));
-          onOpen(effect.id);
+          onOpen(effect);
         }}>
         <span className="asset-tile-cover">
           {previewSrc?<img src={previewSrc} alt="" />:previewFailed?<span role="alert">{t("图像读取失败")}</span>:<Sparkles size={18} aria-hidden="true" />}

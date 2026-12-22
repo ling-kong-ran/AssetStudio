@@ -38,11 +38,7 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   }), [raw]);
   const form = request.kind === "form_confirm";
   const audio = request.kind === "audio_review";
-  // Only the effect review carries per-layer numbers; other viewport reviews (3D, motion) stay galleries.
-  const layersMode = request.kind === "viewport_review" && request.items.some((i) => i.editableFields);
   const [pick, setPick] = useState<string | null>(null);
-  const [edits, setEdits] = useState<Record<string, Record<string, number>>>({});
-  const [color, setColor] = useState<string | null>(null);
   const [items, setItems] = useState<Record<string, ItemState>>({});
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [note, setNote] = useState("");
@@ -53,7 +49,7 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   const altPath = str(request.data?.alternateUrl);
   const reference = alternate && altPath ? runFileUrl(raw.runId, altPath) : str(request.data?.referenceUrl);
 
-  useEffect(() => { setAlternate(false); setZoom(null); setItems({}); setValues({}); setNote(""); setPick(null); setEdits({}); setColor(null); }, [request.interruptId]);
+  useEffect(() => { setAlternate(false); setZoom(null); setItems({}); setValues({}); setNote(""); setPick(null); }, [request.interruptId]);
   useEffect(() => { root.current?.focus(); }, [request.interruptId]);
   useEffect(() => {
     if (zoom) return;
@@ -64,7 +60,7 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
 
   const state = (it: InterruptItem): ItemState => items[it.id] ?? { ok: true, note: "", backend: currentBackend(it) };
   const patch = (it: InterruptItem, p: Partial<ItemState>) => setItems((cur) => ({ ...cur, [it.id]: { ...state(it), ...p } }));
-  const bad = audio || layersMode ? [] : request.items.filter((it) => !state(it).ok);
+  const bad = audio ? [] : request.items.filter((it) => !state(it).ok);
   const missing = bad.some((it) => !state(it).note.trim());
 
   const decisions = () => Object.fromEntries(request.items.map((it) => {
@@ -77,12 +73,8 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
   }));
   const send = (o: InterruptOption) => {
     const d: Omit<ResumeDecision, "interruptId"> = { action: o.action };
-    if (request.items.length > 0 && !layersMode) d.itemDecisions = decisions();
+    if (request.items.length > 0) d.itemDecisions = decisions();
     if (fields.length > 0) d.formValues = { ...Object.fromEntries(fields.map((f) => [f.id, f.value])), ...values };
-    if (layersMode && o.action === "revise") {
-      const changed = Object.fromEntries(Object.entries(edits).filter(([, v]) => Object.keys(v).length > 0));
-      d.formValues = { ...(d.formValues ?? {}), ...(Object.keys(changed).length > 0 ? { layers: changed } : {}), ...(color ? { color } : {}) };
-    }
     if (note.trim()) d.note = note.trim();
     onSend(d);
   };
@@ -94,14 +86,12 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
     return typeof x !== "number" || !Number.isFinite(x) || x < (f.min ?? -Infinity) ||
       x > (f.max ?? Infinity) || (f.step === 1 && !Number.isInteger(x));
   });
-  const gallery = !form && !layersMode;
-  const changed = Object.values(edits).some((v) => Object.keys(v).length > 0) || color !== null;
-  const invalidEdits = layersMode && request.items.some((it) => invalidLayerEdit(it, edits[it.id]));
+  const gallery = !form;
   const approve = request.options.find((o) => o.action === "approve");
   const revise = request.options.find((o) => o.action === "revise");
   const replanOnly = !revise && request.options.some((o) => o.action === "replan");
   const rest = request.options.filter((o) => o !== approve && o !== revise);
-  const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio || layersMode;
+  const needsNote = request.options.some((o) => o.requiresNote && o.action !== "revise") || audio;
   const cols = gallery && !audio && request.items.length > 0;
 
   return (
@@ -143,14 +133,6 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
               )}
             </div>
           </div>
-        ) : layersMode ? (
-          <LayersBody key={request.interruptId} request={request} edits={edits} onZoom={setZoom}
-            onEdit={(it, k, v) => setEdits((c) => {
-              const row = { ...(c[it.id] ?? {}) };
-              if (Math.abs(v - Number(it.editableFields?.[k])) < 1e-10) delete row[k];
-              else row[k] = v;
-              return { ...c, [it.id]: row };
-            })} color={color} onColor={setColor} />
         ) : (
           <div className="wf-cards-wrap">
             {error && <div className="wf-audit bad" role="alert">{error}</div>}
@@ -168,28 +150,28 @@ export default function InterruptOverlay({ request: raw, more, busy, error, onSe
       <footer className="wf-ov-foot">
         {rest.map((o) => (
           <button key={o.action + o.label} type="button" className={optionClass(o, false)}
-            disabled={busy || (o.requiresNote && !note.trim() && !(replanOnly && bad.length && !missing)) || (o.action === "review" && (changed || !!note.trim()))}
+            disabled={busy || (o.requiresNote && !note.trim() && !(replanOnly && bad.length && !missing)) || (o.action === "review" && !!note.trim())}
             onClick={() => send(o)}>{o.label}</button>
         ))}
         <span className="spacer" />
         {needsNote && (
-          <label className="input wf-note-global"><input value={note} onChange={(e) => setNote(e.target.value)} aria-label={t("补充说明")} placeholder={layersMode ? t("填写意见会重新设计") : t("补充说明")} /></label>
+          <label className="input wf-note-global"><input value={note} onChange={(e) => setNote(e.target.value)} aria-label={t("补充说明")} placeholder={t("补充说明")} /></label>
         )}
         {cols && bad.length > 0 && !replanOnly && <span className="wf-tallytext" role="status">{missing ? t("写下修改意见后就能重做") : t("其余 {n} 项不会重做", { n: request.items.length - bad.length })}</span>}
         {cols && bad.length > 0 && revise ? (
           <button type="button" className="btn btn-primary has-icon" disabled={busy || missing} onClick={() => send(revise)}>
             <RotateCcw className="i" />{t("{label}（{n}）", { label: revise.label, n: bad.length })}
           </button>
-        ) : (audio || layersMode) && revise && (changed || note.trim()) && (!audio || !pick) ? (
-          <button type="button" className="btn btn-primary has-icon" disabled={busy || invalidEdits || (audio && !note.trim())} onClick={() => send(revise)}>
-            <RotateCcw className="i" />{layersMode ? (note.trim() ? t("重新设计，可能重新生图") : t("更新预览")) : revise.label}
+        ) : audio && revise && note.trim() && !pick ? (
+          <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => send(revise)}>
+            <RotateCcw className="i" />{revise.label}
           </button>
         ) : approve && !(replanOnly && bad.length > 0) && (
           <button type="button" className="btn btn-primary has-icon" disabled={busy || outOfBounds || (audio && !pick) || (approve.requiresNote && !note.trim())} title={audio && !pick ? t("先选一个听着最好的") : undefined} onClick={() => send(approve)}>
             <Check className="i" />{request.data?.referenceFit === "contain" && fields.some(f => f.id in values && values[f.id] !== f.value) ? t("更新预演") : approve.label}
           </button>
         )}
-        {!audio && !layersMode && (!cols || bad.length === 0) && !approve && revise && (
+        {!audio && (!cols || bad.length === 0) && !approve && revise && (
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => send(revise)}>{revise.label}</button>
         )}
       </footer>
@@ -333,124 +315,4 @@ function audioScores(raw: unknown): Array<["usable" | "failureCount", number]> {
   if (typeof s.usable === "number") out.push(["usable", Math.round(s.usable * 10) / 10]);
   if (typeof s.failureCount === "number") out.push(["failureCount", s.failureCount]);
   return out;
-}
-
-function paramLabel(key: string, t: (s: string) => string): string {
-  switch (key) {
-    case "size": return t("大小");
-    case "opacity": return t("不透明度");
-    case "spin": return t("旋转");
-    case "speed": return t("速度");
-    case "count": return t("数量");
-    case "start": return t("起始帧");
-    case "end": return t("结束帧");
-    case "heading": return t("方向");
-    case "reach": return t("延伸距离");
-    case "height": return t("高度");
-    case "width": return t("宽度");
-    case "travel": return t("推进时长");
-    case "uplift": return t("翻起幅度");
-    case "heat": return t("余热时长");
-    default: return key;
-  }
-}
-
-const layerAdvanced = new Set(["start", "end", "heading", "reach", "height", "width", "travel", "uplift", "heat"]);
-const layerRatio = new Set(["travel", "uplift", "heat"]);
-const layerInteger = new Set(["count", "start", "end"]);
-
-function rangeFor(item: InterruptItem, key: string) {
-  const pair = (item.meta?.ranges as Record<string, unknown> | undefined)?.[key];
-  if (Array.isArray(pair) && pair.length === 2 && pair.every(Number.isFinite)) return pair as [number, number];
-  return undefined;
-}
-
-function invalidLayerEdit(item: InterruptItem, row?: Record<string, number>) {
-  if (!row) return false;
-  const start = row.start ?? item.editableFields?.start;
-  const end = row.end ?? item.editableFields?.end;
-  if (typeof start === "number" && typeof end === "number" && end < start + 2) return true;
-  return Object.entries(row).some(([key, value]) => {
-    const bounds = rangeFor(item, key);
-    return !Number.isFinite(value) || (layerInteger.has(key) && !Number.isInteger(value)) ||
-      (!!bounds && (value < bounds[0] || value > bounds[1]));
-  });
-}
-
-/** The final frame shown to an artist is inclusive. Stored intervals are [start, end). */
-function LayersBody({ request, edits, onEdit, color, onColor, onZoom }: {
-  request: InterruptRequest;
-  edits: Record<string, Record<string, number>>;
-  onEdit: (it: InterruptItem, key: string, v: number) => void;
-  color: string | null;
-  onColor: (c: string | null) => void;
-  onZoom: (it: InterruptItem) => void;
-}) {
-  const t = useT();
-  const views = request.items.filter((i) => i.imageUrl && !i.editableFields);
-  const [view, setView] = useState(views[0]?.id);
-  const sheet = views.find((it) => it.id === view) ?? views[0];
-  const layers = request.items.filter((i) => i.editableFields);
-  const base = str(request.data?.color) ?? "#ffffff";
-
-  function field(layer: InterruptItem, k: string) {
-    const bounds = rangeFor(layer, k);
-    const ratio = layerRatio.has(k);
-    const factor = ratio ? 100 : 1;
-    const offset = k === "end" ? 1 : 0;
-    const display = (v: number) => (v - offset) * factor;
-    const label = paramLabel(k, t);
-    const value = layer.editableFields?.[k] as number;
-    const dirty = k in (edits[layer.id] ?? {});
-    return (
-      <label key={k} className={"wf-layer-param" + (dirty ? " is-changed" : "")}>
-        <span className="k">{label}{ratio ? " %" : k === "heading" ? " °" : ""}</span>
-        <input type="number" step={layerInteger.has(k) ? 1 : "any"} aria-label={`${layer.label} ${label}`}
-          min={bounds && display(bounds[0])} max={bounds && display(bounds[1])} required
-          title={bounds ? `${display(bounds[0])} – ${display(bounds[1])}` : undefined}
-          defaultValue={Number(display(value).toFixed(6))}
-          onChange={(e) => onEdit(layer, k, e.target.valueAsNumber / factor + offset)} />
-      </label>
-    );
-  }
-
-  return (
-    <div className="wf-layers">
-      {sheet?.imageUrl && (
-        <figure className="wf-layers-sheet">
-          <button type="button" className="wf-form-reference" onClick={() => onZoom(sheet)}>
-            <DaemonImage key={sheet.id} src={sheet.imageUrl} alt={sheet.label} />
-          </button>
-          {views.length > 1 ? (
-            <div role="group" aria-label={t("预览视角")} className="wf-form-views">
-              {views.map((v) => <button key={v.id} type="button" className="btn btn-ghost"
-                aria-pressed={v.id === sheet.id} onClick={() => setView(v.id)}>{v.label}</button>)}
-            </div>
-          ) : <figcaption>{sheet.label}</figcaption>}
-        </figure>
-      )}
-      <div className="wf-fields">
-        <div className="prop"><span className="k">{t("整体颜色")}</span>
-          <span className="v"><input type="color" className="wf-color" aria-label={t("整体颜色")} value={color ?? base}
-            onChange={(e) => onColor(e.target.value === base.toLowerCase() ? null : e.target.value)} /></span></div>
-        {layers.map((l) => {
-          const keys = Object.keys(l.editableFields ?? {}).filter((key) => typeof l.editableFields?.[key] === "number");
-          const advanced = keys.filter((key) => layerAdvanced.has(key));
-          return (
-            <fieldset key={l.id} className="wf-layer" data-item={l.id}>
-              <legend>{l.label}{l.meta?.locked === true && (" · " + t("已锁定"))}</legend>
-              {keys.filter((key) => !layerAdvanced.has(key)).map((key) => field(l, key))}
-              {advanced.length > 0 && <details className="wf-layer-more">
-                <summary>{t("时序与形状")}</summary>
-                <div>{advanced.map((key) => field(l, key))}</div>
-              </details>}
-              {invalidLayerEdit(l, edits[l.id]) && <span className="wf-layer-error" role="alert">
-                {t("请检查数值范围，每层至少保留两帧")}
-              </span>}
-            </fieldset>
-          );
-        })}
-      </div>
-    </div>
-  );
 }

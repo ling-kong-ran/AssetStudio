@@ -22,9 +22,9 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { downloadVfxPackage, saveVfxSource } from "./VfxComposer";
-import { rememberAtlas } from "./draftAtlas";
-import AssetLibrary, { type GeneratedVfxSpec } from "./AssetLibrary";
+import { downloadVfxPackage, engineName, saveVfxSource } from "./VfxComposer";
+import { rememberTextures } from "./draftTextures";
+import AssetLibrary from "./AssetLibrary";
 import HistoryDrawer from "./HistoryDrawer";
 import Inspector from "./Inspector";
 import McpReviewModal, { type McpPendingReview } from "./McpReviewModal";
@@ -45,7 +45,11 @@ import SettingsWindow, {
 import { BlenderMissingBanner } from "./settings/BlenderMissingBanner";
 import { isCommercialStatus, type CommercialStatus } from "./settings/commercialTypes";
 import { LicenceContext } from "./LicenceNoticeLine";
-import { isPresetId, withPresetDesigns } from "./vfxPresets";
+import { isPresetId } from "./vfxPresets";
+import { prepareCommand } from "./prepareCommand";
+import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./FinishedVfx";
+import { effectPicture } from "./effectThumb";
+import { useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
 import { toAttachmentPayloads } from "./agentAttachments";
 import { startStudioRun } from "./workflow/start";
@@ -54,7 +58,7 @@ import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets"
 import { previewAnchorAt } from "./anchor";
 import { sceneAudioEngine } from "./audioEngine";
 import type { ActorMeta } from "./sceneActors";
-import type { ActorRole, Asset, SceneItem } from "./types";
+import type { ActorRole, Asset, EffectSource, SceneItem } from "./types";
 import { apiBytes, apiJson, downloadGlb, errorCode, post, publishAsset, type PublishTarget } from "./coreApi";
 import { ProviderDock } from "./ProviderDock";
 import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
@@ -63,9 +67,10 @@ import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
 import { skippedRowsText } from "./commandBus";
 import { useStudio } from "./useStudio";
-import { onVolumeNotice } from "./vfxVolume";
-import { bakeItem, emptyGraph, normalizeGraph, type VfxGraph } from "./vfx";
-import Viewport, { type ViewportCaptureResult } from "./Viewport";
+import { previewLength, withoutPictures, type VfxGraph } from "./vfx";
+import { withDrawnTextures } from "./vfxTextures";
+import type { InterruptRequest } from "./workflow/types";
+import Viewport, { type CaptureViewport } from "./Viewport";
 import FrameNotesDrawer from "./FrameNotesDrawer";
 import { fetchAssetHistory, fetchProductionStatus, type ProductionStatus } from "./coreApi";
 import { formatList, formatPercent, tc, useLocale, useT } from "./i18n";
@@ -99,6 +104,9 @@ function LoadingStudio() {
   return <div className="studio-opening" role="status">{t("正在打开工作区…")}</div>;
 }
 const loadingStudio = <LoadingStudio />;
+
+/** Id of the effect a workflow review shows on the stage; it is not part of the scene. */
+const REVIEWED = "workflow-review";
 
 export default function App() {
   // Completely decoupled stores:
@@ -144,6 +152,8 @@ export default function App() {
     studio.items.find((item) => item.id === studio.selectedId) ?? null;
   const [soloDesign, setSoloDesign] = useState<string | null>(null);
   const solo = selected?.vfx?.design && selected.id === soloDesign ? selected.id : null;
+  const [reviewed, setReviewed] = useState<SceneItem | null>(null);
+  const reviewing = useRef("");
   const shownVfx = useMemo(()=>solo ? studio.items.filter(it=>it.id===solo) : studio.items,[studio.items,solo]);
   const [assetTab, setAssetTab] = useState<AssetTab>(() => {
     try {
@@ -249,22 +259,25 @@ export default function App() {
     activeStudio.audioClips.find((c) => c.id === selectedAudioId) ?? null;
   const [liveAi, setLiveAi] = useState<LiveAiStatusEvent | null>(null);
   const liveAiTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const captureRef = useRef<((maxWidth?: number) => ViewportCaptureResult | null) | null>(null);
+  const captureRef = useRef<CaptureViewport | null>(null);
   const directorControlRef = useRef<SceneDirectorControlHandle | null>(null);
-  const [focusedLayer, setFocusedLayer] = useState<{
+  const [activeLayer, setActiveLayer] = useState<{
     itemId: string;
     layerId: string;
   } | null>(null);
   const [replay, setReplay] = useState<{ id: string; frame: number; seq: number } | null>(
     null,
   );
-  const activeFocusedLayerId =
-    focusedLayer && focusedLayer.itemId === studio.selectedId
-      ? focusedLayer.layerId
+  const activeLayerId =
+    activeLayer && activeLayer.itemId === studio.selectedId
+      ? activeLayer.layerId
       : null;
-  const activeFocusedLayerMeta = (() => {
-    if (!selected || !activeFocusedLayerId) return null;
-    const layer = selected.vfx?.layers.find((l) => l.id === activeFocusedLayerId);
+  /** Shows the layer worked on alone. A way of looking at the effect; its design stays as it is. */
+  const [layerSolo, setLayerSolo] = useState(false);
+  const activeSoloLayerId = layerSolo ? activeLayerId : null;
+  const activeLayerMeta = (() => {
+    if (!selected || !activeLayerId) return null;
+    const layer = selected.vfx?.layers.find((l) => l.id === activeLayerId);
     return layer ? { name: layer.name } : null;
   })();
   const seq = useRef(0);
@@ -508,6 +521,7 @@ export default function App() {
   }, []);
 
   const buildAgentContext = useCallback(() => {
+    const edited = activeStudio.items.find((it) => it.id === activeStudio.selectedId);
     return {
       workspaceSummary: {
         tab,
@@ -519,7 +533,7 @@ export default function App() {
           id: it.id,
           assetId: it.assetId,
           name: it.name,
-          kind: it.kind,
+          category: it.category,
           color: it.color,
           x: it.x,
           y: it.y,
@@ -528,6 +542,8 @@ export default function App() {
           intensity: it.intensity,
           startFrame: it.startFrame,
         })),
+        // A paid design stays on this computer: the AI may place and move the effect, not read it.
+        ...(edited?.vfx && !edited.originPreset ? { selectedEffect: { id: edited.id, design: withoutPictures(edited.vfx) } } : {}),
         actors: activeStudio.actors.map((ac) => ({
           id: ac.id,
           assetId: ac.assetId,
@@ -547,8 +563,8 @@ export default function App() {
     (commands: Array<Record<string, unknown>>): number => {
       let count = 0;
       for (const raw of commands) {
-        const t = String(raw.type ?? "");
-        if (t === "timeline.seek") {
+        const type = String(raw.type ?? "");
+        if (type === "timeline.seek") {
           const f = Number(raw.frame ?? 0);
           if (Number.isFinite(f)) {
             const clamped = Math.max(0, Math.min(LAST_FRAME, Math.round(f)));
@@ -558,7 +574,7 @@ export default function App() {
           }
           continue;
         }
-        if (t === "tab.switch") {
+        if (type === "tab.switch") {
           const nextTab = String(raw.tab ?? "scene");
           if (
             nextTab === "scene" ||
@@ -572,34 +588,30 @@ export default function App() {
           }
           continue;
         }
-        if (t === "item.add" && typeof raw.originPreset === "string" && !raw.vfx) {
-          // A paid preset named by reference: its design is fetched with this session, never sent through the agent.
-          const { postPatch, ...addCmd } = raw;
-          void withPresetDesigns(addCmd)
-            .then((resolved) => {
-              const res = activeStudio.dispatchCommand(resolved);
-              const created = res.data as { id?: string } | undefined;
-              if (res.ok && created?.id && postPatch && typeof postPatch === "object") {
-                activeStudio.dispatchCommand({ type: "item.update", id: created.id, patch: postPatch });
-              }
+        const { postPatch, ...edit } = raw;
+        const run = (command: Record<string, unknown>) => {
+          const res = activeStudio.dispatchCommand(command);
+          if (!res.ok) {
+            reportError(res.error ?? t("命令执行失败。"));
+            return false;
+          }
+          const created = res.data as { id?: string } | undefined;
+          if (created?.id && postPatch && typeof postPatch === "object") {
+            const placed = activeStudio.dispatchCommand({ type: "item.update", id: created.id, patch: postPatch });
+            if (!placed.ok) reportError(placed.error ?? t("命令执行失败。"));
+          }
+          return true;
+        };
+        if ((type === "item.add" && typeof edit.originPreset === "string" && !edit.vfx) || type === "vfx.layer.set" || type === "vfx.texture") {
+          // A preset named by reference gets its design with this session, and a changed design is checked first.
+          void prepareCommand(edit, activeStudio.items)
+            .then((ready) => {
+              if (run(ready)) notify(t("AI 助手已应用 {n} 项修改（支持一键撤销）", { n: 1 }));
             })
             .catch((err) => reportError(presetErrorText(err)));
           continue;
         }
-        if (t === "item.add" && raw.postPatch && typeof raw.postPatch === "object") {
-          const { postPatch, ...addCmd } = raw;
-          const res = activeStudio.dispatchCommand(addCmd);
-          if (res.ok) {
-            count++;
-            const created = res.data as { id?: string } | undefined;
-            if (created?.id) {
-              activeStudio.dispatchCommand({ type: "item.update", id: created.id, patch: postPatch });
-            }
-          }
-          continue;
-        }
-        const res = activeStudio.dispatchCommand(raw);
-        if (res.ok) count++;
+        if (run(edit)) count++;
       }
       if (count > 0) {
         notify(t("AI 助手已应用 {n} 项修改（支持一键撤销）", { n: count }));
@@ -612,9 +624,8 @@ export default function App() {
     null,
   );
   const [vfxPublishing, setVfxPublishing] = useState<string>("");
-  const [vfxTarget, setVfxTarget] = useState<PublishTarget|"glb">("glb");
   const [packageTarget, setPackageTarget] = useState("source");
-  const nativeTarget = selected && selected.vfx?.design ? packageTarget : "";
+  const { format: vfxFormat } = useVfxFormat();
 
   function guardVfxExport(itemsToCheck: SceneItem[]): boolean {
     const previewItem = itemsToCheck.find((it) => it.previewOnly);
@@ -633,15 +644,12 @@ export default function App() {
   }
 
   async function exportVfxSelection() {
-    if (!nativeTarget || !selected?.vfx) return publishSceneVfx(vfxTarget);
-    if (!guardVfxExport([selected])) return;
-    if (nativeTarget === "source") return saveVfxSource(selected, selected.vfx);
-    setVfxPublishing(nativeTarget);
+    if (!selected?.vfx || vfxPublishing || !guardVfxExport([selected])) return;
+    if (packageTarget === "source") return saveVfxSource(selected, selected.vfx);
+    setVfxPublishing(packageTarget);
     try {
-      await downloadVfxPackage(selected, selected.vfx, nativeTarget);
-      notify(nativeTarget === "unreal"
-        ? t("已生成 UE 三维实例包和 Niagara 兼容版，安装方式见 README。")
-        : t("已生成当前特效的引擎资源包，安装方法见包内 README。"));
+      await downloadVfxPackage(selected, packageTarget);
+      notify(t("已生成当前特效的引擎资源包，安装方法见包内 README。"));
     } catch (error) {
       reportError(error instanceof Error ? error.message : t("资源包导出失败"));
     } finally {
@@ -686,8 +694,6 @@ export default function App() {
     if (damagedCount) reportErrorRef.current(t("有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。", { n: damagedCount }));
   }, [damagedCount]);
   const frameNotes = useFrameNotes(notesOpen || Boolean(liveAi?.active), reportError);
-  // A design that names a volume this account cannot load is drawn with the basic one; say so (src/vfxVolume.ts).
-  useEffect(() => onVolumeNotice(notify), [notify]);
   const showFrame = useCallback((next: number) => {
     frameRef.current = next;
     setFrame(next);
@@ -708,7 +714,7 @@ export default function App() {
       seek(note.frame);
       if (note.itemId && studio.items.some((i) => i.id === note.itemId)) {
         studio.select(note.itemId);
-        setFocusedLayer(
+        setActiveLayer(
           note.layerId ? { itemId: note.itemId, layerId: note.layerId } : null,
         );
       }
@@ -970,7 +976,11 @@ export default function App() {
     [directorMode, sceneStudio, studio],
   );
 
-  useCommandReceiver(routeMcpCommand, {
+  const itemsForCommand = useCallback(
+    (command: Record<string, unknown>) => (command.target === "scene" ? sceneStudio : studio).items,
+    [sceneStudio, studio],
+  );
+  useCommandReceiver(routeMcpCommand, itemsForCommand, {
     onWorkspaceView: ({ tab: nextTab, directorMode: nextMode }) => {
       if (nextTab === "models" || nextTab === "model") openAssetTab("model");
       else if (nextTab === "motion") openAssetTab("motion");
@@ -1029,7 +1039,7 @@ export default function App() {
       if (itemId && studio.items.some((i) => i.id === itemId)) {
         studio.select(itemId);
         if (layerId !== undefined) {
-          setFocusedLayer(layerId ? { itemId, layerId } : null);
+          setActiveLayer(layerId ? { itemId, layerId } : null);
         }
       }
     },
@@ -1047,7 +1057,8 @@ export default function App() {
       if (itemId && targetStore.items.some((i) => i.id === itemId)) {
         targetStore.select(itemId);
         if (!wantsScene && layerId !== undefined) {
-          setFocusedLayer(layerId ? { itemId, layerId } : null);
+          setActiveLayer(layerId ? { itemId, layerId } : null);
+          setLayerSolo(!!layerId);
         }
       }
       await new Promise<void>((r) =>
@@ -1055,8 +1066,8 @@ export default function App() {
       );
       const useDirectorViewport = wantsScene && Boolean(directorControlRef.current);
       const shot = useDirectorViewport
-        ? directorControlRef.current?.capture(maxWidth ?? 960)
-        : captureRef.current?.(maxWidth ?? 960);
+        ? await directorControlRef.current?.capture(maxWidth ?? 960)
+        : await captureRef.current?.(maxWidth ?? 960);
       const rev = useDirectorViewport ? sceneStudio.currentRevision : studio.currentRevision;
       if (!shot) {
         return {
@@ -1074,6 +1085,7 @@ export default function App() {
           width: shot.width,
           height: shot.height,
           imageDataUrl: shot.imageDataUrl,
+          ...(shot.problems.length ? { problems: shot.problems } : {}),
         },
       };
     },
@@ -1091,7 +1103,7 @@ export default function App() {
         if (status.itemId && noteStore.items.some((i) => i.id === status.itemId)) {
           noteStore.select(status.itemId);
           if (!isSceneNote) {
-            setFocusedLayer(
+            setActiveLayer(
               status.layerId
                 ? { itemId: status.itemId, layerId: status.layerId }
                 : null,
@@ -1115,7 +1127,7 @@ export default function App() {
       const type = String(command.type ?? "");
       if (
         result.ok &&
-        ["vfx.node.update", "vfx.layer.update", "vfx.layer.texture", "item.update", "item.add"].includes(type)
+        ["vfx.layer.set", "vfx.texture", "item.update", "item.add"].includes(type)
       ) {
         const cmdFrame =
           typeof command.frame === "number" ? command.frame : undefined;
@@ -1130,16 +1142,14 @@ export default function App() {
         if (cmdFrame !== undefined) seek(cmdFrame);
         if (cmdItem) {
           cmdTargetStudio.select(cmdItem);
-          if (cmdLayer) setFocusedLayer({ itemId: cmdItem, layerId: cmdLayer });
+          if (cmdLayer) setActiveLayer({ itemId: cmdItem, layerId: cmdLayer });
         }
         const desc =
-          type === "vfx.layer.texture"
-            ? t("AI 已热替换图层贴图")
-            : type === "vfx.node.update"
-              ? t("AI 已更新逐帧节点参数")
-              : type === "vfx.layer.update"
-                ? t("AI 已调整图层显隐")
-                : t("AI 已实时更新特效场景");
+          type === "vfx.texture"
+            ? t("AI 已替换贴图 {name}", { name: String(command.name) })
+            : type === "vfx.layer.set"
+              ? t("AI 已修改图层 {layer}", { layer: cmdLayer ?? "" })
+              : t("AI 已实时更新特效场景");
         clearTimeout(liveAiTimer.current);
         setLiveAi((prev) => ({
           active: prev?.active ?? false,
@@ -1201,15 +1211,18 @@ export default function App() {
 
   const replaySeq = replay?.seq ?? 0;
   const replayId = replay?.id ?? "";
-  const replayLength = studio.items.find(i=>i.id===replayId)?.vfx?.design?.frames ?? 90;
+  const replayDesign = (replayId === REVIEWED ? reviewed : studio.items.find((i) => i.id === replayId))?.vfx?.design;
+  const replayLength = replayDesign ? previewLength(replayDesign) : 0;
   useEffect(() => {
     if (!replaySeq || !replayId) return;
     let startTime: number | undefined;
     let raf = 0;
     function step(now: number) {
       startTime ??= now;
-      const f = Math.floor(((now - startTime) * FPS) / 1000);
-      if (f >= replayLength) {
+      let f = Math.floor(((now - startTime) * FPS) / 1000);
+      // An effect that waits for a decision plays over and over.
+      if (replayId === REVIEWED) f %= replayLength + FPS / 2;
+      if (f >= replayLength && replayId !== REVIEWED) {
         setReplay(null);
         return;
       }
@@ -1313,130 +1326,85 @@ export default function App() {
     }
   }
 
-  // Restore the exact editable graph whose rendered revision passed the jury. Loading a
-  // workflow on tab switches or reconnects must not add another instance to the scene.
-  const openingVfx = useRef(new Set<string>());
-  const lastVfxRequest = useRef("");
-  async function openBakedVfx(assetId: string) {
-    lastVfxRequest.current = assetId;
-    if (openingVfx.current.has(assetId)) return;
-    openingVfx.current.add(assetId);
-    try {
-      const history = await fetchAssetHistory(assetId);
-      if (lastVfxRequest.current !== assetId) return;
-      const operation = history.revisions.find(r => r.asset === assetId && r.source === "vfx" &&
-        typeof r.operation === "object" && r.operation?.kind === "vfx_bake")?.operation;
-      const spec = typeof operation === "object" && Array.isArray(operation?.items)
-        ? operation.items[0] as GeneratedVfxSpec : undefined;
-      if (!spec?.graph?.design) throw new Error(t("无法读取已审核的特效源文件"));
-      await rememberAtlas(spec.graph.materialAtlas);
-      if (lastVfxRequest.current !== assetId) return;
-      const signature = JSON.stringify(normalizeGraph(spec.graph));
-      const same = studio.customAssets.find(a => a.color === spec.color && a.kind === spec.kind &&
-        a.name === spec.name && JSON.stringify(normalizeGraph(a.vfx)) === signature);
-      if (same) {
-        const id = studio.items.find(i => i.assetId === same.id)?.id ?? studio.add(same.id);
-        if (id) {
-          setSoloDesign(id);
-          seek(spec.graph.design.event ?? Math.round(spec.graph.design.frames * .6));
-          setReplay({id, frame:0, seq:++seq.current});
-        }
-      } else handleCreateVfx(spec);
-    } catch(error) {
-      if (lastVfxRequest.current === assetId)
-        reportError(error instanceof Error ? error.message : t("无法读取已审核的特效源文件"));
-    } finally {
-      openingVfx.current.delete(assetId);
-    }
-  }
-
-  function handleCreateVfx(spec: GeneratedVfxSpec): boolean {
-    const created = studio.dispatchCommand({
-      type: "vfx.create",
-      name: spec.name,
-      kind: spec.kind,
-      color: spec.color,
-      category: spec.category,
-      tags: spec.tags,
-      description: spec.description,
-      graph: spec.graph,
-    });
-    if (created.ok && created.data && typeof (created.data as { assetId?: string }).assetId === "string") {
-      const sourceId = (created.data as { assetId: string }).assetId;
-      if (spec.graph.design) {
-        const id = studio.add(sourceId);
-        if (!id) {reportError(t("已生成源文件，加入场景失败"));return false;}
-        setSoloDesign(id);
-        // On completion of a one-shot, park on a representative frame instead of blank F000.
-        seek(spec.graph.design.event ?? Math.round(spec.graph.design.frames*.60));
-        setReplay({id,frame:0,seq:++seq.current});
-        setMobilePane(null);
-      } else add(sourceId);
-      const tagText = spec.tags?.length ? " · " + spec.tags.slice(0, 3).map((tag) => "#" + tc(tag)).join(" ") : "";
-      if(spec.planner==="import"){notify(t("已打开分层特效 {name}", { name: spec.name }));return true;}
-      const created2 = { name: spec.name, category: tc(spec.category), tags: tagText };
-      notify(t("AI已生成分层特效：{name}（{category}{tags}）", created2));
-      return true;
-    } else {
-      reportError(created.error || t("特效创建失败"));
-      return false;
-    }
-  }
-
-  async function publishSceneVfx(target: PublishTarget|"glb") {
-    if (!studio.items.length || vfxPublishing) return;
-    if (!guardVfxExport(studio.items)) return;
-    // Pre-check target engine availability before baking so user doesn't wait only to get HTTP 412
-    const targetInfo = target==="glb" ? undefined : envStatus?.editors?.[target];
-    if (targetInfo && !targetInfo.available) {
-      reportError(t("未检测到本机安装的 {engine}，无法直接导出并启动该引擎。请先在「运行环境」配置路径。", { engine: target.toUpperCase() }));
-      openSettingsPane("env");
-      void refreshEnv();
+  /** The effect the workflow asks about plays on the stage in place of the user's own until it is decided. */
+  async function showReviewed(request: InterruptRequest | null) {
+    reviewing.current = request?.interruptId ?? "";
+    const effect = request?.data?.effect as Omit<EffectSource, "graph"> | undefined;
+    if (!request || !effect) {
+      setReviewed(null);
+      setReplay((prev) => (prev?.id === REVIEWED ? null : prev));
       return;
     }
-    setVfxPublishing(target);
     try {
-      const items = studio.readWorkspace().items.filter(it=>!solo || it.id===solo).map(bakeItem);
-      const { jobId } = await apiJson<{ jobId: string }>(
-        "/production/vfx/bake",
-        post({ name: studio.sceneTitle || t("分层特效"), items }),
-      );
-      let assetId = "";
-      for (let i = 0; i < 120; i++) {
-        const job = await apiJson<{ status: string; asset?: { id: string }; error?: string }>(
-          "/production/jobs/" + encodeURIComponent(jobId),
-        );
-        if (job.status === "succeeded" && job.asset?.id) {
-          assetId = job.asset.id;
-          break;
-        }
-        if (job.status === "failed") throw Error(job.error || t("特效烘焙失败"));
-        await new Promise((r) => setTimeout(r, 350));
-      }
-      if (!assetId) throw Error(t("特效烘焙超时"));
-      window.dispatchEvent(new Event("studio-assets-changed"));
-      if (target==="glb") {
-        const bytes=await apiBytes("/assets/"+encodeURIComponent(assetId)+"/file");
-        downloadGlb(bytes,studio.sceneTitle||t("分层特效"));
-        notify(t("已烘焙 GLB 并请求下载。部分着色器和动态透明度已简化。"));
-        return;
-      }
-      const receipt = await publishAsset(assetId, target, null, true);
-      if (receipt.engineLaunched) {
-        notify(t("GLB 简化烘焙已导出并打开 {engine} · 部分着色器和透明度已转换为网格动画 · {path}", { engine: target.toUpperCase(), path: receipt.path }));
-      } else if (receipt.mode === "ue5_bundle") {
-        notify(t("GLB 简化烘焙已导出 UE5 交换包 · 部分着色器和透明度已转换为网格动画 · {path}", { path: receipt.path }));
-      } else {
-        notify(t("GLB 简化烘焙已导入 {engine} · 部分着色器和透明度已转换为网格动画 · {path}", { engine: target.toUpperCase(), path: receipt.path }));
-      }
-    } catch (err) {
-      reportError(err instanceof Error ? err.message : String(err));
-      if (errorCode(err) === "EDITOR_NOT_FOUND") {
-        openSettingsPane("env");
-        void refreshEnv();
-      }
+      const vfx = await withDrawnTextures(request.data!.graph as VfxGraph);
+      if (reviewing.current !== request.interruptId) return;
+      setReviewed({ id: REVIEWED, assetId: REVIEWED, name: effect.name, category: effect.category, color: effect.color,
+        x: 0, y: 0, z: 0, rotation: 0, scale: 1, intensity: 1, startFrame: 0, visible: true, vfx });
+      setPlaying(false);
+      setReplay({ id: REVIEWED, frame: 0, seq: ++seq.current });
+    } catch (error) {
+      if (reviewing.current === request.interruptId)
+        reportError(t("无法播放待确认的特效：{reason}", { reason: error instanceof Error ? error.message : String(error) }));
+    }
+  }
+  const lastVfxRequest = useRef("");
+  /** Opens the design that was approved. Following the same run again must not add a second instance. */
+  async function openFinishedVfx(effect: Pick<FinishedEffect, "runId" | "file">) {
+    const key = effect.runId + "/" + effect.file;
+    if (lastVfxRequest.current === key) return;
+    lastVfxRequest.current = key;
+    try {
+      const source = await readFinishedEffect(effect);
+      if (lastVfxRequest.current === key) await openEffect(source);
+    } catch (error) {
+      if (lastVfxRequest.current === key)
+        reportError(error instanceof Error ? error.message : t("无法读取这个特效的源文件"));
     } finally {
-      setVfxPublishing("");
+      if (lastVfxRequest.current === key) lastVfxRequest.current = "";
+    }
+  }
+
+  /** Puts an effect on the stage alone and plays it once. One that is already in the library is not added again. */
+  async function openEffect(source: EffectSource) {
+    await rememberTextures(source.graph);
+    const same = studio.customAssets.find((a) => a.name === source.name && a.color === source.color &&
+      JSON.stringify(a.vfx) === JSON.stringify(source.graph));
+    let assetId = same?.id;
+    if (!assetId) {
+      const { name, color, category, tags, description, graph } = source;
+      const created = studio.dispatchCommand({ type: "vfx.create", name, color, category, tags, description, graph });
+      if (!created.ok) return reportError(created.error || t("特效创建失败"));
+      assetId = (created.data as { assetId: string }).assetId;
+    }
+    const id = studio.items.find((i) => i.assetId === assetId)?.id ?? studio.add(assetId);
+    if (!id) return reportError(t("已生成源文件，加入场景失败"));
+    studio.select(id);
+    setSoloDesign(id);
+    seek(0);
+    setReplay({ id, frame: 0, seq: ++seq.current });
+    // Once it has played, the stage rests on the moment that shows most of it, unless the user went elsewhere.
+    void effectPicture(source.graph, source.color).then(
+      (picture) => frameRef.current === 0 && showFrame(Math.min(LAST_FRAME, picture.frame)),
+      () => undefined, // The stage itself says why an effect cannot be drawn.
+    );
+    setMobilePane(null);
+    notify(t("已打开分层特效 {name}", { name: source.name }));
+  }
+
+  function toggleLayerSolo(itemId: string, layerId: string) {
+    const off = studio.selectedId === itemId && activeSoloLayerId === layerId;
+    studio.select(itemId);
+    setActiveLayer({ itemId, layerId });
+    setLayerSolo(!off);
+  }
+
+  async function setLayerField(id: string, layerId: string, field: string, value: unknown) {
+    try {
+      const command = await prepareCommand({ type: "vfx.layer.set", id, layerId, field, value }, studio.items);
+      const result = studio.dispatchCommand(command);
+      if (!result.ok) reportError(result.error ?? t("命令执行失败。"));
+    } catch (error) {
+      reportError(error instanceof Error ? error.message : t("命令执行失败。"));
     }
   }
 
@@ -1542,12 +1510,11 @@ export default function App() {
           const createdCustom = sceneStudio.dispatchCommand({
             type: "vfx.create",
             name: customDef.name,
-            kind: customDef.kind,
             color: customDef.color,
             category: customDef.category,
             tags: customDef.tags,
             description: customDef.description,
-            graph: structuredClone(customDef.vfx ?? emptyGraph()),
+            graph: customDef.vfx,
           });
           const newId = (createdCustom.data as { assetId?: string } | undefined)?.assetId;
           if (newId) targetAssetId = newId;
@@ -1611,12 +1578,11 @@ export default function App() {
         const createdCustom = sceneStudio.dispatchCommand({
           type: "vfx.create",
           name: customDef.name,
-          kind: customDef.kind,
           color: customDef.color,
           category: customDef.category,
           tags: customDef.tags,
           description: customDef.description,
-          graph: structuredClone(item.vfx ?? customDef.vfx ?? emptyGraph()),
+          graph: item.vfx ?? customDef.vfx,
         });
         const newAssetId = (createdCustom.data as { assetId?: string } | undefined)?.assetId;
         if (newAssetId) targetAssetId = newAssetId;
@@ -1984,8 +1950,8 @@ export default function App() {
                 }
               }}
               customAssets={studio.customAssets}
-              onCreateVfx={handleCreateVfx}
-              onBakedVfx={openBakedVfx}
+              onOpenEffect={(effect) => void openEffect(effect)}
+              onOpenFinished={(effect) => void openFinishedVfx(effect)}
               onOpenCommercial={() => openSettingsPane("drops")}
               headerAction={
                 <button
@@ -1998,12 +1964,12 @@ export default function App() {
               }
             />
           </aside>
-          <WorkflowLayer domain="vfx" note={vfxPrompt} onAsset={(id, run) => {
-            if (run.status === "completed" && run.digest?.passed === true && run.digest.assetId === id) {
-              window.dispatchEvent(new Event("studio-baked-vfx"));
-              void openBakedVfx(id);
-            }
-          }}>
+          <WorkflowLayer domain="vfx" note={vfxPrompt} onClearSelection={() => setVfxPrompt("")} onReview={showReviewed}
+            onFinished={(run) => {
+              window.dispatchEvent(new Event(FINISHED_VFX_EVENT));
+              const file = run.digest?.file;
+              if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file });
+            }}>
           <main className="stage-column">
             <div className="stage-header">
               <div>
@@ -2028,47 +1994,32 @@ export default function App() {
                   <Send size={12} />
                   <span>{t("发送到场景")}</span>
                 </button>
-                {selected?.vfx?.design && <button type="button" className="ms-pill-btn"
+                {selected?.vfx && <button type="button" className="ms-pill-btn"
                   aria-pressed={!!solo} onClick={()=>setSoloDesign(solo?null:selected.id)}
-                  title={t("切换预览和烘焙范围，保留其他实例")}>{solo?t("显示全部"):t("仅看当前")}</button>}
-                {selected?.vfx?.design && <button type="button" className="ms-pill-btn"
-                  title={t("把当前特效交给工作流：出贴图和预览，在效果确认处停下给你看，通过后烘焙入库")}
+                  title={t("只在舞台上显示选中的特效，其他实例保留在场景里")}>{solo?t("显示全部"):t("仅看当前")}</button>}
+                {selected?.vfx && <button type="button" className="ms-pill-btn"
+                  title={t("把当前特效交给工作流：出预览和检查图，在效果确认处停下给你看，通过后入库")}
                   onClick={()=>{
-                    // The agent made or edited the effect; the workflow takes it from here (textures, check, bake).
-                    startStudioRun("vfx", { prompt: tc(selected.name), graph: selected.vfx, kind: selected.kind, name: tc(selected.name), color: selected.color, category: selected.category })
+                    if (!guardVfxExport([selected])) return;
+                    // The agent made or edited the effect; the workflow takes it from here (check, confirm, library).
+                    startStudioRun("vfx", { prompt: tc(selected.name), graph: selected.vfx, name: tc(selected.name), color: selected.color, category: selected.category }, tc(selected.name))
                       .catch((e) => reportError(e instanceof Error ? e.message : t("特效审核没有开始")));
-                  }}>{t("审核后烘焙")}</button>}
-                <div className="vfx-quick-publish">
+                  }}>{t("检查并入库")}</button>}
+                {selected?.vfx && <div className="vfx-quick-publish">
                   <Send size={12} />
-                  <select aria-label={t("特效交付格式")} value={nativeTarget ? "pack-"+nativeTarget : vfxTarget}
-                    disabled={!!vfxPublishing}
-                    onChange={e=>{
-                      const value = e.target.value;
-                      if (value.startsWith("pack-")) setPackageTarget(value.slice(5));
-                      else {
-                        setPackageTarget("");
-                        setVfxTarget(value as PublishTarget|"glb");
-                      }
-                    }}>
-                    {selected?.vfx?.design && <option value="pack-source">{t("可编辑源文件")}</option>}
-                    {selected?.vfx?.design && <optgroup label={t("当前特效 · 引擎包")}>
-                      <option value="pack-godot">{t("{engine} 场景", { engine: "Godot" })}</option>
-                      <option value="pack-unity">{t("{engine} 预制体", { engine: "Unity" })}</option>
-                      <option value="pack-unreal">{t("UE 三维实例 + Niagara")}</option>
-                    </optgroup>}
-                    <optgroup label={solo ? t("当前特效 · 烘焙动画") : t("全部实例 · 烘焙动画")}>
-                      <option value="glb">{selected?.vfx?.design?.surface === "flow" ? t("GLB · 静态材质") : "GLB"}</option>
-                      <option value="blender">Blender</option>
-                      {(["godot","unity","unreal"] as const).map(target=>
-                        <option key={target} value={target}>{target.charAt(0).toUpperCase()+target.slice(1)}</option>)}
-                    </optgroup>
+                  <select aria-label={t("特效交付格式")} value={packageTarget} disabled={!!vfxPublishing}
+                    onChange={(e) => setPackageTarget(e.target.value)}>
+                    <option value="source">{t("可编辑源文件")}</option>
+                    {(vfxFormat?.targets ?? []).map((target) => (
+                      <option key={target} value={target}>{t("{engine} 资源包", { engine: engineName(target) })}</option>
+                    ))}
                   </select>
-                  <button type="button" disabled={!studio.items.length || !!vfxPublishing}
-                    title={nativeTarget === "source" ? t("保留当前特效的图层、关键帧与贴图，可从工坊重新打开") : nativeTarget ? t("当前特效的引擎资源包，含源图层与安装说明") : t("导出可播放的 GLB 网格动画，部分着色器和动态透明度会简化")}
+                  <button type="button" disabled={!!vfxPublishing}
+                    title={packageTarget === "source" ? t("保留全部图层、曲线与贴图，可从工坊重新打开") : t("当前特效的引擎资源包，含源文件与安装说明")}
                     onClick={()=>void exportVfxSelection()}>
-                    {vfxPublishing ? "…" : nativeTarget === "source" ? t("下载源文件") : nativeTarget ? t("下载引擎包") : t("烘焙导出")}
+                    {vfxPublishing ? "…" : packageTarget === "source" ? t("下载源文件") : t("下载引擎包")}
                   </button>
-                </div>
+                </div>}
                 <span className="stage-count">
                   <i />
                   {t("{n} 个实例", { n: shownVfx.length })}
@@ -2085,11 +2036,11 @@ export default function App() {
             <WorkflowSlot name="stepper" className="dr vfx-stage-progress" />
             <div className="viewport-wrap" data-testid="viewport">
               <Viewport
-                items={shownVfx}
+                items={reviewed ? [reviewed] : shownVfx}
                 actors={[]}
                 selectedId={studio.selectedId}
                 selectedActorId={null}
-                focusedLayerId={activeFocusedLayerId}
+                soloLayerId={activeSoloLayerId}
                 frame={frame}
                 onStageError={reportError}
                 captureRef={captureRef}
@@ -2099,7 +2050,7 @@ export default function App() {
                     setSelectedAudioId(null);
                   }
                   studio.select(id);
-                  if (!id || id !== focusedLayer?.itemId) setFocusedLayer(null);
+                  if (!id || id !== activeLayer?.itemId) setActiveLayer(null);
                 }}
                 onSelectActor={(id) => {
                   setSelectedAudioId(null);
@@ -2148,18 +2099,18 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {!liveAi && activeFocusedLayerMeta && selected && (
-                <div className="viewport-layer-hud" role="status" aria-label={t("当前高亮图层")}>
+              {!liveAi && layerSolo && activeLayerMeta && selected && (
+                <div className="viewport-layer-hud" role="status" aria-label={t("只显示一个图层")}>
                   <Sparkles size={12} />
                   <span>
-                    {t("高亮图层")} · <strong>{activeFocusedLayerMeta.name}</strong>
+                    {t("只看图层")} · <strong>{activeLayerMeta.name}</strong>
                   </span>
                   <button
                     type="button"
                     className="viewport-layer-hud-close"
-                    title={t("退出图层高亮，恢复全部图层正常显示")}
-                    aria-label={t("退出图层高亮")}
-                    onClick={() => setFocusedLayer(null)}
+                    title={t("恢复显示全部图层")}
+                    aria-label={t("恢复显示全部图层")}
+                    onClick={() => setLayerSolo(false)}
                   >
                     <X size={12} />
                   </button>
@@ -2236,7 +2187,7 @@ export default function App() {
                 open={notesOpen}
                 frame={frame}
                 selectedItem={selected}
-                focusedLayerId={activeFocusedLayerId}
+                activeLayerId={activeLayerId}
                 currentRevision={studio.currentRevision}
                 notes={vfxFrameNotes}
                 onClose={() => setNotesOpen(false)}
@@ -2259,8 +2210,8 @@ export default function App() {
               <WorkshopComposer
                 className="vfx-composer"
                 ariaLabel={t("特效 AI 指令栏")}
-                placeholder={t("描述要创建的特效，或说明要修改的地方…")}
-                placeholderNew={t("描述要新建的特效，当前实例保持不变…")}
+                placeholder={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要创建的特效，或说明要修改的地方…")}
+                placeholderNew={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要新建的特效，当前实例保持不变…")}
                 prompt={vfxPrompt}
                 onPrompt={setVfxPrompt}
                 agent={vfxAgent}
@@ -2277,8 +2228,8 @@ export default function App() {
                     : null
                 }
                 tags={
-                  activeFocusedLayerMeta
-                    ? [{ key: "layer", label: activeFocusedLayerMeta.name, onClear: () => setFocusedLayer(null), clearLabel: t("取消图层高亮") }]
+                  activeLayerMeta
+                    ? [{ key: "layer", label: activeLayerMeta.name, onClear: () => setActiveLayer(null), clearLabel: t("取消选中图层") }]
                     : []
                 }
                 allowBatch
@@ -2316,7 +2267,7 @@ export default function App() {
                       itemId: selected?.id,
                       itemName: selected ? tc(selected.name) : undefined,
                       frame,
-                      layerId: activeFocusedLayerId || undefined,
+                      layerId: activeLayerId || undefined,
                     },
                   );
                 }}
@@ -2324,48 +2275,21 @@ export default function App() {
             </div>
             <Timeline
               items={studio.items}
-              actors={[]}
-              audioClips={[]}
-              actorMeta={{}}
               selectedId={studio.selectedId}
-              selectedActorId={null}
-              selectedAudioId={null}
-              activeLayerId={activeFocusedLayerId}
+              activeLayerId={activeLayerId}
+              soloLayerId={activeSoloLayerId}
               frame={frame}
               playing={playing}
               loop={loop}
               seek={seek}
               togglePlay={togglePlay}
               toggleLoop={() => setLoop(!loop)}
-              select={(id) => {
-                if (id) {
-                  setSelectedActorId(null);
-                  setSelectedAudioId(null);
-                }
-                studio.select(id);
-              }}
-              onSelectActor={setSelectedActorId}
-              onSelectAudio={setSelectedAudioId}
-              toggleVisible={(item) =>
-                studio.update(item.id, { visible: !item.visible })
-              }
-              onToggleActorVisible={(actor) =>
-                studio.updateActor(actor.id, { visible: !actor.visible })
-              }
-              onUpdateAudio={studio.updateAudio}
-              onRemoveAudio={(id) => {
-                studio.removeAudio(id);
-                if (selectedAudioId === id) setSelectedAudioId(null);
-              }}
-              onAuditionAudio={(clip) => {
-                void sceneAudioEngine.audition(clip.url, clip.volume).catch((err) => {
-                  reportError(err instanceof Error ? err.message : t("音频解码或加载失败"));
-                });
-              }}
+              select={studio.select}
+              toggleVisible={(item) => studio.update(item.id, { visible: !item.visible })}
               onDispatchCommand={studio.dispatchCommand}
-              onSelectLayer={(itemId, layerId) =>
-                setFocusedLayer(layerId ? { itemId, layerId } : null)
-              }
+              onSelectLayer={(itemId, layerId) => setActiveLayer(layerId ? { itemId, layerId } : null)}
+              onSoloLayer={toggleLayerSolo}
+              onSetLayer={(id, layerId, field, value) => void setLayerField(id, layerId, field, value)}
               onArrangeCompare={arrangeCompare}
               onStackCenter={stackCenter}
               onBeginEdit={studio.beginEdit}
@@ -2393,9 +2317,11 @@ export default function App() {
               selectedActor={null}
               selectedAudio={null}
               actorMeta={{}}
-              focusedLayerId={activeFocusedLayerId}
+              activeLayerId={activeLayerId}
+              soloLayerId={activeSoloLayerId}
+              onSoloLayer={(layerId) => selected && toggleLayerSolo(selected.id, layerId)}
               onSelectLayer={(layerId) =>
-                setFocusedLayer(
+                setActiveLayer(
                   layerId && selected ? { itemId: selected.id, layerId } : null,
                 )
               }

@@ -1,6 +1,6 @@
 import { expect as baseExpect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
-import { design, fields } from "./vfxDesigns";
+import { design, fields, type DesignName } from "./vfxDesigns";
 
 // What every browser spec of the VFX workshop does first. The app opens on the 3D model workshop; the VFX workshop is a
 // separately loaded chunk (the first visit is slow on a cold dev server), so the waits here are for conditions, with a
@@ -44,37 +44,14 @@ export async function runCommand(page: Page, command: Record<string, unknown>) {
   return job.result as { data: Record<string, string> };
 }
 
-/**
- * What the user's coding agent does for "描述新建特效…": its tool asks the daemon's planner (offline here,
- * ASSET_STUDIO_PLANNER_MODE=offline) and puts the answer into the workshop. A browser test has no coding agent, so the
- * test plays that part with the same planner route and workspace commands. `variant` 0 is the first plan, 1 the second.
- */
-export async function agentCreates(page: Page, prompt: string, variant = 0) {
-  const spec = await page.evaluate(async (prompt) => {
-    const response = await fetch("/__studio/api/production/vfx", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Studio-Client": "workspace" },
-      body: JSON.stringify({ prompt, kind: "auto", category: "auto", mode: "local" }),
-    });
-    return response.json();
-  }, prompt);
-  const graph = variant === 0 ? spec.graph : spec.variants[variant - 1];
-  const created = await runCommand(page, {
-    type: "vfx.create", name: spec.name, kind: spec.kind, color: spec.color, category: spec.category,
-    tags: spec.tags, description: prompt, graph,
-  });
-  const added = await runCommand(page, { type: "item.add", assetId: created.data.assetId });
-  return { name: spec.name as string, graph, assetId: created.data.assetId, id: added.data.id };
-}
-
-/** Opens a synthetic design (tests/fixtures/vfx-designs.json) as a user does: from a source.json file. */
-export async function openDesign(page: Page, name: "campfire" | "shield" | "strike" | "rain", title?: string) {
+/** Opens a synthetic design (tests/fixtures/vfx) as a user does: from a source file. */
+export async function openDesign(page: Page, name: DesignName, title?: string) {
   const f = fields(name);
   const reply = page.waitForResponse("**/production/vfx/source", { timeout: SLOW });
   await page.locator(".asset-library-heading input[type=file]").setInputFiles({
     name: "source.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify({ ...f, name: title ?? f.name, graph: design(name) })),
+    buffer: Buffer.from(JSON.stringify({ name: title ?? f.name, color: f.color, category: f.category, tags: f.tags, graph: design(name) })),
   });
   expect((await reply).status()).toBe(200);
 }
@@ -162,7 +139,8 @@ export async function serveCatalogue(
     return {
       id: p.slug, assetId: "vfx." + p.slug, name: p.name, description: "说明：" + p.name,
       i18n: { en: { name: p.name, description: "About" } },
-      kind: f.kind, color: f.color, category: f.category, tags: p.tags ?? f.tags, loop: true, frames: 60, volumes: [],
+      color: f.color, category: f.category, tags: p.tags ?? f.tags,
+      phases: [{ id: "hold", frames: 60, loop: true }], markers: [], volumes: [],
       tier, price: p.price ?? 0, yourPrice: p.price ?? 0, planFree: false, thumb: true,
       access: p.access ?? (open ? "granted" : tier === "plan" ? "plan" : tier === "credits" ? "credits" : "granted"),
       state: p.state,

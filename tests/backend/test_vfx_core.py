@@ -1,12 +1,14 @@
 """The effect format and its compiler: what is accepted, and that the tables say what the design says."""
 
 import copy
+import io
 import json
 import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from core_daemon.vfx import schema
 from core_daemon.vfx.compile import compile_design
@@ -78,6 +80,20 @@ def test_a_missing_field_is_an_error_and_not_a_default():
     del layer(g, "edge")["look"]["glow"]
     with pytest.raises(schema.SpecError, match="glow"):
         schema.validate(g)
+
+
+@pytest.mark.parametrize("name, ident, key", [
+    ("area_burst", "shards", "roughness"), ("area_burst", "shards", "metallic"), ("travelling_shot", "dent", "edge"),
+])
+def test_what_only_shows_in_some_looks_has_to_be_said_there(name, ident, key):
+    g = graph(name)
+    layer(g, ident)["look"][key] = None
+    with pytest.raises(schema.SpecError, match=key):
+        schema.validate(g)
+    # The same field may stay out where nothing would show it.
+    g = graph("shield")
+    assert not {"roughness", "metallic", "edge"} & {k for k, v in layer(g, "dome")["look"].items() if v is not None}
+    schema.validate(g)
 
 
 def test_names_and_wording_do_not_change_the_picture():
@@ -269,3 +285,19 @@ def test_the_main_colour_is_part_of_the_design():
     del g["design"]["color"]
     with pytest.raises(SpecError, match="color"):
         compile_design(g)
+
+
+def test_a_faint_rim_stays_smooth_under_a_strong_glow():
+    from core_daemon.vfx import images
+
+    root = Path(__file__).parents[2]
+    mask = {"type": "disc", "inner": 0, "softness": 1}
+    with Image.open(io.BytesIO(images.mask_png(mask, 1, {}))) as im:
+        rgba = np.asarray(im, float) / 255
+    drawn = np.maximum(rgba[..., 0], rgba[..., 3] / images.FAINT)  # as both players read it
+    exact = images._pattern(mask, None)[0]
+    assert np.abs(drawn - exact).max() <= 1 / 255
+    faint = exact < 0.05
+    assert faint.any() and np.abs(drawn - exact)[faint].max() * 60 < 0.02, "no visible step at the brightest glow"
+    for player in ("src/vfx/shaders.ts", "bridges/vfx/godot/effect_surface.gdshaderinc"):
+        assert "max(m.r, m.a / 16." in (root / player).read_text(encoding="utf-8") and images.FAINT == 16

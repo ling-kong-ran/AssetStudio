@@ -10,6 +10,8 @@ const DATA_WIDTH := 2048
 	set(value):
 		bytes = value
 		_prepared = false
+## The licence this effect was exported under, as in its manifest.
+@export var licence := ""
 ## Recording name to its PNG and size: {"png": PackedByteArray, "size": [x, y, z], "frames": n}
 @export var gases: Dictionary:
 	set(value):

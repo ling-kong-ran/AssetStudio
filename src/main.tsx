@@ -1,7 +1,7 @@
 // Darkroom design system first: tokens (both themes, bundled IBM Plex fonts), then the opt-in component sheet.
 import "./design/tokens.css";
 import "./design/ui.css";
-import { warmDrafts } from "./draftAtlas";
+import { warmDrafts } from "./draftTextures";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";

@@ -10,6 +10,7 @@ import {
   Eye,
   EyeOff,
   Flag,
+  Focus,
   Footprints,
   Link2,
   Loader2,
@@ -32,10 +33,9 @@ import {
 import { openContextMenu } from "../ContextMenu";
 import { formatPercent, tc, tcName, useT } from "../i18n";
 import { FPS, LAST_FRAME } from "../sceneLimits";
-import { emptyGraph } from "../vfx";
+import { layerSpan, previewLength } from "../vfx";
 import {
   SCENE_FRAMES,
-  collectLayerKeyframes,
   durationFrames,
   fNum,
   formatClock,
@@ -230,7 +230,7 @@ export default function DirectorTimeline() {
   const vfx = pack(
     studio.items.map((it) => {
       const start = d.clipStart("vfx", it.id, it.startFrame);
-      return { id: it.id, start, end: SCENE_FRAMES, item: it };
+      return { id: it.id, start, end: Math.min(SCENE_FRAMES, start + (it.vfx ? previewLength(it.vfx.design) : 1)), item: it };
     }),
   );
   const cueSpan = (cue: FoleyCue) => (cue.soundClass === "ambience" ? durationFrames(2.0) : durationFrames(0.5));
@@ -254,7 +254,7 @@ export default function DirectorTimeline() {
   const hNote = 28;
   const expandedItems = studio.items.filter((it) => d.expandedVfx[it.id]);
   const subLayers = expandedItems.flatMap((item) =>
-    (item.vfx ?? emptyGraph()).layers.map((layer) => ({ item, layer })),
+    (item.vfx?.layers ?? []).map((layer) => ({ item, layer })),
   );
   const anyVfxExpanded = expandedItems.length > 0;
 
@@ -496,61 +496,56 @@ export default function DirectorTimeline() {
             {/* vfx sub-layers */}
             {subLayers.map(({ item, layer }) => {
               const start = d.clipStart("vfx", item.id, item.startFrame);
-              const focused = d.focusedLayer?.itemId === item.id && d.focusedLayer.layerId === layer.id;
-              const layerMenu = (e: React.MouseEvent<HTMLElement>, lane: HTMLElement | null) => {
-                const clickedF = d.laneFrameAt(e, lane);
-                openContextMenu(e, [
-                  { type: "header", label: t("特效子层 · {name} (F{frame})", { name: layer.name, frame: fNum(clickedF) }) },
-                  {
-                    label: t("跳转播放头到 F{frame}", { frame: fNum(clickedF) }),
-                    icon: <Crosshair size={13} />,
-                    onClick: () => { d.setPlaying(false); d.setFrame(clickedF); },
-                  },
-                  {
-                    label: focused ? t("取消子层聚焦高亮") : t("在舞台高亮查看此子层"),
-                    icon: <Sparkles size={13} />,
-                    onClick: () => {
-                      d.selectVfx(item.id);
-                      d.setFocusedLayer(focused ? null : { itemId: item.id, layerId: layer.id });
-                    },
-                  },
-                  {
-                    label: layer.visible ? t("隐藏此子层") : t("显示此子层"),
-                    icon: layer.visible ? <EyeOff size={13} /> : <Eye size={13} />,
-                    onClick: () => studio.dispatchCommand({ type: "vfx.layer.update", id: item.id, layerId: layer.id, visible: !layer.visible }),
-                  },
-                  { type: "divider" },
-                  {
-                    label: t("在 F{frame} 发起 AI 定点优化", { frame: fNum(clickedF) }),
-                    icon: <MessageSquarePlus size={13} />,
-                    onClick: () => d.openFrameEditAt(clickedF),
-                  },
-                ]);
+              const solo = d.soloLayer?.itemId === item.id && d.soloLayer.layerId === layer.id;
+              const visible = layer.visible !== false;
+              const span = layerSpan(item.vfx!.design, layer);
+              const from = Math.min(LAST_FRAME, start + span.start);
+              const toggleSolo = () => {
+                d.selectVfx(item.id);
+                d.setSoloLayer(solo ? null : { itemId: item.id, layerId: layer.id });
               };
+              const toggleVisible = () =>
+                studio.dispatchCommand({ type: "vfx.layer.set", id: item.id, layerId: layer.id, field: "visible", value: !visible });
               return (
                 <SubLayerRow
                   key={`${item.id}-${layer.id}`}
-                  name={tc(layer.name)}
+                  name={layer.name}
                   owner={tcName(item.name)}
-                  focused={focused}
-                  hidden={!layer.visible}
-                  onHeadClick={() => {
-                    d.selectVfx(item.id);
-                    d.setFocusedLayer((cur) => (cur?.itemId === item.id && cur.layerId === layer.id ? null : { itemId: item.id, layerId: layer.id }));
-                  }}
-                  onToggle={() => studio.dispatchCommand({ type: "vfx.layer.update", id: item.id, layerId: layer.id, visible: !layer.visible })}
-                  onMenu={layerMenu}
-                  keys={collectLayerKeyframes(layer).map((lf) => Math.min(LAST_FRAME, start + lf))}
-                  onKey={(f) => { d.setPlaying(false); d.setFrame(f); }}
-                  onKeyMenu={(e, f) =>
+                  solo={solo}
+                  hidden={!visible}
+                  locked={!!layer.locked}
+                  onHeadClick={toggleSolo}
+                  onToggle={toggleVisible}
+                  onMenu={(e, lane) => {
+                    const clickedF = d.laneFrameAt(e, lane);
                     openContextMenu(e, [
-                      { type: "header", label: t("关键帧 · {name} F{frame}", { name: layer.name, frame: fNum(f) }) },
-                      { label: t("跳转到关键帧 F{frame}", { frame: fNum(f) }), icon: <Crosshair size={13} />, onClick: () => { d.setPlaying(false); d.setFrame(f); } },
-                      { label: t("AI 在 F{frame} 优化此帧效果", { frame: fNum(f) }), icon: <MessageSquarePlus size={13} />, onClick: () => d.openFrameEditAt(f) },
-                    ])
-                  }
-                  keyTitle={(f) => t("关键帧 F{frame}（点击跳转 / 右键更多）", { frame: String(f) })}
-                  toggleLabel={t("切换子图层显示")}
+                      { type: "header", label: t("图层 · {name}", { name: layer.name }) },
+                      {
+                        label: t("跳转播放头到 F{frame}", { frame: fNum(clickedF) }),
+                        icon: <Crosshair size={13} />,
+                        onClick: () => { d.setPlaying(false); d.setFrame(clickedF); },
+                      },
+                      {
+                        label: solo ? t("恢复显示全部图层") : t("只看图层「{name}」", { name: layer.name }),
+                        icon: <Focus size={13} />,
+                        onClick: toggleSolo,
+                      },
+                      {
+                        label: visible ? t("隐藏图层 {name}", { name: layer.name }) : t("显示图层 {name}", { name: layer.name }),
+                        icon: visible ? <EyeOff size={13} /> : <Eye size={13} />,
+                        disabled: !!layer.locked,
+                        onClick: toggleVisible,
+                      },
+                      { type: "divider" },
+                      {
+                        label: t("在 F{frame} 发起 AI 定点优化", { frame: fNum(clickedF) }),
+                        icon: <MessageSquarePlus size={13} />,
+                        onClick: () => d.openFrameEditAt(clickedF),
+                      },
+                    ]);
+                  }}
+                  from={from}
+                  to={Math.min(SCENE_FRAMES, from + span.length)}
                 />
               );
             })}
@@ -729,38 +724,26 @@ export default function DirectorTimeline() {
   );
 }
 
-function SubLayerRow({
-  name,
-  owner,
-  focused,
-  hidden,
-  onHeadClick,
-  onToggle,
-  onMenu,
-  keys,
-  onKey,
-  onKeyMenu,
-  keyTitle,
-  toggleLabel,
-}: {
+function SubLayerRow({ name, owner, solo, hidden, locked, onHeadClick, onToggle, onMenu, from, to }: {
   name: string;
   owner: string;
-  focused: boolean;
+  solo: boolean;
   hidden: boolean;
+  locked: boolean;
   onHeadClick: () => void;
   onToggle: () => void;
   onMenu: (e: React.MouseEvent<HTMLElement>, lane: HTMLElement | null) => void;
-  keys: number[];
-  onKey: (f: number) => void;
-  onKeyMenu: (e: React.MouseEvent, f: number) => void;
-  keyTitle: (f: number) => string;
-  toggleLabel: string;
+  /** Frames the layer plays from and to, the first time its phase runs. */
+  from: number;
+  to: number;
 }) {
+  const t = useT();
   const laneRef = useRef<HTMLDivElement | null>(null);
+  const label = hidden ? t("显示图层 {name}", { name }) : t("隐藏图层 {name}", { name });
   return (
     <>
       <Head
-        className={`sub${focused ? " is-focus" : ""}${hidden ? " is-hidden" : ""}`}
+        className={`sub${solo ? " is-focus" : ""}${hidden ? " is-hidden" : ""}`}
         icon={<span className="sub-indent" aria-hidden="true" />}
         tone="vfx"
         title={name}
@@ -769,25 +752,13 @@ function SubLayerRow({
         onClick={onHeadClick}
         onContextMenu={(e) => onMenu(e as React.MouseEvent<HTMLElement>, laneRef.current)}
         trail={
-          <button type="button" className="ibtn cmp" title={toggleLabel} aria-label={toggleLabel} aria-pressed={hidden} onClick={onToggle}>
+          <button type="button" className="ibtn cmp" title={label} aria-label={label} aria-pressed={hidden} disabled={locked} onClick={onToggle}>
             {hidden ? <EyeOff className="i sm" aria-hidden /> : <Eye className="i sm" aria-hidden />}
           </button>
         }
       />
       <div className="tl-lane sub" ref={laneRef} style={{ height: 24 }} onContextMenu={(e) => onMenu(e, laneRef.current)}>
-        {keys.map((f, i) => (
-          <span
-            key={`${f}-${i}`}
-            className={`key${focused ? " sel" : ""}`}
-            style={{ left: `${frameX(f)}%` }}
-            title={keyTitle(f)}
-            onClick={(e) => {
-              e.stopPropagation();
-              onKey(f);
-            }}
-            onContextMenu={(e) => onKeyMenu(e, f)}
-          />
-        ))}
+        <span className={`layer-span${solo ? " is-focus" : ""}${hidden ? " is-hidden" : ""}`} style={{ left: `${frameX(from)}%`, width: `${frameX(to) - frameX(from)}%` }} />
       </div>
     </>
   );

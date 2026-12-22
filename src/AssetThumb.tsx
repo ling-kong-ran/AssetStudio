@@ -1,39 +1,39 @@
-import { useEffect, useRef } from "react";
-import type { EffectKind } from "./types";
+import { useEffect, useRef, useState } from "react";
+import { effectPicture } from "./effectThumb";
+import { useT } from "./i18n";
 import type { VfxGraph } from "./vfx";
-import { paintDesignThumb } from "./vfxDesign";
-
-type Props = { kind?: EffectKind; color: string; assetId?: string; graph?: VfxGraph; thumbUrl?: string };
-
-const width = 220;
-const height = 132;
 
 /**
- * A thumbnail. A cloud preset shows the public picture the catalogue carries (`thumbUrl`: the 2 by 2 strip rendered
- * from its design, shown cropped); the user's own effect draws its layered design (paintDesignThumb draws it with
- * createDesignView).
+ * A thumbnail. A cloud preset shows the public picture the catalogue carries (`thumbUrl`); the user's own effect is
+ * drawn from its design once the tile comes into view.
  */
-export default function AssetThumb({ color, graph, thumbUrl }: Props) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const design = graph?.design ? graph : undefined;
+export default function AssetThumb({ color, graph, thumbUrl }: { color: string; graph?: VfxGraph; thumbUrl?: string }) {
+  const t = useT();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [picture, setPicture] = useState<{ src?: string; error?: string }>({});
   useEffect(() => {
-    const canvas = ref.current;
-    const ctx = canvas?.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(2, 0, 0, 2, 0, 0);
-    ctx.fillStyle = "#0c1721";
-    ctx.fillRect(0, 0, width, height);
-    if (design) return paintDesignThumb(ctx, design, color, width, height);
-  }, [color, design]);
-  if (thumbUrl)
-    return <img src={thumbUrl} alt="" className="asset-thumb asset-thumb-picture" aria-hidden="true" loading="lazy" />;
+    const tile = ref.current;
+    if (!tile || !graph) return;
+    let live = true;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      effectPicture(graph, color).then(
+        ({ src }) => live && setPicture({ src }),
+        (error) => live && setPicture({ error: error instanceof Error ? error.message : String(error) }),
+      );
+    });
+    observer.observe(tile);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [graph, color]);
+  if (thumbUrl) return <img src={thumbUrl} alt="" className="asset-thumb asset-thumb-picture" aria-hidden="true" loading="lazy" />;
+  if (picture.src) return <img src={picture.src} alt="" className="asset-thumb" aria-hidden="true" />;
   return (
-    <canvas
-      ref={ref}
-      width={width * 2}
-      height={height * 2}
-      className="asset-thumb"
-      aria-hidden="true"
-    />
+    <span ref={ref} className="asset-thumb is-empty" title={picture.error}>
+      {picture.error ? t("图像读取失败") : null}
+    </span>
   );
 }

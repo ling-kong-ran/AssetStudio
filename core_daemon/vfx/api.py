@@ -104,9 +104,11 @@ async def check_effect(body: DesignBody) -> dict[str, Any]:
 @router.get("/production/vfx/format")
 async def effect_format() -> dict[str, Any]:
     """The definitions behind the format, from which the workshop builds its forms."""
+    from . import native
+
     return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES,
             "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "layer": schema.COMMON, "kinds": schema.KINDS,
-            "gases": sorted(schema.gas_names())}
+            "gases": sorted(schema.gas_names()), "targets": list(native.TARGETS)}
 
 
 def as_pictures(rows) -> list:

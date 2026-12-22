@@ -1,6 +1,6 @@
 import { apiJson, errorCode, errorPayload } from "./coreApi";
 import type { PresetEntry } from "./presets";
-import type { Asset, EffectKind, VfxCategory } from "./types";
+import type { Asset, VfxCategory } from "./types";
 import type { VfxGraph } from "./vfx";
 
 /**
@@ -14,12 +14,12 @@ export interface VfxPreset extends PresetEntry {
   assetId: string;
   /** Canonical Chinese description; `i18n` has the per-language text. */
   description: string;
-  kind: EffectKind;
   color: string;
   category: VfxCategory;
   tags: string[];
-  loop: boolean;
-  frames: number;
+  /** Its phases, and the named moments sounds and scenes can hang on to. */
+  phases: { id: string; frames: number; loop: boolean }[];
+  markers: string[];
   /** Gas volumes the design draws. */
   volumes: string[];
 }
@@ -49,7 +49,7 @@ export function loadPresetPreview(assetId: string) {
 }
 
 const hasText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
-const isGraph = (value: unknown) => value !== null && typeof value === "object";
+const isDesign = (value: unknown) => value !== null && typeof value === "object";
 
 /**
  * Commands and saved scenes that reach the app from an agent name a paid preset by reference (`originPreset`) and carry
@@ -59,13 +59,13 @@ const isGraph = (value: unknown) => value !== null && typeof value === "object";
  * library.
  */
 export async function withPresetDesigns(command: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (command.type === "item.add" && hasText(command.originPreset) && !isGraph(command.vfx)) {
+  if (command.type === "item.add" && hasText(command.originPreset) && !isDesign(command.vfx)) {
     const { graph } = await loadPresetDesign(command.originPreset);
     return { ...command, vfx: graph };
   }
   const scene = command.scene as { items?: Array<Record<string, unknown>> } | undefined;
   if (command.type !== "scene.load" || !scene || !Array.isArray(scene.items)) return command;
-  const open = (item: Record<string, unknown>) => hasText(item.originPreset) && !isGraph(item.vfx) && !isGraph(item.unavailable);
+  const open = (item: Record<string, unknown>) => hasText(item.originPreset) && !isDesign(item.vfx) && !isDesign(item.unavailable);
   const wanted = [...new Set(scene.items.filter(open).map((item) => String(item.originPreset)))];
   if (wanted.length === 0) return command;
   const designs = new Map<string, { graph?: VfxGraph; unavailable?: Record<string, unknown> }>();
@@ -97,10 +97,10 @@ export async function withPresetDesigns(command: Record<string, unknown>): Promi
 export type PresetAsset = Asset & { preset?: VfxPreset };
 
 export function presetAsAsset(p: VfxPreset): PresetAsset {
-  return { id: p.assetId, name: p.name, kind: p.kind, color: p.color, category: p.category, tags: p.tags, description: p.description, preset: p };
+  return { id: p.assetId, name: p.name, color: p.color, category: p.category, tags: p.tags, description: p.description, preset: p };
 }
 
 /** What `item.add` needs to make a scene item of a preset that is not in any bundled catalogue. */
 export function presetFields(p: VfxPreset) {
-  return { name: p.name, kind: p.kind, color: p.color, category: p.category, tags: p.tags, description: p.description };
+  return { name: p.name, color: p.color, category: p.category, tags: p.tags, description: p.description };
 }

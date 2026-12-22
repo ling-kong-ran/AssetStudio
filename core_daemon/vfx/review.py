@@ -8,6 +8,7 @@ judged by looking at the pictures.
 from __future__ import annotations
 
 import io
+import math
 import time
 
 import numpy as np
@@ -73,9 +74,33 @@ def cost(header) -> dict[str, int]:
     return max(rows, key=lambda r: (r["volumes"], r["drawCalls"]))
 
 
-def capture(compiled, folder, *, layers, beats=(), check_cancelled=lambda: None, log=lambda text: None) -> dict:
-    """`layers` are the visible layers of the design. Writes the pictures into `folder` and returns their paths, the
-    frames they show and the checks."""
+def beside(reference, png) -> bytes:
+    """A moment of the reference above the same moment of the effect."""
+    with Image.open(reference) as above, Image.open(io.BytesIO(png)) as below:
+        above, below = above.convert("RGB"), below.convert("RGB")
+        above = above.resize((below.width, max(1, round(above.height * below.width / above.width))), Image.Resampling.LANCZOS)
+        both = Image.new("RGB", (below.width, above.height + 4 + below.height), (255, 255, 0))
+        both.paste(above, (0, 0))
+        both.paste(below, (0, above.height + 4))
+    data = io.BytesIO()
+    both.save(data, "PNG")
+    return data.getvalue()
+
+
+def _as_filmed(view, reference) -> tuple[tuple[int, int], dict]:
+    """Size and camera of a shot that shows the effect as a reference picture was filmed."""
+    with Image.open(reference) as im:
+        aspect = im.width / im.height
+    size = tuple(max(2, round(side * WIDE[0] / max(aspect, 1))) for side in (aspect, 1))
+    away = view["width"] / 2 / (math.tan(math.radians(stage.FOV / 2)) * aspect)
+    down = math.radians(view["down"])
+    return size, dict(eye=(0.0, view["aim"] + away * math.sin(down), max(0.01, away * math.cos(down))), target=(0.0, view["aim"], 0.0))
+
+
+def capture(compiled, folder, *, layers, beats=(), references=(), view=None, check_cancelled=lambda: None, log=lambda text: None) -> dict:
+    """`layers` are the visible layers of the design, `references` moments of a reference video as (seconds, path),
+    `view` how it was filmed (design.VIEW) if that is known.
+    Writes the pictures into `folder` and returns their paths, the frames they show and the checks."""
     header = compiled.header
     total, extent = header["total"], header["extent"]
     eye, target = stage.framing(extent)
@@ -92,6 +117,12 @@ def capture(compiled, folder, *, layers, beats=(), check_cancelled=lambda: None,
         empty = _pixels(shot(-1, *WIDE))
         begun = time.monotonic()
         shown = {frame: shot(frame, *WIDE) for frame in keys}
+        # After the effect has ended there is nothing left of it to compare: the empty stage.
+        at = {seconds: round(seconds * FPS) for seconds, _ in references}
+        pairs = []
+        for seconds, path in references:
+            size, camera = _as_filmed(view, path) if view else (WIDE, {})
+            pairs.append((seconds, beside(path, shot(at[seconds] if at[seconds] < total else -1, *size, **camera))))
         pace = (time.monotonic() - begun) / len(keys)
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
@@ -104,20 +135,26 @@ def capture(compiled, folder, *, layers, beats=(), check_cancelled=lambda: None,
         angles = [Picture(f"{name} F{frame:03}", shot(frame, *WIDE, **view)) for name, view in views.items() for frame in poses]
         hero = shot(peak, 1280, 720)
 
-        nothing = _pixels(shot(-1, *SMALL))
+        nothing = {}
 
-        def shows(layer, draws, frame):
+        def shows(layer, draws, frame, daylight):
             """A layer that bends what is behind it changes nothing on an empty stage: it is compared with the rest."""
             bends = any((d.get("look") or {}).get("blend") == "refract" for _, d in draws)
-            alone = shot(frame, *SMALL, **({} if bends else {"only": layer["id"]}))
-            rest = _pixels(shot(frame, *SMALL, without=layer["id"])) if bends else nothing
+            alone = shot(frame, *SMALL, daylight=daylight, **({} if bends else {"only": layer["id"]}))
+            if bends:
+                rest = _pixels(shot(frame, *SMALL, daylight=daylight, without=layer["id"]))
+            else:
+                if daylight not in nothing:
+                    nothing[daylight] = _pixels(shot(-1, *SMALL, daylight=daylight))
+                rest = nothing[daylight]
             return bool((np.abs(_pixels(alone) - rest) > SEEN).any())
 
         for layer in layers:
             draws = [(phase["id"], d) for phase in header["phases"] for d in phase["draws"] if d["layer"] == layer["id"]]
             if draws and draws[0][1]["type"] == "shake":
                 continue
-            if not draws or not any(shows(layer, draws, f) for f in _layer_frames(header, draws)):
+            # A dark layer, such as a stain on the ground, only stands out by day.
+            if not draws or not any(shows(layer, draws, f, light) for light in (0.0, 1.0) for f in _layer_frames(header, draws)):
                 issues.append({"code": "LAYER_UNSEEN", "layerId": layer["id"],
                                "what": tr("图层「{name}」在采样的时刻看不见", name=layer["name"])})
     if count < min(total, 60):
@@ -145,7 +182,11 @@ def capture(compiled, folder, *, layers, beats=(), check_cancelled=lambda: None,
     motion = io.BytesIO()
     frames[0].save(motion, "WEBP", save_all=True, append_images=frames[1:], duration=[round(1000 * g / FPS) for g in gaps],
                    loop=0, quality=88, method=2)
+    compared = [Picture(f"{seconds:g} s", pair) for seconds, pair in pairs]
     return {
+        "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in keys],
+        "pairs": [{"seconds": seconds, "path": save(f"pair-{i:02}.png", pair)} for i, (seconds, pair) in enumerate(pairs)],
+        "comparePath": save("compare.png", sheet(compared, columns=6, across=2304)) if compared else None,
         "heroPath": save("stage.png", hero), "motionPath": save("sequence.webp", motion.getvalue()),
         "sheetPath": save("moments.png", sheet([Picture(f"{f / FPS:.2f} s  F{f}", shown[f]) for f in keys])),
         "anglesPath": save("angles.png", sheet(angles)),

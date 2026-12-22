@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { apiJson, post, nativeStudio, errorCode } from "./coreApi";
-import { withPresetDesigns } from "./vfxPresets";
+import { prepareCommand } from "./prepareCommand";
 import type { CommandResult } from "./commandBus";
+import type { SceneItem } from "./types";
 
 export interface LiveAiStatusEvent {
   active: boolean;
@@ -72,10 +73,14 @@ async function runProviderAutomate(
 
 export function useCommandReceiver(
   dispatch: (raw: unknown) => CommandResult,
+  /** The items of the workspace a command goes to. */
+  itemsFor: (command: Record<string, unknown>) => readonly SceneItem[],
   director?: DirectorHandlers,
 ) {
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+  const itemsRef = useRef(itemsFor);
+  itemsRef.current = itemsFor;
   const directorRef = useRef(director);
   directorRef.current = director;
 
@@ -188,9 +193,9 @@ export function useCommandReceiver(
 
       let resolved = command;
       try {
-        resolved = await withPresetDesigns(command);
+        resolved = await prepareCommand(command, itemsRef.current(command));
       } catch (err) {
-        // The design of a paid preset named by reference could not be fetched with this session.
+        // The design of a preset named by reference could not be fetched, or a changed design breaks the format.
         return {
           ok: false,
           revision: "",

@@ -1,13 +1,11 @@
-import { DesignEditor, FormControls } from "./VfxComposer";
+import { EffectEditor } from "./VfxComposer";
 import { useEffect, useId, useRef } from "react";
 import type { CSSProperties, ChangeEvent, ReactNode } from "react";
 import {
   Box,
   Copy,
-  Diamond,
   Eye,
   EyeOff,
-  Layers,
   Link2,
   Music2,
   Play,
@@ -23,9 +21,8 @@ import type { ActorRole, SceneActor, SceneAudioClip, SceneItem } from "./types";
 import type { ActorMeta } from "./sceneActors";
 import type { ActorPatch, AudioPatch, ItemPatch, WorkspaceCommand } from "./commandBus";
 import { LAST_FRAME as FRAME_MAX, MAX_INTENSITY as INTENSITY_MAX } from "./sceneLimits";
-import { emptyGraph, evaluateParam, parameterRanges } from "./vfx";
 import { formatFixed, t, tc, tcName, useT } from "./i18n";
-import { localizeEffectKind } from "./i18nTerms";
+import { localizeVfxCategory } from "./i18nTerms";
 
 export interface InspectorProps {
   onDetachAnchor: () => void;
@@ -35,10 +32,12 @@ export interface InspectorProps {
   selectedActor?: SceneActor | null;
   selectedAudio?: SceneAudioClip | null;
   actorMeta?: Record<string, ActorMeta>;
-  focusedLayerId?: string | null;
-  onSelectLayer?: (layerId: string | null) => void;
+  activeLayerId: string | null;
+  soloLayerId: string | null;
+  onSelectLayer: (layerId: string | null) => void;
+  onSoloLayer: (layerId: string) => void;
   currentFrame?: number;
-  onSeekFrame?: (frame: number) => void;
+  onSeekFrame: (frame: number) => void;
   onUpdate: (id: string, patch: Partial<SceneItem>) => void;
   onUpdateActor?: (id: string, patch: ActorPatch) => void;
   onRemoveActor?: (id: string) => void;
@@ -53,32 +52,6 @@ export interface InspectorProps {
   onDuplicate: (id: string) => void;
   onReplay: (id: string) => void;
 }
-
-const PARAM_LABELS: Record<string, string> = {
-  get opacity() { return t("不透明度"); },
-  get size() { return t("尺寸"); },
-  get spin() { return t("旋转速度"); },
-  get count() { return t("数量"); },
-  get speed() { return t("速率"); },
-};
-
-const KIND_LABELS: Record<SceneItem["kind"], string> = {
-  get rune() { return t("符文"); },
-  get portal() { return t("传送门"); },
-  get sparks() { return t("火花"); },
-  get trail() { return t("拖尾"); },
-  get shockwave() { return t("冲击波"); },
-  get mist() { return t("迷雾"); },
-  get fissure() { return t("地裂"); },
-  get lightning() { return t("电弧"); },
-  get slash() { return t("重斩"); },
-  get beam() { return t("光束"); },
-  get shield() { return t("护盾"); },
-  get vortex() { return t("旋涡"); },
-  get meteor() { return t("陨星"); },
-  get frost() { return t("冰爆"); },
-  get flame() { return t("烈焰"); },
-};
 
 const COLOR_SWATCHES: ReadonlyArray<{ hex: string; label: string }> = [
   { hex: "#3ee6b5", get label() { return t("薄荷绿"); } },
@@ -143,8 +116,10 @@ export default function Inspector({
   selectedActor = null,
   selectedAudio = null,
   actorMeta = {},
-  focusedLayerId,
+  activeLayerId,
+  soloLayerId,
   onSelectLayer,
+  onSoloLayer,
   currentFrame = 0,
   onSeekFrame,
   onUpdate,
@@ -174,14 +149,6 @@ export default function Inspector({
   const startFrameId = `${baseId}-start-frame`;
   const colorId = `${baseId}-color`;
   const draggingRef = useRef(false);
-  const layerRefs = useRef<Record<string, HTMLDivElement | null>>({});
-
-  useEffect(() => {
-    if (!focusedLayerId) return;
-    const node = layerRefs.current[focusedLayerId];
-    node?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [focusedLayerId]);
-
   if (!item && selectedActor) {
     const meta = actorMeta[selectedActor.id];
     const clips = meta?.clips ?? [];
@@ -579,8 +546,7 @@ export default function Inspector({
     });
   };
 
-  const graph = item.vfx ?? emptyGraph();
-  const localFrame = clamp(Math.round(currentFrame - item.startFrame), 0, FRAME_MAX);
+  const vfx = item.vfx;
 
   return (
     <aside className="ins-panel" aria-label={t("实例检查器")}>
@@ -612,7 +578,7 @@ export default function Inspector({
             <h2 className="ins-item-name" title={tcName(item.name)}>
               {tcName(item.name)}
             </h2>
-            <span className="ins-kind-badge">{localizeEffectKind(item.kind)}</span>
+            <span className="ins-kind-badge">{localizeVfxCategory(item.category)}</span>
           </div>
           <div className="ins-meta-row">
             <span className="ins-meta-label">{t("定位")}</span>
@@ -966,173 +932,18 @@ export default function Inspector({
           </div>
         </section>
 
-        {onDispatchCommand && (
-          <section className="ins-section ins-vfx-layers" aria-label={t("分层节点与逐帧关键帧")}>
-            <div className="ins-section-head">
-              <h3 className="ins-section-title">
-                <Layers size={12} aria-hidden="true" /> {t("分层节点与逐帧关键帧")}
-              </h3>
-              <span className="ins-hint">{t("局部第 {frame} 帧", { frame: String(localFrame) })}</span>
-            </div>
-            {graph.design && <DesignEditor key={item.id} item={item} graph={graph} apply={vfx=>onUpdate(item.id,{vfx})} />}
-            <div className="vfx-layer-stack">
-              {graph.layers.map((layer) => {
-                const focused = focusedLayerId === layer.id;
-                return (
-                <div
-                  key={layer.id}
-                  ref={(el) => {
-                    layerRefs.current[layer.id] = el;
-                  }}
-                  className={
-                    "vfx-layer-card " +
-                    (layer.visible ? "" : "is-hidden ") +
-                    (focused ? "is-focused" : "")
-                  }
-                >
-                  <div className="vfx-layer-head">
-                    <button
-                      type="button"
-                      className="vfx-layer-title-btn"
-                      aria-pressed={focused}
-                      title={
-                        focused
-                          ? t("点击取消场景高亮")
-                          : t("点击在 3D 场景中高亮显示「{name}」", { name: tc(layer.name) })
-                      }
-                      onClick={() => onSelectLayer?.(focused ? null : layer.id)}
-                    >
-                      <span className="vfx-layer-title-group">
-                        <strong>{tc(layer.name)}</strong>
-                      </span>
-                      {focused && <span className="vfx-layer-hl-badge">{t("高亮中")}</span>}
-                    </button>
-                    <button
-                      type="button"
-                      className="ins-icon-btn"
-                      aria-label={layer.visible ? t("隐藏图层 {name}", { name: tc(layer.name) }) : t("显示图层 {name}", { name: tc(layer.name) })}
-                      disabled={layer.locked}
-                      aria-pressed={layer.visible}
-                      onClick={() =>
-                        onDispatchCommand({
-                          type: "vfx.layer.update",
-                          id: item.id,
-                          layerId: layer.id,
-                          visible: !layer.visible,
-                        })
-                      }
-                    >
-                      {layer.visible ? <Eye size={12} /> : <EyeOff size={12} />}
-                      <span>{layer.visible ? t("开启") : t("静音")}</span>
-                    </button>
-                  </div>
-                  {graph.design && <FormControls graph={graph} layer={layer} apply={vfx=>onUpdate(item.id,{vfx})}/>}
-                  {layer.visible && !layer.locked &&
-                    layer.nodes.map((node) => (
-                      <div key={node.id} className="vfx-node-card">
-                        <div className="vfx-node-title">{tc(node.name)}</div>
-                        {Object.keys(node.params).map((param) => {
-                          const [lo, hi] = parameterRanges[param] ?? [0, 1];
-                          const isInt = param === "count";
-                          const keys = node.keys[param] ?? [];
-                          const hasKeyHere = keys.some((k) => k.frame === localFrame);
-                          const currentVal = evaluateParam(node, param, localFrame);
-                          const step = isInt ? 1 : hi <= 1 ? 0.05 : 0.1;
-                          return (
-                            <div key={param} className="vfx-param-row">
-                              <div className="vfx-param-head">
-                                <span>{PARAM_LABELS[param] ?? param}</span>
-                                <div className="vfx-param-controls">
-                                  <span className="ins-value-pill">
-                                    {isInt ? Math.round(currentVal) : formatFixed(currentVal, 2)}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    className={"vfx-key-btn " + (hasKeyHere ? "is-keyed" : "")}
-                                    title={
-                                      hasKeyHere
-                                        ? t("移除局部第 {frame} 帧关键帧", { frame: String(localFrame) })
-                                        : t("在局部第 {frame} 帧打关键帧", { frame: String(localFrame) })
-                                    }
-                                    aria-label={t("{name} {param} 第{frame}帧关键帧", { name: tc(node.name), param: PARAM_LABELS[param] ?? param, frame: String(localFrame) })}
-                                    onClick={() =>
-                                      hasKeyHere
-                                        ? onDispatchCommand({
-                                            type: "vfx.key.remove",
-                                            id: item.id,
-                                            layerId: layer.id,
-                                            nodeId: node.id,
-                                            param,
-                                            frame: localFrame,
-                                          })
-                                        : onDispatchCommand({
-                                            type: "vfx.node.update",
-                                            id: item.id,
-                                            layerId: layer.id,
-                                            nodeId: node.id,
-                                            param,
-                                            value: currentVal,
-                                            frame: localFrame,
-                                          })
-                                    }
-                                  >
-                                    <Diamond size={10} fill={hasKeyHere ? "currentColor" : "none"} />
-                                  </button>
-                                </div>
-                              </div>
-                              <input
-                                type="range"
-                                className="ins-range"
-                                aria-label={`${tc(node.name)} ${PARAM_LABELS[param] ?? param}`}
-                                min={lo}
-                                max={hi}
-                                step={step}
-                                value={currentVal}
-                                style={
-                                  {
-                                    "--ins-slider-pct": `${((currentVal - lo) / Math.max(1e-6, hi - lo)) * 100}%`,
-                                  } as CSSProperties
-                                }
-                                onChange={(e) => {
-                                  const raw = Number(e.target.value);
-                                  if (!Number.isFinite(raw)) return;
-                                  const nextVal = isInt ? Math.round(raw) : raw;
-                                  onDispatchCommand({
-                                    type: "vfx.node.update",
-                                    id: item.id,
-                                    layerId: layer.id,
-                                    nodeId: node.id,
-                                    param,
-                                    value: nextVal,
-                                    ...(keys.length > 0 ? { frame: localFrame } : {}),
-                                  });
-                                }}
-                              />
-                              {keys.length > 0 && (
-                                <div className="vfx-key-pills">
-                                  {keys.map((k) => (
-                                    <button
-                                      key={k.frame}
-                                      type="button"
-                                      className={k.frame === localFrame ? "is-here" : ""}
-                                      onClick={() => onSeekFrame?.(item.startFrame + k.frame)}
-                                      title={t("跳转到局部第 {frame} 帧（值 {value}）", { frame: String(k.frame), value: String(k.value) })}
-                                    >
-                                      F{k.frame}:{isInt ? k.value : formatFixed(Number(k.value), 1)}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))}
-                </div>
-                );
-              })}
-            </div>
-          </section>
+        {vfx && (
+          <EffectEditor
+            key={item.id}
+            item={{ ...item, vfx }}
+            frame={clamp(currentFrame - item.startFrame, 0, FRAME_MAX)}
+            activeLayerId={activeLayerId}
+            soloLayerId={soloLayerId}
+            onSelectLayer={onSelectLayer}
+            onSoloLayer={onSoloLayer}
+            onSeek={(at) => onSeekFrame(clamp(item.startFrame + at, FRAME_MIN, FRAME_MAX))}
+            onUpdate={(next) => onUpdate(item.id, { vfx: next })}
+          />
         )}
       </div>
 

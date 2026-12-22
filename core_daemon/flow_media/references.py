@@ -82,33 +82,66 @@ def workshop_images(store, attachments) -> list[str]:
     return [str(clean_image(store, path)) for path in _uploaded(store, attachments)]
 
 
-VIDEO_FRAMES = 12
+VIDEO_FRAMES = 16
 VIDEO_SECONDS = 60
 
 
+def _telling_moments(changes: list[float], count: int) -> list[int]:
+    """Frames that tell what happens: half of the way through a video is its time, the other half how much the picture
+    changes, so a flash of a few frames is not lost between two evenly spaced moments. `changes` holds how much every
+    frame differs from the one before it."""
+    last, whole = len(changes) - 1, sum(changes)
+    chosen, passed, want = {0, last}, 0.0, 1
+    for at, change in enumerate(changes):
+        passed += change
+        way = at / last if whole == 0 else 0.5 * at / last + 0.5 * passed / whole
+        if way >= want / (count - 1):
+            chosen.add(at)
+            while way >= want / (count - 1):
+                want += 1
+    while len(chosen) < min(count, len(changes)):  # a cut takes several steps at once
+        order = sorted(chosen)
+        a, b = max(zip(order, order[1:]), key=lambda pair: pair[1] - pair[0])
+        chosen.add((a + b) // 2)
+    return sorted(chosen)
+
+
 def video_frames(path: Path, count: int = VIDEO_FRAMES) -> list[tuple[float, Image.Image]] | None:
-    """Moments spread evenly over a video with their time in seconds, or None when the file is not a video."""
+    """The telling moments of a video with their time in seconds, or None when the file is not a video."""
     import cv2
+    import numpy as np
+
+    def read():
+        # Reading on is exact, seeking lands on key frames in many formats.
+        video = cv2.VideoCapture(str(path))
+        try:
+            while video.isOpened():
+                ok, frame = video.read()
+                if not ok:
+                    return
+                yield frame
+        finally:
+            video.release()
 
     video = cv2.VideoCapture(str(path))
     try:
         total, rate = int(video.get(cv2.CAP_PROP_FRAME_COUNT)), video.get(cv2.CAP_PROP_FPS)
         if not video.isOpened() or total < 2 or not rate > 0:
             return None
-        if total / rate > VIDEO_SECONDS:
-            raise Problem(422, tr("参考视频最长 {n} 秒，请先剪出要参考的那一段", n=VIDEO_SECONDS), code="MEDIA_REFERENCE")
-        wanted, out = sorted({round(i * (total - 1) / (count - 1)) for i in range(count)}), []
-        for at in range(wanted[-1] + 1):
-            # Reading on is exact, seeking lands on key frames in many formats.
-            if not video.grab():
-                break
-            if at in wanted:
-                ok, frame = video.retrieve()
-                if ok:
-                    out.append((round(at / rate, 2), Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))))
-        return out or None
     finally:
         video.release()
+    if total / rate > VIDEO_SECONDS:
+        raise Problem(422, tr("参考视频最长 {n} 秒，请先剪出要参考的那一段", n=VIDEO_SECONDS), code="MEDIA_REFERENCE")
+    changes, before = [], None
+    for frame in read():
+        small = cv2.resize(frame, (64, 64), interpolation=cv2.INTER_AREA).astype(np.int16)
+        changes.append(0.0 if before is None else float(np.abs(small - before).mean()))
+        before = small
+    if len(changes) < 2:
+        return None
+    wanted = set(_telling_moments(changes, count))
+    return [(round(at / rate, 2), Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+            for at, frame in enumerate(read()) if at in wanted]
 
 
 def workshop_pictures(store, attachments) -> list[dict]:

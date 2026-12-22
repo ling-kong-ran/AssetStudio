@@ -51,13 +51,14 @@ class World:
 
     def __init__(self):
         self.graph, self.questions, self.sheets = fixture(), [], []
-        self.drawn, self.captures, self.blocked, self.issues = [], [], False, []
+        self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
 
     def model(self, config, instruction, **options):
         self.questions.append(instruction)
         self.sheets.append(options["study_png"])
         phase = self.graph["design"]["phases"][0]["id"]
-        return {"title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
+        filmed = {"view": {"down": 30, "width": 8, "aim": 1}} if '"view"' in instruction else {}
+        return {**filmed, "title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
     def image(self, ctx, prompt, refs, task, *, channel):
@@ -66,13 +67,18 @@ class World:
         target.write_bytes(png(100 + len(self.drawn)))
         return {"path": str(target), "media": {}}
 
-    def capture(self, compiled, folder, *, layers, beats, check_cancelled, log):
+    def capture(self, compiled, folder, *, layers, beats, references, view, check_cancelled, log):
         self.captures.append(compiled)
+        self.views.append(view)
         paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),
                                                       ("sheetPath", "moments.png"), ("anglesPath", "angles.png"))}
-        for path in paths.values():
+        moments = [{"seconds": s, "path": str(folder / f"moment-{i}.png")} for i, s in enumerate((0.0, 0.17))]
+        pairs = [{"seconds": s, "path": str(folder / f"pair-{i}.png")} for i, (s, _) in enumerate(references)]
+        compare = [folder / "compare.png"] if pairs else []
+        for path in [*paths.values(), *(Path(row["path"]) for row in moments + pairs), *compare]:
             path.write_bytes(png(len(self.captures)))
-        return {**{k: str(v) for k, v in paths.items()}, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
+        return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs,
+                "comparePath": str(compare[0]) if compare else None, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
                 "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
 
 
@@ -246,7 +252,7 @@ def test_references_and_the_current_view_reach_the_model(runtime, store, world):
     run, _ = drive(runtime, start(runtime, "key", attachments=[{"path": str(folder / "still.png")}]), lambda request: next(answers))
     assert run["status"] == "completed", run["error"]
     first, second = world.questions
-    assert '"pictures":["REFERENCE 1"]' in first and '"pictures":["REFERENCE 1","CURRENT, moments in order"]' in second
+    assert '"pictures":["REFERENCE 1"]' in first and '"pictures":["REFERENCE 1","CURRENT at 0 s",' in second
     assert '"change":"slower"' in second and '"currentDesign"' in second and '"change"' not in first
     assert all(world.sheets)
 
@@ -263,9 +269,58 @@ def test_a_reference_video_becomes_moments_with_their_time(store, world):
     video.release()
     pictures = vfx.prepare(store, {"prompt": "x", "attachments": [{"path": str(folder / "clip.mp4")}]})["pictures"]
     times = [p["seconds"] for p in pictures]
-    assert len(times) == 12 and times[0] == 0 and times[-1] == 3.9 and times == sorted(times)
+    assert len(times) == 16 and times[0] == 0 and times[-1] == 3.9 and times == sorted(times)
     shades = [np.asarray(Image.open(p["path"]).convert("L")).mean() for p in pictures]
     assert shades == sorted(shades) and shades[-1] - shades[0] > 150
+
+
+def test_a_short_flash_in_a_reference_video_is_not_missed(tmp_path):
+    import cv2
+    import numpy as np
+
+    from core_daemon.flow_media.references import video_frames
+
+    def film(name, bright):
+        video = cv2.VideoWriter(str(tmp_path / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+        for i in range(300):
+            video.write(np.full((48, 64, 3), 230 if i in bright else 20, np.uint8))
+        video.release()
+        return {seconds: np.asarray(image.convert("L")).mean() for seconds, image in video_frames(tmp_path / name)}
+
+    # Sixteen even moments of ten seconds are 20 frames apart.
+    flash = film("flash.mp4", range(131, 134))
+    assert len(flash) == 16 and any(level > 150 for level in flash.values()) and min(flash) == 0 and max(flash) == 9.97
+    still = film("still.mp4", ())
+    assert len(still) == 16 and max(b - a for a, b in zip(sorted(still), sorted(still)[1:])) < 0.75
+
+
+def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, world):
+    import cv2
+    import numpy as np
+
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    video = cv2.VideoWriter(str(folder / "clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for i in range(60):
+        video.write(np.full((48, 64, 3), i * 4, np.uint8))
+    video.release()
+    seen, answers = [], iter([{"action": "revise", "note": "slower"}, {"action": "approve"}])
+
+    def decide(request):
+        seen.append({item["id"] for item in request["items"]})
+        return next(answers)
+
+    run, _ = drive(runtime, start(runtime, "key", attachments=[{"path": str(folder / "clip.mp4")}]), decide)
+    assert run["status"] == "completed", run["error"]
+    assert all("compare" in items for items in seen)
+    first, second = world.questions
+    assert "REFERENCE at 0 s" in first and "0 s: above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
+    # How the video was filmed is measured once and holds for every later look.
+    assert '"view"' in first and '"view"' not in second and world.views == [{"down": 30, "width": 8, "aim": 1}] * 2
+    preview = state_of(runtime, run["run_id"])["preview"]
+    assert len(preview["pairs"]) == 16 and all(Path(row["path"]).is_file() for row in preview["pairs"])
+    detail = runtime.detail(run["run_id"])
+    assert detail["inputPicture"], "the run page shows the first reference while it works"
 
 
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):

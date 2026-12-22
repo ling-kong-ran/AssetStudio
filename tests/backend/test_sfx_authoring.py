@@ -7,6 +7,7 @@ import pytest
 
 from core_daemon import planner, sfx_classes, sfx_engine as sfx, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_sources
 from core_daemon.store import Problem, Store
+from vfx_designs import synthetic
 
 SR = 48000
 
@@ -298,6 +299,26 @@ def test_auto_foley_uses_only_explicit_contacts_and_sound_specs(tmp_path, monkey
 
     with pytest.raises(Problem):
         sfx.plan_auto_foley(store, {"actors": [{**actor, "contactFrames": [1.5]}]})
+
+
+def test_a_sound_can_wait_for_a_moment_the_effect_names(tmp_path, monkeypatch):
+    monkeypatch.setenv(sfx.SOURCES_ENV, "")
+    graph = synthetic("travelling_shot")["graph"]
+    first, last = graph["design"]["phases"][0], graph["design"]["phases"][-1]
+    before = sum(p["frames"] * p["repeats"] for p in graph["design"]["phases"][:-1])
+    graph["design"]["markers"] = {"release": {"phase": first["id"], "frame": 4}, "arrive": {"phase": last["id"], "frame": 2}}
+
+    def frames(*, fps=30, **sound):
+        row = {"id": "fx", "name": "x", "startFrame": 10, "vfx": graph,
+               "sound": {"soundClass": "cast", "material": "fire", "weight": "medium", **sound}}
+        return [c["startFrame"] for c in sfx.plan_auto_foley(Store(tmp_path), {"fps": fps, "items": [row]})["cues"]]
+
+    assert frames() == [10] and frames(marker="release") == [14] and frames(marker="arrive") == [12 + before]
+    assert frames(marker="release", fps=60) == [18]
+    with pytest.raises(Problem, match="release"):  # names the moments there are
+        frames(marker="nowhere")
+    with pytest.raises(Problem, match="marker"):
+        frames(marker="release", at=3)
 
 
 def test_auto_foley_fills_cues_with_round_robin_takes(tmp_path, monkeypatch):

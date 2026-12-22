@@ -1,11 +1,10 @@
-import { parseDraft, serializeDraft } from "./draftAtlas";
+import { parseDraft, serializeDraft } from "./draftTextures";
 import { VFX_CATEGORIES } from "./library";
 import { LAST_FRAME, MAX_INTENSITY } from "./sceneLimits";
 import type {
   ActorRole,
   Asset,
   AudioCategory,
-  EffectKind,
   RowSoundSpec,
   SceneActor,
   SceneAudioClip,
@@ -16,15 +15,7 @@ import type {
 } from "./types";
 import { SOUND_WEIGHTS } from "./types";
 import { t } from "./i18n";
-import { validFormBudget } from "./vfx";
-import type { VfxGraph, VfxLayerTexture } from "./vfx";
-import {
-  emptyGraph,
-  normalizeGraph,
-  normalizeLayerTexture,
-  parameterRanges,
-  VFX_LAST_FRAME,
-} from "./vfx";
+import { fieldAt, isGraph, textureUsers, withField, type VfxGraph, type VfxLayer, type VfxTexture } from "./vfx";
 
 export const DRAFT_KEY = "asset-studio.v1.draft";
 /** The default names a scene can carry until it is renamed: shown in the interface language. */
@@ -40,7 +31,7 @@ export interface Draft {
   audioCues?: SceneAudioCue[];
   customAssets?: Asset[];
 }
-export type ItemPatch = Partial<Omit<SceneItem, "id" | "kind" | "assetId" | "anchor" | "socketBinding" | "unavailable" | "sound">> & {
+export type ItemPatch = Partial<Omit<SceneItem, "id" | "category" | "assetId" | "anchor" | "socketBinding" | "unavailable" | "sound">> & {
   anchor?: "preview" | null;
   socketBinding?: SocketBinding | null;
   sound?: RowSoundSpec | null;
@@ -52,7 +43,7 @@ export type ActorPatch = Partial<Omit<SceneActor, "id" | "assetId" | "surface" |
   sound?: RowSoundSpec | null;
 };
 /** A row of a stored scene that cannot be read. It is left out so that the rest opens, and the user is told. */
-export interface SkippedRow { list: "items" | "actors" | "audioClips" | "audioCues"; name: string; reason: string }
+export interface SkippedRow { list: "customAssets" | "items" | "actors" | "audioClips" | "audioCues"; name: string; reason: string }
 export function skippedRowsText(rows: readonly SkippedRow[]): string {
   return t("场景里有 {n} 项无法读取，已跳过，其余内容已打开：{rows}", {
     n: rows.length, rows: rows.map((row) => t("{name}（{reason}）", { name: row.name, reason: row.reason.replace(/[。.]$/, "") })).join(" · "),
@@ -63,7 +54,7 @@ export type WorkspaceCommand = (
   | {type: "workspace.read" | "asset.list" | "history.list" | "history.undo" | "history.redo" | "scene.new"}
   | {type: "item.read" | "item.remove" | "item.duplicate"; id: string}
   | {type:"asset.read";assetId:string}
-  | {type:"vfx.create"; name:string;kind:Asset["kind"];color:string;category:Asset["category"];tags?:string[];description?:string;graph:VfxGraph}
+  | {type:"vfx.create"; name:string;color:string;category:Asset["category"];tags?:string[];description?:string;graph:VfxGraph}
   | {type: "item.select"; id: string | null}
   | {type: "item.update"; id: string; patch: ItemPatch}
   | {type: "item.add"; assetId: string; x?: number; y?: number; z?: number; anchor?: "preview"; vfx?: VfxGraph; preset?: PresetFields; originPreset?: string; previewOnly?: boolean}
@@ -83,14 +74,14 @@ export type WorkspaceCommand = (
   | {type: "scene.load"; name: string; scene: Draft}
   | {type: "history.checkout"; revisionId: string}
   | {type: "history.replay"; revisionIds: string[]}
-  | {type: "vfx.layer.update"; id: string; layerId: string; visible: boolean}
-  | {type: "vfx.layer.texture"; id: string; layerId: string; texture: VfxLayerTexture | null}
-  | {type: "vfx.node.update"; id: string; layerId: string; nodeId: string; param: string; value: number; frame?: number}
-  | {type: "vfx.key.remove"; id: string; layerId: string; nodeId: string; param: string; frame: number}
+  /** One field of a layer, named by its dotted path (`look.glow`, `visible`); without a value an optional field goes. */
+  | {type: "vfx.layer.set"; id: string; layerId: string; field: string; value?: unknown}
+  /** The picture behind a texture name of a design; null takes an unused one away. */
+  | {type: "vfx.texture"; id: string; name: string; texture: VfxTexture | null}
 ) & {expectedRevision?: string; requestId?: string};
 export interface CommandResult { ok: boolean; revision: string; data?: unknown; error?: string; code?: string }
 export interface RevisionInfo { id: string; parentId: string | null; timestamp: number; label: string; type: string; replayedFrom?: string }
-type EditCommand = Extract<WorkspaceCommand, {type:"vfx.node.update" | "vfx.layer.update" | "vfx.layer.texture" | "vfx.key.remove"}>;
+type EditCommand = Extract<WorkspaceCommand, {type:"vfx.layer.set" | "vfx.texture"}>;
 interface Delta {
   name?: string;
   /** Sent with every name change; deltas saved before it existed carry only the name. */
@@ -120,17 +111,17 @@ const LIMITS: Record<string, readonly [number,number]> = {
   rotation:[-3600,3600], startFrame:[0,LAST_FRAME],
 };
 // What a scene item of a cloud preset needs (src/vfxPresets.ts): the design comes with the command.
-type PresetFields = {name:string;kind:Asset["kind"];color:string;category:Asset["category"];tags?:string[];description?:string};
-// Every kind stays available to custom effects.
-const EFFECT_KINDS = new Set<string>(["rune","portal","sparks","trail","shockwave","mist","fissure","lightning","slash","beam","shield","vortex","meteor","frost","flame"] satisfies EffectKind[]);
-// A placed preset is the user's scene data: the saved instance carries its own kind, colour and design, so it loads
+type PresetFields = {name:string;color:string;category:Asset["category"];tags?:string[];description?:string};
+const COLOR = /^#[0-9a-f]{6}$/i;
+// A placed preset is the user's scene data: the saved instance carries its own category, colour and design, so it loads
 // as a standalone effect whatever the cloud offers today.
-type PlacedAsset = Pick<Asset, "id" | "name" | "kind" | "color" | "vfx"> & {category?: VfxCategory};
-function standaloneAsset(row:Record<string,unknown>):PlacedAsset|undefined {
-  const id=row.assetId, kind=row.kind as EffectKind;
-  const hasPayload = isObject(row.vfx) || isObject(row.unavailable) || typeof row.originPreset === "string";
-  if(typeof id!=="string"||!hasPayload||!EFFECT_KINDS.has(kind)||typeof row.color!=="string"||!/^#[0-9a-f]{6}$/i.test(row.color)) return undefined;
-  return {id,name:nameOf(row.name)||id,kind,color:row.color,category:normalizeVfxCategory(row.category) ?? undefined};
+type PlacedAsset = Pick<Asset, "id" | "name" | "category" | "color" | "vfx">;
+function standaloneAsset(row:Record<string,unknown>):PlacedAsset {
+  const id=row.assetId, category=normalizeVfxCategory(row.category);
+  if(typeof id!=="string"||!(isObject(row.vfx)||isObject(row.unavailable)||typeof row.originPreset==="string")) fail("INVALID",t("未知资产或重复实例 ID。"));
+  if(!category) fail("INVALID",t("缺少特效类别，或类别不是 {names} 之一。",{names:VFX_CATEGORIES.join(" / ")}));
+  if(typeof row.color!=="string"||!COLOR.test(row.color)) fail("INVALID",t("特效颜色需要六位 RGB（#RRGGBB）"));
+  return {id,name:nameOf(row.name)||id,color:row.color,category};
 }
 const patchKeys = ["name","color","anchor","socketBinding","x","y","z","rotation","scale","intensity","startFrame","visible","sound","vfx","originPreset","previewOnly","unavailable"] as const;
 const jsonEqual = (a:unknown,b:unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -170,16 +161,22 @@ function freeze<T>(obj:T):T {
   }
   return obj;
 }
+const SOUND_FIELDS=["soundClass","material","weight","at","marker","volume","durationSec","name"];
 /** The shape of a chosen sound; which classes and materials exist is the daemon's to say (/production/sfx/classes). */
 function readSound(raw:unknown):RowSoundSpec {
   const bad=():never=>fail("INVALID",t("声音设置无效：需要 soundClass、material 和 weight（light / medium / heavy）。"));
   if(!isObject(raw)||typeof raw.soundClass!=="string"||!raw.soundClass.trim()||typeof raw.material!=="string") return bad();
+  const unknown=Object.keys(raw).find(k=>!SOUND_FIELDS.includes(k));
+  if(unknown) fail("INVALID",t("声音设置里没有 {field} 这一项。",{field:unknown}));
+  if(raw.at!=null&&raw.marker!=null) fail("INVALID",t("声音的 at 和 marker 只能写一个。"));
+  if(raw.marker!=null&&(typeof raw.marker!=="string"||!raw.marker.trim())) return bad();
   const weight=SOUND_WEIGHTS.find(w=>w===raw.weight)??bad();
   const number=(value:unknown,lo:number,hi:number,whole=false)=>
     typeof value==="number"&&value>=lo&&value<=hi&&(!whole||Number.isInteger(value))?value:bad();
   return {
     soundClass:raw.soundClass.trim(),material:raw.material.trim(),weight,
     ...(raw.at==null?{}:{at:number(raw.at,0,LAST_FRAME,true)}),
+    ...(typeof raw.marker==="string"?{marker:raw.marker}:{}),
     ...(raw.volume==null?{}:{volume:number(raw.volume,0,1.5)}),
     ...(raw.durationSec==null?{}:{durationSec:number(raw.durationSec,.01,60)}),
     ...(nameOf(raw.name)?{name:nameOf(raw.name)}:{}),
@@ -201,7 +198,7 @@ function withActorSound(actor:SceneActor,raw:Record<string,unknown>):SceneActor 
   return next;
 }
 function makeItem(asset:PlacedAsset,id:string):SceneItem {
-  return {id,assetId:asset.id,name:asset.name,kind:asset.kind,category:asset.category,color:asset.color,x:0,y:0,z:0,rotation:0,
+  return {id,assetId:asset.id,name:asset.name,category:asset.category,color:asset.color,x:0,y:0,z:0,rotation:0,
     scale:1,intensity:1,startFrame:0,visible:true,...(asset.vfx?{vfx:structuredClone(asset.vfx)}:{})};
 }
 function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
@@ -217,7 +214,7 @@ function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
       Object.assign(item,{[key]:key==="startFrame"?Math.round(number):number});
     } else if(key==="name" && nameOf(val)) item.name=strict?checkedName(val):nameOf(val);
     else if(key==="visible" && typeof val==="boolean") item.visible=val;
-    else if(key==="color" && typeof val==="string" && /^#[0-9a-f]{6}$/i.test(val)) item.color=val;
+    else if(key==="color" && typeof val==="string" && COLOR.test(val)) item.color=val;
     else if(key==="anchor" && val==="preview") item.anchor="preview";
     else if(key==="anchor" && val==null) delete item.anchor;
     else if(key==="socketBinding" && val==null) delete item.socketBinding;
@@ -227,10 +224,8 @@ function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
     }
     else if(key==="sound") { if(val==null) delete item.sound; else item.sound=readSound(val); }
     else if(key==="vfx" && val==null) delete item.vfx;
-    else if(key==="vfx" && isObject(val) && val.version===1 && Array.isArray(val.layers)) {
-      const graph=normalizeGraph(val);
-      if(strict && JSON.stringify(graph,canonical)!==JSON.stringify(val,canonical)) fail("INVALID",t("节点图包含无效或未注册的参数。"));
-      item.vfx=graph;
+    else if(key==="vfx" && isGraph(val)) {
+      item.vfx=val;
       delete item.unavailable;
     } else if(key==="originPreset" && val==null) delete item.originPreset;
     else if(key==="originPreset" && typeof val==="string" && val.trim()) item.originPreset=val.trim().slice(0,160);
@@ -264,27 +259,23 @@ function normalizeVfxTags(raw: unknown): string[] {
   }
   return out;
 }
-function effectAsset(raw:unknown,input:unknown,id:string,strict:boolean):Asset {
-  if(!isObject(raw) || !EFFECT_KINDS.has(raw.kind as string)||typeof raw.color!=="string"||!/^#[0-9a-f]{6}$/i.test(raw.color))
-    fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
-  const kind=raw.kind as Asset["kind"];
+function effectAsset(raw:unknown,graph:unknown,id:string):Asset {
+  if(!isObject(raw)) fail("INVALID",t("特效源资产必须是对象。"));
   const category=normalizeVfxCategory(raw.category);
-  if(!category) fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
-  if(!isObject(input)||input.version!==1||!Array.isArray(input.layers))fail("INVALID",t("需要版本 1 的特效图。"));
-  const graph=normalizeGraph(input);
-  if(strict&&JSON.stringify(graph,canonical)!==JSON.stringify(input,canonical))fail("INVALID",t("特效图与已注册的图层、节点或参数范围不符。"));
+  if(!category) fail("INVALID",t("缺少特效类别，或类别不是 {names} 之一。",{names:VFX_CATEGORIES.join(" / ")}));
+  if(typeof raw.color!=="string"||!COLOR.test(raw.color)) fail("INVALID",t("特效颜色需要六位 RGB（#RRGGBB）"));
+  if(!isGraph(graph)) fail("INVALID",t("特效方案不完整，或不是当前版本的格式。"));
   const name=checkedName(raw.name);
   const tags=normalizeVfxTags(raw.tags);
-  return {id,name,kind,color:raw.color,category,tags,description:typeof raw.description==="string"?raw.description.slice(0,500):"",vfx:graph};
+  return {id,name,color:raw.color,category,tags,description:typeof raw.description==="string"?raw.description.slice(0,500):"",vfx:graph};
 }
-export function readCustomAssets(value:unknown):Asset[] {
+export function readCustomAssets(value:unknown,skipped?:SkippedRow[]):Asset[] {
   if(value===undefined)return [];
   if(!Array.isArray(value))fail("INVALID",t("自定义源定义不是列表。"));
-  const ids=new Set<string>();
-  return value.map(raw=>{
-    if(!isObject(raw)||typeof raw.id!=="string"||!/^fx-[a-zA-Z0-9-]{1,80}$/.test(raw.id)||ids.has(raw.id))fail("INVALID",t("自定义源标识重复或无效。"));
-    ids.add(raw.id);return effectAsset(raw,raw.vfx,raw.id,false);
-  });
+  return readRows(value,"customAssets",()=>t("自定义源标识重复或无效。"),raw=>{
+    if(!isObject(raw)||typeof raw.id!=="string"||!/^fx-[a-zA-Z0-9-]{1,80}$/.test(raw.id))fail("INVALID",t("自定义源标识重复或无效。"));
+    return effectAsset(raw,raw.vfx,raw.id);
+  },skipped);
 }
 /** The rows of one list of a scene. Without `skipped` a bad row fails the read; with it the row is left out and named there. */
 function readRows<T extends {id:string}>(rows:unknown[],list:SkippedRow["list"],duplicate:()=>string,read:(row:unknown)=>T,skipped?:SkippedRow[]):T[] {
@@ -305,8 +296,8 @@ export function readItems(raw: unknown,customAssets:Asset[]=[],skipped?:SkippedR
   if(!Array.isArray(raw)) fail("INVALID",t("缺少实例列表。"));
   return readRows(raw,"items",()=>t("未知资产或重复实例 ID。"),row=>{
     if(!isObject(row)||typeof row.assetId!=="string"||!nameOf(row.id)) fail("INVALID",t("无效实例。"));
+    if(row.vfx!=null&&!isGraph(row.vfx)) fail("INVALID",t("特效方案不完整，或不是当前版本的格式。"));
     const asset=customAssets.find(a=>a.id===row.assetId)??standaloneAsset(row);
-    if(!asset) fail("INVALID",t("未知资产或重复实例 ID。"));
     return applyPatch(makeItem(asset,nameOf(row.id)),row,false);
   },skipped);
 }
@@ -471,7 +462,7 @@ function cueMatchesFilled(
 
 function decodeScene(raw:unknown,skipped?:SkippedRow[]):Draft {
   if(!isObject(raw)) fail("INVALID",t("无效场景。"));
-  const customAssets=readCustomAssets(raw.customAssets),items=readItems(raw.items ?? [],customAssets,skipped);
+  const customAssets=readCustomAssets(raw.customAssets,skipped),items=readItems(raw.items ?? [],customAssets,skipped);
   const actors=readActors(raw.actors,skipped), audioClips=readAudioClips(raw.audioClips,skipped), audioCues=readAudioCues(raw.audioCues,skipped);
   const name=nameOf(raw.name), defaultName=readDefaultName(raw.defaultName)??(name?undefined:"untitled");
   return {
@@ -622,45 +613,35 @@ function restore(raw:string):BusState {
     receipts:Array.isArray(h.receipts)?h.receipts.filter(r=>isObject(r)&&typeof r.requestId==="string"&&typeof r.fingerprint==="string"&&isObject(r.result)).slice(-128):[]};
 }
 
-function graphTarget(item:SceneItem,command:EditCommand) {
-  const graph=normalizeGraph(item.vfx??emptyGraph());
+/** The design after one edit, and the value that stood there before. Whether the value fits is the daemon's to check. */
+export function editDesign(item:SceneItem,command:EditCommand):{graph:VfxGraph;before:unknown} {
+  const graph=item.vfx;
+  if(!graph) fail("NOT_FOUND",t("这个实例还没有特效方案。"));
+  if(command.type==="vfx.texture") {
+    const {name,texture}=command,textures={...graph.textures},before=textures[name];
+    if(typeof name!=="string"||!name) fail("INVALID",t("缺少贴图名称。"));
+    if(texture===null) {
+      if(!before) fail("NOT_FOUND",t("方案里没有贴图 {name}。",{name}));
+      const users=textureUsers(graph,name);
+      if(users.length) fail("INVALID",t("贴图 {name} 还被图层使用：{layers}",{name,layers:users.map(l=>l.name).join(" / ")}));
+      delete textures[name];
+    } else {
+      if(!isObject(texture)||typeof texture.url!=="string") fail("INVALID",t("贴图需要内嵌的 PNG 图片。"));
+      const {url,prompt,textureId}=texture;
+      textures[name]={url,...(prompt===undefined?{}:{prompt}),...(textureId===undefined?{}:{textureId})};
+    }
+    const {textures:_old,...rest}=graph;
+    return {graph:Object.keys(textures).length?{...rest,textures}:rest,before};
+  }
   const layer=graph.layers.find(entry=>entry.id===command.layerId);
   if(!layer) fail("NOT_FOUND",t("特效图层不存在。"));
-  if(layer.locked) fail("INVALID",t("请先解锁该图层。"));
-  if(command.type==="vfx.layer.update") {
-    if(typeof command.visible!=="boolean") fail("INVALID",t("可见性须为布尔值。"));
-    const before=layer.visible; layer.visible=command.visible; return {graph,before};
-  }
-  if(command.type==="vfx.layer.texture") {
-    if(graph.design && command.texture && (!command.texture.url.startsWith("data:image/png;base64,")||command.texture.url.length>420000)) fail("INVALID",t("请使用小于 300 KB 的 PNG 贴图。"));
-    const before=layer.texture;
-    if(command.texture===null) {
-      delete layer.texture;
-      return {graph,before};
-    }
-    const clean=normalizeLayerTexture(command.texture);
-    if(!clean) fail("INVALID",t("贴图格式无效，须为有效 PNG/JPEG/WebP 数据或本地贴图地址。"));
-    layer.texture=clean;
-    return {graph,before};
-  }
-  const node=layer.nodes.find(entry=>entry.id===command.nodeId);
-  if(!node||!Object.hasOwn(node.params,command.param)) fail("NOT_FOUND",t("特效节点或参数不存在。"));
-  const {param,frame}=command;
-  if(frame!==undefined&&(!Number.isInteger(frame)||frame<0||frame>VFX_LAST_FRAME)) fail("INVALID",t("关键帧超出范围。"));
-  const keys=node.keys[param]??[];
-  const before=frame===undefined?node.params[param]:keys.find(k=>k.frame===frame)?.value;
-  if(command.type==="vfx.key.remove") {
-    if(frame===undefined || before===undefined) fail("NOT_FOUND",t("该帧没有关键帧。"));
-    const left=keys.filter(k=>k.frame!==frame);
-    if(left.length) node.keys[param]=left; else delete node.keys[param];
-  } else {
-    const [lo,hi]=parameterRanges[param], v=command.value;
-    if(typeof v!=="number"||!Number.isFinite(v)||v<lo||v>hi||(param==="count"&&!Number.isInteger(v))) fail("INVALID",t("特效参数超出范围。"));
-    if(frame===undefined) node.params[param]=v;
-    else node.keys[param]=[...keys.filter(k=>k.frame!==frame),{frame,value:v}].sort((a,b)=>a.frame-b.frame);
-  }
-  if(graph.design && !validFormBudget(graph)) fail("INVALID",t("每层最多 64 个组件，合计最多 192 个。"));
-  return {graph,before};
+  const {field,value}=command;
+  if(layer.locked&&field!=="locked") fail("INVALID",t("请先解锁该图层。"));
+  if(typeof field!=="string"||!field||field==="id"||field==="kind") fail("INVALID",t("不能修改图层的 {field}。",{field:String(field)}));
+  const before=fieldAt(layer,field);
+  let next:VfxLayer;
+  try { next=withField(layer,field,value); } catch { return fail("NOT_FOUND",t("图层没有字段 {field}。",{field})); }
+  return {graph:{...graph,layers:graph.layers.map(entry=>entry===layer?next:entry)},before};
 }
 function append(state:BusState,scene:Draft,type:string,label:string,extras:{command?:EditCommand;replayedFrom?:string}={}):BusState {
   const parent=state.nodes.get(state.head)!;
@@ -674,7 +655,7 @@ function replay(state:BusState,ids:string[]) {
   for(const id of ids) {
     const src=state.nodes.get(id);
     if(!src?.parentId||!src.delta) fail("UNSUPPORTED_REPLAY",t("根或未知修订不可重放。"));
-    if(!["item.add","item.update","item.remove","item.duplicate","vfx.create","vfx.layer.update","vfx.node.update","vfx.key.remove"].includes(src.type))
+    if(!["item.add","item.update","item.remove","item.duplicate","vfx.create","vfx.layer.set","vfx.texture"].includes(src.type))
       fail("UNSUPPORTED_REPLAY",t("此修订包含整场景或分支操作，不支持重放。"));
     const current=staged.nodes.get(staged.head)!.snapshot;
     const original=state.nodes.get(src.parentId)!.snapshot;
@@ -684,10 +665,10 @@ function replay(state:BusState,ids:string[]) {
       const command=src.command;
       const target=current.items.find(i=>i.id===command.id);
       if(!target) conflict(command.id);
-      const expected=graphTarget(findItem(original,command.id),command).before;
+      const expected=editDesign(findItem(original,command.id),command).before;
       let result;
-      try { result=graphTarget(target!,command); } catch { return conflict(command.id); }
-      if(!jsonEqual(expected,result.before)) conflict(command.layerId);
+      try { result=editDesign(target!,command); } catch { return conflict(command.id); }
+      if(!jsonEqual(expected,result.before)) conflict(command.type==="vfx.texture"?command.name:command.layerId);
       scene=replaceItem(current,{...target!,vfx:result.graph});
     } else {
       const d=src.delta;
@@ -857,15 +838,15 @@ export class WorkspaceBus {
       case "asset.read": {
         const asset=scene.customAssets?.find(a=>a.id===command.assetId);
         if(!asset)fail("NOT_FOUND",t("找不到源资产。"));
-        return {state,data:structuredClone({...asset,vfx:asset.vfx??emptyGraph()})};
+        return {state,data:structuredClone(asset)};
       }
       case "vfx.create": {
-        const asset=effectAsset(command,command.graph,"fx-"+generateId(),true);
+        const asset=effectAsset(command,command.graph,"fx-"+generateId());
         return {state:commit({...scene,customAssets:[...scene.customAssets??[],asset]},t("创建特效 {name}",{name:asset.name})),data:{assetId:asset.id}};
       }
       case "item.read": {
         const item=findItem(scene,command.id);
-        return {state,data:structuredClone({...item,vfx:item.vfx??emptyGraph()})};
+        return {state,data:structuredClone(item)};
       }
       case "history.list":return {state,data:{currentRevision:state.head,revisions:this.view.revisions.map(r=>({...r}))}};
       case "item.select": {
@@ -875,7 +856,7 @@ export class WorkspaceBus {
       case "item.add": {
         // A cloud preset arrives with its design and its fields (src/vfxPresets.ts); anything else is a custom effect.
         const asset=scene.customAssets?.find(a=>a.id===command.assetId)
-          ??(command.preset&&command.vfx?effectAsset(command.preset,command.vfx,command.assetId,false):undefined);
+          ??(command.preset&&command.vfx?effectAsset(command.preset,command.vfx,command.assetId):undefined);
         if(!asset)fail("NOT_FOUND",t("找不到源资产。"));
         const id=generateId();
         const item=applyPatch(makeItem(asset,id),{
@@ -1024,16 +1005,13 @@ export class WorkspaceBus {
         return {state:{...state,head:rev.id,redoPath,selectedId:rev.snapshot.selectedId}};
       }
       case "history.replay":return {state:replay(state,command.revisionIds)};
-      case "vfx.layer.update":
-      case "vfx.layer.texture":
-      case "vfx.node.update":
-      case "vfx.key.remove": {
-        const item=findItem(scene,command.id),{graph}=graphTarget(item,command);
-        const label = command.type === "vfx.layer.texture"
-          ? (command.texture ? t("替换图层贴图 · {layer}",{layer:command.layerId}) : t("恢复默认贴图 · {layer}",{layer:command.layerId}))
-          : t("编辑特效 · {layer}",{layer:command.layerId});
-        return {state:jsonEqual(item.vfx??emptyGraph(),graph)?state:
-          commit(replaceItem(scene,{...item,vfx:graph}),label,structuredClone(command))};
+      case "vfx.layer.set":
+      case "vfx.texture": {
+        const item=findItem(scene,command.id),{graph}=editDesign(item,command);
+        const label=command.type==="vfx.texture"
+          ?(command.texture?t("替换贴图 {name}",{name:command.name}):t("移除贴图 {name}",{name:command.name}))
+          :t("编辑特效 · {layer}",{layer:graph.layers.find(l=>l.id===command.layerId)!.name});
+        return {state:jsonEqual(item.vfx,graph)?state:commit(replaceItem(scene,{...item,vfx:graph}),label,structuredClone(command))};
       }
       default:fail("UNSUPPORTED",t("未知工作区命令。"));
     }

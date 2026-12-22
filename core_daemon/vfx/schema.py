@@ -178,10 +178,10 @@ LOOK = dict(
     ), "moving detail", optional=True),
     erode=curve(0, 1, "0 whole, 1 fully dissolved along the pattern", optional=True),
     reveal=curve(0, 1, "share uncovered, from the centre outward or from the first end", optional=True),
-    edge=number(0.005, 1, "softness of the eroded and uncovered border", optional=True),
+    edge=number(0.005, 1, "softness of the eroded and uncovered border, required with either", optional=True),
     rim=number(0, 8, "extra glow where a surface turns away from the camera", optional=True),
-    roughness=number(0.02, 1, "lit only", optional=True),
-    metallic=number(0, 1, "lit only", optional=True),
+    roughness=number(0.02, 1, "required with lit, unused otherwise", optional=True),
+    metallic=number(0, 1, "required with lit, unused otherwise", optional=True),
 )
 
 # ------------------------------------------------------------------------------------------------ shapes
@@ -332,11 +332,11 @@ KINDS = {
     ),
     "light": dict(
         color=gradient("colour over the layer's life"),
-        intensity=curve(0, 5000, "candela: 10 is a torch, 100 lights a room, 1000 floods a yard"),
+        intensity=curve(0, 5000, "candela; divided by the square of the distance in metres, 10 clearly lights dark ground and 100 washes it out"),
         range=number(0.1, 200, "distance at which it has faded out", "m"),
         flicker=number(0, 1, "share of the intensity that varies irregularly"),
         flickerRate=number(0, 30, "variations per second"),
-        shadows=flag("cast shadows, costly in games"),
+        shadows=flag("cast hard shadows, for small sources only; costly in games"),
     ),
     "shake": dict(
         strength=curve(0, 2, "how far the camera is thrown", "m"),
@@ -647,6 +647,13 @@ def _layer(layer, layers, fields, path, ctx, design):
             _fail(f"{path}.{key}", "需要 true 或 false")
     if len(found or ()) > before:
         return  # What follows compares fields with each other and needs them whole.
+    look = layer.get("look") or {}
+    needed = [(k, "受光的图层（lit）") for k in ("roughness", "metallic") if look.get("blend") == "lit"]
+    needed += [("edge", "用了 erode 或 reveal 的图层")] if look.get("erode") is not None or look.get("reveal") is not None else []
+    for key, who in needed:
+        if look.get(key) is None:
+            with _noting(found):
+                _fail(f"{path}.look.{key}", f"{who}需要写明这一项")
     begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
     if not 0 <= begin < frames:
         _fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")

@@ -1,6 +1,5 @@
 import { errorCode, nativeStudio } from "../coreApi";
 import type { VfxGraph } from "../vfx";
-import type { EffectKind } from "../types";
 import { getLocale, t, tc } from "../i18n";
 import { BUILD_SITE_CONFIG } from "../siteConfig";
 

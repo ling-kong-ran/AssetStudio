@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { EditOp, InterruptRequest, WorkflowDomain, WorkflowNode, WorkflowRunDetail } from "../src/workflow/types";
 import { png, touchupGlb } from "./fixtures/touchupGlb";
-import { openDesign, openWorkshop } from "./fixtures/vfxWorkshop";
+import { composer } from "./fixtures/vfxWorkshop";
+import { design, fields } from "./fixtures/vfxDesigns";
 
 // The review stops of the VFX, motion, sound and scene workshops, as a person meets them, and the shape and bend tools
 // of the hand touch-up. The daemon is a fake; only what the page sends back is checked.
@@ -48,24 +49,22 @@ const frames = (n: number, prefix: string) => Array.from({ length: n }, (_, i) =
 const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
   vfx: {
     tab: "特效工坊", domain: "vfx", node: "confirm",
-    stages: [{ id: "design", label: "方案" }, { id: "textures", label: "贴图" }, { id: "confirm", label: "确认" }],
+    stages: [{ id: "design", label: "方案" }, { id: "textures", label: "贴图" }, { id: "confirm", label: "预览与确认" }],
     nodes: [["design", "方案规划", "design"], ["textures", "生成图层贴图", "textures"], ["confirm", "效果确认", "confirm"]],
     request: () => req("vfx", "confirm", "viewport_review", {
-      title: "效果确认", summary: "四项评分 形 8 / 色 7 / 动 7 / 气 8",
+      title: "效果确认", summary: "检查时发现 1 处疑点",
       items: [
-        { id: "motion", label: "动态预览", imageUrl: "/workflow/runs/r1/files/current.webp", status: "pending" },
-        { id: "before", label: "修改前", imageUrl: "/workflow/runs/r1/files/before.webp", status: "pending" },
-        { id: "contact-sheet", label: "三视角接触图", imageUrl: "/workflow/runs/r1/files/sheet.svg", status: "pending" },
-        { id: "l1", label: "冰晶碎片", status: "pending", editableFields: { size: 1.2, opacity: 0.8, spin: 0.3, speed: 1, count: 24 } },
-        { id: "l2", label: "寒气", status: "warning", editableFields: { size: 2, opacity: 0.5, speed: 0.6,
-          start: 4, end: 52, heat: 0.23, height: 0.35 }, meta: { ranges: { start: [0,58], end: [2,60], heat: [.09,.48], height: [0,2.2] } } },
+        { id: "motion", label: "动态预览", imageUrl: "/workflow/runs/r1/files/current.webp" },
+        { id: "previous", label: "修改前", imageUrl: "/workflow/runs/r1/files/before.webp" },
+        { id: "moments", label: "关键时刻", imageUrl: "/workflow/runs/r1/files/sheet.svg" },
       ],
       options: [
-        { action: "approve", label: "效果满意，烘焙", style: "primary" },
-        { action: "revise", label: "按意见或调整的参数重做", style: "secondary" },
+        { action: "approve", label: "效果满意，完成", style: "primary" },
+        { action: "revise", label: "按意见修改", style: "secondary", requiresNote: true },
+        { action: "retain", label: "保留草稿，结束本次制作", style: "secondary" },
         { action: "abort", label: "放弃", style: "danger" },
       ],
-      data: { color: "#7fd0ff" },
+      data: { effect: fields("shield"), graph: design("shield"), issues: [{ code: "LAYER_UNSEEN", layerId: "foot", what: "图层「底环」在采样的时刻看不见", from: "preview" }] },
     }),
   },
   motion: {
@@ -219,20 +218,27 @@ test("音效试听：一个都不满意，写一句话就能重做", async ({ pa
   expect(Object.values(d.resume().itemDecisions as Record<string, { pick?: boolean }>).some((x) => x.pick)).toBe(false);
 });
 
-test("特效确认：改图层参数和颜色，重做时只带改过的", async ({ page }) => {
+test("特效确认：检查图和疑点列在确认条里，写了意见才能按意见修改", async ({ page }) => {
   const d = await openStudio(page, "vfx");
-  const ov = overlay(page, "效果确认");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  await expect(ov.locator(".wf-layers-sheet img")).toBeVisible();
-  await expect(ov.locator(".wf-layer")).toHaveCount(2);
-  await ov.getByLabel("冰晶碎片 大小").fill("2.5");
-  await ov.getByLabel("寒气 不透明度").fill("0.9");
-  await ov.getByLabel("整体颜色").fill("#ff8800");
-  await ov.getByRole("button", { name: "更新预览" }).click();
-  await expect.poll(() => d.resume()).toMatchObject({
-    action: "revise", formValues: { layers: { l1: { size: 2.5 }, l2: { opacity: 0.9 } }, color: "#ff8800" },
-  });
-  expect(d.resume().formValues.layers.l1.opacity).toBeUndefined();
+  const evidence = page.locator(".wf-evidence");
+  await expect(evidence).toBeVisible({ timeout: 90_000 });
+  await expect(evidence.getByRole("button")).toHaveCount(3);
+  await expect(evidence).toContainText("图层「底环」在采样的时刻看不见");
+  await evidence.getByRole("button", { name: "放大 关键时刻" }).click();
+  await expect(page.getByRole("dialog", { name: "关键时刻" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  const revise = page.getByRole("button", { name: "按意见修改" });
+  await expect(revise).toBeDisabled();
+  await composer(page).fill("底环再亮一些");
+  await revise.click();
+  await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "底环再亮一些" });
+});
+
+test("特效确认：什么都不改直接通过", async ({ page }) => {
+  const d = await openStudio(page, "vfx");
+  await page.getByRole("button", { name: "效果满意，完成" }).click({ timeout: 90_000 });
+  await expect.poll(() => d.resume()).toMatchObject({ action: "approve" });
+  expect(d.resume().note).toBeFalsy();
 });
 
 // The VFX and scene workshops give the workflow layer no onAsset; a finished run that made an asset once blanked the
@@ -260,56 +266,6 @@ for (const key of ["vfx", "scene"] as const) {
     expect(await page.locator("body *").count()).toBeGreaterThan(50);
   });
 }
-
-// A new effect is made by the user's coding agent (tests/vfx-product.spec.ts); the workflow takes an effect over only
-// when asked, with the design as it is, so it starts at the layer check instead of planning again.
-test("特效工坊：审核后烘焙把选中的特效原样交给工作流", async ({ page }) => {
-  const d = new Daemon(STUDIOS.vfx);
-  d.run = { ...d.run, status: "completed", interrupts: [], pending: 0 } as WorkflowRunDetail;
-  await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
-  await page.route("**/__studio/api/workflow/**", (r) => d.handle(r));
-  await openWorkshop(page);
-  await openDesign(page, "shield", "测试护盾");
-  await page.getByRole("button", { name: "审核后烘焙" }).click();
-  await expect.poll(() => d.calls.find((c) => c.method === "POST" && c.path === "/workflow/runs")?.body).toMatchObject({
-    domain: "vfx", input: { prompt: "测试护盾", name: "测试护盾", kind: expect.any(String), graph: { design: expect.anything() } },
-  });
-});
-
-test("特效确认：切换版本只读，修改时间和比例复用图层素材", async ({ page }) => {
-  const d = await openStudio(page, "vfx");
-  const ov = overlay(page, "效果确认");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  const views = ov.getByRole("group", { name: "预览视角" });
-  await views.getByRole("button", { name: "修改前" }).click();
-  await expect(ov.locator(".wf-layers-sheet img")).toHaveAttribute("alt", "修改前");
-  await views.getByRole("button", { name: "动态预览" }).click();
-  expect(d.resume()).toBeUndefined();
-  await ov.locator('[data-item="l2"] summary').click();
-  const update = ov.getByRole("button", { name: "更新预览" });
-  const end = ov.getByLabel("寒气 结束帧");
-  await expect(end).toHaveValue("51");
-  await end.fill("4");
-  await expect(update).toBeDisabled();
-  await end.fill("51");
-  await expect(ov.getByRole("button", { name: "效果满意，烘焙" })).toBeVisible();
-  await ov.getByLabel("寒气 余热时长").fill("81");
-  await expect(update).toBeDisabled();
-  await ov.getByLabel("寒气 余热时长").fill("16");
-  await end.fill("38");
-  await expect(update).toBeEnabled();
-  await update.click();
-  await expect.poll(() => d.resume()?.formValues).toEqual({ layers: { l2: { end: 39, heat: .16 } } });
-});
-
-test("特效确认：什么都不改直接通过", async ({ page }) => {
-  const d = await openStudio(page, "vfx");
-  const ov = overlay(page, "效果确认");
-  await expect(ov).toBeVisible({ timeout: 90_000 });
-  await ov.getByRole("button", { name: "效果满意，烘焙" }).click();
-  await expect.poll(() => d.resume()).toMatchObject({ action: "approve" });
-  expect(d.resume().formValues).toBeUndefined();
-});
 
 test("动作审阅：12 帧，打回一帧写批注，附带修正方式", async ({ page }) => {
   const d = await openStudio(page, "motion");

@@ -1,14 +1,13 @@
 import { expect, test } from "@playwright/test";
 import { DRAFT_KEY, WorkspaceBus, skippedRowsText, type SkippedRow, type WorkspaceCommand } from "../src/commandBus";
 import type { VfxGraph } from "../src/vfx";
-import { design as fixture, fields } from "./fixtures/vfxDesigns";
+import { design, fields, type DesignName } from "./fixtures/vfxDesigns";
 
 // A preset is its layered design, and finished presets are cloud presets (src/vfxPresets.ts): tests edit copies of
 // synthetic designs and place them the way the workshop places a delivered preset.
-const design = (id: string): VfxGraph => fixture(id === "comet_meteor" ? "strike" : "campfire");
-const placed = (name: "campfire" | "shield" = "campfire") => ({
-  type: "item.add" as const, assetId: "vfx.test_" + name, vfx: fixture(name),
-  preset: { ...fields(name), kind: fields(name).kind as never, category: fields(name).category as never, description: "" },
+const placed = (name: DesignName = "lasting_aura") => ({
+  type: "item.add" as const, assetId: "vfx.test_" + name, vfx: design(name),
+  preset: { ...fields(name), category: fields(name).category as never, description: "" },
 });
 
 class MemoryStorage {
@@ -26,16 +25,16 @@ function run(bus:WorkspaceBus,cmd:WorkspaceCommand){
 }
 
 test("云端预设放进场景后是用户自己的场景数据：保存重开后还是同一份设计，预设不在目录里也能载入", () => {
-  for (const name of ["campfire", "shield"] as const) {
+  for (const name of ["lasting_aura", "shield"] as const) {
     const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
     expect(bus.readWorkspace().items).toEqual([]);
     const id = (run(bus, placed(name)).data as {id:string}).id;
     const item = bus.readWorkspace().items.find(i => i.id === id)!;
     expect(item.assetId).toBe("vfx.test_" + name);
-    expect(item.vfx).toEqual(fixture(name));
-    expect(item.kind).toBe(fields(name).kind);
-    const full = fixture(name);
-    full.layers[1].nodes[0].params.count = 5;
+    expect(item.vfx).toEqual(design(name));
+    expect(item.category).toBe(fields(name).category);
+    const full = design(name);
+    full.layers[1].length = 5;
     run(bus, {type:"item.update", id, patch:{vfx:full, color:"#41aabb"}});
     const restored = new WorkspaceBus(storage).readWorkspace().items.find(i => i.id === id)!;
     expect(restored.vfx).toEqual(full);
@@ -69,7 +68,7 @@ test("连续预览只提交一次，可取消，命令读取稳定的已提交�
 test("旧草稿迁移到有父指针的持久分支，可从旧分支重放，冲突整批回退",()=>{
   const storage=new MemoryStorage();
   storage.setItem(DRAFT_KEY,JSON.stringify({version:1,name:"旧项目",selectedId:"v1",
-    items:[{id:"v1",assetId:"rune",kind:"rune",color:"#443322",x:5,vfx:design("rune")}]}));
+    items:[{id:"v1",assetId:"rune",category:"战斗特效",color:"#443322",x:5,vfx:design("lasting_aura")}]}));
   const bus=new WorkspaceBus(storage);const root=bus.getSnapshot().currentRevision;
   expect(bus.getSnapshot().items[0].y).toBe(0);
   const scale=run(bus,{type:"item.update",id:"v1",patch:{scale:1.5}}).revision;
@@ -90,31 +89,51 @@ test("旧草稿迁移到有父指针的持久分支，可从旧分支重放，�
   expect(reload.dispatchCommand({type:"history.replay",revisionIds:[root]}).code).toBe("UNSUPPORTED_REPLAY");
 });
 
-test("图层、节点和局部帧命令可独立重放；自定义源可重用并随场景恢复",()=>{
-  const storage=new MemoryStorage(),bus=new WorkspaceBus(storage),graph=design("rune");
-  const source=run(bus,{type:"vfx.create",name:"自制星环",kind:"rune",color:"#1199ff",category:"战斗特效",tags:["冰霜","法阵"],graph});
+test("图层命令按字段独立重放，改动不影响自定义源；自定义源可重用并随场景恢复",()=>{
+  const storage=new MemoryStorage(),bus=new WorkspaceBus(storage),graph=design("lasting_aura");
+  const [first,second]=graph.layers;
+  const source=run(bus,{type:"vfx.create",name:"自制星环",color:"#1199ff",category:"战斗特效",tags:["冰霜","法阵"],graph});
   const assetId=(source.data as {assetId:string}).assetId;
   const placed=run(bus,{type:"item.add",assetId});
   const id=(placed.data as {id:string}).id;
-  const setKey:WorkspaceCommand={type:"vfx.node.update",id,layerId:"form1",nodeId:"form1",param:"count",value:23,frame:17};
-  const keyed=run(bus,setKey).revision;
+  const set:WorkspaceCommand={type:"vfx.layer.set",id,layerId:second.id,field:"look.opacity",value:[[0,0.2],[1,0.7]]};
+  const edited=run(bus,set).revision;
   run(bus,{type:"history.checkout",revisionId:placed.revision});
-  run(bus,{type:"vfx.layer.update",id,layerId:"form0",visible:false});
-  run(bus,{type:"history.replay",revisionIds:[keyed]});
-  expect(bus.dispatchCommand({...setKey,value:65}).ok).toBe(false);
-  expect(bus.dispatchCommand({...setKey,frame:180}).ok).toBe(false);
+  run(bus,{type:"vfx.layer.set",id,layerId:first.id,field:"visible",value:false});
+  run(bus,{type:"history.replay",revisionIds:[edited]});
+  // The same field changed on both branches is a conflict, and a layer the design does not have is refused.
+  run(bus,{type:"vfx.layer.set",id,layerId:second.id,field:"look.opacity",value:0.4});
+  expect(bus.dispatchCommand({type:"history.replay",revisionIds:[edited]}).code).toBe("CONFLICT");
+  run(bus,{type:"history.undo"});
+  expect(bus.dispatchCommand({...set,layerId:"nobody"}).ok).toBe(false);
   const reloaded=new WorkspaceBus(storage);
   const item=reloaded.getSnapshot().items.find(i=>i.id===id)!;
+  const look=(graph:VfxGraph|undefined)=>(graph!.layers[1] as {look:{opacity?:unknown}}).look.opacity;
   expect(item.vfx?.layers[0].visible).toBe(false);
-  expect(item.vfx?.layers[1].nodes[0].keys.count).toEqual([{frame:17,value:23}]);
+  expect(look(item.vfx)).toEqual([[0,0.2],[1,0.7]]);
   const custom=reloaded.getSnapshot().customAssets[0];
-  expect(custom.vfx?.layers[0].visible).toBe(true);
-  expect(custom.vfx?.layers[1].nodes[0].keys.count).toBeUndefined();
-  run(reloaded,{type:"vfx.key.remove",id,layerId:"form1",nodeId:"form1",param:"count",frame:17});
+  expect(custom.vfx).toEqual(graph);
+  run(reloaded,{type:"vfx.layer.set",id,layerId:first.id,field:"visible"});
+  expect(reloaded.getSnapshot().items[0].vfx!.layers[0]).not.toHaveProperty("visible");
   run(reloaded,{type:"scene.new"});
   expect(reloaded.getSnapshot().customAssets[0].id).toBe(assetId);
   run(reloaded,{type:"scene.restore",draft:{name:"快照",items:[item],selectedId:id,customAssets:[custom]}});
   expect(reloaded.getSnapshot().items[0].vfx).toEqual(item.vfx);
+});
+
+test("贴图命令换图、增删，图层还在用的贴图不能删",()=>{
+  const bus=new WorkspaceBus(new MemoryStorage()),graph=design("lasting_aura"),url="data:image/png;base64,iVBORw0KGgo=";
+  const layer=graph.layers[0] as unknown as {look:Record<string,unknown>};
+  layer.look.mask={type:"image",texture:"petal"};
+  graph.textures={petal:{url}};
+  const source=run(bus,{type:"vfx.create",name:"自制花环",color:"#1199ff",category:"战斗特效",graph});
+  const id=(run(bus,{type:"item.add",assetId:(source.data as {assetId:string}).assetId}).data as {id:string}).id;
+  run(bus,{type:"vfx.texture",id,name:"leaf",texture:{url,prompt:"一片叶子"}});
+  expect(Object.keys(bus.getSnapshot().items[0].vfx!.textures!)).toEqual(["petal","leaf"]);
+  expect(bus.dispatchCommand({type:"vfx.texture",id,name:"petal",texture:null}).error).toContain(graph.layers[0].name);
+  run(bus,{type:"vfx.texture",id,name:"leaf",texture:null});
+  expect(bus.getSnapshot().items[0].vfx!.textures).toEqual({petal:{url}});
+  expect(bus.dispatchCommand({type:"vfx.texture",id,name:"leaf",texture:null}).code).toBe("NOT_FOUND");
 });
 
 test("MCP 重试幂等，提交与回执同写，损坏或占用不静默覆盖",()=>{
@@ -140,44 +159,28 @@ test("MCP 重试幂等，提交与回执同写，损坏或占用不静默覆盖"
   expect(recovered.getSnapshot().items).toHaveLength(2);
 });
 
-test("设计方案放入场景后独立编辑，保存、重开与撤销保留完整组件", () => {
-  const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
-  const graph: import("../src/vfx").VfxGraph = {
-    version: 1, design: {version: 1, frames: 60, radius: 3, loop: false, seed: 17},
-    layers: [{
-      id: "form0", name: "花瓣", visible: true, shape: "petal", motion: "open",
-      layout: "radial", tone: "base", order: "left",
-      nodes: [{id: "form0", kind: "form", name: "花瓣",
-        params: {count: 9, size: 1, spin: .08, opacity: 1, speed: 1}, keys: {}}],
-    }],
-  };
-  const created = run(bus, {type:"vfx.create", name:"逐瓣打开", kind:"rune", color:"#2299ff", category:"战斗特效", graph});
-  const assetId = (created.data as {assetId:string}).assetId;
-  const placed = run(bus, {type:"item.add", assetId});
-  const id = (placed.data as {id:string}).id;
-  const command: WorkspaceCommand = {type:"vfx.node.update", id, layerId:"form0", nodeId:"form0", param:"count", value:12};
-  run(bus, command);
-  expect(bus.dispatchCommand({...command, value:65}).ok).toBe(false);
-  const reopened = new WorkspaceBus(storage);
-  const stored = () => reopened.readWorkspace().items.find(i => i.id === id)?.vfx;
-  expect(stored()?.layers[0].nodes[0].params.count).toBe(12);
-  expect(reopened.getSnapshot().customAssets.find(a => a.id === assetId)?.vfx).toEqual(graph);
-  run(reopened, {type:"history.undo"});
-  expect(stored()).toEqual(graph);
-});
-
-test("素材标识不在任何目录里的旧实例仍按自身图层载入，没有设计的命令不能新建", () => {
-  const storage = new MemoryStorage(), vfx = design("comet_meteor");
-  const row = {id:"old-01", assetId:"bonfire_checkpoint", name:"篝火存档点", kind:"flame", color:"#ff8c2b",
+test("素材标识不在任何目录里的实例仍按自身设计载入，没有设计的命令不能新建", () => {
+  const storage = new MemoryStorage(), vfx = design("melee_slash");
+  const row = {id:"own-01", assetId:"bonfire_checkpoint", name:"篝火存档点", category:"环境特效", color:"#ff8c2b",
     x:1, y:0, z:0, rotation:0, scale:1, intensity:1, startFrame:0, visible:true, vfx};
-  storage.setItem(DRAFT_KEY, JSON.stringify({version:1, name:"旧场景", items:[row], selectedId:"old-01"}));
+  storage.setItem(DRAFT_KEY, JSON.stringify({version:1, name:"场景", items:[row], selectedId:"own-01"}));
   const bus = new WorkspaceBus(storage);
   expect(bus.getSnapshot().storageError).toBeFalsy();
   const [item] = bus.readWorkspace().items;
-  expect(item).toMatchObject({assetId:"bonfire_checkpoint", kind:"flame", color:"#ff8c2b", x:1});
+  expect(item).toMatchObject({assetId:"bonfire_checkpoint", category:"环境特效", color:"#ff8c2b", x:1});
   expect(item.vfx).toEqual(vfx);
   expect(bus.dispatchCommand({type:"item.add", assetId:"flame_wall"}).code).toBe("NOT_FOUND");
-  run(bus, {type:"vfx.create", name:"自制火焰", kind:"flame", color:"#ff5500", category:"战斗特效", graph:vfx});
+});
+
+test("设计不是当前格式的一行被跳过并说明，其余实例照常载入", () => {
+  const storage = new MemoryStorage();
+  const row = (id: string, vfx: unknown) => ({id, assetId:"a-" + id, name:"特效 " + id, category:"战斗特效", color:"#ff8c2b", vfx});
+  storage.setItem(DRAFT_KEY, JSON.stringify({version:1, name:"场景", selectedId:null, items:[
+    row("good", design("shield")), row("bad", {version:1, layers:[{id:"form0", nodes:[]}]}), {...row("blank", design("shield")), category:undefined}]}));
+  const bus = new WorkspaceBus(storage);
+  expect(bus.getSnapshot().items.map((item) => item.id)).toEqual(["good"]);
+  expect(skippedRowsText(bus.getSnapshot().skippedRows)).toContain("特效 bad");
+  expect(skippedRowsText(bus.getSnapshot().skippedRows)).toContain("特效 blank");
 });
 
 test("未填充的音效空位随场景保存、重载、撤销重做，并在填充或重新自动拟音时转为正式音轨", () => {
@@ -289,6 +292,11 @@ test("脚步地面、轻重和特效配音能设置、能清除，写错会报�
 
   expect(bus.dispatchCommand({ type: "actor.update", id: actor, patch: { footstepWeight: "huge" } } as never).ok).toBe(false);
   expect(bus.dispatchCommand({ type: "item.update", id: effect, patch: { sound: { soundClass: "" } } } as never).ok).toBe(false);
+  // The moment it plays at is kept, and what this version does not know is refused instead of dropped.
+  run(bus, { type: "item.update", id: effect, patch: { sound: { ...sound, marker: "impact" } } });
+  expect(bus.getSnapshot().items.find((i) => i.id === effect)?.sound).toEqual({ ...sound, marker: "impact" });
+  expect(bus.dispatchCommand({ type: "item.update", id: effect, patch: { sound: { ...sound, marker: "impact", at: 3 } } } as never).ok).toBe(false);
+  expect(bus.dispatchCommand({ type: "item.update", id: effect, patch: { sound: { ...sound, delay: 3 } } } as never).error).toContain("delay");
 
   run(bus, { type: "actor.update", id: actor, patch: { surface: null, footstepWeight: null } });
   run(bus, { type: "item.update", id: effect, patch: { sound: null } });

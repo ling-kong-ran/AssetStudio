@@ -58,10 +58,14 @@ var _fading := -1.0
 var _fade_from := 0.15
 var _clock := 0.0
 var _hand: Callable
+static var _licence_told := false
 
 
 func _ready() -> void:
 	_build()
+	if data != null and data.licence == "non-commercial" and not _licence_told:
+		_licence_told = true
+		print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
 	if auto_play:
 		play()
 
