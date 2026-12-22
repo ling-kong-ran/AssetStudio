@@ -219,7 +219,9 @@ STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _system_prompt(context: dict[str, Any]) -> str:
+def _system_prompt(store: Store, context: dict[str, Any]) -> str:
+    from . import projects
+
     vfx_brief = context.get("vfxCatalogBrief") or []
     vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
     # Presets this account can use right now (catalogue; logged out only the three sample models).
@@ -237,6 +239,7 @@ def _system_prompt(context: dict[str, Any]) -> str:
         "2. 涉及多步组合时，可在同一轮连续发出多个工具调用。\n"
         "3. 回复简洁、中文优先，执行完清晰汇报做了哪些改动。\n\n"
         f"当前工作区上下文：\n{json.dumps(context.get('workspaceSummary') or {}, ensure_ascii=False)}\n\n"
+        + "".join(line + "\n" for line in projects.agent_lines(store)) +
         f"可用内置特效 ID ({len(vfx_brief) if isinstance(vfx_brief, list) else 0})：{vfx_str}\n"
         f"可用内置 3D 模型 ID ({len(model_brief)})：{', '.join(model_brief)}\n"
         f"可用内置动作 ID ({len(motion_brief)})：{', '.join(motion_brief)}\n"
@@ -533,7 +536,7 @@ def _run_openai_loop(
         {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
         for t in STUDIO_TOOLS
     ]
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(context)}]
+    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(store, context)}]
     for item in history[-10:]:
         role = item.get("role")
         content = str(item.get("content") or "")
@@ -641,7 +644,7 @@ def _run_anthropic_loop(
             {
                 "model": cfg["model"],
                 "max_tokens": 1600,
-                "system": _system_prompt(context),
+                "system": _system_prompt(store, context),
                 "tools": tools_spec,
                 "messages": messages,
             },
@@ -693,7 +696,7 @@ def _run_gemini_loop(
             url,
             {},
             {
-                "systemInstruction": {"parts": [{"text": _system_prompt(context)}]},
+                "systemInstruction": {"parts": [{"text": _system_prompt(store, context)}]},
                 "contents": contents,
                 "tools": [{"functionDeclarations": declarations}],
             },
@@ -721,13 +724,15 @@ def _build_local_cli_assistant_prompt(
     history: list[dict[str, Any]],
     context: dict[str, Any],
 ) -> str:
-    from . import agent_cli
+    from . import agent_cli, projects
 
     summary = context.get("workspaceSummary") or {}
     ctx_lines = [
         "You are AssetStudio Global AI Assistant connected to local AssetStudio MCP (all domain tools available: model_3d, motion, character_assembly, vfx, sfx, ui, scene, assets, studio_info).",
         f"Workspace context: {json.dumps(summary, ensure_ascii=False)}",
     ]
+    if project_lines := projects.agent_lines(store):
+        ctx_lines.append("\n".join(project_lines))
     att_lines = agent_cli.format_attachments_lines(store, context.get("attachments"))
     if att_lines:
         ctx_lines.extend(att_lines)

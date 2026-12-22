@@ -84,6 +84,13 @@ export interface Mastering {
   limiterDb: number;
 }
 
+/** A stored sound this version cannot read. It is left out of the list and can only be deleted. */
+export interface UnreadableSfx {
+  id: string;
+  name: string;
+  detail: string;
+}
+
 export interface SfxRecord {
   id: string;
   name: string;

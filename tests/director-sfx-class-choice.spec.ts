@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
    class that has materials) and weight, so the chip asks for both and sends exactly those fields. */
 test("按类别生成音效先选材质和轻重，请求体带齐 soundClass、material、weight", async ({ page }) => {
   const bodies: Array<Record<string, unknown>> = [];
-  await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { items: [] } }));
+  await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { items: [], unreadable: [] } }));
   await page.route("**/__studio/api/production/sfx/status", (r) => r.fulfill({ json: { sources: ["recipe"] } }));
   await page.route("**/__studio/api/production/sfx/classes", (r) =>
     r.fulfill({

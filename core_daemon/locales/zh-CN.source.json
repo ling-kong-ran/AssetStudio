@@ -4243,6 +4243,15 @@
       "core_daemon/production.py"
     ]
   },
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": {
+    "text": "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/agent_model_jobs.py"
+    ]
+  },
   "任务显式关闭组件并行，沿用单上下文顺序建模": {
     "text": "任务显式关闭组件并行，沿用单上下文顺序建模",
     "files": [
@@ -5217,7 +5226,8 @@
   "动作重定向": {
     "text": "动作重定向",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/production.py",
+      "core_daemon/workflow/graphs/motion.py"
     ]
   },
   "动作重定向失败，请确认目标模型包含兼容骨骼": {
@@ -15017,12 +15027,6 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "自动绑骨与重定向": {
-    "text": "自动绑骨与重定向",
-    "files": [
-      "core_daemon/workflow/graphs/motion.py"
-    ]
-  },
   "自定义 Agent": {
     "text": "自定义 Agent",
     "files": [
@@ -15598,6 +15602,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": {
+    "text": "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入",
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
   "角色第 {index} 个事件必须是对象。": {
     "text": "角色第 {index} 个事件必须是对象。",
     "params": [
@@ -15611,12 +15621,6 @@
     "text": "角色绑定资产",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": {
-    "text": "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "角色装配包烘焙失败": {

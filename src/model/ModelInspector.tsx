@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle, Box, Check, CheckCircle2, ChevronDown, CircleAlert, Download, Eye, EyeOff, FolderOpen, History, Info,
-  Loader2, PackageCheck, Sparkles, Stethoscope, XCircle,
+  Loader2, PackageCheck, Sparkles, Stethoscope, X, XCircle,
 } from "lucide-react";
 import { formatDate, formatNumber, formatRelativeTime, tc, tcName, useT } from "../i18n";
 import type { ModelInfo } from "../ModelViewer";
@@ -10,6 +10,7 @@ import { apiJson, saveMaster, type ModelMasters, type AssetRevision, type Publis
 import type { ProductionAsset } from "../useProduction";
 import type { JointTryoutState } from "../JointTryout";
 import { jointKindLabel } from "../modelJoints";
+import type { EngineFolders } from "./deliveryPrefs";
 import { Prop, Section, Select } from "../shell/Plate";
 import { LicenceNoticeLine } from "../LicenceNoticeLine";
 
@@ -61,8 +62,9 @@ export interface DeliveryState {
   estimatingBudget?: boolean;
   engines: PublishTarget[];
   toggleEngine: (e: PublishTarget) => void;
-  projectPaths: Record<string, string>;
+  engineFolders: EngineFolders;
   pickProject: (e: PublishTarget) => void;
+  clearProject: (e: PublishTarget) => void;
   publishing: string;
   onDecimateToBudget?: (targetTris: number) => void;
   decimating?: boolean;
@@ -460,11 +462,19 @@ export default function ModelInspector({
                     {delivery.engines.map((e) => (
                       <div key={e} className="engine-dir">
                         <span className="engine-dir-name">{ENGINE_LABELS[e]}</span>
-                        <span className="engine-dir-path trunc" title={delivery.projectPaths[e] || undefined}>
-                          {delivery.projectPaths[e] || t("自动查找")}
+                        <span className="engine-dir-path trunc" title={delivery.engineFolders[e] ?? t("没有选择工程目录，交付到应用的导出文件夹")}>
+                          {delivery.engineFolders[e] ?? t("应用的导出文件夹")}
                         </span>
+                        {delivery.engineFolders[e] && (
+                          <button type="button" className="ibtn cmp"
+                            title={t("改为交付到应用的导出文件夹")}
+                            aria-label={t("改为交付到应用的导出文件夹")}
+                            onClick={() => delivery.clearProject(e)}>
+                            <X className="i" />
+                          </button>
+                        )}
                         <button type="button" className="ibtn cmp"
-                          title={delivery.projectPaths[e] || t("绑定 {engine} 工程目录", { engine: ENGINE_LABELS[e] })}
+                          title={delivery.engineFolders[e] ?? t("绑定 {engine} 工程目录", { engine: ENGINE_LABELS[e] })}
                           aria-label={t("选择 {engine} 工程目录", { engine: ENGINE_LABELS[e] })}
                           onClick={() => delivery.pickProject(e)}>
                           <FolderOpen className="i" />

@@ -217,6 +217,12 @@ def _append_timeline(
 def _terminate_proc(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return
+    if os.name == "nt":
+        # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
+        from .planner import kill_process_tree
+
+        kill_process_tree(proc)
+        return
     try:
         proc.terminate()
         try:

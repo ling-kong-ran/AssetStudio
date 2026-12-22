@@ -16,6 +16,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -24,7 +25,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import agent_cli, damaged_files
+from . import agent_cli, damaged_files, projects
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -641,6 +642,12 @@ def _build_cli_command(
 def _terminate_proc(proc: subprocess.Popen) -> None:
     if proc.poll() is not None:
         return
+    if os.name == "nt":
+        # An agent CLI is usually a .cmd launcher: ending only that leaves the agent running, with the job's files open.
+        from .planner import kill_process_tree
+
+        kill_process_tree(proc)
+        return
     try:
         proc.terminate()
         try:
@@ -768,6 +775,7 @@ def launch(
                 agent_cli.require_cli_allowed(store, cli_name)
                 if job.get("singleQuality"):
                     instruction = _single_instruction(store, job, jd)
+                instruction = "\n".join([instruction, *projects.agent_lines(store)])
                 if cli_name == "custom":
                     cmd, extra_env, temp_cfg = _build_cli_command(
                         cli_name, cli_exe, instruction, jd, mcp_url, mcp_token, custom_cli=get_cli_settings(store)
@@ -1146,7 +1154,6 @@ def start_job(
         _LIVE.add(job_id)
 
     if run_async:
-        from . import projects
         t = threading.Thread(
             target=projects.copy_project_context(store).run,
             args=(_launch_in_locale,),
@@ -1244,12 +1251,33 @@ def retry_job(
     )
 
 
+def _delete_job_dir(store: Store, folder: Path, *, wait_s: float = 5.0) -> None:
+    """Delete a job folder as a whole, or raise and leave it as it was.
+
+    It is moved out of the job list first. Windows refuses that while a program still has one of its files open, so a job
+    never ends up half deleted.
+    """
+    doomed = Path(tempfile.mkdtemp(prefix="deleted_job_", dir=store.stage))
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            os.replace(folder, doomed / folder.name)
+            break
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                doomed.rmdir()
+                raise Problem(409, tr("任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}", detail=exc),
+                              code="JOB_FILES_IN_USE") from exc
+            time.sleep(0.1)
+    shutil.rmtree(doomed, ignore_errors=True)
+
+
 def delete_job(store: Store, job_id: str) -> dict[str, Any]:
     if _SINGLE_JOB_ID_RE.fullmatch(job_id or ""):
         sd = _single_assets_root(store) / job_id
         if not (sd / "job.json").is_file():
             raise Problem(404, tr("未找到该建模任务"))
-        shutil.rmtree(sd, ignore_errors=True)
+        _delete_job_dir(store, sd)
         return {"ok": True, "deleted": job_id}
     jd = _job_dir(store, job_id)
     if not (jd / "job.json").is_file():
@@ -1269,7 +1297,7 @@ def delete_job(store: Store, job_id: str) -> dict[str, Any]:
             if job_id not in _ACTIVE_PROCS:
                 break
         time.sleep(0.05)
-    shutil.rmtree(jd, ignore_errors=True)
+    _delete_job_dir(store, jd)
     return {"ok": True, "deleted": job_id}
 
 
@@ -2185,7 +2213,6 @@ def refine_model_with_cli(
         related_script = str(sp)
 
     import contextlib
-    import tempfile
 
     ctx_mgr = (
         contextlib.nullcontext(work_dir_override)
@@ -2225,6 +2252,7 @@ def refine_model_with_cli(
 
         lines = [
             "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",
+            *projects.agent_lines(store),
         ]
         if is_retry:
             lines.append("- Retry notice: previous run was interrupted; cwd retains earlier snips, reference images, and scripts. Resume remaining work without redoing finished steps.")
@@ -2364,7 +2392,6 @@ def _spawn_refine_turn_worker(
                 agent_cli.append_turn_event(turn_id, "error", msg)
                 agent_cli.finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
 
-    from . import projects
     threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"agent-turn-{turn_id}").start()
 
 

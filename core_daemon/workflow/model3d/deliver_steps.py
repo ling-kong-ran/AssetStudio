@@ -2525,7 +2525,7 @@ def _run_rig_handoff_check(state: Model3DState, ctx: Any, glb_path: Path) -> dic
     passed = bool(report.get("pass")) and rigged
     if no_armature:
         status = "needs_rigging"
-        diagnostic = tr("角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向")
+        diagnostic = tr("角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入")
     elif passed:
         status = "ready"
         diagnostic = tr("已通过骨架与蒙皮体检（{kind}），可直接送入动作工坊重定向", kind=skeleton_kind)

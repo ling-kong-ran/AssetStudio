@@ -2496,7 +2496,6 @@
   "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": "Automatische Erstellung konvexer Hüllen-Collider fehlgeschlagen; Rückfall auf einen Bounding-Box-Collider pro Teil – bitte Kollisionsgrenzen in der Engine prüfen",
   "自动启用组件并行：{reasons}": "Parallele Komponenten automatisch aktiviert: {reasons}",
   "自动站位 x": "Automatische Platzierung x",
-  "自动绑骨与重定向": "Automatisches Rigging & Retargeting",
   "自定义 Agent": "Benutzerdefinierter Agent",
   "自定义 Agent 参数不能包含换行符": "Parameter für den benutzerdefinierten Agenten dürfen keine Zeilenumbrüche enthalten",
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": "Ungültige Parameter für den benutzerdefinierten Agenten (nicht geschlossenes Anführungszeichen): {exc}",
@@ -2591,7 +2590,6 @@
   "角色事件名称「{name}」重复。": "Doppelter Ereignisname „{name}“ beim Akteur.",
   "角色第 {index} 个事件必须是对象。": "Ereignis #{index} des Akteurs muss ein Objekt sein.",
   "角色绑定资产": "Charakter-Asset mit Rig",
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": "Charakter-Mesh hat noch keine Armature; nach Rigging/Skinning bereit für Motion-Studio-Retargeting",
   "角色装配包烘焙失败": "Baking des Charakter-Montagepakets fehlgeschlagen.",
   "角色资产": "Charakter-Asset",
   "角色骨架": "Charakter-Rig",
@@ -3032,5 +3030,7 @@
     "other": ", {n} nicht erkannte Effekte übersprungen"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; Prüfung auf Iso-Bewertungsabfall wurde nicht durchgeführt"
+  "；未做斜视防掉分检查": "; Prüfung auf Iso-Bewertungsabfall wurde nicht durchgeführt",
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": "Die Auftragsdateien werden von einem anderen Programm verwendet; nichts wurde gelöscht. Schließen Sie es und versuchen Sie es erneut: {detail}",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Das Charaktermodell hat kein Skelett; Bewegungen aus dem Motion Studio lassen sich noch nicht anwenden. Riggen und skinnen Sie es in Blender o. Ä. und importieren Sie dann das geriggte Modell"
 }

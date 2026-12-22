@@ -14,11 +14,15 @@ namespace AssetStudio
             public bool solid; public bool bothSides;
         }
         const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
-        [Serializable] public class Job { public string model; public string prefab; public string licence; public VfxMaterial[] vfx; public string[] colliders; }
+        // `prefab` is a prefab to create. `existing` instead names one an unconfirmed delivery left behind, which is only checked:
+        // the project may use or have edited it since.
+        [Serializable] public class Job { public string model; public string prefab; public string existing; public string licence; public VfxMaterial[] vfx; public string[] colliders; }
         internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
             public string error; public string editorVersion;
             public int objects; public int meshes; public int actions; public int materials; public int vfxMaterials; public string guid;
+            // The prefab was already there and was checked, not written.
+            public bool existingPrefab;
         }
         static double nextScan;
         static string Inbox => Path.GetFullPath("Library/AssetStudioBridge");
@@ -90,6 +94,15 @@ namespace AssetStudio
             PrefabUtility.RecordPrefabInstancePropertyModifications(animator);
             return bound.Count;
         }
+        static int CountVfxMaterials(Job job, GameObject prefab) {
+            var folder = job.model.Substring(0, job.model.Length - "model.fbx".Length);
+            var bound = new System.Collections.Generic.HashSet<Material>();
+            foreach (var renderer in prefab.GetComponentsInChildren<Renderer>(true))
+                foreach (var mat in renderer.sharedMaterials)
+                    for (int i = 0; mat != null && i < job.vfx.Length; i++)
+                        if (AssetDatabase.GetAssetPath(mat) == folder + "vfx_" + i + ".mat") bound.Add(mat);
+            return bound.Count;
+        }
         static void Process(string file) {
             string claimed = file + ".processing";
             try { File.Move(file, claimed); } catch (IOException) { return; }
@@ -101,62 +114,72 @@ namespace AssetStudio
                     Debug.Log(NonCommercialNotice);
                 // Jobs may only write a prefab next to the managed FBX.
                 if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/glb-[0-9a-f]{64}/model\.fbx$")
-                    || job.prefab != job.model.Substring(0, job.model.Length - 9) + "model.prefab")
+                    || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? ""))
                     throw new InvalidDataException("Invalid managed model path");
-                ImportedColliderNodes.Clear();
-                AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
-                var importer = AssetImporter.GetAtPath(job.model) as ModelImporter;
-                if (importer == null) throw new InvalidDataException("Missing FBX ModelImporter");
                 bool isVfx = job.vfx != null && job.vfx.Length > 0;
-                if (isVfx) {
-                    var clips = importer.defaultClipAnimations;
-                    foreach (var clip in clips) clip.loopTime = true;
-                    importer.clipAnimations = clips;
-                }
-                bool needsReimport = false;
-                // Preserve baked MikkTSpace tangents and split normals from the baker (never recompute on import).
-                if (importer.importNormals != ModelImporterNormals.Import) {
-                    importer.importNormals = ModelImporterNormals.Import;
-                    needsReimport = true;
-                }
-                if (importer.importTangents != ModelImporterTangents.Import) {
-                    importer.importTangents = ModelImporterTangents.Import;
-                    needsReimport = true;
-                }
-                if (!importer.importAnimation || isVfx) {
-                    // Keep the default take list or any project-authored clip ranges and loop settings.
-                    importer.importAnimation = true;
-                    needsReimport = true;
-                }
-                if (needsReimport) {
-                    importer.SaveAndReimport();
-                }
-                var model = AssetDatabase.LoadAssetAtPath<GameObject>(job.model);
-                if (model == null) throw new InvalidDataException("ModelImporter could not load the FBX");
-                instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
-                if (isVfx) result.vfxMaterials = ApplyVfx(job, instance);
-                var explicitColliders = new System.Collections.Generic.HashSet<string>(ImportedColliderNodes, StringComparer.Ordinal);
-                if (job.colliders != null) {
-                    foreach (var cn in job.colliders)
-                        if (!string.IsNullOrEmpty(cn)) explicitColliders.Add(cn);
-                }
-                foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true)) {
-                    if (explicitColliders.Contains(mf.gameObject.name) && mf.sharedMesh != null) {
-                        var mc = mf.gameObject.GetComponent<MeshCollider>();
-                        if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
-                        mc.sharedMesh = mf.sharedMesh;
-                        mc.convex = true;
-                        var mr = mf.gameObject.GetComponent<MeshRenderer>();
-                        if (mr != null) mr.enabled = false;
+                result.existingPrefab = !string.IsNullOrEmpty(job.existing);
+                string prefabPath = result.existingPrefab ? job.existing : job.prefab;
+                if (result.existingPrefab) {
+                    AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport);
+                    AssetDatabase.ImportAsset(prefabPath, ImportAssetOptions.ForceSynchronousImport);
+                } else {
+                    if (File.Exists(prefabPath)) throw new IOException("Existing prefab " + prefabPath);
+                    ImportedColliderNodes.Clear();
+                    AssetDatabase.ImportAsset(job.model, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                    var importer = AssetImporter.GetAtPath(job.model) as ModelImporter;
+                    if (importer == null) throw new InvalidDataException("Missing FBX ModelImporter");
+                    if (isVfx) {
+                        var clips = importer.defaultClipAnimations;
+                        foreach (var clip in clips) clip.loopTime = true;
+                        importer.clipAnimations = clips;
                     }
+                    bool needsReimport = false;
+                    // Preserve baked MikkTSpace tangents and split normals from the baker (never recompute on import).
+                    if (importer.importNormals != ModelImporterNormals.Import) {
+                        importer.importNormals = ModelImporterNormals.Import;
+                        needsReimport = true;
+                    }
+                    if (importer.importTangents != ModelImporterTangents.Import) {
+                        importer.importTangents = ModelImporterTangents.Import;
+                        needsReimport = true;
+                    }
+                    if (!importer.importAnimation || isVfx) {
+                        // Keep the default take list or any project-authored clip ranges and loop settings.
+                        importer.importAnimation = true;
+                        needsReimport = true;
+                    }
+                    if (needsReimport) {
+                        importer.SaveAndReimport();
+                    }
+                    var model = AssetDatabase.LoadAssetAtPath<GameObject>(job.model);
+                    if (model == null) throw new InvalidDataException("ModelImporter could not load the FBX");
+                    instance = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                    if (isVfx) result.vfxMaterials = ApplyVfx(job, instance);
+                    var explicitColliders = new System.Collections.Generic.HashSet<string>(ImportedColliderNodes, StringComparer.Ordinal);
+                    if (job.colliders != null) {
+                        foreach (var cn in job.colliders)
+                            if (!string.IsNullOrEmpty(cn)) explicitColliders.Add(cn);
+                    }
+                    foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true)) {
+                        if (explicitColliders.Contains(mf.gameObject.name) && mf.sharedMesh != null) {
+                            var mc = mf.gameObject.GetComponent<MeshCollider>();
+                            if (mc == null) mc = mf.gameObject.AddComponent<MeshCollider>();
+                            mc.sharedMesh = mf.sharedMesh;
+                            mc.convex = true;
+                            var mr = mf.gameObject.GetComponent<MeshRenderer>();
+                            if (mr != null) mr.enabled = false;
+                        }
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(instance, prefabPath, out bool saved);
+                    if (!saved) throw new InvalidDataException("Prefab could not be saved");
+                    AssetDatabase.SaveAssets();
                 }
-                PrefabUtility.SaveAsPrefabAsset(instance, job.prefab, out bool saved);
-                AssetDatabase.SaveAssets();
-                var verified = AssetDatabase.LoadAssetAtPath<GameObject>(job.prefab);
-                if (!saved || verified == null) throw new InvalidDataException("Prefab could not be reloaded");
-                if (Array.IndexOf(AssetDatabase.GetDependencies(job.prefab), job.model) < 0)
+                var verified = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
+                if (verified == null) throw new InvalidDataException("Prefab could not be reloaded");
+                if (isVfx && result.existingPrefab) result.vfxMaterials = CountVfxMaterials(job, verified);
+                if (Array.IndexOf(AssetDatabase.GetDependencies(prefabPath), job.model) < 0)
                     throw new InvalidDataException("Saved prefab lost its source FBX");
-                result.guid = AssetDatabase.AssetPathToGUID(job.prefab);
+                result.guid = AssetDatabase.AssetPathToGUID(prefabPath);
                 var uniqueMats = new System.Collections.Generic.HashSet<Material>();
                 foreach (var r in verified.GetComponentsInChildren<Renderer>(true))
                     foreach (var m in r.sharedMaterials)

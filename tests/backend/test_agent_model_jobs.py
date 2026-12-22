@@ -5,6 +5,7 @@ import asyncio
 import base64
 import io
 import json
+import os
 import sys
 import textwrap
 import time
@@ -335,6 +336,37 @@ def test_delete_running_job_terminates_subprocess(tmp_path: Path, monkeypatch) -
     assert res["ok"] is True
     assert proc.poll() is not None  # subprocess was terminated
     assert not (store.root / "agent_model_jobs" / jid).exists()
+    assert not list(store.stage.glob("deleted_job_*"))
+
+
+@pytest.mark.parametrize("kind", ["agent job", "single asset"])
+def test_a_job_whose_files_are_in_use_is_reported_and_stays_whole(tmp_path: Path, monkeypatch, kind: str) -> None:
+    store = Store(tmp_path / "data")
+    if kind == "agent job":
+        jid, folder = "am_0123456789ab", store.root / "agent_model_jobs" / "am_0123456789ab"
+    else:
+        jid = "sa_" + "0" * 20
+        folder = agent_model_jobs._single_assets_root(store) / jid
+    folder.mkdir(parents=True)
+    (folder / "job.json").write_text("{}", encoding="utf-8")
+    (folder / "agent.log").write_text("still written to", encoding="utf-8")
+    real = os.replace
+
+    def busy(src, dst):
+        if Path(src) == folder:
+            raise PermissionError(13, "in use", str(src))
+        real(src, dst)
+
+    monkeypatch.setattr(agent_model_jobs.os, "replace", busy)
+    monkeypatch.setitem(agent_model_jobs._delete_job_dir.__kwdefaults__, "wait_s", 0)
+    with pytest.raises(Problem) as refused:
+        agent_model_jobs.delete_job(store, jid)
+    assert refused.value.status == 409 and refused.value.code == "JOB_FILES_IN_USE"
+    assert sorted(p.name for p in folder.iterdir()) == ["agent.log", "job.json"]
+    assert not list(store.stage.glob("deleted_job_*"))
+
+    monkeypatch.setattr(agent_model_jobs.os, "replace", real)
+    assert agent_model_jobs.delete_job(store, jid)["deleted"] == jid and not folder.exists()
 
 
 def test_capabilities_and_settings_routes(tmp_path: Path, monkeypatch) -> None:
@@ -668,7 +700,7 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
 
     monkeypatch.setattr(model_library, "list_model_presets", lambda: (_ for _ in ()).throw(RuntimeError("catalog down")))
     with pytest.raises(RuntimeError, match="catalog down"):
-        studio_agent._system_prompt({})
+        studio_agent._system_prompt(store, {})
     cat_err = studio_agent._exec_tool(store, "list_catalog", {"scope": "models"}, {}, [], [])
     assert cat_err["ok"] is False and "catalog down" in cat_err["error"]
     bad_scope = studio_agent._exec_tool(store, "list_catalog", {"scope": "unknown"}, {}, [], [])

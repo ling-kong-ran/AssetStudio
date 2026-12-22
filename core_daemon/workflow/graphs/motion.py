@@ -37,7 +37,7 @@ NODES = (
     _spec("source", tr("获取动作"), "rig", next="clean", saves=tr("动作片段"), redo=tr("这一步")),
     _spec("clean", tr("动捕清洗与锁足"), "rig", next="retarget", saves=tr("清洗后的动作与物理体检"),
           redo=tr("重新执行动捕清洗与锁足")),
-    _spec("retarget", tr("自动绑骨与重定向"), "rig", next="audit", saves=tr("套在角色身上的动作"),
+    _spec("retarget", tr("动作重定向"), "rig", next="audit", saves=tr("套在角色身上的动作"),
           redo=tr("按新的参数重新套一次")),
     _spec("audit", tr("12 帧多角度姿态审计"), "audit", next="pack", routes=("fix", "retarget"),
           saves=tr("12 帧正面和侧面的图、体检报告"), redo=tr("返工后重新审计")),

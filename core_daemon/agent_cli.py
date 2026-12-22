@@ -917,8 +917,12 @@ def confine_agent_file(
 
 
 def _referenced_by_store(store: Store, folder: Path) -> list[str]:
-    """Where the app's own records still name `folder`: turn and job files, and the catalogue."""
-    needles = {str(folder), str(folder.resolve())}
+    """Where the app's own records still name `folder`: turn and job files, and the catalogue.
+
+    Looks for the directory's own name, which mkdtemp made unique. The whole path is not found reliably: Windows paths are
+    stored with their backslashes escaped, once more for every level of JSON inside JSON.
+    """
+    needle = folder.name
     hits: list[str] = []
     candidates = [*(store.root / "agent_turns").glob("*/*.json"), *(store.root / "agent_model_jobs").glob("*/job.json")]
     for path in candidates:
@@ -927,18 +931,17 @@ def _referenced_by_store(store: Store, folder: Path) -> list[str]:
         except FileNotFoundError:
             continue
         except OSError:
-            hits.append(f"unreadable {path.relative_to(store.root)}")
+            hits.append(f"unreadable {path.relative_to(store.root).as_posix()}")
             continue
-        if any(n in text for n in needles):
-            hits.append(str(path.relative_to(store.root)))
+        if needle in text:
+            hits.append(path.relative_to(store.root).as_posix())
     try:
         from contextlib import closing
 
         with closing(store.connect()) as db:
             for table, column in (("jobs", "body"), ("jobs", "result"), ("revisions", "operation")):
-                for n in needles:
-                    if db.execute(f"SELECT 1 FROM {table} WHERE {column} LIKE ? LIMIT 1", (f"%{n}%",)).fetchone():
-                        hits.append(f"catalogue {table}.{column}")
+                if db.execute(f"SELECT 1 FROM {table} WHERE instr({column}, ?) > 0 LIMIT 1", (needle,)).fetchone():
+                    hits.append(f"catalogue {table}.{column}")
     except Exception:  # an unreadable catalogue must not stop the sweep: treat as referenced
         hits.append("catalogue unreadable")
     return sorted(set(hits))
@@ -2855,7 +2858,9 @@ def _run_workshop_turn(
 
     before_ids = _snapshot_scope_items(store, clean_scope)
 
-    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[clean_scope]]
+    from . import projects
+
+    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[clean_scope], *projects.agent_lines(store)]
     if is_retry:
         lines.append("- Retry notice: previous run was interrupted; resume remaining work without repeating finished steps.")
     ctx_bits = [f"{k}={v}" for k, v in ctx.items() if v is not None and str(v).strip() != ""]

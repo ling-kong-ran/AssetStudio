@@ -2499,7 +2499,6 @@
   "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": "Otomatik dışbükey gövde çarpıştırıcısı oluşturulamadı; her parça için tek bir sınırlayıcı kutu çarpıştırıcısına geri dönüldü, lütfen motorda çarpışma sınırlarını kontrol edin",
   "自动启用组件并行：{reasons}": "Paralel bileşen modu otomatik olarak etkinleştirildi: {reasons}",
   "自动站位 x": "Otomatik yerleştirme x",
-  "自动绑骨与重定向": "Otomatik iskelet bağlama ve yeniden hedefleme",
   "自定义 Agent": "Özel Agent",
   "自定义 Agent 参数不能包含换行符": "Özel Agent parametreleri satır sonu içeremez",
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": "Geçersiz özel Agent parametreleri (kapanmamış tırnak): {exc}",
@@ -2594,7 +2593,6 @@
   "角色事件名称「{name}」重复。": "Yinelenen aktör olay adı: '{name}'.",
   "角色第 {index} 个事件必须是对象。": "Aktörün {index}. olayı bir nesne olmalıdır.",
   "角色绑定资产": "rigli karakter varlığı",
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": "Karakter mesh'inde henüz Armature yok; Hareket Stüdyosu yeniden hedeflemesi öncesi iskelet/skinning ekleyin",
   "角色装配包烘焙失败": "Karakter montaj paketi fırınlanamadı.",
   "角色资产": "karakter varlığı",
   "角色骨架": "Karakter iskeleti",
@@ -3023,5 +3021,7 @@
     "other": ", tanınmayan {n} efekt atlandı"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; izometrik puan düşüşü denetimi yapılmadı"
+  "；未做斜视防掉分检查": "; izometrik puan düşüşü denetimi yapılmadı",
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": "Görev dosyaları başka bir program tarafından kullanılıyor; hiçbir şey silinmedi. O programı kapatıp yeniden deneyin: {detail}",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Karakter modelinin iskeleti yok; Hareket Stüdyosu hareketleri henüz uygulanamaz. Blender gibi bir yazılımda iskelet ve skinning ekleyip iskeletli modeli içe aktarın"
 }

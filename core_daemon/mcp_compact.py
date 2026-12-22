@@ -6283,12 +6283,14 @@ def create_compact_mcp(
                 return _ok("sfx", action, sfx_engine.list_sound_classes())
             if action == "list_library":
                 proj_filter = str(p.get("project") or "").strip() or None
-                rows = await asyncio.to_thread(lambda: sfx_engine.list_audio(store, project=proj_filter))
+                rows, unreadable = await asyncio.to_thread(lambda: sfx_engine.read_library(store, project=proj_filter))
                 if category:
                     rows = [r for r in rows if r.get("category") == category]
                 if sound_class:
                     rows = [r for r in rows if r.get("soundClass") == sound_class]
-                return _ok("sfx", action, _paginate([_summarize_audio(r, detail) for r in rows], limit, offset))
+                page = _paginate([_summarize_audio(r, detail) for r in rows], limit, offset)
+                # Left out of the list above; delete_audio still takes their ids.
+                return _ok("sfx", action, {**page, "unreadable": unreadable} if unreadable else page)
             if action == "synthesize":
                 _check_params(p, "material", "weight", "source", "params", "layers", "seed", "variations", "durationSec")
                 eff_mat = material if material is not None else p.get("material")

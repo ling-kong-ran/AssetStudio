@@ -2490,7 +2490,6 @@
   "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": "Automatic convex hull collider generation failed; fell back to one bounding-box collider per part — review collision bounds in the engine",
   "自动启用组件并行：{reasons}": "Auto-enabled parallel components: {reasons}",
   "自动站位 x": "Auto-placement x",
-  "自动绑骨与重定向": "Auto-rig & retarget",
   "自定义 Agent": "Custom Agent",
   "自定义 Agent 参数不能包含换行符": "Custom agent arguments cannot contain line breaks",
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": "Invalid custom agent arguments (unclosed quote): {exc}",
@@ -2585,7 +2584,6 @@
   "角色事件名称「{name}」重复。": "Duplicate actor event name '{name}'.",
   "角色第 {index} 个事件必须是对象。": "Actor event #{index} must be an object.",
   "角色绑定资产": "rigged character asset",
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": "Character mesh has no Armature yet; rig and skin it before Motion Studio retargeting",
   "角色装配包烘焙失败": "Baking the character assembly package failed.",
   "角色资产": "character asset",
   "角色骨架": "Character rig",
@@ -3026,5 +3024,7 @@
     "other": ", {n} unrecognized effects skipped"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; the isometric score-drop check was not done"
+  "；未做斜视防掉分检查": "; the isometric score-drop check was not done",
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": "Another program is using the task files, so nothing was deleted. Close that program and try again: {detail}",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "The character model has no skeleton, so motions from the Motion workshop cannot be applied yet. Rig and skin it in Blender or similar software, then import the rigged model"
 }

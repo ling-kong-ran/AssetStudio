@@ -391,7 +391,7 @@ def plan(store, prompt, kind, category, revision, previous, *, study_png=None, v
     config = vfx_model.active(store)
     guide, trace = direction.guide(store, spatial=True)
     reuse = bool((previous or {}).get("materialAtlas"))
-    instruction = direction.instruction(guide, _capabilities(kind, category, reuse),
+    instruction = direction.instruction(store, guide, _capabilities(kind, category, reuse),
                                         prompt, kind, category, revision, previous)
     if study_png:
         study_png = _revision_input(previous, study_png, views_png)

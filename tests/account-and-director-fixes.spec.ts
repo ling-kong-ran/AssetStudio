@@ -172,6 +172,7 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   await page.route("**/__studio/api/production/sfx/library", (r) =>
     r.fulfill({
       json: {
+        unreadable: [],
         items: [
           {
             id: "sfx_sword_1",

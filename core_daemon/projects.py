@@ -520,6 +520,22 @@ def get_project(store: Store, project_id: str) -> dict[str, Any]:
     return _format_project(row, active_id, counts.get(project_id))
 
 
+def saved_settings(store: Store) -> dict[str, str]:
+    """Settings of the project this request or thread works in."""
+    project_id = resolve_write_project(store)
+    with closing(store.connect()) as db:
+        row = db.execute("SELECT settings FROM projects WHERE id=?", (project_id,)).fetchone()
+    return _normalize_settings(row["settings"])
+
+
+def agent_lines(store: Store) -> list[str]:
+    """What the user saved about the project a turn runs in, as lines for an agent's instruction. Empty when nothing is set."""
+    settings = saved_settings(store)
+    rows = [f"  {label}: {settings[key]}" for key, label in (
+        ("brief", "description"), ("targetEngine", "target engine"), ("platform", "target platform")) if settings[key]]
+    return ["- Project settings saved by the user (they apply unless the request below says otherwise):", *rows] if rows else []
+
+
 def create_project(
     store: Store,
     *,

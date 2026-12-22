@@ -220,13 +220,29 @@ def _as_entry(row) -> dict[str, Any]:
 # Library CRUD
 # ---------------------------------------------------------------------------
 
-def list_audio(store: Store, *, project: str | None = None) -> list[dict[str, Any]]:
+def read_library(store: Store, *, project: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The newest 200 records, and the ones among them this version cannot read: `[{"id", "name", "detail"}]`.
+
+    Callers show the second list. Such a record can still be deleted by its id.
+    """
     from . import projects
 
     with closing(store.connect()) as db:
         _ensure_schema(db)
         rows = db.execute("SELECT * FROM sfx_audio ORDER BY created_at DESC LIMIT 200").fetchall()
-    return projects.filter_items(store, "audio", [_as_entry(r) for r in rows], project=project)
+    entries: list[dict[str, Any]] = []
+    unreadable: list[dict[str, str]] = []
+    for row in rows:
+        try:
+            entries.append(_as_entry(row))
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            unreadable.append({"id": row["id"], "name": row["name"], "detail": str(exc)})
+    return (projects.filter_items(store, "audio", entries, project=project),
+            projects.filter_items(store, "audio", unreadable, project=project))
+
+
+def list_audio(store: Store, *, project: str | None = None) -> list[dict[str, Any]]:
+    return read_library(store, project=project)[0]
 
 
 def get_audio(store: Store, audio_id: str) -> dict[str, Any]:

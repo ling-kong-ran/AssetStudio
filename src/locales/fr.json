@@ -1492,7 +1492,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Clic droit sur un calque pour dupliquer, ajouter un élément enfant ou supprimer ; Delete supprime la sélection",
   "右键套件可重命名、复制或删除": "Clic droit sur un kit pour le renommer, le dupliquer ou le supprimer",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Clic droit sur un plan de travail ou un nœud pour ouvrir le menu, <k>{key}</k> pour supprimer",
-  "各工坊中的 Agent 会参考这段说明。": "Les agents de chaque studio s'appuient sur cette description.",
   "各方案权益细则": "Détails des forfaits",
   "合并重合顶点": "Fusionner les sommets superposés",
   "合成中": "Synthèse en cours",
@@ -4162,7 +4161,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Poing auto / prise / courbure naturelle ; évite les paumes figées et les bras traversant le torse",
   "自动映射": "Mappage automatique",
   "自动更新": "Mises à jour automatiques",
-  "自动查找": "trouvé automatiquement",
   "自动检测": "Détection automatique",
   "自动绕过": "Contournement auto",
   "自动继续": "Continuer automatiquement",
@@ -4979,5 +4977,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "{n} sons de la bibliothèque sont illisibles et ont été ignorés : {rows}",
   "这段动作还没有骨骼映射": "Cette animation n’a pas encore de mappage des os",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Choisissez son standard de squelette ou les os un par un pour la voir sur un personnage.",
-  "设置骨骼映射": "Définir le mappage des os"
+  "设置骨骼映射": "Définir le mappage des os",
+  "以下音效的记录无法读取，没有列出：": "Les enregistrements de ces sons sont illisibles et ne figurent pas dans la liste :",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Enregistrements de sons illisibles, absents de la liste : {n}. Consultez-les ou supprimez-les dans « Mes effets sonores » du Studio SFX.",
+  "{engine} 没有交付成功：{reason}": "Échec de la livraison vers {engine} : {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "Aucun dossier de projet choisi : livraison dans le dossier d'export de l'application",
+  "应用的导出文件夹": "Dossier d'export de l'application",
+  "改为交付到应用的导出文件夹": "Livrer plutôt dans le dossier d'export de l'application",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "L'Atelier Modèles 3D livre par défaut vers ce moteur ; les agents voient aussi ce réglage.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Les agents voient ce réglage. PC / Console et Mobile fixent aussi le budget de triangles par défaut de l'Atelier Modèles 3D.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Les agents de chaque studio, la conception des effets et la génération d'images de concept s'appuient sur cette description."
 }

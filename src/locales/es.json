@@ -1492,7 +1492,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Clic derecho en una capa para duplicar, añadir hijos o eliminar; Delete elimina la selección",
   "右键套件可重命名、复制或删除": "Clic derecho en un kit para renombrarlo, duplicarlo o eliminarlo",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Clic derecho en una mesa de trabajo o nodo para abrir su menú, <k>{key}</k> elimina",
-  "各工坊中的 Agent 会参考这段说明。": "Los agentes de cada estudio usan esta descripción como referencia.",
   "各方案权益细则": "Detalles de funciones por plan",
   "合并重合顶点": "Fusionar vértices superpuestos",
   "合成中": "Sintetizando",
@@ -4162,7 +4161,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Puño automático / agarre / curvatura natural; evita palmas rígidas y brazos que atraviesen el pecho",
   "自动映射": "Mapeo automático",
   "自动更新": "Actualizaciones automáticas",
-  "自动查找": "encontrado automáticamente",
   "自动检测": "Detección automática",
   "自动绕过": "Omitir automáticamente",
   "自动继续": "Seguir automáticamente",
@@ -4979,5 +4977,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "No se pudieron leer {n} sonidos de la biblioteca y se omitieron: {rows}",
   "这段动作还没有骨骼映射": "Esta animación aún no tiene mapeo de huesos",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Elige su estándar de esqueleto o los huesos uno a uno para verla en un personaje.",
-  "设置骨骼映射": "Configurar el mapeo de huesos"
+  "设置骨骼映射": "Configurar el mapeo de huesos",
+  "以下音效的记录无法读取，没有列出：": "Los registros de estos sonidos no se pueden leer y no aparecen en la lista:",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Registros de sonido ilegibles que no se muestran: {n}. Puede verlos o eliminarlos en «Mis sonidos» del Estudio de SFX.",
+  "{engine} 没有交付成功：{reason}": "No se pudo entregar a {engine}: {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "Sin carpeta de proyecto: se entrega en la carpeta de exportación de la aplicación",
+  "应用的导出文件夹": "Carpeta de exportación de la aplicación",
+  "改为交付到应用的导出文件夹": "Entregar en la carpeta de exportación de la aplicación",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "El Taller de Modelos 3D entrega a este motor de forma predeterminada; los agentes también ven este ajuste.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Los agentes ven este ajuste. PC / Consola y Móvil también fijan el presupuesto de triángulos predeterminado del Taller de Modelos 3D.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Los agentes de cada estudio, el diseño de efectos y la generación de imágenes conceptuales usan esta descripción."
 }

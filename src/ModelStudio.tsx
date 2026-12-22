@@ -12,6 +12,7 @@ import TryMotionDock, { jointReadout, shortNames, useJointTryout } from "./Joint
 import SampleModels from "./SampleModels";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
 import { formatNumber, t, tcName, tRich, useT } from "./i18n";
+import { useDeliveryPrefs } from "./model/deliveryPrefs";
 import { projectDraftKey } from "./projects";
 import {
   apiBytes,
@@ -90,18 +91,9 @@ const STAGE_MIN_W = 480;
 const DRAWER_W = 296;
 const INSP_W = 300;
 const GUTTER = 6;
-const ENGINES_KEY = "asset-studio.model.engines";
 const DOCK_KEY = "asset-studio.model.dock-collapsed";
 
 const TouchUpStage = lazy(() => import("./workflow/touchup/TouchUpStage"));
-
-function readEngines(): PublishTarget[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(projectDraftKey(ENGINES_KEY)) || "null");
-    if (Array.isArray(saved)) return saved.filter((e): e is PublishTarget => ["blender", "godot", "unity", "unreal"].includes(e));
-  } catch { /* private mode */ }
-  return ["godot", "unity", "unreal"];
-}
 
 export default function ModelStudio({
   onSendToScene,
@@ -146,7 +138,7 @@ export default function ModelStudio({
     setLodPreserveUv, setLodAutoCage, setOp, validSharpAngle];
   const [publishing, setPublishing] = useState<string>("");
   const [receipt, setReceipt] = useState<PublishReceipt | null>(null);
-  const [projectPaths, setProjectPaths] = useState<Record<string, string>>({});
+  const { engines, toggleEngine, engineFolders, setEngineFolder, platform: projectPlatform } = useDeliveryPrefs();
   const t = useT();
   const [leftDrawer, setLeftDrawer] = useState<LeftDrawerTab | null>(null);
   const [clickPickMode, setClickPickMode] = useState(false);
@@ -267,7 +259,8 @@ export default function ModelStudio({
   const [viewRequest, setViewRequest] = useState<{ kind: "reset" | "focus"; part?: string | null; seq: number } | null>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [budgetCategory, setBudgetCategory] = useState<BudgetCategory>("medium_prop");
-  const [budgetPlatform, setBudgetPlatform] = useState<"pc" | "mobile">("pc");
+  const [chosenPlatform, setBudgetPlatform] = useState<"pc" | "mobile" | null>(null);
+  const budgetPlatform = chosenPlatform ?? projectPlatform ?? "pc";
   const [deliveryDraft, setDeliveryDraft] = useState<{
     asset: string | null;
     spec: GameSpec;
@@ -275,14 +268,6 @@ export default function ModelStudio({
   } | null>(null);
   const estimateRequest = useRef<AbortController | null>(null);
   const [estimatingBudget, setEstimatingBudget] = useState(false);
-  const [engines, setEngines] = useState<PublishTarget[]>(readEngines);
-  const toggleEngine = (target: PublishTarget) => {
-    setEngines((prev) => {
-      const next = prev.includes(target) ? prev.filter((x) => x !== target) : [...prev, target];
-      try { localStorage.setItem(projectDraftKey(ENGINES_KEY), JSON.stringify(next)); } catch { /* private mode */ }
-      return next;
-    });
-  };
 
   useEffect(() => {
     let alive = true;
@@ -861,42 +846,48 @@ export default function ModelStudio({
   }
   void [handleRefine, handleQuickLodDecimate, handleGenerateTunedVariant];
 
-  async function handlePublish(target: PublishTarget) {
-    if (!prod.selected) return false;
-    setPublishing(target);
+  /** 交付: import the selected model into every chosen engine, one after another. One that fails does not stop the others. */
+  async function handleDeliver() {
+    const asset = prod.selected;
+    if (!asset) return;
     prod.setError("");
+    const done: string[] = [];
+    const failed: Array<{ engine: string; error: unknown }> = [];
     try {
-      const res = await publishAsset(prod.selected, target, projectPaths[target] || null, true);
-      setReceipt(res);
-      if (res.engineLaunched) {
-        prod.setNotice(t("已导出并自动打开 {engine}：{path}", { engine: target.toUpperCase(), path: res.path }));
-      } else if (res.mode === "ue5_bundle") {
-        prod.setNotice(t("已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}", { path: res.path }));
-      } else {
-        prod.setNotice(t("已导入 {engine}：{path}", { engine: target.toUpperCase(), path: res.path }));
+      for (const target of engines) {
+        const engine = ENGINE_LABELS[target];
+        setPublishing(target);
+        try {
+          const res = await publishAsset(asset, target, engineFolders[target] ?? null, true);
+          setReceipt(res);
+          done.push(res.engineLaunched ? t("已导出并自动打开 {engine}：{path}", { engine, path: res.path })
+            : res.mode === "ue5_bundle" ? t("已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}", { path: res.path })
+              : t("已导入 {engine}：{path}", { engine, path: res.path }));
+        } catch (error) {
+          failed.push({ engine, error });
+        }
       }
-      return true;
-    } catch (err) {
-      prod.setError(messageOf(err));
-      if (onOpenEnv && errorCode(err) === "EDITOR_NOT_FOUND") {
-        onOpenEnv();
-      }
-      return false;
     } finally {
       setPublishing("");
     }
-  }
-
-  /** 交付: import the selected model into every chosen engine, one after another. */
-  async function handleDeliver() {
-    for (const target of engines) {
-      if (!(await handlePublish(target))) break;
+    if (!failed.length) prod.setNotice(done.join("\n"));
+    else {
+      // One message box: it also has to say which engines did get the model.
+      prod.setError([
+        ...failed.map((f) => t("{engine} 没有交付成功：{reason}", { engine: f.engine, reason: messageOf(f.error) })),
+        ...done,
+      ].join("\n"));
+      if (!done.length && failed.some((f) => errorCode(f.error) === "EDITOR_NOT_FOUND")) onOpenEnv?.();
     }
   }
 
   async function pickProject(target: PublishTarget) {
-    const dir = await chooseProject(target);
-    if (dir) setProjectPaths((prev) => ({ ...prev, [target]: dir }));
+    try {
+      const dir = await chooseProject(target);
+      if (dir) setEngineFolder(target, dir);
+    } catch (err) {
+      prod.setError(messageOf(err));
+    }
   }
 
   const stageProgressText =
@@ -1037,7 +1028,7 @@ export default function ModelStudio({
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
     const started = await surface.wf.start({
       engines: targets.length ? targets : ["generic"],
-      ...(targets.length === 1 && projectPaths[targets[0]] ? { projectPath: projectPaths[targets[0]] } : {}),
+      ...(targets.length === 1 && engineFolders[targets[0]] ? { projectPath: engineFolders[targets[0]] } : {}),
       prompt: txt,
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
@@ -1609,8 +1600,9 @@ export default function ModelStudio({
             estimatingBudget,
             engines,
             toggleEngine,
-            projectPaths,
+            engineFolders,
             pickProject: (target) => void pickProject(target),
+            clearProject: (target) => setEngineFolder(target, null),
             publishing,
             onDecimateToBudget: showingParent ? undefined : handleDecimateToBudget,
             decimating: prod.busy,

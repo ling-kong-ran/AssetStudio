@@ -1444,7 +1444,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Right-click a layer to duplicate, add children or delete; Delete removes the selection",
   "右键套件可重命名、复制或删除": "Right-click a kit to rename, duplicate or delete it",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Right-click an artboard or node for its menu, <k>{key}</k> deletes",
-  "各工坊中的 Agent 会参考这段说明。": "Agents in every workshop work with this brief.",
   "各方案权益细则": "Plan feature details",
   "合并重合顶点": "Merge overlapping vertices",
   "合成中": "Synthesizing",
@@ -4144,7 +4143,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Auto fist / grip / natural curl; avoids stiff palms and arms clipping through the chest",
   "自动映射": "Auto map",
   "自动更新": "Automatic updates",
-  "自动查找": "found automatically",
   "自动检测": "Auto-detect",
   "自动绕过": "Auto-bypass",
   "自动继续": "Continue automatically",
@@ -4986,5 +4984,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "{n} sounds in the library could not be read and were skipped: {rows}",
   "这段动作还没有骨骼映射": "This motion has no bone mapping yet",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Choose its skeleton standard, or pick the bones one by one, to preview it on a character.",
-  "设置骨骼映射": "Set up bone mapping"
+  "设置骨骼映射": "Set up bone mapping",
+  "以下音效的记录无法读取，没有列出：": "The records of these sounds cannot be read, so they are not listed:",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Unreadable records left out of the sound library: {n}. View or delete them under \"My sounds\" in the SFX studio.",
+  "{engine} 没有交付成功：{reason}": "Delivery to {engine} failed: {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "No project folder chosen: delivered to the app's export folder",
+  "应用的导出文件夹": "App export folder",
+  "改为交付到应用的导出文件夹": "Deliver to the app's export folder instead",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "The 3D Model Workshop delivers to this engine by default, and agents see this setting too.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Agents see this setting. PC / Console and Mobile also set the default triangle budget in the 3D Model Workshop.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Agents in every workshop, effect design and concept image generation work with this brief."
 }

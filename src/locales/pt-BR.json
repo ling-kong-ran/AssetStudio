@@ -1488,7 +1488,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Clique com o botão direito em uma camada para duplicar, adicionar filhos ou excluir; Delete remove a seleção",
   "右键套件可重命名、复制或删除": "Clique com o botão direito em um kit para renomear, duplicar ou excluir",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Clique com o botão direito em uma prancheta ou nó para abrir o menu; <k>{key}</k> exclui",
-  "各工坊中的 Agent 会参考这段说明。": "Os agentes de cada estúdio consultam esta descrição.",
   "各方案权益细则": "Detalhes dos recursos de cada plano",
   "合并重合顶点": "Mesclar vértices sobrepostos",
   "合成中": "Sintetizando",
@@ -4151,7 +4150,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Punho automático / pegada / curvatura natural; evita palmas rígidas e braços atravessando o peito",
   "自动映射": "Mapeamento automático",
   "自动更新": "Atualizações automáticas",
-  "自动查找": "encontrado automaticamente",
   "自动检测": "Detecção automática",
   "自动绕过": "Contornar automaticamente",
   "自动继续": "Continuar automaticamente",
@@ -4968,5 +4966,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "{n} sons da biblioteca não puderam ser lidos e foram ignorados: {rows}",
   "这段动作还没有骨骼映射": "Este movimento ainda não tem mapeamento de ossos",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Escolha o padrão de esqueleto ou os ossos um a um para vê-lo em um personagem.",
-  "设置骨骼映射": "Configurar o mapeamento de ossos"
+  "设置骨骼映射": "Configurar o mapeamento de ossos",
+  "以下音效的记录无法读取，没有列出：": "Os registros destes sons não podem ser lidos e não aparecem na lista:",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Registros de som ilegíveis fora da lista: {n}. Veja ou exclua em \"Meus sons\" no Estúdio de SFX.",
+  "{engine} 没有交付成功：{reason}": "Falha na entrega para {engine}: {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "Nenhuma pasta de projeto escolhida: entrega na pasta de exportação do aplicativo",
+  "应用的导出文件夹": "Pasta de exportação do aplicativo",
+  "改为交付到应用的导出文件夹": "Entregar na pasta de exportação do aplicativo",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "A Oficina de Modelos 3D entrega para esta engine por padrão, e os agentes também veem esta opção.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Os agentes veem esta opção. PC / Console e Mobile também definem o orçamento de triângulos padrão da Oficina de Modelos 3D.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Os agentes de cada estúdio, o design de efeitos e a geração de imagens conceituais consultam esta descrição."
 }

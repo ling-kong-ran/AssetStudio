@@ -19,7 +19,7 @@ import { useWorkshopLayout } from "./shell/useWorkshopLayout";
 import {
   DEFAULT_PARAMS, classLabel, clipPayload, downloadClipFile, effectiveOverrides, engineName, layerTone, overridesFrom,
   randomSeed, roleLabel, toApiRoute, toPlayableUrl,
-  type EngineStatus, type LayerOverride, type LayerOverrides, type Mastering, type SfxParams, type SfxRecord, type SfxToSceneClip,
+  type EngineStatus, type LayerOverride, type LayerOverrides, type Mastering, type SfxParams, type SfxRecord, type SfxToSceneClip, type UnreadableSfx,
   firstMaterial,
   materialAvailable,
   type SoundClass,
@@ -69,6 +69,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
   const t = useT();
   const [classes, setClasses] = useState<SoundClass[]>([]);
   const [library, setLibrary] = useState<SfxRecord[]>([]);
+  const [unreadable, setUnreadable] = useState<UnreadableSfx[]>([]);
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
 
   const [drawer, setDrawerState] = useState<DrawerId | null>(() => {
@@ -173,8 +174,9 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
 
   const refreshLibrary = useCallback(async () => {
     try {
-      const res = await apiJson<{ items: SfxRecord[] }>("/production/sfx/library");
+      const res = await apiJson<{ items: SfxRecord[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
       setLibrary(res.items);
+      setUnreadable(res.unreadable);
       return res.items;
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : String(err));
@@ -356,6 +358,16 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
       await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       forget(item);
       if (renameDialog?.id === item.id) setRenameDialog(null);
+      window.dispatchEvent(new Event("studio-audio-changed"));
+      onNotice?.(t("已删除音效：{name}", { name: item.name }));
+    } catch (err) {
+      onError?.(err instanceof Error ? err.message : t("删除音效失败"));
+    }
+  };
+
+  const handleDeleteUnreadable = async (item: UnreadableSfx) => {
+    try {
+      await apiJson(`/production/sfx/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       window.dispatchEvent(new Event("studio-audio-changed"));
       onNotice?.(t("已删除音效：{name}", { name: item.name }));
     } catch (err) {
@@ -824,6 +836,8 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
               <LibraryDrawer
                 items={filteredLibrary}
                 total={library.length}
+                unreadable={unreadable}
+                onDeleteUnreadable={(item) => void handleDeleteUnreadable(item)}
                 search={searchText}
                 onSearch={setSearchText}
                 currentId={currentClip?.id}

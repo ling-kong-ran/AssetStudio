@@ -170,9 +170,7 @@ def active_project_brief(store: Any) -> str:
         return ""
     from . import projects
 
-    pid = projects.resolve_write_project(store)
-    proj = projects.get_project(store, pid)
-    return str((proj.get("settings") or {}).get("brief") or "").strip()
+    return projects.saved_settings(store)["brief"]
 
 
 def _rule_sentences(background: str | None = None) -> str:

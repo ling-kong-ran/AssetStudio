@@ -467,7 +467,7 @@ export default function ProjectsPane() {
               label={t("项目说明")}
               htmlFor="sw-proj-brief"
               top
-              help={t("各工坊中的 Agent 会参考这段说明。")}
+              help={t("各工坊中的 Agent、特效设计和概念图生成会参考这段说明。")}
             >
               <textarea
                 id="sw-proj-brief"
@@ -479,7 +479,7 @@ export default function ProjectsPane() {
                 onChange={(e) => setEditBrief(e.target.value)}
               />
             </SettingsRow>
-            <SettingsRow label={t("目标引擎")}>
+            <SettingsRow label={t("目标引擎")} help={t("3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。")}>
               <Select
                 label={t("目标引擎")}
                 value={editEngine}
@@ -488,7 +488,7 @@ export default function ProjectsPane() {
                 className="sw-field-md"
               />
             </SettingsRow>
-            <SettingsRow label={t("目标平台")}>
+            <SettingsRow label={t("目标平台")} help={t("Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。")}>
               <Select
                 label={t("目标平台")}
                 value={editPlatform}

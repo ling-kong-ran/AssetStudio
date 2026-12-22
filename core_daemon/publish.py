@@ -290,6 +290,20 @@ def _unity_vfx_inputs(source, project, relative, tmp):
     return materials, files
 
 
+def _unity_has_open(project: Path) -> bool:
+    """Whether a Unity editor has the project open now. One that crashed or was stopped leaves its lock file behind."""
+    lock = project / "Temp" / "UnityLockfile"
+    if os.name != "nt":
+        return lock.exists()
+    try:
+        with lock.open("r+b"):
+            return False
+    except FileNotFoundError:
+        return False
+    except PermissionError:  # a running editor shares the file with nobody
+        return True
+
+
 def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
     from .licence_mark import manifest_fields
 
@@ -314,7 +328,11 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
                      "9b6752294f2a01e73e4addf5a043405f7aba12c505e35ff16d14198077c3cdac",
                      "f61abf5513dd3e8a6f841b31b689677db93f2892b850dd6727909180e222115e",
                      "aa2e409b0837858d9f8f7ed939e7c78804d07c9706216c69b650d86cde953104",
-                     "1ed8e426c085d2e95d77f89075d86aa16837380b68a7425982bf955ac6a01363"}
+                     "1ed8e426c085d2e95d77f89075d86aa16837380b68a7425982bf955ac6a01363",
+                     "0a024cc6c6ff1781a06d5182c4335a246dd9c0cb7e9a92393da8dc5f96e01ed3",
+                     "850ae8e1f6cd75fca483648ba68be11cc4dacb07b3b63eacc9fab3aa8af77fee",
+                     "be0d583d1e60fa0dda60416885b467bc2cf55cedf8e4f12cb7585e1e556f1b99",
+                     "e56950a3d73249934ee074b927ac432010082a84ad02bf39d247b64eb3742f61"}
     if receiver.is_file() and file_digest(receiver) in legacy_hashes:
         updated = receiver.with_name("." + uuid.uuid4().hex + ".tmp")
         try:
@@ -329,7 +347,10 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
     relative = Path("Assets") / "AssetStudioAssets" / ident
     fbx = project / relative / "model.fbx"
     prefab = fbx.with_suffix(".prefab")
-    if prefab.exists():
+    # A prefab next to our FBX is from an import that was never confirmed. The receiver then only checks it. An older receiver
+    # still loaded in a running editor refuses such a job, so it cannot overwrite what the project did with the prefab.
+    unconfirmed = prefab.exists()
+    if unconfirmed and not fbx.exists():
         raise Problem(409, tr("目标 Prefab 已有其他内容，请核对后重新发布"))
     if not fbx.exists():
         if delivered_fbx is not None and delivered_fbx.is_file():
@@ -358,7 +379,8 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
     queue = project / "Library" / "AssetStudioBridge"
     queue.mkdir(exist_ok=True, parents=True)
     job = queue / (uuid.uuid4().hex + ".job")
-    payload: dict = {"model":(relative/"model.fbx").as_posix(),"prefab":(relative/"model.prefab").as_posix(),"licence":mark}
+    payload: dict = {"model":(relative/"model.fbx").as_posix(),
+                     "existing" if unconfirmed else "prefab":(relative/"model.prefab").as_posix(),"licence":mark}
     if collider_names:
         payload["colliders"] = collider_names
     materials, vfx_files = _unity_vfx_inputs(source, project, relative, tmp)
@@ -369,7 +391,7 @@ def export_unity(source, project, tmp, ident, external, *, delivered_fbx: Path |
     os.replace(staging_job, job)
     receipt = job.with_name(job.name + ".result")
     try:
-        if not (project/"Temp"/"UnityLockfile").exists():
+        if not _unity_has_open(project):
             log = tmp / "unity.log"
             try:
                 run([str(program), "-batchmode", "-nographics", "-quit", "-projectPath", str(project),
@@ -740,7 +762,8 @@ def publish(
             raise Problem(409,tr("目标工程正在接收另一份资产"))
         db.execute("INSERT OR REPLACE INTO publications VALUES(?,?,?,NULL)",(lock,owner,time.time()))
     try:
-        with tempfile.TemporaryDirectory(dir=store.stage) as directory:
+        # Unity's licensing client outlives the editor and keeps unity.log open, so Windows may refuse to delete it.
+        with tempfile.TemporaryDirectory(dir=store.stage, ignore_cleanup_errors=True) as directory:
             tmp = Path(directory)
             stamped_source = tmp / "model_stamped.glb"
             stamped_source.write_bytes(export_auth.stamp_glb_bytes(store.read_asset_bytes(ident, purpose="internal"), asset_id=ident))

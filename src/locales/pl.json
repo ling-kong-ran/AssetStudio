@@ -1573,7 +1573,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Kliknij warstwę prawym przyciskiem, aby ją powielić, dodać elementy podrzędne lub usunąć; Delete usuwa zaznaczenie",
   "右键套件可重命名、复制或删除": "Kliknij zestaw prawym przyciskiem, aby zmienić nazwę, powielić lub usunąć",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Kliknij obszar roboczy lub węzeł prawym przyciskiem, aby otworzyć menu, <k>{key}</k> usuwa",
-  "各工坊中的 Agent 会参考这段说明。": "Agenci w każdym studiu korzystają z tego opisu.",
   "各方案权益细则": "Szczegóły uprawnień planów",
   "合并重合顶点": "Scal nakładające się wierzchołki",
   "合成中": "Syntetyzowanie",
@@ -4296,7 +4295,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Automatyczna pięść / chwyt / naturalne ugięcie; eliminuje sztywne dłonie i przenikanie ramion przez klatkę piersiową",
   "自动映射": "Mapuj automatycznie",
   "自动更新": "Automatyczne aktualizacje",
-  "自动查找": "wykryto automatycznie",
   "自动检测": "Wykryj automatycznie",
   "自动绕过": "Automatyczne obejście",
   "自动继续": "Kontynuuj automatycznie",
@@ -5121,5 +5119,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "Nie udało się odczytać dźwięków z biblioteki: {n}, zostały pominięte: {rows}",
   "这段动作还没有骨骼映射": "Ten ruch nie ma jeszcze mapowania kości",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Wybierz standard szkieletu albo wskaż kości po kolei, aby zobaczyć go na postaci.",
-  "设置骨骼映射": "Ustaw mapowanie kości"
+  "设置骨骼映射": "Ustaw mapowanie kości",
+  "以下音效的记录无法读取，没有列出：": "Wpisów tych dźwięków nie można odczytać, dlatego nie ma ich na liście:",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Nieczytelne wpisy dźwięków pominięte na liście: {n}. Możesz je zobaczyć lub usunąć w sekcji „Moje dźwięki” w Studiu SFX.",
+  "{engine} 没有交付成功：{reason}": "Przekazanie do {engine} nie powiodło się: {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "Nie wybrano folderu projektu: przekazanie do folderu eksportu aplikacji",
+  "应用的导出文件夹": "Folder eksportu aplikacji",
+  "改为交付到应用的导出文件夹": "Przekazuj do folderu eksportu aplikacji",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "Warsztat modeli 3D domyślnie przekazuje do tego silnika, a agenci również widzą to ustawienie.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Agenci widzą to ustawienie. PC / Konsola i Mobilne określają też domyślny budżet trójkątów w Warsztacie modeli 3D.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Z tego opisu korzystają agenci w każdym studiu, projektowanie efektów i generowanie grafik koncepcyjnych."
 }

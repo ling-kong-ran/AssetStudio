@@ -163,6 +163,12 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": {
+    "text": "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。",
+    "files": [
+      "src/settings/ProjectsPane.tsx"
+    ]
+  },
   "3D 模型库（带预览图：我的作品与内置资产库）": {
     "text": "3D 模型库（带预览图：我的作品与内置资产库）",
     "files": [
@@ -597,6 +603,12 @@
     "text": "AI配音",
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": {
+    "text": "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。",
+    "files": [
+      "src/settings/ProjectsPane.tsx"
     ]
   },
   "Agent 会话历史": {
@@ -1484,6 +1496,16 @@
     ],
     "files": [
       "src/App.tsx"
+    ]
+  },
+  "{engine} 没有交付成功：{reason}": {
+    "text": "{engine} 没有交付成功：{reason}",
+    "params": [
+      "engine",
+      "reason"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
     ]
   },
   "{engine} 预制体": {
@@ -3752,6 +3774,12 @@
     "text": "以下视图根据单图推算。请核对背面、比例和遮挡处，原图不能独立验证这些细节。",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "以下音效的记录无法读取，没有列出：": {
+    "text": "以下音效的记录无法读取，没有列出：",
+    "files": [
+      "src/sfx/SfxDrawers.tsx"
     ]
   },
   "以当前高模为源，按 {max} 三角面预算减面并保留 UV 与法线烘焙": {
@@ -7393,8 +7421,8 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
-  "各工坊中的 Agent 会参考这段说明。": {
-    "text": "各工坊中的 Agent 会参考这段说明。",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": {
+    "text": "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。",
     "files": [
       "src/settings/ProjectsPane.tsx"
     ]
@@ -12291,6 +12319,12 @@
       "src/settings/UpdatesPane.tsx"
     ]
   },
+  "应用的导出文件夹": {
+    "text": "应用的导出文件夹",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "应用裁切并无缝循环 ({start}–{end}f)": {
     "text": "应用裁切并无缝循环 ({start}–{end}f)",
     "params": [
@@ -14870,6 +14904,12 @@
     "files": [
       "src/workflow/InterruptOverlay.tsx",
       "src/workflow/WorkflowProgress.tsx"
+    ]
+  },
+  "改为交付到应用的导出文件夹": {
+    "text": "改为交付到应用的导出文件夹",
+    "files": [
+      "src/model/ModelInspector.tsx"
     ]
   },
   "改哪里": {
@@ -18643,6 +18683,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "没有选择工程目录，交付到应用的导出文件夹": {
+    "text": "没有选择工程目录，交付到应用的导出文件夹",
+    "files": [
+      "src/model/ModelInspector.tsx"
+    ]
+  },
   "没有配置账号服务地址": {
     "text": "没有配置账号服务地址",
     "files": [
@@ -22256,12 +22302,6 @@
     "text": "自动更新",
     "files": [
       "src/settings/UpdatesPane.tsx"
-    ]
-  },
-  "自动查找": {
-    "text": "自动查找",
-    "files": [
-      "src/model/ModelInspector.tsx"
     ]
   },
   "自动检测": {
@@ -26185,6 +26225,16 @@
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx",
       "src/sfx/SfxStage.tsx"
+    ]
+  },
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": {
+    "text": "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/director/useDirector.tsx"
     ]
   },
   "音效数据缺少 {field}": {

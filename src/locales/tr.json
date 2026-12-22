@@ -1411,7 +1411,6 @@
   "右键图层可复制、添加子元素或删除；Delete 删除选中": "Çoğaltmak, alt öğe eklemek veya silmek için katmana sağ tıklayın; Delete seçili olanı siler",
   "右键套件可重命名、复制或删除": "Yeniden adlandırmak, çoğaltmak veya silmek için kite sağ tıklayın",
   "右键画板或节点唤出菜单，<k>{key}</k> 删除": "Menü için çalışma yüzeyine veya düğüme sağ tıklayın, <k>{key}</k> siler",
-  "各工坊中的 Agent 会参考这段说明。": "Her stüdyodaki ajanlar bu açıklamayı referans alır.",
   "各方案权益细则": "Plan özellikleri ayrıntıları",
   "合并重合顶点": "Çakışan köşe noktalarını birleştir",
   "合成中": "Sentezleniyor",
@@ -4030,7 +4029,6 @@
   "自动握拳 / 握持 / 自然微曲，杜绝僵直掌击与手臂穿胸": "Otomatik yumruk / kavrama / doğal bükülme; sert avuçları ve kolların göğse girmesini önler",
   "自动映射": "Otomatik eşle",
   "自动更新": "Otomatik güncellemeler",
-  "自动查找": "otomatik bulundu",
   "自动检测": "Otomatik algıla",
   "自动绕过": "Otomatik atla",
   "自动继续": "Otomatik devam et",
@@ -4839,5 +4837,14 @@
   "音效库有 {n} 个音效无法读取，已跳过：{rows}": "Kitaplıktaki {n} ses okunamadı ve atlandı: {rows}",
   "这段动作还没有骨骼映射": "Bu hareketin henüz kemik eşlemesi yok",
   "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": "Karakterde önizlemek için iskelet standardını seçin ya da kemikleri tek tek belirtin.",
-  "设置骨骼映射": "Kemik eşlemeyi ayarla"
+  "设置骨骼映射": "Kemik eşlemeyi ayarla",
+  "以下音效的记录无法读取，没有列出：": "Bu seslerin kayıtları okunamıyor, bu yüzden listelenmiyor:",
+  "音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。": "Okunamayan ve listelenmeyen ses kayıtları: {n}. SFX stüdyosundaki \"Ses efektlerim\" bölümünde görebilir veya silebilirsiniz.",
+  "{engine} 没有交付成功：{reason}": "{engine} teslimi başarısız oldu: {reason}",
+  "没有选择工程目录，交付到应用的导出文件夹": "Proje klasörü seçilmedi: uygulamanın dışa aktarma klasörüne teslim edilir",
+  "应用的导出文件夹": "Uygulamanın dışa aktarma klasörü",
+  "改为交付到应用的导出文件夹": "Bunun yerine uygulamanın dışa aktarma klasörüne teslim et",
+  "3D 模型工坊默认交付到这个引擎，Agent 也会看到这一项。": "3D Model Atölyesi varsayılan olarak bu motora teslim eder; ajanlar da bu ayarı görür.",
+  "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": "Ajanlar bu ayarı görür. PC / Konsol ve Mobil, 3D Model Atölyesi'nin varsayılan üçgen bütçesini de belirler.",
+  "各工坊中的 Agent、特效设计和概念图生成会参考这段说明。": "Her stüdyodaki ajanlar, efekt tasarımı ve konsept görseli üretimi bu açıklamayı referans alır."
 }

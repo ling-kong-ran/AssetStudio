@@ -2539,8 +2539,8 @@ class UnifiedSceneSaveRequest(RequestBody):
 
 @router.get("/audio")
 async def list_audio_endpoint(request: Request, project: str | None = None) -> dict[str, Any]:
-    items = await run_in_threadpool(sfx_engine.list_audio, _get_store(request), project=project)
-    return {"audio": items}
+    items, unreadable = await run_in_threadpool(sfx_engine.read_library, _get_store(request), project=project)
+    return {"audio": items, "unreadable": unreadable}
 
 
 @router.post("/audio/generate")
@@ -3232,7 +3232,7 @@ class GenerateSheetRequest(RequestBody):
 
 
 class AssetExportRequest(RequestBody):
-    format: Literal["glb", "gltf", "obj", "blend", "fbx", "usd"] = "glb"
+    format: Literal["glb", "obj", "blend", "fbx", "usd"] = "glb"
     engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
     category: Optional[str] = None
     platform: Literal["pc", "mobile"] = "pc"
@@ -3240,9 +3240,11 @@ class AssetExportRequest(RequestBody):
 
 
 class AssetBatchExportRequest(RequestBody):
+    """Hands out the stored files. Another format or an engine preset is a conversion of its own: export those one by one."""
+
     assetIds: list[str] = Field(min_length=1, max_length=64)
-    format: Literal["glb", "gltf", "obj", "blend", "fbx", "usd"] = "glb"
-    engine: Literal["generic", "unity", "unreal", "godot"] = "generic"
+    format: Literal["glb"] = "glb"
+    engine: Literal["generic"] = "generic"
     expectedCredits: Optional[int] = Field(default=None, ge=0, le=10_000_000)
 
 
@@ -3982,7 +3984,7 @@ async def export_model_asset_endpoint(asset_id: str, body: AssetExportRequest, r
     store = _get_store(request)
     cid = _validate_asset_id(asset_id, tr("模型资产"))
     asset = _check_existing_asset(store, cid, tr("模型资产"))
-    if body.format in ("glb", "gltf") and body.engine == "generic":
+    if body.format == "glb" and body.engine == "generic":
         export_auth = paid_export.authorize_export(
             store,
             target=f"asset_{body.format}",
@@ -4240,8 +4242,8 @@ def sfx_classes_endpoint() -> dict[str, Any]:
 async def sfx_library_endpoint(request: Request, project: str | None = None) -> dict[str, Any]:
     from . import sfx_engine
 
-    items = await run_in_threadpool(sfx_engine.list_audio, _get_store(request), project=project)
-    return {"items": items}
+    items, unreadable = await run_in_threadpool(sfx_engine.read_library, _get_store(request), project=project)
+    return {"items": items, "unreadable": unreadable}
 
 
 @router.post("/production/sfx/synthesize")

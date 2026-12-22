@@ -2569,7 +2569,6 @@
   "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": "Generazione automatica dei collider convessi non riuscita; ripristinato un collider a bounding box per ogni parte, verifica gli ingombri di collisione nel motore",
   "自动启用组件并行：{reasons}": "Modalità parallela dei componenti attivata automaticamente: {reasons}",
   "自动站位 x": "Posizionamento automatico x",
-  "自动绑骨与重定向": "Rigging e retargeting automatici",
   "自定义 Agent": "Agent personalizzato",
   "自定义 Agent 参数不能包含换行符": "Gli argomenti dell'agent personalizzato non possono contenere a capo",
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": "Argomenti agent personalizzato non validi (virgolette non chiuse): {exc}",
@@ -2665,7 +2664,6 @@
   "角色事件名称「{name}」重复。": "Nome evento attore duplicato: \"{name}\".",
   "角色第 {index} 个事件必须是对象。": "L'evento n. {index} dell'attore deve essere un oggetto.",
   "角色绑定资产": "asset personaggio con rig",
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": "La mesh del personaggio non ha ancora un'armatura; completa rigging/skinning prima del retargeting",
   "角色装配包烘焙失败": "Baking del pacchetto di assemblaggio del personaggio non riuscito.",
   "角色资产": "asset personaggio",
   "角色骨架": "Rig personaggio",
@@ -3099,5 +3097,7 @@
     "other": ", {n} effetti non riconosciuti ignorati"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; controllo calo punteggio in vista isometrica non eseguito"
+  "；未做斜视防掉分检查": "; controllo calo punteggio in vista isometrica non eseguito",
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": "I file dell'attività sono in uso da un altro programma; non è stato eliminato nulla. Chiudilo e riprova: {detail}",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Il modello del personaggio non ha uno scheletro, quindi i movimenti di Motion Studio non sono ancora applicabili. Esegui rigging e skinning in Blender o simili, poi importa il modello con scheletro"
 }

@@ -75,6 +75,35 @@ def test_modelling_jobs_of_both_kinds_survive_a_damaged_one(tmp_path):
     assert str(paths[0]) in {row["path"] for row in damaged_files.listed(store)}
 
 
+def test_the_sound_library_opens_around_a_record_it_cannot_read(tmp_path):
+    import base64
+    import io
+    import wave
+
+    from core_daemon import sfx_engine
+
+    store = Store(tmp_path)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1), wav.setsampwidth(2), wav.setframerate(44100)
+        wav.writeframes(b"\x00\x10\x00\xf0" * 4410)
+    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        ids = {name: client.post("/audio/import", json={"name": name, "wavBase64": base64.b64encode(buf.getvalue()).decode()}).json()["audio"]["id"]
+               for name in ("door", "bell", "rain")}
+        with store.write() as db:
+            db.execute("UPDATE sfx_audio SET source='a_removed_engine' WHERE id=?", (ids["bell"],))
+            db.execute("UPDATE sfx_audio SET layers_json='{broken' WHERE id=?", (ids["rain"],))
+        library = client.get("/production/sfx/library").json()
+        assert [row["name"] for row in library["items"]] == ["door"]
+        assert {row["id"] for row in library["unreadable"]} == {ids["bell"], ids["rain"]}
+        assert all(row["detail"] and row["name"] for row in library["unreadable"])
+        assert [row["name"] for row in sfx_engine.list_audio(store)] == ["door"]
+        # The user can get rid of them, and that ends the notice.
+        for name in ("bell", "rain"):
+            assert client.delete(f"/production/sfx/{ids[name]}").status_code == 200
+        assert client.get("/production/sfx/library").json()["unreadable"] == []
+
+
 def test_ui_projects_list_survives_a_damaged_project(tmp_path):
     store = Store(tmp_path)
     ui_vector.create_project(store, name="HUD", template_id="combat_hud", theme_id="tactical_slate")

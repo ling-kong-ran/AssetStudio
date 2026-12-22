@@ -100,6 +100,28 @@ def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store
     assert agent_cli.sweep_stale_scratch_dirs(store) == 0 and moved.exists()
 
 
+def test_references_inside_nested_json_and_the_catalogue_count_too(store: Store, fake_tmp: Path) -> None:
+    logged = _old(fake_tmp / "assetstudio_session_logged")
+    catalogued = _old(fake_tmp / "assetstudio_cli_plan_catalogued")
+    unrelated = _old(fake_tmp / "assetstudio_session_unrelated")
+    turn = store.root / "agent_turns" / "turn_0123456789ab"
+    turn.mkdir(parents=True)
+    # A tool result is JSON in a JSON file: a Windows path has its backslashes escaped twice there.
+    (turn / "turn.json").write_text(json.dumps({"events": [{"text": json.dumps({"file": str(logged / "a.py")})}]}), encoding="utf-8")
+    with store.write() as db:
+        columns = [row[1] for row in db.execute("PRAGMA table_info(jobs)")]
+        values = {"id": "j1", "body": json.dumps({"path": str(catalogued)})}
+        required = [row for row in db.execute("PRAGMA table_info(jobs)") if row[3] and row[4] is None and row[1] not in values]
+        values.update({row[1]: 0 if "INT" in row[2] or "REAL" in row[2] else "x" for row in required})
+        assert set(values) <= set(columns)
+        db.execute(f"INSERT INTO jobs({', '.join(values)}) VALUES({', '.join('?' * len(values))})", tuple(values.values()))
+
+    report = agent_cli.cleanup_legacy_temp_dirs(store)
+    assert report["removed"] == ["assetstudio_session_unrelated"] and not unrelated.exists()
+    assert len(report["moved"]) == 2 and not logged.exists() and not catalogued.exists()
+    assert (store.root / "agent_scratch" / "legacy_assetstudio_session_logged").is_dir()
+
+
 def test_a_live_session_directory_is_kept(store: Store, fake_tmp: Path) -> None:
     live = _old(fake_tmp / "assetstudio_session_live")
     with agent_cli._SESSIONS_LOCK:

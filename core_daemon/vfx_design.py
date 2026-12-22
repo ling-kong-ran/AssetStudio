@@ -458,7 +458,7 @@ def compose_ai(prompt, kind, category, invoke, *, revision="", previous=None, st
         "placement": PLACE, "bolt": BOLT, "solids": ["rock", "blade"],
         "renderers": moving.CATALOG["renderers"],
     }
-    raw = invoke(direction.instruction(guidance, limits, prompt, kind, category, revision, previous))
+    raw = invoke(direction.instruction(store, guidance, limits, prompt, kind, category, revision, previous))
     if not isinstance(raw, dict) or set(raw) != fields:
         raise ValueError(tr("缺少特效分层方案"))
     meta = direction.metadata(raw, kind, category)

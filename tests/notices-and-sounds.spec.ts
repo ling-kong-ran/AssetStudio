@@ -82,7 +82,7 @@ test("打开保存的场景时，读不出的条目被点名，其余照常打�
 
 test("特效的配音：选齐类别、材质、轻重后才写进场景，自动卡点带着它发送，提示逐条显示", async ({ page }, info) => {
   const bodies: Array<Record<string, unknown>> = [];
-  await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { items: [] } }));
+  await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { items: [], unreadable: [] } }));
   await page.route("**/__studio/api/production/sfx/status", (r) => r.fulfill({ json: { sources: ["recipe"] } }));
   await page.route("**/__studio/api/production/sfx/classes", (r) => r.fulfill({ json: { classes: [
     { id: "footstep", loop: false, materials: ["stone", "snow"], unavailableMaterials: ["snow"], lengthSec: [0.2, 0.6], loudness: -18 },

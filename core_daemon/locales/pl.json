@@ -2639,7 +2639,6 @@
   "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": "Automatyczne generowanie wypukłych koliderów nie powiodło się; użyto po jednym koliderze ramki ograniczającej na część — sprawdź zakres kolizji w silniku",
   "自动启用组件并行：{reasons}": "Automatycznie włączono tryb równoległy komponentów: {reasons}",
   "自动站位 x": "Automatyczne rozmieszczenie x",
-  "自动绑骨与重定向": "Automatyczne rigowanie i retargeting",
   "自定义 Agent": "Własny agent",
   "自定义 Agent 参数不能包含换行符": "Argumenty własnego agenta nie mogą zawierać znaków nowej linii",
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": "Nieprawidłowe argumenty własnego agenta (niedomknięty cudzysłów): {exc}",
@@ -2736,7 +2735,6 @@
   "角色事件名称「{name}」重复。": "Zduplikowana nazwa zdarzenia aktora „{name}”.",
   "角色第 {index} 个事件必须是对象。": "Zdarzenie nr {index} aktora musi być obiektem.",
   "角色绑定资产": "zasób postaci z rigiem",
-  "角色网格尚未绑定骨骼（Armature），可继续在绑定流程或动作工坊完成蒙皮后用于重定向": "Siatka postaci nie ma jeszcze szkieletu (Armature); wykonaj rigging i skinning przed retargetingiem",
   "角色装配包烘焙失败": "Wypalenie pakietu montażowego postaci nie powiodło się.",
   "角色资产": "zasób postaci",
   "角色骨架": "Szkielet postaci",
@@ -3175,5 +3173,7 @@
     "other": ", pominięto {n} nierozpoznanego efektu"
   },
   "；|list separator": "; ",
-  "；未做斜视防掉分检查": "; nie wykonano sprawdzenia spadku oceny w widoku izometrycznym"
+  "；未做斜视防掉分检查": "; nie wykonano sprawdzenia spadku oceny w widoku izometrycznym",
+  "任务文件正被其他程序占用，没有删除。请关闭占用它的程序后重试：{detail}": "Plików zadania używa inny program, więc niczego nie usunięto. Zamknij go i spróbuj ponownie: {detail}",
+  "角色模型没有骨骼，还不能套用动作工坊的动作。请先在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Model postaci nie ma szkieletu, więc nie można jeszcze zastosować ruchów ze studia ruchu. Wykonaj rigging i skinning w Blenderze lub podobnym programie, a potem zaimportuj model ze szkieletem"
 }

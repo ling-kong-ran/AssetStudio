@@ -1,0 +1,79 @@
+"""What the user saves about a project reaches the agents and the effect designer working in it, and only there."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from glb_fixture import sample_glb
+
+from core_daemon import agent_cli, projects, studio_agent, vfx_direction
+from core_daemon.api import create_app
+from core_daemon.store import Store
+
+BRIEF = "Low-poly harbour town, one unit is one metre"
+
+
+@pytest.fixture()
+def store(tmp_path: Path) -> Store:
+    return Store(tmp_path / "data")
+
+
+def _project(store: Store, **settings) -> str:
+    return projects.create_project(store, name="Harbour", settings=settings)["id"]
+
+
+def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monkeypatch):
+    sent: list[str] = []
+
+    def turn(_store, instruction, **_):
+        sent.append(instruction)
+        return {"cli": "claude", "label": "Claude", "reply": "ok", "toolLogs": []}
+
+    monkeypatch.setattr(agent_cli, "run_mcp_turn", turn)
+    harbour = _project(store, brief=BRIEF, targetEngine="unity", platform="vr")
+    with projects.use_project(harbour):
+        agent_cli._run_workshop_turn(store, scope="sfx", prompt="a bell")
+        chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {})
+        system = studio_agent._system_prompt(store, {})
+    for text in (*sent, chat, system):
+        assert BRIEF in text and "target engine: unity" in text and "target platform: vr" in text
+    assert sent[0].index(BRIEF) < sent[0].index("User request: a bell")
+
+    # Another project, and one with nothing filled in, stay as they were.
+    with projects.use_project(_project(store)):
+        agent_cli._run_workshop_turn(store, scope="sfx", prompt="a bell")
+        assert projects.agent_lines(store) == []
+    assert BRIEF not in sent[1] and "Project settings" not in sent[1]
+
+
+def test_only_the_filled_in_settings_are_named(store: Store):
+    with projects.use_project(_project(store, targetEngine="godot")):
+        lines = projects.agent_lines(store)
+    assert len(lines) == 2 and lines[1].strip() == "target engine: godot"
+
+
+def test_the_effect_designer_gets_the_brief_as_data_next_to_the_request(store: Store):
+    def data(project: str) -> dict:
+        with projects.use_project(project):
+            text = vfx_direction.instruction(store, "guide", {}, "a blue spark", "auto", None, "", None)
+        return json.loads(text.splitlines()[-1])
+
+    with_brief = data(_project(store, brief=BRIEF))
+    without = data(_project(store, targetEngine="unity"))
+    assert with_brief.pop("projectBrief") == BRIEF
+    assert with_brief == without and without["request"] == "a blue spark"
+
+
+def test_exports_refuse_formats_they_would_not_convert_to(store: Store):
+    asset = store.import_bytes(sample_glb(), "crate.glb")["id"]
+    headers = {"Authorization": "Bearer " + "t" * 32}
+    with TestClient(create_app(store, "t" * 32), headers=headers) as client:
+        batch = client.post("/production/assets/batch-export", json={"assetIds": [asset]})
+        assert batch.status_code == 200 and batch.json()["items"][0]["format"] == "glb"
+        for change in ({"format": "fbx"}, {"engine": "unity"}):
+            assert client.post("/production/assets/batch-export", json={"assetIds": [asset], **change}).status_code == 422
+        # The stored file is binary glTF; it is not handed out under another format's name.
+        assert client.post(f"/production/assets/{asset}/export", json={"format": "gltf"}).status_code == 422
+        assert client.post(f"/production/assets/{asset}/export", json={"format": "glb"}).status_code == 200

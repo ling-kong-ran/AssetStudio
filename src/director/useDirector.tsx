@@ -57,7 +57,7 @@ import { startStudioRun } from "../workflow/start";
 import { foleyActor } from "../sceneFoley";
 import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
 import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
-import type { SoundClass, SoundSpec } from "../sfx/model";
+import type { SoundClass, SoundSpec, UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
 import { collapseAssetLineages, type ProductionAsset } from "../useProduction";
 import type { useStudio } from "../useStudio";
@@ -468,7 +468,7 @@ export function useDirector(input: DirectorInput) {
   const refreshSfxLibrary = useCallback(async () => {
     setSfxLoading(true);
     try {
-      const res = await apiJson<{ items: Record<string, unknown>[] }>("/production/sfx/library");
+      const res = await apiJson<{ items: Record<string, unknown>[]; unreadable: UnreadableSfx[] }>("/production/sfx/library");
       const parsed: SfxLibraryEntry[] = [], skipped: string[] = [];
       for (const raw of res.items) {
         try {
@@ -478,6 +478,9 @@ export function useDirector(input: DirectorInput) {
         }
       }
       setSfxLibrary(parsed);
+      if (res.unreadable.length) {
+        onNotice?.(t("音效库里无法读取、没有列出的记录：{n}。可在音效工坊的「我的音效」中查看或删除。", { n: res.unreadable.length }));
+      }
       if (skipped.length) onError?.(t("音效库有 {n} 个音效无法读取，已跳过：{rows}", { n: skipped.length, rows: skipped.join(" · ") }));
     } catch (err) {
       setSfxLibrary([]);
@@ -496,7 +499,7 @@ export function useDirector(input: DirectorInput) {
       setSfxClasses([]);
       onError?.(err instanceof Error ? err.message : t("加载音效分类失败"));
     }
-  }, [onError, t]);
+  }, [onError, onNotice, t]);
 
   useEffect(() => {
     void refreshModels();

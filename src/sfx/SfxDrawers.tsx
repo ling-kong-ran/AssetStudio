@@ -1,12 +1,12 @@
 import { useEffect, useRef, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  AlertCircle, ArrowDownToLine, AudioWaveform, Bomb, Check, CloudRain, Coins, Cog, Crosshair, Edit3, FileAudio, Flame, Footprints,
+  AlertCircle, AlertTriangle, ArrowDownToLine, AudioWaveform, Bomb, Check, CloudRain, Coins, Cog, Crosshair, Edit3, FileAudio, Flame, Footprints,
   GlassWater, Hammer, MousePointerClick, RotateCw, Search, Send, Swords, Trash2, Upload, Volume2, X, Zap,
 } from "lucide-react";
 import { formatFixed, formatNumber, tcName, useT } from "../i18n";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { PlateHead, Prop } from "../shell/Plate";
-import { WEIGHTS, classLabel, materialAvailable, materialChoiceLabel, weightLabel, type SfxRecord, type SoundClass } from "./model";
+import { WEIGHTS, classLabel, materialAvailable, materialChoiceLabel, weightLabel, type SfxRecord, type SoundClass, type UnreadableSfx } from "./model";
 
 export function ClassIcon({ id, className = "i" }: { id: string; className?: string }) {
   switch (id) {
@@ -144,6 +144,8 @@ export function ClassesDrawer({
 export function LibraryDrawer({
   items,
   total,
+  unreadable,
+  onDeleteUnreadable,
   search,
   onSearch,
   currentId,
@@ -158,6 +160,8 @@ export function LibraryDrawer({
 }: {
   items: SfxRecord[];
   total: number;
+  unreadable: UnreadableSfx[];
+  onDeleteUnreadable: (item: UnreadableSfx) => void;
   search: string;
   onSearch: (v: string) => void;
   currentId?: string;
@@ -226,6 +230,20 @@ export function LibraryDrawer({
           </div>
         )}
       </div>
+      {unreadable.length > 0 && (
+        <div className="sfx-unreadable" role="status">
+          <p className="drawer-note">{t("以下音效的记录无法读取，没有列出：")}</p>
+          {unreadable.map((item) => (
+            <div key={item.id} className="drawer-row" title={item.detail}>
+              <AlertTriangle className="i sm" />
+              <span className="name">{item.name}</span>
+              <button type="button" className="ibtn cmp is-danger" title={t("删除音效")} aria-label={t("删除音效")} onClick={() => onDeleteUnreadable(item)}>
+                <Trash2 className="i sm" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="drawer-foot">
         <span>{t("{n} 项", { n: items.length })}</span>
       </div>

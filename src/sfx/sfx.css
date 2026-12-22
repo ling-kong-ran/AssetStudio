@@ -27,6 +27,9 @@
 .sfx-drawer .drawer-note { margin: 0; font-size: var(--fs-xs); line-height: var(--lh-tight); color: var(--text-3); }
 .sfx-drawer .drawer-row { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
 .sfx-drawer .drawer-actions { justify-content: flex-end; }
+.sfx-drawer .sfx-unreadable { flex: none; max-height: 30%; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4) var(--sp-5); box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-xs); }
+.sfx-drawer .sfx-unreadable .drawer-row { flex-wrap: nowrap; }
+.sfx-drawer .sfx-unreadable .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sfx-drawer .sfx-none { padding: var(--sp-6) var(--sp-3); text-align: center; }
 .sfx-drawer .row { padding: 0; }
 .sfx-drawer .row-main { display: flex; align-items: center; gap: var(--sp-4); flex: 1; min-width: 0; height: 100%; padding: 0 var(--sp-3) 0 var(--sp-4); color: inherit; text-align: left; border-radius: var(--r-control); }
