@@ -1,0 +1,371 @@
+{
+ "name": "落雷",
+ "color": "#7a4cff",
+ "category": "combat",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 2.5,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "strike",
+     "frames": 62,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "main",
+    "name": "主闪电",
+    "kind": "ribbon",
+    "phase": "strike",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     6,
+     0
+    ],
+    "path": {
+     "type": "bolt",
+     "end": [
+      0,
+      -6,
+      0
+     ],
+     "jitter": 0.28,
+     "branches": 5,
+     "hold": 3
+    },
+    "width": [
+     [
+      0,
+      0.32
+     ],
+     [
+      1,
+      0.14
+     ]
+    ],
+    "facing": "camera",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#6a3cff"
+      ],
+      [
+       1,
+       "#e8dcff"
+      ]
+     ],
+     "colorBy": "value",
+     "glow": [
+      [
+       0,
+       16
+      ],
+      [
+       0.15,
+       5
+      ],
+      [
+       0.25,
+       14
+      ],
+      [
+       0.6,
+       5
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 1,
+      "ends": 0.02
+     }
+    }
+   },
+   {
+    "id": "aura",
+    "name": "电晕",
+    "kind": "ribbon",
+    "phase": "strike",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     6,
+     0
+    ],
+    "path": {
+     "type": "bolt",
+     "end": [
+      0,
+      -6,
+      0
+     ],
+     "jitter": 0.28,
+     "branches": 0,
+     "hold": 3
+    },
+    "width": 1.6,
+    "facing": "camera",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#7a4cff"
+      ],
+      [
+       1,
+       "#7a4cff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       0.8
+      ],
+      [
+       0.3,
+       0.6
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 1,
+      "ends": 0.2
+     }
+    }
+   },
+   {
+    "id": "burn",
+    "name": "焦灼纹",
+    "kind": "surface",
+    "phase": "strike",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     3.6,
+     3.6
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#f0e8ff"
+      ],
+      [
+       0.4,
+       "#9a6cff"
+      ],
+      [
+       1,
+       "#2a0c6a"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       12
+      ],
+      [
+       0.4,
+       4
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "branches",
+      "arms": 8,
+      "splits": 5,
+      "wander": 0.9,
+      "width": 0.016,
+      "glow": 0.9
+     },
+     "reveal": [
+      [
+       0,
+       0.1
+      ],
+      [
+       0.1,
+       1
+      ]
+     ],
+     "edge": 0.1
+    }
+   },
+   {
+    "id": "sparks",
+    "name": "电火花",
+    "kind": "particles",
+    "phase": "strike",
+    "marker": null,
+    "start": 0,
+    "length": 6,
+    "position": [
+     0,
+     0.15,
+     0
+    ],
+    "count": 110,
+    "release": [
+     0,
+     0.6
+    ],
+    "area": {
+     "type": "sphere",
+     "radius": 0.15,
+     "shell": false
+    },
+    "direction": "axis",
+    "spread": 80,
+    "speed": [
+     2,
+     11
+    ],
+    "life": [
+     0.25,
+     0.8
+    ],
+    "gravity": 9.8,
+    "drag": 1.5,
+    "size": [
+     0.015,
+     0.04
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 1.5,
+     "smear": 0.03
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#7a4cff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       18
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "streak",
+      "head": 0.8,
+      "tail": 0.8,
+      "width": 0.8,
+      "softness": 0.8
+     }
+    },
+    "collide": {
+     "bounce": 0.5,
+     "friction": 0.2
+    }
+   },
+   {
+    "id": "light",
+    "name": "电光",
+    "kind": "light",
+    "phase": "strike",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     0,
+     2,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#e0d0ff"
+     ],
+     [
+      1,
+      "#7a4cff"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      420
+     ],
+     [
+      0.15,
+      90
+     ],
+     [
+      0.25,
+      300
+     ],
+     [
+      0.6,
+      60
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "range": 22,
+    "flicker": 0.4,
+    "flickerRate": 14,
+    "shadows": true
+   }
+  ]
+ }
+}

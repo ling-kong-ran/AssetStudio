@@ -1,0 +1,603 @@
+{
+ "name": "冰锥爆发",
+ "color": "#7fc4ff",
+ "category": "combat",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 3.5,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "burst",
+     "frames": 100,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "ground",
+    "name": "霜面",
+    "kind": "surface",
+    "phase": "burst",
+    "marker": null,
+    "start": 0,
+    "length": 100,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     7,
+     7
+    ],
+    "look": {
+     "blend": "mix",
+     "color": [
+      [
+       0,
+       "#bfe6ff"
+      ],
+      [
+       1,
+       "#8fc8ee"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       2
+      ],
+      [
+       0.1,
+       0.75
+      ],
+      [
+       1,
+       0.6
+      ]
+     ],
+     "opacity": [
+      [
+       0,
+       0.8
+      ],
+      [
+       0.8,
+       0.7
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "cells",
+      "count": 90,
+      "width": 0.06,
+      "irregular": 0.9,
+      "invert": false
+     },
+     "reveal": [
+      [
+       0,
+       0
+      ],
+      [
+       0.14,
+       1
+      ]
+     ],
+     "edge": 0.2,
+     "noise": {
+      "type": "veins",
+      "scale": [
+       2,
+       2
+      ],
+      "flow": [
+       0,
+       0
+      ],
+      "amount": 0.6,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "spikes",
+    "name": "冰锥",
+    "kind": "mesh",
+    "phase": "burst",
+    "marker": null,
+    "start": 3,
+    "length": 88,
+    "position": [
+     0,
+     -0.1,
+     0
+    ],
+    "rotation": [
+     24,
+     0,
+     0
+    ],
+    "scale": [
+     [
+      0,
+      0
+     ],
+     [
+      0.05,
+      1.1,
+      "out"
+     ],
+     [
+      0.09,
+      1,
+      "smooth"
+     ],
+     [
+      0.88,
+      1
+     ],
+     [
+      1,
+      0,
+      "in"
+     ]
+    ],
+    "repeat": {
+     "count": 11,
+     "layout": "ring",
+     "extent": 1.5,
+     "stagger": 1,
+     "vary": 0.5,
+     "outward": true
+    },
+    "shape": {
+     "type": "chunk",
+     "detail": 1,
+     "rough": 0.75,
+     "stretch": [
+      0.75,
+      3.4,
+      0.7
+     ],
+     "taper": 0.85
+    },
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#d8f4ff"
+      ],
+      [
+       1,
+       "#7fc4ff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       0.9
+      ],
+      [
+       0.2,
+       0.12
+      ],
+      [
+       1,
+       0.05
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.12,
+     "metallic": 0,
+     "rim": 1.6
+    }
+   },
+   {
+    "id": "centre",
+    "name": "中心冰柱",
+    "kind": "mesh",
+    "phase": "burst",
+    "marker": null,
+    "start": 0,
+    "length": 92,
+    "position": [
+     0,
+     0.6,
+     0
+    ],
+    "scale": [
+     [
+      0,
+      0
+     ],
+     [
+      0.05,
+      1.15,
+      "out"
+     ],
+     [
+      0.1,
+      1,
+      "smooth"
+     ],
+     [
+      0.88,
+      1
+     ],
+     [
+      1,
+      0,
+      "in"
+     ]
+    ],
+    "shape": {
+     "type": "chunk",
+     "detail": 1,
+     "rough": 0.7,
+     "stretch": [
+      1.25,
+      5,
+      1.2
+     ],
+     "taper": 0.9
+    },
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#d8f4ff"
+      ],
+      [
+       1,
+       "#7fc4ff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       1.2
+      ],
+      [
+       0.2,
+       0.14
+      ],
+      [
+       1,
+       0.05
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.1,
+     "metallic": 0,
+     "rim": 1.8
+    }
+   },
+   {
+    "id": "mist",
+    "name": "寒雾",
+    "kind": "volume",
+    "phase": "burst",
+    "marker": null,
+    "start": 0,
+    "length": 100,
+    "position": [
+     0,
+     0.55,
+     0
+    ],
+    "size": [
+     8,
+     1.3,
+     8
+    ],
+    "scale": [
+     [
+      0,
+      0.4
+     ],
+     [
+      0.2,
+      1,
+      "out"
+     ],
+     [
+      1,
+      1.1
+     ]
+    ],
+    "field": {
+     "type": "slab",
+     "falloff": 0.8
+    },
+    "detail": 0.9,
+    "detailScale": 2.2,
+    "drift": [
+     0.4,
+     0.15,
+     0.2
+    ],
+    "smoke": {
+     "color": [
+      [
+       0,
+       "#e8f6ff"
+      ],
+      [
+       1,
+       "#b8d8ee"
+      ]
+     ],
+     "density": [
+      [
+       0,
+       0
+      ],
+      [
+       0.1,
+       1.6
+      ],
+      [
+       0.7,
+       0.9
+      ],
+      [
+       1,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "id": "shards",
+    "name": "冰碴",
+    "kind": "particles",
+    "phase": "burst",
+    "marker": null,
+    "start": 0,
+    "length": 6,
+    "position": [
+     0,
+     0.4,
+     0
+    ],
+    "count": 80,
+    "release": [
+     0,
+     0.8
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1.4,
+     "inner": 0.3
+    },
+    "direction": "axis",
+    "spread": 55,
+    "speed": [
+     2.5,
+     8
+    ],
+    "life": [
+     0.6,
+     1.2
+    ],
+    "gravity": 10,
+    "drag": 0.3,
+    "size": [
+     0.05,
+     0.16
+    ],
+    "grow": [
+     [
+      0,
+      1
+     ],
+     [
+      0.8,
+      1
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "chunk",
+      "detail": 0,
+      "rough": 0.6,
+      "stretch": [
+       0.6,
+       1.3,
+       0.5
+      ],
+      "taper": 0.5
+     },
+     "spin": [
+      200,
+      1000
+     ]
+    },
+    "attached": false,
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#d8f4ff"
+      ],
+      [
+       1,
+       "#7fc4ff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0.25,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.15,
+     "rim": 1.5
+    },
+    "collide": {
+     "bounce": 0.3,
+     "friction": 0.4
+    }
+   },
+   {
+    "id": "glints",
+    "name": "晶光",
+    "kind": "particles",
+    "phase": "burst",
+    "marker": null,
+    "start": 8,
+    "length": 80,
+    "position": [
+     0,
+     0.2,
+     0
+    ],
+    "count": 50,
+    "release": [
+     0,
+     0.7
+    ],
+    "area": {
+     "type": "box",
+     "size": [
+      4.5,
+      0.4,
+      4.5
+     ]
+    },
+    "direction": "axis",
+    "spread": 20,
+    "speed": [
+     0.2,
+     0.7
+    ],
+    "life": [
+     0.5,
+     1.1
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.06,
+     0.16
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#7fc4ff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 4,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.3,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "rays",
+      "count": 4,
+      "width": 0.25,
+      "variation": 0,
+      "core": 0.25
+     }
+    }
+   },
+   {
+    "id": "light",
+    "name": "冷光",
+    "kind": "light",
+    "phase": "burst",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#c8ecff"
+     ],
+     [
+      1,
+      "#4a90ff"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      160
+     ],
+     [
+      0.15,
+      60
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "range": 14,
+    "flicker": 0,
+    "flickerRate": 0,
+    "shadows": true
+   }
+  ]
+ }
+}

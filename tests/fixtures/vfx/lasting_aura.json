@@ -1,0 +1,412 @@
+{
+ "name": "生命光环",
+ "color": "#46e08a",
+ "category": "support",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 2.2,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "hold",
+     "frames": 90,
+     "loop": true,
+     "repeats": 2,
+     "fade": 12,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "sigil",
+    "name": "环纹",
+    "kind": "surface",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     4.4,
+     4.4
+    ],
+    "rotation": [
+     [
+      0,
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     [
+      1,
+      [
+       0,
+       360,
+       0
+      ]
+     ]
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#46e08a"
+      ],
+      [
+       1,
+       "#46e08a"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 2.2,
+     "opacity": 1,
+     "mask": {
+      "type": "rings",
+      "lines": [
+       {
+        "radius": 0.93,
+        "width": 0.02,
+        "segments": 0,
+        "fill": 1
+       },
+       {
+        "radius": 0.8,
+        "width": 0.06,
+        "segments": 24,
+        "fill": 0.35
+       },
+       {
+        "radius": 0.55,
+        "width": 0.012,
+        "segments": 0,
+        "fill": 1
+       }
+      ],
+      "spokes": 0,
+      "softness": 0.4
+     }
+    }
+   },
+   {
+    "id": "wall",
+    "name": "光幕",
+    "kind": "mesh",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       2,
+       0
+      ],
+      [
+       2.05,
+       1.5
+      ]
+     ],
+     "sweep": 360,
+     "twist": 0,
+     "sides": 64,
+     "smooth": true
+    },
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#0c5a2a"
+      ],
+      [
+       0.5,
+       "#39d47a"
+      ],
+      [
+       1,
+       "#e8ffe0"
+      ]
+     ],
+     "colorBy": "value",
+     "glow": 1.6,
+     "opacity": 0.7,
+     "mask": {
+      "type": "band",
+      "softness": 0.01,
+      "ends": 0.9
+     },
+     "noise": {
+      "type": "streaks",
+      "scale": [
+       4,
+       1
+      ],
+      "flow": [
+       0.35,
+       -0.6
+      ],
+      "amount": 0.95,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "motes",
+    "name": "上升光点",
+    "kind": "particles",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "count": 60,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1.9,
+     "inner": 0.6
+    },
+    "direction": "axis",
+    "spread": 8,
+    "speed": [
+     0.5,
+     1.2
+    ],
+    "life": [
+     1.2,
+     2.2
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.04,
+     0.1
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 60
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#d8ffe8"
+      ],
+      [
+       1,
+       "#2fc070"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 5,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.2,
+       1
+      ],
+      [
+       0.7,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "polygon",
+      "sides": 4,
+      "hollow": 0,
+      "softness": 0.5,
+      "roundness": -0.7
+     }
+    },
+    "vortex": {
+     "spin": 0.8,
+     "pull": 0
+    }
+   },
+   {
+    "id": "leaves",
+    "name": "叶片",
+    "kind": "particles",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0.1,
+     0
+    ],
+    "count": 14,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1.7,
+     "inner": 1.2
+    },
+    "direction": "axis",
+    "spread": 10,
+    "speed": [
+     0.5,
+     0.9
+    ],
+    "life": [
+     1.8,
+     2.6
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": 1,
+    "grow": [
+     [
+      0,
+      0
+     ],
+     [
+      0.15,
+      1
+     ],
+     [
+      0.85,
+      1
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "blade",
+      "outline": [
+       [
+        0,
+        -0.14
+       ],
+       [
+        0.06,
+        -0.03
+       ],
+       [
+        0.045,
+        0.08
+       ],
+       [
+        0,
+        0.17
+       ],
+       [
+        -0.045,
+        0.08
+       ],
+       [
+        -0.06,
+        -0.03
+       ]
+      ],
+      "thickness": 0.012,
+      "bevel": 0.8
+     },
+     "spin": [
+      60,
+      240
+     ]
+    },
+    "attached": true,
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#8ae06a"
+      ],
+      [
+       1,
+       "#4fae4a"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0.5,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.6
+    },
+    "vortex": {
+     "spin": 2.4,
+     "pull": 0
+    }
+   },
+   {
+    "id": "light",
+    "name": "柔光",
+    "kind": "light",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0.9,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#5af0a0"
+     ],
+     [
+      1,
+      "#5af0a0"
+     ]
+    ],
+    "intensity": 14,
+    "range": 8,
+    "flicker": 0.12,
+    "flickerRate": 1.3,
+    "shadows": false
+   }
+  ]
+ }
+}

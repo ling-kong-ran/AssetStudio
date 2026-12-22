@@ -1,0 +1,235 @@
+{
+ "name": "雨幕",
+ "color": "#a8c4d8",
+ "category": "environment",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 5,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "hold",
+     "frames": 60,
+     "loop": true,
+     "repeats": 3,
+     "fade": 12,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "drops",
+    "name": "雨丝",
+    "kind": "particles",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     6,
+     0
+    ],
+    "count": 420,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "box",
+     "size": [
+      9,
+      1,
+      9
+     ]
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": -9.5,
+    "life": 0.72,
+    "gravity": 0,
+    "drag": 0,
+    "size": 0.012,
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 2,
+     "smear": 0.035
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#a8c4d8"
+      ],
+      [
+       1,
+       "#a8c4d8"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0.7,
+     "opacity": 1,
+     "mask": {
+      "type": "streak",
+      "head": 0.5,
+      "tail": 0.9,
+      "width": 0.9,
+      "softness": 0.9
+     }
+    },
+    "wind": [
+     0.8,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "ripples",
+    "name": "涟漪",
+    "kind": "particles",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     0.02,
+     0
+    ],
+    "count": 120,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "box",
+     "size": [
+      9,
+      0,
+      9
+     ]
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.4,
+    "gravity": 0,
+    "drag": 0,
+    "size": 0.34,
+    "grow": [
+     [
+      0,
+      0.1
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "revolve",
+      "profile": [
+       [
+        0.42,
+        0
+       ],
+       [
+        0.5,
+        0.01
+       ]
+      ],
+      "sweep": 360,
+      "twist": 0,
+      "sides": 24,
+      "smooth": true
+     },
+     "spin": 0
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#c8dcea"
+      ],
+      [
+       1,
+       "#c8dcea"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0.6,
+     "opacity": [
+      [
+       0,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "full"
+     }
+    }
+   },
+   {
+    "id": "fog",
+    "name": "低雾",
+    "kind": "volume",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     0.35,
+     0
+    ],
+    "size": [
+     10,
+     0.8,
+     10
+    ],
+    "field": {
+     "type": "slab",
+     "falloff": 1
+    },
+    "detail": 0.9,
+    "detailScale": 1.6,
+    "drift": [
+     1.2,
+     0,
+     0.3
+    ],
+    "smoke": {
+     "color": [
+      [
+       0,
+       "#9fb2c0"
+      ],
+      [
+       1,
+       "#9fb2c0"
+      ]
+     ],
+     "density": 0.35
+    }
+   }
+  ]
+ }
+}

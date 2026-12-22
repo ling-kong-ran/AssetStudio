@@ -1,0 +1,466 @@
+"""Turn a design into tables that a player only has to replay.
+
+The result is one JSON header, one block of 32 bit floats (and indices) and PNG pictures. The workshop, Godot and
+Unity all read exactly this, so a design cannot look different because a formula was ported differently.
+
+Rows are 12 floats: position, age 0..1 (below 0 is not drawn), turn (x, y, z, w), scale, lifetime in seconds.
+Everything a player reads per frame sits in one block of four-float texels, so it needs a single data texture.
+"""
+
+from __future__ import annotations
+
+import functools
+import hashlib
+import json
+import struct
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import curves, geometry, images, particles
+from .schema import FPS, SpecError, start_of, validate
+
+LUT = 64
+NOISE_CHANNEL = {"clouds": 0, "cells": 1, "streaks": 2, "veins": 3}
+LIFT = 0.004  # metres between ground layers, so they never share a depth
+BEYOND = 1200  # frames a path is known past its phase, for particles that outlive it
+
+
+@dataclass
+class Compiled:
+    header: dict
+    data: bytes
+    images: dict = field(default_factory=dict)
+
+    def pack(self) -> bytes:
+        """AVX2 container: magic, header length, header, then the blocks the header points at."""
+        head = dict(self.header)
+        blocks, at = [self.data], len(self.data)
+        head["pictures"] = {}
+        for name, png in self.images.items():
+            head["pictures"][name] = [at, len(png)]
+            blocks.append(png)
+            at += len(png)
+        raw = json.dumps(head, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        raw += b" " * (-len(raw) % 4)
+        return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
+
+
+class _Blob:
+    def __init__(self):
+        self.parts, self.size, self.seen = [], 0, {}
+
+    def add(self, array):
+        """Offset in 4 byte units, always at the start of a texel of four."""
+        a = np.ascontiguousarray(array)
+        raw = a.astype("<u4" if a.dtype.kind in "iu" else "<f4").tobytes()
+        key = hashlib.sha256(raw).digest()
+        if key not in self.seen:
+            self.seen[key] = self.size // 4
+            raw += b"\0" * (-len(raw) % 16)
+            self.parts.append(raw)
+            self.size += len(raw)
+        return self.seen[key]
+
+
+class _Build:
+    """Compiles the layers of one phase at a time; shapes, pictures and tables are shared between phases."""
+
+    def __init__(self, graph, recolor, load):
+        self.graph, self.design = graph, graph["design"]
+        self.recolor, self.load = recolor, load
+        self.blob, self.images = _Blob(), {}
+        self.geometries, self.gases, self.notes = [], [], []
+        self.by_id = {layer["id"]: layer for layer in graph["layers"]}
+        self.sims, self.paths, self.shapes = {}, {}, {}
+
+    # ---------------------------------------------------------------------------------------------- timelines
+    def path_of(self, layer):
+        """World position of a layer at every whole frame, including the layers it follows."""
+        ident = layer["id"]
+        if ident not in self.paths:
+            t = (np.arange(self.phase["frames"] + BEYOND) - start_of(layer, self.design)) / layer["length"]
+            p = curves.track(layer["position"], t, 3)
+            if layer.get("follow"):
+                p = p + self.path_of(self.by_id[layer["follow"]])
+            self.paths[ident] = p
+        return self.paths[ident]
+
+    def at(self, layer, frames):
+        path = self.path_of(layer)
+        f = np.clip(frames, 0, len(path) - 1)
+        lo = np.floor(f).astype(int)
+        hi = np.minimum(lo + 1, len(path) - 1)
+        w = (f - lo)[:, None]
+        return path[lo] * (1 - w) + path[hi] * w
+
+    def turns(self, layer, t):
+        if layer.get("rotation") is None:
+            return np.tile([0.0, 0, 0, 1], (len(t), 1))
+        return curves.quat_euler(curves.track(layer["rotation"], t, 3))
+
+    def scales(self, layer, t):
+        return curves.track(layer["scale"], t, 1)[:, 0] if layer.get("scale") is not None else np.ones(len(t))
+
+    def copies(self, layer):
+        """Offset, turn, size and delay of each copy."""
+        r = layer.get("repeat")
+        if not r:
+            return np.zeros((1, 3)), np.array([[0.0, 0, 0, 1]]), np.ones(1), np.zeros(1, int)
+        n, gen = r["count"], curves.rng(self.design["seed"], layer["id"], "repeat")
+        if r["layout"] == "ring":
+            a = 2 * np.pi * np.arange(n) / n
+            p = np.stack([np.sin(a), np.zeros(n), np.cos(a)], 1) * r["extent"]
+        elif r["layout"] == "line":
+            p = np.stack([np.linspace(-0.5, 0.5, n) * r["extent"], np.zeros(n), np.zeros(n)], 1)
+            a = np.zeros(n)
+        else:
+            a = 2.399963 * np.arange(n) + gen.uniform(0, 1, n) * r["vary"]
+            p = np.stack([np.sin(a), np.zeros(n), np.cos(a)], 1) * (r["extent"] * np.sqrt((np.arange(n) + 0.5) / n))[:, None]
+        yaw = np.degrees(a) if r["outward"] else np.zeros(n)
+        yaw = yaw + r["vary"] * gen.uniform(-180, 180, n) * (0 if r["outward"] else 1)
+        q = curves.quat_euler(np.stack([np.zeros(n), yaw, np.zeros(n)], 1))
+        size = 1 + r["vary"] * gen.uniform(-0.45, 0.45, n)
+        return p, q, size, np.arange(n) * r["stagger"]
+
+    def window(self, layer, delay=0):
+        """Frames in which a layer or its last copy is alive."""
+        begin = start_of(layer, self.design)
+        if self.phase["loop"]:
+            return 0, self.phase["frames"] - 1
+        return begin, begin + layer["length"] + delay
+
+    def bodies(self, layer, lift=0.0):
+        """Rows of a layer that is drawn as whole copies."""
+        offsets, turn, size, delay = self.copies(layer)
+        first, last = self.window(layer, int(delay.max()))
+        frames = np.arange(first, last + 1)
+        begin, length, total = start_of(layer, self.design), layer["length"], self.phase["frames"]
+        rows = np.zeros((len(frames), len(offsets), 12), "f4")
+        for i in range(len(offsets)):
+            age = frames - begin - delay[i]
+            if self.phase["loop"]:
+                age = age % total
+            t = age / length
+            alive = (age >= 0) & (age <= length)
+            q = self.turns(layer, t)
+            s = self.scales(layer, t) * size[i]
+            rows[:, i, :3] = self.at(layer, begin + np.clip(age, 0, length)) + curves.rotate(q, offsets[i]) + [0, lift, 0]
+            rows[:, i, 3] = np.where(alive, np.clip(t, 0, 1), -1)
+            rows[:, i, 4:8] = curves.quat_mul(q, np.tile(turn[i], (len(t), 1)))
+            rows[:, i, 8:11] = s[:, None]
+            rows[:, i, 11] = length / FPS
+        return rows, first
+
+    # ---------------------------------------------------------------------------------------------- shared parts
+    def shape(self, spec):
+        key = json.dumps(spec, sort_keys=True) if isinstance(spec, dict) else str(spec)
+        if key not in self.shapes:
+            if spec == "quad":
+                mesh = geometry.quad()
+            elif isinstance(spec, tuple):
+                mesh = geometry.sheet(spec[1])
+            else:
+                mesh = geometry.build(spec, self.design["seed"], self.load)
+            p, n, uv, idx = mesh
+            self.shapes[key] = len(self.geometries)
+            self.geometries.append(dict(vertices=len(p), positions=self.blob.add(p), normals=self.blob.add(n),
+                                        uvs=self.blob.add(uv), indices=self.blob.add(idx), count=len(idx)))
+        return self.shapes[key]
+
+    def look(self, layer, seconds):
+        look = layer["look"]
+        t = np.linspace(0, 1, LUT)
+        lut = np.zeros((2, LUT, 4), "f4")
+        lut[0, :, :3] = curves.gradient(look["color"], t, self.recolor)
+        lut[0, :, 3] = curves.curve(layer["relief"], t) if layer.get("relief") is not None else 0
+        lut[1, :, 0] = curves.curve(look["glow"], t)
+        lut[1, :, 1] = curves.curve(look["opacity"], t)
+        lut[1, :, 2] = curves.curve(look["erode"], t) if look.get("erode") is not None else 0
+        lut[1, :, 3] = curves.curve(look["reveal"], t) if look.get("reveal") is not None else 1
+        png = images.mask_png(look["mask"], self.design["seed"], self.graph.get("textures") or {})
+        sheet = look["mask"] if look["mask"]["type"] == "image" else dict(grid=[1, 1], cycles=0)
+        name = "mask_" + hashlib.sha256(png).hexdigest()[:10]
+        self.images[name] = png
+        noise = look.get("noise")
+        out = dict(blend=look["blend"], colorBy=look["colorBy"], lut=self.blob.add(lut) // 4, mask=name,
+                   edge=look["edge"] if look.get("edge") is not None else 0.1, rim=look.get("rim") or 0,
+                   roughness=look["roughness"] if look.get("roughness") is not None else 0.8,
+                   metallic=look.get("metallic") or 0, noise=[0, 0, 0, 0], scale=[1, 1], flow=[0, 0], amount=0, warp=0,
+                   sheet=[*sheet["grid"], sheet["cycles"]])
+        if noise:
+            self.images["noise"] = images.noise_png()
+            flow = list(noise["flow"])
+            if self.phase["loop"]:
+                # Whole repeats per turn, so the pattern closes. A moving pattern never rounds to a standstill.
+                asked = flow
+                flow = [np.sign(v) * max(1, round(abs(v) * seconds)) / seconds if v else 0.0 for v in asked]
+                if any(abs(a - b) > 0.5 * abs(a) for a, b in zip(asked, flow)):
+                    self.notes.append(f"{layer['name']}：噪声流动 {asked} 在 {seconds:g} 秒的循环里接不上，改用 {[round(float(v), 3) for v in flow]}")
+            weights = [0, 0, 0, 0]
+            weights[NOISE_CHANNEL[noise["type"]]] = 1
+            out.update(noise=weights, scale=noise["scale"], flow=[float(v) for v in flow], amount=noise["amount"], warp=noise["warp"])
+        return out
+
+    def draw(self, layer, kind, rows, first, **more):
+        self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type=kind, first=first,
+                               frames=len(rows), count=rows.shape[1], rows=self.blob.add(rows) // 4, length=layer["length"],
+                               attached=layer["attached"] if layer["kind"] == "particles" else True,
+                               body=layer["kind"] != "particles", **more))
+
+    # ---------------------------------------------------------------------------------------------- layer kinds
+    def particles(self, layer):
+        sim = self.simulation(layer)
+        if not len(sim["births"]):
+            self.notes.append(f"{layer['name']}：来源图层没有产生事件，这一层不会出现")
+            return
+        design = self.design
+        follow = self.path_of(layer) if layer["attached"] else None
+        gen = curves.rng(design["seed"], layer["id"], "draw")
+        rows, first = particles.table(layer, sim, self.phase, gen, follow)
+        look = self.look(layer, self.phase["frames"] / FPS)
+        kind = layer["draw"]["type"]
+        self.draw(layer, "instances", rows, first, look=look,
+                  geometry=self.shape(layer["draw"]["shape"] if kind == "solid" else "quad"),
+                  facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid")
+        if layer.get("trail"):
+            lines, first = particles.trails(layer, sim, self.phase, gen, follow)
+            packed = np.zeros((*lines.shape[:3], 8), "f4")
+            packed[..., :7] = lines
+            self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
+                                   frames=len(packed), count=1, rows=-1, length=layer["length"], attached=layer["attached"], body=False, lines=self.blob.add(packed) // 4, sets=len(packed),
+                                   strips=packed.shape[1], points=packed.shape[2], hold=1, facing="camera", normal=[0, 1, 0],
+                                   look=dict(look, blend="add" if look["blend"] == "lit" else look["blend"])))
+
+    def simulation(self, layer):
+        ident = layer["id"]
+        if ident in self.sims:
+            return self.sims[ident]
+        design = self.design
+        gen = curves.rng(design["seed"], ident, "motion")
+        begin, events = start_of(layer, design), None
+        if layer.get("source"):
+            parent = self.by_id[layer["source"]["layer"]]
+            events = self.events(parent, layer["source"]["on"])
+        births, owner = particles.births_of(layer, begin, gen, events)
+        t = (births - begin) / layer["length"]
+        turn = self.turns(layer, t) if len(births) else np.zeros((0, 4))
+        scale = self.scales(layer, t) if len(births) else np.zeros(0)
+        origin = self.at(layer, births) if len(births) else np.zeros((0, 3))
+        sim = None
+        if len(births):
+            at = None if owner is None else events["p"][owner] + curves.track(layer["position"], t, 3)
+            sim = particles.simulate(layer, gen, births, origin, turn, scale, at)
+        else:
+            sim = dict(births=births, life=np.zeros(0, int))
+        self.sims[ident] = sim
+        return sim
+
+    def events(self, parent, on):
+        sim = self.simulation(parent)
+        n = len(sim["births"])
+        if not n:
+            return dict(frame=np.zeros(0), p=np.zeros((0, 3)))
+        age = sim["landed"] if on == "land" else sim["life"]
+        ok = age >= 0
+        p = sim["p"][np.minimum(age[ok], len(sim["p"]) - 1), np.arange(n)[ok]]
+        if parent["attached"]:
+            p = p + self.at(parent, sim["births"][ok] + age[ok])
+        frame = sim["births"][ok] + age[ok]
+        inside = frame < self.phase["frames"]
+        return dict(frame=frame[inside], p=p[inside])
+
+    def surface(self, layer):
+        order = self.graph["layers"].index(layer)
+        rows, first = self.bodies(layer, LIFT * (1 + order))
+        rows[..., 8] *= layer["size"][0]
+        rows[..., 10] *= layer["size"][1]
+        if layer.get("relief") is not None:
+            rows[..., 9] = 1
+        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
+                  geometry=self.shape(("sheet", 96 if layer.get("relief") is not None else 1)), facing="none", curved=False,
+                  relief=layer.get("relief") is not None)
+
+    def mesh(self, layer):
+        rows, first = self.bodies(layer)
+        self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
+                  geometry=self.shape(layer["shape"]), facing="none", curved=True)
+
+    def ribbon(self, layer):
+        rows, first = self.bodies(layer)
+        path = layer["path"]
+        hold, normal = 1, np.array([0.0, 1, 0])
+        if path["type"] == "bolt":
+            hold = path["hold"]
+            # The course depends on the path alone: layers that share one lie on top of each other.
+            course = json.dumps({k: path[k] for k in ("end", "jitter", "hold")}, sort_keys=True)
+            gen = curves.rng(self.design["seed"], course)
+            sets = [self.bolt(path, layer, np.random.default_rng(s)) for s in gen.integers(0, 2**32, min(24, max(1, int(np.ceil(layer["length"] / hold)))))]
+        else:
+            if path["type"] == "arc":
+                u = np.linspace(0, 1, 49)
+                a = np.radians(path["start"] + path["sweep"] * u)
+                r = path["radius"] * (1 - path["shrink"] * u)
+                p = np.stack([r * np.sin(a), path["rise"] * u, r * np.cos(a)], 1)
+            else:
+                p, u = geometry.spline(path["points"], path["smooth"], n=49 if path["smooth"] else max(2, 4 * len(path["points"])))
+                spread = p - p.mean(0)
+                if np.linalg.matrix_rank(spread, tol=1e-6) >= 2:
+                    normal = np.linalg.svd(spread, full_matrices=False)[2][-1]
+            sets = [np.concatenate([p, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((len(u), 3))], 1)[None]]
+        lines = np.stack(sets).astype("f4")
+        self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
+                  points=lines.shape[2], hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
+                  look=self.look(layer, self.phase["frames"] / FPS))
+
+    def bolt(self, path, layer, gen):
+        """A broken line by midpoint displacement, with branches that leave it and die out."""
+        n = 33
+
+        def broken(a, b, rough):
+            p = np.array([a, b], float)
+            size = np.linalg.norm(p[1] - p[0]) * rough
+            while len(p) < n:
+                mid = (p[1:] + p[:-1]) / 2 + gen.normal(size=(len(p) - 1, 3)) * size * 0.32
+                q = np.empty((2 * len(p) - 1, 3))
+                q[::2], q[1::2] = p, mid
+                p, size = q, size * 0.52
+            return p
+
+        end = np.asarray(path["end"], float)
+        main = broken(np.zeros(3), end, path["jitter"])
+        u = np.linspace(0, 1, n)
+        out = [np.concatenate([main, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((n, 3))], 1)]
+        for _ in range(path["branches"]):
+            i = int(gen.integers(n // 8, 7 * n // 8))
+            left = 1 - i / (n - 1)
+            side = gen.normal(size=3) * np.linalg.norm(end) * 0.3
+            tip = main[i] + end * left * gen.uniform(0.25, 0.7) + side * left
+            line = broken(main[i], tip, path["jitter"])
+            w = curves.curve(layer["width"], u[i]) * 0.55 * (1 - 0.9 * u)
+            out.append(np.concatenate([line, w[:, None], (u[i] + left * u)[:, None], np.zeros((n, 3))], 1))
+        return np.stack(out)
+
+    def light(self, layer):
+        rows, first = self.bodies(layer)
+        life = np.maximum(rows[..., 3], 0)
+        power = curves.curve(layer["intensity"], life) * (rows[..., 3] >= 0)
+        if layer["flicker"] and layer["flickerRate"]:
+            gen = curves.rng(self.design["seed"], layer["id"], "flicker")
+            seconds = self.phase["frames"] / FPS
+            t = np.arange(first, first + len(rows)) / FPS
+            for i in range(rows.shape[1]):
+                wave = np.zeros(len(t))
+                for k, w in ((1, 0.5), (1.73, 0.3), (2.91, 0.2)):
+                    cycles = max(1, round(layer["flickerRate"] * k * seconds))
+                    wave += w * np.sin(2 * np.pi * (cycles * t / seconds + gen.random()))
+                power[:, i] *= 1 - layer["flicker"] * (0.5 + 0.5 * wave)
+        out = np.zeros((*rows.shape[:2], 8), "f4")
+        out[..., :3] = rows[..., :3]
+        out[..., 3] = layer["range"] * rows[..., 8]
+        out[..., 4:7] = curves.gradient(layer["color"], life, self.recolor) * power[..., None]
+        self.lights.append((first, out))
+        self.draw(layer, "light", out, first, shadows=layer["shadows"])
+
+    def volume(self, layer):
+        self.images["lattice"] = images.lattice_png()
+        rows, first = self.bodies(layer)
+        rows[..., 8:11] *= np.asarray(layer["size"], float)
+        life = np.maximum(rows[..., 3], 0)
+        field_ = layer["field"]
+        out = np.zeros((*rows.shape[:2], 28), "f4")
+        out[..., :12] = rows
+        gas, frames, grid = None, 1, None
+        if field_["type"] == "recorded":
+            from .. import vfx_volume
+
+            entry = vfx_volume.manifest()[field_["name"]]
+            gas, frames, grid = field_["name"], entry["frames"], entry["size"]
+            out[..., 12] = curves.curve(field_["play"], life) * (frames - 1)
+            if gas not in self.gases:
+                self.gases.append(gas)
+        fire, smoke = layer.get("fire"), layer.get("smoke")
+        ramp = np.zeros((LUT, 4), "f4")
+        if fire:
+            ramp[:, :3] = curves.gradient(fire["color"], np.linspace(0, 1, LUT), self.recolor)
+            out[..., 13] = curves.curve(fire["glow"], life)
+            out[..., 14] = curves.curve(fire["density"], life)
+        if smoke:
+            out[..., 15] = curves.curve(smoke["density"], life)
+            out[..., 16:19] = curves.gradient(smoke["color"], life, self.recolor)
+        if smoke:
+            for f in range(len(rows)):
+                for i in range(rows.shape[1]):
+                    lamp = self.strongest(first + f, rows[f, i, :3])
+                    if lamp is not None:
+                        out[f, i, 20:23], out[f, i, 24:27], out[f, i, 23] = lamp[:3], lamp[4:7], lamp[3]
+        shape = {k: field_.get(k, 0) for k in ("hollow", "top", "falloff", "thickness")}
+        self.draw(layer, "volume", out, first, gas=gas, gasFrames=frames, grid=grid, field=field_["type"],
+                  param=max(shape.values()), detail=layer["detail"], detailScale=layer["detailScale"],
+                  drift=layer["drift"], ramp=self.blob.add(ramp) // 4, size=layer["size"])
+
+    def strongest(self, frame, point):
+        best, value = None, 0.0
+        for first, rows in self.lights:
+            if not first <= frame < first + len(rows):
+                continue
+            for lamp in rows[frame - first]:
+                d = max(0.25, float(np.sum((lamp[:3] - point) ** 2)))
+                power = float(lamp[4:7].max()) / d
+                if power > value:
+                    best, value = lamp, power
+        return best
+
+    def shake(self, layer):
+        """Per frame: camera offset (3), roll in degrees, place (3), range."""
+        rows, first = self.bodies(layer)
+        life, on = np.maximum(rows[:, 0, 3], 0), rows[:, 0, 3] >= 0
+        gen, seconds = curves.rng(self.design["seed"], layer["id"], "shake"), self.phase["frames"] / FPS
+        t = np.arange(first, first + len(rows)) / FPS
+        out = np.zeros((len(rows), 1, 8), "f4")
+        for axis in range(4):
+            wave = np.zeros(len(t))
+            for k, w in ((1, 0.6), (1.37, 0.4)):
+                cycles = max(1, round(layer["rate"] * k * seconds))
+                wave += w * np.sin(2 * np.pi * (cycles * t / seconds + gen.random()))
+            out[:, 0, axis] = wave * on * curves.curve(layer["roll" if axis == 3 else "strength"], life)
+        out[:, 0, 4:7], out[:, 0, 7] = rows[:, 0, :3], layer["range"]
+        self.draw(layer, "shake", out, first)
+
+    def play(self, phase):
+        self.phase, self.lights, self.draws = phase, [], []
+        self.sims, self.paths = {}, {}
+        layers = [l for l in self.graph["layers"] if l.get("visible", True) and l["phase"] == phase["id"]]
+        # Lights first: volumes catch the light of the same effect.
+        for layer in sorted(layers, key=lambda l: l["kind"] != "light"):
+            if phase["loop"] and start_of(layer, self.design) + layer["length"] > phase["frames"]:
+                raise SpecError(f"layers.{layer['id']}.length", "循环阶段里图层不能超出阶段长度")
+            getattr(self, layer["kind"])(layer)
+        self.draws.sort(key=lambda d: d["order"])
+        if phase["loop"]:
+            lives = [sim["life"].max() for sim in self.sims.values() if len(sim["life"])]
+            tail = max([phase["fade"], *map(int, lives)])
+        else:
+            tail = max([0, *(d["first"] + d["frames"] - 1 - phase["frames"] for d in self.draws)])
+        return dict(id=phase["id"], frames=phase["frames"], loop=phase["loop"], repeats=phase["repeats"], fade=phase["fade"],
+                    travel=phase["travel"], tail=tail, draws=self.draws)
+
+    def run(self):
+        d = self.design
+        phases = [self.play(p) for p in d["phases"]]
+        last = phases[-1]
+        total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
+        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], markers=d["markers"], phases=phases,
+                      geometries=self.geometries, gases=self.gases, notes=self.notes)
+        return Compiled(header, b"".join(self.blob.parts), self.images)
+
+
+def compile_design(graph, *, color=None, key=None, load=None) -> Compiled:
+    """`key` is the design's own colour and `color` the one chosen for this scene item."""
+    raw = json.dumps(graph, sort_keys=True, separators=(",", ":"))
+    return _compile(raw, color, key) if load is None else _Build(validate(json.loads(raw)), curves.recolorer(key, color), load).run()
+
+
+@functools.lru_cache(maxsize=48)
+def _compile(raw, color, key):
+    return _Build(validate(json.loads(raw)), curves.recolorer(key, color), None).run()

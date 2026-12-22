@@ -1,0 +1,543 @@
+import * as THREE from "three";
+import { useSceneDepth } from "./depth";
+import {
+  phasesAt,
+  readEffect,
+  travelAt,
+  type CompiledEffect,
+  type Draw,
+  type LightDraw,
+  type Look,
+  type PhaseState,
+  type ShakeDraw,
+} from "./effect";
+import { holdGas, type GasSource } from "./gas";
+import {
+  DATA_WIDTH,
+  drawFragment,
+  instanceVertex,
+  litFragmentHead,
+  litVertexHead,
+  stripVertex,
+  volumeFragment,
+  volumeVertex,
+} from "./shaders";
+
+/** Layers that bend the picture behind them live here; output.ts draws them into their own buffer. */
+export const BEND_LAYER = 7;
+const HISTORY = 128;
+const BLEND = { add: 0, mix: 1, lit: 2, refract: 3 } as const;
+const COLOR_BY = { life: 0, value: 1, along: 2 } as const;
+const FIELD = { recorded: 0, ellipsoid: 1, column: 2, slab: 3, torus: 4 } as const;
+const ROW = { instances: 3, strips: 3, volume: 7, light: 2, shake: 2 } as const;
+
+type Uniforms = Record<string, THREE.IUniform>;
+type Part = {
+  draw: Draw;
+  phase: number;
+  show(state: PhaseState | undefined, intensity: number): void;
+  dispose(): void;
+};
+
+/** Light that gas catches from the scene; the viewport sets it to match its own lamps. */
+export const sceneLight = {
+  keyDirection: { value: new THREE.Vector3(-0.54, 1, 0.68) },
+  keyColor: { value: new THREE.Color(0.8, 0.8, 0.8) },
+  ambient: { value: new THREE.Color(0.18, 0.18, 0.2) },
+};
+
+function dataTexture(floats: Float32Array) {
+  const height = Math.max(1, Math.ceil(floats.length / 4 / DATA_WIDTH));
+  const full = new Float32Array(DATA_WIDTH * height * 4);
+  full.set(floats);
+  const texture = new THREE.DataTexture(full, DATA_WIDTH, height, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+async function picture(bytes: Uint8Array<ArrayBuffer>, repeat: boolean) {
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), {
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none",
+  });
+  const texture = new THREE.Texture(bitmap);
+  texture.flipY = false;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.anisotropy = 8;
+  if (repeat) texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** 32 cells in each direction and four channels, packed as one grey picture. */
+async function lattice(bytes: Uint8Array<ArrayBuffer>) {
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), { colorSpaceConversion: "none" });
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const grey = ctx.getImageData(0, 0, 1024, 128).data;
+  const out = new Uint8Array(32 ** 3 * 4);
+  for (let z = 0; z < 32; z++)
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 32; x++)
+        for (let c = 0; c < 4; c++) out[((z * 32 + y) * 32 + x) * 4 + c] = grey[((c * 32 + y) * 1024 + z * 32 + x) * 4];
+  const texture = new THREE.Data3DTexture(out, 32, 32, 32);
+  texture.minFilter = texture.magFilter = THREE.LinearFilter;
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** three's own lit material, with its vertices read from the tables and its colours from the look. */
+function litMaterial(look: Look, uniforms: Uniforms) {
+  const material = new THREE.MeshStandardMaterial({ roughness: look.roughness, metalness: look.metallic, side: THREE.DoubleSide });
+  const vertex = (source: string) =>
+    source
+      .replace("void main() {", `${litVertexHead}\nvoid main() {\n  readInstance(position, normal, uv);`)
+      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = instanceNormal;")
+      .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = (viewMatrix * vec4(instanceNormal, 0.)).xyz;")
+      .replace("#include <begin_vertex>", "vec3 transformed = instancePoint;")
+      .replace(
+        "#include <project_vertex>",
+        "vec4 mvPosition = viewMatrix * vec4(transformed, 1.);\n  gl_Position = projectionMatrix * mvPosition;",
+      )
+      .replace("#include <worldpos_vertex>", "vec4 worldPosition = vec4(transformed, 1.);");
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = vertex(shader.vertexShader);
+    shader.fragmentShader = shader.fragmentShader
+      .replace("void main() {", `${litFragmentHead}\nvoid main() {`)
+      .replace(
+        "#include <color_fragment>",
+        `vec3 worn = pattern();
+  vec4 state = lut(lutBase, 1, vLife);
+  float solid = smoothstep(.25, .5, worn.z) * worn.y * state.y * vShow;
+  if (solid < .004 + .992 * fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))))) discard;
+  diffuseColor.rgb = paint(worn.x * worn.y);`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `float away = 1. - abs(dot(normal, normalize(vViewPosition)));
+  totalEmissiveRadiance += diffuseColor.rgb * (state.x + rim * away * away * away) * intensity;`,
+      );
+  };
+  material.customProgramCacheKey = () => "effect-lit";
+  const shadow = <M extends THREE.Material>(m: M) => {
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = vertex(shader.vertexShader);
+    };
+    m.customProgramCacheKey = () => "effect-shadow";
+    return m;
+  };
+  return {
+    material,
+    depth: shadow(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })),
+    distance: shadow(new THREE.MeshDistanceMaterial()),
+  };
+}
+
+export type EffectView = {
+  intensity: number;
+  // Draws only this layer at full strength and leaves the others out.
+  only?: string | null;
+};
+
+/**
+ * Replays one compiled effect. Nothing is simulated here: every frame is a function of the frame number, so scrubbing,
+ * recording and the engines all show the same thing.
+ */
+export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
+  const group = new THREE.Group();
+  group.name = "Effect";
+  const history = new THREE.DataTexture(new Float32Array(HISTORY * 2 * 4), HISTORY, 2, THREE.RGBAFormat, THREE.FloatType);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  let effect: CompiledEffect | undefined;
+  let parts: Part[] = [];
+  let owned: { dispose(): void }[] = [];
+  let gases: { release(): void }[] = [];
+  let historySpan = 1;
+  let generation = 0;
+  let loading = false;
+  let errors: string[] = [];
+
+  function clear() {
+    for (const p of parts) p.dispose();
+    for (const o of owned) o.dispose();
+    for (const g of gases) g.release();
+    parts = [];
+    owned = [];
+    gases = [];
+    group.clear();
+  }
+
+  async function load(bytes: ArrayBuffer) {
+    const mine = ++generation;
+    const next = readEffect(bytes);
+    loading = true;
+    errors = [];
+    const pictures: Record<string, THREE.Texture> = {};
+    let cells: THREE.Data3DTexture | undefined;
+    await Promise.all(
+      Object.keys(next.header.pictures).map(async (name) => {
+        if (name === "lattice") cells = await lattice(next.picture(name));
+        else pictures[name] = await picture(next.picture(name), name === "noise");
+      }),
+    );
+    const drop = () => [...Object.values(pictures), ...(cells ? [cells] : [])].forEach((t) => t.dispose());
+    if (mine !== generation) return drop();
+    clear();
+    effect = next;
+    build(next, pictures, cells);
+    owned.push({ dispose: drop });
+    // Gas arrives later; until then its layers are not drawn and `loading` says so.
+    await Promise.all(
+      next.header.gases.map(async (name) => {
+        const hold = holdGas(name, gas);
+        gases.push(hold);
+        try {
+          const frames = await hold.frames;
+          if (mine !== generation) return;
+          for (const p of parts)
+            if (p.draw.type === "volume" && p.draw.gas === name) (p as Part & { gas?: THREE.Data3DTexture[] }).gas = frames;
+        } catch (error) {
+          if (mine === generation) errors.push(error instanceof Error ? error.message : String(error));
+        }
+      }),
+    );
+    if (mine !== generation) return;
+    loading = false;
+    onChange?.();
+  }
+
+  function build(source: CompiledEffect, pictures: Record<string, THREE.Texture>, cells?: THREE.Data3DTexture) {
+    const { header, floats, indices } = source;
+    const table = dataTexture(floats);
+    owned.push(table);
+    const shapes = header.geometries.map((g) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(floats.subarray(g.positions, g.positions + g.vertices * 3), 3));
+      geometry.setAttribute("normal", new THREE.BufferAttribute(floats.subarray(g.normals, g.normals + g.vertices * 3), 3));
+      geometry.setAttribute("uv", new THREE.BufferAttribute(floats.subarray(g.uvs, g.uvs + g.vertices * 2), 2));
+      geometry.setIndex(new THREE.BufferAttribute(indices.subarray(g.indices, g.indices + g.count), 1));
+      owned.push(geometry);
+      return geometry;
+    });
+    const instanced = (shape: THREE.BufferGeometry, count: number) => {
+      const geometry = new THREE.InstancedBufferGeometry();
+      for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+      geometry.setIndex(shape.index);
+      geometry.instanceCount = count;
+      return geometry;
+    };
+    historySpan = 1 / header.fps;
+    header.phases.forEach((phase, index) => {
+      for (const draw of phase.draws) {
+        if (!draw.attached) {
+          let longest = 0;
+          const texels = draw.rows < 0 ? 0 : ROW[draw.type];
+          for (let i = 0; texels && i < draw.frames * draw.count; i++)
+            longest = Math.max(longest, floats[(draw.rows + i * texels + 2) * 4 + 3]);
+          historySpan = Math.max(historySpan, longest);
+        }
+        if (draw.type === "light") parts.push(lightPart(draw, index, floats));
+        else if (draw.type !== "shake") parts.push(meshPart(draw, index));
+      }
+    });
+
+    function meshPart(draw: Exclude<Draw, LightDraw | ShakeDraw>, index: number): Part {
+      const phase = header.phases[index];
+      const u: Uniforms = {
+        data: { value: table },
+        history: { value: history },
+        historyStep: { value: 1 },
+        rowBase: { value: draw.rows },
+        rowCount: { value: draw.count },
+        rowTexels: { value: ROW[draw.type] },
+        frameA: { value: 0 },
+        frameB: { value: 0 },
+        fraction: { value: 0 },
+        entered: { value: 0 },
+        left: { value: -1 },
+        fade: { value: phase.fade },
+        bodyLength: { value: draw.length },
+        wraps: { value: draw.body && phase.loop && draw.length === phase.frames },
+        body: { value: draw.body },
+        attached: { value: draw.attached },
+        seconds: { value: 0 },
+        intensity: { value: 1 },
+        sceneDepth: { value: null },
+        depthClip: { value: false },
+        cameraNear: { value: 0.1 },
+        cameraFar: { value: 100 },
+      };
+      let mesh: THREE.Mesh;
+      const throwaway: { dispose(): void }[] = [];
+      const blending = { transparent: true, premultipliedAlpha: true, depthWrite: false, toneMapped: false } as const;
+      if (draw.type === "volume") {
+        Object.assign(u, {
+          gasA: { value: null },
+          gasB: { value: null },
+          gasMix: { value: 0 },
+          lattice: { value: cells },
+          field: { value: FIELD[draw.field] },
+          param: { value: draw.param },
+          detail: { value: draw.detail },
+          detailScale: { value: draw.detailScale },
+          drift: { value: draw.drift },
+          rampBase: { value: draw.ramp },
+          loopSeconds: { value: phase.loop ? phase.frames / header.fps : 0 },
+          ...sceneLight,
+        });
+        const geometry = instanced(box, draw.count);
+        // Back faces, so the camera may stand inside the gas; the ray starts where it enters or at the eye.
+        const material = new THREE.ShaderMaterial({ ...blending, uniforms: u, vertexShader: volumeVertex, fragmentShader: volumeFragment });
+        throwaway.push(geometry, material);
+        mesh = new THREE.Mesh(geometry, material);
+        mesh.onBeforeRender = useSceneDepth as THREE.Mesh["onBeforeRender"];
+      } else {
+        const look = draw.look;
+        const mask = pictures[look.mask];
+        Object.assign(u, {
+          mask: { value: mask },
+          noise: { value: pictures.noise ?? mask },
+          lutBase: { value: look.lut },
+          colorBy: { value: COLOR_BY[look.colorBy] },
+          noiseChannel: { value: look.noise },
+          noiseScale: { value: look.scale },
+          noiseFlow: { value: look.flow },
+          sheet: { value: look.sheet },
+          noiseAmount: { value: look.amount },
+          noiseWarp: { value: look.warp },
+          edge: { value: look.edge },
+          rim: { value: look.rim },
+          blend: { value: BLEND[look.blend] },
+        });
+        let geometry: THREE.BufferGeometry;
+        let vertexShader = instanceVertex;
+        if (draw.type === "strips") {
+          geometry = stripGeometry(draw.strips, draw.points, draw.count);
+          vertexShader = stripVertex;
+          Object.assign(u, {
+            lineBase: { value: draw.lines },
+            lineSets: { value: draw.sets },
+            lineStrips: { value: draw.strips },
+            linePoints: { value: draw.points },
+            hold: { value: draw.hold },
+            trail: { value: draw.rows < 0 },
+            facing: { value: draw.facing === "flat" ? 0 : 1 },
+            normalAxis: { value: draw.normal },
+            curved: { value: false },
+          });
+        } else {
+          geometry = instanced(shapes[draw.geometry], draw.count);
+          Object.assign(u, {
+            facing: { value: draw.facing === "none" ? 0 : draw.facing === "camera" ? 1 : 2 },
+            relief: { value: !!draw.relief },
+            curved: { value: draw.curved },
+          });
+        }
+        throwaway.push(geometry);
+        if (look.blend === "lit" && draw.type === "instances") {
+          const lit = litMaterial(look, u);
+          throwaway.push(lit.material, lit.depth, lit.distance);
+          mesh = new THREE.Mesh(geometry, lit.material);
+          mesh.customDepthMaterial = lit.depth;
+          mesh.customDistanceMaterial = lit.distance;
+          mesh.castShadow = draw.facing === "none";
+          mesh.receiveShadow = true;
+        } else {
+          const bend = look.blend === "refract";
+          const material = new THREE.ShaderMaterial({
+            ...blending,
+            uniforms: u,
+            vertexShader,
+            fragmentShader: drawFragment,
+            side: THREE.DoubleSide,
+            blending: bend ? THREE.AdditiveBlending : THREE.NormalBlending,
+          });
+          throwaway.push(material);
+          mesh = new THREE.Mesh(geometry, material);
+          if (bend) mesh.layers.set(BEND_LAYER);
+          if (bend || (draw.type === "instances" && draw.facing === "camera"))
+            mesh.onBeforeRender = useSceneDepth as THREE.Mesh["onBeforeRender"];
+        }
+      }
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 10 + draw.order;
+      mesh.userData.layer = draw.layer;
+      group.add(mesh);
+      const part: Part & { gas?: THREE.Data3DTexture[] } = {
+        draw,
+        phase: index,
+        show(state, intensity) {
+          const at = state ? place(draw, phase.loop, state) : undefined;
+          mesh.visible = !!at && (draw.type !== "volume" || !draw.gas || !!part.gas);
+          if (!at || !state || !mesh.visible) return;
+          u.frameA.value = at.a;
+          u.frameB.value = at.b;
+          u.fraction.value = at.f;
+          u.entered.value = state.entered;
+          u.left.value = state.left;
+          u.seconds.value = state.frame / header.fps;
+          u.intensity.value = intensity;
+          u.historyStep.value = historySpan / (HISTORY - 2);
+          if (draw.type === "volume" && part.gas) {
+            // Every copy of a volume plays the same moment of its recording as the first one that is alive.
+            const row = (draw.rows + at.a * draw.count * ROW.volume + 3) * 4;
+            const later = (draw.rows + at.b * draw.count * ROW.volume + 3) * 4;
+            const moment = floats[row] + Math.max(0, floats[later] - floats[row]) * at.f;
+            const i = Math.min(part.gas.length - 1, Math.floor(moment));
+            u.gasA.value = part.gas[i];
+            u.gasB.value = part.gas[Math.min(part.gas.length - 1, i + 1)];
+            u.gasMix.value = moment - i;
+          }
+        },
+        dispose: () => throwaway.forEach((o) => o.dispose()),
+      };
+      return part;
+    }
+
+    function lightPart(draw: LightDraw, index: number, values: Float32Array): Part {
+      const phase = header.phases[index];
+      const lamps = Array.from({ length: draw.count }, () => {
+        const lamp = new THREE.PointLight(0xffffff, 0, 1, 2);
+        lamp.castShadow = draw.shadows;
+        lamp.shadow.mapSize.set(1024, 1024);
+        lamp.shadow.bias = -0.002;
+        lamp.shadow.radius = 4;
+        lamp.shadow.camera.near = 0.05;
+        group.add(lamp);
+        return lamp;
+      });
+      return {
+        draw,
+        phase: index,
+        show(state, intensity) {
+          const at = state ? place(draw, phase.loop, state) : undefined;
+          let k = intensity;
+          if (state && phase.fade)
+            k *= Math.min(1, state.entered / phase.fade) * (state.left < 0 ? 1 : Math.max(0, 1 - state.left / phase.fade));
+          lamps.forEach((lamp, i) => {
+            // Dark lamps stay in the scene: adding one would rebuild every material.
+            lamp.intensity = 0;
+            if (!at) return;
+            const a = (draw.rows + (at.a * draw.count + i) * 2) * 4,
+              b = (draw.rows + (at.b * draw.count + i) * 2) * 4;
+            const mix = (o: number) => values[a + o] + (values[b + o] - values[a + o]) * at.f;
+            const r = mix(4), g = mix(5), blue = mix(6), top = Math.max(r, g, blue);
+            if (top <= 0) return;
+            lamp.position.set(mix(0), mix(1), mix(2));
+            lamp.distance = mix(3) * group.getWorldScale(scratch).x;
+            lamp.color.setRGB(r / top, g / top, blue / top);
+            lamp.intensity = top * k;
+          });
+        },
+        dispose: () => lamps.forEach((lamp) => lamp.dispose()),
+      };
+    }
+  }
+
+  const scratch = new THREE.Vector3(), turn = new THREE.Quaternion(), size = new THREE.Vector3(), spot = new THREE.Vector3();
+  /** Remembers where the effect was, so that what it leaves behind stays there. */
+  function remember(frame: number) {
+    const values = history.image.data as unknown as Float32Array;
+    const parent = group.parent;
+    parent?.updateWorldMatrix(true, false);
+    (parent?.matrixWorld ?? group.matrixWorld).decompose(spot, turn, size);
+    for (let i = 0; i < HISTORY; i++) {
+      travelAt(effect!.header, frame - ((i * historySpan) / (HISTORY - 2)) * effect!.header.fps, scratch);
+      if (parent) scratch.applyMatrix4(parent.matrixWorld);
+      values.set([scratch.x, scratch.y, scratch.z, size.x], i * 4);
+      values.set([turn.x, turn.y, turn.z, turn.w], (HISTORY + i) * 4);
+    }
+    history.needsUpdate = true;
+  }
+
+  return {
+    group,
+    load,
+    get header() {
+      return effect?.header;
+    },
+    get loading() {
+      return loading;
+    },
+    get errors(): readonly string[] {
+      return errors;
+    },
+    update(frame: number, view: EffectView) {
+      if (!effect) return;
+      const states = phasesAt(effect.header, frame);
+      travelAt(effect.header, frame, group.position);
+      remember(frame);
+      for (const part of parts) {
+        const state = states.find((s) => s.index === part.phase);
+        part.show(view.only && view.only !== part.draw.layer ? undefined : state, view.intensity);
+      }
+    },
+    /** Camera offset in metres and tilt in degrees for someone standing at `eye`. */
+    shake(frame: number, eye: THREE.Vector3, out: THREE.Vector4) {
+      out.set(0, 0, 0, 0);
+      if (!effect) return out;
+      for (const state of phasesAt(effect.header, frame))
+        for (const draw of effect.header.phases[state.index].draws) {
+          if (draw.type !== "shake") continue;
+          const at = place(draw, effect.header.phases[state.index].loop, state);
+          if (!at) continue;
+          const a = (draw.rows + at.a * 2) * 4, b = (draw.rows + at.b * 2) * 4;
+          const mix = (o: number) => effect!.floats[a + o] + (effect!.floats[b + o] - effect!.floats[a + o]) * at.f;
+          const away = group.localToWorld(scratch.set(mix(4), mix(5), mix(6))).distanceTo(eye);
+          const felt = Math.max(0, 1 - away / mix(7)) ** 2;
+          out.x += mix(0) * felt;
+          out.y += mix(1) * felt;
+          out.z += mix(2) * felt;
+          out.w += mix(3) * felt;
+        }
+      return out;
+    },
+    dispose() {
+      generation++;
+      clear();
+      history.dispose();
+      box.dispose();
+      effect = undefined;
+    },
+  };
+}
+export type EffectPlayer = ReturnType<typeof createEffectPlayer>;
+
+/** The two rows around a moment of a draw, or nothing when it is over or has not begun. */
+function place(draw: Draw, loop: boolean, state: PhaseState) {
+  const at = state.frame - draw.first;
+  if (loop) {
+    const a = Math.floor(at) % draw.frames;
+    return { a, b: (a + 1) % draw.frames, f: at - Math.floor(at) };
+  }
+  if (at < 0 || at > draw.frames - 1) return undefined;
+  const a = Math.floor(at);
+  return { a, b: Math.min(a + 1, draw.frames - 1), f: at - a };
+}
+
+function stripGeometry(strips: number, points: number, count: number) {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const station = new Float32Array(strips * points * 2 * 3);
+  const index: number[] = [];
+  let k = 0;
+  for (let s = 0; s < strips; s++)
+    for (let p = 0; p < points; p++) {
+      const at = (s * points + p) * 2;
+      station.set([s, p, 0, s, p, 1], k);
+      k += 6;
+      if (p) index.push(at - 2, at - 1, at, at - 1, at + 1, at);
+    }
+  geometry.setAttribute("station", new THREE.BufferAttribute(station, 3));
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(strips * points * 2 * 3), 3));
+  geometry.setIndex(index);
+  geometry.instanceCount = count;
+  return geometry;
+}

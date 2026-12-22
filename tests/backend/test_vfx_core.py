@@ -1,0 +1,197 @@
+"""The effect format and its compiler: what is accepted, and that the tables say what the design says."""
+
+import copy
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from core_daemon.vfx import schema
+from core_daemon.vfx.compile import compile_design
+
+DESIGNS = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((Path(__file__).parents[1] / "fixtures/vfx").glob("*.json"))}
+
+
+def graph(name):
+    return copy.deepcopy(DESIGNS[name]["graph"])
+
+
+def layer(g, ident):
+    return next(x for x in g["layers"] if x["id"] == ident)
+
+
+def rows(compiled, ident, size=12, phase=None):
+    for p in compiled.header["phases"]:
+        for d in p["draws"]:
+            if d["layer"] == ident and phase in (None, p["id"]):
+                a = np.frombuffer(compiled.data, "<f4", d["frames"] * d["count"] * size, d["rows"] * 16)
+                return d, a.reshape(d["frames"], d["count"], size)
+    raise AssertionError(ident)
+
+
+@pytest.mark.parametrize("name", DESIGNS)
+def test_every_family_compiles_the_same_way_twice(name):
+    g = graph(name)
+    first = compile_design(g)
+    assert first.pack() == compile_design(copy.deepcopy(g)).pack()
+    raw = first.pack()
+    assert raw[:4] == b"AVX2"
+    size = struct.unpack("<I", raw[4:8])[0]
+    head = json.loads(raw[8 : 8 + size])
+    assert np.isfinite(np.frombuffer(first.data, "<f4")[: 1000]).all()
+    for at, length in head["pictures"].values():
+        assert raw[8 + size + at : 8 + size + at + 4] == b"\x89PNG" and length > 60
+
+
+@pytest.mark.parametrize(
+    "path,value,says",
+    [
+        (("layers", 0, "kind"), "fire", "kind"),
+        (("layers", 0, "phase"), "flight", "flight"),
+        (("layers", 0, "colour"), "#ffffff", "colour"),
+        (("layers", 0, "start"), 900, "start"),
+        (("design", "phases", 0, "loop"), "yes", "loop"),
+        (("design", "seed"), 1.5, "seed"),
+    ],
+)
+def test_values_outside_the_contract_name_their_place(path, value, says):
+    g = graph("melee_slash")
+    at = g
+    for key in path[:-1]:
+        at = at[key]
+    at[path[-1]] = value
+    with pytest.raises(schema.SpecError) as error:
+        schema.validate(g)
+    assert says in str(error.value)
+
+
+def test_a_missing_field_is_an_error_and_not_a_default():
+    for key in ("path", "width", "facing", "look"):
+        g = graph("melee_slash")
+        del layer(g, "edge")[key]
+        with pytest.raises(schema.SpecError, match=key):
+            schema.validate(g)
+    g = graph("melee_slash")
+    del layer(g, "edge")["look"]["glow"]
+    with pytest.raises(schema.SpecError, match="glow"):
+        schema.validate(g)
+
+
+def test_names_and_wording_do_not_change_the_picture():
+    g = graph("projectile_impact")
+    before = compile_design(g)
+    for i, x in enumerate(g["layers"]):
+        x["name"] = f"雪花 without fire {i}"
+    assert compile_design(g).data == before.data
+
+
+def test_gravity_and_ground_contact():
+    g = graph("projectile_impact")
+    d, table = rows(compile_design(g), "rocks")
+    alive = table[..., 3] >= 0
+    assert table[..., 1][alive].min() > 0, "stones never sink into the ground"
+    layer(g, "rocks")["gravity"] = 0
+    layer(g, "rocks")["collide"] = None
+    d2, free = rows(compile_design(g), "rocks")
+    assert free[..., 1][free[..., 3] >= 0].max() > table[..., 1][alive].max() * 1.5
+
+
+def test_a_loop_joins_and_its_particles_live_across_the_seam():
+    g = graph("lasting_aura")
+    d, table = rows(compile_design(g), "motes")
+    step = np.linalg.norm(np.diff(table[..., :3], axis=0), axis=-1)
+    same = (table[1:, :, 3] > table[:-1, :, 3]) & (table[:-1, :, 3] >= 0)
+    seam = np.linalg.norm(table[0, :, :3] - table[-1, :, :3], axis=-1)
+    across = (table[0, :, 3] > table[-1, :, 3]) & (table[-1, :, 3] >= 0)
+    assert across.sum() > 5
+    assert seam[across].max() <= step[same].max() * 1.05
+
+
+def test_particles_may_outlive_a_phase_that_plays_once():
+    g = graph("projectile_impact")
+    head = compile_design(g).header
+    cast = head["phases"][0]
+    d = next(x for x in cast["draws"] if x["layer"] == "rise_embers")
+    assert cast["tail"] >= d["first"] + d["frames"] - 1 - cast["frames"] > 0
+    assert head["total"] == sum(p["frames"] * p["repeats"] for p in head["phases"]) + head["phases"][-1]["tail"]
+
+
+def test_events_release_particles_where_and_when_they_happen():
+    g = graph("projectile_impact")
+    child = copy.deepcopy(layer(g, "grit"))
+    child.update(id="chips", name="chips", count=3, start=0, source={"layer": "rocks", "on": "land"}, length=4)
+    child["area"] = {"type": "point"}
+    child["position"] = [0, 0, 0]
+    g["layers"].append(child)
+    compiled = compile_design(g)
+    parent, stones = rows(compiled, "rocks")
+    d, chips = rows(compiled, "chips")
+    born = np.argwhere((chips[1:, :, 3] >= 0) & (chips[:-1, :, 3] < 0))
+    assert len(born) > 30
+    heights = [chips[f + 1, i, 1] for f, i in born]
+    assert max(heights) < 1.0, "they start on the ground, not where the stones were thrown"
+    without = graph("projectile_impact")
+    child = copy.deepcopy(child)
+    child["source"]["layer"] = "cracks"
+    without["layers"].append(child)
+    with pytest.raises(schema.SpecError, match="source"):
+        compile_design(without)
+
+
+def test_hiding_a_layer_leaves_the_others_alone_and_order_does_not_rebind():
+    g = graph("projectile_impact")
+    _, before = rows(compile_design(g), "sparks")
+    layer(g, "rocks")["visible"] = False
+    g["layers"].reverse()
+    compiled = compile_design(g)
+    _, after = rows(compiled, "sparks")
+    assert np.array_equal(before, after)
+    assert "rocks" not in {d["layer"] for p in compiled.header["phases"] for d in p["draws"]}
+
+
+def test_smoke_takes_its_light_from_the_lights_of_the_design():
+    g = graph("area_burst")
+    _, lit = rows(compile_design(g), "mist", 28)
+    layer(g, "light")["color"] = [[0, "#ff2000"], [1, "#ff2000"]]
+    _, red = rows(compile_design(g), "mist", 28)
+    f = 5
+    assert lit[f, 0, 26] > lit[f, 0, 24] and red[f, 0, 24] > 5 * red[f, 0, 26]
+    layer(g, "light")["visible"] = False
+    _, dark = rows(compile_design(g), "mist", 28)
+    assert not dark[..., 24:27].any()
+
+
+def test_recolouring_turns_every_colour_with_the_key_colour():
+    g = graph("melee_slash")
+    blue = compile_design(g, color="#4aa8ff", key="#4aa8ff")
+    red = compile_design(g, color="#ff4a4a", key="#4aa8ff")
+    d, a = rows(blue, "light", 8)
+    _, b = rows(red, "light", 8)
+    f = d["frames"] // 3
+    assert a[f, 0, 6] > a[f, 0, 4] and b[f, 0, 4] > b[f, 0, 6]
+
+
+def test_layers_that_share_a_path_share_its_course():
+    g = graph("lightning")
+    compiled = compile_design(g)
+    draws = {d["layer"]: d for p in compiled.header["phases"] for d in p["draws"]}
+
+    def line(d):
+        n = d["sets"] * d["strips"] * d["points"] * 8
+        return np.frombuffer(compiled.data, "<f4", n, d["lines"] * 16).reshape(d["sets"], d["strips"], d["points"], 8)[:, 0, :, :3]
+
+    assert np.array_equal(line(draws["main"]), line(draws["aura"]))
+    assert not np.array_equal(line(draws["main"])[0], line(draws["main"])[1]), "the bolt strikes anew"
+
+
+def test_a_loop_must_hold_its_layers_and_lives():
+    g = graph("lasting_aura")
+    layer(g, "sigil")["start"] = 5
+    with pytest.raises(schema.SpecError, match="sigil"):
+        compile_design(g)
+    g = graph("lasting_aura")
+    layer(g, "motes")["life"] = [1, 9]
+    with pytest.raises(schema.SpecError, match="life"):
+        compile_design(g)

@@ -1,0 +1,1760 @@
+{
+ "name": "火球坠落",
+ "color": "#ff8a2a",
+ "category": "combat",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 4,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "cast",
+     "frames": 24,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "impact",
+     "frames": 104,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "orb",
+    "name": "悬浮火球",
+    "kind": "volume",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     [
+      0,
+      [
+       0,
+       2.1,
+       0
+      ]
+     ],
+     [
+      0.7,
+      [
+       0,
+       2.35,
+       0
+      ],
+      "out"
+     ],
+     [
+      1,
+      [
+       0,
+       0.5,
+       0
+      ],
+      "in"
+     ]
+    ],
+    "size": [
+     1.5,
+     1.5,
+     1.5
+    ],
+    "scale": [
+     [
+      0,
+      0.35
+     ],
+     [
+      0.4,
+      1,
+      "out"
+     ],
+     [
+      1,
+      1.1
+     ]
+    ],
+    "field": {
+     "type": "ellipsoid",
+     "hollow": 0
+    },
+    "detail": 0.85,
+    "detailScale": 5,
+    "drift": [
+     0,
+     1.6,
+     0
+    ],
+    "fire": {
+     "color": [
+      [
+       0,
+       "#3a0a02"
+      ],
+      [
+       0.3,
+       "#c8350a"
+      ],
+      [
+       0.6,
+       "#ff8a1f"
+      ],
+      [
+       1,
+       "#fff0c0"
+      ]
+     ],
+     "glow": 7,
+     "density": [
+      [
+       0,
+       5
+      ],
+      [
+       1,
+       9
+      ]
+     ]
+    }
+   },
+   {
+    "id": "orb_glow",
+    "name": "火球辉光",
+    "kind": "particles",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "follow": "orb",
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.8,
+    "gravity": 0,
+    "drag": 0,
+    "size": 4.2,
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ff7a22"
+      ],
+      [
+       1,
+       "#ff7a22"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 1.6,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.2,
+       1
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "mask": {
+      "type": "disc",
+      "inner": 0,
+      "softness": 1
+     }
+    }
+   },
+   {
+    "id": "orb_light",
+    "name": "火球照明",
+    "kind": "light",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "follow": "orb",
+    "color": [
+     [
+      0,
+      "#ff9040"
+     ],
+     [
+      1,
+      "#ff9a4a"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      4
+     ],
+     [
+      0.4,
+      26
+     ],
+     [
+      1,
+      48
+     ]
+    ],
+    "range": 14,
+    "flicker": 0.25,
+    "flickerRate": 9,
+    "shadows": true
+   },
+   {
+    "id": "mark",
+    "name": "落点印记",
+    "kind": "surface",
+    "phase": "cast",
+    "marker": null,
+    "start": 2,
+    "length": 22,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     4.6,
+     4.6
+    ],
+    "rotation": [
+     [
+      0,
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     [
+      1,
+      [
+       0,
+       40,
+       0
+      ]
+     ]
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ff5a14"
+      ],
+      [
+       1,
+       "#ffc070"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       1
+      ],
+      [
+       1,
+       3.2
+      ]
+     ],
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.3,
+       1
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "mask": {
+      "type": "rings",
+      "lines": [
+       {
+        "radius": 0.94,
+        "width": 0.012,
+        "segments": 0,
+        "fill": 1
+       },
+       {
+        "radius": 0.86,
+        "width": 0.05,
+        "segments": 48,
+        "fill": 0.55
+       },
+       {
+        "radius": 0.62,
+        "width": 0.014,
+        "segments": 0,
+        "fill": 1
+       },
+       {
+        "radius": 0.4,
+        "width": 0.03,
+        "segments": 10,
+        "fill": 0.6
+       }
+      ],
+      "spokes": 10,
+      "softness": 0.35
+     },
+     "reveal": [
+      [
+       0,
+       0
+      ],
+      [
+       0.6,
+       1
+      ]
+     ],
+     "edge": 0.15,
+     "noise": {
+      "type": "clouds",
+      "scale": [
+       2,
+       2
+      ],
+      "flow": [
+       0.2,
+       0.3
+      ],
+      "amount": 0.5,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "rise_embers",
+    "name": "上升余烬",
+    "kind": "particles",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "count": 70,
+    "release": [
+     0,
+     0.7
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 2.2,
+     "inner": 0.2
+    },
+    "direction": "axis",
+    "spread": 25,
+    "speed": [
+     0.6,
+     2
+    ],
+    "life": [
+     0.4,
+     0.9
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.02,
+     0.05
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 1.2,
+     "smear": 0.02
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#fff3d0"
+      ],
+      [
+       0.25,
+       "#ffb347"
+      ],
+      [
+       0.6,
+       "#e8480c"
+      ],
+      [
+       1,
+       "#3a0d04"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 5,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.2,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "disc",
+      "inner": 0.2,
+      "softness": 0.8
+     }
+    },
+    "turbulence": {
+     "strength": 6,
+     "scale": 1.2
+    }
+   },
+   {
+    "id": "blast",
+    "name": "爆炸火云",
+    "kind": "volume",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 60,
+    "position": [
+     0,
+     1.55,
+     0
+    ],
+    "size": [
+     5.6,
+     4.4,
+     5.6
+    ],
+    "scale": [
+     [
+      0,
+      0.35
+     ],
+     [
+      0.12,
+      0.9,
+      "out"
+     ],
+     [
+      1,
+      1.15,
+      "out"
+     ]
+    ],
+    "field": {
+     "type": "recorded",
+     "name": "blast",
+     "play": [
+      [
+       0,
+       0.05
+      ],
+      [
+       0.35,
+       0.45
+      ],
+      [
+       1,
+       1
+      ]
+     ]
+    },
+    "detail": 0.7,
+    "detailScale": 3,
+    "drift": [
+     0,
+     1.2,
+     0
+    ],
+    "fire": {
+     "color": [
+      [
+       0,
+       "#3a0a02"
+      ],
+      [
+       0.3,
+       "#c8350a"
+      ],
+      [
+       0.6,
+       "#ff8a1f"
+      ],
+      [
+       1,
+       "#fff0c0"
+      ]
+     ],
+     "glow": [
+      [
+       0,
+       30
+      ],
+      [
+       0.12,
+       16
+      ],
+      [
+       0.4,
+       6
+      ],
+      [
+       0.7,
+       1.5
+      ]
+     ],
+     "density": [
+      [
+       0,
+       14
+      ],
+      [
+       0.5,
+       8
+      ],
+      [
+       0.8,
+       0
+      ]
+     ]
+    },
+    "smoke": {
+     "color": [
+      [
+       0,
+       "#3a2c24"
+      ],
+      [
+       0.4,
+       "#241d1a"
+      ],
+      [
+       1,
+       "#141212"
+      ]
+     ],
+     "density": [
+      [
+       0,
+       0
+      ],
+      [
+       0.15,
+       5
+      ],
+      [
+       0.6,
+       4
+      ],
+      [
+       1,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "id": "column",
+    "name": "火柱",
+    "kind": "volume",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 34,
+    "position": [
+     0,
+     2.2,
+     0
+    ],
+    "size": [
+     1.9,
+     4.6,
+     1.9
+    ],
+    "scale": [
+     [
+      0,
+      0.5
+     ],
+     [
+      0.2,
+      1,
+      "out"
+     ],
+     [
+      1,
+      1.05
+     ]
+    ],
+    "field": {
+     "type": "column",
+     "top": 0.65
+    },
+    "detail": 0.95,
+    "detailScale": 3.5,
+    "drift": [
+     0,
+     9,
+     0
+    ],
+    "fire": {
+     "color": [
+      [
+       0,
+       "#3a0a02"
+      ],
+      [
+       0.3,
+       "#c8350a"
+      ],
+      [
+       0.6,
+       "#ff8a1f"
+      ],
+      [
+       1,
+       "#fff0c0"
+      ]
+     ],
+     "glow": [
+      [
+       0,
+       26
+      ],
+      [
+       0.4,
+       12
+      ],
+      [
+       1,
+       2
+      ]
+     ],
+     "density": [
+      [
+       0,
+       8
+      ],
+      [
+       0.4,
+       5
+      ],
+      [
+       1,
+       0
+      ]
+     ]
+    }
+   },
+   {
+    "id": "flash",
+    "name": "闪光",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 9,
+    "position": [
+     0,
+     0.9,
+     0
+    ],
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.28,
+    "gravity": 0,
+    "drag": 0,
+    "size": 13,
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#fff2d8"
+      ],
+      [
+       0.4,
+       "#ff9a3c"
+      ],
+      [
+       1,
+       "#ff5a14"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       4
+      ],
+      [
+       0.3,
+       1.6
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "disc",
+      "inner": 0,
+      "softness": 1
+     }
+    }
+   },
+   {
+    "id": "rays",
+    "name": "光芒",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 12,
+    "position": [
+     0,
+     0.7,
+     0
+    ],
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.36,
+    "gravity": 0,
+    "drag": 0,
+    "size": 11,
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 20
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffd9a0"
+      ],
+      [
+       1,
+       "#ff6a1c"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       3
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "rays",
+      "count": 22,
+      "width": 0.6,
+      "variation": 0.8,
+      "core": 0.1
+     }
+    }
+   },
+   {
+    "id": "blast_light",
+    "name": "爆炸照明",
+    "kind": "light",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 70,
+    "position": [
+     0,
+     1.6,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#ffd9a0"
+     ],
+     [
+      0.15,
+      "#ff9a45"
+     ],
+     [
+      1,
+      "#ff5418"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      420
+     ],
+     [
+      0.06,
+      520
+     ],
+     [
+      0.2,
+      190
+     ],
+     [
+      0.5,
+      40
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "range": 26,
+    "flicker": 0.2,
+    "flickerRate": 8,
+    "shadows": true
+   },
+   {
+    "id": "rocks",
+    "name": "碎石",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 4,
+    "position": [
+     0,
+     0.15,
+     0
+    ],
+    "count": 60,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 0.9,
+     "inner": 0
+    },
+    "direction": "axis",
+    "spread": 52,
+    "speed": [
+     4,
+     11.5
+    ],
+    "life": [
+     1.3,
+     1.9
+    ],
+    "gravity": 14,
+    "drag": 0.15,
+    "size": [
+     0.1,
+     0.42
+    ],
+    "grow": [
+     [
+      0,
+      1
+     ],
+     [
+      0.85,
+      1
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "chunk",
+      "detail": 1,
+      "rough": 0.6,
+      "stretch": [
+       1,
+       0.7,
+       0.85
+      ],
+      "taper": 0
+     },
+     "spin": [
+      120,
+      900
+     ]
+    },
+    "attached": false,
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#6b4a38"
+      ],
+      [
+       1,
+       "#3b332e"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       0.5
+      ],
+      [
+       0.12,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.92
+    },
+    "collide": {
+     "bounce": 0.28,
+     "friction": 0.45
+    }
+   },
+   {
+    "id": "grit",
+    "name": "碎屑",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 4,
+    "position": [
+     0,
+     0.1,
+     0
+    ],
+    "count": 140,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1,
+     "inner": 0
+    },
+    "direction": "axis",
+    "spread": 62,
+    "speed": [
+     3,
+     13
+    ],
+    "life": [
+     0.7,
+     1.5
+    ],
+    "gravity": 14,
+    "drag": 0.4,
+    "size": [
+     0.02,
+     0.09
+    ],
+    "grow": [
+     [
+      0,
+      1
+     ],
+     [
+      0.85,
+      1
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "chunk",
+      "detail": 0,
+      "rough": 0.7,
+      "stretch": [
+       1,
+       0.6,
+       0.8
+      ],
+      "taper": 0
+     },
+     "spin": [
+      200,
+      1500
+     ]
+    },
+    "attached": false,
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#6b4a38"
+      ],
+      [
+       1,
+       "#3b332e"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "roughness": 0.95
+    },
+    "collide": {
+     "bounce": 0.25,
+     "friction": 0.5
+    }
+   },
+   {
+    "id": "sparks",
+    "name": "火星",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 8,
+    "position": [
+     0,
+     0.4,
+     0
+    ],
+    "count": 260,
+    "release": [
+     0,
+     0.6
+    ],
+    "area": {
+     "type": "sphere",
+     "radius": 0.4,
+     "shell": false
+    },
+    "direction": "axis",
+    "spread": 78,
+    "speed": [
+     4,
+     17
+    ],
+    "life": [
+     0.5,
+     1.7
+    ],
+    "gravity": 9.8,
+    "drag": 1.1,
+    "size": [
+     0.02,
+     0.05
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 1.5,
+     "smear": 0.035
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#fff3d0"
+      ],
+      [
+       0.25,
+       "#ffb347"
+      ],
+      [
+       0.6,
+       "#e8480c"
+      ],
+      [
+       1,
+       "#3a0d04"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       22
+      ],
+      [
+       0.5,
+       9
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "streak",
+      "head": 0.8,
+      "tail": 0.8,
+      "width": 0.8,
+      "softness": 0.8
+     }
+    },
+    "turbulence": {
+     "strength": 9,
+     "scale": 1.5
+    },
+    "collide": {
+     "bounce": 0.35,
+     "friction": 0.4
+    }
+   },
+   {
+    "id": "ring",
+    "name": "地面冲击波",
+    "kind": "surface",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 16,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     11,
+     11
+    ],
+    "scale": [
+     [
+      0,
+      0.1
+     ],
+     [
+      1,
+      1,
+      "out"
+     ]
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffe0a8"
+      ],
+      [
+       1,
+       "#ff5a14"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       5
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "ring",
+      "radius": 0.86,
+      "width": 0.16,
+      "softness": 0.9
+     },
+     "noise": {
+      "type": "clouds",
+      "scale": [
+       3,
+       3
+      ],
+      "flow": [
+       0,
+       0
+      ],
+      "amount": 0.7,
+      "warp": 0.15
+     }
+    }
+   },
+   {
+    "id": "haze",
+    "name": "热浪",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     1,
+     0
+    ],
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.45,
+    "gravity": 0,
+    "drag": 0,
+    "size": 9,
+    "grow": [
+     [
+      0,
+      0.15
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": true,
+    "look": {
+     "blend": "refract",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       1.2
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "ring",
+      "radius": 0.75,
+      "width": 0.35,
+      "softness": 1
+     }
+    }
+   },
+   {
+    "id": "dust",
+    "name": "扬尘",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 2,
+    "length": 10,
+    "position": [
+     0,
+     0.25,
+     0
+    ],
+    "count": 26,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1.4,
+     "inner": 0.5
+    },
+    "direction": "outward",
+    "spread": 14,
+    "speed": [
+     2,
+     6
+    ],
+    "life": [
+     0.9,
+     1.9
+    ],
+    "gravity": -0.4,
+    "drag": 2.6,
+    "size": [
+     1,
+     2.1
+    ],
+    "grow": [
+     [
+      0,
+      0.4
+     ],
+     [
+      1,
+      1.5
+     ]
+    ],
+    "draw": {
+     "type": "sprite",
+     "turn": [
+      -40,
+      40
+     ]
+    },
+    "attached": false,
+    "look": {
+     "blend": "mix",
+     "color": [
+      [
+       0,
+       "#8a5030"
+      ],
+      [
+       0.3,
+       "#4a3a32"
+      ],
+      [
+       1,
+       "#2a2624"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       1.1
+      ],
+      [
+       0.25,
+       0.6
+      ],
+      [
+       1,
+       0.35
+      ]
+     ],
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.1,
+       0.45
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "puff",
+      "lumps": 1.6,
+      "ragged": 0.8,
+      "softness": 0.8
+     },
+     "erode": [
+      [
+       0,
+       0
+      ],
+      [
+       1,
+       0.7
+      ]
+     ],
+     "edge": 0.4
+    }
+   },
+   {
+    "id": "cracks",
+    "name": "灼热裂纹",
+    "kind": "surface",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 104,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     5.2,
+     5.2
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffe0a0"
+      ],
+      [
+       0.3,
+       "#ff8a2a"
+      ],
+      [
+       0.7,
+       "#d83a08"
+      ],
+      [
+       1,
+       "#4a0c02"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       16
+      ],
+      [
+       0.3,
+       7
+      ],
+      [
+       0.7,
+       2.4
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "branches",
+      "arms": 11,
+      "splits": 5,
+      "wander": 0.6,
+      "width": 0.018,
+      "glow": 0.8
+     },
+     "reveal": [
+      [
+       0,
+       0.15
+      ],
+      [
+       0.08,
+       1
+      ]
+     ],
+     "edge": 0.1,
+     "noise": {
+      "type": "clouds",
+      "scale": [
+       3,
+       3
+      ],
+      "flow": [
+       0.05,
+       0.08
+      ],
+      "amount": 0.45,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "scorch",
+    "name": "焦痕",
+    "kind": "surface",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 104,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     6.4,
+     6.4
+    ],
+    "look": {
+     "blend": "mix",
+     "color": [
+      [
+       0,
+       "#0b0807"
+      ],
+      [
+       1,
+       "#0b0807"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 1,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.05,
+       0.85
+      ],
+      [
+       0.8,
+       0.8
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "puff",
+      "lumps": 2.4,
+      "ragged": 0.7,
+      "softness": 0.9
+     }
+    }
+   },
+   {
+    "id": "after_embers",
+    "name": "余烬上升",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 10,
+    "length": 80,
+    "position": [
+     0,
+     0.1,
+     0
+    ],
+    "count": 90,
+    "release": [
+     0,
+     0.6
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 1.7,
+     "inner": 0
+    },
+    "direction": "axis",
+    "spread": 30,
+    "speed": [
+     0.4,
+     1.8
+    ],
+    "life": [
+     0.6,
+     1.3
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.015,
+     0.04
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 1.2,
+     "smear": 0.02
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#fff3d0"
+      ],
+      [
+       0.25,
+       "#ffb347"
+      ],
+      [
+       0.6,
+       "#e8480c"
+      ],
+      [
+       1,
+       "#3a0d04"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 6,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.15,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "disc",
+      "inner": 0.2,
+      "softness": 0.8
+     }
+    },
+    "turbulence": {
+     "strength": 5,
+     "scale": 1
+    }
+   },
+   {
+    "id": "shake",
+    "name": "震屏",
+    "kind": "shake",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 24,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "strength": [
+     [
+      0,
+      0.16
+     ],
+     [
+      0.3,
+      0.07
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "roll": [
+     [
+      0,
+      1.2
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "rate": 13,
+    "range": 40
+   }
+  ]
+ }
+}

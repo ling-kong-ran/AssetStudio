@@ -1,0 +1,436 @@
+// The player's shaders. bridges/vfx/godot and bridges/vfx/unity hold the same steps in their languages: change them
+// together. All of them read the tables of one compiled effect from a single data texture.
+
+export const DATA_WIDTH = 2048;
+
+const data = /* glsl */ `
+precision highp float;
+precision highp int;
+uniform highp sampler2D data;
+vec4 texel(int i) { return texelFetch(data, ivec2(i % ${DATA_WIDTH}, i / ${DATA_WIDTH}), 0); }
+vec4 lut(int base, int row, float x) {
+  float f = clamp(x, 0., 1.) * 63.;
+  int i = int(f);
+  return mix(texel(base + row * 64 + i), texel(base + row * 64 + min(i + 1, 63)), f - float(i));
+}
+vec3 turn(vec4 q, vec3 v) { return v + 2. * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+`;
+
+// Reads one row at a moment between two frames and says whether it is visible.
+const rowReader = /* glsl */ `
+uniform int rowBase, rowCount, rowTexels, frameA, frameB;
+uniform float fraction, entered, left, fade, bodyLength;
+uniform bool wraps, body;
+uniform highp sampler2D history;
+uniform float historyStep;
+uniform bool attached;
+
+int rowAt(int frame, int i) { return rowBase + (frame * rowCount + i) * rowTexels; }
+bool joined(float a, float b) { return b >= a || (wraps && b >= 0.); }
+float ageBetween(float a, float b) {
+  return b >= a ? mix(a, b, fraction) : wraps && b >= 0. ? min(1., a + fraction / bodyLength) : a;
+}
+// Particles born before a loop was entered or after it was left are not drawn; steady layers fade instead.
+float presence(float life, float seconds) {
+  if (life < 0.) return 0.;
+  float age = life * seconds * 30.;
+  if (!body) return age > entered + .5 || (left >= 0. && age < left) ? 0. : 1.;
+  if (fade <= 0.) return 1.;
+  return clamp(entered / fade, 0., 1.) * (left < 0. ? 1. : clamp(1. - left / fade, 0., 1.));
+}
+// Places a point of the effect in the world. What is left behind stays where the effect was at its birth.
+void place(float seconds, inout vec3 p, inout vec3 n, inout float size) {
+  vec4 at = modelMatrix[3], q = vec4(0., 0., 0., 1.);
+  if (attached) {
+    p = (modelMatrix * vec4(p, 1.)).xyz;
+    n = mat3(modelMatrix) * n;
+    size *= length(modelMatrix[0].xyz);
+    return;
+  }
+  float f = clamp(seconds / historyStep, 0., 126.);
+  int i = int(f);
+  at = mix(texelFetch(history, ivec2(i, 0), 0), texelFetch(history, ivec2(i + 1, 0), 0), f - float(i));
+  vec4 a = texelFetch(history, ivec2(i, 1), 0), b = texelFetch(history, ivec2(i + 1, 1), 0);
+  q = normalize(mix(a, dot(a, b) < 0. ? -b : b, f - float(i)));
+  p = at.xyz + turn(q, p * at.w);
+  n = turn(q, n);
+  size *= at.w;
+}
+`;
+
+const instance = /* glsl */ `
+uniform int facing, lutBase;
+uniform bool relief;
+uniform sampler2D mask;
+varying vec2 vUv;
+varying float vLife, vAlong, vShow;
+varying float vSeed;
+varying float vSoft;
+vec3 instancePoint, instanceNormal;
+void readInstance(vec3 corner, vec3 cornerNormal, vec2 cornerUv) {
+  int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
+  vec4 pa = texel(a), pb = texel(b), qa = texel(a + 1), qb = texel(b + 1), sa = texel(a + 2), sb = texel(b + 2);
+  float f = joined(pa.w, pb.w) ? fraction : 0.;
+  vec3 centre = mix(pa.xyz, pb.xyz, f), scale = mix(sa.xyz, sb.xyz, f);
+  vec4 q = normalize(mix(qa, dot(qa, qb) < 0. ? -qb : qb, f));
+  vLife = ageBetween(pa.w, pb.w);
+  vShow = presence(vLife, sa.w);
+  vUv = cornerUv;
+  vAlong = cornerUv.y;
+  vSeed = fract(float(gl_InstanceID) * .618034);
+  vSoft = 0.;
+  float size = 1.;
+  vec3 none = vec3(0., 1., 0.);
+  if (facing == 0) {
+    if (relief) corner.y += texture2D(mask, vec2(cornerUv.x, 1. - cornerUv.y)).b * lut(lutBase, 0, vLife).a;
+    instancePoint = centre + turn(q, corner * scale);
+    instanceNormal = turn(q, cornerNormal / max(scale, vec3(1e-5)));
+    place(vLife * sa.w, instancePoint, instanceNormal, size);
+  } else {
+    vec3 axis = turn(q, vec3(0., 1., 0.));
+    place(vLife * sa.w, centre, axis, size);
+    vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+    vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+    vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+    vec2 c = corner.xy * scale.xy * size;
+    if (facing == 1) {
+      float s = 2. * q.z * q.w, k = 1. - 2. * q.z * q.z;
+      c = vec2(k * c.x - s * c.y, s * c.x + k * c.y);
+      vSoft = scale.x * size * .3;
+    } else {
+      // Seen from its end a streak is a dot, never less.
+      vec3 toEye = isOrthographic ? back : normalize(cameraPosition - centre);
+      axis = normalize(axis);
+      vec3 flatAxis = axis - toEye * dot(axis, toEye);
+      float seen = length(flatAxis);
+      up = seen > 1e-3 ? flatAxis / seen : up;
+      right = cross(up, toEye);
+      c = corner.xy * vec2(scale.x, max(scale.x, scale.y * seen)) * size;
+    }
+    instancePoint = centre + right * c.x + up * c.y;
+    instanceNormal = back;
+  }
+  if (vShow <= 0.) instancePoint = vec3(0., -1e6, 0.);
+}
+`;
+
+const stripReader = /* glsl */ `
+uniform int lineBase, lineSets, lineStrips, linePoints, hold, facing, lutBase;
+uniform bool trail;
+uniform vec3 normalAxis;
+attribute vec3 station; // strip, point, side
+varying vec2 vUv;
+varying float vLife, vAlong, vShow, vSeed, vSoft;
+vec3 instancePoint, instanceNormal;
+int lineAt(int set, int point) { return lineBase + ((set * lineStrips + int(station.x)) * linePoints + point) * 2; }
+void readStrip() {
+  int here = int(station.y);
+  vec3 centre = vec3(0.), scale = vec3(1.);
+  vec4 q = vec4(0., 0., 0., 1.);
+  float seconds, f = 0.;
+  int setA, setB;
+  if (trail) {
+    setA = frameA; setB = frameB;
+    vec4 a = texel(lineAt(setA, here) + 1), b = texel(lineAt(setB, here) + 1);
+    f = b.y >= a.y && a.y > 0. ? fraction : 0.;
+    vLife = a.y > 0. ? mix(a.y, b.y, f) : -1.;
+    seconds = a.z;
+  } else {
+    int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
+    vec4 pa = texel(a), pb = texel(b), qa = texel(a + 1), qb = texel(b + 1), sa = texel(a + 2), sb = texel(b + 2);
+    float g = joined(pa.w, pb.w) ? fraction : 0.;
+    centre = mix(pa.xyz, pb.xyz, g);
+    scale = mix(sa.xyz, sb.xyz, g);
+    q = normalize(mix(qa, dot(qa, qb) < 0. ? -qb : qb, g));
+    vLife = ageBetween(pa.w, pb.w);
+    seconds = sa.w;
+    setA = setB = lineSets > 1 ? int(max(vLife, 0.) * bodyLength / float(hold)) % lineSets : 0;
+  }
+  vShow = presence(vLife, seconds);
+  vec4 p = mix(texel(lineAt(setA, here)), texel(lineAt(setB, here)), f);
+  // A wide ribbon takes its direction from as long a stretch of the line, so that its sides never cross.
+  int next = here > 0 ? here - 1 : 1;
+  int reach = clamp(int(p.w * .5 / max(distance(p.xyz, texel(lineAt(setA, next)).xyz), 1e-4)), 1, linePoints / 3);
+  int before = max(here - reach, 0), after = min(here + reach, linePoints - 1);
+  vec4 p0 = mix(texel(lineAt(setA, before)), texel(lineAt(setB, before)), f);
+  vec4 p1 = mix(texel(lineAt(setA, after)), texel(lineAt(setB, after)), f);
+  vAlong = texel(lineAt(setA, here) + 1).x;
+  float size = scale.x, width = p.w;
+  vec3 at = centre + turn(q, p.xyz * scale), a0 = centre + turn(q, p0.xyz * scale), a1 = centre + turn(q, p1.xyz * scale);
+  vec3 n = turn(q, normalAxis), skip = n;
+  float one = 1.;
+  // A trail holds the particle's own path; the point's age is what places it.
+  place(vLife * seconds, at, n, size);
+  place(vLife * seconds, a0, skip, one);
+  place(vLife * seconds, a1, skip, one);
+  vec3 tangent = a1 - a0;
+  vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - at);
+  vec3 side = cross(tangent, facing == 0 ? n : toEye);
+  float len = length(side);
+  side = len > 1e-7 ? side / len : vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  instancePoint = at + side * (station.z - .5) * width * size;
+  instanceNormal = facing == 0 ? n : toEye;
+  vUv = vec2(station.z, vAlong);
+  vSeed = fract(float(gl_InstanceID) * .618034 + station.x * .3819);
+  vSoft = 0.;
+  if (vShow <= 0.) instancePoint = vec3(0., -1e6, 0.);
+}
+`;
+
+// What a surface shows: the pattern, the coverage after wearing away and uncovering, and the bare outline.
+const surface = /* glsl */ `
+uniform sampler2D mask, noise;
+uniform int lutBase, colorBy;
+uniform vec4 noiseChannel;
+uniform vec2 noiseScale, noiseFlow;
+uniform vec3 sheet;
+uniform float noiseAmount, noiseWarp, edge, rim, seconds, intensity;
+varying vec2 vUv;
+varying float vLife, vAlong, vShow, vSeed;
+vec4 picture(vec2 uv) {
+  uv = clamp(uv, 0., 1.);
+  if (sheet.x * sheet.y < 1.5) return texture2D(mask, vec2(uv.x, 1. - uv.y));
+  float at = vLife * sheet.z * sheet.x * sheet.y, i = floor(at);
+  vec2 cell = vec2(uv.x, 1. - uv.y) / sheet.xy;
+  vec2 a = vec2(mod(i, sheet.x), mod(floor(i / sheet.x), sheet.y)) / sheet.xy;
+  vec2 b = vec2(mod(i + 1., sheet.x), mod(floor((i + 1.) / sheet.x), sheet.y)) / sheet.xy;
+  return mix(texture2D(mask, a + cell), texture2D(mask, b + cell), at - i);
+}
+vec3 pattern() {
+  float n = 1.;
+  vec2 bend = vec2(0.);
+  if (noiseAmount + noiseWarp > 0.) {
+    vec2 at = vUv * noiseScale - noiseFlow * seconds + vSeed * vec2(3.7, 5.3);
+    n = dot(texture2D(noise, at), noiseChannel);
+    bend = (texture2D(noise, at * .5 + .37).rb - .5) * noiseWarp;
+  }
+  vec4 m = picture(vUv + bend);
+  vec4 state = lut(lutBase, 1, vLife);
+  float value = m.r * mix(1., n, noiseAmount);
+  float order = mix(m.b, n, noiseAmount);
+  float worn = state.z * (1. + edge), open = state.w * (1. + edge);
+  float cover = smoothstep(worn - edge, worn, order + 1e-4) * (1. - smoothstep(open - edge, open, m.g));
+  return vec3(value, cover, m.r);
+}
+vec3 paint(float value) {
+  return lut(lutBase, 0, colorBy == 0 ? vLife : colorBy == 1 ? value : vAlong).rgb;
+}
+`;
+
+const depthFade = /* glsl */ `
+uniform highp sampler2D sceneDepth;
+uniform bool depthClip;
+uniform float cameraNear, cameraFar;
+varying float vSoft;
+varying float vViewZ;
+float sceneZ() {
+  float d = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+  return isOrthographic ? d * (cameraNear - cameraFar) - cameraNear
+    : cameraNear * cameraFar / ((cameraFar - cameraNear) * d - cameraFar);
+}
+`;
+
+const drawVertex = (reader: string, call: string) => /* glsl */ `
+${data}${rowReader}${reader}
+varying vec3 vWorld, vNormal;
+varying float vViewZ, vReach;
+void main() {
+  ${call}
+  vWorld = instancePoint;
+  vNormal = instanceNormal;
+  vec4 view = viewMatrix * vec4(instancePoint, 1.);
+  vViewZ = view.z;
+  // Share of the picture height that a tenth of a metre covers here.
+  vReach = .05 * projectionMatrix[1][1] / (isOrthographic ? 1. : max(-view.z, .05));
+  gl_Position = projectionMatrix * view;
+}`;
+
+export const instanceVertex = drawVertex(instance, "readInstance(position, normal, uv);");
+export const stripVertex = drawVertex(stripReader, "readStrip();");
+
+export const drawFragment = /* glsl */ `
+${data}${surface}${depthFade}
+uniform int blend;
+uniform bool curved;
+varying vec3 vWorld, vNormal;
+varying float vReach;
+void main() {
+  vec3 p = pattern();
+  vec4 state = lut(lutBase, 1, vLife);
+  float alpha = p.x * p.y * state.y * vShow;
+  vec2 slope = vec2(dFdx(p.x), dFdy(p.x));
+  float pixel = max(length(dFdx(vWorld)), length(dFdy(vWorld)));
+  if (vSoft > 0. && depthClip) alpha *= clamp((vViewZ - sceneZ()) / vSoft, 0., 1.);
+  if (alpha <= .0005) discard;
+  vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - vWorld);
+  vec3 n = normalize(vNormal);
+  float away = 1. - abs(dot(n, toEye));
+  float power = (state.x + rim * away * away * away) * intensity;
+  if (blend == 3) {
+    // Written to the bend buffer: how far the picture behind is moved, in picture heights. Slopes of the pattern
+    // act like a lens, and so do curved bodies where they turn away.
+    if (depthClip && vViewZ < sceneZ()) discard;
+    float steep = length(slope);
+    vec2 push = steep > 1e-6 ? -slope / steep * min(1., .5 * steep / max(pixel, 1e-6)) : vec2(0.);
+    if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away;
+    gl_FragColor = vec4(push * alpha * power * vReach, 0., 0.);
+    return;
+  }
+  gl_FragColor = vec4(paint(p.x * p.y) * power * alpha, blend == 0 ? 0. : alpha);
+}`;
+
+// Bodies lit by the scene use three's standard material; these pieces are put into it.
+export const litVertexHead = `${data}${rowReader}${instance}`;
+export const litFragmentHead = `${data}${surface}`;
+
+export const volumeVertex = /* glsl */ `
+${data}${rowReader}
+varying vec3 entry, ray, metres, vKey, vLampBox;
+varying float viewDepth, rayDepth;
+flat varying vec4 dose;
+flat varying vec3 smokeColor, lampColor;
+flat varying float lampRange, show, seed;
+uniform vec3 keyDirection;
+void main() {
+  int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
+  vec4 pa = texel(a), pb = texel(b), qa = texel(a + 1), qb = texel(b + 1), sa = texel(a + 2), sb = texel(b + 2);
+  bool both = joined(pa.w, pb.w);
+  float f = both ? fraction : 0.;
+  vec3 centre = mix(pa.xyz, pb.xyz, f), scale = mix(sa.xyz, sb.xyz, f);
+  vec4 q = normalize(mix(qa, dot(qa, qb) < 0. ? -qb : qb, f));
+  float life = ageBetween(pa.w, pb.w);
+  show = presence(life, sa.w);
+  dose = mix(texel(a + 3), texel(b + 3), f);
+  smokeColor = mix(texel(a + 4).rgb, texel(b + 4).rgb, f);
+  vec4 lamp = mix(texel(a + 5), texel(b + 5), f);
+  lampColor = mix(texel(a + 6).rgb, texel(b + 6).rgb, f);
+  lampRange = lamp.w;
+  seed = fract(float(gl_InstanceID) * .618034);
+  mat3 r = mat3(turn(q, vec3(1., 0., 0.)), turn(q, vec3(0., 1., 0.)), turn(q, vec3(0., 0., 1.)));
+  mat4 box = modelMatrix * mat4(vec4(r[0] * scale.x, 0.), vec4(r[1] * scale.y, 0.), vec4(r[2] * scale.z, 0.), vec4(centre, 1.));
+  metres = vec3(length(box[0].xyz), length(box[1].xyz), length(box[2].xyz));
+  mat4 localView = viewMatrix * box;
+  mat4 viewToBox = inverse(localView);
+  vec3 corner = position;
+  entry = corner + .5;
+  ray = isOrthographic ? -viewToBox[2].xyz : corner - viewToBox[3].xyz;
+  // Directions stay in metres so that a flat box does not bend the light.
+  vKey = transpose(mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z)) * normalize(keyDirection);
+  vLampBox = transpose(r) * (lamp.xyz - centre) * length(modelMatrix[0].xyz);
+  viewDepth = (localView * vec4(corner, 1.)).z;
+  rayDepth = (localView * vec4(ray, 0.)).z;
+  gl_Position = show > 0. && min(metres.x, min(metres.y, metres.z)) > 1e-4
+    ? projectionMatrix * localView * vec4(corner, 1.) : vec4(2., 2., 2., 1.);
+}`;
+
+export const volumeFragment = /* glsl */ `
+${data}
+precision highp sampler3D;
+varying vec3 entry, ray, metres, vKey, vLampBox;
+varying float viewDepth, rayDepth;
+flat varying vec4 dose;
+flat varying vec3 smokeColor, lampColor;
+flat varying float lampRange, show, seed;
+uniform sampler3D gasA, gasB, lattice;
+uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
+uniform int field, rampBase;
+uniform vec3 drift, keyColor, ambient;
+uniform highp sampler2D sceneDepth;
+uniform bool depthClip;
+// Four octaves, each carried along by the one before it, which draws lumps out into wisps.
+vec4 swell(vec3 w) {
+  vec4 a = texture(lattice, w) - .5;
+  vec4 b = texture(lattice, w * 2.03 + .05 * a.xyz + .31) - .5;
+  vec4 c = texture(lattice, w * 4.01 + .07 * b.xyz + .05 * a.yzx + .67) - .5;
+  vec4 d = texture(lattice, w * 8.05 + .09 * c.xyz + .13) - .5;
+  return a + .6 * b + .36 * c + .2 * d;
+}
+// In a loop the moving noise is blended with itself one turn earlier, so it closes at any speed.
+vec4 turbulence(vec3 p) {
+  // Gas that moves is drawn out along its way.
+  float speed = length(drift);
+  vec3 way = speed > 0. ? drift / speed : vec3(0., 1., 0.);
+  vec3 m = (p - .5) * metres;
+  m -= way * dot(m, way) * .55 * min(1., speed);
+  vec3 w = m * detailScale / 34. + seed;
+  vec3 move = drift * (1. - .55 * min(1., speed)) * detailScale / 34.;
+  vec4 n = swell(w - move * seconds);
+  if (loopSeconds <= 0. || speed == 0.) return n;
+  float k = seconds / loopSeconds;
+  return mix(n, swell(w - move * (seconds - loopSeconds)), k) / sqrt(k * k + (1. - k) * (1. - k));
+}
+// How deep inside its shape a point of the box lies: 0 at the skin, 1 at the heart.
+float depthIn(vec3 q) {
+  vec3 c = (q - .5) * 2.;
+  if (field == 1) {
+    float r = length(c);
+    return min(1. - r, param > 0. ? (r - param) / max(.05, 1. - param) * 2. + .15 : 1.);
+  }
+  if (field == 2) {
+    float wide = mix(1., param, clamp(q.y, 0., 1.)) * .8;
+    return min(1. - length(c.xz) / max(wide, .05), min((1. - q.y) * 1.1, q.y * 12. + .1));
+  }
+  if (field == 3) return min((1. - length(c.xz)) * 2.4, (1. - q.y) / param);
+  return 1. - length(vec2((length(c.xz) - 1. + param * .5) / (param * .5), c.y));
+}
+// Heat, smoke and baked shade at a point of the box.
+vec3 gasAt(vec3 p, vec4 n) {
+  vec3 q = p + n.xyz * detail * .15 * smoothstep(vec3(0.), vec3(.08), min(p, 1. - p));
+  if (field == 0) {
+    vec3 g = mix(texture(gasA, q.xzy).rgb, texture(gasB, q.xzy).rgb, gasMix);
+    return vec3(g.rg * max(0., 1. + n.w * detail * .9), g.b);
+  }
+  // Noise tears the gas most at its skin, and never carries it out of its shape: the box must not show.
+  float d = depthIn(q);
+  float body = clamp(d * 1.6 + n.w * detail * 1.7 * (1.2 - d) - detail * .22, 0., 1.) * smoothstep(0., .16, depthIn(p));
+  return vec3(body, body, 1.);
+}
+void main() {
+  vec3 stepOut = mix((step(0., ray) - entry) / ray, vec3(1e6), lessThan(abs(ray), vec3(1e-7)));
+  float exit = min(stepOut.x, min(stepOut.y, stepOut.z));
+  if (depthClip) {
+    float d = texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+    float z = isOrthographic ? d * (cameraNear - cameraFar) - cameraNear
+      : cameraNear * cameraFar / ((cameraFar - cameraNear) * d - cameraFar);
+    if (rayDepth < -1e-6) exit = min(exit, (z - viewDepth) / rayDepth);
+  }
+  if (exit <= 0.) discard;
+  float along = length(ray * metres) * exit;
+  float finest = min(metres.x, min(metres.y, metres.z));
+  float count = clamp(ceil(along / finest * 72.), 8., 150.);
+  float ds = along / count, dt = exit / count;
+  float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+  float clear = 1.;
+  vec3 light = vec3(0.);
+  vec3 key = vKey / metres;
+  for (float i = 0.; i < 150.; i++) {
+    if (i >= count || clear < .008) break;
+    vec3 p = entry + ray * dt * (i + jitter);
+    vec4 n = turbulence(p);
+    vec3 gas = gasAt(p, n);
+    float heat = clamp(gas.r, 0., 1.);
+    float fire = dose.z * smoothstep(.02, .3, heat), smoke = dose.w * gas.g;
+    float total = fire + smoke;
+    if (total < .003) continue;
+    vec3 source = vec3(0.);
+    if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * dose.y * intensity * mix(.05, 1., heat * heat);
+    if (smoke > 0.) {
+      float near = gasAt(p + key * .09 * finest, n).g, far = gasAt(p + key * .28 * finest, n).g;
+      float shade = exp(-(near + 2. * far) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
+      vec3 arrive = ambient + keyColor * shade;
+      vec3 toLamp = vLampBox - (p - .5) * metres;
+      float d2 = max(dot(toLamp, toLamp), .09);
+      float window = clamp(1. - d2 * d2 / pow(max(lampRange, .01), 4.), 0., 1.);
+      vec3 l = toLamp / sqrt(d2) / metres;
+      float through = gasAt(p + l * .12 * finest, n).g + gasAt(p + l * .3 * finest, n).g;
+      arrive += lampColor * intensity / d2 * window * window * .32 * mix(.12, 1., exp(-through * dose.w * .16 * finest));
+      source += smoke * smokeColor * arrive;
+    }
+    float kept = exp(-total * ds);
+    light += clear * (1. - kept) * source / total;
+    clear *= kept;
+  }
+  float cover = (1. - clear) * show;
+  if (cover < .002) discard;
+  gl_FragColor = vec4(light * show, cover);
+}`;

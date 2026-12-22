@@ -1,0 +1,445 @@
+{
+ "name": "弧形斩击",
+ "color": "#4aa8ff",
+ "category": "combat",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 2.5,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "hit",
+     "frames": 26,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "edge",
+    "name": "刀光主体",
+    "kind": "ribbon",
+    "phase": "hit",
+    "marker": null,
+    "start": 0,
+    "length": 16,
+    "position": [
+     0,
+     1.1,
+     0
+    ],
+    "rotation": [
+     12,
+     0,
+     24
+    ],
+    "path": {
+     "type": "arc",
+     "radius": 2,
+     "start": -120,
+     "sweep": 240,
+     "rise": 0,
+     "shrink": 0
+    },
+    "width": [
+     [
+      0,
+      0.05
+     ],
+     [
+      0.5,
+      1.1
+     ],
+     [
+      1,
+      0.25
+     ]
+    ],
+    "facing": "flat",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#1a4cff"
+      ],
+      [
+       0.4,
+       "#4aa8ff"
+      ],
+      [
+       1,
+       "#f0fbff"
+      ]
+     ],
+     "colorBy": "value",
+     "glow": [
+      [
+       0,
+       9
+      ],
+      [
+       0.4,
+       5
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 0.9,
+      "ends": 0.1
+     },
+     "reveal": [
+      [
+       0,
+       0
+      ],
+      [
+       0.35,
+       1
+      ]
+     ],
+     "erode": [
+      [
+       0,
+       0
+      ],
+      [
+       0.3,
+       0.1
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "edge": 0.35,
+     "noise": {
+      "type": "streaks",
+      "scale": [
+       1,
+       1.2
+      ],
+      "flow": [
+       0,
+       -1.5
+      ],
+      "amount": 0.75,
+      "warp": 0.05
+     }
+    }
+   },
+   {
+    "id": "core",
+    "name": "刀锋白线",
+    "kind": "ribbon",
+    "phase": "hit",
+    "marker": null,
+    "start": 0,
+    "length": 11,
+    "position": [
+     0,
+     1.1,
+     0
+    ],
+    "rotation": [
+     12,
+     0,
+     24
+    ],
+    "path": {
+     "type": "arc",
+     "radius": 2.42,
+     "start": -120,
+     "sweep": 240,
+     "rise": 0,
+     "shrink": 0
+    },
+    "width": [
+     [
+      0,
+      0.01
+     ],
+     [
+      0.5,
+      0.12
+     ],
+     [
+      1,
+      0.02
+     ]
+    ],
+    "facing": "flat",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#a8dcff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       14
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 0.8,
+      "ends": 0.2
+     },
+     "reveal": [
+      [
+       0,
+       0
+      ],
+      [
+       0.4,
+       1
+      ]
+     ],
+     "edge": 0.2
+    }
+   },
+   {
+    "id": "bend",
+    "name": "空气扭曲",
+    "kind": "ribbon",
+    "phase": "hit",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     1.1,
+     0
+    ],
+    "rotation": [
+     12,
+     0,
+     24
+    ],
+    "path": {
+     "type": "arc",
+     "radius": 2.3,
+     "start": -120,
+     "sweep": 240,
+     "rise": 0,
+     "shrink": 0
+    },
+    "width": 0.9,
+    "facing": "flat",
+    "look": {
+     "blend": "refract",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       0.8
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 1,
+      "ends": 0.5
+     },
+     "reveal": [
+      [
+       0,
+       0
+      ],
+      [
+       0.4,
+       1
+      ]
+     ],
+     "edge": 0.3
+    }
+   },
+   {
+    "id": "chips",
+    "name": "冰屑",
+    "kind": "particles",
+    "phase": "hit",
+    "marker": null,
+    "start": 2,
+    "length": 6,
+    "position": [
+     0,
+     1.1,
+     0
+    ],
+    "rotation": [
+     12,
+     0,
+     24
+    ],
+    "count": 70,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "disc",
+     "radius": 2.4,
+     "inner": 1.8
+    },
+    "direction": "outward",
+    "spread": 25,
+    "speed": [
+     1.5,
+     6
+    ],
+    "life": [
+     0.35,
+     0.8
+    ],
+    "gravity": 7,
+    "drag": 1.5,
+    "size": [
+     0.03,
+     0.1
+    ],
+    "grow": [
+     [
+      0,
+      1
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "draw": {
+     "type": "solid",
+     "shape": {
+      "type": "chunk",
+      "detail": 0,
+      "rough": 0.5,
+      "stretch": [
+       0.5,
+       1.4,
+       0.4
+      ],
+      "taper": 0.6
+     },
+     "spin": [
+      200,
+      1200
+     ]
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#e8f8ff"
+      ],
+      [
+       1,
+       "#3a7cff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       4
+      ],
+      [
+       1,
+       0.2
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "rim": 2
+    }
+   },
+   {
+    "id": "light",
+    "name": "寒光",
+    "kind": "light",
+    "phase": "hit",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     1.4,
+     0.6
+    ],
+    "color": [
+     [
+      0,
+      "#a0d8ff"
+     ],
+     [
+      1,
+      "#3a7cff"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      90
+     ],
+     [
+      0.3,
+      60
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "range": 12,
+    "flicker": 0,
+    "flickerRate": 0,
+    "shadows": false
+   }
+  ]
+ }
+}

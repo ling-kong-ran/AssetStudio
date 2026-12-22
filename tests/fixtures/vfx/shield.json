@@ -1,0 +1,273 @@
+{
+ "name": "半球护盾",
+ "color": "#38b8ff",
+ "category": "support",
+ "graph": {
+  "version": 2,
+  "design": {
+   "radius": 1.8,
+   "seed": 7,
+   "phases": [
+    {
+     "id": "hold",
+     "frames": 90,
+     "loop": true,
+     "repeats": 2,
+     "fade": 12,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "dome",
+    "name": "罩体",
+    "kind": "mesh",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       1.6,
+       0.0
+      ],
+      [
+       1.569,
+       0.312
+      ],
+      [
+       1.478,
+       0.612
+      ],
+      [
+       1.33,
+       0.889
+      ],
+      [
+       1.131,
+       1.131
+      ],
+      [
+       0.889,
+       1.33
+      ],
+      [
+       0.612,
+       1.478
+      ],
+      [
+       0.312,
+       1.569
+      ],
+      [
+       0,
+       1.6
+      ]
+     ],
+     "sweep": 360,
+     "twist": 0,
+     "sides": 64,
+     "smooth": true
+    },
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#0a4a8a"
+      ],
+      [
+       0.6,
+       "#38b8ff"
+      ],
+      [
+       1,
+       "#f0fcff"
+      ]
+     ],
+     "colorBy": "value",
+     "glow": 0.5,
+     "opacity": 0.55,
+     "mask": {
+      "type": "full"
+     },
+     "rim": 5,
+     "noise": {
+      "type": "cells",
+      "scale": [
+       8,
+       3
+      ],
+      "flow": [
+       0,
+       0.1
+      ],
+      "amount": 0.9,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "foot",
+    "name": "底环",
+    "kind": "surface",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     3.6,
+     3.6
+    ],
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#5ac8ff"
+      ],
+      [
+       1,
+       "#5ac8ff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 2.5,
+     "opacity": 1,
+     "mask": {
+      "type": "ring",
+      "radius": 0.89,
+      "width": 0.05,
+      "softness": 0.9
+     }
+    }
+   },
+   {
+    "id": "bend",
+    "name": "折射",
+    "kind": "mesh",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       1.6,
+       0.0
+      ],
+      [
+       1.569,
+       0.312
+      ],
+      [
+       1.478,
+       0.612
+      ],
+      [
+       1.33,
+       0.889
+      ],
+      [
+       1.131,
+       1.131
+      ],
+      [
+       0.889,
+       1.33
+      ],
+      [
+       0.612,
+       1.478
+      ],
+      [
+       0.312,
+       1.569
+      ],
+      [
+       0,
+       1.6
+      ]
+     ],
+     "sweep": 360,
+     "twist": 0,
+     "sides": 64,
+     "smooth": true
+    },
+    "look": {
+     "blend": "refract",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 0.25,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "rim": 2
+    }
+   },
+   {
+    "id": "light",
+    "name": "罩光",
+    "kind": "light",
+    "phase": "hold",
+    "marker": null,
+    "start": 0,
+    "length": 90,
+    "position": [
+     0,
+     1,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#5ac8ff"
+     ],
+     [
+      1,
+      "#5ac8ff"
+     ]
+    ],
+    "intensity": 8,
+    "range": 6,
+    "flicker": 0.1,
+    "flickerRate": 1,
+    "shadows": false
+   }
+  ]
+ }
+}
