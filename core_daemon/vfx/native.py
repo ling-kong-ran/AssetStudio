@@ -66,7 +66,7 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
             use = tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
         files.writestr(f"{folder}/README.txt", "\n".join([
             use,
-            _usage(compiled.header, CALLS[target]),
+            _usage(compiled.header, target),
             report_line(mark, licence_until, perpetual_after_months=perpetual_after_months),
             *compiled.header["notes"],
         ]) + "\n")
@@ -90,7 +90,8 @@ def _file_name(name):
     return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name)[:80].strip(". ") or "Effect"
 
 
-def _usage(header, calls):
+def _usage(header, target):
+    calls = CALLS[target]
     lines = [
         tr("阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。",
            phases=" → ".join(p["id"] + ("*" if p["loop"] else "") for p in header["phases"]), advance=calls["advance"], hit=calls["hit"]),
@@ -101,6 +102,9 @@ def _usage(header, calls):
         lines.append(tr("{fly} 按设计速度飞向目标并在到达时命中。", fly=calls["fly"]))
     if any(d["type"] == "shake" for p in header["phases"] for d in p["draws"]):
         lines.append(tr("{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。", shake=calls["shake"]))
+    lines.append(tr("特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。"))
+    if target == "unity" and any(d["type"] == "light" and d["shadows"] for p in header["phases"] for d in p["draws"]):
+        lines.append(tr("URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。"))
     return "\n".join(lines)
 
 

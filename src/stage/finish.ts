@@ -8,8 +8,8 @@ import { bentAt, createBendBuffer } from "../vfx/bend";
 import type { StageManifest, StageQuality } from "./types";
 
 /* Cinematic finish of the director's showcase stages: bloom, vignette, ACES filmic tone mapping at the stage's
-   exposure. Only the showcase stages use it; the studio, the darkroom and the VFX workshop have the effect output
-   (../vfx/output.ts) that every effect is judged in. */
+   exposure. Only the showcase stages use it; the studio, the darkroom and the VFX workshop show the plain
+   picture (../vfx/output.ts) that every effect is judged in. */
 
 // Clamps the HDR frame (a mirror-sharp sun glint can overflow half floats, and bloom would spread the
 // infinity over the frame) and darkens the corners.

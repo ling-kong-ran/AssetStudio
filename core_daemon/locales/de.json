@@ -2970,5 +2970,7 @@
   "Unreal 编辑器正开着这个工程，请先保存并关闭它再更新": "Der Unreal-Editor hat dieses Projekt geöffnet. Bitte speichern, schließen und dann aktualisieren",
   "工程里的 {path} 是 {before}，新版本里变成了 {after}，不能原位更新，请作为新资产交付": "{path} ist im Projekt {before} und wäre in der neuen Version {after}. Das geht nicht an Ort und Stelle; bitte als neues Asset liefern",
   "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Kein Teil der neuen Version entspricht einem ins Projekt gelieferten ({parts}). Eine Aktualisierung würde nichts Verwendetes ändern. Bitte als neues Asset liefern",
-  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Dieses UE5-Paket wurde noch nicht ins Projekt importiert und kann nicht an Ort und Stelle aktualisiert werden. Bitte als neues Asset liefern"
+  "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Dieses UE5-Paket wurde noch nicht ins Projekt importiert und kann nicht an Ort und Stelle aktualisiert werden. Bitte als neues Asset liefern",
+  "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "Der Effekt braucht keine Nachbearbeitung; auch das Bild in der Werkstatt hat weder Bloom noch Farbkorrektur.",
+  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "In URP-Projekten müssen im Pipeline-Asset die Schatten zusätzlicher Lichter eingeschaltet sein (Additional Lights, Cast Shadows); erst dann werfen die Lichter des Effekts Schatten."
 }

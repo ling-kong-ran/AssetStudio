@@ -1223,6 +1223,12 @@
       "core_daemon/ui_vector.py"
     ]
   },
+  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": {
+    "text": "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "UV 不合格：{detail}": {
     "text": "UV 不合格：{detail}",
     "params": [
@@ -12043,6 +12049,12 @@
     ],
     "files": [
       "core_daemon/sfx_engine.py"
+    ]
+  },
+  "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": {
+    "text": "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。",
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "特效品质档位仅支持 low、medium 或 high。": {
