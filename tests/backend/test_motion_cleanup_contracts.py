@@ -259,7 +259,9 @@ def test_mcp_motion_explicit_contracts_and_rest_api_rig_standard(tmp_path: Path)
 
 def test_godot_script_has_exact_bone_binding_and_no_silent_fallbacks():
     script = scene_runtime.GODOT_SCRIPT
-    assert "str(skel_fx.get_bone_name(bi)) == b_name" in script
+    # `find_bone` compares whole names; a bone that is not there is reported, never replaced by another.
+    assert "bone = skeleton.find_bone(wanted)" in script
+    assert 'report("Missing socket bone " + wanted' in script
     assert "push_error(" in script
     assert "Vector3(0, 1.0, 0)" not in script
     assert "names.size() == 1" not in script

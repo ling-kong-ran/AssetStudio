@@ -1268,6 +1268,21 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": {
+    "text": "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。",
+    "params": [
+      "scene"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
+  "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": {
+    "text": "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。",
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。": {
     "text": "Unity 与 Unreal 装配脚本要求 GLB 内嵌资源、每个独立平移节点独占一个网格，名称仅含英文字母、数字或下划线且唯一，不以数字开头。本次仅打包 Godot 工程。",
     "files": [
@@ -1457,12 +1472,6 @@
       "core_daemon/game_asset.py"
     ]
   },
-  "camera_shake(摄像机位置) 返回这一刻的震屏位移（米）和倾斜（度），是否使用由游戏决定。": {
-    "text": "camera_shake(摄像机位置) 返回这一刻的震屏位移（米）和倾斜（度），是否使用由游戏决定。",
-    "files": [
-      "core_daemon/vfx/native.py"
-    ]
-  },
   "channel 必须为 tested 或 latest": {
     "text": "channel 必须为 tested 或 latest",
     "files": [
@@ -1583,12 +1592,6 @@
     "text": "flip_top 需要两个布尔值，分别表示水平和垂直翻转",
     "files": [
       "core_daemon/local_reconstruction.py"
-    ]
-  },
-  "fly_to(point, normal) 按设计速度飞向目标并在到达时命中。": {
-    "text": "fly_to(point, normal) 按设计速度飞向目标并在到达时命中。",
-    "files": [
-      "core_daemon/vfx/native.py"
     ]
   },
   "formats 必须是 {formats} 的非空子集": {
@@ -1723,12 +1726,6 @@
     "text": "placements 必须为放置列表",
     "files": [
       "core_daemon/component_sheets.py"
-    ]
-  },
-  "play() 从头播放，attach_to(node, bone) 跟随节点或骨骼，cancel(秒) 淡出，radius 按米缩放整个特效，quality 分三档。": {
-    "text": "play() 从头播放，attach_to(node, bone) 跟随节点或骨骼，cancel(秒) 淡出，radius 按米缩放整个特效，quality 分三档。",
-    "files": [
-      "core_daemon/vfx/native.py"
     ]
   },
   "quad_retopo 未产出有效网格": {
@@ -2156,6 +2153,15 @@
     ],
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "{fly} 按设计速度飞向目标并在到达时命中。": {
+    "text": "{fly} 按设计速度飞向目标并在到达时命中。",
+    "params": [
+      "fly"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "{gain} dB · 偏移 {offset} ms": {
@@ -2959,6 +2965,19 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "{play} 从头播放，{attach} 跟随节点或骨骼，{cancel} 淡出，{radius} 按米缩放整个特效，{quality} 分三档。": {
+    "text": "{play} 从头播放，{attach} 跟随节点或骨骼，{cancel} 淡出，{radius} 按米缩放整个特效，{quality} 分三档。",
+    "params": [
+      "attach",
+      "cancel",
+      "play",
+      "quality",
+      "radius"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "{provider} 暂时用不了（{why}），改用 {other} 建造": {
     "text": "{provider} 暂时用不了（{why}），改用 {other} 建造",
     "params": [
@@ -2996,6 +3015,15 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。": {
+    "text": "{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。",
+    "params": [
+      "shake"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "{stem}_AI风格化.glb": {
@@ -16615,9 +16643,11 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 advance() 或 trigger_hit(point, normal)。": {
-    "text": "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 advance() 或 trigger_hit(point, normal)。",
+  "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": {
+    "text": "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。",
     "params": [
+      "advance",
+      "hit",
       "phases"
     ],
     "files": [

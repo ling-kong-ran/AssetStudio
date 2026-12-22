@@ -5101,6 +5101,8 @@
   "预览播放次数": "Repeticiones de vista previa",
   "颜色位置": "Posición de color",
   "颜色随": "Color según",
+  "模型、动作、特效与声音装配脚本": "Script de montaje de modelos, animaciones, efectos y sonido",
+  "Unity 场景包已生成，装配步骤见导出结果。": "Paquete de escena de Unity creado. Los pasos de montaje están en el resultado de la exportación.",
   "作为新模型加入": "Añadir como modelo nuevo",
   "工程里已有这个模型的其他版本，它们不会改变。": "El proyecto ya tiene otras versiones de este modelo. No cambiarán.",
   "已更新 {engine} 中的模型，工程里的引用保持不变：{path}": "Modelo actualizado en {engine}. Las referencias del proyecto se conservan: {path}",

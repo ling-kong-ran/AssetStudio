@@ -50,7 +50,7 @@
 | **返工与迭代** | 局部有瑕疵只能整套抽卡重来 | **断点检查点局部返工**（3D 单原型重烘焙、特效单个图层或单张贴图重做、单段动作清洗） |
 | **3D 结构与装配** | 整体糊成一块、无枢纽/植被/蒙皮通道 | 显式 **`rigid_assembly` / `organic_character` / `cutout_foliage`** 分派、机械关节、LOD、碰撞体与 `rig_linter` |
 | **动作质量** | 脚底打滑、仅限类人、Draco 导入报错 | **GVHMR** 世界坐标动捕、**Draco/Meshopt** 透明解压、锁足 IK、双手武器挂点、**v2 非类人骨架** |
-| **实时特效** | 序列帧贴片，无玩法生命周期接口 | 粒子、拖尾、网格、体积烟火和灯光在同一份可编辑设计里，由 **Godot** 原生回放器播放，带玩法接口（`play / fly_to / trigger_hit / cancel / attach_to`） |
+| **实时特效** | 序列帧贴片，无玩法生命周期接口 | 粒子、拖尾、网格、体积烟火和灯光在同一份可编辑设计里，由 **Godot** 和 **Unity** 里的原生回放器播放，带玩法接口（播放、飞向目标、命中、淡出、跟随骨骼） |
 | **跨资产联动** | 导出零散文件，手动进引擎硬拼帧号 | **场景导演**自动组装绑定角色 + 命中帧 `events[]` + 骨骼挂点特效 + 拟音，同步误差 **≤ 1 帧** |
 | **自主可控性** | 闭源 SaaS 积分与云端绑定 | **Apache-2.0** 协议、100% 本地运行、**BYOK + 本机 GPU**、各工坊开放 **MCP** 入口 |
 
@@ -63,7 +63,7 @@
 3. **🔥 特效工坊**：一份分层设计同时包含粒子、拖尾与闪电、地面图案、网格、体积烟火、灯光与震屏，并按阶段（蓄力、飞行、命中、循环）组织。参考图和参考视频按时刻作为关键画面交给设计模型，成品可与参考同机位逐时刻对照。编译器把设计变成数据表，工坊和引擎回放器播放结果一致。
 4. **🔊 音效工坊**：按材质与声源分层合成脚步、挥砍、命中、爆炸与环境音，内置真峰值母带处理与 48 kHz WAV / OGG 导出。
 5. **🎨 矢量 UI 工坊**：可编辑矢量游戏界面文档与 Unity / Godot UI 资源包导出。
-6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、分层特效（骨骼跟随/世界脱离，目前只随 Godot 场景导出）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
+6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、分层特效（骨骼跟随/世界脱离，随 Godot 和 Unity 场景导出）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
 
 ---
 
@@ -146,7 +146,7 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 ## 🎮 全引擎原生交付
 
 - **Godot 4.3–4.7+**：可运行 `project.godot`、`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点。
-- **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效暂不支持。
+- **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
 - **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作、`assemble_in_unreal.py`。特效暂不支持。
 - **Blender 4.2 / 5.2**：`.blend`、`GLB`、自动蒙皮体检与场景装配脚本。
 

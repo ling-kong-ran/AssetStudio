@@ -1,0 +1,14 @@
+{
+    "name": "AssetStudio.Vfx.Editor",
+    "rootNamespace": "AssetStudio",
+    "references": ["AssetStudio.Vfx"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

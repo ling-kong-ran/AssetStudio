@@ -5058,6 +5058,8 @@
   "预览播放次数": "Preview repeats",
   "颜色位置": "Colour position",
   "颜色随": "Colour by",
+  "模型、动作、特效与声音装配脚本": "Assembly script for models, motion, effects and sound",
+  "Unity 场景包已生成，装配步骤见导出结果。": "Unity scene bundle created. The export result lists the assembly steps.",
   "作为新模型加入": "Add as a new model",
   "工程里已有这个模型的其他版本，它们不会改变。": "The project already has other versions of this model. They will not change.",
   "已更新 {engine} 中的模型，工程里的引用保持不变：{path}": "Updated the model in {engine}. References in the project were kept: {path}",

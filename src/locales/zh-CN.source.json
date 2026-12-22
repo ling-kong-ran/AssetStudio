@@ -1251,6 +1251,12 @@
       "src/model/ModelStage.tsx"
     ]
   },
+  "Unity 场景包已生成，装配步骤见导出结果。": {
+    "text": "Unity 场景包已生成，装配步骤见导出结果。",
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "VFX 特效": {
     "text": "VFX 特效",
     "files": [
@@ -18029,6 +18035,12 @@
     ],
     "files": [
       "src/director/DirectorAssets.tsx"
+    ]
+  },
+  "模型、动作、特效与声音装配脚本": {
+    "text": "模型、动作、特效与声音装配脚本",
+    "files": [
+      "src/director/model.ts"
     ]
   },
   "模型、动作与声音装配脚本": {

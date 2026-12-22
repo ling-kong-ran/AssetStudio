@@ -484,6 +484,7 @@ def check_binding(item: dict[str, Any], actor_ids) -> None:
 
 def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
     from . import paid_export
+    from .publish import bridge_scripts
     from .vfx import item as vfx_item, native
 
     fps = int(_check_range(int(payload.get("fps", 30)), 1, 240, tr("帧率")))
@@ -512,8 +513,10 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     licence_line = export_auth.report_line()
     warnings: list[str] = []
     omitted: list[dict[str, str]] = []
+    # Unity only imports what lies in Assets, and one project may hold several scenes.
+    files_at = f"Assets/AssetStudioScenes/{name}/" if target == "unity" else ""
     for folder in ("models", "audio"):
-        (root / folder).mkdir()
+        (root / files_at / folder).mkdir(parents=True)
     models = []
     for index, actor in enumerate(actors, 1):
         asset_id = str(actor.get("assetId") or "")
@@ -521,7 +524,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
             warnings.append(tr("已略过未指定模型的占位角色「{id}」。", id=actor['id']))
             continue
         raw_bytes = store.read_asset_bytes(asset_id, purpose="internal")
-        actor["bundlePath"] = f"models/actor_{index}.glb"
+        actor["bundlePath"] = f"{files_at}models/actor_{index}.glb"
         actor["clipIndex"] = int(actor.get("clipIndex", 0))
         actor["speed"] = _check_range(float(actor.get("speed", 1)), 0.01, 100, tr("播放速度"))
         for key in ("x", "y", "z", "rotation", "scale"):
@@ -550,7 +553,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         if header[:4] != b"RIFF" or header[8:12] != b"WAVE" or wav.stat().st_size <= 44:
             raise Problem(422, tr("音频「{id}」不是可用的 WAV 文件。", id=cue['id']))
         cue["audioId"] = cid
-        cue["bundlePath"] = f"audio/cue_{index}.wav"
+        cue["bundlePath"] = f"{files_at}audio/cue_{index}.wav"
         shutil.copyfile(wav, root / cue["bundlePath"])
 
     if items:
@@ -566,7 +569,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
                 perpetual_after_months=0 if export_auth.contains_paid else export_auth.perpetual_after_months), family="vfx")
             with zipfile.ZipFile(io.BytesIO(packed)) as files:
                 files.extractall(root)
-                item["scene"] = next(n for n in files.namelist() if n.endswith("/effect.tscn"))
+                item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))
         if omitted:
             warnings.append(tr("{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。", engine=target,
                                names="、".join(o["name"] for o in omitted), targets="、".join(native.TARGETS)))
@@ -636,14 +639,15 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         manifest["delivery"] = "godot_project"
         warnings.append(tr("Godot 使用基础灯光。请在编辑器中首次导入 project.godot 后按 F5 播放。"))
     elif target == "unity":
-        (root / "Assets" / "Editor").mkdir(parents=True, exist_ok=True)
-        (root / "Assets" / "AssetStudio").mkdir(parents=True, exist_ok=True)
         script = "Assets/Editor/AssembleAssetStudioScene.cs"
-        (root / script).write_text(scene_runtime.UNITY_SCENE_EDITOR_SCRIPT, encoding="utf-8")
-        (root / "Assets" / "AssetStudio" / "StudioSceneTimeline.cs").write_text(
-            scene_runtime.UNITY_SCENE_RUNTIME_SCRIPT, encoding="utf-8"
-        )
+        source = bridge_scripts() / "scene" / "unity"
+        # The timeline plays effects by name, so the player comes along even when the scene has none.
+        for path, file in [(script, source / "Editor/AssembleAssetStudioScene.cs"),
+                           ("Assets/AssetStudio/StudioSceneTimeline.cs", source / "StudioSceneTimeline.cs"), *native.player("unity")]:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, root / path)
         (root / "check_bundle.py").write_text(scene_runtime.CHECK_BUNDLE, encoding="utf-8")
+        warnings.append(tr("Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。"))
         manifest["delivery"] = "unity_scene_package"
     elif target == "unreal":
         script = "assemble_in_unreal.py"

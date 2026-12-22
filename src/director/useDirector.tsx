@@ -1281,7 +1281,8 @@ export function useDirector(input: DirectorInput) {
         );
         setExportResult(res);
         onNotice?.(target === "godot" ? t("Godot 工程已生成，导入项目后按 F5 播放。") :
-          target === "blender" ? t("Blender 装配脚本已生成。") : t("交换包已生成，请手动导入模型、特效和音轨。"));
+          target === "blender" ? t("Blender 装配脚本已生成。") :
+          target === "unity" ? t("Unity 场景包已生成，装配步骤见导出结果。") : t("交换包已生成，请手动导入模型、特效和音轨。"));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       } finally {

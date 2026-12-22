@@ -231,6 +231,10 @@ def test_export_by_scene_id_and_validation(sample):
             assert doc["delivery"] == "unity_scene_package"
             assert (base / "Assets" / "Editor" / "AssembleAssetStudioScene.cs").is_file()
             assert (base / "Assets" / "AssetStudio" / "StudioSceneTimeline.cs").is_file()
+            # Unity imports only what lies in Assets, and the timeline plays the effect it names.
+            for path in (doc["actors"][0]["bundlePath"], doc["audioClips"][0]["bundlePath"], doc["vfxItems"][0]["scene"]):
+                assert path.startswith("Assets/") and (base / path).is_file()
+            assert all((base / path).is_file() for path, _ in native.player("unity"))
         elif target == "unreal":
             assert doc["delivery"] == "unreal_scene_package"
             assert (base / "assemble_in_unreal.py").is_file()

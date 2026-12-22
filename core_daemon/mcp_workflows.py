@@ -52,7 +52,7 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
     },
     "vfx": {
         "name": "Visual effects", "entry": "workflow", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
-        "options": {"engines": "List of engines to build packages for, any of godot. The editable effect is always delivered."}, "new": {}, "target": None, "needs": (("agentCli", "dialogueModel"),),
+        "options": {"engines": "List of engines to build packages for, any of godot, unity. The editable effect is always delivered."}, "new": {}, "target": None, "needs": (("agentCli", "dialogueModel"),),
     },
     "motion": {
         "name": "Motion", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},

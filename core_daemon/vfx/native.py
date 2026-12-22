@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 import re
+import struct
 import zipfile
 
 from ..i18n import tr
@@ -18,9 +19,19 @@ from ..publish import bridge_scripts
 from ..store import Problem
 from .compile import compile_design
 
-TARGETS = ("godot",)
-PLAYER = "addons/assetstudio_vfx"
-EFFECTS = "assetstudio_vfx"
+TARGETS = ("godot", "unity")
+# Where the player and the effects lie in a game project.
+PLAYER = {"godot": "addons/assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Player"}
+EFFECTS = {"godot": "assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Effects"}
+# What a game opens to show the effect.
+ENTRY = {"godot": ".tscn", "unity": ".studioeffect"}
+# The names of the player's functions, as each engine writes them.
+CALLS = {
+    "godot": dict(play="play()", advance="advance()", hit="trigger_hit(point, normal)", attach="attach_to(node, bone)", cancel="cancel(seconds)",
+                  fly="fly_to(point, normal)", shake="camera_shake(position)", radius="radius", quality="quality"),
+    "unity": dict(play="Play()", advance="Advance()", hit="TriggerHit(point, normal)", attach="AttachTo(transform)", cancel="Cancel(seconds)",
+                  fly="FlyTo(point, normal)", shake="CameraShake(position)", radius="radius", quality="quality"),
+}
 
 
 def check_target(target):
@@ -36,18 +47,26 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
     packed = compiled.pack()
     gases = {name: _recording(name) for name in compiled.header["gases"]}
     ident = "fx_" + hashlib.sha256(packed).hexdigest()[:12]
-    folder = f"{EFFECTS}/{ident}"
-    manifest = dict(schemaVersion=2, id=ident, name=item.get("name") or ident, target=target,
+    folder, name = f"{EFFECTS[target]}/{ident}", item.get("name") or ident
+    manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
                     phases=[p["id"] for p in compiled.header["phases"]], markers=compiled.header["markers"],
                     radius=compiled.header["radius"], **manifest_fields(mark, licence_until, account_code=account_code))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as files:
         files.writestr(f"{folder}/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
         files.writestr(f"{folder}/source.json", json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False))
-        _godot(files, folder, _node_name(item.get("name")), packed, gases, mark)
+        for path, source in player(target):
+            files.write(source, path)
+        if target == "godot":
+            _godot(files, folder, _node_name(name), packed, gases, mark)
+            use = tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn")
+        else:
+            entry = f"{folder}/{_file_name(name)}.studioeffect"
+            files.writestr(entry, _unity(compiled, gases, name, mark))
+            use = tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
         files.writestr(f"{folder}/README.txt", "\n".join([
-            tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn"),
-            _usage(compiled.header),
+            use,
+            _usage(compiled.header, CALLS[target]),
             report_line(mark, licence_until, perpetual_after_months=perpetual_after_months),
             *compiled.header["notes"],
         ]) + "\n")
@@ -66,23 +85,51 @@ def _node_name(name):
     return re.sub(r'[.:@/"%\\\x00-\x1f]', "_", (name or "").strip()) or "Effect"
 
 
-def _usage(header):
+def _file_name(name):
+    # Windows forbids these characters, and a dot or space at the end.
+    return re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name)[:80].strip(". ") or "Effect"
+
+
+def _usage(header, calls):
     lines = [
-        tr("阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 advance() 或 trigger_hit(point, normal)。",
-           phases=" → ".join(p["id"] + ("*" if p["loop"] else "") for p in header["phases"])),
-        tr("play() 从头播放，attach_to(node, bone) 跟随节点或骨骼，cancel(秒) 淡出，radius 按米缩放整个特效，quality 分三档。"),
+        tr("阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。",
+           phases=" → ".join(p["id"] + ("*" if p["loop"] else "") for p in header["phases"]), advance=calls["advance"], hit=calls["hit"]),
+        tr("{play} 从头播放，{attach} 跟随节点或骨骼，{cancel} 淡出，{radius} 按米缩放整个特效，{quality} 分三档。",
+           **{key: calls[key] for key in ("play", "attach", "cancel", "radius", "quality")}),
     ]
     if any(any(p["travel"]) for p in header["phases"]):
-        lines.append(tr("fly_to(point, normal) 按设计速度飞向目标并在到达时命中。"))
+        lines.append(tr("{fly} 按设计速度飞向目标并在到达时命中。", fly=calls["fly"]))
     if any(d["type"] == "shake" for p in header["phases"] for d in p["draws"]):
-        lines.append(tr("camera_shake(摄像机位置) 返回这一刻的震屏位移（米）和倾斜（度），是否使用由游戏决定。"))
+        lines.append(tr("{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。", shake=calls["shake"]))
     return "\n".join(lines)
 
 
+def player(target):
+    """The files of the player: their place in a game project and their source here."""
+    root = bridge_scripts() / "vfx" / target
+    kinds = {"godot": (".gd", ".gdshader", ".gdshaderinc"), "unity": (".cs", ".shader", ".hlsl", ".asmdef")}[target]
+    return [(f"{PLAYER[target]}/{path.relative_to(root).as_posix()}", path) for path in sorted(root.rglob("*")) if path.suffix in kinds]
+
+
+def _unity(compiled, gases, name, licence):
+    """The compiled effect in one file. Unity reads JSON without dictionaries, so its header lists what is named there."""
+    head, blocks, at = dict(compiled.header, name=name, licence=licence), [compiled.data], len(compiled.data)
+
+    def block(data):
+        nonlocal at
+        blocks.append(data)
+        at += len(data)
+        return dict(at=at - len(data), length=len(data))
+
+    head["markers"] = [dict(marker, name=key) for key, marker in head["markers"].items()]
+    head["pictures"] = [dict(name=key, **block(png)) for key, png in compiled.images.items()]
+    head["recordings"] = [dict(name=key, size=entry["size"], frames=entry["frames"], **block(entry["png"])) for key, entry in gases.items()]
+    raw = json.dumps(head, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
+
+
 def _godot(files, folder, name, packed, gases, licence):
-    for source in sorted((bridge_scripts() / "vfx" / "godot").iterdir()):
-        if source.suffix in (".gd", ".gdshader", ".gdshaderinc"):
-            files.write(source, f"{PLAYER}/{source.name}")
+    folder_of_player = PLAYER["godot"]
 
     def raw(data):
         return f'PackedByteArray("{base64.b64encode(data).decode()}")'
@@ -92,11 +139,11 @@ def _godot(files, folder, name, packed, gases, licence):
         for key, entry in gases.items())
     files.writestr(f"{folder}/effect.tres", "\n".join([
         '[gd_resource type="Resource" script_class="StudioEffectData" load_steps=2 format=4]', "",
-        f'[ext_resource type="Script" path="res://{PLAYER}/studio_effect_data.gd" id="1"]', "",
+        f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect_data.gd" id="1"]', "",
         "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(licence)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]))
     files.writestr(f"{folder}/effect.tscn", "\n".join([
         "[gd_scene load_steps=3 format=3]", "",
-        f'[ext_resource type="Script" path="res://{PLAYER}/studio_effect.gd" id="1"]',
+        f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect.gd" id="1"]',
         f'[ext_resource type="Resource" path="res://{folder}/effect.tres" id="2"]', "",
         f'[node name={json.dumps(name, ensure_ascii=False)} type="Node3D"]',
         'script = ExtResource("1")', 'data = ExtResource("2")', ""]))

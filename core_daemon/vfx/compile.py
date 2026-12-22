@@ -1,7 +1,7 @@
 """Turn a design into tables that a player only has to replay.
 
 The result is one JSON header, one block of 32 bit floats (and indices) and PNG pictures. The workshop, Godot and
-Unity all read exactly this, so a design cannot look different because a formula was ported differently.
+Unity all replay exactly this, so a design cannot look different because a formula was ported differently.
 
 Rows are 12 floats: position, age 0..1 (below 0 is not drawn), turn (x, y, z, w), scale, lifetime in seconds.
 Everything a player reads per frame sits in one block of four-float texels, so it needs a single data texture.
