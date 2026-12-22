@@ -63,7 +63,7 @@ test("desktop/service.cjs relaySecrets surfaces secrets.save failure to onSecret
   );
 });
 
-test("desktop/i18n.cjs throws on corrupt locale.json and unwritable save target", () => {
+test("desktop/i18n.cjs starts with a corrupt locale.json, reports it and writes it again", () => {
   const i18n = require("../desktop/i18n.cjs");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "as-i18n-audit-"));
   try {
@@ -72,23 +72,28 @@ test("desktop/i18n.cjs throws on corrupt locale.json and unwritable save target"
     fs.mkdirSync(freshDir);
     assert.equal(i18n.init({ userDataDir: freshDir, systemLanguages: ["en-US"] }), "en");
 
-    // Corrupt existing locale.json must throw
+    // A corrupt language file must not stop the app: system language, reported, repaired by the next report of the renderer
     const corruptDir = path.join(tmp, "corrupt");
     fs.mkdirSync(corruptDir);
     fs.writeFileSync(path.join(corruptDir, "locale.json"), "{broken", "utf8");
-    assert.throws(() => i18n.init({ userDataDir: corruptDir, systemLanguages: ["en-US"] }), SyntaxError);
+    const damaged = [];
+    const onDamaged = (file, error) => damaged.push([file, error.message]);
+    assert.equal(i18n.init({ userDataDir: corruptDir, systemLanguages: ["en-US"], onDamaged }), "en");
+    assert.equal(damaged.length, 1);
+    assert.equal(damaged[0][0], path.join(corruptDir, "locale.json"));
+    i18n.setLocale("en");
+    assert.equal(JSON.parse(fs.readFileSync(path.join(corruptDir, "locale.json"), "utf8")).locale, "en");
+    assert.equal(i18n.init({ userDataDir: corruptDir, systemLanguages: ["ja-JP"], onDamaged }), "en");
+    assert.equal(damaged.length, 1, "a readable file is not reported");
 
-    // Unwritable save path (file where directory expected) must throw on setLocale
-    const fileBlocker = path.join(tmp, "not-a-dir");
-    fs.writeFileSync(fileBlocker, "x", "utf8");
-    const blockedDir = path.join(fileBlocker, "nested");
-    // Point saveFile via a dir that becomes unwritable: put locale.json as a directory
+    // A save target that cannot be written: starting works, saving the language throws
     const dirCollision = path.join(tmp, "dir-collision");
     fs.mkdirSync(path.join(dirCollision, "locale.json"), { recursive: true });
-    assert.throws(() => i18n.init({ userDataDir: dirCollision, systemLanguages: ["en-US"] }));
+    assert.equal(i18n.init({ userDataDir: dirCollision, systemLanguages: ["en-US"], onDamaged }), "en");
+    assert.equal(damaged.length, 2);
+    assert.throws(() => i18n.setLocale("ja"));
     // Reset saveFile to clean state for subsequent tests
     i18n.init({ userDataDir: freshDir, systemLanguages: ["en-US"] });
-    void blockedDir;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -98,19 +103,26 @@ test("desktop/library.cjs throws on corrupt pointer/meta and reports rollback da
   const lib = require("../desktop/library.cjs");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "as-lib-audit-"));
   try {
-    // Corrupt pointer file must throw instead of looking like needs_setup
+    // A corrupt pointer file asks the user to locate the library; it must not look like a first run
     const cfg = path.join(tmp, "cfg");
     fs.mkdirSync(cfg);
     fs.writeFileSync(lib.pointerPath(cfg), "{corrupt", "utf8");
-    assert.throws(() => lib.readPointer(cfg), SyntaxError);
-    assert.throws(() => lib.resolveStartupLibrary({ configDir: cfg }), SyntaxError);
+    assert.throws(() => lib.readPointer(cfg), (err) => err.message.includes(lib.pointerPath(cfg)) && err.cause instanceof SyntaxError);
+    const start = lib.resolveStartupLibrary({ configDir: cfg });
+    assert.equal(start.status, "missing");
+    assert.equal(start.path, null);
+    assert.ok(start.error.includes(lib.pointerPath(cfg)));
+    const empty = path.join(tmp, "cfg-empty");
+    fs.mkdirSync(empty);
+    assert.equal(lib.resolveStartupLibrary({ configDir: empty, defaultPath: path.join(tmp, "none") }).status, "needs_setup");
 
     // Corrupt library metadata file must throw in readLibraryMeta and isExistingLibrary
     const badLib = path.join(tmp, "bad-lib");
     fs.mkdirSync(badLib);
     fs.writeFileSync(path.join(badLib, lib.LIBRARY_META_FILE), "{corrupt", "utf8");
-    assert.throws(() => lib.readLibraryMeta(badLib), SyntaxError);
-    assert.throws(() => lib.isExistingLibrary(badLib), SyntaxError);
+    const namesTheFile = (err) => err.message.includes(lib.LIBRARY_META_FILE) && err.cause instanceof SyntaxError;
+    assert.throws(() => lib.readLibraryMeta(badLib), namesTheFile);
+    assert.throws(() => lib.isExistingLibrary(badLib), namesTheFile);
 
     // Failed move rollback where startDaemon(source) also fails reports restartError
     const src = path.join(tmp, "src-lib");

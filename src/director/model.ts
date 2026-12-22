@@ -49,7 +49,7 @@ export interface AiFrameEditResponse {
   vfxPatches?: Array<{ id: string; patch: Record<string, unknown> }>;
   audioToAdd?: Array<{
     id?: string;
-    audioId?: string;
+    audioId: string;
     name?: string;
     url?: string;
     startFrame?: number;
@@ -405,22 +405,20 @@ export function sanitizeAudioPatch(raw: Record<string, unknown>): AudioPatch {
   return out;
 }
 
-export function normalizeSfxEntry(raw: Record<string, unknown>): SfxLibraryEntry | null {
-  const id = String(raw.id ?? raw.audioId ?? "").trim();
-  if (!id) return null;
-  const name = String(raw.name ?? raw.prompt ?? t("游戏音效")).trim();
-  const url = String(raw.url ?? `/__studio/api/audio/${encodeURIComponent(id)}/file`);
-  const durationSec =
-    typeof raw.durationSec === "number" && Number.isFinite(raw.durationSec)
-      ? Math.max(0.25, raw.durationSec)
-      : typeof raw.duration_sec === "number" && Number.isFinite(raw.duration_sec)
-        ? Math.max(0.25, raw.duration_sec)
-        : 1.8;
-  const catRaw = raw.category;
-  if (catRaw !== "sfx" && catRaw !== "ambient" && catRaw !== "voice") {
+/** A sound as the daemon lists or renders it. Throws, naming the field, when the timeline could not use it. */
+export function readSfxEntry(raw: Record<string, unknown>): SfxLibraryEntry {
+  const text = (key: "id" | "name" | "url"): string => {
+    const value = raw[key];
+    if (typeof value !== "string" || !value.trim()) throw new Error(t("音效数据缺少 {field}", { field: key }));
+    return value.trim();
+  };
+  const id = text("id"), name = text("name"), url = text("url");
+  if (typeof raw.durationSec !== "number" || !(raw.durationSec > 0)) throw new Error(t("音效数据缺少 {field}", { field: "durationSec" }));
+  const durationSec = Math.max(0.25, raw.durationSec);
+  const category = raw.category;
+  if (category !== "sfx" && category !== "ambient" && category !== "voice") {
     throw new Error(t("音效缺少有效的分类（category 需为 sfx、ambient 或 voice）"));
   }
-  const category: AudioCategory = catRaw;
   const waveform =
     Array.isArray(raw.waveform) && raw.waveform.length > 0
       ? raw.waveform.map((n) => (typeof n === "number" && Number.isFinite(n) ? n : 0.4))

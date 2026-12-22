@@ -46,7 +46,7 @@ for idx, comp in enumerate(COMPONENTS):
     glb_path = Path(str(comp["glb_path"])).expanduser().resolve()
     if not glb_path.is_file():
         raise FileNotFoundError(f"Component GLB not found: {glb_path}")
-    comp_label = str(comp.get("label") or comp.get("name") or f"Comp_{idx+1}")
+    comp_label = str(comp.get("label") or f"Comp_{idx+1}")
     before = set(scene.objects)
     bpy.ops.import_scene.gltf(filepath=str(glb_path))
     new_objs = [o for o in scene.objects if o not in before]

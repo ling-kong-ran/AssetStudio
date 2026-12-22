@@ -5309,7 +5309,9 @@ def analyze_motion_clip(
         allow_empty=True,
     )
     positions = _positions(clip, clip.world())
-    com = _center_of_mass(positions)
+    # Without a rig map nothing says which bone is which: the clip itself is still readable, and `needsRigMap` tells the
+    # caller why there is no centre of mass, no trajectory and no contact.
+    com = _center_of_mass(positions) if clip.rig else np.zeros((0, 3))
     trajectories = {"com": com.tolist()}
     for name in ("hips", *_EFFECTORS):
         trajectories[name] = positions[name].tolist() if name in positions else []
@@ -5335,7 +5337,7 @@ def analyze_motion_clip(
         "clipNames": [a.get("name") or f"Clip {i + 1}" for i, a in enumerate(animations)],
         "fps": clip.fps, "frameCount": len(clip.times), "duration": clip.duration,
         "joints": joints, "keyframes": frames[(frames >= 0) & (frames < len(clip.times))].tolist(),
-        "trajectories": trajectories, "contacts": [c.model_dump() for c in _detect_contacts(clip, positions)],
+        "trajectories": trajectories, "contacts": [c.model_dump() for c in _detect_contacts(clip, positions)] if clip.rig else [],
         "comGround": com[:, [0, 2]].tolist(),
         "rigMap": rig_map_names,
         "skeletonStandard": clip.resolved_rig.skeleton_standard,

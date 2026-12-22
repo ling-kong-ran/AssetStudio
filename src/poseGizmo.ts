@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { TransformHandle } from "./transformHandle";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { t } from "./i18n";
+import { fileNodeName } from "./gltfNames";
 
 export type GizmoTransformMode = "translate" | "rotate";
 
@@ -354,10 +355,11 @@ export class PoseRigController {
     if (activeMap && Object.keys(activeMap).length > 0) {
       const byExactName = new Map<string, THREE.Object3D>();
       root.traverse((obj) => {
-        if (!obj.name || obj.userData?.__asMannequin) return;
-        const existing = byExactName.get(obj.name);
+        const name = fileNodeName(obj);
+        if (!name || obj.userData?.__asMannequin) return;
+        const existing = byExactName.get(name);
         if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
-          byExactName.set(obj.name, obj);
+          byExactName.set(name, obj);
         }
       });
       for (const slot of CANONICAL_SLOTS) {
@@ -496,9 +498,9 @@ export class PoseRigController {
     this.handle.attach();
     const spec = HANDLE_SPECS.find((h) => h.slot === slot);
     this.onSelectBone?.({
-      bone: bone.name,
+      bone: fileNodeName(bone),
       canonical: slot,
-      label: spec?.label ?? bone.name,
+      label: spec?.label ?? fileNodeName(bone),
     });
     this.onInvalidate();
   }
@@ -692,7 +694,7 @@ export class PoseRigController {
       const b = this.bones.get(s);
       if (!b) continue;
       const entry: PoseBoneOverride = {
-        bone: b.name,
+        bone: fileNodeName(b),
         canonical: s,
         rotation: [b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w],
       };

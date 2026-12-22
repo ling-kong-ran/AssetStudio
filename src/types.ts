@@ -28,8 +28,12 @@ export interface SocketBinding {
   mode: "follow" | "detach_at_start";
 }
 
+export const SOUND_WEIGHTS = ["light", "medium", "heavy"] as const;
+
+/** The sound chosen for an actor or an effect; auto-foley places it (core_daemon/sfx_engine.py, `sound`). */
 export interface RowSoundSpec {
   soundClass: string;
+  /** One of the class's materials, "" for a class without any. */
   material: string;
   weight: "light" | "medium" | "heavy";
   at?: number;
@@ -53,6 +57,7 @@ export interface SceneActor {
   startFrame: number;
   speed: number;
   loop: boolean;
+  /** What the actor walks on and how heavily: auto-foley places footsteps only when both are chosen. */
   surface?: string;
   footstepWeight?: "light" | "medium" | "heavy";
   sound?: RowSoundSpec;

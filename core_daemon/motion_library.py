@@ -165,6 +165,7 @@ def generate_preset_motion(
             parent_id=target_model_id,
             operation={
                 "kind": "preset_retarget",
+                "loop": bool(preset["loop"]),
                 "presetId": preset_id,
                 "sourceClip": preset["sourceClip"],
                 "license": preset["license"],
@@ -197,6 +198,7 @@ def generate_preset_motion(
     )
     op_doc = {
         "kind": "cc0_preset",
+        "loop": bool(preset["loop"]),
         "presetId": preset_id,
         "sourceClip": preset["sourceClip"],
         "license": preset["license"],
@@ -544,7 +546,8 @@ def blend_motion_layers(
         out_name,
         source="motion",
         parent_id=base_asset_id,
-        operation={"kind": "layer_blend", "clipIndex": clip_index, "baseId": base_asset_id, "overlayId": overlay_asset_id, "mask": mask_label, "weight": weight},
+        operation={"kind": "layer_blend", "clipIndex": clip_index, "baseId": base_asset_id, "overlayId": overlay_asset_id, "mask": mask_label, "weight": weight,
+                   **motion_doc.inherited_loop(store, base_asset_id)},
         category=base_meta.get("category") or "character_anim",
         tags=["分层融合", mask_label],
         origin_presets=origins or None,
@@ -574,6 +577,7 @@ def pack_clips_into_glb(
     out_doc.gltf["animations"] = []
 
     packed_names: list[str] = []
+    clip_loops: dict[str, bool] = {}
     origins: set[str] = set(store.origin_presets(rig_asset_id))
     with store.open_asset_path(rig_asset_id) as rig_path:
         for idx, spec in enumerate(clip_specs):
@@ -597,10 +601,12 @@ def pack_clips_into_glb(
                 if raw_right is None and cat_hp:
                     right_hp = motion_edit.validate_hand_pose(cat_hp[1], f"clips[{idx}].defaultHandPoses[1]")
                 loop_frames = 6 if preset.get("loop", True) else 0
+                clip_loops[clip_name] = bool(preset["loop"])
             elif spec.get("assetId"):
                 source_asset_id = str(spec["assetId"])
                 origins.update(store.origin_presets(source_asset_id))
                 src_p = motion_edit.GlbBytes(store.read_asset_bytes(source_asset_id), source_asset_id)
+                clip_loops.update({clip_name: loop for loop in motion_doc.inherited_loop(store, source_asset_id).values()})
             else:
                 raise Problem(
                     422,
@@ -666,7 +672,7 @@ def pack_clips_into_glb(
         out_name,
         source="motion",
         parent_id=rig_asset_id,
-        operation={"kind": "pack_multiclip", "clips": packed_names},
+        operation={"kind": "pack_multiclip", "clips": packed_names, "clipLoops": clip_loops},
         category="character_anim",
         tags=["多Clip合集", "已重定向"],
         origin_presets=sorted(origins) or None,

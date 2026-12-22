@@ -82,7 +82,7 @@ import {
   isAnimatedModel,
   parseEnvironmentId,
   STAGE_ENVIRONMENT_IDS,
-  normalizeSfxEntry,
+  readSfxEntry,
   ratioToFrame,
   readStoredMap,
   sanitizeActorPatch,
@@ -126,7 +126,8 @@ export interface DirectorInput {
   loop: boolean;
   setLoop: (v: boolean | ((prev: boolean) => boolean)) => void;
   frameNotes: FrameNote[];
-  onAddFrameNote: (frame: number, text: string, screenshotDataUrl?: string) => void;
+  /** Resolves to false when the note was not stored; the error has been shown by then. */
+  onAddFrameNote: (frame: number, text: string, screenshotDataUrl?: string) => Promise<boolean>;
   onRemoveFrameNote: (id: string) => void;
   onNotice?: (msg: string) => void;
   onError?: (msg: string) => void;
@@ -467,17 +468,17 @@ export function useDirector(input: DirectorInput) {
   const refreshSfxLibrary = useCallback(async () => {
     setSfxLoading(true);
     try {
-      const res = await apiJson<{
-        audio?: Record<string, unknown>[];
-        items?: Record<string, unknown>[];
-        clips?: Record<string, unknown>[];
-        library?: Record<string, unknown>[];
-      }>("/production/sfx/library");
-      const rawList = res.audio ?? res.items ?? res.clips ?? res.library ?? [];
-      const parsed = rawList
-        .map(normalizeSfxEntry)
-        .filter((x): x is SfxLibraryEntry => Boolean(x));
+      const res = await apiJson<{ items: Record<string, unknown>[] }>("/production/sfx/library");
+      const parsed: SfxLibraryEntry[] = [], skipped: string[] = [];
+      for (const raw of res.items) {
+        try {
+          parsed.push(readSfxEntry(raw));
+        } catch (err) {
+          skipped.push(t("{name}（{reason}）", { name: String(raw.name || raw.id), reason: err instanceof Error ? err.message : String(err) }));
+        }
+      }
       setSfxLibrary(parsed);
+      if (skipped.length) onError?.(t("音效库有 {n} 个音效无法读取，已跳过：{rows}", { n: skipped.length, rows: skipped.join(" · ") }));
     } catch (err) {
       setSfxLibrary([]);
       onError?.(err instanceof Error ? err.message : t("加载音效库失败"));
@@ -1003,14 +1004,13 @@ export function useDirector(input: DirectorInput) {
     async (prompt: string, name: string, targetFrame: number, category: AudioCategory = "sfx", durationSec = 1.8, sound?: SoundSpec) => {
       setQuickSfxBusy(true);
       try {
-        const res = await apiJson<{ audio?: Record<string, unknown>; variations?: Array<Record<string, unknown>> }>(
+        const res = await apiJson<{ audio: Record<string, unknown> }>(
           "/production/sfx/synthesize",
           post(sound
             ? { soundClass: sound.soundClass, material: sound.material || undefined, weight: sound.weight, name, variations: 1 }
             : { prompt, name, category, durationSec: category === "ambient" ? durationSec : undefined, variations: 1 }),
         );
-        const entry = normalizeSfxEntry(res.audio ?? res.variations?.[0] ?? {});
-        if (!entry) throw new Error(t("音效生成未返回有效音频数据"));
+        const entry = readSfxEntry(res.audio);
         addSfxToTimeline(entry, targetFrame);
         void refreshSfxLibrary();
       } catch (err) {
@@ -1033,33 +1033,32 @@ export function useDirector(input: DirectorInput) {
       if (autoFoleyBusy) return;
       setAutoFoleyBusy(true);
       try {
+        const notes: string[] = [];
+        // One model whose steps cannot be read must not cost the others their sounds: it goes without steps, and is named.
         const actors = await Promise.all((focusActor ? [focusActor] : studio.actors).map((actor) =>
-          foleyActor(actor, actorMeta[actor.id]?.clips?.[actor.clipIndex]),
+          foleyActor(actor, actorMeta[actor.id]?.clips).catch((err) => {
+            notes.push(t("「{name}」的脚步分析失败：{error}", { name: tcName(actor.name), error: err instanceof Error ? err.message : String(err) }));
+            return actor;
+          }),
         ));
         type Cue = Record<string, unknown>;
         const res = await apiJson<{
-          clips?: Cue[];
-          audioClips?: Cue[];
-          audio?: Cue[];
-          generated?: Cue[];
-          summary?: string;
+          clips: Cue[];
+          summary: string;
+          warnings: string[];
           cues?: unknown[];
         }>("/production/sfx/auto-foley", post({
-          sceneName: studio.sceneTitle,
+          name: studio.sceneTitle,
           fps: FPS,
           durationFrames: LAST_FRAME + 1,
           actors,
           environment,
-          vfxItems: focusActor ? [] : studio.items,
-          audioClips: studio.audioClips,
-          currentFrame: frame,
-          focusActorId: focusActor?.id ?? null,
+          items: focusActor ? [] : studio.items,
         }));
         const clipsToAdd: Array<Partial<SceneAudioClip> & { audioId: string; url: string }> = [];
         let firstUrl = "";
-        for (const raw of res.clips ?? res.audioClips ?? res.audio ?? res.generated ?? []) {
-          const entry = normalizeSfxEntry({ ...raw, id: raw.assetId ?? raw.audioId ?? raw.id });
-          if (!entry) continue;
+        for (const raw of res.clips) {
+          const entry = readSfxEntry({ ...raw, id: raw.audioId });
           const start = typeof raw.startFrame === "number" ? raw.startFrame : focusActor?.startFrame ?? frame;
           if (start < 0 || start > LAST_FRAME) continue;
           clipsToAdd.push({
@@ -1081,10 +1080,9 @@ export function useDirector(input: DirectorInput) {
         if (clipsToAdd.length || open.length || filled.length) {
           studio.applyFoleyPlan({ clips: clipsToAdd, filledKeys: filled, openCues: open });
         }
-        const added = clipsToAdd.length;
         if (firstUrl) void sceneAudioEngine.audition(firstUrl, 0.9).catch((err) => onError?.(err instanceof Error ? err.message : t("音频解码或加载失败")));
-        if (added) void refreshSfxLibrary();
-        onNotice?.(res.summary || (added ? t("已按时间线放置 {n} 条音效", { n: added }) : t("未找到可配音的动作或特效。")));
+        if (clipsToAdd.length) void refreshSfxLibrary();
+        onNotice?.([res.summary, ...notes, ...res.warnings].join(" · "));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("自动拟音失败，请检查动作和特效。"));
       } finally {
@@ -1126,12 +1124,7 @@ export function useDirector(input: DirectorInput) {
           const entry = rawEntry as unknown as Record<string, unknown>;
           const id = typeof entry?.id === "string" ? entry.id : "";
           if (!id) continue;
-          const rawPatch = { ...extractPatch(entry) };
-          if (typeof rawPatch.playbackSpeed === "number" && Number.isFinite(rawPatch.playbackSpeed) && rawPatch.speed === undefined) {
-            rawPatch.speed = rawPatch.playbackSpeed;
-            delete rawPatch.playbackSpeed;
-          }
-          const clean = sanitizeActorPatch(rawPatch);
+          const clean = sanitizeActorPatch(extractPatch(entry));
           if (Object.keys(clean).length > 0 && studio.actors.some((a) => a.id === id)) {
             studio.updateActor(id, clean);
             applied++;
@@ -1158,8 +1151,7 @@ export function useDirector(input: DirectorInput) {
       if (Array.isArray(res.audioToAdd)) {
         let auditioned = false;
         for (const raw of res.audioToAdd) {
-          const rawObj = raw as unknown as Record<string, unknown>;
-          const audioId = String(rawObj.assetId ?? raw.audioId ?? raw.id ?? "").trim();
+          const audioId = String(raw.audioId ?? "").trim();
           const url = String(raw.url ?? (audioId ? `/__studio/api/audio/${encodeURIComponent(audioId)}/file` : ""));
           if (!audioId || !url) continue;
           const sf =
@@ -1214,7 +1206,7 @@ export function useDirector(input: DirectorInput) {
       );
       const count = applyAiFrameEditResult(res, targetFrame);
       if (!count) throw new Error(t("未找到可应用的修改，请重新选择对象。"));
-      if (alsoRecordNote) onAddFrameNote(targetFrame, trimmed, screenshotDataUrl);
+      if (alsoRecordNote) await onAddFrameNote(targetFrame, trimmed, screenshotDataUrl);
       const summary =
         res.summary ||
         res.reply ||
@@ -1275,11 +1267,11 @@ export function useDirector(input: DirectorInput) {
         const res = await apiJson<ExportBundleResponse>(
           "/production/scene/export-bundle",
           post({
-            sceneName: exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景"),
+            name: exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景"),
             target,
             fps: FPS,
             durationFrames: LAST_FRAME + 1,
-            cameraPreset,
+            camera: { preset: cameraPreset },
             environment,
             actors: studio.actors,
             items: studio.items,
@@ -1306,19 +1298,19 @@ export function useDirector(input: DirectorInput) {
      exports the same bundle. */
   const handleReviewThenExport = useCallback(
     async (target: PublishTarget, expectedCredits?: number) => {
-      const sceneName = exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景");
+      const name = exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景");
       try {
         await startStudioRun("scene", {
-          sceneName,
+          name,
           target,
           fps: FPS,
           durationFrames: LAST_FRAME + 1,
           environment,
           scene: {
-            name: sceneName,
+            name,
             fps: FPS,
             durationFrames: LAST_FRAME + 1,
-            cameraPreset,
+            camera: { preset: cameraPreset },
             environment,
             actors: studio.actors,
             items: studio.items,
@@ -1328,7 +1320,7 @@ export function useDirector(input: DirectorInput) {
             audioLinks,
           },
           ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
-        }, sceneName);
+        }, name);
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       }

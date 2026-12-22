@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('assetStudio',{
   onAutomationProgress:fn=>listen('studio:automation-progress',fn),
   chooseProject:(target)=>ipcRenderer.invoke('studio:project',target),
   chooseEditorExe:(target)=>ipcRenderer.invoke('studio:editorExe',target),
+  openLicenceTerms:()=>ipcRenderer.invoke('studio:openLicenceTerms'),
   openExternal:(url)=>ipcRenderer.invoke('studio:openExternal',url),
   textureEditor:{
     start:data=>ipcRenderer.invoke('studio:texture:start',data),

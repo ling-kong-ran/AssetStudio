@@ -18,6 +18,7 @@ try:
 except ImportError:
     httpx = None
 
+from . import damaged_files
 from .i18n import tr
 from .publish import editor_path
 from .store import MAX_GLB_BYTES, Problem, Store, default_root, inspect_glb
@@ -95,7 +96,7 @@ def configure_provider(store: Store, provider_id: str, api_key: str | None) -> l
         raise Problem(422, tr("只有 Meshy API 支持配置密钥"))
     key = _validated_key(api_key) if api_key is not None else None
     target = _config_file(store)
-    config = _config(store)
+    config = damaged_files.for_saving(store, _config_file(store), lambda: _config(store))
     if key is None:
         config.pop("meshy_api", None)
     elif os.name == "nt":

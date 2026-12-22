@@ -27,6 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from . import damaged_files
 from .i18n import tr
 from .store import Problem, Store
 
@@ -161,12 +162,32 @@ def _persist_turn_locked(turn: dict[str, Any]) -> None:
     if not store_root:
         return
     tdir = Path(store_root) / "agent_turns" / turn["id"]
-    tdir.mkdir(parents=True, exist_ok=True)
     serializable = {k: v for k, v in turn.items() if not k.startswith("_")}
     tmp = tdir / "turn.json.tmp"
     dst = tdir / "turn.json"
-    tmp.write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, dst)
+    text = json.dumps(serializable, ensure_ascii=False, indent=2)
+    try:
+        tdir.mkdir(parents=True, exist_ok=True)
+        for attempt in range(4):
+            try:
+                tmp.write_text(text, encoding="utf-8")
+                os.replace(tmp, dst)
+                break
+            except PermissionError:   # Windows: a scanner or a reader holds the file for a moment
+                if attempt == 3:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
+    except OSError as exc:
+        # The record on disk is a copy: the running turn, and what it has already paid for, must not end because of it.
+        if not turn.get("_persistFailed"):
+            turn["_persistFailed"] = True
+            events = turn["events"]
+            events.append({
+                "seq": len(events) + 1, "ts": round(time.time(), 3), "kind": "status",
+                "text": tr("会话记录没能写入磁盘（{exc}）。任务会继续，但重启应用后可能看不到这次会话。", exc=exc),
+            })
+    else:
+        turn.pop("_persistFailed", None)
 
 
 def _prune_persisted_completed(store: Store) -> None:
@@ -227,6 +248,7 @@ def _load_turn_from_disk_locked(store: Store, turn_id: str) -> dict[str, Any] | 
 
 
 def _sync_store_turns_locked(store: Store) -> list[dict[str, Any]]:
+    """Every readable turn of the store; a damaged record is reported through damaged_files."""
     root = _turns_root(store)
     found: dict[str, dict[str, Any]] = {}
     for tid, t in list(_LIVE_TURNS.items()):
@@ -237,7 +259,11 @@ def _sync_store_turns_locked(store: Store) -> list[dict[str, Any]]:
             continue
         if sub.name in found:
             continue
-        loaded = _load_turn_from_disk_locked(store, sub.name)
+        try:
+            loaded = _load_turn_from_disk_locked(store, sub.name)
+        except Problem as exc:
+            damaged_files.skipped(store, sub / "turn.json", exc)
+            continue
         if loaded is not None:
             found[sub.name] = loaded
     items = list(found.values())
@@ -1065,7 +1091,7 @@ def save_cli_settings(
     component_parallel_mode: str | None = None,
     component_parallel_concurrency: int | None = None,
 ) -> dict[str, Any]:
-    cur = get_cli_settings(store)
+    cur = damaged_files.for_saving(store, _settings_path(store), lambda: get_cli_settings(store))
     if allow_unrestricted is not None:
         if not isinstance(allow_unrestricted, dict):
             raise Problem(422, tr("无限制运行的开关格式无效"))

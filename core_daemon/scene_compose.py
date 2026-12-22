@@ -14,6 +14,10 @@ from .i18n import tr
 from .store import Problem, Store, inspect_glb_meta
 
 
+# What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
+COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target"})
+
+
 def _text(value, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise Problem(422, tr("{field} 必须是非空字符串。", field=field))
@@ -137,7 +141,7 @@ def _actors(store, rows):
             **_spatial(row, asset["name"], 25), "assetId": aid, "role": role,
             "clipIndex": _number(row.get("clipIndex", 0), "clipIndex", 0,
                                  min(64, max(0, meta["animation_count"] - 1)), integer=True),
-            "speed": _number(row.get("speed", row.get("playbackSpeed", 1)), "speed", .1, 4),
+            "speed": _number(row.get("speed", 1), "speed", .1, 4),
             "loop": row.get("loop", True),
         }
         if events:
@@ -164,7 +168,7 @@ def _actors(store, rows):
 def _effects(store, rows, actors):
     """(items, notes). Three kinds of row:
 
-    - a design in the row (`vfx` / `graph`): used as it is;
+    - a design in the row (`vfx`): used as it is;
     - a preset named by its id (`assetId`, `vfxIds`): an explicit reference. Its design comes from the cloud through the
       preset store. When the account cannot open it now (signed out, offline, no commercial licence, subscription
       lapsed, ...) nothing else is put in its place: the item keeps the reference (`originPreset`) with no design and
@@ -282,14 +286,14 @@ def _effects(store, rows, actors):
     if drawable:
         from .production import _validate_vfx_bake_items
         try:
-            _validate_vfx_bake_items(drawable)
+            _validate_vfx_bake_items([scenes.bake_item(item) for item in drawable])
         except HTTPException as exc:
             raise Problem(exc.status_code, str(exc.detail)) from exc
     return items, notes
 
 
 def _audio(store, row):
-    aid = _text(row.get("audioId", row.get("assetId")), "audioId")
+    aid = _text(row.get("audioId"), "audioId")
     clip = sfx_engine.get_audio(store, aid)
     sfx_engine.get_audio_file(store, aid)
     category = row.get("category", clip["category"])
@@ -312,7 +316,8 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     """Resolve references, optionally export, then save under a fresh ID. Never load a UI draft."""
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))
-    title = _text(name or params.get("sceneName") or params.get("name") or tr("新建场景"), "name")[:80]
+    scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
+    title = _text(name or params.get("name") or tr("新建场景"), "name")[:80]
     length = _number(params.get("durationFrames", 180), "durationFrames", 1, 1000000, integer=True)
     fps = _number(params.get("fps", 30), "fps", 1, 240, integer=True)
     actors, radii = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
@@ -325,7 +330,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
         camera = scene_director._camera(params)
     except (TypeError, ValueError, OverflowError) as exc:
         raise Problem(422, tr("相机参数无效。")) from exc
-    if actors and not params.get("camera") and not params.get("cameraPreset"):
+    if actors and not params.get("camera"):
         anchors = actors + [item for item in items if not item.get("socketBinding")]
         center, extent = [], []
         for axis in ("x", "y", "z"):

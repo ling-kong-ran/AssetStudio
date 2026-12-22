@@ -30,7 +30,7 @@ def test_publish_does_not_rebuild_bundle_on_retry(tmp_path, monkeypatch, delays,
     src = tmp_path / "pilot.glb"
     src.write_bytes(sample_glb())
     model = store.import_path(src)
-    payload = {"target": "godot", "actors": [{"id": "pilot", "assetId": model["id"]}]}
+    payload = {"name": "Harbour", "target": "godot", "actors": [{"id": "pilot", "assetId": model["id"]}]}
     rename = Path.rename
     attempts = []
 

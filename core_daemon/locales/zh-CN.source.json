@@ -2081,7 +2081,8 @@
       "field"
     ],
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/scene_director.py"
     ]
   },
   "{field} 需且仅需填写 count 和 observation": {
@@ -3092,6 +3093,66 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{where} 有不认识的字段：{fields}。可用字段：{allowed}。": {
+    "text": "{where} 有不认识的字段：{fields}。可用字段：{allowed}。",
+    "params": [
+      "allowed",
+      "fields",
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
+  "{where} 的 id 重复：{id}。": {
+    "text": "{where} 的 id 重复：{id}。",
+    "params": [
+      "id",
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
+  "{where} 的 {field} 需要是 {allowed} 之一。": {
+    "text": "{where} 的 {field} 需要是 {allowed} 之一。",
+    "params": [
+      "allowed",
+      "field",
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
+  "{where} 缺少 {field}。": {
+    "text": "{where} 缺少 {field}。",
+    "params": [
+      "field",
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
+  "{where} 需要是列表。": {
+    "text": "{where} 需要是列表。",
+    "params": [
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
+  "{where} 需要是对象。": {
+    "text": "{where} 需要是对象。",
+    "params": [
+      "where"
+    ],
+    "files": [
+      "core_daemon/scenes.py"
+    ]
+  },
   "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。": {
     "text": "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
     "params": [
@@ -3632,7 +3693,8 @@
       "category"
     ],
     "files": [
-      "core_daemon/deliver.py"
+      "core_daemon/deliver.py",
+      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "不支持的资产类型：{kind}": {
@@ -4254,6 +4316,15 @@
     "text": "会话记录格式无效：{turn_id}",
     "params": [
       "turn_id"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "会话记录没能写入磁盘（{exc}）。任务会继续，但重启应用后可能看不到这次会话。": {
+    "text": "会话记录没能写入磁盘（{exc}）。任务会继续，但重启应用后可能看不到这次会话。",
+    "params": [
+      "exc"
     ],
     "files": [
       "core_daemon/agent_cli.py"
@@ -5425,19 +5496,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "参考图不能超过 1600 万像素": {
-    "text": "参考图不能超过 1600 万像素",
-    "files": [
-      "core_daemon/local_reconstruction.py",
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "参考图不能超过 25 MB": {
-    "text": "参考图不能超过 25 MB",
-    "files": [
-      "core_daemon/local_reconstruction.py"
-    ]
-  },
   "参考图太小：至少需要 128 像素": {
     "text": "参考图太小：至少需要 128 像素",
     "files": [
@@ -5484,6 +5542,16 @@
     "text": "参考图超过 25 MB",
     "files": [
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/reference_jobs.py"
+    ]
+  },
+  "参考图过大：最多 {side} × {side} 像素": {
+    "text": "参考图过大：最多 {side} × {side} 像素",
+    "params": [
+      "side"
+    ],
+    "files": [
+      "core_daemon/local_reconstruction.py",
       "core_daemon/reference_jobs.py"
     ]
   },
@@ -6682,6 +6750,15 @@
     "text": "安装包校验失败（与官方校验和不一致），已删除，请重试",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "安装包缺少授权说明文件：{name}": {
+    "text": "安装包缺少授权说明文件：{name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/api.py"
     ]
   },
   "安装后找不到可执行文件": {
@@ -9899,26 +9976,6 @@
       "core_daemon/providers.py"
     ]
   },
-  "无法读取单图建模任务记录 {job_id}：{exc}": {
-    "text": "无法读取单图建模任务记录 {job_id}：{exc}",
-    "params": [
-      "exc",
-      "job_id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
-  "无法读取参考图生成任务 {job_id}：{exc}": {
-    "text": "无法读取参考图生成任务 {job_id}：{exc}",
-    "params": [
-      "exc",
-      "job_id"
-    ],
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "无法读取参考图（支持 PNG / JPG / WebP）": {
     "text": "无法读取参考图（支持 PNG / JPG / WebP）",
     "files": [
@@ -9940,16 +9997,6 @@
     ],
     "files": [
       "core_daemon/component_parallel.py"
-    ]
-  },
-  "无法读取建模任务记录 {job_id}：{exc}": {
-    "text": "无法读取建模任务记录 {job_id}：{exc}",
-    "params": [
-      "exc",
-      "job_id"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "无法读取托管编辑器清单文件：{exc}": {
@@ -9977,16 +10024,6 @@
     ],
     "files": [
       "core_daemon/cloud_client.py"
-    ]
-  },
-  "无法读取概念草图记录 {name}：{err}": {
-    "text": "无法读取概念草图记录 {name}：{err}",
-    "params": [
-      "err",
-      "name"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
     ]
   },
   "无法读取模型文件：{path}": {
@@ -10979,8 +11016,8 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan": {
-    "text": "本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan",
+  "本地重建需要提供包含 metallic 和 roughness（0 到 1）的材质方案 material_plan": {
+    "text": "本地重建需要提供包含 metallic 和 roughness（0 到 1）的材质方案 material_plan",
     "files": [
       "core_daemon/local_reconstruction.py"
     ]
@@ -11309,16 +11346,6 @@
     ],
     "files": [
       "core_daemon/reference_jobs.py"
-    ]
-  },
-  "概念草图记录 {name} 已损坏：{err}": {
-    "text": "概念草图记录 {name} 已损坏：{err}",
-    "params": [
-      "err",
-      "name"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
     ]
   },
   "概念草图记录 {name} 格式无效": {
@@ -12370,8 +12397,8 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "特效「{v_name}」未指定声音配置（sound），已跳过。": {
-    "text": "特效「{v_name}」未指定声音配置（sound），已跳过。",
+  "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。": {
+    "text": "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。",
     "params": [
       "v_name"
     ],
@@ -13261,7 +13288,8 @@
   "相机参数无效。": {
     "text": "相机参数无效。",
     "files": [
-      "core_daemon/scene_compose.py"
+      "core_daemon/scene_compose.py",
+      "core_daemon/scene_director.py"
     ]
   },
   "相机视野": {
@@ -15052,6 +15080,15 @@
       "core_daemon/motion_library.py"
     ]
   },
+  "自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）": {
+    "text": "自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）",
+    "params": [
+      "categories"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
   "自带特效方案时需要指定特效类型": {
     "text": "自带特效方案时需要指定特效类型",
     "files": [
@@ -15518,18 +15555,8 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。": {
-    "text": "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。",
-    "params": [
-      "fields",
-      "name"
-    ],
-    "files": [
-      "core_daemon/sfx_engine.py"
-    ]
-  },
-  "角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。": {
-    "text": "角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。",
+  "角色「{name}」没有脚部接触帧（contactFrames），也没有选声音，已跳过。可在角色的「配音」里选择声音（sound）。": {
+    "text": "角色「{name}」没有脚部接触帧（contactFrames），也没有选声音，已跳过。可在角色的「配音」里选择声音（sound）。",
     "params": [
       "name"
     ],
@@ -15540,6 +15567,16 @@
   "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。": {
     "text": "角色「{name}」缺少有效时长（durationFrames），未生成脚步拟音。",
     "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
+  "角色「{name}」还没有选脚步的地面和轻重，未生成脚步声。请在角色的「配音」里选择（{fields}）。": {
+    "text": "角色「{name}」还没有选脚步的地面和轻重，未生成脚步声。请在角色的「配音」里选择（{fields}）。",
+    "params": [
+      "fields",
       "name"
     ],
     "files": [
@@ -15963,6 +16000,7 @@
   "请填写场景名称": {
     "text": "请填写场景名称",
     "files": [
+      "core_daemon/scene_director.py",
       "core_daemon/scenes.py"
     ]
   },

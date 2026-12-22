@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import damaged_files
 from .store import Problem, Store
 
 _FILE = "engine_projects.json"
@@ -70,14 +71,16 @@ def approve(store: Store, project_path: str | Path | None) -> None:
     if folder is None:
         return
     with _LOCK:
-        rows = [r for r in entries(store) if r["path"] != str(folder)]
+        # An unreadable list must not stop the publish that brings a folder.
+        known = damaged_files.for_saving(store, store.root / _FILE, lambda: entries(store))
+        rows = [r for r in known if r["path"] != str(folder)]
         _write(store, [{"path": str(folder), "lastUsed": time.time()}, *rows])
 
 
 def remove(store: Store, path: str) -> bool:
     """Forget a folder. Matches the path exactly as listed, so a folder that no longer exists can be removed too."""
     with _LOCK:
-        rows = entries(store)
+        rows = damaged_files.for_saving(store, store.root / _FILE, lambda: entries(store))
         kept = [r for r in rows if r["path"] != str(path)]
         if len(kept) == len(rows):
             return False

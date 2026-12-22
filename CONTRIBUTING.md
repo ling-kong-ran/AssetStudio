@@ -19,5 +19,5 @@ python scripts/i18n_check.py
 npm run build
 node tests/backend/test_updates.mjs
 node tests/backend/test_platform_build.mjs
-python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py tests/backend/test_phase3_cross_workshop.py
+python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py
 ```

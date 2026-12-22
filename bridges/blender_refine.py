@@ -1138,8 +1138,6 @@ def _op_decimate(
     total_before_tris = sum(_mesh_triangle_count(obj.data) for obj in targets)
 
     raw_target_tris = params.get("targetTriangles")
-    if raw_target_tris is None:
-        raw_target_tris = params.get("target_triangles")
     if raw_target_tris is not None:
         target_tris = int(round(_validate_float(raw_target_tris, "targetTriangles", min_val=100.0, max_val=2_000_000.0)))
         if total_before_tris <= 0:

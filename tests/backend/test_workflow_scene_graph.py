@@ -173,7 +173,7 @@ def test_prepare_validates_and_normalizes_inputs(library):
     saved = scenes.save_scene(
         store,
         name="已存场景",
-        scene={"name": "已存场景", "durationFrames": 80, "actors": [{"id": "a1", "assetId": model["id"]}],
+        scene={"name": "已存场景", "durationFrames": 80, "actors": [{"id": "a1", "assetId": model["id"], "role": "prop"}],
                "items": [], "audioClips": []},
     )
     existing = DEFN.prepare(store, {"sceneId": saved["id"], "target": "unity", "sampleFrames": [0, 40, 79]})
@@ -185,7 +185,7 @@ def test_prepare_validates_and_normalizes_inputs(library):
 
     raw_ok = DEFN.prepare(store, {
         "name": "直接场景",
-        "scene": {"actors": [{"id": "a1", "assetId": model["id"]}], "items": [], "audioClips": []},
+        "scene": {"actors": [{"assetId": model["id"], "role": "prop"}], "items": [], "audioClips": []},
     })
     assert raw_ok["sourceMode"] == "raw" and raw_ok["target"] == "unity"
 
@@ -196,6 +196,10 @@ def test_prepare_validates_and_normalizes_inputs(library):
         {"sceneId": "   "},
         {"scene": {}},
         {"scene": "not-a-dict"},
+        # The app could not open this scene again: refused now, not by the save after the first step.
+        {"scene": {"actors": [{"assetId": model["id"]}]}},
+        {"scene": {"actors": [{"assetId": model["id"], "role": "hero"}]}},
+        {"scene": {"audioClips": [{"audioId": audio["id"], "category": "sfx"}]}},
         {"assetIds": "not-a-list"},
         {"assetIds": [model["id"]], "fps": 0},
         {"assetIds": [model["id"]], "durationFrames": -5},
@@ -214,7 +218,7 @@ def test_prepare_validates_and_normalizes_inputs(library):
 def test_digest_passed_and_unpassed():
     passed = DEFN.digest({
         "sceneId": "scene-1",
-        "sceneName": "祭坛",
+        "name": "祭坛",
         "target": "godot",
         "passed": True,
         "bundle": {"target": "godot", "bundleDir": "/tmp/b", "manifestPath": "/tmp/b/scene_timeline.json",
@@ -227,7 +231,7 @@ def test_digest_passed_and_unpassed():
 
     failed = DEFN.digest({
         "sceneId": "scene-2",
-        "sceneName": "祭坛",
+        "name": "祭坛",
         "target": "unity",
         "passed": False,
         "frameChecks": {"passed": False, "issues": [{"what": "图层无像素"}]},
@@ -384,7 +388,7 @@ def test_revise_capped_at_max_rework_finishes_unpassed_with_doubt(library, monke
 
     store, model, audio = library
     patches_by_round = iter([
-        [{"targetId": "marker", "field": "playbackSpeed", "op": "set", "value": 1.25}],
+        [{"targetId": "marker", "field": "speed", "op": "set", "value": 1.25}],
         [{"targetId": "cue_a", "field": "volume", "op": "scale", "value": 0.8}],
         [{"targetId": "light", "field": "scale", "op": "set", "value": 1.5}],
     ])
@@ -487,9 +491,10 @@ def test_existing_saved_scene_and_raw_scene_inputs(library):
         "name": "原始场景",
         "fps": 30,
         "durationFrames": 90,
-        "actors": [{"assetId": model["id"], "x": 0.0}],
+        "actors": [{"assetId": model["id"], "role": "prop", "x": 0.0}],
         "items": [],
-        "audioClips": [{"audioId": audio["id"], "startFrame": 5}],
+        "audioClips": [{"audioId": audio["id"], "url": f"/__studio/api/production/sfx/file/{audio['id']}",
+                        "category": "sfx", "startFrame": 5}],
     }
     raw_final, _, raw_interrupts = _drive(
         store,

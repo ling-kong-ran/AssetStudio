@@ -179,6 +179,9 @@ async function open(page: Page, daemon: Daemon, extra: (p: Page) => Promise<void
   });
   await page.route("**/__studio/api/workflow/**", (r) => daemon.handle(r));
   await page.route("**/__studio/api/assets/hp/file", (r) => r.fulfill({ body: glb("tower"), contentType: "model/gltf-binary" }));
+  await page.route("**/__studio/api/assets/hp/history", (r) => r.fulfill({ json: { revisions: [] } }));
+  await page.route("**/__studio/api/assets/hp/masters", (r) => r.fulfill({ json: { available: false } }));
+  await page.route("**/__studio/api/assets/hp/joints", (r) => r.fulfill({ json: { joints: [], status: "none" } }));
   await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [{ id: "hp", name: "Tower", source: "agent" }] } }));
   await extra(page);
   await page.goto("/");

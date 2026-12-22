@@ -212,7 +212,7 @@ function sealedAccountSecrets(dir){
     save(text){const tmp=file+'.tmp';fs.writeFileSync(tmp,safeStorage.encryptString(text),{mode:0o600});fs.renameSync(tmp,file);},
   };
 }
-async function promptLibraryLocation({mode,missingPath,configDir,installDir}){
+async function promptLibraryLocation({mode,missingPath,pointerError,configDir,installDir}){
   const theme=nativeTheme.shouldUseDarkColors?'dark':'light';
   let state;
   let currentPath='';
@@ -229,7 +229,7 @@ async function promptLibraryLocation({mode,missingPath,configDir,installDir}){
     state=libraryUi.buildSetupState({path:currentPath,freeBytes:currentFreeBytes,isSystemDrive,validation:currentValidation,theme});
   }else{
     currentPath=missingPath || '';
-    state=libraryUi.buildMissingState({path:currentPath,theme});
+    state=libraryUi.buildMissingState({path:currentPath,errorText:pointerError?libraryUi.pointerDamagedMessage(pointerError):'',theme});
   }
 
   return await new Promise((resolve)=>{
@@ -258,11 +258,16 @@ async function promptLibraryLocation({mode,missingPath,configDir,installDir}){
       resolve(result);
     }
     function guard(channel,fn){
-      ipcMain.handle('library-window:'+channel,(event,...args)=>{
+      ipcMain.handle('library-window:'+channel,async (event,...args)=>{
         if(win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(libraryWindowEntry).href){
           throw Error(t('无效的工作区窗口'));
         }
-        return fn(...args);
+        try{return await fn(...args);}
+        catch(err){
+          // For example a folder whose library.json is damaged: say so in the window, which stays usable.
+          state={...state,errorText:err.message};
+          return state;
+        }
       });
     }
     guard('getState',()=>state);
@@ -362,7 +367,10 @@ async function setup(){
   Menu.setApplicationMenu(null);
   const configDir=app.getPath('userData');
   const installDir=app.isPackaged?path.dirname(process.execPath):null;
-  i18n.init({userDataDir:configDir,systemLanguages:[...(app.getPreferredSystemLanguages?.()??[]),app.getLocale()]});
+  let damagedLocale=null;
+  i18n.init({userDataDir:configDir,systemLanguages:[...(app.getPreferredSystemLanguages?.()??[]),app.getLocale()],
+    onDamaged:file=>{damagedLocale=file;}});
+  if(damagedLocale)dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),t('语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}',{file:damagedLocale}));
   // The renderer reports its language with its requests (service.cjs); window titles follow it.
   i18n.onLocaleChange(()=>{
     for(const [kind,record] of providerWindows){
@@ -378,7 +386,7 @@ async function setup(){
       selectedLibraryDir=startup.path;
       library.ensureLibraryMeta(selectedLibraryDir);
     }else{
-      selectedLibraryDir=await promptLibraryLocation({mode:startup.status==='missing'?'missing':'setup',missingPath:startup.path,configDir,installDir});
+      selectedLibraryDir=await promptLibraryLocation({mode:startup.status==='missing'?'missing':'setup',missingPath:startup.path,pointerError:startup.error,configDir,installDir});
       if(!selectedLibraryDir){
         app.quit();
         return;
@@ -441,6 +449,17 @@ async function setup(){
     const filters=process.platform==='win32'?[{name:t('可执行文件'),extensions:['exe']}]:undefined;
     const result=await dialog.showOpenDialog(main,{title:t('选择 {target} 可执行文件',{target:target.toUpperCase()}),properties:['openFile'],filters});
     return result.canceled?null:result.filePaths[0];});
+  // The daemon serves the terms on a port and with a token the browser does not have, so they open in a window here.
+  handle('openLicenceTerms',async()=>{
+    const res=await gateway.request('/public/licence-terms','GET');
+    const html=await res.text();
+    if(!res.ok)throw Error(t('授权说明无法打开（{status}）',{status:String(res.status)}));
+    const win=new BrowserWindow({title:t('授权说明'),icon:appIcon,parent:main,width:860,height:900,autoHideMenuBar:true,
+      webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,javascript:false}});
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    win.webContents.on('will-navigate',event=>event.preventDefault());
+    await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+  });
   handle('openExternal',async rawUrl=>{
     const parsed=new URL(String(rawUrl||''));
     const allowed=new Set(['www.blender.org','blender.org','godotengine.org','www.godotengine.org','unity.com','www.unity.com','www.unrealengine.com','unrealengine.com']);
@@ -558,7 +577,12 @@ function openStudio(){
 // Match build/electron-builder.cjs appId so Windows shows native toast notifications.
 if(process.platform==='win32')app.setAppUserModelId('studio.openasset.studio');
 drawCovered(app);
-app.whenReady().then(setup);
+app.whenReady().then(setup).catch(err=>{
+  // Without this the process would stay in the background with no window and no message.
+  dialog.showErrorBox(t('AssetStudio 无法启动'),err instanceof Error?err.message:String(err));
+  process.exitCode=1;
+  app.quit();
+});
 app.on('activate',()=>{if(gateway&&!main)openStudio();});
 app.once('before-quit',()=>{
   dock.leave(true);

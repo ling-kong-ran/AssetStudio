@@ -52,6 +52,7 @@ datas = [
     *[(str(f), "core_daemon/locales") for f in sorted((root / "core_daemon" / "locales").glob("*.json"))
       if not f.name.endswith(".source.json")],
     (str(root / "THIRD_PARTY_NOTICES.md"), "."),
+    (str(root / "docs" / "LICENCE_TERMS.md"), "docs"),
 ]
 datas += collect_data_files("mediapipe", includes=["modules/**", "tasks/**"], excludes=["**/testdata/**", "**/*test*"])
 datas += collect_data_files("_soundfile_data", includes=["COPYING"])

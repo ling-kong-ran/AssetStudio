@@ -19,6 +19,9 @@ from test_fidelity import BG, _colorize, _place, _shape, _sheet, _views  # noqa:
 import pytest
 
 
+SURFACE = {"metallic": 0.1, "roughness": 0.75}
+
+
 @pytest.fixture(autouse=True)
 def _no_real_tripo(monkeypatch):
     """A developer's TRIPO_API_KEY must never make these tests call the real API (or spend credits)."""
@@ -158,7 +161,8 @@ def test_reference3d_job_records_failures(tmp_path: Path, monkeypatch):
                         lambda s, a, p: {"ok": False, "error": {"message": "参考图缺少侧视图"}})
     buf = __import__("io").BytesIO()
     Image.new("RGB", (400, 300), (250, 250, 250)).save(buf, format="PNG")
-    job = reference_jobs.start_job(store, image_base64=__import__("base64").b64encode(buf.getvalue()).decode(), run_async=False)
+    job = reference_jobs.start_job(store, image_base64=__import__("base64").b64encode(buf.getvalue()).decode(),
+                                   material_plan=SURFACE, run_async=False)
     assert job["stage"] == "failed" and "侧视图" in job["error"]
 
 
@@ -253,7 +257,7 @@ def test_local_reconstruction_failure_never_falls_back(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(local_reconstruction, "reconstruct", fail)
     job = reference_jobs.start_job(Store(tmp_path / "store"), image_base64=_b64_sheet(tmp_path),
-                                   method=method, run_async=False)
+                                   method=method, material_plan=SURFACE, run_async=False)
     assert job["stage"] == "failed" and "本地轮廓为空" in job["error"]
     assert job["method"] == "local" and job["params"]["method"] == method
     assert calls == ["reference_check"] and "tripo" not in job
@@ -382,7 +386,7 @@ def test_six_view_concept_builds_from_the_reviewed_views(tmp_path: Path, monkeyp
 
     monkeypatch.setattr(concept_views, "prepare_concept", prepare)
     monkeypatch.setattr(local_reconstruction, "reconstruct", build)
-    queued = reference_jobs.start_concept(store, source_path=source, target_length=2.5, run_async=True)
+    queued = reference_jobs.start_concept(store, source_path=source, target_length=2.5, material_plan=SURFACE, run_async=True)
     source.unlink()
     try:
         assert reference_jobs.list_jobs(Store(store.root))[0]["stage"] == "preparing"

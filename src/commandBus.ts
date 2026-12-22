@@ -6,6 +6,7 @@ import type {
   Asset,
   AudioCategory,
   EffectKind,
+  RowSoundSpec,
   SceneActor,
   SceneAudioClip,
   SceneAudioCue,
@@ -13,6 +14,7 @@ import type {
   SocketBinding,
   VfxCategory,
 } from "./types";
+import { SOUND_WEIGHTS } from "./types";
 import { t } from "./i18n";
 import { validFormBudget } from "./vfx";
 import type { VfxGraph, VfxLayerTexture } from "./vfx";
@@ -38,12 +40,24 @@ export interface Draft {
   audioCues?: SceneAudioCue[];
   customAssets?: Asset[];
 }
-export type ItemPatch = Partial<Omit<SceneItem, "id" | "kind" | "assetId" | "anchor" | "socketBinding" | "unavailable">> & {
+export type ItemPatch = Partial<Omit<SceneItem, "id" | "kind" | "assetId" | "anchor" | "socketBinding" | "unavailable" | "sound">> & {
   anchor?: "preview" | null;
   socketBinding?: SocketBinding | null;
+  sound?: RowSoundSpec | null;
   unavailable?: SceneItem["unavailable"] | null;
 };
-export type ActorPatch = Partial<Omit<SceneActor, "id" | "assetId">>;
+export type ActorPatch = Partial<Omit<SceneActor, "id" | "assetId" | "surface" | "footstepWeight" | "sound">> & {
+  surface?: string | null;
+  footstepWeight?: SceneActor["footstepWeight"] | null;
+  sound?: RowSoundSpec | null;
+};
+/** A row of a stored scene that cannot be read. It is left out so that the rest opens, and the user is told. */
+export interface SkippedRow { list: "items" | "actors" | "audioClips" | "audioCues"; name: string; reason: string }
+export function skippedRowsText(rows: readonly SkippedRow[]): string {
+  return t("场景里有 {n} 项无法读取，已跳过，其余内容已打开：{rows}", {
+    n: rows.length, rows: rows.map((row) => t("{name}（{reason}）", { name: row.name, reason: row.reason.replace(/[。.]$/, "") })).join(" · "),
+  });
+}
 export type AudioPatch = Partial<Omit<SceneAudioClip, "id" | "audioId" | "url">>;
 export type WorkspaceCommand = (
   | {type: "workspace.read" | "asset.list" | "history.list" | "history.undo" | "history.redo" | "scene.new"}
@@ -118,7 +132,7 @@ function standaloneAsset(row:Record<string,unknown>):PlacedAsset|undefined {
   if(typeof id!=="string"||!hasPayload||!EFFECT_KINDS.has(kind)||typeof row.color!=="string"||!/^#[0-9a-f]{6}$/i.test(row.color)) return undefined;
   return {id,name:nameOf(row.name)||id,kind,color:row.color,category:normalizeVfxCategory(row.category) ?? undefined};
 }
-const patchKeys = ["name","color","anchor","socketBinding","x","y","z","rotation","scale","intensity","startFrame","visible","vfx","originPreset","previewOnly","unavailable"] as const;
+const patchKeys = ["name","color","anchor","socketBinding","x","y","z","rotation","scale","intensity","startFrame","visible","sound","vfx","originPreset","previewOnly","unavailable"] as const;
 const jsonEqual = (a:unknown,b:unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 export function isObject(value: unknown): value is Record<string,unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -156,6 +170,36 @@ function freeze<T>(obj:T):T {
   }
   return obj;
 }
+/** The shape of a chosen sound; which classes and materials exist is the daemon's to say (/production/sfx/classes). */
+function readSound(raw:unknown):RowSoundSpec {
+  const bad=():never=>fail("INVALID",t("声音设置无效：需要 soundClass、material 和 weight（light / medium / heavy）。"));
+  if(!isObject(raw)||typeof raw.soundClass!=="string"||!raw.soundClass.trim()||typeof raw.material!=="string") return bad();
+  const weight=SOUND_WEIGHTS.find(w=>w===raw.weight)??bad();
+  const number=(value:unknown,lo:number,hi:number,whole=false)=>
+    typeof value==="number"&&value>=lo&&value<=hi&&(!whole||Number.isInteger(value))?value:bad();
+  return {
+    soundClass:raw.soundClass.trim(),material:raw.material.trim(),weight,
+    ...(raw.at==null?{}:{at:number(raw.at,0,LAST_FRAME,true)}),
+    ...(raw.volume==null?{}:{volume:number(raw.volume,0,1.5)}),
+    ...(raw.durationSec==null?{}:{durationSec:number(raw.durationSec,.01,60)}),
+    ...(nameOf(raw.name)?{name:nameOf(raw.name)}:{}),
+  };
+}
+/** `raw`'s sound fields on top of an actor: a value sets, null clears, absent keeps. */
+function withActorSound(actor:SceneActor,raw:Record<string,unknown>):SceneActor {
+  const next={...actor};
+  if(raw.surface===null) delete next.surface;
+  else if(raw.surface!==undefined) {
+    if(typeof raw.surface!=="string"||!raw.surface.trim()) fail("INVALID",t("脚步地面需要是一种材质。"));
+    next.surface=raw.surface.trim();
+  }
+  if(raw.footstepWeight===null) delete next.footstepWeight;
+  else if(raw.footstepWeight!==undefined)
+    next.footstepWeight=SOUND_WEIGHTS.find(w=>w===raw.footstepWeight)??fail("INVALID",t("脚步轻重需要是 light、medium 或 heavy。"));
+  if(raw.sound===null) delete next.sound;
+  else if(raw.sound!==undefined) next.sound=readSound(raw.sound);
+  return next;
+}
 function makeItem(asset:PlacedAsset,id:string):SceneItem {
   return {id,assetId:asset.id,name:asset.name,kind:asset.kind,category:asset.category,color:asset.color,x:0,y:0,z:0,rotation:0,
     scale:1,intensity:1,startFrame:0,visible:true,...(asset.vfx?{vfx:structuredClone(asset.vfx)}:{})};
@@ -181,6 +225,7 @@ function applyPatch(base:SceneItem, raw:unknown, strict=true):SceneItem {
       const mode = val.mode === "detach_at_start" ? "detach_at_start" : "follow";
       item.socketBinding = { actorId: val.actorId.trim().slice(0, 128), boneName: val.boneName.trim().slice(0, 128), mode };
     }
+    else if(key==="sound") { if(val==null) delete item.sound; else item.sound=readSound(val); }
     else if(key==="vfx" && val==null) delete item.vfx;
     else if(key==="vfx" && isObject(val) && val.version===1 && Array.isArray(val.layers)) {
       const graph=normalizeGraph(val);
@@ -219,13 +264,12 @@ function normalizeVfxTags(raw: unknown): string[] {
   }
   return out;
 }
-function effectAsset(raw:unknown,id:string,strict:boolean):Asset {
+function effectAsset(raw:unknown,input:unknown,id:string,strict:boolean):Asset {
   if(!isObject(raw) || !EFFECT_KINDS.has(raw.kind as string)||typeof raw.color!=="string"||!/^#[0-9a-f]{6}$/i.test(raw.color))
     fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
   const kind=raw.kind as Asset["kind"];
   const category=normalizeVfxCategory(raw.category);
   if(!category) fail("INVALID",t("特效源资产类别、类型或颜色无效。"));
-  const input=raw.graph??raw.vfx;
   if(!isObject(input)||input.version!==1||!Array.isArray(input.layers))fail("INVALID",t("需要版本 1 的特效图。"));
   const graph=normalizeGraph(input);
   if(strict&&JSON.stringify(graph,canonical)!==JSON.stringify(input,canonical))fail("INVALID",t("特效图与已注册的图层、节点或参数范围不符。"));
@@ -239,18 +283,32 @@ export function readCustomAssets(value:unknown):Asset[] {
   const ids=new Set<string>();
   return value.map(raw=>{
     if(!isObject(raw)||typeof raw.id!=="string"||!/^fx-[a-zA-Z0-9-]{1,80}$/.test(raw.id)||ids.has(raw.id))fail("INVALID",t("自定义源标识重复或无效。"));
-    ids.add(raw.id);return effectAsset(raw,raw.id,false);
+    ids.add(raw.id);return effectAsset(raw,raw.vfx,raw.id,false);
   });
 }
-export function readItems(raw: unknown,customAssets:Asset[]=[]):SceneItem[] {
-  if(!Array.isArray(raw)) fail("INVALID",t("缺少实例列表。"));
-  const ids=new Set<string>();
-  return raw.map(row=>{
-    if(!isObject(row)||typeof row.assetId!=="string"||!nameOf(row.id)) fail("INVALID",t("无效实例。"));
-    const asset=customAssets.find(a=>a.id===row.assetId)??standaloneAsset(row), id=nameOf(row.id);
-    if(!asset||ids.has(id)) fail("INVALID",t("未知资产或重复实例 ID。"));
-    ids.add(id);return applyPatch(makeItem(asset,id),row,false);
+/** The rows of one list of a scene. Without `skipped` a bad row fails the read; with it the row is left out and named there. */
+function readRows<T extends {id:string}>(rows:unknown[],list:SkippedRow["list"],duplicate:()=>string,read:(row:unknown)=>T,skipped?:SkippedRow[]):T[] {
+  const ids=new Set<string>(), out:T[]=[];
+  rows.forEach((row,index)=>{
+    try {
+      const entry=read(row);
+      if(ids.has(entry.id)) fail("INVALID",duplicate());
+      ids.add(entry.id);out.push(entry);
+    } catch(error) {
+      if(!skipped||!(error instanceof CommandError)) throw error;
+      skipped.push({list,name:(isObject(row)&&(nameOf(row.name)||nameOf(row.id)))||`${list}[${index}]`,reason:error.message});
+    }
   });
+  return out;
+}
+export function readItems(raw: unknown,customAssets:Asset[]=[],skipped?:SkippedRow[]):SceneItem[] {
+  if(!Array.isArray(raw)) fail("INVALID",t("缺少实例列表。"));
+  return readRows(raw,"items",()=>t("未知资产或重复实例 ID。"),row=>{
+    if(!isObject(row)||typeof row.assetId!=="string"||!nameOf(row.id)) fail("INVALID",t("无效实例。"));
+    const asset=customAssets.find(a=>a.id===row.assetId)??standaloneAsset(row);
+    if(!asset) fail("INVALID",t("未知资产或重复实例 ID。"));
+    return applyPatch(makeItem(asset,nameOf(row.id)),row,false);
+  },skipped);
 }
 const ACTOR_ROLES: readonly ActorRole[] = ["character", "prop", "environment"];
 const AUDIO_CATS: readonly AudioCategory[] = ["sfx", "ambient", "voice"];
@@ -268,7 +326,7 @@ export function normalizeActor(raw: unknown, idOverride?: string): SceneActor {
     fail("INVALID", t("3D 模型角色 role 必须为 character、prop 或 environment。"));
   }
   const role = raw.role as ActorRole;
-  return {
+  return withActorSound({
     id,
     assetId: raw.assetId.trim().slice(0, 160),
     name: nameOf(raw.name) || t("3D 模型"),
@@ -283,7 +341,7 @@ export function normalizeActor(raw: unknown, idOverride?: string): SceneActor {
     startFrame: Math.round(clampNum(raw.startFrame, 0, LAST_FRAME, 0)),
     speed: clampNum(raw.speed, 0.1, 4, 1),
     loop: typeof raw.loop === "boolean" ? raw.loop : true,
-  };
+  }, raw);
 }
 
 function applyActorPatch(base: SceneActor, raw: unknown): SceneActor {
@@ -306,21 +364,13 @@ function applyActorPatch(base: SceneActor, raw: unknown): SceneActor {
   if (raw.startFrame !== undefined) next.startFrame = Math.round(clampNum(raw.startFrame, 0, LAST_FRAME, next.startFrame));
   if (raw.speed !== undefined) next.speed = clampNum(raw.speed, 0.1, 4, next.speed);
   if (typeof raw.loop === "boolean") next.loop = raw.loop;
-  return next;
+  return withActorSound(next, raw);
 }
 
-export function readActors(raw: unknown): SceneActor[] {
+export function readActors(raw: unknown, skipped?: SkippedRow[]): SceneActor[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) fail("INVALID", t("角色列表格式无效。"));
-  const ids = new Set<string>();
-  const out: SceneActor[] = [];
-  for (const row of raw) {
-    const a = normalizeActor(row);
-    if (ids.has(a.id)) fail("INVALID", t("角色 ID 重复。"));
-    ids.add(a.id);
-    out.push(a);
-  }
-  return out;
+  return readRows(raw, "actors", () => t("角色 ID 重复。"), (row) => normalizeActor(row), skipped);
 }
 
 export function normalizeAudioClip(raw: unknown, idOverride?: string): SceneAudioClip {
@@ -367,18 +417,10 @@ function applyAudioPatch(base: SceneAudioClip, raw: unknown): SceneAudioClip {
   return next;
 }
 
-export function readAudioClips(raw: unknown): SceneAudioClip[] {
+export function readAudioClips(raw: unknown, skipped?: SkippedRow[]): SceneAudioClip[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) fail("INVALID", t("音效列表格式无效。"));
-  const ids = new Set<string>();
-  const out: SceneAudioClip[] = [];
-  for (const row of raw) {
-    const c = normalizeAudioClip(row);
-    if (ids.has(c.id)) fail("INVALID", t("音效 ID 重复。"));
-    ids.add(c.id);
-    out.push(c);
-  }
-  return out;
+  return readRows(raw, "audioClips", () => t("音效 ID 重复。"), (row) => normalizeAudioClip(row), skipped);
 }
 
 export function normalizeAudioCue(raw: unknown, idOverride?: string): SceneAudioCue {
@@ -403,18 +445,11 @@ export function normalizeAudioCue(raw: unknown, idOverride?: string): SceneAudio
   };
 }
 
-export function readAudioCues(raw: unknown): SceneAudioCue[] {
+export function readAudioCues(raw: unknown, skipped?: SkippedRow[]): SceneAudioCue[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) fail("INVALID", t("音效空位列表格式无效。"));
-  const ids = new Set<string>();
-  const out: SceneAudioCue[] = [];
-  for (const row of raw) {
-    const c = normalizeAudioCue(row);
-    if (ids.has(c.id)) fail("INVALID", t("音效空位 ID 重复。"));
-    ids.add(c.id);
-    out.push(c);
-  }
-  return out.sort((a, b) => a.startFrame - b.startFrame);
+  return readRows(raw, "audioCues", () => t("音效空位 ID 重复。"), (row) => normalizeAudioCue(row), skipped)
+    .sort((a, b) => a.startFrame - b.startFrame);
 }
 
 function mergeAudioCueList(prev: SceneAudioCue[], next: SceneAudioCue[]): SceneAudioCue[] {
@@ -434,10 +469,10 @@ function cueMatchesFilled(
   return true;
 }
 
-function decodeScene(raw:unknown):Draft {
+function decodeScene(raw:unknown,skipped?:SkippedRow[]):Draft {
   if(!isObject(raw)) fail("INVALID",t("无效场景。"));
-  const customAssets=readCustomAssets(raw.customAssets),items=readItems(raw.items ?? [],customAssets);
-  const actors=readActors(raw.actors), audioClips=readAudioClips(raw.audioClips), audioCues=readAudioCues(raw.audioCues);
+  const customAssets=readCustomAssets(raw.customAssets),items=readItems(raw.items ?? [],customAssets,skipped);
+  const actors=readActors(raw.actors,skipped), audioClips=readAudioClips(raw.audioClips,skipped), audioCues=readAudioCues(raw.audioCues,skipped);
   const name=nameOf(raw.name), defaultName=readDefaultName(raw.defaultName)??(name?undefined:"untitled");
   return {
     name:name||defaultSceneTitle("untitled"),
@@ -673,6 +708,8 @@ interface ViewState {
   /** Show sceneTitle({name: sceneName, defaultName: sceneDefaultName}), not sceneName. */
   sceneName:string; sceneDefaultName:DefaultSceneName|null; selectedId:string|null; items:SceneItem[]; actors:SceneActor[]; audioClips:SceneAudioClip[]; audioCues:SceneAudioCue[]; customAssets:Asset[];currentRevision:string; revisions:RevisionInfo[];
   storageError:string|null; canUndo:boolean; canRedo:boolean; editingId:string|null;
+  /** The rows the last opened scene or draft lost because they could not be read. A new array for every opening. */
+  skippedRows:readonly SkippedRow[];
 }
 type DraftStorage=Pick<Storage,"getItem"|"setItem">;
 const canonical=(_:string,value:unknown):unknown=>isObject(value)
@@ -684,6 +721,7 @@ export class WorkspaceBus {
   private listeners=new Set<()=>void>();
   private view!:ViewState;
   private error:string|null=null;
+  private skipped:readonly SkippedRow[]=[];
   private persisted:string|null=null;
   private readonly draftKey:string;
   constructor(
@@ -702,7 +740,9 @@ export class WorkspaceBus {
       if(this.persisted) this.state=restore(this.persisted);
     } catch {
       try {
-        if(this.persisted) this.state=initialState(decodeScene(parseDraft(this.persisted)));
+        const skipped:SkippedRow[]=[];
+        if(this.persisted) this.state=initialState(decodeScene(parseDraft(this.persisted),skipped));
+        this.skipped=skipped;
         this.error=t("修订历史无法读取，已恢复可用的场景快照。");
       } catch {
         // Keep the unread original. Stale-workspace protection prevents a
@@ -726,7 +766,7 @@ export class WorkspaceBus {
     const node=this.state.nodes.get(this.state.head)!;
     this.view={sceneName:scene.name,sceneDefaultName:scene.defaultName??null,items:scene.items,actors:scene.actors??[],audioClips:scene.audioClips??[],audioCues:scene.audioCues??[],customAssets:scene.customAssets??[],selectedId:scene.selectedId,currentRevision:node.id,
       revisions:[...this.state.nodes.values()].map(info),storageError:this.error,canUndo:node.parentId!==null,
-      canRedo:this.children().length>0,editingId:this.preview?.id??null};
+      canRedo:this.children().length>0,editingId:this.preview?.id??null,skippedRows:this.skipped};
     this.listeners.forEach(fn=>fn());
   }
   readonly readWorkspace=()=>structuredClone({...this.scene(),sceneName:this.scene().name,
@@ -807,7 +847,7 @@ export class WorkspaceBus {
       return result;
     }
   };
-  private run(command:WorkspaceCommand):{state:BusState;data?:unknown} {
+  private run(command:WorkspaceCommand):{state:BusState;data?:unknown;skipped?:SkippedRow[]} {
     let state=this.state;
     const scene=this.scene();
     const commit=(draft:Draft,label:string,extra?:EditCommand)=>append(state,draft,command.type,label,{command:extra});
@@ -820,7 +860,7 @@ export class WorkspaceBus {
         return {state,data:structuredClone({...asset,vfx:asset.vfx??emptyGraph()})};
       }
       case "vfx.create": {
-        const asset=effectAsset(command,"fx-"+generateId(),true);
+        const asset=effectAsset(command,command.graph,"fx-"+generateId(),true);
         return {state:commit({...scene,customAssets:[...scene.customAssets??[],asset]},t("创建特效 {name}",{name:asset.name})),data:{assetId:asset.id}};
       }
       case "item.read": {
@@ -835,7 +875,7 @@ export class WorkspaceBus {
       case "item.add": {
         // A cloud preset arrives with its design and its fields (src/vfxPresets.ts); anything else is a custom effect.
         const asset=scene.customAssets?.find(a=>a.id===command.assetId)
-          ??(command.preset&&command.vfx?effectAsset({...command.preset,graph:command.vfx},command.assetId,false):undefined);
+          ??(command.preset&&command.vfx?effectAsset(command.preset,command.vfx,command.assetId,false):undefined);
         if(!asset)fail("NOT_FOUND",t("找不到源资产。"));
         const id=generateId();
         const item=applyPatch(makeItem(asset,id),{
@@ -951,13 +991,15 @@ export class WorkspaceBus {
       case "scene.load":
       case "scene.restore": {
         const rawDraft = command.type === "scene.load" ? { ...command.scene, name: command.name || command.scene.name } : command.draft;
-        const next=decodeScene(rawDraft),merged=new Map((scene.customAssets??[]).map(a=>[a.id,a]));
+        const skipped:SkippedRow[]=[];
+        const next=decodeScene(rawDraft,command.type==="scene.load"?skipped:undefined),merged=new Map((scene.customAssets??[]).map(a=>[a.id,a]));
         for(const asset of next.customAssets??[]) {
           const existing=merged.get(asset.id);
           if(existing&&!jsonEqual(asset,existing))fail("CONFLICT",t("组合引用的源资产与当前同名 ID 定义不同。"));
           merged.set(asset.id,asset);
         }
-        return {state:commit({...next,customAssets:[...merged.values()]},t("载入场景 {name}",{name:next.name}))};
+        return {state:commit({...next,customAssets:[...merged.values()]},t("载入场景 {name}",{name:next.name})),
+          ...(command.type==="scene.load"?{data:{skippedRows:skipped},skipped}:{})};
       }
       case "scene.rename": {
         const name=checkedName(command.name);
@@ -1015,6 +1057,7 @@ export class WorkspaceBus {
       let state=outcome.state;
       const result={ok:true,revision:state.head,...(outcome.data===undefined?{}:{data:outcome.data})};
       if(!read && requestId)state={...state,receipts:[...state.receipts,{requestId,fingerprint,result}].slice(-128)};
+      if(outcome.skipped)this.skipped=outcome.skipped;
       if(state!==this.state)this.write(state,Boolean(requestId));
       return result;
     } catch(error) {

@@ -238,8 +238,8 @@ AssetStudio/
 ## 🧪 Verification & Testing
 
 ```bash
-# Backend core, motion, VFX, 3D modeling & cross-workshop tests
-python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py tests/backend/test_phase3_cross_workshop.py
+# Backend core, motion, VFX & 3D modeling tests
+python -m pytest tests/backend/test_motion_track_a.py tests/backend/test_vfx_track_b.py tests/backend/test_model3d_track_c.py
 
 # Desktop auto-updater & platform packaging checks
 node tests/backend/test_updates.mjs

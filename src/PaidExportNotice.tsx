@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { apiJson, post } from "./coreApi";
 import { useT } from "./i18n";
+import type { SceneItem } from "./types";
 
 export interface PaidExportPreflight {
   ok: boolean;
@@ -25,7 +26,7 @@ export interface PaidExportPreflight {
 export function PaidExportNotice({
   target,
   assetIds,
-  vfxItems,
+  items,
   sceneId,
   refreshKey,
   onPreflight,
@@ -33,7 +34,8 @@ export function PaidExportNotice({
 }: {
   target: string;
   assetIds?: string[];
-  vfxItems?: unknown[];
+  /** Scene items, with their design in `vfx`. */
+  items?: SceneItem[];
   sceneId?: string | null;
   refreshKey?: number | string;
   onPreflight?: (info: PaidExportPreflight | null) => void;
@@ -47,14 +49,11 @@ export function PaidExportNotice({
       JSON.stringify({
         target,
         assetIds: (assetIds ?? []).filter(Boolean),
-        vfxOrigins: (vfxItems ?? []).map((it) => {
-          const obj = it as { id?: string; originPreset?: string; assetId?: string } | null;
-          return obj ? `${obj.id ?? ""}:${obj.originPreset ?? ""}:${obj.assetId ?? ""}` : "";
-        }),
+        vfxOrigins: (items ?? []).map((it) => `${it.id}:${it.originPreset ?? ""}:${it.assetId}`),
         sceneId: sceneId ?? null,
         refreshKey: refreshKey ?? 0,
       }),
-    [target, assetIds, vfxItems, sceneId, refreshKey],
+    [target, assetIds, items, sceneId, refreshKey],
   );
 
   useEffect(() => {
@@ -62,7 +61,7 @@ export function PaidExportNotice({
     const hasInput =
       Boolean(sceneId) ||
       Boolean(assetIds && assetIds.some(Boolean)) ||
-      Boolean(vfxItems && vfxItems.length > 0);
+      Boolean(items && items.length > 0);
     if (!hasInput) {
       setInfo(null);
       setError("");
@@ -77,7 +76,7 @@ export function PaidExportNotice({
       post({
         target,
         assetIds: (assetIds ?? []).filter(Boolean),
-        vfxItems: vfxItems ?? [],
+        items: items ?? [],
         ...(sceneId ? { sceneId } : {}),
       }),
     )

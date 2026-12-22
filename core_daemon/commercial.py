@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from . import damaged_files
 from .i18n import tr
 from .store import Problem, Store, default_root
 
@@ -362,8 +363,12 @@ def get_cloud_auth_token(store: Store | None) -> str:
     return cloud_client.session_token(store) if store is not None else ""
 
 
+def _state_for_saving(store: Store) -> dict[str, Any]:
+    return damaged_files.for_saving(store, _state_file(store), lambda: _read_state(store))
+
+
 def cache_cloud_answer(store: Store, result: dict[str, Any]) -> None:
-    state = _read_state(store)
+    state = _state_for_saving(store)
     account = result.get("account")
     if isinstance(account, dict):
         state["account"] = {
@@ -421,7 +426,7 @@ def mark_offline(store: Store, reason: str) -> None:
 
 
 def clear_account_cache(store: Store) -> None:
-    state = _read_state(store)
+    state = _state_for_saving(store)
     for key in ("unlockedDrops", "planExpiresAt", "commercialPaidMonths", "nextAllowanceAt", "nextAllowanceCredits", "paidExportQuota", "deviceLimit", "cloudSync"):
         state.pop(key, None)
     state.update({k: v for k, v in _default_state().items() if k in ("account", "plan", "credits", "ledger", "licence")})
@@ -431,7 +436,8 @@ def clear_account_cache(store: Store) -> None:
 def get_commercial_status(store: Store) -> dict[str, Any]:
     from . import cloud_client
 
-    state = _read_state(store)
+    # The account page needs this answer to offer the sign-in that writes the file again.
+    state = _state_for_saving(store)
     view = entitlement_view(store)
     metrics = get_catalog_metrics(store)
     configured_plans = state.get("cloudPlans") or metrics.get("plans") or []

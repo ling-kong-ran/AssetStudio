@@ -88,7 +88,7 @@ export default function FrameNotesDrawer({
     if (!clean || submitting) return;
     setSubmitting(true);
     try {
-      await onAddNote({
+      const saved = await onAddNote({
         frame,
         comment: clean,
         itemId: selectedItem?.id ?? null,
@@ -97,7 +97,7 @@ export default function FrameNotesDrawer({
         layerName: focusedLayer?.name ?? null,
         beforeRevision: currentRevision,
       });
-      setComment("");
+      if (saved) setComment("");   // the error is already shown; keep what was typed so it can be sent again
     } finally {
       setSubmitting(false);
     }

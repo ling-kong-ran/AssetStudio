@@ -134,6 +134,7 @@ export type NativeStudio = {
   chooseProject(target:string):Promise<string|null>;
   chooseEditorExe?:(target:PublishTarget)=>Promise<string|null>;
   openExternal?:(url:string)=>Promise<{ok:boolean}>;
+  openLicenceTerms?:()=>Promise<void>;
   textureEditor?: {
     start(data: Uint8Array): Promise<string | null>;
     read(id: string): Promise<{stamp: string; bytes: Uint8Array} | null>;
@@ -457,6 +458,8 @@ export interface ProductionStatus {
   videoMotion: { available: boolean; detail: string };
   faceRetopo?: { available: boolean; detail: string };
   providers: ProviderEntry[];
+  /** Local records the lists had to leave out because the file cannot be read (core_daemon/damaged_files.py). */
+  damagedRecords: Array<{ path: string; detail: string }>;
 }
 
 export function fetchProductionStatus() {

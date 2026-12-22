@@ -24,7 +24,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import agent_cli
+from . import agent_cli, damaged_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -382,20 +382,18 @@ def list_jobs(store: Store, limit: int = 30) -> list[dict[str, Any]]:
     for d in _jobs_root(store).iterdir():
         f = d / "job.json"
         if d.is_dir() and _JOB_ID_RE.fullmatch(d.name) and f.is_file():
-            try:
-                raw_job = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise Problem(500, tr("无法读取建模任务记录 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+            raw_job = damaged_files.read(store, f)
+            if raw_job is None:
+                continue
             jobs.append(_decorate_job(_reconcile(store, raw_job), store))
     sa_root = _single_assets_root(store)
     if sa_root.is_dir():
         for d in sa_root.iterdir():
             f = d / "job.json"
             if d.is_dir() and _SINGLE_JOB_ID_RE.fullmatch(d.name) and f.is_file():
-                try:
-                    raw_sa = json.loads(f.read_text(encoding="utf-8"))
-                except (OSError, ValueError) as exc:
-                    raise Problem(500, tr("无法读取单图建模任务记录 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+                raw_sa = damaged_files.read(store, f)
+                if raw_sa is None:
+                    continue
                 jobs.append(_decorate_single_asset_job(store, d, raw_sa))
     jobs.sort(key=lambda j: float(j.get("createdAt") or 0), reverse=True)
     return jobs[: max(1, int(limit))]
@@ -720,7 +718,13 @@ def _single_result(store, job):
 def refresh_single(store, single_id):
     """A single-concept job the user accepted in the panel completes the task that launched it."""
     for folder in _jobs_root(store).iterdir():
-        job = _read_raw(store, folder.name) if folder.is_dir() and _JOB_ID_RE.fullmatch(folder.name) else None
+        if not folder.is_dir() or not _JOB_ID_RE.fullmatch(folder.name):
+            continue
+        try:
+            job = _read_raw(store, folder.name)
+        except (OSError, ValueError, Problem) as exc:
+            damaged_files.skipped(store, folder / "job.json", exc)
+            continue
         if job and job.get("singleAssetId") == single_id and job.get("stage") == "failed":
             _single_result(store, job)
 
@@ -1380,6 +1384,7 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
         )
         res["componentInstructions"] = (
             f"查看整机原图（refImagePath），由你自主判断拆件粒度并调用 model_3d(action='component_views',params={{'task_id':'{task_id}'}})。"
+            "第一次调用还要在 params 里给 target_length：整个物体最长边的真实长度，单位米。"
             "已有 componentSetId 时续用该顶层 job_id。首次提交和每次修订都带 params.task_id 和最新 job_id。"
             "多部件复杂资产（建筑/要塞/载具/机甲/角色/多模块武器或机械）应按功能拆分为 2 至 4 套核心总成并逐件生成独立四视图，对称同件用 mirror_of 复用；"
             "仅当原图本身是极简单体道具（无明显可拆子总成）时才规划为 1 套总成。"

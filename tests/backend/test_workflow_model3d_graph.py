@@ -118,9 +118,10 @@ def concept(tmp_path):
 
 
 def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
-    ok = DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 9000, "name": " fort "})
+    ok = DEFN.prepare(store, {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 9000,
+                               "category": "architecture", "name": " fort "})
     assert ok["inputKind"] == "concept" and ok["platform"] == "pc" and ok["engines"] == ["generic"]
-    assert ok["budget"] == {"maxTriangles": 9000, "source": "user", "platform": "pc"} and ok["name"] == "fort"
+    assert ok["budget"] == {"maxTriangles": 9000, "category": "architecture", "source": "user", "platform": "pc"} and ok["name"] == "fort"
     assert DEFN.prepare(store, {"prompt": "an ice fort", "assetType": "rigid_assembly"})["inputKind"] == "text"
     assert DEFN.prepare(store, {"sourceAssetId": "a", "parts": ["gate"], "assetType": "rigid_assembly"})["inputKind"] == "edit"
     assert DEFN.prepare(store, {"sourceAssetId": "a", "assetType": "rigid_assembly"})["inputKind"] == "model"
@@ -131,7 +132,11 @@ def test_prepare_completes_and_refuses_input(store, concept, tmp_path):
         {"conceptPath": str(tmp_path / "none.png"), "assetType": "rigid_assembly"},
         {"prompt": "x", "assetType": "rigid_assembly", "platform": "console"},
         {"prompt": "x", "assetType": "rigid_assembly", "engines": ["quake"]},
-        {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 12},
+        {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 12, "category": "small_prop"},
+        # The low-poly step needs the category for textures and LODs: without it the run would fail there, after paid work.
+        {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 9000},
+        {"prompt": "x", "assetType": "rigid_assembly", "maxTriangles": 9000, "category": "castle"},
+        {"prompt": "x", "assetType": "rigid_assembly", "category": "small_prop"},
         {"sourceAssetId": "a", "inputKind": "edit", "assetType": "rigid_assembly"},
         {"inputKind": "sheet", "prompt": "x", "assetType": "rigid_assembly"},
         {"inputKind": "nope", "assetType": "rigid_assembly"},
@@ -333,7 +338,7 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(store, 
     monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 1000},
+        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 1000, "category": "small_prop"},
                             policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
         _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
         detail = runtime.detail(rid)

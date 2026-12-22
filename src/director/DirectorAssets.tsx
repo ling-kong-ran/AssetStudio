@@ -12,7 +12,7 @@ import { VFX_CATEGORIES } from "../library";
 import { presetErrorText, presetName } from "../presets";
 import { isPresetId, presetThumbUrl } from "../vfxPresets";
 import type { VfxCategory } from "../types";
-import { WEIGHTS, classLabel, materialLabel, weightLabel, type SoundClass } from "../sfx/model";
+import { WEIGHTS, classLabel, materialAvailable, materialChoiceLabel, weightLabel, type SoundClass } from "../sfx/model";
 import { fNum, inferActorRole, isAnimatedModel, type AssetsTab } from "./model";
 import { useDirectorContext } from "./useDirector";
 
@@ -72,7 +72,9 @@ export default function DirectorAssets() {
       onClick: () => void d.generateSingleSfx("", classLabel(cls.id), frame, "sfx", 1.8, { soundClass: cls.id, material, weight }),
     }));
     openContextMenu(e, cls.materials.length
-      ? [{ type: "header", label: t("材质") }, ...cls.materials.map((m): ContextMenuEntry => ({ type: "submenu", label: materialLabel(m), items: weights(m) }))]
+      ? [{ type: "header", label: t("材质") }, ...cls.materials.map((m): ContextMenuEntry => ({
+          type: "submenu", label: materialChoiceLabel(cls, m), disabled: !materialAvailable(cls, m), items: weights(m),
+        }))]
       : [{ type: "header", label: t("轻重") }, ...weights("")]);
   };
   return (

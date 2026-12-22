@@ -72,17 +72,17 @@ def test_publish_clip_loop_metadata_uses_explicit_flags_not_names(tmp_path: Path
         tmp_path / "walk_unmarked.glb",
         {"asset": {"version": "2.0"}, "animations": [{"name": "Walk_Loop"}, {"name": "Idle"}]},
     )
-    assert publish._collect_clip_loop_metadata(glb_unmarked, {"operation": {"kind": "import"}}) == {}
+    assert publish._collect_clip_loop_metadata(glb_unmarked, {"kind": "import"}) == {}
 
     # Arbitrary clip name "Zeta" DOES loop when producer sets loopBlendFrames > 0 or loop=True
     glb_custom = _write_glb(
         tmp_path / "zeta.glb",
         {"asset": {"version": "2.0"}, "animations": [{"name": "Zeta"}]},
     )
-    assert publish._collect_clip_loop_metadata(glb_custom, {"operation": {"loopBlendFrames": 6}}) == {
+    assert publish._collect_clip_loop_metadata(glb_custom, {"loopBlendFrames": 6}) == {
         "Zeta": {"loop": True}
     }
-    assert publish._collect_clip_loop_metadata(glb_custom, {"operation": {"loop": False}}) == {
+    assert publish._collect_clip_loop_metadata(glb_custom, {"loop": False}) == {
         "Zeta": {"loop": False}
     }
 

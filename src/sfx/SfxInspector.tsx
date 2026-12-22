@@ -10,7 +10,7 @@ import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import Knob from "./Knob";
 import { LayerGlyph } from "./LayerGlyph";
 import {
-  WEIGHTS, classLabel, gateFailureLabel, layerTone, materialLabel, roleLabel, sampleBipolarMiniPath, weightLabel,
+  WEIGHTS, classLabel, gateFailureLabel, layerTone, materialAvailable, materialChoiceLabel, materialLabel, roleLabel, sampleBipolarMiniPath, weightLabel,
   type EngineStatus, type GateResult, type LayerInfo, type LayerOverride, type LayerOverrides, type Mastering,
   type SfxParams, type SfxRecord, type SoundClass,
 } from "./model";
@@ -223,7 +223,9 @@ export default function SfxInspector({
             <Prop label={t("材质")}>
               <Select className="fill" label={t("材质")} value={material} disabled={busy || !canGenerate} onChange={onMaterial}
                 display={materialLabel(material)}>
-                {current.materials.map((m) => <option key={m} value={m}>{materialLabel(m)}</option>)}
+                {current.materials.map((m) => (
+                  <option key={m} value={m} disabled={!materialAvailable(current, m)}>{materialChoiceLabel(current, m)}</option>
+                ))}
               </Select>
             </Prop>
           )}

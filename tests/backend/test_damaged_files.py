@@ -1,0 +1,171 @@
+"""One damaged local file: the list around it still opens, the user is told, and saving again works."""
+from __future__ import annotations
+
+import json
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from core_daemon import (
+    agent_cli, agent_model_jobs, ai_keys, commercial, concept_drafts, damaged_files, editor_updates, editors,
+    engine_projects, preset_store, providers, reference_jobs, remote_mcp, single_review, skill_store, ui_vector,
+)
+from core_daemon.api import create_app
+from core_daemon.store import Problem, Store
+
+TOKEN = "t" * 32
+HEADERS = {"Authorization": "Bearer " + TOKEN}
+
+
+def _write(path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+
+
+def _good_and_bad(store: Store, kind: str):
+    """A readable and a damaged record of one list: (list function, id of the readable one, path of the damaged one)."""
+    now = time.time()
+    if kind == "concept drafts":
+        root = store.root / "concept_drafts"
+        _write(root / "cd_aaaaaaaaaaaaaaaa" / "draft.json", {
+            "id": "cd_aaaaaaaaaaaaaaaa", "name": "crate", "state": "waiting", "createdAt": now, "updatedAt": now, "versions": []})
+        return lambda: concept_drafts.list_drafts(store), "cd_aaaaaaaaaaaaaaaa", root / "cd_bbbbbbbbbbbbbbbb" / "draft.json"
+    if kind == "reference jobs":
+        root = store.root / "reference3d_jobs"
+        _write(root / "r3d_aaaaaaaaaaaa" / "job.json", {
+            "id": "r3d_aaaaaaaaaaaa", "name": "crate", "stage": "completed", "createdAt": now, "params": {}, "method": "local"})
+        return lambda: reference_jobs.list_jobs(store), "r3d_aaaaaaaaaaaa", root / "r3d_bbbbbbbbbbbb" / "job.json"
+    if kind == "agent turns":
+        root = store.root / "agent_turns"
+        _write(root / "turn_aaaaaaaaaaaa" / "turn.json", {
+            "id": "turn_aaaaaaaaaaaa", "cli": "claude", "label": "Claude", "prompt": "a crate", "scope": "vfx", "status": "completed", "startedAt": now, "updatedAt": now, "finishedAt": now, "events": [],
+            "reply": "", "toolLogs": [], "assetId": None, "createdNewAsset": False, "result": None, "error": None})
+        return lambda: agent_cli.list_live_turns(store), "turn_aaaaaaaaaaaa", root / "turn_bbbbbbbbbbbb" / "turn.json"
+    if kind == "single assets":
+        root = store.exports / "single_assets"
+        return lambda: single_review.recent(store), None, root / ("sa_" + "b" * 20) / "job.json"
+    raise KeyError(kind)
+
+
+@pytest.mark.parametrize("kind", ["concept drafts", "reference jobs", "agent turns", "single assets"])
+@pytest.mark.parametrize("content", ["{broken json", "[]"])
+def test_a_damaged_record_does_not_take_its_list_with_it(tmp_path, kind, content):
+    store = Store(tmp_path)
+    read, good, bad = _good_and_bad(store, kind)
+    _write(bad, content)
+    rows = read()
+    rows = rows if isinstance(rows, list) else next(v for v in rows.values() if isinstance(v, list))
+    assert [r["id"] for r in rows] == ([good] if good else [])
+    damaged, = damaged_files.listed(store)
+    assert damaged["path"] == str(bad) and damaged["detail"]
+    # Deleting (or repairing) the file ends the notice.
+    bad.unlink()
+    assert damaged_files.listed(store) == []
+
+
+def test_modelling_jobs_of_both_kinds_survive_a_damaged_one(tmp_path):
+    store = Store(tmp_path)
+    paths = [store.root / "agent_model_jobs" / "am_bbbbbbbbbbbb" / "job.json",
+             store.exports / "single_assets" / ("sa_" + "b" * 20) / "job.json"]
+    for path in paths:
+        _write(path, "{broken")
+    agent_model_jobs.list_jobs(store)
+    assert {row["path"] for row in damaged_files.listed(store)} <= {str(p) for p in paths}
+    assert str(paths[0]) in {row["path"] for row in damaged_files.listed(store)}
+
+
+def test_ui_projects_list_survives_a_damaged_project(tmp_path):
+    store = Store(tmp_path)
+    ui_vector.create_project(store, name="HUD", template_id="combat_hud", theme_id="tactical_slate")
+    listed = ui_vector.list_projects(store)
+    index = json.loads(ui_vector._index_path(store).read_text(encoding="utf-8"))
+    index["order"].append("p-damaged")
+    _write(ui_vector._index_path(store), index)
+    _write(ui_vector._project_path(store, "p-damaged"), "{broken")
+    again = ui_vector.list_projects(store)
+    assert again["projects"] == listed["projects"] != []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(ui_vector._project_path(store, "p-damaged"))]
+
+
+def test_a_damaged_job_record_does_not_stop_new_jobs_and_is_shown_to_the_user(tmp_path):
+    store = Store(tmp_path)
+    record = store.root / "production" / "jobs" / ("a" * 32 + ".json")
+    _write(record, "{broken")
+    with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
+        # The first request that needs the job manager reads every record.
+        assert client.get("/production/jobs/" + "b" * 32).status_code == 404
+        assert client.get("/production/jobs/" + "a" * 32).status_code == 500, "the damaged one itself says so"
+        status = client.get("/production/status")
+        assert status.status_code == 200, status.text
+        assert [row["path"] for row in status.json()["damagedRecords"]] == [str(record)]
+
+
+def _aside(path):
+    return list(path.parent.glob(path.name + ".damaged-*"))
+
+
+SETTINGS = {
+    "agent": (lambda s: agent_cli._settings_path(s), lambda s: agent_cli.get_cli_settings(s),
+              lambda s: agent_cli.save_cli_settings(s, timeout_minutes=30)["timeoutMinutes"] == 30),
+    "remote access": (lambda s: remote_mcp.remote_config_path(s), lambda s: remote_mcp.load_remote_config(s),
+                      lambda s: remote_mcp.update_remote_config(s, remote_enabled=True)["remoteEnabled"] is True),
+    "editors": (lambda s: editors._config_path(s), lambda s: editors.load_saved_editors(s),
+                lambda s: bool(editors.save_editor_override(s, "godot", None))),
+    "skills": (lambda s: skill_store._settings_file(s), lambda s: skill_store.read_settings(s),
+               lambda s: skill_store.update_settings(s, {"telemetryEnabled": True})["telemetryEnabled"] is True),
+    "AI keys": (lambda s: ai_keys._keys_file(s), lambda s: ai_keys._read_raw(s),
+                lambda s: bool(ai_keys.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
+    "Meshy key": (lambda s: providers._config_file(s), lambda s: providers._config(s),
+                  lambda s: bool(providers.configure_provider(s, "meshy_api", None))),
+    "editor versions": (lambda s: editor_updates._cache_path(s), lambda s: editor_updates.cached_latest(s),
+                        lambda s: bool(editor_updates.check_latest(s, ["unreal"]))),
+}
+
+
+@pytest.mark.parametrize("name", SETTINGS)
+def test_damaged_settings_say_so_and_can_be_saved_again(tmp_path, name):
+    store = Store(tmp_path)
+    where, read, save = SETTINGS[name]
+    path = where(store)
+    _write(path, "{broken")
+    with pytest.raises(Problem):
+        read(store)
+    assert path.read_text(encoding="utf-8") == "{broken", "reading never touches the file"
+    assert save(store)
+    kept, = _aside(path)
+    assert kept.read_text(encoding="utf-8") == "{broken", "nothing of the user's is thrown away"
+    assert str(kept) in {row["path"] for row in damaged_files.listed(store)}
+    read(store)
+
+
+def test_a_damaged_project_list_does_not_block_publishing(tmp_path):
+    store = Store(tmp_path / "library")
+    game = tmp_path / "game"
+    game.mkdir()
+    path = store.root / engine_projects._FILE
+    _write(path, "{broken")
+    engine_projects.approve(store, game)
+    assert engine_projects.approved(store) == [game]
+    assert len(_aside(path)) == 1
+
+
+def test_a_damaged_account_cache_still_lets_the_user_sign_in(tmp_path, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_CLOUD_URL", raising=False)
+    store = Store(tmp_path)
+    from core_daemon import cloud_client
+
+    _write(commercial._state_file(store), "{broken")
+    _write(cloud_client._secret_file(store), "{broken")
+    status = cloud_client.commercial_status(store)
+    assert status["account"]["signedIn"] is False
+    assert len(_aside(commercial._state_file(store))) == 1 and len(_aside(cloud_client._secret_file(store))) == 1
+
+
+def test_a_damaged_preset_cache_is_fetched_again_instead_of_blocking_presets(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    monkeypatch.setattr(preset_store, "_root", lambda: tmp_path)
+    monkeypatch.setattr(preset_store, "_store", lambda: store)
+    _write(tmp_path / "catalog.json", "{broken")
+    assert preset_store._read("catalog.json", {}) == {}
+    assert len(_aside(tmp_path / "catalog.json")) == 1

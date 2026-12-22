@@ -1,4 +1,5 @@
 import { t } from "../i18n";
+import { SOUND_WEIGHTS } from "../types";
 
 /* Data shapes and pure helpers of the SFX workshop (types match core_daemon/sfx_engine.py). */
 
@@ -16,6 +17,8 @@ export interface SoundClass {
   id: string;
   loop: boolean;
   materials: string[];
+  /** The materials no enabled sound source can make; they are shown but cannot be chosen. */
+  unavailableMaterials: string[];
   lengthSec: [number, number];
   loudness: number;
 }
@@ -118,7 +121,7 @@ export interface EngineStatus {
 }
 
 export const DEFAULT_PARAMS: SfxParams = { weight: 50, brightness: 0, tightness: 50, distance: 0 };
-export const WEIGHTS = ["light", "medium", "heavy"] as const;
+export const WEIGHTS = SOUND_WEIGHTS;
 
 export function engineName(engine: string | undefined): string {
   switch (engine) {
@@ -162,6 +165,20 @@ export function materialLabel(id: string): string {
     rain: () => t("雨"),
   };
   return names[id]?.() ?? id;
+}
+
+export function materialAvailable(cls: SoundClass, id: string): boolean {
+  return !cls.unavailableMaterials.includes(id);
+}
+
+/** A material in a list of choices: one without a sound source says so. */
+export function materialChoiceLabel(cls: SoundClass, id: string): string {
+  return materialAvailable(cls, id) ? materialLabel(id) : t("{material}（还没有声音）", { material: materialLabel(id) });
+}
+
+/** The material a class starts with in the SFX workshop: the first one that has a sound, "" for a class without materials. */
+export function firstMaterial(cls: SoundClass): string {
+  return cls.materials.find((id) => materialAvailable(cls, id)) ?? "";
 }
 
 export function weightLabel(id: string): string {

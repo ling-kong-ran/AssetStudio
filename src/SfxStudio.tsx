@@ -20,6 +20,8 @@ import {
   DEFAULT_PARAMS, classLabel, clipPayload, downloadClipFile, effectiveOverrides, engineName, layerTone, overridesFrom,
   randomSeed, roleLabel, toApiRoute, toPlayableUrl,
   type EngineStatus, type LayerOverride, type LayerOverrides, type Mastering, type SfxParams, type SfxRecord, type SfxToSceneClip,
+  firstMaterial,
+  materialAvailable,
   type SoundClass,
 } from "./sfx/model";
 import { useSfxPlayer } from "./sfx/useSfxPlayer";
@@ -171,10 +173,9 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
 
   const refreshLibrary = useCallback(async () => {
     try {
-      const res = await apiJson<{ items?: SfxRecord[] }>("/production/sfx/library");
-      const list = Array.isArray(res.items) ? res.items : [];
-      setLibrary(list);
-      return list;
+      const res = await apiJson<{ items: SfxRecord[] }>("/production/sfx/library");
+      setLibrary(res.items);
+      return res.items;
     } catch (err) {
       setRenderError(err instanceof Error ? err.message : String(err));
       return [];
@@ -237,10 +238,9 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
         if (opts.prompt?.trim()) body.prompt = opts.prompt.trim();
         else Object.assign(body, { soundClass: req.soundClass, material: req.material || undefined, weight: req.weight });
         if (opts.name?.trim()) body.name = opts.name.trim();
-        const res = await apiJson<{ audio?: SfxRecord; variations?: SfxRecord[] }>("/production/sfx/synthesize", post(body));
+        const res = await apiJson<{ audio: SfxRecord; variations: SfxRecord[] }>("/production/sfx/synthesize", post(body));
         if (!mounted.current) return null;
-        const primary = res.audio ?? res.variations?.[0] ?? null;
-        if (!primary) throw new Error(t("未返回有效的音效数据"));
+        const primary = res.audio;
         setCurrentClip(primary);
         adoptClip(primary);
         if (opts.fresh) {
@@ -250,7 +250,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
         setLastRequest(requestKey({ ...req, soundClass: primary.soundClass ?? req.soundClass, material: primary.material ?? req.material,
           weight: primary.weight || req.weight, seed: primary.seed ?? req.seed,
           overrides: opts.fresh ? overridesFrom(primary.layers) : req.overrides }));
-        if (Array.isArray(res.variations) && res.variations.length > 1) setVariations(res.variations);
+        if (res.variations.length > 1) setVariations(res.variations);
         else if (count === 1) setVariations([]);
         void refreshLibrary();
         if (opts.autoPlay !== false) void playClip(primary, 0, Boolean(primary.loop));
@@ -317,7 +317,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
 
   const pickClass = (cls: SoundClass, count = 1, mat?: string) => {
     if (busy || !canGenerate) return;
-    const nextMaterial = mat ?? (cls.id === soundClass && cls.materials.includes(material) ? material : cls.materials[0] ?? "");
+    const nextMaterial = mat ?? (cls.id === soundClass && cls.materials.includes(material) && materialAvailable(cls, material) ? material : firstMaterial(cls));
     setSoundClass(cls.id);
     setMaterial(nextMaterial);
     void synthesize({
@@ -953,8 +953,9 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
           weight={weight}
           onClass={(id) => {
             setSoundClass(id);
-            setMaterial(classes.find((c) => c.id === id)?.materials[0] ?? "");
-            setLoopEnabled(Boolean(classes.find((c) => c.id === id)?.loop));
+            const cls = classes.find((c) => c.id === id);
+            setMaterial(cls ? firstMaterial(cls) : "");
+            setLoopEnabled(Boolean(cls?.loop));
             setOverrides({});
           }}
           onMaterial={setMaterial}

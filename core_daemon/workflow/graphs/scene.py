@@ -8,7 +8,7 @@ from typing import Any, Callable
 from ... import scenes
 from ...i18n import tr
 from ...store import Problem
-from .. import registry
+from .. import packs, registry
 from ..scene_steps import steps
 from ..scene_steps.steps import SceneState, VALID_TARGETS
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
@@ -26,6 +26,12 @@ EVERY_STOPS = frozenset({"compose", "review", "export"})
 
 _COMPOSE_LIST_KEYS = ("actors", "assetIds", "items", "vfxIds", "audioClips", "audioIds")
 _COMPOSE_SINGLE_KEYS = ("assetId", "audioId")
+# `prompt` and `imageBase64` come with every start request of the app (src/workflow/start.ts); this workflow has no use
+# for them.
+_INPUT_FIELDS = frozenset({
+    *_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, "name", "description", "target", "sceneId", "scene", "fps",
+    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "prompt", "imageBase64", packs.INPUT_KEY,
+})
 
 
 def _node(
@@ -128,12 +134,16 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise _fail(tr("场景工作流输入必须是对象"))
     data = dict(raw)
+    try:
+        scenes.check_fields(data, _INPUT_FIELDS, "input")
+    except Problem as exc:
+        raise _fail(str(exc)) from exc
 
     target = str(data.get("target") or "unity").strip().lower()
     if target not in VALID_TARGETS:
         raise _fail(tr("不支持的导出引擎：{target}", target=target))
 
-    raw_scene_id = data.get("sceneId") or data.get("scene_id")
+    raw_scene_id = data.get("sceneId")
     scene_id = str(raw_scene_id).strip() if isinstance(raw_scene_id, str) and raw_scene_id.strip() else None
     if raw_scene_id is not None and scene_id is None:
         raise _fail(tr("场景编号必须是非空字符串"))
@@ -141,9 +151,15 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     raw_scene = data.get("scene")
     if raw_scene is not None and not isinstance(raw_scene, dict):
         raise _fail(tr("场景数据必须为对象"))
-
-    if "vfxItems" in data and "items" not in data:
-        data["items"] = data["vfxItems"]
+    if raw_scene is not None:
+        try:
+            scenes.check_scene_fields(raw_scene)
+            # The compose step numbers rows without an id. Whatever else the app needs to open the scene is asked for now.
+            scenes.check_scene_rows({**raw_scene, **{
+                key: [{"id": f"{key}_{index}", **row} if isinstance(row, dict) else row for index, row in enumerate(raw_scene[key])]
+                for key in ("items", "actors", "audioClips") if isinstance(raw_scene.get(key), list)}})
+        except Problem as exc:
+            raise _fail(str(exc)) from exc
 
     for key in _COMPOSE_LIST_KEYS:
         if key in data and data[key] is not None and not isinstance(data[key], list):
@@ -180,7 +196,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if data.get("expectedCredits") is not None:
         expected_credits = _positive_int(data["expectedCredits"], "expectedCredits", 0, 1_000_000)
 
-    name = str(data.get("sceneName") or data.get("name") or "").strip()[:80]
+    name = str(data.get("name") or "").strip()[:80]
     description = str(data.get("description") or "").strip()[:300]
     from ... import scene_director
 
@@ -191,7 +207,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             raise _fail(str(exc)) from exc
 
     if raw_scene is not None:
-        scene_items = raw_scene.get("items") if isinstance(raw_scene.get("items"), list) else raw_scene.get("vfxItems")
+        scene_items = raw_scene.get("items") if isinstance(raw_scene.get("items"), list) else []
         scene_actors = raw_scene.get("actors") if isinstance(raw_scene.get("actors"), list) else []
         scene_audio = raw_scene.get("audioClips") if isinstance(raw_scene.get("audioClips"), list) else []
         if not scene_actors and not scene_items and not scene_audio:
@@ -201,7 +217,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         return {
             "sourceMode": "raw",
             "name": resolved_name,
-            "sceneName": resolved_name,
             "description": description,
             "target": target,
             "sceneId": scene_id,
@@ -219,7 +234,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         return {
             "sourceMode": "existing",
             "name": resolved_name,
-            "sceneName": resolved_name,
             "description": description or str(saved_existing.get("description") or ""),
             "target": target,
             "sceneId": scene_id,
@@ -239,7 +253,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         key: data[key]
         for key in (
             "actors", "assetIds", "items", "vfxIds", "audioClips", "audioIds",
-            "fps", "durationFrames", "camera", "cameraPreset", "environment", "description",
+            "fps", "durationFrames", "camera", "environment", "description",
         )
         if key in data and data[key] is not None
     }
@@ -252,7 +266,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     return {
         "sourceMode": "compose",
         "name": resolved_name,
-        "sceneName": resolved_name,
         "description": description,
         "target": target,
         "sceneId": None,
@@ -287,7 +300,7 @@ def digest(state: State) -> dict[str, Any]:
     bundle = state.get("bundle") or {}
     counts = bundle.get("counts") or state.get("counts") or {"models": 0, "vfx": 0, "audio": 0}
     target = str(bundle.get("target") or state.get("target") or "unity")
-    name = str(state.get("sceneName") or state.get("name") or tr("新建场景"))
+    name = str(state.get("name") or tr("新建场景"))
     passed = bool(state.get("passed", True))
     summary = tr(
         "{name}：已导出 {target} 场景包（{models} 模型 / {vfx} 特效 / {audio} 音频）",

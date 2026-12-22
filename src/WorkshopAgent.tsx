@@ -82,16 +82,25 @@ export function useWorkshopAgent({ scope, onCompleted, onError }: UseWorkshopAge
 
   const startPoll = useCallback((turnId: string) => {
     stopPoll();
+    let failing = false;
     const tick = async () => {
       try {
         const snap = await fetchAgentTurn(turnId);
+        failing = false;
         setTurn(snap);
         if (snap.status !== "running") {
           await finalize(snap);
         }
       } catch (err) {
-        stopPoll();
-        onErrorRef.current?.(err instanceof Error ? err.message : String(err));
+        // The turn runs in the daemon, so one failed query says nothing about it: report the first failure of a row
+        // and keep asking. Only a turn the daemon does not know ends the polling.
+        const gone = (err as { status?: number }).status === 404;
+        if (gone) {
+          stopPoll();
+          setTurn(null);
+        }
+        if (!failing || gone) onErrorRef.current?.(err instanceof Error ? err.message : String(err));
+        failing = true;
       }
     };
     pollRef.current = window.setInterval(() => {

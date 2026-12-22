@@ -773,6 +773,21 @@ export default function EnvironmentPane({
             </div>
           </div>
         </SettingsSection>
+
+        {status && status.damagedRecords.length > 0 && (
+          <SettingsSection title={t("已损坏的本地记录")}>
+            <p className="sw-row-help">{t("这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。")}</p>
+            <div className="sw-skill-failures">
+              {status.damagedRecords.map((record) => (
+                <div key={record.path} className="sw-err-inline">
+                  <span className="mono">{record.path}</span>
+                  <br />
+                  {record.detail}
+                </div>
+              ))}
+            </div>
+          </SettingsSection>
+        )}
       </div>
     </div>
   );

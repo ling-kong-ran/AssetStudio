@@ -14,6 +14,93 @@ from .store import Problem, Store
 
 MAX_SCENE_JSON_BYTES = 16 * 1024 * 1024
 
+# The scene contract: the field names of a stored scene and of every request that carries one (export, frame edit,
+# auto-foley, compose, the scene workflow). Each value has one name; a name not listed here is refused, never ignored.
+SCENE_FIELDS = frozenset({
+    "name", "defaultName", "items", "actors", "audioClips", "audioCues", "customAssets", "selectedId",
+    "fps", "durationFrames", "camera", "environment", "bindingModes", "audioLinks",
+})
+_ROW_FIELDS = frozenset({"id", "assetId", "name", "x", "y", "z", "rotation", "scale", "visible", "startFrame",
+                         "durationFrames", "eventFrame", "hitFrame", "sound"})
+ITEM_FIELDS = _ROW_FIELDS | {
+    "kind", "category", "color", "intensity", "anchor", "socketBinding", "triggerEvent", "quality", "enabled",
+    "description", "vfx", "originPreset", "previewOnly", "previewWatermarked", "unavailable", "vfxProtected", "vfxWithheld",
+}
+ACTOR_FIELDS = _ROW_FIELDS | {
+    "role", "clipIndex", "clipName", "speed", "loop", "events", "surface", "footstepWeight", "contactFrames",
+}
+# Clips planned by auto-foley go into a scene as they are, with where they came from.
+AUDIO_FIELDS = frozenset({
+    "id", "audioId", "name", "url", "startFrame", "durationSec", "volume", "muted", "category", "prompt", "waveform",
+    "linkedTargetId", "linkedTargetName", "reason", "timing", "engine", "soundClass", "material", "weight", "warnings",
+    "filled", "unfilledReason",
+})
+_ROWS = {"items": ITEM_FIELDS, "actors": ACTOR_FIELDS, "audioClips": AUDIO_FIELDS}
+
+
+def check_fields(value: dict, allowed: frozenset[str] | set[str], where: str) -> None:
+    """Refuse the names the contract does not list, and say which names it does."""
+    unknown = sorted(str(key) for key in value if key not in allowed)
+    if unknown:
+        raise Problem(
+            422,
+            tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where=where, fields=", ".join(unknown),
+               allowed=", ".join(sorted(allowed))),
+            code="UNKNOWN_FIELD",
+            extra={"where": where, "fields": unknown},
+        )
+
+
+def check_scene_fields(scene: dict, *, extra: frozenset[str] | set[str] = frozenset(), row_extra: frozenset[str] | set[str] = frozenset(),
+                       where: str = "scene") -> None:
+    """`check_fields` for a scene and its rows. `extra`: the request's own fields beside the scene's."""
+    check_fields(scene, SCENE_FIELDS | extra, where)
+    for key, allowed in _ROWS.items():
+        rows = scene.get(key)
+        for index, row in enumerate(rows if isinstance(rows, list) else []):
+            if isinstance(row, dict):
+                check_fields(row, allowed | row_extra, f"{key}[{index}]")
+
+
+ACTOR_ROLES = ("character", "prop", "environment")
+AUDIO_CATEGORIES = ("sfx", "ambient", "voice")
+_ROW_TEXT = {"items": ("id", "assetId"), "actors": ("assetId",), "audioClips": ("audioId", "url")}
+_ROW_ENUM = {"actors": ("role", ACTOR_ROLES), "audioClips": ("category", AUDIO_CATEGORIES)}
+
+
+def check_scene_rows(scene: dict) -> None:
+    """What the app needs to open a scene again (src/commandBus.ts): the identity of every row and its fixed choices.
+    Checked when a scene is saved, so that a scene that saves also opens."""
+    for key in _ROWS:
+        rows = scene.get(key)
+        if rows is None:
+            continue
+        if not isinstance(rows, list):
+            raise Problem(422, tr("{where} 需要是列表。", where=key), code="INVALID_SCENE")
+        seen: set[str] = set()
+        for index, row in enumerate(rows):
+            where = f"{key}[{index}]"
+            if not isinstance(row, dict):
+                raise Problem(422, tr("{where} 需要是对象。", where=where), code="INVALID_SCENE")
+            for field in _ROW_TEXT[key]:
+                if not isinstance(row.get(field), str) or not row[field].strip():
+                    raise Problem(422, tr("{where} 缺少 {field}。", where=where, field=field), code="INVALID_SCENE")
+            field, allowed = _ROW_ENUM.get(key, ("", ()))
+            if field and row.get(field) not in allowed:
+                raise Problem(422, tr("{where} 的 {field} 需要是 {allowed} 之一。", where=where, field=field,
+                                      allowed=" / ".join(allowed)), code="INVALID_SCENE")
+            ident = row.get("id")
+            if ident in seen:
+                raise Problem(422, tr("{where} 的 id 重复：{id}。", where=where, id=ident), code="INVALID_SCENE")
+            if ident is not None:
+                seen.add(ident)
+
+
+def bake_item(item: dict) -> dict:
+    """A scene item keeps its design in `vfx`; an item to bake, package or export keeps it in `graph`. This is the only
+    place that turns one into the other. A missing design stays missing: the bake check names the item."""
+    return {**{key: value for key, value in item.items() if key != "vfx"}, "graph": item.get("vfx")}
+
 
 def _item_paid_origin(item: dict) -> str | None:
     if not isinstance(item, dict):
@@ -234,6 +321,8 @@ def save_scene(
         raise Problem(422, tr("请填写场景名称"))
     if not isinstance(scene, dict):
         raise Problem(422, tr("场景数据必须为对象"))
+    check_scene_fields(scene)
+    check_scene_rows(scene)
     encoded = stored_scene_json(scene)
     if len(encoded.encode("utf-8")) > MAX_SCENE_JSON_BYTES:
         raise Problem(413, tr("场景数据超过 16 MiB 上限"))

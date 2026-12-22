@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from core_daemon import damaged_files
 from core_daemon.store import Problem, Store
 
 
@@ -28,8 +29,10 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
     turn_dir = store.root / "agent_turns" / "turn_deadbeef01"
     turn_dir.mkdir(parents=True)
     (turn_dir / "turn.json").write_text("{corrupt", encoding="utf-8")
+    assert agent_cli.list_live_turns(store) == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(turn_dir / "turn.json")]
     with pytest.raises(Problem) as exc_info:
-        agent_cli.list_live_turns(store)
+        agent_cli.get_live_turn("turn_deadbeef01", store=store)
     assert exc_info.value.status == 500
 
     # Corrupt agent_cli_settings.json raises Problem(500)
@@ -77,9 +80,10 @@ def test_agent_model_jobs_corrupt_records_and_tail_log_and_budgets(tmp_path: Pat
     job_dir = store.root / "agent_model_jobs" / "am_000000000001"
     job_dir.mkdir(parents=True)
     (job_dir / "job.json").write_text("{broken", encoding="utf-8")
-    with pytest.raises(Problem) as exc_info:
-        agent_model_jobs.list_jobs(store)
-    assert exc_info.value.status == 500
+    agent_model_jobs.list_jobs(store)
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(job_dir / "job.json")]
+    with pytest.raises(ValueError):
+        agent_model_jobs._read_raw(store, "am_000000000001")
 
     # _tail_log surfaces read error rather than returning empty string
     log_file = tmp_path / "job.log"
@@ -223,9 +227,11 @@ def test_preset_store_corrupt_cache_and_is_paid_preset_propagation(tmp_path: Pat
 
     monkeypatch.setattr(preset_store, "_root", lambda: tmp_path)
     (tmp_path / "catalog.json").write_text("{broken", encoding="utf-8")
-    with pytest.raises(Problem) as exc_info:
-        preset_store._read("catalog.json", {})
-    assert exc_info.value.status == 500
+    # A cache of what the cloud holds: the corrupt file is kept aside and the catalogue is fetched anew.
+    monkeypatch.setattr(preset_store, "_store", lambda: Store(tmp_path / "data"))
+    assert preset_store._read("catalog.json", {}) == {}
+    kept, = tmp_path.glob("catalog.json.damaged-*")
+    assert kept.read_text(encoding="utf-8") == "{broken"
 
     # is_paid_preset propagates non-PRESET_NOT_FOUND Problem
     monkeypatch.setattr(preset_store, "_catalog_tiers", lambda: {})
@@ -335,8 +341,11 @@ def test_editor_updates_managed_and_save_cache_errors(tmp_path: Path, monkeypatc
     managed_dir.mkdir(parents=True)
     (managed_dir / "managed.json").write_text("{broken", encoding="utf-8")
     with pytest.raises(Problem) as exc_info:
-        editor_updates._record_managed(store, "blender", "4.5", tmp_path / "blender", None)
+        editor_updates._managed_editors(managed_dir / "managed.json")
     assert exc_info.value.status == 500
+    # An editor that was just installed is recorded all the same; the corrupt list is kept aside.
+    editor_updates._record_managed(store, "blender", "4.5", tmp_path / "blender", None)
+    assert editor_updates._managed_editors(managed_dir / "managed.json") and len(list(managed_dir.glob("managed.json.damaged-*"))) == 1
 
     monkeypatch.setattr(Path, "write_text", lambda *_a, **_k: (_ for _ in ()).throw(OSError("ro fs")))
     with pytest.raises(OSError, match="ro fs"):
@@ -453,9 +462,8 @@ def test_reference_jobs_corrupt_job_json_raises(tmp_path: Path):
     jdir = store.root / "reference3d_jobs" / "r3d_000000000001"
     jdir.mkdir(parents=True)
     (jdir / "job.json").write_text("{broken", encoding="utf-8")
-    with pytest.raises(Problem) as exc_info:
-        reference_jobs.list_jobs(store)
-    assert exc_info.value.status == 500
+    assert reference_jobs.list_jobs(store) == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(jdir / "job.json")]
 
 
 # ---------------------------------------------------------------------------
@@ -555,9 +563,8 @@ def test_concept_drafts_channel_error_and_corrupt_draft_raise(tmp_path: Path, mo
     bad_draft = store.root / "concept_drafts" / "cd_bad1"
     bad_draft.mkdir(parents=True)
     (bad_draft / "draft.json").write_text("{broken", encoding="utf-8")
-    with pytest.raises(Problem) as exc_info:
-        concept_drafts.list_drafts(store)
-    assert exc_info.value.status == 500
+    assert concept_drafts.list_drafts(store) == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(bad_draft / "draft.json")]
 
 
 def test_concept_guide_brief_propagates_and_vision_check_reports_config_error(tmp_path: Path, monkeypatch):

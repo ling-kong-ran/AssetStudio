@@ -22,6 +22,7 @@ from typing import Any
 import uuid
 import xml.sax.saxutils as xmlutils
 
+from . import damaged_files
 from .i18n import tr
 from .store import Problem, Store
 
@@ -1382,7 +1383,11 @@ def list_projects(store: Store, *, project: str | None = None) -> dict[str, Any]
         active_id = idx["activeProjectId"]
         items: list[dict[str, Any]] = []
         for pid in idx["order"]:
-            doc = _load_project_locked(store, pid)
+            try:
+                doc = _load_project_locked(store, pid)
+            except (OSError, ValueError, Problem) as exc:
+                damaged_files.skipped(store, _project_path(store, pid), exc)
+                continue
             items.append(_project_card_meta(doc, active_id))
     filtered = studio_projects.filter_items(
         store, "ui_doc", items, id_key="projectId", project_key="studioProjectId", project=project

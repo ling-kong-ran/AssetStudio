@@ -1681,6 +1681,15 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
+  "{material}（还没有声音）": {
+    "text": "{material}（还没有声音）",
+    "params": [
+      "material"
+    ],
+    "files": [
+      "src/sfx/model.ts"
+    ]
+  },
   "{meshes} 个网格　{triangles} 三角面": {
     "text": "{meshes} 个网格　{triangles} 三角面",
     "params": [
@@ -1908,6 +1917,17 @@
     ],
     "files": [
       "src/JointTryout.tsx"
+    ]
+  },
+  "{name}（{reason}）": {
+    "text": "{name}（{reason}）",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "src/commandBus.ts",
+      "src/director/useDirector.tsx"
     ]
   },
   "{name}（自动命名）": {
@@ -2712,6 +2732,16 @@
       "src/workflow/WorkflowGraph.tsx"
     ]
   },
+  "「{name}」的脚步分析失败：{error}": {
+    "text": "「{name}」的脚步分析失败：{error}",
+    "params": [
+      "name",
+      "error"
+    ],
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "一句话说明适用情境": {
     "text": "一句话说明适用情境",
     "files": [
@@ -3101,6 +3131,12 @@
     "text": "下部",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "不加声音": {
+    "text": "不加声音",
+    "files": [
+      "src/director/SoundFields.tsx"
     ]
   },
   "不包含网格（仅骨架动画）": {
@@ -4485,6 +4521,12 @@
     "text": "允许局域网",
     "files": [
       "src/settings/McpPane.tsx"
+    ]
+  },
+  "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。": {
+    "text": "先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "先制作首件，确认后再逐件继续": {
@@ -8347,6 +8389,17 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "场景里有 {n} 项无法读取，已跳过，其余内容已打开：{rows}": {
+    "text": "场景里有 {n} 项无法读取，已跳过，其余内容已打开：{rows}",
+    "params": [
+      "n",
+      "rows"
+    ],
+    "plural": true,
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "场景里还没有资产": {
     "text": "场景里还没有资产",
     "files": [
@@ -8452,7 +8505,8 @@
   "声音": {
     "text": "声音",
     "files": [
-      "src/director/DirectorInspector.tsx"
+      "src/director/DirectorInspector.tsx",
+      "src/director/SoundFields.tsx"
     ]
   },
   "声音事件数不对": {
@@ -8476,8 +8530,15 @@
   "声音类别": {
     "text": "声音类别",
     "files": [
+      "src/director/SoundFields.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx"
+    ]
+  },
+  "声音设置无效：需要 soundClass、material 和 weight（light / medium / heavy）。": {
+    "text": "声音设置无效：需要 soundClass、material 和 weight（light / medium / heavy）。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "处理中": {
@@ -11298,14 +11359,16 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "已按时间线放置 {n} 条音效": {
-    "text": "已按时间线放置 {n} 条音效",
-    "params": [
-      "n"
-    ],
-    "plural": true,
+  "已损坏的更新包": {
+    "text": "已损坏的更新包",
     "files": [
-      "src/director/useDirector.tsx"
+      "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
+  "已损坏的本地记录": {
+    "text": "已损坏的本地记录",
+    "files": [
+      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "已撤销上一步 AI 操作": {
@@ -12051,7 +12114,8 @@
   "帧": {
     "text": "帧",
     "files": [
-      "src/DopeSheet.tsx"
+      "src/DopeSheet.tsx",
+      "src/director/SoundFields.tsx"
     ]
   },
   "帧 F{frame}": {
@@ -12274,6 +12338,12 @@
     "text": "延伸距离",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "延后": {
+    "text": "延后",
+    "files": [
+      "src/director/SoundFields.tsx"
     ]
   },
   "建模": {
@@ -16301,6 +16371,16 @@
       "src/settings/McpPane.tsx"
     ]
   },
+  "有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。": {
+    "text": "有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "src/App.tsx"
+    ]
+  },
   "有一处 AI 没把握": {
     "text": "有一处 AI 没把握",
     "files": [
@@ -16486,12 +16566,6 @@
     "text": "未找到可执行文件",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "未找到可配音的动作或特效。": {
-    "text": "未找到可配音的动作或特效。",
-    "files": [
-      "src/director/useDirector.tsx"
     ]
   },
   "未指定": {
@@ -16686,12 +16760,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "未返回有效的音效数据": {
-    "text": "未返回有效的音效数据",
-    "files": [
-      "src/SfxStudio.tsx"
-    ]
-  },
   "未连接": {
     "text": "未连接",
     "files": [
@@ -16715,6 +16783,7 @@
     "text": "未选择",
     "files": [
       "src/ProceduralModelDrawer.tsx",
+      "src/director/SoundFields.tsx",
       "src/director/useDirector.tsx"
     ]
   },
@@ -16983,6 +17052,16 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "本机组合「{name}」不完整：{detail}": {
+    "text": "本机组合「{name}」不完整：{detail}",
+    "params": [
+      "name",
+      "detail"
+    ],
+    "files": [
+      "src/useStudio.ts"
+    ]
+  },
   "本机草稿已被另一窗口更新，请重新读取后重试。": {
     "text": "本机草稿已被另一窗口更新，请重新读取后重试。",
     "files": [
@@ -17095,6 +17174,7 @@
     "files": [
       "src/VfxComposer.tsx",
       "src/director/DirectorAssets.tsx",
+      "src/director/SoundFields.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx"
     ]
@@ -19134,12 +19214,6 @@
     "text": "游戏视角",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
-  "游戏音效": {
-    "text": "游戏音效",
-    "files": [
-      "src/director/model.ts"
     ]
   },
   "源图层采样 · {layers} 层，最多 {instances} 实例": {
@@ -22082,10 +22156,34 @@
       "src/sfx/model.ts"
     ]
   },
+  "脚步地面": {
+    "text": "脚步地面",
+    "files": [
+      "src/director/SoundFields.tsx"
+    ]
+  },
+  "脚步地面需要是一种材质。": {
+    "text": "脚步地面需要是一种材质。",
+    "files": [
+      "src/commandBus.ts"
+    ]
+  },
   "脚步落地": {
     "text": "脚步落地",
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "脚步轻重": {
+    "text": "脚步轻重",
+    "files": [
+      "src/director/SoundFields.tsx"
+    ]
+  },
+  "脚步轻重需要是 light、medium 或 heavy。": {
+    "text": "脚步轻重需要是 light、medium 或 heavy。",
+    "files": [
+      "src/commandBus.ts"
     ]
   },
   "脱离": {
@@ -22963,6 +23061,12 @@
     "text": "设置每个节点",
     "files": [
       "src/workflow/WorkflowStepper.tsx"
+    ]
+  },
+  "设置骨骼映射": {
+    "text": "设置骨骼映射",
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "设计一张竞技场胜利结算弹窗，含战绩评分、掉落奖励图标与再来一局按钮": {
@@ -23924,6 +24028,7 @@
     "text": "轻重",
     "files": [
       "src/director/DirectorAssets.tsx",
+      "src/director/SoundFields.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/sfx/SfxInspector.tsx"
     ]
@@ -24243,6 +24348,12 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
+  "还没有可用的声音来源，暂时不能配音。": {
+    "text": "还没有可用的声音来源，暂时不能配音。",
+    "files": [
+      "src/director/DirectorInspector.tsx"
+    ]
+  },
   "还没有可用的音源，已在 F{frame} 标出音效空位": {
     "text": "还没有可用的音源，已在 F{frame} 标出音效空位",
     "params": [
@@ -24382,10 +24493,34 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": {
+    "text": "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。",
+    "files": [
+      "src/settings/EnvironmentPane.tsx"
+    ]
+  },
+  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": {
+    "text": "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。",
+    "files": [
+      "src/settings/AgentSkillsPane.tsx"
+    ]
+  },
   "这段动作不含角色网格，已用演示人偶预览和导出。可在动作工坊绑定自己的角色。": {
     "text": "这段动作不含角色网格，已用演示人偶预览和导出。可在动作工坊绑定自己的角色。",
     "files": [
       "src/director/DirectorInspector.tsx"
+    ]
+  },
+  "这段动作还没有骨骼映射": {
+    "text": "这段动作还没有骨骼映射",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
+  "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": {
+    "text": "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。",
+    "files": [
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "这里是你在模型工作台选过的引擎工程目录，Agent 只能把模型发布到其中；移除后，Agent 再往该目录发布会被拒绝。": {
@@ -24774,6 +24909,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "选齐后才会生效。": {
+    "text": "选齐后才会生效。",
+    "files": [
+      "src/director/SoundFields.tsx"
+    ]
+  },
   "透明": {
     "text": "透明",
     "files": [
@@ -25026,6 +25167,12 @@
     "text": "配色与材质",
     "files": [
       "src/VfxComposer.tsx"
+    ]
+  },
+  "配音": {
+    "text": "配音",
+    "files": [
+      "src/director/DirectorInspector.tsx"
     ]
   },
   "采样分层": {
@@ -26015,6 +26162,17 @@
       "src/director/DirectorAssets.tsx"
     ]
   },
+  "音效库有 {n} 个音效无法读取，已跳过：{rows}": {
+    "text": "音效库有 {n} 个音效无法读取，已跳过：{rows}",
+    "params": [
+      "n",
+      "rows"
+    ],
+    "plural": true,
+    "files": [
+      "src/director/useDirector.tsx"
+    ]
+  },
   "音效库未下发": {
     "text": "音效库未下发",
     "files": [
@@ -26029,6 +26187,15 @@
       "src/sfx/SfxStage.tsx"
     ]
   },
+  "音效数据缺少 {field}": {
+    "text": "音效数据缺少 {field}",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "src/director/model.ts"
+    ]
+  },
   "音效波形轨 (Audio/SFX)": {
     "text": "音效波形轨 (Audio/SFX)",
     "files": [
@@ -26039,12 +26206,6 @@
     "text": "音效生成失败",
     "files": [
       "src/SfxStudio.tsx"
-    ]
-  },
-  "音效生成未返回有效音频数据": {
-    "text": "音效生成未返回有效音频数据",
-    "files": [
-      "src/director/useDirector.tsx"
     ]
   },
   "音效空位": {

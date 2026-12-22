@@ -7,7 +7,7 @@
   ```json
   scene(action="bind_vfx_socket", item_id="<vfx_item_id>", params={"actorId": "<actor_id>", "boneName": "RightHand", "mode": "follow", "x": 0, "y": 0, "z": 0})
   ```
-- Adjust lighting and camera: `scene(action="set_environment", params={"environment": "dusk"})`, `scene(action="set_camera", params={"preset": "three_quarter"})`.
+- Adjust lighting and camera: `scene(action="set_environment", params={"environment": "saltlake"})` (`studio`, `saltlake`, `aurora`, `desert`, `lava`, `rainstreet`, `starport`, `sanctum`), `scene(action="set_camera", params={"preset": "closeup"})` (`director`, `top`, `closeup`, `orbit`).
 
 ## 2. Visual check loop (`capture_viewport` + `frame_notes`)
 - Seek and capture a local PNG screenshot:
@@ -26,5 +26,6 @@
   Use `frame_notes(action="wait_open", scope="scene", timeout_seconds=20)` when waiting for the user to drop a new note.
 
 ## 3. Save & export engine bundle
+- A scene has one name for each value, and a field it does not know is refused with `UNKNOWN_FIELD`: `name`, `actors` (rows: `assetId`, `speed`, `startFrame`, ...), `items` (rows: `kind`, `color`, the design in `vfx`, ...), `audioClips` (rows: `audioId`, `startFrame`, `volume`, ...), `camera` (`{"preset": "closeup"}`, optional `fov`, `position`, `target`), `environment`, `fps`, `durationFrames`.
 - Save scene: `scene(action="save", name="<scene_name>", scene_id="<optional_existing_id>", params={"scene": {...}, "description": "..."})`.
 - Export bundle: `scene(action="export_bundle", scene_id="<sid>", name="<scene_name>", params={"target": "unity|godot|unreal"})`. Verify `data.counts` (`models`, `vfx`, `audio`) and `data.bundlePath`.

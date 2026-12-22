@@ -29,11 +29,17 @@ _PATCH_FIELD_SPECS: dict[tuple[str, str], tuple[str, tuple[str, ...], tuple[floa
     ("vfx", "intensity"): ("float", ("set", "scale", "shift"), (0.0, 2.0), lambda: tr("亮度")),
     ("vfx", "color"): ("hex", ("set",), None, lambda: tr("颜色")),
     ("actor", "startFrame"): ("int", ("set", "shift"), None, lambda: tr("起始帧")),
-    ("actor", "playbackSpeed"): ("float", ("set", "scale", "shift"), (0.1, 4.0), lambda: tr("播放速度")),
+    ("actor", "speed"): ("float", ("set", "scale", "shift"), (0.1, 4.0), lambda: tr("播放速度")),
     ("audio", "startFrame"): ("int", ("set", "shift"), None, lambda: tr("起始帧")),
     ("audio", "volume"): ("float", ("set", "scale", "shift"), (0.0, 1.5), lambda: tr("音量")),
     ("audio", "muted"): ("bool", ("set",), None, lambda: tr("静音")),
 }
+
+
+# What a request adds to the scene it carries (scenes.SCENE_FIELDS).
+EDIT_FIELDS = frozenset({"frame", "instruction", "issues", "patches", "selectedItemId", "selectedActorId", "selectedAudioId"})
+EXPORT_FIELDS = frozenset({"sceneId", "target", "expectedCredits"})
+CAMERA_FIELDS = frozenset({"preset", "fov", "position", "target"})
 
 
 def _check_range(value: float, lower: float, upper: float, label: str) -> float:
@@ -53,7 +59,7 @@ def summarize_scene_for_edit(scene: dict[str, Any]) -> dict[str, Any]:
     """Structured summary of scene rows passed to planner.plan_scene_edit so the model targets by ID."""
     duration = _require_duration_frames(scene)
     vfx_rows = []
-    for row in scene.get("vfxItems") or scene.get("items") or []:
+    for row in scene.get("items") or []:
         if not isinstance(row, dict) or not row.get("id"):
             continue
         start = int(row.get("startFrame") or 0)
@@ -83,7 +89,7 @@ def summarize_scene_for_edit(scene: dict[str, Any]) -> dict[str, Any]:
             "role": str(row.get("role") or ""),
             "startFrame": start,
             "endFrame": end_frame,
-            "playbackSpeed": float(row.get("speed", row.get("playbackSpeed", 1.0))),
+            "speed": float(row.get("speed", 1.0)),
             "visible": bool(row.get("visible", True)),
         })
     audio_rows = []
@@ -103,7 +109,7 @@ def summarize_scene_for_edit(scene: dict[str, Any]) -> dict[str, Any]:
     return {
         "durationFrames": duration,
         "fps": scene.get("fps"),
-        "vfxItems": vfx_rows,
+        "items": vfx_rows,
         "actors": actor_rows,
         "audioClips": audio_rows,
     }
@@ -117,6 +123,7 @@ def apply_scene_frame_patches(
     store: Store | None = None,
 ) -> dict[str, Any]:
     """Validate and apply explicit structured patches against scene rows. No text guessing or fallbacks."""
+    scenes.check_scene_fields(scene, extra=EDIT_FIELDS)
     duration = _require_duration_frames(scene)
     end = duration - 1
     if frame is not None:
@@ -126,7 +133,7 @@ def apply_scene_frame_patches(
     if not isinstance(patches, list) or not patches:
         raise Problem(422, tr("patches 必须是非空数组。"), code="SCENE_BAD_PATCH")
 
-    vfx_rows = scene.get("vfxItems") if scene.get("vfxItems") is not None else (scene.get("items") or [])
+    vfx_rows = scene.get("items") or []
     actor_rows = scene.get("actors") or []
     audio_rows = scene.get("audioClips") or []
 
@@ -160,8 +167,8 @@ def apply_scene_frame_patches(
             return float(row.get("intensity", 1.0))
         if field == "color":
             return str(row.get("color", ""))
-        if field == "playbackSpeed":
-            return float(row.get("speed", row.get("playbackSpeed", 1.0)))
+        if field == "speed":
+            return float(row.get("speed", 1.0))
         if field == "volume":
             return float(row.get("volume", 0.85))
         if field == "muted":
@@ -275,7 +282,7 @@ def apply_scene_frame_patches(
         "scale": tr("缩放"),
         "intensity": tr("亮度"),
         "volume": tr("音量"),
-        "playbackSpeed": tr("播放速度"),
+        "speed": tr("播放速度"),
         "color": tr("颜色"),
         "muted": tr("静音"),
     }
@@ -316,7 +323,6 @@ def apply_scene_frame_patches(
             result["audioToAdd"].append({
                 "startFrame": sf,
                 "id": f"aud-{uuid.uuid4().hex[:8]}",
-                "assetId": created["id"],
                 "audioId": created["id"],
                 "name": created["name"],
                 "url": created["url"],
@@ -336,6 +342,7 @@ def apply_scene_frame_patches(
 
 def ai_edit_scene_frame(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
     """Plan structured scene patches via planner.plan_scene_edit (or apply explicit patches) and return results."""
+    scenes.check_scene_fields(payload, extra=EDIT_FIELDS)
     duration = _require_duration_frames(payload)
     end = duration - 1
     raw_frame = payload.get("frame")
@@ -409,12 +416,11 @@ def _environment(payload: dict[str, Any]) -> str:
 
 def _camera(payload: dict) -> dict:
     value = payload.get("camera")
-    camera = dict(value) if isinstance(value, dict) else {}
+    if value is not None and not isinstance(value, dict):
+        raise Problem(422, tr("相机参数无效。") + ' camera: {"preset": "director"}', code="SCENE_BAD_CAMERA")
+    camera = dict(value or {})
+    scenes.check_fields(camera, CAMERA_FIELDS, "camera")
     raw_preset = camera.get("preset")
-    if raw_preset is None:
-        raw_preset = payload.get("cameraPreset")
-    if raw_preset is None and isinstance(value, str):
-        raw_preset = value
     preset = "director" if raw_preset is None or str(raw_preset).strip() == "" else str(raw_preset).strip()
     if preset not in _CAMERAS:
         raise Problem(
@@ -471,7 +477,8 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     fps = int(_check_range(int(payload.get("fps", 30)), 1, 240, tr("帧率")))
     length = int(_check_range(int(payload.get("durationFrames", 180)), 1, 1000000, tr("场景帧数")))
     actors = _rows(payload.get("actors", []), "actor", length)
-    items = _rows(payload.get("items") or payload.get("vfxItems", []), "vfx", length)
+    items = _rows(payload.get("items", []), "vfx", length)
+    bake_items = [scenes.bake_item(item) for item in items]
     # Unfilled cues (audioCues, or audioClips rows marked filled=False) stay out of engine exports.
     audio = [row for row in _rows(payload.get("audioClips", []), "audio", length) if row.get("filled") is not False]
 
@@ -482,7 +489,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         store,
         target=f"scene_{target}",
         asset_ids=actor_asset_ids,
-        vfx_items=items,
+        vfx_items=bake_items,
         expected_credits=expected_credits,
     )
     licence = export_auth.licence
@@ -502,7 +509,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         raw_bytes = store.read_asset_bytes(asset_id, purpose="internal")
         actor["bundlePath"] = f"models/actor_{index}.glb"
         actor["clipIndex"] = int(actor.get("clipIndex", 0))
-        actor["speed"] = _check_range(float(actor.get("speed", actor.get("playbackSpeed", 1))), 0.01, 100, tr("播放速度"))
+        actor["speed"] = _check_range(float(actor.get("speed", 1)), 0.01, 100, tr("播放速度"))
         for key in ("x", "y", "z", "rotation", "scale"):
             actor[key] = _check_range(float(actor.get(key, 1 if key == "scale" else 0)), -1e6, 1e6, key)
         output = root / actor["bundlePath"]
@@ -520,10 +527,9 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         models.append(actor)
 
     for index, cue in enumerate(audio, 1):
-        cid = str(cue.get("audioId") or cue.get("assetId") or "")
+        cid = str(cue.get("audioId") or "")
         if not cid:
-            match = re.search(r"/(?:sfx/file|audio)/([0-9a-f]+)(?:/|$)", str(cue.get("url", "")))
-            cid = match[1] if match else ""
+            raise Problem(422, tr("{field} 必须是非空字符串。", field=f"audioClips[{cue['id']}].audioId"))
         wav = sfx_engine.get_audio_file(store, cid)
         with wav.open("rb") as f:
             header = f.read(12)
@@ -535,7 +541,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
 
     if items:
         try:
-            clean = _validate_vfx_bake_items(items)
+            clean = _validate_vfx_bake_items(bake_items)
         except HTTPException as exc:
             raise Problem(exc.status_code, str(exc.detail)) from exc
         warnings.append(tr("特效已烘焙成 GLB 网格动画，材质和粒子表现与实时预览可能有差异。"))
@@ -742,18 +748,21 @@ def _publish_bundle(stage: Path, destination: Path) -> None:
 
 def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
     """Build and validate in staging so a failed export cannot leave a misleading package."""
-    scene_id = payload.get("sceneId") or payload.get("scene_id")
+    scenes.check_scene_fields(payload, extra=EXPORT_FIELDS)
+    scene_id = payload.get("sceneId")
     if scene_id:
         # The bundle goes to disk, never back to the caller: the designs are unsealed for it (paid ones are gated by
         # paid_export.authorize_export in the export routes).
         saved = scenes.get_scene(store, str(scene_id), reveal=True)
         payload = {**saved["scene"], "name": saved["name"], **payload}
-    if isinstance(payload.get("scene"), dict):
-        payload = {**payload["scene"], **payload}
     target = str(payload.get("target") or "unity").strip().lower()
     if target not in ("blender", "unity", "unreal", "godot"):
         raise Problem(400, tr("不支持的导出引擎：{target}", target=target))
-    name = re.sub(r"[^\w-]+", "_", str(payload.get("sceneName") or payload.get("name") or "")).strip("_")[:64] or "Scene"
+    title = str(payload.get("name") or "").strip()
+    if not title:
+        raise Problem(422, tr("请填写场景名称"), code="SCENE_NAME_REQUIRED")
+    # A folder name: a title made of symbols only leaves nothing usable, so the folder gets a neutral one.
+    name = re.sub(r"[^\w-]+", "_", title).strip("_")[:64] or "Scene"
     parent = store.root / "exports" / "scenes"
     parent.mkdir(parents=True, exist_ok=True)
     destination = parent / f"{name}_{target}_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"

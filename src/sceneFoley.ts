@@ -8,11 +8,13 @@ interface ClipAnalysis {
   contacts: Array<{ startFrame: number; endFrame: number; effector: string }>;
 }
 
-/** Map clip-local sole contacts onto the scene timeline, accounting for loops and speed. */
-export async function foleyActor(actor: SceneActor, clipName = "") {
+/** Map clip-local sole contacts onto the scene timeline, accounting for loops and speed. `clips` are the animations of the
+    loaded model: a model without any has no steps to look for; undefined means that it has not loaded yet. */
+export async function foleyActor(actor: SceneActor, clips?: string[]) {
+  const clipName = clips?.[actor.clipIndex] ?? "";
   const remaining = LAST_FRAME + 1 - actor.startFrame;
   const track = { ...actor, clipName, durationFrames: remaining };
-  if (!actor.visible || !actor.assetId) return track;
+  if (!actor.visible || !actor.assetId || clips?.length === 0) return track;
   const analysis = await apiJson<ClipAnalysis>(
     "/production/motion/analyze/" + encodeURIComponent(actor.assetId) + "?clipIndex=" + actor.clipIndex,
   );

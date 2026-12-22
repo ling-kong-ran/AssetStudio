@@ -10,6 +10,7 @@ from PIL import Image
 
 from .fidelity import load_reference_views, load_view
 from .i18n import tr
+from .image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store, file_digest, inspect_glb_meta
 from .voxel_carving import (
     CANONICAL_VIEWS,
@@ -33,17 +34,26 @@ def local_file(value, *, image=False, within=None) -> Path:
             code="PATH_OUTSIDE_JOB_DIR",
         )
     if image:
-        if path.stat().st_size > 25 * 1024 * 1024:
-            raise Problem(413, tr("参考图不能超过 25 MB"))
+        too_large = Problem(413, tr("参考图过大：最多 {side} × {side} 像素", side=MAX_SIDE))
+        if path.stat().st_size > MAX_FILE_BYTES:
+            raise too_large
         try:
             with Image.open(path) as im:
                 if im.format not in {"PNG", "JPEG", "WEBP"} or min(im.size) < 16:
                     raise Problem(422, tr("请使用有效的 PNG、JPEG 或 WebP 参考图"))
-                if im.width * im.height > 16_777_216:
-                    raise Problem(413, tr("参考图不能超过 1600 万像素"))
+                if im.width * im.height > MAX_PIXELS:
+                    raise too_large
         except (OSError, Image.DecompressionBombError) as exc:
             raise Problem(422, tr("无法解码参考图")) from exc
     return path
+
+
+def checked_material_plan(material_plan) -> None:
+    """The surface of a local reconstruction is the caller's reading of the concept; it is never assumed."""
+    if not isinstance(material_plan, dict) or not all(
+        type(material_plan.get(key)) in (int, float) and 0 <= material_plan[key] <= 1 for key in ("metallic", "roughness")
+    ):
+        raise Problem(422, tr("本地重建需要提供包含 metallic 和 roughness（0 到 1）的材质方案 material_plan"))
 
 
 def _read_views(paths):
@@ -208,8 +218,7 @@ def reconstruct(
         type(target_length) not in (float, int) or not 0.001 <= target_length <= 10000
     ):
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
-    if not isinstance(material_plan, dict) or material_plan.get("metallic") is None or material_plan.get("roughness") is None:
-        raise Problem(422, tr("本地重建需要提供包含 metallic 和 roughness 的材质方案 material_plan"))
+    checked_material_plan(material_plan)
     extent = float(target_length or (1.0 if concept else 2.0))
     inputs, iso = _reference if _reference is not None else reference_inputs(ref_4view_path, views)
     refine = _refine or {}

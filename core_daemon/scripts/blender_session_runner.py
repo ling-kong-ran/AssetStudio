@@ -147,7 +147,7 @@ def _build_visual_hull_guide(vh_spec: dict, target_length: float | None = None, 
             if o.name.startswith("__Blueprint_") or o.name.startswith("__VH_"):
                 bpy.data.objects.remove(o, do_unlink=True)
 
-    voxel_npz = vh_spec.get("voxelMeshNpz") or vh_spec.get("npzPath")
+    voxel_npz = vh_spec.get("voxelMeshNpz")
     if voxel_npz:
         info = _import_voxel_mesh_npz(voxel_npz, object_name=obj_name, hide_render=not as_base)
         if info.get("created"):
@@ -157,7 +157,7 @@ def _build_visual_hull_guide(vh_spec: dict, target_length: float | None = None, 
             return info
 
     if target_length is None or float(target_length) <= 0.0:
-        raise ValueError("targetLength is required and must be > 0")
+        raise ValueError("target_length is required and must be > 0")
     views = vh_spec.get("views") or {}
     L = float(target_length)
     pad = L * 1.4
@@ -2699,6 +2699,10 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                 f"Transform group {pname!r} uses disallowed name-prefix/substring matching "
                 "('prefix'/'prefixes'/'match'); pass explicit 'objects', 'leftObjects'/'rightObjects'/'pairs', or 'asProps'."
             )
+        known = {"name", "min", "max", "init", "op", "axis", "mirror_x", "objects", "leftObjects", "rightObjects", "pairs", "asProps"}
+        unknown = sorted(str(k) for k in cfg if k not in known)
+        if unknown:
+            raise ValueError(f"Transform group {pname!r} has unknown fields {unknown!r}; allowed: {sorted(known)!r}")
         explicit_objs = cfg.get("objects")
         left_objs = cfg.get("leftObjects") or []
         right_objs = cfg.get("rightObjects") or []
@@ -2765,7 +2769,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
         if not matched_names:
             raise ValueError(f"Transform group {pname!r} matched 0 objects")
 
-        mirror_x = bool(cfg.get("mirror_x", cfg.get("mirrorX", False)))
+        mirror_x = bool(cfg.get("mirror_x", False))
         resolved_sides: dict[str, float] = {}
         if mirror_x:
             for oname in sorted(matched_names):
@@ -2934,7 +2938,7 @@ def _run_autofit_optimizer(spec: dict, work_dir: Path) -> dict:
                     continue
                 op_kind = str(cfg.get("op") or "translate").lower()
                 axis = str(cfg.get("axis") or "z").lower()
-                mirror_x = bool(cfg.get("mirror_x", cfg.get("mirrorX", False)))
+                mirror_x = bool(cfg.get("mirror_x", False))
                 ax_idx = {"x": 0, "y": 1, "z": 2}[axis] if axis != "all" else 2
                 matched_list, side_map = group_specs_resolved[pname]
                 matched_names = set(matched_list)
@@ -6206,7 +6210,7 @@ elif OP == "visual_hull_guide":
         bpy.ops.wm.open_mainfile(filepath=str(BLEND_PATH))
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-    raw_vh_len = REQ.get("targetLength")
+    raw_vh_len = REQ.get("target_length")
     vh_info = _build_visual_hull_guide(
         REQ.get("visual_hull_spec") or {},
         target_length=(float(raw_vh_len) if raw_vh_len is not None else None),
@@ -6223,10 +6227,10 @@ elif OP == "voxel_carve":
         bpy.ops.wm.open_mainfile(filepath=str(BLEND_PATH))
     else:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-    vc_spec = dict(REQ.get("voxel_carve_spec") or REQ.get("visual_hull_spec") or {})
+    vc_spec = dict(REQ.get("voxel_carve_spec") or {})
     vc_spec.setdefault("asBaseMesh", True)
     vc_spec.setdefault("objectName", str(REQ.get("object_name") or "Carved_BaseMesh"))
-    raw_vc_len = REQ.get("targetLength", REQ.get("target_length"))
+    raw_vc_len = REQ.get("target_length")
     vc_info = _build_visual_hull_guide(
         vc_spec,
         target_length=(float(raw_vc_len) if raw_vc_len is not None else None),

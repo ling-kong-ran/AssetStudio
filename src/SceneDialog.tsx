@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { skippedRowsText } from "./commandBus";
 import { Download, FolderOpen, Layers, Trash2, Upload, X } from "lucide-react";
 import { openContextMenu } from "./ContextMenu";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "./projects";
@@ -316,12 +317,12 @@ export function SceneDocumentDialog({
       onDelete={studio.deleteComposition}
       onDeleteSavedScene={(id) => void studio.deleteSavedScene(id)}
       onLoadSavedScene={(id) => {
-        void studio.loadSavedScene(id).then((ok) => {
-          if (ok) {
-            close();
-            onSceneChanged?.();
-            notify?.(t("已载入完整场景"));
-          }
+        void studio.loadSavedScene(id).then((skipped) => {
+          if (!skipped) return;
+          close();
+          onSceneChanged?.();
+          if (skipped.length) reportError?.(skippedRowsText(skipped));
+          else notify?.(t("已载入完整场景"));
         });
       }}
       onExportSceneFile={() => {
@@ -358,7 +359,9 @@ export function SceneDocumentDialog({
             if (res.ok) {
               close();
               onSceneChanged?.();
-              notify?.(t("已导入独立场景文件"));
+              const skipped = studio.readSkippedRows();
+              if (skipped.length) reportError?.(skippedRowsText(skipped));
+              else notify?.(t("已导入独立场景文件"));
             } else {
               reportError?.(res.error || t("导入场景失败"));
             }

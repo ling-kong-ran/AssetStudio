@@ -4,6 +4,7 @@ import { apiBytes, errorCode, errorPayload } from "./coreApi";
 import { t } from "./i18n";
 import { FPS } from "./sceneLimits";
 import type { SceneActor } from "./types";
+import { fileNodeName } from "./gltfNames";
 
 export interface ActorMeta {
   bones: string[];
@@ -105,7 +106,7 @@ function findMatchingBone(
   requested: string,
 ): THREE.Object3D | null {
   if (!requested || requested === "Root") return null;
-  return bones.find((b) => b.name === requested) ?? null;
+  return bones.find((b) => fileNodeName(b) === requested) ?? null;
 }
 
 export function clearActorBytesCache(assetId?: string) {
@@ -372,17 +373,17 @@ export function createActorRuntime(
               }
               if (obj instanceof THREE.Bone) {
                 runtime.bones.push(obj);
-                if (obj.name && !boneNames.includes(obj.name)) {
-                  boneNames.push(obj.name);
-                }
+                const name = fileNodeName(obj);
+                if (name && !boneNames.includes(name)) boneNames.push(name);
               }
             });
             // Also index named mesh/node sockets as fallback if no skeleton bones exist
             if (runtime.bones.length === 0) {
               gltf.scene.traverse((obj) => {
-                if (obj !== gltf.scene && obj.name) {
+                const name = fileNodeName(obj);
+                if (obj !== gltf.scene && name) {
                   runtime.bones.push(obj);
-                  if (!boneNames.includes(obj.name)) boneNames.push(obj.name);
+                  if (!boneNames.includes(name)) boneNames.push(name);
                 }
               });
             }

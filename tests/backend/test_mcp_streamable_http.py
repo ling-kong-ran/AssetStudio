@@ -166,11 +166,11 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
         assert isinstance(g["layers"], list) and len(g["layers"]) == 3
     assert all(isinstance(layer.get("nodes"), list) and len(layer["nodes"]) > 0 for layer in g["layers"])
 
-    # 4d. scene.export_bundle maps custom name to sceneName & returns both bundleDir/bundlePath
+    # 4d. scene.export_bundle names the bundle after `name` & returns both bundleDir/bundlePath
     empty = call("scene", {"action": "export_bundle", "params": {"target": "unity", "actors": [], "items": [], "audioClips": []}})
     assert empty["ok"] is False and empty["error"]["code"] == "HTTP_422"
     exp = call("scene", {"action": "export_bundle", "name": "Boss_Fight_Test",
-                         "params": {"target": "unity", "items": [{"id": "light1", "kind": "sparks", "color": "#ffd27f", "graph": synthetic("strike")["graph"]}]}})
+                         "params": {"target": "unity", "items": [{"id": "light1", "kind": "sparks", "color": "#ffd27f", "vfx": synthetic("strike")["graph"]}]}})
     assert exp["ok"] is True
     assert exp["data"]["counts"] == {"models": 0, "vfx": 1, "audio": 0}
     assert "Boss_Fight_Test" in exp["data"]["bundleDir"]

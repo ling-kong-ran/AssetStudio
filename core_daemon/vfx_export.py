@@ -211,15 +211,12 @@ class Gltf:
         if self.images:
             graph_extras = self.scene["extras"]["assetStudioVfx"]
             graph_extras["items"] = deepcopy(graph_extras["items"])
-            # Both graph spellings can be present. Reference the embedded pixels once.
+            # Reference the embedded pixels once.
             for item in graph_extras["items"]:
-                for graph in (item.get("graph"), item.get("vfx")):
-                    if not isinstance(graph, dict):
-                        continue
-                    for layer in graph.get("layers", []):
-                        binding = layer.get("texture") if isinstance(layer, dict) else None
-                        if isinstance(binding, dict) and binding.get("url") in self.images:
-                            binding["image"] = self.images[binding.pop("url")]
+                for layer in item["graph"]["layers"]:
+                    binding = layer.get("texture") if isinstance(layer, dict) else None
+                    if isinstance(binding, dict) and binding.get("url") in self.images:
+                        binding["image"] = self.images[binding.pop("url")]
         if self.anim["channels"]:
             self.doc["animations"] = [self.anim]
         self.doc["buffers"] = [{"byteLength":len(self.bytes)}]
@@ -240,11 +237,9 @@ def build_item(doc, item):
     if kind not in KINDS:
         raise Problem(422,tr("未知的特效类型"))
     name = str(item.get("name") or kind)[:160]
-    graph = item.get("graph") or item.get("vfx") or {"version":1,"layers":[]}
-    if not isinstance(graph,dict) or graph.get("version")!=1 or not isinstance(graph.get("layers"),list):
+    graph = design_of(item)
+    if graph.get("version")!=1 or not isinstance(graph["layers"],list):
         raise Problem(422,tr("特效图结构无效"))
-    if "design" not in graph:
-        graph = _as_design(item)["graph"]
     color = item.get("color")
     if not color or not re.fullmatch(r"#[0-9a-fA-F]{6}", str(color)):
         raise Problem(422,tr("特效颜色需要六位 RGB"))
@@ -276,14 +271,10 @@ def build_item(doc, item):
 
 def design_of(item):
     """Export only an explicitly authored graph."""
-    graph = item.get("graph") or item.get("vfx")
+    graph = item.get("graph")
     if isinstance(graph, dict) and graph.get("design") and graph.get("layers"):
         return graph
     raise Problem(422, tr("需要组合特效图"))
-
-
-def _as_design(item):
-    return {**{k: v for k, v in item.items() if k != "vfx"}, "graph": design_of(item)}
 
 
 def compile_vfx(items: list, file: Path, *, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
@@ -292,7 +283,8 @@ def compile_vfx(items: list, file: Path, *, licence: str = "non-commercial", lic
     if not isinstance(items,list) or not items or any(not isinstance(item,dict) for item in items):
         raise Problem(422,tr("请至少选择一个特效实例"))
     try:
-        items = [_as_design(item) for item in items]
+        for item in items:
+            design_of(item)
         doc = Gltf(items, licence=licence, licence_until=licence_until, account_code=account_code)
         for item in items:
             build_item(doc,item)

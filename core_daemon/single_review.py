@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .model_critic import localize_reason
 from .single_asset import _folder, _public, _read, not_reviewed_reason
+from . import damaged_files
 from .store import Problem
 
 _DOWNLOADS = {
@@ -83,7 +84,10 @@ def recent(store, limit=10, *, project: str | None = None):
         root = _folder(store, path.parent.name)
         if root.resolve().parent != base.resolve():
             continue
-        job = _public(_read(root))
+        raw = damaged_files.read(store, path)
+        if raw is None:
+            continue
+        job = _public(raw)
         if job["id"] != root.name:
             continue
         item = {

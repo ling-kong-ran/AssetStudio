@@ -854,7 +854,7 @@ def plan_scene_edit(
         "Do not use tools, files, or external resources. Return strict JSON only with no markdown or extra text.\n"
         "Output schema:\n"
         "{\"patches\": [\n"
-        "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|playbackSpeed|volume|muted\", "
+        "  {\"targetId\": \"<row id from scene_summary>\", \"field\": \"startFrame|scale|intensity|color|speed|volume|muted\", "
         "\"op\": \"set|scale|shift\", \"value\": <number|string|boolean>},\n"
         "  {\"addSound\": {\"soundClass\": \"<class>\", \"material\": \"<material or ''>\", \"weight\": \"<weight>\", "
         "\"name\": \"<short name>\", \"frame\": <integer frame>}}\n"
@@ -862,7 +862,7 @@ def plan_scene_edit(
         "Field rules:\n"
         "- VFX rows support: startFrame (int, set/shift), scale (0.05..10, set/scale/shift), "
         "intensity (0..2, set/scale/shift), color (#rrggbb, set).\n"
-        "- Actor rows support: startFrame (int, set/shift), playbackSpeed (0.1..4, set/scale/shift).\n"
+        "- Actor rows support: startFrame (int, set/shift), speed (0.1..4, set/scale/shift).\n"
         "- Audio rows support: startFrame (int, set/shift), volume (0..1.5, set/scale/shift), muted (bool, set).\n"
         "- Only target IDs that exist in scene_summary. For addSound, use these sound enums:\n"
         + "\n".join(vocab_lines)

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fileNodeName } from "./gltfNames";
 
 export type MannequinMode = "none" | "female" | "male";
 
@@ -74,10 +75,11 @@ export function attachMannequin(
 
   const byExactName = new Map<string, THREE.Object3D>();
   root.traverse((obj) => {
-    if (!obj.name || obj.userData?.__asMannequin) return;
-    const existing = byExactName.get(obj.name);
+    const name = fileNodeName(obj);
+    if (!name || obj.userData?.__asMannequin) return;
+    const existing = byExactName.get(name);
     if (!existing || (obj instanceof THREE.Bone && !(existing instanceof THREE.Bone))) {
-      byExactName.set(obj.name, obj);
+      byExactName.set(name, obj);
     }
   });
 

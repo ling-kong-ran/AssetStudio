@@ -200,18 +200,9 @@ export function getWebsiteUrl(): string {
   return `${BUILD_SITE_CONFIG.siteOrigin}/website/index.html`;
 }
 
-export function getLicenceTermsUrl(): string {
-  if (typeof window !== "undefined" && window.location.protocol.startsWith("http")) {
-    return `${window.location.origin}/__studio/api/public/licence-terms`;
-  }
-  return "http://127.0.0.1:4318/public/licence-terms";
-}
-
-export function openExternal(url: string): void {
+/** The licence terms the daemon serves: a window of the desktop app, a tab in the browser. */
+export async function openLicenceTerms(): Promise<void> {
   const native = nativeStudio();
-  if (native?.openExternal) {
-    void native.openExternal(url);
-  } else {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
+  if (native?.openLicenceTerms) await native.openLicenceTerms();
+  else window.open(`${window.location.origin}/__studio/api/public/licence-terms`, "_blank", "noopener,noreferrer");
 }

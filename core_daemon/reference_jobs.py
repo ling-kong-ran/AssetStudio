@@ -30,7 +30,9 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
+from . import damaged_files
 from .i18n import current_locale, tr, use_locale
+from .image_limits import MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store
 
 _RUN_LOCK = threading.Lock()
@@ -133,10 +135,9 @@ def list_jobs(store: Store, limit: int = 30, *, project: str | None = None) -> l
     for d in _jobs_root(store).iterdir():
         f = d / "job.json"
         if d.is_dir() and _JOB_ID_RE.fullmatch(d.name) and f.is_file():
-            try:
-                raw = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise Problem(500, tr("无法读取参考图生成任务 {job_id}：{exc}", job_id=d.name, exc=exc)) from exc
+            raw = damaged_files.read(store, f)
+            if raw is None:
+                continue
             jobs.append(_reconcile(store, raw))
     jobs = projects.filter_items(store, "reference_job", jobs, project=project)
     jobs.sort(key=lambda j: (j.get("stage") in ("review", "preparing"), float(j.get("createdAt") or 0)),
@@ -183,8 +184,8 @@ def _load_image(src: Path | io.BytesIO, *, min_size: int = 16) -> Image.Image:
         src = local_file(src, image=True)
     try:
         with Image.open(src, formats=("PNG", "JPEG", "WEBP")) as source:
-            if source.width * source.height > 16_777_216:
-                raise Problem(413, tr("参考图不能超过 1600 万像素"))
+            if source.width * source.height > MAX_PIXELS:
+                raise Problem(413, tr("参考图过大：最多 {side} × {side} 像素", side=MAX_SIDE))
             if min(source.size) < min_size:
                 raise Problem(422, tr("参考图太小：至少需要 {min_size} 像素", min_size=min_size))
             im = ImageOps.exif_transpose(source)
@@ -423,6 +424,8 @@ def _start_concept(store: Store, image: Image.Image, name: str, target_length: f
                    run_async: bool, platform: str | None = None, category: str | None = None,
                    material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
     from .deliver import resolve_budget
+    from .local_reconstruction import checked_material_plan
+    checked_material_plan(material_plan)  # needed after the review; asked for before a picture is drawn
     budget = resolve_budget(category, platform) if (category is not None or platform is not None) else None
     if target_length is not None and (type(target_length) not in (float, int) or not .001 <= target_length <= 10000):
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
@@ -632,6 +635,9 @@ def start_job(store: Store, *, image_base64: str, name: str = "", target_length:
     if texture_quality not in ("standard", "detailed"):
         raise Problem(422, f"Unsupported textureQuality: {texture_quality!r} (allowed: standard, detailed)")
     resolved = _resolve_method(capabilities(store) if method in ("tripo", "tripo_web") else {}, method)
+    if resolved == "local":
+        from .local_reconstruction import checked_material_plan
+        checked_material_plan(material_plan)
     im = _decode_image(image_base64)
     job_id = f"r3d_{uuid.uuid4().hex[:12]}"
     jd = _job_dir(store, job_id)

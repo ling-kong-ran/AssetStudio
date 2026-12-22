@@ -206,12 +206,21 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(engines, list) or not set(engines) <= set(plan.ENGINES):
         raise _fail(tr("不支持的引擎：{engines}", engines=str(engines)))
     given = data.pop("maxTriangles", None)
+    category = data.pop("category", None)
+    if category is not None and category not in plan.CATEGORIES:
+        raise _fail(tr("不支持的资产类别：{category}（可选 {categories}）", category=str(category),
+                       categories=", ".join(plan.CATEGORIES)))
+    if (given is None) != (category is None) and asset_type != "organic_character":
+        # Without a number the budget step chooses both; with one, the texture size and the LODs still need the category.
+        raise _fail(tr("自己指定面数时，maxTriangles 和 category 需要一起给出（category 可选 {categories}）",
+                       categories=", ".join(plan.CATEGORIES)))
     if given is not None:
         if not isinstance(given, (int, float)) or isinstance(given, bool) or not (
             plan.MIN_TRIANGLES <= given <= plan.MAX_TRIANGLES
         ):
             raise _fail(tr("面数预算需要在 {low} 到 {high} 之间", low=plan.MIN_TRIANGLES, high=plan.MAX_TRIANGLES))
-        data["budget"] = {"maxTriangles": int(given), "source": "user", "platform": platform}
+        data["budget"] = {"maxTriangles": int(given), "category": category or "character", "source": "user",
+                          "platform": platform}
     data.update(
         inputKind=kind,
         assetType=asset_type,

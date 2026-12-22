@@ -30,7 +30,7 @@ export type CrossStudioDragPayload =
       name: string;
       url: string;
       durationSec: number;
-      category?: AudioCategory;
+      category: AudioCategory;
       prompt?: string;
       waveform?: number[];
     };

@@ -94,7 +94,7 @@ Check check.landmarks for missing or extra colour clusters. Exclude hidden
 angles. These are local review hints only and never require another model call.
 Use mirror_of with a donor id only for genuine symmetric instances of the same
 part. Metres, Y up from floor, X right, +Z towards front camera, centred in X,Z.
-Longest dimension defaults to 2 m. Optional pivot_y_up. Methods: auto, axial,
+target_length, the longest dimension in metres, is required in the first call. Optional pivot_y_up. Methods: auto, axial,
 component_loft, visual_hull, part_hull. Keep the server alive while generating.
 Poll component_views(job_id=data.id) until review or incomplete.
 Failed or interrupted units with no sheet are deferred during other revisions.

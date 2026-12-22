@@ -1083,7 +1083,7 @@ def _summarize_asset(rec: dict[str, Any], detail: str) -> dict[str, Any]:
         "source": rec.get("source"),
         "category": rec.get("category"),
         "tags": rec.get("tags") or [],
-        "size": rec.get("size", rec.get("bytes")),
+        "size": rec.get("size"),
         "parentId": rec.get("parentId"),
     }
     if rec.get("projectId"):
@@ -1119,7 +1119,7 @@ def _summarize_motion_preset(rec: dict[str, Any], detail: str) -> dict[str, Any]
         "id": rec.get("id"),
         "name": rec.get("name"),
         "category": rec.get("category"),
-        "durationSec": rec.get("durationSec", rec.get("duration")),
+        "durationSec": rec.get("duration"),
         "loop": bool(rec.get("loop")),
         "tags": (rec.get("tags") or [])[:5],
         "tagLabels": (rec.get("tagLabels") or [])[:5],
@@ -1195,12 +1195,21 @@ def _summarize_scene(rec: dict[str, Any], detail: str) -> dict[str, Any]:
         "description": rec.get("description") or "",
         "updatedAt": rec.get("updatedAt"),
         "actorCount": len(scene_obj.get("actors") or []) if scene_obj else rec.get("actorCount"),
-        "vfxCount": len(scene_obj.get("items") or scene_obj.get("vfxItems") or []) if scene_obj else rec.get("vfxCount"),
+        "vfxCount": len(scene_obj.get("items") or []) if scene_obj else rec.get("vfxCount"),
         "audioCount": len(scene_obj.get("audioClips") or []) if scene_obj else rec.get("audioCount"),
     }
     if rec.get("projectId"):
         out["projectId"] = rec["projectId"]
     return out
+
+
+def _check_params(params: dict[str, Any], *allowed: str, field: str = "params") -> None:
+    """Refuse the names an action does not read, before it does anything: a misspelled or retired name must not be
+    taken for "not given"."""
+    unknown = sorted(str(key) for key in params if key not in allowed)
+    if unknown:
+        raise Problem(422, f"Unknown {field}: {', '.join(unknown)}; allowed: {', '.join(allowed) or 'none'}",
+                      code="UNKNOWN_FIELD", extra={"where": field, "fields": unknown})
 
 
 def _require_str(value: str | None, field_name: str) -> str:
@@ -1228,7 +1237,7 @@ def create_compact_mcp(
     instructions = (
         "AssetStudio is a local game-asset workstation controlled via 11 tools: "
         "studio_info, assets, model_3d, motion, character_assembly, vfx, sfx, ui, scene, frame_notes, provider_browser. "
-        "For a single concept image with multiple functional parts, start by decomposing it into components with model_3d(component_views, params={'ref_image_path':'...'}) before geometry: group details by functional and spatial relationships, reuse symmetric parts with mirror_of, and generate an isolated 2x2 four-view sheet per unique component (via AssetStudio's configured image API key / Image MCP extension, or your own image generation tool passed via sheet_path). Review each sheet before build_game_asset(component_set_id). For a single-body / whole-turnaround workflow, use model_3d(create_asset) with params.reference, then asset_views, asset_preview and asset_deliver. "
+        "For a single concept image with multiple functional parts, start by decomposing it into components with model_3d(component_views, params={'ref_image_path':'...','target_length':<longest side in metres>}) before geometry: group details by functional and spatial relationships, reuse symmetric parts with mirror_of, and generate an isolated 2x2 four-view sheet per unique component (via AssetStudio's configured image API key / Image MCP extension, or your own image generation tool passed via sheet_path). Review each sheet before build_game_asset(component_set_id). For a single-body / whole-turnaround workflow, use model_3d(create_asset) with params.reference, then asset_views, asset_preview and asset_deliver. "
         "Every tool takes `action` and returns {ok, schemaVersion, tool, action, data, nextHint|error}. "
         "Read resource `assetstudio://guide` for workflows and `assetstudio://catalog/summary` for live counts."
     )
@@ -1493,15 +1502,16 @@ def create_compact_mcp(
             "Networking: by default the service binds to 127.0.0.1 only (on Windows this avoids a firewall prompt on first start). "
             "Remote MCP is off by default; when switched on in MCP Hub, a separate /mcp-only listener binds to Tailscale (and optional LAN) addresses with header Bearer token auth, and on Windows the firewall prompt appears only when remote access is switched on.\n\n"
             "Single concept: " + concept_guide.WORKFLOW_ADVICE + " See assetstudio://concept-guide and assetstudio://single-concept. "
-            "Multipart default: model_3d(action='component_views',params={'ref_image_path':'C:/art/concept.png'}) or ref_4view_path. Whole turnaround: model_3d(action='create_asset',params={'reference':'C:/art/concept.png','quality':'balanced'}). "
+            "Multipart default: model_3d(action='component_views',params={'ref_image_path':'C:/art/concept.png','target_length':1.5}) or ref_4view_path; target_length is the object's longest side in metres. Whole turnaround: model_3d(action='create_asset',params={'reference':'C:/art/concept.png','quality':'balanced'}). "
             "Inspect sourceViews and read assetstudio://component-views. Use your vision to name functional components before any geometry. "
             "Choose assemblies from the actual structure and reuse requirements. Use mirror_of for identical symmetric parts and preserve_nodes for separate pivots within a group. "
             "Supply each part's label, description, details list and placement. Generate an isolated 2x2 sheet per unique component via AssetStudio's configured image extension (API key or custom Image MCP) or pass your own image tool's output via sheet_path. "
             "Submit per-view and per-detail findings via component_views before build_game_asset with params.component_set_id. "
             "Never treat colour clusters, a crop or splits of the whole mesh as finished component drawings.\n"
-            "For a single indivisible concept use model_3d(action='concept_views', params={'ref_image_path':'C:/art/concept.png'}). "
+            "For a single indivisible concept use model_3d(action='concept_views', params={'ref_image_path':'C:/art/concept.png','material_plan':{'metallic':0.8,'roughness':0.4}}): "
+            "metallic and roughness (0..1) are your reading of the concept's surface and are required. "
             "An image model redraws the concept as front, right and top views (the views are its inference), or the views are estimated from the silhouette when none is available. "
-            "Optional params.platform='pc' or 'mobile' checks the result against the corresponding medium prop triangle budget. "
+            "Optional params.category (small_prop, medium_prop, large_prop, character, vehicle or architecture) with params.platform ('pc' or 'mobile') checks the result against that triangle budget. "
             "Poll concept_status with job_id=data.id. At review, show the user viewPaths, conceptWarnings, and measured parts. "
             "Only after user approval call concept_approve with job_id and optional params.replacements (view names to local paths). "
             "The user can also approve in the app. Recheck status before approving. Completed jobs contain assetId and path.\n"
@@ -1510,7 +1520,7 @@ def create_compact_mcp(
             "Automatic passes try geometric separation and per-component pivots. Inspect components and structure. Use method=part_hull to require separated solids from orthographic views. "
             "For flat translation-only named meshes engineBundlePath includes three GLBs and Unity/UE assembly scripts. "
             "Returns best LOD0 from up to three comparisons, masterPath, bundlePath, diagnostic renders and reportPath. Unknown scores are null. "
-            "Offline: model_3d(action='reconstruct', params={'ref_4view_path':'C:/art/sheet.png','target_length':1.5}) "
+            "Offline: model_3d(action='reconstruct', params={'ref_4view_path':'C:/art/sheet.png','target_length':1.5,'material_plan':{'metallic':0.8,'roughness':0.4}}) "
             "or params.views with front/right/top file paths. Sheet layout: iso, top / front, right. "
             "Auto tries paired parts on supported symmetric hard-surface shapes. Check audit.method and audit.delivery for final projections, texture coverage and pivots. "
             "Recheck any GLB with model_3d(action='delivery_audit', asset_id=id, params={'ref_4view_path':sheet,'expected_parts':5}). "
@@ -2195,8 +2205,8 @@ def create_compact_mcp(
                 if action == "concept_views":
                     from .local_reconstruction import local_file
                     source = local_file(p.get("ref_image_path"), image=True)
-                    if set(p) - {"ref_image_path", "target_length", "platform", "material_plan"}:
-                        raise Problem(422, "concept_views accepts ref_image_path, target_length, platform and material_plan")
+                    if set(p) - {"ref_image_path", "target_length", "category", "platform", "material_plan"}:
+                        raise Problem(422, "concept_views accepts ref_image_path, target_length, category, platform and material_plan")
                     job = await asyncio.to_thread(reference_jobs.start_concept, store, source_path=source,
                                                   name=name, target_length=p.get("target_length"),
                                                   platform=p.get("platform"), category=p.get("category"), material_plan=p.get("material_plan"),
@@ -3361,7 +3371,7 @@ def create_compact_mcp(
                                 from .silhouette_fit import fit_npz
 
                                 if not ref_diff_img:
-                                    raise Problem(422, "silhouette_fit requires params.ref_4view_path (or ref_image_path)")
+                                    raise Problem(422, "silhouette_fit requires params.ref_4view_path")
                                 if not blend_p.is_file():
                                     raise Problem(404, f"Session {sid} has no scene.blend yet; run op='init' first")
                                 rw_f = _as_int(p.get("render_width"), 1024, "render_width", lo=512, hi=2048)
@@ -3455,7 +3465,7 @@ def create_compact_mcp(
                                 from .reference_to_3d import canonical_reference, summarize_stage
 
                                 if not ref_diff_img:
-                                    raise Problem(422, "reference_to_3d requires params.ref_image_path (a 2x2 sheet: iso, top / front, side)")
+                                    raise Problem(422, "reference_to_3d requires params.ref_4view_path (a 2x2 sheet: iso, top / front, side)")
                                 if not resolved_base_glb:
                                     raise Problem(422, "reference_to_3d requires params.base_glb_path or base_asset_id: the generated model "
                                                        "(Tripo / Meshy GLB) to align to the sheet and score")
@@ -4068,7 +4078,7 @@ def create_compact_mcp(
                                 from .gpu_diff_opt import GPU_PYTHON_HINT, find_gpu_python
 
                                 if not ref_diff_img:
-                                    raise Problem(422, "auto_refine_loop requires params.ref_4view_path (or ref_image_path)")
+                                    raise Problem(422, "auto_refine_loop requires params.ref_4view_path")
                                 ref_img_str = str(ref_diff_img)
                                 rect_res_loop: dict[str, Any] | None = None
                                 bp_curves_loop: dict[str, Any] | None = None
@@ -5175,7 +5185,8 @@ def create_compact_mcp(
                         resolved_comps = []
                         for idx, c in enumerate(raw_comps):
                             if not isinstance(c, dict):
-                                continue
+                                raise Problem(422, f"components[{idx}] must be an object")
+                            _check_params(c, "asset_id", "label", "offset", "rotation_deg", "scale", field=f"components[{idx}]")
                             cid = str(c.get("asset_id") or "").strip()
                             if not cid:
                                 raise Problem(422, f"components[{idx}] missing asset_id")
@@ -5183,7 +5194,7 @@ def create_compact_mcp(
                             resolved_comps.append({
                                 "asset_id": cid,
                                 "glb_path": str(glb_p),
-                                "label": str(c.get("label") or c.get("name") or f"part_{idx+1}"),
+                                "label": str(c.get("label") or f"part_{idx+1}"),
                                 "offset": list(c.get("offset") or [0.0, 0.0, 0.0]),
                                 "rotation_deg": list(c.get("rotation_deg") or [0.0, 0.0, 0.0]),
                                 "scale": list(c.get("scale") or [1.0, 1.0, 1.0]),
@@ -5330,7 +5341,7 @@ def create_compact_mcp(
                             if op == "quad_retopo"
                             else f"{source_path.stem}_{op}"
                         )
-                        return _import_asset(store, out_path, source="mcp", parent_id=aid, operation=revision, name=out_name)
+                        return _import_asset(store, out_path, source="mcp", parent_id=aid, category=store.asset(aid)["category"], operation=revision, name=out_name)
                     finally:
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -5402,8 +5413,9 @@ def create_compact_mcp(
             if action == "generate_preset":
                 from . import motion_library
                 pid = _require_str(preset_id, "preset_id")
-                raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
-                raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
+                _check_params(p, "leftHandPose", "rightHandPose", "antiClip")
+                raw_lp = p.get("leftHandPose")
+                raw_rp = p.get("rightHandPose")
                 res = await asyncio.to_thread(
                     motion_library.generate_preset_motion,
                     store,
@@ -5411,7 +5423,7 @@ def create_compact_mcp(
                     target_model_id=target_model_id,
                     left_hand_pose=None if raw_lp is None else str(raw_lp),
                     right_hand_pose=None if raw_rp is None else str(raw_rp),
-                    anti_clip=bool(p.get("antiClip", p.get("anti_clip", True))),
+                    anti_clip=bool(p.get("antiClip", True)),
                 )
                 return _ok("motion", action, res)
             if action == "keyframe_build":
@@ -5553,27 +5565,30 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(motion_library.import_mocap_file, store, src, name=name))
             if action == "extract_video":
                 from .production import import_video_motion
+                _check_params(p, "footLock")
                 src = Path(_require_str(file_path, "file_path")).expanduser().resolve()
                 if not src.is_file():
                     raise Problem(404, f"Video file not found: {src}")
                 asset = await asyncio.to_thread(
                     import_video_motion, store, src, source="mcp", name=name or f"{src.stem}_mocap.glb",
-                    foot_lock=bool(p.get("footLock", p.get("foot_lock", True))),
+                    foot_lock=bool(p.get("footLock", True)),
                 )
                 return _ok("motion", action, {"asset": asset})
             if action == "retarget":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 mid = _require_str(asset_id, "asset_id")
                 tgt = _require_str(target_model_id, "target_model_id")
+                _check_params(p, "leftHandPose", "rightHandPose", "alignRestPose", "groundFeet", "loopBlendFrames", "boneMap",
+                              "rigProfile", "antiClip")
 
                 def _do_retarget():
                     motion_path = store.asset_path(mid)
                     model_path = store.asset_path(tgt)
                     target_meta = store.asset(tgt)
                     motion_meta = store.asset(mid)
-                    raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
-                    raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
+                    raw_lp = p.get("leftHandPose")
+                    raw_rp = p.get("rightHandPose")
                     l_pose = motion_edit.validate_hand_pose(raw_lp, "leftHandPose") if raw_lp is not None else None
                     r_pose = motion_edit.validate_hand_pose(raw_rp, "rightHandPose") if raw_rp is not None else None
                     tmp_dir = _make_stage_tempdir(store, "mcp_retarget_")
@@ -5596,7 +5611,8 @@ def create_compact_mcp(
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "retargeted.glb", "动作重定向")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=tgt,
-                            operation={"kind": "retarget", "modelId": tgt, "motionId": mid, "leftHandPose": l_pose, "rightHandPose": r_pose},
+                            category=motion_asset_category(out_path), operation={"kind": "retarget", "modelId": tgt, "motionId": mid, "leftHandPose": l_pose, "rightHandPose": r_pose,
+                                                                                      **motion_doc.inherited_loop(store, mid)},
                             name=name or f"{target_meta['name'].removesuffix('.glb')}_retargeted",
                             skeleton_standard=target_meta.get("skeletonStandard"),
                             motion_category=motion_meta.get("motionCategory"),
@@ -5609,10 +5625,11 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(_do_retarget))
             if action == "apply_hand_pose":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
-                raw_lp = p.get("leftHandPose", p.get("left_hand_pose"))
-                raw_rp = p.get("rightHandPose", p.get("right_hand_pose"))
+                _check_params(p, "leftHandPose", "rightHandPose")
+                raw_lp = p.get("leftHandPose")
+                raw_rp = p.get("rightHandPose")
                 if raw_lp is None and raw_rp is None:
                     raise Problem(
                         422,
@@ -5632,7 +5649,8 @@ def create_compact_mcp(
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "hand_pose.glb", "52骨手势求解")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "hand_pose", "leftHandPose": lp, "rightHandPose": rp},
+                            category=motion_asset_category(out_path), operation={"kind": "hand_pose", "leftHandPose": lp, "rightHandPose": rp,
+                                                                                      **motion_doc.inherited_loop(store, aid)},
                             name=name or f"{Path(str(src_meta.get('name') or 'anim')).stem}_{lp or 'source'}_{rp or 'source'}",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5645,8 +5663,9 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(_hp))
             if action == "stylize":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
+                _check_params(p, "speed", "amplitude", "armSpace", "posture", "rootMotionMode")
 
                 def _sty():
                     src_meta = store.asset(aid)
@@ -5656,16 +5675,16 @@ def create_compact_mcp(
                             store.asset_path(aid),
                             speed=float(p.get("speed", 1.0)),
                             amplitude=float(p.get("amplitude", 1.0)),
-                            arm_space=float(p.get("armSpace", p.get("arm_space", 0.0))),
+                            arm_space=float(p.get("armSpace", 0.0)),
                             posture=float(p.get("posture", 0.0)),
-                            root_motion_mode=str(p.get("rootMotionMode", p.get("root_motion_mode", "in_place"))),
+                            root_motion_mode=str(p.get("rootMotionMode", "in_place")),
                             store=store,
                             asset_id=aid,
                         )
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "stylized.glb", "动作风格化")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "stylize", **p},
+                            category=motion_asset_category(out_path), operation={"kind": "stylize", **p, **motion_doc.inherited_loop(store, aid)},
                             name=name or f"{Path(str(src_meta.get('name') or 'motion')).stem}_stylized",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5678,7 +5697,7 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(_sty))
             if action == "mirror":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
 
                 def _mir():
@@ -5691,7 +5710,7 @@ def create_compact_mcp(
                         )
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "motion_mirror", "parentId": aid},
+                            category=motion_asset_category(out_path), operation={"kind": "motion_mirror", "parentId": aid, **motion_doc.inherited_loop(store, aid)},
                             name=name or f"{src_meta['name'].removesuffix('.glb')}_mirrored",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5704,17 +5723,18 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(_mir))
             if action == "trim_loop":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
+                _check_params(p, "startFrame", "endFrame", "loopBlendFrames")
 
                 def _trim():
                     src_meta = store.asset(aid)
                     tmp_dir = _make_stage_tempdir(store, "mcp_trim_")
                     try:
-                        sf = max(0, int(p.get("startFrame", p.get("start_frame", 0))))
-                        ef_raw = p.get("endFrame", p.get("end_frame"))
+                        sf = max(0, int(p.get("startFrame", 0)))
+                        ef_raw = p.get("endFrame")
                         ef = None if ef_raw is None else max(1, int(ef_raw))
-                        lbf = max(0, int(p.get("loopBlendFrames", p.get("loop_blend_frames", 8))))
+                        lbf = max(0, int(p.get("loopBlendFrames", 8)))
                         out_path = _write_glb_result(
                             motion_edit.trim_and_loop_motion(
                                 store.asset_path(aid),
@@ -5728,7 +5748,7 @@ def create_compact_mcp(
                         )
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "motion_trim", "startFrame": sf, "endFrame": ef, "loopBlendFrames": lbf},
+                            category=motion_asset_category(out_path), operation={"kind": "motion_trim", "startFrame": sf, "endFrame": ef, "loopBlendFrames": lbf},
                             name=name or f"{src_meta['name'].removesuffix('.glb')}_loop",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5753,24 +5773,29 @@ def create_compact_mcp(
                 return _ok("motion", action, res)
             if action == "sequence":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
-                seq_specs = list(items or p.get("clips") or [])
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
+                _check_params(p, "loopBlendFrames")
+                seq_specs = list(items or [])
                 if not seq_specs:
-                    raise Problem(422, "Provide items=[{assetId, clipIndex?, speed?, transitionFrames?}, ...]")
+                    raise Problem(422, "Provide items=[{assetId, clipIndex?, speed?, blendFrames?}, ...]")
+                for spec_i, spec in enumerate(seq_specs):
+                    if not isinstance(spec, dict):
+                        raise Problem(422, f"items[{spec_i}] must be an object")
+                    _check_params(spec, "assetId", "clipIndex", "speed", "blendFrames", field=f"items[{spec_i}]")
 
                 def _seq():
                     seq_tuples = []
                     rig_specs = []
                     first_cid = ""
                     for spec in seq_specs:
-                        cid = _require_str(str(spec.get("assetId") or spec.get("motionId") or spec.get("id") or ""), "items[].assetId")
+                        cid = _require_str(str(spec.get("assetId") or ""), "items[].assetId")
                         if not first_cid:
                             first_cid = cid
                         seq_tuples.append((
                             store.asset_path(cid),
                             int(spec.get("clipIndex", 0)),
                             float(spec.get("speed", 1.0)),
-                            int(spec.get("blendFrames", spec.get("transitionFrames", 8))),
+                            int(spec.get("blendFrames", 8)),
                         ))
                         rig_specs.append({"store": store, "asset_id": cid})
                     clip_name = name or "Sequenced_Motion"
@@ -5785,7 +5810,7 @@ def create_compact_mcp(
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "sequenced.glb", "动作序列拼接")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=None,
-                            operation={
+                            category=motion_asset_category(out_path), operation={
                                 "kind": "motion_sequence",
                                 "clipCount": len(seq_tuples),
                                 "mode": glb_bytes.mode,
@@ -5808,7 +5833,8 @@ def create_compact_mcp(
             if action == "pack_clips":
                 from . import motion_library
                 rig_id = _require_str(target_model_id or asset_id, "target_model_id")
-                clip_specs = list(items or p.get("clips") or [])
+                _check_params(p)
+                clip_specs = list(items or [])
                 if not clip_specs:
                     raise Problem(422, "Provide items=[{assetId, name}, ...] to pack")
                 res = await asyncio.to_thread(motion_library.pack_clips_into_glb, store, rig_id, clip_specs, name=name)
@@ -5848,7 +5874,8 @@ def create_compact_mcp(
             if action == "get_doc":
                 from . import motion_doc, motion_edit
                 aid = _require_str(asset_id, "asset_id")
-                clip_idx = max(0, int(p.get("clipIndex", p.get("clip_index", 0))))
+                _check_params(p, "clipIndex")
+                clip_idx = max(0, int(p.get("clipIndex", 0)))
                 source_plan: dict[str, Any] | None = None
                 source_mode: str | None = None
                 for rev in store.history(aid):
@@ -5871,7 +5898,7 @@ def create_compact_mcp(
                 return _ok("motion", action, res_doc)
             if action == "commit_doc":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
                 doc_payload = dict(p.get("doc") if isinstance(p.get("doc"), dict) else p)
                 if not isinstance(doc_payload, dict) or not doc_payload:
@@ -5890,7 +5917,8 @@ def create_compact_mcp(
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "doc_commit.glb", "关键帧文档烘焙")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "motion_doc_commit", "parentId": aid, "revision": rev},
+                            category=motion_asset_category(out_path), operation={"kind": "motion_doc_commit", "parentId": aid, "revision": rev,
+                                                                                      **motion_doc.inherited_loop(store, aid)},
                             name=name or f"{src_meta['name'].removesuffix('.glb')}_edited",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5903,7 +5931,7 @@ def create_compact_mcp(
                 return _ok("motion", action, await asyncio.to_thread(_commit))
             if action == "edit_joint":
                 from . import motion_doc, motion_edit
-                from .production import _import_asset, _make_stage_tempdir, _write_glb_result
+                from .production import _import_asset, _make_stage_tempdir, _write_glb_result, motion_asset_category
                 aid = _require_str(asset_id, "asset_id")
 
                 def _ej():
@@ -5916,7 +5944,7 @@ def create_compact_mcp(
                         out_path = _write_glb_result(glb_bytes, tmp_dir / "joint_edit.glb", "关节编辑")
                         rec = _import_asset(
                             store, out_path, source="mcp", parent_id=aid,
-                            operation={"kind": "motion_edit", "params": p},
+                            category=motion_asset_category(out_path), operation={"kind": "motion_edit", "params": p, **motion_doc.inherited_loop(store, aid)},
                             name=name or f"{src_meta['name'].removesuffix('.glb')}_joint",
                             skeleton_standard=src_meta.get("skeletonStandard"),
                             motion_category=src_meta.get("motionCategory"),
@@ -5937,13 +5965,13 @@ def create_compact_mcp(
             if action == "update_rig_map":
                 from . import motion_doc, motion_edit
                 mid = _require_str(target_model_id or asset_id, "target_model_id")
-                if "autoFill" in p and p.get("autoFill"):
-                    raise Problem(
-                        422,
-                        "Unsupported parameter autoFill; explicitly supply skeletonStandard or boneMap/rigProfile",
-                        code="AUTOFILL_UNSUPPORTED",
-                    )
-                skel_std_in = p.get("skeletonStandard", p.get("skeleton_standard"))
+                _check_params(p, "skeletonStandard", "boneMap", "rigProfile")
+                skel_std_in = p.get("skeletonStandard")
+                maps = [key for key in ("boneMap", "rigProfile") if p.get(key) is not None]
+                if len(maps) > 1 or (not maps and skel_std_in is None):
+                    raise Problem(422, "Provide params.skeletonStandard and/or one of params.boneMap, params.rigProfile")
+                if maps and not isinstance(p[maps[0]], dict):
+                    raise Problem(422, f"params.{maps[0]} must be an object")
                 if skel_std_in is not None:
                     cleaned_std = str(skel_std_in).strip()
                     if cleaned_std and cleaned_std not in motion_edit.KNOWN_SKELETON_STANDARDS:
@@ -5953,23 +5981,8 @@ def create_compact_mcp(
                             code="INVALID_SKELETON_STANDARD",
                         )
                     store.update_asset_meta(mid, skeleton_standard=cleaned_std)
-                if isinstance(p.get("rigProfile"), dict):
-                    motion_doc.save_bone_map(store, mid, dict(p["rigProfile"]))
-                elif p.get("version") == 2 or any(k in p for k in ("slotMap", "directPairs", "rootBone", "chains", "rigType")):
-                    profile_payload = {
-                        "version": 2,
-                        "rigType": p.get("rigType", "humanoid"),
-                        "skeletonStandard": (str(skel_std_in).strip() or None) if skel_std_in is not None else None,
-                        "rootBone": p.get("rootBone"),
-                        "slotMap": dict(p.get("slotMap") or p.get("boneMap") or {}),
-                        "directPairs": dict(p.get("directPairs") or {}),
-                        "chains": list(p.get("chains") or []),
-                    }
-                    motion_doc.save_bone_map(store, mid, profile_payload)
-                elif isinstance(p.get("boneMap"), dict):
-                    motion_doc.save_bone_map(store, mid, dict(p["boneMap"]))
-                elif skel_std_in is None:
-                    motion_doc.save_bone_map(store, mid, dict(p))
+                if maps:
+                    motion_doc.save_bone_map(store, mid, dict(p[maps[0]]))
                 info = await asyncio.to_thread(
                     motion_edit.inspect_target_rig, store.asset_path(mid), store=store, asset_id=mid
                 )
@@ -6277,6 +6290,7 @@ def create_compact_mcp(
                     rows = [r for r in rows if r.get("soundClass") == sound_class]
                 return _ok("sfx", action, _paginate([_summarize_audio(r, detail) for r in rows], limit, offset))
             if action == "synthesize":
+                _check_params(p, "material", "weight", "source", "params", "layers", "seed", "variations", "durationSec")
                 eff_mat = material if material is not None else p.get("material")
                 eff_wt = weight if weight is not None else p.get("weight")
                 eff_src = source if source is not None else p.get("source")
@@ -6300,7 +6314,7 @@ def create_compact_mcp(
                     "material": eff_mat, "weight": eff_wt, "source": eff_src, "params": p.get("params"),
                     "layers": p.get("layers"), "seed": p.get("seed"), "name": name, "category": category,
                     "variations": max(1, min(4, int(p.get("variations", 1)))),
-                    "duration_sec": p.get("durationSec", p.get("duration_sec")),
+                    "duration_sec": p.get("durationSec"),
                 }
                 res = await asyncio.to_thread(sfx_engine.synthesize, store, sound_class=eff_cls,
                                               description=clean_prompt, **kwargs)
@@ -6320,9 +6334,10 @@ def create_compact_mcp(
                     res = {**res, "clips": [{k: v for k, v in c.items() if k != "waveform"} for c in res["clips"]]}
                 return _ok("sfx", action, res)
             if action == "import_audio":
-                b64 = p.get("wavBase64") or p.get("wav_base64")
+                _check_params(p, "wavBase64", "filePath")
+                b64 = p.get("wavBase64")
                 nm = name
-                fp = p.get("filePath") or p.get("file_path")
+                fp = p.get("filePath")
                 if fp:
                     def _read_bounded_b64():
                         path_obj = Path(str(fp)).expanduser().resolve()
@@ -6417,7 +6432,10 @@ def create_compact_mcp(
                 return _ok("scene", action, {"scene": scenes.get_scene(store, sid)})
             if action == "save":
                 nm = _require_str(name, "name")
-                sdata = p.get("scene") if isinstance(p.get("scene"), dict) else p
+                _check_params(p, "scene", "description", "waitSeconds")
+                sdata = p.get("scene")
+                if not isinstance(sdata, dict):
+                    raise Problem(422, "Missing required parameter: params.scene (object)")
                 rec = scenes.save_scene(store, name=nm, scene=sdata, scene_id=scene_id, description=str(p.get("description", "")))
                 return _ok("scene", action, {"scene": _summarize_scene(rec, detail)})
             if action == "load":
@@ -6470,7 +6488,8 @@ def create_compact_mcp(
                 return _command_envelope("scene", action, await _run_command(cmd, wait_seconds=wait_seconds))
             if action == "bind_vfx_socket":
                 iid = _require_str(item_id, "item_id")
-                actor_id = p.get("actorId") or p.get("actor_id")
+                _check_params(p, "actorId", "boneName", "mode", "x", "y", "z", "waitSeconds")
+                actor_id = p.get("actorId")
                 binding: dict[str, Any] | None = None
                 if actor_id:
                     bone_name = _require_str(p.get("boneName"), "params.boneName")
@@ -6515,13 +6534,15 @@ def create_compact_mcp(
                 return _ok("scene", action, await asyncio.to_thread(_archive))
             if action == "set_environment":
                 from . import scene_director
-                env = _require_str(p.get("environment") or name, "params.environment").strip().lower()
+                _check_params(p, "environment", "waitSeconds")
+                env = _require_str(p.get("environment"), "params.environment").strip().lower()
                 if env not in scene_director.ENVIRONMENTS:
                     raise Problem(422, f"unknown environment {env!r}; allowed: {', '.join(scene_director.ENVIRONMENTS)}")
                 return _command_envelope("scene", action, await _run_command({"type": "scene.environment", "environment": env}, wait_seconds=wait_seconds))
             if action == "set_camera":
                 from . import scene_director
-                cam = _require_str(p.get("preset") or p.get("camera") or name, "params.preset").strip()
+                _check_params(p, "preset", "waitSeconds")
+                cam = _require_str(p.get("preset"), "params.preset").strip()
                 if cam not in scene_director._CAMERAS:
                     raise Problem(422, f"unknown camera preset {cam!r}; allowed: {', '.join(scene_director._CAMERAS)}")
                 return _command_envelope("scene", action, await _run_command({"type": "scene.camera", "preset": cam}, wait_seconds=wait_seconds))
@@ -6570,8 +6591,7 @@ def create_compact_mcp(
                 if scene_id:
                     payload["sceneId"] = scene_id
                 if name:
-                    payload.setdefault("sceneName", name)
-                    payload.setdefault("name", name)
+                    payload["name"] = name
                 return _ok("scene", action, await asyncio.to_thread(scene_director.export_scene_bundle, store, payload))
             return _err("scene", action, "UNKNOWN_ACTION", f"Unsupported action: {action}")
 

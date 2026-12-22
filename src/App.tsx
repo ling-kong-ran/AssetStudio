@@ -61,9 +61,10 @@ import { setMcpLiveBar, useMcpLiveBar } from "./mcpLiveBar";
 import { FPS, LAST_FRAME } from "./sceneLimits";
 import { useCommandReceiver, type LiveAiStatusEvent } from "./useCommandReceiver";
 import { useFrameNotes, type FrameNote } from "./useFrameNotes";
+import { skippedRowsText } from "./commandBus";
 import { useStudio } from "./useStudio";
 import { onVolumeNotice } from "./vfxVolume";
-import { emptyGraph, normalizeGraph, type VfxGraph } from "./vfx";
+import { bakeItem, emptyGraph, normalizeGraph, type VfxGraph } from "./vfx";
 import Viewport, { type ViewportCaptureResult } from "./Viewport";
 import FrameNotesDrawer from "./FrameNotesDrawer";
 import { fetchAssetHistory, fetchProductionStatus, type ProductionStatus } from "./coreApi";
@@ -664,13 +665,26 @@ export default function App() {
   const postNotice = useCallback((text: string, error: boolean) => {
     clearTimeout(notifyTimer.current);
     setNotice({message:text,error,origin:workspaceName});
-    if(!error)notifyTimer.current = setTimeout(() => setNotice(null), 4200);
+    // Long enough to read it: a result that lists what was left out takes longer than "saved".
+    if(!error)notifyTimer.current = setTimeout(() => setNotice(null), Math.max(4200, text.length * 90));
   }, [workspaceName]);
   // The caller says which notices are errors: notify() for progress and results, reportError() for failures.
   const notify=useCallback((text:string)=>postNotice(text,false),[postNotice]);
   const reportError=useCallback((text:string)=>postNotice(text,true),[postNotice]);
   const reportErrorRef = useRef(reportError);
   reportErrorRef.current = reportError;
+  // A draft or scene that opened without some of its rows, whoever opened it (start-up, project switch, an agent).
+  // Said once: reportError itself changes with the open workshop, so these effects use the ref.
+  useEffect(() => {
+    if (studio.skippedRows.length) reportErrorRef.current(skippedRowsText(studio.skippedRows));
+  }, [studio.skippedRows]);
+  useEffect(() => {
+    if (sceneStudio.skippedRows.length) reportErrorRef.current(skippedRowsText(sceneStudio.skippedRows));
+  }, [sceneStudio.skippedRows]);
+  const damagedCount = envStatus?.damagedRecords.length ?? 0;
+  useEffect(() => {
+    if (damagedCount) reportErrorRef.current(t("有 {n} 条本地记录已损坏，已跳过。在「设置 › 运行环境」查看是哪些文件。", { n: damagedCount }));
+  }, [damagedCount]);
   const frameNotes = useFrameNotes(notesOpen || Boolean(liveAi?.active), reportError);
   // A design that names a volume this account cannot load is drawn with the basic one; say so (src/vfxVolume.ts).
   useEffect(() => onVolumeNotice(notify), [notify]);
@@ -1382,10 +1396,7 @@ export default function App() {
     }
     setVfxPublishing(target);
     try {
-      const items = studio.readWorkspace().items.filter(it=>!solo || it.id===solo).map((item) => ({
-        ...item,
-        graph: item.vfx ?? emptyGraph(),
-      }));
+      const items = studio.readWorkspace().items.filter(it=>!solo || it.id===solo).map(bakeItem);
       const { jobId } = await apiJson<{ jobId: string }>(
         "/production/vfx/bake",
         post({ name: studio.sceneTitle || t("分层特效"), items }),
@@ -1562,7 +1573,7 @@ export default function App() {
           durationSec: payload.durationSec || 1.6,
           volume: 0.9,
           muted: false,
-          category: payload.category ?? "sfx",
+          category: payload.category,
           prompt: payload.prompt,
           waveform: payload.waveform ?? Array.from({ length: 32 }, () => 0.45),
         });
@@ -1656,9 +1667,7 @@ export default function App() {
       loop={loop}
       setLoop={setLoop}
       frameNotes={sceneFrameNotes}
-      onAddFrameNote={(f, text) => {
-        void frameNotes.addNote({ frame: f, comment: text, scope: "scene" });
-      }}
+      onAddFrameNote={async (f, text) => Boolean(await frameNotes.addNote({ frame: f, comment: text, scope: "scene" }))}
       onRemoveFrameNote={(id) => {
         void frameNotes.deleteNote(id);
       }}
@@ -2545,13 +2554,13 @@ export default function App() {
           onDelete={activeStudio.deleteComposition}
           onDeleteSavedScene={(id) => void activeStudio.deleteSavedScene(id)}
           onLoadSavedScene={(id) => {
-            void activeStudio.loadSavedScene(id).then((ok) => {
-              if (ok) {
-                setDialog(null);
-                setSelectedActorId(null);
-                setSelectedAudioId(null);
-                notify(t("已载入完整场景"));
-              }
+            void activeStudio.loadSavedScene(id).then((skipped) => {
+              if (!skipped) return;
+              setDialog(null);
+              setSelectedActorId(null);
+              setSelectedAudioId(null);
+              if (skipped.length) reportError(skippedRowsText(skipped));
+              else notify(t("已载入完整场景"));
             });
           }}
           onExportSceneFile={() => {
@@ -2591,7 +2600,9 @@ export default function App() {
                   setDialog(null);
                   setSelectedActorId(null);
                   setSelectedAudioId(null);
-                  notify(t("已导入独立场景文件"));
+                  const skipped = activeStudio.readSkippedRows();
+                  if (skipped.length) reportError(skippedRowsText(skipped));
+                  else notify(t("已导入独立场景文件"));
                 } else {
                   reportError(res.error || t("导入场景失败"));
                 }

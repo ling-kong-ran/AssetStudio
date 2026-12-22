@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { DRAFT_KEY, WorkspaceBus, type WorkspaceCommand } from "../src/commandBus";
+import { DRAFT_KEY, WorkspaceBus, skippedRowsText, type SkippedRow, type WorkspaceCommand } from "../src/commandBus";
 import type { VfxGraph } from "../src/vfx";
 import { design as fixture, fields } from "./fixtures/vfxDesigns";
 
@@ -211,7 +211,7 @@ test("未填充的音效空位随场景保存、重载、撤销重做，并在�
   const filled = run(reloaded, {
     type: "audioCue.fill",
     id: "cue-step-1",
-    audio: { audioId: "a0123456789ab", name: "石地脚步", url: "/__studio/api/production/sfx/file/a0123456789ab", durationSec: 0.25 },
+    audio: { audioId: "a0123456789ab", name: "石地脚步", url: "/__studio/api/production/sfx/file/a0123456789ab", durationSec: 0.25, category: "sfx" },
   });
   const clipId = (filled.data as { id: string }).id;
   expect(reloaded.getSnapshot().audioCues.map((c) => c.id)).toEqual(["cue-land-1"]);
@@ -228,7 +228,7 @@ test("未填充的音效空位随场景保存、重载、撤销重做，并在�
   // Re-running auto-foley once a sound exists clears the matched cue and adds the normal clip atomically
   run(reloaded, {
     type: "audioCue.applyPlan",
-    clips: [{ audioId: "b0123456789ab", name: "草地落地", url: "/__studio/api/production/sfx/file/b0123456789ab", startFrame: 48, durationSec: 0.45 }],
+    clips: [{ audioId: "b0123456789ab", name: "草地落地", url: "/__studio/api/production/sfx/file/b0123456789ab", startFrame: 48, durationSec: 0.45, category: "sfx" }],
     filledKeys: [{ startFrame: 48, soundClass: "land", material: "grass" }],
     openCues: [],
   });
@@ -245,17 +245,56 @@ test("未填充的音效空位随场景保存、重载、撤销重做，并在�
   expect(reopened.getSnapshot().audioClips).toHaveLength(1);
 });
 
-test("旧版分类的草稿按特效类型换成现在的分类，命令仍只接受现在的分类", () => {
-  const graph = fixture("campfire"), storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
-  const create = {type:"vfx.create" as const, name:"旧特效", color:"#2299ff", graph};
-  const ids = (["rune", "portal", "mist"] as const).map(kind =>
-    (run(bus, {...create, kind, category:"战斗特效"}).data as {assetId:string}).assetId);
-  storage.setItem(DRAFT_KEY, storage.getItem(DRAFT_KEY)!.replaceAll("战斗特效", "技能特效"));
-  const reopened = new WorkspaceBus(storage);
-  expect(reopened.getSnapshot().storageError).toBeNull();
-  expect(ids.map(id => reopened.getSnapshot().customAssets.find(a => a.id === id)?.category))
-    .toEqual(["战斗特效", "交互特效", "环境特效"]);
-  expect(reopened.dispatchCommand({...create, kind:"rune", category:"技能特效" as never}).ok).toBe(false);
+test("保存的场景里有读不出的条目：其余照常打开，读不出的逐条说明；命令里的同样条目仍然报错", () => {
+  const bus = new WorkspaceBus(new MemoryStorage());
+  const good = { id: "a1", assetId: "m1", name: "骑士", role: "character" };
+  const scene = {
+    name: "港口",
+    items: [{ id: "fx-gone", name: "火花" }],
+    actors: [good, { id: "a2", assetId: "m2", name: "木箱", role: "bogus" }, { ...good, name: "重复" }],
+    audioClips: [{ id: "s1", audioId: "x1", name: "脚步", url: "/x.wav", category: "music" }],
+  };
+  const loaded = run(bus, { type: "scene.load", name: "港口", scene } as never);
+  const view = bus.getSnapshot();
+  expect(view.actors.map((a) => a.id)).toEqual(["a1"]);
+  expect(view.items).toEqual([]);
+  expect(view.audioClips).toEqual([]);
+  const skipped = (loaded.data as { skippedRows: SkippedRow[] }).skippedRows;
+  expect(skipped.map((r) => [r.list, r.name])).toEqual([
+    ["items", "火花"], ["actors", "木箱"], ["actors", "重复"], ["audioClips", "脚步"],
+  ]);
+  expect(skipped.every((r) => r.reason)).toBe(true);
+  expect(view.skippedRows).toEqual(skipped);
+  for (const row of skipped) expect(skippedRowsText(skipped)).toContain(row.name);
+
+  // A scene without a bad row reports none, and the notice of the one before is gone.
+  run(bus, { type: "scene.load", name: "码头", scene: { name: "码头", items: [], actors: [good] } } as never);
+  expect(bus.getSnapshot().skippedRows).toEqual([]);
+
+  // Only opening is lenient: a command that adds such a row is refused.
+  expect(bus.dispatchCommand({ type: "actor.add", actor: { assetId: "m2", role: "bogus" } } as never).ok).toBe(false);
+  expect(bus.dispatchCommand({ type: "scene.load", name: "坏", scene: { name: "坏", items: "?" } } as never).ok).toBe(false);
+});
+
+test("脚步地面、轻重和特效配音能设置、能清除，写错会报错", () => {
+  const storage = new MemoryStorage(), bus = new WorkspaceBus(storage);
+  const actor = (run(bus, { type: "actor.add", actor: { assetId: "m1", name: "骑士", role: "character" } }).data as { id: string }).id;
+  const effect = (run(bus, placed()).data as { id: string }).id;
+  const sound = { soundClass: "swing", material: "blade", weight: "heavy" as const };
+  run(bus, { type: "actor.update", id: actor, patch: { surface: "stone", footstepWeight: "heavy" } });
+  run(bus, { type: "item.update", id: effect, patch: { sound } });
+  const reopened = new WorkspaceBus(storage).getSnapshot();
+  expect(reopened.actors[0]).toMatchObject({ surface: "stone", footstepWeight: "heavy" });
+  expect(reopened.items.find((i) => i.id === effect)?.sound).toEqual(sound);
+
+  expect(bus.dispatchCommand({ type: "actor.update", id: actor, patch: { footstepWeight: "huge" } } as never).ok).toBe(false);
+  expect(bus.dispatchCommand({ type: "item.update", id: effect, patch: { sound: { soundClass: "" } } } as never).ok).toBe(false);
+
+  run(bus, { type: "actor.update", id: actor, patch: { surface: null, footstepWeight: null } });
+  run(bus, { type: "item.update", id: effect, patch: { sound: null } });
+  expect(bus.getSnapshot().actors[0].surface).toBeUndefined();
+  expect(bus.getSnapshot().actors[0].footstepWeight).toBeUndefined();
+  expect(bus.getSnapshot().items.find((i) => i.id === effect)?.sound).toBeUndefined();
 });
 
 test("读不出来的草稿保持原样，之后的编辑不会覆盖它", () => {
@@ -273,16 +312,10 @@ test("损坏的角色、音效和音效空位以及非法 role/category 补丁�
   const storage = new MemoryStorage();
   const bus = new WorkspaceBus(storage);
 
-  // Malformed entries in scene.load fail instead of silently dropping entries.
+  // Restoring a composition takes all of it or nothing.
   expect(bus.dispatchCommand({
-    type: "scene.load",
-    name: "bad-actors",
-    scene: { name: "bad-actors", items: [], actors: [{ id: "a1", assetId: "m1", role: "bogus" }] },
-  } as never).ok).toBe(false);
-  expect(bus.dispatchCommand({
-    type: "scene.load",
-    name: "bad-audio",
-    scene: { name: "bad-audio", items: [], audioClips: [{ id: "s1", audioId: "a1", url: "/x.wav", category: "music" }] },
+    type: "scene.restore",
+    draft: { name: "bad-actors", items: [], actors: [{ id: "a1", assetId: "m1", role: "bogus" }] },
   } as never).ok).toBe(false);
   expect(bus.dispatchCommand({
     type: "audio.cues.merge",

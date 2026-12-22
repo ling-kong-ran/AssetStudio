@@ -13,6 +13,7 @@ import threading
 from pathlib import Path
 from typing import Any, Literal
 
+from . import damaged_files
 from .editor_versions import normalize_version, parse_version, support_summary
 from .i18n import tr
 from .store import Problem, default_root
@@ -79,27 +80,28 @@ def _config_path(store: Any = None) -> Path:
     return root / "editors.json"
 
 
+def _read_config(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取编辑器配置文件：{exc}", exc=exc)) from exc
+    if not isinstance(raw, dict):
+        raise Problem(500, tr("编辑器配置文件格式无效"))
+    return {kind: raw[kind].strip() for kind in EDITOR_ORDER if isinstance(raw.get(kind), str) and raw[kind].strip()}
+
+
 def load_saved_editors(store: Any = None) -> dict[str, str]:
     try:
         path = _config_path(store)
     except RuntimeError:
         return {}
     with _CONFIG_LOCK:
-        if not path.is_file():
-            return {}
-        try:
-            raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise Problem(500, tr("无法读取编辑器配置文件：{exc}", exc=exc)) from exc
-    if not isinstance(raw, dict):
-        raise Problem(500, tr("编辑器配置文件格式无效"))
-    out: dict[str, str] = {}
-    for kind in EDITOR_ORDER:
-        val = raw.get(kind)
-        if isinstance(val, str) and val.strip():
-            cleaned = val.strip()
-            out[kind] = str(store.resolve(cleaned)) if store is not None and hasattr(store, "resolve") else cleaned
-    return out
+        saved = _read_config(path)
+    if store is None or not hasattr(store, "resolve"):
+        return saved
+    return {kind: str(store.resolve(value)) for kind, value in saved.items()}
 
 
 def save_editor_override(store: Any, kind: str, exe_path: str | None) -> dict[str, dict[str, Any]]:
@@ -118,15 +120,7 @@ def save_editor_override(store: Any, kind: str, exe_path: str | None) -> dict[st
     cfg_path = _config_path(store)
     with _CONFIG_LOCK:
         cfg_path.parent.mkdir(parents=True, exist_ok=True)
-        current: dict[str, str] = {}
-        if cfg_path.is_file():
-            try:
-                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise Problem(500, tr("无法读取编辑器配置文件：{exc}", exc=exc)) from exc
-            if not isinstance(loaded, dict):
-                raise Problem(500, tr("编辑器配置文件格式无效"))
-            current = {k: str(v) for k, v in loaded.items() if k in EDITOR_SPECS and isinstance(v, str) and v.strip()}
+        current = damaged_files.for_saving(store, cfg_path, lambda: _read_config(cfg_path))
         if resolved_str:
             current[clean_kind] = resolved_str
         else:

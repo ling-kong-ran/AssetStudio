@@ -103,5 +103,11 @@
   "重试": "Ponów",
   "{name} 还没有登录，任务没有开始": "Nie zalogowano do {name}, zadanie nie zostało rozpoczęte",
   "供应商自动化任务已超时，停在：{stage}": "Przekroczono limit czasu zadania automatycznego dostawcy na etapie: {stage}",
-  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Ścieżka tego folderu jest za długa (ponad {max} znaków). Windows nie zapisze tam głębiej położonych plików biblioteki; wybierz krótszą ścieżkę."
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Ścieżka tego folderu jest za długa (ponad {max} znaków). Windows nie zapisze tam głębiej położonych plików biblioteki; wybierz krótszą ścieżkę.",
+  "AssetStudio 无法启动": "Nie można uruchomić AssetStudio",
+  "授权说明": "Warunki licencji",
+  "授权说明无法打开（{status}）": "Nie można otworzyć warunków licencji ({status})",
+  "文件无法读取：{file}（{error}）": "Nie można odczytać pliku: {file} ({error})",
+  "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "Plik z lokalizacją biblioteki jest uszkodzony. Kliknij „Zlokalizuj bibliotekę…” i wybierz pierwotny folder. {error}",
+  "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Plik z ustawieniem języka jest uszkodzony. Tym razem użyto języka systemu; możesz wybrać go ponownie w ustawieniach. Plik: {file}"
 }

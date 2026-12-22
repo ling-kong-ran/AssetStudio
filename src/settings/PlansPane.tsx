@@ -1,15 +1,14 @@
 import { useState } from "react";
 import { ExternalLink, RefreshCw } from "lucide-react";
-import { apiJson, post } from "../coreApi";
+import { apiJson, openExternalUrl, post } from "../coreApi";
 import { formatDate, formatNumber, tc, useT } from "../i18n";
 import {
   accountErrorText,
   creditPackTag,
-  getLicenceTermsUrl,
   getWebsiteUrl,
   hostedPriceText,
   isCommercialStatus,
-  openExternal,
+  openLicenceTerms,
   planPrice,
   planText,
   type CommercialStatus,
@@ -113,6 +112,10 @@ export default function PlansPane({
     } finally {
       setBusy(null);
     }
+  }
+
+  function openPage(open: () => Promise<void>) {
+    open().catch((err) => setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) }));
   }
 
   async function syncAccount() {
@@ -219,7 +222,7 @@ export default function PlansPane({
           <button
             type="button"
             className="btn btn-quiet has-icon"
-            onClick={() => openExternal(getWebsiteUrl())}
+            onClick={() => openPage(() => openExternalUrl(getWebsiteUrl()))}
           >
             <ExternalLink className="i sm" />
             {t("访问官网")}
@@ -257,7 +260,7 @@ export default function PlansPane({
               <button
                 type="button"
                 className="btn btn-quiet has-icon"
-                onClick={() => openExternal(getLicenceTermsUrl())}
+                onClick={() => openPage(openLicenceTerms)}
               >
                 <ExternalLink className="i sm" />
                 {t("授权说明")}

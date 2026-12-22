@@ -178,10 +178,13 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
             name: "轻剑挥斩",
             url: "/__studio/api/production/sfx/sfx_sword_1/audio",
             durationSec: 0.9,
+            category: "sfx",
             soundClass: "swing",
             material: "blade",
             waveform: [0.2, 0.9, 0.6, 0.3],
           },
+          // One sound the timeline could not use: it is named, the others stay.
+          { id: "sfx_broken", name: "坏掉的音效", url: "/x.wav", durationSec: 1, category: "music", waveform: [] },
         ],
       },
     }),
@@ -198,8 +201,8 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
         items: [],
         actors: [],
         audioClips: [
-          { id: "c1", audioId: "a1", name: "石板脚步", url: "/x.wav", startFrame: 12, durationSec: 0.9, volume: 0.9, muted: false, waveform: [0.4, 0.8] },
-          { id: "c2", audioId: "a1", name: "极短脚步", url: "/x.wav", startFrame: 140, durationSec: 0.15, volume: 0.9, muted: false, waveform: [0.4, 0.8] },
+          { id: "c1", audioId: "a1", name: "石板脚步", url: "/x.wav", startFrame: 12, durationSec: 0.9, volume: 0.9, muted: false, category: "sfx", waveform: [0.4, 0.8] },
+          { id: "c2", audioId: "a1", name: "极短脚步", url: "/x.wav", startFrame: 140, durationSec: 0.15, volume: 0.9, muted: false, category: "sfx", waveform: [0.4, 0.8] },
         ],
         audioCues: [
           { id: "q1", startFrame: 18, soundClass: "impact", material: "metal", name: "金属招架撞击", reason: "撞击", unfilledReason: "gate_failed" },
@@ -253,6 +256,10 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator(".dr.sd .rail .rail-item", { hasText: "资产库" }).click();
   await page.locator(".dr.sd .drawer.assets button", { hasText: "音效" }).first().click();
+  await expect(page.locator(".toast", { hasText: "音效库有 1 个音效无法读取，已跳过：坏掉的音效" })).toBeVisible();
+  await page.locator(".toast").getByRole("button").first().click();
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.locator(".dr.sd .sfx-row")).toHaveCount(1);
   const sfxRow = page.locator(".dr.sd .sfx-row", { hasText: "轻剑挥斩" }).first();
   const cue = page.locator(".dr.sd .clip.sfx.is-cue").filter({ hasText: "脚步" }).first();
   await sfxRow.dragTo(cue);

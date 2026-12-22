@@ -226,6 +226,24 @@ def load_bone_map(store: Store, model_id: str) -> dict[str, str]:
     return dict(profile.get("slotMap") or {})
 
 
+def recorded_loop(operation: Any) -> bool | None:
+    """Whether the operation that made a motion says that it loops; None when it does not say. The engine importers
+    loop a clip only on this mark, never on its name."""
+    if not isinstance(operation, dict):
+        return None
+    if isinstance(operation.get("loop"), bool):
+        return operation["loop"]
+    frames = operation.get("loopBlendFrames")
+    return True if isinstance(frames, (int, float)) and int(frames) > 0 else None
+
+
+def inherited_loop(store: Store, motion_id: str, blended_frames: int = 0) -> dict[str, bool]:
+    """The `loop` entry for the operation of a motion made from `motion_id` over its full length: a clip that loops
+    still loops after a retarget or an edit. Blending the end into the start makes it loop whatever the source was."""
+    loop = True if blended_frames > 0 else recorded_loop(store.operation(motion_id))
+    return {} if loop is None else {"loop": loop}
+
+
 def copy_rig_profile(store: Store, src_model_id: str | None, dst_model_id: str) -> None:
     if not src_model_id or src_model_id == dst_model_id:
         return

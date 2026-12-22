@@ -14,7 +14,7 @@ Follow the assigned split, draw or blueprint section of `workflow-nodes.md`. One
 - For simpler single-body concepts, use `assetstudio-modeling` (`create_asset`) instead.
 
 ## Steps
-1. **Inspect the source**: call `model_3d(action="component_views", params={"ref_image_path": "/abs/path/concept.png"})` (or `params={"task_id": "<task_id>"}` for a registered task; keep `task_id` on every revision and always pass the latest `data.id` as top-level `job_id`).
+1. **Inspect the source**: call `model_3d(action="component_views", params={"ref_image_path": "/abs/path/concept.png", "target_length": 1.2})` (or `params={"task_id": "<task_id>", "target_length": 1.2}` for a registered task; `target_length` is the longest side of the whole object in metres and is required in this first call only; keep `task_id` on every revision and always pass the latest `data.id` as top-level `job_id`).
 2. **Plan functional assemblies and contracts**: submit `params.inventory` (mapping each id to an observation in the original) and `params.components` with `id`, `label`, `description`, `details` (list of visible features), `center_y_up`, `size_y_up` (metres, Y-up), plus optional `placements`, `interfaces` (attach point, mating shape/size, clearance, `joint`), `material`, `palette`, `triangle_budget`, and `texture_budget_px`.
    - Repeated identical parts belong on ONE component via `placements` (or `mirror_of` / `instance_of`): they are built ONCE and instanced during assembly, never modelled again per copy.
    - Add `view_notes` for orientation/occlusion, `radial_counts` (3..24) for countable circular patterns, and `isolate_first: true` for small parts attached to neighbors.
@@ -25,13 +25,13 @@ Follow the assigned split, draw or blueprint section of `workflow-nodes.md`. One
    - In parallel mode, each unique component is built and checked in its own isolated process and scratch directory from ONLY its contract and `sheet.png` (no cross-component paths), followed by an isolated assembly run that checks gaps, clearance intersections, and joint limits and sends only mismatched components back with the measured mismatch.
    - Both parallel and serial paths deliver the same `build_game_asset` format (`master.glb`, LODs, colliders, `joints.json`, engine bundles).
 6. **Model the assigned component**:
-   - **Hard-surface / mechanical / architectural / parametric parts**: build crisp named meshes with `model_3d(action="blender_build", params={"script_path": "...", "preserve_parts": True, "bake_ao": False, "bake_pbr": False})` and bind via `component_assets={"core": {"asset_id": "glb-...", "preserve_nodes": True}}`.
+   - **Hard-surface / mechanical / architectural / parametric parts**: build crisp named meshes with `model_3d(action="blender_build", params={"script_path": "...", "category": "scene_prop", "preserve_parts": True, "bake_ao": False, "bake_pbr": False})` and bind via `component_assets={"core": {"asset_id": "glb-...", "preserve_nodes": True}}`.
    - Use online generation only for an explicitly assigned provider task with an isolated single view. Shape alone never selects a provider.
 
 ## Complete worked example
 ```json
 // 1. Initialize component set from whole concept
-model_3d(action="component_views", params={"ref_image_path": "/abs/path/generator.png"})
+model_3d(action="component_views", params={"ref_image_path": "/abs/path/generator.png", "target_length": 0.8})
 // -> data.id = "cs_a1b2..."
 
 // 2. Submit inventory and 2 functional units + 1 mirrored wheel

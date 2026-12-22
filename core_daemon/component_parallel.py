@@ -302,7 +302,7 @@ def _component_skill_excerpt() -> str:
         "- Build geometry in exact glTF Y-up metres matching `contract.bounds.sizeYUp` and `contract.bounds.pivotYUp`.\n"
         "- Respect every neighbour interface in `contract.interfaces` (exact attach point, mating shape/size, clearance, joint axis/limits).\n"
         "- Keep triangles within `contract.budget.triangleBudget`, unwrap clean non-overlapping UVs, and author PBR materials matching `contract.material` / `contract.palette`.\n"
-        "- Author Blender scripts inside your cwd and run them via AssetStudio MCP `model_3d(action='blender_build', params={'script_path': '...', 'preserve_parts': true})`.\n"
+        "- Author Blender scripts inside your cwd and run them via AssetStudio MCP `model_3d(action='blender_build', params={'script_path': '...', 'category': '<weapon_prop for a weapon or handheld item, else scene_prop>', 'preserve_parts': true})`.\n"
         "- When finished, write `component_result.json` in your cwd containing `{\"asset_id\": \"<imported asset id>\", \"notes\": \"...\"}` or `{\"glb_path\": \"<relative path to .glb in cwd>\", \"notes\": \"...\"}`."
     )
 

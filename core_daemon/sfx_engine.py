@@ -23,7 +23,7 @@ import zipfile
 
 import numpy as np
 
-from . import planner, sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources
+from . import planner, scenes, sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources
 from .i18n import tr
 from .store import Problem, Store
 
@@ -56,7 +56,15 @@ def get_sfx_engine_status(store: Store | None = None) -> dict[str, Any]:
 
 
 def list_sound_classes() -> dict[str, Any]:
-    return {"classes": sfx_classes.list_classes(), "sources": list(enabled_sources()), "library": sfx_layering.status()}
+    """The classes, each with the materials that no enabled source can make at any weight (`unavailableMaterials`)."""
+    sources = enabled_sources()
+    classes = sfx_classes.list_classes()
+    for row in classes:
+        row["unavailableMaterials"] = [
+            mat for mat in row["materials"]
+            if not any(sfx_sources.can_render(s, row["id"], mat, wt) for s in sources for wt in sfx_classes.WEIGHTS)
+        ]
+    return {"classes": classes, "sources": list(sources), "library": sfx_layering.status()}
 
 
 def audio_dir(store: Store) -> Path:
@@ -534,7 +542,7 @@ def _explicit_event_offset(row: dict[str, Any]) -> int:
     raw_ev = row.get("eventFrame")
     if isinstance(raw_ev, int) and not isinstance(raw_ev, bool) and raw_ev >= 0:
         return raw_ev
-    graph = row.get("vfx") or row.get("graph")
+    graph = row.get("vfx")
     if isinstance(graph, dict):
         design_ev = (graph.get("design") or {}).get("event")
         if isinstance(design_ev, (int, float)) and not isinstance(design_ev, bool) and design_ev >= 0:
@@ -634,9 +642,9 @@ def _actor_cues(actor: dict[str, Any], fps: float, notes: list[str]) -> list[dic
                 if missing:
                     notes.append(
                         tr(
-                            "角色「{name}」缺少或无效的脚步参数：{fields}，未生成脚步拟音。",
+                            "角色「{name}」还没有选脚步的地面和轻重，未生成脚步声。请在角色的「配音」里选择（{fields}）。",
                             name=a_name,
-                            fields="、".join(missing),
+                            fields=" · ".join(missing),
                         )
                     )
                 else:
@@ -666,15 +674,16 @@ def _actor_cues(actor: dict[str, Any], fps: float, notes: list[str]) -> list[dic
     if explicit_cue is not None:
         cues.append(explicit_cue)
     elif contacts is None:
-        notes.append(tr("角色「{name}」缺少接触帧数据（contactFrames）且未指定 sound 配置，已跳过。", name=a_name))
+        notes.append(tr("角色「{name}」没有脚部接触帧（contactFrames），也没有选声音，已跳过。可在角色的「配音」里选择声音（sound）。", name=a_name))
 
     return cues
 
 
 def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
     """Build a cue plan strictly from explicit contact frames and row sound specs; empty scene -> empty plan."""
+    scenes.check_scene_fields(payload, extra={"style"})
     actors = payload.get("actors") or []
-    vfx_items = payload.get("vfxItems") or payload.get("items") or []
+    vfx_items = payload.get("items") or []
     fps = max(12.0, min(120.0, float(payload.get("fps") or 30)))
     cues: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -698,7 +707,7 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
             fps=fps,
         )
         if cue is None:
-            notes.append(tr("特效「{v_name}」未指定声音配置（sound），已跳过。", v_name=v_name[:32]))
+            notes.append(tr("特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。", v_name=v_name[:32]))
             continue
         cues.append(cue)
     if len(cues) > MAX_FOLEY_EVENTS:
@@ -733,8 +742,8 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
             if got[1] is not None:
                 cue["candidateId"] = got[1]["id"]
             continue
-        cue.update(filled=True, assetId=got["id"])
-        clips.append({"id": f"foley_{idx + 1}_{got['id'][:8]}", "assetId": got["id"], "name": cue["name"], "url": got["url"],
+        cue.update(filled=True, audioId=got["id"])
+        clips.append({"id": f"foley_{idx + 1}_{got['id'][:8]}", "audioId": got["id"], "name": cue["name"], "url": got["url"],
                       "category": got["category"],
                       "startFrame": int(cue["startFrame"]), "durationSec": got["durationSec"], "volume": float(cue["volume"]),
                       "muted": False, "linkedTargetId": cue["linkedTargetId"], "linkedTargetName": cue["linkedTargetName"],

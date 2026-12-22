@@ -79,6 +79,8 @@ export interface BindState {
   setGroundFeet: (v: boolean) => void;
   onRetarget: () => void;
   rigMap: RigMapInfo | null;
+  /** The map being edited is the selected clip's own, because it has none yet. */
+  rigMapIsClip: boolean;
   draftMap: Record<string, string>;
   draftStandard: string;
   setDraftStandard: (std: string) => void;
@@ -145,6 +147,8 @@ export default function MotionInspector({
   const t = useT();
   const sections = useSections("motion", { blend: true, history: true });
   const sec = (id: string) => ({ collapsed: sections.collapsed(id), onToggle: () => sections.toggle(id) });
+  // "unknown" is the daemon's word for a rig nobody has described: the counter alone says that.
+  const rigLabel = (bind.rigMap?.skeletonStandard || (bind.rigMap?.rigType === "unknown" ? "" : bind.rigMap?.rigType) || "").toUpperCase();
   const tabs: Array<{ id: InspectorTab; label: string; icon: ReactNode; count?: number }> = [
     { id: "style", label: t("调校"), icon: <SlidersHorizontal className="i" /> },
     { id: "bind", label: t("角色映射"), icon: <PersonStanding className="i" /> },
@@ -336,14 +340,19 @@ export default function MotionInspector({
               <Section
                 id="rigmap"
                 title={t("骨骼映射")}
-                summary={`${bind.rigMap.coverage.matched}/${bind.rigMap.coverage.total} · ${(bind.rigMap.skeletonStandard || bind.rigMap.rigType).toUpperCase()}`}
+                summary={[`${bind.rigMap.coverage.matched}/${bind.rigMap.coverage.total}`, rigLabel].filter(Boolean).join(" · ")}
                 actions={
                   <span className={"tag " + (bind.rigMap.coverage.matched >= 15 ? "ok" : "warn")}>
-                    <span className="num">{bind.rigMap.coverage.matched}/{bind.rigMap.coverage.total}</span> · {(bind.rigMap.skeletonStandard || bind.rigMap.rigType).toUpperCase()}
+                    <span className="num">{bind.rigMap.coverage.matched}/{bind.rigMap.coverage.total}</span>{rigLabel && ` · ${rigLabel}`}
                   </span>
                 }
                 {...sec("rigmap")}
               >
+                {bind.rigMapIsClip && (
+                  <p className="section-note" role="status">
+                    {t("这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。")}
+                  </p>
+                )}
                 <p className="section-note">
                   {bind.rigMap.spatialSlots.length > 0
                     ? t("共 {joints} 根关节。请选择明确骨架标准或手动指定槽位（含 {spatial} 项空间建议，确认保存后生效）。", { joints: String(bind.rigMap.jointCount), spatial: String(bind.rigMap.spatialSlots.length) })

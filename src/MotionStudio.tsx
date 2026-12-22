@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  Bone,
   Eye,
   Film,
   FileUp,
@@ -29,6 +30,8 @@ import {
   apiJson,
   batchDeleteAssets,
   deleteAsset,
+  errorCode,
+  errorPayload,
   fetchAssetHistory,
   type AssetRevision,
 } from "./coreApi";
@@ -151,6 +154,7 @@ export default function MotionStudio({
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [showGroundGrid, setShowGroundGrid] = useState(true);
   const [rigMapInfo, setRigMapInfo] = useState<RigMapInfo | null>(null);
+  const [stageRigMap, setStageRigMap] = useState<Record<string, string> | null>(null);
   const [draftBoneMap, setDraftBoneMap] = useState<Record<string, string>>({});
   const [draftSkeletonStandard, setDraftSkeletonStandard] = useState<string>("");
   const [rigMapExpanded, setRigMapExpanded] = useState(false);
@@ -175,6 +179,7 @@ export default function MotionStudio({
   const [contacts, setContacts] = useState<ContactIntervalItem[]>([]);
   const [sourceKeyframes, setSourceKeyframes] = useState<number[]>([]);
   const [sourceJointNames, setSourceJointNames] = useState<string[]>([]);
+  const [sourceNeedsRigMap, setSourceNeedsRigMap] = useState(false);
   const [poseOverrides, setPoseOverrides] = useState<Array<PoseBoneOverride & { frame: number }>>([]);
   const [undoStack, setUndoStack] = useState<Array<Array<PoseBoneOverride & { frame: number }>>>([]);
   const [redoStack, setRedoStack] = useState<Array<Array<PoseBoneOverride & { frame: number }>>>([]);
@@ -318,6 +323,7 @@ export default function MotionStudio({
     setContacts([]);
     setSourceKeyframes([]);
     setSourceJointNames([]);
+    setSourceNeedsRigMap(false);
     if (!prod.selected) return () => { alive = false; };
     fetchAssetHistory(prod.selected)
       .then((res) => {
@@ -335,6 +341,7 @@ export default function MotionStudio({
       keyframes?: number[];
       joints?: Array<{ name: string; canonical?: string }>;
       frameCount?: number;
+      needsRigMap: boolean;
     }>(
       "/production/motion/analyze/" +
         encodeURIComponent(prod.selected) +
@@ -343,7 +350,8 @@ export default function MotionStudio({
     )
       .then((info) => {
         if (!alive) return;
-        setTrajectories(info.trajectories ?? null);
+        setSourceNeedsRigMap(info.needsRigMap);
+        setTrajectories(info.needsRigMap ? null : info.trajectories ?? null);
         setContacts(Array.isArray(info.contacts) ? info.contacts : []);
         setSourceKeyframes(Array.isArray(info.keyframes) ? info.keyframes : []);
         const names = (info.joints ?? []).map((j) => j.name).filter(Boolean);
@@ -435,7 +443,12 @@ export default function MotionStudio({
           if (alive) setBytes(buf);
         })
         .catch((err) => {
-          if (alive) prod.setError(messageOf(err));
+          if (!alive) return;
+          if (!previewPreset && errorCode(err) === "RIG_MAP_REQUIRED" && errorPayload(err)?.assetId === prod.selected) {
+            // Not a failure: the stage says what this clip needs first and leads there.
+            setBytes(null);
+            setSourceNeedsRigMap(true);
+          } else prod.setError(messageOf(err));
         })
         .finally(() => {
           if (alive) setPreviewLoading(false);
@@ -463,7 +476,20 @@ export default function MotionStudio({
     sourceRootMode,
   ]);
 
-  const activeRigTargetId = retargetModelId || previewModelId;
+  // A clip nobody has mapped cannot be put on any character, so its own map comes before the character's.
+  const activeRigTargetId = (sourceNeedsRigMap && prod.selected) || retargetModelId || previewModelId;
+
+  // The pose handles sit on the character on the stage, which need not be the one chosen for retargeting.
+  useEffect(() => {
+    let alive = true;
+    setStageRigMap(null);
+    apiJson<{ effectiveMap: Record<string, string> }>(previewModelId
+      ? "/production/motion/rig-map/" + encodeURIComponent(previewModelId)
+      : "/production/motion/mannequins/" + mannequin + "/rig-map")
+      .then((info) => { if (alive) setStageRigMap(info.effectiveMap); })
+      .catch((err) => { if (alive) prod.setError(messageOf(err)); });
+    return () => { alive = false; };
+  }, [previewModelId, mannequin, rigMapInfo]);
 
   useEffect(() => {
     let alive = true;
@@ -731,7 +757,7 @@ export default function MotionStudio({
       setRigMapInfo(info);
       setDraftBoneMap(info.savedMap && Object.keys(info.savedMap).length ? info.savedMap : info.effectiveMap || {});
       setDraftSkeletonStandard(info.skeletonStandard || "");
-      if (previewModelId !== targetId) setPreviewModelId(targetId);
+      if (targetId !== prod.selected && previewModelId !== targetId) setPreviewModelId(targetId);
       setPreviewReloadSeq((s) => s + 1);
       prod.setNotice(
         t("骨架映射已保存：已对齐 {matched}/{total} 根核心骨骼", {
@@ -1134,7 +1160,7 @@ export default function MotionStudio({
           exportDisabled={!prod.selected && !previewPreset}
           onReview={prod.selected && !previewPreset ? () => {
             // The agent made or edited the motion; the workflow takes it from here (retarget, check, export).
-            startStudioRun("motion", { motionId: prod.selected, modelId: previewModelId || undefined })
+            startStudioRun("motion", { motionId: prod.selected, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) })
               .catch((e) => prod.setError(e instanceof Error ? e.message : t("动作审核没有开始")));
           } : undefined}
         >
@@ -1163,7 +1189,7 @@ export default function MotionStudio({
               showGhosting,
               hideHandlesWhilePlaying,
               trajectories,
-              boneMap: rigMapInfo?.effectiveMap ?? null,
+              boneMap: stageRigMap,
             }}
             poseResetToken={poseResetToken}
             onSelectBone={(info) => {
@@ -1186,7 +1212,7 @@ export default function MotionStudio({
               readout: (
                 <span className="stage-chip">
                   <span className="num">{frameLabel(currentFrame)}</span> · <span className="num">{formatFixed(displayTime, 2)} s</span>
-                  {Boolean(prod.selected) && gizmoEnabled && (!rigMapInfo || Object.keys(rigMapInfo.effectiveMap || {}).length < 4) && (
+                  {Boolean(prod.selected) && gizmoEnabled && stageRigMap && Object.keys(stageRigMap).length < 4 && (
                     <> · {t("未配置骨架映射，姿态手柄不可用")}</>
                   )}
                 </span>
@@ -1213,7 +1239,16 @@ export default function MotionStudio({
               ),
             } : undefined}
           />
-          {!bytes && (
+          {!bytes && !previewPreset && sourceNeedsRigMap && !previewLoading ? (
+            <div className="empty mo-empty" role="status">
+              <div className="glyph"><Bone className="i" /></div>
+              <div className="t">{t("这段动作还没有骨骼映射")}</div>
+              <div className="b">{t("先为动作指定骨架标准或逐根选择骨骼，才能套到角色上预览。")}</div>
+              <button type="button" className="btn btn-secondary has-icon" onClick={() => setRightTab("bind")}>
+                <Bone className="i" />{t("设置骨骼映射")}
+              </button>
+            </div>
+          ) : !bytes && (
             <div className="empty mo-empty" role="status">
               <div className="glyph"><Sparkles className="i" /></div>
               <div className="t">{previewLoading ? t("载入角色动作…") : t("选择一个动作开始")}</div>
@@ -1366,6 +1401,7 @@ export default function MotionStudio({
             setGroundFeet,
             onRetarget: handleRetarget,
             rigMap: activeRigTargetId ? rigMapInfo : null,
+            rigMapIsClip: Boolean(activeRigTargetId) && activeRigTargetId === prod.selected,
             draftMap: draftBoneMap,
             draftStandard: draftSkeletonStandard,
             setDraftStandard: setDraftSkeletonStandard,

@@ -30,7 +30,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import cloud_client, projects, skill_packages
+from . import cloud_client, damaged_files, projects, skill_packages
 from .i18n import tr
 from .store import Problem, Store
 from .request_body import RequestBody
@@ -193,7 +193,7 @@ def read_settings(store: Store) -> dict[str, Any]:
 
 def update_settings(store: Store, patch: dict[str, Any]) -> dict[str, Any]:
     with _LOCK:
-        data = read_settings(store)
+        data = damaged_files.for_saving(store, _settings_file(store), lambda: read_settings(store))
         for key in (
             "telemetryEnabled",
             "lastCheckAt",
@@ -346,16 +346,43 @@ def bundled_skill_version(skill_id: str) -> int:
     return 1
 
 
+def _read_installed_package(sdir: Path, skill_id: str, version: int) -> dict[str, Any]:
+    """The record of an installed package whose files are exactly the signed ones; raises Problem otherwise."""
+    pkg_file = sdir / "package.json"
+    try:
+        pkg_meta = json.loads(pkg_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Problem(500, f"Unreadable installed skill package metadata: {pkg_file}: {exc}", code="SKILL_PACKAGE_CORRUPT") from exc
+    manifest = pkg_meta.get("manifest") if isinstance(pkg_meta, dict) else None
+    if not isinstance(manifest, dict) or manifest.get("skill") != skill_id or manifest.get("version") != version:
+        raise Problem(500, f"Corrupted installed skill package metadata: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
+    files = manifest.get("files") or {}
+    if not isinstance(files, dict) or "SKILL.md" not in files:
+        raise Problem(500, f"Corrupted installed skill manifest files: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
+    for fname, fhash in files.items():
+        fpath = sdir / fname
+        try:
+            intact = fpath.is_file() and hashlib.sha256(fpath.read_bytes()).hexdigest() == fhash
+        except OSError as exc:
+            raise Problem(500, f"Unreadable installed skill file: {fpath}: {exc}", code="SKILL_PACKAGE_CORRUPT") from exc
+        if not intact:
+            raise Problem(500, f"Installed skill file integrity check failed: {fpath}", code="SKILL_PACKAGE_TAMPERED")
+    return pkg_meta
+
+
 def resolve_official_skill(
     store: Store | None,
     skill_id: str,
     *,
     current_app_version: str | None = None,
 ) -> dict[str, Any] | None:
-    """Pick the newest installed official version newer than the bundled baseline, else bundled."""
+    """Pick the newest installed official version newer than the bundled baseline, else bundled.
+
+    `damaged` in the result lists the installed versions that were passed over because their files are not the signed ones."""
     cur_v = current_app_version or skill_packages.app_version()
     bundled_ver = bundled_skill_version(skill_id)
     best: dict[str, Any] | None = None
+    damaged: list[dict[str, Any]] = []
 
     if store is not None:
         settings = read_settings(store)
@@ -369,26 +396,18 @@ def resolve_official_skill(
                 if ver < 2 or ver <= bundled_ver or ver in withdrawn:
                     continue
                 sdir = ver_dir / skill_id
-                pkg_file = sdir / "package.json"
-                if not pkg_file.is_file():
+                if not (sdir / "package.json").is_file():
                     continue
-                pkg_meta = json.loads(pkg_file.read_text(encoding="utf-8"))
-                manifest = pkg_meta.get("manifest") if isinstance(pkg_meta, dict) else None
-                if not isinstance(manifest, dict) or manifest.get("skill") != skill_id or manifest.get("version") != ver:
-                    raise Problem(500, f"Corrupted installed skill package metadata: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
+                try:
+                    pkg_meta = _read_installed_package(sdir, skill_id, ver)
+                except Problem as exc:
+                    # Never used, and never in the way of the older version or of the update that replaces it.
+                    logger.warning("installed skill %s v%s skipped: %s", skill_id, ver, exc)
+                    damaged.append({"skill": skill_id, "version": ver, "code": exc.code, "detail": str(exc)})
+                    continue
+                manifest = pkg_meta["manifest"]
                 if not skill_packages.is_app_compatible(cur_v, manifest.get("minAppVersion"), manifest.get("maxAppVersion")):
                     continue
-                expected_files = manifest.get("files") or {}
-                if not isinstance(expected_files, dict) or "SKILL.md" not in expected_files:
-                    raise Problem(500, f"Corrupted installed skill manifest files: {pkg_file}", code="SKILL_PACKAGE_CORRUPT")
-                for fname, fhash in expected_files.items():
-                    fpath = sdir / fname
-                    if not fpath.is_file() or hashlib.sha256(fpath.read_bytes()).hexdigest() != fhash:
-                        raise Problem(
-                            500,
-                            f"Installed skill file integrity check failed: {fpath}",
-                            code="SKILL_PACKAGE_TAMPERED",
-                        )
                 if best is None or ver > best["version"]:
                     best = {
                         "skill": skill_id,
@@ -400,7 +419,7 @@ def resolve_official_skill(
                     }
 
     if best is not None:
-        return best
+        return {**best, "damaged": damaged}
 
     bdir = _bundled_skill_dir(skill_id)
     if bdir is not None:
@@ -411,6 +430,7 @@ def resolve_official_skill(
             "dir": bdir,
             "manifest": None,
             "installedAt": None,
+            "damaged": damaged,
         }
     return None
 
@@ -1717,9 +1737,12 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
     cur_v = skill_packages.app_version()
     skills_raw = agent_skills.list_skills(store=store)
     skills_out: list[dict[str, Any]] = []
+    damaged: list[dict[str, Any]] = []
     for sk in skills_raw:
         sid = sk["name"]
         resolved = resolve_official_skill(store, sid, current_app_version=cur_v)
+        if resolved:
+            damaged += resolved["damaged"]
         ov_map = list_overrides_for_skill(store, sid)
         official_ver = int(resolved["version"]) if resolved else 1
         source = str(resolved["source"]) if resolved else "bundled"
@@ -1766,6 +1789,7 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
         "ok": True,
         "appVersion": cur_v,
         "skills": skills_out,
+        "damagedPackages": damaged,
         "lessons": lessons,
         "settings": {
             "telemetryEnabled": bool(settings["telemetryEnabled"]),

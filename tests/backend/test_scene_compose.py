@@ -52,7 +52,10 @@ def test_compose_offline_fresh_editable_scene(library):
     assert note["message"] in result["warnings"]
     cue = scene["audioClips"][0]
     assert cue["url"] == audio["url"] and cue["durationSec"] == audio["durationSec"] and cue["waveform"]
-    new = compose_scene(store, {"sceneId": result["sceneId"]}, asset_id=model["id"], audio_id=audio["id"])
+    with pytest.raises(Problem) as refused:   # compose always makes a new scene: an id to write to is refused, not dropped
+        compose_scene(store, {"sceneId": result["sceneId"]}, asset_id=model["id"])
+    assert refused.value.code == "UNKNOWN_FIELD" and refused.value.extra["fields"] == ["sceneId"]
+    new = compose_scene(store, {}, asset_id=model["id"], audio_id=audio["id"])
     assert new["sceneId"] != result["sceneId"] and scenes.get_scene(store, result["sceneId"])["scene"] == scene
 
 
@@ -81,7 +84,7 @@ def test_compose_rejects_bad_references_before_save(library):
                    {"vfxIds": "rune"}, {"assetIds": [model["id"]], "target": "bad"},
                    {"items": [{"assetId": "rune", "socketBinding": {"actorId": "missing"}}]},
                    {"actors": [{"assetId": model["id"], "clipIndex": 22}]},
-                   {"assetIds": [model["id"]], "cameraPreset": "drone_unknown"},
+                   {"assetIds": [model["id"]], "camera": {"preset": "drone_unknown"}},
                    {"audioClips": [{"audioId": _["id"], "category": "music"}]}):
         with pytest.raises(Problem):
             compose_scene(store, params)
@@ -132,6 +135,7 @@ def test_compose_and_export_reject_unknown_environment_and_quality(library):
     with pytest.raises(Problem) as exc_exp_env:
         scene_director.export_scene_bundle(store, {
             "target": "unity",
+            "name": "Harbour",
             "environment": "cyber",
             "actors": [{"id": "a1", "assetId": model["id"]}],
         })
@@ -140,6 +144,7 @@ def test_compose_and_export_reject_unknown_environment_and_quality(library):
     with pytest.raises(Problem) as exc_q:
         scene_director.export_scene_bundle(store, {
             "target": "unity",
+            "name": "Harbour",
             "actors": [{"id": "a1", "assetId": model["id"]}],
             "items": [{"id": "v1", "kind": "strike", "name": "Strike", "startFrame": 5,
                        "quality": "ultra", "vfx": synthetic("strike")["graph"]}],

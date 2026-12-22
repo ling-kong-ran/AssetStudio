@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("MCP 直播条关掉后不再自己弹出，可在 MCP 中心重新打开", async ({ page }) => {
+  test.slow();
   let seq = 1;
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   // An agent that is always busy: every poll reports a call in progress.
@@ -14,12 +15,13 @@ test("MCP 直播条关掉后不再自己弹出，可在 MCP 中心重新打开",
   await bar.getByRole("button", { name: "关闭 MCP 直播条" }).click();
   await expect(bar).toBeHidden();
   const closedAt = seq;
-  await expect.poll(() => seq).toBeGreaterThan(closedAt + 3);
+  // Several more polls, however slowly this machine draws the page.
+  await expect.poll(() => seq, { timeout: 30_000 }).toBeGreaterThan(closedAt + 3);
   await expect(bar).toBeHidden();
 
   await page.reload();
   const reloadedAt = seq;
-  await expect.poll(() => seq).toBeGreaterThan(reloadedAt + 2);
+  await expect.poll(() => seq, { timeout: 30_000 }).toBeGreaterThan(reloadedAt + 2);
   await expect(bar).toBeHidden();
 
   await page.evaluate(() => localStorage.setItem("asset-studio.mcp-live-bar", "on"));

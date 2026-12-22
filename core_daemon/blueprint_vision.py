@@ -1617,7 +1617,7 @@ def _build_local_cv_critic_report(
     dd = dual_diff if isinstance(dual_diff, dict) else {}
     ms = microscope if isinstance(microscope, dict) else {}
     ia = interface_audit if isinstance(interface_audit, dict) else {}
-    views = dd.get("perView") if isinstance(dd.get("perView"), dict) else (dd.get("views") if isinstance(dd.get("views"), dict) else {})
+    views = dd.get("perView") if isinstance(dd.get("perView"), dict) else {}
     zones = ms.get("zones") if isinstance(ms.get("zones"), dict) else {}
     violations = list(dd.get("contractViolations") or [])
 
@@ -1717,7 +1717,7 @@ def _build_local_cv_critic_report(
                 "defect": f"{z} 视图内部结构边精确率仅 {edge_prec:.1f}%（存在大量参考图没有的多余硬拼缝/块状边界）。",
                 "geometryFix": f"减少 {z} 视图中独立盒子硬插产生的多余拼接边，改用宿主曲面贴合原语或共边界收口。",
             })
-        for hs in (vinfo.get("autoHotspots") or vinfo.get("hotspots") or [])[:3]:
+        for hs in (vinfo.get("autoHotspots") or [])[:3]:
             if not isinstance(hs, dict):
                 continue
             reason = str(hs.get("reason") or "")

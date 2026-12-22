@@ -10,6 +10,7 @@ import time
 from typing import Literal
 import uuid
 
+from . import motion_doc
 from .i18n import tr
 from .store import Problem, Store, file_digest
 
@@ -77,13 +78,9 @@ def copy_managed(source, destination):
         tmp.unlink(missing_ok=True)
 
 
-def _delivered_file_for_target(model: dict, target: str, store: Store | None = None) -> Path | None:
-    """If an asset was produced via M5 `deliver`, return the matching pre-verified engine file if present."""
-    op = model.get("operation")
-    if op is None and store is not None and model.get("id"):
-        hist = store.history(model["id"])
-        op = hist[0].get("operation") if hist else None
-    if not isinstance(op, dict) or op.get("kind") != "deliver":
+def _delivered_file_for_target(op: dict, target: str, store: Store | None = None) -> Path | None:
+    """If the asset's operation record `op` is an M5 `deliver`, return the matching pre-verified engine file if present."""
+    if op.get("kind") != "deliver":
         return None
     files = op.get("files")
     if not isinstance(files, list):
@@ -139,8 +136,8 @@ def _read_glb_json(path: Path) -> dict:
     return doc
 
 
-def _collect_clip_loop_metadata(source: Path, model_record: dict | None = None) -> dict[str, dict[str, bool]]:
-    """Collect explicit per-clip loop metadata from GLB extras and the producer's asset operation record."""
+def _collect_clip_loop_metadata(source: Path, operation: dict | None = None) -> dict[str, dict[str, bool]]:
+    """Collect explicit per-clip loop metadata from GLB extras and the asset's operation record."""
     doc = _read_glb_json(source)
     anims = doc.get("animations") if isinstance(doc.get("animations"), list) else []
     clip_names: list[str] = []
@@ -169,19 +166,14 @@ def _collect_clip_loop_metadata(source: Path, model_record: dict | None = None) 
             if vfx_loops and "StudioTimeline" not in clips:
                 clips["StudioTimeline"] = {"loop": any(vfx_loops)}
 
-    if isinstance(model_record, dict):
-        op = model_record.get("operation") if isinstance(model_record.get("operation"), dict) else {}
-        raw_clip_loops = op.get("clipLoops")
+    if operation is not None:
+        raw_clip_loops = operation.get("clipLoops")
         if isinstance(raw_clip_loops, dict):
             for k, v in raw_clip_loops.items():
                 if isinstance(v, bool):
                     clips[str(k)] = {"loop": v}
         else:
-            op_loop = op.get("loop")
-            loop_frames = op.get("loopBlendFrames")
-            explicit_loop = op_loop if isinstance(op_loop, bool) else (
-                True if isinstance(loop_frames, (int, float)) and int(loop_frames) > 0 else None
-            )
+            explicit_loop = motion_doc.recorded_loop(operation)
             if explicit_loop is not None:
                 for cname in clip_names:
                     clips.setdefault(cname, {"loop": explicit_loop})
@@ -210,7 +202,7 @@ def _collect_gltf_collider_names(source: Path) -> list[str]:
     return found
 
 
-def export_godot(source, project, tmp, ident, external, *, model_record: dict | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def export_godot(source, project, tmp, ident, external, *, operation: dict | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
     from .licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -229,7 +221,7 @@ def export_godot(source, project, tmp, ident, external, *, model_record: dict | 
     if scene.exists():
         raise Problem(409, tr("同名 Godot 场景已有内容，请核对后重新发布"))
     copy_managed(source, model)
-    clips_meta = _collect_clip_loop_metadata(Path(source), model_record)
+    clips_meta = _collect_clip_loop_metadata(Path(source), operation)
     manifest_payload: dict = {"schemaVersion": 1, "assetId": ident, "target": "godot", **fields}
     if clips_meta:
         manifest_payload["clips"] = clips_meta
@@ -752,7 +744,8 @@ def publish(
             tmp = Path(directory)
             stamped_source = tmp / "model_stamped.glb"
             stamped_source.write_bytes(export_auth.stamp_glb_bytes(store.read_asset_bytes(ident, purpose="internal"), asset_id=ident))
-            delivered = _delivered_file_for_target(model, target, store=store)
+            operation = store.operation(ident)
+            delivered = _delivered_file_for_target(operation, target, store=store)
             if delivered is not None and delivered.suffix.lower() == ".glb":
                 stamped_delivered = tmp / "delivered_stamped.glb"
                 stamped_delivered.write_bytes(export_auth.stamp_glb_bytes(delivered.read_bytes(), asset_id=ident))
@@ -760,7 +753,7 @@ def publish(
             if target == "blender":
                 path, info, deps = export_blender(stamped_source, project, tmp, ident, delivered_blend=delivered)
             elif target == "godot":
-                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, bool(project_path), model_record=model, licence=licence, licence_until=licence_until, account_code=account_code)
+                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, bool(project_path), operation=operation, licence=licence, licence_until=licence_until, account_code=account_code)
             elif target == "unity":
                 path, info, deps = export_unity(stamped_source, project, tmp, ident, bool(project_path), delivered_fbx=delivered, licence=licence, licence_until=licence_until, account_code=account_code)
             else:

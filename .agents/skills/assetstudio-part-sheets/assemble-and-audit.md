@@ -19,7 +19,7 @@ model_3d(action="build_game_asset", params={
 ## 3. Replace weak components via Blender
 1. Author crisp meshes in Blender with each moving part's origin on its pivot axis and call:
    ```json
-   model_3d(action="blender_build", params={"script_path": "/abs/path/part.py", "preserve_parts": true, "bake_ao": false, "bake_pbr": false})
+   model_3d(action="blender_build", params={"script_path": "/abs/path/part.py", "category": "scene_prop", "preserve_parts": true, "bake_ao": false, "bake_pbr": false})
    ```
 2. Re-run `build_game_asset` with `component_assets`:
    ```json

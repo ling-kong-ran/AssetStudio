@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from . import editors
+from . import damaged_files, editors
 from .editor_versions import compare_versions, normalize_version, parse_version, pick_newest, series_of
 from .editors import EDITOR_ORDER, EDITOR_SPECS, EditorKind
 from .i18n import current_locale, tr, use_locale
@@ -372,7 +372,7 @@ def check_latest(store: Any = None, kinds: list[str] | None = None, *, force: bo
     wanted = [k for k in EDITOR_ORDER if kinds is None or k in kinds]
     now = time.time()
     with _CACHE_LOCK:
-        entries = _load_cache(store)
+        entries = damaged_files.for_saving(store, _cache_path(store), lambda: _load_cache(store))
         result = cached_latest(store)
         todo = []
         for kind in wanted:
@@ -785,17 +785,21 @@ def _managed_manifest_path(store: Any) -> Path:
     return editors.managed_root(store) / "managed.json"
 
 
+def _managed_editors(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Problem(500, tr("无法读取托管编辑器清单文件：{exc}", exc=exc)) from exc
+    if not isinstance(data, dict):
+        raise Problem(500, tr("托管编辑器清单文件格式无效"))
+    return data
+
+
 def _record_managed(store: Any, kind: str, version: str, exe: Path, previous_saved: str | None) -> None:
     path = _managed_manifest_path(store)
-    if path.is_file():
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise Problem(500, tr("无法读取托管编辑器清单文件：{exc}", exc=exc)) from exc
-        if not isinstance(data, dict):
-            raise Problem(500, tr("托管编辑器清单文件格式无效"))
-    else:
-        data = {}
+    data = damaged_files.for_saving(store, path, lambda: _managed_editors(path))
     data.setdefault(kind, {})[version] = {
         "path": str(exe),
         "installedAt": _iso(time.time()),

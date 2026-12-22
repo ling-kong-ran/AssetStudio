@@ -77,6 +77,8 @@ interface SkillSettingsState {
 interface SkillsOverview {
   ok: boolean;
   appVersion: string;
+  /** Installed packages that were passed over: their files are not the signed ones. */
+  damagedPackages: SkillSettingsState["lastCheckFailures"];
   skills: SkillSummary[];
   lessons: SkillLesson[];
   settings: SkillSettingsState;
@@ -714,6 +716,18 @@ export default function AgentSkillsPane({
             </button>
             <span className="sw-row-help">{t("上次检查：{time}", { time: lastCheckText })}</span>
           </SettingsRow>
+
+          {data && data.damagedPackages.length > 0 && (
+            <SettingsRow label={t("已损坏的更新包")} help={t("这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。")} top>
+              <div className="sw-skill-failures">
+                {data.damagedPackages.map((f) => (
+                  <div key={`${f.skill}-${f.version}`} className="sw-err-inline">
+                    <span className="mono">{f.skill} v{String(f.version)}</span> · {f.code}: {f.detail}
+                  </div>
+                ))}
+              </div>
+            </SettingsRow>
+          )}
 
           {settings && settings.lastCheckFailures.length > 0 && (
             <SettingsRow label={t("校验失败记录")} top>

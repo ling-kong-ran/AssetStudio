@@ -8,6 +8,7 @@ import { attachMannequin, type MannequinMode } from "./mannequin";
 import { PoseRigController, type PoseBoneOverride, type PoseGizmoOptions } from "./poseGizmo";
 import { createJointPoser, sanitizedPartName, tintMeshes, type CheckedJoint, type JointPoser, type JointValues } from "./modelJoints";
 import { createStageBackdrop, stageColor, stageColorOver } from "./stageTokens";
+import { fileNodeName } from "./gltfNames";
 
 export type LightingPreset = "studio" | "rim" | "soft";
 
@@ -353,7 +354,7 @@ function collectInfo(asset: GLTF): ModelInfo {
     bones: string[] = [];
   asset.scene.traverse((node) => {
     if (node instanceof THREE.Bone)
-      bones.push(node.name || t("骨骼 {index}", { index: String(bones.length + 1) }));
+      bones.push(fileNodeName(node) || t("骨骼 {index}", { index: String(bones.length + 1) }));
   });
   const partTriangles: Record<string, number> = {};
   for (const [part, meshes] of groups) {

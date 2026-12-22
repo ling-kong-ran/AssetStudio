@@ -43,7 +43,6 @@ class SceneState(TypedDict, total=False):
     # Normalized input from `prepare`
     sourceMode: Literal["existing", "raw", "compose"]
     name: str
-    sceneName: str
     description: str
     target: str
     sceneId: str | None
@@ -137,7 +136,7 @@ def choose_sample_frames(scene: dict[str, Any], requested: list[int] | None = No
             continue
         start = max(0, min(last, int(item.get("startFrame") or 0)))
         events.add(start)
-        graph = item.get("vfx") or item.get("graph")
+        graph = item.get("vfx")
         if isinstance(graph, dict) and isinstance(graph.get("design"), dict):
             ev = graph["design"].get("event")
             if isinstance(ev, int) and not isinstance(ev, bool):
@@ -200,14 +199,6 @@ def _screen_tint(canvas: Image.Image, mask: Image.Image, rgb: tuple[int, int, in
     return Image.fromarray(np.rint(np.clip(mixed, 0.0, 1.0) * 255.0).astype(np.uint8), mode="RGB")
 
 
-def _extract_audio_id(clip: dict[str, Any]) -> str:
-    cid = str(clip.get("audioId") or clip.get("assetId") or "").strip()
-    if cid:
-        return cid
-    match = re.search(r"/(?:sfx/file|audio)/([0-9a-f]+)(?:/|$)", str(clip.get("url") or ""))
-    return match.group(1) if match else ""
-
-
 # ---------------------------------------------------------------------------
 # Node 1: compose — arrange/compose and save scene
 # ---------------------------------------------------------------------------
@@ -218,7 +209,7 @@ def compose(state: State) -> dict[str, Any]:
     ctx.check_cancelled()
     out_dir = ctx.new_dir()
     mode = state.get("sourceMode") or "compose"
-    name = str(state.get("sceneName") or state.get("name") or tr("新建场景")).strip()[:80] or tr("新建场景")
+    name = str(state.get("name") or tr("新建场景")).strip()[:80] or tr("新建场景")
     description = str(state.get("description") or "")
     compose_warnings: list[str] = []
     effect_notes: list[dict[str, Any]] = []
@@ -228,7 +219,7 @@ def compose(state: State) -> dict[str, Any]:
         scene_id = str(state.get("sceneId") or "").strip()
         saved = scenes.get_scene(ctx.store, scene_id, reveal=True)
         scene_data = copy.deepcopy(saved["scene"])
-        final_name = str(state.get("sceneName") or saved["name"]).strip()[:80] or saved["name"]
+        final_name = str(state.get("name") or saved["name"]).strip()[:80] or saved["name"]
         final_desc = description if description else str(saved.get("description") or "")
         scene_data["name"] = final_name
         # Re-save via `/scenes` handler logic to guarantee normalized persistence on the run's project.
@@ -241,8 +232,6 @@ def compose(state: State) -> dict[str, Any]:
         ctx.tool("scenes.save_scene", f"sceneId={scene_id}", ok=True)
     elif mode == "raw":
         raw_scene = copy.deepcopy(state.get("scene") or {})
-        if "items" not in raw_scene and isinstance(raw_scene.get("vfxItems"), list):
-            raw_scene["items"] = raw_scene.pop("vfxItems")
         raw_scene.setdefault("name", name)
         raw_scene.setdefault("actors", [])
         raw_scene.setdefault("items", [])
@@ -293,7 +282,6 @@ def compose(state: State) -> dict[str, Any]:
     ctx.log(f"compose: sceneId={scene_id} counts={counts}")
     return {
         "sceneId": scene_id,
-        "sceneName": name,
         "name": name,
         "scene": scene_data,
         "scenePath": scene_path,
@@ -314,7 +302,7 @@ def review_compose(state: State) -> InterruptRequest:
         "title": tr("确认场景编排"),
         "summary": tr(
             "场景「{name}」已编排：{models} 个模型、{vfx} 个特效、{audio} 条音频。",
-            name=state.get("sceneName") or state.get("name") or "",
+            name=state.get("name") or "",
             models=counts.get("models", 0),
             vfx=counts.get("vfx", 0),
             audio=counts.get("audio", 0),
@@ -459,7 +447,7 @@ def _run_existing_checks(
     valid_audio_count = 0
     for clip in audio_clips:
         start_f = int(clip.get("startFrame") or 0)
-        cid = _extract_audio_id(clip)
+        cid = str(clip.get("audioId") or "").strip()
         try:
             wav = sfx_engine.get_audio_file(store, cid)
             with wav.open("rb") as handle:
@@ -498,8 +486,9 @@ def _run_existing_checks(
             )
             continue
         try:
-            _validate_vfx_bake_items([item])
-            graph = vfx_export.design_of(item)
+            baked = scenes.bake_item(item)
+            _validate_vfx_bake_items([baked])
+            graph = vfx_export.design_of(baked)
             review_out = vfx_raster.review(graph)
         except (HTTPException, Problem, ValueError) as exc:
             detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
@@ -981,12 +970,8 @@ def _apply_edit_patches(scene: dict[str, Any], result: dict[str, Any]) -> None:
         if target is None:
             continue
         for key, value in patch.items():
-            if key == "id":
-                continue
-            target[key] = value
-            # `scene_director` reads `speed` before `playbackSpeed`, so keep both aligned.
-            if key == "playbackSpeed":
-                target["speed"] = value
+            if key != "id":
+                target[key] = value
 
     clips = scene.setdefault("audioClips", [])
     audio_by_id = {row["id"]: row for row in clips if isinstance(row, dict) and row.get("id")}
@@ -1033,7 +1018,7 @@ def edit_frames(state: State) -> dict[str, Any]:
             "durationFrames": duration,
             "instruction": instruction,
             "actors": copy.deepcopy(scene.get("actors") or []),
-            "vfxItems": copy.deepcopy(scene.get("items") or []),
+            "items": copy.deepcopy(scene.get("items") or []),
             "audioClips": copy.deepcopy(scene.get("audioClips") or []),
         }
         if edit_issues:
@@ -1096,7 +1081,7 @@ def edit_frames(state: State) -> dict[str, Any]:
 
     scene_path = state.get("scenePath")
     if any_changed:
-        scene_name = str(state.get("sceneName") or scene.get("name") or tr("新建场景")).strip()[:80]
+        scene_name = str(state.get("name") or scene.get("name") or tr("新建场景")).strip()[:80]
         scenes.save_scene(
             ctx.store,
             name=scene_name,
@@ -1131,7 +1116,7 @@ def export(state: State) -> dict[str, Any]:
     out_dir = ctx.new_dir()
     target = str(state.get("target") or "unity").strip().lower()
     scene_id = state.get("sceneId")
-    scene_name = str(state.get("sceneName") or state.get("name") or "Scene")
+    scene_name = state.get("name")
 
     if scene_id:
         saved = scenes.get_scene(ctx.store, str(scene_id), reveal=True)
@@ -1143,7 +1128,6 @@ def export(state: State) -> dict[str, Any]:
     items = scene_data.get("items") if isinstance(scene_data.get("items"), list) else []
     payload: dict[str, Any] = {
         **scene_data,
-        "sceneName": scene_name,
         "name": scene_name,
         "target": target,
         # Unavailable cloud VFX stay in the saved scene but cannot be baked into the bundle.

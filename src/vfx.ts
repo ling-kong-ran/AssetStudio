@@ -124,6 +124,14 @@ export const PLACE_LIMITS = { pitch: [-90, 90], yaw: [-180, 180], roll: [-90, 90
 export const BOLT_LIMITS = { branches: [0, 8], reach: [0.05, 0.9], top: [0, 6], width: [0.1, 2] } as const;
 
 /** No layers: an item whose design has not arrived yet (a vault preset before preview or delivery). */
+/**
+ * A scene item keeps its design in `vfx`; the bake and engine package endpoints take it in `graph`. This is the only
+ * place that turns one into the other. An item without a design is sent as it is, and the daemon names it.
+ */
+export function bakeItem<T extends { vfx?: VfxGraph }>(item: T): Omit<T, "vfx"> & { graph?: VfxGraph } {
+  const { vfx, ...rest } = item;
+  return { ...rest, graph: vfx };
+}
 export function emptyGraph(): VfxGraph {
   return { version: 1, layers: [] };
 }

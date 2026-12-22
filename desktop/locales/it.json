@@ -103,5 +103,11 @@
   "重试": "Riprova",
   "{name} 还没有登录，任务没有开始": "Accesso a {name} non effettuato: l'operazione non è iniziata",
   "供应商自动化任务已超时，停在：{stage}": "Timeout dell'operazione automatica del fornitore durante: {stage}",
-  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Il percorso di questa cartella è troppo lungo (oltre {max} caratteri). Windows non può salvarvi i file più profondi della libreria; scegli un percorso più breve."
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "Il percorso di questa cartella è troppo lungo (oltre {max} caratteri). Windows non può salvarvi i file più profondi della libreria; scegli un percorso più breve.",
+  "AssetStudio 无法启动": "AssetStudio non può essere avviato",
+  "授权说明": "Termini di licenza",
+  "授权说明无法打开（{status}）": "Impossibile aprire i termini di licenza ({status})",
+  "文件无法读取：{file}（{error}）": "Impossibile leggere il file: {file} ({error})",
+  "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "Il file che indica la posizione della libreria è danneggiato. Fai clic su \"Individua libreria…\" e scegli la cartella originale. {error}",
+  "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "Il file delle impostazioni della lingua è danneggiato. Per ora si usa la lingua di sistema; puoi sceglierla di nuovo nelle impostazioni. File: {file}"
 }

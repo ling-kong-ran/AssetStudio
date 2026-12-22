@@ -287,6 +287,7 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
           unity: { id: "unity", name: "Unity", available: false, required: false, source: "missing", purpose: "Engine", downloadUrl: "https://unity.com" },
           unreal: { id: "unreal", name: "Unreal", available: false, required: false, source: "missing", purpose: "Engine", downloadUrl: "https://unrealengine.com" },
         },
+        damagedRecords: [],
       },
     }),
   );

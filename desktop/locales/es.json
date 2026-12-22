@@ -103,5 +103,11 @@
   "重试": "Reintentar",
   "{name} 还没有登录，任务没有开始": "No has iniciado sesión en {name}, así que la tarea no comenzó",
   "供应商自动化任务已超时，停在：{stage}": "La tarea automatizada del proveedor agotó el tiempo de espera en: {stage}",
-  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "La ruta de esta carpeta es demasiado larga (más de {max} caracteres). Windows no puede guardar ahí los archivos más profundos de la biblioteca; elige una ruta más corta."
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "La ruta de esta carpeta es demasiado larga (más de {max} caracteres). Windows no puede guardar ahí los archivos más profundos de la biblioteca; elige una ruta más corta.",
+  "AssetStudio 无法启动": "AssetStudio no puede iniciarse",
+  "授权说明": "Términos de licencia",
+  "授权说明无法打开（{status}）": "No se pueden abrir los términos de licencia ({status})",
+  "文件无法读取：{file}（{error}）": "No se puede leer el archivo: {file} ({error})",
+  "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "El archivo que guarda la ubicación de tu biblioteca está dañado. Haz clic en «Localizar biblioteca…» y elige la carpeta original. {error}",
+  "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "El archivo de configuración del idioma está dañado. Esta vez se usa el idioma del sistema; puedes volver a elegirlo en los ajustes. Archivo: {file}"
 }

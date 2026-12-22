@@ -28,6 +28,7 @@ try:
 except ImportError:
     httpx = None
 
+from . import damaged_files
 from . import providers as legacy_providers
 from .i18n import tr
 from .store import Problem, Store, default_root
@@ -594,7 +595,7 @@ def configure_ai_provider(
     protocol: str | None = None,
     cached_models: list[str] | None = None,
 ) -> dict[str, Any]:
-    raw = _read_raw(store)
+    raw = damaged_files.for_saving(store, _keys_file(store), lambda: _read_raw(store))
     provs = raw.setdefault("providers", {})
     existing_entry = provs.get(provider_id) if isinstance(provs.get(provider_id), dict) else {}
     spec = _resolve_spec(provider_id, existing_entry)
@@ -688,7 +689,7 @@ def configure_ai_provider(
 def delete_ai_provider(store: Store, provider_id: str) -> dict[str, Any]:
     if provider_id in _BUILTIN_BY_ID:
         raise Problem(422, tr("内置默认渠道不可删除，可使用「清除密钥」重置"))
-    raw = _read_raw(store)
+    raw = damaged_files.for_saving(store, _keys_file(store), lambda: _read_raw(store))
     raw.get("providers", {}).pop(provider_id, None)
     if raw.get("activeLlm") == provider_id:
         raw["activeLlm"] = None

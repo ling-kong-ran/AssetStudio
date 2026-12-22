@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from fastapi import APIRouter, Request
 from pydantic import Field
 
+from . import damaged_files
 from .i18n import current_locale, tr
 from .store import Problem, Store
 from .request_body import RequestBody
@@ -99,6 +100,10 @@ def read_secrets(store: Store) -> dict[str, Any]:
         return data
 
 
+def _secrets_for_saving(store: Store) -> dict[str, Any]:
+    return damaged_files.for_saving(store, _secret_file(store), lambda: read_secrets(store))
+
+
 def write_secrets(store: Store, data: dict[str, Any]) -> None:
     global _SHELL
     clean = {k: v for k, v in data.items() if v}
@@ -142,7 +147,7 @@ def device_private_key(store: Store) -> X25519PrivateKey | None:
 
 
 def _ensure_device_key(store: Store) -> tuple[str, dict[str, Any]]:
-    secrets_ = read_secrets(store)
+    secrets_ = _secrets_for_saving(store)
     if not secrets_.get("deviceKey"):
         key = X25519PrivateKey.generate()
         secrets_["deviceKey"] = base64.b64encode(key.private_bytes(
@@ -268,7 +273,7 @@ def _forget_session(store: Store) -> None:
     from . import commercial, preset_store
 
     with _LOCK:
-        secrets_ = read_secrets(store)
+        secrets_ = _secrets_for_saving(store)
         secrets_.pop("token", None)
         write_secrets(store, secrets_)
         commercial.clear_account_cache(store)
@@ -282,13 +287,13 @@ def _accept(store: Store, result: dict[str, Any]) -> dict[str, Any]:
     _pin_first_keys(store, result.get("licenceKeys"))
     with _LOCK:
         if result.get("token"):
-            secrets_ = read_secrets(store)
+            secrets_ = _secrets_for_saving(store)
             secrets_["token"] = result["token"]
             if isinstance(result.get("device"), dict) and result["device"].get("id"):
                 secrets_["deviceId"] = str(result["device"]["id"])
             write_secrets(store, secrets_)
         elif isinstance(result.get("device"), dict) and result["device"].get("id") and not device_id(store):
-            secrets_ = read_secrets(store)
+            secrets_ = _secrets_for_saving(store)
             secrets_["deviceId"] = str(result["device"]["id"])
             write_secrets(store, secrets_)
         commercial.cache_cloud_answer(store, result)
@@ -346,6 +351,8 @@ def login(store: Store, username: str, password: str, replace_device_id: str | N
 
 def commercial_status(store: Store) -> dict[str, Any]:
     from . import commercial
+
+    _secrets_for_saving(store)
 
     return commercial.get_commercial_status(store)
 

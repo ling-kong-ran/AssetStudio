@@ -21,6 +21,7 @@ from core_daemon import (
     ui_vector,
     vfx_volume,
 )
+from core_daemon import damaged_files
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry, runtime
 from core_daemon.workflow.channels import desktop_os, settings as channel_settings
@@ -39,13 +40,15 @@ def _load_script(rel: str, name: str):
     return mod
 
 
-def test_single_review_recent_raises_on_corrupt_job_json(tmp_path: Path) -> None:
+def test_single_review_recent_reports_a_corrupt_job_and_opening_it_raises(tmp_path: Path) -> None:
     store = Store(tmp_path)
     bad_dir = store.exports / "single_assets" / ("sa_" + "a" * 20)
     bad_dir.mkdir(parents=True)
     (bad_dir / "job.json").write_text("{broken json", encoding="utf-8")
+    assert single_review.recent(store) == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(bad_dir / "job.json")]
     with pytest.raises(json.JSONDecodeError):
-        single_review.recent(store)
+        single_review._read(bad_dir)
 
 
 def test_skill_packages_app_version_raises_on_corrupt_package_json(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -268,12 +271,14 @@ def test_ui_engine_and_ui_vector_reject_invalid_color_and_corrupt_files(tmp_path
         ui_vector.list_projects(store)
     assert e_idx.value.status == 500
 
-    # Valid index pointing to corrupt project file must raise instead of skipping
+    # A corrupt project is left out and reported; opening it raises
     idx_path.write_text(json.dumps({"activeProjectId": "p1", "order": ["p1"]}), encoding="utf-8")
     proj_path = ui_vector._project_path(store, "p1")
     proj_path.write_text("{corrupt project", encoding="utf-8")
-    with pytest.raises(ValueError):
-        ui_vector.list_projects(store)
+    assert ui_vector.list_projects(store)["projects"] == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(proj_path)]
+    with ui_vector._UI_LOCK, pytest.raises(ValueError):
+        ui_vector._load_project_locked(store, "p1")
 
 
 def test_vfx_volume_propagates_bad_catalog_unknown_problem_and_silent_bugs(

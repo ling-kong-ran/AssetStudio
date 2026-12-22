@@ -378,6 +378,16 @@ def _stereo(x: np.ndarray) -> np.ndarray:
 # Rendering
 # ---------------------------------------------------------------------------
 
+def can_render(sound_class: str, material: str, weight: str) -> bool:
+    """Whether the source library holds every layer this sound needs."""
+    lib = library()
+    if lib is None:
+        return False
+    layers = recipe(sound_class, material, weight)["layers"]
+    found = [bool(lib.find(spec["all"], spec["any"], spec["none"])) for spec in layers]
+    return any(found) and all(ok for ok, spec in zip(found, layers) if spec["required"])
+
+
 def _score(entry: dict[str, Any], spec: dict[str, Any], weight: str) -> float:
     s = 0.0
     lo_hi = spec["prefer"].get("lengthSec")

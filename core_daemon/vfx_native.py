@@ -16,15 +16,13 @@ from .store import Problem
 
 
 def editable(item):
-    """Normalize only after the caller has checked the vault entitlement."""
+    """An item with an authored design. The caller has already checked the vault entitlement."""
     if item.get("previewOnly"):
         raise Problem(402, tr("请先解锁正式特效"))
-    if (item.get("graph") or {}).get("design"):
-        return item
     from . import vfx_export
 
-    # The scene and asset envelopes may use different keys for the same authored graph.
-    return {**item, "graph": vfx_export.design_of(item)}
+    vfx_export.design_of(item)
+    return item
 
 
 def scene(item, target=None):

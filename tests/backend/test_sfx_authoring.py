@@ -318,11 +318,11 @@ def test_auto_foley_fills_cues_with_round_robin_takes(tmp_path, monkeypatch):
         "sound": {"soundClass": "swing", "material": "blade", "weight": "heavy"},
     }
     vfx_without_sound = {"id": "v2", "name": "苍青剑气纵斩", "startFrame": 30}
-    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor], "vfxItems": [vfx_with_sound, vfx_without_sound]})
+    plan = sfx.plan_auto_foley(store, {"fps": 30, "actors": [actor], "items": [vfx_with_sound, vfx_without_sound]})
     filled = [c for c in plan["cues"] if c["filled"]]
     assert len(plan["clips"]) == len(filled) and filled
     steps = [c for c in plan["clips"] if c["soundClass"] == "footstep"]
-    assert len({c["assetId"] for c in steps}) == min(4, len(steps))
+    assert len({c["audioId"] for c in steps}) == min(4, len(steps))
     assert any(c["soundClass"] == "swing" and c["startFrame"] == 18 for c in plan["cues"])
     # VFX without explicit sound spec is skipped with a note even if its name contains sound keywords.
     assert not any(c["linkedTargetId"] == "v2" for c in plan["cues"])
@@ -355,7 +355,7 @@ def test_auto_foley_leaves_cue_unfilled_when_loop_seam_fails(tmp_path, monkeypat
     store = Store(tmp_path)
     plan = sfx.plan_auto_foley(store, {
         "fps": 30,
-        "vfxItems": [{
+        "items": [{
             "id": "amb1",
             "name": "RoomBed",
             "startFrame": 0,
@@ -457,7 +457,7 @@ def test_sfx_silent_fallbacks_removed(tmp_path: Path, monkeypatch):
     with pytest.raises(Problem) as exc_foley:
         sfx.plan_auto_foley(store, {
             "fps": 30,
-            "vfxItems": [{
+            "items": [{
                 "id": "v1",
                 "name": "FX",
                 "startFrame": 5,

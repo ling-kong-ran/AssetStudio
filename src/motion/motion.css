@@ -78,6 +78,7 @@
 .mo-empty { position: absolute; inset: 0; justify-content: center; z-index: 4; color: var(--stage-text); pointer-events: none; }
 .mo-empty .t { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .mo-empty .b { color: var(--stage-text-dim); }
+.mo-empty .btn { pointer-events: auto; margin-top: var(--sp-2); }
 .mo-stage .mo-toast { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 8; width: min(440px, calc(100% - 32px)); align-items: center; }
 /* theme-scene.css styles a global .toast for the director; keep only the design-system look here */
 .mo-stage .mo-toast { border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: var(--fs-md); font-weight: var(--fw-regular); animation: none; pointer-events: auto; }

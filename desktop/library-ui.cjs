@@ -78,6 +78,10 @@ function dialogTitleCreateLibrary() {
   return t('选择新建资产库的空文件夹');
 }
 
+function pointerDamagedMessage(error) {
+  return t('记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}', { error });
+}
+
 function missingStillNotFoundMessage() {
   return t('仍未找到该文件夹，请确认磁盘已连接，或改用「定位资产库…」指定新位置。');
 }
@@ -92,6 +96,7 @@ module.exports = {
   dialogTitleChooseLibrary,
   dialogTitleLocateLibrary,
   dialogTitleCreateLibrary,
+  pointerDamagedMessage,
   missingStillNotFoundMessage,
   locateNotALibraryMessage,
 };

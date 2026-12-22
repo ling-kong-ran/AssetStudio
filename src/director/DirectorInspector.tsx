@@ -21,7 +21,9 @@ import { LAST_FRAME, MAX_INTENSITY } from "../sceneLimits";
 import { VFX_LAST_FRAME } from "../vfx";
 import { BINDING_MODE_OPTIONS, ENGINE_EXPORT_TARGETS, aiDirectorSuggestions, clampFrame, fNum } from "./model";
 import { NumField, Prop, RangeField, Section, Switch } from "./controls";
+import { FootstepFields, SoundFields } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
+import { classLabel, materialLabel } from "../sfx/model";
 import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
@@ -103,6 +105,20 @@ function ActorInspector() {
         <Prop label={t("循环")} end>
           <Switch on={actor.loop} label={t("循环模式")} onChange={(loop) => studio.updateActor(actor.id, { loop })} />
         </Prop>
+      </Section>
+      <Section id="actor.sound" title={t("配音")} collapsed={sec("actor.sound")} onToggle={d.toggleSection}
+        summary={[actor.surface && materialLabel(actor.surface), actor.sound && classLabel(actor.sound.soundClass)].filter(Boolean).join(" · ")}>
+        {d.sfxClasses.length === 0 ? (
+          <p className="section-note">{t("还没有可用的声音来源，暂时不能配音。")}</p>
+        ) : (
+          <>
+            {meta?.clips?.length !== 0 && (
+              <FootstepFields actor={actor} classes={d.sfxClasses} onChange={(patch) => studio.updateActor(actor.id, patch)} />
+            )}
+            <SoundFields key={actor.id} value={actor.sound} classes={d.sfxClasses} withDelay
+              onChange={(sound) => studio.updateActor(actor.id, { sound })} />
+          </>
+        )}
         <button type="button" className="btn btn-secondary has-icon block" disabled={d.autoFoleyBusy} onClick={() => void d.runAutoFoley(actor)}>
           {d.autoFoleyBusy ? <Loader2 className="i spin" aria-hidden /> : <Sparkles className="i" aria-hidden />}
           {t("AI 为此角色自动卡点配音")}
@@ -259,6 +275,14 @@ function VfxInspector() {
         <Prop label={t("时长")}>
           <span className="val">{t("{n} 帧", { n: lengthFrames })}</span>
         </Prop>
+      </Section>
+      <Section id="vfx.sound" title={t("配音")} collapsed={sec("vfx.sound")} onToggle={d.toggleSection}
+        summary={item.sound && classLabel(item.sound.soundClass)}>
+        {d.sfxClasses.length === 0 ? (
+          <p className="section-note">{t("还没有可用的声音来源，暂时不能配音。")}</p>
+        ) : (
+          <SoundFields key={item.id} value={item.sound} classes={d.sfxClasses} onChange={(sound) => studio.update(item.id, { sound })} />
+        )}
       </Section>
     </>
   );
@@ -478,7 +502,7 @@ function ExportTab() {
         <PaidExportNotice
           target="scene_unity"
           assetIds={actorAssetIds}
-          vfxItems={studio.items}
+          items={studio.items}
           refreshKey={preflightTick}
           onPreflight={setPreflight}
         />

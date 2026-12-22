@@ -157,7 +157,7 @@ def test_auto_foley_ai_frame_edit_without_sources_keep_the_plan(tmp_path: Path, 
         "frame": 24,
         "durationFrames": 180,
         "instruction": "add a metal clash at frame 24",
-        "actors": [{"id": "a1", "name": "圣殿骑士", "playbackSpeed": 1.0}],
+        "actors": [{"id": "a1", "name": "圣殿骑士", "speed": 1.0}],
     })
     assert edit.status_code == 200, edit.text
     edata = edit.json()
@@ -178,7 +178,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
             "durationFrames": 60,
             "sound": {"soundClass": "swing", "material": "blade", "weight": "heavy", "at": 12},
         }],
-        "vfxItems": [{
+        "items": [{
             "id": "v1",
             "name": "SlashVfx",
             "startFrame": 18,
@@ -205,8 +205,8 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
         "frame": 24,
         "durationFrames": 180,
         "instruction": "scale up v1, brighten it, move earlier by 2 frames, add fire cast at frame 24",
-        "actors": [{"id": "a1", "name": "ActorA", "playbackSpeed": 1.0}],
-        "vfxItems": [{"id": "v1", "name": "SlashVfx", "startFrame": 18, "durationFrames": 60, "scale": 1.0}],
+        "actors": [{"id": "a1", "name": "ActorA", "speed": 1.0}],
+        "items": [{"id": "v1", "name": "SlashVfx", "startFrame": 18, "durationFrames": 60, "scale": 1.0}],
         "audioClips": fdata["clips"],
     })
     assert edit.status_code == 200, edit.text
@@ -217,7 +217,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
 
     actor = _store.import_path(Path("bridges/mannequins/male_mannequin.glb").resolve())
     bad_env = client.post("/production/scene/export-bundle", headers=headers, json={
-        "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "dusk",
+        "name": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "dusk",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
     })
     assert bad_env.status_code == 422 and bad_env.json().get("code") == "SCENE_UNKNOWN_ENVIRONMENT"
@@ -228,10 +228,10 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     assert bad_cat.status_code == 422
 
     exp = client.post("/production/scene/export-bundle", headers=headers, json={
-        "sceneName": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "saltlake",
+        "name": "骑士斩击演示场", "target": "unity", "fps": 30, "environment": "saltlake",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
         "items": [{"id": "v1", "kind": "sparks", "name": "星光", "color": "#ffaa22", "startFrame": 16,
-                   "graph": synthetic("strike")["graph"],
+                   "vfx": synthetic("strike")["graph"],
                    "socketBinding": {"actorId": "a1", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": added + [{"id": "cue-inline", "startFrame": 40, "filled": False, "soundClass": "land"}],
         "audioCues": [{"id": "cue-unfilled", "startFrame": 52, "soundClass": "footstep", "unfilledReason": "no_source"}],
@@ -248,7 +248,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
         "name": "含空位场景",
         "scene": {
             "name": "含空位场景",
-            "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
+            "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"], "role": "character"}],
             "items": [],
             "audioClips": [],
             "audioCues": [{"id": "cue-saved", "startFrame": 18, "soundClass": "roll", "unfilledReason": "no_source"}],

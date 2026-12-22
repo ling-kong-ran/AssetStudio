@@ -220,6 +220,7 @@ export async function runPreset(opts: RunOptions) {
         ...Object.fromEntries(FIELDS.map((f) => [f.name, { file: `${f.name}_%04d.f32`, components: 1, about: f.about, range: ranges[f.name] }])),
         velocity: { file: "velocity_%04d.f32", components: 3, unit: "world units per second", about: "cell-centred velocity (average of the MAC faces)", range: ranges.velocity },
       },
+      emissionWeights: { flame: preset.bake.glowFlame, temperature: preset.bake.glowTemperature },
       emission: `flipbook heat = ${preset.bake.glowFlame} * flame + ${preset.bake.glowTemperature} * temperature`,
       perFrame: stats.map((s) => ({ ...s })),
     };

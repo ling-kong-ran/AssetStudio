@@ -10,8 +10,8 @@ test("按类别生成音效先选材质和轻重，请求体带齐 soundClass、
     r.fulfill({
       json: {
         classes: [
-          { id: "footstep", loop: false, materials: ["stone", "wood"], lengthSec: [0.2, 0.6], loudness: -18 },
-          { id: "explosion", loop: false, materials: [], lengthSec: [1, 3], loudness: -10 },
+          { id: "footstep", loop: false, materials: ["stone", "wood", "snow"], unavailableMaterials: ["snow"], lengthSec: [0.2, 0.6], loudness: -18 },
+          { id: "explosion", loop: false, materials: [], unavailableMaterials: [], lengthSec: [1, 3], loudness: -10 },
         ],
       },
     }),
@@ -34,6 +34,8 @@ test("按类别生成音效先选材质和轻重，请求体带齐 soundClass、
   await page.locator(".dr.sd .drawer.assets .chips .chip", { hasText: "脚步" }).click();
   await expect(page.locator(".as-ctx-header")).toHaveText("材质");
   expect(bodies).toHaveLength(0);
+  // A material no source can make is shown with the reason and cannot be opened.
+  await expect(page.locator(".as-ctx-sub-wrap", { hasText: "雪地（还没有声音）" }).locator("button").first()).toBeDisabled();
   await page.locator(".as-ctx-sub-wrap", { hasText: "木头" }).hover();
   await page.locator(".as-ctx-submenu .as-ctx-item", { hasText: "重" }).click();
   await expect.poll(() => bodies.length).toBe(1);

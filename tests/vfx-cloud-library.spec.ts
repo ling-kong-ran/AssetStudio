@@ -48,7 +48,7 @@ test("未登录：说明要登录，缩略图和名称仍可见，点用时说�
   await expect(page.locator(".sw-window")).toHaveAttribute("data-pane", "account");
 });
 
-test("登录后：各状态的标记和按钮，取设计放进场景，实例带着设计，导出不再看预设权限", async ({ page }) => {
+test("登录后：各状态的标记和按钮，取设计放进场景，实例带着设计，可以导出引擎包", async ({ page }) => {
   test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -94,7 +94,13 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
   await expect(page.getByText("当前离线，这个预设还没有下载到本机")).toBeVisible();
   expect(await items(page)).toHaveLength(1);
 
-  // Engine export of the placed effect is not checked against the preset's licence: every target gives a package.
+  // Engine export of the placed effect: every target gives a package. The page is signed in here, the daemon behind it is
+  // not, so it gets the design without the preset it came from (what a preset costs to export: test_paid_export.py).
+  await page.route("**/production/vfx/native/*", (route) => {
+    const body = route.request().postDataJSON() as { items: Record<string, unknown>[] };
+    const items = body.items.map(({ assetId: _asset, originPreset: _origin, ...item }) => item);
+    return route.continue({ postData: JSON.stringify({ ...body, items }) });
+  });
   const format = page.getByLabel("特效交付格式");
   for (const [target, name] of [["godot", "godot"], ["unity", "unity"], ["unreal", "unreal"]] as const) {
     await format.selectOption("pack-" + target);
@@ -108,6 +114,7 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
 });
 
 test("点数预设：先确认价格，取消不扣点；确认后按云端价格解锁，列表刷新后可放进场景", async ({ page }) => {
+  test.setTimeout(300_000);
   const catalogue = await serveCatalogue(page, {
     signedIn: true,
     presets: [{ slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 }],

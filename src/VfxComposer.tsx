@@ -11,6 +11,7 @@ import { vertical } from "./vfxMotion";
 import { LicenceNoticeLine } from "./LicenceNoticeLine";
 import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
 import {
+  bakeItem,
   formChoices,
   formShapeName,
   validFormBudget,
@@ -51,7 +52,7 @@ export async function downloadVfxPackage(
     "/production/vfx/native/" + engine,
     post({
       name: item.name,
-      items: [{ ...item, graph }],
+      items: [bakeItem({ ...item, vfx: graph })],
       ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
     }),
   );
@@ -443,7 +444,7 @@ export function DesignEditor({
       </div>
       <PaidExportNotice
         target={`vfx_${engine}`}
-        vfxItems={[{ ...item, graph }]}
+        items={[{ ...item, vfx: graph }]}
         refreshKey={exportPreflightTick}
         onPreflight={setExportPreflight}
       />

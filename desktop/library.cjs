@@ -72,12 +72,23 @@ function pointerPath(configDir) {
   return path.join(configDir, POINTER_FILE);
 }
 
+// The object in a JSON file, or an error that names the file.
+function readJsonObject(file, fsImpl) {
+  try {
+    const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('expected a JSON object');
+    return raw;
+  } catch (err) {
+    throw new Error(t('文件无法读取：{file}（{error}）', { file, error: err.message }), { cause: err });
+  }
+}
+
 function readPointer(configDir, fsImpl = fs) {
   const file = pointerPath(configDir);
   if (!fsImpl.existsSync(file)) return null;
-  const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.path !== 'string' || !raw.path.trim()) {
-    throw new Error(`Invalid library pointer file: ${file}`);
+  const raw = readJsonObject(file, fsImpl);
+  if (typeof raw.path !== 'string' || !raw.path.trim()) {
+    throw new Error(t('文件无法读取：{file}（{error}）', { file, error: 'path is missing' }));
   }
   return { path: raw.path.trim(), updatedAt: raw.updatedAt || null };
 }
@@ -93,11 +104,7 @@ function writePointer(configDir, libraryDir, fsImpl = fs, platform = process.pla
 function readLibraryMeta(libraryDir, fsImpl = fs) {
   const file = path.join(libraryDir, LIBRARY_META_FILE);
   if (!fsImpl.existsSync(file)) return null;
-  const raw = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error(`Invalid library metadata file: ${file}`);
-  }
-  return raw;
+  return readJsonObject(file, fsImpl);
 }
 
 function isExistingLibrary(dir, fsImpl = fs) {
@@ -469,7 +476,13 @@ function resolveStartupLibrary({
     const resolved = pathModFor(platform).resolve(String(envDataDir).trim());
     return { status: 'ready', path: resolved, source: 'env' };
   }
-  const pointer = readPointer(configDir, fsImpl);
+  let pointer;
+  try {
+    pointer = readPointer(configDir, fsImpl);
+  } catch (err) {
+    // There is a library somewhere: the user has to point to it. Offering a first-run setup would look like lost assets.
+    return { status: 'missing', path: null, source: 'pointer', error: err.message };
+  }
   if (!pointer) {
     return { status: 'needs_setup', path: null, source: 'none' };
   }

@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 
+from . import damaged_files
 from .i18n import tr
 from .mcp_compact import MCP_CLIENT_INFO
 from .store import Problem, Store
@@ -225,7 +226,7 @@ def update_remote_config(
     lan_enabled: bool | None = None,
     rotate_token: bool = False,
 ) -> dict[str, Any]:
-    cfg = load_remote_config(store)
+    cfg = damaged_files.for_saving(store, remote_config_path(store), lambda: load_remote_config(store))
     if remote_enabled is not None:
         cfg["remoteEnabled"] = bool(remote_enabled)
     if lan_enabled is not None:

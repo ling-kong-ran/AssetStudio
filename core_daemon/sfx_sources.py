@@ -58,6 +58,15 @@ def available_sources() -> tuple[str, ...]:
     return tuple(s for s in SOURCES if s != "layered" or sfx_layering.library_manifest_exists())
 
 
+def can_render(source: str, sound_class: str, material: str, weight: str) -> bool:
+    """Whether `source` has what it takes to make this sound, without rendering it."""
+    if source == "recipe":
+        return (sound_class, material, weight) in sfx_procedural.CLASS_RECIPES
+    if source == "layered":
+        return sfx_layering.can_render(sound_class, material, weight)
+    raise KeyError(source)
+
+
 def normalize_source_choice(source: str | None) -> str | None:
     if source is None or str(source).strip() == "":
         return None

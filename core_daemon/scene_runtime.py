@@ -42,6 +42,10 @@ func report(message: String) -> void:
     failures.append(message)
     push_error(message)
 
+# Godot's importer replaces the characters it does not allow in a bone name; bindings carry the name from the model file.
+func imported_bone_name(file_name: String) -> String:
+    return file_name.replace(":", "_").replace("/", "_")
+
 func xyz(v: Array) -> Vector3:
     return Vector3(v[0], v[1], v[2])
 
@@ -117,6 +121,7 @@ func load_model(row: Dictionary, effect: bool) -> void:
                     else:
                         if not skels_fx.is_empty():
                             skel_fx = skels_fx[0] as Skeleton3D
+                            b_name = imported_bone_name(b_name)
                             for bi in range(skel_fx.get_bone_count()):
                                 if str(skel_fx.get_bone_name(bi)) == b_name:
                                     b_idx = bi
@@ -164,6 +169,7 @@ func load_model(row: Dictionary, effect: bool) -> void:
             else:
                 if not skeletons.is_empty():
                     skeleton = skeletons[0] as Skeleton3D
+                    bone_name = imported_bone_name(bone_name)
                     for i in range(skeleton.get_bone_count()):
                         if str(skeleton.get_bone_name(i)) == bone_name:
                             bone = i

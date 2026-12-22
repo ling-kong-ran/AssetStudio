@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, concept_guide, media, projects
+from . import ai_keys, concept_guide, damaged_files, media, projects
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -205,17 +205,14 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     raw_rows: list[dict[str, Any]] = []
     for jf in base.glob("cd_*/draft.json"):
         try:
-            raw = jf.read_text(encoding="utf-8")
+            state = json.loads(jf.read_text(encoding="utf-8"))
+            if not isinstance(state, dict) or state.get("id") != jf.parent.name:
+                raise ValueError(tr("概念草图记录 {name} 格式无效", name=jf.parent.name))
         except FileNotFoundError:
             continue
-        except OSError as exc:
-            raise Problem(500, tr("无法读取概念草图记录 {name}：{err}", name=jf.parent.name, err=exc)) from exc
-        try:
-            state = json.loads(raw)
-        except ValueError as exc:
-            raise Problem(500, tr("概念草图记录 {name} 已损坏：{err}", name=jf.parent.name, err=exc)) from exc
-        if not isinstance(state, dict) or state.get("id") != jf.parent.name:
-            raise Problem(500, tr("概念草图记录 {name} 格式无效", name=jf.parent.name))
+        except (OSError, ValueError) as exc:
+            damaged_files.skipped(store, jf, exc)
+            continue
         raw_rows.append(state)
     raw_rows.sort(key=lambda r: float(r.get("updatedAt") or r.get("createdAt") or 0), reverse=True)
     filtered = projects.filter_items(store, "concept_draft", raw_rows, id_key="id", project=project)

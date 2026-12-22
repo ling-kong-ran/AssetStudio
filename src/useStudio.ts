@@ -12,11 +12,13 @@ import {
   readCustomAssets,
   readItems,
   sceneTitle,
+  skippedRowsText,
   type ActorPatch,
   type AudioPatch,
   type CommandResult,
   type Draft,
   type ItemPatch,
+  type SkippedRow,
   type WorkspaceCommand,
 } from "./commandBus";
 import { apiJson, errorCode, errorPayload, post } from "./coreApi";
@@ -57,19 +59,21 @@ function readCompositions(prefix: string) {
         if (!isObject(obj) || obj.version !== 1 || !nameOf(obj.name))
           throw Error("invalid composition");
         const customAssets = readCustomAssets(obj.customAssets);
+        const skipped: SkippedRow[] = [];
         entries.push({
           id: key.slice(prefix.length),
           name: nameOf(obj.name),
-          items: readItems(obj.items ?? [], customAssets),
-          actors: readActors(obj.actors),
-          audioClips: readAudioClips(obj.audioClips),
-          audioCues: readAudioCues(obj.audioCues),
+          items: readItems(obj.items ?? [], customAssets, skipped),
+          actors: readActors(obj.actors, skipped),
+          audioClips: readAudioClips(obj.audioClips, skipped),
+          audioCues: readAudioCues(obj.audioCues, skipped),
           customAssets,
           savedAt:
             typeof obj.savedAt === "number" && Number.isFinite(obj.savedAt)
               ? obj.savedAt
               : 0,
         });
+        if (skipped.length) error = t("本机组合「{name}」不完整：{detail}", { name: nameOf(obj.name), detail: skippedRowsText(skipped) });
       } catch {
         error = t("部分本机组合无法读取，其他组合仍可使用。");
       }
@@ -287,8 +291,8 @@ export function useStudio(options?: UseStudioOptions) {
           ? result.data.id
           : null;
       },
-      update: (id: string, patch: Partial<SceneItem>) =>
-        execute({ type: "item.update", id, patch: patch as ItemPatch }),
+      update: (id: string, patch: ItemPatch) =>
+        execute({ type: "item.update", id, patch }),
       remove: (id: string) => execute({ type: "item.remove", id }),
       duplicate: (id: string) => execute({ type: "item.duplicate", id }),
       addActor: (actor: Partial<SceneActor> & { assetId: string }) => {
@@ -344,6 +348,8 @@ export function useStudio(options?: UseStudioOptions) {
       cancelEdit: bus.cancelEdit,
       dispatchCommand: bus.dispatchCommand,
       readWorkspace: bus.readWorkspace,
+      /** The rows the scene that was just opened had to leave out, before the next render brings them in the state. */
+      readSkippedRows: () => bus.getSnapshot().skippedRows,
     };
   }, [bus]);
 
@@ -423,15 +429,19 @@ export function useStudio(options?: UseStudioOptions) {
     if (!result.ok) setLibraryError(result.error ?? t("组合载入失败。"));
   }
 
-  async function loadSavedScene(id: string): Promise<boolean> {
-    if (!bus.commitEdit().ok) return false;
+  /** Opens a saved scene: the rows that had to be left out, or null when it did not open (storageError says why). */
+  async function loadSavedScene(id: string): Promise<readonly SkippedRow[] | null> {
+    if (!bus.commitEdit().ok) return null;
     try {
       const res = await apiJson<{
         ok: boolean;
         scene: SavedSceneSummary & { scene: Composition };
       }>(`/scenes/${encodeURIComponent(id)}`);
       const payload = res.scene?.scene;
-      if (!payload) return false;
+      if (!payload) {
+        setLibraryError(t("无法从本地场景库载入该场景。"));
+        return null;
+      }
       // A scene an agent saved can hold a paid effect as a reference only: its design is fetched with this session.
       const command = await withPresetDesigns({
         type: "scene.load",
@@ -449,12 +459,12 @@ export function useStudio(options?: UseStudioOptions) {
       const result = bus.dispatchCommand(command);
       if (!result.ok) {
         setLibraryError(result.error ?? t("场景载入失败。"));
-        return false;
+        return null;
       }
-      return true;
-    } catch {
-      setLibraryError(t("无法从本地场景库载入该场景。"));
-      return false;
+      return bus.getSnapshot().skippedRows;
+    } catch (err) {
+      setLibraryError(err instanceof Error ? err.message : t("无法从本地场景库载入该场景。"));
+      return null;
     }
   }
 

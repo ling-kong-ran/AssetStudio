@@ -308,7 +308,7 @@ def test_direct_scene_item_export_packs_vfx_graph(tmp_path):
     texture = {"url": "data:image/png;base64," + base64.b64encode(png).decode("ascii")}
     graph = _rune()
     graph["layers"][0]["texture"] = {**texture, "label": "test"}
-    doc = motion_edit._load_glb(vfx_export.compile_vfx([{"kind": "mist", "color": "#88aacc", "vfx": graph}], tmp_path / "mist.glb"))
+    doc = motion_edit._load_glb(vfx_export.compile_vfx([{"kind": "mist", "color": "#88aacc", "graph": graph}], tmp_path / "mist.glb"))
     binding = doc.gltf["scenes"][0]["extras"]["assetStudioVfx"]["items"][0]["graph"]["layers"][0]["texture"]
     image = doc.gltf["images"][binding["image"]]
     view = doc.gltf["bufferViews"][image["bufferView"]]

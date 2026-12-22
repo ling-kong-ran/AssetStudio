@@ -11,6 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from ..i18n import tr
+from ..image_limits import MAX_FILE_BYTES, MAX_PIXELS, MAX_SIDE
 from ..store import Problem
 
 
@@ -32,18 +33,17 @@ def archive_once(path: Path, data: bytes) -> None:
 
 
 # A generated picture keeps the size the provider drew it at (Flow and agents decide their own upper limit).
-GENERATED = {"max_side": 8192, "max_bytes": 96 * 1024 * 1024, "max_pixels": 8192 * 8192}
+GENERATED = {"max_side": MAX_SIDE}
 
 
-def clean_image(store, path: Path, *, max_side: int = 2048, max_bytes: int = 25 * 1024 * 1024,
-                max_pixels: int = 24_000_000) -> Path:
+def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
     """`path` as a metadata-free PNG in the inputs archive. References sent to a provider are reduced to `max_side`;
     generated pictures pass `GENERATED`."""
     try:
-        if not path.is_file() or not 0 < path.stat().st_size <= max_bytes:
+        if not path.is_file() or not 0 < path.stat().st_size <= MAX_FILE_BYTES:
             raise ValueError
         with Image.open(path, formats=["PNG", "JPEG", "WEBP", "BMP"]) as img:
-            if img.width * img.height > max_pixels or getattr(img, "is_animated", False):
+            if img.width * img.height > MAX_PIXELS or getattr(img, "is_animated", False):
                 raise ValueError
             pixels = ImageOps.exif_transpose(img).convert("RGBA")
             pixels.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)

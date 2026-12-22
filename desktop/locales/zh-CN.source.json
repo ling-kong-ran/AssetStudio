@@ -5,6 +5,12 @@
       "desktop/main.cjs"
     ]
   },
+  "AssetStudio 无法启动": {
+    "text": "AssetStudio 无法启动",
+    "files": [
+      "desktop/main.cjs"
+    ]
+  },
   "GLB 下载未完成": {
     "text": "GLB 下载未完成",
     "files": [
@@ -230,6 +236,21 @@
       "desktop/library-ui.cjs"
     ]
   },
+  "授权说明": {
+    "text": "授权说明",
+    "files": [
+      "desktop/main.cjs"
+    ]
+  },
+  "授权说明无法打开（{status}）": {
+    "text": "授权说明无法打开（{status}）",
+    "params": [
+      "status"
+    ],
+    "files": [
+      "desktop/main.cjs"
+    ]
+  },
   "提示词必须为文本": {
     "text": "提示词必须为文本",
     "files": [
@@ -246,6 +267,16 @@
     "text": "数据库完整性校验失败：{file}",
     "params": [
       "file"
+    ],
+    "files": [
+      "desktop/library.cjs"
+    ]
+  },
+  "文件无法读取：{file}（{error}）": {
+    "text": "文件无法读取：{file}（{error}）",
+    "params": [
+      "file",
+      "error"
     ],
     "files": [
       "desktop/library.cjs"
@@ -478,6 +509,15 @@
       "desktop/webProviderDriver.cjs"
     ]
   },
+  "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": {
+    "text": "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}",
+    "params": [
+      "error"
+    ],
+    "files": [
+      "desktop/library-ui.cjs"
+    ]
+  },
   "该供应商正在捕获另一个下载": {
     "text": "该供应商正在捕获另一个下载",
     "files": [
@@ -494,6 +534,15 @@
     "text": "该文件夹已有 AssetStudio 资产库，确认后将直接使用其中的全部资产。",
     "files": [
       "desktop/library-ui.cjs"
+    ]
+  },
+  "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": {
+    "text": "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "desktop/main.cjs"
     ]
   },
   "请在供应商窗口中点击下载 GLB，模型将自动加入资产库": {

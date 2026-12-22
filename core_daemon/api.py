@@ -690,13 +690,14 @@ def create_app(
 
     @app.get("/public/licence-terms")
     def public_licence_terms():
-        """Plain licence terms draft (docs/LICENCE_TERMS.md) linked from the plan page."""
+        """Plain licence terms draft (docs/LICENCE_TERMS.md) shown by the plan page."""
         import html
         from fastapi.responses import HTMLResponse
 
         docs_file = Path(__file__).resolve().parents[1] / "docs" / "LICENCE_TERMS.md"
-        text = docs_file.read_text(encoding="utf-8") if docs_file.is_file() else "AssetStudio Licence Terms"
-        body = html.escape(text)
+        if not docs_file.is_file():
+            raise Problem(500, tr("安装包缺少授权说明文件：{name}", name=docs_file.name))
+        body = html.escape(docs_file.read_text(encoding="utf-8"))
         page = (
             "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
             "<title>AssetStudio Licence Terms</title>"

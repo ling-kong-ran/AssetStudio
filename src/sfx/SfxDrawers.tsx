@@ -6,7 +6,7 @@ import {
 import { formatFixed, formatNumber, tcName, useT } from "../i18n";
 import { ALL_PROJECTS_ID, projectNameById, useProjects } from "../projects";
 import { PlateHead, Prop } from "../shell/Plate";
-import { WEIGHTS, classLabel, materialLabel, weightLabel, type SfxRecord, type SoundClass } from "./model";
+import { WEIGHTS, classLabel, materialAvailable, materialChoiceLabel, weightLabel, type SfxRecord, type SoundClass } from "./model";
 
 export function ClassIcon({ id, className = "i" }: { id: string; className?: string }) {
   switch (id) {
@@ -95,7 +95,7 @@ export function ClassesDrawer({
             <div className="chips" role="group" aria-label={t("材质")}>
               {current.materials.map((m) => (
                 <button key={m} type="button" className={"chip" + (material === m ? " is-active" : "")} aria-pressed={material === m}
-                  onClick={() => onMaterial(m)}>{materialLabel(m)}</button>
+                  disabled={!materialAvailable(current, m)} onClick={() => onMaterial(m)}>{materialChoiceLabel(current, m)}</button>
               ))}
             </div>
           )}

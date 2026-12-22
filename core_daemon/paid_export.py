@@ -96,9 +96,7 @@ class ExportAuthorization:
 
 
 def _vfx_item_paid_volumes(item: dict[str, Any]) -> list[str]:
-    graph = item.get("graph") if isinstance(item.get("graph"), dict) else (
-        item.get("vfx") if isinstance(item.get("vfx"), dict) else None
-    )
+    graph = item.get("graph")
     if not isinstance(graph, dict):
         return []
     layers = graph.get("layers")
@@ -128,7 +126,8 @@ def collect_paid_presets(
     vfx_items: Sequence[dict[str, Any]] = (),
     preset_ids: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
-    """Collect every paid cloud preset referenced by the given library assets, VFX items, or preset IDs."""
+    """Collect every paid cloud preset referenced by the given library assets, VFX items, or preset IDs.
+    `vfx_items` are bake items (design in `graph`); scene items go through scenes.bake_item first."""
     from .scenes import _item_paid_origin
 
     found: dict[str, dict[str, Any]] = {}
@@ -157,9 +156,7 @@ def collect_paid_presets(
     for item in vfx_items:
         if not isinstance(item, dict):
             continue
-        raw_graph = item.get("graph") if isinstance(item.get("graph"), dict) else (
-            item.get("vfx") if isinstance(item.get("vfx"), dict) else None
-        )
+        raw_graph = item["graph"] if isinstance(item.get("graph"), dict) else None
         if (
             item.get("previewOnly")
             or item.get("previewWatermarked")
@@ -353,16 +350,16 @@ def preflight_export(
     *,
     target: str = "export",
     asset_ids: Sequence[str] = (),
-    vfx_items: Sequence[dict[str, Any]] = (),
+    items: Sequence[dict[str, Any]] = (),
     scene_id: str | None = None,
 ) -> dict[str, Any]:
     """Quiet pre-click check for export dialogs: reports whether an export contains paid assets and whether
-    it will cost overage credits (returns cost=0 silently when inside quota or non-paid)."""
-    all_assets = list(asset_ids)
-    all_vfx = list(vfx_items)
-    if scene_id:
-        from . import scenes
+    it will cost overage credits (returns cost=0 silently when inside quota or non-paid). `items` are scene items."""
+    from . import scenes
 
+    all_assets = list(asset_ids)
+    all_vfx = [scenes.bake_item(item) for item in items]
+    if scene_id:
         saved = scenes.get_scene(store, scene_id, reveal=True)
         sc = saved.get("scene") or {}
         for actor in sc.get("actors") or []:
@@ -370,7 +367,7 @@ def preflight_export(
                 all_assets.append(str(actor["assetId"]))
         for item in sc.get("items") or []:
             if isinstance(item, dict):
-                all_vfx.append(item)
+                all_vfx.append(scenes.bake_item(item))
     auth = authorize_export(
         store,
         target=target,

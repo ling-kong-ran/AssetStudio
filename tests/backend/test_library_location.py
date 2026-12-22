@@ -305,7 +305,7 @@ def test_publish_delivered_file_and_receipt_reuse_survive_move(tmp_path: Path):
 
     # 1. _delivered_file_for_target resolves the moved deliverables .blend file.
     model_b = store_b.asset(asset["id"])
-    resolved_blend = publish._delivered_file_for_target(model_b, "blender", store=store_b)
+    resolved_blend = publish._delivered_file_for_target(store_b.operation(model_b["id"]), "blender", store=store_b)
     assert resolved_blend == root_b / "deliverables" / "crate_001" / "crate.blend"
 
     # 2. Re-publishing to default internal exports/blender reuses the previous receipt transparently!

@@ -110,22 +110,22 @@ def test_director_changes_only_identified_objects(tmp_path, monkeypatch):
     res2 = scene_director.apply_scene_frame_patches(scene, 36, [
         {"targetId": "glow2", "field": "scale", "op": "set", "value": 1.4},
         {"targetId": "glow2", "field": "color", "op": "set", "value": "#ffab31"},
-        {"targetId": "A", "field": "playbackSpeed", "op": "scale", "value": 1.25},
-        {"targetId": "B", "field": "playbackSpeed", "op": "set", "value": 1.2},
+        {"targetId": "A", "field": "speed", "op": "scale", "value": 1.25},
+        {"targetId": "B", "field": "speed", "op": "set", "value": 1.2},
         {"targetId": "bell", "field": "volume", "op": "scale", "value": 0.8},
     ], store=store)
     assert res2["vfxPatches"] == [{"id": "glow2", "scale": 1.4, "color": "#ffab31"}]
-    assert res2["actorPatches"] == [{"id": "A", "playbackSpeed": 2.0}, {"id": "B", "playbackSpeed": 1.2}]
+    assert res2["actorPatches"] == [{"id": "A", "speed": 2.0}, {"id": "B", "speed": 1.2}]
     assert res2["audioPatches"] == [{"id": "bell", "volume": 0.88}]
 
     # Unknown target id, field, op, out-of-range values, bad color, or missing durationFrames -> error.
     for bad_patches in (
         [{"targetId": "missing", "field": "scale", "op": "set", "value": 1.2}],
-        [{"targetId": "glow2", "field": "playbackSpeed", "op": "set", "value": 1.2}],
+        [{"targetId": "glow2", "field": "speed", "op": "set", "value": 1.2}],
         [{"targetId": "glow2", "field": "color", "op": "scale", "value": 2.0}],
         [{"targetId": "glow2", "field": "color", "op": "set", "value": "红"}],
         [{"targetId": "glow2", "field": "startFrame", "op": "shift", "value": -50}],
-        [{"targetId": "A", "field": "playbackSpeed", "op": "explode", "value": 2.0}],
+        [{"targetId": "A", "field": "speed", "op": "explode", "value": 2.0}],
         [],
     ):
         with pytest.raises(Problem):
@@ -190,7 +190,7 @@ def sample(tmp_path):
     return store, {
         "actors": [{"id": "walker", "assetId": rig["id"], "x": 3, "y": 1, "z": 2,
                     "startFrame": 12, "speed": 0.8, "clipIndex": 1}],
-        "items": [{"id": "glow", "kind": "sparks", "color": "#ffaa22", "startFrame": 29, "graph": synthetic("strike")["graph"],
+        "items": [{"id": "glow", "kind": "sparks", "color": "#ffaa22", "startFrame": 29, "vfx": synthetic("strike")["graph"],
                    "socketBinding": {"actorId": "walker", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": [{"id": "cue", "audioId": tone["id"], "startFrame": 35}],
         "durationFrames": 140, "fps": 30, "camera": {"position": [4, 3, 5], "fov": 35},

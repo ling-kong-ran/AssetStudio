@@ -340,8 +340,11 @@ function StagePopovers() {
               type="button"
               className="btn btn-quiet"
               disabled={!p.instruction.trim() || p.busy}
-              onClick={() => {
-                d.onAddFrameNote(p.frame, p.instruction.trim(), p.screenshotDataUrl);
+              onClick={async () => {
+                d.setFrameEditPopover((prev) => (prev ? { ...prev, busy: true } : null));
+                const saved = await d.onAddFrameNote(p.frame, p.instruction.trim(), p.screenshotDataUrl);
+                d.setFrameEditPopover((prev) => (prev ? { ...prev, busy: false } : null));
+                if (!saved) return;
                 d.onNotice?.(t("已记录 F{frame} 帧批注", { frame: fNum(p.frame) }));
                 d.setFrameEditPopover(null);
               }}

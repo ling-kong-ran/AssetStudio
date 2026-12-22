@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import frame_notes, motion_doc, providers, scenes, sfx_engine, vfx_textures
+from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, vfx_textures
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -42,7 +42,7 @@ from .planner import (
     validate_vec,
     validate_vfx_graph_input,
 )
-from .store import Problem
+from .store import Problem, inspect_glb_meta
 from .request_body import RequestBody
 
 logger = logging.getLogger(__name__)
@@ -441,6 +441,13 @@ def _make_stage_tempdir(store: Any, prefix: str) -> Path:
     return Path(tempfile.mkdtemp(prefix=prefix, dir=str(stage_dir)))
 
 
+def motion_asset_category(file_path: Path) -> str:
+    """Library category of what a motion job wrote, from the file itself: a skinned mesh is an animated character,
+    bones alone are a motion clip."""
+    meta = inspect_glb_meta(file_path)
+    return "character_anim" if meta["joint_count"] and meta["mesh_count"] else "motion_clip"
+
+
 def _import_asset(
     store: Any,
     file_path: Path,
@@ -738,7 +745,11 @@ class ProductionJobManager:
             stem = path.stem
             if not JOB_ID_RE.fullmatch(stem):
                 continue
-            record = self._read_job_raw(stem)
+            try:
+                record = self._read_job_raw(stem)
+            except Problem as exc:
+                damaged_files.skipped(self.store, path, exc)
+                continue
             if not record:
                 continue
             if record.get("status") in ("queued", "running") and record.get("instanceId") != self._instance_id:
@@ -1047,9 +1058,9 @@ def _validate_vfx_bake_items(items: list[dict[str, Any]]) -> list[dict[str, Any]
         kind = raw_item.get("kind")
         if not isinstance(kind, str) or not kind.strip() or len(kind.strip()) > 64:
             raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项缺少有效的 kind", index=idx + 1))
-        raw_graph = raw_item.get("graph") if raw_item.get("graph") is not None else raw_item.get("vfx")
+        raw_graph = raw_item.get("graph")
         if not isinstance(raw_graph, dict) or not raw_graph.get("design") or not raw_graph.get("layers"):
-            raise HTTPException(status_code=400, detail=tr("需要组合特效图"))
+            raise HTTPException(status_code=400, detail=tr("第 {index} 个特效项：{user_message}", index=idx + 1, user_message=tr("需要组合特效图")))
         try:
             graph = validate_vfx_graph_input(raw_graph)
         except PlannerValidationError as exc:
@@ -1200,6 +1211,7 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
                 output_glb_path,
                 source="refine",
                 parent_id=asset_id,
+                category=store.asset(asset_id)["category"],
                 operation=operation,
                 name=out_name,
             )
@@ -1279,7 +1291,7 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
                     output_glb_path,
                     source="motion",
                     parent_id=target_id,
-                    operation=op_ret,
+                    category=motion_asset_category(output_glb_path), operation=op_ret,
                     name=f"{Path(target_meta['name']).stem}_{t2m_res.name}.glb",
                     skeleton_standard=target_meta.get("skeletonStandard"),
                     motion_category=t2m_res.motion_category,
@@ -1300,7 +1312,7 @@ async def create_motion_text_job(body: MotionTextRequest, request: Request) -> d
                 output_glb_path,
                 source="motion",
                 parent_id=None,
-                operation=operation,
+                category=motion_asset_category(output_glb_path), operation=operation,
                 name=t2m_res.name,
                 skeleton_standard=t2m_res.skeleton_standard,
                 motion_category=t2m_res.motion_category,
@@ -1350,7 +1362,7 @@ def import_video_motion(
         out = _write_glb_result(data, tmp_dir / "video_motion.glb", tr("视频动作提取"))
         operation.update(motion_engine.motion_quality.quality_summary(data))
         return _import_asset(
-            store, out, source=source, parent_id=None, operation=operation, name=name,
+            store, out, source=source, parent_id=None, category=motion_asset_category(out), operation=operation, name=name,
             skeleton_standard="assetstudio_engine",
         )
     finally:
@@ -1464,13 +1476,14 @@ async def create_motion_edit_job(id: str, body: MotionEditRequest, request: Requ
                 "parentId": asset_id,
                 "inputSha256": input_sha256,
                 "params": params,
+                **motion_doc.inherited_loop(store, asset_id),
             }
             rec = _import_asset(
                 store,
                 output_glb_path,
                 source="motion",
                 parent_id=asset_id,
-                operation=operation,
+                category=motion_asset_category(output_glb_path), operation=operation,
                 name=out_name,
                 skeleton_standard=src_meta.get("skeletonStandard"),
                 motion_category=src_meta.get("motionCategory"),
@@ -1561,6 +1574,7 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
                 "clipIndex": body.clipIndex,
                 "revision": revision,
                 "replaceSource": bool(body.replaceSource),
+                **motion_doc.inherited_loop(store, motionId),
             },
             skeleton_standard=source.get("skeletonStandard"),
             motion_category=source.get("motionCategory"),
@@ -1573,6 +1587,17 @@ async def commit_motion_document(motionId: str, body: motion_doc.MotionDocumentM
         return compiled
 
     return _submit_or_http(_get_manager(request), "motion_document_commit", compile_revision)
+
+
+@router.get("/production/motion/mannequins/{gender}/rig-map")
+async def read_mannequin_rig_map(gender: Literal["female", "male"]) -> dict[str, Any]:
+    """Slot -> bone map of a built-in mannequin, for the pose handles on the clip previewed on it."""
+    from core_daemon import motion_edit
+
+    info = await run_in_threadpool(
+        motion_edit.inspect_target_rig, find_mannequin_glb(gender), skeleton_standard="assetstudio_mannequin"
+    )
+    return {"mannequin": gender, "effectiveMap": info["effectiveMap"]}
 
 
 @router.get("/production/motion/rig-map/{modelId}")
@@ -1906,13 +1931,14 @@ async def create_motion_retarget_job(
                 "alignRestPose": body.alignRestPose,
                 "groundFeet": body.groundFeet,
                 "loopBlendFrames": max(0, body.loopBlendFrames),
+                **motion_doc.inherited_loop(store, motion_id, body.loopBlendFrames),
             }
             rec = _import_asset(
                 store,
                 output_glb_path,
                 source="motion",
                 parent_id=model_id,
-                operation=operation,
+                category=motion_asset_category(output_glb_path), operation=operation,
                 name=out_name,
                 origin_presets=store.combined_origin_presets(motion_id, model_id) or None,
                 skeleton_standard=model_meta.get("skeletonStandard"),
@@ -1954,7 +1980,8 @@ async def create_motion_mirror_job(id: str, request: Request) -> dict[str, str]:
                 output_glb_path,
                 source="motion",
                 parent_id=asset_id,
-                operation={"kind": "motion_mirror", "parentId": asset_id},
+                category=motion_asset_category(output_glb_path), operation={
+                    "kind": "motion_mirror", "parentId": asset_id, **motion_doc.inherited_loop(store, asset_id)},
                 name=f"{src_name}_mirrored.glb",
                 skeleton_standard=src_meta.get("skeletonStandard"),
                 motion_category=src_meta.get("motionCategory"),
@@ -2359,6 +2386,7 @@ def get_production_status(store: Any = None) -> dict[str, Any]:
         "videoMotion": {"available": video_ok, "detail": video_detail},
         "faceRetopo": {"available": face_ok, "detail": video_detail if face_ok else tr("缺少 solutions.face_mesh")},
         "providers": providers.list_providers(store, blender_available=editors["blender"]["available"]),
+        "damagedRecords": damaged_files.listed(store) if store is not None else [],
     }
 
 
@@ -2987,6 +3015,7 @@ async def stylize_motion_endpoint(
                     "posture": posture,
                     "rootMotionMode": body.rootMotionMode,
                     "replaceSource": bool(body.replaceSource),
+                    **motion_doc.inherited_loop(store, asset_id),
                 },
                 name=out_name,
                 skeleton_standard=source_meta.get("skeletonStandard"),
@@ -3923,24 +3952,26 @@ async def agent_model_generate_sheet_endpoint(body: GenerateSheetRequest, reques
     )
 
 
+class ExportPreflightRequest(RequestBody):
+    target: str = Field(min_length=1, max_length=64)
+    assetIds: list[str] = Field(default_factory=list)
+    items: list[dict[str, Any]] = Field(default_factory=list, description="Scene items, design in `vfx`.")
+    sceneId: Optional[str] = None
+
+
 @router.post("/production/export/preflight")
-async def export_preflight_endpoint(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+async def export_preflight_endpoint(body: ExportPreflightRequest, request: Request) -> dict[str, Any]:
     from . import paid_export
 
-    store = _get_store(request)
-    raw_assets = payload.get("assetIds")
-    asset_ids = [str(a).strip() for a in raw_assets if str(a).strip()] if isinstance(raw_assets, list) else []
-    raw_vfx = payload.get("vfxItems") or payload.get("items")
-    vfx_items = [it for it in raw_vfx if isinstance(it, dict)] if isinstance(raw_vfx, list) else []
-    scene_id = str(payload.get("sceneId") or "").strip() or None
-    target = str(payload.get("target") or "export").strip()[:64] or "export"
+    for index, item in enumerate(body.items):
+        scenes.check_fields(item, scenes.ITEM_FIELDS, f"items[{index}]")
     return await run_in_threadpool(
         paid_export.preflight_export,
-        store,
-        target=target,
-        asset_ids=asset_ids,
-        vfx_items=vfx_items,
-        scene_id=scene_id,
+        _get_store(request),
+        target=body.target.strip(),
+        asset_ids=[a.strip() for a in body.assetIds if a.strip()],
+        items=body.items,
+        scene_id=(body.sceneId or "").strip() or None,
     )
 
 

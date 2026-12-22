@@ -881,6 +881,16 @@ class Store:
             """, (ident,))
             return [{**dict(r), "operation": json.loads(r["operation"])} for r in rows]
 
+    def operation(self, ident: str) -> dict:
+        """The record of what made the asset itself, not one of its sources. `asset()` does not carry it."""
+        with closing(self.connect()) as db:
+            row = db.execute(
+                "SELECT operation FROM revisions WHERE asset=? ORDER BY created DESC LIMIT 1", (ident,)
+            ).fetchone()
+        if row is None:
+            raise Problem(404, tr("模型未入库"))
+        return json.loads(row["operation"])
+
     def asset(self, ident: str):
         with closing(self.connect()) as db:
             row = db.execute("SELECT * FROM assets WHERE id=?", (ident,)).fetchone()

@@ -454,7 +454,7 @@ def check_duplicate_stacks(
     def _unpack_crop(src: Any) -> tuple[Any, np.ndarray | None, str | None]:
         if isinstance(src, dict):
             c_img = src.get("rgb") if src.get("rgb") is not None else src.get("rgbPath")
-            c_path = src.get("rgbPath") or src.get("path")
+            c_path = src.get("rgbPath")
             c_mask = None
             if src.get("mask") is not None:
                 c_mask = np.asarray(src["mask"], dtype=bool)
@@ -545,7 +545,7 @@ def evaluate_authoring_check_gate(
         emis_strength = None
         if isinstance(rend_src, dict):
             rend_img = rend_src.get("rgb") if rend_src.get("rgb") is not None else rend_src.get("rgbPath")
-            rend_path = rend_src.get("rgbPath") or rend_src.get("path")
+            rend_path = rend_src.get("rgbPath")
             unlit_base_src = rend_src.get("unlitBaseRgb") if rend_src.get("unlitBaseRgb") is not None else rend_src.get("unlitBasePath")
             emission_src = rend_src.get("emissionRgb") if rend_src.get("emissionRgb") is not None else rend_src.get("emissionPath")
             emis_strength = rend_src.get("emissiveStrength")
@@ -564,7 +564,7 @@ def evaluate_authoring_check_gate(
         if isinstance(crop_src, dict):
             crop_img = crop_src.get("rgb") if crop_src.get("rgb") is not None else crop_src.get("rgbPath")
             if cpath is None:
-                cpath = crop_src.get("rgbPath") or crop_src.get("path")
+                cpath = crop_src.get("rgbPath")
             if crop_src.get("mask") is not None:
                 crop_mask = np.asarray(crop_src["mask"], dtype=bool)
             elif crop_src.get("maskPath"):
@@ -634,7 +634,7 @@ def run_part_concept_check(
     lrep = json.loads(rep_path.read_text(encoding="utf-8")) if rep_path.is_file() else {}
     part_renders = lrep.get("partRenders") or {}
     c_paths = {
-        k: (str(v.get("rgbPath") or v.get("path") or "") if isinstance(v, dict) else str(v))
+        k: (str(v.get("rgbPath") or "") if isinstance(v, dict) else str(v))
         for k, v in part_crops.items()
     }
     gate = evaluate_authoring_check_gate(

@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageOps
 
 from .flow_media.references import archive_once
+from .image_limits import MAX_FILE_BYTES, MAX_PIXELS
 from .store import Problem, Store, default_root
 
 
@@ -22,9 +23,9 @@ LayerId = Literal["form0", "form1", "form2", "form3", "form4", "form5", "form6",
 LAYER_IDS = tuple(f"form{i}" for i in range(10))
 LAYER_TEXTURE_FIELDS = ("url", "textureId", "label", "strength", "tile", "alphaFromLuma")
 PNG_DATA_URL = "data:image/png;base64,"
+# A picture inside a request. A file on this computer may be as large as what the app archives (image_limits).
 MAX_TEXTURE_BYTES = 16 * 1024 * 1024
 MAX_BASE64_LENGTH = 4 * ((MAX_TEXTURE_BYTES + 2) // 3)
-MAX_INPUT_PIXELS = 32 * 1024 * 1024
 
 
 def texture_directory(store: Store | None) -> Path:
@@ -51,11 +52,11 @@ def decode_image_base64(value: str) -> bytes:
 
 def read_texture_image(raw_bytes: bytes, formats=("PNG", "JPEG", "WEBP")) -> Image.Image:
     """Verify the container, then decode the first frame within a pixel budget."""
-    if not raw_bytes or len(raw_bytes) > MAX_TEXTURE_BYTES:
-        raise Problem(422, "图像为空或超过 16 MiB")
+    if not raw_bytes or len(raw_bytes) > MAX_FILE_BYTES:
+        raise Problem(422, "图像为空或过大")
     try:
         with io.BytesIO(raw_bytes) as stream, Image.open(stream, formats=formats) as header:
-            if header.width * header.height > MAX_INPUT_PIXELS:
+            if header.width * header.height > MAX_PIXELS:
                 raise Problem(422, "贴图像素数过大")
             header.verify()
             # Pillow verifies PNG chunks up to IEND but accepts a missing final checksum.
@@ -139,7 +140,7 @@ def import_vfx_texture(store: Store, *, image_path: str | None = None, image_bas
             if not path.is_file():
                 raise Problem(422, "指定的图像文件不存在")
             with path.open("rb") as stream:
-                raw = stream.read(MAX_TEXTURE_BYTES + 1)
+                raw = stream.read(MAX_FILE_BYTES + 1)
         except (OSError, ValueError) as exc:
             raise Problem(422, "无法读取指定的图像文件") from exc
         label = label or path.stem

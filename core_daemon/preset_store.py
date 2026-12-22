@@ -29,7 +29,7 @@ from typing import Any, Callable, Iterator, Sequence
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import preset_crypto
+from . import damaged_files, preset_crypto
 from .i18n import tr
 from .store import Problem, Store, default_root
 
@@ -286,7 +286,13 @@ def _integrity(asset_id: str) -> Problem:
 # Small JSON files
 # ---------------------------------------------------------------------------
 def _read(name: str, default: Any) -> Any:
+    """A file of the preset cache. The cloud delivers its content again, and every way to refresh it reads it first, so a
+    damaged one is set aside (and listed for the user) and the cache starts anew."""
     path = _root() / name
+    return damaged_files.for_saving(_store(), path, lambda: _read_file(path, name, default))
+
+
+def _read_file(path: Path, name: str, default: Any) -> Any:
     try:
         raw_text = path.read_text(encoding="utf-8")
     except FileNotFoundError:

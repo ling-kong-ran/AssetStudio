@@ -6,7 +6,10 @@ import { composer, expect, openDesign, openWorkshop, serveAgent, SLOW } from "./
 // - When nothing is selected or detached ("新建"), it starts a durable VFX workflow run (/workflow/runs).
 
 test.use({ locale: "zh-CN" });
-test.beforeEach(({ page }) => page.setDefaultTimeout(120_000));
+test.beforeEach(({ page }) => {
+  test.setTimeout(240_000); // the live preview is slow to draw without a GPU
+  page.setDefaultTimeout(120_000);
+});
 
 test("交给 Agent：会话显示进度，完成后给出结果，输入框清空", async ({ page }) => {
   const errors: string[] = [];

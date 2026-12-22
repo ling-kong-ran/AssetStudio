@@ -36,7 +36,7 @@ scene(action="compose", name="Tavern_Showcase", params={
 scene(action="export_bundle", name="Tavern_Showcase_Unity", params={
   "target": "unity",
   "actors": [{"assetId": "glb-lantern01", "name": "Lantern", "x": 0, "y": 0, "z": 0}],
-  "items": [{"id": "fx1", "kind": "forest_fireflies"}],
+  "items": [{"id": "fx1", "kind": "sparks", "color": "#ffd27f", "vfx": {...}}],   // vfx: the graph from vfx(action="plan")
   "audioClips": []
 })
 ```

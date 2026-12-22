@@ -11,7 +11,7 @@ Read frame count, duration, FPS, and joint summary before trimming or blending.
 - **Style & root motion**: `motion(action="stylize", asset_id="<id>", params={"speed": 1.15, "amplitude": 1.1, "armSpace": 0.05, "posture": 0.0, "rootMotionMode": "in_place"})`.
 - **Mirror left/right**: `motion(action="mirror", asset_id="<id>")`.
 - **Upper/lower body layering**: `motion(action="blend_layers", asset_id="<base_id>", overlay_asset_id="<upper_id>", params={"mask": "upper_body", "weight": 1.0})`.
-- **Combo / sequence chaining**: `motion(action="sequence", name="Attack_Combo", items=[{"assetId": "<id1>", "speed": 1.0, "transitionFrames": 6}, {"assetId": "<id2>", "speed": 1.1, "transitionFrames": 8}])`.
+- **Combo / sequence chaining**: `motion(action="sequence", name="Attack_Combo", items=[{"assetId": "<id1>", "speed": 1.0, "blendFrames": 6}, {"assetId": "<id2>", "speed": 1.1, "blendFrames": 8}])`.
 
 ## 3. Direct curve & joint editing
 - **Single joint tweak**: `motion(action="edit_joint", asset_id="<id>", params={...})`.

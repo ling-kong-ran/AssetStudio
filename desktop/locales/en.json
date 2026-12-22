@@ -103,5 +103,11 @@
   "重试": "Retry",
   "{name} 还没有登录，任务没有开始": "Not signed in to {name}, so the job did not start",
   "供应商自动化任务已超时，停在：{stage}": "The provider job timed out at: {stage}",
-  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "This folder's path is too long (over {max} characters). Windows cannot save the deeper files of a library there; choose a shorter path."
+  "这个文件夹的路径太长（超过 {max} 个字符），Windows 无法保存资产库里较深的文件，请选择更短的路径。": "This folder's path is too long (over {max} characters). Windows cannot save the deeper files of a library there; choose a shorter path.",
+  "AssetStudio 无法启动": "AssetStudio cannot start",
+  "授权说明": "Licence terms",
+  "授权说明无法打开（{status}）": "The licence terms cannot be opened ({status})",
+  "文件无法读取：{file}（{error}）": "This file cannot be read: {file} ({error})",
+  "记录资产库位置的文件已损坏，请点「定位资产库…」选择原来的文件夹。{error}": "The file that stores where your library is has been damaged. Click \"Locate library…\" and choose the original folder. {error}",
+  "语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}": "The language settings file is damaged. The system language is used this time; you can choose again in Settings. File: {file}"
 }

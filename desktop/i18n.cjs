@@ -18,6 +18,8 @@ const catalogs = new Map();
 const listeners = new Set();
 let current = 'en';
 let saveFile = null;
+// The file of the last run could not be read: write it again with the next language the renderer reports.
+let rewrite = false;
 
 function isLocale(value) {
   return typeof value === 'string' && LOCALES.includes(value);
@@ -98,12 +100,17 @@ function save() {
   if (!saveFile) return;
   fs.mkdirSync(path.dirname(saveFile), {recursive: true});
   fs.writeFileSync(saveFile, JSON.stringify({locale: current}) + '\n');
+  rewrite = false;
 }
 
 // Called by the renderer's requests and at start-up. Returns true when the language changed.
 function setLocale(raw) {
   const next = normalizeLocale(raw);
-  if (!next || next === current) return false;
+  if (!next) return false;
+  if (next === current) {
+    if (rewrite) save();
+    return false;
+  }
   current = next;
   save();
   for (const fn of listeners) {
@@ -114,25 +121,25 @@ function setLocale(raw) {
 
 // userDataDir: where to keep the last language. systemLanguages: e.g. app.getPreferredSystemLanguages().
 // Does not write anything until the renderer reports a language of its own.
-function init({userDataDir, systemLanguages} = {}) {
+// onDamaged(file, error): the saved language cannot be read. The system language is used; the app must still start.
+function init({userDataDir, systemLanguages, onDamaged} = {}) {
   saveFile = userDataDir ? path.join(userDataDir, 'locale.json') : null;
   let saved = null;
+  let damage = null;
+  rewrite = false;
   if (saveFile) {
-    let raw = null;
     try {
-      raw = fs.readFileSync(saveFile, 'utf8');
+      saved = normalizeLocale(JSON.parse(fs.readFileSync(saveFile, 'utf8'))?.locale);
+      if (!saved) throw new Error('no supported language in it');
     } catch (err) {
-      if (err?.code !== 'ENOENT') throw err;
-    }
-    if (raw !== null) {
-      const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error(`Invalid locale preference file: ${saveFile}`);
-      }
-      saved = normalizeLocale(parsed.locale);
+      if (err?.code !== 'ENOENT') damage = err;
     }
   }
   current = saved ?? systemLocale(systemLanguages);
+  if (damage) {
+    rewrite = true;
+    onDamaged?.(saveFile, damage);
+  }
   return current;
 }
 

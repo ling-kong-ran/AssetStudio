@@ -222,7 +222,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
             source="motion",
             parent_id=motion["assetId"],
             name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
-            operation={
+            category=production.motion_asset_category(out), operation={
                 "kind": "motion_clean",
                 "parentId": motion["assetId"],
                 "inputSha256": digest,
@@ -231,6 +231,7 @@ def clean(state: dict[str, Any]) -> dict[str, Any]:
                 "footContactsLocked": report["footContactsLocked"],
                 "before": report["before"],
                 "after": report["after"],
+                **motion_doc.inherited_loop(store, motion["assetId"], loop_blend),
             },
             origin_presets=store.combined_origin_presets(motion["assetId"]) or None,
             skeleton_standard=src_meta.get("skeletonStandard"),
@@ -286,10 +287,11 @@ def retarget(state: dict[str, Any]) -> dict[str, Any]:
         record = production._import_asset(
             store, out, source="motion", parent_id=model_id, name=planner.sanitize_name(
                 f"{model_stem[:32]}_{motion_stem[:24]}", "retargeted_motion", max_len=60),
-            operation={
+            category=production.motion_asset_category(out), operation={
                 "kind": "motion_retarget", "parentId": model_id, "motionId": motion["assetId"], "modelId": model_id,
                 "motionSha256": motion_sha, "modelSha256": model_sha, "alignRestPose": options["alignRestPose"],
                 "groundFeet": options["groundFeet"], "loopBlendFrames": max(0, int(options["loopBlendFrames"])),
+                **motion_doc.inherited_loop(store, motion["assetId"], int(options["loopBlendFrames"])),
             },
             origin_presets=store.combined_origin_presets(motion["assetId"], model_id) or None,
             skeleton_standard=model_meta.get("skeletonStandard"),
@@ -561,8 +563,9 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             rec = production._import_asset(
                 store, out, source="motion", parent_id=motion["assetId"],
                 name=planner.sanitize_name(f"{stem}_clean", "cleaned_motion", max_len=60),
-                operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
-                           "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"]},
+                category=production.motion_asset_category(out), operation={"kind": "motion_clean", "parentId": motion["assetId"], "inputSha256": digest,
+                           "spikesFixed": report["spikesFixed"], "footContactsLocked": report["footContactsLocked"],
+                           **motion_doc.inherited_loop(store, motion["assetId"])},
                 skeleton_standard=src_meta.get("skeletonStandard"),
                 motion_category=src_meta.get("motionCategory"),
             )
@@ -593,8 +596,8 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
             stem = Path(str(src_meta.get("name") or "motion")).stem
             rec = production._import_asset(store, out, source="motion", parent_id=motion["assetId"], name=planner.sanitize_name(
                 f"{stem}_edit", "edited_motion", max_len=60),
-                operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
-                           "params": params},
+                category=production.motion_asset_category(out), operation={"kind": "motion_edit", "clipIndex": 0, "parentId": motion["assetId"], "inputSha256": digest,
+                           "params": params, **motion_doc.inherited_loop(store, motion["assetId"])},
                 skeleton_standard=src_meta.get("skeletonStandard"),
                 motion_category=src_meta.get("motionCategory"),
             )
