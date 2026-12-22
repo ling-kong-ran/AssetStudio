@@ -77,6 +77,11 @@ def run_to(env, run_id, status="completed"):
     return wait_for(lambda: env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["status"] == status, 40)
 
 
+def last_after_notice(env, run_id):
+    """Sequence number of the finished run's last event: the notice in the app comes after the status."""
+    return wait_for(lambda: [e["seq"] for e in env.svc.runtime.events(run_id) if e["payload"].get("level") == "notice"])[-1]
+
+
 def pending(env, run_id):
     return env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["interrupts"]
 
@@ -296,7 +301,8 @@ def test_recorded_input_file_may_be_read_by_absolute_path_but_nothing_else(env):
 def test_long_poll_returns_early_on_an_event_and_after_wait_otherwise(env):
     run_id = start_run(env)["id"]
     run_to(env, run_id)
-    last = env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["lastSeq"]
+    last = last_after_notice(env, run_id)
+    assert env.client.get(f"/workflow/runs/{run_id}", headers=H).json()["run"]["lastSeq"] == last
     started = time.monotonic()
     quiet = env.client.get(f"/workflow/runs/{run_id}/events?after={last}&wait=1", headers={**H, "Accept": "application/json"})
     assert 0.8 <= time.monotonic() - started < 5
@@ -310,6 +316,27 @@ def test_long_poll_returns_early_on_an_event_and_after_wait_otherwise(env):
     replay = env.client.get(f"/workflow/runs/{run_id}/events?after=0", headers=H).json()
     assert replay["events"][0]["kind"] == "run_status" and replay["lastSeq"] == last + 1
     assert set(replay["events"][0]) == {"seq", "runId", "rootRunId", "nodeId", "kind", "payload", "ts"}
+
+
+def test_long_poll_is_not_ended_by_an_event_the_caller_already_has(env, monkeypatch):
+    """The announcement of an event follows its record; a caller who read the record in between keeps waiting."""
+    runtime = env.svc.runtime
+    run_id = start_run(env)["id"]
+    run_to(env, run_id)
+    before = last_after_notice(env, run_id)
+    announce = runtime._broadcast
+
+    def late(stored):
+        time.sleep(0.5)
+        return announce(stored)
+
+    monkeypatch.setattr(runtime, "_broadcast", late)
+    threading.Thread(target=lambda: runtime._emit(run_id, "log", {"text": "known"})).start()
+    known = wait_for(lambda: [e["seq"] for e in runtime.events(run_id, before)])[0]
+    started = time.monotonic()
+    quiet = env.client.get(f"/workflow/runs/{run_id}/events?after={known}&wait=1.5", headers={**H, "Accept": "application/json"})
+    assert 1.3 <= time.monotonic() - started < 6
+    assert quiet.json() == {"events": [], "lastSeq": known}
 
 
 def test_sse_replays_after_last_event_id_then_streams_live(env):

@@ -4,6 +4,7 @@ that is open to the network and protected by signature and action token instead.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import binascii
 import json
@@ -448,12 +449,13 @@ def create_router(store) -> APIRouter:
 
 async def _long_poll(runtime: WorkflowRuntime, root: str, after: int, wait: float) -> dict[str, Any]:
     with runtime.subscribe(root) as queue:
+        clock = asyncio.get_running_loop().time
+        until = clock() + wait
         events = await asyncio.to_thread(runtime.events, root, after, 500)
-        if not events and wait > 0:
-            try:
-                await asyncio.wait_for(queue.get(), wait)
-            except asyncio.TimeoutError:
-                pass
+        # An event is announced shortly after it can be read, so the caller may be woken by one it already has.
+        while not events and (left := until - clock()) > 0:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(queue.get(), left)
             events = await asyncio.to_thread(runtime.events, root, after, 500)
     return {"events": events, "lastSeq": events[-1]["seq"] if events else after}
 
