@@ -1,0 +1,1117 @@
+{
+ "name": "飞行弹",
+ "color": "#9a5cff",
+ "category": "combat",
+ "graph": {
+  "version": 2,
+  "design": {
+   "color": "#9a5cff",
+   "radius": 2.5,
+   "seed": 11,
+   "phases": [
+    {
+     "id": "cast",
+     "frames": 14,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "flight",
+     "frames": 20,
+     "loop": true,
+     "repeats": 2,
+     "fade": 3,
+     "travel": [
+      11,
+      0,
+      0
+     ]
+    },
+    {
+     "id": "impact",
+     "frames": 40,
+     "loop": false,
+     "repeats": 1,
+     "fade": 0,
+     "travel": [
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "markers": {}
+  },
+  "layers": [
+   {
+    "id": "gather",
+    "name": "聚能",
+    "kind": "particles",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "count": 60,
+    "release": [
+     0,
+     0.7
+    ],
+    "area": {
+     "type": "sphere",
+     "radius": 1.1,
+     "shell": true
+    },
+    "direction": "outward",
+    "spread": 0,
+    "speed": [
+     -3.6,
+     -2.6
+    ],
+    "life": [
+     0.25,
+     0.36
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.03,
+     0.07
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 2,
+     "smear": 0.04
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 6,
+     "opacity": 1,
+     "mask": {
+      "type": "disc",
+      "inner": 0.2,
+      "softness": 0.8
+     }
+    }
+   },
+   {
+    "id": "charge",
+    "name": "聚能光",
+    "kind": "particles",
+    "phase": "cast",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.47,
+    "gravity": 0,
+    "drag": 0,
+    "size": 1.3,
+    "grow": [
+     [
+      0,
+      0.1
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 3,
+     "opacity": 1,
+     "mask": {
+      "type": "disc",
+      "inner": 0,
+      "softness": 1
+     }
+    }
+   },
+   {
+    "id": "core",
+    "name": "弹体",
+    "kind": "particles",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "count": 6,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.3,
+    "gravity": 0,
+    "drag": 0,
+    "size": 1.1,
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": true,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 2.2,
+     "opacity": [
+      [
+       0,
+       0
+      ],
+      [
+       0.5,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "disc",
+      "inner": 0.1,
+      "softness": 0.9
+     }
+    }
+   },
+   {
+    "id": "shell",
+    "name": "旋流外壳",
+    "kind": "mesh",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     -0.5,
+     1.2,
+     0
+    ],
+    "rotation": [
+     [
+      0,
+      [
+       0,
+       0,
+       -90
+      ]
+     ],
+     [
+      1,
+      [
+       0,
+       360,
+       -90
+      ]
+     ]
+    ],
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       0.02,
+       0
+      ],
+      [
+       0.3,
+       0.4
+      ],
+      [
+       0.34,
+       0.65
+      ],
+      [
+       0.02,
+       0.95
+      ]
+     ],
+     "sweep": 360,
+     "twist": 140,
+     "sides": 32,
+     "smooth": true
+    },
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "value",
+     "glow": 3,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     },
+     "noise": {
+      "type": "streaks",
+      "scale": [
+       4,
+       1
+      ],
+      "flow": [
+       0,
+       -3
+      ],
+      "amount": 1,
+      "warp": 0
+     },
+     "rim": 2
+    }
+   },
+   {
+    "id": "wake",
+    "name": "拖尾",
+    "kind": "particles",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "count": 26,
+    "release": [
+     0,
+     1
+    ],
+    "area": {
+     "type": "sphere",
+     "radius": 0.16,
+     "shell": false
+    },
+    "direction": "random",
+    "spread": 180,
+    "speed": [
+     0.2,
+     0.9
+    ],
+    "life": [
+     0.35,
+     0.6
+    ],
+    "gravity": 0,
+    "drag": 0,
+    "size": [
+     0.05,
+     0.1
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 4,
+     "opacity": [
+      [
+       0,
+       1
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "mask": {
+      "type": "disc",
+      "inner": 0.2,
+      "softness": 0.8
+     }
+    },
+    "trail": {
+     "length": 0.22,
+     "width": 0.9
+    }
+   },
+   {
+    "id": "ribbon",
+    "name": "尾迹",
+    "kind": "ribbon",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "path": {
+     "type": "wake",
+     "seconds": 0.3
+    },
+    "width": [
+     [
+      0,
+      0
+     ],
+     [
+      0.7,
+      0.5
+     ],
+     [
+      1,
+      0.62
+     ]
+    ],
+    "facing": "camera",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#5a1fd0"
+      ],
+      [
+       0.7,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "along",
+     "glow": 2.4,
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 1,
+      "ends": 0
+     },
+     "noise": {
+      "type": "streaks",
+      "scale": [
+       1,
+       1.5
+      ],
+      "flow": [
+       0,
+       3
+      ],
+      "amount": 0.7,
+      "warp": 0
+     }
+    }
+   },
+   {
+    "id": "spiral",
+    "name": "双股螺旋",
+    "kind": "ribbon",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "rotation": [
+     [
+      0,
+      [
+       0,
+       0,
+       0
+      ]
+     ],
+     [
+      1,
+      [
+       360,
+       0,
+       0
+      ]
+     ]
+    ],
+    "repeat": {
+     "count": 2,
+     "layout": "ring",
+     "extent": 0.42,
+     "stagger": 0,
+     "vary": 0,
+     "outward": false
+    },
+    "path": {
+     "type": "wake",
+     "seconds": 0.35
+    },
+    "width": [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      0.09
+     ]
+    ],
+    "facing": "camera",
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#8a5cff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "along",
+     "glow": 6,
+     "opacity": 1,
+     "mask": {
+      "type": "band",
+      "softness": 0.8,
+      "ends": 0
+     }
+    }
+   },
+   {
+    "id": "bend",
+    "name": "热扰",
+    "kind": "mesh",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     0.7,
+     0
+    ],
+    "scale": 1.3,
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.13,
+       0.021
+      ],
+      [
+       0.247,
+       0.08
+      ],
+      [
+       0.34,
+       0.173
+      ],
+      [
+       0.4,
+       0.29
+      ],
+      [
+       0.42,
+       0.42
+      ],
+      [
+       0.4,
+       0.55
+      ],
+      [
+       0.34,
+       0.667
+      ],
+      [
+       0.247,
+       0.76
+      ],
+      [
+       0.13,
+       0.819
+      ],
+      [
+       0.0,
+       0.84
+      ]
+     ],
+     "sweep": 360,
+     "twist": 0,
+     "sides": 24,
+     "smooth": true
+    },
+    "look": {
+     "blend": "refract",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 1.2,
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     }
+    }
+   },
+   {
+    "id": "glow",
+    "name": "飞行照明",
+    "kind": "light",
+    "phase": "flight",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#b48aff"
+     ],
+     [
+      1,
+      "#b48aff"
+     ]
+    ],
+    "intensity": 26,
+    "range": 8,
+    "flicker": 0.1,
+    "flickerRate": 6,
+    "shadows": false
+   },
+   {
+    "id": "burst",
+    "name": "命中爆裂",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 16,
+    "position": [
+     0,
+     1.2,
+     0
+    ],
+    "count": 1,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "point"
+    },
+    "direction": "axis",
+    "spread": 0,
+    "speed": 0,
+    "life": 0.53,
+    "gravity": 0,
+    "drag": 0,
+    "size": 4.4,
+    "grow": 1,
+    "draw": {
+     "type": "sprite",
+     "turn": 0
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       8
+      ],
+      [
+       1,
+       1.5
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "image",
+      "texture": "burst",
+      "grid": [
+       4,
+       4
+      ],
+      "cycles": 1
+     }
+    }
+   },
+   {
+    "id": "shock",
+    "name": "空气冲击",
+    "kind": "mesh",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 14,
+    "position": [
+     0,
+     -0.4,
+     0
+    ],
+    "scale": [
+     [
+      0,
+      0.4
+     ],
+     [
+      1,
+      3.8,
+      "out"
+     ]
+    ],
+    "shape": {
+     "type": "revolve",
+     "profile": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.13,
+       0.021
+      ],
+      [
+       0.247,
+       0.08
+      ],
+      [
+       0.34,
+       0.173
+      ],
+      [
+       0.4,
+       0.29
+      ],
+      [
+       0.42,
+       0.42
+      ],
+      [
+       0.4,
+       0.55
+      ],
+      [
+       0.34,
+       0.667
+      ],
+      [
+       0.247,
+       0.76
+      ],
+      [
+       0.13,
+       0.819
+      ],
+      [
+       0.0,
+       0.84
+      ]
+     ],
+     "sweep": 360,
+     "twist": 0,
+     "sides": 32,
+     "smooth": true
+    },
+    "look": {
+     "blend": "refract",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       1,
+       "#ffffff"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": [
+      [
+       0,
+       2.5
+      ],
+      [
+       1,
+       0
+      ]
+     ],
+     "opacity": 1,
+     "mask": {
+      "type": "full"
+     }
+    }
+   },
+   {
+    "id": "dent",
+    "name": "地面隆起",
+    "kind": "surface",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 40,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     4.4,
+     4.4
+    ],
+    "relief": [
+     [
+      0,
+      0
+     ],
+     [
+      0.12,
+      0.5
+     ],
+     [
+      1,
+      0.42
+     ]
+    ],
+    "look": {
+     "blend": "lit",
+     "color": [
+      [
+       0,
+       "#8c86a0"
+      ],
+      [
+       1,
+       "#5a5668"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 1,
+     "opacity": 1,
+     "mask": {
+      "type": "cells",
+      "count": 40,
+      "width": 0.06,
+      "irregular": 0.8,
+      "invert": false
+     },
+     "erode": [
+      [
+       0,
+       0
+      ],
+      [
+       0.7,
+       0
+      ],
+      [
+       1,
+       1
+      ]
+     ],
+     "roughness": 0.8
+    }
+   },
+   {
+    "id": "bits",
+    "name": "飞溅",
+    "kind": "particles",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 3,
+    "position": [
+     0,
+     1,
+     0
+    ],
+    "count": 90,
+    "release": [
+     0,
+     0
+    ],
+    "area": {
+     "type": "sphere",
+     "radius": 0.3,
+     "shell": false
+    },
+    "direction": "random",
+    "spread": 180,
+    "speed": [
+     3,
+     9
+    ],
+    "life": [
+     0.4,
+     1
+    ],
+    "gravity": 9.8,
+    "drag": 0,
+    "size": [
+     0.03,
+     0.06
+    ],
+    "grow": 1,
+    "draw": {
+     "type": "streak",
+     "aspect": 1.5,
+     "smear": 0.04
+    },
+    "attached": false,
+    "look": {
+     "blend": "add",
+     "color": [
+      [
+       0,
+       "#ffffff"
+      ],
+      [
+       0.3,
+       "#c79bff"
+      ],
+      [
+       1,
+       "#5a1fd0"
+      ]
+     ],
+     "colorBy": "life",
+     "glow": 8,
+     "opacity": 1,
+     "mask": {
+      "type": "disc",
+      "inner": 0.2,
+      "softness": 0.8
+     }
+    },
+    "collide": {
+     "bounce": 0.4,
+     "friction": 0.3
+    }
+   },
+   {
+    "id": "boom",
+    "name": "命中照明",
+    "kind": "light",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 20,
+    "position": [
+     0,
+     1.3,
+     0
+    ],
+    "color": [
+     [
+      0,
+      "#e0ccff"
+     ],
+     [
+      1,
+      "#7a40ff"
+     ]
+    ],
+    "intensity": [
+     [
+      0,
+      260
+     ],
+     [
+      0.3,
+      90
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "range": 16,
+    "flicker": 0,
+    "flickerRate": 0,
+    "shadows": true
+   },
+   {
+    "id": "kick",
+    "name": "震屏",
+    "kind": "shake",
+    "phase": "impact",
+    "marker": null,
+    "start": 0,
+    "length": 12,
+    "position": [
+     0,
+     0,
+     0
+    ],
+    "strength": [
+     [
+      0,
+      0.12
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "roll": [
+     [
+      0,
+      0.8
+     ],
+     [
+      1,
+      0
+     ]
+    ],
+    "rate": 15,
+    "range": 30
+   }
+  ],
+  "textures": {
+   "burst": {
+    "url": "data:image/png;base64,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"
+   }
+  }
+ }
+}

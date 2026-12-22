@@ -63,10 +63,10 @@ def gradient(keys, t, recolor=None):
     return np.stack([np.interp(t, at, c[:, i]) for i in range(3)], -1)
 
 
-def recolorer(source: str | None, target: str | None):
+def recolorer(source: str, target: str | None):
     """Turn every colour of a design by the hue between its key colour and the one picked for the scene item.
     Greys stay grey; lightness is untouched, so a white hot core stays white."""
-    if not source or not target or source.lower() == target.lower():
+    if target is None or source.lower() == target.lower():
         return None
 
     def hsv(c):

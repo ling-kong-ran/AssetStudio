@@ -115,26 +115,27 @@ void readInstance(vec3 corner, vec3 cornerNormal, vec2 cornerUv) {
 `;
 
 const stripReader = /* glsl */ `
-uniform int lineBase, lineSets, lineStrips, linePoints, hold, facing, lutBase;
+uniform int lineBase, lineSets, lineStrips, linePoints, lineTexels, hold, facing, lutBase;
 uniform bool trail;
 uniform vec3 normalAxis;
 attribute vec3 station; // strip, point, side
 varying vec2 vUv;
 varying float vLife, vAlong, vShow, vSeed, vSoft;
 vec3 instancePoint, instanceNormal;
-int lineAt(int set, int point) { return lineBase + ((set * lineStrips + int(station.x)) * linePoints + point) * 2; }
+int lineAt(int set, int point) { return lineBase + ((set * lineStrips + int(station.x)) * linePoints + point) * lineTexels; }
 void readStrip() {
   int here = int(station.y);
   vec3 centre = vec3(0.), scale = vec3(1.);
   vec4 q = vec4(0., 0., 0., 1.);
-  float seconds, f = 0.;
+  float seconds, f = 0., ago = 0., ago0 = 0., ago1 = 0.;
   int setA, setB;
   if (trail) {
     setA = frameA; setB = frameB;
     vec4 a = texel(lineAt(setA, here) + 1), b = texel(lineAt(setB, here) + 1);
-    f = b.y >= a.y && a.y > 0. ? fraction : 0.;
-    vLife = a.y > 0. ? mix(a.y, b.y, f) : -1.;
+    f = a.y >= 0. && joined(a.y, b.y) ? fraction : 0.;
+    vLife = a.y >= 0. ? ageBetween(a.y, b.y) : -1.;
     seconds = a.z;
+    ago = mix(a.w, b.w, f);
   } else {
     int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
     vec4 pa = texel(a), pb = texel(b), qa = texel(a + 1), qb = texel(b + 1), sa = texel(a + 2), sb = texel(b + 2);
@@ -154,22 +155,29 @@ void readStrip() {
   int before = max(here - reach, 0), after = min(here + reach, linePoints - 1);
   vec4 p0 = mix(texel(lineAt(setA, before)), texel(lineAt(setB, before)), f);
   vec4 p1 = mix(texel(lineAt(setA, after)), texel(lineAt(setB, after)), f);
+  if (trail) {
+    ago0 = mix(texel(lineAt(setA, before) + 1).w, texel(lineAt(setB, before) + 1).w, f);
+    ago1 = mix(texel(lineAt(setA, after) + 1).w, texel(lineAt(setB, after) + 1).w, f);
+  }
   vAlong = texel(lineAt(setA, here) + 1).x;
   float size = scale.x, width = p.w;
   vec3 at = centre + turn(q, p.xyz * scale), a0 = centre + turn(q, p0.xyz * scale), a1 = centre + turn(q, p1.xyz * scale);
-  vec3 n = turn(q, normalAxis), skip = n;
+  // Lines with a third texel carry their own width direction in it.
+  bool blade = lineTexels > 2;
+  vec3 n = blade ? mix(texel(lineAt(setA, here) + 2).xyz, texel(lineAt(setB, here) + 2).xyz, f) : turn(q, normalAxis);
+  vec3 skip = n;
   float one = 1.;
-  // A trail holds the particle's own path; the point's age is what places it.
-  place(vLife * seconds, at, n, size);
-  place(vLife * seconds, a0, skip, one);
-  place(vLife * seconds, a1, skip, one);
+  // A point of a trail belongs to the place where the effect was that long ago.
+  place(ago, at, n, size);
+  place(ago0, a0, skip, one);
+  place(ago1, a1, skip, one);
   vec3 tangent = a1 - a0;
   vec3 toEye = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - at);
-  vec3 side = cross(tangent, facing == 0 ? n : toEye);
+  vec3 side = blade ? n : cross(tangent, facing == 0 ? n : toEye);
   float len = length(side);
   side = len > 1e-7 ? side / len : vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   instancePoint = at + side * (station.z - .5) * width * size;
-  instanceNormal = facing == 0 ? n : toEye;
+  instanceNormal = blade ? cross(tangent, side) : facing == 0 ? n : toEye;
   vUv = vec2(station.z, vAlong);
   vSeed = fract(float(gl_InstanceID) * .618034 + station.x * .3819);
   vSoft = 0.;
@@ -191,10 +199,13 @@ vec4 picture(vec2 uv) {
   uv = clamp(uv, 0., 1.);
   if (sheet.x * sheet.y < 1.5) return texture2D(mask, vec2(uv.x, 1. - uv.y));
   float at = vLife * sheet.z * sheet.x * sheet.y, i = floor(at);
-  vec2 cell = vec2(uv.x, 1. - uv.y) / sheet.xy;
+  vec2 cell = vec2(uv.x, 1. - uv.y) / sheet.xy, dx = dFdx(cell), dy = dFdy(cell);
+  // Stay one pixel inside the frame, and never let a step between frames count as a slope.
+  vec2 inset = max(max(abs(dx), abs(dy)), 1. / vec2(textureSize(mask, 0)));
+  cell = clamp(cell, inset, max(inset, 1. / sheet.xy - inset));
   vec2 a = vec2(mod(i, sheet.x), mod(floor(i / sheet.x), sheet.y)) / sheet.xy;
   vec2 b = vec2(mod(i + 1., sheet.x), mod(floor((i + 1.) / sheet.x), sheet.y)) / sheet.xy;
-  return mix(texture2D(mask, a + cell), texture2D(mask, b + cell), at - i);
+  return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
 }
 vec3 pattern() {
   float n = 1.;
@@ -272,7 +283,8 @@ void main() {
     if (depthClip && vViewZ < sceneZ()) discard;
     float steep = length(slope);
     vec2 push = steep > 1e-6 ? -slope / steep * min(1., .5 * steep / max(pixel, 1e-6)) : vec2(0.);
-    if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away;
+    // The last bit before the outline fades, or the body would show as a cut-out.
+    if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away * (1. - smoothstep(.65, 1., away));
     gl_FragColor = vec4(push * alpha * power * vReach, 0., 0.);
     return;
   }

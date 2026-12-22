@@ -73,6 +73,7 @@ class _Build:
         self.geometries, self.gases, self.notes = [], [], []
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
+        self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
 
     # ---------------------------------------------------------------------------------------------- timelines
     def path_of(self, layer):
@@ -130,6 +131,13 @@ class _Build:
             return 0, self.phase["frames"] - 1
         return begin, begin + layer["length"] + delay
 
+    def pose(self, layer, age, offset, turn):
+        """Place, turn and size of one copy at given ages in frames."""
+        t = age / layer["length"]
+        q = self.turns(layer, t)
+        p = self.at(layer, start_of(layer, self.design) + np.clip(age, 0, layer["length"])) + curves.rotate(q, offset)
+        return p, curves.quat_mul(q, np.tile(turn, (len(t), 1))), self.scales(layer, t)
+
     def bodies(self, layer, lift=0.0):
         """Rows of a layer that is drawn as whole copies."""
         offsets, turn, size, delay = self.copies(layer)
@@ -141,14 +149,12 @@ class _Build:
             age = frames - begin - delay[i]
             if self.phase["loop"]:
                 age = age % total
-            t = age / length
             alive = (age >= 0) & (age <= length)
-            q = self.turns(layer, t)
-            s = self.scales(layer, t) * size[i]
-            rows[:, i, :3] = self.at(layer, begin + np.clip(age, 0, length)) + curves.rotate(q, offsets[i]) + [0, lift, 0]
-            rows[:, i, 3] = np.where(alive, np.clip(t, 0, 1), -1)
-            rows[:, i, 4:8] = curves.quat_mul(q, np.tile(turn[i], (len(t), 1)))
-            rows[:, i, 8:11] = s[:, None]
+            p, q, s = self.pose(layer, age, offsets[i], turn[i])
+            rows[:, i, :3] = p + [0, lift, 0]
+            rows[:, i, 3] = np.where(alive, np.clip(age / length, 0, 1), -1)
+            rows[:, i, 4:8] = q
+            rows[:, i, 8:11] = s[:, None] * size[i]
             rows[:, i, 11] = length / FPS
         return rows, first
 
@@ -218,6 +224,8 @@ class _Build:
         follow = self.path_of(layer) if layer["attached"] else None
         gen = curves.rng(design["seed"], layer["id"], "draw")
         rows, first = particles.table(layer, sim, self.phase, gen, follow)
+        if follow is None:
+            self.memory = max(self.memory, float(sim["life"].max()) / FPS)
         look = self.look(layer, self.phase["frames"] / FPS)
         kind = layer["draw"]["type"]
         self.draw(layer, "instances", rows, first, look=look,
@@ -225,12 +233,15 @@ class _Build:
                   facing={"sprite": "camera", "streak": "axis", "solid": "none"}[kind], curved=kind == "solid")
         if layer.get("trail"):
             lines, first = particles.trails(layer, sim, self.phase, gen, follow)
-            packed = np.zeros((*lines.shape[:3], 8), "f4")
-            packed[..., :7] = lines
-            self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
-                                   frames=len(packed), count=1, rows=-1, length=layer["length"], attached=layer["attached"], body=False, lines=self.blob.add(packed) // 4, sets=len(packed),
-                                   strips=packed.shape[1], points=packed.shape[2], hold=1, facing="camera", normal=[0, 1, 0],
-                                   look=dict(look, blend="add" if look["blend"] == "lit" else look["blend"])))
+            self.trail(layer, lines, first, dict(look, blend="add" if look["blend"] == "lit" else look["blend"]), "camera", False)
+
+    def trail(self, layer, lines, first, look, facing, body):
+        """Lines drawn anew every frame. Each point knows how long ago the effect was at the place it belongs to."""
+        self.memory = max(self.memory, float(lines[..., 7].max()))
+        self.draws.append(dict(layer=layer["id"], order=self.graph["layers"].index(layer), type="strips", first=first,
+                               frames=len(lines), count=1, rows=-1, length=layer["length"], attached=False, body=body,
+                               lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1], points=lines.shape[2],
+                               texels=lines.shape[3] // 4, hold=1, facing=facing, normal=[0, 1, 0], look=look))
 
     def simulation(self, layer):
         ident = layer["id"]
@@ -286,9 +297,38 @@ class _Build:
         self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
                   geometry=self.shape(layer["shape"]), facing="none", curved=True)
 
+    def wake(self, layer, points=32):
+        offsets, turn, size, delay = self.copies(layer)
+        first, last = self.window(layer, int(delay.max()))
+        frames = np.arange(first, last + 1)
+        begin, length, total = start_of(layer, self.design), layer["length"], self.phase["frames"]
+        endless = self.phase["loop"] and length == total
+        share = np.linspace(1, 0, points)
+        along = 1 - share
+        lines = np.zeros((len(frames), len(offsets), points, 12 if layer["facing"] == "flat" else 8), "f4")
+        for i in range(len(offsets)):
+            age = (frames - begin - delay[i]) % total if self.phase["loop"] else frames - begin - delay[i]
+            alive = (age >= 0) & (age <= length)
+            then = age[:, None] - share[None, :] * layer["path"]["seconds"] * FPS
+            # An endless layer has always been under way; any other begins where it appeared.
+            then = then if endless else np.maximum(then, 0)
+            p, q, s = self.pose(layer, (then % total if endless else then).ravel(), offsets[i], turn[i])
+            row = lines[:, i]
+            row[..., :3] = p.reshape(row.shape[0], points, 3)
+            row[..., 3] = curves.curve(layer["width"], along)[None, :] * s.reshape(-1, points) * size[i]
+            row[..., 4] = along
+            row[..., 5] = np.where(alive, np.clip(age / length, 0, 1), -1)[:, None]
+            row[..., 6] = length / FPS
+            row[..., 7] = np.maximum(age[:, None] - then, 0) / FPS
+            if layer["facing"] == "flat":
+                row[..., 8:11] = curves.rotate(q, np.array([1.0, 0, 0])).reshape(row.shape[0], points, 3)
+        self.trail(layer, lines, first, self.look(layer, total / FPS), layer["facing"], True)
+
     def ribbon(self, layer):
-        rows, first = self.bodies(layer)
         path = layer["path"]
+        if path["type"] == "wake":
+            return self.wake(layer)
+        rows, first = self.bodies(layer)
         hold, normal = 1, np.array([0.0, 1, 0])
         if path["type"] == "bolt":
             hold = path["hold"]
@@ -310,7 +350,7 @@ class _Build:
             sets = [np.concatenate([p, curves.curve(layer["width"], u)[:, None], u[:, None], np.zeros((len(u), 3))], 1)[None]]
         lines = np.stack(sets).astype("f4")
         self.draw(layer, "strips", rows, first, lines=self.blob.add(lines) // 4, sets=len(lines), strips=lines.shape[1],
-                  points=lines.shape[2], hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
+                  points=lines.shape[2], texels=2, hold=hold, facing=layer["facing"], normal=[round(float(v), 5) for v in normal],
                   look=self.look(layer, self.phase["frames"] / FPS))
 
     def bolt(self, path, layer, gen):
@@ -450,17 +490,22 @@ class _Build:
         phases = [self.play(p) for p in d["phases"]]
         last = phases[-1]
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
-        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], markers=d["markers"], phases=phases,
+        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], memory=self.memory, markers=d["markers"], phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
         return Compiled(header, b"".join(self.blob.parts), self.images)
 
 
-def compile_design(graph, *, color=None, key=None, load=None) -> Compiled:
-    """`key` is the design's own colour and `color` the one chosen for this scene item."""
+def compile_design(graph, *, color=None, load=None) -> Compiled:
+    """`color` is the main colour picked for this use of the effect, None keeps the design's own."""
     raw = json.dumps(graph, sort_keys=True, separators=(",", ":"))
-    return _compile(raw, color, key) if load is None else _Build(validate(json.loads(raw)), curves.recolorer(key, color), load).run()
+    return _compile(raw, color) if load is None else _build(raw, color, load)
 
 
 @functools.lru_cache(maxsize=48)
-def _compile(raw, color, key):
-    return _Build(validate(json.loads(raw)), curves.recolorer(key, color), None).run()
+def _compile(raw, color):
+    return _build(raw, color, None)
+
+
+def _build(raw, color, load):
+    graph = validate(json.loads(raw))
+    return _Build(graph, curves.recolorer(graph["design"]["color"], color), load).run()

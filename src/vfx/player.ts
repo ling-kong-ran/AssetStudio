@@ -130,6 +130,10 @@ function litMaterial(look: Look, uniforms: Uniforms) {
     m.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = vertex(shader.vertexShader);
+      shader.fragmentShader = shader.fragmentShader.replace(/void main ?\(\) \{/, `${litFragmentHead}
+void main() {
+  vec3 worn = pattern();
+  if (smoothstep(.25, .5, worn.z) * worn.y * lut(lutBase, 1, vLife).y * vShow < .5) discard;`);
     };
     m.customProgramCacheKey = () => "effect-shadow";
     return m;
@@ -234,16 +238,9 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       geometry.instanceCount = count;
       return geometry;
     };
-    historySpan = 1 / header.fps;
+    historySpan = header.memory;
     header.phases.forEach((phase, index) => {
       for (const draw of phase.draws) {
-        if (!draw.attached) {
-          let longest = 0;
-          const texels = draw.rows < 0 ? 0 : ROW[draw.type];
-          for (let i = 0; texels && i < draw.frames * draw.count; i++)
-            longest = Math.max(longest, floats[(draw.rows + i * texels + 2) * 4 + 3]);
-          historySpan = Math.max(historySpan, longest);
-        }
         if (draw.type === "light") parts.push(lightPart(draw, index, floats));
         else if (draw.type !== "shake") parts.push(meshPart(draw, index));
       }
@@ -334,6 +331,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
             lineSets: { value: draw.sets },
             lineStrips: { value: draw.strips },
             linePoints: { value: draw.points },
+            lineTexels: { value: draw.texels },
             hold: { value: draw.hold },
             trail: { value: draw.rows < 0 },
             facing: { value: draw.facing === "flat" ? 0 : 1 },

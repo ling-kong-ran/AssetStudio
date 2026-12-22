@@ -5,6 +5,7 @@
  "graph": {
   "version": 2,
   "design": {
+   "color": "#38b8ff",
    "radius": 1.8,
    "seed": 7,
    "phases": [

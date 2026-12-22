@@ -232,6 +232,9 @@ PATHS = {
         branches=integer(0, 12, "side branches"),
         hold=integer(1, 60, "frames before the path is drawn anew", "frames"),
     ),
+    "wake": dict(
+        seconds=number(0.05, 5, "how far back it reaches", "s"),
+    ),
 }
 
 # ------------------------------------------------------------------------------------------------ layer kinds
@@ -287,9 +290,9 @@ KINDS = {
         look=group(LOOK, "appearance"),
     ),
     "ribbon": dict(
-        path=variant(PATHS, "centre line"),
-        width=curve(0.001, 30, "width along the ribbon", "m"),
-        facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path"),
+        path=variant(PATHS, "centre line; wake is the way this layer has just come, by its own tracks and by the game moving the effect, and ends where the layer is now"),
+        width=curve(0, 30, "width along the ribbon", "m"),
+        facing=choice(("camera", "flat"), "camera always turns its width to the viewer, flat lies in the plane of the path, or for a wake along the layer's own X axis like a blade"),
         look=group(LOOK, "appearance, the picture runs along the ribbon"),
     ),
     "surface": dict(
@@ -369,6 +372,7 @@ PHASE = dict(
 )
 DESIGN = dict(
     radius=number(0.1, 100, "gameplay radius; games scale the effect through it", "m"),
+    color=dict(type="color", help="its main colour; when another one is picked for a use of it, every colour turns by the same step"),
     seed=integer(0, 65535, "random seed"),
 )
 
@@ -466,6 +470,9 @@ def check(value, spec, path, ctx):
             one(key[1], f"{path}[{i}][1]")
             if len(key) > 3 or len(key) == 3 and key[2] not in EASES:
                 _fail(f"{path}[{i}][2]", f"过渡方式只能是 {', '.join(EASES)}")
+    elif kind == "color":
+        if not isinstance(value, str) or not HEX.fullmatch(value):
+            _fail(path, "颜色写成 #RRGGBB")
     elif kind == "gradient":
         _times(value, path, 1, 8)
         for i, key in enumerate(value):

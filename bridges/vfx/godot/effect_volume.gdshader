@@ -1,0 +1,176 @@
+// Gas: light given off and taken away along each line of sight.
+shader_type spatial;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, depth_test_disabled, cull_front, skip_vertex_transform, shadows_disabled, fog_disabled;
+#include "effect_common.gdshaderinc"
+#include "effect_depth.gdshaderinc"
+uniform sampler3D gas_a : filter_linear, repeat_disable;
+uniform sampler3D gas_b : filter_linear, repeat_disable;
+uniform sampler3D lattice : filter_linear, repeat_enable;
+uniform float gas_mix;
+uniform float param;
+uniform float detail;
+uniform float detail_scale;
+uniform float loop_seconds;
+uniform float step_share;
+uniform int field;
+uniform int ramp_base;
+uniform vec3 drift;
+uniform vec3 key_direction;
+uniform vec3 key_color;
+uniform vec3 ambient;
+varying vec3 eye;
+varying vec3 ray;
+varying vec3 metres;
+varying vec3 key_box;
+varying vec3 lamp_box;
+varying vec2 depths;
+varying flat vec4 dose;
+varying flat vec3 smoke_color;
+varying flat vec4 lamp;
+varying flat vec2 shown;
+
+void vertex() {
+	int id = int(INSTANCE_CUSTOM.x + 0.5);
+	int a = row_at(frame_a, id);
+	int b = row_at(frame_b, id);
+	vec4 pa = texel(a);
+	vec4 pb = texel(b);
+	vec4 sa = texel(a + 2);
+	float f = joined(pa.w, pb.w) ? fraction : 0.0;
+	vec3 centre = mix(pa.xyz, pb.xyz, f);
+	vec3 scale = mix(sa.xyz, texel(b + 2).xyz, f);
+	vec4 q = between(texel(a + 1), texel(b + 1), f);
+	float life = age_between(pa.w, pb.w);
+	shown = vec2(presence(life, sa.w), fract(float(id) * 0.618034));
+	dose = mix(texel(a + 3), texel(b + 3), f);
+	smoke_color = mix(texel(a + 4).rgb, texel(b + 4).rgb, f) * tint;
+	vec4 at = mix(texel(a + 5), texel(b + 5), f);
+	lamp = vec4(mix(texel(a + 6).rgb, texel(b + 6).rgb, f) * tint, at.w);
+	mat3 r = mat3(turn(q, vec3(1.0, 0.0, 0.0)), turn(q, vec3(0.0, 1.0, 0.0)), turn(q, vec3(0.0, 0.0, 1.0)));
+	mat4 box = MODEL_MATRIX * mat4(vec4(r[0] * scale.x, 0.0), vec4(r[1] * scale.y, 0.0), vec4(r[2] * scale.z, 0.0), vec4(centre, 1.0));
+	metres = vec3(length(box[0].xyz), length(box[1].xyz), length(box[2].xyz));
+	mat4 local_view = VIEW_MATRIX * box;
+	mat4 view_to_box = inverse(local_view);
+	vec3 from = PROJECTION_MATRIX[3][3] > 0.5
+		? VERTEX + view_to_box[2].xyz * 4.0 * max(metres.x, max(metres.y, metres.z)) : view_to_box[3].xyz;
+	eye = from + 0.5;
+	ray = VERTEX - from;
+	key_box = transpose(mat3(box[0].xyz / metres.x, box[1].xyz / metres.y, box[2].xyz / metres.z)) * normalize(key_direction);
+	lamp_box = transpose(r) * (at.xyz - centre) * length(MODEL_MATRIX[0].xyz);
+	depths = vec2((local_view * vec4(from, 1.0)).z, (local_view * vec4(ray, 0.0)).z);
+	VERTEX = shown.x > 0.0 && min(metres.x, min(metres.y, metres.z)) > 0.0001
+		? (local_view * vec4(VERTEX, 1.0)).xyz : vec3(0.0, 0.0, 1000000.0);
+}
+
+vec4 swell(vec3 w) {
+	vec4 a = textureLod(lattice, w, 0.0) - 0.5;
+	vec4 b = textureLod(lattice, w * 2.03 + 0.05 * a.xyz + 0.31, 0.0) - 0.5;
+	vec4 c = textureLod(lattice, w * 4.01 + 0.07 * b.xyz + 0.05 * a.yzx + 0.67, 0.0) - 0.5;
+	vec4 d = textureLod(lattice, w * 8.05 + 0.09 * c.xyz + 0.13, 0.0) - 0.5;
+	return a + 0.6 * b + 0.36 * c + 0.2 * d;
+}
+vec4 turbulence(vec3 p, vec3 size, float seed) {
+	float speed = length(drift);
+	vec3 way = speed > 0.0 ? drift / speed : vec3(0.0, 1.0, 0.0);
+	vec3 m = (p - 0.5) * size;
+	m -= way * dot(m, way) * 0.55 * min(1.0, speed);
+	vec3 w = m * detail_scale / 34.0 + seed;
+	vec3 move = drift * (1.0 - 0.55 * min(1.0, speed)) * detail_scale / 34.0;
+	vec4 n = swell(w - move * seconds);
+	if (loop_seconds <= 0.0 || speed == 0.0) {
+		return n;
+	}
+	float k = seconds / loop_seconds;
+	return mix(n, swell(w - move * (seconds - loop_seconds)), k) / sqrt(k * k + (1.0 - k) * (1.0 - k));
+}
+float depth_in(vec3 q) {
+	vec3 c = (q - 0.5) * 2.0;
+	if (field == 1) {
+		float r = length(c);
+		return min(1.0 - r, param > 0.0 ? (r - param) / max(0.05, 1.0 - param) * 2.0 + 0.15 : 1.0);
+	}
+	if (field == 2) {
+		float wide = mix(1.0, param, clamp(q.y, 0.0, 1.0)) * 0.8;
+		return min(1.0 - length(c.xz) / max(wide, 0.05), min((1.0 - q.y) * 1.1, q.y * 12.0 + 0.1));
+	}
+	if (field == 3) {
+		return min((1.0 - length(c.xz)) * 2.4, (1.0 - q.y) / param);
+	}
+	return 1.0 - length(vec2((length(c.xz) - 1.0 + param * 0.5) / (param * 0.5), c.y));
+}
+vec3 gas_at(vec3 p, vec4 n) {
+	vec3 q = p + n.xyz * detail * 0.15 * smoothstep(vec3(0.0), vec3(0.08), min(p, 1.0 - p));
+	if (field == 0) {
+		vec3 g = mix(textureLod(gas_a, q.xzy, 0.0).rgb, textureLod(gas_b, q.xzy, 0.0).rgb, gas_mix);
+		return vec3(g.rg * max(0.0, 1.0 + n.w * detail * 0.9), g.b);
+	}
+	float d = depth_in(q);
+	float thick = clamp(d * 1.6 + n.w * detail * 1.7 * (1.2 - d) - detail * 0.22, 0.0, 1.0) * smoothstep(0.0, 0.16, depth_in(p));
+	return vec3(thick, thick, 1.0);
+}
+
+void fragment() {
+	vec3 way = mix(ray, vec3(0.0000001), lessThan(abs(ray), vec3(0.0000001)));
+	vec3 t0 = -eye / way;
+	vec3 t1 = (1.0 - eye) / way;
+	vec3 lo = min(t0, t1);
+	vec3 hi = max(t0, t1);
+	float start = max(0.0, max(lo.x, max(lo.y, lo.z)));
+	float stop = min(hi.x, min(hi.y, hi.z));
+	if (depths.y < -0.000001) {
+		stop = min(stop, (scene_z(SCREEN_UV, INV_PROJECTION_MATRIX) - depths.x) / depths.y);
+	}
+	if (stop <= start) {
+		discard;
+	}
+	float along = length(ray * metres) * (stop - start);
+	float finest = min(metres.x, min(metres.y, metres.z));
+	float count = clamp(ceil(along / finest * 72.0 * step_share), 8.0, 150.0);
+	float ds = along / count;
+	float dt = (stop - start) / count;
+	float jitter = fract(52.9829 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	float clear = 1.0;
+	vec3 light = vec3(0.0);
+	vec3 key = key_box / metres;
+	for (float i = 0.0; i < 150.0; i += 1.0) {
+		if (i >= count || clear < 0.008) {
+			break;
+		}
+		vec3 p = eye + ray * (start + dt * (i + jitter));
+		vec4 n = turbulence(p, metres, shown.y);
+		vec3 gas = gas_at(p, n);
+		float heat = clamp(gas.r, 0.0, 1.0);
+		float fire = dose.z * smoothstep(0.02, 0.3, heat);
+		float smoke = dose.w * gas.g;
+		float total = fire + smoke;
+		if (total < 0.003) {
+			continue;
+		}
+		vec3 source = vec3(0.0);
+		if (fire > 0.0) {
+			source += fire * lut(ramp_base, 0, heat).rgb * tint * dose.y * intensity * mix(0.05, 1.0, heat * heat);
+		}
+		if (smoke > 0.0) {
+			float near = gas_at(p + key * 0.09 * finest, n).g;
+			float far = gas_at(p + key * 0.28 * finest, n).g;
+			float shade = exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * mix(0.35, 1.0, gas.b);
+			vec3 arrive = ambient + key_color * shade;
+			vec3 to_lamp = lamp_box - (p - 0.5) * metres;
+			float d2 = max(dot(to_lamp, to_lamp), 0.09);
+			float window = clamp(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0), 0.0, 1.0);
+			vec3 l = to_lamp / sqrt(d2) / metres;
+			float through = gas_at(p + l * 0.12 * finest, n).g + gas_at(p + l * 0.3 * finest, n).g;
+			arrive += lamp.rgb * intensity / d2 * window * window * 0.32 * mix(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+			source += smoke * smoke_color * arrive;
+		}
+		float kept = exp(-total * ds);
+		light += clear * (1.0 - kept) * source / total;
+		clear *= kept;
+	}
+	float cover = (1.0 - clear) * shown.x;
+	if (cover < 0.002) {
+		discard;
+	}
+	ALBEDO = light * shown.x;
+	ALPHA = cover;
+}

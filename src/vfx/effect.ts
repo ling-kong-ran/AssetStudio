@@ -44,6 +44,8 @@ export type StripsDraw = Table & {
   sets: number;
   strips: number;
   points: number;
+  // 2, or 3 when each point carries its own width direction.
+  texels: number;
   hold: number;
   facing: "camera" | "flat";
   normal: [number, number, number];
@@ -85,6 +87,8 @@ export type EffectHeader = {
   version: 2;
   fps: number;
   total: number;
+  // Seconds for which a player has to remember where the effect was.
+  memory: number;
   radius: number;
   markers: Record<string, { phase: string; frame: number }>;
   phases: Phase[];

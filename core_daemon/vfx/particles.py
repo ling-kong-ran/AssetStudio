@@ -227,8 +227,8 @@ def table(layer, sim, phase, gen, follow=None):
 
 
 def trails(layer, sim, phase, gen, follow=None, points=12):
-    """Ribbons over each particle's recent path: rows [frame, slot, points, 7]: position, width, share, age 0..1 (0 not alive),
-    lifetime in seconds."""
+    """Ribbons over each particle's recent path: rows [frame, slot, points, 8]: position, width, share, age 0..1 (-1 not alive),
+    lifetime in seconds, and how many seconds ago the effect's own place counts for this point."""
     loop, end = phase["loop"], phase["frames"]
     births, life = sim["births"], sim["life"]
     n = len(births)
@@ -241,7 +241,8 @@ def trails(layer, sim, phase, gen, follow=None, points=12):
         first, last = int(max(0, whole.min())), int((whole + life).max() + 1)
     if count * points * (last - first + 1) > 400_000:
         raise SpecError(f"layers.{layer['id']}.trail", "拖尾太多，请减少粒子数量、寿命或去掉拖尾")
-    rows = np.zeros((last - first + 1, count, points, 7), "f4")
+    rows = np.zeros((last - first + 1, count, points, 8), "f4")
+    rows[..., 5] = -1
     share = np.linspace(0, 1, points)
     who = np.arange(n)
     for f in range(first, last + 1):
@@ -255,8 +256,12 @@ def trails(layer, sim, phase, gen, follow=None, points=12):
         hi = np.minimum(lo + 1, len(sim["p"]) - 1)
         w = (back - lo)[..., None]
         p = sim["p"][lo, i[:, None]] * (1 - w) + sim["p"][hi, i[:, None]] * w
+        ago = age[i][:, None] - back
         if follow is not None:
-            p = p + follow[f]
+            then = np.mod(f - ago, end) if loop else np.clip(f - ago, 0, len(follow) - 1)
+            k = np.minimum(np.floor(then).astype(int), len(follow) - 1)
+            later = np.mod(k + 1, end) if loop else np.minimum(k + 1, len(follow) - 1)
+            p = p + follow[k] + (follow[later] - follow[k]) * (then - k)[..., None]
         u = age[i] / np.maximum(life[i], 1)
         size = sim["size"][i] * curves.curve(layer["grow"], u) * layer["trail"]["width"]
         r = rows[f - first]
@@ -264,6 +269,8 @@ def trails(layer, sim, phase, gen, follow=None, points=12):
         r[at, :, :3] = p
         r[at, :, 3] = size[:, None] * (1 - 0.85 * share)[None, :]
         r[at, :, 4] = 1 - share
-        r[at, :, 5] = np.maximum(u, 1e-3)[:, None]
+        r[at, :, 5] = u[:, None]
         r[at, :, 6] = life[i][:, None] / FPS
+        # What stays behind keeps the place of its birth; what moves along was wherever the effect was at that moment.
+        r[at, :, 7] = (age[i][:, None] if follow is None else ago) / FPS
     return rows, first

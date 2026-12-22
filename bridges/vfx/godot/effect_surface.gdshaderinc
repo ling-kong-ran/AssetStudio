@@ -1,0 +1,210 @@
+// Vertices and patterns of everything that is not a volume.
+uniform sampler2D mask : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform int facing;
+uniform bool relief;
+uniform bool curved;
+uniform bool strips;
+uniform bool trail;
+uniform int line_base;
+uniform int line_sets;
+uniform int line_strips;
+uniform int line_points;
+uniform int line_texels;
+uniform int hold;
+uniform vec3 normal_axis;
+uniform int lut_base;
+uniform int color_by;
+uniform vec4 noise_channel;
+uniform vec2 noise_scale;
+uniform vec2 noise_flow;
+uniform vec3 sheet;
+uniform float noise_amount;
+uniform float noise_warp;
+uniform float edge;
+uniform float rim;
+varying vec4 shown; // age, place along the shape, presence, seed
+varying vec2 at_uv;
+varying vec3 world_point;
+varying vec3 world_normal;
+varying float soft;
+
+void read_instance(int id, mat4 model, mat4 view, mat4 camera, bool flat_lens, vec3 corner, vec3 corner_normal, vec2 uv,
+		out vec3 point, out vec3 normal, out vec4 state, out float softness) {
+	int a = row_at(frame_a, id);
+	int b = row_at(frame_b, id);
+	vec4 pa = texel(a);
+	vec4 pb = texel(b);
+	vec4 sa = texel(a + 2);
+	float f = joined(pa.w, pb.w) ? fraction : 0.0;
+	vec3 centre = mix(pa.xyz, pb.xyz, f);
+	vec3 scale = mix(sa.xyz, texel(b + 2).xyz, f);
+	vec4 q = between(texel(a + 1), texel(b + 1), f);
+	float life = age_between(pa.w, pb.w);
+	state = vec4(life, uv.y, presence(life, sa.w), fract(float(id) * 0.618034));
+	softness = 0.0;
+	float size = 1.0;
+	if (facing == 0) {
+		if (relief) {
+			corner.y += textureLod(mask, vec2(uv.x, 1.0 - uv.y), 0.0).b * lut(lut_base, 0, life).a;
+		}
+		point = centre + turn(q, corner * scale);
+		normal = turn(q, corner_normal / max(scale, vec3(0.00001)));
+		place(model, life * sa.w, point, normal, size);
+	} else {
+		vec3 axis = turn(q, vec3(0.0, 1.0, 0.0));
+		place(model, life * sa.w, centre, axis, size);
+		vec3 right = camera[0].xyz;
+		vec3 up = camera[1].xyz;
+		vec3 back = camera[2].xyz;
+		vec2 c = corner.xy * scale.xy * size;
+		if (facing == 1) {
+			float s = 2.0 * q.z * q.w;
+			float k = 1.0 - 2.0 * q.z * q.z;
+			c = vec2(k * c.x - s * c.y, s * c.x + k * c.y);
+			softness = scale.x * size * 0.3;
+		} else {
+			// Seen from its end a streak is a dot, never less.
+			vec3 to_eye = flat_lens ? back : normalize(camera[3].xyz - centre);
+			axis = normalize(axis);
+			vec3 flat_axis = axis - to_eye * dot(axis, to_eye);
+			float seen = length(flat_axis);
+			up = seen > 0.001 ? flat_axis / seen : up;
+			right = cross(up, to_eye);
+			c = corner.xy * vec2(scale.x, max(scale.x, scale.y * seen)) * size;
+		}
+		point = centre + right * c.x + up * c.y;
+		normal = back;
+	}
+	if (state.z <= 0.0) {
+		point = vec3(0.0, -1000000.0, 0.0);
+	}
+}
+
+int line_at(int line_set, int strip, int point) {
+	return line_base + ((line_set * line_strips + strip) * line_points + point) * line_texels;
+}
+
+// station: strip, point, side
+void read_strip(int id, mat4 model, mat4 camera, bool flat_lens, vec3 station,
+		out vec3 point, out vec3 normal, out vec4 state) {
+	int strip = int(station.x + 0.5);
+	int here = int(station.y + 0.5);
+	vec3 centre = vec3(0.0);
+	vec3 scale = vec3(1.0);
+	vec4 q = vec4(0.0, 0.0, 0.0, 1.0);
+	float lasts;
+	float life;
+	float f = 0.0;
+	float ago = 0.0;
+	float ago0 = 0.0;
+	float ago1 = 0.0;
+	int set_a;
+	int set_b;
+	if (trail) {
+		set_a = frame_a;
+		set_b = frame_b;
+		vec4 a = texel(line_at(set_a, strip, here) + 1);
+		vec4 b = texel(line_at(set_b, strip, here) + 1);
+		f = (a.y >= 0.0 && joined(a.y, b.y)) ? fraction : 0.0;
+		life = a.y >= 0.0 ? age_between(a.y, b.y) : -1.0;
+		lasts = a.z;
+		ago = mix(a.w, b.w, f);
+	} else {
+		int a = row_at(frame_a, id);
+		int b = row_at(frame_b, id);
+		vec4 pa = texel(a);
+		vec4 pb = texel(b);
+		vec4 sa = texel(a + 2);
+		float g = joined(pa.w, pb.w) ? fraction : 0.0;
+		centre = mix(pa.xyz, pb.xyz, g);
+		scale = mix(sa.xyz, texel(b + 2).xyz, g);
+		q = between(texel(a + 1), texel(b + 1), g);
+		life = age_between(pa.w, pb.w);
+		lasts = sa.w;
+		set_a = line_sets > 1 ? int(max(life, 0.0) * body_length / float(hold)) % line_sets : 0;
+		set_b = set_a;
+	}
+	vec4 p = mix(texel(line_at(set_a, strip, here)), texel(line_at(set_b, strip, here)), f);
+	// A wide ribbon takes its direction from as long a stretch of the line, so that its sides never cross.
+	int next = here > 0 ? here - 1 : 1;
+	int reach = clamp(int(p.w * 0.5 / max(distance(p.xyz, texel(line_at(set_a, strip, next)).xyz), 0.0001)), 1, line_points / 3);
+	int before = max(here - reach, 0);
+	int after = min(here + reach, line_points - 1);
+	vec3 a0 = mix(texel(line_at(set_a, strip, before)), texel(line_at(set_b, strip, before)), f).xyz;
+	vec3 a1 = mix(texel(line_at(set_a, strip, after)), texel(line_at(set_b, strip, after)), f).xyz;
+	if (trail) {
+		ago0 = mix(texel(line_at(set_a, strip, before) + 1).w, texel(line_at(set_b, strip, before) + 1).w, f);
+		ago1 = mix(texel(line_at(set_a, strip, after) + 1).w, texel(line_at(set_b, strip, after) + 1).w, f);
+	}
+	float along = texel(line_at(set_a, strip, here) + 1).x;
+	float size = scale.x;
+	float one = 1.0;
+	vec3 at = centre + turn(q, p.xyz * scale);
+	a0 = centre + turn(q, a0 * scale);
+	a1 = centre + turn(q, a1 * scale);
+	// Lines with a third texel carry their own width direction in it.
+	bool blade = line_texels > 2;
+	normal = turn(q, normal_axis);
+	if (blade) {
+		normal = mix(texel(line_at(set_a, strip, here) + 2).xyz, texel(line_at(set_b, strip, here) + 2).xyz, f);
+	}
+	vec3 skip = normal;
+	// A point of a trail belongs to the place where the effect was that long ago.
+	place(model, ago, at, normal, size);
+	place(model, ago0, a0, skip, one);
+	place(model, ago1, a1, skip, one);
+	vec3 to_eye = flat_lens ? camera[2].xyz : normalize(camera[3].xyz - at);
+	vec3 side = blade ? normal : cross(a1 - a0, facing == 0 ? normal : to_eye);
+	float len = length(side);
+	side = len > 0.0000001 ? side / len : camera[0].xyz;
+	point = at + side * (station.z - 0.5) * p.w * size;
+	if (blade) {
+		normal = cross(a1 - a0, side);
+	} else if (facing != 0) {
+		normal = to_eye;
+	}
+	state = vec4(life, along, presence(life, lasts), fract(float(id) * 0.618034 + station.x * 0.3819));
+	if (state.z <= 0.0) {
+		point = vec3(0.0, -1000000.0, 0.0);
+	}
+}
+
+vec4 picture(vec2 uv, float life) {
+	uv = clamp(uv, vec2(0.0), vec2(1.0));
+	if (sheet.x * sheet.y < 1.5) {
+		return texture(mask, vec2(uv.x, 1.0 - uv.y));
+	}
+	float at = life * sheet.z * sheet.x * sheet.y;
+	float i = floor(at);
+	vec2 cell = vec2(uv.x, 1.0 - uv.y) / sheet.xy;
+	vec2 dx = dFdx(cell);
+	vec2 dy = dFdy(cell);
+	// Stay one pixel inside the frame, and never let a step between frames count as a slope.
+	vec2 inset = max(max(abs(dx), abs(dy)), 1.0 / vec2(textureSize(mask, 0)));
+	cell = clamp(cell, inset, max(inset, 1.0 / sheet.xy - inset));
+	vec2 a = vec2(mod(i, sheet.x), mod(floor(i / sheet.x), sheet.y)) / sheet.xy;
+	vec2 b = vec2(mod(i + 1.0, sheet.x), mod(floor((i + 1.0) / sheet.x), sheet.y)) / sheet.xy;
+	return mix(textureGrad(mask, a + cell, dx, dy), textureGrad(mask, b + cell, dx, dy), at - i);
+}
+// The pattern, the coverage after wearing away and uncovering, and the bare outline.
+vec3 pattern(vec2 uv, float life, float seed) {
+	float n = 1.0;
+	vec2 bend = vec2(0.0);
+	if (noise_amount + noise_warp > 0.0) {
+		vec2 at = uv * noise_scale - noise_flow * seconds + seed * vec2(3.7, 5.3);
+		n = dot(texture(noise, at), noise_channel);
+		bend = (texture(noise, at * 0.5 + 0.37).rb - 0.5) * noise_warp;
+	}
+	vec4 m = picture(uv + bend, life);
+	vec4 state = lut(lut_base, 1, life);
+	float value = m.r * mix(1.0, n, noise_amount);
+	float order = mix(m.b, n, noise_amount);
+	float worn = state.z * (1.0 + edge);
+	float open = state.w * (1.0 + edge);
+	float cover = smoothstep(worn - edge, worn, order + 0.0001) * (1.0 - smoothstep(open - edge, open, m.g));
+	return vec3(value, cover, m.r);
+}
+vec3 paint(float value, float life, float along) {
+	return lut(lut_base, 0, color_by == 0 ? life : (color_by == 1 ? value : along)).rgb * tint;
+}

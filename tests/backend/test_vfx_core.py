@@ -10,6 +10,7 @@ import pytest
 
 from core_daemon.vfx import schema
 from core_daemon.vfx.compile import compile_design
+from core_daemon.vfx.schema import SpecError
 
 DESIGNS = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((Path(__file__).parents[1] / "fixtures/vfx").glob("*.json"))}
 
@@ -165,8 +166,8 @@ def test_smoke_takes_its_light_from_the_lights_of_the_design():
 
 def test_recolouring_turns_every_colour_with_the_key_colour():
     g = graph("melee_slash")
-    blue = compile_design(g, color="#4aa8ff", key="#4aa8ff")
-    red = compile_design(g, color="#ff4a4a", key="#4aa8ff")
+    blue = compile_design(g, color="#4aa8ff")
+    red = compile_design(g, color="#ff4a4a")
     d, a = rows(blue, "light", 8)
     _, b = rows(red, "light", 8)
     f = d["frames"] // 3
@@ -194,4 +195,77 @@ def test_a_loop_must_hold_its_layers_and_lives():
     g = graph("lasting_aura")
     layer(g, "motes")["life"] = [1, 9]
     with pytest.raises(schema.SpecError, match="life"):
+        compile_design(g)
+
+
+def lines(compiled, ident):
+    """Header and points of a layer's line table: [frame, strip, point, value]."""
+    for p in compiled.header["phases"]:
+        for d in p["draws"]:
+            if d["layer"] == ident and d["type"] == "strips":
+                size = d["texels"] * 4
+                a = np.frombuffer(compiled.data, "<f4", d["sets"] * d["strips"] * d["points"] * size, d["lines"] * 16)
+                return d, a.reshape(d["sets"], d["strips"], d["points"], size)
+    raise AssertionError(ident)
+
+
+def wake(phase, length, position, facing="camera", seconds=0.5):
+    look = dict(blend="add", color=[[0, "#ffffff"], [1, "#ffffff"]], colorBy="life", glow=1, opacity=1, mask=dict(type="full"))
+    return dict(id="way", name="way", kind="ribbon", phase=phase, marker=None, start=0, length=length, position=position,
+                path=dict(type="wake", seconds=seconds), width=[[0, 0], [1, 1]], facing=facing, look=look)
+
+
+def test_a_wake_ends_where_the_layer_is_and_remembers_when_it_was_elsewhere():
+    g = graph("melee_slash")
+    length = g["design"]["phases"][0]["frames"]
+    g["layers"] = [wake("hit", length, [[0, [0, 0, 0]], [1, [length / 10, 0, 0]]])]
+    compiled = compile_design(g)
+    d, a = lines(compiled, "way")
+    # A tenth of a metre per frame, half a second is fifteen frames; before it appeared there is no way.
+    assert np.allclose(a[20, 0, -1, :3], [2, 0, 0], atol=1e-5) and np.allclose(a[20, 0, 0, :3], [0.5, 0, 0], atol=1e-5)
+    assert np.isclose(a[20, 0, 0, 7], 0.5) and a[20, 0, -1, 7] == 0
+    assert np.allclose(a[5, 0, 0, :3], 0) and np.isclose(a[5, 0, 0, 7], 5 / 30)
+    assert a[20, 0, 0, 3] == 0 and a[20, 0, -1, 3] == 1
+    assert not d["attached"] and d["body"] and compiled.header["memory"] == pytest.approx(0.5)
+
+
+def test_a_flat_wake_keeps_its_width_along_the_layer():
+    g = graph("melee_slash")
+    length = g["design"]["phases"][0]["frames"]
+    g["layers"] = [dict(wake("hit", length, [0, 1, 0], "flat"), rotation=[[0, [0, 0, 0]], [1, [0, 90, 0]]])]
+    d, a = lines(compile_design(g), "way")
+    assert d["texels"] == 3
+    assert np.allclose(np.linalg.norm(a[..., 8:11], axis=-1), 1, atol=1e-5)
+    assert np.allclose(a[0, 0, -1, 8:11], [1, 0, 0], atol=1e-5) and np.allclose(a[length, 0, -1, 8:11], [0, 0, -1], atol=1e-5)
+
+
+def test_a_wake_in_a_loop_closes():
+    g = graph("lasting_aura")
+    length = g["design"]["phases"][0]["frames"]
+    round_ = [[0, [1, 0, 0]], [0.25, [0, 0, 1]], [0.5, [-1, 0, 0]], [0.75, [0, 0, -1]], [1, [1, 0, 0]]]
+    g["layers"] = [wake("hold", length, round_)]
+    _, a = lines(compile_design(g), "way")
+    # The first frame continues the last one: the way behind it is already there.
+    assert np.allclose(a[:, 0, 0, 7], 0.5)
+    step = np.linalg.norm(np.diff(a[0, 0, :, :3], axis=0), axis=1)
+    assert step.max() < 0.1 and np.linalg.norm(a[0, 0, 0, :3] - a[-1, 0, 0, :3]) < 0.1
+
+
+def test_trails_know_which_place_of_the_effect_they_belong_to():
+    g = graph("travelling_shot")
+    _, left = lines(compile_design(g), "wake")
+    alive = left[..., 5] >= 0
+    assert np.allclose((left[..., 5] * left[..., 6])[alive], left[..., 7][alive], atol=1e-5)
+    layer(g, "wake")["attached"] = True
+    _, along = lines(compile_design(g), "wake")
+    alive = along[..., 5] >= 0
+    # The newest point is where the effect is now, the oldest at most the trail's length ago.
+    assert not along[:, :, 0, 7][alive[:, :, 0]].any()
+    assert 0 < along[..., 7][alive].max() <= layer(g, "wake")["trail"]["length"] + 1e-5
+
+
+def test_the_main_colour_is_part_of_the_design():
+    g = graph("shield")
+    del g["design"]["color"]
+    with pytest.raises(SpecError, match="color"):
         compile_design(g)
