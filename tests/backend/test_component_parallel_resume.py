@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
+
+import pytest
 
 from core_daemon import agent_model_jobs, component_contracts, component_parallel, component_parallel_assembly
 from core_daemon.store import Store, file_digest
@@ -117,3 +120,26 @@ def test_reconcile_marks_interrupted_parallel_job_resumable(tmp_path: Path) -> N
     assert job["stage"] == "failed"
     assert job["canResumeParallel"] is True
     assert job["parallel"]["order"] == ["p_0", "p_1", "p_2", "p_3"]
+
+
+@pytest.mark.parametrize("failures", [2, 99])
+def test_state_save_waits_for_a_reader_and_still_reports_a_lasting_failure(tmp_path, monkeypatch, failures) -> None:
+    component_parallel.save_parallel_state(tmp_path, {"components": {}, "stage": "building"})
+    real_replace, calls = os.replace, []
+
+    def held_open(src, dst):
+        calls.append(dst)
+        if len(calls) <= failures:
+            raise PermissionError(5, "held by a reader")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(component_parallel.os, "replace", held_open)
+    state = {"components": {}, "stage": "assembling"}
+    if failures == 2:
+        component_parallel.save_parallel_state(tmp_path, state)
+        assert component_parallel.load_parallel_state(tmp_path)["stage"] == "assembling"
+    else:
+        with pytest.raises(PermissionError):
+            component_parallel.save_parallel_state(tmp_path, state)
+        assert component_parallel.load_parallel_state(tmp_path)["stage"] == "building"
+    assert not list(tmp_path.glob("*.tmp"))

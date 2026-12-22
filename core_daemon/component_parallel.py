@@ -89,8 +89,16 @@ def save_parallel_state(job_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f"parallel_state.{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
-    return state
+    # On Windows a progress reader that has the file open makes the replace fail for a moment.
+    for attempt in range(6):
+        try:
+            os.replace(tmp, p)
+            return state
+        except PermissionError:
+            if attempt == 5:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.01 * (attempt + 1))
 
 
 def init_parallel_state(
