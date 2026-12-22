@@ -72,7 +72,7 @@ namespace AssetStudio
                 if (string.Equals(job.licence, "non-commercial", StringComparison.OrdinalIgnoreCase))
                     Debug.Log(NonCommercialNotice);
                 // Jobs may only write a prefab next to the managed FBX.
-                if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/glb-[0-9a-f]{64}/model\.fbx$")
+                if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/(?!\.)[^/\\]+/model\.fbx$")
                     || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? "") + (job.update ?? ""))
                     throw new InvalidDataException("Invalid managed model path");
                 result.existingPrefab = !string.IsNullOrEmpty(job.existing);

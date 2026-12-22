@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
+import pytest
+from blender_env import has_blender
 from PIL import Image, ImageDraw
 
+from core_daemon.production import find_blender_executable
 from core_daemon.stage_quality import check_export_roundtrip, load_stage_thresholds
 
 from stage_quality_helpers import (
@@ -240,16 +242,6 @@ def main():
 if __name__ == "__main__":
     main()
 '''
-
-
-def _find_blender() -> str:
-    env_b = os.environ.get("ASSET_STUDIO_BLENDER")
-    if env_b and Path(env_b).is_file():
-        return env_b
-    cand = Path("/home/workspace/as-env/blender-5.2.2-linux-x64/blender")
-    if cand.is_file():
-        return str(cand)
-    raise RuntimeError("Blender binary not found; set ASSET_STUDIO_BLENDER")
 
 
 def _make_asymmetric_fixture(path: Path) -> Path:
@@ -488,7 +480,7 @@ def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
         script_p.write_text(_BLENDER_ROUNDTRIP_SCRIPT, encoding="utf-8")
         spec_p.write_text(json.dumps({"workDir": str(tmp_p / "rt_work"), "jobs": jobs}, indent=2), encoding="utf-8")
 
-        blender = _find_blender()
+        blender = str(find_blender_executable())
         repo_root = Path(__file__).resolve().parents[2]
         proc = subprocess.run(
             [blender, "--background", "--factory-startup", "--python", str(script_p), "--", str(spec_p), str(out_p), str(repo_root)],
@@ -547,6 +539,7 @@ def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
     return results
 
 
+@pytest.mark.skipif(not has_blender(), reason="needs Blender")
 def test_stage_export_roundtrip_fixtures():
     res = run_stage_export(SHEET_PATH)
     assert SHEET_PATH.is_file() and SHEET_PATH.stat().st_size > 15_000

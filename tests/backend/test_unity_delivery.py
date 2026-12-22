@@ -98,12 +98,35 @@ def test_an_unconfirmed_import_is_checked_on_retry_and_never_written_again(unity
 
 
 def test_a_prefab_without_our_model_next_to_it_is_not_taken_over(unity):
-    folder = unity.project / "Assets" / "AssetStudioAssets" / unity.asset
+    folder = unity.project / "Assets" / "AssetStudioAssets" / publish._folder_name("crate.glb", unity.asset)
     folder.mkdir(parents=True)
     (folder / "model.prefab").write_text("somebody else's", encoding="utf-8")
     with pytest.raises(Problem) as refused:
         publish.publish(unity.store, unity.asset, "unity", unity.project)
     assert refused.value.status == 409 and unity.jobs == []
+
+
+def test_a_retry_finds_the_folder_it_began_also_when_the_model_was_renamed_since(unity):
+    unity.dies = True
+    with pytest.raises(Problem):
+        publish.publish(unity.store, unity.asset, "unity", unity.project)
+    unity.store.update_asset_meta(unity.asset, name="barrel")
+    unity.dies = False
+    done = publish.publish(unity.store, unity.asset, "unity", unity.project)
+    assert done["existingPrefab"] is True and Path(done["path"]).parent.name.startswith("crate_")
+    assert len(list((unity.project / "Assets" / "AssetStudioAssets").iterdir())) == 1
+
+
+def test_a_model_delivered_under_its_long_name_stays_there(unity, monkeypatch):
+    """Projects refer to the folders earlier releases made."""
+    v2 = unity.store.import_bytes(_model("Body", "Lid"), "crate 2.glb", parent_id=unity.asset)["id"]
+    with monkeypatch.context() as m:
+        m.setattr(publish, "_folder_name", lambda _name, ident: ident)
+        old = Path(publish.publish(unity.store, unity.asset, "unity", unity.project)["path"])
+    assert old.parent.name == unity.asset
+    assert publish.publish(unity.store, unity.asset, "unity", unity.project)["reused"] is True
+    done = publish.publish(unity.store, v2, "unity", unity.project, replaces=unity.asset)
+    assert done["updated"] is True and Path(done["path"]) == old
 
 
 def test_only_a_running_editor_counts_as_open(tmp_path: Path):
@@ -191,7 +214,7 @@ def test_a_new_version_takes_the_place_of_the_delivered_one(crate):
 def test_without_a_named_version_nothing_in_the_project_is_replaced(crate):
     before = _files(crate)
     done = _put(crate, crate.v2)
-    assert Path(done["path"]).parent.name == crate.v2 and "updated" not in done and _files(crate) == before
+    assert Path(done["path"]).parent.name == publish._folder_name("crate 2.glb", crate.v2) and "updated" not in done and _files(crate) == before
     with pytest.raises(Problem) as both:
         _put(crate, crate.v2, replaces=crate.v1)
     assert both.value.status == 409

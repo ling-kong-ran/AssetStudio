@@ -210,7 +210,7 @@ def import_bundle(source_format="fbx", update=None):
     ident = manifest["assetId"]
     destination = manifest["destination"]
     # An update stays in the folder of the first version delivered.
-    if not re.fullmatch(r"glb-[0-9a-f]{64}", ident) or not re.fullmatch(r"/Game/AssetStudioAssets/glb-[0-9a-f]{64}", destination):
+    if not re.fullmatch(r"glb-[0-9a-f]{64}", ident) or not re.fullmatch(r"/Game/AssetStudioAssets/\w+(-\w+)?", destination):
         raise ValueError("Invalid AssetStudio asset identifier or destination")
     for name in ("model.fbx", "model.glb", "import_to_ue5.py"):
         if digest(bundle / name) != manifest["files"][name]:

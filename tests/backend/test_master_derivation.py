@@ -246,13 +246,15 @@ def _real_blender():
          [], True),
     ],
 )
-def test_real_blender_archives_layered_structured_finishes(tmp_path, surface, flags, absorbs):
+def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_factory, surface, flags, absorbs):
     import subprocess
 
     from core_daemon import finish_layers
 
     blender = _real_blender()
-    store = Store(tmp_path / "catalogue")
+    # Blender opens no path over 259 characters on Windows, and this test's own folder has a long name.
+    library = tmp_path_factory.mktemp("lib")
+    store = Store(library)
     palette = solid_surfaces.validate_palette({"glass": ["9fc4d8", 0.08, 0.0, surface, 0, 1, 1, *flags]})
     recipe = {"size": [0.5, 0.5, 0.5], "density": 1024, "tileSize": 512, "purpose": "highpoly", "palette": palette,
               "solids": [["cylinder", "glass", 0, 0, 0, 100, 100, 100, {"bevel": 3}]]}
@@ -278,7 +280,7 @@ def test_real_blender_archives_layered_structured_finishes(tmp_path, surface, fl
         state["assembly"] = {**state["assembly"], "glbPath": str(surfaced), "surfaceLayers": stats}
         ctx.node_id = "archive"
         state.update(ds.arc(state))
-    (blend,) = (tmp_path / "catalogue").rglob("*.blend")
+    (blend,) = library.rglob("*.blend")
     probe = (
         "import bpy,json;m=bpy.data.materials['glass'];print('PROBE'+json.dumps({"
         "'profile':m['assetstudio_profile'],'culling':m.use_backface_culling,"

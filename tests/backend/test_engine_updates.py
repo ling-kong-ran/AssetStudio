@@ -91,6 +91,19 @@ class Engine:
         return refused.value
 
 
+@pytest.mark.parametrize("name, folder", [
+    ("crate.glb", "crate_12345678"),
+    ("写实 海盗铁箍宝箱（v2.1）", "写实_海盗铁箍宝箱_v2_1_12345678"),
+    ("../../a\\b:c*?.glb", "a_b_c_12345678"),
+    (".glb", "12345678"),
+    ("★ !!", "12345678"),
+    ("x" * 90, "x" * 40 + "_12345678"),
+    ("cafe\u0301", "caf\u00e9_12345678"),
+])
+def test_a_delivered_folder_has_a_name_people_can_read(name, folder):
+    assert publish._folder_name(name, "glb-12345678" + "9" * 56) == folder
+
+
 class FakeGodot(Engine):
     """Unpacks the texture next to the GLB on import, as Godot does, and saves the scene again if told to."""
 
@@ -258,7 +271,7 @@ def unreal(tmp_path, monkeypatch):
     game.new = {game.v1: {**{f"model_{n}": "StaticMesh" for n in ("Body", "Lid", "Handle")}, **look},
                 game.v2: {**{f"model_{n}": "StaticMesh" for n in ("Body", "Lid", "Hull")}, **look}}
     game.put(game.v1)
-    game.content = game.project / "Content" / "AssetStudioAssets" / game.v1
+    game.content = game.project / "Content" / "AssetStudioAssets" / publish._folder_name("crate.glb", game.v1)
     return game
 
 
@@ -270,7 +283,7 @@ def test_unreal_assets_keep_their_paths_and_unchanged_ones_become_the_new_versio
     assert set(now) == {f"{n}.uasset" for n in ("model_Body", "model_Lid", "model_Hull", "model_Handle", "Paint", "Paint_tex")}
     assert all(unreal.v2.encode() in now[f"{n}.uasset"] for n in unreal.new[unreal.v2]) and now["model_Handle.uasset"] == handle
     assert len(unreal.calls) == 1, "without changes in the project one start of the engine is enough"
-    assert [p.name for p in (unreal.project / "Content" / "AssetStudioAssets").iterdir()] == [unreal.v1]
+    assert [p.name for p in (unreal.project / "Content" / "AssetStudioAssets").iterdir()] == [unreal.content.name]
     assert unreal.put(unreal.v2)["reused"] is True and unreal.calls == []
     # Back again: the part that was left out is known and becomes the model's again.
     assert unreal.put(unreal.v1, replaces=unreal.v2)["missingParts"] == ["model_Hull"]

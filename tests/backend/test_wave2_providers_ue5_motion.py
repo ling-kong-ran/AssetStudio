@@ -20,7 +20,7 @@ import pytest
 from core_daemon import commercial, motion_edit, motion_engine, providers
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.publish import bridge_scripts, editor_path
+from core_daemon.publish import _folder_name, bridge_scripts, editor_path
 from core_daemon.store import Problem, Store, file_digest, inspect_glb
 from glb_fixture import assert_glb_matches_except_licence, sample_glb
 from cloud_fixture import offline_licence
@@ -278,7 +278,7 @@ def test_free_plan_can_publish_to_unreal_with_non_commercial_mark(workspace, tmp
     assert response.status_code == 200, response.text
     receipt = response.json()
     assert receipt["licence"] == "non-commercial"
-    bundle = tmp_path / "AssetStudioAssets" / asset["id"]
+    bundle = tmp_path / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
     manifest = json.loads((bundle / "asset_manifest.json").read_text(encoding="utf-8"))
     assert manifest["licence"] == "non-commercial"
 
@@ -292,7 +292,7 @@ def test_publish_unreal_bundle_reuse_and_tamper(paid_workspace, skinned_model, t
     assert response.status_code == 200, response.text
     receipt = response.json()
     assert receipt["mode"] == "ue5_bundle" and receipt["reused"] is False
-    bundle = tmp_path / "AssetStudioAssets" / asset["id"]
+    bundle = tmp_path / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
     manifest = json.loads(Path(receipt["path"]).read_text(encoding="utf-8"))
     assert Path(receipt["path"]) == bundle / "asset_manifest.json"
     assert manifest["assetId"] == asset["id"]
@@ -363,7 +363,7 @@ def test_unreal_project_publish(paid_workspace, skinned_model, tmp_path, monkeyp
             if item["class"] == "AnimSequence":
                 assert item["durationSeconds"] > 0
             package = item["path"].removeprefix("/Game/").split(".")[0]
-            assert package.startswith(f"AssetStudioAssets/{asset['id']}/")
+            assert package.startswith(f"AssetStudioAssets/{_folder_name(asset['name'], asset['id'])}/")
             assert file_digest(tmp_path / "Content" / (package + ".uasset")) == item["sha256"]
     repeated = client.post(route, json={"projectPath": str(project)})
     assert repeated.status_code == 200 and repeated.json() == {**receipt, "reused": True}
