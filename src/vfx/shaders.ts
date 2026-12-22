@@ -1,5 +1,5 @@
-// The player's shaders. bridges/vfx/godot and bridges/vfx/unity hold the same steps in their languages: change them
-// together. All of them read the tables of one compiled effect from a single data texture.
+// The player's shaders. bridges/vfx/godot, unity and unreal hold the same steps in their languages: change them together.
+// All of them read the tables of one compiled effect from a single data texture.
 
 export const DATA_WIDTH = 2048;
 
@@ -234,6 +234,7 @@ vec3 paint(float value) {
 
 const depthFade = /* glsl */ `
 uniform highp sampler2D sceneDepth;
+uniform sampler2D scenePicture;
 uniform bool depthClip;
 uniform float cameraNear, cameraFar;
 varying float vSoft;
@@ -282,14 +283,18 @@ void main() {
   float away = 1. - abs(dot(n, toEye));
   float power = (state.x + rim * away * away * away) * intensity;
   if (blend == 3) {
-    // Written to the bend buffer: how far the picture behind is moved, in picture heights. Slopes of the pattern
-    // act like a lens, and so do curved bodies where they turn away.
-    if (depthClip && vViewZ < sceneZ()) discard;
+    // The scene behind, moved by a share of the picture's height. Slopes of the pattern act like a lens, and so do
+    // curved bodies where they turn away.
+    if (!depthClip) discard;
     float steep = length(slope);
     vec2 push = steep > 1e-6 ? -slope / steep * min(1., .5 * steep / max(pixel, 1e-6)) : vec2(0.);
     // The last bit before the outline fades, or the body would show as a cut-out.
     if (curved) push += (viewMatrix * vec4(n, 0.)).xy * away * (1. - smoothstep(.65, 1., away));
-    gl_FragColor = vec4(push * alpha * power * vReach, 0., 0.);
+    push = clamp(push * alpha * power * vReach, -.12, .12);
+    vec2 size = vec2(textureSize(scenePicture, 0));
+    vec2 at = gl_FragCoord.xy / size - vec2(push.x * size.y / size.x, push.y);
+    float cover = min(1., alpha * 8.);
+    gl_FragColor = vec4(texture2D(scenePicture, clamp(at, 0., 1.)).rgb * cover, cover);
     return;
   }
   gl_FragColor = vec4(paint(p.x * p.y) * power * alpha, blend == 0 ? 0. : alpha);

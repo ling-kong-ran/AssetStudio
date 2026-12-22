@@ -1,6 +1,5 @@
 import * as THREE from "three";
-import { BEND_LAYER } from "./bend";
-import { useSceneDepth } from "./depth";
+import { BEND_ORDER, bindScene } from "./behind";
 import {
   phasesAt,
   readEffect,
@@ -328,7 +327,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         });
         throwaway.push(geometry, material);
         mesh = new THREE.Mesh(geometry, material);
-        mesh.onBeforeRender = useSceneDepth as THREE.Mesh["onBeforeRender"];
+        mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
       } else {
         const look = draw.look;
         const mask = pictures[look.mask];
@@ -383,23 +382,22 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           mesh.receiveShadow = true;
         } else {
           const bend = look.blend === "refract";
+          if (bend) u.scenePicture = { value: null };
           const material = new THREE.ShaderMaterial({
             ...blending,
             uniforms: u,
             vertexShader,
             fragmentShader: drawFragment,
             side: THREE.DoubleSide,
-            blending: bend ? THREE.AdditiveBlending : THREE.NormalBlending,
           });
           throwaway.push(material);
           mesh = new THREE.Mesh(geometry, material);
-          if (bend) mesh.layers.set(BEND_LAYER);
           if (bend || (draw.type === "instances" && draw.facing === "camera"))
-            mesh.onBeforeRender = useSceneDepth as THREE.Mesh["onBeforeRender"];
+            mesh.onBeforeRender = bindScene as THREE.Mesh["onBeforeRender"];
         }
       }
       mesh.frustumCulled = false;
-      mesh.renderOrder = 10 + draw.order;
+      mesh.renderOrder = draw.type !== "volume" && draw.look.blend === "refract" ? BEND_ORDER : 10 + draw.order;
       mesh.userData.layer = draw.layer;
       group.add(mesh);
       const part: Part & { gas?: THREE.Data3DTexture[] } = {

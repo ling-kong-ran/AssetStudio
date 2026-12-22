@@ -1,6 +1,10 @@
 import * as THREE from "three";
 
-// Depth of the opaque scene for the current camera, drawn once per picture before the first layer that needs it.
+/** Layers that bend the picture behind them are drawn before all other layers, from what was there before the effects. */
+export const BEND_ORDER = 9.5;
+
+// The scene behind the effects for the current camera, its colours and its depth, drawn once per picture before the first
+// layer that needs it.
 let target: THREE.WebGLRenderTarget | undefined;
 let drawnFrame = -1;
 let drawnCamera: THREE.Camera | undefined;
@@ -19,11 +23,15 @@ function draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.C
     target = undefined;
   }
   if (!target)
-    target = new THREE.WebGLRenderTarget(size.x, size.y, { depthTexture: new THREE.DepthTexture(size.x, size.y) });
+    target = new THREE.WebGLRenderTarget(size.x, size.y, {
+      type: THREE.HalfFloatType,
+      depthTexture: new THREE.DepthTexture(size.x, size.y),
+    });
   else if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
   scene.traverseVisible((o) => {
     const m = (o as THREE.Mesh).material;
-    if (m && [m].flat().some((x) => x.transparent || !x.depthWrite)) hidden.push(o);
+    // Something transparent has no place in the depth, and the effects themselves are not behind the effects.
+    if (m && [m].flat().some((x) => x.transparent && (x.depthWrite || o.renderOrder >= BEND_ORDER))) hidden.push(o);
   });
   for (const o of hidden) o.visible = false;
   const xr = renderer.xr.enabled,
@@ -51,15 +59,17 @@ function draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.C
   return target;
 }
 
-/** onBeforeRender of a mesh whose material has the depth uniforms. */
-export function useSceneDepth(
+/** onBeforeRender of a mesh whose material has the uniforms of the scene behind it. */
+export function bindScene(
   this: THREE.Mesh,
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
 ) {
   const u = (this.material as THREE.ShaderMaterial).uniforms;
-  u.sceneDepth.value = draw(renderer, scene, camera).depthTexture;
+  const behind = draw(renderer, scene, camera);
+  u.sceneDepth.value = behind.depthTexture;
+  if (u.scenePicture) u.scenePicture.value = behind.texture;
   u.depthClip.value = true;
   const lens = camera as THREE.PerspectiveCamera;
   u.cameraNear.value = lens.near;
