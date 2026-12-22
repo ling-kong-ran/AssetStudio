@@ -3012,5 +3012,7 @@
   "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Aucune pièce de la nouvelle version ne correspond à celles livrées dans le projet ({parts}) ; une mise à jour ne changerait rien de ce qui est utilisé. Livrez-la comme nouvel asset",
   "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Ce paquet UE5 n'a pas encore été importé dans le projet et ne peut pas être mis à jour sur place. Livrez-le comme nouvel asset",
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "L’effet ne demande aucun post-traitement ; l’image de l’atelier n’a pas non plus de bloom ni d’étalonnage.",
-  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "Dans un projet URP, activez les ombres des lumières additionnelles dans l’asset du pipeline (Additional Lights, Cast Shadows) ; sans cela, les lumières de l’effet ne projettent pas d’ombres."
+  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "Dans un projet URP, activez les ombres des lumières additionnelles dans l’asset du pipeline (Additional Lights, Cast Shadows) ; sans cela, les lumières de l’effet ne projettent pas d’ombres.",
+  "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "Unreal Engine 5.8 · fermez l’éditeur et extrayez l’archive à la racine du projet. Le lecteur est un plugin C++ : à la première ouverture du projet, acceptez la compilation proposée ; elle nécessite les outils C++ de Visual Studio.",
+  "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "Faites glisser {scene} dans le navigateur de contenu, puis l’asset créé dans un niveau ; en jeu, lisez-le avec le composant {name}."
 }

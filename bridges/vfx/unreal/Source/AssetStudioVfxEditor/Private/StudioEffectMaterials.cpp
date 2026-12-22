@@ -1,0 +1,369 @@
+#include "StudioEffectMaterials.h"
+
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Texture.h"
+#include "MaterialEditingLibrary.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionEyeAdaptationInverse.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionPreSkinnedPosition.h"
+#include "Materials/MaterialExpressionSceneColor.h"
+#include "Materials/MaterialExpressionSceneDepth.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
+#include "Misc/PackageName.h"
+#include "StudioEffectParameters.h"
+#include "UObject/Package.h"
+#include "UObject/SavePackage.h"
+
+namespace P = StudioEffectParameters;
+
+namespace
+{
+	const TCHAR* const Common = TEXT("av_common(Rows, Steady, Looks, Moment, State, Tint, Turned, Placed);\n");
+	const TCHAR* const FromEye = TEXT("float3 from_eye = GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin;\n");
+	// The mesh has neither turn nor size of its own, so a corner lies as far from the middle in the world as in the mesh.
+	const TCHAR* const Eye = TEXT("float3 eye = Local - (GetTranslatedWorldPosition(Parameters) - ResolvedView.TranslatedWorldCameraOrigin);\n");
+
+	const TCHAR* const SurfaceVertex = TEXT(R"(
+av_shape(Kinds, Lines, More, Axis);
+FAvCorner corner;
+corner.at = Local;
+corner.normal = Up;
+corner.uv = Uv;
+corner.copy = AV_INT(Copy.x) + 1024 * AV_INT(Copy.y);
+corner.strip = AV_INT(Strip.x);
+FAvMade made = av_make(Data, History, Mask, MaskSampler, av_lens(eye), corner);
+Shown = made.state;
+UvSoft = float3(made.uv, made.softness);
+Facing = made.normal;
+return av_to_world(made.spot) - Local;
+)");
+
+	const TCHAR* const SurfaceSeen = TEXT(R"(
+av_shape(Kinds, 0.0, 0.0, 0.0);
+av_look(Channel, ScaleFlow, Sheet, Wear);
+FAvSeen seen = av_see(Data, History, Mask, MaskSampler, Noise, NoiseSampler, Shown, UvSoft, Facing, from_eye, SceneZ, PixelZ);
+)");
+
+	// Layers that shine or cover: premultiplied, so that both kinds blend in one state.
+	const TCHAR* const Glow = TEXT(R"(
+Cover = Sheet.w > 0.5 ? seen.alpha : 0.0;
+return av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y) * av_power(seen) * seen.alpha * Shows;
+)");
+
+	// Solid bodies, shaded by the lights of the level.
+	const TCHAR* const Lit = TEXT(R"(
+float there = smoothstep(0.25, 0.5, seen.pattern.z) * seen.pattern.y * seen.state.y * Shown.z;
+Cover = there - (0.004 + 0.992 * frac(52.9829 * frac(dot(Parameters.SvPosition.xy, float2(0.06711056, 0.00583715)))));
+// Bodies know their inside from their outside; what is laid out anew every frame shows the side that is seen.
+bool body = !AV_ON(av_strips) && AV_INT(av_facing) == 0;
+bool front = body ? Parameters.TwoSidedSign > 0.0 : dot(seen.normal, seen.to_eye) >= 0.0;
+Outward = av_axes_to_world(front ? seen.normal : -seen.normal);
+float3 colour = av_paint(Data, History, seen.pattern.x * seen.pattern.y, Shown.x, Shown.y);
+Shine = colour * av_power(seen) * Shows;
+return colour;
+)");
+
+	// Layers that move the picture behind them: how far, as a share of the screen.
+	const TCHAR* const Bend = TEXT(R"(
+FAvLens lens = av_lens(0.0);
+float2 slope = float2(ddx(seen.pattern.x), -ddy(seen.pattern.x));
+float pixel = max(length(ddx(from_eye)), length(ddy(from_eye))) * 0.01;
+float steep = length(slope);
+float2 push = steep > 0.000001 ? -slope / steep * min(1.0, 0.5 * steep / max(pixel, 0.000001)) : 0.0;
+if (AV_ON(av_curved)) {
+    // The last bit before the outline fades, or the body would show as a cut-out.
+    push += float2(dot(lens.right, seen.normal), dot(lens.up, seen.normal)) * seen.away * (1.0 - smoothstep(0.65, 1.0, seen.away));
+}
+float reach = 0.05 * abs(ResolvedView.ViewToClip[1][1]) / (lens.ortho ? 1.0 : max(PixelZ * 0.01, 0.05));
+push = clamp(push * seen.alpha * av_power(seen) * reach, -0.12, 0.12);
+Cover = saturate(seen.alpha * 8.0);
+return float2(-push.x * ResolvedView.ViewSizeAndInvSize.y * ResolvedView.ViewSizeAndInvSize.z, push.y);
+)");
+
+	const TCHAR* const VolumeVertex = TEXT(R"(
+int id = AV_INT(Copy.x) + 1024 * AV_INT(Copy.y);
+Carried = float4(eye, (float)id);
+return av_to_world(av_box_corner(Data, History, id, Local)) - Local;
+)");
+
+	const TCHAR* const Volume = TEXT(R"(
+av_gas(GasKind, Drift, GasMore, KeyWay, KeyColor, Base);
+float4 seen = av_march(Data, History, GasA, GasB, GasASampler, Lattice, LatticeSampler, AV_INT(Carried.w), Carried.xyz, from_eye, SceneZ,
+    Parameters.SvPosition.xy, Shows);
+Cover = seen.a;
+return seen.rgb;
+)");
+
+	const TArray<FName> CommonInputs = { P::Rows, P::Steady, P::Looks, P::Moment, P::State, P::Tint, P::Turned, P::Placed };
+
+	struct FOutput
+	{
+		const TCHAR* Name;
+		ECustomMaterialOutputType Type;
+	};
+
+	class FBuilder
+	{
+	public:
+		explicit FBuilder(UMaterial* InMaterial) : Material(InMaterial) {}
+
+		template <typename T> T* Node(int32 X, int32 Y)
+		{
+			return CastChecked<T>(UMaterialEditingLibrary::CreateMaterialExpression(Material, T::StaticClass(), X, Y));
+		}
+
+		/** A piece of the shader files as one node. Its first output is what the code returns. */
+		UMaterialExpressionCustom* Code(const TCHAR* Name, const TCHAR* File, const FString& Text, ECustomMaterialOutputType Returns, std::initializer_list<FOutput> More, int32 X)
+		{
+			UMaterialExpressionCustom* Made = Node<UMaterialExpressionCustom>(X, 0);
+			Made->Description = Mark(Name);
+			Made->Code = FString(Common) + Text;
+			Made->OutputType = Returns;
+			Made->Inputs.Reset();
+			Made->IncludeFilePaths.Add(File);
+			for (const FOutput& Output : More)
+			{
+				FCustomOutput& Extra = Made->AdditionalOutputs.AddDefaulted_GetRef();
+				Extra.OutputName = Output.Name;
+				Extra.OutputType = Output.Type;
+			}
+			FPropertyChangedEvent Changed(UMaterialExpressionCustom::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMaterialExpressionCustom, AdditionalOutputs)));
+			static_cast<UObject*>(Made)->PostEditChangeProperty(Changed);
+			for (const FName& Name4 : CommonInputs) Vector(Made, Name4);
+			return Made;
+		}
+
+		static FString Mark(const TCHAR* Name) { return FString::Printf(TEXT("AssetStudio %s %d"), Name, P::MaterialVersion); }
+
+		static void Feed(UMaterialExpressionCustom* To, FName Name, UMaterialExpression* From, int32 Output = 0)
+		{
+			FCustomInput& Input = To->Inputs.AddDefaulted_GetRef();
+			Input.InputName = Name;
+			Input.Input.Connect(Output, From);
+		}
+
+		void Vector(UMaterialExpressionCustom* To, FName Name)
+		{
+			UMaterialExpressionVectorParameter*& Made = Vectors.FindOrAdd(Name);
+			if (!Made)
+			{
+				Made = Node<UMaterialExpressionVectorParameter>(-1200, 90 * Vectors.Num());
+				Made->ParameterName = Name;
+			}
+			const int32 All = Made->Outputs.IndexOfByPredicate([](const FExpressionOutput& O) { return O.MaskR && O.MaskG && O.MaskB && O.MaskA; });
+			if (All != INDEX_NONE) return Feed(To, Name, Made, All);
+			UMaterialExpressionAppendVector* Joined = Node<UMaterialExpressionAppendVector>(-1000, 90 * Vectors.Num());
+			Joined->A.Connect(0, Made);
+			Joined->B.Connect(4, Made);
+			Feed(To, Name, Joined);
+		}
+
+		void Texture(UMaterialExpressionCustom* To, FName Name, const TCHAR* Default)
+		{
+			UMaterialExpressionTextureObjectParameter*& Made = Textures.FindOrAdd(Name);
+			if (!Made)
+			{
+				Made = Node<UMaterialExpressionTextureObjectParameter>(-1500, 200 * Textures.Num());
+				Made->ParameterName = Name;
+				Made->Texture = LoadObject<UTexture>(nullptr, Default);
+				Made->AutoSetSampleType();
+			}
+			Feed(To, Name, Made);
+		}
+		void Flat(UMaterialExpressionCustom* To, FName Name) { Texture(To, Name, TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture")); }
+		void Solid(UMaterialExpressionCustom* To, FName Name) { Texture(To, Name, TEXT("/Engine/EngineResources/DefaultVolumeTexture.DefaultVolumeTexture")); }
+
+		UMaterialExpression* Channel(int32 Index)
+		{
+			UMaterialExpressionTextureCoordinate* Made = Node<UMaterialExpressionTextureCoordinate>(-1200, -200 - 100 * Index);
+			Made->CoordinateIndex = Index;
+			return Made;
+		}
+
+		/** Takes an output of the vertex stage to the pixels. */
+		UMaterialExpression* Across(UMaterialExpression* From, int32 Output)
+		{
+			UMaterialExpressionVertexInterpolator* Made = Node<UMaterialExpressionVertexInterpolator>(-300, 100 * Output);
+			Made->Input.Connect(Output, From);
+			return Made;
+		}
+
+		/** What brings light to the same brightness on the screen under every exposure. */
+		UMaterialExpression* Shows()
+		{
+			UMaterialExpressionConstant3Vector* One = Node<UMaterialExpressionConstant3Vector>(-900, -500);
+			One->Constant = FLinearColor::White;
+			UMaterialExpressionConstant* All = Node<UMaterialExpressionConstant>(-900, -400);
+			All->R = 1;
+			UMaterialExpressionEyeAdaptationInverse* Made = Node<UMaterialExpressionEyeAdaptationInverse>(-700, -500);
+			Made->LightValueInput.Connect(0, One);
+			Made->AlphaInput.Connect(0, All);
+			return Made;
+		}
+
+		UMaterialExpression* Number(float Value)
+		{
+			UMaterialExpressionConstant* Made = Node<UMaterialExpressionConstant>(-900, -300);
+			Made->R = Value;
+			return Made;
+		}
+
+		UMaterial* Material;
+
+	private:
+		TMap<FName, UMaterialExpressionVectorParameter*> Vectors;
+		TMap<FName, UMaterialExpressionTextureObjectParameter*> Textures;
+	};
+
+	const TCHAR* const SurfaceFile = TEXT("/Plugin/AssetStudioVfx/EffectSurface.ush");
+	const TCHAR* const VolumeFile = TEXT("/Plugin/AssetStudioVfx/EffectVolume.ush");
+
+	UMaterialExpressionCustom* Vertices(FBuilder& B)
+	{
+		UMaterialExpressionCustom* Made = B.Code(TEXT("Vertex"), SurfaceFile, FString(Eye) + SurfaceVertex, CMOT_Float3,
+			{ { TEXT("Shown"), CMOT_Float4 }, { TEXT("UvSoft"), CMOT_Float3 }, { TEXT("Facing"), CMOT_Float3 } }, -600);
+		for (const FName& Name : { P::Kinds, P::Lines, P::More, P::Axis }) B.Vector(Made, Name);
+		for (const FName& Name : { P::Data, P::History, P::Mask }) B.Flat(Made, Name);
+		B.Feed(Made, TEXT("Local"), B.Node<UMaterialExpressionPreSkinnedPosition>(-1200, -100));
+		B.Feed(Made, TEXT("Up"), B.Node<UMaterialExpressionVertexNormalWS>(-1200, -150));
+		B.Feed(Made, TEXT("Uv"), B.Channel(0));
+		B.Feed(Made, TEXT("Copy"), B.Channel(1));
+		B.Feed(Made, TEXT("Strip"), B.Channel(2));
+		B.Material->GetEditorOnlyData()->WorldPositionOffset.Connect(0, Made);
+		return Made;
+	}
+
+	UMaterialExpressionCustom* Pixels(FBuilder& B, const TCHAR* Name, const TCHAR* Text, ECustomMaterialOutputType Returns, std::initializer_list<FOutput> Outputs, bool bSeesScene)
+	{
+		UMaterialExpressionCustom* Corners = Vertices(B);
+		UMaterialExpressionCustom* Made = B.Code(Name, SurfaceFile, FString(FromEye) + SurfaceSeen + Text, Returns, Outputs, 0);
+		for (const FName& Input : { P::Kinds, P::Channel, P::ScaleFlow, P::Sheet, P::Wear }) B.Vector(Made, Input);
+		for (const FName& Input : { P::Data, P::History, P::Mask, P::Noise }) B.Flat(Made, Input);
+		B.Feed(Made, TEXT("Shown"), B.Across(Corners, 1));
+		B.Feed(Made, TEXT("UvSoft"), B.Across(Corners, 2));
+		B.Feed(Made, TEXT("Facing"), B.Across(Corners, 3));
+		B.Feed(Made, TEXT("SceneZ"), bSeesScene ? B.Node<UMaterialExpressionSceneDepth>(-300, 500) : B.Number(1000000));
+		B.Feed(Made, TEXT("PixelZ"), B.Node<UMaterialExpressionPixelDepth>(-300, 600));
+		B.Feed(Made, TEXT("Shows"), B.Shows());
+		return Made;
+	}
+
+	void BuildGlow(UMaterial* M)
+	{
+		FBuilder B(M);
+		M->BlendMode = BLEND_AlphaComposite;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		M->bEnableResponsiveAA = true;
+		UMaterialExpressionCustom* Made = Pixels(B, TEXT("Glow"), Glow, CMOT_Float3, { { TEXT("Cover"), CMOT_Float1 } }, true);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, Made);
+		M->GetEditorOnlyData()->Opacity.Connect(1, Made);
+	}
+
+	void BuildLit(UMaterial* M)
+	{
+		FBuilder B(M);
+		M->BlendMode = BLEND_Masked;
+		M->SetShadingModel(MSM_DefaultLit);
+		M->TwoSided = true;
+		M->OpacityMaskClipValue = 0;
+		M->bTangentSpaceNormal = false;
+		UMaterialExpressionCustom* Made = Pixels(B, TEXT("Lit"), Lit, CMOT_Float3,
+			{ { TEXT("Shine"), CMOT_Float3 }, { TEXT("Cover"), CMOT_Float1 }, { TEXT("Outward"), CMOT_Float3 } }, false);
+		UMaterialEditorOnlyData* Data = M->GetEditorOnlyData();
+		Data->BaseColor.Connect(0, Made);
+		Data->EmissiveColor.Connect(1, Made);
+		Data->OpacityMask.Connect(2, Made);
+		Data->Normal.Connect(3, Made);
+		UMaterialExpressionCustom* Finish = B.Code(TEXT("Finish"), SurfaceFile, TEXT("Metal = More.w;\nreturn More.z;\n"), CMOT_Float1, { { TEXT("Metal"), CMOT_Float1 } }, 0);
+		B.Vector(Finish, P::More);
+		Data->Roughness.Connect(0, Finish);
+		Data->Metallic.Connect(1, Finish);
+	}
+
+	void BuildBend(UMaterial* M)
+	{
+		FBuilder B(M);
+		M->BlendMode = BLEND_Translucent;
+		M->SetShadingModel(MSM_Unlit);
+		M->TwoSided = true;
+		M->bUseTranslucencyVertexFog = false; // the picture it shows has its fog already
+		UMaterialExpressionCustom* Made = Pixels(B, TEXT("Bend"), Bend, CMOT_Float2, { { TEXT("Cover"), CMOT_Float1 } }, true);
+		UMaterialExpressionSceneColor* Behind = B.Node<UMaterialExpressionSceneColor>(300, 0);
+		Behind->InputMode = EMaterialSceneAttributeInputMode::OffsetFraction;
+		Behind->Input.Connect(0, Made);
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, Behind);
+		M->GetEditorOnlyData()->Opacity.Connect(1, Made);
+	}
+
+	void BuildVolume(UMaterial* M)
+	{
+		FBuilder B(M);
+		M->BlendMode = BLEND_AlphaComposite;
+		M->SetShadingModel(MSM_Unlit);
+		M->bDisableDepthTest = true;
+		M->bEnableResponsiveAA = true;
+		UMaterialExpressionCustom* Corners = B.Code(TEXT("Vertex"), VolumeFile, FString(Eye) + VolumeVertex, CMOT_Float3, { { TEXT("Carried"), CMOT_Float4 } }, -600);
+		for (const FName& Name : { P::Data, P::History }) B.Flat(Corners, Name);
+		B.Feed(Corners, TEXT("Local"), B.Node<UMaterialExpressionPreSkinnedPosition>(-1200, -100));
+		B.Feed(Corners, TEXT("Copy"), B.Channel(1));
+		M->GetEditorOnlyData()->WorldPositionOffset.Connect(0, Corners);
+		UMaterialExpressionCustom* Made = B.Code(TEXT("Volume"), VolumeFile, FString(FromEye) + Volume, CMOT_Float3, { { TEXT("Cover"), CMOT_Float1 } }, 0);
+		for (const FName& Name : { P::GasKind, P::Drift, P::GasMore, P::KeyWay, P::KeyColor, P::Base }) B.Vector(Made, Name);
+		for (const FName& Name : { P::Data, P::History }) B.Flat(Made, Name);
+		for (const FName& Name : { P::GasA, P::GasB, P::Lattice }) B.Solid(Made, Name);
+		B.Feed(Made, TEXT("Carried"), B.Across(Corners, 1));
+		B.Feed(Made, TEXT("SceneZ"), B.Node<UMaterialExpressionSceneDepth>(-300, 500));
+		B.Feed(Made, TEXT("Shows"), B.Shows());
+		M->GetEditorOnlyData()->EmissiveColor.Connect(0, Made);
+		M->GetEditorOnlyData()->Opacity.Connect(1, Made);
+	}
+
+	bool IsCurrent(const UMaterial* M)
+	{
+		for (const TObjectPtr<UMaterialExpression>& Expression : M->GetExpressions())
+			if (const UMaterialExpressionCustom* Code = Cast<UMaterialExpressionCustom>(Expression))
+				return Code->Description == FBuilder::Mark(TEXT("Vertex"));
+		return false;
+	}
+
+	UMaterial* Make(const TCHAR* Name, void (*Fill)(UMaterial*), FString& Problem)
+	{
+		const FString Path = FString(TEXT("/AssetStudioVfx/Materials/")) + Name;
+		UMaterial* M = FPackageName::DoesPackageExist(Path) || FindPackage(nullptr, *Path) ? LoadObject<UMaterial>(nullptr, *(Path + TEXT(".") + Name)) : nullptr;
+		if (M && IsCurrent(M)) return M;
+		UPackage* Package = M ? M->GetPackage() : CreatePackage(*Path);
+		const bool bNew = !M;
+		if (bNew) M = NewObject<UMaterial>(Package, Name, RF_Public | RF_Standalone);
+		else UMaterialEditingLibrary::DeleteAllMaterialExpressions(M);
+		Fill(M);
+		M->PreEditChange(nullptr);
+		M->PostEditChange();
+		if (bNew) FAssetRegistryModule::AssetCreated(M);
+		Package->MarkPackageDirty();
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		const FString File = FPackageName::LongPackageNameToFilename(Path, FPackageName::GetAssetPackageExtension());
+		if (!UPackage::SavePackage(Package, M, *File, Args)) Problem = FString::Printf(TEXT("cannot save %s"), *File);
+		return M;
+	}
+}
+
+FStudioEffectMaterials FStudioEffectMaterials::Get()
+{
+	FStudioEffectMaterials Out;
+	Out.Glow = Make(TEXT("M_StudioEffectGlow"), BuildGlow, Out.Problem);
+	Out.Lit = Make(TEXT("M_StudioEffectLit"), BuildLit, Out.Problem);
+	Out.Bend = Make(TEXT("M_StudioEffectBend"), BuildBend, Out.Problem);
+	Out.Volume = Make(TEXT("M_StudioEffectVolume"), BuildVolume, Out.Problem);
+	return Out;
+}

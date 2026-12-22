@@ -1,0 +1,113 @@
+// The same steps as src/vfx/shaders.ts, in Unreal's HLSL. Change them together.
+// Effects are right-handed, in metres, with y up; Unreal is left-handed, in centimetres, with z up. Everything here is worked
+// out in the space of the effect, around the place where it stands; `av_to_world` and `av_from_world` go from one to the other.
+#pragma once
+
+#define AV_INT(x) ((int)((x) + 0.5))
+#define AV_ON(x) ((x) > 0.5)
+// The tables every function here reads: rows of the effect, and where it was.
+#define AV_TABLES Texture2D av_data, Texture2D av_history
+#define AV_PASS av_data, av_history
+
+static float av_row_base, av_row_count, av_row_texels, av_facing;
+static float av_fade, av_body_length, av_wraps, av_body;
+static float av_attached, av_history_step, av_lut_base, av_color_by;
+static float av_frame_a, av_frame_b, av_fraction, av_seconds;
+static float av_entered, av_left_since, av_intensity, av_shown;
+static float3 av_tint;
+static float av_step_share;
+static float4 av_turn;
+static float4 av_place; // metres from where the layers stand, and size
+
+void av_common(float4 rows, float4 steady, float4 looks, float4 moment, float4 state, float4 tint, float4 turned, float4 placed) {
+    av_row_base = rows.x; av_row_count = rows.y; av_row_texels = rows.z; av_facing = rows.w;
+    av_fade = steady.x; av_body_length = steady.y; av_wraps = steady.z; av_body = steady.w;
+    av_attached = looks.x; av_history_step = looks.y; av_lut_base = looks.z; av_color_by = looks.w;
+    av_frame_a = moment.x; av_frame_b = moment.y; av_fraction = moment.z; av_seconds = moment.w;
+    av_entered = state.x; av_left_since = state.y; av_intensity = state.z; av_shown = state.w;
+    av_tint = tint.rgb; av_step_share = tint.a;
+    av_turn = turned;
+    av_place = placed;
+}
+
+float3 av_axes_to_world(float3 v) {
+    return float3(v.z, -v.x, v.y);
+}
+float3 av_axes_from_world(float3 v) {
+    return float3(-v.y, v.z, v.x);
+}
+float3 av_to_world(float3 v) {
+    return av_axes_to_world(v) * 100.0;
+}
+float3 av_from_world(float3 v) {
+    return av_axes_from_world(v) * 0.01;
+}
+
+struct FAvLens {
+    float3 right, up, back, eye;
+    bool ortho;
+};
+// `eye` in centimetres from where the layers stand.
+FAvLens av_lens(float3 eye) {
+    FAvLens l;
+    l.right = av_axes_from_world(ResolvedView.ViewRight);
+    l.up = av_axes_from_world(ResolvedView.ViewUp);
+    l.back = -av_axes_from_world(ResolvedView.ViewForward);
+    l.eye = av_from_world(eye);
+    l.ortho = ResolvedView.ViewToClip[3][3] > 0.5;
+    return l;
+}
+
+float4 av_texel(AV_TABLES, int i) {
+    return av_data.Load(int3(i & 2047, (uint)i >> 11, 0)); // 2048 texels to a row
+}
+float4 av_lut(AV_TABLES, int base, int row, float x) {
+    float f = saturate(x) * 63.0;
+    int i = (int)f;
+    return lerp(av_texel(AV_PASS, base + row * 64 + i), av_texel(AV_PASS, base + row * 64 + min(i + 1, 63)), f - (float)i);
+}
+float3 av_rotate(float4 q, float3 v) {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+float4 av_between(float4 a, float4 b, float f) {
+    return normalize(lerp(a, dot(a, b) < 0.0 ? -b : b, f));
+}
+int av_row_at(float frame, int i) {
+    return AV_INT(av_row_base) + (AV_INT(frame) * AV_INT(av_row_count) + i) * AV_INT(av_row_texels);
+}
+bool av_joined(float a, float b) {
+    return b >= a || (AV_ON(av_wraps) && b >= 0.0);
+}
+float av_age_between(float a, float b) {
+    return b >= a ? lerp(a, b, av_fraction) : (AV_ON(av_wraps) && b >= 0.0 ? min(1.0, a + av_fraction / av_body_length) : a);
+}
+// Particles born before a loop was entered or after it was left are not drawn; steady layers fade instead.
+float av_presence(float life, float lasts) {
+    if (life < 0.0) {
+        return 0.0;
+    }
+    float age = life * lasts * 30.0;
+    if (!AV_ON(av_body)) {
+        return (age > av_entered + 0.5 || (av_left_since >= 0.0 && age < av_left_since)) ? 0.0 : 1.0;
+    }
+    if (av_fade <= 0.0) {
+        return 1.0;
+    }
+    return saturate(av_entered / av_fade) * (av_left_since < 0.0 ? 1.0 : saturate(1.0 - av_left_since / av_fade));
+}
+// Places a point of the effect in the world. What is left behind stays where the effect was at its birth.
+void av_put(AV_TABLES, float age, inout float3 p, inout float3 n, inout float size) {
+    if (AV_ON(av_attached)) {
+        p = av_place.xyz + av_rotate(av_turn, p * av_place.w);
+        n = av_rotate(av_turn, n);
+        size *= av_place.w;
+        return;
+    }
+    float f = clamp(age / av_history_step, 0.0, 126.0);
+    int i = (int)f;
+    float4 at = lerp(av_history.Load(int3(i, 0, 0)), av_history.Load(int3(i + 1, 0, 0)), f - (float)i);
+    float4 q = av_between(av_history.Load(int3(i, 1, 0)), av_history.Load(int3(i + 1, 1, 0)), f - (float)i);
+    p = at.xyz + av_rotate(q, p * at.w);
+    n = av_rotate(q, n);
+    size *= at.w;
+}

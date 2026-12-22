@@ -19,18 +19,20 @@ from ..publish import bridge_scripts
 from ..store import Problem
 from .compile import compile_design
 
-TARGETS = ("godot", "unity")
+TARGETS = ("godot", "unity", "unreal")
 # Where the player and the effects lie in a game project.
-PLAYER = {"godot": "addons/assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Player"}
-EFFECTS = {"godot": "assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Effects"}
+PLAYER = {"godot": "addons/assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Player", "unreal": "Plugins/AssetStudioVfx"}
+EFFECTS = {"godot": "assetstudio_vfx", "unity": "Assets/AssetStudioVfx/Effects", "unreal": "AssetStudio/Effects"}
 # What a game opens to show the effect.
-ENTRY = {"godot": ".tscn", "unity": ".studioeffect"}
+ENTRY = {"godot": ".tscn", "unity": ".studioeffect", "unreal": ".studioeffect"}
 # The names of the player's functions, as each engine writes them.
 CALLS = {
     "godot": dict(play="play()", advance="advance()", hit="trigger_hit(point, normal)", attach="attach_to(node, bone)", cancel="cancel(seconds)",
                   fly="fly_to(point, normal)", shake="camera_shake(position)", radius="radius", quality="quality"),
     "unity": dict(play="Play()", advance="Advance()", hit="TriggerHit(point, normal)", attach="AttachTo(transform)", cancel="Cancel(seconds)",
                   fly="FlyTo(point, normal)", shake="CameraShake(position)", radius="radius", quality="quality"),
+    "unreal": dict(play="Play", advance="Advance", hit="TriggerHit", attach="AttachEffectTo", cancel="Cancel", fly="FlyTo", shake="CameraShake",
+                   radius="Radius", quality="Quality"),
 }
 
 
@@ -62,8 +64,8 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
             use = tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn")
         else:
             entry = f"{folder}/{_file_name(name)}.studioeffect"
-            files.writestr(entry, _unity(compiled, gases, name, mark))
-            use = tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
+            files.writestr(entry, _listed(compiled, gases, name, mark))
+            use = _install(target, entry)
         files.writestr(f"{folder}/README.txt", "\n".join([
             use,
             _usage(compiled.header, target),
@@ -71,6 +73,15 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
             *compiled.header["notes"],
         ]) + "\n")
     return out.getvalue()
+
+
+def _install(target, entry):
+    if target == "unity":
+        return tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
+    return "\n".join([
+        tr("Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。"),
+        tr("把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。", scene=entry, name="Studio Effect"),
+    ])
 
 
 def _recording(name):
@@ -111,12 +122,13 @@ def _usage(header, target):
 def player(target):
     """The files of the player: their place in a game project and their source here."""
     root = bridge_scripts() / "vfx" / target
-    kinds = {"godot": (".gd", ".gdshader", ".gdshaderinc"), "unity": (".cs", ".shader", ".hlsl", ".asmdef")}[target]
+    kinds = {"godot": (".gd", ".gdshader", ".gdshaderinc"), "unity": (".cs", ".shader", ".hlsl", ".asmdef"),
+             "unreal": (".uplugin", ".cs", ".h", ".cpp", ".ush")}[target]
     return [(f"{PLAYER[target]}/{path.relative_to(root).as_posix()}", path) for path in sorted(root.rglob("*")) if path.suffix in kinds]
 
 
-def _unity(compiled, gases, name, licence):
-    """The compiled effect in one file. Unity reads JSON without dictionaries, so its header lists what is named there."""
+def _listed(compiled, gases, name, licence):
+    """The compiled effect in one file, for engines that read JSON without dictionaries: its header lists what is named there."""
     head, blocks, at = dict(compiled.header, name=name, licence=licence), [compiled.data], len(compiled.data)
 
     def block(data):
@@ -128,6 +140,7 @@ def _unity(compiled, gases, name, licence):
     head["markers"] = [dict(marker, name=key) for key, marker in head["markers"].items()]
     head["pictures"] = [dict(name=key, **block(png)) for key, png in compiled.images.items()]
     head["recordings"] = [dict(name=key, size=entry["size"], frames=entry["frames"], **block(entry["png"])) for key, entry in gases.items()]
+    head["bytes"] = at  # tells an importer that the file is complete
     raw = json.dumps(head, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
 

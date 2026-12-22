@@ -1,0 +1,237 @@
+// Gas: light given off and taken away along each line of sight.
+#pragma once
+#include "/Plugin/AssetStudioVfx/EffectCommon.ush"
+
+#define AV_GAS Texture3D av_gas_a, Texture3D av_gas_b, SamplerState av_gas_sampler, Texture3D av_lattice, SamplerState av_lattice_sampler
+#define AV_GAS_PASS av_gas_a, av_gas_b, av_gas_sampler, av_lattice, av_lattice_sampler
+
+static float av_field, av_param, av_detail, av_detail_scale;
+static float3 av_drift;
+static float av_ramp_base, av_loop_seconds, av_gas_mix;
+static float3 av_key_way, av_key_color, av_base;
+
+void av_gas(float4 kind, float4 drift, float4 more, float4 key_way, float4 key_color, float4 base) {
+    av_field = kind.x; av_param = kind.y; av_detail = kind.z; av_detail_scale = kind.w;
+    av_drift = drift.xyz; av_ramp_base = drift.w;
+    av_loop_seconds = more.x;
+    av_key_way = key_way.xyz; av_gas_mix = key_way.w;
+    av_key_color = key_color.rgb;
+    av_base = base.rgb;
+}
+
+// A box of gas and the directions of its edges in the effect's space. They stay at right angles: an effect is only ever
+// scaled as a whole.
+struct FAvBox {
+    float3 middle, ex, ey, ez, metres;
+    float4 q;
+    float presence, seed, whole;
+    float3 centre;
+    int a, b;
+    float f;
+};
+FAvBox av_box(AV_TABLES, int id) {
+    FAvBox o;
+    o.a = av_row_at(av_frame_a, id);
+    o.b = av_row_at(av_frame_b, id);
+    float4 pa = av_texel(AV_PASS, o.a);
+    float4 pb = av_texel(AV_PASS, o.b);
+    float4 sa = av_texel(AV_PASS, o.a + 2);
+    o.f = av_joined(pa.w, pb.w) ? av_fraction : 0.0;
+    o.centre = lerp(pa.xyz, pb.xyz, o.f);
+    float3 scale = lerp(sa.xyz, av_texel(AV_PASS, o.b + 2).xyz, o.f);
+    o.q = av_between(av_texel(AV_PASS, o.a + 1), av_texel(AV_PASS, o.b + 1), o.f);
+    o.presence = av_presence(av_age_between(pa.w, pb.w), sa.w);
+    o.seed = frac((float)id * 0.618034);
+    o.whole = av_place.w;
+    o.ex = av_rotate(av_turn, av_rotate(o.q, float3(1.0, 0.0, 0.0)));
+    o.ey = av_rotate(av_turn, av_rotate(o.q, float3(0.0, 1.0, 0.0)));
+    o.ez = av_rotate(av_turn, av_rotate(o.q, float3(0.0, 0.0, 1.0)));
+    o.middle = av_place.xyz + av_rotate(av_turn, o.centre * o.whole);
+    o.metres = scale * o.whole;
+    if ((float)id > av_shown - 0.5 || min(o.metres.x, min(o.metres.y, o.metres.z)) <= 0.0001) {
+        o.presence = 0.0;
+    }
+    return o;
+}
+// The corner of the box in the effect's space; all in one place when there is no gas.
+float3 av_box_corner(AV_TABLES, int id, float3 at) {
+    FAvBox o = av_box(AV_PASS, id);
+    return o.presence > 0.0 ? o.middle + o.ex * at.x * o.metres.x + o.ey * at.y * o.metres.y + o.ez * at.z * o.metres.z : 0.0;
+}
+
+float4 av_cells(AV_GAS, float3 at) {
+    return av_lattice.SampleLevel(av_lattice_sampler, at, 0.0);
+}
+float4 av_swell(AV_GAS, float3 w) {
+    float4 a = av_cells(AV_GAS_PASS, w) - 0.5;
+    float4 b = av_cells(AV_GAS_PASS, w * 2.03 + 0.05 * a.xyz + 0.31) - 0.5;
+    float4 c = av_cells(AV_GAS_PASS, w * 4.01 + 0.07 * b.xyz + 0.05 * a.yzx + 0.67) - 0.5;
+    float4 d = av_cells(AV_GAS_PASS, w * 8.05 + 0.09 * c.xyz + 0.13) - 0.5;
+    return a + 0.6 * b + 0.36 * c + 0.2 * d;
+}
+float4 av_turbulence(AV_GAS, float3 p, float3 size, float seed) {
+    float speed = length(av_drift);
+    float drawn = 0.3 * speed / (1.0 + 0.3 * speed);
+    float3 way = speed > 0.0 ? av_drift / max(speed, 0.0000001) : float3(0.0, 1.0, 0.0);
+    float3 m = (p - 0.5) * size;
+    m -= way * dot(m, way) * drawn;
+    float3 w = m * av_detail_scale / 34.0 + seed;
+    float3 move = av_drift * (1.0 - drawn) * av_detail_scale / 34.0;
+    float4 n = av_swell(AV_GAS_PASS, w - move * av_seconds);
+    if (av_loop_seconds <= 0.0 || speed == 0.0) {
+        return n;
+    }
+    float k = av_seconds / av_loop_seconds;
+    return lerp(n, av_swell(AV_GAS_PASS, w - move * (av_seconds - av_loop_seconds)), k) / sqrt(k * k + (1.0 - k) * (1.0 - k));
+}
+float av_tongues(AV_GAS, float3 p, float3 size, float seed) {
+    float3 w = float3((p.xz - 0.5) * size.xz * av_detail_scale * 0.55 / 34.0, 0.0) + seed * 1.7;
+    float rate = length(av_drift) * av_detail_scale * 0.3 / 34.0;
+    float a = av_cells(AV_GAS_PASS, w + float3(0.0, 0.0, av_seconds * rate)).x - 0.5;
+    if (av_loop_seconds > 0.0) {
+        float k = av_seconds / av_loop_seconds;
+        float b = av_cells(AV_GAS_PASS, w + float3(0.0, 0.0, (av_seconds - av_loop_seconds) * rate)).x - 0.5;
+        a = lerp(a, b, k) / sqrt(k * k + (1.0 - k) * (1.0 - k));
+    }
+    float2 c = (p.xz - 0.5) * 2.0;
+    return 1.0 - av_detail * clamp(0.42 - a * 1.3 + 0.3 * dot(c, c), 0.0, 0.85);
+}
+float av_depth_in(float3 q, float reach) {
+    float3 c = (q - 0.5) * 2.0;
+    int field = AV_INT(av_field);
+    if (field == 1) {
+        float r = length(c);
+        return min(1.0 - r, av_param > 0.0 ? (r - av_param) / max(0.05, 1.0 - av_param) * 2.0 + 0.15 : 1.0);
+    }
+    if (field == 2) {
+        float wide = lerp(1.0, av_param, saturate(q.y)) * 0.8;
+        return min(1.0 - length(c.xz) / max(wide, 0.05), min((reach - q.y) * 1.1, q.y * 12.0 + 0.1));
+    }
+    if (field == 3) {
+        return min((1.0 - length(c.xz)) * 2.4, (1.0 - q.y) / av_param);
+    }
+    return 1.0 - length(float2((length(c.xz) - 1.0 + av_param * 0.5) / (av_param * 0.5), c.y));
+}
+// Volume textures repeat in Unreal; a recording must not.
+float3 av_recorded(Texture3D gas, SamplerState gas_sampler, float3 at) {
+    float wide, high, deep;
+    gas.GetDimensions(wide, high, deep);
+    float3 half_cell = 0.5 / float3(wide, high, deep);
+    return gas.SampleLevel(gas_sampler, clamp(at, half_cell, 1.0 - half_cell), 0.0).rgb;
+}
+float3 av_gas_at(AV_GAS, float3 p, float4 n, float reach) {
+    float3 q = p + n.xyz * av_detail * 0.15 * smoothstep(0.0, 0.08, min(p, 1.0 - p));
+    if (AV_INT(av_field) == 0) {
+        float3 g = lerp(av_recorded(av_gas_a, av_gas_sampler, q.xzy), av_recorded(av_gas_b, av_gas_sampler, q.xzy), av_gas_mix);
+        return float3(g.rg * max(0.0, 1.0 + n.w * av_detail * 0.9), g.b);
+    }
+    float speed = length(av_drift);
+    float down = speed > 0.0 ? clamp(dot((p - 0.5) * 2.0, av_drift / max(speed, 0.0000001)), -1.0, 1.0) * min(1.0, speed * 0.5) : 0.0;
+    float d = av_depth_in(q, reach);
+    float torn = av_detail * (1.0 + 0.6 * down);
+    float thick = saturate(d * 1.6 + n.w * torn * 1.7 * (1.2 - d) - torn * 0.22) * smoothstep(0.0, 0.16, av_depth_in(p, 1.0));
+    return float3(thick, thick, 1.0);
+}
+
+// Light and coverage of a pixel. `eye` lies in centimetres from where the layers stand and `from_eye` leads from it to the
+// pixel, both in Unreal's axes. `shows` brings light to what the exposure of the view makes white; light of the scene
+// already has the measure of the scene.
+float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float scene_depth, float2 pixel, float shows) {
+    FAvBox o = av_box(AV_PASS, id);
+    if (o.presence <= 0.0) {
+        return 0.0;
+    }
+    FAvLens l = av_lens(eye);
+    float3 metres = o.metres;
+    float3 here = l.eye + av_from_world(from_eye) - o.middle;
+    float3 at_box = float3(dot(here, o.ex), dot(here, o.ey), dot(here, o.ez)) / metres;
+    float3 eye_box = l.ortho
+        ? at_box + float3(dot(l.back, o.ex), dot(l.back, o.ey), dot(l.back, o.ez)) / metres * 4.0 * max(metres.x, max(metres.y, metres.z))
+        : float3(dot(l.eye - o.middle, o.ex), dot(l.eye - o.middle, o.ey), dot(l.eye - o.middle, o.ez)) / metres;
+    float3 ray = at_box - eye_box;
+    float3 from = eye_box + 0.5;
+    float3 way = float3(abs(ray.x) < 0.0000001 ? 0.0000001 : ray.x, abs(ray.y) < 0.0000001 ? 0.0000001 : ray.y, abs(ray.z) < 0.0000001 ? 0.0000001 : ray.z);
+    float3 t0 = -from / way;
+    float3 t1 = (1.0 - from) / way;
+    float3 lo = min(t0, t1);
+    float3 hi = max(t0, t1);
+    float start = max(0.0, max(lo.x, max(lo.y, lo.z)));
+    float stop = min(hi.x, min(hi.y, hi.z));
+    // How far in front of the camera the line of sight begins and how far one step of it leads.
+    float3 begin = o.middle + o.ex * eye_box.x * metres.x + o.ey * eye_box.y * metres.y + o.ez * eye_box.z * metres.z;
+    float3 leads = o.ex * ray.x * metres.x + o.ey * ray.y * metres.y + o.ez * ray.z * metres.z;
+    float ahead = -dot(l.back, leads);
+    if (ahead > 0.000001) {
+        stop = min(stop, (scene_depth * 0.01 + dot(l.back, begin - l.eye)) / ahead);
+    }
+    if (stop <= start) {
+        return 0.0;
+    }
+    float4 dose = lerp(av_texel(AV_PASS, o.a + 3), av_texel(AV_PASS, o.b + 3), o.f);
+    float3 smoke_color = lerp(av_texel(AV_PASS, o.a + 4).rgb, av_texel(AV_PASS, o.b + 4).rgb, o.f) * av_tint;
+    float4 lamp_at = lerp(av_texel(AV_PASS, o.a + 5), av_texel(AV_PASS, o.b + 5), o.f);
+    float4 lamp = float4(lerp(av_texel(AV_PASS, o.a + 6).rgb, av_texel(AV_PASS, o.b + 6).rgb, o.f) * av_tint, lamp_at.w);
+    float3 lamp_way = lamp_at.xyz - o.centre;
+    float3 lamp_box = float3(dot(lamp_way, av_rotate(o.q, float3(1.0, 0.0, 0.0))), dot(lamp_way, av_rotate(o.q, float3(0.0, 1.0, 0.0))),
+        dot(lamp_way, av_rotate(o.q, float3(0.0, 0.0, 1.0)))) * o.whole;
+    float3 key = float3(dot(av_key_way, o.ex), dot(av_key_way, o.ey), dot(av_key_way, o.ez)) / metres;
+
+    float along = length(ray * metres) * (stop - start);
+    float finest = min(metres.x, min(metres.y, metres.z));
+    float count = clamp(ceil(along / finest * 72.0 * av_step_share), 8.0, 150.0);
+    float dt = (stop - start) / count;
+    float thickness = along / (stop - start);
+    float jitter = frac(52.9829 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+    float unseen = 1.0;
+    float3 light = 0.0;
+    float at = start;
+    float stride = dt * max(jitter, 0.05);
+    LOOP
+    for (int n_step = 0; n_step < 220; n_step++) {
+        if (at >= stop || unseen < 0.008) {
+            break;
+        }
+        stride = min(stride, stop - at);
+        float3 p = from + ray * (at + stride * 0.5);
+        float4 n = av_turbulence(AV_GAS_PASS, p, metres, o.seed);
+        float reach = AV_INT(av_field) == 2 ? av_tongues(AV_GAS_PASS, p, metres, o.seed) : 1.0;
+        float3 gas = av_gas_at(AV_GAS_PASS, p, n, reach);
+        float heat = saturate(gas.r);
+        float fire = dose.z * smoothstep(0.0, 0.8, heat);
+        float smoke = dose.w * gas.g;
+        float total = fire + smoke;
+        float depth = total * stride * thickness;
+        if (depth > 0.2 && stride > dt * 0.04) {
+            stride *= 0.5;
+            continue;
+        }
+        at += stride;
+        stride = n_step == 0 || depth < 0.01 ? dt : depth < 0.08 ? min(dt, stride * 2.0) : stride;
+        if (total < 0.003) {
+            continue;
+        }
+        float3 source = 0.0;
+        if (fire > 0.0) {
+            source += fire * av_lut(AV_PASS, AV_INT(av_ramp_base), 0, heat).rgb * av_tint * dose.y * av_intensity * lerp(0.05, 1.0, heat * heat) * shows;
+        }
+        if (smoke > 0.0) {
+            float near = av_gas_at(AV_GAS_PASS, p + key * 0.09 * finest, n, reach).g;
+            float far = av_gas_at(AV_GAS_PASS, p + key * 0.28 * finest, n, reach).g;
+            float shade = exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * lerp(0.35, 1.0, gas.b);
+            float3 arrive = av_base * shows + av_key_color * (0.15 + shade);
+            float3 to_lamp = lamp_box - (p - 0.5) * metres;
+            // What shines is a body, not a point: gas beside it must not burn out in a bright ball.
+            float body = max(0.3, lamp.w * 0.1);
+            float d2 = dot(to_lamp, to_lamp) + body * body;
+            float window = saturate(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0));
+            float3 toward = to_lamp / sqrt(d2) / metres;
+            float through = av_gas_at(AV_GAS_PASS, p + toward * 0.12 * finest, n, reach).g + av_gas_at(AV_GAS_PASS, p + toward * 0.3 * finest, n, reach).g;
+            arrive += lamp.rgb * av_intensity * shows / d2 * window * window * 0.32 * lerp(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+            source += smoke * smoke_color * arrive;
+        }
+        float kept = exp(-depth);
+        light += unseen * (1.0 - kept) * source / total;
+        unseen *= kept;
+    }
+    return float4(light, 1.0 - unseen) * o.presence;
+}

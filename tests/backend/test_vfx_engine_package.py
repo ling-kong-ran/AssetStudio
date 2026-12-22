@@ -1,5 +1,5 @@
 """Engine packages of the general effects. The run in a real engine needs ASSET_STUDIO_GODOT, the path of a Godot 4 editor.
-Unity cannot run here: its package is only checked as a file."""
+Unity and Unreal cannot run here: their packages are only checked as files."""
 
 import io
 import json
@@ -19,6 +19,7 @@ from core_daemon.vfx.compile import compile_design
 
 ROOT = Path(__file__).parents[1]
 GODOT = os.environ.get("ASSET_STUDIO_GODOT")
+ONE_FILE = [target for target in native.TARGETS if native.ENTRY[target] == ".studioeffect"]
 
 
 def item(name):
@@ -29,8 +30,8 @@ def unpack(name, target="godot", **options):
     return zipfile.ZipFile(io.BytesIO(native.package(item(name), target, **options)))
 
 
-def unity_effect(pack):
-    """The header and the rest of a .studioeffect file, read the way StudioEffectImporter.cs does."""
+def one_file(pack):
+    """The header and the rest of a .studioeffect file, read the way the importers do."""
     raw = pack.read(next(n for n in pack.namelist() if n.endswith(".studioeffect")))
     assert raw[:4] == b"AVX2"
     (length,) = struct.unpack("<I", raw[4:8])
@@ -72,12 +73,29 @@ def test_unity_shaders_declare_what_their_materials_are_given():
         assert declared == given["every"] | given[needs], shader
 
 
-def test_unity_gets_the_compiled_tables_unchanged():
+def test_unreal_materials_and_player_use_the_same_parameters():
+    """A parameter only one side knows keeps its default without a word."""
+    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in native.player("unreal")}
+    names = {n for n, text in re.findall(r'\b(\w+) = TEXT\("(\w+)"\)', files["StudioEffectParameters.h"]) if n == text}
+    assert names
+    used = {part: set(re.findall(r"\bP::(\w+)", files[part])) & names for part in ("StudioEffect.cpp", "StudioEffectMaterials.cpp")}
+    assert used["StudioEffect.cpp"] == used["StudioEffectMaterials.cpp"] == names
+
+
+def test_unreal_brings_every_shader_file_it_includes():
+    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in native.player("unreal")}
+    named = {n for text in files.values() for n in re.findall(r'/Plugin/AssetStudioVfx/(\w+\.ush)', text)}
+    assert named and named <= set(files)
+
+
+@pytest.mark.parametrize("target", ONE_FILE)
+def test_engines_with_one_file_get_the_compiled_tables_unchanged(target):
     for name in ("projectile_impact", "travelling_shot"):
         compiled = compile_design(item(name)["graph"], color=item(name).get("color"))
-        header, rest = unity_effect(unpack(name, "unity"))
+        header, rest = one_file(unpack(name, target))
+        assert len(rest) == header["bytes"]
         assert rest.startswith(compiled.data) and header["phases"] == json.loads(json.dumps(compiled.header["phases"]))
-        # Unity reads no dictionaries: what is named there is a list here.
+        # Their JSON readers know no dictionaries: what is named there is a list here.
         assert {m["name"]: {k: v for k, v in m.items() if k != "name"} for m in header["markers"]} == compiled.header["markers"]
         assert {p["name"]: rest[p["at"]:p["at"] + p["length"]] for p in header["pictures"]} == compiled.images
         assert [r["name"] for r in header["recordings"]] == compiled.header["gases"]
@@ -96,16 +114,17 @@ def test_manifest_and_licence(target):
     assert native.CALLS[target]["fly"] in readme and entry in readme
     # The player tells a project once that it holds a non-commercial export, so it has to know the licence.
     for given, written in ((pack, "commercial"), (unpack("travelling_shot", target), "non-commercial")):
-        if target == "unity":
-            assert unity_effect(given)[0]["licence"] == written
+        if target in ONE_FILE:
+            assert one_file(given)[0]["licence"] == written
         else:
             assert f'licence = "{written}"' in given.read(next(n for n in given.namelist() if n.endswith("effect.tres"))).decode()
 
 
-def test_a_name_windows_forbids_still_gives_a_file():
-    pack = zipfile.ZipFile(io.BytesIO(native.package(dict(item("shield"), name='a/b:"c"?. '), "unity")))
+@pytest.mark.parametrize("target", ONE_FILE)
+def test_a_name_windows_forbids_still_gives_a_file(target):
+    pack = zipfile.ZipFile(io.BytesIO(native.package(dict(item("shield"), name='a/b:"c"?. '), target)))
     (entry,) = [n for n in pack.namelist() if n.endswith(".studioeffect")]
-    assert Path(entry).name == "a_b__c__.studioeffect" and unity_effect(pack)[0]["name"] == 'a/b:"c"?. '
+    assert Path(entry).name == "a_b__c__.studioeffect" and one_file(pack)[0]["name"] == 'a/b:"c"?. '
 
 
 def test_a_chosen_colour_reaches_the_package():

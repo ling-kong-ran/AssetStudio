@@ -237,7 +237,8 @@ def test_export_by_scene_id_and_validation(sample):
             assert all((base / path).is_file() for path, _ in native.player("unity"))
         elif target == "unreal":
             assert doc["delivery"] == "unreal_scene_package"
-            assert (base / "assemble_in_unreal.py").is_file()
+            assert (base / "assemble_in_unreal.py").is_file() and (base / doc["vfxItems"][0]["scene"]).is_file()
+            assert all((base / path).is_file() for path, _ in native.player("unreal"))
         elif target == "blender":
             assert doc["delivery"] == "blender_script"
             assert (base / "assemble_in_blender.py").is_file()

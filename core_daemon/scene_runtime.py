@@ -316,9 +316,10 @@ scene.frame_set(0)
 print("AssetStudio scene ready:", data["sceneName"])
 '''
 
-UNREAL_SCENE_SCRIPT = r'''"""Unreal Engine 5.8: imports the characters of an AssetStudio scene bundle (SkeletalMesh and AnimSequence).
+UNREAL_SCENE_SCRIPT = r'''"""Unreal Engine 5.8: imports the characters (SkeletalMesh and AnimSequence) and effects of an AssetStudio scene bundle.
 
-Where and when they stand is in `scene_timeline.json`.
+Where and when they stand is in `scene_timeline.json`. Effects need the plugin of this bundle: put `Plugins/AssetStudioVfx`
+into the project and compile it before running this script.
 """
 import json
 from pathlib import Path
@@ -330,28 +331,34 @@ MANIFEST = json.loads((ROOT / "scene_timeline.json").read_text(encoding="utf-8")
 DEST_ROOT = f"/Game/AssetStudioScenes/{MANIFEST.get('sceneName', 'Scene')}"
 
 
-def _import_glb(glb_path: Path, dest_path: str) -> list:
+def _import(file: Path, dest_path: str) -> list:
     task = unreal.AssetImportTask()
-    task.filename = str(glb_path)
+    task.filename = str(file)
     task.destination_path = dest_path
     task.automated = True
     task.save = True
     task.replace_existing = True
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
-    return list(task.get_editor_property("imported_object_paths") or [])
+    paths = list(task.get_editor_property("imported_object_paths") or [])
+    if not paths:
+        raise RuntimeError(f"Unreal could not import {file}. The output log says why.")
+    return paths
 
 
 def main() -> dict:
     if MANIFEST.get("licence") == "non-commercial":
         unreal.log("AssetStudio: exported under a non-commercial licence.")
+    effects = MANIFEST["vfxItems"]
+    if effects and not hasattr(unreal, "StudioEffectData"):
+        raise RuntimeError("Put Plugins/AssetStudioVfx of this bundle into the project, compile it, and run this script again.")
     imported_actors = {}
     for actor in MANIFEST.get("actors", []):
         glb = ROOT / actor["bundlePath"]
-        paths = _import_glb(glb, f"{DEST_ROOT}/Actors/{actor['id']}")
-        imported_actors[actor["id"]] = paths
+        imported_actors[actor["id"]] = _import(glb, f"{DEST_ROOT}/Actors/{actor['id']}")
+    imported_effects = {item["id"]: _import(ROOT / item["scene"], f"{DEST_ROOT}/Effects/{item['id']}") for item in effects}
 
-    unreal.log(f"AssetStudio scene assembled: {MANIFEST.get('sceneName')} (actors={len(imported_actors)})")
-    return {"actors": imported_actors, "combatSync": MANIFEST["combatSync"]}
+    unreal.log(f"AssetStudio scene assembled: {MANIFEST.get('sceneName')} (actors={len(imported_actors)}, effects={len(imported_effects)})")
+    return {"actors": imported_actors, "effects": imported_effects, "combatSync": MANIFEST["combatSync"]}
 
 
 if __name__ == "__main__":

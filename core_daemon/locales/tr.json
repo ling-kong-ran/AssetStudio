@@ -2920,5 +2920,7 @@
   "新版本里没有一个部件与工程里已交付的对应（{parts}），更新不会改变任何引用，请作为新资产交付": "Yeni sürümdeki hiçbir parça projeye teslim edilenlerle ({parts}) eşleşmiyor; güncelleme kullanılan hiçbir şeyi değiştirmez. Yeni varlık olarak teslim edin",
   "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": "Bu UE5 paketi henüz projeye aktarılmadı, bu yüzden yerinde güncellenemez. Yeni varlık olarak teslim edin",
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "Efekt için son işleme gerekmez; atölyedeki görüntüde de bloom veya renk düzenlemesi yoktur.",
-  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "URP projelerinde boru hattı varlığında ek ışık gölgelerini açın (Additional Lights, Cast Shadows); efektin ışıkları ancak o zaman gölge düşürür."
+  "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "URP projelerinde boru hattı varlığında ek ışık gölgelerini açın (Additional Lights, Cast Shadows); efektin ışıkları ancak o zaman gölge düşürür.",
+  "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "Unreal Engine 5.8 · düzenleyiciyi kapatın ve arşivi projenin kök dizinine çıkarın. Oynatıcı bir C++ eklentisidir: projeyi ilk açtığınızda önerilen derlemeyi kabul edin; bunun için Visual Studio’nun C++ araçları gerekir.",
+  "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "{scene} dosyasını içerik tarayıcısına, ardından oluşturulan varlığı bir seviyeye sürükleyin; oyunda {name} bileşeniyle oynatın."
 }

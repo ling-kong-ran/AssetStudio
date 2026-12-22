@@ -1358,6 +1358,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": {
+    "text": "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "Unreal Engine 5：使用 DirectX (-Y) 法线与 ORM（R=AO、G=粗糙度、B=金属度）贴图，导入时请保留法线与 MikkTSpace 切线。": {
     "text": "Unreal Engine 5：使用 DirectX (-Y) 法线与 ORM（R=AO、G=粗糙度、B=金属度）贴图，导入时请保留法线与 MikkTSpace 切线。",
     "files": [
@@ -8506,6 +8512,16 @@
     "text": "技能名无效",
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": {
+    "text": "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。",
+    "params": [
+      "name",
+      "scene"
+    ],
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "抽帧审阅": {

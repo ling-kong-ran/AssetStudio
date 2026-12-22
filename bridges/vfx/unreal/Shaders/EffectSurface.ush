@@ -1,0 +1,267 @@
+// Vertices and patterns of everything that is not a volume.
+#pragma once
+#include "/Plugin/AssetStudioVfx/EffectCommon.ush"
+
+#define AV_MASK Texture2D av_mask, SamplerState av_mask_sampler
+#define AV_MASK_PASS av_mask, av_mask_sampler
+#define AV_NOISE Texture2D av_noise, SamplerState av_noise_sampler
+#define AV_NOISE_PASS av_noise, av_noise_sampler
+
+static float av_relief, av_curved, av_strips, av_trail;
+static float av_line_base, av_line_sets, av_line_strips, av_line_points;
+static float av_line_texels, av_hold;
+static float3 av_normal_axis;
+static float4 av_noise_channel, av_noise_scale_flow, av_sheet;
+static float av_noise_amount, av_noise_warp, av_edge, av_rim;
+
+void av_shape(float4 kinds, float4 lines, float4 more, float4 axis) {
+    av_relief = kinds.x; av_curved = kinds.y; av_strips = kinds.z; av_trail = kinds.w;
+    av_line_base = lines.x; av_line_sets = lines.y; av_line_strips = lines.z; av_line_points = lines.w;
+    av_line_texels = more.x; av_hold = more.y;
+    av_normal_axis = axis.xyz;
+}
+void av_look(float4 channel, float4 scale_flow, float4 sheet, float4 wear) {
+    av_noise_channel = channel;
+    av_noise_scale_flow = scale_flow;
+    av_sheet = sheet;
+    av_noise_amount = wear.x; av_noise_warp = wear.y; av_edge = wear.z; av_rim = wear.w;
+}
+
+struct FAvCorner {
+    float3 at, normal;
+    float2 uv;      // of a strip: side, point along it
+    int copy, strip;
+};
+struct FAvMade {
+    float3 spot, normal; // in the effect's space
+    float4 state;        // age, place along the shape, presence, seed
+    float2 uv;
+    float softness;
+};
+
+void av_read_instance(AV_TABLES, AV_MASK, FAvLens l, FAvCorner v, inout FAvMade o) {
+    int a = av_row_at(av_frame_a, v.copy);
+    int b = av_row_at(av_frame_b, v.copy);
+    float4 pa = av_texel(AV_PASS, a);
+    float4 pb = av_texel(AV_PASS, b);
+    float4 sa = av_texel(AV_PASS, a + 2);
+    float f = av_joined(pa.w, pb.w) ? av_fraction : 0.0;
+    float3 centre = lerp(pa.xyz, pb.xyz, f);
+    float3 scale = lerp(sa.xyz, av_texel(AV_PASS, b + 2).xyz, f);
+    float4 q = av_between(av_texel(AV_PASS, a + 1), av_texel(AV_PASS, b + 1), f);
+    float life = av_age_between(pa.w, pb.w);
+    o.state = float4(life, v.uv.y, av_presence(life, sa.w), frac((float)v.copy * 0.618034));
+    float size = 1.0;
+    if (AV_INT(av_facing) == 0) {
+        float3 corner = v.at;
+        if (AV_ON(av_relief)) {
+            corner.y += av_mask.SampleLevel(av_mask_sampler, float2(v.uv.x, 1.0 - v.uv.y), 0.0).b * av_lut(AV_PASS, AV_INT(av_lut_base), 0, life).a;
+        }
+        o.spot = centre + av_rotate(q, corner * scale);
+        o.normal = av_rotate(q, v.normal / max(scale, 0.00001));
+        av_put(AV_PASS, life * sa.w, o.spot, o.normal, size);
+    } else {
+        float3 axis = av_rotate(q, float3(0.0, 1.0, 0.0));
+        av_put(AV_PASS, life * sa.w, centre, axis, size);
+        float3 right = l.right;
+        float3 up = l.up;
+        float2 c = v.at.xy * scale.xy * size;
+        if (AV_INT(av_facing) == 1) {
+            float s = 2.0 * q.z * q.w;
+            float k = 1.0 - 2.0 * q.z * q.z;
+            c = float2(k * c.x - s * c.y, s * c.x + k * c.y);
+            o.softness = scale.x * size * 0.3;
+        } else {
+            // Seen from its end a streak is a dot, never less.
+            float3 to_eye = l.ortho ? l.back : normalize(l.eye - centre);
+            axis = normalize(axis);
+            float3 flat_axis = axis - to_eye * dot(axis, to_eye);
+            float seen = length(flat_axis);
+            up = seen > 0.001 ? flat_axis / seen : up;
+            right = cross(up, to_eye);
+            c = v.at.xy * float2(scale.x, max(scale.x, scale.y * seen)) * size;
+        }
+        o.spot = centre + right * c.x + up * c.y;
+        o.normal = l.back;
+    }
+}
+
+int av_line_at(int line_set, int strip, int station) {
+    return AV_INT(av_line_base) + ((line_set * AV_INT(av_line_strips) + strip) * AV_INT(av_line_points) + station) * AV_INT(av_line_texels);
+}
+
+void av_read_strip(AV_TABLES, FAvLens l, FAvCorner v, inout FAvMade o) {
+    int strip = v.strip;
+    int here = AV_INT(v.uv.y);
+    int last = AV_INT(av_line_points) - 1;
+    float3 centre = 0.0;
+    float3 scale = 1.0;
+    float4 q = float4(0.0, 0.0, 0.0, 1.0);
+    float lasts;
+    float life;
+    float f = 0.0;
+    float ago = 0.0;
+    float ago0 = 0.0;
+    float ago1 = 0.0;
+    int set_a;
+    int set_b;
+    bool trail = AV_ON(av_trail);
+    if (trail) {
+        set_a = AV_INT(av_frame_a);
+        set_b = AV_INT(av_frame_b);
+        float4 a = av_texel(AV_PASS, av_line_at(set_a, strip, here) + 1);
+        float4 b = av_texel(AV_PASS, av_line_at(set_b, strip, here) + 1);
+        f = (a.y >= 0.0 && av_joined(a.y, b.y)) ? av_fraction : 0.0;
+        life = a.y >= 0.0 ? av_age_between(a.y, b.y) : -1.0;
+        lasts = a.z;
+        ago = lerp(a.w, b.w, f);
+    } else {
+        int a = av_row_at(av_frame_a, v.copy);
+        int b = av_row_at(av_frame_b, v.copy);
+        float4 pa = av_texel(AV_PASS, a);
+        float4 pb = av_texel(AV_PASS, b);
+        float4 sa = av_texel(AV_PASS, a + 2);
+        float g = av_joined(pa.w, pb.w) ? av_fraction : 0.0;
+        centre = lerp(pa.xyz, pb.xyz, g);
+        scale = lerp(sa.xyz, av_texel(AV_PASS, b + 2).xyz, g);
+        q = av_between(av_texel(AV_PASS, a + 1), av_texel(AV_PASS, b + 1), g);
+        life = av_age_between(pa.w, pb.w);
+        lasts = sa.w;
+        int sets = AV_INT(av_line_sets);
+        set_a = sets > 1 ? (int)((uint)(max(life, 0.0) * av_body_length / av_hold) % (uint)sets) : 0;
+        set_b = set_a;
+    }
+    float4 p = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, here)), av_texel(AV_PASS, av_line_at(set_b, strip, here)), f);
+    // A wide ribbon takes its direction from as long a stretch of the line, so that its sides never cross.
+    int next = here > 0 ? here - 1 : 1;
+    int reach = clamp((int)(p.w * 0.5 / max(distance(p.xyz, av_texel(AV_PASS, av_line_at(set_a, strip, next)).xyz), 0.0001)), 1, (int)((uint)(last + 1) / 3u));
+    int before = max(here - reach, 0);
+    int after = min(here + reach, last);
+    float3 a0 = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, before)), av_texel(AV_PASS, av_line_at(set_b, strip, before)), f).xyz;
+    float3 a1 = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, after)), av_texel(AV_PASS, av_line_at(set_b, strip, after)), f).xyz;
+    if (trail) {
+        ago0 = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, before) + 1).w, av_texel(AV_PASS, av_line_at(set_b, strip, before) + 1).w, f);
+        ago1 = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, after) + 1).w, av_texel(AV_PASS, av_line_at(set_b, strip, after) + 1).w, f);
+    }
+    float along = av_texel(AV_PASS, av_line_at(set_a, strip, here) + 1).x;
+    float size = scale.x;
+    float one0 = 1.0;
+    float one1 = 1.0;
+    float3 at = centre + av_rotate(q, p.xyz * scale);
+    a0 = centre + av_rotate(q, a0 * scale);
+    a1 = centre + av_rotate(q, a1 * scale);
+    // Lines with a third texel carry their own width direction in it.
+    bool blade = AV_INT(av_line_texels) > 2;
+    float3 normal = av_rotate(q, av_normal_axis);
+    if (blade) {
+        normal = lerp(av_texel(AV_PASS, av_line_at(set_a, strip, here) + 2).xyz, av_texel(AV_PASS, av_line_at(set_b, strip, here) + 2).xyz, f);
+    }
+    float3 skip0 = normal;
+    float3 skip1 = normal;
+    // A point of a trail belongs to the place where the effect was that long ago.
+    av_put(AV_PASS, ago, at, normal, size);
+    av_put(AV_PASS, ago0, a0, skip0, one0);
+    av_put(AV_PASS, ago1, a1, skip1, one1);
+    float3 to_eye = l.ortho ? l.back : normalize(l.eye - at);
+    bool lies = AV_INT(av_facing) == 0;
+    float3 side = blade ? normal : cross(a1 - a0, lies ? normal : to_eye);
+    float len = length(side);
+    side = len > 0.0000001 ? side / len : l.right;
+    o.spot = at + side * (v.uv.x - 0.5) * p.w * size;
+    o.normal = blade ? cross(a1 - a0, side) : (lies ? normal : to_eye);
+    o.state = float4(life, along, av_presence(life, lasts), frac((float)v.copy * 0.618034 + (float)strip * 0.3819));
+    o.uv = float2(v.uv.x, along);
+}
+
+FAvMade av_make(AV_TABLES, AV_MASK, FAvLens l, FAvCorner v) {
+    FAvMade o;
+    o.spot = 0.0;
+    o.normal = float3(0.0, 1.0, 0.0);
+    o.state = 0.0;
+    o.uv = v.uv;
+    o.softness = 0.0;
+    if (AV_ON(av_strips)) {
+        av_read_strip(AV_PASS, l, v, o);
+    } else {
+        av_read_instance(AV_PASS, AV_MASK_PASS, l, v, o);
+    }
+    if (o.state.z <= 0.0 || (float)v.copy > av_shown - 0.5) {
+        // Every corner in one place: nothing is drawn.
+        o.spot = 0.0;
+        o.state.z = 0.0;
+    }
+    return o;
+}
+
+float4 av_picture(AV_MASK, float2 uv, float life) {
+    uv = saturate(uv);
+    float2 sheet = av_sheet.xy;
+    float4 seen = 0.0;
+    if (sheet.x * sheet.y < 1.5) {
+        seen = av_mask.Sample(av_mask_sampler, float2(uv.x, 1.0 - uv.y));
+    } else {
+        float at = life * av_sheet.z * sheet.x * sheet.y;
+        float i = floor(at);
+        float2 cell = float2(uv.x, 1.0 - uv.y) / sheet;
+        float2 dx = ddx(cell);
+        float2 dy = ddy(cell);
+        float wide, high;
+        av_mask.GetDimensions(wide, high);
+        // Stay one pixel inside the frame, and never let a step between frames count as a slope.
+        float2 inset = max(max(abs(dx), abs(dy)), 1.0 / float2(wide, high));
+        cell = clamp(cell, inset, max(inset, 1.0 / sheet - inset));
+        float2 a = float2(fmod(i, sheet.x), fmod(floor(i / sheet.x), sheet.y)) / sheet;
+        float2 b = float2(fmod(i + 1.0, sheet.x), fmod(floor((i + 1.0) / sheet.x), sheet.y)) / sheet;
+        seen = lerp(av_mask.SampleGrad(av_mask_sampler, a + cell, dx, dy), av_mask.SampleGrad(av_mask_sampler, b + cell, dx, dy), at - i);
+    }
+    return seen;
+}
+// The pattern, the coverage after wearing away and uncovering, and the bare outline.
+float3 av_pattern(AV_TABLES, AV_MASK, AV_NOISE, float2 uv, float life, float seed) {
+    float n = 1.0;
+    float2 bend = 0.0;
+    float2 scale = av_noise_scale_flow.xy;
+    if (av_noise_amount + av_noise_warp > 0.0) {
+        float2 at = uv * scale - av_noise_scale_flow.zw * av_seconds + seed * float2(3.7, 5.3);
+        n = dot(av_noise.Sample(av_noise_sampler, at), av_noise_channel);
+        bend = (float2(av_noise.SampleBias(av_noise_sampler, at * 0.5 + 0.37, 1.5).r, av_noise.SampleBias(av_noise_sampler, at.yx * 0.5 + 0.71, 1.5).r) - 0.5)
+            * av_noise_warp * min(1.0, 1.2 / scale);
+    }
+    float4 m = av_picture(AV_MASK_PASS, uv + bend, life);
+    // Alpha holds the faint part sixteen times finer: a strong glow would show the steps of red.
+    float drawn = max(m.r, m.a / 16.0);
+    float4 state = av_lut(AV_PASS, AV_INT(av_lut_base), 1, life);
+    float value = drawn * lerp(1.0, n, av_noise_amount);
+    float order = lerp(m.b, n, av_noise_amount);
+    float worn = state.z * (1.0 + av_edge);
+    float open = state.w * (1.0 + av_edge);
+    float cover = smoothstep(worn - av_edge, worn, order + 0.0001) * (1.0 - smoothstep(open - av_edge, open, m.g));
+    return float3(value, cover, drawn);
+}
+float3 av_paint(AV_TABLES, float value, float life, float along) {
+    int by = AV_INT(av_color_by);
+    return av_lut(AV_PASS, AV_INT(av_lut_base), 0, by == 0 ? life : (by == 1 ? value : along)).rgb * av_tint;
+}
+
+// What a pixel of any surface has worked out. `from_eye` in centimetres, in Unreal's axes; depths in centimetres.
+struct FAvSeen {
+    float3 pattern, normal, to_eye;
+    float4 state;
+    float alpha, away;
+};
+FAvSeen av_see(AV_TABLES, AV_MASK, AV_NOISE, float4 shown, float3 uv_soft, float3 normal, float3 from_eye, float scene_depth, float pixel_depth) {
+    FAvSeen s;
+    FAvLens l = av_lens(0.0);
+    s.pattern = av_pattern(AV_PASS, AV_MASK_PASS, AV_NOISE_PASS, uv_soft.xy, shown.x, shown.w);
+    s.state = av_lut(AV_PASS, AV_INT(av_lut_base), 1, shown.x);
+    s.to_eye = l.ortho ? l.back : -normalize(av_axes_from_world(from_eye));
+    s.normal = normalize(normal);
+    s.away = 1.0 - abs(dot(s.normal, s.to_eye));
+    // What faces the camera fades where it dips into the solid scene.
+    float soft = uv_soft.z > 0.0 ? saturate((scene_depth - pixel_depth) * 0.01 / max(uv_soft.z, 0.0000001)) : 1.0;
+    s.alpha = s.pattern.x * s.pattern.y * s.state.y * shown.z * soft;
+    return s;
+}
+float av_power(FAvSeen s) {
+    return (s.state.x + av_rim * s.away * s.away * s.away) * av_intensity;
+}

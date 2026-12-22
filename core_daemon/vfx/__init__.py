@@ -2,5 +2,5 @@
 
 schema    the format (version 2): validation, the contract for the design model and the workshop's forms
 compile   the only place that evaluates a design; every player replays its tables
-players   src/vfx/player.ts, bridges/vfx/godot, bridges/vfx/unity
+players   src/vfx/player.ts, bridges/vfx/godot, bridges/vfx/unity, bridges/vfx/unreal
 """
