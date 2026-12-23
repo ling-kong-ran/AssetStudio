@@ -50,6 +50,7 @@ export interface SystemState {
   mcpCalls: number;
   blender: { available: boolean; version?: string | null } | null;
   credits: number | null;
+  subscriptionOpen: boolean;
   llmLabel: string | null;
   agentCliLabel: string | null;
   agentPreferredCli: string;
@@ -230,16 +231,18 @@ export default function AppBar({
             <span>{t("缺少 Blender")}</span>
           </button>
         )}
-        <button
-          type="button"
-          className="cell shell-cell-credits"
-          title={t("方案与点数")}
-          onClick={() => onOpen("plans")}
-        >
-          {system.credits === null ? <span>{t("方案与点数")}</span> : <>
-            <span>{t("点数")}</span><span className="num">{formatNumber(system.credits)}</span>
-          </>}
-        </button>
+        {system.subscriptionOpen && (
+          <button
+            type="button"
+            className="cell shell-cell-credits"
+            title={t("方案与点数")}
+            onClick={() => onOpen("plans")}
+          >
+            {system.credits === null ? <span>{t("方案与点数")}</span> : <>
+              <span>{t("点数")}</span><span className="num">{formatNumber(system.credits)}</span>
+            </>}
+          </button>
+        )}
       </div>
       <div className="btn-group">
         <MenuButton

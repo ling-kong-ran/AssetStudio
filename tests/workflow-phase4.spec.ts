@@ -348,7 +348,7 @@ async function openTouchUp(page: Page, opts: { skin: boolean; theme?: "dark" | "
     sessionStorage.removeItem("asset-studio.workflow.dismissed");
   }, opts.theme ?? "dark");
   const glb = touchupGlb(256);
-  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [] } }));
+  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [], enabled: false, workflows: [], skipped: 0 } }));
   await page.route("**/__studio/api/assets/hp/file", (r) => r.fulfill({ body: glb, contentType: "model/gltf-binary" }));
   await page.route("**/__studio/api/assets/hp/joints", (r) => r.fulfill({ json: { joints: [] } }));
   await page.route("**/__studio/api/assets/hp/edits/inspect/edges**", (r) => r.fulfill({ json: { edges: EDGES } }));

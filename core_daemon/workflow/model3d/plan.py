@@ -165,18 +165,19 @@ def _concept_for_text(ctx: Any, state: State) -> bytes:
     raw_prompt = str(state.get("prompt") or "").strip()
     if not raw_prompt:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
-    prompt = (
-        f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
-        "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-    )
-    made = concept_drafts._generate_via_channel(ctx.store, prompt)
-    if made is not None:
-        return made["imageBytes"]
-    if ctx.unattended():
-        raise Problem(
-            422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
-            code="WORKFLOW_NO_CONCEPT",
+    if not gates.answering():
+        prompt = (
+            f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
+            "from slightly above, the whole object in frame, plain light background, even lighting, no text."
         )
+        made = concept_drafts._generate_via_channel(ctx.store, prompt)
+        if made is not None:
+            return made["imageBytes"]
+        if ctx.unattended():
+            raise Problem(
+                422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
+                code="WORKFLOW_NO_CONCEPT",
+            )
     decision = gates.ask_person({
         "kind": "form_confirm",
         "title": tr("需要一张概念图"),

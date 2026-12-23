@@ -142,7 +142,7 @@ def test_definitions_and_defaults(env):
     demo = next(d for d in defs if d["domain"] == "demo")
     assert [n["id"] for n in demo["nodes"]] == ["plan", "assemble", "collect", "grind", "deliver", "draw", "check", "fin"]
     assert demo["keyStops"] == ["deliver"] and demo["everyStops"] == ["assemble", "deliver", "plan"]
-    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "returnsTo", "nextNodes"}
+    assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "skills", "returnsTo", "nextNodes"}
     assert env.client.get("/workflow/defaults", headers=H).json()["defaults"]["mode"] == "auto"
     saved = env.client.put("/workflow/defaults", headers=H, json={
         "mode": "key", "spendCap": {"tokens": 50}, "workflows": {"demo.standard": "every"}}).json()["defaults"]

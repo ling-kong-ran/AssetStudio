@@ -13,7 +13,8 @@ from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, TypedDic
 
 WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
 # Where a workflow is started: from the workshop's input box, or by a button that already knows what to work on.
-Starts = Literal["prompt", "action"]
+# "edit" is the input box while it is attached to something that is already there.
+Starts = Literal["prompt", "edit", "action"]
 RunStatus = Literal[
     "queued", "running", "waiting_human", "waiting_children", "interrupted", "completed", "failed", "cancelled"
 ]
@@ -151,6 +152,7 @@ class RunContext(Protocol):
     def spent(self) -> dict[str, float]: ...
     def new_dir(self) -> Path: ...
     def once(self, key: str, action: Callable[[], Any]) -> Any: ...
+    def skills(self) -> tuple[tuple[str, ...], tuple[str, ...]]: ...
 
 
 State = dict[str, Any]
@@ -187,6 +189,9 @@ class NodeSpec:
     writes: tuple[str, ...] = ()
     # The step asks a model with instructions a paid workflow may add to or replace (packs.for_current_node).
     guided: bool = False
+    # The skills this step hands to its model (.agents/skills): "skill" installs the whole skill for an agent session,
+    # "skill/chapter" and "skill/chapter#section" put that text into the step's instructions.
+    skills: tuple[str, ...] = ()
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
     hidden: bool = False
     # Pure validation against the state, before the first answer becomes irrevocable (in-app and webhook). Whatever

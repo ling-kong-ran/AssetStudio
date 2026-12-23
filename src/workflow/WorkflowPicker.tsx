@@ -2,20 +2,17 @@ import { useCallback, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useT } from "../i18n";
 import { openAccountDialog, openPlansDialog, presetErrorText, PresetPrice, unlockPreset } from "../presets";
-import { loadPaid, paidBlock, TO_AGENT, useWorkflowChoice, type WorkflowChoice, type WorkflowOffer } from "./definitions";
+import { loadPaid, paidBlock, useWorkflowChoice, type WorkflowChoice, type WorkflowOffer } from "./definitions";
 import { Popover } from "./Popover";
 import type { PaidWorkflow, WorkflowDomain, WorkflowStarts } from "./types";
 
 /** Which workflow a workshop's box or button starts. Shows nothing while there is nothing to choose between. */
-export function WorkflowSelect({ choice, agent = false, disabled }: { choice: WorkflowChoice; agent?: boolean; disabled?: boolean }) {
+export function WorkflowSelect({ choice, disabled }: { choice: WorkflowChoice; disabled?: boolean }) {
   const t = useT();
   const host = useRef<HTMLSpanElement>(null);
   const [about, setAbout] = useState<{ id: string; anchor: DOMRect } | null>(null);
   const close = useCallback(() => setAbout(null), []);
-  const options: WorkflowOffer[] = [
-    ...(agent ? [{ id: TO_AGENT, label: t("交给 Agent"), summary: "", default: false }] : []),
-    ...choice.offered,
-  ];
+  const options = choice.offered;
   if (choice.error) return <span className="tag bad" role="alert" title={choice.error}>{t("工作流没有读到")}</span>;
   const paidFailed = choice.paidError && <span className="tag warn" role="alert" title={choice.paidError}>{t("付费工作流没有读到")}</span>;
   if (options.length < 2) return paidFailed || null;

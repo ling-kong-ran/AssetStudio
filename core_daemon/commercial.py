@@ -364,8 +364,11 @@ def cache_cloud_plans(
     channels: list[dict[str, Any]],
     credit_packs: list[dict[str, Any]] | None = None,
     hosted_prices: list[dict[str, Any]] | None = None,
+    *,
+    subscription_open: bool,
 ) -> None:
     state = _read_state(store)
+    state["cloudSubscriptionOpen"] = subscription_open
     state["cloudPlans"] = [p for p in plans if isinstance(p, dict)][:20]
     state["cloudPaymentChannels"] = [c for c in channels if isinstance(c, dict)][:10]
     if isinstance(credit_packs, list):
@@ -444,6 +447,7 @@ def get_commercial_status(store: Store) -> dict[str, Any]:
         "entitlements": view["entitlements"],
         "metrics": metrics,
         "ledger": list(state.get("ledger") or [])[:20] if view["signedIn"] else [],
+        "subscriptionOpen": bool(state.get("cloudSubscriptionOpen")),
         "plans": dynamic_plans,
         "creditPacks": dynamic_packs,
         "hostedPrices": [p for p in dynamic_hosted if p.get("capability") in CLIENT_HOSTED_CAPABILITIES],
@@ -530,6 +534,7 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
             'creditPacks': CREDIT_PACKS,
             'hostedPrices': HOSTED_PRICES,
             'activePaymentChannels': [],
+            'subscriptionOpen': False,
         }
         brand_pub = {'productName': 'AssetStudio'}
     source = "admin_override" if admin_overrides else "live_catalog"
@@ -546,6 +551,7 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
         "creditPacks": promo_pub["creditPacks"],
         "hostedPrices": promo_pub["hostedPrices"],
         "activePaymentChannels": promo_pub["activePaymentChannels"],
+        "subscriptionOpen": promo_pub["subscriptionOpen"],
         "brand": brand_pub,
         "updatedAt": int(time.time()),
     }

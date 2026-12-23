@@ -29,7 +29,7 @@ from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
-from . import agent_skills, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
+from . import agent_skills, frame_notes, mcp_workflows, scenes, sfx_engine, turn_work, ui_vector, vfx_library, vfx_textures
 from .store import Problem, Store
 
 
@@ -249,6 +249,23 @@ MCP_TOOL_SCOPES: dict[str, frozenset[str] | None] = {
     "ui": frozenset({"ui", "assets", "studio_info"}),
     "scene": frozenset({"scene", "vfx", "assets", "studio_info"}),
 }
+
+
+# Commands of the app window that change the open workspace (src/commandBus.ts); the others only read, look or move.
+WORKSPACE_EDITS = frozenset({
+    "scene.new", "scene.load", "scene.rename", "scene.restore", "scene.environment", "scene.camera",
+    "history.undo", "history.redo", "history.branch", "history.checkout", "history.replay",
+    "vfx.create", "vfx.layer.set", "vfx.texture", "item.add", "item.update", "item.remove", "item.duplicate",
+    "actor.add", "actor.update", "actor.remove", "audio.add", "audio.update", "audio.remove",
+    "audioCue.merge", "audioCue.remove", "audioCue.clear", "audioCue.fill", "audioCue.applyPlan",
+})
+
+
+def workspace_of(command: dict[str, Any]) -> str:
+    """Which of the app's two workspaces a command goes to, by the rule of the app window (src/App.tsx)."""
+    kind = str(command["type"])
+    staged = kind.startswith(("actor.", "audio.")) or kind in {"scene.load", "scene.environment", "scene.camera"}
+    return "scene" if staged or command.get("target") == "scene" else "vfx"
 
 
 def allowed_tools_for_scope(scope: str | None) -> frozenset[str] | None:
@@ -1268,6 +1285,14 @@ def create_compact_mcp(
         while result["status"] in ("queued", "dispatched") and time.monotonic() < end:
             await asyncio.sleep(0.08)
             result = store.job(cid)
+        # What a turn did in the open workspace: the placed effect it added or changed, or the workspace as a whole.
+        done = result.get("result") if isinstance(result.get("result"), dict) else {}
+        if done.get("ok") and str(command["type"]) in WORKSPACE_EDITS:
+            data = done.get("data") if isinstance(done.get("data"), dict) else {}
+            place = workspace_of(command)
+            if str(command["type"]) in {"item.add", "item.update", "item.duplicate"}:
+                await asyncio.to_thread(turn_work.note, store, f"{place}_item", str(data.get("id") or command.get("id") or ""))
+            await asyncio.to_thread(turn_work.note, store, "workspace", place)
         return result
 
     _READ_ONLY_ACTIONS = {
@@ -1338,9 +1363,10 @@ def create_compact_mcp(
             )
         mutating = action not in _READ_ONLY_ACTIONS
         try:
-            res = fn()
-            if asyncio.iscoroutine(res):
-                res = await res
+            with turn_work.use(turn_id):
+                res = fn()
+                if asyncio.iscoroutine(res):
+                    res = await res
             elapsed = (time.monotonic() - t0) * 1000.0
             ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
             sref, sinlined, sjob = ((None, False, "") if _shape_worker() else
@@ -7066,8 +7092,8 @@ def create_compact_mcp(
         list: the environment checks, each workshop with ready/missing, what its input box accepts and the workflows it
         can start (with their options), paid ones included.
         run: submit a request to one workshop's input box (prompt, optional local file paths as attachments, and image,
-        workflow, options and target where the workshop lists them); returns a runId. Runs go on in parallel.
-        runs: every run, newest first, optionally of one workshop, including runs started in the app.
+        workflow, options and, to change something that exists, target); returns a runId. Runs go on in parallel.
+        runs: every run of the open project, newest first, optionally of one workshop, including runs started in the app.
         status: one run by run_id; detail=true adds its stages and steps, parts, review questions, intermediate files
         per step, doubts, spend and the live feed. Waits up to wait_seconds (max 30) while the run is running.
         cancel: stop a run. A run that stops for a review waits for the person in the AssetStudio app."""

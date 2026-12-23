@@ -23,7 +23,7 @@ import zipfile
 
 import numpy as np
 
-from . import planner, scenes, sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources
+from . import planner, scenes, sfx_classes, sfx_layering, sfx_master, sfx_quality, sfx_sources, turn_work
 from .i18n import tr
 from .store import Problem, Store
 
@@ -324,6 +324,8 @@ def _persist(store: Store, *, audio: np.ndarray, sr: int, name: str, prompt: str
     if was_new:
         from . import projects
         projects.record_item(store, "audio", audio_id)
+    else:
+        turn_work.note(store, "audio", audio_id)  # the same sound again is still what the turn made
     return get_audio(store, audio_id)
 
 

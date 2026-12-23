@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react";
 import type { AiKeysResponse } from "../AiKeyModal";
-import type { AgentLiveTurn } from "../agentTurn";
 import { apiJson, nativeStudio, type ProductionStatus, type UpdateState } from "../coreApi";
 import { formatNumber, useT, type Locale } from "../i18n";
 import AccountPane from "./AccountPane";
@@ -67,12 +66,15 @@ const VALID_PANES = new Set<SettingsPaneId>([
   "appearance",
 ]);
 
+/** Listed in the window only once subscriptions are open; a paid asset can still open them. */
+const PRICING_PANES = new Set<SettingsPaneId>(["plans", "drops"]);
+
 const STORAGE_KEY = "asset-studio.settings-pane";
 
-export function readLastSettingsPane(): SettingsPaneId {
+export function readLastSettingsPane(subscriptionOpen: boolean): SettingsPaneId {
   try {
     const raw = localStorage.getItem(STORAGE_KEY) as SettingsPaneId | null;
-    if (raw && VALID_PANES.has(raw)) return raw;
+    if (raw && VALID_PANES.has(raw) && (subscriptionOpen || !PRICING_PANES.has(raw))) return raw;
   } catch {
     // ignore private mode
   }
@@ -148,7 +150,7 @@ export default function SettingsWindow({
   activeCliLabel?: string | null;
   keysFocusProviderId?: string;
   onAiKeysChanged?: (res: AiKeysResponse) => void;
-  onOpenAgentAsset?: (assetId: string, turn?: AgentLiveTurn) => void;
+  onOpenAgentAsset?: (assetId: string) => void;
   onNotice?: (msg: string) => void;
   onError?: (msg: string) => void;
   locale: Locale;
@@ -323,8 +325,8 @@ export default function SettingsWindow({
             />
           ) : undefined,
         },
-        {
-          id: "plans",
+        ...(status?.subscriptionOpen ? [{
+          id: "plans" as const,
           label: t("方案与点数"),
           icon: <Coins className="i sm" />,
           mark:
@@ -333,10 +335,10 @@ export default function SettingsWindow({
             ) : undefined,
         },
         {
-          id: "drops",
+          id: "drops" as const,
           label: t("官方上新"),
           icon: <Sparkles className="i sm" />,
-        },
+        }] : []),
       ],
     },
     {

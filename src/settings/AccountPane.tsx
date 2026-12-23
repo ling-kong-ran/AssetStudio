@@ -519,7 +519,7 @@ export default function AccountPane({
             top={editingEmail}
             help={
               editingEmail
-                ? t("绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。")
+                ? status?.subscriptionOpen ? t("绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。") : t("绑定邮箱后可以自助重置密码。")
                 : undefined
             }
           >

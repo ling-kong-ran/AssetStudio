@@ -7,7 +7,7 @@ import json
 import time
 import uuid
 
-from . import preset_crypto, preset_store
+from . import preset_crypto, preset_store, turn_work
 from .i18n import tr
 from .store import Problem, Store
 
@@ -391,6 +391,8 @@ def save_scene(
     if existing is None:
         from . import projects
         projects.record_item(store, "scene", ident)
+    else:
+        turn_work.note(store, "scene", ident)
     return get_scene(store, ident)
 
 

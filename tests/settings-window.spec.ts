@@ -287,6 +287,7 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
           unity: { id: "unity", name: "Unity", available: false, required: false, source: "missing", purpose: "Engine", downloadUrl: "https://unity.com" },
           unreal: { id: "unreal", name: "Unreal", available: false, required: false, source: "missing", purpose: "Engine", downloadUrl: "https://unrealengine.com" },
         },
+        videoMotion: { available: true, detail: "" },
         damagedRecords: [],
       },
     }),
@@ -400,3 +401,26 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
   expect(deletedId).toBe("turn_aaaa1111");
   await expect(ahDialog.locator('[data-turn-id="turn_aaaa1111"]')).toHaveCount(0);
 });
+
+for (const open of [false, true]) {
+  test(open ? "后台开放订阅后，设置和顶栏出现方案与点数" : "后台没有开放订阅时，设置和顶栏都不出现方案与点数", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("assetstudio.locale", "zh-CN");
+      localStorage.setItem("asset-studio.settings-pane", "plans"); // where the window was last left
+    });
+    // The switch is the only thing that differs; everything else is what this daemon says.
+    const headers = { "X-Studio-Client": "workspace" };
+    const status = await (await page.request.get("/__studio/api/production/commercial/status", { headers })).json();
+    const answer = (route: import("@playwright/test").Route) => route.fulfill({ json: { ...status, subscriptionOpen: open } });
+    await page.route("**/__studio/api/production/commercial/status", answer);
+    await page.route("**/__studio/api/production/commercial/account/me", answer);
+    const known = page.waitForResponse((r) => r.url().endsWith("/production/commercial/status"));
+    await page.goto("/");
+    await known;
+    await expect(page.locator(".shell-cell-credits")).toHaveCount(open ? 1 : 0);
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await expect(page.locator(".sw-window")).toHaveAttribute("data-pane", open ? "plans" : "account");
+    await expect(page.locator('[data-nav-pane="account"]')).toHaveCount(1);
+    for (const pane of ["plans", "drops"]) await expect(page.locator(`[data-nav-pane="${pane}"]`)).toHaveCount(open ? 1 : 0);
+  });
+}

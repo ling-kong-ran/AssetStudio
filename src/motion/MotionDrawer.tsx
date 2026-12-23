@@ -59,7 +59,7 @@ export function TemplatePane({
       {current && (current.state === "offline" || current.state === "online_required" || current.state === "expired") && hint && (
         <p className="mo-hint is-bad">{hint}</p>
       )}
-      {!presets.length && store?.online === false && <p className="mo-hint is-bad">{t("当前离线：仅已下载的免费预设可用，付费内容需要联网。")}</p>}
+      {!presets.length && store?.online === false && <p className="mo-hint is-bad">{t("当前离线，只能使用已下载到本机的素材。")}</p>}
       <button
         type="button"
         className="btn btn-secondary has-icon block"

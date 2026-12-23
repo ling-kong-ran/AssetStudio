@@ -24,7 +24,6 @@ async function layoutProblems(page: import("@playwright/test").Page) {
     const checks: Array<[string, string]> = [
       [".asset-library-heading > *", ".asset-library-heading"],
       [".asset-filter-row button", ".asset-filter-row"],
-      [".as-vfx-tier-row button", ".as-vfx-tier-row"],
       [".asset-tag-chip", ".asset-tag-row"],
       [".as-vfx-price-badge", ".asset-tile-cover"],
       [".as-vfx-unlock-bar", ".as-vfx-tile-wrap"],

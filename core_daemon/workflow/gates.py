@@ -4,18 +4,21 @@ uses to wait for children or for a person.
 Rules the construction keeps (they come from how LangGraph re-runs a node after `interrupt()`):
 - The code of a node before an `interrupt()` runs again on resume, so a gate does nothing with effects before it.
 - The n-th `interrupt()` call of a node receives the n-th answer. A call that depends on the current policy would shift
-  the numbering, so a node remembers (`mark`) that it asked and asks again, whatever the policy says now.
+  the numbering, so a node remembers (`mark`) that it asked and asks again, whatever the policy says now. A node that
+  only asks when something is missing checks `answering()` first: what was missing may be there by now.
+- `interrupt()` stops a node by raising `GraphBubbleUp`. A `try` around it, or around a helper that asks, lets that pass.
+- LangGraph drops keys of an update that the state class does not declare, without a word. `_checked` refuses them.
 """
 
 from __future__ import annotations
 
 import contextvars
 import time
-from typing import Any, Callable
+from typing import Any, Callable, get_type_hints
 
-from langgraph.config import get_config
 from langgraph.errors import GraphBubbleUp
 from langgraph.graph import END, START, StateGraph
+from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
 
 from ..i18n import tr
@@ -56,12 +59,20 @@ def context() -> RunContext:
     return ctx
 
 
-def _task_id() -> str:
-    return str(get_config()["configurable"].get("__pregel_task_id", ""))
+def task_id() -> str:
+    """The current execution of a step: the same when it resumes or recovers, another one when it is run again."""
+    return get_runtime().execution_info.task_id
+
+
+def _checked(update: Any, state: type, node: str) -> dict[str, Any]:
+    unknown = sorted(set(update or {}) - set(get_type_hints(state)))
+    if unknown:
+        raise TypeError(f"step {node!r} returned {', '.join(unknown)}, which {state.__name__} does not declare")
+    return dict(update or {})
 
 
 def _asked(ctx: Any, kind: str) -> tuple[str, bool]:
-    key = f"{kind}:{_task_id()}"
+    key = f"{kind}:{task_id()}"
     return key, ctx.marked(key)
 
 
@@ -76,16 +87,23 @@ def _stamp(ctx: Any, request: dict[str, Any], origin: str) -> InterruptRequest:
 def ask_person(request: InterruptRequest) -> ResumeDecision:
     """Stop the run for a person from inside a node (e.g. a login is needed). Resumes with their decision."""
     ctx: Any = context()
-    ctx.mark(f"inner:{_task_id()}")
+    ctx.mark(f"inner:{task_id()}")
     decision = interrupt(_stamp(ctx, dict(request), "node"))
     if decision.get("action") == "abort":
         raise Aborted()
     return decision
 
 
+def answering() -> bool:
+    """True when this step already stopped for a person or for children and now runs again from its start. It then has
+    to reach the same question without repeating what it did before: paid work would be billed twice, and a condition
+    that has changed since would leave the answer unread."""
+    return context().marked(f"inner:{task_id()}")
+
+
 def wait_children(specs: list[ChildSpec]) -> list[ChildResult]:
     """Stop the run until the child runs are finished. Use as the only statement with effects in a hidden node."""
-    context().mark(f"inner:{_task_id()}")
+    context().mark(f"inner:{task_id()}")
     return interrupt({"wait": "children", "children": [dict(spec) for spec in specs]})
 
 
@@ -93,7 +111,7 @@ def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
     """Before any work of an ai/paid node: when a cap is reached, only a person may let it go on."""
     key, asked = _asked(ctx, "cap")
     kinds = ctx.over_cap()
-    if not asked and (not kinds or ctx.marked(f"inner:{_task_id()}")):
+    if not asked and (not kinds or ctx.marked(f"inner:{task_id()}")):
         # An interrupt of the node itself came first; asking now would take over its answer. The next ai/paid node
         # checks the cap again.
         return
@@ -116,7 +134,7 @@ def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
     ctx.raise_cap(decision)
 
 
-def _wrap_node(spec: NodeSpec) -> Callable[[State], Any]:
+def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
     def run(state: State) -> Any:
         ctx: Any = context()
         ctx.check_cancelled()
@@ -125,20 +143,20 @@ def _wrap_node(spec: NodeSpec) -> Callable[[State], Any]:
         try:
             if spec.by in ("ai", "paid"):
                 _spend_gate(ctx, spec)
-            update = spec.fn(state) if spec.fn else None
+            update = _checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except (Cancelled, Aborted, GraphBubbleUp):
             raise
         except Exception as exc:
             ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
             raise
         ctx.emit("node_done", {"seconds": round(time.time() - started, 3)}, spec.id)
-        return update or {}
+        return update
 
     run.__name__ = spec.id
     return run
 
 
-def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition) -> Callable[[State], Any]:
+def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Callable[[State], Any]:
     def gate(state: State) -> Any:
         ctx: Any = context()
         ctx.check_cancelled()
@@ -166,8 +184,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition) -> Callable[[State], An
             decision.setdefault("sourceChannel", "autopilot")
         if decision.get("action") == "abort":
             raise Aborted()
-        update = spec.apply(state, decision) if spec.apply else None
-        return update or {}
+        return _checked(spec.apply(state, decision) if spec.apply else None, state_type, f"gate_{spec.id}")
 
     gate.__name__ = f"gate_{spec.id}"
     return gate
@@ -177,9 +194,9 @@ def build(graph: GraphSpec, defn: WorkflowDefinition) -> StateGraph:
     """The LangGraph graph of one `GraphSpec`: node `<id>`, and behind it (unless hidden) `gate_<id>`."""
     builder = StateGraph(graph.state)
     for spec in graph.nodes:
-        builder.add_node(spec.id, _wrap_node(spec))
+        builder.add_node(spec.id, _wrap_node(spec, graph.state))
         if not spec.hidden:
-            builder.add_node(f"gate_{spec.id}", _wrap_gate(spec, defn))
+            builder.add_node(f"gate_{spec.id}", _wrap_gate(spec, defn, graph.state))
     if graph.enter is not None:
         enter = graph.enter
         builder.add_conditional_edges(START, lambda state: enter(state) or graph.entry,

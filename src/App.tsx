@@ -35,7 +35,7 @@ import {
 } from "./SceneDirectorStudio";
 import type { UiVectorControlHandle } from "./UiVectorStudio";
 import StudioAgentDrawer from "./StudioAgentDrawer";
-import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import Timeline from "./Timeline";
 import SettingsWindow, {
   readLastSettingsPane,
@@ -50,9 +50,8 @@ import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./F
 import { effectPicture } from "./effectThumb";
 import { compileNotes, useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
-import { toAttachmentPayloads } from "./agentAttachments";
 import { startStudioRun } from "./workflow/start";
-import { chosenWorkflow, STANDARD_VFX } from "./workflow/definitions";
+import { STANDARD_VFX } from "./workflow/definitions";
 import { useVfxPresets } from "./useVfxPresets";
 import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets";
 import { previewAnchorAt } from "./anchor";
@@ -284,12 +283,13 @@ export default function App() {
   const seq = useRef(0);
   const [dialog, setDialog] = useState<"save" | "library" | "history" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsPane, setSettingsPane] = useState<SettingsPaneId>(() => readLastSettingsPane());
+  const [settingsPane, setSettingsPane] = useState<SettingsPaneId>(() => readLastSettingsPane(false));
   // Panels elsewhere (e.g. 4-view -> 3D needing a Tripo key) ask for the AI channel settings this way;
   // detail.providerId opens the dialog on that channel
   const [keysFocus, setKeysFocus] = useState<string | null>(null);
+  const subscriptionOpenRef = useRef(false);
   const openSettingsPane = useCallback((pane?: SettingsPaneId) => {
-    const target = pane ?? readLastSettingsPane();
+    const target = pane ?? readLastSettingsPane(subscriptionOpenRef.current);
     setSettingsPane(target);
     saveLastSettingsPane(target);
     setSettingsOpen(true);
@@ -359,21 +359,13 @@ export default function App() {
   const mcpBroadcastSeqRef = useRef<number>(0);
   const [agentOpen, setAgentOpen] = useState(false);
   const [vfxPrompt, setVfxPrompt] = useState("");
-  const [startingVfx, setStartingVfx] = useState<{sent:number;total:number}|null>(null);
   const composerKey = projectsSnap.loaded ? projectDraftKey("asset-studio.vfx.composer") : undefined;
-  const vfxAgent = useWorkshopAgent({
-    scope: "vfx",
-    onCompleted: (turn) => {
-      const firstLine = (turn.reply || "").replace(/[#*`]/g, "").split(/\r?\n/).find((l) => l.trim())?.trim() || "";
-      notify(firstLine ? firstLine.slice(0, 72) : t("特效已更新"));
-    },
-    onError: (msg) => reportError(msg),
-  });
   const [activeLlmLabel, setActiveLlmLabel] = useState<string | null>(null);
   const [activeCliLabel, setActiveCliLabel] = useState<string | null>(null);
   const [preferredCli, setPreferredCli] = useState<string>("auto");
   const [agentCliOptions, setAgentCliOptions] = useState<Array<{ id: string; label: string; installed: boolean; configured?: boolean }>>([]);
   const [commercialStatus, setCommercialStatus] = useState<CommercialStatus | null>(null);
+  subscriptionOpenRef.current = Boolean(commercialStatus?.subscriptionOpen);
   const { presets: vfxPresets } = useVfxPresets();
   const [envStatus, setEnvStatus] = useState<ProductionStatus | null>(null);
   const [envLoading, setEnvLoading] = useState(false);
@@ -966,7 +958,7 @@ export default function App() {
         type.startsWith("actor.") ||
         type.startsWith("audio.") ||
         type === "scene.load" ||
-        (type === "workspace.read" && directorMode !== "closed");
+        (type === "workspace.read" && !target && directorMode !== "closed");
       if (isSceneTarget) {
         if (type !== "workspace.read") {
           setDirectorMode((cur) => (cur === "closed" ? "fullscreen" : cur));
@@ -1696,6 +1688,7 @@ export default function App() {
             ? { available: !!envStatus.editors?.blender?.available, version: envStatus.editors?.blender?.versionNumber ?? null }
             : null,
           credits: commercialStatus ? commercialStatus.credits : null,
+          subscriptionOpen: Boolean(commercialStatus?.subscriptionOpen),
           llmLabel: activeLlmLabel ? tc(activeLlmLabel) : null,
           agentCliLabel: activeCliLabel,
           agentPreferredCli: preferredCli,
@@ -1704,7 +1697,7 @@ export default function App() {
         }}
         onOpen={(next) => {
           openSettingsPane(next);
-          if (next === "env" || (!next && readLastSettingsPane() === "env")) void refreshEnv();
+          if (next === "env" || (!next && readLastSettingsPane(false) === "env")) void refreshEnv();
         }}
         onSelectAgentCli={(cliId) => {
           void apiJson("/production/agent-model/settings", {
@@ -1949,7 +1942,6 @@ export default function App() {
               customAssets={studio.customAssets}
               onOpenEffect={(effect) => void openEffect(effect)}
               onOpenFinished={(effect) => void openFinishedVfx(effect)}
-              onOpenCommercial={() => openSettingsPane("drops")}
               headerAction={
                 <button
                   className="mobile-close"
@@ -1966,6 +1958,7 @@ export default function App() {
               window.dispatchEvent(new Event(FINISHED_VFX_EVENT));
               const file = run.digest?.file;
               if (run.digest?.passed === true && typeof file === "string") void openFinishedVfx({ runId: run.id, file });
+              else if (run.digest?.itemId) notify(runNotice(run, t("特效已更新")));
             }}>
           <main className="stage-column">
             <div className="stage-header">
@@ -2211,9 +2204,13 @@ export default function App() {
                 placeholderNew={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要新建的特效，或放入参考图片、视频…")}
                 prompt={vfxPrompt}
                 onPrompt={setVfxPrompt}
-                agent={vfxAgent}
-                disabled={!!startingVfx}
-                submitting={startingVfx}
+                editContext={{
+                  itemId: selected?.id,
+                  itemName: selected ? tc(selected.name) : undefined,
+                  frame,
+                  layerId: activeLayerId,
+                }}
+                onStarted={(count) => { if (count > 1) notify(t("先制作首件，确认后其余同时制作")); }}
                 activeTarget={
                   selected
                     ? {
@@ -2231,45 +2228,7 @@ export default function App() {
                 }
                 allowBatch
                 workshop="vfx"
-                boxRunsWorkflow
                 associationKey={composerKey && composerKey + ".detached"}
-                onSubmit={(detached, requests) => {
-                  const text = vfxPrompt.trim();
-                  if ((!text && vfxAgent.attachments.length === 0) || vfxAgent.busy || startingVfx) return;
-                  if (detached) {
-                    const pending = requests ?? [text];
-                    const attachments = toAttachmentPayloads(vfxAgent.attachments);
-                    setStartingVfx({ sent: 0, total: 1 });
-                    void (async () => {
-                      try {
-                        // One durable workflow owns the unsent briefs and releases one child at a time.
-                        const batch = pending.length > 1;
-                        const title = batch ? t("批量特效 · {n} 件", { n: pending.length }) : (pending[0] || attachments[0].name).slice(0, 40);
-                        await startStudioRun(await chosenWorkflow("vfx", "prompt"), batch
-                          ? { batch: pending, attachments }
-                          : { prompt: pending[0], attachments }, title, true);
-                        setVfxPrompt(current => current.trim() === text ? "" : current);
-                        vfxAgent.clearAttachments();
-                        if (batch) notify(t("先制作首件，确认后其余同时制作"));
-                      } catch (e) {
-                        reportError(e instanceof Error ? e.message : t("特效制作没有开始"));
-                      } finally {
-                        setStartingVfx(null);
-                      }
-                    })();
-                    return;
-                  }
-                  setVfxPrompt("");
-                  void vfxAgent.start(
-                    text,
-                    {
-                      itemId: selected?.id,
-                      itemName: selected ? tc(selected.name) : undefined,
-                      frame,
-                      layerId: activeLayerId || undefined,
-                    },
-                  );
-                }}
               />
             </div>
             <Timeline
@@ -2665,10 +2624,10 @@ export default function App() {
         activeLlmLabel={activeLlmLabel ? tc(activeLlmLabel) : null}
         activeCliLabel={activeCliLabel}
         keysFocusProviderId={keysFocus ?? undefined}
-        onOpenAgentAsset={(assetId, turn) => {
+        onOpenAgentAsset={(assetId) => {
           setSettingsOpen(false);
           openAssetTab("model");
-          window.dispatchEvent(new CustomEvent("studio-agent-turn-focus", { detail: { assetId, turn } }));
+          window.dispatchEvent(new CustomEvent("studio-show-model", { detail: { assetId } }));
         }}
         onAiKeysChanged={(res) => {
           const cur = res.providers.find((p) => p.isActive || p.id === res.activeLlm);

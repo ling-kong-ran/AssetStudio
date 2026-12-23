@@ -25,6 +25,8 @@ export interface CommercialStatus {
     displayName: string;
   };
   plan: string;
+  /** The operator opened subscriptions. Until then plans, credits and drops show only on a paid asset itself. */
+  subscriptionOpen: boolean;
   commercial?: boolean;
   planExpiresAt?: number | null;
   nextAllowanceAt?: number | null;

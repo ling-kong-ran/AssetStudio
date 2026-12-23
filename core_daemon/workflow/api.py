@@ -199,7 +199,7 @@ def _definition_shape(defn) -> dict[str, Any]:
             edges = list(dict.fromkeys(visible_successors(graph, spec)))
             back = [k for k in edges if order.get(k, 0) < order.get(spec.id, 0)]
             nodes.append({"id": spec.id, "label": spec.label, "stage": spec.stage, "by": spec.by,
-                          "saves": spec.saves, "redo": spec.redo, "returnsTo": back,
+                          "saves": spec.saves, "redo": spec.redo, "skills": list(spec.skills), "returnsTo": back,
                           "nextNodes": [k for k in edges if k not in back]})
     return {
         "id": defn.id, "version": defn.version, "domain": defn.domain, "label": defn.label, "summary": defn.summary,

@@ -206,36 +206,55 @@ export async function serveCatalogue(
   return state;
 }
 
-// ---- the workshop agent (the default way to ask for an effect) -------------------------------------------------
+// ---- runs started from the input box ----------------------------------------------------------------------------
+
+export interface StartedRun { workflow: string; title?: string; input: Record<string, unknown> }
 
 /**
- * Stands in for the user's coding agent behind `/production/agent-cli/turn`: the turn stays running until the test
- * calls `finish`. `asked` holds what the workshop sent, in order.
+ * Stands in for the runs of the effect workshop: one started from the box goes on until the test calls `finish`.
+ * `started` holds what the box sent, in order. Nothing reaches the daemon, which would start the real agent CLI of
+ * whoever runs the tests.
  */
-export async function serveAgent(page: Page) {
-  const asked: Array<Record<string, unknown>> = [];
-  let outcome: "completed" | "failed" | undefined;
-  const turn = (status: "running" | "completed" | "failed", prompt: string) => ({
-    id: "turn-test", status, scope: "vfx", cli: "test-agent", label: "测试 Agent", prompt,
-    startedAt: 1, updatedAt: 2, finishedAt: status === "running" ? null : 3, elapsedSec: 2,
-    events: [{ seq: 1, ts: 1, kind: "message", text: status === "running" ? "正在设计图层" : "已放入场景" }],
-    reply: status === "completed" ? "已放入场景：青色传送门" : "", toolLogs: [], assetId: null, createdNewAsset: false,
-    error: status === "failed" ? "测试 Agent 没有响应" : null, canRetry: status === "failed",
+export async function serveRuns(page: Page) {
+  const started: StartedRun[] = [];
+  const runs: Array<Record<string, unknown> & { id: string }> = [];
+  let seq = 0;
+  await page.route(/\/__studio\/api\/workflow\/runs(\/.*|\?.*)?$/, async (route) => {
+    const req = route.request();
+    const [, id, what] = /\/workflow\/runs(?:\/([^/?]+))?(?:\/([^/?]+))?/.exec(req.url())!;
+    if (!id && req.method() === "POST") {
+      const body = req.postDataJSON() as StartedRun;
+      started.push(body);
+      const now = Date.now() / 1000;
+      const run = {
+        id: "run-test-" + started.length, domain: body.workflow.split(".")[0], workflow: body.workflow, workflowVersion: 1,
+        workflowLabel: "测试工作流", fits: true, title: body.title ?? "", status: "running", currentNode: "make", currentLabel: "Agent 制作",
+        assetId: null, error: null, createdAt: now, updatedAt: now, mode: "auto", recoverable: false, pending: 0, passed: null,
+        input: body.input, stages: [{ id: "make", label: "制作" }],
+        nodes: [{ id: "make", label: "Agent 制作", stage: "make", by: "ai", saves: "", redo: "", stops: false, status: "running", startedAt: 1, seconds: null, times: 0, progress: null }],
+        children: [], interrupts: [], history: [], doubts: [], spent: {}, policy: { mode: "auto", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: seq,
+      };
+      runs.unshift(run);
+      return route.fulfill({ json: { run } });
+    }
+    if (!id) return route.fulfill({ json: { runs } });
+    const run = runs.find((r) => r.id === id);
+    if (!run) return route.fulfill({ status: 404, json: { detail: "none" } });
+    if (what === "events") {
+      const after = Number(new URL(req.url()).searchParams.get("after"));
+      for (let i = 0; i < 20 && seq <= after; i++) await new Promise((r) => setTimeout(r, 50));
+      return route.fulfill({ json: { events: seq > after ? [{ seq, kind: "log", node_id: "make", payload: { text: "测试" }, ts: Date.now() / 1000 }] : [], lastSeq: seq } });
+    }
+    return route.fulfill({ json: { run } });
   });
-  await page.route("**/__studio/api/production/agent-cli/turns?*", (route) => route.fulfill({ json: { ok: true, turns: [] } }));
-  await page.route("**/__studio/api/production/agent-cli/turn", (route) => {
-    const body = route.request().postDataJSON() as Record<string, unknown>;
-    asked.push(body);
-    outcome = undefined;
-    return route.fulfill({ json: { ok: true, turn: turn("running", String(body.prompt)) } });
-  });
-  await page.route("**/__studio/api/production/agent-cli/turns/turn-test", (route) =>
-    route.fulfill({ json: { ok: true, turn: turn(outcome ?? "running", String(asked.at(-1)?.prompt ?? "")) } }),
-  );
   return {
-    asked,
-    finish(result: "completed" | "failed") {
-      outcome = result;
+    started,
+    /** The newest run ends: with what it made, or with why it failed. */
+    finish(end: { digest: Record<string, unknown> } | { error: string }) {
+      seq += 1;
+      Object.assign(runs[0], "error" in end
+        ? { status: "failed", error: end.error, recoverable: true, lastSeq: seq }
+        : { status: "completed", passed: end.digest.passed, digest: end.digest, lastSeq: seq });
     },
   };
 }

@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from "react";
 import { ArrowLeft, Columns2, Maximize2, X } from "lucide-react";
 import { tcName, useT } from "./i18n";
 import { StatusSlot } from "./shell/StatusLine";
-import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import DirectorRail from "./director/DirectorRail";
 import DirectorOutline from "./director/DirectorOutline";
 import DirectorAssets from "./director/DirectorAssets";
@@ -98,14 +98,6 @@ function DirectorWorkspace() {
   const t = useT();
   const d = useDirectorContext();
   const [scenePrompt, setScenePrompt] = useState("");
-  const sceneAgent = useWorkshopAgent({
-    scope: "scene",
-    onCompleted: (turn) => {
-      const firstLine = (turn.reply || "").replace(/[#*`]/g, "").split(/\r?\n/).find((l) => l.trim())?.trim() || "";
-      d.onNotice?.(firstLine ? firstLine.slice(0, 72) : t("场景已更新"));
-    },
-    onError: (msg) => d.onError?.(msg),
-  });
   // Full screen owns the status line; in split view the workshop on the left does.
   const selectedName = d.selectedActor?.name ?? d.selectedItem?.name ?? d.selectedAudio?.name;
   const drawer =
@@ -147,7 +139,13 @@ function DirectorWorkspace() {
           placeholder={t("告诉 Agent 编排镜头、灯光、角色站位、特效时机或自动配音…")}
           prompt={scenePrompt}
           onPrompt={setScenePrompt}
-          agent={sceneAgent}
+          context={{
+            frame: d.frame,
+            selectedActorId: d.selectedActor?.id,
+            selectedItemId: d.selectedItem?.id,
+            selectedAudioId: d.selectedAudio?.id,
+            selectedName: selectedName ? tcName(selectedName) : undefined,
+          }}
           tags={[
             { key: "frame", label: `F${String(d.frame).padStart(3, "0")}`, mono: true },
             ...(selectedName ? [{ key: "sel", label: tcName(selectedName), title: tcName(selectedName) }] : []),
@@ -162,18 +160,6 @@ function DirectorWorkspace() {
               ],
             },
           ]}
-          onSubmit={() => {
-            const text = scenePrompt.trim();
-            if ((!text && sceneAgent.attachments.length === 0) || sceneAgent.busy) return;
-            setScenePrompt("");
-            void sceneAgent.start(text, {
-              frame: d.frame,
-              selectedActorId: d.selectedActor?.id,
-              selectedItemId: d.selectedItem?.id,
-              selectedAudioId: d.selectedAudio?.id,
-              selectedName: selectedName ? tcName(selectedName) : undefined,
-            });
-          }}
         />
       )}
       {d.inspectorOpen && <DirectorInspector />}
@@ -201,6 +187,7 @@ export default function SceneDirectorStudio({
   showWindowSlot = true,
   ...input
 }: SceneDirectorStudioProps) {
+  const t = useT();
   const director = useDirector({ ...input, compactSplit });
   return (
     <DirectorContext.Provider value={director}>
@@ -216,7 +203,7 @@ export default function SceneDirectorStudio({
         />
         )}
         {compactSplit ? <DirectorWorkspace /> : (
-          <WorkflowLayer domain="scene"><DirectorWorkspace /></WorkflowLayer>
+          <WorkflowLayer domain="scene" onFinished={(run) => director.onNotice?.(runNotice(run, t("场景已更新")))}><DirectorWorkspace /></WorkflowLayer>
         )}
         <DirectorDocDialogs />
       </div>

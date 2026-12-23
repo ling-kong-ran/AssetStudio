@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { apiBytes, apiJson, post } from "./coreApi";
 import WorkflowLayer from "./workflow/WorkflowLayer";
+import type { WorkflowRunDetail } from "./workflow/types";
 import { startStudioRun } from "./workflow/start";
 import { chosenWorkflow } from "./workflow/definitions";
 import { openContextMenu } from "./ContextMenu";
@@ -12,7 +13,7 @@ import { projectDraftKey, reportOpenItemProject } from "./projects";
 import { buildMoveToProjectEntry } from "./projectMenu";
 import { clearActiveStudioDrag, dispatchSendAssetToScene, startStudioDrag } from "./studioDragBridge";
 import { contentIncludes, formatFixed, tcName, useT } from "./i18n";
-import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import Rail, { type RailEntry } from "./shell/Rail";
 import { useSections } from "./shell/Plate";
 import { StatusSlot } from "./shell/StatusLine";
@@ -430,36 +431,11 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
     void synthesize({ name: currentClip?.soundClass === soundClass ? currentClip?.name : undefined });
   };
 
-  const sfxAgent = useWorkshopAgent({
-    scope: "sfx",
-    onCompleted: async (turn) => {
-      const list = await refreshLibrary();
-      const created = turn.assetId ? list.find((it) => it.id === turn.assetId) : list[0];
-      if (created) {
-        handleSelectLibraryItem(created);
-      }
-      const firstLine = (turn.reply || "").replace(/[#*`]/g, "").split(/\r?\n/).find((l) => l.trim())?.trim() || "";
-      onNotice?.(firstLine ? firstLine.slice(0, 72) : t("音效已生成"));
-    },
-    onError: (msg) => onError?.(msg),
-  });
-
-  const handlePromptSynthesize = (detached: boolean) => {
-    const text = promptInput.trim();
-    if ((!text && sfxAgent.attachments.length === 0) || busy || sfxAgent.busy) return;
-    setPromptInput("");
-    void sfxAgent.start(
-      text,
-      detached
-        ? { createNew: true }
-        : {
-            assetId: currentClip?.id || undefined,
-            assetName: currentClip?.name ? tcName(currentClip.name) : undefined,
-            soundClass: soundClass || undefined,
-            material: material || undefined,
-            weight: weight || undefined,
-          },
-    );
+  const showFinishedRun = async (run: WorkflowRunDetail) => {
+    const list = await refreshLibrary();
+    const made = list.find((it) => it.id === run.assetId);
+    if (made) handleSelectLibraryItem(made);
+    onNotice?.(runNotice(run, t("音效已生成")));
   };
 
   const handleMaster = async () => {
@@ -794,7 +770,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
 
   return (
     <div className="dr sfx-scope" style={{ display: "flex", flexDirection: "column" }}>
-      <WorkflowLayer domain="sfx" onAsset={() => { void refreshLibrary(); }}>
+      <WorkflowLayer domain="sfx" onAsset={() => { void refreshLibrary(); }} onFinished={(run) => void showFinishedRun(run)}>
       <div
         ref={layout.ref}
         className="work sfx-root"
@@ -906,7 +882,13 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
           prompt={promptInput}
           onPrompt={setPromptInput}
           disabled={busy}
-          agent={sfxAgent}
+          editContext={{
+            assetId: currentClip?.id,
+            assetName: currentClip?.name ? tcName(currentClip.name) : undefined,
+            soundClass,
+            material,
+            weight,
+          }}
           activeTarget={
             currentClip
               ? { key: currentClip.id, label: tcName(currentClip.name), title: tcName(currentClip.name) }
@@ -932,7 +914,6 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
               ],
             },
           ]}
-          onSubmit={handlePromptSynthesize}
         />
 
         <LayerDesk

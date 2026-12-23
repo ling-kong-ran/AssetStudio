@@ -2,8 +2,9 @@
 import type { PresetEntry } from "../presets";
 
 export type WorkflowDomain = "model_3d" | "vfx" | "motion" | "sfx" | "ui" | "scene";
-/** How a workflow is started: from the workshop's text box, or by a button on something that already exists. */
-export type WorkflowStarts = "prompt" | "action";
+/** How a workflow is started: from the workshop's text box for something new ("prompt") or to change the item attached
+ *  to it ("edit"), or by a button on something that already exists ("action"). */
+export type WorkflowStarts = "prompt" | "edit" | "action";
 export type RunStatus =
   | "queued" | "running" | "waiting_human" | "waiting_children" | "interrupted" | "completed" | "failed" | "cancelled";
 /** A model website. The workflow uses the ones the user is signed in to; `loggedIn` is null when nobody looked yet. */
@@ -180,7 +181,11 @@ export interface WorkflowDefinition {
   /** The one its workshop uses until the person picks another; at most one per workshop and way of starting. */
   default: boolean;
   stages: WorkflowStage[];
-  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo"> & { returnsTo: string[]; nextNodes?: string[] }>;
+  nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo"> & {
+    returnsTo: string[]; nextNodes?: string[];
+    /** The skills the step gives its agent or model: "skill", "skill/chapter" or "skill/chapter#section". */
+    skills: string[];
+  }>;
   keyStops: string[];
   everyStops: string[];
 }

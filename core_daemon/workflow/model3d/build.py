@@ -775,7 +775,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_choose,
             routes=("shape", "submit"),
             hidden=True,
-            writes=("backend",), guided=True,
+            writes=("backend",), guided=True, skills=("assetstudio-modeling/workflow-nodes#choose",),
         ),
         NodeSpec(
             "shape",
@@ -790,7 +790,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_shape,
             routes=("shape",),
             next="uv",
-            writes=("shape",), guided=True,
+            writes=("shape",), guided=True, skills=("assetstudio-modeling/workflow-nodes#shape",),
         ),
         NodeSpec(
             "submit",

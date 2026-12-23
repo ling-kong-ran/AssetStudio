@@ -342,7 +342,7 @@ DEFINITION = WorkflowDefinition(
     domain=DOMAIN,
     starts="action",
     default=True,
-    label=tr("导演台场景"),
+    label=tr("场景审阅与导出"),
     graphs={
         "main": GraphSpec(name="main", state=SceneState, entry="compose", nodes=MAIN_NODES),
     },

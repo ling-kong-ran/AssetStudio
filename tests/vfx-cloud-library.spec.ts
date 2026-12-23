@@ -71,13 +71,8 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
   await expect(tile(page, "免费护盾")).not.toContainText("需登录");
   await expect(library.getByRole("button", { name: "解锁 · 10 点" })).toBeVisible();
   await expect(library.getByRole("button", { name: "需要商业授权" })).toBeVisible();
-  await expect(library.getByRole("button", { name: "免费 3" })).toBeVisible();
-  await expect(library.getByRole("button", { name: /点数精品 2/ })).toBeVisible();
-
-  // The credit filter keeps the two paid presets.
-  await library.getByRole("button", { name: /点数精品 2/ }).click();
-  await expect(library.locator(".asset-tile")).toHaveCount(2);
-  await library.getByRole("button", { name: "重置", exact: true }).click();
+  // What is paid says so on its own card and nowhere else in the library.
+  await expect(library.locator(".asset-library-filters")).not.toContainText(/点数|付费|免费/);
   await expect(library.locator(".asset-tile")).toHaveCount(5);
 
   // Placing a preset fetches its design; the instance carries it.
@@ -163,7 +158,7 @@ test("离线时说明哪些预设还能用", async ({ page }) => {
     ],
   });
   await openWorkshop(page);
-  await expect(page.getByLabel("特效资产库")).toContainText("当前离线：仅已下载的免费预设可用，付费内容需要联网。");
+  await expect(page.getByLabel("特效资产库")).toContainText("当前离线，只能使用已下载到本机的素材。");
   await expect(page.getByLabel("特效资产库").getByRole("button", { name: "重试", exact: true }).first()).toBeVisible();
   await tile(page, "已下载护盾").click();
   await expect(page.getByRole("button", { name: "选中轨道 已下载护盾", exact: true })).toBeVisible({ timeout: SLOW });

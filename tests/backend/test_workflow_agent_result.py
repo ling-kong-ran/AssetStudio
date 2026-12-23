@@ -140,10 +140,32 @@ def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_
 
 
 def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
-    assert "local prototype" in agent_skills.workflow_guidance(store, "shape", step)
+    nodes = "assetstudio-modeling/workflow-nodes#"
+    every = (nodes + "shape", "assetstudio-part-sheets/workflow-nodes#split", nodes + "mat", "assetstudio-motion")
+    notes = []
+
+    def said(*refs):
+        return agent_skills.workflow_guidance(store, refs, every, step, notes.append)
+
+    assert "local prototype" in said(nodes + "shape")
     monkeypatch.setattr(agent_skills, "read_skill_layered", lambda *a, **kw: pytest.fail("reloaded"))
-    assert "image box" in agent_skills.workflow_guidance(store, "split", step)
-    assert "local prototype" not in agent_skills.workflow_guidance(store, "mat", step)
+    assert "image box" in said("assetstudio-part-sheets/workflow-nodes#split")
+    assert "local prototype" not in said(nodes + "mat")
+    # A whole skill is installed for the agent, not put into its instructions.
+    assert said("assetstudio-motion") == said() == "" and notes == []
+
+
+def test_a_section_missing_from_the_local_version_comes_from_the_builtin_one_and_is_reported(store, step):
+    from core_daemon import skill_store
+
+    ref = "assetstudio-modeling/workflow-nodes#shape"
+    skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", "## mat\nMine.\n")
+    notes = []
+    assert "local prototype" in agent_skills.workflow_guidance(store, (ref,), (), step, notes.append)
+    assert len(notes) == 1 and ref in notes[0]
+    assert agent_skills.workflow_guidance(store, (ref.replace("shape", "mat"),), (), step, notes.append) == "Mine."
+    with pytest.raises(Problem, match="nothing_like_this"):
+        agent_skills.workflow_guidance(store, (ref.replace("shape", "nothing_like_this"),), (), step, notes.append)
 
 
 # ---------------------------------------------------------------- build_glb

@@ -50,7 +50,7 @@ NODES = (
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
-             writes=("effect", "graph", "plan"), guided=True),
+             writes=("effect", "graph", "plan"), guided=True, skills=(steps.planning.GUIDE,)),
     NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="art", by="ai", fn=steps.assets, next="preview", routes=("textures",),
              saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
              apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures,
@@ -188,7 +188,7 @@ DEFINITION = WorkflowDefinition(
     options={"engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
                         "always delivered."},
     needs=(("agentCli", "dialogueModel"),),
-    label=tr("特效"),
+    label=tr("制作特效"),
     graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES, enters=("batch_next",),
                               enter=lambda state: "batch_next" if state.get("batchItems") else None,
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},

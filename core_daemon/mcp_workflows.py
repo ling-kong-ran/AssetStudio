@@ -36,38 +36,19 @@ PUBLIC_INSTRUCTIONS = (
 MAX_WAIT_SECONDS = 30.0
 FEED_LINES = 40
 
-# Each workshop's input box. `entry` is what a new request starts when it names no workflow: the workshop's default
-# text-driven workflow, or a scoped agent turn. The workflows themselves come from the registry (`_flows`), with
-# their own options and needs. `new` is the context the box sends for a new request,
-# `target` the context key under which it names the asset an edit is about (None: the box edits a selection in the
-# app window, which an outside agent has no hold on). `needs` lists what an agent turn must have set up, each entry a
-# group of which any one will do.
+# Each workshop's input box. The workflows a request can start come from the registry (`_flows`), with their own
+# options and needs: one that makes something new, or, with a target, one that changes it.
+_ANY_FILES = {"max": 6, "kinds": "any"}
 WORKSHOPS: dict[str, dict[str, Any]] = {
-    "model_3d": {
-        "name": "3D models", "entry": "workflow", "image": True, "attachments": {"max": 6, "kinds": "any"},
-        "new": {}, "target": None, "needs": (),
-    },
+    "model_3d": {"name": "3D models", "image": True, "attachments": _ANY_FILES},
     "vfx": {
-        "name": "Visual effects", "entry": "workflow", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "name": "Visual effects", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
         "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
-        "new": {}, "target": None, "needs": (),
     },
-    "motion": {
-        "name": "Motion", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},
-        "new": {"createNew": True}, "target": "assetId", "needs": (("agentCli",),),
-    },
-    "sfx": {
-        "name": "Sound effects", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},
-        "new": {"createNew": True}, "target": "assetId", "needs": (("agentCli",),),
-    },
-    "ui": {
-        "name": "Game UI", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},
-        "new": {"createNew": True}, "target": None, "needs": (("agentCli",),),
-    },
-    "scene": {
-        "name": "Scene director", "entry": "agent", "image": False, "attachments": {"max": 6, "kinds": "any"},
-        "new": {}, "target": None, "needs": (("agentCli",),),
-    },
+    "motion": {"name": "Motion", "image": False, "attachments": _ANY_FILES},
+    "sfx": {"name": "Sound effects", "image": False, "attachments": _ANY_FILES},
+    "ui": {"name": "Game UI", "image": False, "attachments": _ANY_FILES},
+    "scene": {"name": "Scene director", "image": False, "attachments": _ANY_FILES},
 }
 
 
@@ -130,12 +111,13 @@ def environment(store) -> dict[str, dict[str, Any]]:
     return checks
 
 
-def _flows(workshop: str) -> list[Any]:
-    """The workflows a request typed into this workshop's box can start, its default first."""
+def _flows(workshop: str, starts: str = "prompt") -> list[Any]:
+    """The workflows a request typed into this workshop's box can start, its default first: for something new
+    ("prompt") or to change what the request names ("edit")."""
     from .workflow import registry
 
     registry.load_builtin()
-    return registry.of(workshop, "prompt")
+    return registry.of(workshop, starts)
 
 
 def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -168,11 +150,14 @@ def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[st
         gaps.append({"needs": "access", "detail": f"This account cannot use the paid workflow now ({row['state']}); the person "
                                                   "signs in, unlocks or renews it in the app."})
     return {"id": row["id"], "name": row["name"], "summary": row["description"], "version": row["version"], "default": False,
+            "takesTarget": False,
             "paid": {key: row[key] for key in PAID_FIELDS}, "ready": not gaps, "missing": gaps,
             "options": dict(base.options) if base else {}}
 
 
 def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    from .workflow import workshop_steps
+
     out = []
     for key, spec in WORKSHOPS.items():
         accepts: dict[str, str] = {"prompt": spec.get("prompt") or "What to make or change, as typed into the input box."}
@@ -181,27 +166,21 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
         limit = spec["attachments"]
         accepts["attachments"] = (f"Up to {limit['max']} paths of files on this machine dropped onto the box"
                                   + ("." if limit["kinds"] == "any" else f" ({' or '.join(limit['kinds'])} files only)."))
-        flows = _flows(key)
         bought = [row for row in paid_rows or [] if row["domain"] == key]
-        if flows or bought:
-            accepts["workflow"] = ("Optional id of one of this workshop's workflows; without it "
-                                   + ("the default one runs." if spec["entry"] == "workflow" else "the workshop's agent does it."))
-            accepts["options"] = "The options of the workflow that runs, as listed under workflows."
-        if spec["target"]:
-            accepts["target"] = "Optional asset id (from a finished run) to change instead of making a new one."
+        accepts["workflow"] = "Optional id of one of this workshop's workflows; without it the default one runs."
+        accepts["options"] = "The options of the workflow that runs, as listed under workflows."
+        edits = _flows(key, "edit")
+        if edits:
+            accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run"
+                                 + (", or an asset id." if workshop_steps.WORKSHOPS[key].library else "."))
         rows = []
-        for flow in flows:
+        for flow in [*_flows(key), *edits]:
             gaps = missing(flow.needs, checks)
             rows.append({"id": flow.id, "name": flow.label, "summary": flow.summary, "version": flow.version,
-                         "default": flow.default and spec["entry"] == "workflow", "ready": not gaps, "missing": gaps,
+                         "default": flow.default, "takesTarget": flow.starts == "edit", "ready": not gaps, "missing": gaps,
                          "options": dict(flow.options)})
-        if spec["entry"] == "workflow":
-            ready, gaps = rows[0]["ready"], rows[0]["missing"]
-        else:
-            gaps = missing(spec["needs"], checks)
-            ready = not gaps
-        out.append({"workshop": key, "name": spec["name"], "ready": ready, "missing": gaps, "accepts": accepts,
-                    "workflows": [*rows, *(_paid_row(row, checks) for row in bought)]})
+        out.append({"workshop": key, "name": spec["name"], "ready": rows[0]["ready"], "missing": rows[0]["missing"],
+                    "accepts": accepts, "workflows": [*rows, *(_paid_row(row, checks) for row in bought)]})
     return out
 
 
@@ -238,49 +217,44 @@ def _services(store):
 def run(store, workshop: str, prompt: str | None, attachments: list[str] | None, image: str | None,
         options: dict[str, Any] | None, target: str | None = None,
         checks: dict[str, dict[str, Any]] | None = None, workflow: str | None = None) -> dict[str, Any]:
-    from .workflow import registry
+    from .workflow import registry, workshop_steps
 
     spec = WORKSHOPS.get(workshop)
     if spec is None:
         raise ValueError(f"unknown workshop: {workshop}")
-    flow = None
-    if workflow is not None:
-        if any(row["id"] == workflow and row["domain"] == workshop for row in paid()):
+    starts = "prompt" if target is None else "edit"
+    flows = _flows(workshop, starts)
+    if workflow is None:
+        flow = next((f for f in flows if f.default), None)
+        if flow is None:
+            raise ValueError(f"the {workshop} input box has nothing that takes a target")
+    else:
+        bought = [row["id"] for row in paid() if row["domain"] == workshop] if starts == "prompt" else []
+        if workflow in bought:
             flow = registry.get(workflow)  # opens it, or says why this account cannot
         else:
-            flow = next((f for f in _flows(workshop) if f.id == workflow), None)
+            flow = next((f for f in flows if f.id == workflow), None)
         if flow is None:
-            known = ", ".join([*(f.id for f in _flows(workshop)), *(r["id"] for r in paid() if r["domain"] == workshop)]) or "none"
-            raise ValueError(f"the {workshop} input box has no workflow {workflow}; it has: {known}")
-    elif spec["entry"] == "workflow":
-        flow = registry.default(workshop, "prompt")
+            known = ", ".join([*(f.id for f in flows), *bought]) or "none"
+            raise ValueError(f"the {workshop} input box has no workflow {workflow} {'with' if target else 'without'} a target; "
+                             f"it has: {known}")
     options = dict(options or {})
-    unknown = sorted(set(options) - set(flow.options if flow else ()))
+    unknown = sorted(set(options) - set(flow.options))
     if unknown:
-        raise ValueError(f"{flow.id if flow else f'the {workshop} input box'} has no option {', '.join(unknown)}")
+        raise ValueError(f"{flow.id} has no option {', '.join(unknown)}")
     if image and not spec["image"]:
         raise ValueError(f"the {workshop} input box has no image slot; pass the file in attachments")
-    if target is not None and not spec["target"]:
-        raise ValueError(f"the {workshop} input box changes a selection in the app window, not an asset id")
-    if target is not None and flow is not None:
-        raise ValueError(f"{flow.id} always makes something new; it takes no target")
-    gaps = missing(flow.needs if flow else spec["needs"], checks if checks is not None else environment(store))
+    gaps = missing(flow.needs, checks if checks is not None else environment(store))
     if gaps:
         raise NotReady(workshop, gaps)
     text = str(prompt or "").strip()
-    staged = _stage(store, attachments, spec["attachments"])
-    if flow is not None:
-        data: dict[str, Any] = {"prompt": text, "attachments": staged, **options}
-        if image:
-            data["imageBase64"] = _image_data(image)
-        started = _services(store).runtime.start(flow.id, data, title=text[:40] or None)
-        return status(store, started["run_id"])
-    from . import agent_cli
-
-    context: dict[str, Any] = {spec["target"]: target} if target is not None else dict(spec["new"])
-    if staged:
-        context["attachments"] = staged
-    return _turn_status(agent_cli.start_workshop_turn(store, scope=workshop, prompt=text, context=context))
+    data: dict[str, Any] = {"prompt": text, "attachments": _stage(store, attachments, spec["attachments"]), **options}
+    if target is not None:
+        data["context"] = workshop_steps.edit_context(workshop, target)
+    if image:
+        data["imageBase64"] = _image_data(image)
+    started = _services(store).runtime.start(flow.id, data, title=text[:40] or None)
+    return status(store, started["run_id"])
 
 
 # ------------------------------------------------------------------ runs, status, detail, cancel
@@ -298,6 +272,9 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     }
     if summary["passed"] is not None:
         out["passed"] = summary["passed"]
+    digest = (record.get("output") or {}).get("digest") or {}
+    # What the run's agent said, what the checks still object to, and what a later request can name as its target.
+    out.update({key: digest[key] for key in ("reply", "reasons", "resultId") if digest.get(key)})
     pending = svc.records.pending_interrupts(record["root_run_id"] or record["run_id"])
     if pending:
         out["waitingFor"] = [{"title": (p.get("payload") or {}).get("title") or "",
@@ -307,49 +284,27 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _turn_status(turn: dict[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {
-        "runId": turn["id"], "workshop": turn["scope"], "title": turn.get("prompt") or "",
-        "status": turn["status"], "assetId": turn.get("assetId"), "error": turn.get("error"),
-        "startedAt": turn.get("startedAt"),
-    }
-    if turn["status"] != "running" and turn.get("reply"):
-        out["reply"] = turn["reply"]
-    return out
-
-
-def _find(store, run_id: str) -> tuple[str, dict[str, Any]]:
-    """("workflow", run record) or ("turn", turn snapshot); a 404 when neither knows the id."""
-    from . import agent_cli
-
+def _find(store, run_id: str) -> dict[str, Any]:
     record = _services(store).records.run(run_id)
-    if record is not None:
-        return "workflow", record
-    turn = agent_cli.get_live_turn(run_id, store=store)
-    if turn is not None and turn.get("scope") in WORKSHOPS:
-        return "turn", turn
-    raise Problem(404, f"no run {run_id}")
+    if record is None:
+        raise Problem(404, f"no run {run_id}")
+    return record
 
 
 def status(store, run_id: str) -> dict[str, Any]:
-    kind, found = _find(store, run_id)
-    return _workflow_status(_services(store), found) if kind == "workflow" else _turn_status(found)
+    return _workflow_status(_services(store), _find(store, run_id))
 
 
 def runs(store, workshop: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
-    """Every run the workshops know of, newest first: workflow runs (in the open project) and agent turns."""
-    from . import agent_cli, projects
+    """The workshops' runs in the open project, newest first."""
+    from . import projects
 
     if workshop is not None and workshop not in WORKSHOPS:
         raise ValueError(f"unknown workshop: {workshop}")
-    cap = max(1, min(int(limit), 100))
     svc = _services(store)
     rows = [_workflow_status(svc, record) for record in svc.records.runs(
-        project=projects.resolve_read_project(store), domain=workshop, limit=cap)]
-    rows += [_turn_status(turn) for turn in agent_cli.list_live_turns(store, scope=workshop, limit=cap)
-             if turn.get("scope") in WORKSHOPS]
-    rows.sort(key=lambda row: row.get("startedAt") or 0, reverse=True)
-    return rows[:cap]
+        project=projects.resolve_read_project(store), domain=workshop, limit=max(1, min(int(limit), 100)))]
+    return sorted(rows, key=lambda row: row["startedAt"], reverse=True)
 
 
 def _feed_line(event: dict[str, Any], labels: dict[str, str]) -> dict[str, Any] | None:
@@ -439,25 +394,13 @@ def _workflow_detail(store, record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _turn_detail(turn: dict[str, Any]) -> dict[str, Any]:
-    feed = [{"at": e.get("ts") or e.get("at"), "text": e.get("text") or "", "failed": e.get("ok") is False}
-            for e in turn.get("events") or [] if e.get("text")]
-    return {**_turn_status(turn), "elapsedSec": turn.get("elapsedSec"), "feed": feed[-FEED_LINES:]}
-
-
 def detail(store, run_id: str) -> dict[str, Any]:
-    kind, found = _find(store, run_id)
-    return _workflow_detail(store, found) if kind == "workflow" else _turn_detail(found)
+    return _workflow_detail(store, _find(store, run_id))
 
 
 def cancel(store, run_id: str) -> dict[str, Any]:
-    from . import agent_cli
-
-    kind, found = _find(store, run_id)
-    if kind == "workflow":
-        _services(store).runtime.cancel(run_id)
-    else:
-        agent_cli.cancel_live_turn(run_id, store=store)
+    _find(store, run_id)
+    _services(store).runtime.cancel(run_id)
     return status(store, run_id)
 
 

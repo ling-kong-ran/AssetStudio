@@ -20,8 +20,9 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from PIL import Image
 
@@ -2152,360 +2153,90 @@ def run_component_parallel_job(
                 _LIVE.discard(job_id)
 
 
-def refine_model_with_cli(
+def model_turn(
     store: Store,
     *,
-    asset_id: str | None = None,
-    instruction: str = "",
-    parts: list[str] | None = None,
-    snips: list[dict[str, Any]] | None = None,
-    reference_image_base64: str | None = None,
-    attachments: list[dict[str, Any]] | None = None,
-    job_id: str | None = None,
-    script_path: str | None = None,
-    mcp_port: int | None = None,
-    cli: str | None = None,
-    timeout_s: float | None = None,
-    turn_id: str | None = None,
-    cancel_event: threading.Event | None = None,
-    work_dir_override: Path | None = None,
-    resume_id: str | None = None,
-    is_retry: bool = False,
-    budget: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Execute a 3D workshop natural-language instruction via the user's selected local Agent CLI.
-
-    The Agent receives the current viewport context (loaded asset, highlighted parts, red-circled snips,
-    optional reference image) and autonomously decides whether to modify the current model, create a new
-    one, or inspect/answer. When `work_dir_override` is supplied (for persistent live turns), materialized
-    snips/reference images and intermediate scripts remain in place on failure/timeout so retries resume
-    with full context.
-    """
-    clean_inst = str(instruction or "").strip()
-    clean_parts = [str(p).strip() for p in (parts or []) if str(p).strip()][:24]
-    raw_snips = [s for s in (snips or []) if isinstance(s, dict) and s.get("imageDataUrl")][:4]
-    has_ref_img = bool(reference_image_base64 and str(reference_image_base64).strip())
-    att_lines = agent_cli.format_attachments_lines(store, attachments)
-    existing_snips = sorted(work_dir_override.glob("snip_*.png")) if (work_dir_override and work_dir_override.is_dir()) else []
-    existing_ref = (work_dir_override / "reference.png") if (work_dir_override and (work_dir_override / "reference.png").is_file()) else None
-    if not clean_inst and not raw_snips and not has_ref_img and not att_lines and not existing_snips and existing_ref is None:
-        raise Problem(422, tr("请输入建模或修改指令，或先在视口圈选区域"))
-
-    clean_asset_id = str(asset_id or "").strip() or None
-    record: dict[str, Any] | None = None
-    glb_path: Path | None = None
-    if clean_asset_id:
-        record = store.asset(clean_asset_id)
-        if record is None:
-            raise Problem(404, tr("未找到要修改的 3D 模型资产"))
-        glb_path = store.asset_path(clean_asset_id)
-        if not glb_path or not glb_path.is_file():
-            raise Problem(404, tr("当前 3D 模型文件不存在"))
-
-    before_ids = {a["id"] for a in store.list_assets()}
-    related_script: str | None = None
-    if script_path is not None and str(script_path).strip():
-        sp = Path(str(script_path).strip()).expanduser().resolve()
-        if not sp.is_file():
-            raise Problem(422, tr("指定的建模脚本文件不存在：{path}", path=str(script_path)))
-        related_script = str(sp)
-
-    import contextlib
-
-    ctx_mgr = (
-        contextlib.nullcontext(work_dir_override)
-        if work_dir_override is not None
-        else tempfile.TemporaryDirectory(
-            prefix="assetstudio_model_turn_", dir=agent_cli.agent_scratch_root(store), ignore_cleanup_errors=True
-        )
-    )
-    with ctx_mgr as dir_val:
-        work_dir = Path(dir_val)
-        work_dir.mkdir(parents=True, exist_ok=True)
-        snip_paths: list[str] = []
-        if raw_snips:
-            for idx, snip in enumerate(raw_snips, start=1):
-                try:
-                    im = _decode_image(str(snip.get("imageDataUrl") or ""))
-                except Exception as exc:
-                    raise Problem(422, tr("第 {index} 张局部截图无法解码：{exc}", index=idx, exc=exc)) from exc
-                sp = work_dir / f"snip_{idx}.png"
-                im.save(sp, format="PNG")
-                label = str(snip.get("label") or f"snip_{idx}").strip()
-                snip_paths.append(f"- {label}: {sp}")
-        else:
-            for idx, sp in enumerate(sorted(work_dir.glob("snip_*.png")), start=1):
-                snip_paths.append(f"- snip_{idx}: {sp}")
-
-        ref_img_path: Path | None = None
-        if has_ref_img:
-            try:
-                im = _decode_image(str(reference_image_base64))
-            except Exception as exc:
-                raise Problem(422, tr("参考图无法解码：{exc}", exc=exc)) from exc
-            ref_img_path = work_dir / "reference.png"
-            im.save(ref_img_path, format="PNG")
-        elif (work_dir / "reference.png").is_file():
-            ref_img_path = work_dir / "reference.png"
-
-        lines = [
-            "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",
-            *projects.agent_lines(store),
-        ]
-        if is_retry:
-            lines.append("- Retry notice: previous run was interrupted; cwd retains earlier snips, reference images, and scripts. Resume remaining work without redoing finished steps.")
-        if clean_asset_id and record is not None and glb_path is not None:
-            lines.extend([
-                f"- Active viewport asset ID: {clean_asset_id}",
-                f"- Active model name: {record.get('name') or clean_asset_id}",
-                f"- Active GLB path: {glb_path}",
-            ])
-        else:
-            lines.append("- Active viewport: empty (no model loaded).")
-        if job_id:
-            lines.append(f"- Related job ID: {job_id}")
-        if related_script:
-            lines.append(f"- Related modeling script (prefer editing & re-exporting for local changes): {related_script}")
-        if clean_parts:
-            lines.append(f"- Highlighted parts: {', '.join(clean_parts)}")
-        if snip_paths:
-            lines.append("- Viewport red-circled snips (inspect first):\n" + "\n".join(snip_paths))
-        if ref_img_path is not None:
-            lines.append(f"- Attached reference image: {ref_img_path}")
-        if att_lines:
-            lines.extend(att_lines)
-        budget_line = _format_budget_line(budget)
-        if budget_line:
-            lines.append(budget_line)
-        default_inst = (
-            "Inspect and process the attached local file(s) in the 3D workshop."
-            if att_lines
-            else "Fix clipping, floating parts, or alignment shown in the circled snips."
-        )
-        lines.append(f"- User request: {clean_inst or default_inst}")
-        lines.append(
-            "Infer intent automatically from context and execute directly:\n"
-            "1. Modify current model (snips/parts attached or user requests edits/tweaks/fixes): edit the active GLB or related script via model_3d(refine/blender_session/blender_build), keep untouched parts intact, and import the updated GLB. Do NOT restart create_asset/asset_views on an existing model.\n"
-            "2. Create new model (user asks for a new asset or viewport is empty): build high-poly first via model_3d(blender_build/blender_session), unwrap clean UVs + PBR materials, then retopo/bake if a budget is set, and import the new GLB.\n"
-            "3. Inspection/question: inspect via MCP and answer concisely.\n"
-            "Reply concisely in the user's language with the outcome and new asset ID (if any)."
-        )
-
-        eff_timeout = float(
-            timeout_s
-            if timeout_s is not None
-            else float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (get_cli_settings(store)["timeoutMinutes"] * 60))
-        )
-        eff_timeout = max(30.0, eff_timeout)
-
-        res = agent_cli.run_mcp_turn(
-            store,
-            "\n".join(lines),
-            timeout=eff_timeout,
-            mcp_port=mcp_port,
-            cli=cli,
-            scope="model_3d",
-            work_dir_override=work_dir,
-            turn_id=turn_id,
-            resume_id_override=resume_id,
-            cancel_event=cancel_event,
-        )
-
-    after_assets = store.list_assets()
-    new_assets = [a for a in after_assets if a["id"] not in before_ids]
-    new_assets.sort(key=lambda a: float(a.get("createdAt") or 0.0), reverse=True)
-    new_asset_id = new_assets[0]["id"] if new_assets else None
-
-    return {
-        "ok": True,
-        "assetId": new_asset_id or clean_asset_id,
-        "createdNewAsset": new_asset_id is not None,
-        "cli": res["cli"],
-        "label": res["label"],
-        "reply": res["reply"],
-        "toolLogs": res["toolLogs"],
-    }
-
-
-def _spawn_refine_turn_worker(
-    store: Store,
-    *,
+    prompt: str,
     turn_id: str,
-    cancel_ev: threading.Event,
-    work_dir: Path,
     asset_id: str | None,
-    instruction: str,
-    parts: list[str],
-    snips: list[dict[str, Any]],
-    reference_image_base64: str | None,
-    attachments: list[dict[str, Any]] | None,
-    job_id: str | None,
-    mcp_port: int | None,
-    cli_name: str | None,
-    timeout_s: float | None,
+    attachments: list[dict[str, Any]],
+    cancel_event: threading.Event,
+    work_dir: Path,
+    parts: Sequence[str] = (),
+    snips: Sequence[dict[str, str]] = (),
+    reference_path: str | None = None,
+    job_id: str | None = None,
+    budget: dict[str, Any] | None = None,
+    cli: str | None = None,
+    skills: tuple[str, ...] | None = None,
+    corrections: str = "",
     resume_id: str | None = None,
     is_retry: bool = False,
-    budget: dict[str, Any] | None = None,
-) -> None:
-    locale = current_locale()
-
-    def _worker() -> None:
-        with use_locale(locale):
-            try:
-                res = refine_model_with_cli(
-                    store,
-                    asset_id=asset_id,
-                    instruction=instruction,
-                    parts=parts,
-                    snips=snips,
-                    reference_image_base64=reference_image_base64,
-                    attachments=attachments,
-                    job_id=job_id,
-                    mcp_port=mcp_port,
-                    cli=cli_name,
-                    timeout_s=timeout_s,
-                    turn_id=turn_id,
-                    cancel_event=cancel_ev,
-                    work_dir_override=work_dir,
-                    resume_id=resume_id,
-                    is_retry=is_retry,
-                    budget=budget,
-                )
-                agent_cli.finish_live_turn(
-                    turn_id,
-                    status="completed",
-                    reply=res["reply"],
-                    tool_logs=res.get("toolLogs") or [],
-                    asset_id=res.get("assetId"),
-                    created_new_asset=bool(res.get("createdNewAsset")),
-                    result=res,
-                    cleanup_work_on_success=True,
-                )
-            except Problem as exc:
-                status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
-                agent_cli.append_turn_event(turn_id, "error" if status == "failed" else "status", str(exc))
-                agent_cli.finish_live_turn(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
-            except Exception as exc:
-                msg = str(exc) or tr("Agent 执行异常")
-                agent_cli.append_turn_event(turn_id, "error", msg)
-                agent_cli.finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
-
-    threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"agent-turn-{turn_id}").start()
-
-
-def start_refine_turn(
-    store: Store,
-    *,
-    asset_id: str | None = None,
-    instruction: str = "",
-    parts: list[str] | None = None,
-    snips: list[dict[str, Any]] | None = None,
-    reference_image_base64: str | None = None,
-    attachments: list[dict[str, Any]] | None = None,
-    job_id: str | None = None,
-    mcp_port: int | None = None,
-    cli: str | None = None,
-    timeout_s: float | None = None,
-    budget: dict[str, Any] | None = None,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """Start an async 3D workshop Agent turn with persistent failure context."""
-    clean_inst = str(instruction or "").strip()
-    clean_parts = [str(p).strip() for p in (parts or []) if str(p).strip()][:24]
-    raw_snips = [s for s in (snips or []) if isinstance(s, dict) and s.get("imageDataUrl")][:4]
-    has_ref_img = bool(reference_image_base64 and str(reference_image_base64).strip())
-    clean_attachments = [a for a in (attachments or []) if isinstance(a, dict) and str(a.get("path") or "").strip()][:12]
-    has_att = bool(agent_cli.format_attachments_lines(store, clean_attachments))
-    if not clean_inst and not raw_snips and not has_ref_img and not has_att:
-        raise Problem(422, tr("请输入建模或修改指令，或先在视口圈选区域"))
+    """The body of the 3D workshop's agent step: one CLI session on the current model, with the picked parts, the
+    circled snips and the reference picture. What it made is recorded by the tools themselves (`turn_work`)."""
+    instruction = prompt
+    record = store.asset(asset_id) if asset_id else None
+    glb_path = store.asset_path(asset_id) if asset_id else None
+    if asset_id and (record is None or glb_path is None or not glb_path.is_file()):
+        raise Problem(404, tr("当前 3D 模型文件不存在"))
+    # The CLI may read its own folder only.
+    snip_paths = []
+    for idx, snip in enumerate(snips, start=1):
+        target = work_dir / f"snip_{idx}.png"
+        shutil.copyfile(snip["image"], target)
+        snip_paths.append(f"- {snip['label']}: {target}")
+    reference = work_dir / "reference.png" if reference_path else None
+    if reference is not None:
+        shutil.copyfile(str(reference_path), reference)
+    att_lines = agent_cli.format_attachments_lines(store, attachments)
 
-    clean_asset_id = str(asset_id or "").strip() or None
-    if clean_asset_id:
-        if store.asset(clean_asset_id) is None:
-            raise Problem(404, tr("未找到要修改的 3D 模型资产"))
-        glb_path = store.asset_path(clean_asset_id)
-        if not glb_path or not glb_path.is_file():
-            raise Problem(404, tr("当前 3D 模型文件不存在"))
-
-    cli_name, _cli_exe = resolve_cli(store, cli)
-    label = agent_cli.active_cli_label(store, cli_name)
-    retry_spec = {
-        "kind": "model_3d",
-        "assetId": clean_asset_id,
-        "instruction": clean_inst,
-        "parts": clean_parts,
-        "attachments": clean_attachments,
-        "jobId": job_id,
-        "cli": cli_name,
-        **({"budget": dict(budget)} if isinstance(budget, dict) else {}),
-    }
-    turn_snapshot, cancel_ev = agent_cli.create_live_turn(
-        clean_inst or (tr("处理已附加的文件") if has_att else tr("按视口红圈标注修改模型")),
-        store=store,
-        scope="model_3d",
-        cli=cli_name,
-        label=label,
-        meta={
-            "assetId": clean_asset_id,
-            "snipCount": len(raw_snips),
-            "parts": clean_parts,
-            "hasRefImage": has_ref_img,
-            "attachmentCount": len(clean_attachments),
-            **({"budget": dict(budget)} if isinstance(budget, dict) else {}),
-        },
-        retry_spec=retry_spec,
-        allocate_work_dir=True,
+    lines = [
+        "You are operating in AssetStudio 3D Model Workshop (MCP scope=model_3d: model_3d, assets, studio_info).",
+        *projects.agent_lines(store),
+    ]
+    if is_retry:
+        lines.append("- Retry notice: previous run was interrupted; cwd retains earlier snips, reference images, and scripts. Resume remaining work without redoing finished steps.")
+    if asset_id and record is not None and glb_path is not None:
+        lines.extend([
+            f"- Active viewport asset ID: {asset_id}",
+            f"- Active model name: {record.get('name') or asset_id}",
+            f"- Active GLB path: {glb_path}",
+        ])
+    else:
+        lines.append("- Active viewport: empty (no model loaded).")
+    if job_id:
+        lines.append(f"- Related job ID: {job_id}")
+    if parts:
+        lines.append(f"- Highlighted parts: {', '.join(parts)}")
+    if snip_paths:
+        lines.append("- Viewport red-circled snips (inspect first):\n" + "\n".join(snip_paths))
+    if reference is not None:
+        lines.append(f"- Attached reference image: {reference}")
+    if att_lines:
+        lines.extend(att_lines)
+    budget_line = _format_budget_line(budget)
+    if budget_line:
+        lines.append(budget_line)
+    default_inst = (
+        "Inspect and process the attached local file(s) in the 3D workshop."
+        if att_lines
+        else "Fix clipping, floating parts, or alignment shown in the circled snips."
     )
-    turn_id = turn_snapshot["id"]
-    work_dir = agent_cli._turn_dir(store, turn_id) / "work"
-    _spawn_refine_turn_worker(
-        store,
-        turn_id=turn_id,
-        cancel_ev=cancel_ev,
-        work_dir=work_dir,
-        asset_id=clean_asset_id,
-        instruction=clean_inst,
-        parts=clean_parts,
-        snips=raw_snips,
-        reference_image_base64=reference_image_base64,
-        attachments=clean_attachments,
-        job_id=job_id,
-        mcp_port=mcp_port,
-        cli_name=cli_name,
-        timeout_s=timeout_s,
-        budget=budget,
+    if corrections:
+        lines.append("- The active model is your previous result for this request. Correct it, do not start over:\n" + corrections)
+    lines.append(f"- User request: {instruction or default_inst}")
+    lines.append(
+        "Infer intent automatically from context and execute directly:\n"
+        "1. Modify current model (snips/parts attached or user requests edits/tweaks/fixes): edit the active GLB or related script via model_3d(refine/blender_session/blender_build), keep untouched parts intact, and import the updated GLB. Do NOT restart create_asset/asset_views on an existing model.\n"
+        "2. Create new model (user asks for a new asset or viewport is empty): build high-poly first via model_3d(blender_build/blender_session), unwrap clean UVs + PBR materials, then retopo/bake if a budget is set, and import the new GLB.\n"
+        "3. Inspection/question: inspect via MCP and answer concisely.\n"
+        "Reply concisely in the user's language with the outcome and new asset ID (if any)."
     )
-    return turn_snapshot
-
-
-def retry_refine_turn(
-    store: Store,
-    *,
-    turn_id: str,
-    raw_ctx: dict[str, Any],
-    cancel_ev: threading.Event,
-    mcp_port: int | None = None,
-    timeout_s: float | None = None,
-) -> None:
-    """Resume a failed/cancelled 3D workshop turn using its preserved work directory and CLI resumeId."""
-    spec = raw_ctx["retrySpec"]
-    work_dir = store.resolve(raw_ctx["workDir"]) if raw_ctx.get("workDir") else (agent_cli._turn_dir(store, turn_id) / "work")
-    work_dir.mkdir(parents=True, exist_ok=True)
-    _spawn_refine_turn_worker(
-        store,
-        turn_id=turn_id,
-        cancel_ev=cancel_ev,
-        work_dir=work_dir,
-        asset_id=spec.get("assetId"),
-        instruction=str(spec.get("instruction") or ""),
-        parts=list(spec.get("parts") or []),
-        snips=[],
-        reference_image_base64=None,
-        attachments=list(spec.get("attachments") or []),
-        job_id=spec.get("jobId"),
-        mcp_port=mcp_port,
-        cli_name=spec.get("cli") or raw_ctx.get("cli"),
-        timeout_s=timeout_s,
-        resume_id=raw_ctx.get("resumeId"),
-        is_retry=True,
-        budget=spec.get("budget") if isinstance(spec.get("budget"), dict) else None,
+    res = agent_cli.run_mcp_turn(
+        store, "\n".join(lines), timeout=agent_cli.turn_timeout(store), cli=cli, scope="model_3d",
+        work_dir_override=work_dir, turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event,
+        skills=skills, on_event=on_event,
     )
+    return {"cli": res["cli"], "label": res["label"], "reply": res["reply"], "toolLogs": res["toolLogs"], "media": 0}

@@ -382,7 +382,6 @@
 .asset-library .asset-library-heading .vfx-upload { box-sizing: border-box; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .asset-library .asset-filter-row { flex-wrap: wrap; }
 .asset-library .asset-filter-row button { flex: 1 1 auto; height: auto; min-height: 24px; max-width: 100%; padding: 4px 8px; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }
-.asset-library .as-vfx-tier-row > button { height: auto; min-height: 22px; max-width: 100%; padding-block: 2px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .asset-library .asset-library-heading, .asset-library .asset-library-footer { flex-shrink: 0; }
 /* The tag cloud wraps (whole chips, no sideways scrolling) and scrolls up and down after three rows. */
 .asset-library .asset-tag-row { flex-wrap: wrap; align-content: flex-start; gap: 4px 6px; margin: 8px 0 0; padding: 0; max-height: 76px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; -webkit-mask-image: none; mask-image: none; }

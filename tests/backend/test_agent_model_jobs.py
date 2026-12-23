@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import textwrap
+import threading
 import time
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from joint_fixtures import box, chest, write_glb  # noqa: E402
+from joint_fixtures import chest  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 
@@ -800,145 +801,9 @@ def test_global_assistant_session_persistence_and_reset(tmp_path: Path) -> None:
     agent_cli.reset_session("sid_test_1")
 
 
-def test_viewport_local_refine_uses_model_3d_scope_and_returns_new_asset(tmp_path: Path) -> None:
+def test_antigravity_step_updates_are_read() -> None:
     from core_daemon import agent_cli
 
-    store = Store(tmp_path / "data")
-    orig = store.import_path(chest(tmp_path / "model.glb"), source="test", name="Base")
-
-    fake_refiner = tmp_path / "fake_refiner.py"
-    fake_refiner.write_text(
-        textwrap.dedent(
-            f"""\
-            import json, os, sys
-            from pathlib import Path
-            sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
-            from core_daemon.store import Store
-
-            # Verify scope is strictly model_3d and snip PNG was materialized
-            assert os.environ.get("ASSETSTUDIO_MCP_SCOPE") == "model_3d", os.environ.get("ASSETSTUDIO_MCP_SCOPE")
-            assert (Path.cwd() / "snip_1.png").is_file()
-            s = Store(Path({str(store.root)!r}))
-            updated = s.import_path(Path({str(chest(tmp_path / "refined.glb", extra=True))!r}), source="mcp", name="Base_refined")
-            print(json.dumps({{"event": "result", "response": f"已修改并入库 {{updated['id']}}"}}))
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="RefineCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_refiner}" --prompt {{prompt}}',
-    )
-
-    res = agent_model_jobs.refine_model_with_cli(
-        store,
-        asset_id=orig["id"],
-        instruction="加粗炮管",
-        parts=["Barrel"],
-        snips=[{"label": "红圈1", "imageDataUrl": _b64_single_image()}],
-        mcp_port=4178,
-    )
-    assert res["ok"] is True
-    assert res["createdNewAsset"] is True
-    assert res["assetId"] != orig["id"]
-    assert "已修改" in res["reply"]
-
-    # Unified flow also supports creating a brand-new model when no asset is currently loaded (asset_id=None)
-    fake_creator = tmp_path / "fake_creator.py"
-    fake_creator.write_text(
-        textwrap.dedent(
-            f"""\
-            import json, os, sys
-            from pathlib import Path
-            sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
-            from core_daemon.store import Store
-
-            assert os.environ.get("ASSETSTUDIO_MCP_SCOPE") == "model_3d"
-            s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(write_glb(tmp_path / "new.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))}))!r}), source="mcp", name="NewModel")
-            print(json.dumps({{"event": "result", "response": f"已新建模型 {{created['id']}}"}}))
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="CreatorCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_creator}" --prompt {{prompt}}',
-    )
-    res_new = agent_model_jobs.refine_model_with_cli(
-        store,
-        asset_id=None,
-        instruction="新建一个石拱门",
-        mcp_port=4178,
-    )
-    assert res_new["ok"] is True
-    assert res_new["createdNewAsset"] is True
-    assert res_new["assetId"] is not None
-    assert "已新建模型" in res_new["reply"]
-
-
-def test_live_turn_streams_events_and_supports_cancel(tmp_path: Path) -> None:
-    from core_daemon import agent_cli
-
-    store = Store(tmp_path / "data")
-    fake_stream_cli = tmp_path / "fake_stream_cli.py"
-    fake_stream_cli.write_text(
-        textwrap.dedent(
-            f"""\
-            import json, os, sys, time
-            from pathlib import Path
-            sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
-            from core_daemon.store import Store
-
-            print(json.dumps({{"event": "thought", "text": "分析用户指令并准备建模"}}), flush=True)
-            print(json.dumps({{"event": "tool_call", "tool": "model_3d", "arguments": {{"action": "blender_build"}}}}), flush=True)
-            time.sleep(0.15)
-            s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(chest(tmp_path / "model.glb"))!r}), source="mcp", name="LiveModel")
-            print(json.dumps({{"event": "tool_result", "tool": "model_3d", "ok": True}}), flush=True)
-            print(json.dumps({{"event": "result", "response": f"实时流完成 {{created['id']}}"}}), flush=True)
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="StreamCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_stream_cli}" --prompt {{prompt}}',
-    )
-
-    turn = agent_model_jobs.start_refine_turn(store, asset_id=None, instruction="做一个加农炮", mcp_port=4178)
-    tid = turn["id"]
-    deadline = time.monotonic() + 15.0
-    final_turn = turn
-    while time.monotonic() < deadline:
-        cur = agent_cli.get_live_turn(tid)
-        assert cur is not None
-        final_turn = cur
-        if cur["status"] != "running":
-            break
-        time.sleep(0.05)
-
-    assert final_turn["status"] == "completed"
-    assert final_turn["createdNewAsset"] is True
-    assert "实时流完成" in final_turn["reply"]
-    kinds = [e["kind"] for e in final_turn["events"]]
-    assert "thought" in kinds
-    assert "tool" in kinds
-    assert any(e["kind"] == "tool" and e.get("ok") is True for e in final_turn["events"])
-
-    # Verify Antigravity CLI step_update events (text_delta, thought_delta, tool) parse cleanly
     su_text = agent_cli.parse_stream_line(json.dumps({
         "event": "step_update",
         "step_update": {"step_type": "agent_response", "state": "ACTIVE", "text_delta": "正在修改炮台"},
@@ -950,122 +815,11 @@ def test_live_turn_streams_events_and_supports_cancel(tmp_path: Path) -> None:
     }))
     assert su_tool and su_tool[0]["kind"] == "tool" and su_tool[0]["ok"] is True and "build.py" in su_tool[0]["text"]
 
-    # Verify cancellation stops a sleeping CLI promptly
-    fake_slow = tmp_path / "fake_slow.py"
-    fake_slow.write_text("import time; print('working...', flush=True); time.sleep(30)\n", encoding="utf-8")
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="SlowCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{fake_slow}" {{prompt}}',
-    )
-    slow_turn = agent_model_jobs.start_refine_turn(store, asset_id=None, instruction="耗时任务", mcp_port=4178)
-    time.sleep(0.2)
-    cancelled = agent_cli.cancel_live_turn(slow_turn["id"])
-    assert cancelled is not None
-    assert cancelled["status"] == "cancelled"
 
-
-def test_failed_turn_preserves_context_recovers_after_restart_and_retries(tmp_path: Path) -> None:
+def test_budget_line_and_estimate_come_from_the_agent(tmp_path: Path) -> None:
     from core_daemon import agent_cli
 
     store = Store(tmp_path / "data")
-    # First run writes a partial marker, emits a conversation_id, and fails with exit code 1.
-    # Second run (after simulated server restart) verifies snip_1.png + partial marker still exist, then succeeds.
-    flaky_cli = tmp_path / "flaky_cli.py"
-    flaky_cli.write_text(
-        textwrap.dedent(
-            f"""\
-            import json, os, sys
-            from pathlib import Path
-            sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
-            from core_daemon.store import Store
-
-            print(json.dumps({{"event": "init", "conversation_id": "conv_resume_77"}}), flush=True)
-            marker = Path.cwd() / "partial_state.txt"
-            snip = Path.cwd() / "snip_1.png"
-            assert snip.is_file(), "snip_1.png must be materialized"
-            if not marker.exists():
-                marker.write_text("halfway_done", encoding="utf-8")
-                print(json.dumps({{"event": "error", "error": "模拟中途失败"}}), flush=True)
-                sys.exit(1)
-            # Retry path: preserved marker + snip_1.png still exist!
-            assert marker.read_text(encoding="utf-8") == "halfway_done"
-            s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(chest(tmp_path / "model.glb"))!r}), source="mcp", name="RecoveredModel")
-            print(json.dumps({{"event": "result", "response": f"恢复上下文并完成 {{created['id']}}"}}), flush=True)
-            """
-        ),
-        encoding="utf-8",
-    )
-    agent_cli.save_cli_settings(
-        store,
-        preferred_cli="custom",
-        allow_unrestricted={"custom": True},
-        custom_cli_name="FlakyCLI",
-        custom_cli_command=sys.executable,
-        custom_cli_args=f'"{flaky_cli}" --prompt {{prompt}}',
-    )
-
-    turn = agent_model_jobs.start_refine_turn(
-        store,
-        asset_id=None,
-        instruction="修复加农炮",
-        snips=[{"label": "红圈1", "imageDataUrl": _b64_single_image()}],
-        mcp_port=4178,
-    )
-    tid = turn["id"]
-    deadline = time.monotonic() + 15.0
-    failed_turn = turn
-    while time.monotonic() < deadline:
-        cur = agent_cli.get_live_turn(tid, store=store)
-        assert cur is not None
-        failed_turn = cur
-        if cur["status"] != "running":
-            break
-        time.sleep(0.05)
-
-    assert failed_turn["status"] == "failed"
-    assert failed_turn["hasContext"] is True
-    assert failed_turn["canRetry"] is True
-    assert failed_turn["resumeId"] == "conv_resume_77"
-    work_dir = store.root / "agent_turns" / tid / "work"
-    assert (work_dir / "partial_state.txt").is_file()
-    assert (work_dir / "snip_1.png").is_file()
-
-    # Simulate a full server restart: wipe in-memory turn tables!
-    with agent_cli._LIVE_TURNS_LOCK:
-        agent_cli._LIVE_TURNS.clear()
-        agent_cli._LIVE_TURN_CANCELS.clear()
-
-    recovered_list = agent_cli.list_live_turns(store)
-    assert any(t["id"] == tid and t["status"] == "failed" and t["hasContext"] and t["canRetry"] for t in recovered_list)
-
-    # Retry from recovered state: reuses preserved work_dir + snip_1.png + partial_state.txt + resumeId
-    reopened, raw_ctx, cancel_ev = agent_cli.reopen_live_turn_for_retry(store, tid)
-    assert reopened["status"] == "running"
-    assert raw_ctx["resumeId"] == "conv_resume_77"
-    agent_model_jobs.retry_refine_turn(store, turn_id=tid, raw_ctx=raw_ctx, cancel_ev=cancel_ev, mcp_port=4178)
-
-    deadline = time.monotonic() + 15.0
-    done_turn = reopened
-    while time.monotonic() < deadline:
-        cur = agent_cli.get_live_turn(tid, store=store)
-        assert cur is not None
-        done_turn = cur
-        if cur["status"] != "running":
-            break
-        time.sleep(0.05)
-
-    assert done_turn["status"] == "completed"
-    assert done_turn["createdNewAsset"] is True
-    assert "恢复上下文并完成" in done_turn["reply"]
-    # After final success, scratch work dir is cleaned up while turn.json history remains
-    assert not work_dir.exists()
-    assert (store.root / "agent_turns" / tid / "turn.json").is_file()
-
     # Budget formatting instructs high-poly first, then retopo & normal/AO bake into target cap
     budget_line = agent_model_jobs._format_budget_line({
         "category": "medium_prop",
@@ -1260,37 +1014,22 @@ def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, m
     assert doc_payload["data"]["sourceMode"] == "ik"
     assert len(doc_payload["data"]["sourcePlan"]["keyframes"]) == 3
 
-    # 2. Verify ONE unified endpoint POST /production/agent-cli/turn serves motion/vfx/sfx/ui with exact scope isolation.
+    # 2. The agent's session in every workshop gets that workshop's tools only.
     captured_scopes: list[str] = []
 
     def _fake_run_mcp_turn(st, instruction, **kwargs):
         captured_scopes.append(str(kwargs.get("scope")))
         return {"cli": "custom", "label": "MockCLI", "reply": f"done:{kwargs.get('scope')}", "toolLogs": [], "resumed": False}
 
-    monkeypatch.setattr(agent_cli, "resolve_cli", lambda st, req=None, which_fn=None: ("custom", sys.executable))
-    monkeypatch.setattr(agent_cli, "active_cli_label", lambda st, cli=None: "MockCLI")
     monkeypatch.setattr(agent_cli, "run_mcp_turn", _fake_run_mcp_turn)
+    for sc in ("motion", "sfx", "vfx", "ui", "scene"):
+        res = agent_cli.workshop_turn(store, scope=sc, prompt=f"test {sc}", turn_id="t", context={}, attachments=[],
+                                      cancel_event=threading.Event(), work_dir=tmp_path)
+        assert res["reply"] == f"done:{sc}"
+    assert captured_scopes == ["motion", "sfx", "vfx", "ui", "scene"]
 
     app = create_app(store, "test-token")
-    client = TestClient(app, client=("127.0.0.1", 5000))
     hdrs = {"Authorization": "Bearer test-token"}
-
-    for sc in ("motion", "sfx", "vfx", "ui"):
-        resp = client.post(
-            "/production/agent-cli/turn",
-            json={"scope": sc, "prompt": f"test {sc}", "context": {"assetId": "a1"}},
-            headers=hdrs,
-        )
-        assert resp.status_code == 200, resp.text
-        tid = resp.json()["turn"]["id"]
-        deadline = time.monotonic() + 5.0
-        final = resp.json()["turn"]
-        while time.monotonic() < deadline and final["status"] == "running":
-            time.sleep(0.03)
-            final = client.get(f"/production/agent-cli/turns/{tid}", headers=hdrs).json()["turn"]
-        assert final["status"] == "completed"
-        assert final["reply"] == f"done:{sc}"
-    assert captured_scopes == ["motion", "sfx", "vfx", "ui"]
 
     # 3. Verify POST /mcp initialize handshakes cleanly and records connected client sources in /mcp/activity.
     with TestClient(app, client=("127.0.0.1", 5000)) as live_client:

@@ -315,7 +315,7 @@ DEFINITION = WorkflowDefinition(
     domain=DOMAIN,
     starts="action",
     default=True,
-    label=tr("音效制作"),
+    label=tr("音效挑选与母带"),
     graphs={"main": GraphSpec(name="main", state=SfxState, entry="design", nodes=MAIN_NODES)},
     stages=STAGES,
     key_stops=KEY_STOPS,

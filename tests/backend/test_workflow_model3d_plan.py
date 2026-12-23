@@ -495,6 +495,7 @@ def test_text_without_image_makes_a_concept_with_the_image_channel(store, monkey
         return {"imageBytes": buf.getvalue(), "model": "fake"}
 
     monkeypatch.setattr(concept_drafts, "_generate_via_channel", channel)
+    monkeypatch.setattr(plan.gates, "answering", lambda: False)  # only known inside a running graph
     with run_context(store):
         update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
     assert update["inputKind"] == "text" and "ice fortress" in seen[0]
@@ -503,6 +504,7 @@ def test_text_without_image_makes_a_concept_with_the_image_channel(store, monkey
 
 def test_text_without_image_channel_fails_readably_when_unattended(store, monkeypatch):
     monkeypatch.setattr(concept_drafts, "_generate_via_channel", lambda *a, **k: None)
+    monkeypatch.setattr(plan.gates, "answering", lambda: False)
     with run_context(store, mode="auto"):
         with pytest.raises(Problem) as err:
             plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
@@ -799,6 +801,7 @@ def test_asking_for_a_concept_image_is_a_path_field(store, monkeypatch):
         raise RuntimeError("stop")
 
     monkeypatch.setattr(gates, "ask_person", ask)
+    monkeypatch.setattr(gates, "answering", lambda: False)
     with run_context(store, mode="every"):
         with pytest.raises(RuntimeError):
             plan.intake({"prompt": "fort", "assetType": "rigid_assembly"})

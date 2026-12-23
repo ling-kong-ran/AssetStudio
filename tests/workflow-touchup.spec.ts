@@ -22,7 +22,7 @@ async function open(page: Page, texture = 256, theme: "dark" | "light" = "dark",
     sessionStorage.removeItem("asset-studio.workflow.dismissed");
   }, theme);
   const glb = touchupGlb(texture);
-  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [] } }));
+  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [], enabled: false, workflows: [], skipped: 0 } }));
   await page.route("**/__studio/api/workflow/edits/layer", async (r) => {
     fake.layers.push(JSON.parse(r.request().postData() ?? "{}").dataUrl);
     await r.fulfill({ json: { layerPath: `workflow_edits/layer${fake.layers.length}.png` } });

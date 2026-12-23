@@ -34,6 +34,8 @@ import {
   SettingsSection,
   type NoticeTone,
 } from "./shared";
+import { requestWorkflowOpen } from "../workflow/open";
+import type { WorkflowDomain } from "../workflow/types";
 
 type HistoryFilter = "all" | "model_3d" | "global" | "failed";
 
@@ -69,7 +71,7 @@ export default function AgentHistoryPane({
   onOpenAsset,
   onClose,
 }: {
-  onOpenAsset?: (assetId: string, turn?: AgentLiveTurn) => void;
+  onOpenAsset?: (assetId: string) => void;
   onClose: () => void;
 }) {
   const t = useT();
@@ -173,8 +175,10 @@ export default function AgentHistoryPane({
   const statusDot = (s: AgentLiveTurn["status"]) =>
     s === "running" ? "tally" : s === "completed" ? "ok" : s === "cancelled" ? "warn" : "bad";
 
-  const scopeText = (scope: string) =>
-    scope === "model_3d" ? t("3D 模型工坊") : t("全局 AI 助手");
+  const workshops: Record<WorkflowDomain, string> = {
+    model_3d: t("3D 模型工坊"), motion: t("动作工坊"), vfx: t("特效工坊"), sfx: t("音效工坊"), ui: t("UI 矢量工坊"), scene: t("场景导演台"),
+  };
+  const scopeText = (scope: string) => (scope === "all" ? t("全局 AI 助手") : workshops[scope as WorkflowDomain] ?? scope);
 
   function formatShortTime(tsSec: number): string {
     if (!tsSec) return "—";
@@ -224,9 +228,9 @@ export default function AgentHistoryPane({
       const restarted = await retryAgentTurn(turn.id);
       setTurns((prev) => [restarted, ...prev.filter((x) => x.id !== restarted.id)]);
       setSelectedId(restarted.id);
-      if (restarted.scope === "model_3d") {
-        window.dispatchEvent(new CustomEvent("studio-agent-turn-focus", { detail: { turn: restarted } }));
-      }
+      // A session of a workshop belongs to a workflow run, which goes on with it: the workshop follows that run.
+      const runId = restarted.meta?.runId;
+      if (typeof runId === "string") requestWorkflowOpen({ runId, domain: restarted.scope as WorkflowDomain });
       setNotice({
         tone: "info",
         text: turn.hasContext ? t("已恢复上下文并重新开始执行") : t("已重新开始执行"),
@@ -468,7 +472,7 @@ export default function AgentHistoryPane({
                     type="button"
                     className="btn btn-quiet has-icon"
                     onClick={() => {
-                      onOpenAsset(selected.assetId!, selected);
+                      onOpenAsset(selected.assetId!);
                       onClose();
                     }}
                   >
