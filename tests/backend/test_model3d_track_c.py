@@ -397,7 +397,7 @@ def test_c1_preserve_face_evidence_across_rebuild_and_4_accents(tmp_path: Path):
         "rebuild": ["body"],
         "built": {},
     }
-    member_spec = [{"graph": "build", "key": "body", "title": "Body", "input": {"component": comp}}]
+    member_spec = [{"graph": "build", "key": "body", "title": "Body", "required": True, "input": {"component": comp}}]
     jobs_same = module_plan.group_children(base_state, member_spec)
     assert jobs_same[0]["input"]["layout"]["body"]["faceEvidence"] == {"+Z": ["505a64", 80, 100]}
 

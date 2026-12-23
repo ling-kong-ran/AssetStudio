@@ -164,7 +164,6 @@ def assess(state):
             interfaces.get("ok")
             and not interfaces.get("sendBacks")
             and not verdict.get("missing")
-            and not (state.get("assembly") or {}).get("missing")
             and kinds.isdisjoint({"opening", "penetration", "motion"})
             and len(interfaces.get("clearanceGroups") or []) <= 1
         ),

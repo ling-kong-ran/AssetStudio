@@ -17,7 +17,7 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
       sub={<>
         {failed && run.error ? <span className="wf-raw-msg">{run.error} </span> : null}
         {shown.length > 0
-          ? <span className="wf-list-line">{shown.map((c) => <span key={c.id}>{c.title}{c.currentLabel ? ` · ${c.currentLabel}` : ""}</span>)}{stuck.length > shown.length && <span>{t("等 {n} 件", { n: stuck.length })}</span>}</span>
+          ? <span className="wf-list-line">{shown.map((c) => <span key={c.id} className="wf-raw-msg">{[c.title, c.currentLabel, failed && c.error].filter(Boolean).join(" · ")}</span>)}{stuck.length > shown.length && <span>{t("等 {n} 件", { n: stuck.length })}</span>}</span>
           : run.currentLabel && <span>{t("停在：{step}", { step: run.currentLabel })}</span>}
         {!run.fits && <span>{run.workflowLabel === null
           ? t("这个版本的客户端没有它用的工作流（{workflow}），只能查看", { workflow: run.workflow })

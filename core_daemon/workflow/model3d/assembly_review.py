@@ -54,7 +54,7 @@ def requested(state, files):
     sheets = {}
     for cid in state.get("order", []):
         part = (state.get("built") or {}).get(cid) or {}
-        if part.get("failed") or not part.get("sha256"):
+        if not part.get("sha256"):
             continue
         review = part.get("review") or {}
         if (
@@ -250,7 +250,7 @@ def apply(state, verdict):
     updates = {}
     for cid in state["order"]:
         part = (state.get("built") or {}).get(cid) or {}
-        if not part or part.get("failed"):
+        if not part:
             continue
         review = reviews.get(cid) or part.get("review") or {}
         checks = part.get("checks") or {}
@@ -371,7 +371,6 @@ def revision_scope(state, verdict, rows):
         if (
             _critical(issues)
             or key in verdict.get("missing", [])
-            or part.get("failed")
             or (part.get("checks") or {}).get("ok") is False
         ):
             required[key] = issues
@@ -403,7 +402,6 @@ def rank(entry):
     report = entry.get("interfaces") or {}
     built = entry.get("built") or {}
     broken = sum(not (p.get("checks") or {}).get("ok") for p in built.values() if p)
-    missing = len((entry.get("assembly") or {}).get("missing") or [])
     verdict = entry.get("verdict") or {}
     critical = sum(_critical([issue]) for issue in verdict.get("issues") or [])
     detached = bool(report.get("clearanceGroups") and len(report["clearanceGroups"]) > 1)
@@ -418,7 +416,6 @@ def rank(entry):
     }
     ready = report.get("clearanceStatus") == "ready"
     return (
-        -missing,
         report.get("ok") is True,
         not detached,
         -broken,

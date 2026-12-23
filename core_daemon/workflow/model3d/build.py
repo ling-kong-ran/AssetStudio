@@ -1,11 +1,14 @@
-"""Child graph "build" (one run per component): `choose` and the shape side, `shape` | `submit` + `collect`.
+"""Child graph "build" (one run per component): `choose` and the shape side, `shape` | `ready` + `picture` + `submit` + `collect`.
 
 The surface side (`uv`, `mat`, `maps`, `partcheck`, `partreview`) is in `surface.py` and re-exported from here, so
-`part_nodes()` is the whole graph. The backend is the agent's decision from facts; no rule picks it by shape.
+`part_nodes()` is the whole graph. The backend is the agent's decision from facts; no rule picks it by shape. A website that
+cannot take the task or does not finish it is put to the person, also in a run nobody watches: only their answer, or the
+agent's after two poor results, changes who builds the part.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import shutil
@@ -14,21 +17,22 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from PIL import Image
 
-from ... import agent_cli, blender, provider_login
+from ... import agent_cli, blender, component_sheets, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
 from ...motion_edit import _dump_glb, _load_glb
 from ...publish import bridge_scripts
-from ...store import Problem
-from .. import gates
+from ...store import Problem, file_digest
+from .. import gates, pictures
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
-from . import agent_step
+from . import agent_step, sheets
 from .surface import (  # noqa: F401  (re-exported)
     BACKENDS,
-    END,
     PROVIDERS,
+    _max_rework,
     apply_mat,
     apply_partcheck,
     apply_partreview,
@@ -56,6 +60,7 @@ from .surface import (  # noqa: F401  (re-exported)
     route_partreview,
     surface_nodes,
     uv,
+    validate_partcheck,
 )
 
 logger = logging.getLogger(__name__)
@@ -66,7 +71,6 @@ LOGIN_WAIT_MS = (60_000, 300_000)
 TOTAL_WAIT_S = 1800.0
 LOST_LEASE_S = 90.0
 POLL_S = 1.0
-MAX_ASKS = 3
 MAX_PER_BACKEND = 2
 _clock = time.monotonic
 
@@ -85,7 +89,6 @@ def _past_scores(ctx: Any) -> dict[str, Any]:
         if (
             run.get("graph") != "build"
             or run.get("status") != "completed"
-            or out.get("failed")
             or not out.get("backend")
         ):
             continue
@@ -233,7 +236,7 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def route_choose(state: dict[str, Any]) -> str:
-    return "shape" if (state.get("backend") or "blender") == "blender" else "submit"
+    return "shape" if (state.get("backend") or "blender") == "blender" else "ready"
 
 
 def _reference_files(state: dict[str, Any]) -> dict[str, Path]:
@@ -263,6 +266,11 @@ class _Session:
         return self._folder
 
 
+def _gave_nothing(folder: Path) -> str:
+    """The mark of a session that ended without a usable model. A retry starts another one instead of reading it again."""
+    return f"shape-failed:{folder}"
+
+
 def _sessions(ctx: Any, cid: str, attempt: int) -> tuple[Path, list[Path]]:
     """The folder for this session and the earlier ones of the same attempt, oldest first.
 
@@ -281,7 +289,8 @@ def _sessions(ctx: Any, cid: str, attempt: int) -> tuple[Path, list[Path]]:
         except gates.Unsure:
             continue
     earlier = [p for p in earlier if p.is_dir()]
-    if earlier and any((earlier[-1] / f).is_file() for f in ("done.json", ".builds/latest.json")):
+    if (earlier and not ctx.marked(_gave_nothing(earlier[-1]))
+            and any((earlier[-1] / f).is_file() for f in ("done.json", ".builds/latest.json"))):
         return earlier[-1], earlier[:-1]
     return Path(ctx.once(f"{prefix}:{count}", lambda: str(ctx.new_dir()))), earlier
 
@@ -435,6 +444,9 @@ def shape(state: dict[str, Any]) -> dict[str, Any]:
         logger.warning("shape of %s failed: %s", cid, exc)
         if getattr(exc, "code", None) in {"AGENT_NO_SCRIPT", "INVALID_BUILD_RECEIPT"}:
             raise
+        ctx.mark(_gave_nothing(folder))
+        if not state.get("best") and attempt > _max_rework():
+            raise  # nothing was built and no attempt is left: the run stops here, and running it again builds this part
         result = {"error": str(exc)[:300]}
     return {
         "shape": result,
@@ -468,7 +480,9 @@ def apply_shape(state: dict[str, Any], decision: ResumeDecision) -> dict[str, An
 
 
 def route_shape(state: dict[str, Any]) -> str | None:
-    return "shape" if (state.get("checks") or {}).get("next") == "shape" else None
+    if (state.get("checks") or {}).get("next") == "shape":
+        return "shape"
+    return "partcheck" if state["shape"].get("error") else None  # nothing to unwrap: the check sends it back or stops
 
 
 # ---------------------------------------------------------------- provider backends: submit + collect
@@ -480,7 +494,7 @@ def _alternative(facts: dict[str, Any], failed: list[str], desktop_down: bool) -
 
 
 def _switch(ctx: Any, state: dict[str, Any], tried: list[str], why: str, desktop_down: bool = False) -> dict[str, Any]:
-    """Unattended or given up: build this part another way and leave a doubt behind."""
+    """The person gave this website up: build the part another way and leave a doubt behind."""
     provider = state["backend"]
     comp = state.get("component") or {}
     failed = [*(comp.get("backendChoice") or {}).get("failed", []), provider]
@@ -506,23 +520,27 @@ def _switch(ctx: Any, state: dict[str, Any], tried: list[str], why: str, desktop
         "tried": tried,
         "task": None,
         "shape": {},
+        "ready": False,
         "component": _with_choice(state, other, "agent", reason, facts, failed=failed),
     }
 
 
-def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str) -> ResumeDecision:
-    provider = state["backend"]
-    ctx.mark(key)
+def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str, spent: bool = False) -> ResumeDecision:
+    """`spent`: a generation was started, so the website may have charged for it."""
+    provider = provider_login.LABELS[state["backend"]]
+    ctx.records.once_done(ctx.run_id, key, why)  # the node runs again for the answer and must reach this question then
+    told = {"label": part_label(state), "why": why, "provider": provider}
+    if spent:
+        summary = tr("{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。"
+                     "请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。", **told)
+    else:
+        summary = tr("{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。", **told)
     return gates.ask_person(
         {
             "kind": "manual_action",
+            "personOnly": True,
             "title": tr("需要你在桌面版里处理 {provider}", provider=provider),
-            "summary": tr(
-                "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
-                label=part_label(state),
-                why=why,
-                provider=provider,
-            ),
+            "summary": summary,
             "items": [],
             "assetId": None,
             "options": [
@@ -530,22 +548,73 @@ def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str) -> ResumeDe
                 {"action": "fallback", "label": tr("改用别的方式建"), "style": "secondary"},
                 {"action": "abort", "label": tr("停止"), "style": "danger"},
             ],
-            "data": {"componentId": component_id(state), "provider": provider},
+            "data": {"componentId": component_id(state), "provider": state["backend"]},
         }
     )
 
 
+def _not_ready(ctx: Any, provider: str, fresh: bool) -> str | None:
+    """Why this website cannot take a task now; None when it can, or when only trying will tell."""
+    if not ctx.store.provider_worker()["online"]:
+        return tr("桌面版没有在线")
+    if provider_login.check(ctx.store, provider, fresh=fresh, cancel=ctx.cancel) is False:
+        return tr("没有登录 {provider}", provider=provider_login.LABELS[provider])
+    return None
+
+
+def ready(state: dict[str, Any]) -> dict[str, Any]:
+    """Whether the website can take a task, before anything is paid for. The person is asked until it can."""
+    ctx: Any = gates.context()
+    provider, cid, attempt = state["backend"], component_id(state), attempt_of(state)
+    tried = [*(state.get("tried") or []), provider]
+    for number in itertools.count():
+        key = f"login:{cid}:{attempt}:{len(tried)}:{number}"
+        # A question that was asked before comes first again, so the recorded answers meet their questions.
+        asked = ctx.records.once_get(ctx.run_id, key)
+        why = asked["value"] if asked else _not_ready(ctx, provider, number > 0)
+        if why is None:
+            return {"ready": True}
+        if _ask_manual(ctx, state, key, why).get("action") == "fallback":
+            return _switch(ctx, state, tried, why, not ctx.store.provider_worker()["online"])
+
+
+def route_ready(state: dict[str, Any]) -> str:
+    if not state.get("ready"):
+        return route_choose(state)
+    return "picture" if _part_reference(state) is None else "submit"
+
+
 def _part_reference(state: dict[str, Any]) -> Path | None:
-    """Only an isolated part may leave the modelling workflow, never the assembly or a four-view sheet."""
-    sheet = state.get("sheet") or {}
-    source = sheet.get("singlePath")
-    if not source or not Path(source).is_file():
-        return None
-    path = Path(source).resolve()
-    for other in (state.get("conceptPath"), sheet.get("path")):
-        if other and Path(other).is_file() and path.samefile(other):
-            return None
-    return path
+    """The picture of this part alone. Only it may leave the modelling workflow, never the concept or a four-view sheet."""
+    source = state.get("singlePath") or (state.get("previous") or {}).get("singlePath")
+    return Path(source) if source and Path(source).is_file() else None
+
+
+def picture(state: dict[str, Any]) -> dict[str, Any]:
+    """Draws that picture. It is kept with the part, so that a later rework does not pay for it again."""
+    ctx: Any = gates.context()
+    comp = state.get("component") or {}
+    refs = [Path(p) for p in (state.get("conceptPath"), comp.get("cropPath")) if p and Path(p).is_file()]
+    if not refs:
+        raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
+    text = f"{part_label(state)} - {comp.get('description') or ''}. Details: {'; '.join(comp.get('details') or [])}."
+    if len(refs) > 1:
+        text += " The second reference is an enlarged crop of this part."
+    nobody = pictures.not_configured(tr(
+        "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
+        provider=provider_login.LABELS[state["backend"]], label=part_label(state)))
+    drawn, task = sheets.ask_picture(ctx, state, f"single:{component_id(state)}",
+                                     component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody)
+    try:
+        with Image.open(drawn) as image:
+            image.load()
+        if file_digest(drawn) in {file_digest(path) for path in refs}:
+            raise ValueError("the image model returned a reference unchanged")
+    except (OSError, ValueError) as exc:
+        pictures.refuse(ctx, task)
+        raise Problem(502, tr("{label} 的单件图不能用：{reason}", label=part_label(state), reason=exc),
+                      code="WORKFLOW_DRAW_FAILED") from exc
+    return {"singlePath": str(drawn)}
 
 
 def _command(state: dict[str, Any], provider: str, unattended: bool) -> dict[str, Any]:
@@ -557,7 +626,7 @@ def _command(state: dict[str, Any], provider: str, unattended: bool) -> dict[str
     command: dict[str, Any] = {
         "type": "provider.automate",
         "provider": provider,
-        "prompt": prompt[:900], "imagePath": str(path),
+        "prompt": prompt[:900], "imagePath": str(path.resolve()),
         "showWindow": True,
         "timeoutMs": 900000,
         "loginWaitMs": LOGIN_WAIT_MS[0 if unattended else 1],
@@ -599,38 +668,13 @@ def _submit_once(ctx: Any, state: dict[str, Any], tried: list[str]) -> dict[str,
     return found
 
 
-def _not_ready(ctx: Any, provider: str, fresh: bool) -> str | None:
-    """Why this website cannot take a task now; None when it can, or when only trying will tell."""
-    if not ctx.store.provider_worker()["online"]:
-        return tr("桌面版没有在线")
-    if provider_login.check(ctx.store, provider, fresh=fresh, cancel=ctx.cancel) is False:
-        return tr("没有登录 {provider}", provider=provider_login.LABELS[provider])
-    return None
-
-
 def submit(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    provider, cid, attempt = state["backend"], component_id(state), attempt_of(state)
-    tried = [*(state.get("tried") or []), provider]
-    if _part_reference(state) is None:
-        return _switch(ctx, state, tried, tr("缺少独立的零件参考图"), desktop_down=True)
-    for asked in range(MAX_ASKS + 1):
-        key = f"login:{cid}:{attempt}:{len(tried)}:{asked}"
-        # A question that was asked before comes first again, so the recorded answers meet their questions.
-        why = None if ctx.marked(key) else _not_ready(ctx, provider, asked > 0)
-        if why is None and not ctx.marked(key):
-            break
-        down = not ctx.store.provider_worker()["online"]
-        if why and (ctx.unattended() or asked >= MAX_ASKS):
-            return _switch(ctx, state, tried, why, down)
-        why = why or tr("没有登录 {provider}", provider=provider_login.LABELS[provider])
-        if _ask_manual(ctx, state, key, why).get("action") == "fallback":
-            return _switch(ctx, state, tried, why, down)
-    task = _submit_once(ctx, state, tried)
+    tried = [*(state.get("tried") or []), state["backend"]]
     return {
-        "task": task,
+        "task": _submit_once(ctx, state, tried),
         "tried": tried,
-        "attempt": attempt,
+        "attempt": attempt_of(state),
         "shape": {},
         "unwrapped": {},
         "materials": None,
@@ -639,20 +683,10 @@ def submit(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def route_submit(state: dict[str, Any]) -> str:
-    if state.get("task"):
-        return "collect"
-    return route_choose(state)
-
-
-def _job_text(job: dict[str, Any]) -> str:
-    return str((job.get("result") or {}).get("error") or "failed")[:200]
-
-
-def _wait_job(ctx: Any, job_id: str) -> tuple[str, Any]:
-    """("ok", result) when the desktop archived a model, ("failed", why) when the task failed, ("gone", why) when the
-    desktop never took it or vanished. Cancelling withdraws a command that nobody has claimed; one the desktop
-    already runs cannot be taken back."""
+def _wait_job(ctx: Any, job_id: str, given_up: str | None) -> tuple[dict[str, Any] | None, str, bool]:
+    """The desktop's result when it archived a model, else None, why not, and whether the website may have charged for it.
+    Cancelling withdraws a command that nobody has claimed; one the desktop already runs cannot be taken back.
+    `given_up`: why the wait ended when the person was asked; then this only looks whether the model came after all."""
     store = ctx.store
     start = _clock()
     claim_by, lost_at = start + CLAIM_WAIT_S, None
@@ -663,26 +697,28 @@ def _wait_job(ctx: Any, job_id: str) -> tuple[str, Any]:
         job = store.job(job_id)
         status, now = job["status"], _clock()
         if status == "succeeded":
-            return "ok", job["result"] or {}
+            return job["result"] or {}, "", False
+        if given_up is not None:
+            return None, given_up, False
         if status == "failed":
-            if (job.get("result") or {}).get("code") == "OUTCOME_UNKNOWN":
-                return "unknown", _job_text(job)
-            return "failed", _job_text(job)
+            told = job.get("result") or {}
+            return None, tr("任务失败：{reason}", reason=str(told.get("error") or "failed")[:200]), (
+                told.get("submitted") is True or told.get("code") == "OUTCOME_UNKNOWN")
         if status == "queued":
             if store.provider_worker()["busy"]:
                 claim_by = max(claim_by, now + CLAIM_WAIT_S)
             if now > claim_by or now - start > TOTAL_WAIT_S:
                 if store.withdraw(job_id, tr("桌面版一直没有接这个任务")):
-                    return "gone", tr("桌面版没有接任务")
+                    return None, tr("桌面版没有接任务"), False
                 continue
         elif status == "outcome_unknown":
             lost_at = lost_at or now
             if now - lost_at > LOST_LEASE_S:
-                return "gone", tr("桌面版在生成过程中断开了")
+                return None, tr("桌面版在生成过程中断开了"), True
         else:
             lost_at = None
         if now - start > TOTAL_WAIT_S + 120:
-            return "gone", tr("等待超时")
+            return None, tr("等待超时"), True
         ctx.cancel.wait(POLL_S)
 
 
@@ -726,25 +762,18 @@ def _fetch_model(ctx: Any, state: dict[str, Any], result: dict[str, Any]) -> dic
 
 def collect(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    task = state.get("task") or {}
-    if not task.get("jobId"):
-        return {}
-    cid, key = component_id(state), f"collect:{component_id(state)}:{task['jobId']}"
-    kind, found = _wait_job(ctx, task["jobId"])
-    if kind == "ok":
+    job_id = state["task"]["jobId"]
+    key = f"collect:{component_id(state)}:{job_id}"
+    asked = ctx.records.once_get(ctx.run_id, key)
+    result, why, spent = _wait_job(ctx, job_id, asked["value"] if asked else None)
+    if result is not None:
         try:
-            return {"shape": _fetch_model(ctx, state, found)}
+            return {"shape": _fetch_model(ctx, state, result)}
         except (Problem, ValueError, KeyError) as exc:
-            kind, found = "failed", str(exc)[:200]
-    why = tr("任务失败：{reason}", reason=found)
-    tried, down = list(state.get("tried") or []), kind == "gone"
-    if kind == "unknown":
-        return _switch(ctx, state, tried, why, desktop_down=True)
-    if not ctx.marked(key) and ctx.unattended():
-        return _switch(ctx, state, tried, why, down)
-    if _ask_manual(ctx, state, key, why).get("action") != "approve":
-        return _switch(ctx, state, tried, why, down)
-    logger.info("part %s: provider task failed, retrying after the person's answer", cid)
+            why, spent = str(exc)[:200], True
+    # Another task is only ever started by the person's answer.
+    if _ask_manual(ctx, state, key, why, spent).get("action") == "fallback":
+        return _switch(ctx, state, list(state.get("tried") or []), why, not ctx.store.provider_worker()["online"])
     return {"task": None, "shape": {}}
 
 
@@ -772,7 +801,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             choose,
             saves="backendChoice",
             route=route_choose,
-            routes=("shape", "submit"),
+            routes=("shape", "ready"),
             hidden=True,
             writes=("backend",), guided=True, skills=("assetstudio-modeling/workflow-nodes#choose",),
         ),
@@ -787,9 +816,30 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             review=review_shape,
             apply=apply_shape,
             route=route_shape,
-            routes=("shape",),
+            routes=("shape", "partcheck"),
             next="uv",
             writes=("shape",), guided=True, skills=("assetstudio-modeling/workflow-nodes#shape",),
+        ),
+        NodeSpec(
+            "ready",
+            tr("确认建模网站可用"),
+            stage,
+            "program",
+            ready,
+            route=route_ready,
+            routes=("picture", "submit", "shape", "ready"),
+            hidden=True,
+            reads=("backend",),
+        ),
+        NodeSpec(
+            "picture",
+            tr("画单件图"),
+            stage,
+            "ai",
+            picture,
+            next="submit",
+            hidden=True,
+            reads=("backend",), writes=("singlePath",),
         ),
         NodeSpec(
             "submit",
@@ -798,8 +848,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             "paid",
             submit,
             saves=tr("任务号"),
-            route=route_submit,
-            routes=("collect", "shape", "submit"),
+            next="collect",
             hidden=True,
             reads=("backend",), writes=("task",),
         ),
@@ -811,7 +860,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             collect,
             saves="*.glb",
             route=route_collect,
-            routes=("uv", "shape", "submit"),
+            routes=("uv", "shape", "ready"),
             hidden=True,
             reads=("task",), writes=("shape",),
         ),

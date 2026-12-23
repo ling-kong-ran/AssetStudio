@@ -359,14 +359,14 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
     ctx = SimpleNamespace(new_dir=lambda: uv_dir, log=logs.append, store=None)
     token = gates.set_context(ctx)
     try:
-        monkeypatch.setattr(surface, "_run_blender", lambda *a, **kw: "blender failed")
+        monkeypatch.setattr(surface, "_run_blender", lambda *a, **kw: {"error": "blender failed", "code": None})
         out = surface.uv({"shape": {"glbPath": str(src_glb)}, "budget": {"category": "small_prop"}, "platform": "pc"})
     finally:
         gates.reset_context(token)
     assert out["unwrapped"]["error"] == "blender failed"
     assert any("input UV audit unavailable" in m for m in logs)
 
-    # assemble.render records unreadable preview warning in paths and ctx.log
+    # assemble.render never puts another picture in the place of a lit one that cannot be read
     logs2: list[str] = []
     rend_dir = tmp_path / "rend"
     rend_dir.mkdir()
@@ -395,19 +395,19 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
             (rend_dir / "concept_lit.png").write_bytes(b"corrupt png bytes")
 
         monkeypatch.setattr("core_daemon.blender.run", _write_corrupt_lit)
-        res_render = assemble.render(
-            {
-                "modulePlan": {"palette": {}},
-                "assembly": {"glbPath": str(src_glb), "procedural": False},
-                "conceptPath": str(concept),
-                "camera": {"azimuthDeg": 30.0, "elevationDeg": 20.0, "target": [0, 0, 0]},
-            }
-        )
+        with pytest.raises(Problem) as render_error:
+            assemble.render(
+                {
+                    "modulePlan": {"palette": {}},
+                    "assembly": {"glbPath": str(src_glb), "procedural": False},
+                    "conceptPath": str(concept),
+                    "camera": {"azimuthDeg": 30.0, "elevationDeg": 20.0, "target": [0, 0, 0]},
+                }
+            )
     finally:
         gates.reset_context(token2)
     assert any("standard studio lighting" in m for m in logs2)
-    assert any("Unreadable concept preview" in m for m in logs2)
-    assert "Unreadable concept preview" in res_render["renders"].get("lightingWarning", "")
+    assert render_error.value.code == "WORKFLOW_RENDER_FAILED"
 
     # placement_fit logs skipped combined trial via ctx.log
     logs3: list[str] = []

@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 SCORE_GATE = 6.0
 DEFAULT_MAX_REWORK = 2
+# Of a whole high-poly model. Without a graphics card Cycles needs minutes for it.
+LIT_TIMEOUT = 600.0
 FROM_VALUES = ("shape", "mat", "placement")
 # Six inspection angles (azimuth, elevation) of the assembled model.
 ANGLES = {
@@ -78,7 +80,7 @@ def assembly_items(state: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[st
     for cid, comp in _active(state).items():
         part = (state.get("built") or {}).get(cid) or {}
         path = part.get("glbPath")
-        if part.get("failed") or not path or not Path(path).is_file() or not comp.get("placements"):
+        if not path or not Path(path).is_file() or not comp.get("placements"):
             missing.append(cid)
             continue
         for pl in comp.get("placements") or []:
@@ -176,7 +178,6 @@ def dry_run_rework(
         for cid, part in merged_built.items()
         if cid in merged_components
         and isinstance(part, dict)
-        and not part.get("failed")
         and part.get("glbPath")
         and Path(part["glbPath"]).is_file()
     }
@@ -329,10 +330,10 @@ def dry_run_rework(
 def join(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     items, owners, missing = assembly_items(state)
-    if not items:
-        raise Problem(422, tr("没有一个零件建成，无法装配"), code="WORKFLOW_NOTHING_BUILT")
-    for cid in missing:
-        ctx.doubt({"componentId": cid, "what": tr("这一件没有做出来，整机里缺这一件"), "nodeId": "join"})
+    if missing:
+        # The part builds stop the run when one of them gives nothing, so this is a file that is gone since.
+        raise Problem(422, tr("缺少这些零件的模型文件，无法装配：{names}", names="、".join(
+            str(state["components"][cid].get("label") or cid) for cid in missing)), code="WORKFLOW_PART_NOT_BUILT")
     rework_precheck = None
     best_built = (state.get("bestAssembly") or {}).get("built") or {}
     best_comps = (state.get("bestAssembly") or {}).get("components") or {}
@@ -350,7 +351,7 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
             if not rework_precheck["ok"]:
                 ctx.log("join: rework dry-run detected contact conflicts: " + "; ".join(rework_precheck["summary"][:4]))
     out = ctx.new_dir() / "assembly.glb"
-    internal = bool(state.get("modulePlan") and not missing and
+    internal = bool(state.get("modulePlan") and
                     all(state["built"][k].get("backend")=="procedural" for k in _active(state)))
     report = component_assembly.assemble_components(items, out, **({"authoring": True} if internal else {}))
     original = out
@@ -364,7 +365,7 @@ def join(state: dict[str, Any]) -> dict[str, Any]:
     # finds the same asset; a rework becomes the next version of the previous assembly.
     saved = save_stage(ctx,state,out,"join",authoring=internal)
     assembly = {"glbPath": str(out), "assetId": saved["id"], "owners": owners, "triangles": triangles,
-                "missing": missing, "procedural": bool(state.get("modulePlan") and original == out and not missing),
+                "procedural": bool(state.get("modulePlan") and original == out),
                 "local": internal, "appliedEdits": applied,
                 **({"reworkPrecheck": rework_precheck} if rework_precheck is not None else {})}
     return {"assembly": assembly}
@@ -426,55 +427,11 @@ def interface_manifest(state: dict[str, Any], joint_ops: list[dict[str, Any]] | 
     return manifest
 
 
-def _recollect(state, ctx):
-    """Older checkpoints could consume failed dependencies and assemble a subset.
-
-    Reattach only missing members from the exact same plan. This is a wait on
-    the original worker checkpoints and cannot start a new worker job.
-    """
-    assembly = state["assembly"]
-    missing = {cid for cid in assembly.get("missing") or []
-               if ((state.get("built") or {}).get(cid) or {}).get("failed")}
-    if not missing or not state.get("modulePlan") or not hasattr(ctx, "records"):
-        return {}
-    bindings, jobs = {}, []
-    for child in reversed(ctx.records.children(ctx.run_id)):
-        data = child.get("input") or {}
-        if (child["graph"] != "module" or data.get("design") != state["modulePlan"]
-                or data.get("conceptPath") != state.get("conceptPath") or data.get("camera") != state.get("camera")):
-            continue
-        selected = []
-        for cid, row in data["members"].items():
-            if cid not in missing or cid in bindings:
-                continue
-            old, current = row["component"], state["components"][cid]
-            if all(old.get(k) == current.get(k) for k in old.keys() | current.keys()):
-                selected.append(cid)
-        if selected:
-            jobs.append({"graph":"module", "key":child["child_key"], "required":True,
-                         "existingRunId":child["run_id"]})
-            bindings.update(dict.fromkeys(selected,child["run_id"]))
-    if set(bindings) != missing:
-        return {}
-    results = {r["runId"]:r.get("output",{}).get("parts",{}) for r in gates.wait_children(jobs)}
-    pieces = {}
-    for cid, rid in bindings.items():
-        part = results[rid].get(cid) or {}
-        if not part.get("glbPath") or part.get("failed") or not Path(part["glbPath"]).is_file():
-            raise Problem(422,tr("未找到恢复后的模块文件"))
-        pieces[cid] = {**part,"failed":False,"error":None}
-    rebuilt = join({**state, "built":{**state["built"],**pieces}})
-    return {**rebuilt, "built":pieces}
-
-
 def iface(state: dict[str, Any]) -> dict[str, Any]:
     from ... import mesh_clearance
     ctx = _ctx()
-    recovered = _recollect(state, ctx)
-    if recovered:
-        state = {**state, **recovered, "built": {**state["built"], **recovered["built"]}}
     with mesh_clearance.inspection():
-        update = {**recovered, **_check_interfaces(state)}
+        update = _check_interfaces(state)
     update = _refine_camera(state, update, ctx)
     joints = [op for op in run_edits(ctx) if op.get("tool") == "joint"]
     if joints:
@@ -673,61 +630,53 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
         _on_white(frame.rgba).save(path)
         paths[name] = str(path)
     cam = state.get("camera") or {}
-    if cam.get("azimuthDeg") is not None:
-        from ... import material_process
+    if cam:
+        from ... import blender, material_process
 
-        direction = blockout.part_camera_direction(cam, {})
         path = out / "concept_camera.png"
-        rendered = False
-        if direction and state.get("conceptPath") and cam.get("target") is not None:
+        opts = {"mode": "concept_preview", "conceptCameraDir": blockout.part_camera_direction(cam, {}), "res": 640, "samples": 12,
+                "conceptProjection": blockout.concept_projection(cam), "studioPreview": bool(state.get("modulePlan"))}
+        if opts["studioPreview"]:
+            from . import studio_light
             try:
-                opts = {"mode": "concept_preview", "conceptCameraDir": direction, "res": 640, "samples": 12,
-                        "conceptProjection": blockout.concept_projection(cam), "studioPreview": bool(state.get("modulePlan"))}
-                if opts["studioPreview"]:
-                    from . import studio_light
-                    try:
-                        hint = studio_light.estimate(inspector, Path(state["conceptPath"]), cam)
-                    except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
-                        logger.info("Using standard studio lighting: %s", str(exc)[:120])
-                        ctx.log(f"render: using standard studio lighting ({str(exc)[:120]})")
-                    else:
-                        if hint:
-                            opts["studioKey"] = hint
-                material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=120,
-                                               store=ctx.store)
-            except (RuntimeError, OSError) as exc:
-                logger.warning("Assembly lighting incomplete: %s", str(exc)[:240])
-                paths["lightingWarning"] = f"Assembly lighting incomplete: {str(exc)[:240]}"
-            # A late failure in the optional second view must not discard a
-            # successful calibrated frame or label a diffuse fallback as lit.
-            for name, output in (("concept", path), ("studio", out / "studio.png")):
-                source = out / f"{name}_lit.png"
-                if not source.is_file():
-                    continue
-                try:
-                    with Image.open(source) as lit:
-                        _on_white(np.asarray(lit.convert("RGBA"))).save(output)
-                except OSError as exc:
-                    msg = f"Unreadable {name} preview: {str(exc)[:240]}"
-                    logger.warning("%s", msg)
-                    ctx.log(f"render: {msg}")
-                    paths["lightingWarning"] = (
-                        f"{paths['lightingWarning']}; {msg}" if paths.get("lightingWarning") else msg
-                    )
-                    source.unlink(missing_ok=True)
-                    continue
-                if name == "concept":
-                    rendered = True
-                else:
-                    paths["studioLight"] = str(output)
-        if not rendered:
-            elevation = cam.get("elevationDeg")
-            frame = view(float(cam["azimuthDeg"]), float(elevation if elevation is not None else 30), size=512)
-            _on_white(frame.rgba).save(path)
+                hint = studio_light.estimate(inspector, Path(state["conceptPath"]), cam)
+            except (OSError, ValueError, KeyError, ArithmeticError, TypeError) as exc:
+                logger.info("Using standard studio lighting: %s", str(exc)[:120])
+                ctx.log(f"render: using standard studio lighting ({str(exc)[:120]})")
+            else:
+                if hint:
+                    opts["studioKey"] = hint
+        failed = None
+        try:
+            material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=LIT_TIMEOUT,
+                                           store=ctx.store)
+        except blender.BlenderError as exc:
+            failed = exc
+        # The review judges finish and light from this picture. A plain one in its place would be judged as if it were lit.
+        why = _unreadable(out / "concept_lit.png", path)
+        if why:
+            raise failed or Problem(502, tr("概念视角的灯光渲染图读不出来：{reason}", reason=why), code="WORKFLOW_RENDER_FAILED")
         paths["conceptCamera"] = str(path)
-        if state.get("conceptPath") and Path(state["conceptPath"]).is_file():
+        if opts["studioPreview"]:
+            why = _unreadable(out / "studio_lit.png", out / "studio.png")
+            if why:
+                ctx.doubt({"nodeId": "render", "what": tr(
+                    "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}", reason=str(failed or why)[:240])})
+            else:
+                paths["studioLight"] = str(out / "studio.png")
+        if Path(state["conceptPath"]).is_file():
             paths["compare"] = str(side_by_side(Path(state["conceptPath"]), path, out / "compare.png"))
     return {**updated, "renders": paths}
+
+
+def _unreadable(source: Path, target: Path) -> str | None:
+    """Why there is no lit picture in `source`; None when it was written to `target`, on white."""
+    try:
+        with Image.open(source) as lit:
+            _on_white(np.asarray(lit.convert("RGBA"))).save(target)
+    except OSError as exc:
+        return str(exc)
+    return None
 
 
 def side_by_side(left: Path, right: Path, target: Path, height: int = 640) -> Path:
@@ -814,7 +763,7 @@ def make_check(ids: list[str]):
 
 def _checked_verdict(state: dict, raw: dict) -> dict:
     assembly, interfaces = state.get("assembly") or {}, state.get("interfaces") or {}
-    missing = list(dict.fromkeys([*raw.get("missing", []), *assembly.get("missing", [])]))
+    missing = list(raw.get("missing", []))
     issues = list(raw.get("issues") or [])
     for back in interfaces.get("sendBacks") or []:
         issue = {"componentId": back["componentId"], "from": "placement", "what": back["mismatch"]}
@@ -1020,8 +969,7 @@ def highpoly(state: dict[str, Any]) -> dict[str, Any]:
         verdict = agent_step.ask_json(
             "highpoly", instruction + (
                 "\nThe concept camera image is a neutral Cycles render. Use it to assess surface finish."
-                if renders.get("conceptCamera") and Path(renders["conceptCamera"]).with_name("concept_lit.png").is_file()
-                else "\nThe concept camera preview, if any, is also diffuse-only."), files=files,
+                if renders.get("conceptCamera") else ""), files=files,
             check=validate, cli=state.get("cli"), fresh_reviewer=True,
             output_schema=_highpoly_schema(
                 part_ids,

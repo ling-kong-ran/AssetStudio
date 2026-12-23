@@ -279,7 +279,7 @@ def _run_state(ctx: Any, asset_id: str) -> dict[str, Any] | None:
         built = values.get("built") or {}
         manifest = values.get("manifestPath")
         if values.get("order") and built and all(
-            p.get("glbPath") and Path(p["glbPath"]).is_file() for p in built.values() if not p.get("failed")
+            p.get("glbPath") and Path(p["glbPath"]).is_file() for p in built.values()
         ) and (not manifest or Path(manifest).is_file()):
             from .. import applied_edits
             # The parts are kept as they were built, so the touch-up baked into the finished model goes along.
@@ -326,7 +326,7 @@ def split_model_nodes(glb: Path, folder: Path) -> dict[str, Any]:
                 "placements": [{"id": f"{cid}_1", "centerYUp": center, "sizeYUp": size, "rotationYDeg": 0.0,
                                 "mirrorX": False}],
             }
-            built[cid] = {"glbPath": str(target), "sha256": _file_sha(target), "failed": False, "attempts": 0}
+            built[cid] = {"glbPath": str(target), "sha256": _file_sha(target), "attempts": 0}
     except (ValueError, Problem) as exc:
         raise Problem(422, tr("无法按零件拆开原模型：{reason}", reason=str(exc)), code="WORKFLOW_BAD_INPUT") from exc
     longest = max(max(c["placements"][0]["sizeYUp"]) for c in components.values())
@@ -1146,6 +1146,10 @@ def split(state: State) -> dict[str, Any]:
         plan = _module_split(state, files, limits)
     plan_asset_type = plan.get("assetType") if isinstance(plan, dict) else None
     if not plan or "parts" not in plan:
+        if not state.get("planRound"):
+            from . import sheets  # it imports this module
+
+            sheets.warn_undrawn(ctx, state)
         type_guidance = ""
         effective_for_prompt = explicit_asset_type or plan_asset_type
         if effective_for_prompt is None:
@@ -1221,7 +1225,7 @@ def split(state: State) -> dict[str, Any]:
         if not previous:
             continue
         # Components merge field by field. Clear omitted optional fields and invalidate all
-        # drawing data together, including a previously approved or skipped sheet.
+        # drawing data together, including a previously approved sheet.
         for name in ("joint", "cropBox", "primitive","mountOn"):
             if name in previous and name not in part:
                 part[name] = None
@@ -1501,6 +1505,8 @@ def part_children(state: State) -> list[ChildSpec]:
     specs: list[ChildSpec] = []
     contracts = _part_contracts(state)
     asset_type = asset_type_of(state)
+    review_round = int(state.get("reviewRound") or 0)
+    asked_for = state.get("inputKind") == "edit" and not review_round  # these changes are what the person started the run for
     for cid in wanted:
         comp = components.get(cid) or {"id": cid, "label": cid}
         contract = component_contracts.isolated_contract_payload(contracts[cid]) if cid in contracts else {}
@@ -1520,8 +1526,11 @@ def part_children(state: State) -> list[ChildSpec]:
                 tr("重做或编辑部件 {cid} 必须显式指定起始阶段 buildFrom", cid=cid),
                 code="WORKFLOW_BAD_INPUT",
             )
+        previous = (state.get("built") or {}).get(cid)
         specs.append({
             "graph": "build", "key": cid, "title": comp.get("label") or cid,
+            # Without this part there is no model. A rework by the review that fails leaves the version it was to improve.
+            "required": asked_for or not (previous or {}).get("glbPath"),
             "input": {
                 "component": comp, "contract": contract,
                 "sheet": (state.get("sheets") or {}).get(cid) or {}, "conceptPath": state.get("conceptPath"),
@@ -1529,8 +1538,8 @@ def part_children(state: State) -> list[ChildSpec]:
                 "platform": state.get("platform") or "pc",
                 "feedback": (state.get("buildFeedback") or {}).get(cid),
                 "start": start_stage,
-                "previous": (state.get("built") or {}).get(cid),
-                "assemblyRevision": int(state.get("reviewRound") or 0) if state.get("rebuild") else 0,
+                "previous": previous,
+                "assemblyRevision": review_round if state.get("rebuild") else 0,
                 "cli": state.get("cli"),
             },
         })
@@ -1550,7 +1559,7 @@ def _sync_sibling_palettes(ctx: Any, before: dict[str, Any], built: dict[str, An
 
     folder: Path | None = None
     for idx, (cid, prior) in enumerate(before.items()):
-        if cid in built or not isinstance(prior, dict) or prior.get("failed") or prior.get("backend") != "procedural":
+        if cid in built or not isinstance(prior, dict) or prior.get("backend") != "procedural":
             continue
         cpath = prior.get("constructionPath")
         if not cpath or not Path(cpath).is_file():
@@ -1599,32 +1608,25 @@ def wait_parts(state: State) -> dict[str, Any]:
         output = result.get("output") or {}
         if result.get("status") == "completed" and isinstance(result.get("palettePatch"), dict):
             combined_palette_patch.update(result["palettePatch"])
-        if result.get("status") == "completed" and output and not output.get("failed"):
-            prior = before.get(cid) or {}
-            if ((output.get("checks") or {}).get("ok") is False and (prior.get("checks") or {}).get("ok")
-                    and prior.get("glbPath") and not prior.get("failed")):
-                if prior.get("backend")=="procedural":
-                    built[cid]={**prior,"attempts":max(output.get("attempts",1),prior.get("attempts",1)+1)}
-                ctx.doubt({"componentId": cid, "nodeId": "wait_parts", "tried": output.get("attempts", 1),
-                           "what": tr("这个零件重做失败，保留了上一版")})
+        prior = before.get(cid) or {}
+        if result["status"] == "completed":
+            checks = output.get("checks") or {}
+            if not (checks.get("ok") is False and (prior.get("checks") or {}).get("ok") and prior.get("glbPath")):
+                built[cid] = output
                 continue
-            built[cid] = {**output, "failed": False, "error": None}
-            continue
-        reason = result.get("error") or output.get("error") or str(result.get("status"))
-        if (before.get(cid) or {}).get("glbPath") and not before[cid].get("failed"):
-            if before[cid].get("backend")=="procedural":
-                built[cid]={**before[cid],"attempts":before[cid].get("attempts",1)+1}
-            what = tr("这个零件重做失败，保留了上一版")
+            tried, reason = output.get("attempts", 1), "；".join(checks.get("issues") or [])
         else:
-            built[cid] = {"failed": True, "error": reason}
-            what = tr("这个零件没有建成，整机里缺少它")
-        ctx.doubt({"componentId": cid, "anchor": None, "tried": 0, "tool": "", "nodeId": "wait_parts", "what": what})
+            tried, reason = 0, result.get("error") or result["status"]  # a first build that fails stops the run before this
+        if prior.get("backend") == "procedural":
+            built[cid] = {**prior, "attempts": max(tried, prior.get("attempts", 1) + 1)}
+        ctx.doubt({"componentId": cid, "nodeId": "wait_parts", "tried": tried,
+                   "what": tr("这个零件重做失败，保留了上一版：{reason}", reason=reason[:300])})
 
     # Pre-commit dry-run check for reworked parts against unchanged siblings.
     if state.get("rebuild") and before and built:
         from . import assemble
 
-        reworked = [cid for cid in built if not built[cid].get("failed") and built[cid].get("glbPath")]
+        reworked = list(built)
         if reworked:
             after_check = assemble.dry_run_rework(state, candidate_built=built, changed_ids=reworked)
             if not after_check["ok"]:
@@ -1633,7 +1635,7 @@ def wait_parts(state: State) -> dict[str, Any]:
                 bad_before = {c["member"] for c in before_check["conflicts"]}
                 for cid in sorted(bad_after - bad_before):
                     prior = before.get(cid) or {}
-                    if prior.get("glbPath") and not prior.get("failed") and (prior.get("checks") or {}).get("ok"):
+                    if prior.get("glbPath") and (prior.get("checks") or {}).get("ok"):
                         built[cid] = {**prior, "attempts": max(built[cid].get("attempts", 1), prior.get("attempts", 1) + 1)}
                         ctx.doubt({
                             "componentId": cid,

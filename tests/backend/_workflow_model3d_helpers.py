@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import math
 import threading
@@ -11,6 +12,8 @@ from typing import Any, Callable
 
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow.records import Records
+from core_daemon.workflow.runtime import RunCtx
 
 
 class FakeStore:
@@ -19,9 +22,10 @@ class FakeStore:
 
 
 class FakeCtx:
-    """What `gates.context()` gives a node, with the effects kept for the test to look at."""
+    """What `gates.context()` gives a node, with the effects kept for the test to look at. `receipts` gives it the real
+    record of what was already done (and paid for)."""
 
-    def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2):
+    def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2, receipts: bool = False):
         self.store = store
         self.run_id = self.root_run_id = "run1"
         self.workflow_id = "model_3d.standard"
@@ -36,6 +40,10 @@ class FakeCtx:
         self.logs: list[str] = []
         self.spent_tokens = 0
         self._counter = 0
+        if receipts:
+            self.records = Records(store)
+            self.once, self.mark, self.marked = (
+                functools.partial(method, self) for method in (RunCtx.once, RunCtx.mark, RunCtx.marked))
 
     def check_cancelled(self) -> None:
         pass

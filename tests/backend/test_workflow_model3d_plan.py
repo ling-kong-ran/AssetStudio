@@ -561,7 +561,7 @@ def children_returning(monkeypatch, results):
     monkeypatch.setattr(gates, "wait_children", lambda specs: results)
 
 
-GOOD = {"glbPath": "good.glb", "sha256": "a", "failed": False}
+GOOD = {"glbPath": "good.glb", "sha256": "a", "checks": {"ok": True}}
 
 
 def test_a_failed_rebuild_keeps_the_good_part_and_says_so(store, monkeypatch):
@@ -570,28 +570,29 @@ def test_a_failed_rebuild_keeps_the_good_part_and_says_so(store, monkeypatch):
              "order": ["wall"], "rebuild": ["wall"], "buildFrom": "shape"}
     with run_context(store) as ctx:
         update = plan.wait_parts(state)
-    assert update["built"] == {} and ctx.doubts[0]["what"] == "这个零件重做失败，保留了上一版"
+    assert update["built"] == {} and ctx.doubts[0]["what"] == "这个零件重做失败，保留了上一版：boom"
     assert update["rebuild"] == []
 
 
-def test_a_failed_first_build_is_marked_failed_and_a_later_success_resets_it(store, monkeypatch):
-    children_returning(monkeypatch, [{"key": "wall", "status": "failed", "error": "boom"}])
-    state = {"assetType": "rigid_assembly", "components": {"wall": {"id": "wall"}}, "order": ["wall"]}
+def test_only_a_part_that_already_has_a_version_may_fail(store, monkeypatch):
+    state = {"assetType": "rigid_assembly", "components": {"wall": {"id": "wall"}, "gate": {"id": "gate"}},
+             "order": ["wall", "gate"], "built": {"wall": GOOD}, "rebuild": ["wall"], "buildFrom": "shape"}
+    first, again = plan.part_children({**state, "built": {}, "rebuild": []}), plan.part_children(state)
+    assert [(s["key"], s["required"]) for s in first] == [("wall", True), ("gate", True)]
+    assert {s["key"]: s["required"] for s in again} == {"wall": False}
+    # The change the person asked for is not a rework by the review.
+    edit = {**state, "inputKind": "edit"}
+    assert [s["required"] for s in plan.part_children(edit)] == [True]
+    assert [s["required"] for s in plan.part_children({**edit, "reviewRound": 1})] == [False]
+
+
+def test_a_worse_rework_is_no_improvement_and_its_faults_stay_visible(store, monkeypatch):
+    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": {
+        "glbPath": "worse.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}}])
     with run_context(store) as ctx:
-        failed = plan.wait_parts(state)["built"]["wall"]
-        assert failed == {"failed": True, "error": "boom"} and ctx.doubts[0]["what"].startswith("这个零件没有建成")
-    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": {"glbPath": "new.glb"}}])
-    with run_context(store):
-        fixed = plan.wait_parts({**state, "built": {"wall": failed}})["built"]["wall"]
-    assert {**failed, **fixed} == {"failed": False, "error": None, "glbPath": "new.glb"}
-
-
-def test_a_child_that_reports_failed_output_counts_as_failed(store, monkeypatch):
-    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": {"failed": True, "error": "x"}}])
-    with run_context(store):
         update = plan.wait_parts({"assetType": "rigid_assembly", "built": {"wall": GOOD},
                                   "components": {"wall": {"id": "wall"}}, "order": ["wall"]})
-    assert update["built"] == {}
+    assert update["built"] == {} and "the UVs overlap" in ctx.doubts[0]["what"]
 
 
 # ---------------------------------------------------------------- the user's CLI reaches the children
@@ -705,7 +706,7 @@ def test_edit_splits_a_plain_model_by_its_named_nodes_and_keeps_the_rest(tmp_pat
     assert update["buildFrom"] == "mat" and "make it red" in cli.calls[0]["instruction"]
     for cid in names:
         part = update["built"][cid]
-        assert Path(part["glbPath"]).is_file() and part["failed"] is False
+        assert Path(part["glbPath"]).is_file()
         place = update["components"][cid]["placements"][0]
         assert min(place["sizeYUp"]) > 0 and len(update["components"][cid]["placements"]) == 1
     assert update["targetLength"] > 0

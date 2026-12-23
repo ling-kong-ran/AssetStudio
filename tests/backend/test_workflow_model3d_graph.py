@@ -79,10 +79,10 @@ def test_stops_hidden_nodes_and_entries():
     assert DEFN.key_stops == {"blueprint", "highpoly"} and DEFN.key_stops <= ids
     assert DEFN.every_stops == {"budget", "blueprint", "blockout", "highpoly"}
     hidden = {s.id for _, s in all_specs() if s.hidden}
-    assert hidden == {"wait_sheets", "wait_parts", "choose", "submit", "collect"}
+    assert hidden == {"wait_sheets", "wait_parts", "choose", "ready", "picture", "submit", "collect"}
     assert not hidden & (DEFN.key_stops | DEFN.every_stops)
     assert [s.id for _, s in all_specs() if s.by == "paid"] == ["submit"]
-    assert {s.id for _, s in all_specs() if s.by == "ai"} >= {"budget", "split", "draw", "blueprint", "shape", "highpoly"}
+    assert {s.id for _, s in all_specs() if s.by == "ai"} >= {"budget", "split", "draw", "blueprint", "shape", "picture", "highpoly"}
 
 
 def test_alternative_entries_and_return_routes():
@@ -101,13 +101,24 @@ def test_alternative_entries_and_return_routes():
     assert sheet_entry({"sheet": {"path": "a.png"}}) == "sheetcheck" and sheet_entry({}) == "draw"
     build_entry = DEFN.graphs["build"].enter
     assert [build_entry({"start": st}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
-    choose = {sp.id: sp for sp in DEFN.graphs["build"].nodes}["choose"]
-    assert choose.route({"backend": "tripo"}) == "submit" and choose.route({"backend": "blender"}) == "shape"
+    part = {sp.id: sp for sp in DEFN.graphs["build"].nodes}
+    assert part["choose"].route({"backend": "tripo"}) == "ready" and part["choose"].route({"backend": "blender"}) == "shape"
+    # Nothing is paid for before the website can take the task.
+    assert part["ready"].route({"backend": "tripo", "ready": True}) == "picture" and part["picture"].next == "submit"
 
 
 @pytest.fixture
 def store(tmp_path):
     return Store(tmp_path / "catalog")
+
+
+@pytest.fixture(autouse=True)
+def image_channel(monkeypatch):
+    """Somebody can draw, so that a run gets to its sheets."""
+    from core_daemon import ai_keys
+
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: {
+        "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
 
 
 @pytest.fixture
@@ -172,9 +183,8 @@ def test_digest():
     assert low["passed"] is False and low["summary"].endswith("（未达标）") and low["assetId"] is None
     assert low["reasons"] == ["没有达到质量门槛，详情见没把握清单"]
     why = DEFN.digest({"passed": False, "verdict": {"accept": False, "score": 4, "missing": ["gate"]},
-                       "built": {"wall": {"failed": True}}, "qa": {"passed": False}, "blockout": {"passed": False}})
-    assert why["reasons"] == ["整机复核没有通过（4 分）", "整机里缺少：gate", "这些零件没有建成：wall", "交付体检没有通过",
-                              "粗模和概念图对不上"]
+                       "qa": {"passed": False}, "blockout": {"passed": False}})
+    assert why["reasons"] == ["整机复核没有通过（4 分）", "整机里缺少：gate", "交付体检没有通过", "粗模和概念图对不上"]
     assert "reasons" not in done
 
 
@@ -187,8 +197,9 @@ def _approve_request(title):
                           "data": {}}
 
 
-def _fake_definition(concept_path: str):
-    """The real definition with the AI/program/paid node functions of the plan, drawing and other owners replaced."""
+def _fake_definition(concept_path: str, **real):
+    """The real definition with the AI/program/paid node functions of the plan, drawing and other owners replaced.
+    `real` gives a node by its id: another function for it, or None to leave the node as it is."""
     real_waits = {"wait_sheets", "wait_parts"}
     own = {s.id for s in DEFN.graphs["main"].nodes if s.fn in (plan.intake, plan.budget, plan.split, plan.contract)}
 
@@ -205,7 +216,7 @@ def _fake_definition(concept_path: str):
             "blueprint": lambda s: {"sheet": {**s["sheet"], "verdict": {"accept": True, "issues": [], "unsure": []}}},
             "choose": lambda s: {"backend": "blender"},
             "shape": lambda s: {"shape": {"glbPath": "part.glb"}, "attempt": 1},
-            "partreview": lambda s: {"review": {"accept": True}, "best": {"glbPath": "part.glb", "failed": False}},
+            "partreview": lambda s: {"review": {"accept": True}, "best": {"glbPath": "part.glb"}},
             "blockout": lambda s: {"blockout": {"passed": True}},
             "join": lambda s: {"assembly": {"assetId": "asm", "triangles": 9000}},
             "highpoly": lambda s: {"verdict": {"accept": True, "score": 8}},
@@ -218,8 +229,10 @@ def _fake_definition(concept_path: str):
     for name, graph in DEFN.graphs.items():
         nodes = []
         for spec in graph.nodes:
-            if spec.id in real_waits:
+            if spec.id in real_waits or real.get(spec.id, spec.id) is None:
                 nodes.append(spec)
+            elif spec.id in real:
+                nodes.append(dataclasses.replace(spec, fn=real[spec.id], review=None, judge=None, apply=None, route=None))
             elif spec.id in own or spec.id in ("draw", "sheetcheck", "blueprint"):
                 nodes.append(dataclasses.replace(spec, fn=fake_fn(spec)))
             else:
@@ -361,6 +374,109 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(store, 
     finally:
         runtime.close()
         registry.register(DEFN)
+
+
+@pytest.fixture
+def flow(store, concept):
+    """Starts an unattended run of the fake definition and gives the runtime back too."""
+    from core_daemon.workflow.runtime import WorkflowRuntime
+
+    runtime = WorkflowRuntime(store, workers=2)
+
+    def start(**real):
+        registry.register(_fake_definition(concept, **real))
+        run = runtime.start("model_3d.standard", {"conceptPath": concept, "assetType": "rigid_assembly"},
+                            policy={"mode": "auto"})
+        return runtime, run["run_id"]
+
+    try:
+        yield start
+    finally:
+        runtime.close()
+        registry.register(DEFN)
+
+
+def _settled(run):
+    return run["status"] in ("completed", "failed", "cancelled")
+
+
+def _parts(runtime, rid, graph):
+    return {c["child_key"]: c for c in runtime.records.children(rid) if c["graph"] == graph}
+
+
+def test_a_drawing_that_fails_stops_the_run_and_the_retry_pays_for_that_one_only(flow, monkeypatch):
+    from _workflow_model3d_helpers import fake_sheet_png
+    from core_daemon import ai_keys
+
+    drawn, refuse = [], ["Wall"]
+
+    def generate(store, prompt, refs, **kwargs):
+        part = "Wall" if "Wall - " in prompt else "Gate"
+        drawn.append(part)
+        if part in refuse:
+            raise Problem(402, "quota used up")
+        return {"imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", generate)
+    runtime, rid = flow(draw=None)
+    stopped = _wait(runtime, rid, _settled)
+    sheets_ = _parts(runtime, rid, "sheet")
+    assert stopped["status"] == "failed" and "Wall" in stopped["error"]
+    assert sheets_["wall"]["status"] == "failed" and "quota used up" in sheets_["wall"]["error"]
+    assert sheets_["gate"]["status"] == "completed" and not _parts(runtime, rid, "build")
+    assert sorted(drawn) == ["Gate", "Wall"]
+    refuse.clear()
+    runtime.recover(rid)
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert sorted(drawn) == ["Gate", "Wall", "Wall"]
+
+
+def test_nobody_to_draw_stops_the_run_before_the_first_sheet(flow, monkeypatch):
+    from core_daemon import agent_cli, ai_keys
+
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+    runtime, rid = flow(draw=None)
+    stopped = _wait(runtime, rid, _settled)
+    assert stopped["status"] == "failed" and "2 个零件" in stopped["error"] and "AI 渠道" in stopped["error"]
+    assert runtime.records.children(rid) == [] and runtime.records.doubts(rid) == []
+
+
+def test_a_part_that_is_not_built_stops_the_run_and_the_retry_builds_only_that_one(flow):
+    built, broken = [], ["wall"]
+
+    def shape(state):
+        cid = state["component"]["id"]
+        built.append(cid)
+        if cid in broken:
+            raise Problem(500, "the build ended without a model")
+        return {"shape": {"glbPath": "part.glb"}, "attempt": 1}
+
+    runtime, rid = flow(shape=shape)
+    stopped = _wait(runtime, rid, _settled)
+    parts = _parts(runtime, rid, "build")
+    assert stopped["status"] == "failed" and "Wall" in stopped["error"]
+    assert parts["gate"]["status"] == "completed" and "without a model" in parts["wall"]["error"]
+    broken.clear()
+    runtime.recover(rid)
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert sorted(built) == ["gate", "wall", "wall"]
+
+
+def test_a_part_that_waits_for_the_person_does_not_hold_up_the_others(flow):
+    def ready(state):
+        if state["component"]["id"] == "wall":
+            gates.ask_person({"kind": "manual_action", "title": "offline", "summary": "", "items": [], "personOnly": True,
+                              "options": [{"action": "approve", "label": "ok"}]})
+        return {"shape": {"glbPath": "part.glb"}, "attempt": 1}
+
+    runtime, rid = flow(shape=ready)
+    _wait(runtime, rid, lambda run: runtime.records.pending_interrupts(rid)
+          and _parts(runtime, rid, "build")["gate"]["status"] == "completed")
+    (item,) = runtime.records.pending_interrupts(rid)
+    assert item["run_id"] == _parts(runtime, rid, "build")["wall"]["run_id"]
+    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
 
 
 def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):

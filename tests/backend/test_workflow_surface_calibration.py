@@ -74,7 +74,7 @@ def test_target_requires_same_delivered_bytes_and_all_checks():
              "built": {"part": {"checks": {"ok": True}, "review": {"accept": True}}}}
     assert quality_target(state)["qualityMet"]
     for change in ({"package": {"sha256": "y"}}, {"interfaces": {}}, {"built": {}},
-                   {"verdict": {"accept": True, "score": 8.8}}, {"assembly": {"missing": ["part"]}}):
+                   {"verdict": {"accept": True, "score": 8.8}}):
         assert not quality_target({**state, **change})["qualityMet"]
 
 
