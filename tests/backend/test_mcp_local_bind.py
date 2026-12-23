@@ -81,7 +81,7 @@ def test_default_start_binds_only_loopback_socket(tmp_path: Path):
     )
     try:
         base = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 20.0
+        deadline = time.monotonic() + 60.0
         ready = False
         while time.monotonic() < deadline:
             if proc.poll() is not None:

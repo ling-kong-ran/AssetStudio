@@ -224,11 +224,15 @@ def _rasterize(px: np.ndarray, faces: np.ndarray, canvas: int, rng: np.random.Ge
     for s0 in range(0, total, step):
         fi = fi_all[s0 : s0 + step]
         r1, r2 = rng.random(len(fi)), rng.random(len(fi))
-        sq = np.sqrt(r1)
-        p = (1 - sq)[:, None] * t[fi, 0] + (sq * (1 - r2))[:, None] * t[fi, 1] + (sq * r2)[:, None] * t[fi, 2]
-        xi, yi = np.floor(p[:, 0]).astype(np.int64), np.floor(p[:, 1]).astype(np.int64)
-        ok = (xi >= 0) & (xi < canvas) & (yi >= 0) & (yi < canvas)
-        m[yi[ok], xi[ok]] = True
+        for c0 in range(0, len(fi), 32768):  # blocks that stay in the processor cache
+            part = slice(c0, c0 + 32768)
+            sq, second = np.sqrt(r1[part]), r2[part]
+            corners = t[fi[part]]
+            wa, wb, wc = 1 - sq, sq * (1 - second), sq * second
+            xi, yi = (np.floor(wa * corners[:, 0, ax] + wb * corners[:, 1, ax] + wc * corners[:, 2, ax]).astype(np.int64)
+                      for ax in (0, 1))
+            ok = (xi >= 0) & (xi < canvas) & (yi >= 0) & (yi < canvas)
+            m[yi[ok], xi[ok]] = True
     # vertices themselves (thin features) + 1 px closing for splat gaps
     vx, vy = np.floor(px[:, 0]).astype(np.int64), np.floor(px[:, 1]).astype(np.int64)
     ok = (vx >= 0) & (vx < canvas) & (vy >= 0) & (vy < canvas)

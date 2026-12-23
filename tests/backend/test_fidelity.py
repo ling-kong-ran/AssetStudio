@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from core_daemon.fidelity import fidelity_report, reference_ceiling, reference_check, score_geometry_masks
+from core_daemon.fidelity import _rows_meet, fidelity_report, reference_ceiling, reference_check, score_geometry_masks
 
 BG = (246, 248, 252)
 
@@ -229,3 +229,15 @@ def test_reference_mask_drops_a_dark_cool_cast_shadow_but_keeps_grey_parts():
     assert m[120, 200] and m[70, 110], "body and its grey panel stay"
     assert not m[230, 215] and not m[200, 120], "the cast shadow under the body is removed"
     assert not m[181:].any()
+
+
+def test_hull_projections_match_the_carved_voxels():
+    """The projections of T & S & F are read off the drawings; they have to equal those of the voxels themselves."""
+    rng = np.random.default_rng(5)
+    for (length, width, height), filled in (((7, 8, 9), 0.5), ((70, 64, 129), 0.12)):
+        top, side, front = (rng.random(shape) < filled for shape in ((length, width), (length, height), (width, height)))
+        voxels = top[:, :, None] & side[:, None, :] & front[None, :, :]
+        assert np.array_equal(voxels.any(2), top & _rows_meet(side, front))
+        assert np.array_equal(voxels.any(1), side & _rows_meet(top, front.T))
+        assert np.array_equal(voxels.any(0), front & _rows_meet(top.T, side.T))
+        assert voxels.any() and not np.array_equal(voxels.any(2), top)

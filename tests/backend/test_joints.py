@@ -270,6 +270,9 @@ def test_package_ships_the_clear_range_and_records_the_declared_one():
 @pytest.fixture
 def job(tmp_path, monkeypatch):
     """A direct single-concept job whose every preview builds the chest."""
+    # The model review is not under test. Online, every ready preview would start the agent CLI installed on this
+    # machine and wait for a real model.
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     image = tmp_path / "concept.png"
     Image.new("RGB", (64, 64), "white").save(image)
     store = Store(tmp_path / "data")

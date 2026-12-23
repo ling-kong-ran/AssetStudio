@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from core_daemon.delivery_audit import _geometry, _get, _instances, audit_delivery
 from core_daemon.delivery_diagnostics import (
     _HEAT_LUT,
+    _WIDE_PIXELS,
     _extract_base_image_idx,
     _extract_base_image_size,
     _rasterize_uv_triangles,
@@ -482,3 +483,41 @@ def test_product_delivery_audit_includes_uv_quality(tmp_path: Path):
     assert rep["uvQuality"] is not None
     assert rep["uvQuality"]["passed"] is False
     assert any("UV 质量检查" in w for w in rep["warnings"])
+
+
+def test_uv_raster_matches_a_face_by_face_count():
+    """Large faces are tested on a grid of their own and small ones packed together; neither may change the result."""
+    size, rng = 96, np.random.default_rng(11)
+    centre = rng.random((60, 1, 2)) * 1.4 - 0.2
+    tris = centre + rng.normal(size=(60, 3, 2)) * rng.choice([0.02, 0.1, 0.6], size=(60, 1, 1))
+    tris[40:] = tris[:20]  # copies lie exactly on top of each other
+    values = rng.random(60).astype(np.float32)
+    flat = rng.random(60) > 0.5
+    groups = rng.integers(-1, 3, 60).astype(np.int32)
+    box = np.clip(np.floor(tris * size - 0.5).max(1) + 1, 0, size) - np.clip(np.ceil(tris * size - 0.5).min(1), 0, size)
+    boxes = np.maximum(box, 0).prod(1)
+    assert boxes.max() > _WIDE_PIXELS > np.median(boxes), "both paths have to run"
+
+    x, y = np.meshgrid(np.arange(size) + 0.5, np.arange(size) + 0.5)
+    first = np.full((size, size), -1)
+    scalar = np.zeros((size, size), np.float32)
+    shared, accidental, planar = (np.zeros((size, size), bool) for _ in range(3))
+    for i, (a, b, c) in enumerate(tris * size):
+        det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        p = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det
+        q = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / det
+        inside = (p > 1e-4) & (q > 1e-4) & (1.0 - p - q > 1e-4)
+        again = inside & (first >= 0)
+        same = again & (groups[i] >= 0) & (groups[first] == groups[i])
+        shared |= same
+        accidental |= again & ~same
+        first[inside & (first < 0)] = i
+        scalar[inside] = values[i]
+        planar |= inside & flat[i]
+
+    got = _rasterize_uv_triangles(tris, size, values=values, group_ids=groups, flat_mask=flat)
+    expected = {"coverage": first >= 0, "overlap_accidental": accidental, "overlap_shared": shared,
+                "scalar_map": scalar, "flat_interior": planar}
+    assert got.keys() == expected.keys() and all(e.any() for e in expected.values())
+    for name, page in expected.items():
+        assert np.array_equal(got[name], page), name

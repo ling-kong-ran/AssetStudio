@@ -388,6 +388,11 @@ def _rasterize_uv_triangles(
     return res
 
 
+# Pixels in a face's box from which it gets its own grid, and the pixels of one band of that grid.
+_WIDE_PIXELS=2048
+_WIDE_BAND=32768
+
+
 def _raster_hits(px,w,first,last,accidental,shared,groups,flat,flat_mask):
     """Vectorized strict barycentric test. Bound scratch even on a full-page face."""
     a,b,c=px.transpose(1,0,2)
@@ -400,10 +405,57 @@ def _raster_hits(px,w,first,last,accidental,shared,groups,flat,flat_mask):
     upper=np.clip(np.floor(px.max(1)-.5)+1,0,w).astype(np.int64)
     width,height=np.maximum(upper-lower,0).T
     sizes=np.where(abs(det)<1.e-9,0,width*height)
-    end=sizes.cumsum()
-    total=int(end[-1])
     if flat is not None:
         flat_mask=np.asarray(flat_mask,bool)
+    # A face with a large box is tested on its own pixel grid: same arithmetic, without an index per pixel.
+    # Faces keep their order, because a pixel's first hit has to be known before the later ones are judged.
+    face=0
+    for wide in np.append(np.flatnonzero(sizes>=_WIDE_PIXELS),len(sizes)):
+        if wide>face:
+            _raster_packed(slice(face,wide),sizes,lower,width,c,(ax,ay,bx,by,det),
+                           w,first,last,accidental,shared,groups,flat,flat_mask)
+        if wide<len(sizes):
+            _raster_wide(wide,lower[wide],upper[wide],c[wide],(ax[wide],ay[wide],bx[wide],by[wide],det[wide]),
+                         w,first,last,accidental,shared,groups,flat,flat_mask)
+        face=wide+1
+
+
+def _raster_wide(face,lower,upper,corner,edges,w,first,last,accidental,shared,groups,flat,flat_mask):
+    """One face with a large box, in bands of rows small enough to stay in the processor cache."""
+    ax,ay,bx,by,det=edges
+    u=np.arange(lower[0],upper[0])+.5-corner[0]
+    rows=max(1,_WIDE_BAND//len(u))
+    px,qx=ax*u,bx*u
+    for top in range(lower[1],upper[1],rows):
+        v=(np.arange(top,min(top+rows,upper[1]))+.5-corner[1])[:,None]
+        p=(px+ay*v)/det
+        q=(qx+by*v)/det
+        inside=(p>1.e-4)&(q>1.e-4)&(1.-p-q>1.e-4)
+        area=(slice(top,top+len(v)),slice(lower[0],upper[0]))
+        def page(cells):
+            return cells.reshape(w,w)[area]
+        seen=page(first)
+        extra=inside&(seen<face)
+        np.copyto(seen,face,where=inside&~extra)
+        if groups is None or groups[face]<0:
+            page(accidental)[extra]=True
+        else:
+            same=groups[seen[extra]]==groups[face]
+            page(shared)[extra]|=same
+            page(accidental)[extra]|=~same
+        if last is not None:
+            np.copyto(page(last),face,where=inside)
+        if flat is not None and flat_mask[face]:
+            page(flat)[inside]=True
+
+
+def _raster_packed(faces,sizes,lower,width,c,edges,w,first,last,accidental,shared,groups,flat,flat_mask):
+    """A run of small faces, packed into shared arrays of bounded size."""
+    ax,ay,bx,by,det=edges
+    base=faces.start
+    sizes=sizes[faces]
+    end=sizes.cumsum()
+    total=int(end[-1]) if len(end) else 0
     for start in range(0,total,196608):
         stop=min(start+196608,total)
         offset=np.arange(start,stop)
@@ -413,6 +465,7 @@ def _raster_hits(px,w,first,last,accidental,shared,groups,flat,flat_mask):
         counts[-1]-=end[hi]-stop
         tri=np.repeat(np.arange(lo,hi+1),counts)
         local=offset-(end[tri]-sizes[tri])
+        tri+=base
         gx=lower[tri,0]+local%width[tri]
         gy=lower[tri,1]+local//width[tri]
         u=gx+.5-c[tri,0]

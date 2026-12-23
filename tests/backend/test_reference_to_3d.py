@@ -442,7 +442,8 @@ def test_tripo_job_generates_from_the_iso_panel_and_scores_the_other_views(tmp_p
     base = f"http://127.0.0.1:{srv.server_address[1]}/v3"
     monkeypatch.setattr(tripo_client, "resolve_settings",
                         lambda store: {"configured": True, "apiKey": "tsk_test", "baseUrl": base, "model": "v3.1-20260211"})
-    monkeypatch.setattr(tripo_client.time, "sleep", lambda s: None)
+    # The client takes its sleep as a default argument, bound when the class was defined.
+    monkeypatch.setitem(tripo_client.TripoClient.__init__.__kwdefaults__, "sleep", lambda s: None)
     _tripo_ready(monkeypatch, reference_jobs)
     fake, calls = _fake_model_3d(tmp_path)
     seen: dict = {}

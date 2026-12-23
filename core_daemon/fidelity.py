@@ -19,6 +19,7 @@ Pure NumPy + Pillow (SciPy is used when present, only for speed).
 """
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import math
 from pathlib import Path
@@ -134,8 +135,8 @@ def _shift_arr(arr: np.ndarray, dx: int, dy: int) -> np.ndarray:
 
 
 def _iou(a: np.ndarray, b: np.ndarray) -> float:
-    u = int((a | b).sum())
-    return float((a & b).sum()) / u if u else 1.0
+    u = int(np.count_nonzero(a | b))
+    return float(np.count_nonzero(a & b)) / u if u else 1.0
 
 
 def _components(mask: np.ndarray, min_px: int) -> list[np.ndarray]:
@@ -631,6 +632,18 @@ def _sample_mask(mask: np.ndarray, xs: np.ndarray, ys: np.ndarray, ss: int = 2, 
     return acc / (ss * ss) >= 0.5
 
 
+def _rows_meet(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """For every row of `a` and every row of `b`: whether some column is set in both. Works on 64 columns at a time."""
+    def words(mask: np.ndarray) -> np.ndarray:
+        packed = np.packbits(mask, axis=1)
+        return np.ascontiguousarray(np.pad(packed, ((0, 0), (0, -packed.shape[1] % 8)))).view(np.uint64)
+
+    out = np.zeros((len(a), len(b)), dtype=bool)
+    for left, right in zip(words(a).T, words(b).T):
+        out |= (left[:, None] & right[None, :]) != 0
+    return out
+
+
 def hull_alignment(masks: dict[str, np.ndarray], *, grid: int = 160, search: bool = True, flip_margin: float = 0.02) -> dict[str, Any] | None:
     """Register the top / side / front silhouettes in one voxel frame and carve their visual hull.
 
@@ -672,22 +685,32 @@ def hull_alignment(masks: dict[str, np.ndarray], *, grid: int = 160, search: boo
     def _ctr(k: str) -> tuple[float, float]:
         return 0.5 * (bb[k][0] + bb[k][1]), 0.5 * (bb[k][2] + bb[k][3])
 
-    def _grids(flip_l: bool, flip_w: bool, d_l: float, d_w: float, d_h: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    # The search moves one axis at a time, so most trials sample only one of the three drawings again.
+    @lru_cache(maxsize=1)
+    def _top_grid(flip_l: bool, flip_w: bool, d_l: float, d_w: float) -> np.ndarray:
         cx, cy = _ctr("top")
         s = scale["top"]
         sl, sw = (-1.0 if flip_l else 1.0), (-1.0 if flip_w else 1.0)
-        T = _sample_mask(masks["top"], cx + sl * (lc[:, None] + d_l) * s, cy + sw * (wc[None, :] + d_w) * s, cell=vox * s)
+        return _sample_mask(masks["top"], cx + sl * (lc[:, None] + d_l) * s, cy + sw * (wc[None, :] + d_w) * s, cell=vox * s)
+
+    @lru_cache(maxsize=1)
+    def _side_grid() -> np.ndarray:
         cx, cy = _ctr("side")
         s = scale["side"]
-        S = _sample_mask(masks["side"], cx + lc[:, None] * s, cy - hc[None, :] * s, cell=vox * s)
+        return _sample_mask(masks["side"], cx + lc[:, None] * s, cy - hc[None, :] * s, cell=vox * s)
+
+    @lru_cache(maxsize=1)
+    def _front_grid(d_h: float) -> np.ndarray:
         cx, cy = _ctr("front")
         s = scale["front"]
-        F = _sample_mask(masks["front"], cx + wc[:, None] * s, cy - (hc[None, :] + d_h) * s, cell=vox * s)
-        return T, S, F
+        return _sample_mask(masks["front"], cx + wc[:, None] * s, cy - (hc[None, :] + d_h) * s, cell=vox * s)
+
+    def _grids(flip_l: bool, flip_w: bool, d_l: float, d_w: float, d_h: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return _top_grid(flip_l, flip_w, d_l, d_w), _side_grid(), _front_grid(d_h)
 
     def _carve(T: np.ndarray, S: np.ndarray, F: np.ndarray) -> tuple[float, dict[str, float], tuple[np.ndarray, np.ndarray, np.ndarray]]:
-        V = T[:, :, None] & S[:, None, :] & F[None, :, :]
-        Tp, Sp, Fp = V.any(2), V.any(1), V.any(0)
+        # Projections of the hull V[l, w, h] = T[l, w] & S[l, h] & F[w, h], without building V.
+        Tp, Sp, Fp = T & _rows_meet(S, F), S & _rows_meet(T, F.T), F & _rows_meet(T.T, S.T)
         ious = {"top": _iou(T, Tp), "side": _iou(S, Sp), "front": _iou(F, Fp)}
         return float(np.mean(list(ious.values()))), ious, (Tp, Sp, Fp)
 

@@ -446,11 +446,12 @@ def test_a2_flow_generated_video_mocap_clean_retarget_workflow(
     monkeypatch.setattr(media, "video", _fake_media_video)
     monkeypatch.setattr(motion_engine, "video_motion_glb", lambda *a, **kw: noisy_glb)
 
-    final, seen, _ = drive(
+    final, seen, runtime = drive(
         store,
         {"videoPrompt": "knight forward thrust", "seconds": 6, "modelId": model["id"]},
         {"mode": "auto"},
     )
+    runtime.close()  # its worker threads would outlive the test
     assert final["status"] == "completed", final.get("error")
     assert len(video_calls) == 1
     assert video_calls[0]["task"] == "motion-reference"

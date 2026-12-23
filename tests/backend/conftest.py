@@ -5,7 +5,23 @@ from pathlib import Path
 
 import pytest
 
-from blender_env import has_blender
+
+def _keep_compiled_tests() -> None:
+    """Some shells (coding agents among them) set PYTHONDONTWRITEBYTECODE to keep the source tree clean. Without cached
+    bytecode every worker compiles and rewrites all test modules again, and so does each Python the tests start. Keep
+    the cache, outside the source tree. Runs before the workers start, which inherit these variables."""
+    if not sys.dont_write_bytecode:
+        return
+    sys.dont_write_bytecode = False
+    os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+    if sys.pycache_prefix is None:
+        sys.pycache_prefix = str(Path(tempfile.gettempdir()) / "assetstudio-test-bytecode")
+        os.environ["PYTHONPYCACHEPREFIX"] = sys.pycache_prefix
+
+
+_keep_compiled_tests()
+
+from blender_env import has_blender  # noqa: E402
 
 # Maintainers check the closed cloud server out as `private/`. Its code, scripts and cloud fixture join the path when
 # it is there; tests that need a real cloud are skipped without it (cloud_fixture.py).
