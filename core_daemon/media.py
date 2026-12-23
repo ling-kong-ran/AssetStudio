@@ -139,6 +139,23 @@ def asked(ctx, channel, task) -> bool:
     return ctx.records.once_get(ctx.run_id, "global-image:" + task) is not None
 
 
+def lost(ctx, channel, task) -> bool:
+    """Whether this channel was asked for the picture `task`, no picture can come of that any more, and it may have been
+    charged for. Only a person may have it drawn again (`forget`). Flow looks for its own unfinished pictures."""
+    if channel == "codex_image":
+        from .flow_media import codex
+        return codex.lost(ctx, task)
+    return (ctx.records.once_get(ctx.run_id, "global-image:" + task) or {}).get("state") == "started"
+
+
+def forget(ctx, channel, task) -> None:
+    if channel == "codex_image":
+        from .flow_media import codex
+        codex.forget(ctx, task)
+    else:
+        ctx.records.once_clear(ctx.run_id, "global-image:" + task)
+
+
 def video(store, prompt, *, seconds=6, task=None):
     from .flow_media.provider import video as render
     result = render(store, prompt, seconds=seconds, task=task)

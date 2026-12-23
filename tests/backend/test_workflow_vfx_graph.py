@@ -463,18 +463,20 @@ def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypa
 OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
 
 
-@pytest.mark.parametrize("first, then, wrong", [
-    (OPENAI, {"protocol": "google_flow"}, Problem(401, "wrong key")),
-    (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer")),  # may have been billed: a person has to agree first
-    ({"protocol": "google_flow"}, OPENAI, Cancelled()),  # stopped before Flow submitted anything
-    ("codex", OPENAI, Problem(503, "not signed in")),
+@pytest.mark.parametrize("first, then, wrong, unclear", [
+    (OPENAI, {"protocol": "google_flow"}, Problem(401, "wrong key"), False),
+    (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer"), True),  # may have been billed: a person has to agree first
+    ({"protocol": "google_flow"}, OPENAI, Cancelled(), False),  # stopped before Flow submitted anything
+    ("codex", OPENAI, Problem(503, "not signed in"), False),
+    ("codex", OPENAI, Cancelled(), True),  # stopped while Codex was drawing
 ])
-def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, monkeypatch, first, then, wrong):
+def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, monkeypatch, tmp_path, first, then, wrong, unclear):
     from core_daemon import ai_keys
     from core_daemon.flow_media import codex
 
     monkeypatch.undo()
     world.__init__()
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
     for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
         monkeypatch.setattr(target, name, value)
     world.graph, channel, asked = textured(), [None], []
@@ -488,7 +490,13 @@ def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, 
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
     for name in ("generate_image_direct", "generate_conditioned_image"):
         monkeypatch.setattr(ai_keys, name, draw)
-    monkeypatch.setattr(codex, "picture", draw)
+
+    def picture(ctx, prompt, references, task):
+        if unclear:
+            ctx.records.once_done(ctx.run_id, codex.RECEIPT + task, {"start": 0, "journal": str(tmp_path / "cut off")})
+        draw()
+
+    monkeypatch.setattr(codex, "picture", picture)
     monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
     run_id = start(runtime)
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
@@ -499,7 +507,24 @@ def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, 
     runtime.recover(run_id)
     run, questions = drive(runtime, run_id)
     assert run["status"] == "completed" and asked == [first, then] and len(world.questions) == 1, run["error"]
-    assert ["上次出图中断" in q["title"] for q in questions].count(True) == (getattr(wrong, "status", None) == 502)
+    assert ["上次出图中断" in q["title"] for q in questions].count(True) == unclear
+
+
+def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, world, monkeypatch):
+    world.graph, routes = textured(), ["default"]
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    run_id = start(runtime, "every")
+    pending(runtime, run_id)
+    routes[0] = "image_channel"
+
+    def answer(request):
+        if request["title"] == "特效贴图" and len(world.drawn) == 1:
+            routes[0] = "google_flow"
+            return {"action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}
+        return {"action": "approve"}
+
+    run, _ = drive(runtime, run_id, answer)
+    assert run["status"] == "completed" and [channel for _, _, channel in world.drawn] == ["image_channel", "google_flow"], run["error"]
 
 
 def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
@@ -551,6 +576,14 @@ def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runti
         world.questions.clear()
         run, _ = drive(runtime, start(runtime, graph=given, name="Mine", category=CATEGORY, change="bigger"))
         assert run["status"] == "completed" and len(world.questions) == 1 and not world.drawn, run["error"]
+        # A picture that no layer draws in one way cannot be ordered: the question stays open.
+        run_id = start(runtime, "every", graph=given, name="Mine", category=CATEGORY, change="bigger")
+        while (item := pending(runtime, run_id))["payload"]["title"] != "特效贴图":
+            runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+            time.sleep(0.2)
+        with pytest.raises(Problem, match="帧格布局"):
+            runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "revise", "itemDecisions": {"sign": {"accept": False, "note": "thinner"}}}, "in_app")
+        assert drive(runtime, run_id)[0]["status"] == "completed" and not world.drawn
 
 
 # ------------------------------------------------------------------------------------------------------------- textures
@@ -584,6 +617,30 @@ def test_a_texture_request_that_was_cut_off_is_only_repeated_after_asking(runtim
     assert item["payload"]["personOnly"] and not world.drawn
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.drawn) == 1
+
+
+def test_every_request_that_was_cut_off_has_its_own_question(runtime, world, monkeypatch):
+    """LangGraph gives a step that runs again the answers it had before."""
+    world.graph, sent = textured(), []
+
+    def image(ctx, prompt, refs, task, *, channel):
+        ctx.records.once_begin(ctx.run_id, "global-image:" + task)
+        sent.append(task)
+        if len(sent) < 3:
+            raise RuntimeError("connection lost")
+        return world.image(ctx, prompt, refs, task, channel=channel)
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = start(runtime)
+    for number in (1, 2):
+        wait(runtime, run_id, "failed")
+        assert len(sent) == number
+        runtime.recover(run_id)
+        item = pending(runtime, run_id)
+        assert item["payload"]["title"] == "上次出图中断" and len(sent) == number, "nothing is sent before the answer"
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(sent) == 3, run["error"]
 
 
 def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the_step(runtime, world, monkeypatch):

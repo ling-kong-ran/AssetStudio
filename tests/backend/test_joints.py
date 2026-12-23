@@ -419,7 +419,7 @@ def _offer_preset(monkeypatch, glb, declared, dimensions):
 
     entry = {"id": "model.test_chest", "slug": "test_chest", "family": "model", "tier": "free", "access": "granted",
              "state": "ready", "i18n": {"zh-CN": {"name": "Chest"}},
-             "meta": {"storeCategory": "scene_prop", "dimensions": dimensions, "joints": declared}}
+             "meta": {"group": "场景类", "storeCategory": "scene_prop", "credit": "Test", "dimensions": dimensions, "joints": declared}}
     data = glb.read_bytes()
     monkeypatch.setattr(preset_store, "get", {entry["id"]: entry}.__getitem__)
     monkeypatch.setattr(preset_store, "open", {entry["id"]: data}.__getitem__)

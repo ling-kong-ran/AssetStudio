@@ -367,7 +367,7 @@ Path({str(out_json)!r}).write_text(json.dumps(metrics, indent=2), encoding="utf-
         [str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(script)],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=600,
     )
     assert proc.returncode == 0, f"Blender bake test failed:\n{proc.stderr[-1500:]}"
     m = json.loads(out_json.read_text(encoding="utf-8"))

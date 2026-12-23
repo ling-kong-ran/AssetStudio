@@ -483,7 +483,10 @@ def test_a_stated_generation_failure_is_submitted_again_only_by_the_next_run_of_
 @pytest.mark.parametrize("ending, again", [
     ("sys.exit(1)", True),  # no login, no quota
     ("print(json.dumps({'type': 'item.completed', 'item': {'id': 'i', 'type': 'image_generation'}}), flush=True); sys.exit(1)", False),
+    # Some builds only report the tool call around the picture.
+    ("print(json.dumps({'type': 'item.started', 'item': {'id': 'e', 'type': 'tool_call', 'tool': 'exec'}}), flush=True); sys.exit(1)", False),
     ("os.kill(os.getpid(), 9)", False),
+    ("print(json.dumps({'type': 'turn.completed'}), flush=True)", True),  # it answered without a picture
 ])
 def test_codex_is_asked_again_only_if_it_gave_up_before_its_picture(workflow, tmp_path, monkeypatch, ending, again):
     from core_daemon.flow_media import codex
@@ -496,19 +499,18 @@ print(json.dumps({{"type": "thread.started", "thread_id": "t"}}), flush=True)
 print(json.dumps({{"type": "error", "message": "image_generation is not available"}}), flush=True)
 {ending}
 """, encoding="utf-8")
-    folders = iter(range(9))
-    workflow.new_dir = lambda: _made(tmp_path / f"out{next(folders)}")
+    workflow.new_dir = lambda: tmp_path  # as for an agent of a workshop, which gets the same folder every time
     monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
     for number in (1, 2):
         with pytest.raises(Problem) as failed:
             codex.picture(workflow, "a crack", (), "sign")
-        assert failed.value.code == "CODEX_VFX_IMAGE" and codex.submitted(workflow, "sign") is not again
+        assert failed.value.code == "CODEX_VFX_IMAGE"
+        assert codex.submitted(workflow, "sign") is codex.lost(workflow, "sign") is not again
     assert len(runs.read_text()) == (2 if again else 1)
-
-
-def _made(folder):
-    folder.mkdir()
-    return folder
+    codex.forget(workflow, "sign")  # a person agreed
+    with pytest.raises(Problem):
+        codex.picture(workflow, "a crack", (), "sign")
+    assert len(runs.read_text()) == (3 if again else 2)
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):

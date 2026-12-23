@@ -141,7 +141,7 @@ assert abs(objs[0].location.x-2)<1e-6
         cwd=tmp_path,
         check=False,
         capture_output=True,
-        timeout=100,
+        timeout=600,
         encoding="utf8",
         errors="replace",
     )

@@ -21,24 +21,38 @@ from .references import GENERATED, clean_image
 
 
 RECEIPT = "codex-media:"  # before the task: noted when the request is sent
-IMAGE_TOOLS = {"image_generation", "image_generation_call"}
-# How Codex ends when it gives up itself, for one without a login or quota. After anything else, such as a crash, a picture
-# may exist that it did not report.
-GAVE_UP = (1, 2)
+# How Codex ends by itself: done, or it gave up, for one without a login or quota. After anything else, such as a crash, a
+# picture may exist that it did not report.
+ENDED = (0, 1, 2)
+
+
+def _recorded(ctx, task: str) -> dict | None:
+    return (ctx.records.once_get(ctx.run_id, RECEIPT + task) or {}).get("value")
 
 
 def submitted(ctx, task: str) -> bool:
     """Whether Codex was asked for `task` and may have made it."""
-    return bool((ctx.records.once_get(ctx.run_id, RECEIPT + task) or {}).get("value"))
+    return bool(_recorded(ctx, task))
+
+
+def lost(ctx, task: str) -> bool:
+    """Whether Codex was asked for `task` in a session that no picture can be taken from, such as one that was stopped."""
+    recorded = _recorded(ctx, task)
+    if not recorded:
+        return False
+    try:
+        _thread(_events(Path(recorded["journal"])))
+    except (OSError, Problem, TypeError, ValueError, KeyError, AttributeError):
+        return True
+    return False
+
+
+def forget(ctx, task: str) -> None:
+    ctx.records.once_done(ctx.run_id, RECEIPT + task, None)
 
 
 def _error(reason):
     return Problem(503, tr("Codex 贴图尚未生成：{reason}", reason=reason), code="CODEX_VFX_IMAGE")
-
-
-def _tool(item) -> str:
-    kind = item.get("type", "")
-    return item.get("tool", item.get("name")) if kind in {"tool_call", "function_call_output"} else kind
 
 
 def _events(journal: Path) -> list[dict]:
@@ -46,9 +60,9 @@ def _events(journal: Path) -> list[dict]:
 
 
 def _drew_nothing(journal: Path) -> bool:
-    """Whether the session that gave up never got to its picture."""
+    """Whether a session that ended never used a tool. Some builds report the picture only as the tool call around it."""
     try:
-        return not any(_tool(event.get("item") or {}) in IMAGE_TOOLS for event in _events(journal))
+        return all((event.get("item") or {}).get("type", "") in {"", "reasoning", "agent_message", "error"} for event in _events(journal))
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -67,8 +81,8 @@ def _thread(events) -> str:
         kind = item.get("type", "")
         if kind in {"", "reasoning", "agent_message"}:
             continue
-        name = _tool(item)
-        if name in IMAGE_TOOLS:
+        name = item.get("tool", item.get("name")) if kind in {"tool_call", "function_call_output"} else kind
+        if name in {"image_generation", "image_generation_call"}:
             native_ids.add(item.get("id"))
             actions.append((event["type"], "image", item.get("id")))
         elif kind == "tool_call" and name == "exec":
@@ -134,14 +148,14 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
         # This receipt is bound to both this run and its content key. A daemon crash
         # must never cause an implicit second call, even if other jobs run in parallel.
         receipt = RECEIPT + task
-        recorded = (ctx.records.once_get(ctx.run_id, receipt) or {}).get("value")
+        recorded = _recorded(ctx, task)
         if recorded:
             start = recorded["start"]
             journal = Path(recorded["journal"])
             ctx.log(tr("正在从本次生图会话恢复贴图"))
         else:
             start = time.time()
-            journal = ctx.new_dir() / "session.jsonl"
+            journal = ctx.new_dir() / f"session-{uuid.uuid4().hex}.jsonl"  # the folder may be that of an earlier try
             ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
             with (
                 journal.open("xb") as log,
@@ -172,9 +186,9 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                     if proc.poll() is None:
                         proc.kill()
                         proc.communicate()
+            if proc.returncode in ENDED and _drew_nothing(journal):
+                forget(ctx, task)  # the next try may ask again
             if proc.returncode:
-                if proc.returncode in GAVE_UP and _drew_nothing(journal):
-                    ctx.records.once_done(ctx.run_id, receipt, None)  # the next try may ask again
                 raise _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度"))
         if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
             raise _error(tr("未收到生成完成事件"))

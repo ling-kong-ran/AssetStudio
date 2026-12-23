@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import itertools
 import json
 import re
 import threading
@@ -255,18 +256,23 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         raise vfx_textures.nobody_draws(len(todo))
     gas.check(names, again=True)
     # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
-    unsure = [key for key in tasks if (ctx.records.once_get(ctx.run_id, "global-image:" + key) or {}).get("state") == "started"]
-    if unsure:
+    unsure = [task for task in tasks if media.lost(ctx, channel, task)]
+    for number in itertools.count() if unsure else ():
         gates.ask_person({
             "kind": "form_confirm", "title": tr("上次出图中断"), "personOnly": True, "items": [], "assetId": None,
             "summary": tr("有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", n=len(unsure)),
             "options": [{"action": "approve", "label": tr("重新画"), "style": "primary"}, _stop()],
         })
-        for key in unsure:
-            ctx.records.once_clear(ctx.run_id, "global-image:" + key)
+        used = f"redraw:{gates.task_id()}:{number}"
+        if ctx.marked(used):
+            continue  # LangGraph gives this step its earlier answers again, and that one was about another request
+        ctx.mark(used)
+        for task in unsure:
+            media.forget(ctx, channel, task)
         channel = _channel(state, tasks)  # those pictures tie the run to nobody any more
         if channel == "default":
             raise vfx_textures.nobody_draws(len(todo))
+        break
     if todo:
         ctx.records.once_done(ctx.run_id, FOUND, channel)
     turns = threading.Semaphore(TOGETHER)
@@ -294,8 +300,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
-    return {"graph": graph, "textures": {name: made[name] for name in entries}, "mediaChannel": channel if todo else state["mediaChannel"],
-            "redraw": {}, "goto": ""}
+    return {"graph": graph, "textures": {name: made[name] for name in entries}, "redraw": {}, "goto": ""}
 
 
 def review_textures(state: dict[str, Any]) -> InterruptRequest | None:
@@ -326,6 +331,8 @@ def validate_textures(decision: ResumeDecision, state: dict[str, Any]) -> None:
     unknown = sorted(set(rejected) - set(state["textures"]))
     if unknown:
         raise Problem(422, tr("没有名为 {name} 的贴图，可用 {names}", name="、".join(unknown), names="、".join(state["textures"])), code="WORKFLOW_BAD_INPUT")
+    for name in rejected:
+        vfx_textures.grid_of(state["graph"], name)  # a picture that no layer uses, or in two ways, cannot be drawn again
     _check_rounds(state, "textures")
 
 
