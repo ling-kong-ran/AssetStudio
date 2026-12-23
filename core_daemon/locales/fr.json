@@ -2974,7 +2974,6 @@
   "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": "Phases : {phases}. Une phase jouée une seule fois passe automatiquement à la suivante ; une phase en boucle continue jusqu'à l'appel de {advance} ou {hit}.",
   "需要对象": "Doit être un objet",
   "预览与确认": "Aperçu et validation",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Aperçu : {frames} images · au maximum {calls} appels de dessin et {volumes} volumes de feu et de fumée",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "Rien n'est visible dans l'aperçu ; l'élément ne peut pas être finalisé. Indiquez les modifications souhaitées ou conservez le brouillon.",
   "首件满意，继续批量制作": "Premier élément validé, poursuivre le lot",
   "与参考对照": "Comparaison avec la référence",
@@ -3030,7 +3029,6 @@
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Les orteils pointent vers l'arrière : le personnage tourne peut-être le dos à la face choisie. Vérifiez d'abord l'orientation.",
   "自动绑骨失败": "Échec du rigging automatique",
   "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Le personnage n'a pas d'os et ne peut pas encore recevoir les mouvements du Studio Motion. Un humanoïde peut être riggé automatiquement dans l'inspecteur de l'Atelier Modèles 3D ; pour les autres corps, faites le rig et le skinning dans un logiciel comme Blender, puis importez le modèle",
-  "没有名为 {name} 的三维烟火数据": "Aucune donnée 3D de feu et fumée nommée {name}",
   "「{name}」不是能读取的图片或视频": "« {name} » n'est pas une image ou une vidéo lisible",
   "准备贴图和气体": "Préparer textures et gaz",
   "贴图与气体": "Textures et gaz",
@@ -3078,5 +3076,10 @@
   "对照参考再改一轮": "Comparer à la référence et retoucher encore une fois",
   "没有参考视频可以对照。请写下修改意见": "Aucune vidéo de référence à comparer. Indiquez ce qu'il faut modifier",
   "正在对照参考修改方案": "Comparaison à la référence et révision de la conception",
-  "正在按意见修改方案": "Révision de la conception selon vos remarques"
+  "正在按意见修改方案": "Révision de la conception selon vos remarques",
+  "没有名为 {name} 的气体录像": "Il n’y a pas d’enregistrement de gaz nommé {name}",
+  "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "environ {ms} ms par image en 1080p sur une carte de classe RTX 3060 (à la distance des images de contrôle)",
+  "「{name}」{ms} 毫秒": "« {name} » {ms} ms",
+  "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Le plus lourd à {seconds} s : {spent}, plus de la moitié d’une image à 60 images par seconde. Les calques les plus lourds : {layers}. Faites-les se chevaucher moins, réduisez leur taille ou baissez la qualité de lecture dans le jeu",
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Images d’aperçu : {frames} ; au maximum, appels de dessin : {calls}, volumes de gaz : {volumes}. Moment le plus lourd : {spent}"
 }

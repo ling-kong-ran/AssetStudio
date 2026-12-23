@@ -73,19 +73,26 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   key.shadow.bias = -0.0005;
   const sky = new THREE.HemisphereLight(0xa8b8d0, 0x4a4038);
   scene.add(key, sky);
-  function light(day: number) {
-    background.setRGB(0.012, 0.014, 0.018).lerp(new THREE.Color(0.32, 0.35, 0.4), day);
+  /** From 0 at night to 1 at noon. Nothing at all for null. */
+  function light(time: number | null) {
+    const day = time ?? 0;
+    background.setRGB(0.012, 0.014, 0.018).lerp(new THREE.Color(0.32, 0.35, 0.4), day).multiplyScalar(time === null ? 0 : 1);
     (scene.fog as THREE.Fog).color.copy(background);
-    key.intensity = 0.35 + 2.4 * day;
-    sky.intensity = 0.12 + 1.1 * day;
+    key.intensity = time === null ? 0 : 0.35 + 2.4 * day;
+    sky.intensity = time === null ? 0 : 0.12 + 1.1 * day;
   }
   light(options.daylight);
-  for (const [x, z] of options.figures) {
-    const stand = figure();
-    stand.position.set(x, 0, z);
-    stand.lookAt(0, 0, 0);
-    scene.add(stand);
+  const figures = options.figures.map(() => figure());
+  if (figures.length) scene.add(...figures);
+  /** Where each of the figures of the options stands. */
+  function place(places: [number, number][]) {
+    if (places.length !== figures.length) throw new Error(`${places.length} places for ${figures.length} figures`);
+    places.forEach(([x, z], i) => {
+      figures[i].position.set(x, 0, z);
+      figures[i].lookAt(0, 0, 0);
+    });
   }
+  place(options.figures);
   const camera = new THREE.PerspectiveCamera(options.fov, 1, 0.05, 200);
   const output = createEffectOutput(renderer);
   const moved = new THREE.Vector4(), target = new THREE.Vector3(...options.target);
@@ -120,6 +127,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     renderer,
     camera,
     light,
+    place,
     /** Actors an effect is held by have to be there first. */
     async addEffect(bytes: ArrayBuffer, place: EffectPlacement, hold?: Hold, points: OutsidePoint[] = []) {
       const player = createEffectPlayer(gas);
@@ -161,7 +169,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       eye.set(...from);
       target.set(...at);
     },
-    render(frame: number, layers: Pick<EffectView, "only" | "without"> = {}) {
+    render(frame: number, layers: Pick<EffectView, "only" | "without" | "counting"> = {}) {
       // The ways of outside points pose the actors at other moments, so they come first.
       for (const { place, outside } of effects) for (const way of Object.values(outside)) way(Math.floor(frame - place.startFrame) + 2);
       for (const actor of actors) {

@@ -113,16 +113,24 @@ float av_depth_in(float3 q, float reach) {
     return 1.0 - length(float2((length(c.xz) - 1.0 + av_param * 0.5) / (av_param * 0.5), c.y));
 }
 // Volume textures repeat in Unreal; a recording must not.
-float3 av_recorded(Texture3D gas, SamplerState gas_sampler, float3 at) {
+float4 av_recorded(Texture3D gas, SamplerState gas_sampler, float3 at) {
     float wide, high, deep;
     gas.GetDimensions(wide, high, deep);
     float3 half_cell = 0.5 / float3(wide, high, deep);
-    return gas.SampleLevel(gas_sampler, clamp(at, half_cell, 1.0 - half_cell), 0.0).rgb;
+    return gas.SampleLevel(gas_sampler, clamp(at, half_cell, 1.0 - half_cell), 0.0);
+}
+// How far it is at least from a point of the box to the nearest gas, in box lengths. A recording keeps it beside the gas;
+// detail displaces what is seen by a little more than its strength at most.
+float av_empty_around(AV_GAS, float3 p) {
+    if (AV_INT(av_field) == 0) {
+        return min(av_recorded(av_gas_a, av_gas_sampler, p.xzy).a, av_recorded(av_gas_b, av_gas_sampler, p.xzy).a) - av_detail * 0.16;
+    }
+    return av_depth_in(p, 1.0) > 0.0 ? 0.0 : 0.000001;
 }
 float3 av_gas_at(AV_GAS, float3 p, float4 n, float reach) {
     float3 q = p + n.xyz * av_detail * 0.15 * smoothstep(0.0, 0.08, min(p, 1.0 - p));
     if (AV_INT(av_field) == 0) {
-        float3 g = lerp(av_recorded(av_gas_a, av_gas_sampler, q.xzy), av_recorded(av_gas_b, av_gas_sampler, q.xzy), av_gas_mix);
+        float3 g = lerp(av_recorded(av_gas_a, av_gas_sampler, q.xzy), av_recorded(av_gas_b, av_gas_sampler, q.xzy), av_gas_mix).rgb;
         return float3(g.rg * max(0.0, 1.0 + n.w * av_detail * 0.9), g.b);
     }
     float speed = length(av_drift);
@@ -178,7 +186,9 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
 
     float along = length(ray * metres) * (stop - start);
     float finest = min(metres.x, min(metres.y, metres.z));
-    float count = clamp(ceil(along / finest * 72.0 * av_step_share), 8.0, 150.0);
+    // The less light gas gives and takes on the way through, the fewer steps show it as well.
+    float strength = finest * (dose.z * dose.y * av_intensity + 0.2 * dose.w);
+    float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * av_step_share), 8.0, 150.0);
     float dt = (stop - start) / count;
     float thickness = along / (stop - start);
     float jitter = frac(52.9829 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
@@ -186,6 +196,8 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
     float3 light = 0.0;
     float at = start;
     float stride = dt * max(jitter, 0.05);
+    float step_length = length(ray) * dt;
+    bool within = false;
     LOOP
     for (int n_step = 0; n_step < 220; n_step++) {
         if (at >= stop || unseen < 0.008) {
@@ -193,6 +205,16 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         }
         stride = min(stride, stop - at);
         float3 p = from + ray * (at + stride * 0.5);
+        float far_off = 0.0;
+        BRANCH
+        if (!within) {
+            far_off = av_empty_around(AV_GAS_PASS, p);
+        }
+        if (far_off > 0.0) {
+            at += stride + floor(far_off / step_length) * dt;
+            stride = dt;
+            continue;
+        }
         float4 n = av_turbulence(AV_GAS_PASS, p, metres, o.seed);
         float reach = AV_INT(av_field) == 2 ? av_tongues(AV_GAS_PASS, p, metres, o.seed) : 1.0;
         float3 gas = av_gas_at(AV_GAS_PASS, p, n, reach);
@@ -200,6 +222,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         float fire = dose.z * smoothstep(0.0, 0.8, heat);
         float smoke = dose.w * gas.g;
         float total = fire + smoke;
+        within = total >= 0.003;
         float depth = total * stride * thickness;
         if (depth > 0.2 && stride > dt * 0.04) {
             stride *= 0.5;
@@ -207,7 +230,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         }
         at += stride;
         stride = n_step == 0 || depth < 0.01 ? dt : depth < 0.08 ? min(dt, stride * 2.0) : stride;
-        if (total < 0.003) {
+        if (!within) {
             continue;
         }
         float3 source = 0.0;
@@ -215,18 +238,24 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
             source += fire * av_lut(AV_PASS, AV_INT(av_ramp_base), 0, heat).rgb * av_tint * dose.y * av_intensity * lerp(0.05, 1.0, heat * heat) * shows;
         }
         if (smoke > 0.0) {
-            float near = av_gas_at(AV_GAS_PASS, p + key * 0.09 * finest, n, reach).g;
-            float far = av_gas_at(AV_GAS_PASS, p + key * 0.28 * finest, n, reach).g;
-            float shade = exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * lerp(0.35, 1.0, gas.b);
-            float3 arrive = av_base * shows + av_key_color * (0.15 + shade);
+            float3 arrive = av_base * shows;
+            BRANCH
+            if (any(av_key_color > 0.0)) {
+                float near = av_gas_at(AV_GAS_PASS, p + key * 0.09 * finest, n, reach).g;
+                float far = av_gas_at(AV_GAS_PASS, p + key * 0.28 * finest, n, reach).g;
+                arrive += av_key_color * (0.15 + exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * lerp(0.35, 1.0, gas.b));
+            }
             float3 to_lamp = lamp_box - (p - 0.5) * metres;
             // What shines is a body, not a point: gas beside it must not burn out in a bright ball.
             float body = max(0.3, lamp.w * 0.1);
             float d2 = dot(to_lamp, to_lamp) + body * body;
             float window = saturate(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0));
-            float3 toward = to_lamp / sqrt(d2) / metres;
-            float through = av_gas_at(AV_GAS_PASS, p + toward * 0.12 * finest, n, reach).g + av_gas_at(AV_GAS_PASS, p + toward * 0.3 * finest, n, reach).g;
-            arrive += lamp.rgb * av_intensity * shows / d2 * window * window * 0.32 * lerp(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+            BRANCH
+            if (window > 0.0 && any(lamp.rgb > 0.0)) {
+                float3 toward = to_lamp / sqrt(d2) / metres;
+                float through = av_gas_at(AV_GAS_PASS, p + toward * 0.12 * finest, n, reach).g + av_gas_at(AV_GAS_PASS, p + toward * 0.3 * finest, n, reach).g;
+                arrive += lamp.rgb * av_intensity * shows / d2 * window * window * 0.32 * lerp(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+            }
             source += smoke * smoke_color * arrive;
         }
         float kept = exp(-depth);

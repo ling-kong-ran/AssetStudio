@@ -208,8 +208,9 @@ def framing(extent) -> tuple[tuple[float, float, float], tuple[float, float, flo
 
 @contextmanager
 def stage(*, effects=(), actors=(), eye, target, fov=FOV, figures=(), daylight=0.0, check_cancelled=lambda: None):
-    """Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target and light of the stage hold for every
-    shot that does not name its own; `only` shows a single layer, `without` leaves one out."""
+    """Yields `capture(frame, width, height, ...)`, which returns a PNG. Eye, target, places of
+    the figures and light of the stage hold for every shot that does not name its own; `only` shows a single layer, `without` leaves one out, `counting` shows what the
+    picture costs instead of what it is (READS in src/vfx/shaders.ts)."""
     try:
         from playwright.sync_api import Error as BrowserError
     except ImportError as exc:
@@ -261,9 +262,10 @@ def stage(*, effects=(), actors=(), eye, target, fov=FOV, figures=(), daylight=0
 
         context, page = _viewport.call(connect)
 
-        def capture(frame, width, height, *, eye=eye, target=target, daylight=daylight, only=None, without=None) -> bytes:
+        def capture(frame, width, height, *, eye=eye, target=target, figures=figures, daylight=daylight, only=None, without=None, counting=False) -> bytes:
             check_cancelled()
-            shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, daylight=daylight, only=only, without=without)
+            shot = dict(frame=frame, width=width, height=height, eye=eye, target=target, figures=list(figures), daylight=daylight, only=only,
+                        without=without, counting=counting)
             return base64.b64decode(_viewport.call(lambda: ask(page, "i=>window.view.capture(i)", shot)), validate=True)
 
         try:

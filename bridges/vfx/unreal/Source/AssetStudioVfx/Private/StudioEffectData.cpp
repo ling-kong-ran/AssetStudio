@@ -37,7 +37,7 @@ static FString Unknown(const TCHAR* What, const FString& Value, std::initializer
 
 FString UStudioEffectData::Problem() const
 {
-	if (Header.Version != 2) return FString::Printf(TEXT("the player does not know format %d"), Header.Version);
+	if (Header.Version != 3) return FString::Printf(TEXT("the player does not know format %d"), Header.Version);
 	if (!Glow || !Lit || !Bend || !Volume) return TEXT("a material is missing, import the effect again");
 	for (const FStudioEffectPhase& Phase : Header.Phases)
 	{

@@ -226,8 +226,11 @@ def test_signed_out_the_remembered_catalogue_still_checks_a_design(client):
 
 # --------------------------------------------------------------------------------------------------------- export
 def test_export_carries_a_delivered_volume(client):
-    assert f'"test_flame": {{"png": PackedByteArray("{base64.b64encode(atlas(FLAME)).decode()}")' in (
-        package_files(design("test_flame"))["effect.tres"].decode())
+    text = package_files(design("test_flame"))["effect.tres"].decode()
+    sent = base64.b64decode(re.search(r'"test_flame": \{"png": PackedByteArray\("([^"]+)"\)', text)[1])
+    sent, kept = (np.asarray(Image.open(io.BytesIO(png))) for png in (sent, atlas(FLAME)))
+    # Beside the gas stands how far away it is.
+    assert (sent[..., :3] == kept).all() and sent.shape[-1] == 4
 
 
 def test_export_is_refused_when_the_volume_cannot_be_loaded(client, monkeypatch):

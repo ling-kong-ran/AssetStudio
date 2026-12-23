@@ -2738,15 +2738,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "三维烟火数据 {file} 的尺寸不对": {
-    "text": "三维烟火数据 {file} 的尺寸不对",
-    "params": [
-      "file"
-    ],
-    "files": [
-      "src/vfx/gas.ts"
-    ]
-  },
   "三视图一致": {
     "text": "三视图一致",
     "files": [
@@ -16142,8 +16133,8 @@
       "src/App.tsx"
     ]
   },
-  "无法载入三维烟火数据 {file}": {
-    "text": "无法载入三维烟火数据 {file}",
+  "无法载入气体录像 {file}": {
+    "text": "无法载入气体录像 {file}",
     "params": [
       "file"
     ],
@@ -19193,6 +19184,15 @@
     "text": "气体库录像",
     "files": [
       "src/vfxLabels.ts"
+    ]
+  },
+  "气体录像 {file} 的尺寸不对": {
+    "text": "气体录像 {file} 的尺寸不对",
+    "params": [
+      "file"
+    ],
+    "files": [
+      "src/vfx/gas.ts"
     ]
   },
   "气源": {

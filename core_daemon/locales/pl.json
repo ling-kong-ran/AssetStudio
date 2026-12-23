@@ -3064,7 +3064,6 @@
   "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": "Fazy: {phases}. Faza jednorazowa przechodzi dalej automatycznie; faza zapętlona odtwarza się do wywołania {advance} lub {hit}.",
   "需要对象": "Wymagany jest obiekt",
   "预览与确认": "Podgląd i zatwierdzenie",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Klatki podglądu: {frames}; maksymalnie wywołań rysowania: {calls}, wolumenów ognia i dymu: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "W podglądzie nic nie widać, więc nie można zakończyć. Opisz, co należy zmienić, lub zachowaj wersję roboczą.",
   "首件满意，继续批量制作": "Pierwszy element zatwierdzony, kontynuuj partię",
   "与参考对照": "Porównanie z materiałem referencyjnym",
@@ -3120,7 +3119,6 @@
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Palce stóp są skierowane do tyłu; postać może stać tyłem do wybranego przodu. Najpierw sprawdź kierunek.",
   "自动绑骨失败": "Automatyczne rigowanie nie powiodło się",
   "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Model postaci nie ma kości i nie może jeszcze przyjmować ruchów ze Studia ruchu. Postać ludzką można automatycznie zrigować w inspektorze Warsztatu modeli 3D; inne ciała zriguj w programie takim jak Blender i zaimportuj gotowy model",
-  "没有名为 {name} 的三维烟火数据": "Brak danych 3D ognia i dymu o nazwie {name}",
   "「{name}」不是能读取的图片或视频": "„{name}” nie jest czytelnym obrazem ani filmem",
   "准备贴图和气体": "Przygotuj tekstury i gaz",
   "贴图与气体": "Tekstury i gaz",
@@ -3169,5 +3167,10 @@
   "对照参考再改一轮": "Porównaj z materiałem i popraw jeszcze raz",
   "没有参考视频可以对照。请写下修改意见": "Brak filmu referencyjnego do porównania. Napisz, co zmienić",
   "正在对照参考修改方案": "Porównywanie z materiałem i poprawianie projektu",
-  "正在按意见修改方案": "Poprawianie projektu według uwag"
+  "正在按意见修改方案": "Poprawianie projektu według uwag",
+  "没有名为 {name} 的气体录像": "Nie ma nagrania gazu o nazwie {name}",
+  "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "około {ms} ms na klatkę w 1080p na karcie klasy RTX 3060 (z odległości obrazów kontrolnych)",
+  "「{name}」{ms} 毫秒": "„{name}” {ms} ms",
+  "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Najcięższy moment to {seconds} s: {spent}, ponad połowa klatki przy 60 klatkach na sekundę. Najcięższe warstwy: {layers}. Niech mniej na siebie nachodzą, zmniejsz je albo obniż jakość odtwarzania w grze",
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Klatki podglądu: {frames}; najwyżej wywołań rysowania: {calls}, objętości gazu: {volumes}. Najcięższy moment: {spent}"
 }

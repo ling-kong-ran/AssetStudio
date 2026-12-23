@@ -83,7 +83,7 @@ class World:
             path.write_bytes(png(len(self.captures)))
         return {**{k: str(v) for k, v in paths.items()}, "moments": moments, "pairs": pairs,
                 "comparePath": str(compare[0]) if compare else None, "keyFrames": [0, 5], "peakFrame": 5, "totalFrames": 30, "blocked": self.blocked,
-                "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
+                "issues": copy.deepcopy(self.issues), "notes": [], "cost": {"milliseconds": 2.4, "drawCalls": 3, "pieces": 9, "volumes": 0, "lights": 1}}
 
 
 @pytest.fixture

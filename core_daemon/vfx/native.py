@@ -13,6 +13,7 @@ import re
 import struct
 import zipfile
 
+import numpy as np
 from PIL import Image
 
 from ..i18n import tr
@@ -104,18 +105,47 @@ def _lit(graph) -> set[str]:
 
 
 def _recording(name, *, lit):
-    """A recording for a game. Red is gas that shines; green and blue are gas that is lit and its shade, three quarters of the
-    file, which no player reads for a layer that only shines."""
+    """A recording for a game. Red is gas that shines; green and blue are gas that is lit and its shade, which no
+    player reads for a layer that only shines. Alpha is how far away the nearest gas is, so that a player need not look
+    where there is none."""
     from .. import vfx_volume
 
-    entry, png = vfx_volume.find(name), vfx_volume.gas_png(name)
+    entry, out = vfx_volume.find(name), io.BytesIO()
+    with Image.open(io.BytesIO(vfx_volume.gas_png(name))) as im:
+        gas = np.array(im.convert("RGB"))
     if not lit:
-        with Image.open(io.BytesIO(png)) as im:
-            shining = im.convert("RGB").getchannel("R")
-        empty, out = Image.new("L", shining.size), io.BytesIO()
-        Image.merge("RGB", (shining, empty, empty)).save(out, "PNG", compress_level=6)
-        png = out.getvalue()
-    return dict(png=png, size=entry["size"], frames=entry["frames"])
+        gas[..., 1:] = 0
+    x, y, z = entry["size"]
+    far = room(gas[..., :2].max(-1).reshape(entry["frames"], y, z, x)).reshape(gas.shape[:2])
+    Image.fromarray(np.dstack([gas, far])).save(out, "PNG", compress_level=6)
+    return dict(png=out.getvalue(), size=entry["size"], frames=entry["frames"])
+
+
+def room(gas):
+    """How far every voxel of [frames, y, z, x] is at least from the nearest gas, as a share of the box, 255 for all of
+    it. Worked out for blocks of two voxels, up to a third of the shortest side, and always a little too small: a picture
+    is read between voxels, and what is leapt over must not hide gas."""
+    block, reach = 2, 12
+    frames, *sides = gas.shape
+    cells = [-(-n // block) for n in sides]
+    full = np.zeros((frames, *(n * block for n in cells)), bool)
+    full[:, :sides[0], :sides[1], :sides[2]] = gas > 0
+    way = np.where(full.reshape(frames, cells[0], block, cells[1], block, cells[2], block).any(axis=(2, 4, 6)), 0, np.inf).astype("f4")
+    for axis, (count, side) in enumerate(zip(cells, sides), 1):
+        near = way.copy()
+        for step in range(1, min(reach, count - 1) + 1):
+            apart = ((step - 1) * block / side) ** 2
+            ahead, behind = [slice(None)] * 4, [slice(None)] * 4
+            ahead[axis], behind[axis] = slice(step, None), slice(None, -step)
+            ahead, behind = tuple(ahead), tuple(behind)
+            np.minimum(near[behind], way[ahead] + apart, out=near[behind])
+            np.minimum(near[ahead], way[behind] + apart, out=near[ahead])
+        way = near
+    far = np.minimum(np.sqrt(way), reach * block / max(sides)) - 3 ** 0.5 / min(sides)
+    far = (np.clip(far, 0, 1) * 255).astype("u1")
+    for axis, side in enumerate(sides, 1):
+        far = np.repeat(far, block, axis).take(range(side), axis)
+    return far
 
 
 def _node_name(name):

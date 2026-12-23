@@ -77,6 +77,15 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": {
+    "text": "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）",
+    "params": [
+      "ms"
+    ],
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
   "12 帧多角度姿态审计": {
     "text": "12 帧多角度姿态审计",
     "files": [
@@ -3356,6 +3365,16 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "「{name}」{ms} 毫秒": {
+    "text": "「{name}」{ms} 毫秒",
+    "params": [
+      "ms",
+      "name"
+    ],
+    "files": [
+      "core_daemon/vfx/review.py"
     ]
   },
   "「{name}」不是能读取的图片或视频": {
@@ -11935,8 +11954,8 @@
       "core_daemon/ui_vector.py"
     ]
   },
-  "没有名为 {name} 的三维烟火数据": {
-    "text": "没有名为 {name} 的三维烟火数据",
+  "没有名为 {name} 的气体录像": {
+    "text": "没有名为 {name} 的气体录像",
     "params": [
       "name"
     ],
@@ -13503,6 +13522,17 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": {
+    "text": "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质",
+    "params": [
+      "layers",
+      "seconds",
+      "spent"
+    ],
+    "files": [
+      "core_daemon/vfx/review.py"
     ]
   },
   "第{attempt}次（目标 {targetFaces} 面）：{error}": {
@@ -17537,11 +17567,12 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": {
-    "text": "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火",
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": {
+    "text": "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}",
     "params": [
       "calls",
       "frames",
+      "spent",
       "volumes"
     ],
     "files": [

@@ -4891,7 +4891,6 @@
   "{name}（方案里已经没有）": "{name} (nie ma już w projekcie)",
   "「{name}」已经有了": "„{name}” już istnieje",
   "一点": "Punkt",
-  "三维烟火数据 {file} 的尺寸不对": "Dane 3D ognia i dymu {file} mają nieprawidłowy rozmiar",
   "三轴比例": "Proporcje osi",
   "上升高度": "Wysokość wznoszenia",
   "不能修改图层的 {field}。": "Nie można zmienić pola {field} warstwy.",
@@ -5033,7 +5032,6 @@
   "无法播放待确认的特效：{reason}": "Nie można odtworzyć efektu oczekującego na przegląd: {reason}",
   "无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}": "Nie można wyświetlić widoku 3D: ten komputer lub bieżący sterownik graficzny nie obsługuje WebGL 2. {reason}",
   "无法读取这个特效的源文件": "Nie można odczytać pliku źródłowego tego efektu",
-  "无法载入三维烟火数据 {file}": "Nie można wczytać danych 3D ognia i dymu {file}",
   "时间与位置": "Czas i położenie",
   "明暗强度": "Kontrast",
   "显现": "Odsłanianie",
@@ -5324,5 +5322,7 @@
   "选择角色模型": "Wybierz model postaci",
   "当前动作集的改动还没有合成，切换后会丢失。继续吗？": "Zmiany w tym zestawie nie zostały jeszcze utworzone i przepadną. Kontynuować?",
   "导出作品商用": "Komercyjne użycie eksportów",
-  "可以，永久有效": "Tak, bezterminowo"
+  "可以，永久有效": "Tak, bezterminowo",
+  "无法载入气体录像 {file}": "Nie można wczytać nagrania gazu {file}",
+  "气体录像 {file} 的尺寸不对": "Nagranie gazu {file} ma niewłaściwy rozmiar"
 }

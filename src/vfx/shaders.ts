@@ -309,13 +309,23 @@ void main() {
 export const instanceVertex = drawVertex(instance, "readInstance(position, normal, uv);");
 export const stripVertex = drawVertex(stripReader, "readStrip();");
 
+/**
+ * Instead of the picture a drawn layer can show what a graphics card does for it: the reads of textures behind every
+ * pixel, as a share of this many. The layers add up. To work out a shape costs as much as to read a recording.
+ */
+export const READS = 8192;
+const reads = `
+uniform bool counting;
+vec4 counted(float reads) { return vec4(vec3(reads / ${READS}.), 0.); }`;
+
 export const drawFragment = /* glsl */ `
-${data}${surface}${depthFade}
+${data}${surface}${depthFade}${reads}
 uniform int blend;
 uniform bool curved;
 varying vec3 vWorld, vNormal;
 varying float vReach;
 void main() {
+  if (counting) { gl_FragColor = counted(5.); return; }
   vec3 p = pattern();
   vec4 state = lut(lutBase, 1, vLife);
   float alpha = p.x * p.y * state.y * vShow;
@@ -404,6 +414,7 @@ flat varying float lampRange, show, seed;
 uniform sampler3D gasA, gasB, lattice;
 uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
 uniform int field, rampBase;
+${reads}
 uniform vec3 drift, keyColor, ambient;
 uniform highp sampler2D sceneDepth;
 uniform bool depthClip;
@@ -455,6 +466,12 @@ float depthIn(vec3 q, float reach) {
   if (field == 3) return min((1. - length(c.xz)) * 2.4, (1. - q.y) / param);
   return 1. - length(vec2((length(c.xz) - 1. + param * .5) / (param * .5), c.y));
 }
+// How far it is at least from a point of the box to the nearest gas, in box lengths. A recording keeps it beside the gas;
+// detail displaces what is seen by a little more than its strength at most.
+float emptyAround(vec3 p) {
+  if (field == 0) return min(texture(gasA, p.xzy).a, texture(gasB, p.xzy).a) - detail * .16;
+  return depthIn(p, 1.) > 0. ? 0. : 1e-6;
+}
 // Heat, smoke and baked shade at a point of the box.
 vec3 gasAt(vec3 p, vec4 n, float reach) {
   vec3 q = p + n.xyz * detail * .15 * smoothstep(vec3(0.), vec3(.08), min(p, 1. - p));
@@ -484,7 +501,9 @@ void main() {
   if (exit <= start) discard;
   float along = length(ray * metres) * (exit - start);
   float finest = min(metres.x, min(metres.y, metres.z));
-  float count = clamp(ceil(along / finest * 72.), 8., 150.);
+  // The less light gas gives and takes on the way through, the fewer steps show it as well.
+  float strength = finest * (dose.z * dose.y * intensity + .2 * dose.w);
+  float count = clamp(ceil(along / finest * clamp(24. + 24. * strength, 24., 72.)), 8., 150.);
   float dt = (exit - start) / count, thickness = along / (exit - start);
   float jitter = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float clear = 1.;
@@ -492,42 +511,59 @@ void main() {
   vec3 key = vKey / metres;
   // Each step is judged in its middle. Where the gas is so thick that one step would hide all behind it the step is
   // halved and taken again, or the offset of the first step would be seen as a pattern.
-  float at = start, stride = dt * max(jitter, .05);
+  float at = start, stride = dt * max(jitter, .05), stepLength = length(ray) * dt;
+  bool within = false;
+  float reads = 0., noise = loopSeconds > 0. && drift != vec3(0.) ? 8. : 4.;
   for (int i = 0; i < 220; i++) {
     if (at >= exit || clear < .008) break;
     stride = min(stride, exit - at);
     vec3 p = eye + ray * (at + stride * .5);
+    float far = within ? 0. : emptyAround(p);
+    if (!within) reads += field == 0 ? 2. : 1.;
+    if (far > 0.) {
+      at += stride + floor(far / stepLength) * dt;
+      stride = dt;
+      continue;
+    }
     vec4 n = turbulence(p);
+    reads += noise + 2. + (field == 2 ? noise / 4. : 0.);
     float reach = field == 2 ? tongues(p) : 1.;
     vec3 gas = gasAt(p, n, reach);
     float heat = clamp(gas.r, 0., 1.);
     float fire = dose.z * smoothstep(0., .8, heat), smoke = dose.w * gas.g;
     float total = fire + smoke;
+    within = total >= .003;
     float depth = total * stride * thickness;
     if (depth > .2 && stride > dt * .04) { stride *= .5; continue; }
     at += stride;
     stride = i == 0 || depth < .01 ? dt : depth < .08 ? min(dt, stride * 2.) : stride;
-    if (total < .003) continue;
+    if (!within) continue;
     vec3 source = vec3(0.);
     if (fire > 0.) source += fire * lut(rampBase, 0, heat).rgb * dose.y * intensity * mix(.05, 1., heat * heat);
     if (smoke > 0.) {
-      float near = gasAt(p + key * .09 * finest, n, reach).g, far = gasAt(p + key * .28 * finest, n, reach).g;
-      float shade = exp(-(near + 2. * far) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
-      vec3 arrive = ambient + keyColor * shade;
+      reads += any(greaterThan(lampColor, vec3(0.))) ? 8. : 4.;
+      vec3 arrive = ambient;
+      if (any(greaterThan(keyColor, vec3(0.)))) {
+        float near = gasAt(p + key * .09 * finest, n, reach).g, beyond = gasAt(p + key * .28 * finest, n, reach).g;
+        arrive += keyColor * exp(-(near + 2. * beyond) * dose.w * .1 * finest) * mix(.35, 1., gas.b);
+      }
       vec3 toLamp = vLampBox - (p - .5) * metres;
       // What shines is a body, not a point: gas beside it must not burn out in a bright ball.
       float body = max(.3, lampRange * .1);
       float d2 = dot(toLamp, toLamp) + body * body;
       float window = clamp(1. - d2 * d2 / pow(max(lampRange, .01), 4.), 0., 1.);
-      vec3 l = toLamp / sqrt(d2) / metres;
-      float through = gasAt(p + l * .12 * finest, n, reach).g + gasAt(p + l * .3 * finest, n, reach).g;
-      arrive += lampColor * intensity / d2 * window * window * .32 * mix(.12, 1., exp(-through * dose.w * .16 * finest));
+      if (window > 0. && any(greaterThan(lampColor, vec3(0.)))) {
+        vec3 l = toLamp / sqrt(d2) / metres;
+        float through = gasAt(p + l * .12 * finest, n, reach).g + gasAt(p + l * .3 * finest, n, reach).g;
+        arrive += lampColor * intensity / d2 * window * window * .32 * mix(.12, 1., exp(-through * dose.w * .16 * finest));
+      }
       source += smoke * smokeColor * arrive;
     }
     float kept = exp(-depth);
     light += clear * (1. - kept) * source / total;
     clear *= kept;
   }
+  if (counting) { gl_FragColor = counted(reads); return; }
   float cover = (1. - clear) * show;
   if (cover < .002) discard;
   gl_FragColor = vec4(light * show, cover);

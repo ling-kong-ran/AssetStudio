@@ -125,6 +125,15 @@ vec3 gas_at(vec3 p, vec4 n, float reach) {
 	return vec3(thick, thick, 1.0);
 }
 
+// How far it is at least from a point of the box to the nearest gas, in box lengths. A recording keeps it beside the gas;
+// detail displaces what is seen by a little more than its strength at most.
+float empty_around(vec3 p) {
+	if (field == 0) {
+		return min(textureLod(gas_a, p.xzy, 0.0).a, textureLod(gas_b, p.xzy, 0.0).a) - detail * 0.16;
+	}
+	return depth_in(p, 1.0) > 0.0 ? 0.0 : 0.000001;
+}
+
 void fragment() {
 	vec3 way = mix(ray, vec3(0.0000001), lessThan(abs(ray), vec3(0.0000001)));
 	vec3 t0 = -eye / way;
@@ -141,7 +150,9 @@ void fragment() {
 	}
 	float along = length(ray * metres) * (stop - start);
 	float finest = min(metres.x, min(metres.y, metres.z));
-	float count = clamp(ceil(along / finest * 72.0 * step_share), 8.0, 150.0);
+	// The less light gas gives and takes on the way through, the fewer steps show it as well.
+	float strength = finest * (dose.z * dose.y * intensity + 0.2 * dose.w);
+	float count = clamp(ceil(along / finest * clamp(24.0 + 24.0 * strength, 24.0, 72.0) * step_share), 8.0, 150.0);
 	float dt = (stop - start) / count;
 	float thickness = along / (stop - start);
 	float jitter = fract(52.9829 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
@@ -150,12 +161,20 @@ void fragment() {
 	vec3 key = key_box / metres;
 	float at = start;
 	float stride = dt * max(jitter, 0.05);
+	float step_length = length(ray) * dt;
+	bool within = false;
 	for (int i = 0; i < 220; i++) {
 		if (at >= stop || clear < 0.008) {
 			break;
 		}
 		stride = min(stride, stop - at);
 		vec3 p = eye + ray * (at + stride * 0.5);
+		float far_off = within ? 0.0 : empty_around(p);
+		if (far_off > 0.0) {
+			at += stride + floor(far_off / step_length) * dt;
+			stride = dt;
+			continue;
+		}
 		vec4 n = turbulence(p, metres, shown.y);
 		float reach = field == 2 ? tongues(p, metres, shown.y) : 1.0;
 		vec3 gas = gas_at(p, n, reach);
@@ -163,6 +182,7 @@ void fragment() {
 		float fire = dose.z * smoothstep(0.0, 0.8, heat);
 		float smoke = dose.w * gas.g;
 		float total = fire + smoke;
+		within = total >= 0.003;
 		float depth = total * stride * thickness;
 		if (depth > 0.2 && stride > dt * 0.04) {
 			stride *= 0.5;
@@ -170,7 +190,7 @@ void fragment() {
 		}
 		at += stride;
 		stride = i == 0 || depth < 0.01 ? dt : depth < 0.08 ? min(dt, stride * 2.0) : stride;
-		if (total < 0.003) {
+		if (!within) {
 			continue;
 		}
 		vec3 source = vec3(0.0);
@@ -178,18 +198,22 @@ void fragment() {
 			source += fire * lut(ramp_base, 0, heat).rgb * tint * dose.y * intensity * mix(0.05, 1.0, heat * heat);
 		}
 		if (smoke > 0.0) {
-			float near = gas_at(p + key * 0.09 * finest, n, reach).g;
-			float far = gas_at(p + key * 0.28 * finest, n, reach).g;
-			float shade = exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * mix(0.35, 1.0, gas.b);
-			vec3 arrive = ambient + key_color * shade;
+			vec3 arrive = ambient;
+			if (any(greaterThan(key_color, vec3(0.0)))) {
+				float near = gas_at(p + key * 0.09 * finest, n, reach).g;
+				float far = gas_at(p + key * 0.28 * finest, n, reach).g;
+				arrive += key_color * exp(-(near + 2.0 * far) * dose.w * 0.1 * finest) * mix(0.35, 1.0, gas.b);
+			}
 			vec3 to_lamp = lamp_box - (p - 0.5) * metres;
 			// What shines is a body, not a point: gas beside it must not burn out in a bright ball.
 			float wide = max(0.3, lamp.w * 0.1);
 			float d2 = dot(to_lamp, to_lamp) + wide * wide;
 			float window = clamp(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0), 0.0, 1.0);
-			vec3 l = to_lamp / sqrt(d2) / metres;
-			float through = gas_at(p + l * 0.12 * finest, n, reach).g + gas_at(p + l * 0.3 * finest, n, reach).g;
-			arrive += lamp.rgb * intensity / d2 * window * window * 0.32 * mix(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+			if (window > 0.0 && any(greaterThan(lamp.rgb, vec3(0.0)))) {
+				vec3 l = to_lamp / sqrt(d2) / metres;
+				float through = gas_at(p + l * 0.12 * finest, n, reach).g + gas_at(p + l * 0.3 * finest, n, reach).g;
+				arrive += lamp.rgb * intensity / d2 * window * window * 0.32 * mix(0.12, 1.0, exp(-through * dose.w * 0.16 * finest));
+			}
 			source += smoke * smoke_color * arrive;
 		}
 		float kept = exp(-depth);

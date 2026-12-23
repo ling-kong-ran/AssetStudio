@@ -2974,7 +2974,6 @@
   "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": "Fases: {phases}. Una fase que se reproduce una vez avanza por sí sola; una fase en bucle se reproduce hasta que se llama a {advance} o {hit}.",
   "需要对象": "Debe ser un objeto",
   "预览与确认": "Vista previa y revisión",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Fotogramas de vista previa: {frames}; como máximo, llamadas de dibujo: {calls}, volúmenes de fuego y humo: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "No se ve nada en la vista previa, por lo que no se puede finalizar. Indica qué cambiar o conserva el borrador.",
   "首件满意，继续批量制作": "Primer elemento aprobado, continuar el lote",
   "与参考对照": "Comparación con la referencia",
@@ -3030,7 +3029,6 @@
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Los dedos de los pies apuntan hacia atrás; el personaje puede estar de espaldas al frente elegido. Comprueba antes la orientación.",
   "自动绑骨失败": "El rigging automático ha fallado",
   "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "El personaje no tiene huesos y aún no admite movimientos del Estudio de movimiento. Los humanoides se pueden riggear automáticamente en el inspector del Taller de Modelos 3D; para otros cuerpos, haz el rig y el skinning en un programa como Blender e importa el modelo",
-  "没有名为 {name} 的三维烟火数据": "No hay datos 3D de fuego y humo llamados {name}",
   "「{name}」不是能读取的图片或视频": "«{name}» no es una imagen ni un vídeo legible",
   "准备贴图和气体": "Preparar texturas y gas",
   "贴图与气体": "Texturas y gas",
@@ -3078,5 +3076,10 @@
   "对照参考再改一轮": "Comparar con la referencia y revisar otra vez",
   "没有参考视频可以对照。请写下修改意见": "No hay un vídeo de referencia para comparar. Escribe qué hay que cambiar",
   "正在对照参考修改方案": "Comparando con la referencia y revisando el diseño",
-  "正在按意见修改方案": "Revisando el diseño según tus indicaciones"
+  "正在按意见修改方案": "Revisando el diseño según tus indicaciones",
+  "没有名为 {name} 的气体录像": "No hay ninguna grabación de gas llamada {name}",
+  "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "unos {ms} ms por fotograma a 1080p en una tarjeta de clase RTX 3060 (a la distancia de las imágenes de revisión)",
+  "「{name}」{ms} 毫秒": "«{name}» {ms} ms",
+  "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Lo más pesado, a los {seconds} s: {spent}, más de la mitad de un fotograma a 60 fotogramas por segundo. Las capas más pesadas: {layers}. Haz que se solapen menos, hazlas más pequeñas o baja la calidad de reproducción en el juego",
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Fotogramas de la vista previa: {frames}; como máximo, llamadas de dibujo: {calls}, volúmenes de gas: {volumes}. Momento más pesado: {spent}"
 }

@@ -308,8 +308,8 @@ def preview(state: dict[str, Any]) -> dict[str, Any]:
     timed = [(row["seconds"], row["path"]) for row in state.get("pictures") or [] if row["seconds"] is not None]
     evidence = review.capture(compile_design(graph, color=state["effect"]["color"]), folder, layers=_visible(graph),
                               beats=state["plan"]["beats"], references=timed, view=state["plan"]["view"], check_cancelled=ctx.check_cancelled, log=ctx.log)
-    ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火", frames=evidence["totalFrames"],
-               calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"]))
+    ctx.log(tr("预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}", frames=evidence["totalFrames"],
+               calls=evidence["cost"]["drawCalls"], volumes=evidence["cost"]["volumes"], spent=review.spending(evidence["cost"]["milliseconds"])))
     # <runs>/<run>/<node>/<component>/<n>: the gallery finds the pictures from the folder of the run.
     evidence["folder"] = folder.relative_to(folder.parents[2]).as_posix()
     return {"preview": evidence, "passed": False, "approved": "", "delivered": {}, "goto": ""}
@@ -328,6 +328,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
              ("stage", tr("最强的一刻"), shown["heroPath"]), ("moments", tr("关键时刻"), shown["sheetPath"]),
              ("angles", tr("侧面、俯视与亮背景"), shown["anglesPath"]))
     summary = tr("检查通过") if not issues else tr("检查发现 {n} 处问题", n=len(issues))
+    summary += " · " + review.spending(shown["cost"]["milliseconds"])
     options = []
     if not blocked:
         options.append({"action": "approve", "label": tr("首件满意，继续批量制作") if first else tr("效果满意，完成"), "style": "primary"})

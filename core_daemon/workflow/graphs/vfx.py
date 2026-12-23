@@ -11,6 +11,7 @@ from typing import Any
 from ... import planner
 from ...i18n import tr
 from ...store import Problem
+from ...vfx import review
 from .. import gates, packs, registry
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
@@ -160,7 +161,7 @@ def digest(state: State) -> dict[str, Any]:
     delivered, preview = state.get("delivered") or {}, state.get("preview") or {}
     passed = bool(state.get("passed") and delivered)
     if passed:
-        summary = tr("{name}已完成并入库", name=state["effect"]["name"])
+        summary = tr("{name}已完成并入库", name=state["effect"]["name"]) + " · " + review.spending(preview["cost"]["milliseconds"])
     else:
         summary = tr("已保留草稿和检查意见，未入库")
     issues = [issue["what"] for issue in preview.get("issues") or []]

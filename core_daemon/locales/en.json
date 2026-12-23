@@ -2861,7 +2861,6 @@
   "阶段：{phases}。只播一次的阶段会自己往下走；循环阶段一直播放，直到调用 {advance} 或 {hit}。": "Phases: {phases}. A phase that plays once moves on by itself; a looping phase plays until {advance} or {hit} is called.",
   "需要对象": "Must be an object",
   "预览与确认": "Preview and review",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团体积烟火": "Preview frames: {frames}; at most, draw calls: {calls}, fire and smoke volumes: {volumes}",
   "预览里什么都看不见，不能作为成品。请写下修改意见，或保留草稿": "Nothing is visible in the preview, so it cannot be finished. Write what to change, or keep the draft.",
   "首件满意，继续批量制作": "First item approved, continue the batch",
   "与参考对照": "Next to the reference",
@@ -2917,7 +2916,6 @@
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "The toes point backwards, so the character may face away from the chosen front; check the direction first.",
   "自动绑骨失败": "Auto rigging failed",
   "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "The character has no bones and cannot take motions from the Motion Studio yet. Humanoids can be auto rigged in the inspector of the 3D Model Workshop; rig and skin other bodies in software such as Blender and import the rigged model",
-  "没有名为 {name} 的三维烟火数据": "There is no 3D fire and smoke data named {name}",
   "「{name}」不是能读取的图片或视频": "\"{name}\" is not an image or video that can be read",
   "准备贴图和气体": "Make textures and gas",
   "贴图与气体": "Textures and gas",
@@ -2964,5 +2962,10 @@
   "对照参考再改一轮": "Compare with the reference and revise once more",
   "没有参考视频可以对照。请写下修改意见": "There is no reference video to compare with. Write down what to change",
   "正在对照参考修改方案": "Comparing with the reference and revising the design",
-  "正在按意见修改方案": "Revising the design as you asked"
+  "正在按意见修改方案": "Revising the design as you asked",
+  "没有名为 {name} 的气体录像": "There is no gas recording named {name}",
+  "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "about {ms} ms per frame at 1080p on an RTX 3060 class card (from the distance of the check pictures)",
+  "「{name}」{ms} 毫秒": "“{name}” {ms} ms",
+  "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Heaviest at {seconds} s: {spent}, more than half of a frame at 60 frames per second. The heaviest layers: {layers}. Let these layers overlap less, make them smaller, or lower the playback quality in the game",
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Preview frames: {frames}; at most, draw calls: {calls}, gas volumes: {volumes}. Heaviest moment: {spent}"
 }

@@ -32,12 +32,15 @@ export async function open(input: {
       height: number;
       eye: [number, number, number];
       target: [number, number, number];
+      figures: [number, number][];
       daylight: number;
       only: string | null;
       without: string | null;
+      counting: boolean;
     }) {
       stage.look(shot.eye, shot.target);
-      stage.light(shot.daylight);
+      stage.place(shot.figures);
+      stage.light(shot.counting ? null : shot.daylight);
       stage.setSize(shot.width, shot.height);
       stage.render(shot.frame, shot);
       const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));

@@ -37,7 +37,7 @@ type Uniforms = Record<string, THREE.IUniform>;
 type Part = {
   draw: Draw;
   phase: number;
-  show(state: PhaseState | undefined, intensity: number): void;
+  show(state: PhaseState | undefined, intensity: number, counting: boolean): void;
   dispose(): void;
 };
 
@@ -178,6 +178,8 @@ export type EffectView = {
   only?: string | null;
   // Draws everything but this layer.
   without?: string | null;
+  // Shows what every pixel costs instead of the picture (READS in shaders.ts). Bodies lit by the scene are left out.
+  counting?: boolean;
   // The ways of outside points in the world. A point that is not named moves as the design's preview says.
   outside?: Record<string, Way>;
 };
@@ -305,6 +307,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
         attached: { value: draw.attached },
         seconds: { value: 0 },
         intensity: { value: 1 },
+        counting: { value: false },
         sceneDepth: { value: null },
         depthClip: { value: false },
         cameraNear: { value: 0.1 },
@@ -422,7 +425,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       const part: Part & { gas?: THREE.Data3DTexture[] } = {
         draw,
         phase: index,
-        show(state, intensity) {
+        show(state, intensity, counting) {
           const at = state ? place(draw, phase.loop, state) : undefined;
           mesh.visible = !!at && (draw.type !== "volume" || !draw.gas || !!part.gas);
           if (!at || !state || !mesh.visible) return;
@@ -433,6 +436,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
           u.left.value = state.left;
           u.seconds.value = state.frame / header.fps;
           u.intensity.value = intensity;
+          u.counting.value = counting;
           u.historyStep.value = historySpan / (HISTORY - 2);
           if (draw.type === "volume" && part.gas) {
             // Every copy of a volume plays the same moment of its recording as the first one that is alive.
@@ -568,7 +572,8 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       for (const part of parts) {
         const state = states.find((s) => s.index === part.phase);
         const hidden = (view.only && view.only !== part.draw.layer) || view.without === part.draw.layer;
-        part.show(hidden ? undefined : state, view.intensity);
+        const { type } = part.draw, uncounted = type === "light" || (type === "instances" && part.draw.look.blend === "lit");
+        part.show(hidden || (view.counting && uncounted) ? undefined : state, view.intensity, !!view.counting);
       }
     },
     /** Camera offset in metres and tilt in degrees for someone standing at `eye`. */

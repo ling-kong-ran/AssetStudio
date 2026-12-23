@@ -93,7 +93,7 @@ export type Shape = {
   count: number;
 };
 export type EffectHeader = {
-  version: 2;
+  version: 3;
   fps: number;
   total: number;
   // Seconds for which a player has to remember where the effect was.

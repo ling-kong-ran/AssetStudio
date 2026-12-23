@@ -4746,7 +4746,6 @@
   "{name}（方案里已经没有）": "{name} (n'est plus dans la conception)",
   "「{name}」已经有了": "« {name} » existe déjà",
   "一点": "Point",
-  "三维烟火数据 {file} 的尺寸不对": "Les données de feu et fumée 3D {file} ont une taille incorrecte",
   "三轴比例": "Proportions des axes",
   "上升高度": "Élévation",
   "不能修改图层的 {field}。": "Impossible de modifier {field} d'un calque.",
@@ -4887,7 +4886,6 @@
   "无法播放待确认的特效：{reason}": "Impossible de lire l'effet en attente de revue : {reason}",
   "无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}": "Impossible d'afficher la 3D : cet ordinateur ou son pilote graphique actuel ne prend pas en charge WebGL 2. {reason}",
   "无法读取这个特效的源文件": "Impossible de lire le fichier source de cet effet",
-  "无法载入三维烟火数据 {file}": "Impossible de charger les données de feu et fumée 3D {file}",
   "时间与位置": "Temps et position",
   "明暗强度": "Contraste",
   "显现": "Révélation",
@@ -5177,5 +5175,7 @@
   "选择角色模型": "Choisir le modèle du personnage",
   "当前动作集的改动还没有合成，切换后会丢失。继续吗？": "Les modifications de ce jeu de mouvements n’ont pas encore été créées et seront perdues. Continuer ?",
   "导出作品商用": "Usage commercial des exports",
-  "可以，永久有效": "Oui, sans limite de durée"
+  "可以，永久有效": "Oui, sans limite de durée",
+  "无法载入气体录像 {file}": "Impossible de charger l’enregistrement de gaz {file}",
+  "气体录像 {file} 的尺寸不对": "L’enregistrement de gaz {file} n’a pas la bonne taille"
 }

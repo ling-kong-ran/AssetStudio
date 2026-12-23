@@ -39,7 +39,7 @@ namespace
 				Problem = Reason.ToString();
 				return;
 			}
-			if (Header.Version != 2)
+			if (Header.Version != 3)
 			{
 				Problem = FString::Printf(TEXT("the player does not know format %d"), Header.Version);
 				return;

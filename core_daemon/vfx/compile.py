@@ -583,7 +583,7 @@ class _Build:
         total = sum(p["frames"] * p["repeats"] for p in phases) + (0 if last["loop"] else last["tail"])
         # Preview of the outside places, one texel per frame: place, and the way it has come so far.
         points = [dict(name=name, memory=p["memory"], rows=self.blob.add(p["way"]) // 4, frames=len(p["way"])) for name, p in self.points.items()]
-        header = dict(version=2, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"],
+        header = dict(version=3, fps=FPS, total=total, radius=d["radius"], extent=[round(self.wide, 3), round(self.high, 3)], memory=self.memory, markers=d["markers"],
                       points=points, phases=phases,
                       geometries=self.geometries, gases=self.gases, notes=self.notes)
         return Compiled(header, b"".join(self.blob.parts), self.images)

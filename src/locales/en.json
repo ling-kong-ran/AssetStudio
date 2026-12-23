@@ -4708,7 +4708,6 @@
   "{name}（方案里已经没有）": "{name} (no longer in the design)",
   "「{name}」已经有了": "“{name}” already exists",
   "一点": "Point",
-  "三维烟火数据 {file} 的尺寸不对": "3D fire and smoke data {file} has the wrong size",
   "三轴比例": "Axis proportions",
   "上升高度": "Rise",
   "不能修改图层的 {field}。": "The {field} of a layer cannot be changed.",
@@ -4848,7 +4847,6 @@
   "无法播放待确认的特效：{reason}": "The effect waiting for review cannot be played: {reason}",
   "无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}": "3D cannot be shown: this computer or its current graphics driver does not support WebGL 2. {reason}",
   "无法读取这个特效的源文件": "The source file of this effect cannot be read",
-  "无法载入三维烟火数据 {file}": "3D fire and smoke data {file} cannot be loaded",
   "时间与位置": "Time and position",
   "明暗强度": "Contrast",
   "显现": "Reveal",
@@ -5137,5 +5135,7 @@
   "选择角色模型": "Choose character model",
   "当前动作集的改动还没有合成，切换后会丢失。继续吗？": "The changes to this motion set have not been built yet and will be lost. Continue?",
   "导出作品商用": "Commercial use of exports",
-  "可以，永久有效": "Yes, for good"
+  "可以，永久有效": "Yes, for good",
+  "无法载入气体录像 {file}": "Gas recording {file} cannot be loaded",
+  "气体录像 {file} 的尺寸不对": "Gas recording {file} has the wrong size"
 }

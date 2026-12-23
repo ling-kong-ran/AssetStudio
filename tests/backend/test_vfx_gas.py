@@ -240,9 +240,40 @@ def test_a_package_leaves_out_the_shade_that_no_layer_shows(runs, field, looks, 
     head = compiling.packed_header(raw)
     row = next(r for r in head["recordings"] if r["name"] == name)
     start = 8 + int.from_bytes(raw[4:8], "little") + row["at"]
-    sent, kept = (np.asarray(Image.open(io.BytesIO(png)).convert("RGB")) for png in (raw[start:start + row["length"]], vfx_volume.gas_png(name)))
+    sent, kept = (np.asarray(Image.open(io.BytesIO(png))) for png in (raw[start:start + row["length"]], vfx_volume.gas_png(name)))
+    sent, far = sent[..., :3], sent[..., 3]
+    x, y, z = row["size"]
+    assert (far == native.room(sent[..., 0].reshape(-1, y, z, x)).reshape(far.shape)).all(), "how far the gas is stands beside it"
     assert (sent[..., 0] == kept[..., 0]).all() and kept[..., 1].any()
     assert (sent == kept).all() if lit else not sent[..., 1:].any()
+
+
+@pytest.mark.parametrize("sides", [(9, 24, 14), (30, 8, 8), (16, 16, 40)])
+def test_what_a_player_leaps_over_holds_no_gas(sides):
+    """The one promise of `room`: from any place, read between voxels as a graphics card does, there is no gas nearer."""
+    gen, sides = np.random.default_rng(sum(sides)), np.array(sides)
+    gas_in = np.zeros((3, *sides), "u1")
+    for f in range(3):
+        for at in gen.integers(0, sides, (f + 1, 3)):
+            gas_in[(f, *at)] = 9
+    far = native.room(gas_in).astype(float) / 255
+
+    def read(field, at):
+        cell = np.clip(at * sides - 0.5, 0, sides - 1)
+        low = np.minimum(cell.astype(int), sides - 2)
+        part, out = cell - low, 0.0
+        for corner in np.ndindex(2, 2, 2):
+            out = out + field[tuple((low + corner).T)] * np.prod(np.where(corner, part, 1 - part), axis=1)
+        return out
+
+    for f in range(3):
+        at = gen.random((60_000, 3))
+        leap = read(far[f], at)
+        way = gen.normal(size=at.shape)
+        there = at + way / np.linalg.norm(way, axis=1)[:, None] * (leap * gen.random(len(at)))[:, None]
+        inside = ((there >= 0) & (there <= 1)).all(1) & (leap > 0)
+        assert inside.mean() > 0.2 and not read(gas_in[f], there[inside]).any()
+    assert (native.room(np.zeros((1, *sides), "u1")) > 0).all()
 
 
 def test_the_recordings_used_longest_ago_make_room(runs, own_folder, monkeypatch):
@@ -297,15 +328,18 @@ def test_a_stage_makes_the_missing_gas_before_it_opens_and_a_failure_stops_it(mo
 
 
 @pytest.mark.skipif(not os.environ.get("ASSET_STUDIO_BROWSER"), reason="ASSET_STUDIO_BROWSER is not set")
-def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs):
+def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs, monkeypatch):
     from core_daemon.vfx import stage
 
+    monkeypatch.setattr(gas, "CELLS", 600_000)
     with stage.stage(effects=[stage.Effect(compile_design(design(FLAME)).pack())], eye=(0, 1.5, 7), target=(0, 1.5, 0)) as shot:
         see = lambda only: np.asarray(Image.open(io.BytesIO(shot(20, 320, 320, only=only))).convert("L"), float)
         change = see("gas") - see("none")
+        work = np.asarray(Image.open(io.BytesIO(shot(20, 320, 320, counting=True))).convert("L"), float)
     assert len(runs) == 1
     middle, rim = change[140:180, 140:180], np.concatenate([change[:, :60].ravel(), change[:, -60:].ravel()])
     assert middle.mean() > 40 and np.abs(rim).max() < 3
+    assert work[150:170, 150:170].mean() > 2 * work[70:85, 150:170].mean() > 0 == work[:40].max(), "empty space is leapt over, and nothing else is counted"
 
 
 @pytest.mark.skipif(not (os.environ.get("ASSET_STUDIO_BROWSER") and shutil.which("xvfb-run")), reason="needs ASSET_STUDIO_BROWSER and xvfb-run")

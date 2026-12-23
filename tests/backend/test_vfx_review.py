@@ -19,9 +19,10 @@ from test_vfx_gas import FLAME, design, own_folder  # noqa: F401  (gas is kept i
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
 
-def png(level, width, height, square=0.0):
+def png(level, width, height, square=0.0, middle=False):
     pixels = np.full((height, width, 3), level, np.uint8)
-    pixels[: round(height * square), : round(width * square)] = 200
+    down, right = (round(side * (1 - square) / 2) if middle else 0 for side in (height, width))
+    pixels[down : down + round(height * square), right : right + round(width * square)] = 200
     data = io.BytesIO()
     Image.fromarray(pixels).save(data, "PNG")
     return data.getvalue()
@@ -34,19 +35,24 @@ def scene(monkeypatch):
 
     class Scene:
         shows = staticmethod(lambda frame, only, without, daylight: 0.5)
+        middle = False
+        reads = staticmethod(lambda frame, only: 1)
 
-    def shot(frame, width, height, *, eye=None, target=None, daylight=0.0, only=None, without=None):
+    def shot(frame, width, height, *, eye=None, target=None, figures=(), daylight=0.0, only=None, without=None, counting=False):
+        if counting:
+            return png(Scene.reads(frame, only), width, height)
         calls.append(frame)
         Scene.cameras[(width, height)] = (eye, target)
+        Scene.figures[(width, height)] = figures
         Scene.views.append((frame, eye, target, (width, height)))
-        return png(10, width, height, 0 if frame < 0 else Scene.shows(frame, only, without, daylight))
+        return png(10, width, height, 0 if frame < 0 else Scene.shows(frame, only, without, daylight), Scene.middle)
 
     @contextlib.contextmanager
     def opened(**options):
         yield shot
 
     monkeypatch.setattr(stage, "stage", opened)
-    Scene.calls, Scene.cameras, Scene.views = calls, {}, []
+    Scene.calls, Scene.cameras, Scene.figures, Scene.views = calls, {}, {}, []
     return Scene
 
 
@@ -123,7 +129,10 @@ def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
     flight = next(p for p in header["phases"] if any(p["travel"]))
     begin = review.starts(header)
     lasts = flight["frames"] * flight["repeats"]
-    seen = {frame: np.subtract(target, stage.framing(header["extent"])[1]) for frame, _, target, _ in scene.views if frame >= 0}
+    covered = np.zeros(review.TINY[::-1])
+    covered[: covered.shape[0] // 2, : covered.shape[1] // 2] = 190
+    eye, target = stage.framing(review.room(covered, header["extent"]))
+    seen = {frame: np.subtract(at, target) for frame, _, at, size in scene.views if frame >= 0 and size == review.WIDE}
     way = np.multiply(flight["travel"], lasts / review.FPS)
     assert seen[0] == pytest.approx(-way), "it begins where the flight begins"
     assert seen[header["total"] - 1] == pytest.approx((0, 0, 0)), "it ends where something is hit"
@@ -131,7 +140,7 @@ def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
     assert middle and all(0 < np.linalg.norm(seen[f]) < np.linalg.norm(way) for f in middle)
     # The stage without the effect is seen from the same places, or everything would count as a change. Pictures from
     # the side and from above are only looked at.
-    ahead = np.subtract(*stage.framing(header["extent"]))
+    ahead = np.subtract(eye, target)
 
     def places(empty):
         return {tuple(np.round(target, 6)) for frame, eye, target, size in scene.views
@@ -142,6 +151,41 @@ def test_the_camera_goes_along_with_an_effect_that_travels(tmp_path, scene):
     scene.views.clear()
     look(tmp_path, "shield")
     assert len({target for _, _, target, _ in scene.views if target[0] or target[2]}) == 0, "one that stays is filmed from one place"
+
+
+def spot(across, up, half, level, extent):
+    """A bright square `half` metres wide each way around a place above the origin, as seen from `stage.framing(extent)`."""
+    eye, target = stage.framing(extent)
+    away = np.linalg.norm(np.subtract(eye, target))
+    metre = review.TINY[1] / 2 / (away * np.tan(np.radians(stage.FOV / 2)))
+    steep = (eye[2] - target[2]) / away
+    y, x = np.mgrid[: review.TINY[1], : review.TINY[0]] + 0.5
+    x, y = (x - review.TINY[0] / 2) / metre, (review.TINY[1] / 2 - y) / metre / steep + target[1]
+    return np.where((abs(x - across) < half) & (abs(y - up) < half), level, 0)
+
+
+def test_the_camera_stands_where_what_shows_fills_the_picture():
+    extent = (24.0, 24.0)
+    core = spot(0, 4, 4, 250, extent)
+    assert review.room(core, extent) == pytest.approx((4, 8), abs=0.6)
+    # Something wide and faint counts for little, something wide and bright counts.
+    assert review.room(np.maximum(core, spot(0, 10, 14, 12, extent)), extent) == pytest.approx((4, 8), abs=1.2)
+    assert review.room(np.maximum(core, spot(0, 10, 14, 200, extent)), extent)[0] > 12
+    # It does not matter on which side it is, and the camera never stands farther away than the effect reaches.
+    assert review.room(spot(-9, 4, 2, 250, extent), extent)[0] == pytest.approx(11, abs=0.6)
+    assert review.room(np.full(review.TINY[::-1], 250), (3.0, 2.0)) == (3.0, 2.0)
+    assert review.room(np.zeros(review.TINY[::-1]), extent) == extent
+
+
+def test_pictures_checks_and_people_follow_what_shows(tmp_path, scene):
+    scene.middle, scene.shows = True, staticmethod(lambda frame, only, without, daylight: 0.2)
+    compiled, _, _ = look(tmp_path, "area_burst")
+    far, near = np.subtract(*stage.framing(compiled.header["extent"])), np.subtract(*scene.cameras[(1280, 720)])
+    assert np.linalg.norm(near) < 0.6 * np.linalg.norm(far)
+    assert scene.cameras[review.SMALL] == scene.cameras[review.WIDE] == scene.cameras[(1280, 720)]
+    beside = scene.figures[(1280, 720)]
+    assert scene.figures[review.SMALL] == scene.figures[review.WIDE] == beside
+    assert max(abs(x) for x, _ in beside) < 0.6 * compiled.header["extent"][0]
 
 
 def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
@@ -161,6 +205,26 @@ def test_gas_that_stands_at_the_sides_of_its_box_is_a_problem(tmp_path, scene, m
     graph = design(FLAME)
     seen = review.capture(compile_design(copy.deepcopy(graph)), tmp_path, layers=graph["layers"])
     assert [i["layerId"] for i in seen["issues"] if i["code"] == "GAS_AT_SIDES"] == ["gas"] * told
+
+
+def test_the_dearest_moment_is_named_with_the_layers_that_cost_the_most(tmp_path, scene):
+    """Counted, so what a layer is called plays no part. 1 of 255 is the darkest step there is: 2.5 reads."""
+    compiled, graph, seen = look(tmp_path, "area_burst")
+    assert seen["cost"]["milliseconds"] == pytest.approx(2.49 * 1920 * 1080 * review.READ, abs=0.005) and not told(seen)
+    layers = [x["id"] for x in graph["layers"] if x["kind"] not in ("light", "shake")]
+    moment = seen["keyFrames"][3]
+    levels = {None: 90, layers[2]: 70, layers[0]: 60, layers[1]: 40}
+    scene.reads = staticmethod(lambda frame, only: levels.get(only, 1) if frame == moment else 1)
+    _, _, seen = look(tmp_path, "area_burst")
+    (issue,) = told(seen)
+    names = {x["id"]: x["name"] for x in graph["layers"]}
+    assert issue["layerId"] == layers[2] and str(round(moment / review.FPS, 1)) in issue["what"]
+    where = [issue["what"].index(f"「{names[i]}」") for i in (layers[2], layers[0], layers[1])]
+    assert where == sorted(where) and seen["cost"]["milliseconds"] > review.ALLOWED
+
+
+def told(seen):
+    return [i for i in seen["issues"] if i["code"] == "COSTLY"]
 
 
 def burning(grid, reach):

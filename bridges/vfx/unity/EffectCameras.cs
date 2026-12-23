@@ -18,7 +18,7 @@ namespace AssetStudio
 
         public static string Problem(StudioEffectData data)
         {
-            if (data.header.version != 2) return "the player does not know format " + data.header.version + ", export the effect again";
+            if (data.header.version != 3) return "the player does not know format " + data.header.version + ", export the effect again";
             foreach (var shader in new[] { data.glow, data.lit, data.bend, data.volume })
                 if (!shader || !shader.isSupported) return "a shader of the player is missing or not supported by this graphics card";
             var pipeline = GraphicsSettings.currentRenderPipeline;

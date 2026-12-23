@@ -47,6 +47,8 @@ func _decode() -> String:
 	var parsed = JSON.parse_string(bytes.slice(8, 8 + length).get_string_from_utf8())
 	if not parsed is Dictionary:
 		return "damaged header"
+	if int(parsed.get("version", 0)) != 3:
+		return "the player does not know format %s, export the effect again" % parsed.get("version", 0)
 	var base := 8 + length
 	var end := bytes.size() - base
 	for span in parsed.pictures.values():
@@ -132,23 +134,24 @@ func _lattice(image: Image) -> ImageTexture3D:
 
 
 # A line of the picture holds X within Z; frames lie below each other. One frame is a 3D texture (X, Z, Y).
+# Alpha holds how far away the nearest gas is.
 func _gas(entry: Dictionary) -> Array:
 	var image := Image.new()
 	if image.load_png_from_buffer(entry.png) != OK:
 		return []
-	image.convert(Image.FORMAT_RGB8)
+	image.convert(Image.FORMAT_RGBA8)
 	var bytes := image.get_data()
 	var x := int(entry.size[0])
 	var y := int(entry.size[1])
 	var z := int(entry.size[2])
-	var line := x * z * 3
+	var line := x * z * 4
 	var out := []
 	for f in int(entry.frames):
 		var slices: Array[Image] = []
 		for k in y:
 			var from := (f * y + k) * line
-			slices.append(Image.create_from_data(x, z, false, Image.FORMAT_RGB8, bytes.slice(from, from + line)))
+			slices.append(Image.create_from_data(x, z, false, Image.FORMAT_RGBA8, bytes.slice(from, from + line)))
 		var texture := ImageTexture3D.new()
-		texture.create(Image.FORMAT_RGB8, x, z, y, false, slices)
+		texture.create(Image.FORMAT_RGBA8, x, z, y, false, slices)
 		out.append(texture)
 	return out

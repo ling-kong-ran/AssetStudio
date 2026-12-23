@@ -40,7 +40,7 @@ namespace AssetStudio
             start = 8 + length;
             data = ScriptableObject.CreateInstance<StudioEffectData>();
             var header = data.header = JsonUtility.FromJson<StudioEffectData.Header>(Encoding.UTF8.GetString(bytes, 8, length));
-            if (header.version != 2) throw new InvalidDataException("the player does not know format " + header.version);
+            if (header.version != 3) throw new InvalidDataException("the player does not know format " + header.version);
             data.name = header.name;
 
             var prefab = new GameObject(header.name);

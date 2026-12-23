@@ -40,14 +40,40 @@ function frameOn(half: number, high: number): [[number, number, number], [number
   return [camera.position.toArray(), target.toArray()];
 }
 
+/** How far around and above its origin an effect shows: `change` is what it changes, from 0 to 255, in a picture that
+ * `frameOn` took. Counted as `room` of core_daemon/vfx/review.py does. Null for an effect that shows nothing. */
+function roomOf(change: Float32Array, columns: number, eye: number[], target: number[]): [number, number] | null {
+  const rows = change.length / columns, away = Math.hypot(eye[1] - target[1], eye[2] - target[2]);
+  const half = away * Math.tan((20 * Math.PI) / 180);
+  const across = new Map<number, number>(), up = new Map<number, number>();
+  let all = 0;
+  change.forEach((value, i) => {
+    if (value <= 6) return;
+    const weight = value * value, x = i % columns, y = Math.floor(i / columns);
+    const side = (Math.abs(((x + 0.5) * 2) / columns - 1) * half * columns) / rows;
+    const height = target[1] + ((1 - ((y + 0.5) * 2) / rows) * half * away) / Math.abs(eye[2] - target[2]);
+    across.set(side, (across.get(side) ?? 0) + weight);
+    up.set(height, (up.get(height) ?? 0) + weight);
+    all += weight;
+  });
+  if (!all) return null;
+  const most = (weights: Map<number, number>) => {
+    let sum = 0;
+    for (const [place, weight] of [...weights].sort((a, b) => a[0] - b[0])) if ((sum += weight) >= 0.98 * all) return place;
+    return Math.max(...weights.keys());
+  };
+  return [most(across), Math.max(0, most(up))];
+}
+
 async function draw(graph: VfxGraph, color: string): Promise<EffectPicture> {
   const bytes = await compiledEffect(graph, color);
   const canvas = document.createElement("canvas");
   const stage = createEffectStage(canvas, daemonGas, { figures: [], eye: [0, 2, 6], target: [0, 1, 0], fov: 40, daylight: 0.35 });
   try {
     const player = await stage.addEffect(bytes, { position: [0, 0, 0], rotation: 0, scale: 1, startFrame: 0, intensity: 1 });
-    const [half, high] = player.header!.extent;
-    stage.look(...frameOn(Math.max(half, 0.4), Math.max(high, 0.6)));
+    const [wide, tall] = player.header!.extent;
+    const [eye, target] = frameOn(Math.max(wide, 0.4), Math.max(tall, 0.6));
+    stage.look(eye, target);
     const small = document.createElement("canvas");
     small.width = 64;
     small.height = 48;
@@ -60,13 +86,20 @@ async function draw(graph: VfxGraph, color: string): Promise<EffectPicture> {
     stage.setSize(WIDTH / 2, HEIGHT / 2);
     const length = previewLength(graph.design);
     const empty = look(-1);
+    const most = new Float32Array(small.width * small.height);
     let best = { frame: 0, change: -1 };
     for (let i = 0; i < 12; i++) {
       const frame = Math.round(((i + 0.5) / 12) * length), shown = look(frame);
       let change = 0;
-      for (let k = 0; k < shown.length; k++) change += Math.abs(shown[k] - empty[k]);
+      for (let k = 0; k < shown.length; k++) {
+        const by = Math.abs(shown[k] - empty[k]);
+        change += by;
+        most[k >> 2] = Math.max(most[k >> 2], by);
+      }
       if (change > best.change) best = { frame, change };
     }
+    const room = roomOf(most, small.width, eye, target);
+    if (room) stage.look(...frameOn(Math.max(Math.min(room[0], wide), 0.4), Math.max(Math.min(room[1], tall), 0.6)));
     stage.setSize(WIDTH, HEIGHT);
     stage.render(best.frame);
     return { src: canvas.toDataURL("image/webp", 0.85), frame: best.frame };

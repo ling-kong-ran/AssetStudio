@@ -248,7 +248,7 @@ def vfx_volume_entry(name: str) -> dict[str, Any]:
     from .. import vfx_volume
     entry = vfx_volume.find(name)
     if entry is None:
-        raise Problem(404, tr("没有名为 {name} 的三维烟火数据", name=name[:60]), code="PRESET_NOT_FOUND")
+        raise Problem(404, tr("没有名为 {name} 的气体录像", name=name[:60]), code="PRESET_NOT_FOUND")
     return {"name": name, "bundled": name in vfx_volume.bundled(), "simulated": gas.known(name) is not None, "entry": entry}
 
 
