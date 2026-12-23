@@ -60,10 +60,14 @@ test("播放动作时，浏览器每一帧最多画一次舞台", async ({ page 
   await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
   await page.goto("/");
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
-  await expect(page.locator(".mo-empty")).toHaveCount(0, { timeout: 60_000 });
   const read = () => page.evaluate(() => ({ ...(window as unknown as { seen: { pictures: number; frames: number } }).seen }));
+  const drawn = async (since: number) => (await read()).pictures - since;
+  // Only frames of the playing motion count: before it, the browser has frames without a picture that would hide a second one.
+  await expect(page.locator(".stage-chip .num").first()).toBeVisible();
+  const { pictures: loaded } = await read();
+  await expect.poll(() => drawn(loaded)).toBeGreaterThan(3);
   const from = await read();
-  await expect.poll(async () => (await read()).pictures - from.pictures, { timeout: 120_000 }).toBeGreaterThan(20);
+  await expect.poll(() => drawn(from.pictures), { timeout: 120_000 }).toBeGreaterThan(20);
   const to = await read();
   expect(to.pictures - from.pictures).toBeLessThanOrEqual(to.frames - from.frames + 1);
 });
