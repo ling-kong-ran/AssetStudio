@@ -70,7 +70,7 @@ export function motionTitle(raw: string): string {
 }
 
 /** Library bucket, kind label and row glyph from the asset's explicit `motionCategory` metadata field. */
-export function classifyMotion(asset: ProductionAsset): { bucket: MotionCategory; badge: string; glyph: MotionGlyph } {
+export function classifyMotion(asset: Pick<ProductionAsset, "motionCategory"> | Pick<MotionPreset, "motionCategory">): { bucket: MotionCategory; badge: string; glyph: MotionGlyph } {
   const cat = String(asset.motionCategory ?? "").trim().toLowerCase();
   if (cat === "locomotion") {
     return { bucket: "locomotion", badge: t("移动"), glyph: "walk" };

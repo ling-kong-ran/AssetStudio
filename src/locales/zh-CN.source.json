@@ -5198,6 +5198,12 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
+  "内置动作": {
+    "text": "内置动作",
+    "files": [
+      "src/motion/MotionLibrary.tsx"
+    ]
+  },
   "内置动作模板": {
     "text": "内置动作模板",
     "files": [
@@ -6418,6 +6424,12 @@
     "text": "动作库",
     "files": [
       "src/MotionStudio.tsx"
+    ]
+  },
+  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": {
+    "text": "动作库还是空的。用文字编排一段动作，或从内置动作里添加。",
+    "files": [
+      "src/motion/MotionLibrary.tsx"
     ]
   },
   "动作循环": {
@@ -18743,12 +18755,6 @@
       "src/MotionExportModal.tsx"
     ]
   },
-  "正在展示行走示例。用上方的文字编排或模板创建第一段动作。": {
-    "text": "正在展示行走示例。用上方的文字编排或模板创建第一段动作。",
-    "files": [
-      "src/motion/MotionLibrary.tsx"
-    ]
-  },
   "正在打开工作区…": {
     "text": "正在打开工作区…",
     "files": [
@@ -19695,7 +19701,8 @@
   "添加到动作库": {
     "text": "添加到动作库",
     "files": [
-      "src/motion/MotionDrawer.tsx"
+      "src/motion/MotionDrawer.tsx",
+      "src/motion/MotionLibrary.tsx"
     ]
   },
   "添加到当前特效预览": {

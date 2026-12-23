@@ -1,0 +1,207 @@
+{
+  "slug": "run_cycle",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "敏捷慢跑循环",
+      "description": "流畅敏捷的前倾慢跑循环，步幅协调且落地弹性自然",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "奔跑",
+        "跑步",
+        "慢跑",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Jogging-Schleife",
+      "description": "Flüssiger, agiler Jogging-Loop mit leichter Vorlage, gleichmäßiger Schrittlänge und federndem Aufsetzen",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "rennen",
+        "laufen",
+        "joggen",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Jog Loop",
+      "description": "A smooth, agile forward-leaning jog loop with even strides and springy footfalls.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "run",
+        "running",
+        "jog",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Bucle de trote",
+      "description": "Ciclo de trote ágil y fluido con inclinación hacia adelante, zancadas uniformes y pisadas elásticas.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "correr",
+        "carrera",
+        "trote",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Boucle de course légère",
+      "description": "Boucle de course légère fluide et agile, penchée vers l'avant, avec foulées régulières et appuis souples.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "courir",
+        "course",
+        "jogging",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Ciclo di corsa leggera",
+      "description": "Ciclo di corsa leggera fluido e agile con busto inclinato in avanti, falcata regolare e appoggio elastico",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "corsa",
+        "correre",
+        "jogging",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "ジョギングループ",
+      "description": "滑らかで軽快な前傾ジョギングループ。均整の取れた歩幅と自然な着地の弾み",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "走る",
+        "ランニング",
+        "ジョギング",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "가벼운 조깅 루프",
+      "description": "상체를 앞으로 기울인 매끄럽고 민첩한 조깅 루프. 균일한 보폭과 자연스러운 착지 탄성을 갖췄습니다.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "달리기",
+        "러닝",
+        "조깅",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Pętla truchtu",
+      "description": "Płynna, zwinna pętla truchtu z pochyleniem do przodu, równym krokiem i sprężystym lądowaniem.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "bieg",
+        "bieganie",
+        "trucht",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Loop de Corrida Leve",
+      "description": "Loop de trote ágil e fluido com tronco inclinado à frente, passadas regulares e pisada elástica natural.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "correr",
+        "corrida",
+        "trote",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Цикл бега трусцой",
+      "description": "Плавный и лёгкий цикл бега трусцой с наклоном вперёд, ровным шагом и пружинистым приземлением",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "бег",
+        "бегать",
+        "бег трусцой",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Hafif Koşu Döngüsü",
+      "description": "Dengeli adımlar ve doğal esnek basışlarla akıcı, çevik öne eğik tempolu koşu döngüsü.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "koşu",
+        "koşma",
+        "hafif koşu",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "奔跑",
+      "跑步",
+      "慢跑",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 0.933,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jog_Fwd_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jog_Fwd_Loop"
+  }
+}

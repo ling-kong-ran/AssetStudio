@@ -1,0 +1,207 @@
+{
+  "slug": "death_collapse",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "战败倒地终结",
+      "description": "失衡跪倒并重重瘫倒在地的完整战败倒地动作（非循环）",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "闪避受击",
+        "战败",
+        "倒地",
+        "死亡",
+        "非循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Niederlagen-Sturz",
+      "description": "Vollständige Niederlage: verliert das Gleichgewicht, sinkt auf die Knie und bricht schwer zusammen (keine Schleife).",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Ausweichen & Treffer",
+        "Niederlage",
+        "Niederschlag",
+        "Tod",
+        "nicht-loopend",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Defeat Collapse",
+      "description": "A full defeat fall: loses balance, drops to the knees and collapses heavily (not looped).",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "dodge & hit reaction",
+        "defeat",
+        "knockdown",
+        "death",
+        "one-shot",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Caída de derrota",
+      "description": "Caída completa de derrota: pierde el equilibrio, cae de rodillas y se desploma pesadamente (sin bucle).",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "esquiva e impacto",
+        "derrota",
+        "derribo",
+        "muerte",
+        "sin bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Effondrement final",
+      "description": "Chute de défaite complète : perte d'équilibre, chute à genoux et effondrement lourd au sol (non bouclé).",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "esquive et impact",
+        "défaite",
+        "chute au sol",
+        "mort",
+        "non bouclé",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Crollo da sconfitta",
+      "description": "Caduta completa per sconfitta: perde l'equilibrio, cade in ginocchio e crolla pesantemente a terra (non in loop).",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "schivata e colpo",
+        "sconfitta",
+        "atterramento",
+        "morte",
+        "non ciclico",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "敗北ダウン",
+      "description": "バランスを崩して膝をつき、そのまま倒れ込む敗北ダウンモーション（非ループ）",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "回避・被弾",
+        "敗北",
+        "ダウン",
+        "死亡",
+        "非ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "패배 쓰러짐",
+      "description": "균형을 잃고 무릎을 꿇은 뒤 바닥에 힘없이 쓰러지는 전체 패배 모션 (비루프)",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "회피·피격",
+        "패배",
+        "쓰러짐",
+        "사망",
+        "비반복",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Upadek po porażce",
+      "description": "Pełny upadek po porażce: utrata równowagi, padnięcie na kolana i ciężkie osunięcie się na ziemię (bez pętli)",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "unik i trafienie",
+        "porażka",
+        "powalenie",
+        "śmierć",
+        "bez pętli",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Queda de Derrota",
+      "description": "Queda completa de derrota: perde o equilíbrio, cai de joelhos e desaba pesadamente no chão (sem loop).",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "esquiva e impacto",
+        "derrota",
+        "derrubado",
+        "morte",
+        "sem loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Падение при поражении",
+      "description": "Полное падение при поражении: потеря равновесия, падение на колени и тяжёлый завал на землю (без цикла)",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "уклонение и урон",
+        "поражение",
+        "падение",
+        "смерть",
+        "без цикла",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Yenilgi Yığılması",
+      "description": "Dengesini kaybedip diz üstü çöken ve ağır biçimde yere yığılan tam yenilgi düşüş hareketi (döngüsüz)",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "kaçınma ve hasar",
+        "yenilgi",
+        "yere düşme",
+        "ölüm",
+        "döngüsüz",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "闪避受击",
+      "战败",
+      "倒地",
+      "死亡",
+      "非循环",
+      "30FPS"
+    ],
+    "duration": 2.4,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Death01",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Death01"
+  }
+}

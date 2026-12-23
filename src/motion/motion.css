@@ -49,6 +49,7 @@
 .mo-lib-actions { display: none; padding-right: 2px; }
 .mo-lib-row:hover .mo-lib-actions, .mo-lib-row:focus-within .mo-lib-actions { display: flex; }
 .mo-lib-row:hover .mo-lib-main .meta, .mo-lib-row:focus-within .mo-lib-main .meta { display: none; }
+.mo-lib-builtin { margin: var(--sp-4) 0 0; padding: 0 var(--sp-4); }
 .mo-lib-empty { margin: var(--sp-6) 0; text-align: center; color: var(--text-3); font-size: var(--fs-sm); line-height: var(--lh-tight); }
 
 /* ---------- stage ---------- */

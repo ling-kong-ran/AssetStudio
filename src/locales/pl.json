@@ -3340,7 +3340,6 @@
   "正在导入 {name}…": "Importowanie {name}…",
   "正在导入并转换…": "Importowanie i konwertowanie…",
   "正在导出…": "Eksportowanie…",
-  "正在展示行走示例。用上方的文字编排或模板创建第一段动作。": "Wyświetlanie przykładu chodu. Użyj opcji Tekst lub Szablony powyżej, aby utworzyć pierwszy ruch.",
   "正在打开工作区…": "Otwieranie przestrzeni roboczej…",
   "正在打开模型…": "Otwieranie modelu…",
   "正在执行 MCP 指令…": "Wykonywanie polecenia MCP…",
@@ -5339,5 +5338,7 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "Zwolniono {size}. Nie wyczyszczono ({n}): {details}",
   "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Odtwarzacz jest wtyczką C++ skompilowaną już dla Unreal Engine {version} w systemie Windows: tam wystarczy otworzyć projekt. Na Macu, w Linuksie lub z inną wersją silnika pozwól edytorowi skompilować go przy pierwszym otwarciu projektu. Spakowanie gry jako samodzielnego programu także wymaga kompilacji.",
   "播放器是 C++ 插件，首次打开工程时按提示编译。": "Odtwarzacz jest wtyczką C++: pozwól edytorowi skompilować go przy pierwszym otwarciu projektu.",
-  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Przed kompilacją zainstaluj narzędzia: w systemie Windows narzędzia C++ z Visual Studio, na Macu Xcode, w Linuksie oficjalny zestaw narzędzi clang dla Unreala. Na razie wtyczka była testowana tylko w systemie Windows."
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Przed kompilacją zainstaluj narzędzia: w systemie Windows narzędzia C++ z Visual Studio, na Macu Xcode, w Linuksie oficjalny zestaw narzędzi clang dla Unreala. Na razie wtyczka była testowana tylko w systemie Windows.",
+  "内置动作": "Wbudowane ruchy",
+  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Biblioteka ruchów jest pusta. Opisz ruch słowami albo dodaj jeden z wbudowanych."
 }

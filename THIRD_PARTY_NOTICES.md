@@ -614,5 +614,6 @@ Other packages these pull in, with their licenses as declared in their metadata 
 
 ## Universal Animation Library (Quaternius)
 
-- **Use:** the sample walk `bridges/mannequins/demo_walk_cycle.glb` (clip `Walk_Loop` of the Standard pack).
+- **Use:** the sample walk `bridges/mannequins/demo_walk_cycle.glb` (clip `Walk_Loop` of the Standard pack) and the built-in
+  motions in `bridges/presets/motion/` (each `meta.json` names its pack and clip).
 - **License:** CC0 1.0 Universal, as recorded in the file.

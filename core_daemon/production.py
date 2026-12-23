@@ -14,6 +14,7 @@ import tempfile
 import threading
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
@@ -2314,11 +2315,37 @@ async def delete_scene_endpoint(scene_id: str, request: Request) -> dict[str, An
 # Pillars 1-5: Curated IK Presets, FBX/BVH Import, Blending, Multi-Clip, Rig Linter & Assemblies
 # ---------------------------------------------------------------------------
 @router.get("/production/motion/presets")
-def list_motion_presets_endpoint(refresh: bool = False) -> dict[str, Any]:
+def list_motion_presets_endpoint(refresh: bool = False, bundledOnly: bool = False) -> dict[str, Any]:
+    """`bundledOnly` lists the ones that ship with the app, at once: the full list may wait for the cloud."""
     from core_daemon import motion_library, preset_store
+    if bundledOnly:
+        return {"presets": motion_library.list_motion_presets(bundled_only=True), "store": preset_store.status()}
     if refresh:
         preset_store.invalidate_catalog()
     return {"presets": motion_library.list_motion_presets(), "store": preset_store.status()}
+
+
+@lru_cache(maxsize=24)
+def _preset_on_mannequin(
+    raw: bytes, preset_id: str, mannequin_path: Path, left: Optional[str], right: Optional[str], anti_clip: bool,
+    skeleton_standard: Optional[str],
+) -> bytes:
+    """Kept in memory only, for going back and forth between presets. The caller has fetched `raw` first, so a preset
+    the account may no longer preview is refused before this is reached."""
+    from core_daemon import motion_edit
+
+    return motion_edit.retarget_motion(
+        motion_edit.GlbBytes(raw, preset_id),
+        mannequin_path,
+        align_rest_pose=True,
+        ground_feet=True,
+        loop_blend_frames=0,
+        left_hand_pose=left,
+        right_hand_pose=right,
+        anti_clip=anti_clip,
+        source_skeleton_standard=skeleton_standard,
+        target_skeleton_standard="assetstudio_mannequin",
+    )
 
 
 @router.get("/production/motion/presets/{preset_id}/preview")
@@ -2338,8 +2365,7 @@ async def preview_motion_preset_endpoint(
 
     def _build() -> bytes:
         raw = preset_store.open_preview(f"motion.{preset_id}")
-        rows = {p["id"]: p for p in motion_library.list_motion_presets()}
-        meta = rows.get(preset_id) or {}
+        meta = motion_library.previewed_preset(preset_id)
         defaults = meta.get("defaultHandPoses")
         l_pose = (
             explicit_l
@@ -2351,18 +2377,7 @@ async def preview_motion_preset_endpoint(
             if rightHandPose is not None
             else (motion_edit.validate_hand_pose(defaults[1], "defaultHandPoses[1]") if isinstance(defaults, (list, tuple)) and len(defaults) == 2 else None)
         )
-        return motion_edit.retarget_motion(
-            motion_edit.GlbBytes(raw, preset_id),
-            mannequin_path,
-            align_rest_pose=True,
-            ground_feet=True,
-            loop_blend_frames=0,
-            left_hand_pose=l_pose,
-            right_hand_pose=r_pose,
-            anti_clip=bool(antiClip),
-            source_skeleton_standard=meta.get("skeletonStandard"),
-            target_skeleton_standard="assetstudio_mannequin",
-        )
+        return _preset_on_mannequin(raw, preset_id, mannequin_path, l_pose, r_pose, bool(antiClip), meta.get("skeletonStandard"))
 
     glb_bytes = await run_in_threadpool(_build)
     return Response(content=glb_bytes, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})

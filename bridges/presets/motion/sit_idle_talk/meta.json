@@ -1,0 +1,220 @@
+{
+  "slug": "sit_idle_talk",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "坐姿休闲交谈",
+      "description": "标准坐姿配自然手势交流的过场与生活休闲循环",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "互动演绎",
+        "坐姿",
+        "坐下",
+        "交谈",
+        "剧情",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Gespräch im Sitzen",
+      "description": "Sitzendes Gespräch mit natürlichen Gesten, für Zwischensequenzen und Alltags-Idle-Loops",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "interaktives Schauspiel",
+        "Sitzhaltung",
+        "hinsetzen",
+        "reden",
+        "Story",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Seated Talk",
+      "description": "Seated talking with natural gestures, for cutscenes and everyday idle loops.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "interactive acting",
+        "sitting",
+        "sit down",
+        "talk",
+        "narrative",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Conversación sentado",
+      "description": "Conversación sentado con gestos naturales, para cinemáticas y ciclos de inactividad cotidiana.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "actuación interactiva",
+        "sentado",
+        "sentarse",
+        "hablar",
+        "historia",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Discussion assise",
+      "description": "Discussion assise avec gestes naturels, pour cinématiques et boucles d'attente.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "jeu d'acteur interactif",
+        "assis",
+        "s'asseoir",
+        "discussion",
+        "scénario",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Conversazione da seduto",
+      "description": "Conversazione da seduto con gesti naturali per filmati e cicli di inattività quotidiani",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "recitazione interattiva",
+        "seduto",
+        "sedersi",
+        "parlare",
+        "storia",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "座って会話",
+      "description": "標準的な着席姿勢で自然な身振りを交えて会話する、カットシーンや日常の待機ループ",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "インタラクティブ演技",
+        "座り",
+        "座る",
+        "会話",
+        "ストーリー",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "앉아서 대화",
+      "description": "바른 자세로 앉아 자연스러운 손짓으로 대화하는 컷신 및 일상 대기 루프.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "인터랙티브 연기",
+        "앉은 자세",
+        "앉기",
+        "대화",
+        "스토리",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Rozmowa na siedząco",
+      "description": "Rozmowa na siedząco z naturalną gestykulacją, do przerywników filmowych i codziennych pętli bezczynności.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "interaktywna gra aktorska",
+        "siedzenie",
+        "siadanie",
+        "rozmowa",
+        "fabuła",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Conversa Sentado",
+      "description": "Conversa sentado com gestos naturais, para cutscenes e loops ociosos do dia a dia.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "atuação interativa",
+        "sentado",
+        "sentar",
+        "conversar",
+        "história",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Беседа сидя",
+      "description": "Разговор сидя с естественной жестикуляцией для кат-сцен и повседневных циклов ожидания",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "интерактивный отыгрыш",
+        "сидя",
+        "сесть",
+        "разговор",
+        "сюжет",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Oturarak Sohbet",
+      "description": "Ara sahneler ve günlük bekleme döngüleri için doğal el hareketleriyle oturarak konuşma.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "etkileşimli performans",
+        "oturuş",
+        "oturma",
+        "konuşma",
+        "hikaye",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "互动演绎",
+      "坐姿",
+      "坐下",
+      "交谈",
+      "剧情",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 2.933,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sitting_Talking_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "interact"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sitting_Talking_Loop"
+  }
+}

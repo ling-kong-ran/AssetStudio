@@ -1,0 +1,207 @@
+{
+  "slug": "sword_3hit_combo",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "单手剑三连斩",
+      "description": "行云流水的轻剑三段连续劈砍连招，节奏起伏分明",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "近战格斗",
+        "三连斩",
+        "剑连招",
+        "连击",
+        "单手剑",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Schwert-Dreifachkombo",
+      "description": "Fließende Dreifach-Kombo mit leichtem Schwert und klarem Rhythmus.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Nahkampf",
+        "Dreifachhieb",
+        "Schwert-Kombo",
+        "Kombo",
+        "Einhandschwert",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Sword Three-Hit Combo",
+      "description": "A flowing three-hit light sword combo with a clear rhythm.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "melee combat",
+        "triple slash",
+        "sword combo",
+        "combo",
+        "one-handed sword",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Combo de tres tajos con espada",
+      "description": "Combo fluido de tres tajos con espada ligera y ritmo bien marcado.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "cuerpo a cuerpo",
+        "triple tajo",
+        "combo de espada",
+        "combo",
+        "espada de una mano",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Combo de trois coups d'épée",
+      "description": "Enchaînement fluide de trois frappes à l'épée légère au rythme marqué.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "corps à corps",
+        "triple coupe",
+        "combo d'épée",
+        "combo",
+        "épée à une main",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Combo a tre colpi con spada",
+      "description": "Combo fluida a tre fendenti con spada leggera dal ritmo netto.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "corpo a corpo",
+        "triplo fendente",
+        "combo di spada",
+        "combo",
+        "spada a una mano",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "片手剣 3連斬り",
+      "description": "淀みなくつながる軽剣の3段連続斬りコンボ。メリハリのあるリズム",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "近接戦闘",
+        "三連斬り",
+        "剣コンボ",
+        "コンボ",
+        "片手剣",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "한손검 3연속 베기",
+      "description": "리듬의 완급이 뚜렷하고 유려하게 이어지는 경검 3단 연속 베기 콤보",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "근접 전투",
+        "3연속 베기",
+        "검 콤보",
+        "콤보",
+        "한손검",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Kombo trzech cięć mieczem",
+      "description": "Płynna, trzyciosowa kombinacja lekkim mieczem o wyraźnym rytmie.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "walka wręcz",
+        "potrójne cięcie",
+        "kombo mieczem",
+        "kombo",
+        "miecz jednoręczny",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Combo de Três Golpes de Espada",
+      "description": "Combo fluido de três golpes com espada leve e ritmo bem marcado.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "corpo a corpo",
+        "corte triplo",
+        "combo de espada",
+        "combo",
+        "espada de uma mão",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Тройное комбо одноручным мечом",
+      "description": "Плавная серия из трёх ударов лёгким мечом с чётким ритмом",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "ближний бой",
+        "тройной разрез",
+        "комбо мечом",
+        "комбо",
+        "одноручный меч",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Üçlü Kılıç Kombosu",
+      "description": "Belirgin ritme sahip, akıcı üç vuruşluk hafif kılıç kombosu",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "yakın dövüş",
+        "üçlü kesme",
+        "kılıç kombosu",
+        "kombo",
+        "tek el kılıç",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "近战格斗",
+      "三连斩",
+      "剑连招",
+      "连击",
+      "单手剑",
+      "30FPS"
+    ],
+    "duration": 3.0,
+    "loop": false,
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "Sword_Regular_Combo",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "weapon_grip"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "Sword_Regular_Combo"
+  }
+}

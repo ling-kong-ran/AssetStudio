@@ -1,0 +1,207 @@
+{
+  "slug": "sword_slash",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "单手剑斜劈斩击",
+      "description": "单手剑蓄势跨步大幅斜劈斩击并自然收招回防",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "近战格斗",
+        "挥剑",
+        "斩击",
+        "单手剑",
+        "近战",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Diagonaler Schwerthieb",
+      "description": "Ausholbewegung mit dem Einhandschwert, weiter diagonaler Hieb im Vorwärtsschritt und flüssige Rückkehr in die Deckung.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Nahkampf",
+        "Schwertschwung",
+        "Hieb",
+        "Einhandschwert",
+        "Nahkampf",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Sword Diagonal Slash",
+      "description": "A one-handed sword wind-up, a big diagonal slash on a forward step and a natural recovery to guard.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "melee combat",
+        "sword swing",
+        "slash",
+        "one-handed sword",
+        "melee",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Tajo diagonal con espada",
+      "description": "Preparación con espada a una mano, amplio tajo diagonal con paso al frente y recuperación natural a guardia.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "cuerpo a cuerpo",
+        "golpe de espada",
+        "tajo",
+        "espada de una mano",
+        "cuerpo a cuerpo",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Taille diagonale à l'épée",
+      "description": "Préparation à l'épée à une main, grande taille diagonale sur un pas en avant et retour naturel en garde.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "corps à corps",
+        "coup d'épée",
+        "taillade",
+        "épée à une main",
+        "mêlée",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Fendente diagonale con spada",
+      "description": "Caricamento con spada a una mano, ampio fendente diagonale con passo in avanti e recupero naturale in guardia.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "corpo a corpo",
+        "colpo di spada",
+        "fendente",
+        "spada a una mano",
+        "mischia",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "片手剣 斜め斬り",
+      "description": "片手剣で溜めて踏み込み、大きく斜めに斬り下ろしてから自然に防御姿勢へ戻るモーション",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "近接戦闘",
+        "剣振り",
+        "斬撃",
+        "片手剣",
+        "近接",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "한손검 대각선 베기",
+      "description": "한손검으로 힘을 모아 내디디며 크게 대각선으로 베고 자연스럽게 방어 자세로 회수",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "근접 전투",
+        "검 휘두르기",
+        "베기",
+        "한손검",
+        "근접",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Ukośne cięcie mieczem",
+      "description": "Zamach jednoręcznym mieczem, szerokie ukośne cięcie z wykrokiem w przód i naturalny powrót do gardy.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "walka wręcz",
+        "zamach mieczem",
+        "cięcie",
+        "miecz jednoręczny",
+        "walka wręcz",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Corte Diagonal de Espada",
+      "description": "Preparação com espada de uma mão, amplo corte diagonal com passo à frente e retorno natural à guarda.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "corpo a corpo",
+        "golpe de espada",
+        "corte",
+        "espada de uma mão",
+        "corpo a corpo",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Диагональный удар одноручным мечом",
+      "description": "Замах одноручным мечом, широкий диагональный удар с шагом вперёд и плавный возврат в стойку защиты.",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "ближний бой",
+        "взмах мечом",
+        "рубящий удар",
+        "одноручный меч",
+        "ближний бой",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Çapraz Kılıç Darbesi",
+      "description": "Tek elli kılıçla gerilip öne adım atarak geniş çapraz savurma ve doğal şekilde garda dönüş.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "yakın dövüş",
+        "kılıç savurma",
+        "kesme",
+        "tek el kılıç",
+        "yakın dövüş",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "近战格斗",
+      "挥剑",
+      "斩击",
+      "单手剑",
+      "近战",
+      "30FPS"
+    ],
+    "duration": 1.533,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sword_Attack",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "weapon_grip"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sword_Attack"
+  }
+}

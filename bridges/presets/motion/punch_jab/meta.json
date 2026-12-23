@@ -1,0 +1,207 @@
+{
+  "slug": "punch_jab",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "快速刺拳突击",
+      "description": "干脆利落的试探性快速前手刺拳与迅速回防护颌",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "近战格斗",
+        "刺拳",
+        "快拳",
+        "拳击",
+        "格斗",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Schneller Jab",
+      "description": "Schneller, präziser Führhand-Jab mit rascher Rückkehr in die Kinndeckung.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Nahkampf",
+        "Jab",
+        "schneller Schlag",
+        "Boxen",
+        "Kampf",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Quick Jab",
+      "description": "A crisp, probing lead-hand jab with a quick return to guard the chin.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "melee combat",
+        "jab",
+        "fast punch",
+        "boxing",
+        "fighting",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Jab rápido",
+      "description": "Jab rápido y seco de tanteo con la mano adelantada y retorno veloz a la guardia del mentón.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "cuerpo a cuerpo",
+        "jab",
+        "puñetazo rápido",
+        "boxeo",
+        "combate",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Direct rapide",
+      "description": "Direct du bras avant vif et exploratoire avec retour rapide en garde au menton.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "corps à corps",
+        "jab",
+        "coup rapide",
+        "boxe",
+        "combat",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Jab rapido",
+      "description": "Jab rapido e netto con la mano avanzata, seguito da un rapido rientro in guardia al mento.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "corpo a corpo",
+        "jab",
+        "pugno veloce",
+        "boxe",
+        "combattimento",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "クイックジャブ",
+      "description": "鋭く牽制するリードジャブと素早いガード復帰",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "近接戦闘",
+        "ジャブ",
+        "速いパンチ",
+        "ボクシング",
+        "格闘",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "빠른 잽",
+      "description": "간결하고 빠른 앞손 견제 잽 후 재빠르게 턱 방어로 복귀하는 모션",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "근접 전투",
+        "잽",
+        "빠른 펀치",
+        "복싱",
+        "격투",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Szybki prosty",
+      "description": "Szybki, rozpoznawczy cios prosty przednią ręką z natychmiastowym powrotem do gardy",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "walka wręcz",
+        "jab",
+        "szybki cios",
+        "boks",
+        "walka",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Jab Rápido",
+      "description": "Jab rápido e preciso com a mão da frente, retornando logo à guarda do queixo.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "corpo a corpo",
+        "jab",
+        "soco rápido",
+        "boxe",
+        "luta",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Быстрый джеб",
+      "description": "Чёткий разведывательный джеб передней рукой с быстрым возвратом к защите подбородка",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "ближний бой",
+        "джеб",
+        "быстрый удар",
+        "бокс",
+        "рукопашный бой",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Hızlı Direkt Yumruk",
+      "description": "Keskin, yoklayıcı hızlı ön el direkt yumruk ve çeneyi korumaya hızlı dönüş",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "yakın dövüş",
+        "direkt yumruk",
+        "hızlı yumruk",
+        "boks",
+        "dövüş",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "近战格斗",
+      "刺拳",
+      "快拳",
+      "拳击",
+      "格斗",
+      "30FPS"
+    ],
+    "duration": 0.867,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Punch_Jab",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "fist",
+      "fist"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Punch_Jab"
+  }
+}

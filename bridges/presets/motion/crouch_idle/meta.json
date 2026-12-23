@@ -1,0 +1,207 @@
+{
+  "slug": "crouch_idle",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "蹲姿警戒待机",
+      "description": "压低重心的掩体蹲姿戒备待机循环，适合潜行与伏击状态",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "下蹲",
+        "蹲姿",
+        "潜行待机",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Geduckter Wach-Idle",
+      "description": "Geduckte Wachsamkeits-Idle-Schleife hinter Deckung mit tiefem Schwerpunkt, für Schleich- und Hinterhaltsszenen.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Ducken",
+        "Duckhaltung",
+        "Schleich-Idle",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Crouch Guard Idle",
+      "description": "A low crouched guard idle loop behind cover, for stealth and ambush states.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "crouch",
+        "crouch pose",
+        "stealth idle",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Espera agachado en guardia",
+      "description": "Bucle de reposo en guardia agachada detrás de cobertura, para estados de sigilo y emboscada.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "agacharse",
+        "postura agachada",
+        "reposo sigiloso",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Attente accroupie en garde",
+      "description": "Boucle d'attente accroupie en garde derrière un abri, pour les états de furtivité et d'embuscade.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "accroupi",
+        "posture accroupie",
+        "idle furtif",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Attesa in guardia accovacciata",
+      "description": "Ciclo idle di guardia accovacciata dietro copertura con baricentro basso, per stati furtivi e imboscate.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "accovacciarsi",
+        "posa accovacciata",
+        "idle furtivo",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "しゃがみ警戒待機",
+      "description": "重心を低く落とした遮蔽物でのしゃがみ警戒待機ループ。ステルスや待ち伏せ状態に最適",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "しゃがみ",
+        "しゃがみ姿勢",
+        "ステルス待機",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "웅크린 경계 대기",
+      "description": "무게중심을 낮춘 엄폐 웅크림 경계 대기 루프, 은신 및 매복 상태에 적합",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "웅크리기",
+        "웅크린 자세",
+        "은신 대기",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Bezczynność w przysiadzie bojowym",
+      "description": "Pętla bezczynności w niskim przysiadzie za osłoną, do skradania i zasadzek.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "kucanie",
+        "pozycja kucna",
+        "skradanie idle",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Espera agachada em guarda",
+      "description": "Ciclo ocioso agachado em alerta atrás de cobertura, ideal para estados de furtividade e emboscada.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "agachar",
+        "postura agachada",
+        "idle furtivo",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Ожидание в приседе начеку",
+      "description": "Зацикленная настороженная стойка в низком приседе за укрытием — для стелса и засады.",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "присед",
+        "стойка в приседе",
+        "скрытное ожидание",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Çömelik Savunma Bekleyişi",
+      "description": "Siper arkasında alçak çömelmiş tetikte bekleme döngüsü; gizlilik ve pusu durumları için.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "çömelme",
+        "çömelme pozu",
+        "gizli bekleme",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "下蹲",
+      "蹲姿",
+      "潜行待机",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 2.933,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Crouch_Idle_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Crouch_Idle_Loop"
+  }
+}

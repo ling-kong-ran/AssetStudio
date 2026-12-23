@@ -1,0 +1,194 @@
+{
+  "slug": "jump_start",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "原地起跳腾空",
+      "description": "蓄力下蹲爆发蹬地起跳动作，自然衔接空中滞空状态",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "起跳",
+        "纵跳",
+        "腾空",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Standsprung",
+      "description": "Hockt sich zum Aufladen ab und stößt sich explosiv in einen Sprung ab, der nahtlos in die Luftphase übergeht.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Absprung",
+        "Hochsprung",
+        "in der Luft",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Standing Jump",
+      "description": "Crouches to charge, then pushes off explosively into a jump that blends into an airborne state.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "takeoff",
+        "vertical jump",
+        "airborne",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Salto desde el sitio",
+      "description": "Se agacha para tomar impulso y salta de forma explosiva enlazando con el estado en el aire.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "impulso",
+        "salto vertical",
+        "en el aire",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Saut sur place",
+      "description": "S'accroupit pour charger puis pousse explosivement vers un saut qui se fond dans l'état en l'air.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "impulsion",
+        "saut vertical",
+        "en l'air",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Salto da fermo",
+      "description": "Si accovaccia per caricare, poi spinge con forza in un salto che si raccorda in modo naturale alla fase in aria.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "stacco",
+        "salto verticale",
+        "in aria",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "その場ジャンプ",
+      "description": "しゃがんで溜めてから地面を力強く蹴って跳躍し、空中滞空状態へ自然につながるモーション",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "踏み切り",
+        "垂直ジャンプ",
+        "滞空",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "제자리 점프",
+      "description": "웅크려 힘을 모은 뒤 지면을 강하게 차고 도약해 공중 체공 상태로 자연스럽게 이어지는 모션",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "도약 시작",
+        "수직 점프",
+        "체공",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Skok z miejsca",
+      "description": "Przysiad do wybicia, a następnie dynamiczny wyskok płynnie przechodzący w fazę lotu.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "wybicie",
+        "skok w górę",
+        "w powietrzu",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Salto Parado",
+      "description": "Agacha para carregar e impulsiona com explosão em um salto que se conecta ao estado no ar.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "impulso",
+        "pulo vertical",
+        "no ar",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Прыжок с места",
+      "description": "Приседание с подготовкой и взрывной толчок в прыжок с плавным переходом в фазу полёта",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "отталкивание",
+        "прыжок вверх",
+        "в воздухе",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Yerinde Zıplama",
+      "description": "Güç toplamak için çömelip patlayıcı bir sıçrayışla havada kalma durumuna doğal geçiş yapan zıplama hareketi",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "kalkış",
+        "dikey zıplama",
+        "havada",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "起跳",
+      "纵跳",
+      "腾空",
+      "30FPS"
+    ],
+    "duration": 1.333,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jump_Start",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jump_Start"
+  }
+}

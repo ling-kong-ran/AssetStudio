@@ -1,0 +1,207 @@
+{
+  "slug": "dodge_roll_forward",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "前滚翻战术闪避",
+      "description": "真实动捕抱团肩滚翻闪避并顺势起身回防，无四肢穿模",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "闪避受击",
+        "翻滚",
+        "前滚翻",
+        "闪避",
+        "战术",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Taktische Vorwärtsrolle",
+      "description": "Motion-Capture-Ausweichrolle über die Schulter mit flüssigem Aufstehen in die Deckung, ohne Gliedmaßen-Clipping",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Ausweichen & Treffer",
+        "Abrollen",
+        "Vorwärtsrolle",
+        "Ausweichen",
+        "taktisch",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Tactical Forward Roll",
+      "description": "Motion-captured tucked shoulder roll dodge that rises back to guard, without limb clipping.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "dodge & hit reaction",
+        "roll",
+        "forward roll",
+        "dodge",
+        "tactical",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Voltereta táctica hacia delante",
+      "description": "Esquiva con voltereta de hombro recogida por captura de movimiento que se incorpora en guardia, sin intersección de extremidades.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "esquiva e impacto",
+        "rodar",
+        "voltereta adelante",
+        "esquivar",
+        "táctico",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Roulade avant tactique",
+      "description": "Esquive par roulade sur l'épaule capturée en motion capture avec retour en garde fluide, sans interpénétration des membres.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "esquive et impact",
+        "roulade",
+        "roulade avant",
+        "esquive",
+        "tactique",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Capriola tattica in avanti",
+      "description": "Schivata con capovolta sulla spalla in motion capture con ritorno fluido in guardia, senza compenetrazione degli arti",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "schivata e colpo",
+        "rotolata",
+        "capriola avanti",
+        "schivata",
+        "tattico",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "前方回避ロール",
+      "description": "実写モーションキャプチャによる肩からのローリング回避と構えへの復帰。四肢の貫通なし",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "回避・被弾",
+        "ローリング",
+        "前転",
+        "回避",
+        "タクティカル",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "전술 전방 구르기",
+      "description": "몸을 웅크려 어깨로 구르며 회피한 뒤 자연스럽게 일어나 방어 자세로 복귀하는 실제 모션 캡처. 사지 관통 없음.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "회피·피격",
+        "구르기",
+        "앞구르기",
+        "회피",
+        "전술",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Taktyczny przewrót w przód",
+      "description": "Zarejestrowany przez motion capture unik z przewrotem przez ramię i płynnym powrotem do gardy, bez przenikania kończyn.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "unik i trafienie",
+        "przewrót",
+        "przewrót w przód",
+        "unik",
+        "taktyczny",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Rolamento Tático Frontal",
+      "description": "Esquiva com rolamento de ombro capturada por movimento que retorna à guarda, sem intersecção de membros.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "esquiva e impacto",
+        "rolamento",
+        "rolamento frontal",
+        "esquiva",
+        "tático",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Тактический кувырок вперёд",
+      "description": "Мокап-уклонение кувырком через плечо с выходом в защитную стойку, без пересечения конечностей",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "уклонение и урон",
+        "перекат",
+        "кувырок вперёд",
+        "уклонение",
+        "тактический",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Taktik İleri Takla",
+      "description": "Uzuv iç içe geçmesi olmadan, toplu omuz taklasıyla kaçınma ve savunmaya kalkış hareket yakalama animasyonu.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "kaçınma ve hasar",
+        "yuvarlanma",
+        "öne takla",
+        "kaçınma",
+        "taktiksel",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "闪避受击",
+      "翻滚",
+      "前滚翻",
+      "闪避",
+      "战术",
+      "30FPS"
+    ],
+    "duration": 1.467,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Roll",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "fist",
+      "fist"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Roll"
+  }
+}

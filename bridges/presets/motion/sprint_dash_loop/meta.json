@@ -1,0 +1,207 @@
+{
+  "slug": "sprint_dash_loop",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "极速冲刺循环",
+      "description": "高爆发大幅前倾冲刺奔跑循环，双拳握紧高速摆臂推进",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "冲刺",
+        "疾跑",
+        "冲锋",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Sprint-Loop",
+      "description": "Explosiver, stark nach vorn gebeugter Sprint-Loop mit geballten Fäusten und schnellem Armschwung.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Dash",
+        "sprinten",
+        "Ansturm",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Sprint Loop",
+      "description": "An explosive, strongly forward-leaning sprint loop, fists clenched and arms pumping fast.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "dash",
+        "sprint",
+        "charge",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Ciclo de esprint",
+      "description": "Ciclo de esprint explosivo muy inclinado hacia adelante, con los puños cerrados y braceo veloz.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "dash",
+        "sprint",
+        "embestida",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Boucle de sprint",
+      "description": "Boucle de sprint explosif très penché en avant, poings serrés et balancement rapide des bras.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "dash",
+        "sprint",
+        "charge",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Ciclo di scatto",
+      "description": "Ciclo di scatto esplosivo molto inclinato in avanti, con pugni chiusi e oscillazione rapida delle braccia.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "scatto",
+        "sprint",
+        "carica",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "スプリントループ",
+      "description": "強い前傾姿勢で拳を握り、腕を高速に振って推進する爆発的なダッシュループ",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "ダッシュ",
+        "スプリント",
+        "突進",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "전력 질주 루프",
+      "description": "상체를 크게 앞으로 숙이고 두 주먹을 쥔 채 팔을 빠르게 흔들며 폭발적으로 질주하는 스프린트 루프",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "대시",
+        "전력질주",
+        "돌진",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Pętla sprintu",
+      "description": "Dynamiczna pętla sprintu z mocnym pochyleniem do przodu, zaciśniętymi pięściami i szybką pracą ramion.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "zryw",
+        "sprint",
+        "szarża",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Loop de corrida rápida",
+      "description": "Loop de arrancada explosiva com forte inclinação à frente, punhos fechados e braços impulsionando rápido.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "dash",
+        "sprint",
+        "investida",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Цикл спринта",
+      "description": "Взрывной цикл спринта с сильным наклоном вперёд, сжатыми кулаками и быстрым махом рук",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "рывок",
+        "спринт",
+        "натиск",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Depar Döngüsü",
+      "description": "Yumruklar sıkılı ve kollar hızla savrularak belirgin öne eğimli patlayıcı depar döngüsü",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "atılma",
+        "depar",
+        "hücum",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "冲刺",
+      "疾跑",
+      "冲锋",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 0.667,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sprint_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "fist",
+      "fist"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sprint_Loop"
+  }
+}

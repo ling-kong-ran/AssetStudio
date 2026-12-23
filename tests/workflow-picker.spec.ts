@@ -140,15 +140,23 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     const fake = new Fake([...STANDARD, def(id, "从头做", "prompt", false)]);
     const turns: unknown[] = [];
     await page.route("**/__studio/api/production/agent/turns", (r) => {
-      if (r.request().method() === "POST") turns.push(r.request().postDataJSON());
-      return r.fallback();
+      if (r.request().method() !== "POST") return r.fallback();
+      turns.push(r.request().postDataJSON());
+      // Never on to the daemon: it would start the real agent CLI of whoever runs the tests.
+      return r.fulfill({ status: 500, json: { detail: "no agent in tests" } });
     });
+    // Nothing made earlier: a workshop takes up its newest work when the library arrives, and a request then edits that.
+    await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
+    await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { unreadable: [], items: [] } }));
     await open(page, fake, tab);
     const box = page.getByRole("textbox", { name, exact: true });
     await expect(box).toBeVisible({ timeout: SLOW });
     const loose = page.getByRole("button", { name: "解除关联，改为全新创建" });
-    if (await loose.isVisible()) await loose.click();
-    await expect(pick(page)).toHaveValue("agent", { timeout: SLOW });
+    // An asset of an earlier test is taken up as soon as the library has loaded, which may be after the box is there.
+    await expect(async () => {
+      if (await loose.isVisible()) await loose.click();
+      await expect(pick(page)).toHaveValue("agent", { timeout: 1_000 });
+    }).toPass({ timeout: SLOW });
     await pick(page).selectOption(id);
     // A refusal is shown and the text stays.
     fake.refuse = "这个说明太短了";

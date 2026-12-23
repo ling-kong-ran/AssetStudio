@@ -1,0 +1,207 @@
+{
+  "slug": "crouch_sneak_walk",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "潜行蹲走循环",
+      "description": "低重心猫腰潜行前进步态，轻落步无多余晃动",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "潜行",
+        "蹲走",
+        "潜伏",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Schleich-Loop",
+      "description": "Geduckter Schleichgang mit tiefem Schwerpunkt und leisen Schritten ohne übermäßiges Schwanken.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Schleichen",
+        "geduckt gehen",
+        "Lauern",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Crouch Sneak Loop",
+      "description": "A crouched sneaking walk with a low center of gravity and soft steps without extra sway.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "sneak",
+        "crouch walk",
+        "lurk",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Ciclo de sigilo agachado",
+      "description": "Caminata sigilosa agachada con centro de gravedad bajo y pasos suaves sin balanceo innecesario.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "sigilo",
+        "caminar agachado",
+        "acecho",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Boucle de marche furtive accroupie",
+      "description": "Une marche furtive accroupie avec un centre de gravité bas et des pas légers sans balancement superflu.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "furtivité",
+        "marche accroupie",
+        "à l'affût",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Ciclo camminata furtiva accovacciata",
+      "description": "Camminata furtiva accovacciata con baricentro basso e passi leggeri senza oscillazioni superflue.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "furtività",
+        "camminata accovacciata",
+        "agguato",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "しゃがみ移動ループ",
+      "description": "重心を低く落としたしゃがみ潜行歩行。足運びが軽く余計な揺れがない",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "ステルス",
+        "しゃがみ歩き",
+        "潜伏",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "은신 웅크려 걷기 루프",
+      "description": "무게중심을 낮춰 몸을 숙이고 은밀하게 전진하는 보행, 가벼운 발걸음과 절제된 흔들림",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "은신",
+        "웅크려 걷기",
+        "잠복",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Pętla skradania w kucki",
+      "description": "Skradanie w przysiadzie z nisko położonym środkiem ciężkości i lekkimi krokami bez zbędnego kołysania.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "skradanie",
+        "chód w kucki",
+        "czajenie się",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Loop de furtividade agachado",
+      "description": "Caminhada furtiva agachada com centro de gravidade baixo e passos suaves sem balanço excessivo.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "furtividade",
+        "andar agachado",
+        "espreita",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Цикл крадущегося шага",
+      "description": "Скрытная ходьба в приседе с низким центром тяжести и мягким шагом без лишней раскачки.",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "скрытность",
+        "шаг в приседе",
+        "засада",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Çömelerek Gizli Yürüyüş Döngüsü",
+      "description": "Alçak ağırlık merkezli, fazladan salınım olmadan hafif adımlarla çömelerek gizlice ilerleme yürüyüşü.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "gizlilik",
+        "çömelerek yürüme",
+        "pusu",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "潜行",
+      "蹲走",
+      "潜伏",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 2.0,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Crouch_Fwd_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Crouch_Fwd_Loop"
+  }
+}

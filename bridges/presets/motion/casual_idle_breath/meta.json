@@ -1,0 +1,207 @@
+{
+  "slug": "casual_idle_breath",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "休闲自然待机呼吸",
+      "description": "真实动捕自然站立待机循环，含细腻肩胸呼吸起伏与重心微调",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "待机",
+        "呼吸",
+        "休闲",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Entspanntes Idle",
+      "description": "Motion-Capture-Idle-Loop im natürlichen Stand mit subtiler Schulter- und Brustatmung sowie leichten Gewichtsverlagerungen",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Idle",
+        "Atmen",
+        "lässig",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Relaxed Idle",
+      "description": "Motion-captured natural standing idle loop with subtle shoulder and chest breathing and weight shifts.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "idle",
+        "breathing",
+        "casual",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Reposo relajado",
+      "description": "Ciclo de inactividad de pie natural por captura de movimiento con sutil respiración de hombros y pecho y ajustes de peso.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "reposo",
+        "respiración",
+        "casual",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Attente détendue",
+      "description": "Boucle d'attente debout naturelle en motion capture avec respiration subtile des épaules et du thorax et légers transferts d'appui.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "repos",
+        "respiration",
+        "décontracté",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Idle rilassato",
+      "description": "Ciclo di attesa in piedi naturale in motion capture con leggera respirazione di spalle e torace e piccoli spostamenti del baricentro",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "attesa",
+        "respirazione",
+        "casual",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "リラックス待機",
+      "description": "実写モーションキャプチャによる自然な立ち待機ループ。繊細な肩胸の呼吸と微細な重心移動を含む",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "待機",
+        "呼吸",
+        "カジュアル",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "여유로운 대기",
+      "description": "섬세한 어깨·가슴 호흡 움직임과 미세한 무게중심 이동이 포함된 실제 모션 캡처 자연 서기 대기 루프.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "대기",
+        "호흡",
+        "캐주얼",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Swobodna bezczynność",
+      "description": "Zarejestrowana przez motion capture naturalna pętla stania w bezczynności z subtelnym oddechem ramion i klatki piersiowej oraz drobnymi przesunięciami ciężaru.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "bezczynność",
+        "oddychanie",
+        "swobodny",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Ocioso Relaxado",
+      "description": "Loop natural ocioso em pé capturado por movimento com respiração sutil de ombros e peito e ajustes de peso.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "repouso",
+        "respiração",
+        "casual",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Спокойное ожидание",
+      "description": "Естественный мокап-цикл ожидания стоя с мягким дыханием в плечах и груди и лёгким переносом веса",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "ожидание",
+        "дыхание",
+        "расслабленный",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Rahat Bekleme",
+      "description": "Hafif omuz ve göğüs nefes hareketleri ile ağırlık aktarımlarına sahip hareket yakalamalı doğal ayakta bekleme döngüsü.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "bekleme",
+        "nefes alma",
+        "rahat",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "待机",
+      "呼吸",
+      "休闲",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 2.5,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Idle_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Idle_Loop"
+  }
+}

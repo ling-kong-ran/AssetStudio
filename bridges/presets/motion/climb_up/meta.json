@@ -1,0 +1,207 @@
+{
+  "slug": "climb_up",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "攀爬翻越矮墙",
+      "description": "双手抓握台沿发力撑起翻越 1 米高台的流畅跑酷动作",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "攀爬",
+        "翻越",
+        "爬墙",
+        "跑酷",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Über Kante klettern",
+      "description": "Flüssige Parkour-Bewegung: Beide Hände greifen die Kante und drücken den Körper über eine 1 m hohe Mauer.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Klettern",
+        "Überspringen",
+        "Wandklettern",
+        "Parkour",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Climb Over Ledge",
+      "description": "A fluid parkour move that grabs a ledge with both hands and pushes up over a 1 m wall.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "climbing",
+        "vaulting",
+        "wall climb",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Trepar muro bajo",
+      "description": "Movimiento fluido de parkour: agarra un borde con ambas manos y se impulsa para superar un muro de 1 m.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "escalada",
+        "salto de obstáculo",
+        "escalar muro",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Franchissement de muret",
+      "description": "Mouvement de parkour fluide : saisie du rebord à deux mains et franchissement d'un mur de 1 m.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "escalade",
+        "franchissement",
+        "escalade murale",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Scavalca muretto",
+      "description": "Movimento fluido di parkour: afferra il bordo con entrambe le mani e si spinge oltre un muro alto 1 m.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "arrampicata",
+        "scavalcamento",
+        "arrampicata su muro",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "低い壁を乗り越える",
+      "description": "両手で縁を掴み、体を押し上げて高さ 1m の段差を滑らかに乗り越えるパルクールモーション",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "クライミング",
+        "飛び越え",
+        "壁登り",
+        "パルクール",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "낮은 벽 넘기",
+      "description": "양손으로 턱을 잡고 힘차게 짚어 1 m 높이의 단을 넘는 부드러운 파쿠르 모션",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "클라이밍",
+        "뛰어넘기",
+        "벽 타기",
+        "파쿠르",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Przeskok przez murek",
+      "description": "Płynny ruch parkourowy: chwyt obiema dłońmi za krawędź i wybicie nad przeszkodą o wysokości 1 m",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "wspinaczka",
+        "przeskakiwanie",
+        "wspinaczka po ścianie",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Escalar Muro Baixo",
+      "description": "Movimento fluido de parkour segurando a borda com as duas mãos e impulsionando o corpo sobre um muro de 1 m.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "escalada",
+        "transposição",
+        "escalar parede",
+        "parkour",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Преодоление уступа",
+      "description": "Плавный паркур-приём: захват края обеими руками и выход на уступ высотой 1 м",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "лазание",
+        "перепрыгивание",
+        "лазание по стене",
+        "паркур",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Alçak Duvarı Aşma",
+      "description": "İki elle kenarı tutup güç alarak 1 m yüksekliğindeki engeli aşan akıcı parkur hareketi",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "tırmanma",
+        "engel aşma",
+        "duvara tırmanma",
+        "parkur",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "攀爬",
+      "翻越",
+      "爬墙",
+      "跑酷",
+      "30FPS"
+    ],
+    "duration": 0.667,
+    "loop": false,
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "ClimbUp_1m",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "weapon_grip",
+      "weapon_grip"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "ClimbUp_1m"
+  }
+}

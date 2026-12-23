@@ -1,0 +1,207 @@
+{
+  "slug": "sword_idle",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "持剑战斗待机",
+      "description": "右手稳握剑柄、重心下沉的近战剑士警戒待机循环",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "近战格斗",
+        "持剑",
+        "剑待机",
+        "战斗待机",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Schwertkampf-Idle",
+      "description": "Wachsame Idle-Schleife eines Nahkampf-Schwertkämpfers mit tiefem Schwerpunkt und festem Griff der rechten Hand am Schwertgriff.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Nahkampf",
+        "Schwert halten",
+        "Schwert-Idle",
+        "Kampf-Idle",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Sword Combat Idle",
+      "description": "A melee swordsman's guard idle loop, right hand firmly on the hilt, weight low.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "melee combat",
+        "hold sword",
+        "sword idle",
+        "combat idle",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Espera de combate con espada",
+      "description": "Bucle de espera en guardia de espadachín cuerpo a cuerpo, mano derecha firme en la empuñadura y centro de gravedad bajo.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "cuerpo a cuerpo",
+        "sostener espada",
+        "idle espada",
+        "idle combate",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Attente en garde à l'épée",
+      "description": "Boucle d'attente en garde d'épéiste, main droite ferme sur la poignée et centre de gravité bas.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "corps à corps",
+        "tenir épée",
+        "idle épée",
+        "idle combat",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Attesa in combattimento con spada",
+      "description": "Ciclo di attesa in guardia per spadaccino da mischia, mano destra salda sull'elsa e baricentro basso.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "corpo a corpo",
+        "tenere spada",
+        "idle spada",
+        "idle combattimento",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "剣装備・戦闘待機",
+      "description": "右手で剣の柄を握り、重心を落とした近接剣士の警戒待機ループ",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "近接戦闘",
+        "剣持ち",
+        "剣待機",
+        "戦闘待機",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "검 전투 대기",
+      "description": "오른손으로 검자루를 단단히 쥐고 무게중심을 낮춘 근접 검사의 경계 대기 루프",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "근접 전투",
+        "검 들기",
+        "검 대기",
+        "전투 대기",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Poza bojowa z mieczem (bezczynność)",
+      "description": "Pętla bojowej pozy bezczynności szermierza: nisko osadzony środek ciężkości i prawa dłoń pewnie trzymająca rękojeść",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "walka wręcz",
+        "trzymanie miecza",
+        "idle miecz",
+        "idle walka",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Espera em Combate com Espada",
+      "description": "Loop de espera em guarda de espadachim corpo a corpo, mão direita firme no punho e centro de gravidade baixo.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "corpo a corpo",
+        "segurar espada",
+        "idle espada",
+        "idle combate",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Боевая стойка с мечом",
+      "description": "Боевая стойка мечника в цикле: правая рука крепко держит рукоять, центр тяжести опущен",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "ближний бой",
+        "держать меч",
+        "ожидание с мечом",
+        "боевое ожидание",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Kılıçlı Savaş Bekleme",
+      "description": "Sağ el kabzada sabit, ağırlık merkezi alçakta yakın dövüş kılıç ustası tetikte bekleme döngüsü",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "yakın dövüş",
+        "kılıç tutma",
+        "kılıç bekleme",
+        "savaş bekleme",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "近战格斗",
+      "持剑",
+      "剑待机",
+      "战斗待机",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 1.667,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sword_Idle",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "weapon_grip"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Sword_Idle"
+  }
+}

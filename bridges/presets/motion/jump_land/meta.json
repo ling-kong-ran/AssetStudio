@@ -1,0 +1,194 @@
+{
+  "slug": "jump_land",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "高空落地缓冲",
+      "description": "腾空着地屈膝卸力缓冲并起身站稳的完整落地收势",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "跳跃",
+        "落地",
+        "缓冲",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Landungsabfederung",
+      "description": "Vollständige Landung: Knie beugen zum Abfedern des Aufpralls, dann sicher aufrichten.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "Sprung",
+        "Landung",
+        "Abfedern",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Landing Recovery",
+      "description": "A complete landing: bends the knees to absorb the impact, then stands steady.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "jump",
+        "landing",
+        "cushioning",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Amortiguación de aterrizaje",
+      "description": "Aterrizaje completo: flexiona las rodillas para absorber el impacto y se incorpora con firmeza.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "salto",
+        "aterrizaje",
+        "amortiguación",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Amorti d'atterrissage",
+      "description": "Réception complète : fléchit les genoux pour amortir l'impact puis se redresse en équilibre.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "saut",
+        "atterrissage",
+        "amorti",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Recupero atterraggio",
+      "description": "Atterraggio completo: piega le ginocchia per assorbire l'impatto, poi si rialza in posizione stabile.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "salto",
+        "atterraggio",
+        "ammortizzazione",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "高所着地リカバリー",
+      "description": "空中からの着地で膝を曲げて衝撃を吸収し、立ち上がって構える一連の着地モーション",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "ジャンプ",
+        "着地",
+        "クッション",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "고공 착지 완충",
+      "description": "공중에서 착지하며 무릎을 굽혀 충격을 흡수한 뒤 안정적으로 일어서는 완전한 착지 모션",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "점프",
+        "착지",
+        "완충",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Amortyzacja lądowania",
+      "description": "Pełne lądowanie: ugięcie kolan amortyzujące uderzenie, a następnie wyprost do stabilnej pozycji.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "skok",
+        "lądowanie",
+        "amortyzacja",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Amortecimento de aterrissagem",
+      "description": "Aterrissagem completa: dobra os joelhos para absorver o impacto e se ergue firme.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "pulo",
+        "aterrissagem",
+        "amortecimento",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Приземление с амортизацией",
+      "description": "Полное приземление: сгибание коленей для амортизации удара и переход в устойчивую стойку",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "прыжок",
+        "приземление",
+        "амортизация",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "İniş Toparlanması",
+      "description": "Darbeyi emmek için dizleri büküp ardından dengede doğrulmayı içeren tam iniş hareketi",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "zıplama",
+        "iniş",
+        "darbe emme",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "跳跃",
+      "落地",
+      "缓冲",
+      "30FPS"
+    ],
+    "duration": 1.267,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jump_Land",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Jump_Land"
+  }
+}

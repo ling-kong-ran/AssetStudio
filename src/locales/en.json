@@ -3158,7 +3158,6 @@
   "正在导入 {name}…": "Importing {name}…",
   "正在导入并转换…": "Importing & converting…",
   "正在导出…": "Exporting…",
-  "正在展示行走示例。用上方的文字编排或模板创建第一段动作。": "Showing a walk sample. Use Text or Templates above to create your first motion.",
   "正在打开工作区…": "Opening workspace…",
   "正在打开模型…": "Opening model…",
   "正在执行 MCP 指令…": "Running MCP command…",
@@ -5152,5 +5151,7 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "Freed {size}. Not cleared ({n}): {details}",
   "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "The player is a C++ plugin, already compiled for Unreal Engine {version} on Windows: open the project there and use it. On a Mac, on Linux or with another engine version, let the editor compile it when you first open the project. Packaging the game as a standalone program compiles it too.",
   "播放器是 C++ 插件，首次打开工程时按提示编译。": "The player is a C++ plugin: let the editor compile it when you first open the project.",
-  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Install the tools for compiling first: the C++ tools of Visual Studio on Windows, Xcode on a Mac, Epic’s clang toolchain for Unreal on Linux. So far the plugin has only been tested on Windows."
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Install the tools for compiling first: the C++ tools of Visual Studio on Windows, Xcode on a Mac, Epic’s clang toolchain for Unreal on Linux. So far the plugin has only been tested on Windows.",
+  "内置动作": "Built-in motions",
+  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Your motion library is empty. Describe a motion in words, or add one of the built-in motions."
 }

@@ -1,0 +1,207 @@
+{
+  "slug": "walk_cycle",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "自然行走循环",
+      "description": "真实动捕标准步行循环，骨盆扭转、摆臂与脚掌滚转自然贴地",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "基础移动",
+        "行走",
+        "走路",
+        "步态",
+        "循环",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Geh-Loop",
+      "description": "Motion-Capture-Standard-Geh-Loop mit natürlicher Beckendrehung, Armschwung und sauberem Abrollen der Füße",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Grundbewegung",
+        "gehen",
+        "Gehen",
+        "Gangart",
+        "Loop",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Walk Loop",
+      "description": "Motion-captured standard walk loop with natural pelvis twist, arm swing and foot roll on the ground.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "basic locomotion",
+        "walk",
+        "walking",
+        "gait",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Ciclo de caminata",
+      "description": "Ciclo de caminata estándar por captura de movimiento con giro natural de pelvis, balanceo de brazos y apoyo progresivo del pie.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "movimiento básico",
+        "caminar",
+        "caminata",
+        "modo de andar",
+        "bucle",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Boucle de marche naturelle",
+      "description": "Boucle de marche standard en motion capture avec rotation naturelle du bassin, balancement des bras et déroulé du pied au sol.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "déplacement de base",
+        "marche",
+        "marcher",
+        "démarche",
+        "boucle",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Ciclo di camminata",
+      "description": "Ciclo di camminata standard in motion capture con torsione del bacino, oscillazione delle braccia e rullata naturale del piede a terra",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "movimento base",
+        "camminata",
+        "camminare",
+        "andatura",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "自然な歩行ループ",
+      "description": "実写モーションキャプチャによる標準歩行ループ。骨盤の回旋、腕振り、足裏の接地が自然",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "基本移動",
+        "歩行",
+        "歩く",
+        "歩容",
+        "ループ",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "자연스러운 걷기 루프",
+      "description": "골반 회전, 팔 흔들기, 발바닥 구르기가 지면에 자연스럽게 밀착되는 실제 모션 캡처 표준 걷기 루프.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "기본 이동",
+        "보행",
+        "걷기",
+        "걸음걸이",
+        "루프",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Pętla chodu",
+      "description": "Zarejestrowana przez motion capture standardowa pętla chodu z naturalnym skrętem miednicy, wymachem ramion i przetaczaniem stóp po podłożu.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "podstawowy ruch",
+        "chód",
+        "chodzenie",
+        "sposób chodu",
+        "pętla",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Loop de caminhada",
+      "description": "Loop padrão de caminhada capturado por movimento com torção pélvica, balanço dos braços e pisada natural no chão.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "movimento básico",
+        "andar",
+        "caminhada",
+        "modo de andar",
+        "loop",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Цикл ходьбы",
+      "description": "Стандартный мокап-цикл ходьбы с естественным поворотом таза, взмахом рук и перекатом стопы по земле",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "базовое движение",
+        "ходьба",
+        "идти",
+        "походка",
+        "цикл",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Yürüme Döngüsü",
+      "description": "Doğal leğen kemiği dönüşü, kol salınımı ve yere oturan ayak yuvarlanmasıyla hareket yakalamalı standart yürüyüş döngüsü.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "temel hareket",
+        "yürüyüş",
+        "yürüme",
+        "yürüyüş tarzı",
+        "döngü",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "基础移动",
+      "行走",
+      "走路",
+      "步态",
+      "循环",
+      "30FPS"
+    ],
+    "duration": 1.333,
+    "loop": true,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Walk_Loop",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "locomotion"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Walk_Loop"
+  }
+}

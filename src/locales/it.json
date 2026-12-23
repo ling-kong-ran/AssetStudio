@@ -3220,7 +3220,6 @@
   "正在导入 {name}…": "Importazione di {name}…",
   "正在导入并转换…": "Importazione e conversione…",
   "正在导出…": "Esportazione in corso…",
-  "正在展示行走示例。用上方的文字编排或模板创建第一段动作。": "Esempio di camminata. Usa Testo o Template in alto per creare il tuo primo movimento.",
   "正在打开工作区…": "Apertura area di lavoro…",
   "正在打开模型…": "Apertura modello…",
   "正在执行 MCP 指令…": "Esecuzione comando MCP…",
@@ -5192,5 +5191,7 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "Liberati {size}. Non svuotati ({n}): {details}",
   "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Il lettore è un plugin C++ già compilato per Unreal Engine {version} su Windows: lì basta aprire il progetto. Su Mac, su Linux o con un’altra versione del motore, lascia che l’editor lo compili alla prima apertura del progetto. Anche per creare il pacchetto del gioco come programma autonomo serve la compilazione.",
   "播放器是 C++ 插件，首次打开工程时按提示编译。": "Il lettore è un plugin C++: lascia che l’editor lo compili alla prima apertura del progetto.",
-  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Prima di compilare installa gli strumenti: gli strumenti C++ di Visual Studio su Windows, Xcode su Mac, la toolchain clang ufficiale di Unreal su Linux. Per ora il plugin è stato provato solo su Windows."
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Prima di compilare installa gli strumenti: gli strumenti C++ di Visual Studio su Windows, Xcode su Mac, la toolchain clang ufficiale di Unreal su Linux. Per ora il plugin è stato provato solo su Windows.",
+  "内置动作": "Movimenti integrati",
+  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "La libreria dei movimenti è vuota. Descrivi un movimento a parole o aggiungine uno integrato."
 }

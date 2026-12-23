@@ -1,0 +1,207 @@
+{
+  "slug": "hit_stagger_back",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "胸口受击硬直后仰",
+      "description": "胸口遭到命中瞬间的干脆后仰硬直反馈，适合连击受击表现",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "闪避受击",
+        "受击",
+        "硬直",
+        "后仰",
+        "挨打",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Brusttreffer-Zurückweichen",
+      "description": "Knackiges Zurückweichen im Moment eines Brusttreffers, für Combo-Trefferreaktionen",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "Ausweichen & Treffer",
+        "Trefferreaktion",
+        "Trefferstarre",
+        "Zurückzucken",
+        "Treffer einstecken",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Chest Hit Stagger",
+      "description": "A crisp lean-back stagger the moment the chest is hit, for combo hit reactions.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "dodge & hit reaction",
+        "hit reaction",
+        "hitstun",
+        "recoil",
+        "take hit",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Retroceso por impacto en el pecho",
+      "description": "Retroceso brusco hacia atrás en el instante del impacto en el pecho, ideal para reacciones de golpe en combos.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "esquiva e impacto",
+        "reacción al golpe",
+        "hitstun",
+        "inclinación atrás",
+        "recibir golpe",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Chancellement sur impact au torse",
+      "description": "Recul sec vers l'arrière à l'instant de l'impact au torse, pour les réactions aux combos.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "esquive et impact",
+        "réaction au coup",
+        "hitstun",
+        "bascule arrière",
+        "encaisser",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Barcollamento per colpo al petto",
+      "description": "Barcollamento netto all'indietro nell'istante di un colpo al petto, ideale per reazioni ai colpi in combo",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "schivata e colpo",
+        "reazione al colpo",
+        "hitstun",
+        "rinculo indietro",
+        "subire colpo",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "胸部被弾の仰け反り",
+      "description": "胸部に命中した瞬間のキレのある仰け反り硬直。連撃の被弾演出向け",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "回避・被弾",
+        "被弾",
+        "硬直",
+        "のけぞり",
+        "ダメージ受け",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "가슴 피격 경직",
+      "description": "가슴을 맞은 순간 뒤로 젖혀지는 깔끔한 경직 피드백. 콤보 피격 연출에 적합합니다.",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "회피·피격",
+        "피격",
+        "경직",
+        "뒤로 젖힘",
+        "맞기",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Zachwianie po trafieniu w klatkę piersiową",
+      "description": "Wyraziste odchylenie do tyłu i zachwianie w momencie trafienia w klatkę piersiową, do reakcji na serie ciosów.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "unik i trafienie",
+        "reakcja na cios",
+        "hitstun",
+        "odchylenie w tył",
+        "przyjęcie ciosu",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Cambaleio por golpe no peito",
+      "description": "Reação nítida de recuo e desequilíbrio no instante do impacto no peito, ideal para reações a combos.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "esquiva e impacto",
+        "reação ao golpe",
+        "hitstun",
+        "recuo traseiro",
+        "levar golpe",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Отшатывание от удара в грудь",
+      "description": "Резкое отшатывание назад в момент попадания в грудь для реакций на серию ударов",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "уклонение и урон",
+        "получение удара",
+        "хитстан",
+        "откидывание назад",
+        "принятие ударов",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Göğüs Darbesi Sendelenmesi",
+      "description": "Göğse isabet anında net geriye sendeleme tepkisi; kombo darbe tepkileri için.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "kaçınma ve hasar",
+        "hasar tepkisi",
+        "sersemleme",
+        "geriye savrulma",
+        "darbe alma",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "闪避受击",
+      "受击",
+      "硬直",
+      "后仰",
+      "挨打",
+      "30FPS"
+    ],
+    "duration": 0.333,
+    "loop": false,
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Hit_Chest",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "combat"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL1_Standard.glb",
+    "sourceClip": "Hit_Chest"
+  }
+}

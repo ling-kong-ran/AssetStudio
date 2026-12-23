@@ -3100,7 +3100,6 @@
   "正在导入 {name}…": "{name} içe aktarılıyor…",
   "正在导入并转换…": "İçe aktarılıyor ve dönüştürülüyor…",
   "正在导出…": "Dışa aktarılıyor…",
-  "正在展示行走示例。用上方的文字编排或模板创建第一段动作。": "Yürüyüş örneği gösteriliyor. İlk hareketinizi oluşturmak için yukarıdaki Metin veya Şablonlar seçeneğini kullanın.",
   "正在打开工作区…": "Çalışma alanı açılıyor…",
   "正在打开模型…": "Model açılıyor…",
   "正在执行 MCP 指令…": "MCP komutu çalıştırılıyor…",
@@ -5047,5 +5046,7 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "{size} boşaltıldı. Temizlenmeyenler ({n}): {details}",
   "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Oynatıcı bir C++ eklentisidir ve Windows’ta Unreal Engine {version} için derlenmiş olarak gelir: orada projeyi açıp kullanın. Mac’te, Linux’ta veya başka bir motor sürümünde, projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin. Oyunu bağımsız program olarak paketlemek de derleme gerektirir.",
   "播放器是 C++ 插件，首次打开工程时按提示编译。": "Oynatıcı bir C++ eklentisidir: projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin.",
-  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Derlemeden önce araçları kurun: Windows’ta Visual Studio’nun C++ araçları, Mac’te Xcode, Linux’ta Unreal’ın resmî clang araç zinciri. Eklenti şimdilik yalnızca Windows’ta test edildi."
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Derlemeden önce araçları kurun: Windows’ta Visual Studio’nun C++ araçları, Mac’te Xcode, Linux’ta Unreal’ın resmî clang araç zinciri. Eklenti şimdilik yalnızca Windows’ta test edildi.",
+  "内置动作": "Yerleşik hareketler",
+  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Hareket kitaplığınız boş. Bir hareketi yazıyla tarif edin veya yerleşik hareketlerden ekleyin."
 }

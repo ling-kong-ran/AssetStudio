@@ -107,5 +107,5 @@ test("读不到动作集时说明原因", async ({ page }) => {
   await page.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [] } }));
   await page.goto("/");
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
-  await expect(page.locator(".mo-toast")).toContainText("数据库打不开");
+  await expect(page.locator(".mo-toast")).toContainText("数据库打不开", { timeout: 60_000 }); // the figure is drawn in software here
 });

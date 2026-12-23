@@ -1,0 +1,207 @@
+{
+  "slug": "lay_to_idle",
+  "family": "motion",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "躺地起身恢复站立",
+      "description": "从仰卧倒地状态撑地翻身顺畅站起的起身/复活演出",
+      "tags": [
+        "CC0动捕",
+        "52骨骼",
+        "互动演绎",
+        "起身",
+        "爬起",
+        "复活",
+        "醒来",
+        "30FPS"
+      ]
+    },
+    "de": {
+      "name": "Vom Boden aufstehen",
+      "description": "Stützt sich aus der Rückenlage ab, dreht sich um und steht flüssig auf. Für Aufsteh- oder Wiederbelebungsszenen.",
+      "tags": [
+        "CC0 Mocap",
+        "52 Bones",
+        "interaktives Schauspiel",
+        "Aufstehen",
+        "Aufrappeln",
+        "Wiederbelebung",
+        "Aufwachen",
+        "30FPS"
+      ]
+    },
+    "en": {
+      "name": "Get Up From Ground",
+      "description": "Pushes up from lying on the back, rolls over and stands up smoothly. For get-up or revive moments.",
+      "tags": [
+        "CC0 mocap",
+        "52-bone rig",
+        "interactive acting",
+        "stand up",
+        "get up",
+        "revive",
+        "wake up",
+        "30FPS"
+      ]
+    },
+    "es": {
+      "name": "Levantarse del suelo",
+      "description": "Se impulsa desde el suelo boca arriba, gira y se incorpora con fluidez. Para animaciones de levantarse o revivir.",
+      "tags": [
+        "mocap CC0",
+        "52 huesos",
+        "actuación interactiva",
+        "ponerse de pie",
+        "levantarse",
+        "revivir",
+        "despertar",
+        "30FPS"
+      ]
+    },
+    "fr": {
+      "name": "Se relever du sol",
+      "description": "Se redresse depuis la position allongée sur le dos, roule sur le côté et se relève fluidement. Pour les séquences de relèvement ou de résurrection.",
+      "tags": [
+        "mocap CC0",
+        "52 os",
+        "jeu d'acteur interactif",
+        "se lever",
+        "se relever",
+        "résurrection",
+        "réveil",
+        "30FPS"
+      ]
+    },
+    "it": {
+      "name": "Rialzarsi da terra",
+      "description": "Si spinge da terra dalla posizione supina, si gira e si rialza in modo fluido. Adatto a sequenze di rialzata o rianimazione.",
+      "tags": [
+        "mocap CC0",
+        "52 ossa",
+        "recitazione interattiva",
+        "alzarsi in piedi",
+        "rialzarsi",
+        "resurrezione",
+        "risveglio",
+        "30FPS"
+      ]
+    },
+    "ja": {
+      "name": "仰向けから起き上がり",
+      "description": "仰向けで倒れた状態から地面に手をついて体を起こし、滑らかに立ち上がる起き上がり・蘇生モーション",
+      "tags": [
+        "CC0モーキャプ",
+        "52ボーン",
+        "インタラクティブ演技",
+        "起き上がり",
+        "這い上がり",
+        "復活",
+        "目覚め",
+        "30FPS"
+      ]
+    },
+    "ko": {
+      "name": "누운 상태에서 일어나기",
+      "description": "등을 대고 쓰러진 상태에서 바닥을 짚고 몸을 돌려 자연스럽게 일어나는 기상/부활 연출",
+      "tags": [
+        "CC0 모캡",
+        "52본",
+        "인터랙티브 연기",
+        "일어서기",
+        "일어나기",
+        "부활",
+        "깨어나기",
+        "30FPS"
+      ]
+    },
+    "pl": {
+      "name": "Wstawanie z ziemi",
+      "description": "Odepchnięcie się z pozycji leżącej na plecach, przewrót i płynne wstanie. Do scen podnoszenia się lub wskrzeszenia.",
+      "tags": [
+        "CC0 mocap",
+        "52 kości",
+        "interaktywna gra aktorska",
+        "wstawanie",
+        "podnoszenie się",
+        "wskrzeszenie",
+        "przebudzenie",
+        "30FPS"
+      ]
+    },
+    "pt-BR": {
+      "name": "Levantar do chão",
+      "description": "Apoia-se no chão a partir da posição deitada de costas, gira e se levanta suavemente. Para momentos de levantar ou reviver.",
+      "tags": [
+        "mocap CC0",
+        "52 ossos",
+        "atuação interativa",
+        "ficar de pé",
+        "levantar-se",
+        "reviver",
+        "acordar",
+        "30FPS"
+      ]
+    },
+    "ru": {
+      "name": "Подъём с земли",
+      "description": "Отжимается из положения лёжа на спине, переворачивается и плавно встаёт. Для подъёма или воскрешения.",
+      "tags": [
+        "CC0 мокап",
+        "52 кости",
+        "интерактивный отыгрыш",
+        "вставание",
+        "подъём с пола",
+        "воскрешение",
+        "пробуждение",
+        "30FPS"
+      ]
+    },
+    "tr": {
+      "name": "Yerden Kalkış",
+      "description": "Sırtüstü yatıştan yerden destek alarak dönüp akıcı şekilde ayağa kalkma; kalkış ve diriliş sahneleri için.",
+      "tags": [
+        "CC0 mocap",
+        "52 kemik",
+        "etkileşimli performans",
+        "ayağa kalkma",
+        "yerden kalkma",
+        "dirilme",
+        "uyanma",
+        "30FPS"
+      ]
+    }
+  },
+  "meta": {
+    "category": "motion_clip",
+    "tags": [
+      "CC0动捕",
+      "52骨骼",
+      "互动演绎",
+      "起身",
+      "爬起",
+      "复活",
+      "醒来",
+      "30FPS"
+    ],
+    "duration": 1.533,
+    "loop": false,
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "LayToIdle",
+    "license": "CC0-1.0",
+    "defaultHandPoses": [
+      "relaxed",
+      "relaxed"
+    ],
+    "skeletonStandard": "quaternius_ual",
+    "motionCategory": "interact"
+  },
+  "provenance": {
+    "source": "Quaternius Universal Animation Library",
+    "author": "Quaternius",
+    "license": "CC0-1.0",
+    "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+    "sourcePack": "UAL2_Standard.glb",
+    "sourceClip": "LayToIdle"
+  }
+}

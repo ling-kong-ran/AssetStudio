@@ -1,4 +1,4 @@
-"""Motion presets from the cloud catalogue (Quaternius CC0 52-bone clips), mocap importer, layered blending and
+"""Motion presets, bundled and from the cloud catalogue (Quaternius CC0 52-bone clips), mocap importer, layered blending and
 multi-clip packer. Presets are decrypted in memory by preset_store and never written to disk as presets."""
 from __future__ import annotations
 
@@ -64,17 +64,27 @@ def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
         "planFree": bool(entry.get("planFree")),
         "drop": meta.get("drop"),
         "thumb": bool(entry.get("thumbUrl")),
+        "bundled": bool(entry.get("bundled")),
     }
 
 
 def motion_presets() -> dict[str, dict[str, Any]]:
-    """Catalogue motions by preset id (empty when logged out)."""
+    """Catalogue motions by preset id (only the bundled ones when logged out)."""
     return {p["id"]: p for p in map(_preset_from_entry, preset_store.catalog("motion"))}
 
 
 def get_motion_preset(preset_id: str) -> dict[str, Any]:
     """Raises AUTH_REQUIRED / OFFLINE_NOT_CACHED / PRESET_NOT_FOUND the way preset_store does."""
     return _preset_from_entry(preset_store.get(f"motion.{preset_id}"))
+
+
+def previewed_preset(preset_id: str) -> dict[str, Any]:
+    """What the viewport needs to know of a preset, signed in or not. One that ships with the app is read from the
+    installation and never asks the cloud. {} when the catalogue does not list it."""
+    ours = preset_store.bundled("motion").get(f"motion.{preset_id}")
+    if ours is not None:
+        return _preset_from_entry(ours)
+    return next((p for p in list_motion_presets() if p["id"] == preset_id), {})
 
 
 def load_preset_glb_bytes(preset_id: str) -> bytes:
@@ -86,12 +96,14 @@ def prepared_clip(preset_id: str) -> motion_edit.GlbBytes:
     return motion_edit.GlbBytes(load_preset_glb_bytes(preset_id), preset_id)
 
 
-def list_motion_presets() -> list[dict[str, Any]]:
-    source = (
-        motion_presets().values()
-        if preset_store.signed_in()
-        else (_preset_from_entry(e) for e in preset_store.public_catalog("motion"))
-    )
+def list_motion_presets(*, bundled_only: bool = False) -> list[dict[str, Any]]:
+    """`bundled_only`: the ones that ship with the app, read from the installation without asking the cloud."""
+    if bundled_only:
+        source = map(_preset_from_entry, preset_store.bundled("motion").values())
+    elif preset_store.signed_in():
+        source = motion_presets().values()
+    else:
+        source = map(_preset_from_entry, preset_store.public_catalog("motion"))
     return [
         {
             "id": p["id"],
@@ -107,7 +119,7 @@ def list_motion_presets() -> list[dict[str, Any]]:
             "license": p["license"],
             "defaultHandPoses": list(p["defaultHandPoses"]) if p.get("defaultHandPoses") else None,
             "loop": bool(p["loop"]),
-            **{k: p[k] for k in ("assetId", "i18n", "tier", "price", "yourPrice", "access", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed", "progress", "planFree", "drop", "thumb")},
+            **{k: p[k] for k in ("assetId", "i18n", "tier", "price", "yourPrice", "access", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed", "progress", "planFree", "drop", "thumb", "bundled")},
         }
         for p in source
     ]

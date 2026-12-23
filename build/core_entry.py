@@ -102,7 +102,8 @@ def smoke_test():
         result = pose.process(np.zeros((96, 96, 3), dtype=np.uint8))
     required = ["blender/import_glb.py", "godot/import_model.gd", "unity/AssetStudioBridge.cs",
                 "blender_deliver.py", "blender_session_runner.py",
-                "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb"]
+                "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb",
+                "presets/motion/walk_cycle/payload.glb", "presets/motion/walk_cycle/meta.json"]
     for relative in required:
         if not (Path(bridge_scripts()) / relative).is_file():
             raise RuntimeError(f"Missing packaged bridge: {relative}")

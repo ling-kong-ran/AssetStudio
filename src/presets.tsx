@@ -31,6 +31,8 @@ export interface PresetEntry {
   subscriptionRequired?: boolean;
   subscriptionLapsed?: boolean;
   thumb?: boolean;
+  /** Ships with the app: usable signed out and offline. */
+  bundled?: boolean;
   access?: "granted" | "plan" | "credits";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
@@ -173,8 +175,9 @@ export async function unlockPreset(p: PresetEntry): Promise<boolean> {
   return true;
 }
 
-/** A preset list from `route` ({presets, store}), reloaded on request and when the account changes. */
-export function usePresetList<T extends PresetEntry>(route: string) {
+/** A preset list from `route` ({presets, store}), reloaded on request and when the account changes. `bundledRoute`
+ * lists the ones that ship with the app: those show at once, while the full list may wait for the cloud. */
+export function usePresetList<T extends PresetEntry>(route: string, bundledRoute?: string) {
   const [presets, setPresets] = useState<T[]>([]);
   const [store, setStore] = useState<PresetStoreStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -190,6 +193,14 @@ export function usePresetList<T extends PresetEntry>(route: string) {
         setError(presetErrorText(err));
       });
   }, [route]);
+  useEffect(() => {
+    if (!bundledRoute) return;
+    let alive = true;
+    apiJson<{ presets: T[] }>(bundledRoute)
+      .then((res) => { if (alive) setPresets((now) => (now.length ? now : res.presets)); })
+      .catch((err) => { if (alive) setError(presetErrorText(err)); });
+    return () => { alive = false; };
+  }, [bundledRoute]);
   useEffect(() => {
     reload();
     window.addEventListener("studio-presets-changed", reload);

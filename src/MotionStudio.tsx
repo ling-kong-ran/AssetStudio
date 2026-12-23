@@ -144,7 +144,7 @@ export default function MotionStudio({
   const [drawer, setDrawer] = useState<MotionDrawerId | null>(() => (openPresetsReq ? "template" : "library"));
   const [libQuery, setLibQuery] = useState("");
   const [libCat, setLibCat] = useState<MotionCategoryFilter>("all");
-  const { presets, store: presetStore, reload: reloadPresets } = usePresetList<MotionPreset>("/production/motion/presets");
+  const { presets, store: presetStore, reload: reloadPresets } = usePresetList<MotionPreset>("/production/motion/presets", "/production/motion/presets?bundledOnly=true");
   const [selectedPreset, setSelectedPreset] = useState(() => openPresetsReq?.presetId || "walk_cycle");
   const [presetFraction, setPresetFraction] = useState<number | null>(null);
   const [aiEngines, setAiEngines] = useState<AiEngineStatus | null>(null);
@@ -251,6 +251,9 @@ export default function MotionStudio({
   useEffect(() => {
     if (drawer === "template") reloadPresets();
   }, [drawer, reloadPresets]);
+
+  // Another motion was chosen, or a preset just became one of the library's: the stage shows that one.
+  useEffect(() => setPreviewPreset(null), [prod.selected]);
 
   // Catalogue presets: handle online/subscription states, unlock a credit-priced one, download if needed, then import.
   async function addPreset(preset: MotionPreset) {
@@ -401,11 +404,6 @@ export default function MotionStudio({
   useEffect(() => {
     let alive = true;
     if (!prod.loaded && !prod.selected) return;
-    if (!previewPreset && !prod.selected) {
-      setBytes(null);
-      setPreviewLoading(false);
-      return;
-    }
     const hasSliderDiff =
       Math.abs(styleSpeed - 1) > 0.01 ||
       Math.abs(styleAmplitude - 1) > 0.01 ||
@@ -443,7 +441,8 @@ export default function MotionStudio({
           handQuery +
           "&antiClip=" +
           (antiClip ? "true" : "false")
-        : "/production/motion/preview/" + encodeURIComponent(prod.selected!) + previewQuery;
+        // Nothing chosen: the stage walks the bundled sample, which needs no account.
+        : "/production/motion/preview/" + (prod.selected ? encodeURIComponent(prod.selected) : "sample-walk-cycle") + previewQuery;
       apiBytes(previewPath)
         .then((buf) => {
           if (alive) setBytes(buf);
@@ -1068,11 +1067,19 @@ export default function MotionStudio({
   const library = (
     <MotionLibrary
       assets={motionAssets}
+      builtin={presets.filter((p) => p.bundled)}
+      previewed={previewPreset?.id ?? null}
+      onPreview={(preset) => {
+        setSelectedPreset(preset.id);
+        setPreviewPreset(preset);
+      }}
+      onAdd={(preset) => void addPreset(preset)}
+      adding={prod.busy || presetFraction !== null}
       query={libQuery}
       onQuery={setLibQuery}
       category={libCat}
       onCategory={setLibCat}
-      selected={selectedCanonicalMotionId}
+      selected={previewPreset ? null : selectedCanonicalMotionId}
       onSelect={(id) => {
         setPreviewPreset(null);
         prod.setSelected(id);
