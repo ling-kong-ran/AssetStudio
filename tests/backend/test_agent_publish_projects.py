@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from links import link_folder
 from core_daemon import engine_projects, publish
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -43,7 +44,7 @@ def test_other_folders_links_and_missing_paths_stay_refused(store: Store, tmp_pa
     project.mkdir()
     other.mkdir()
     engine_projects.approve(store, project)
-    (project / "escape").symlink_to(other)
+    link_folder(project / "escape", other)
     for bad in (other, project / "escape", tmp_path, tmp_path / "MyGameEvil", project / "nope", "/", str(Path.home())):
         with pytest.raises(Problem):
             engine_projects.require_approved(store, str(bad))

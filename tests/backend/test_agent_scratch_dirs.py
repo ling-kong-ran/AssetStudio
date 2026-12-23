@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from links import link_folder
 from core_daemon import agent_cli
 from core_daemon.store import Store
 
@@ -29,10 +30,8 @@ def fake_tmp(tmp_path: Path, monkeypatch) -> Path:
 def _old(path: Path, hours: float = 5) -> Path:
     path.mkdir(parents=True, exist_ok=True)
     stamp = time.time() - hours * 3600
-    # Windows has no utime without following links; the tree holds no links there.
-    nofollow = {"follow_symlinks": False} if os.utime in os.supports_follow_symlinks else {}
     for p in [path, *path.rglob("*")]:
-        os.utime(p, (stamp, stamp), **nofollow)
+        os.utime(p, (stamp, stamp))
     return path
 
 
@@ -56,29 +55,36 @@ def test_old_temp_directories_are_removed_once_and_only_ours(store: Store, fake_
     similar = _old(fake_tmp / "assetstudio-session-abc")
     recent = fake_tmp / "assetstudio_assistant_new"
     recent.mkdir()
-    outside = tmp_path / "precious.txt"
-    outside.write_text("keep me", encoding="utf-8")
-    link_dir = fake_tmp / "assetstudio_session_withlink"
-    link_dir.mkdir()
-    (link_dir / "escape").symlink_to(outside)
-    _old(link_dir)
-    (fake_tmp / "assetstudio_session_symlink").symlink_to(tmp_path / "data")
     a_file = fake_tmp / "assetstudio_session_file"
     a_file.write_text("not a directory", encoding="utf-8")
 
     report = agent_cli.cleanup_legacy_temp_dirs(store)
-    assert sorted(report["removed"]) == ["assetstudio_cli_plan_zz", "assetstudio_session_abc", "assetstudio_session_withlink"]
-    assert not mine.exists() and not plan.exists() and not link_dir.exists()
-    assert outside.read_text(encoding="utf-8") == "keep me"  # a link is unlinked, never followed
+    assert sorted(report["removed"]) == ["assetstudio_cli_plan_zz", "assetstudio_session_abc"]
+    assert not mine.exists() and not plan.exists()
     assert other.exists() and similar.exists() and recent.exists()
-    assert (fake_tmp / "assetstudio_session_symlink").is_symlink() and (store.root).exists()
     assert a_file.exists()
-    assert any("symlink" in s or "plain directory" in s for s in report["skipped"]) and len(report["kept"]) == 1
+    assert any("plain directory" in s for s in report["skipped"]) and len(report["kept"]) == 1
 
     # One time only: a later directory with the old prefix is left alone.
     later = _old(fake_tmp / "assetstudio_session_later")
     assert agent_cli.cleanup_legacy_temp_dirs(store) == {"removed": [], "moved": [], "kept": [], "skipped": []}
     assert later.exists()
+
+
+def test_a_link_in_an_old_temp_directory_is_removed_and_never_followed(store: Store, fake_tmp: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "precious"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("keep me", encoding="utf-8")
+    holder = fake_tmp / "assetstudio_session_withlink"
+    holder.mkdir()
+    link_folder(holder / "escape", outside)
+    itself = link_folder(fake_tmp / "assetstudio_session_link", outside)
+
+    # The age of a link cannot be set everywhere, so everything counts as old enough.
+    report = agent_cli.cleanup_legacy_temp_dirs(store, min_age_s=-60)
+    assert report["removed"] == ["assetstudio_session_withlink"] and not holder.exists()
+    assert [s.split(":")[0] for s in report["skipped"]] == ["assetstudio_session_link"] and itself.exists()
+    assert (outside / "notes.txt").read_text(encoding="utf-8") == "keep me"
 
 
 def test_a_directory_the_store_still_points_at_is_moved_not_deleted(store: Store, fake_tmp: Path) -> None:

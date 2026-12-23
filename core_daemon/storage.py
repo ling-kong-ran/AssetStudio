@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import time
 from typing import Any
 
@@ -88,6 +89,16 @@ def _classify_rel(rel_posix: str) -> str:
     return "other"
 
 
+def _is_link(path: str | Path) -> bool:
+    """Whether `path` leads somewhere else: a symbolic link, or a Windows junction, which `is_symlink` does not report."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(st.st_mode) or (
+        os.name == "nt" and st.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
 def _scan_usage(root: Path) -> tuple[int, dict[str, int]]:
     totals = {
         "assets": 0,
@@ -104,8 +115,8 @@ def _scan_usage(root: Path) -> tuple[int, dict[str, int]]:
     for dirpath, dirnames, filenames in os.walk(root_str, followlinks=False):
         rel_dir = os.path.relpath(dirpath, root_str)
         rel_dir_posix = "" if rel_dir == "." else _norm_rel(rel_dir)
-        # Never follow directory symlinks into outside locations.
-        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(dirpath, d))]
+        # Never follow links to directories into outside locations.
+        dirnames[:] = [d for d in dirnames if not _is_link(os.path.join(dirpath, d))]
         for fname in filenames:
             full = os.path.join(dirpath, fname)
             if os.path.islink(full):
@@ -231,19 +242,26 @@ def storage_info(store: Store, app: Any = None) -> dict[str, Any]:
 
 
 def _clear_dir_contents(target: Path, *, keep_dir: bool = True) -> tuple[int, list[str]]:
-    if not target.is_dir() or target.is_symlink():
+    """Empty a cache folder: (bytes freed, what could not be cleared). A link in it is removed, never followed. A cache
+    folder that is itself a link is left alone: what it leads to may hold more than our cache."""
+    if _is_link(target):
+        return 0, [tr("{folder} 是指向别处的链接，没有清理", folder=str(target))]
+    if not target.is_dir():
         return 0, []
     freed = 0
     errors: list[str] = []
     for child in list(target.iterdir()):
         try:
-            if child.is_symlink() or child.is_file():
-                size = child.lstat().st_size if not child.is_symlink() else 0
+            if _is_link(child):
+                child.unlink(missing_ok=True)
+            elif child.is_file():
+                size = child.lstat().st_size
                 child.unlink(missing_ok=True)
                 freed += size
             elif child.is_dir():
                 sub_bytes = 0
-                for dp, _dn, fns in os.walk(child, followlinks=False):
+                for dp, dns, fns in os.walk(child, followlinks=False):
+                    dns[:] = [d for d in dns if not _is_link(os.path.join(dp, d))]
                     for fn in fns:
                         fp = os.path.join(dp, fn)
                         if not os.path.islink(fp):

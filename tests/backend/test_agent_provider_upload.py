@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from links import link_folder
 from core_daemon import agent_cli
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -45,10 +46,10 @@ def test_confine_agent_file_roots(store: Store, tmp_path: Path) -> None:
     for bad in (secret, tmp_path / "missing.png", "//server/share/x.png", ""):
         with pytest.raises(Problem):
             agent_cli.confine_agent_file(store, bad, "f", assets=True)
-    link = job.parent / "link.png"
-    link.symlink_to(secret)
+    link = link_folder(job.parent / "link", secret.parent)
+    assert (link / secret.name).is_file()
     with pytest.raises(Problem) as err:
-        agent_cli.confine_agent_file(store, link, "f", assets=True)
+        agent_cli.confine_agent_file(store, link / secret.name, "f", assets=True)
     assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
 
 

@@ -321,7 +321,7 @@ export function fetchStorageInfo() {
   return apiJson<StorageInfo>("/storage/info");
 }
 export function clearStorageCache() {
-  return apiJson<{ ok: boolean; freedBytes: number; cleared: string[]; skipped: string[]; storage: StorageInfo }>(
+  return apiJson<{ ok: boolean; freedBytes: number; cleared: string[]; skipped: string[]; errors?: string[]; storage: StorageInfo }>(
     "/storage/clear-cache",
     post({}),
   );

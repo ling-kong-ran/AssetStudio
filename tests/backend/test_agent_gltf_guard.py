@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from links import link_folder
 from core_daemon import gltf_guard
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -85,13 +86,16 @@ def test_windows_absolute_references_are_rejected(store: Store, uri: str) -> Non
         gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc(uri)), "f")
 
 
-def test_a_symlink_in_the_job_directory_does_not_help(store: Store, tmp_path: Path) -> None:
+def test_a_link_in_the_job_directory_does_not_help(store: Store, tmp_path: Path) -> None:
     job = _job(store)
-    secret = tmp_path / "secret.png"
-    secret.write_bytes(b"x")
-    (job / "link.png").symlink_to(secret)
-    with pytest.raises(Problem):
-        gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc("link.png")), "f")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.png").write_bytes(b"x")
+    link_folder(job / "link", outside)
+    assert (job / "link" / "secret.png").is_file()
+    with pytest.raises(Problem) as err:
+        gltf_guard.check_model_uris(store, _gltf(job / "m.gltf", _doc("link/secret.png")), "f")
+    assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
 
 
 def test_a_file_that_is_not_a_model_is_refused(store: Store) -> None:

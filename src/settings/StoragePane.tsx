@@ -179,7 +179,12 @@ export default function StoragePane({
       const res = await clearStorageCache();
       setInfo(res.storage);
       setBlockedTasks(res.storage.activeTasks ?? []);
-      if (res.skipped.length > 0) {
+      if (res.errors) {
+        setNotice({
+          tone: "error",
+          text: t("已释放 {size}，有 {n} 处没有清理：{details}", { size: formatBytes(res.freedBytes), n: res.errors.length, details: res.errors.join("; ") }),
+        });
+      } else if (res.skipped.length > 0) {
         setNotice({
           tone: "info",
           text: t("已清理缓存，释放 {size}（有任务运行，已跳过暂存目录）。", { size: formatBytes(res.freedBytes) }),

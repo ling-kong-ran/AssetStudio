@@ -13,6 +13,7 @@ import time
 from PIL import Image
 import pytest
 
+from links import link_folder
 from core_daemon import (
     agent_cli,
     agent_model_jobs,
@@ -507,3 +508,29 @@ def test_storage_usage_active_tasks_and_safe_cache_cleanup(tmp_path: Path):
     assert (store.exports / "blender" / "cube.blend").is_file()
     assert (store.root / "presets" / "blobs" / "p1.bin").is_file()
     assert (store.root / "editors" / "blender" / "5.2" / "blender").is_file()
+
+
+def test_clearing_caches_never_follows_a_link_out_of_the_library(tmp_path: Path):
+    store = Store(tmp_path / "lib")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "notes.txt").write_bytes(b"n" * 5000)
+    # One cache folder is itself a link, one holds a link beside a real file, one a link further down.
+    link_folder(store.root / "ui_captures", outside)
+    held = store.root / "browser_captures"
+    held.mkdir(parents=True, exist_ok=True)
+    (held / "shot.png").write_bytes(b"s" * 700)
+    link_folder(held / "elsewhere", outside)
+    deep = store.root / "drop_previews" / "d1"
+    deep.mkdir(parents=True)
+    (deep / "p.glb").write_bytes(b"p" * 300)
+    link_folder(deep / "elsewhere", outside)
+
+    caches = next(c for c in storage.storage_info(store)["consumers"] if c["id"] == "caches")
+    assert caches["bytes"] == 1000  # what a link leads to is not ours
+    res = storage.clear_caches(store)
+    assert (outside / "notes.txt").read_bytes() == b"n" * 5000
+    assert res["freedBytes"] == 1000 and list(held.iterdir()) == [] and not deep.exists()
+    # The one that was left alone is said so, not reported as cleared.
+    assert res["ok"] is False and len(res["errors"]) == 1 and "ui_captures" in res["errors"][0]
+    assert "ui_captures" not in res["cleared"] and {"browser_captures", "drop_previews"} <= set(res["cleared"])

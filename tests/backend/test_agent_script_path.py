@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from links import link_folder
 from core_daemon import agent_cli, mcp_compact, single_asset
 from core_daemon.local_reconstruction import local_file
 from core_daemon.store import Problem, Store
@@ -22,15 +23,17 @@ def test_work_roots_cover_the_job_directories(store: Store, tmp_path: Path) -> N
     assert tmp_path.resolve() not in roots and Path.home().resolve() not in roots
 
 
-def test_local_file_within_resolves_symlinks(tmp_path: Path) -> None:
+def test_local_file_within_resolves_links(tmp_path: Path) -> None:
     job = tmp_path / "job"
     job.mkdir()
     (job / "ok.py").write_text("x", encoding="utf-8")
-    secret = tmp_path / "secret.py"
+    secret = tmp_path / "outside" / "secret.py"
+    secret.parent.mkdir()
     secret.write_text("import os", encoding="utf-8")
-    (job / "link.py").symlink_to(secret)
+    link_folder(job / "link", secret.parent)
+    assert (job / "link" / "secret.py").is_file()
     assert local_file(job / "ok.py", within=[job.resolve()]).name == "ok.py"
-    for outside in (secret, job / "link.py", job / ".." / "secret.py"):
+    for outside in (secret, job / "link" / "secret.py", job / ".." / "outside" / "secret.py"):
         with pytest.raises(Problem) as err:
             local_file(outside, within=[job.resolve()])
         assert err.value.code == "PATH_OUTSIDE_JOB_DIR"
