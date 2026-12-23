@@ -2942,7 +2942,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Gaz simülasyonu için tarayıcının hesaplamada kullanabileceği bir ekran kartı (WebGPU) gerekir. Bu bilgisayarda bulunamadı: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Gaz simüle ediliyor ({number}/{total})",
   "气体模拟没有完成：{reason}": "Gaz simülasyonu tamamlanmadı: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Bu bilgisayarda tarayıcının hesaplama yapabileceği bir ekran kartı yok; tasarımda simüle edilmiş gaz bulunmaz, yalnızca basit şekiller kullanılır: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}": "Bu bilgisayarda tarayıcının hesaplama yapabileceği bir ekran kartı yok. Tasarım her zamanki gibi yapılır; simüle edilecek gaz içeriyorsa işlem, varlıkların hazırlanması adımında durur: {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Kullanılabilir bir görsel kanalı yok; bu tasarımdaki tüm desenleri program çiziyor: diskler, halkalar, ışınlar, çatlaklar ve benzeri geometri. Dokuları bir görsel modelin boyaması için \"AI Kanalları\" bölümünden bir görsel kanalı yapılandırıp yeniden çalıştırın",
   "附件超过 {limit} MiB 限制": "Ek {limit} MiB sınırını aşıyor",
   "首件确认后才会制作余下 {n} 件": {

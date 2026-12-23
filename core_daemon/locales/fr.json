@@ -3032,7 +3032,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "La simulation de gaz nécessite une carte graphique utilisable par le navigateur pour le calcul (WebGPU). Aucune n'a été trouvée sur cet ordinateur : {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulation du gaz ({number} sur {total})",
   "气体模拟没有完成：{reason}": "La simulation de gaz n'a pas abouti : {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Cet ordinateur n’a pas de carte graphique utilisable par le navigateur pour le calcul : la conception ne contient pas de gaz simulé, seulement des formes simples : {reason}",
+  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}": "Cet ordinateur n’a pas de carte graphique utilisable par le navigateur pour le calcul. La conception se fait normalement ; si elle contient du gaz à simuler, l’exécution s’arrête à la création des ressources : {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Aucun canal d'images n'est disponible : tous les motifs de ce projet sont dessinés par le programme (disques, anneaux, rayons, fissures et autres formes géométriques). Pour que des textures soient peintes par un modèle d'image, configurez un canal d'images dans « Canaux IA » et relancez",
   "附件超过 {limit} MiB 限制": "La pièce jointe dépasse la limite de {limit} Mio",
   "首件确认后才会制作余下 {n} 件": {

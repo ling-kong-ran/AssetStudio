@@ -2,17 +2,21 @@
 the same id."""
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from core_daemon import motion_library, vfx_library
 from core_daemon.api import create_app
 from core_daemon.presets import asset_checks, library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
+from core_daemon.vfx import gas
+from core_daemon.vfx.compile import compile_design
 
 TOKEN = "bundled-presets-token-0123456789abcdef"
 LOCALES = {"zh-CN", "en", "ja", "ko", "de", "fr", "es", "pt-BR", "ru", "it", "tr", "pl"}
@@ -144,6 +148,24 @@ def test_without_account_and_network_an_effect_is_listed_opened_placed_and_expor
     assert command["vfx"] == graph and "originPreset" not in command
     grant = paid_export.authorize_export(signed_out, target="vfx_godot", vfx_items=[{"assetId": row["assetId"], "graph": graph}])
     assert not grant.contains_paid and grant.licence == "commercial"
+
+
+@pytest.mark.parametrize("slug", EFFECTS)
+def test_an_effect_brings_the_gas_it_shows_and_no_other(slug, tmp_path, monkeypatch):
+    def simulate(run):
+        raise AssertionError("simulated on the computer of the user")
+
+    monkeypatch.setattr(gas, "_folder", [tmp_path])
+    monkeypatch.setattr(gas, "simulate", simulate)
+    folder = preset_store.BUNDLED / vfx_library.FAMILY / slug
+    names = compile_design(json.loads((folder / "payload.json").read_text(encoding="utf-8"))).header["gases"]
+    assert {path.stem for path in folder.glob("gas/*")} == set(names) and gas.missing(names) == []
+    for name in names:
+        entry = gas.known(name)
+        x, y, z = entry["size"]
+        with Image.open(io.BytesIO(gas.png(name))) as picture:
+            assert picture.size == (x * z, y * entry["frames"])
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.fixture

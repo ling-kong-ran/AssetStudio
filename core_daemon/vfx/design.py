@@ -97,12 +97,17 @@ def without_pictures(graph):
     return out
 
 
+def to_simulate(graph) -> list[str]:
+    """The gases of a design whose recording is not on this computer yet. Its textures may still have to be drawn."""
+    return gas.missing(compile_design(with_blanks(graph)).header["gases"])
+
+
 def missing_textures(graph) -> dict[str, str]:
     """Textures the design asks for that have not been drawn yet: name to what they show."""
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
 
 
-def _instruction(guidance, prompt, *, category, color, revision, previous, labels, pictures, gas, filmed, brief, found, measured, view):
+def _instruction(guidance, prompt, *, category, color, revision, previous, labels, pictures, filmed, brief, found, measured, view):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if brief:
         job["projectBrief"] = brief
@@ -119,7 +124,7 @@ def _instruction(guidance, prompt, *, category, color, revision, previous, label
         "Use view_file to inspect the supplied ./study.png in the current directory." if labels else "",
         guidance,
         "# Format",
-        contract(pictures=pictures, gas=gas),
+        contract(pictures=pictures),
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
         f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in planner.VFX_PRIMARY_CATEGORIES)}, '
@@ -264,10 +269,10 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
         raise Problem(422, tr("请写下对方案的修改意见"), code="WORKFLOW_NOTE_REQUIRED")
     config = vfx_model.active(store)
     guidance, trace = guide(store)
-    study, no_card = sheet(list(pictures)), gas.no_card()
+    study = sheet(list(pictures))
     ask = invoke or (lambda text: vfx_model.request(config, text, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
     text = _instruction(guidance, prompt, category=category, color=color, revision=revision, previous=previous,
-                        labels=[p.label for p in pictures], pictures=draw_textures, gas=not no_card, filmed=filmed, found=found, measured=measured, view=view,
+                        labels=[p.label for p in pictures], pictures=draw_textures, filmed=filmed, found=found, measured=measured, view=view,
                         brief=projects.saved_settings(store)["brief"] if store is not None else "")
     question, wrong = text, []
     for attempt in range(1 + CORRECTIONS):
@@ -285,8 +290,10 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
             "; ".join(str(w) for w in wrong[:40]))
     cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
     notices = list(result["notes"])
-    if no_card:
-        notices.append(tr("这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}", reason=no_card))
+    try:
+        gas.check(to_simulate(result["graph"]))
+    except Problem as exc:  # the design is as good as anywhere; it is the next step that needs the card
+        notices.append(str(exc))
     if attempt:
         notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=attempt))
     return {

@@ -610,6 +610,23 @@ def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch,
     assert len(set(prompts.values())) == 3 and all(f"number {name[-1]}" in made[name]["prompt"] for name in made), "each keeps its own picture"
 
 
+def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_there_is_one(runtime, world, monkeypatch, simulated):
+    from core_daemon.vfx import gas
+
+    world.graph, found = signs(2), ["no adapter"]
+    monkeypatch.setattr(gas, "no_card", lambda again=False: found[0])
+    run_id = start(runtime)
+    run = wait(runtime, run_id)
+    assert run["status"] == "failed" and "no adapter" in run["error"] and not world.drawn and not simulated
+    kept = state_of(runtime, run_id)["graph"]
+    assert any((layer.get("field") or {}).get("type") == "simulated" for layer in kept["layers"]), "nothing took the place of the gas"
+    found[0] = ""
+    monkeypatch.setattr(vfx_model, "request", lambda *a, **k: pytest.fail("the design was paid for already"))
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(world.drawn) == 2 and len(simulated) == 1, run["error"]
+
+
 def test_a_failed_texture_does_not_cost_the_others_again(runtime, world, monkeypatch, simulated):
     world.graph, tries = signs(3), []
 

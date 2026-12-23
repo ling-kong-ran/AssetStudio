@@ -877,15 +877,8 @@ def fields_in_words(fields, depth=0):
 SHARED = {"MASK": MASKS, "SHAPE": GEOMETRY}
 
 
-def contract(*, pictures: bool, gas: bool) -> str:
-    """The whole format, for the model that designs. `pictures` says whether it may ask for drawn textures, `gas` whether
-    this computer can simulate."""
-    offered = dict(KINDS)
-    if not gas:
-        field = KINDS["volume"]["field"]
-        offered["volume"] = {**KINDS["volume"], "field": {
-            **field, "options": {k: v for k, v in field["options"].items() if k != "simulated"},
-            "help": "where there is gas: a shape broken up by noise"}}
+def contract(*, pictures: bool) -> str:
+    """The whole format, for the model that designs. `pictures` says whether it may ask for drawn textures."""
     masks = MASKS if pictures else {k: v for k, v in MASKS.items() if k != "image"}
     textures = (', "textures": {name: {"prompt": what the picture shows, white on black}, up to 12, only when a mask of type image uses them}'
                 if pictures else "")
@@ -893,7 +886,7 @@ def contract(*, pictures: bool, gas: bool) -> str:
         f'kind "{name}"\n' + "\n".join(
             f"  look: LOOK  // {spec['help']}" if key == "look"
             else f"  {key}{'?' if spec.get('optional') else ''}: {_words(spec, 1)}" for key, spec in fields.items())
-        for name, fields in offered.items())
+        for name, fields in KINDS.items())
     return f"""Values
 number, integer: a JSON number inside the range.
 curve: a number, or 1 to 12 [time, value] pairs with rising times 0..1 over the life.

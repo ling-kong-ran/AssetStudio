@@ -62,7 +62,7 @@ def test_agents_get_the_same_contract_and_check(tmp_path):
         blocks = result[0] if isinstance(result, tuple) else result
         return json.loads(blocks[0].text)
 
-    assert schema.contract(pictures=True, gas=True) in call(action="contract")["data"]["contract"]
+    assert schema.contract(pictures=True) in call(action="contract")["data"]["contract"]
     g = fixture("lightning")
     assert call(action="check", params={"graph": g})["data"]["ok"]
     broken = copy.deepcopy(g)

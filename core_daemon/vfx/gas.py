@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image
 
 from ..i18n import tr
+from ..presets import store as preset_store
 from ..store import Problem, default_root
 
 VERSION = 2  # part of every name: raise it when the same numbers would give another picture
@@ -107,6 +108,8 @@ def known(name: str) -> dict | None:
 
 def png(name: str) -> bytes:
     """The pictures of a remembered gas, simulated now if this computer has not done it before."""
+    if ours := _shipped(name):
+        return ours.read_bytes()
     path = folder() / f"{name}.png"
     if not path.is_file():
         with _running:
@@ -180,8 +183,9 @@ def at_sides(name: str) -> float:
     return float((sides > 25).mean())
 
 
-def no_card() -> str:
-    """Why this computer cannot simulate, empty when it can. The answer takes the start of a browser and is kept."""
+def no_card(again: bool = False) -> str:
+    """Why this computer cannot simulate, empty when it can. The answer takes the start of a browser and is kept. `again`
+    asks anew after a no: the user may have put right what was missing."""
     from .stage import computing
 
     def look():
@@ -189,6 +193,8 @@ def no_card() -> str:
             return page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED)
 
     with _running:
+        if again and _card and _card[0]:
+            _card.clear()
         if not _card:
             try:
                 with ThreadPoolExecutor(1) as pool:
@@ -198,9 +204,24 @@ def no_card() -> str:
         return _card[0]
 
 
+def check(names, again: bool = False) -> None:
+    """Raises when these gases have to be simulated and this computer cannot. Nothing else is shown in their place."""
+    if names and (reason := no_card(again)):
+        raise _refused(reason)
+
+
+def _refused(reason: str) -> Problem:
+    return Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=reason[:200]), code="VFX_GAS_NO_CARD")
+
+
+def _shipped(name: str) -> Path | None:
+    """The recording that came with a finished effect of the app, which shows on any computer."""
+    return next(preset_store.BUNDLED.glob(f"vfx/*/gas/{name}.png"), None)
+
+
 def missing(names) -> list[str]:
     """Those of the simulated gases in a compiled effect that have no recording yet."""
-    return [name for name in names if name in _known and not (folder() / f"{name}.png").is_file()]
+    return [name for name in names if name in _known and not _shipped(name) and not (folder() / f"{name}.png").is_file()]
 
 
 def simulate(run: dict) -> list[np.ndarray]:
@@ -228,5 +249,5 @@ def simulate(run: dict) -> list[np.ndarray]:
     except Exception as exc:
         raise Problem(502, tr("气体模拟没有完成：{reason}", reason=str(exc).splitlines()[0][:200]), code="VFX_GAS") from exc
     if said["noCard"]:
-        raise Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=said["noCard"][:200]), code="VFX_GAS_NO_CARD")
+        raise _refused(said["noCard"])
     return [got[i] for i in range(physics["frames"] + physics["overlap"])]

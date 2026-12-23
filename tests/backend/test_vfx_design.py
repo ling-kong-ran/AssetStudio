@@ -45,16 +45,22 @@ def test_a_design_that_fits_is_returned_unchanged():
     model = Model(answer(g))
     out = design.plan(None, "anything", invoke=model)
     assert out["graph"] == g and out["calls"] == 1 and out["color"] == g["design"]["color"]
-    assert schema.contract(pictures=False, gas=True) in model.questions[0]
+    assert schema.contract(pictures=False) in model.questions[0]
 
 
-def test_a_computer_without_a_graphics_card_is_not_offered_simulated_gas(monkeypatch):
-    model = Model(answer(fixture("lightning")))
-    assert not design.plan(None, "anything", invoke=model)["notices"] and '"simulated"' in model.questions[0]
-    monkeypatch.setattr(gas, "_card", ["no adapter"])
-    out = design.plan(None, "anything", invoke=model)
-    assert "no adapter" in out["notices"][0], "the person learns why"
-    assert '"simulated"' not in model.questions[1] and '"ellipsoid"' in model.questions[1]
+def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(monkeypatch, tmp_path):
+    from test_vfx_gas import STEAM, design as steam
+
+    monkeypatch.setattr(gas, "_folder", [tmp_path])
+    for graph, warned in ((fixture("lightning"), False), (steam(STEAM), True)):
+        out, asked = {}, {}
+        for card in ("", "no adapter"):
+            monkeypatch.setattr(gas, "_card", [card])
+            model = Model(answer(graph))
+            out[card], asked[card] = design.plan(None, "anything", invoke=model), model.questions
+        assert asked[""] == asked["no adapter"] and '"simulated"' in asked[""][0], "the model is asked the same"
+        assert out[""]["graph"] == out["no adapter"]["graph"] == graph
+        assert not out[""]["notices"] and [("no adapter" in n) for n in out["no adapter"]["notices"]] == [True] * warned
 
 
 @pytest.mark.parametrize("shapes,columns", [

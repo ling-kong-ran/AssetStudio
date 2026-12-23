@@ -139,6 +139,9 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     pictures, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
+    if reason := gas.no_card():
+        ctx.log(tr("这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}", reason=reason))
+
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
         if attempt:
@@ -208,6 +211,8 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     card of this computer, so they run at the same time."""
     ctx = gates.context()
     graph, made = copy.deepcopy(state["graph"]), dict(state.get("textures") or {})
+    names = planning.to_simulate(graph)
+    gas.check(names, again=True)  # before a picture is paid for
     entries, redraw, todo = graph.get("textures") or {}, state.get("redraw") or {}, []
     for name, entry in entries.items():
         if name in redraw:
@@ -245,7 +250,6 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         return vfx_textures.archive_texture_png(ctx.store, png, source=state["mediaChannel"], prompt=entries[name]["prompt"])
 
     def simulate():
-        names = gas.missing(compile_design(planning.with_blanks(graph)).header["gases"])
         for number, name in enumerate(names, 1):
             ctx.check_cancelled()
             ctx.log(tr("正在模拟气体（第 {number} 种，共 {total} 种）", number=number, total=len(names)))

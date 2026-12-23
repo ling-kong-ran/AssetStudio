@@ -6174,9 +6174,8 @@ def create_compact_mcp(
                     rows = [r for r in rows if q in r["name"].lower() or q in r["id"].lower() or any(q in t.lower() for t in r["tags"])]
                 return _ok("vfx", action, _paginate(rows, limit, offset))
             if action == "contract":
-                from .vfx.gas import no_card
                 from .vfx.schema import contract
-                return _ok("vfx", action, {"contract": contract(pictures=True, gas=not await asyncio.to_thread(no_card))})
+                return _ok("vfx", action, {"contract": contract(pictures=True)})
             if action == "check":
                 _check_params(p, "graph")
                 graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))

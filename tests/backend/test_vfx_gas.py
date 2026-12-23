@@ -224,6 +224,8 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
     monkeypatch.setattr(stage, "computing", computing)
     monkeypatch.setattr(gas, "_card", [])
     assert [gas.no_card() for _ in range(3)] == ["closed", "software only", "software only"]
+    answers[:] = ["", AssertionError("asked again")]
+    assert [gas.no_card(again=True) for _ in range(2)] == ["", ""], "a no is looked at again, a yes is not"
 
 
 @pytest.mark.parametrize("target", native.TARGETS)

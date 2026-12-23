@@ -89,7 +89,7 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def _a_computer_that_can_simulate(monkeypatch):
-    """Whether gas can be simulated decides what a design may use. The question starts a browser, so tests answer it."""
+    """Whether gas can be simulated decides how far a design gets. The question starts a browser, so tests answer it."""
     from core_daemon.vfx import gas
 
     monkeypatch.setattr(gas, "_card", [""])

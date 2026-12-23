@@ -16773,13 +16773,13 @@
       "core_daemon/concept_views.py"
     ]
   },
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": {
-    "text": "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}",
+  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}": {
+    "text": "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}",
     "params": [
       "reason"
     ],
     "files": [
-      "core_daemon/vfx/design.py"
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
