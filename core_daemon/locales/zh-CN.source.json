@@ -1388,6 +1388,15 @@
       "core_daemon/publish.py"
     ]
   },
+  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": {
+    "text": "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。",
+    "params": [
+      "script"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
+    ]
+  },
   "Webhook 地址必须以 http:// 或 https:// 开头": {
     "text": "Webhook 地址必须以 http:// 或 https:// 开头",
     "files": [

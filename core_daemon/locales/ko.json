@@ -2632,6 +2632,7 @@
   "与参考对照": "참고 영상과 비교",
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": "Unity 2022.3 이상, 내장 렌더 파이프라인 또는 URP · 압축 파일을 프로젝트 루트에 풀고 {scene}을(를) 씬으로 드래그하세요.",
   "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": "Unity 2022.3 이상: com.unity.cloud.gltfast를 설치하고 씬 패키지의 파일을 프로젝트 루트에 넣은 다음 메뉴에서 Tools ▸ AssetStudio ▸ Assemble Scene Bundle을 선택하세요.",
+  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": "Unreal: 에디터를 닫고 Plugins/AssetStudioVfx를 프로젝트에 넣은 다음 다시 열어 {script}을(를) 실행하고 Play를 누르세요. 조명은 기본 구성만 있습니다.",
   "{target} 还不支持原位更新，请作为新资产交付": "{target}은(는) 아직 제자리 업데이트를 지원하지 않습니다. 새 에셋으로 전달하세요",
   "工程里没有要更新的模型 {id} 的交付记录": "업데이트할 모델 {id}의 전달 기록이 프로젝트에 없습니다",
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "프로젝트에서 이 모델의 자리에는 현재 다른 버전인 {name}이(가) 있습니다. 그 버전을 업데이트하도록 선택하세요",

@@ -216,3 +216,18 @@ def test_actors_move_the_points_in_the_picture(library):
     blank, = shots([], walker, [14])
     assert (np.abs(played - blank) > 30).sum() > 60, "the hand sweeps a surface"
     assert np.abs(jumped - played).max() < 3, "a jump shows the same as playing up to there"
+
+
+@pytest.mark.skipif(not os.environ.get("ASSET_STUDIO_BROWSER"), reason="ASSET_STUDIO_BROWSER is not set")
+def test_an_actor_is_there_before_its_clip_begins_and_stays_as_the_clip_ends():
+    """The picture shows what the director and the engines show: the first pose before, the last one after."""
+    def shots(actor, frames):
+        with stage.stage(actors=[actor], effects=[], eye=(0, 1, 3), target=(0, 0.5, 0), daylight=1) as shot:
+            return [np.asarray(Image.open(io.BytesIO(shot(f, 320, 180))).convert("L"), float) for f in frames]
+
+    body = sample_glb()  # moves 0.25 m along x within a second
+    early, first, last = shots(stage.Actor(body, startFrame=20, loop=False), [0, 20, 90])
+    moved, = shots(stage.Actor(body, (0.25, 0, 0), startFrame=20), [0])
+    halfway, = shots(stage.Actor(body, startFrame=20), [65])
+    assert np.abs(early - first).max() == 0 and np.abs(first - moved).max() > 30
+    assert np.abs(last - moved).max() < 3 and np.abs(halfway - moved).max() > 30

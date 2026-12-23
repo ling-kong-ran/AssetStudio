@@ -18,6 +18,7 @@ from core_daemon.editors import discover_editor
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store, inspect_glb_meta
 from core_daemon.vfx import native
+from core_daemon.workflow.edits import read_glb_bytes, write_glb_bytes
 from glb_fixture import assert_glb_matches_except_licence
 from vfx_designs import synthetic
 
@@ -212,11 +213,15 @@ def test_export_by_scene_id_and_validation(sample):
         doc = json.loads(Path(data["manifestPath"]).read_text(encoding="utf-8"))
         assert doc["actors"][0]["clipName"] == "Run" and doc["camera"]["fov"] == 35
         assert doc["licence"] == data["licence"] == "non-commercial"
-        assert_glb_matches_except_licence(
-            (base / doc["actors"][0]["bundlePath"]).read_bytes(),
-            store.asset_path(scene["actors"][0]["assetId"]).read_bytes(),
-            "non-commercial",
-        )
+        source = store.asset_path(scene["actors"][0]["assetId"]).read_bytes()
+        if target == "unreal":
+            # Unreal names clips its own way, so only the one that plays comes along.
+            whole = read_glb_bytes(source)
+            assert [a["name"] for a in whole.gltf["animations"]] == ["Walk", "Run"]
+            whole.gltf["animations"] = whole.gltf["animations"][1:]
+            assert doc["actors"][0]["clipIndex"] == 0
+            source = write_glb_bytes(whole)
+        assert_glb_matches_except_licence((base / doc["actors"][0]["bundlePath"]).read_bytes(), source, "non-commercial")
         assert doc["durationFrames"] == 140 and doc["audioClips"][0]["startFrame"] == 35
         for key in ("actors", "audioClips"):
             assert (base / doc[key][0]["bundlePath"]).is_file()
@@ -239,6 +244,7 @@ def test_export_by_scene_id_and_validation(sample):
             assert doc["delivery"] == "unreal_scene_package"
             assert (base / "assemble_in_unreal.py").is_file() and (base / doc["vfxItems"][0]["scene"]).is_file()
             assert all((base / path).is_file() for path, _ in native.player("unreal"))
+            assert any("assemble_in_unreal.py" in w and "Plugins/AssetStudioVfx" in w for w in data["warnings"])
         elif target == "blender":
             assert doc["delivery"] == "blender_script"
             assert (base / "assemble_in_blender.py").is_file()
@@ -247,6 +253,14 @@ def test_export_by_scene_id_and_validation(sample):
         result = mcp(server, "scene", "export_bundle", params=params)
         assert not result["ok"], result
     assert len(list((store.root / "exports/scenes").iterdir())) == 4
+
+
+def test_a_scene_without_effects_brings_the_player_that_holds_its_clock(sample):
+    store, scene = sample
+    for target in ("unity", "unreal"):
+        data = scene_director.export_scene_bundle(store, {**scene, "items": [], "name": "Quiet", "target": target})
+        assert data["counts"]["vfx"] == 0
+        assert all((Path(data["bundleDir"]) / path).is_file() for path, _ in native.player(target))
 
 
 def test_animation_only_export_requires_concrete_character_binding(tmp_path):

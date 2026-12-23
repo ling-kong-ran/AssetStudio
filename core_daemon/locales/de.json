@@ -2960,6 +2960,7 @@
   "与参考对照": "Vergleich mit der Vorlage",
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": "Unity 2022.3 oder neuer, integrierte Render-Pipeline oder URP · Archiv in das Projektstammverzeichnis entpacken und {scene} in eine Szene ziehen.",
   "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": "Unity 2022.3 oder neuer: com.unity.cloud.gltfast installieren, die Dateien des Szenenpakets in das Projektstammverzeichnis legen und dann im Menü Tools ▸ AssetStudio ▸ Assemble Scene Bundle wählen.",
+  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": "Unreal: Editor schließen, Plugins/AssetStudioVfx ins Projekt legen, Projekt wieder öffnen, {script} ausführen und dann auf Play drücken. Die Beleuchtung ist nur eine Grundausstattung.",
   "{target} 还不支持原位更新，请作为新资产交付": "{target} unterstützt das Aktualisieren an Ort und Stelle noch nicht. Bitte als neues Asset liefern",
   "工程里没有要更新的模型 {id} 的交付记录": "Für das zu aktualisierende Modell {id} gibt es im Projekt keinen Lieferungseintrag",
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "An der Stelle dieses Modells im Projekt liegt jetzt eine andere Version, {name}. Bitte diese Version aktualisieren",

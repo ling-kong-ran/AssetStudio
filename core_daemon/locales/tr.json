@@ -2908,6 +2908,7 @@
   "与参考对照": "Referansla karşılaştırma",
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": "Unity 2022.3 veya üzeri, yerleşik işleme hattı veya URP · arşivi proje kök dizinine çıkarın ve {scene} dosyasını bir sahneye sürükleyin.",
   "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": "Unity 2022.3 veya üzeri: com.unity.cloud.gltfast paketini kurun, sahne paketindeki dosyaları proje kök dizinine koyun, ardından menüden Tools ▸ AssetStudio ▸ Assemble Scene Bundle öğesini seçin.",
+  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": "Unreal: düzenleyiciyi kapatın, Plugins/AssetStudioVfx klasörünü projeye koyun, projeyi yeniden açın, {script} betiğini çalıştırın ve Play’e basın. Işıklandırma yalnızca temel bir düzendir.",
   "{target} 还不支持原位更新，请作为新资产交付": "{target} henüz yerinde güncellemeyi desteklemiyor. Yeni varlık olarak teslim edin",
   "工程里没有要更新的模型 {id} 的交付记录": "Projede güncellenecek {id} modelinin teslim kaydı yok",
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "Bu modelin projedeki yerinde şimdi başka bir sürümü var: {name}. O sürümü güncellemeyi seçin",

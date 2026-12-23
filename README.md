@@ -65,7 +65,7 @@ Most AI asset tools give you a **one-shot black box**: unrigged blobs, flat flip
 | **🔥 Layered VFX** | One layered design of particles, ribbons and lightning, surface patterns, meshes, ray-marched volumes and recorded gas, lights and camera shake, in phases (wind-up, flight, impact, loop). Reference pictures and videos go to the design model as timed key frames. A compiler turns the design into tables that the workshop and the engine player replay identically. | Godot 4 package (`effect.tscn`), Unity or Unreal package (`.studioeffect`): compiled tables and the player with its shaders |
 | **🔊 Game SFX** | Material-aware procedural sound synthesis by sound class (footsteps, slashes, impacts, blasts, ambience, UI clicks), multi-layer mastering with true-peak limiting, auto-foley cue timing aligned to motion frames. | `48 kHz WAV`, `OGG` (bundled `libsndfile`) |
 | **🎨 Vector Game UI** | Editable vector HUD documents (health/mana bars, radial wheels, inventories, skill bars, tech trees, crafting screens) driven by shared design tokens and live screenshot inspection. | `SVG`, sliced `PNG`, Unity/Godot UI packages |
-| **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), layered VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene importer, Blender assembly script |
+| **🎬 Scene Director** | Three-in-one combat assembly combining rigged characters, animations with explicit hit-frame events (`events[]`), layered VFX (`triggerEvent` + `follow`/`detach_at_start` bone sockets), and foley audio — verified to **≤ 1 frame hit-sync error** across engines. | Godot 4 runnable project, Unity C# scene assembly + runtime timeline, Unreal 5.8 Python scene assembly + runtime timeline, Blender assembly script |
 
 ---
 
@@ -209,7 +209,7 @@ Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or 
 | :--- | :---: | :---: | :---: | :---: |
 | **Godot 4.3–4.7+** | ✅ `GLB` + ORM + `ALPHA_SCISSOR` / `cull_disabled` + Colliders + LODs | ✅ Multi-clip `GLB` + `Skeleton3D` | ✅ `effect.tscn` + player (`play/fly_to/trigger_hit/cancel/attach_to`) | ✅ Runnable `project.godot` + `timeline.gd` |
 | **Unity 6 (URP/HDRP)** | ✅ `GLB`/`FBX` + `AssetStudioBridge.cs` + `materialMapping` | ✅ Humanoid / Generic `FBX`/`GLB` | ✅ `.studioeffect` + player (`Play/FlyTo/TriggerHit/Cancel/AttachTo`); built-in pipeline and URP, not HDRP | ✅ `AssembleAssetStudioScene.cs` + `StudioSceneTimeline.cs` |
-| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `.studioeffect` + C++ plugin (`Play/FlyTo/TriggerHit/Cancel/AttachEffectTo`), compiled when the project opens | ✅ `assemble_in_unreal.py` |
+| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `.studioeffect` + C++ plugin (`Play/FlyTo/TriggerHit/Cancel/AttachEffectTo`), compiled when the project opens | ✅ `assemble_in_unreal.py` builds a playable level |
 | **Blender 4.2 / 5.2** | ✅ `.blend` + `GLB` + `import_glb.py` | ✅ Rigging, `rig_linter`, Draco decode | — | ✅ `assemble_in_blender.py` |
 
 ---

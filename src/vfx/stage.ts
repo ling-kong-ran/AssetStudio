@@ -91,7 +91,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
   const moved = new THREE.Vector4(), target = new THREE.Vector3(...options.target);
   const eye = new THREE.Vector3(...options.eye);
   const effects: { player: EffectPlayer; place: EffectPlacement; root: THREE.Object3D; hold?: Hold; at?: THREE.Object3D; outside: Record<string, Way> }[] = [];
-  const actors: { mixer?: THREE.AnimationMixer; length: number; place: ActorPlacement; root: THREE.Object3D }[] = [];
+  const actors: { mixer?: THREE.AnimationMixer; action?: THREE.AnimationAction; length: number; place: ActorPlacement; root: THREE.Object3D }[] = [];
   const seat = (place: Placement) => {
     const root = new THREE.Group();
     root.position.set(...place.position);
@@ -100,9 +100,12 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
     scene.add(root);
     return root;
   };
-  const poseAt = ({ mixer, length, place }: (typeof actors)[number], frame: number) => {
+  const poseAt = ({ mixer, action, length, place }: (typeof actors)[number], frame: number) => {
+    if (!mixer || !action) return;
     const seconds = (Math.max(0, frame - place.startFrame) / 30) * place.speed;
-    mixer?.setTime(place.loop && length ? seconds % length : Math.min(seconds, length));
+    // Set on the action: a mixer that is moved to the end of a clip begins it again.
+    action.time = place.loop && length ? seconds % length : Math.min(seconds, length);
+    mixer.update(0);
   };
   const nodeOf = (actor: number, bone: string) => {
     let at: THREE.Object3D | undefined = bone ? undefined : actors[actor].root;
@@ -145,8 +148,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       root.add(body);
       const clip = animations[place.clip];
       const mixer = clip && new THREE.AnimationMixer(body);
-      if (clip) mixer.clipAction(clip).play();
-      actors.push({ mixer, length: clip?.duration ?? 0, place, root });
+      actors.push({ mixer, action: mixer?.clipAction(clip).play(), length: clip?.duration ?? 0, place, root });
     },
     setSize(width: number, height: number) {
       renderer.setPixelRatio(1);
@@ -164,7 +166,7 @@ export function createEffectStage(canvas: HTMLCanvasElement, gas: GasSource, opt
       for (const { place, outside } of effects) for (const way of Object.values(outside)) way(Math.floor(frame - place.startFrame) + 2);
       for (const actor of actors) {
         poseAt(actor, frame);
-        actor.root.visible = actor.place.visible && frame >= actor.place.startFrame;
+        actor.root.visible = actor.place.visible;
       }
       camera.position.copy(eye);
       camera.up.set(0, 1, 0);

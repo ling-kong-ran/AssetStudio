@@ -454,6 +454,16 @@ def _animation_name(path: Path, index: int) -> str:
     return str(animations[index].get("name") or f"Animation_{index}")
 
 
+def _only_clip(path: Path, index: int) -> None:
+    """Leaves the clip that the scene plays. Unreal gives its assets names of its own, so a file with several would not tell
+    which of them is which."""
+    from .workflow.edits import read_glb, write_glb_bytes
+
+    document = read_glb(path)
+    document.gltf["animations"] = [document.gltf["animations"][index]]
+    path.write_bytes(write_glb_bytes(document))
+
+
 def _rows(raw: Any, kind: str, length: int) -> list[dict]:
     if not isinstance(raw, list) or any(not isinstance(row, dict) for row in raw):
         raise Problem(422, tr("{kind} 数据格式无效。", kind=kind))
@@ -563,6 +573,9 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
                 extra={"actorId": actor["id"], "assetId": asset_id},
             )
         actor["clipName"] = _animation_name(output, actor["clipIndex"])
+        if target == "unreal" and actor["clipName"]:
+            _only_clip(output, actor["clipIndex"])
+            actor["clipIndex"] = 0
         models.append(actor)
 
     for index, cue in enumerate(audio, 1):
@@ -676,7 +689,11 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         manifest["delivery"] = "unity_scene_package"
     elif target == "unreal":
         script = "assemble_in_unreal.py"
-        (root / script).write_text(scene_runtime.UNREAL_SCENE_SCRIPT, encoding="utf-8")
+        # The plugin holds the clock of the scene, so it comes along even when the scene has no effects.
+        for path, file in [(script, bridge_scripts() / "scene/unreal/assemble_in_unreal.py"), *native.player("unreal")]:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, root / path)
+        warnings.append(tr("Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。", script=script))
         (root / "check_bundle.py").write_text(scene_runtime.CHECK_BUNDLE, encoding="utf-8")
         manifest["delivery"] = "unreal_scene_package"
     elif target == "blender":

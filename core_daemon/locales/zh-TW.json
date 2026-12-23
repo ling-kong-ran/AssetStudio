@@ -2584,6 +2584,7 @@
   "与参考对照": "與參考對照",
   "Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。": "Unity 2022.3 以上，內建渲染管線或 URP · 將壓縮檔解壓縮至專案根目錄，再把 {scene} 拖進場景。",
   "Unity 2022.3 以上：先安装 com.unity.cloud.gltfast，把场景包里的文件放进工程根目录，再点菜单 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。": "Unity 2022.3 以上：先安裝 com.unity.cloud.gltfast，把場景包裡的檔案放進專案根目錄，再點選選單 Tools ▸ AssetStudio ▸ Assemble Scene Bundle。",
+  "Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。": "Unreal：關閉編輯器，把 Plugins/AssetStudioVfx 放進專案，重新開啟後執行 {script}，再按 Play 播放。燈光只有一套基礎配置。",
   "{target} 还不支持原位更新，请作为新资产交付": "{target} 還不支援原位更新，請作為新資產交付",
   "工程里没有要更新的模型 {id} 的交付记录": "專案裡沒有要更新的模型 {id} 的交付記錄",
   "工程里这个模型的位置现在是它的另一个版本 {name}，请选择更新那个版本": "專案裡這個模型的位置現在是它的另一個版本 {name}，請選擇更新那個版本",
