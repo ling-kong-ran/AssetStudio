@@ -27,8 +27,8 @@ export interface VfxPreset extends PresetEntry {
 
 export const VFX_PRESET_PREFIX = "vfx.";
 // Nothing here imports React (the hook is src/useVfxPresets.ts), so the module loads anywhere, tests included.
-export const VFX_PRESETS_ROUTE = "/production/vfx/presets";
-const route = VFX_PRESETS_ROUTE;
+export const VFX_PRESETS_ROUTE = "/production/presets?family=vfx";
+const route = "/production/vfx/presets"; // what only an effect has: its design and the preview of it
 
 export const isPresetId = (id: string) => id.startsWith(VFX_PRESET_PREFIX);
 

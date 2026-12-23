@@ -196,8 +196,8 @@ export interface PaidWorkflow extends Omit<PresetEntry, "access"> {
   fits: "ok" | "client_outdated" | "pack_outdated";
 }
 
-/** `enabled` false: this app has no paid workflows and shows nothing of them. */
-export interface PaidWorkflows { enabled: boolean; workflows: PaidWorkflow[]; skipped: number }
+/** Empty where this app has no paid workflows. `skipped`: how many the catalogue has that this app cannot read. */
+export interface PaidWorkflows { presets: PaidWorkflow[]; skipped: number }
 
 export interface WorkflowDefaults {
   mode: Exclude<PolicyMode, "custom">;

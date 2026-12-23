@@ -1,5 +1,6 @@
 import { expect as baseExpect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
+import { presetRow, servePresets, type State } from "./presets";
 import { design, fields, type DesignName } from "./vfxDesigns";
 
 // What every browser spec of the VFX workshop does first. The app opens on the 3D model workshop; the VFX workshop is a
@@ -99,11 +100,10 @@ export function png(width: number, height: number, [r, g, b]: [number, number, n
   ]);
 }
 
-export type PresetState = "ready" | "download" | "locked" | "offline" | "login" | "expired" | "online_required";
 export interface CataloguePreset {
   slug: string;
   name: string;
-  state: PresetState;
+  state: State;
   tier?: "free" | "plan" | "credits";
   price?: number;
   /** The licence the account holds (the daemon's `access`); by default what the state and tier imply. */
@@ -122,7 +122,7 @@ export interface Catalogue {
 }
 
 /**
- * Serves `/production/vfx/presets[...]` the way the daemon's cloud catalogue does (docs/PRESET_DELIVERY.md): the list
+ * Serves the finished effects the way the daemon does (docs/PRESET_DELIVERY.md): the list
  * with what each preset is for this account, the thumbnails, the design (refused with the preset store's codes when
  * the account cannot use it) and the credit unlock, which makes the preset usable. Page requests only; nothing here
  * touches a real account.
@@ -135,17 +135,13 @@ export async function serveCatalogue(
   const item = (p: CataloguePreset) => {
     const f = fields("shield");
     const tier = p.tier ?? "free";
-    const open = p.state === "ready" || p.state === "download";
-    return {
-      id: p.slug, assetId: "vfx." + p.slug, name: p.name, description: "说明：" + p.name,
+    return presetRow("vfx", p.slug, p.name, p.state, {
       i18n: { en: { name: p.name, description: "About" } },
       color: f.color, category: f.category, tags: p.tags ?? f.tags,
-      phases: [{ id: "hold", frames: 60, loop: true }], markers: [],
-      tier, price: p.price ?? 0, yourPrice: p.price ?? 0, planFree: false, thumb: true,
-      access: p.access ?? (open ? "granted" : tier === "plan" ? "plan" : tier === "credits" ? "credits" : "granted"),
-      state: p.state,
-      ...(p.unlocked ? { unlocked: true } : {}),
-    };
+      phases: [{ id: "hold", frames: 60, loop: true }], markers: [], points: [],
+      tier, price: p.price ?? 0, thumb: true, unlocked: Boolean(p.unlocked),
+      ...(p.access ? { access: p.access } : {}),
+    });
   };
   await page.route("**/__studio/api/production/commercial/status", (route) =>
     route.fulfill({
@@ -159,14 +155,7 @@ export async function serveCatalogue(
       },
     }),
   );
-  await page.route("**/__studio/api/production/vfx/presets", (route) =>
-    route.fulfill({
-      json: {
-        presets: state.presets.map(item),
-        store: { loggedIn: signedIn, online: signedIn ? online : null, cloudConfigured: true, cacheBytes: 0, cacheLimit: 1 },
-      },
-    }),
-  );
+  await servePresets(page, () => ({ rows: { vfx: state.presets.map(item) }, signedIn, online: signedIn ? online : null }));
   await page.route("**/__studio/api/production/presets/*/thumbnail", (route) =>
     route.fulfill({ contentType: "image/png", body: png(96, 96, [40, 80, 120]) }),
   );
@@ -200,8 +189,9 @@ export async function serveCatalogue(
     const assetId = /presets\/([^/]+)\/unlock/.exec(route.request().url())![1];
     state.unlocks.push({ assetId, body: route.request().postDataJSON() });
     const found = state.presets.find((p) => "vfx." + p.slug === assetId);
-    if (found) found.state = "download";
-    return route.fulfill({ json: { ok: true } });
+    if (!found) return route.fulfill({ status: 404, json: { detail: "unknown preset", code: "PRESET_NOT_FOUND" } });
+    found.state = "download";
+    return route.fulfill({ json: { ok: true, preset: item(found) } });
   });
   return state;
 }

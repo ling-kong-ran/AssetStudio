@@ -44,7 +44,7 @@ export const workflowApi = {
   definitions: () => apiJson<{ definitions: WorkflowDefinition[] }>("/workflow/definitions").then((r) => r.definitions),
   /** One workflow by its id. A paid one is opened for it, which the daemon refuses without the entitlement. */
   definition: (id: string) => apiJson<{ definition: WorkflowDefinition }>("/workflow/definitions/" + seg(id)).then((r) => r.definition),
-  paid: (refresh = false) => apiJson<PaidWorkflows>("/workflow/packs" + (refresh ? "?refresh=true" : "")),
+  paid: (refresh = false) => apiJson<PaidWorkflows>("/production/presets?family=workflow" + (refresh ? "&refresh=true" : "")),
   defaults: () => apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults").then((r) => r.defaults),
   saveDefaults: (body: Partial<WorkflowDefaults>) =>
     apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults", put(body)).then((r) => r.defaults),

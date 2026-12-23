@@ -144,7 +144,7 @@ export default function MotionStudio({
   const [drawer, setDrawer] = useState<MotionDrawerId | null>(() => (openPresetsReq ? "template" : "library"));
   const [libQuery, setLibQuery] = useState("");
   const [libCat, setLibCat] = useState<MotionCategoryFilter>("all");
-  const { presets, store: presetStore, reload: reloadPresets } = usePresetList<MotionPreset>("/production/motion/presets", "/production/motion/presets?bundledOnly=true");
+  const { presets, store: presetStore, reload: reloadPresets } = usePresetList<MotionPreset>("/production/presets?family=motion", "/production/presets?family=motion&bundledOnly=true");
   const [selectedPreset, setSelectedPreset] = useState(() => openPresetsReq?.presetId || "walk_cycle");
   const [presetFraction, setPresetFraction] = useState<number | null>(null);
   const [aiEngines, setAiEngines] = useState<AiEngineStatus | null>(null);

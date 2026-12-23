@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { presetRow, servePresets } from "./fixtures/presets";
 
 function baseStatus(signedIn: boolean, plan = "free", credits = 0) {
   const isPaid = plan !== "free";
@@ -61,68 +62,33 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
       },
     });
   });
-  await page.route("**/__studio/api/production/models/presets", (r) =>
-    r.fulfill({
-      json: {
-        store: { loggedIn: signedIn, online: true, cloudConfigured: true, cacheBytes: 0, cacheLimit: 1024 },
-        presets: [
-          { id: "drop-model-oak", assetId: "model.drop-model-oak", name: "橡木桶", tier: "credits", price: 10, yourPrice: signedIn ? 8 : 10, access: "credits", state: signedIn ? "locked" : "login", drop: { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" } },
-        ],
-      },
-    }),
-  );
-  await page.route("**/__studio/api/production/motion/presets", (r) =>
-    r.fulfill({
-      json: {
-        store: { loggedIn: signedIn, online: true, cloudConfigured: true, cacheBytes: 0, cacheLimit: 1024 },
-        presets: [
-          {
-            id: "drop-motion-boss",
-            assetId: "motion.drop-motion-boss",
-            name: "巨剑劈斩",
-            duration: 1.5,
-            description: "",
-            tier: "credits",
-            price: 15,
-            yourPrice: signedIn ? 12 : 15,
-            access: signedIn && unlockedBoss ? "granted" : "credits",
-            state: !signedIn ? "login" : unlockedBoss ? "download" : "locked",
-            drop: { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" },
-          },
-          {
-            id: "drop-motion-evade",
-            assetId: "motion.drop-motion-evade",
-            name: "战术翻滚",
-            duration: 1.1,
-            description: "",
-            tier: "credits",
-            price: 10,
-            yourPrice: signedIn ? 0 : 10,
-            planFree: true,
-            access: signedIn ? "granted" : "credits",
-            state: signedIn ? "download" : "login",
-          },
-        ],
-      },
-    }),
-  );
-  // Effects are cloud presets like the other two families: an official drop carries a `drop` block in its meta.
-  await page.route("**/__studio/api/production/vfx/presets", (r) =>
-    r.fulfill({
-      json: {
-        store: { loggedIn: signedIn, online: true, cloudConfigured: true, cacheBytes: 0, cacheLimit: 1024 },
-        presets: [
-          { id: "free_flame", assetId: "vfx.free_flame", name: "免费特效", tier: "free", price: 0, yourPrice: 0, access: "granted", state: "download", drop: { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" } },
-          { id: "meteor", assetId: "vfx.meteor", name: "陨灭阵", tier: "credits", price: 15, yourPrice: signedIn ? 12 : 15, access: "credits", state: signedIn ? "locked" : "login", drop: { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" } },
-          { id: "plain_paid", assetId: "vfx.plain_paid", name: "不是上新的付费特效", tier: "credits", price: 10, yourPrice: signedIn ? 8 : 10, access: "credits", state: signedIn ? "locked" : "login" },
-        ],
-      },
-    }),
-  );
+  const drop = { badge: "官方上新", version: "2026.12.W3", author: "AssetStudio 官方团队" };
+  // What an account with the commercial plan sees of a preset sold for credits; signed out, everything asks to log in.
+  const sold = (price: number, member: number) => ({ tier: "credits", price, yourPrice: signedIn ? member : price });
+  const locked = () => (signedIn ? "locked" : "login");
+  const boss = () => presetRow("motion", "drop-motion-boss", "巨剑劈斩", signedIn && unlockedBoss ? "download" : locked(), {
+    ...sold(15, 12), drop, duration: 1.5, motionCategory: null, unlocked: unlockedBoss,
+  });
+  await servePresets(page, () => ({
+    signedIn,
+    rows: {
+      model: [presetRow("model", "drop-model-oak", "橡木桶", locked(), { ...sold(10, 8), drop })],
+      motion: [
+        boss(),
+        presetRow("motion", "drop-motion-evade", "战术翻滚", signedIn ? "download" : "login", { ...sold(10, 0), planFree: true, duration: 1.1, motionCategory: null }),
+      ],
+      // An official drop carries a `drop` block in its meta.
+      vfx: [
+        presetRow("vfx", "free_flame", "免费特效", "download", { drop }),
+        presetRow("vfx", "meteor", "陨灭阵", locked(), { ...sold(15, 12), drop }),
+        presetRow("vfx", "plain_paid", "不是上新的付费特效", locked(), sold(10, 8)),
+      ],
+    },
+  }));
   await page.route("**/__studio/api/production/presets/motion.drop-motion-boss/unlock", async (r) => {
     unlockBody = r.request().postDataJSON();
     unlockedBoss = true;
-    await r.fulfill({ json: { ok: true, cost: 12, credits: 88 } });
+    await r.fulfill({ json: { ok: true, cost: 12, credits: 88, preset: boss() } });
   });
 
   await page.goto("/");

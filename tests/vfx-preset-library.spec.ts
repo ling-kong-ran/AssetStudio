@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { presetAnswer, presetRow, type State } from "./fixtures/presets";
 import { design, fields } from "./fixtures/vfxDesigns";
 
 // The workshop side of a cloud VFX preset (src/vfxPresets.ts, src/useStudio.ts, src/commandBus.ts): the library list from
@@ -9,13 +10,12 @@ import { design, fields } from "./fixtures/vfxDesigns";
 
 const daemon = process.env.E2E_DAEMON_URL;
 
-function preset(slug: string, state: string, extra: Record<string, unknown> = {}) {
+function preset(slug: string, state: State, extra: Record<string, unknown> = {}) {
   const f = fields("shield");
-  return {
-    id: slug, assetId: "vfx." + slug, name: "中文名", description: "说明", i18n: { en: { name: "Name", description: "About" } },
-    color: f.color, category: f.category, tags: f.tags, phases: [{ id: "hold", frames: 60, loop: true }], markers: [],
-    tier: "free", price: 0, yourPrice: 0, planFree: false, thumb: true, access: "granted", state, ...extra,
-  };
+  return presetRow("vfx", slug, "中文名", state, {
+    i18n: { en: { name: "Name", description: "About" } }, color: f.color, category: f.category, tags: f.tags,
+    phases: [{ id: "hold", frames: 60, loop: true }], markers: [], points: [], thumb: true, ...extra,
+  });
 }
 
 async function serve(page: Page, delivered: unknown) {
@@ -35,12 +35,9 @@ async function serve(page: Page, delivered: unknown) {
       return route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "application/json", body: Buffer.from(await res.arrayBuffer()) });
     }
     const path = url.pathname.replace("/__studio/api", "");
-    if (path === "/production/vfx/presets")
+    if (path === "/production/presets" && url.searchParams.get("family") === "vfx")
       return route.fulfill({
-        json: {
-          presets: [preset("free_shield", "download"), preset("paid_shield", "locked", { tier: "credits", price: 10, yourPrice: 10, access: "credits" })],
-          store: { loggedIn: true, online: true, cloudConfigured: true, cacheBytes: 0, cacheLimit: 1 },
-        },
+        json: presetAnswer({ rows: { vfx: [preset("free_shield", "download"), preset("paid_shield", "locked", { tier: "credits", price: 10 })] } }, "vfx"),
       });
     if (path === "/production/vfx/presets/free_shield/design")
       return route.fulfill({ json: { preset: preset("free_shield", "ready"), graph: delivered } });
@@ -60,7 +57,7 @@ test("库按云端目录列出预设，取到设计后放进场景：实例带�
     const { apiJson } = await import("/src/coreApi.ts");
     const { WorkspaceBus } = await import("/src/commandBus.ts");
     const list = await apiJson<{ presets: Array<{ id: string; state: string; access?: string; price?: number }>; store?: { loggedIn: boolean } }>(
-      "/production/vfx/presets",
+      "/production/presets?family=vfx",
     );
     const refused: string[] = [];
     for (const p of list.presets)

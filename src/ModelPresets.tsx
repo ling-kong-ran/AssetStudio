@@ -35,7 +35,7 @@ export default function ModelPresets({
   const t = useT();
   const [busy, setBusy] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
-  const { presets, store, reload } = usePresetList<PresetEntry>("/production/models/presets");
+  const { presets, store, reload } = usePresetList<PresetEntry>("/production/presets?family=model");
 
   async function open(id: string) {
     setBusy(id);

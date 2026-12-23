@@ -86,7 +86,7 @@ export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowSta
   const picked = stored(domain, starts);
   const free = await loadDefinitions();
   // Only a pick that is not one of the app's own needs the catalogue.
-  const paid = picked && !free.some((d) => d.id === picked) ? (await loadPaid()).workflows : [];
+  const paid = picked && !free.some((d) => d.id === picked) ? (await loadPaid()).presets : [];
   const offered = offersOf(free, paid, domain, starts);
   const id = choiceIn(offered, picked, false);
   if (!id) throw new Error(t("这个工坊没有可用的工作流"));
@@ -125,7 +125,7 @@ export function useWorkflowChoice(domain: WorkflowDomain | undefined, starts: Wo
     const read = () => {
       setPicked(stored(domain, starts));
       void loadPaid()
-        .then((got) => { if (alive) { setPaid(got.workflows); setPaidError(""); } })
+        .then((got) => { if (alive) { setPaid(got.presets); setPaidError(""); } })
         .catch((err) => { if (alive) setPaidError(messageOf(err)); });
     };
     read();

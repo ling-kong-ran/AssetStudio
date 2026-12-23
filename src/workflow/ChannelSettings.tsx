@@ -67,7 +67,7 @@ export default function ChannelSettings() {
         setDefs(all);
         // Of the paid ones, those this account can run. The settings of the others do not wait for them.
         return loadPaid().then((paid) => {
-          if (alive) setDefs([...all, ...paid.workflows.filter((w) => !paidBlock(w))
+          if (alive) setDefs([...all, ...paid.presets.filter((w) => !paidBlock(w))
             .map((w) => ({ id: w.id, domain: w.domain, label: presetName(w), summary: presetDescription(w) }))]);
         });
       })

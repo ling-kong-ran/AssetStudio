@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { presetRow, servePresets, type Row } from "./fixtures/presets";
 
 // A workshop can have several workflows. Its box and its make buttons let the person pick one, start that one by its
 // id, and show nothing to pick while there is only one. The daemon's list is answered here; everything else is the app.
@@ -18,10 +19,9 @@ class Fake {
   runs: Array<Record<string, unknown>> = [];
   saved: unknown = null;
   refuse = "";
-  paid: Array<Record<string, unknown>> = [];
+  paid: Row[] = [];
   /** What the catalogue answers instead of a list. */
   paidFails = false;
-  paidReads = 0;
   opened: string[] = [];
   constructor(public defs: Def[]) {}
 
@@ -43,11 +43,6 @@ class Fake {
     const json = (body: object, status = 200) => route.fulfill({ status, json: body });
     if (path === "/workflow/definitions") {
       return json({ definitions: this.defs.map((d) => ({ ...d, version: 1, summary: "", stages: [], nodes: [], keyStops: [], everyStops: [] })) });
-    }
-    if (path === "/workflow/packs") {
-      this.paidReads += 1;
-      if (this.paidFails) return json({ code: "BAD", detail: "目录打不开" }, 502);
-      return json({ enabled: this.paid.length > 0, workflows: this.paid, skipped: 0 });
     }
     if (path.startsWith("/workflow/definitions/")) {
       const id = decodeURIComponent(path.slice("/workflow/definitions/".length));
@@ -84,15 +79,21 @@ class Fake {
   }
 }
 
+/** The queries of the requests for the paid workflows, in order. */
 async function open(page: Page, fake: Fake, tab: string) {
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
   await page.route("**/__studio/api/workflow/**", (r) => fake.handle(r));
+  const asked = await servePresets(page, () => ({
+    rows: { workflow: fake.paid },
+    ...(fake.paidFails ? { fails: { status: 502, code: "BAD", detail: "目录打不开" } } : {}),
+  }));
   await page.goto("/");
   const nav = page.getByRole("button", { name: tab, exact: true });
   await expect(async () => {
     await nav.click({ timeout: 20_000 });
     await expect(nav).toHaveAttribute("aria-current", "page", { timeout: 10_000 });
   }).toPass({ timeout: SLOW });
+  return asked;
 }
 
 const pick = (page: Page) => page.getByRole("combobox", { name: "工作流", exact: true });
@@ -224,15 +225,15 @@ test("审批设置里每个工作流一行，按工作流保存", async ({ page 
   await expect.poll(() => fake.saved).toMatchObject({ workflows: { "vfx.pixel": "every" } });
 });
 
-const PAID = {
-  id: "workflow.pixel_blast", assetId: "workflow.pixel_blast", domain: "vfx", starts: "prompt", version: 1, name: "像素爆炸", description: "一格一格地炸开，带像素风的烟",
-  i18n: {}, fits: "ok", steps: "vfx.standard", tier: "plan", price: 0, yourPrice: 0, access: "granted", state: "download",
-};
+const PAID = presetRow("workflow", "workflow.pixel_blast", "像素爆炸", "download", {
+  assetId: "workflow.pixel_blast", description: "一格一格地炸开，带像素风的烟", i18n: {}, tier: "plan",
+  domain: "vfx", starts: "prompt", version: 1, fits: "ok", steps: "vfx.standard",
+});
 const paidPlate = (page: Page) => page.getByRole("dialog", { name: "像素爆炸" });
 
 test("付费工作流是选择器里独立的一项：能用时直接选、直接启动，并读它自己的步骤", async ({ page }) => {
   const fake = new Fake(STANDARD);
-  fake.paid = [PAID, { ...PAID, id: "workflow.click", name: "按钮用的", starts: "action" }, { ...PAID, id: "workflow.body", name: "人体建模", domain: "model_3d" }];
+  fake.paid = [PAID, { ...PAID, id: "workflow.click", assetId: "workflow.click", name: "按钮用的", starts: "action" }, { ...PAID, id: "workflow.body", assetId: "workflow.body", name: "人体建模", domain: "model_3d" }];
   await open(page, fake, "特效工坊");
   await expect(pick(page)).toHaveValue("vfx.standard", { timeout: SLOW });
   expect(await pick(page).locator("option").allTextContents()).toEqual(["特效制作", "像素爆炸 · 付费"]);
@@ -268,7 +269,7 @@ test("没买的付费工作流能看介绍和购买入口，选不中也启动�
   await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual(["vfx.standard"]);
 
   // Bought, picked, then lapsed: the pick stays and says why nothing starts.
-  const change = async (state: Record<string, unknown>) => {
+  const change = async (state: Partial<Row>) => {
     fake.paid = [{ ...PAID, ...state }];
     await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-presets-changed")));
   };
@@ -286,13 +287,13 @@ test("没买的付费工作流能看介绍和购买入口，选不中也启动�
 
 test("按点解锁后直接选中它；客户端太旧时只说要更新，不给购买入口", async ({ page }) => {
   const fake = new Fake(STANDARD);
-  const priced = { ...PAID, tier: "credits", price: 80, yourPrice: 60, access: "credits", state: "locked" };
-  fake.paid = [priced, { ...priced, id: "workflow.next", name: "下一代", fits: "client_outdated" }];
+  const priced: Row = { ...PAID, tier: "credits", price: 80, yourPrice: 60, access: "credits", state: "locked" };
+  fake.paid = [priced, { ...priced, id: "workflow.next", assetId: "workflow.next", name: "下一代", fits: "client_outdated" }];
   const unlocks: unknown[] = [];
   await page.route("**/__studio/api/production/presets/workflow.pixel_blast/unlock", (r) => {
     unlocks.push(r.request().postDataJSON());
     fake.paid = [PAID];
-    return r.fulfill({ json: { ok: true } });
+    return r.fulfill({ json: { ok: true, preset: PAID } });
   });
   page.on("dialog", (d) => void d.accept());
   await open(page, fake, "特效工坊");
@@ -313,18 +314,18 @@ test("按点解锁后直接选中它；客户端太旧时只说要更新，不�
 test("付费目录读不到时说出来，其他工作流照常能用；没有上架时什么都不显示", async ({ page }) => {
   const fake = new Fake(STANDARD);
   fake.paidFails = true;
-  await open(page, fake, "特效工坊");
+  const asked = await open(page, fake, "特效工坊");
   await expect(page.getByText("付费工作流没有读到")).toBeVisible({ timeout: SLOW });
   const box = page.getByRole("textbox", { name: "特效 AI 指令栏" });
   await box.fill("一团火");
   await box.press("Enter");
   await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual(["vfx.standard"]);
   fake.paidFails = false;
-  fake.paidReads = 0;
+  asked.length = 0;
   await page.reload();
   await page.getByRole("button", { name: "特效工坊", exact: true }).click();
   await expect(box).toBeVisible({ timeout: SLOW });
-  await expect.poll(() => fake.paidReads).toBeGreaterThan(0);
+  await expect.poll(() => asked.filter((q) => q.get("family") === "workflow").length).toBeGreaterThan(0);
   await expect(page.getByText("付费", { exact: false })).toHaveCount(0);
   await expect(pick(page)).toHaveCount(0);
 });
