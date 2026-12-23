@@ -10,8 +10,6 @@ Validates every architectural upgrade from the GPT-6.2-Astra review:
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,39 +17,13 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
-from core_daemon import blueprint_vision as bv
+from core_daemon import blender, blueprint_vision as bv
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RUNNER_PATH = REPO_ROOT / "bridges" / "blender_session_runner.py"
 
 
-def _find_blender() -> str | None:
-    env_bin = os.environ.get("BLENDER_EXECUTABLE") or os.environ.get("ASSET_STUDIO_BLENDER_PATH")
-    if env_bin and Path(env_bin).is_file():
-        return env_bin
-    try:
-        from core_daemon import editors
-
-        info = editors.discover_editor("blender")
-        exe = (info or {}).get("path") or (info or {}).get("executable")
-        if exe and Path(str(exe)).is_file():
-            return str(exe)
-    except Exception:
-        pass
-    for cand in (
-        r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe",
-        r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe",
-        r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe",
-    ):
-        if Path(cand).is_file():
-            return cand
-    return None
-
-
 def _run_blender_audit(tmp_path: Path, script_code: str) -> dict:
-    blender = _find_blender()
-    if not blender:
-        pytest.skip("Blender executable not available")
     tmp_path.mkdir(parents=True, exist_ok=True)
     sp = tmp_path / "scene_build.py"
     sp.write_text(script_code, encoding="utf-8")
@@ -70,17 +42,11 @@ def _run_blender_audit(tmp_path: Path, script_code: str) -> dict:
         ),
         encoding="utf-8",
     )
-    proc = subprocess.run(
-        [blender, "--background", "--factory-startup", "--python", str(RUNNER_PATH), "--", str(blend_p), str(req_p), str(out_p)],
-        capture_output=True,
-        text=True,
-        timeout=90,
-        check=False,
-    )
-    assert proc.returncode == 0, f"Blender failed: {proc.stderr[-500:]}"
+    blender.run(RUNNER_PATH, [blend_p, req_p, out_p], cwd=tmp_path, what="audit", timeout=90)
     return json.loads(out_p.read_text(encoding="utf-8"))
 
 
+@pytest.mark.blender
 def test_fault_injection_crossbeam_panel_winding_and_exposure_control(tmp_path: Path):
     """Real Blender 5.2 BVH fault injection:
     - Clean host-conformed scene (flush crossbeam + surface_conform_panel + closed hull) -> 0 3D P0 defects!
@@ -306,6 +272,7 @@ def test_rectify_4view_blueprint_fixes_cross_view_contradictions_and_preserves_e
     assert raw["afterDiagnostics"]["topSymmetryIoU"] < aft_d["topSymmetryIoU"]
 
 
+@pytest.mark.blender
 def test_fault_injection_self_fold_ribbon_caught_before_bake(tmp_path: Path):
     """Verify Check 6 (`self_fold_artifact`) catches a folded accordion surface_panel BEFORE Cycles baking!"""
     fold_script = """

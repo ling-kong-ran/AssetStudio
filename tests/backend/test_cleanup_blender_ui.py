@@ -203,36 +203,16 @@ def test_the_unreal_parts_importer_refuses_a_corrupt_glb(tmp_path: Path) -> None
         mod_p._read_glb_json(corrupt)
 
 
+@pytest.mark.blender
 def test_blender_scripts_reject_invalid_modes_and_ops_with_real_blender(tmp_path: Path) -> None:
-    import subprocess
-    from core_daemon.production import ProductionError, find_blender_executable
-
-    try:
-        blender = find_blender_executable()
-    except ProductionError:
-        pytest.skip("Blender not installed")
+    from core_daemon import blender
 
     # 1. blender_light_check rejects unknown mode instead of falling back to quick
     dummy_glb = _write_glb(tmp_path / "empty.glb", {"asset": {"version": "2.0"}})
-    proc = subprocess.run(
-        [
-            str(blender),
-            "--background",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(ROOT / "core_daemon" / "scripts" / "blender_light_check.py"),
-            "--",
-            str(dummy_glb),
-            str(tmp_path / "lc_out"),
-            json.dumps({"mode": "invalid_mode_xyz"}),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc.returncode != 0
-    assert "Unknown light check mode" in (proc.stderr + proc.stdout)
+    with pytest.raises(blender.BlenderError, match="Unknown light check mode"):
+        blender.run(SCRIPTS_DIR / "blender_light_check.py",
+                    [dummy_glb, tmp_path / "lc_out", json.dumps({"mode": "invalid_mode_xyz"})],
+                    cwd=tmp_path, what="light check", timeout=60)
 
     # 2. blender_session_runner auto_fit rejects unknown op and unknown axis
     import numpy as np
@@ -261,24 +241,8 @@ def test_blender_scripts_reject_invalid_modes_and_ops_with_real_blender(tmp_path
         ),
         encoding="utf-8",
     )
-    proc2 = subprocess.run(
-        [
-            str(blender),
-            "--background",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(ROOT / "core_daemon" / "scripts" / "blender_session_runner.py"),
-            "--",
-            str(session_blend),
-            str(req_path),
-            str(meta_path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc2.returncode == 0, proc2.stderr
+    blender.run(SCRIPTS_DIR / "blender_session_runner.py", [session_blend, req_path, meta_path], cwd=tmp_path,
+                what="session", timeout=60)
     res_data = json.loads(meta_path.read_text("utf-8"))
     assert res_data["ok"] is False
     assert "unknown op" in res_data["autoFit"]["error"]
@@ -299,24 +263,8 @@ def test_blender_scripts_reject_invalid_modes_and_ops_with_real_blender(tmp_path
         ),
         encoding="utf-8",
     )
-    proc3 = subprocess.run(
-        [
-            str(blender),
-            "--background",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(ROOT / "core_daemon" / "scripts" / "blender_session_runner.py"),
-            "--",
-            str(session_blend),
-            str(req_path),
-            str(meta_path),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert proc3.returncode == 0, proc3.stderr
+    blender.run(SCRIPTS_DIR / "blender_session_runner.py", [session_blend, req_path, meta_path], cwd=tmp_path,
+                what="session", timeout=60)
     res_data3 = json.loads(meta_path.read_text("utf-8"))
     assert res_data3["ok"] is False
     assert "invalid axis" in res_data3["autoFit"]["error"]

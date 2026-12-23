@@ -13,7 +13,6 @@ Verifies:
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,18 +24,9 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "core_daemon" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-from core_daemon import deliver, delivery_audit, material_process  # noqa: E402
+from core_daemon import blender, deliver, delivery_audit, material_process  # noqa: E402
 from core_daemon.motion_edit import _load_glb  # noqa: E402
-from core_daemon.production import find_blender_executable  # noqa: E402
 from tests.backend.material_fixtures import build_fixture_part  # noqa: E402
-
-
-def _blender_bin() -> Path | None:
-    try:
-        p = find_blender_executable()
-        return p if p and p.is_file() else None
-    except Exception:
-        return None
 
 
 def test_engine_material_capabilities_cover_all_presets_and_state_gaps():
@@ -111,15 +101,12 @@ def test_pack_engine_textures_writes_extended_maps_and_flips_unreal_normal(tmp_p
     assert int(un_ms[0, 0, 3]) == 155
 
 
+@pytest.mark.blender
 def test_blender_glb_export_gltf_extensions_audit_and_reimport(tmp_path: Path):
     """Export a 3-part fortress-style asset (opaque panelled armour + emissive strip + transmissive ice)
     through the Standard Material Process and verify glTF extensions, delivery audit, texel density,
     and Blender re-import.
     """
-    blender = _blender_bin()
-    if blender is None:
-        pytest.skip("Blender executable not available")
-
     out_glb = tmp_path / "fortress_sample.glb"
     script = tmp_path / "export_check.py"
     reimport_json = tmp_path / "reimport.json"
@@ -201,13 +188,7 @@ Path({str(reimport_json)!r}).write_text(json.dumps({{"objects": re_objs, "images
         encoding="utf-8",
     )
 
-    proc = subprocess.run(
-        [str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(script)],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert proc.returncode == 0, f"Blender export test failed:\n{proc.stderr[-1500:]}"
+    blender.run(script, [], cwd=tmp_path, what="export", timeout=180)
     assert out_glb.is_file() and out_glb.stat().st_size > 10_000
 
     doc = _load_glb(out_glb)

@@ -125,7 +125,6 @@ def main() -> None:
     }
     report_json.parent.mkdir(parents=True, exist_ok=True)
     report_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("UNWRAP_OK:", json.dumps({"objects": len(meshes), "seconds": report["seconds"]}))
 
 
 if __name__ == "__main__":

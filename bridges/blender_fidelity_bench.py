@@ -439,4 +439,3 @@ try:
 except Exception as exc:  # report, never hang the caller
     result = {"ok": False, "error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-2000:], "partial": result.get("variants")}
 META_PATH.write_text(json.dumps(result, indent=2), encoding="utf-8")
-print("ASTUDIO_FIDELITY_BENCH_DONE", json.dumps({"ok": result.get("ok")}))

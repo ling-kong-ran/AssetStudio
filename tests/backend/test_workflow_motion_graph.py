@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import sys
-import subprocess
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -14,7 +13,7 @@ from typing import Any, Callable
 import pytest
 from PIL import Image
 
-from core_daemon import motion_edit, motion_engine, motion_tools, planner
+from core_daemon import motion_edit, motion_engine, motion_tools, planner, rig_linter
 
 from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
@@ -69,7 +68,7 @@ def _model_bytes(tmp_path: Path) -> bytes:
 
 
 class FakeBlender:
-    """Stands in for `subprocess.run` of Blender: renders coloured frames for the audit, answers the linter from a
+    """Stands in for `blender.run_source`: renders coloured frames for the audit, answers the linter from a
     queue of reports (the last one stays), and 'repairs' a rig by copying it."""
 
     def __init__(self) -> None:
@@ -87,11 +86,11 @@ class FakeBlender:
                 "footDriftFrames": frames if code == "FOOT_FLOAT_OR_SINK" else [],
                 "weaponClipFrames": frames if code == "WEAPON_TORSO_CLIP" else []}
 
-    def __call__(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
-        script = Path(cmd[cmd.index("--python") + 1]).name
-        self.calls.append(script)
-        cfg = json.loads(Path(cmd[-1]).read_text(encoding="utf-8"))
-        if script == "audit.py":
+    def __call__(self, source: str, cfg: dict[str, Any], **kwargs: Any) -> str:
+        names = {motion_tools._BLENDER_AUDIT_SCRIPT: "audit", rig_linter._BLENDER_DIAGNOSE_SCRIPT: "diagnose",
+                 rig_linter._BLENDER_REPAIR_SCRIPT: "repair"}
+        self.calls.append(names[source])
+        if names[source] == "audit":
             out = Path(cfg["outDir"])
             out.mkdir(parents=True, exist_ok=True)
             frames = [int(round(59 * i / (cfg["numFrames"] - 1))) for i in range(cfg["numFrames"])]
@@ -101,23 +100,24 @@ class FakeBlender:
             meta = {"ok": True, "startFrame": 0, "endFrame": 59, "sheetFrames": frames, "videoFrames": [],
                     "handFrames": [], "charHeight": 1.7}
             (out / "audit_meta.json").write_text(json.dumps(meta), encoding="utf-8")
-            stdout = ""
-        elif script == "diagnose.py":
+            return ""
+        if names[source] == "diagnose":
             report = self.reports.pop(0) if len(self.reports) > 1 else self.reports[0]
-            stdout = json.dumps(report)
-        else:
-            doc = motion_edit._load_glb(Path(cfg["glbPath"]))
-            doc.gltf["asset"]["generator"] = "fake repair"
-            Path(cfg["outPath"]).write_bytes(motion_edit._dump_glb(doc))
-            stdout = json.dumps({"ok": True, "cleanedVertices": 3})
-        return subprocess.CompletedProcess(cmd, 0, stdout, "")
+            return "ASTUDIO_RESULT " + json.dumps(report)
+        doc = motion_edit._load_glb(Path(cfg["glbPath"]))
+        doc.gltf["asset"]["generator"] = "fake repair"
+        Path(cfg["outPath"]).write_bytes(motion_edit._dump_glb(doc))
+        return "ASTUDIO_RESULT " + json.dumps({"ok": True, "cleanedVertices": 3})
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("core_daemon.blender.executable", lambda store=None: Path("blender"))
+        monkeypatch.setattr("core_daemon.blender.run_source", self)
 
 
 @pytest.fixture
 def blender(monkeypatch: pytest.MonkeyPatch) -> FakeBlender:
     fake = FakeBlender()
-    monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda store=None: "blender")
-    monkeypatch.setattr(subprocess, "run", fake)
+    fake.install(monkeypatch)
     return fake
 
 
@@ -325,7 +325,7 @@ def test_auto_mode_runs_to_a_packed_asset_without_stopping(store, assets, blende
     assert digest["passed"] is True and digest["healthScore"] == 96
     packed = packed_asset(store, final)
     assert packed["name"].endswith("_multiclip.glb") and clip_count(store, packed["id"]) == 1
-    assert blender.calls == ["audit.py", "diagnose.py"]
+    assert blender.calls == ["audit", "diagnose"]
     mine = node_retargets(retargets)
     assert len(mine) == 1 and mine[0]["align_rest_pose"] is True and mine[0]["ground_feet"] is True
     assert mine[0]["anti_clip"] is True and mine[0]["loop_blend_frames"] == 0
@@ -374,7 +374,7 @@ def test_a_revise_with_frame_notes_retargets_again_and_is_capped_at_max_rework(s
     assert final["status"] == "completed", final.get("error")
     # Two reworks, then the third ask is out of rounds: the result is delivered as it is.
     assert [i["node_id"] for i in seen] == ["audit"] * 3
-    assert blender.calls.count("audit.py") == 3
+    assert blender.calls.count("audit") == 3
     assert [c["align_rest_pose"] for c in node_retargets(retargets)] == [True, False, True]
     assert seen[1]["payload"]["items"][5]["meta"]["note"] == "left foot slides 1"
     digest = final["output"]["digest"]
@@ -388,7 +388,7 @@ def test_unattended_judge_retargets_after_a_foot_fault_and_finishes_clean(store,
     blender.reports = [FakeBlender.failing("FOOT_FLOAT_OR_SINK", "feet float", frames=[10]), FakeBlender.healthy()]
     final, seen, _ = drive(store, {"motionId": assets["motion"], "modelId": assets["model"]}, {"mode": "auto"})
     assert final["status"] == "completed", final.get("error")
-    assert seen == [] and blender.calls.count("audit.py") == 2
+    assert seen == [] and blender.calls.count("audit") == 2
     assert final["output"]["digest"]["passed"] is True
     assert [c["align_rest_pose"] for c in node_retargets(retargets)] == [True, False]
 
@@ -397,7 +397,7 @@ def test_unattended_judge_repairs_the_rig_and_retargets_onto_the_repaired_charac
     blender.reports = [FakeBlender.failing("SKIRT_ARM_WEIGHT_BLEED", "weights bleed"), FakeBlender.healthy()]
     final, seen, _ = drive(store, {"motionId": assets["motion"], "modelId": assets["model"]}, {"mode": "auto"})
     assert final["status"] == "completed", final.get("error")
-    assert "repair.py" in blender.calls and final["output"]["digest"]["passed"] is True
+    assert "repair" in blender.calls and final["output"]["digest"]["passed"] is True
     packed = next(a for a in store.list_assets() if a["id"] == final["output"]["digest"]["assetId"])
     repaired = store.asset(packed["parentAssetId"])
     assert repaired["name"].endswith("_repaired.glb") and repaired["id"] != assets["model"]

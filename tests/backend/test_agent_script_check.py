@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import mcp_compact, production, script_check, single_asset
+from core_daemon import blender, mcp_compact, script_check, single_asset
 from core_daemon.store import Problem, Store
 
 ALLOWED = {
@@ -196,6 +196,6 @@ def test_blender_gets_no_keys_tokens_or_provider_settings() -> None:
         "ANTHROPIC_BASE_URL": "h", "CLAUDE_CODE_USE_BEDROCK": "1", "TRIPO_API_KEY": "i", "SSH_AUTH_SOCK": "/s", "PYTHONPATH": "/evil",
         "LD_PRELOAD": "/evil.so", "NODE_OPTIONS": "--x",
     }
-    env = production.blender_env(base)
+    env = blender.environment(base)
     assert set(env) == {"PATH", "HOME", "LANG", "LC_ALL", "DISPLAY", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH", "CUDA_VISIBLE_DEVICES",
                         "BLENDER_USER_CONFIG", "STUDIO_PBR_BAKE", "SystemRoot", "TEMP"}

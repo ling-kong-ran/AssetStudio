@@ -11,7 +11,7 @@ import pytest
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 from _workflow_model3d_helpers import run_context
-from core_daemon import agent_model_jobs, ai_keys, media, production, sfx_layering
+from core_daemon import agent_model_jobs, ai_keys, blender, media, sfx_layering
 from core_daemon.flow_media import config
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import applied_edits, gates
@@ -190,17 +190,17 @@ def test_sound_fields_state_the_range_that_is_applied():
 
 def test_a_locked_temporary_file_does_not_hide_the_blender_result(monkeypatch, tmp_path):
     seen = {}
-    real = production.tempfile.TemporaryDirectory
+    real = blender.tempfile.TemporaryDirectory
 
     def folder(*args, **kwargs):
         seen.update(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(production.tempfile, "TemporaryDirectory", folder)
-    monkeypatch.setattr(production, "run_subprocess_bounded", lambda *a, **k: (0, b"", b"", True))
-    monkeypatch.setattr(production, "find_blender_executable", lambda: "blender")
-    with pytest.raises(production.BlenderTimeoutError):
-        production._run_blender_script("blender_session_runner.py", [], cwd=tmp_path, error_prefix="x", timeout=1)
+    monkeypatch.setattr(blender.tempfile, "TemporaryDirectory", folder)
+    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", lambda *a, **k: (0, b"", b"", True))
+    monkeypatch.setattr(blender, "executable", lambda _store: "blender")
+    with pytest.raises(blender.TimedOut):
+        blender.run(__file__, [], cwd=tmp_path, what="x", timeout=1)
     assert seen["ignore_cleanup_errors"] is True
 
 

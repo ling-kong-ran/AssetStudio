@@ -30,6 +30,7 @@ import numpy as np
 from PIL import Image
 
 from ... import (
+    blender,
     collider_decomp,
     deliver,
     delivery_audit,
@@ -39,14 +40,12 @@ from ... import (
     geometry_repair,
     joints as joints_mod,
     material_process,
-    planner,
-    production,
     publish as publish_mod,
     stage_quality,
 )
 from ...i18n import tr
 from ...motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
-from ...store import Problem, file_digest
+from ...store import Problem, ProductionError, file_digest
 from . import fbx_artifact
 from .plan import asset_type_of
 from .. import gates
@@ -664,15 +663,14 @@ def _box_colliders_per_part(parts_info: list[dict[str, Any]]) -> list[dict[str, 
 # ---------------------------------------------------------------------------
 
 _HIGH_TO_LOW_BAKE_SCRIPT = r"""
-import json, sys, traceback
+import json, sys
 from pathlib import Path
 import bpy
 
-args = sys.argv[sys.argv.index("--") + 1:]
-high_path, low_path, out_glb, resolution, meta_path, bridges_dir = (
-    Path(args[0]), Path(args[1]), Path(args[2]), int(args[3]), Path(args[4]), Path(args[5])
-)
-sys.path.insert(0, str(bridges_dir))
+cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
+high_path, low_path, out_glb, meta_path = (Path(cfg[key]) for key in ("high", "low", "out", "meta"))
+resolution, limits = cfg["resolution"], cfg["limits"]
+sys.path.insert(0, cfg["bridges"])
 import blender_refine as br
 
 
@@ -686,7 +684,7 @@ def _import_as_tagged(path: Path, tag: str) -> list:
     return added
 
 
-def main() -> int:
+def main() -> None:
     br._reset_scene()
     high_objs = _import_as_tagged(high_path, "__HIGH__")
     low_objs = _import_as_tagged(low_path, "__LOW__")
@@ -698,8 +696,6 @@ def main() -> int:
             or set(high_by_name) != low_names):
         raise RuntimeError("High and low mesh names must match one-to-one")
     parts_meta = []
-    limits_file = meta_path.with_name("bake_limits.json")
-    limits = json.loads(limits_file.read_text(encoding="utf-8"))
     with br._cycles_rest_pose():
         for low in low_objs:
             orig_name = low["_as_orig_name"]
@@ -727,15 +723,9 @@ def main() -> int:
         "parts": parts_meta,
         "export": export_info,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0
 
 
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception:
-        traceback.print_exc()
-        sys.exit(1)
+main()
 """
 
 
@@ -761,64 +751,47 @@ def _run_blender_high_to_low_bake(
     cancel_event: Any = None,
     timeout: float = 360.0,
     placement_limits: dict[str, int] | None = None,
+    store: Any = None,
 ) -> dict[str, Any]:
     """Bake high-poly materials/normals/AO onto low-poly mesh via `bridges/blender_refine.py`."""
-    blender_exe = production.find_blender_executable()
-    bridges_dir = publish_mod.bridge_scripts()
-    driver = work_dir / "bake_driver.py"
     meta_path = work_dir / "bake_meta.json"
-    (work_dir / "bake_limits.json").write_text(json.dumps(placement_limits or {}), encoding="utf-8")
-    driver.write_text(_HIGH_TO_LOW_BAKE_SCRIPT, encoding="utf-8")
-    cmd = [
-        str(blender_exe),
-        "--background",
-        "--factory-startup",
-        "--disable-autoexec",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(driver),
-        "--",
-        str(high_path),
-        str(low_path),
-        str(out_glb),
-        str(int(resolution)),
-        str(meta_path),
-        str(bridges_dir),
-    ]
-    with tempfile.TemporaryDirectory(dir=work_dir, prefix="bake-") as scratch:
-        rc, out, err, timed_out = planner.run_subprocess_bounded(
-            cmd,
-            cwd=work_dir,
-            timeout=timeout,
-            env=production.blender_env(scratch=Path(scratch)),
-            cancel_event=cancel_event,
-        )
-    if timed_out:
-        raise production.ProductionError(tr("高模到低模贴图烘焙超时"))
-    if rc != 0 or not out_glb.is_file():
-        diag = (err or out).decode("utf-8", errors="replace").strip()[-500:]
-        raise production.ProductionError(tr("高模到低模贴图烘焙失败"), diag)
-    if not meta_path.is_file():
-        raise production.ProductionError(tr("烘焙没有输出逐部件质量报告"))
+    what = tr("高低模烘焙")
+    blender.run_source(
+        _HIGH_TO_LOW_BAKE_SCRIPT,
+        {
+            "high": str(high_path),
+            "low": str(low_path),
+            "out": str(out_glb),
+            "meta": str(meta_path),
+            "resolution": int(resolution),
+            "limits": placement_limits or {},
+            "bridges": str(publish_mod.bridge_scripts()),
+        },
+        cwd=work_dir,
+        what=what,
+        timeout=timeout,
+        store=store,
+        cancel_event=cancel_event,
+    )
+    blender.written(out_glb, what=what)
+    blender.written(meta_path, what=what)
     report = json.loads(meta_path.read_text(encoding="utf-8"))
     if report.get("ok") is not True or not report.get("parts"):
-        raise production.ProductionError(tr("烘焙质量报告无效"))
+        raise ProductionError(tr("烘焙质量报告无效"))
     return report
 
 
 _ROUNDTRIP_PROBE_SCRIPT = r"""
-import json, re, sys, traceback
+import json, re, sys
 from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-args = sys.argv[sys.argv.index("--") + 1:]
-src_glb, out_json, work_dir, bridges_dir, pairs_json = (
-    Path(args[0]), Path(args[1]), Path(args[2]), Path(args[3]), json.loads(args[4])
-)
-sys.path.insert(0, str(bridges_dir))
+cfg = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text(encoding="utf-8"))
+src_glb, out_json, work_dir = (Path(cfg[key]) for key in ("source", "out", "work"))
+pairs_json = cfg["pairs"]
+sys.path.insert(0, cfg["bridges"])
 import blender_deliver as bd
 
 
@@ -876,7 +849,7 @@ def _inspect(objs, *, fmt=None, file_path=None):
     }
 
 
-def main() -> int:
+def main() -> None:
     work_dir.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(src_glb))
@@ -960,15 +933,9 @@ def main() -> int:
         reimp["notices"] = prep["notices"]
         rows.append({"engine": eng, "format": fmt, "expected": expected, "reimported": reimp, **receipt})
     out_json.write_text(json.dumps({"ok": True, "rows": rows}, ensure_ascii=False, indent=2), encoding="utf-8")
-    return 0
 
 
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Exception:
-        traceback.print_exc()
-        sys.exit(1)
+main()
 """
 
 
@@ -979,55 +946,39 @@ def _run_export_roundtrip_probe(
     *,
     cancel_event: Any = None,
     timeout: float = 240.0,
+    store: Any = None,
 ) -> list[dict[str, Any]]:
     """Export `glb_path` in Blender and re-import it to collect inputs for `stage_quality.check_export_roundtrip`."""
-    blender_exe = production.find_blender_executable()
-    bridges_dir = publish_mod.bridge_scripts()
     pairs: list[list[str]] = []
     for eng in engines or ["generic"]:
         e = str(eng).strip().lower()
         fmt = "fbx" if e in ("unity", "unreal") else "glb"
         if e not in _VALID_PACK_ENGINES:
-            raise production.ProductionError(tr("不支持的引擎名称"))
+            raise ProductionError(tr("不支持的引擎名称"))
         if [e, fmt] not in pairs:
             pairs.append([e, fmt])
     work_dir.mkdir(parents=True, exist_ok=True)
-    driver = work_dir / "roundtrip_probe.py"
-    driver.write_text(_ROUNDTRIP_PROBE_SCRIPT, encoding="utf-8")
-    cmd = [
-        str(blender_exe),
-        "--background",
-        "--factory-startup",
-        "--disable-autoexec",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(driver),
-        "--",
-        str(glb_path),
-    ]
     # Blend snapshots, unpacked maps and GLB reimports are probe-local. Only
     # the receipt and the exact FBX files used by fbx_artifact survive it.
     with tempfile.TemporaryDirectory(dir=work_dir, prefix="rt-") as tmp:
         scratch = Path(tmp).resolve()
         out_json = scratch / "roundtrip_probe.json"
-        cmd.extend([str(out_json), str(scratch), str(bridges_dir), json.dumps(pairs)])
-        rc, out, err, timed_out = planner.run_subprocess_bounded(
-            cmd,
-            cwd=work_dir,
+        what = tr("导出往返")
+        blender.run_source(
+            _ROUNDTRIP_PROBE_SCRIPT,
+            {"source": str(glb_path), "out": str(out_json), "work": str(scratch), "pairs": pairs,
+             "bridges": str(publish_mod.bridge_scripts())},
+            cwd=scratch,
+            what=what,
             timeout=timeout,
-            env=production.blender_env(scratch=scratch),
+            store=store,
             cancel_event=cancel_event,
         )
-        if timed_out:
-            raise production.ProductionError(tr("导出往返核验超时"))
-        if rc != 0 or not out_json.is_file():
-            diag = (err or out).decode("utf-8", errors="replace").strip()[-500:]
-            raise production.ProductionError(tr("导出往返核验失败"), diag)
+        blender.written(out_json, what=what)
         data = json.loads(out_json.read_text(encoding="utf-8"))
         rows = list(data.get("rows") or [])
         if data.get("ok") is not True or sorted([[r["engine"], r["format"]] for r in rows]) != sorted(pairs):
-            raise production.ProductionError(tr("导出往返回执未覆盖全部目标引擎和格式"))
+            raise ProductionError(tr("导出往返回执未覆盖全部目标引擎和格式"))
         for engine, fmt in pairs:
             if fmt == "fbx":
                 relative = Path(engine + "_fbx") / "lod0.fbx"
@@ -1879,12 +1830,13 @@ def retopo(state: Model3DState) -> dict[str, Any]:
             "bakeResolution": tex_res,
         }
         try:
-            deliver._run_blender_script(
-                "blender_refine.py",
-                [str(src_path), str(cand_glb), json.dumps(refine_args, ensure_ascii=False)],
+            blender.run(
+                publish_mod.bridge_scripts() / "blender_refine.py",
+                [src_path, cand_glb, json.dumps(refine_args, ensure_ascii=False)],
                 cwd=out_dir,
-                error_prefix=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
+                what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                 timeout=240.0,
+                store=ctx.store,
             )
             if not cand_glb.is_file():
                 raise RuntimeError("quad_retopo did not write output GLB")
@@ -1919,14 +1871,13 @@ def retopo(state: Model3DState) -> dict[str, Any]:
             ctx.check_cancelled()
             # A larger mesh cannot fix a solver timeout. Keep the validated
             # source available for inspection and fail the delivery gate.
-            if isinstance(exc, production.BlenderTimeoutError):
+            if isinstance(exc, blender.TimedOut):
                 attempts[-1]["timedOut"] = True
                 break
-            if isinstance(exc, production.QuadSolveError):
+            if getattr(exc, "code", None) == "quad_solve_failed":
                 attempts[-1]["solverFailed"] = True
                 break
-            # Do not retry if Blender binary itself is missing.
-            if isinstance(exc, production.ProductionError) and "Blender" in str(exc) and "未找到" in str(exc):
+            if isinstance(exc, blender.NotInstalled):
                 break
             cur_quads = min(150000, max(deliver._QUAD_RETOPO_MIN_FACES, int(round(cur_quads * bump))))
 
@@ -2069,6 +2020,7 @@ def bake(state: Model3DState) -> dict[str, Any]:
         out_dir,
         cancel_event=ctx.cancel,
         placement_limits=_placement_texture_limits(state),
+        store=ctx.store,
     )
     _verify_mesh_pair(reference, baked_glb)
     ctx.log(f"bake: baked high->low at {tex_size}px -> {baked_glb.name}")
@@ -2557,7 +2509,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     engines = [str(e).strip().lower() for e in (state.get("engines") or ["generic"]) if str(e).strip()]
     expected_engine = engines[0] if engines else "gltf"
     raw_joints = _collect_declared_joints(state, ctx.store)
-    probe=submit(lambda:_run_export_roundtrip_probe(glb_path,out_dir/"roundtrip",engines,cancel_event=ctx.cancel))
+    probe=submit(lambda:_run_export_roundtrip_probe(glb_path,out_dir/"roundtrip",engines,cancel_event=ctx.cancel,store=ctx.store))
 
     from .blockout import concept_projection, part_camera_direction
 
@@ -2574,6 +2526,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
             mode="quick",
             inspected_surfaces=inspect,
             cancel_event=ctx.cancel,
+            store=ctx.store,
             **({"concept_camera_dir": direction} if direction else {}),
             **({"concept_projection": projection} if projection else {}),
         )

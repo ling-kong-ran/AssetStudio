@@ -8,7 +8,6 @@ ground truth (bevelled box, cylinder, sphere, L-bracket, thin plate, two touchin
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -21,15 +20,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import studio_bakes  # noqa: E402
 from tests.backend.material_fixtures import build_synthetic_bakes  # noqa: E402
-from core_daemon.production import find_blender_executable  # noqa: E402
-
-
-def _blender_bin() -> Path | None:
-    try:
-        p = find_blender_executable()
-        return p if p and p.is_file() else None
-    except Exception:
-        return None
+from core_daemon import blender  # noqa: E402
 
 
 def test_uv_channels_share_nearest_texel_without_cross_island_bleeding():
@@ -138,6 +129,7 @@ def test_validate_bakes_catches_bad_values():
     assert any("Non-finite" in e for e in res["errors"])
 
 
+@pytest.mark.blender
 def test_blender_stage1_ready_check_and_stage2_synthetic_ground_truth(tmp_path: Path):
     """Run real Blender Stage 1 Ready Check and Stage 2 Cycles Bakes on all 6 synthetic shapes
     and verify measurable physical ground truth:
@@ -148,10 +140,6 @@ def test_blender_stage1_ready_check_and_stage2_synthetic_ground_truth(tmp_path: 
       - Cylinder & Sphere: world normals span expected hemispheres and unit length
       - Two touching parts: contact seam AO is darker and near_material('ice') peaks at contact
     """
-    blender = _blender_bin()
-    if blender is None:
-        pytest.skip("Blender executable not available")
-
     script = tmp_path / "run_bakes_check.py"
     out_json = tmp_path / "bakes_metrics.json"
     script.write_text(
@@ -363,13 +351,7 @@ Path({str(out_json)!r}).write_text(json.dumps(metrics, indent=2), encoding="utf-
         encoding="utf-8",
     )
 
-    proc = subprocess.run(
-        [str(blender), "--background", "--factory-startup", "--python-exit-code", "1", "--python", str(script)],
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    assert proc.returncode == 0, f"Blender bake test failed:\n{proc.stderr[-1500:]}"
+    blender.run(script, [], cwd=tmp_path, what="bakes", timeout=180)
     m = json.loads(out_json.read_text(encoding="utf-8"))
 
     assert m["tinyRejected"] is True

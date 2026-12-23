@@ -23,6 +23,7 @@ import pytest
 from langgraph.checkpoint.memory import MemorySaver
 
 from core_daemon import (
+    blender,
     collider_decomp,
     deliver,
     delivery_audit,
@@ -32,7 +33,7 @@ from core_daemon import (
     stage_quality,
 )
 from core_daemon.motion_edit import _dump_glb, _load_glb
-from core_daemon.store import Problem, Store, file_digest
+from core_daemon.store import Problem, ProductionError, Store, file_digest
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import deliver_steps as ds
 from core_daemon.workflow.model3d.state import Model3DState
@@ -561,7 +562,7 @@ def test_retopo_skips_clean_within_budget_quad_box(tmp_path: Path, monkeypatch: 
         called = True
         raise AssertionError("Blender should not be called when box is within budget and all quads")
 
-    monkeypatch.setattr(deliver, "_run_blender_script", _forbid_blender)
+    monkeypatch.setattr(blender, "run", _forbid_blender)
     ctx = FakeContext(tmp_path / "run")
     with _with_ctx(ctx):
         out = ds.retopo({
@@ -578,18 +579,18 @@ def test_retopo_skips_clean_within_budget_quad_box(tmp_path: Path, monkeypatch: 
 
 
 @pytest.mark.parametrize("exception,flag", [
-    (ds.production.BlenderTimeoutError, "timedOut"),
-    (ds.production.QuadSolveError, "solverFailed"),
+    (blender.TimedOut("solve failed"), "timedOut"),
+    (blender.BlenderError("solve failed", code="quad_solve_failed"), "solverFailed"),
 ])
 def test_retopo_failure_keeps_source_for_failed_qa_without_larger_retry(tmp_path, monkeypatch, exception, flag):
     dense = _make_clean_box_glb(tmp_path / "input.glb", subdiv=14)
     targets = []
 
-    def timeout(script_name, args, **kwargs):
+    def timeout(script, args, **kwargs):
         targets.append(json.loads(args[2])["targetFaces"])
-        raise exception("solve failed")
+        raise exception
 
-    monkeypatch.setattr(deliver, "_run_blender_script", timeout)
+    monkeypatch.setattr(blender, "run", timeout)
     with _with_ctx(FakeContext(tmp_path / "run")):
         out = ds.retopo({
             "assetType": "rigid_assembly",
@@ -604,15 +605,33 @@ def test_retopo_failure_keeps_source_for_failed_qa_without_larger_retry(tmp_path
     assert decision["action"] == "approve" and decision["formValues"]["passed"] is False
 
 
+def test_retopo_stops_at_once_without_blender(tmp_path, monkeypatch):
+    dense = _make_clean_box_glb(tmp_path / "input.glb", subdiv=14)
+    started = []
+
+    def missing(*args, **kwargs):
+        started.append(args)
+        raise blender.NotInstalled("no Blender here")
+
+    monkeypatch.setattr(blender, "run", missing)
+    with _with_ctx(FakeContext(tmp_path / "run")), pytest.raises(Problem, match="no Blender here"):
+        ds.retopo({
+            "assetType": "rigid_assembly",
+            "repaired": {"path": str(dense)},
+            "budget": {"category": "small_prop", "maxTriangles": 1600},
+        })
+    assert len(started) == 1
+
+
 def test_retopo_rejects_overshoot_without_repeating_or_increasing_a_failed_target(tmp_path, monkeypatch):
     dense = _make_clean_box_glb(tmp_path / "input.glb", subdiv=14)
     targets = []
 
-    def unchanged(script_name, args, **kwargs):
+    def unchanged(script, args, **kwargs):
         targets.append(json.loads(args[2])["targetFaces"])
         Path(args[1]).write_bytes(Path(args[0]).read_bytes())
 
-    monkeypatch.setattr(deliver, "_run_blender_script", unchanged)
+    monkeypatch.setattr(blender, "run", unchanged)
     with _with_ctx(FakeContext(tmp_path / "run")):
         out = ds.retopo({
             "assetType": "rigid_assembly",
@@ -636,8 +655,8 @@ def test_retopo_triggers_for_low_quad_ratio_and_for_over_budget_and_uses_qa_faul
 
     calls: list[dict[str, Any]] = []
 
-    def _fake_blender_retopo(script_name: str, args: list[str], **kwargs: Any) -> str:
-        assert script_name == "blender_refine.py"
+    def _fake_blender_retopo(script: Path, args: list[Any], **kwargs: Any) -> str:
+        assert script.name == "blender_refine.py"
         src_p, dst_p, cfg = Path(args[0]), Path(args[1]), json.loads(args[2])
         assert cfg["op"] == "quad_retopo"
         assert cfg["bakeMaps"] is False
@@ -646,7 +665,7 @@ def test_retopo_triggers_for_low_quad_ratio_and_for_over_budget_and_uses_qa_faul
         _make_clean_box_glb(dst_p, name="Tet" if src_p == tet else "Crate", subdiv=2)
         return ""
 
-    monkeypatch.setattr(deliver, "_run_blender_script", _fake_blender_retopo)
+    monkeypatch.setattr(blender, "run", _fake_blender_retopo)
 
     # A: low quad ratio triggers retopo
     ctx_a = FakeContext(tmp_path / "run_tet")
@@ -1355,7 +1374,11 @@ def test_end_to_end_delivery_graph_never_replays_rejected_minimum_target(
     dense = _make_multi_box_glb(tmp_path / "inputs" / "stubborn.glb", 20, tex_size=512)
     retopo_targets: list[int] = []
 
-    def _stubborn_retopo(script_name: str, args: list[str], **kwargs: Any) -> str:
+    real = blender.run
+
+    def _stubborn_retopo(script: Path, args: list[Any], **kwargs: Any) -> str:
+        if script.name != "blender_refine.py":
+            return real(script, args, **kwargs)
         cfg = json.loads(args[2])
         retopo_targets.append(int(cfg["targetFaces"]))
         shutil.copyfile(args[0], args[1])
@@ -1365,7 +1388,7 @@ def test_end_to_end_delivery_graph_never_replays_rejected_minimum_target(
         shutil.copyfile(low_p, out_glb)
         return {"ok": True, "resolution": resolution, "parts": []}
 
-    monkeypatch.setattr(deliver, "_run_blender_script", _stubborn_retopo)
+    monkeypatch.setattr(blender, "run", _stubborn_retopo)
     monkeypatch.setattr(ds, "_run_blender_high_to_low_bake", _pass_bake)
     monkeypatch.setattr(ds, "_run_export_roundtrip_probe", _matching_roundtrip_probe)
     monkeypatch.setattr(
@@ -1450,31 +1473,28 @@ def test_qa_surfaces_export_roundtrip_and_light_check_faults(
 
 def test_roundtrip_probe_stages_driver_and_rejects_partial_reply(tmp_path, monkeypatch):
     model = _make_clean_box_glb(tmp_path / "crate.glb")
-    monkeypatch.setattr(ds.production, "find_blender_executable", lambda: Path("fake-blender"))
     status = "ok"
     stages = []
 
-    def fake_process(cmd, *, cwd, **kwargs):
-        script = Path(cmd[cmd.index("--python") + 1])
-        assert script.is_file() and script.parent == cwd
-        compile(script.read_text(encoding="utf-8"), str(script), "exec")
-        pairs = json.loads(cmd[-1])
-        assert pairs == [["unity", "fbx"], ["godot", "glb"]]
-        stage = Path(cmd[-3])
+    def fake_run(source, config, *, cwd, what, **kwargs):
+        compile(source, "probe", "exec")
+        assert config["pairs"] == [["unity", "fbx"], ["godot", "glb"]] and config["source"] == str(model)
+        stage = Path(config["work"])
         stages.append(stage)
-        assert stage.parent == cwd.resolve()
-        assert all(kwargs["env"][name] == str(stage) for name in ("TEMP", "TMPDIR", "TMP"))
+        assert stage == cwd and stage.parent == output.resolve()
         (stage / "base.blend").write_bytes(b"scratch")
-        for engine, fmt in pairs:
+        for engine, fmt in config["pairs"]:
             directory = stage / f"{engine}_{fmt}"
             directory.mkdir()
             (directory / f"lod0.{fmt}").write_bytes(fmt.encode())
-        rows = [{"engine": e, "format": f} for e, f in pairs]
+        rows = [{"engine": e, "format": f} for e, f in config["pairs"]]
+        if status == "timeout":
+            raise blender.TimedOut(what)
         if status != "missing":
-            Path(cmd[-4]).write_text(json.dumps({"ok": True, "rows": rows[:1] if status == "partial" else rows}))
-        return 0, b"", b"", status == "timeout"
+            Path(config["out"]).write_text(json.dumps({"ok": True, "rows": rows[:1] if status == "partial" else rows}))
+        return ""
 
-    monkeypatch.setattr(ds.planner, "run_subprocess_bounded", fake_process)
+    monkeypatch.setattr(blender, "run_source", fake_run)
     engines = ["unity", "godot"]
     output = tmp_path / "fresh" / "roundtrip"
     assert len(ds._run_export_roundtrip_probe(model, output, engines)) == 2
@@ -1483,7 +1503,7 @@ def test_roundtrip_probe_stages_driver_and_rejects_partial_reply(tmp_path, monke
     assert not list(output.rglob("*.glb"))
     for status in ("partial", "timeout", "missing"):
         # A stale success receipt cannot make a failed attempt look good.
-        with pytest.raises(ds.production.ProductionError):
+        with pytest.raises(ProductionError):
             ds._run_export_roundtrip_probe(model, output, engines)
     assert all(not directory.exists() for directory in stages)
     assert (output / "probe_work" / "unity_fbx" / "lod0.fbx").read_bytes() == b"fbx"

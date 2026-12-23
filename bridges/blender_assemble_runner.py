@@ -263,4 +263,3 @@ meta = {
     "tiles": tile_paths,
 }
 OUT_META.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-print("BLENDER_MCP_ASSEMBLE_OK:", json.dumps(meta, ensure_ascii=False))

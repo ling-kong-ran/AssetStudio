@@ -12,7 +12,6 @@ import json
 import math
 from pathlib import Path
 import struct
-import subprocess
 import sys
 from typing import Any
 
@@ -21,6 +20,7 @@ import numpy as np
 import pytest
 
 from core_daemon import (
+    blender,
     glb_codec,
     motion_ai,
     motion_doc,
@@ -30,7 +30,6 @@ from core_daemon import (
     motion_mocap,
     motion_quality,
     motion_t2m,
-    motion_tools,
     rig_linter,
 )
 from core_daemon.store import Store
@@ -425,8 +424,7 @@ def test_a2_flow_generated_video_mocap_clean_retarget_workflow(
         skeleton_standard="assetstudio_engine",
     )
     fake_blender = FakeBlender()
-    monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda st=None: "blender")
-    monkeypatch.setattr(subprocess, "run", fake_blender)
+    fake_blender.install(monkeypatch)
 
     ref_video = tmp_path / "flow_veo.mp4"
     ref_video.write_bytes(b"veo-video-payload")
@@ -487,8 +485,8 @@ def test_a3_glb_codec_inspection_and_error_without_decoder(monkeypatch: pytest.M
     assert info_comp["compressed"] is True
     assert set(info_comp["extensions"]) == {"EXT_meshopt_compression", "KHR_draco_mesh_compression"}
 
-    monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda store=None: (_ for _ in ()).throw(RuntimeError("no blender")))
-    with pytest.raises(glb_codec.GlbCompressionError) as exc_info:
+    monkeypatch.setenv("ASSET_STUDIO_BLENDER", "/no/such/blender")
+    with pytest.raises(glb_codec.GlbCompressionError, match="ASSET_STUDIO_BLENDER") as exc_info:
         glb_codec.decompress_glb_bytes(comp_bytes)
     assert "KHR_draco_mesh_compression" in exc_info.value.extensions
 
@@ -827,16 +825,11 @@ def test_a3_non_humanoid_quadruped_and_mechanical_crane_retargeting(tmp_path: Pa
     assert ("HookTip", "rotation") in crane_targets
 
 
+@pytest.mark.blender
 def test_a3_real_blender_draco_decompression_and_retarget(tmp_path: Path):
     """End-to-end test: generate a real KHR_draco_mesh_compression GLB in Blender, then load and decompress transparently."""
-    try:
-        blender = motion_tools._find_blender_exe()
-    except Exception:
-        pytest.skip("Blender not installed")
-
     draco_glb = tmp_path / "draco_cube.glb"
-    make_script = tmp_path / "make_draco.py"
-    make_script.write_text(
+    blender.run_source(
         f"""
 import bpy
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -847,17 +840,9 @@ bpy.ops.export_scene.gltf(
     export_draco_mesh_compression_enable=True,
     export_draco_mesh_compression_level=4,
 )
-""".strip(),
-        encoding="utf-8",
+""",
+        {}, cwd=tmp_path, what="fixture", timeout=60,
     )
-    proc = subprocess.run(
-        [blender, "--background", "--factory-startup", "--python", str(make_script)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert proc.returncode == 0 and draco_glb.is_file(), proc.stderr
     raw = draco_glb.read_bytes()
     info = glb_codec.inspect_glb_compression(raw)
     assert info["compressed"] is True and "KHR_draco_mesh_compression" in info["extensions"]

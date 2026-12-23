@@ -9,13 +9,12 @@ Uses explicit rig-map bone sets to check:
 """
 from __future__ import annotations
 
-import json
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import motion_doc, motion_edit, motion_tools
+from . import blender, motion_doc, motion_edit, motion_tools
+from .i18n import tr
 from .store import Store
 
 
@@ -371,7 +370,7 @@ report = {
     "weaponClipFrames": weapon_clip_frames[:8],
     "issues": issues,
 }
-print(json.dumps(report, ensure_ascii=False), flush=True)
+print("ASTUDIO_RESULT " + json.dumps(report, ensure_ascii=False), flush=True)
 """
 
 
@@ -465,7 +464,7 @@ bpy.ops.export_scene.gltf(
     export_animations=True,
     export_force_sampling=True,
 )
-print(json.dumps({
+print("ASTUDIO_RESULT " + json.dumps({
     "ok": True,
     "removedHelpers": removed_helpers,
     "cleanedVertices": cleaned_verts,
@@ -556,42 +555,32 @@ def diagnose_asset(
     mannequin: str | None = None,
 ) -> dict[str, Any]:
     """Run automated rig, skinning-bleed, grounding, kinematics, and weapon-clipping health check."""
-    blender = motion_tools._find_blender_exe(store)
+    blender.executable(store)  # before the retargeting, which takes long and would be for nothing
     with tempfile.TemporaryDirectory(prefix="assetstudio_lint_") as tmp:
         tmp_dir = Path(tmp)
         glb_path, eff_asset_id, eff_standard = motion_tools.resolve_audit_glb_with_rig(
             store, asset_id, tmp_dir, mannequin=mannequin
         )
         rig_sets = _resolve_rig_sets(store, eff_asset_id, glb_path, skeleton_standard=eff_standard)
-        script_path = tmp_dir / "diagnose.py"
-        cfg_path = tmp_dir / "cfg.json"
-        script_path.write_text(_BLENDER_DIAGNOSE_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(
-            json.dumps({"glbPath": str(glb_path), "fps": int(fps), "rigSets": rig_sets}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        proc = subprocess.run(
-            [blender, "--factory-startup", "--background", "--python", str(script_path), "--", str(cfg_path)],
-            capture_output=True, text=True, timeout=90,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"骨架体检失败: {(proc.stderr or proc.stdout)[-800:]}")
-        for line in reversed(proc.stdout.splitlines()):
-            line = line.strip()
-            if line.startswith("{") and line.endswith("}"):
-                data = json.loads(line)
-                data["assetId"] = asset_id
-                if rig_sets.get("hasSkeleton"):
-                    return _augment_with_kinematics(
-                        data,
-                        glb_path,
-                        fps=fps,
-                        store=store,
-                        asset_id=eff_asset_id,
-                        skeleton_standard=eff_standard,
-                    )
-                return data
-        raise RuntimeError("骨架体检未返回有效报告")
+        data = blender.result(blender.run_source(
+            _BLENDER_DIAGNOSE_SCRIPT,
+            {"glbPath": str(glb_path), "fps": int(fps), "rigSets": rig_sets},
+            cwd=tmp_dir,
+            what=tr("骨架蒙皮体检"),
+            timeout=90,
+            store=store,
+        ))
+        data["assetId"] = asset_id
+        if rig_sets.get("hasSkeleton"):
+            return _augment_with_kinematics(
+                data,
+                glb_path,
+                fps=fps,
+                store=store,
+                asset_id=eff_asset_id,
+                skeleton_standard=eff_standard,
+            )
+        return data
 
 
 def repair_asset(
@@ -603,47 +592,33 @@ def repair_asset(
     name: str | None = None,
 ) -> dict[str, Any]:
     """Repair explicit cross-region skinning weight bleeds (and optionally explicitly named unskinned meshes)."""
-    blender = motion_tools._find_blender_exe(store)
     src_meta = store.asset(asset_id)
     with store.open_asset_path(asset_id) as glb_path, tempfile.TemporaryDirectory(prefix="assetstudio_repair_") as tmp:
         rig_sets = _resolve_rig_sets(store, asset_id, glb_path)
-        tmp_dir = Path(tmp)
-        script_path = tmp_dir / "repair.py"
-        cfg_path = tmp_dir / "cfg.json"
-        out_path = tmp_dir / "repaired.glb"
-        script_path.write_text(_BLENDER_REPAIR_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(
-            json.dumps(
-                {
-                    "glbPath": str(glb_path),
-                    "outPath": str(out_path),
-                    "removeMeshNames": list(remove_mesh_names or []),
-                    "cleanSkinWeights": bool(clean_skin_weights),
-                    "rigSets": rig_sets,
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        proc = subprocess.run(
-            [blender, "--factory-startup", "--background", "--python", str(script_path), "--", str(cfg_path)],
-            capture_output=True, text=True, timeout=120,
-        )
-        if proc.returncode != 0 or not out_path.is_file():
-            raise RuntimeError(f"蒙皮清洗修复失败: {(proc.stderr or proc.stdout)[-800:]}")
-        stats = {}
-        for line in reversed(proc.stdout.splitlines()):
-            line = line.strip()
-            if line.startswith("{") and line.endswith("}"):
-                stats = json.loads(line)
-                break
+        out_path = Path(tmp) / "repaired.glb"
+        what = tr("骨架蒙皮修复")
+        stats = blender.result(blender.run_source(
+            _BLENDER_REPAIR_SCRIPT,
+            {
+                "glbPath": str(glb_path),
+                "outPath": str(out_path),
+                "removeMeshNames": list(remove_mesh_names or []),
+                "cleanSkinWeights": bool(clean_skin_weights),
+                "rigSets": rig_sets,
+            },
+            cwd=Path(tmp),
+            what=what,
+            timeout=120,
+            store=store,
+        ))
+        blender.written(out_path, what=what)
         stem = Path(src_meta["name"]).stem
         out_name = name or f"{stem}_repaired.glb"
         archived = store.import_path(
             out_path,
             source=src_meta.get("source") or "motion",
             parent_id=asset_id,
-            operation={"kind": "rig_repair", "cleanedVertices": stats.get("cleanedVertices", 0)},
+            operation={"kind": "rig_repair", "cleanedVertices": stats["cleanedVertices"]},
             name=out_name,
             category=src_meta.get("category") or None,
             tags=list(set((src_meta.get("tags") or []) + ["已清洗蒙皮"])),

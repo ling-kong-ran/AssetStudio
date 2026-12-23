@@ -5,7 +5,6 @@ import asyncio
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import time
 
@@ -267,7 +266,7 @@ def test_projection_and_smoothing_args():
 
 
 def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
-    from core_daemon import production
+    from core_daemon import blender
     from glb_fixture import sample_glb
 
     store = Store(tmp_path)
@@ -278,13 +277,13 @@ def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
                    usedCage=True, marginPx=8, floatBuffer=True, part="Signal")
     report = {"details": {"bakeQuality": quality}, "limitations": ["Signal: inspect projection misses"]}
 
-    def bake(script_name, args, **_):
-        assert script_name == "blender_refine.py"
+    def bake(script, args, **_):
+        assert script.name == "blender_refine.py"
         assert json.loads(args[2])["useAutoCage"]
         shutil.copyfile(args[0], args[1])
         return "ASTUDIO_RESULT " + json.dumps(report)
 
-    monkeypatch.setattr(production, "_run_blender_script", bake)
+    monkeypatch.setattr(blender, "run", bake)
     with TestClient(create_app(store, TOKEN), headers=HEADERS) as client:
         response = client.post(f"/production/refine/{parent['id']}", json={
             "operation": "decimate", "ratio": 0.5, "bakeMaps": True, "useAutoCage": True})
@@ -297,17 +296,11 @@ def test_bake_quality_survives_job_and_history(tmp_path, monkeypatch):
         assert child["operation"]["limitations"] == report["limitations"]
 
 
+@pytest.mark.blender
 def test_blender_bake_and_smoothing(tmp_path):
-    from core_daemon.production import ProductionError, find_blender_executable
-    try:
-        blender = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
-    script = Path(__file__).with_name("blender_bake_checks.py")
-    result = subprocess.run([str(blender), "-b", "-t", "4", "--factory-startup", "--python-exit-code", "1",
-                             "--python", str(script.resolve()), "--", str(tmp_path)],
-                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150)
-    assert result.returncode == 0, result.stdout + result.stderr
+    from core_daemon import blender
+
+    blender.run(Path(__file__).with_name("blender_bake_checks.py"), [tmp_path], cwd=tmp_path, what="checks", timeout=150)
     document = motion_edit._load_glb(tmp_path / "lod.glb")
     gltf = document.gltf
     texture = gltf["materials"][0]["normalTexture"]["index"]

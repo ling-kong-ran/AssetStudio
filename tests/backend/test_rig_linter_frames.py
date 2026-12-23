@@ -1,13 +1,8 @@
 """The rig health check looks at every frame of the action, not a subsample."""
 
-import json
-import subprocess
-from pathlib import Path
-
 import pytest
 
-from core_daemon import motion_doc, motion_tools, rig_linter
-from core_daemon.production import ProductionError, find_blender_executable
+from core_daemon import blender, motion_doc, rig_linter
 from core_daemon.store import Store
 
 # A chest box and a small prop on the hand. The prop is inside the chest on one frame only.
@@ -46,19 +41,11 @@ bpy.ops.export_scene.gltf(filepath=cfg["out"], export_format="GLB", export_anima
 """
 
 
+@pytest.mark.blender
 @pytest.mark.parametrize("contact", [30, 31])
-def test_a_one_frame_weapon_clip_is_found_on_any_frame(tmp_path, monkeypatch, contact):
-    try:
-        blender = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
+def test_a_one_frame_weapon_clip_is_found_on_any_frame(tmp_path, contact):
     glb = tmp_path / "action.glb"
-    script, cfg = tmp_path / "build.py", tmp_path / "build.json"
-    script.write_text(_BUILD, encoding="utf-8")
-    cfg.write_text(json.dumps({"contact": contact, "out": str(glb)}), encoding="utf-8")
-    subprocess.run([str(blender), "-b", "--factory-startup", "--python", str(script), "--", str(cfg)],
-                   check=True, capture_output=True, timeout=180)
-    monkeypatch.setattr(motion_tools, "_find_blender_exe", lambda *a: str(blender))
+    blender.run_source(_BUILD, {"contact": contact, "out": str(glb)}, cwd=tmp_path, what="build", timeout=180)
     store = Store(tmp_path / "store")
     asset = store.import_path(glb, source="local", name="action.glb")
     motion_doc.save_bone_map(

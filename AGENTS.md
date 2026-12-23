@@ -42,7 +42,8 @@
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
 | 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
-| 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py` |
+| 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`written` 核对产物，`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
+| 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py`，再用 `core_daemon/blender.py` 的 `run` |
 | 云端请求和账号 | `core_daemon/cloud_client.py` |
 | 本地文件 | 会被同时读写的小文件用 `shared_files.py`，读不出的记录用 `damaged_files.py`，图片大小上限用 `image_limits.py`，占用和清理用 `storage.py` |
 | 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |

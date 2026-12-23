@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -12,7 +11,7 @@ import pytest
 from blender_env import has_blender
 from PIL import Image, ImageDraw
 
-from core_daemon.production import find_blender_executable
+from core_daemon import blender
 from core_daemon.stage_quality import check_export_roundtrip, load_stage_thresholds
 
 from stage_quality_helpers import (
@@ -474,23 +473,12 @@ def run_stage_export(sheet_path: Path | None = SHEET_PATH) -> dict[str, Any]:
             }
         ]
 
-        script_p = tmp_p / "roundtrip_runner.py"
         spec_p = tmp_p / "roundtrip_spec.json"
         out_p = tmp_p / "roundtrip_out.json"
-        script_p.write_text(_BLENDER_ROUNDTRIP_SCRIPT, encoding="utf-8")
         spec_p.write_text(json.dumps({"workDir": str(tmp_p / "rt_work"), "jobs": jobs}, indent=2), encoding="utf-8")
-
-        blender = str(find_blender_executable())
-        repo_root = Path(__file__).resolve().parents[2]
-        proc = subprocess.run(
-            [blender, "--background", "--factory-startup", "--python", str(script_p), "--", str(spec_p), str(out_p), str(repo_root)],
-            capture_output=True,
-            text=True,
-            timeout=240,
-            check=False,
-        )
-        if proc.returncode != 0 or not out_p.is_file():
-            raise RuntimeError(f"Blender round-trip failed (rc={proc.returncode}): {proc.stderr[-800:]}")
+        script_p = tmp_p / "roundtrip_runner.py"
+        script_p.write_text(_BLENDER_ROUNDTRIP_SCRIPT, encoding="utf-8")
+        blender.run(script_p, [spec_p, out_p, Path(__file__).resolve().parents[2]], cwd=tmp_p, what="round trip", timeout=240)
 
         raw_out = json.loads(out_p.read_text(encoding="utf-8"))
         table_rows: list[dict[str, Any]] = []

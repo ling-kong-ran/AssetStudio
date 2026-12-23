@@ -83,7 +83,7 @@ def _build(tmp_path, monkeypatch):
 
 
 def test_rejected_remesh_retains_proven_game_derivative_and_gate_errors(tmp_path, monkeypatch):
-    from core_daemon import deliver
+    from core_daemon import blender
 
     store, state = _build(tmp_path, monkeypatch)
     source = Path(state["master"]["path"])
@@ -103,11 +103,12 @@ def test_rejected_remesh_retains_proven_game_derivative_and_gate_errors(tmp_path
         assert ds.judge_qa(state)["formValues"]["passed"] is False
 
         def unavailable(*args, **kwargs):
-            raise ds.production.QuadSolveError("failed")
+            raise blender.BlenderError("failed", code="quad_solve_failed")
 
-        monkeypatch.setattr(deliver, "_run_blender_script", unavailable)
+        monkeypatch.setattr(blender, "run", unavailable)
         state.update(qaRound=1)
         retry = ds.retopo(state)
+        assert retry["low"]["attempts"][-1]["solverFailed"]
         assert retry["low"]["reworkRejected"]
         assert retry["low"]["method"] == "analytic"
         assert retry["low"]["sha256"] == low["sha256"] == file_digest(Path(low["path"]))
@@ -229,13 +230,7 @@ def test_invalid_ambiguous_or_overwritten_asset_cannot_be_silently_used(tmp_path
         master_source.source_root(store, "../escape")
 
 
-def _real_blender():
-    try:
-        return ds.production.find_blender_executable()
-    except ds.production.ProductionError as exc:
-        pytest.skip(str(exc))
-
-
+@pytest.mark.blender
 @pytest.mark.parametrize(
     "surface, flags, absorbs",
     [
@@ -247,11 +242,8 @@ def _real_blender():
     ],
 )
 def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_factory, surface, flags, absorbs):
-    import subprocess
+    from core_daemon import blender, finish_layers
 
-    from core_daemon import finish_layers
-
-    blender = _real_blender()
     # Blender opens no path over 259 characters on Windows, and this test's own folder has a long name.
     library = tmp_path_factory.mktemp("lib")
     store = Store(library)
@@ -281,26 +273,14 @@ def test_real_blender_archives_layered_structured_finishes(tmp_path, tmp_path_fa
         ctx.node_id = "archive"
         state.update(ds.arc(state))
     (blend,) = library.rglob("*.blend")
-    probe = (
-        "import bpy,json;m=bpy.data.materials['glass'];print('PROBE'+json.dumps({"
-        "'profile':m['assetstudio_profile'],'culling':m.use_backface_culling,"
-        "'labels':[n.label for n in m.node_tree.nodes],'objects':len(bpy.data.objects)}))"
-    )
-    out = subprocess.run([str(blender), "-b", "--factory-startup", str(blend), "--python-expr", probe],
-                         capture_output=True, text=True, timeout=300).stdout
-    (line,) = [row for row in out.splitlines() if row.startswith("PROBE")]
-    found = json.loads(line[5:])
+    found = blender.result(blender.run_source(
+        "import bpy, json, sys\n"
+        "bpy.ops.wm.open_mainfile(filepath=json.load(open(sys.argv[-1], encoding='utf-8')))\n"
+        "m = bpy.data.materials['glass']\n"
+        "print('ASTUDIO_RESULT ' + json.dumps({'profile': m['assetstudio_profile'], 'culling': m.use_backface_culling,"
+        " 'labels': [n.label for n in m.node_tree.nodes], 'objects': len(bpy.data.objects)}))",
+        str(blend), cwd=tmp_path, what="probe"))
     assert json.loads(found["profile"]) == palette["glass"]
     assert found["culling"] is not bool(flags)
     assert ("Absorption" in found["labels"]) is absorbs
     assert found["objects"] == 2
-
-
-def test_blender_failure_leads_with_the_exception_not_the_banner():
-    log = (
-        "Blender 5.2.2 LTS (hash d13f752e3b9c built 2026-09-15 01:34:58)\nRead prefs\nTraceback (most recent call last):\n"
-        '  File "bridge.py", line 1, in <module>\nKeyError: \'KHR_materials_volume\'\n'
-        "Error: script failed, file: 'bridge.py', exiting.\n"
-    )
-    assert engineering._failure_line(log) == "KeyError: 'KHR_materials_volume'"
-    assert engineering._failure_line("Blender 5.2.2\nwarning: no GPU\n") == "warning: no GPU"

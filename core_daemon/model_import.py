@@ -1,12 +1,10 @@
 """Convert common local 3D model formats into GLB via headless Blender."""
 from __future__ import annotations
 
-import json
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any
 
+from . import blender
 from .i18n import tr
 from .store import Problem, Store
 
@@ -80,7 +78,6 @@ bpy.ops.export_scene.gltf(
     export_skins=True,
     export_animations=True,
 )
-print("MODEL_IMPORT_OK", flush=True)
 """
 
 
@@ -91,8 +88,6 @@ def is_glb_magic(path: Path) -> bool:
 
 def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = None) -> Path:
     """Convert a non-GLB 3D file to GLB using headless Blender."""
-    from .production import ProductionError, find_blender_executable
-
     ext = src_path.suffix.lower()
     if ext not in CONVERTIBLE_MODEL_EXTS:
         raise Problem(
@@ -102,9 +97,18 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
                 ext=ext or "(unknown)",
             ),
         )
+    what = tr("转换 {ext} 模型", ext=ext.upper())
     try:
-        blender = find_blender_executable(store=store)
-    except ProductionError as exc:
+        blender.run_source(
+            _BLENDER_CONVERT_MODEL_SCRIPT,
+            {"srcPath": str(src_path), "outPath": str(out_glb)},
+            cwd=store.stage if store is not None else out_glb.parent,
+            what=what,
+            timeout=180,
+            store=store,
+        )
+        blender.written(out_glb, what=what)
+    except blender.NotInstalled as exc:
         raise Problem(
             422,
             tr(
@@ -112,40 +116,8 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
                 ext=ext.upper(),
             ),
         ) from exc
-
-    stage_dir = store.stage if store is not None and hasattr(store, "stage") else out_glb.parent
-    with tempfile.TemporaryDirectory(prefix="as_import_", dir=stage_dir) as tmp_str:
-        tmp = Path(tmp_str)
-        script_path = tmp / "convert_model.py"
-        cfg_path = tmp / "cfg.json"
-        script_path.write_text(_BLENDER_CONVERT_MODEL_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(
-            json.dumps({"srcPath": str(src_path), "outPath": str(out_glb)}),
-            encoding="utf-8",
-        )
-        try:
-            proc = subprocess.run(
-                [
-                    str(blender),
-                    "--background",
-                    "--factory-startup",
-                    "--python",
-                    str(script_path),
-                    "--",
-                    str(cfg_path),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=180,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise Problem(504, tr("模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入")) from exc
-
-        if proc.returncode != 0 or not out_glb.is_file() or out_glb.stat().st_size == 0:
-            tail = (proc.stderr or proc.stdout or "").strip()[-500:]
-            raise Problem(
-                422,
-                tr("转换 {ext} 模型失败：{detail}", ext=ext.upper(), detail=tail or f"exit {proc.returncode}"),
-            )
+    except blender.TimedOut as exc:
+        raise Problem(504, tr("模型格式转换超时，请检查文件体积或先在外部转为 GLB 后导入")) from exc
+    except blender.BlenderError as exc:
+        raise Problem(422, exc.user_message) from exc
     return out_glb

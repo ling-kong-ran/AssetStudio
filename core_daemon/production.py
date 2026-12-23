@@ -9,7 +9,6 @@ import queue
 import re
 import secrets
 import shutil
-import sys
 import tempfile
 import threading
 from contextlib import ExitStack, contextmanager
@@ -23,7 +22,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, shared_files
+from . import blender, damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -32,7 +31,6 @@ from .planner import (
     PlannerValidationError,
     get_humanoid_joints,
     plan_motion,
-    run_subprocess_bounded,
     sanitize_name,
     validate_finite_float,
     validate_finite_int,
@@ -40,7 +38,8 @@ from .planner import (
     validate_prompt,
     validate_vec,
 )
-from .store import Problem, inspect_glb_meta
+from .publish import bridge_scripts
+from .store import Problem, ProductionError, inspect_glb_meta
 from .request_body import RequestBody
 
 logger = logging.getLogger(__name__)
@@ -50,12 +49,10 @@ router = APIRouter(tags=["production"])
 MAX_VIDEO_BYTES = 128 * 1024 * 1024
 WORKER_COUNT = 2
 DEFAULT_MAX_QUEUE = 32
-BLENDER_TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT", "300") or 300.0)
 JOB_ID_RE = re.compile(r"^[0-9a-fA-F]{16,64}$")
 ASSET_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 PART_NAME_RE = re.compile(r"^[\w\-. \u4e00-\u9fff]{1,64}$")
 
-ALLOWED_BRIDGE_SCRIPTS = frozenset({"blender_refine.py", "blender_export_fbx.py", "blender_mcp_runner.py", "blender_assemble_runner.py", "blender_session_runner.py", "blender_fidelity_bench.py", "blender_deliver.py"})
 ALLOWED_VIDEO_EXTS = frozenset({"mp4", "mov", "webm", "mkv", "avi", "m4v", "mpeg", "mpg"})
 CONTENT_TYPE_TO_EXT = {
     "video/mp4": ".mp4",
@@ -85,21 +82,6 @@ DISTANCE_REFINE_OPS = frozenset({"merge_vertices"})
 COLOR_REFINE_OPS = frozenset({"material_color"})
 
 _MANAGERS_LOCK = threading.Lock()
-
-
-class ProductionError(RuntimeError):
-    def __init__(self, user_message: str, detail: str = "") -> None:
-        super().__init__(detail or user_message)
-        self.user_message = user_message
-        self.detail = detail
-
-
-class QuadSolveError(ProductionError):
-    """A geometric solver failure, distinct from a broken Blender installation."""
-
-
-class BlenderTimeoutError(ProductionError):
-    """The subprocess was terminated at the caller's wall time limit."""
 
 
 class QueueFullError(ProductionError):
@@ -436,34 +418,6 @@ def _import_asset(
     return dict(record)
 
 
-def find_blender_executable(store: Any = None) -> Path:
-    from .editors import discover_editor
-
-    info = discover_editor("blender", store=store, probe_version=False)
-    if info["available"] and info["path"]:
-        return Path(info["path"])
-    raise ProductionError(
-        info.get("detail")
-        or tr("未找到本地 Blender，请在顶部「运行环境」中前往官网下载或手动选择 blender.exe")
-    )
-
-
-def find_bridge_script(script_name: str) -> Path:
-    if script_name not in ALLOWED_BRIDGE_SCRIPTS:
-        raise ProductionError(tr("请求的桥接脚本不在允许列表中"))
-    bases: list[Path] = []
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        bases.append(Path(meipass) / "bridges")
-    bases.append(Path(__file__).resolve().parent.parent / "bridges")
-    bases.append(Path.cwd() / "bridges")
-    for base in bases:
-        cand = base / script_name
-        if cand.is_file():
-            return cand
-    raise ProductionError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script_name))
-
-
 # The motion workshop's empty stage walks this clip: bundled and login-free, a demo, not a listed preset.
 DEMO_WALK = {"name": "自然行走循环", "tags": ["CC0动捕", "52骨骼", "基础移动", "行走", "走路", "步态", "循环", "30FPS"]}
 
@@ -485,109 +439,14 @@ def find_demo_walk_glb() -> Path:
 
 
 def _bundled_mannequin_file(filename: str) -> Path:
-    bases: list[Path] = []
-    meipass = getattr(sys, "_MEIPASS", None)
-    if meipass:
-        bases.append(Path(meipass) / "bridges" / "mannequins")
-    bases.append(Path(__file__).resolve().parent.parent / "bridges" / "mannequins")
-    bases.append(Path.cwd() / "bridges" / "mannequins")
-    for base in bases:
-        cand = base / filename
-        if cand.is_file():
-            return cand
-    raise ProductionError(tr("缺少内置人形白模文件：{filename}", filename=filename))
-
-
-def _parse_astudio_result(stdout_text: str) -> dict[str, Any] | None:
-    prefix = "ASTUDIO_RESULT "
-    for line in reversed(stdout_text.splitlines()):
-        stripped = line.strip()
-        if stripped.startswith(prefix):
-            try:
-                parsed = json.loads(stripped[len(prefix):])
-                if isinstance(parsed, dict):
-                    return parsed
-            except ValueError:
-                pass
-    return None
-
-
-# What Blender needs from the daemon's environment to find its files, a display or GPU and the system
-# fonts. Everything else (API keys, tokens, provider settings, proxies, the MCP connection) stays out:
-# Blender runs Python the agent wrote.
-_BLENDER_ENV_EXACT = frozenset({
-    "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP", "DISPLAY", "WAYLAND_DISPLAY",
-    "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_SESSION_TYPE",
-    "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA",
-    "USERPROFILE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE", "OS", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "SHELL", "TERM",
-})
-_BLENDER_ENV_PREFIXES = (
-    "LC_", "BLENDER", "LIBGL_", "MESA_", "__GL", "__NV", "NVIDIA_", "CUDA_", "OPTIX_", "HIP_", "ROCM_", "VK_",
-    "SDL_", "FONTCONFIG_", "OCIO", "OMP_", "MKL_", "OPENBLAS_", "STUDIO_",
-)
-
-
-def blender_env(base: Mapping[str, str] | None = None, *, scratch: Path | None = None) -> dict[str, str]:
-    """Isolate Blender credentials and keep temporary scenes on the job's volume."""
-    source = os.environ if base is None else base
-    env = {
-        k: v for k, v in source.items()
-        if k in _BLENDER_ENV_EXACT or k.upper() in _BLENDER_ENV_EXACT or k.startswith(_BLENDER_ENV_PREFIXES)
-    }
-    if scratch is not None:
-        # Windows environment variable names are case-insensitive.
-        keys = ("TEMP", "TMP", "TMPDIR")
-        env = {k: v for k, v in env.items() if k.upper() not in keys}
-        env.update(dict.fromkeys(keys, str(scratch.resolve())))
-    return env
-
-
-def _run_blender_script(script_name: str, script_args: list[str], *, cwd: Path, error_prefix: str,
-                        timeout: float = BLENDER_TIMEOUT_SECONDS) -> str:
-    blender_exe = find_blender_executable()
-    bridge_script = find_bridge_script(script_name)
-    cmd = [
-        str(blender_exe),
-        "--background",
-        "--factory-startup",
-        "--disable-autoexec",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(bridge_script),
-        "--",
-        *script_args,
-    ]
-    # Windows can keep a file of the scene open for a moment after Blender is done; that must not hide the result.
-    with tempfile.TemporaryDirectory(dir=cwd, prefix="as-b-", ignore_cleanup_errors=True) as scratch:
-        try:
-            rc, out, err, timed_out = run_subprocess_bounded(
-                cmd,
-                cwd=cwd,
-                stdin_bytes=None,
-                timeout=timeout,
-                env=blender_env(scratch=Path(scratch)),
-            )
-        except OSError as exc:
-            raise ProductionError(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc
-
-    stdout_text = out.decode("utf-8", errors="replace")
-    if timed_out:
-        raise BlenderTimeoutError(tr("{error_prefix}超时，请降低复杂度后重试", error_prefix=error_prefix))
-    if rc != 0:
-        parsed = _parse_astudio_result(stdout_text)
-        if parsed and isinstance(parsed.get("error"), str):
-            exc = QuadSolveError if parsed.get("code") == "quad_solve_failed" else ProductionError
-            raise exc(tr("{error_prefix}失败：{error}", error_prefix=error_prefix, error=parsed['error']), parsed["error"])
-        diag = (err or out).decode("utf-8", errors="replace").strip()[-500:]
-        logger.warning("Blender failed (rc=%s): %s", rc, diag)
-        raise ProductionError(tr("{error_prefix}失败，请检查参数或 Blender 环境", error_prefix=error_prefix), diag)
-    return stdout_text
+    path = bridge_scripts() / "mannequins" / filename
+    if not path.is_file():
+        raise ProductionError(tr("缺少内置人形白模文件：{filename}", filename=filename))
+    return path
 
 
 def _bake_revision_metadata(stdout_text: str) -> dict[str, Any]:
-    report = _parse_astudio_result(stdout_text) or {}
+    report = blender.result(stdout_text)
     if report.get("op") == "quad_retopo":
         return {"retopology": report["details"], "limitations": report.get("limitations", [])}
     quality = report.get("details", {}).get("bakeQuality")
@@ -957,7 +816,7 @@ def _build_refine_args(body: RefineRequest) -> dict[str, Any]:
 def _refine_timeout(args: dict) -> dict:
     if args["op"] == "quad_retopo":
         # Several independent native solves plus six 4K CPU bakes can exceed a short edit job.
-        return {"timeout": float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT", "1800") or 1800)}
+        return {"timeout": float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 1800)}
     return {}
 
 
@@ -966,9 +825,7 @@ def _prepare_refine_payload(
 ) -> dict:
     if args["op"] == "quad_retopo" and args.get("faceRetopo"):
         from .face_retopo import detect_face_landmarks_for_glb
-        detect_face_landmarks_for_glb(
-            source, folder, blender_exe=find_blender_executable(), store=store, asset_id=asset_id
-        )
+        detect_face_landmarks_for_glb(source, folder, store=store, asset_id=asset_id)
         return {**args, "faceGuidePath": str(folder / "face_guide.json")}
     return args
 
@@ -1080,15 +937,16 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
                 output_glb_path = tmp_dir / "output.glb"
                 payload = _prepare_refine_payload(refine_args, source_path, tmp_dir, store=store, asset_id=asset_id)
                 json_arg_str = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                stdout = _run_blender_script(
-                    "blender_refine.py",
-                    [str(source_path), str(output_glb_path), json_arg_str],
+                what = tr("Blender 精修模型")
+                stdout = blender.run(
+                    bridge_scripts() / "blender_refine.py",
+                    [source_path, output_glb_path, json_arg_str],
                     cwd=tmp_dir,
-                    error_prefix=tr("Blender 精修模型"),
+                    what=what,
+                    store=store,
                     **_refine_timeout(refine_args),
                 )
-            if not output_glb_path.is_file() or output_glb_path.stat().st_size == 0:
-                raise ProductionError(tr("Blender 精修未生成有效的模型文件"))
+            blender.written(output_glb_path, what=what)
             if refine_args["op"] == "decimate" and "targetTriangles" in refine_args:
                 tris_k = refine_args["targetTriangles"]
                 tag_suffix = f"lod_{tris_k // 1000}k" if tris_k >= 1000 else f"lod_{tris_k}"
@@ -1968,7 +1826,7 @@ async def run_motion_audit_endpoint(id: str, body: MotionAuditRequest, request: 
             fps=body.fps,
             mannequin=body.mannequin,
         )
-    except Problem:
+    except (Problem, blender.BlenderError):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=tr("动作审片渲染失败: {exc}", exc=exc)) from exc
@@ -2176,16 +2034,14 @@ def inspect_model_asset(store: Any, asset_id: str) -> dict[str, Any]:
     tmp_dir = _make_stage_tempdir(store, "prod_inspect_")
     try:
         with _open_existing_asset(store, asset_id, tr("模型资产")) as source_path:
-            out = _run_blender_script(
-                "blender_refine.py",
-                [str(source_path), str(tmp_dir / "unused.glb"), json.dumps({"op": "inspect"})],
+            out = blender.run(
+                bridge_scripts() / "blender_refine.py",
+                [source_path, tmp_dir / "unused.glb", json.dumps({"op": "inspect"})],
                 cwd=tmp_dir,
-                error_prefix=tr("Blender 网格体检"),
+                what=tr("Blender 网格体检"),
+                store=store,
             )
-        parsed = _parse_astudio_result(out)
-        if not parsed or not parsed.get("ok"):
-            raise ProductionError(tr("网格体检未返回结构化结果"))
-        return {"assetId": asset_id, "report": parsed}
+        return {"assetId": asset_id, "report": blender.result(out)}
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -2425,6 +2281,8 @@ async def import_mocap_endpoint(
         from core_daemon import motion_library
         try:
             return motion_library.import_mocap_file(store, src_path, name=name)["asset"]
+        except (Problem, ProductionError):
+            raise
         except Exception as exc:
             raise ProductionError(tr("外部动捕导入失败"), str(exc)) from exc
         finally:
@@ -2488,7 +2346,7 @@ async def diagnose_rig_endpoint(
     from core_daemon import rig_linter
     try:
         return await asyncio.to_thread(rig_linter.diagnose_asset, store, asset_id, mannequin=mannequin)
-    except Problem:
+    except (Problem, blender.BlenderError):
         raise
     except Exception as exc:
         raise HTTPException(status_code=500, detail=tr("骨架蒙皮体检失败: {exc}", exc=exc)) from exc
@@ -2505,7 +2363,7 @@ async def repair_rig_endpoint(id: str, request: Request) -> dict[str, str]:
         from core_daemon import rig_linter
         try:
             return rig_linter.repair_asset(store, asset_id)["asset"]
-        except Problem:
+        except (Problem, ProductionError):
             raise
         except Exception as exc:
             raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
@@ -3273,7 +3131,7 @@ async def generate_model_preset_endpoint(
             params=body.params,
             name=body.name,
         )
-    except Problem:
+    except (Problem, blender.BlenderError):
         raise  # keeps the preset code (AUTH_REQUIRED, NOT_ENTITLED, OFFLINE_NOT_CACHED, ...)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=tr("PBR 模型变体生成失败：{exc}", exc=exc)) from exc
@@ -3298,7 +3156,7 @@ async def generate_asset_variant_endpoint(
             params=body.params,
             name=body.name,
         )
-    except Problem:
+    except (Problem, blender.BlenderError):
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=tr("PBR 变体生成失败：{exc}", exc=exc)) from exc

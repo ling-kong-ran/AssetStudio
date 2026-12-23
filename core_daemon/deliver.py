@@ -17,8 +17,10 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from .production import _import_asset, _make_stage_tempdir, _run_blender_script
+from . import blender
 from .i18n import tr
+from .production import _import_asset, _make_stage_tempdir
+from .publish import bridge_scripts
 from .store import Problem, Store
 
 VALID_ENGINES = ("generic", "unreal", "unity", "godot")
@@ -330,23 +332,25 @@ def pack_engine_textures(
     return packed
 
 
-def _run_deliver_bridge(src_path: Path, spec: dict[str, Any], tmp_dir: Path, tag: str, timeout: float = 240.0) -> dict[str, Any]:
+def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_dir: Path, tag: str,
+                        timeout: float = 240.0) -> dict[str, Any]:
     spec_p = tmp_dir / f"deliver_spec_{tag}.json"
     meta_p = tmp_dir / f"deliver_meta_{tag}.json"
     spec_p.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
-    _run_blender_script(
-        "blender_deliver.py",
-        [str(src_path), str(spec_p), str(meta_p)],
+    what = tr("Blender 资产交付({tag})", tag=tag)
+    blender.run(
+        bridge_scripts() / "blender_deliver.py",
+        [src_path, spec_p, meta_p],
         cwd=tmp_dir,
-        error_prefix=tr("Blender 资产交付({tag})", tag=tag),
+        what=what,
         timeout=timeout,
+        store=store,
     )
-    if not meta_p.is_file():
-        raise Problem(500, tr("Blender 资产交付({tag})未生成回执文件", tag=tag))
-    return json.loads(meta_p.read_text(encoding="utf-8"))
+    return json.loads(blender.written(meta_p, what=what).read_text(encoding="utf-8"))
 
 
 def _score_iso_blend(
+    store: Store,
     blend_path: Path,
     ref_4view_path: str,
     iso_camera: dict[str, Any],
@@ -383,12 +387,13 @@ def _score_iso_blend(
         json.dumps({"op": "capture", "shots": shots, "shots_dir": str(shots_dir), "samples": 8}, ensure_ascii=False),
         encoding="utf-8",
     )
-    _run_blender_script(
-        "blender_session_runner.py",
-        [str(blend_path), str(req_p), str(meta_p)],
+    blender.run(
+        bridge_scripts() / "blender_session_runner.py",
+        [blend_path, req_p, meta_p],
         cwd=tmp_dir,
-        error_prefix=tr("重拓扑后评分({tag})", tag=tag),
+        what=tr("重拓扑后评分({tag})", tag=tag),
         timeout=120.0,
+        store=store,
     )
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
     caps = meta.get("captures") or {}
@@ -468,6 +473,7 @@ def deliver_session(
         preview_glb = tmp_dir / "lod0_pre.glb"
 
         prep = _run_deliver_bridge(
+            store,
             src,
             {
                 "stage": "prepare",
@@ -508,7 +514,7 @@ def deliver_session(
             baseline_iso = None
             if ref_4view_path and Path(ref_4view_path).is_file() and iso_camera:
                 try:
-                    baseline_iso = _score_iso_blend(work_blend, ref_4view_path, iso_camera, sess_dir, tmp_dir, "base")
+                    baseline_iso = _score_iso_blend(store, work_blend, ref_4view_path, iso_camera, sess_dir, tmp_dir, "base")
                 except Exception as exc:
                     raise Problem(500, tr("重拓扑前的斜视评分失败，无法做防掉分检查：{exc}", exc=exc)) from exc
                 retopo_log["baselineIsoScore"] = baseline_iso
@@ -542,17 +548,19 @@ def deliver_session(
                 # Quadriflow only. A failed solve is recorded and retried at a larger target (the solver can
                 # fail at one density and succeed at another); there is no silent switch to another method.
                 try:
-                    _run_blender_script(
-                        "blender_refine.py",
-                        [str(preview_glb), str(cand_glb), json.dumps(refine_args, ensure_ascii=False)],
+                    blender.run(
+                        bridge_scripts() / "blender_refine.py",
+                        [preview_glb, cand_glb, json.dumps(refine_args, ensure_ascii=False)],
                         cwd=tmp_dir,
-                        error_prefix=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
+                        what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
                         timeout=480.0,
+                        store=store,
                     )
                     retopo_src = cand_raw_blend if cand_raw_blend.is_file() else cand_glb
                     if not retopo_src.is_file():
                         raise RuntimeError(tr("quad_retopo 未产出有效网格"))
                     cand_prep = _run_deliver_bridge(
+                        store,
                         retopo_src,
                         {
                             "stage": "prepare",
@@ -568,7 +576,7 @@ def deliver_session(
                     cand_lod0 = cand_prep["lod0"]
                     cand_iso = None
                     if baseline_iso is not None and ref_4view_path and iso_camera:
-                        cand_iso = _score_iso_blend(cand_blend, ref_4view_path, iso_camera, sess_dir, tmp_dir, f"a{attempt}")
+                        cand_iso = _score_iso_blend(store, cand_blend, ref_4view_path, iso_camera, sess_dir, tmp_dir, f"a{attempt}")
                     drop = (baseline_iso - cand_iso) if (baseline_iso is not None and cand_iso is not None) else 0.0
                 except Exception as exc:
                     retopo_log["attempts"].append({"attempt": attempt, "targetFaces": target_quads, "error": str(exc)[:400]})
@@ -632,6 +640,7 @@ def deliver_session(
         packed_textures = pack_engine_textures(raw_tex_info, tex_size, out_dir, eng_list)
 
         exp = _run_deliver_bridge(
+            store,
             work_blend,
             {
                 "stage": "export",

@@ -25,8 +25,7 @@ from ... import (
     rig_linter,
 )
 from ...i18n import tr
-from ...production import ProductionError
-from ...store import Problem, file_digest
+from ...store import Problem, ProductionError, file_digest
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 
@@ -610,7 +609,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         def repair() -> dict[str, Any]:
             try:
                 return rig_linter.repair_asset(store, state["modelId"], clean_skin_weights=True)["asset"]
-            except Problem:
+            except (Problem, ProductionError):
                 raise
             except Exception as exc:
                 raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc

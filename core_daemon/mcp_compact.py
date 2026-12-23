@@ -29,8 +29,9 @@ from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
-from . import agent_skills, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
+from . import agent_skills, blender, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
 from .presets import library
+from .publish import bridge_scripts
 from .store import Problem, Store
 
 
@@ -2386,7 +2387,7 @@ def create_compact_mcp(
                 return _ok("model_3d", action, res)
             if action in ("blender_build", "asset_preview"):
                 from .agent_cli import hand_to_workflow, workflow_work_dir
-                from .production import _import_asset, _make_stage_tempdir, _run_blender_script
+                from .production import _import_asset, _make_stage_tempdir
 
                 preview_request = p
                 if action == "asset_preview":
@@ -2461,12 +2462,13 @@ def create_compact_mcp(
                             "tiles_dir": str(tiles_dir),
                             "stage_args": stage_args,
                         }
-                        _run_blender_script(
-                            "blender_mcp_runner.py",
-                            [str(src_script), str(out_glb), str(out_meta), json.dumps(opts, ensure_ascii=False)],
+                        blender.run(
+                            bridge_scripts() / "blender_mcp_runner.py",
+                            [src_script, out_glb, out_meta, json.dumps(opts, ensure_ascii=False)],
                             cwd=tmp_dir,
-                            error_prefix="Blender MCP 定制建模",
+                            what="Blender build",
                             timeout=240.0,
+                            store=store,
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8")) if out_meta.is_file() else {}
                         if controls is not None:
@@ -2823,7 +2825,7 @@ def create_compact_mcp(
                     rectify_4view_blueprint,
                     run_adversarial_critic_audit,
                 )
-                from .production import _import_asset, _make_stage_tempdir, _run_blender_script
+                from .production import _import_asset, _make_stage_tempdir
 
                 op = str(p.get("op") or operation or "inspect").strip().lower()
                 allowed_ops = (
@@ -3337,12 +3339,13 @@ def create_compact_mcp(
 
                                 def _run_once(pl: dict[str, Any]) -> None:
                                     req_p.write_text(json.dumps(pl, ensure_ascii=False, indent=2), encoding="utf-8")
-                                    _run_blender_script(
-                                        "blender_session_runner.py",
-                                        [str(blend_p), str(req_p), str(meta_p)],
+                                    blender.run(
+                                        bridge_scripts() / "blender_session_runner.py",
+                                        [blend_p, req_p, meta_p],
                                         cwd=tmp_dir,
-                                        error_prefix=f"Blender 会话({tag})",
+                                        what=f"Blender session ({tag})",
                                         timeout=max(10.0, float(timeout_s)),
+                                        store=store,
                                     )
 
                                 if _SAFE_RENDER["on"]:
@@ -5186,7 +5189,7 @@ def create_compact_mcp(
                     next_hint=f"blender_session('{sid}', op='{op}') done. Inspect captures/dualDiff/criticAudit (or stage1AutoFit/stage2GeometryGate/stage3ToneCalibration) and iterate before bake_export.",
                 )
             if action == "assemble_components":
-                from .production import _import_asset, _make_stage_tempdir, _run_blender_script
+                from .production import _import_asset, _make_stage_tempdir
 
                 raw_comps = p.get("components")
                 if not isinstance(raw_comps, list) or not raw_comps:
@@ -5233,12 +5236,13 @@ def create_compact_mcp(
                             "tiles_dir": str(tiles_dir),
                         }
                         manifest_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-                        _run_blender_script(
-                            "blender_assemble_runner.py",
-                            [str(manifest_p), str(out_glb), str(out_meta)],
+                        blender.run(
+                            bridge_scripts() / "blender_assemble_runner.py",
+                            [manifest_p, out_glb, out_meta],
                             cwd=tmp_dir,
-                            error_prefix="Blender 模块化装配",
+                            what="Assembly",
                             timeout=240.0,
+                            store=store,
                         )
                         meta = json.loads(out_meta.read_text(encoding="utf-8")) if out_meta.is_file() else {}
                         rec = _import_asset(
@@ -5334,7 +5338,6 @@ def create_compact_mcp(
                     _prepare_refine_payload,
                     _quad_suffix,
                     _refine_timeout,
-                    _run_blender_script,
                 )
                 aid = _require_str(asset_id, "asset_id")
                 op_raw = _require_str(operation, "operation")
@@ -5348,12 +5351,13 @@ def create_compact_mcp(
                     tmp_dir = _make_stage_tempdir(store, "mcp_refine_")
                     try:
                         out_path = tmp_dir / "output.glb"
-                        bridge_args = _prepare_refine_payload(payload, source_path, tmp_dir)
-                        stdout = _run_blender_script(
-                            "blender_refine.py",
-                            [str(source_path), str(out_path), json.dumps(bridge_args, ensure_ascii=False)],
+                        bridge_args = _prepare_refine_payload(payload, source_path, tmp_dir, store=store, asset_id=aid)
+                        stdout = blender.run(
+                            bridge_scripts() / "blender_refine.py",
+                            [source_path, out_path, json.dumps(bridge_args, ensure_ascii=False)],
                             cwd=tmp_dir,
-                            error_prefix="Blender 精修模型",
+                            what="Refining",
+                            store=store,
                             **_refine_timeout(payload),
                         )
                         revision = {"kind": "refine", "parentId": aid, "params": payload, **_bake_revision_metadata(stdout)}

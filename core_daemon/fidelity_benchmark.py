@@ -27,7 +27,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from . import fidelity
+from . import blender, fidelity
+from .publish import bridge_scripts
 
 REPO = Path(__file__).resolve().parent.parent
 # Reference looks rendered from the ground truth; every candidate is rendered with product capture lighting.
@@ -57,19 +58,12 @@ QUICK_VARIANTS = ["gt", "gt_alt_light", "len+5%", "noise", "drop_part1"]
 # ---------------------------------------------------------------------------
 
 def run_blender(glb: Path, out_dir: Path, variants: list[dict[str, Any]], *, width: int, height: int, samples: int, points: int, timeout: float) -> dict[str, Any]:
-    from .production import find_blender_executable, find_bridge_script, run_subprocess_bounded
-
     out_dir.mkdir(parents=True, exist_ok=True)
     req = {"glb_path": str(glb), "out_dir": str(out_dir), "width": width, "height": height, "samples": samples, "points": points, "variants": variants}
     req_p, meta_p = out_dir / "bench_req.json", out_dir / "bench_meta.json"
     req_p.write_text(json.dumps(req, indent=2), encoding="utf-8")
-    cmd = [str(find_blender_executable()), "--background", "--factory-startup", "--python-exit-code", "1",
-           "--python", str(find_bridge_script("blender_fidelity_bench.py")), "--", str(req_p), str(meta_p)]
-    rc, out, err, timed_out = run_subprocess_bounded(cmd, cwd=out_dir, stdin_bytes=None, timeout=timeout)
-    if timed_out:
-        raise RuntimeError(f"Blender benchmark timed out after {timeout:.0f}s for {glb.name}")
-    if not meta_p.is_file():
-        raise RuntimeError(f"Blender benchmark failed (rc={rc}): {(err or out).decode('utf-8', 'replace')[-800:]}")
+    blender.run(bridge_scripts() / "blender_fidelity_bench.py", [req_p, meta_p], cwd=out_dir,
+                what=f"Blender benchmark of {glb.name}", timeout=timeout)
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
     if not meta.get("ok"):
         raise RuntimeError(f"Blender benchmark error: {meta.get('error')}\n{meta.get('trace', '')}")

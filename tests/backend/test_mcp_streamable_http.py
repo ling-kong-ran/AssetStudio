@@ -344,7 +344,7 @@ def test_mcp_streamable_http_end_to_end_and_activity_log(tmp_path: Path):
 def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, monkeypatch):
     """Verify MCP contracts & security gates for blueprint_analyze, auto_fit, and 3-stage auto_pipeline."""
     from PIL import Image, ImageDraw
-    from core_daemon import production
+    from core_daemon import blender
 
     store = Store(tmp_path / "store_pipe")
     mcp = create_compact_mcp(store)
@@ -386,10 +386,10 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
     )
     assert bad_unc["ok"] is False
 
-    # 3. Mock _run_blender_script to inspect exact Stage 1 -> Stage 2 -> Stage 3A -> Stage 3B payloads!
+    # 3. Mock blender.run to inspect exact Stage 1 -> Stage 2 -> Stage 3A -> Stage 3B payloads!
     recorded_reqs: list[dict] = []
 
-    def _fake_run_blender(script_name: str, args: list[str], cwd: Path, error_prefix: str = "", timeout: float = 120.0):
+    def _fake_run_blender(script: Path, args: list, **_):
         blend_p, req_p, meta_p = Path(args[0]), Path(args[1]), Path(args[2])
         req = json.loads(req_p.read_text(encoding="utf-8"))
         recorded_reqs.append(req)
@@ -437,7 +437,7 @@ def test_blender_session_autofit_and_auto_pipeline_contracts(tmp_path: Path, mon
             meta["triviewProjection"] = {"applied": True, "materialsProjected": 2, "views": ["top", "side", "front"]}
         meta_p.write_text(json.dumps(meta), encoding="utf-8")
 
-    monkeypatch.setattr(production, "_run_blender_script", _fake_run_blender)
+    monkeypatch.setattr(blender, "run", _fake_run_blender)
 
     # 3a. Path traversal shot name sanitization + bool("false") does NOT trigger skip_projection
     res_cap = asyncio.run(

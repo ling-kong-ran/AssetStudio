@@ -12,8 +12,9 @@ from typing import Any
 
 import numpy as np
 
-from . import motion_doc, motion_edit
+from . import blender, motion_doc, motion_edit
 from .i18n import tr
+from .publish import bridge_scripts
 from .store import Problem, Store
 
 
@@ -409,7 +410,6 @@ def export_motion_package(
     expected_credits: int | None = None,
 ) -> dict[str, Any]:
     """Export one or more motion clips to commercial BVH, GLB, or FBX (via headless Blender)."""
-    from . import production
 
     clean_fmt = str(fmt or "fbx").strip().lower()
     if clean_fmt not in ALLOWED_EXPORT_FORMATS:
@@ -548,15 +548,16 @@ def export_motion_package(
                 ),
                 encoding="utf-8",
             )
-            production._run_blender_script(
-                "blender_export_fbx.py",
-                [str(cfg_path)],
+            what = tr("Blender FBX 导出")
+            blender.run(
+                bridge_scripts() / "blender_export_fbx.py",
+                [cfg_path],
                 cwd=tmp_dir,
-                error_prefix=tr("Blender FBX 导出"),
+                what=what,
                 timeout=180.0,
+                store=store,
             )
-            if not final_path.is_file() or final_path.stat().st_size == 0:
-                raise production.ProductionError(tr("FBX 导出未生成有效文件"))
+            blender.written(final_path, what=what)
 
         return {
             "ok": True,

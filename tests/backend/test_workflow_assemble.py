@@ -133,18 +133,17 @@ def test_render_makes_six_views_the_concept_camera_and_a_comparison(tmp_path, st
 
 @pytest.mark.parametrize("late_failure",[True,False])
 def test_second_lighting_preserves_the_measured_frame_even_on_timeout(tmp_path, store, monkeypatch, late_failure):
-    import subprocess
-    from core_daemon import material_process
+    from core_daemon import blender
 
     concept = tmp_path / "concept.png"
     Image.new("RGB", (64, 64), (40,50,60)).save(concept)
-    def render(script,args,*,cwd,timeout):
+    def render(script,args,*,cwd,**_):
         assert json.loads(args[2])["studioPreview"] is True
         Image.new("RGBA",(64,64),(21,62,124,255)).save(cwd/"concept_lit.png")
         if late_failure:
-            raise subprocess.TimeoutExpired(script,timeout)
+            raise blender.TimedOut("slow")
         Image.new("RGBA",(64,64),(219,61,51,255)).save(cwd/"studio_lit.png")
-    monkeypatch.setattr(material_process,"_run_local_blender_script",render)
+    monkeypatch.setattr(blender,"run",render)
     state=state_of(tmp_path,{"wall":WALL},conceptPath=str(concept),
                    camera={"azimuthDeg":40.,"elevationDeg":30.,"target":[0,.5,0]})
     with run_context(store):

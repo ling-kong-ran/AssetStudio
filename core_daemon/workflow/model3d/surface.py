@@ -11,11 +11,10 @@ import json
 import logging
 import re
 import shutil
-import subprocess
 from pathlib import Path
 from typing import Any
 
-from ... import component_steps, deliver, material_process
+from ... import blender, component_steps, deliver, material_process
 from ...i18n import tr
 from ...motion_edit import _load_glb
 from ...stage_quality import check_uvs
@@ -135,13 +134,14 @@ def _atlas_size(state: dict[str, Any]) -> int:
     return _budget(state)["texMax"]
 
 
-def _run_blender(script: str, args: list[str], cwd: Path, timeout: float) -> str | None:
+def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, timeout: float) -> str | None:
     """None when the script ran, otherwise what went wrong (a missing Blender is not caught: nothing can run)."""
     try:
-        material_process._run_local_blender_script(script, args, cwd=cwd, timeout=timeout)
-    except (RuntimeError, subprocess.TimeoutExpired) as exc:
-        logger.warning("%s failed: %s", script, exc)
-        return str(exc)[-400:] or type(exc).__name__
+        blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, timeout=timeout, store=ctx.store)
+    except blender.NotInstalled:
+        raise
+    except blender.BlenderError as exc:
+        return str(exc)[-400:]
     return None
 
 
@@ -175,9 +175,8 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(f"uv: input UV audit unavailable ({str(exc)[:180]}), running Blender unwrap")
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
-    error = _run_blender(
-        "blender_unwrap.py", [str(source), str(target), str(report), json.dumps(options)], out, UNWRAP_TIMEOUT
-    )
+    error = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
+                         what=tr("UV 展开"), timeout=UNWRAP_TIMEOUT)
     if error:
         return {"unwrapped": {"error": error}}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
@@ -513,7 +512,7 @@ def _domain_metrics(frames, report: dict, recipe: dict, crop: Path) -> dict[str,
             "coverage": measured / len(x), "unmeasured": skipped}
 
 
-def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out: Path) -> dict[str, Any]:
+def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out: Path, store: Any = None) -> dict[str, Any]:
     """Use a common object/slot ID frame for multi-domain references, never independent best-angle crops."""
     crop = (state.get("component") or {}).get("cropPath")
     parts = glb_summary(glb)["parts"]
@@ -526,10 +525,8 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
             folder = out / "concept_check"
             folder.mkdir(parents=True, exist_ok=True)
             opts = {"mode": "concept_domains", "conceptCameraDir": camera or [0, -1, 0.5]}
-            error = _run_blender("blender_light_check.py", [str(glb), str(folder), json.dumps(opts)],
-                                 folder, CONCEPT_CHECK_TIMEOUT)
-            if error:
-                raise RuntimeError(error)
+            material_process.render_lights(glb, folder, opts, what=tr("单件检查"), timeout=CONCEPT_CHECK_TIMEOUT,
+                                           store=store)
             report = json.loads((folder / "light_check.json").read_text(encoding="utf-8"))
             with np.load(folder / "domains.npz", allow_pickle=False) as archive:
                 gate = _domain_metrics(dict(archive), report, recipe, Path(crop))
@@ -548,11 +545,12 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
             out / "concept_check",
             concept_camera_dir=camera,
             timeout=CONCEPT_CHECK_TIMEOUT,
+            store=store,
         )
         if not gate.get("parts"):
             gate.update(passed=False, skipped="part not visible in calibrated views")
         return gate
-    except (RuntimeError, subprocess.TimeoutExpired, KeyError, ValueError, OSError) as exc:
+    except (RuntimeError, KeyError, ValueError, OSError) as exc:
         logger.warning("concept check failed: %s", exc)
         return {"skipped": f"concept check failed: {str(exc)[-200:]}"}
 
@@ -579,16 +577,15 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
     out = ctx.new_dir()
     target, meta = out / "textured.glb", out / "material_meta.json"
     options = {"budget": _bake_budget(state), "materials": recipe, "autoUnwrap": False}
-    error = _run_blender(
-        "blender_material_process.py", [str(source), str(target), str(meta), json.dumps(options)], out, BAKE_TIMEOUT
-    )
+    error = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
+                         what=tr("生成贴图"), timeout=BAKE_TIMEOUT)
     if error:
         return {"textured": {"error": error}}
     return {
         "textured": {
             "glbPath": str(target),
             "meta": json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {},
-            "concept": _concept_check(state, target, recipe, out),
+            "concept": _concept_check(state, target, recipe, out, ctx.store),
         }
     }
 
