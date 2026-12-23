@@ -30,7 +30,7 @@ from fastapi import APIRouter, Query, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from . import cloud_client, damaged_files, projects, skill_packages
+from . import cloud_client, damaged_files, projects, shared_files, skill_packages
 from .i18n import tr
 from .store import Problem, Store
 from .request_body import RequestBody
@@ -753,7 +753,7 @@ def extract_job_evidence(store: Store, job_id: str | None, *, activity_log: Any 
     if clean_id.startswith("sa_"):
         sf = store.exports / "single_assets" / clean_id / "job.json"
         if sf.is_file():
-            state = json.loads(sf.read_text(encoding="utf-8"))
+            state = json.loads(shared_files.read_text(sf))
             revs = state.get("revisions") or []
             matches: list[float] = []
             for rev in revs:

@@ -51,7 +51,7 @@ def skipped(store: Any, path: Path, error: Exception) -> None:
 def read(store: Any, path: Path) -> dict[str, Any] | None:
     """The JSON object in a record file of a list, or None after `skipped()` when the file does not hold one."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(shared_files.read_text(path))
         if not isinstance(data, dict):
             raise ValueError("expected a JSON object")
     except (OSError, ValueError) as exc:

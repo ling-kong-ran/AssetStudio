@@ -30,7 +30,7 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from . import damaged_files
+from . import damaged_files, shared_files
 from .i18n import current_locale, tr, use_locale
 from .image_limits import MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store
@@ -95,7 +95,7 @@ def _claim(jd: Path) -> sqlite3.Connection:
 
 def _read(jd: Path) -> dict[str, Any]:
     try:
-        return json.loads((jd / "job.json").read_text(encoding="utf-8"))
+        return json.loads(shared_files.read_text(jd / "job.json"))
     except FileNotFoundError as exc:
         raise Problem(404, tr("未找到该建模任务")) from exc
 

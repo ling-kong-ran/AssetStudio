@@ -25,7 +25,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import agent_cli, damaged_files, projects
+from . import agent_cli, damaged_files, projects, shared_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -102,9 +102,7 @@ def _write(store: Store, job: dict[str, Any]) -> dict[str, Any]:
     job["updatedAt"] = round(time.time(), 3)
     d = _job_dir(store, job["id"])
     d.mkdir(parents=True, exist_ok=True)
-    tmp = d / "job.json.tmp"
-    tmp.write_text(json.dumps(job, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(d / "job.json")
+    shared_files.write_text(d / "job.json", json.dumps(job, ensure_ascii=False, indent=2))
     return job
 
 
@@ -112,7 +110,7 @@ def _read_raw(store: Store, job_id: str) -> dict[str, Any] | None:
     p = _job_dir(store, job_id) / "job.json"
     if not p.is_file():
         return None
-    return json.loads(p.read_text(encoding="utf-8"))
+    return json.loads(shared_files.read_text(p))
 
 
 def _owning_turn_finished(store: Store, turn_id: Any) -> bool:
@@ -371,7 +369,7 @@ def get_job(store: Store, job_id: str) -> dict[str, Any]:
         jf = folder / "job.json"
         if not jf.is_file():
             raise Problem(404, tr("未找到该建模任务"))
-        return _decorate_single_asset_job(store, folder, json.loads(jf.read_text(encoding="utf-8")))
+        return _decorate_single_asset_job(store, folder, json.loads(shared_files.read_text(jf)))
     raw = _read_raw(store, job_id)
     if raw is None:
         raise Problem(404, tr("未找到该建模任务"))
@@ -1198,7 +1196,7 @@ def retry_job(
             raise Problem(404, tr("未找到该建模任务"))
         if _is_single_asset_lock_live(sd):
             raise Problem(409, tr("该建模任务仍在运行中"))
-        raw_sa = json.loads(jf.read_text(encoding="utf-8"))
+        raw_sa = json.loads(shared_files.read_text(jf))
         ref_path = sd / "concept.png"
         if not ref_path.is_file():
             cands = sorted(p for p in sd.glob("concept.*") if p.is_file())

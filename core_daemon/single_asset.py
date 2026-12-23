@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image
 
-from . import concept_guide
+from . import concept_guide, shared_files
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, file_digest
@@ -219,17 +219,13 @@ def _folder(store, key):
 
 
 def _save(root, state):
-    tmp = root / ("state-" + uuid4().hex)
-    tmp.write_text(
-        json.dumps(state, ensure_ascii=False, allow_nan=False, indent=2), "utf8"
-    )
-    tmp.replace(root / "job.json")
+    shared_files.write_text(root / "job.json", json.dumps(state, ensure_ascii=False, allow_nan=False, indent=2))
 
 
 def _read(root):
     if not (root / "job.json").is_file():
         raise Problem(404, "Single-concept job missing")
-    return json.loads((root / "job.json").read_text("utf8"))
+    return json.loads(shared_files.read_text(root / "job.json"))
 
 
 @contextmanager

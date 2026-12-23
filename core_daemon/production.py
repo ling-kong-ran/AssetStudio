@@ -12,7 +12,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +22,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine
+from . import damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -323,17 +322,7 @@ def _atomic_write_json(target: Path, payload: Mapping[str, Any]) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        last_err: OSError | None = None
-        for attempt in range(4):
-            try:
-                os.replace(tmp, target)
-                last_err = None
-                break
-            except PermissionError as exc:
-                last_err = exc
-                time.sleep(0.015 * (attempt + 1))
-        if last_err is not None:
-            raise last_err
+        shared_files.replace(tmp, target)
     except Exception:
         try:
             tmp.unlink(missing_ok=True)
@@ -680,7 +669,7 @@ class ProductionJobManager:
     def _read_job_raw(self, job_id: str) -> dict[str, Any] | None:
         path = self._job_file(job_id)
         try:
-            raw_text = path.read_text(encoding="utf-8")
+            raw_text = shared_files.read_text(path)
         except FileNotFoundError:
             return None
         except OSError as exc:
