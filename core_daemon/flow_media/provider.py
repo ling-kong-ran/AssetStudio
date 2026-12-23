@@ -385,12 +385,11 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
         raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
 
 
-def image(store: Store, prompt: str, *, size: str = "1024x1024", references=(), task=None) -> MediaResult:
+def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> MediaResult:
     cfg = preferences(store)
     if not cfg.images:
         raise Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
-    match = re.fullmatch(r"([1-9]\d{1,3})x([1-9]\d{1,3})", size)
-    w, h = (int(match[1]), int(match[2])) if match else (1024, 1024)
+    w, h = (int(side) for side in size.split("x"))
     options = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5")
     aspect = min(options, key=lambda s: abs(int(s.split(":")[0]) / int(s.split(":")[1]) - w / h))
     # A large picture asks for the highest native tier the model offers on the Flow page ("max"). Only Nano Banana 3

@@ -3745,6 +3745,16 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "不支持的图片尺寸：{size}（可选：{allowed}）": {
+    "text": "不支持的图片尺寸：{size}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "size"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
   "不支持的字段类型：{field}": {
     "text": "不支持的字段类型：{field}",
     "params": [
@@ -7208,6 +7218,16 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。": {
+    "text": "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
+    "params": [
+      "model",
+      "names"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "对话模型没有读对校验码或回复格式不对，未采用": {
     "text": "对话模型没有读对校验码或回复格式不对，未采用",
     "files": [
@@ -7473,6 +7493,15 @@
     "text": "工作流执行出错",
     "files": [
       "core_daemon/workflow/channels/base.py"
+    ]
+  },
+  "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}": {
+    "text": "工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}",
+    "params": [
+      "sections"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "工作流输入必须是对象": {
@@ -8921,6 +8950,15 @@
       "core_daemon/skill_store.py"
     ]
   },
+  "找不到附件 {names}。请移除后重新添加，再发送": {
+    "text": "找不到附件 {names}。请移除后重新添加，再发送",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
   "找不到附件：{path}": {
     "text": "找不到附件：{path}",
     "params": [
@@ -8952,10 +8990,12 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节": {
-    "text": "技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节",
+  "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": {
+    "text": "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。",
     "params": [
-      "ref"
+      "part",
+      "skill",
+      "version"
     ],
     "files": [
       "core_daemon/agent_skills.py"
@@ -8965,15 +9005,6 @@
     "text": "技能名无效",
     "files": [
       "core_daemon/skill_store.py"
-    ]
-  },
-  "技能章节里没有这一节：{ref}": {
-    "text": "技能章节里没有这一节：{ref}",
-    "params": [
-      "ref"
-    ],
-    "files": [
-      "core_daemon/agent_skills.py"
     ]
   },
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": {
@@ -10698,12 +10729,6 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "有附件已经不在了，请重新添加": {
-    "text": "有附件已经不在了，请重新添加",
-    "files": [
-      "core_daemon/workflow/workshop_steps.py"
-    ]
-  },
   "服务重启中断了建模，已保留视图。请核对后重新确认。": {
     "text": "服务重启中断了建模，已保留视图。请核对后重新确认。",
     "files": [
@@ -11243,7 +11268,8 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/agent_cli.py",
+      "core_daemon/component_parallel.py"
     ]
   },
   "本地 {label} 命令行执行超时，请稍后重试": {
@@ -12051,16 +12077,6 @@
   "步骤 {sid} 未通过": {
     "text": "步骤 {sid} 未通过",
     "params": [
-      "sid"
-    ],
-    "files": [
-      "core_daemon/component_steps.py"
-    ]
-  },
-  "步骤 {sid} 进程异常退出（退出码 {rc}）": {
-    "text": "步骤 {sid} 进程异常退出（退出码 {rc}）",
-    "params": [
-      "rc",
       "sid"
     ],
     "files": [
@@ -13094,6 +13110,26 @@
     "text": "生图 MCP 服务未暴露任何可用工具",
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}": {
+    "text": "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}",
+    "params": [
+      "reason",
+      "size"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
+  "生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。": {
+    "text": "生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。",
+    "params": [
+      "got",
+      "size"
+    ],
+    "files": [
+      "core_daemon/media.py"
     ]
   },
   "生图渠道缺少接口地址或 API Key": {
@@ -14273,17 +14309,6 @@
     "text": "组件 {cid} 缺少结果文件 component_result.json",
     "params": [
       "cid"
-    ],
-    "files": [
-      "core_daemon/component_parallel.py"
-    ]
-  },
-  "组件 {cid} 进程退出异常（退出码 {rc}）：{tail}": {
-    "text": "组件 {cid} 进程退出异常（退出码 {rc}）：{tail}",
-    "params": [
-      "cid",
-      "rc",
-      "tail"
     ],
     "files": [
       "core_daemon/component_parallel.py"
@@ -15512,15 +15537,6 @@
       "core_daemon/component_parallel_assembly.py"
     ]
   },
-  "装配复核进程异常退出（退出码 {rc}）": {
-    "text": "装配复核进程异常退出（退出码 {rc}）",
-    "params": [
-      "rc"
-    ],
-    "files": [
-      "core_daemon/component_parallel_assembly.py"
-    ]
-  },
   "装配存在互不相连的结构": {
     "text": "装配存在互不相连的结构",
     "files": [
@@ -15603,22 +15619,10 @@
       "core_daemon/agent_cli.py"
     ]
   },
-  "规划服务调用失败，请检查 Agent 命令行登录状态或网络": {
-    "text": "规划服务调用失败，请检查 Agent 命令行登录状态或网络",
-    "files": [
-      "core_daemon/agent_cli.py"
-    ]
-  },
   "规划服务返回为空，请重试": {
     "text": "规划服务返回为空，请重试",
     "files": [
       "core_daemon/planner.py"
-    ]
-  },
-  "规划服务返回错误，请稍后重试": {
-    "text": "规划服务返回错误，请稍后重试",
-    "files": [
-      "core_daemon/agent_cli.py"
     ]
   },
   "规划结果 JSON 解析失败，请重试": {
@@ -16106,12 +16110,6 @@
     "text": "请先嵌入所有外部贴图",
     "files": [
       "core_daemon/engine_lods.py"
-    ]
-  },
-  "请先描述要绘制的 3D 物体": {
-    "text": "请先描述要绘制的 3D 物体",
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "请先提供模型描述或参考图片": {
@@ -17782,10 +17780,14 @@
       "core_daemon/vfx/native.py"
     ]
   },
-  "附件最多 12 个，每个都要有文件路径": {
-    "text": "附件最多 12 个，每个都要有文件路径",
+  "附件最多 {n} 个，每个都要有文件路径": {
+    "text": "附件最多 {n} 个，每个都要有文件路径",
+    "params": [
+      "n"
+    ],
+    "plural": true,
     "files": [
-      "core_daemon/workflow/workshop_steps.py"
+      "core_daemon/agent_cli.py"
     ]
   },
   "附件超过 {limit} MiB 限制": {
@@ -17795,15 +17797,6 @@
     ],
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "附件路径无效：{path}": {
-    "text": "附件路径无效：{path}",
-    "params": [
-      "path"
-    ],
-    "files": [
-      "core_daemon/agent_cli.py"
     ]
   },
   "随机种子必须是整数": {

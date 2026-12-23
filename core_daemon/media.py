@@ -7,11 +7,14 @@ from __future__ import annotations
 import base64
 from contextvars import ContextVar
 import hashlib
+import io
 import json
 from pathlib import Path
 import socket
 import threading
 from urllib.error import URLError
+
+from PIL import Image
 
 from . import agent_cli, ai_keys
 from .i18n import tr
@@ -62,11 +65,10 @@ def once(ctx, key, action):
     return ctx.once(key, guarded)
 
 
-def configured_image(store, prompt, refs=(), *, size=None, task=None, expected=None):
-    """One configured channel for drawings, drafts and texture layers.
+def configured_image(store, prompt, refs=(), *, task=None, expected=None):
+    """One picture from the configured channel, for drawings, drafts and texture layers.
 
-    Only retry a rejected resolution on the same API. Flow owns its submission
-    receipt, so even a validation error must not trigger another browser job.
+    It is asked for once, at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
     """
     cfg = ai_keys.get_active_image_config(store)
     if not cfg:
@@ -74,35 +76,64 @@ def configured_image(store, prompt, refs=(), *, size=None, task=None, expected=N
     flow = cfg["protocol"] == "google_flow"
     if expected and expected != ("google_flow" if flow else "image_channel"):
         raise Problem(409, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
-    requested = size or preferred_image_size(cfg)
-
-    def request(resolution):
+    size = preferred_image_size(cfg)
+    try:
         if refs or flow:
             options = {"task_id": task} if task else {}
-            return ai_keys.generate_conditioned_image(store, prompt, list(refs), size=resolution, **options)
-        result = ai_keys.generate_image_direct(
-            protocol=cfg["protocol"], base_url=cfg["baseUrl"], api_key=cfg["apiKey"],
-            model=cfg["model"], prompt=prompt, size=resolution)
-        encoded = str(result.get("imageBase64") or "").split(",", 1)[-1]
-        return {"source":"byok", "imageBytes":base64.b64decode(encoded),
-                "model":result.get("model") or cfg.get("model") or "",
-                "channelName":cfg.get("name") or cfg.get("id") or ""}
-
-    try:
-        try:
-            return request(requested)
-        except Problem as exc:
-            if flow or requested == "1024x1024" or exc.status not in (400, 422):
-                raise
-            return request("1024x1024")
+            result = ai_keys.generate_conditioned_image(store, prompt, list(refs), size=size, **options)
+        else:
+            drawn = ai_keys.generate_image_direct(
+                protocol=cfg["protocol"], base_url=cfg["baseUrl"], api_key=cfg["apiKey"],
+                model=cfg["model"], prompt=prompt, size=size)
+            encoded = str(drawn.get("imageBase64") or "").split(",", 1)[-1]
+            result = {"source": "byok", "imageBytes": base64.b64decode(encoded),
+                      "model": drawn.get("model") or cfg.get("model") or "",
+                      "channelName": cfg.get("name") or cfg.get("id") or ""}
     except Exception as exc:
         # Only a failure of the request itself counts: a later local check may follow a billed image.
         exc.media_not_submitted = not flow and _not_submitted(exc)
-        raise
+        if getattr(exc, "code", None) != "IMAGE_REFUSED":
+            raise
+        told = _about_size(exc, size)
+        told.media_not_submitted = exc.media_not_submitted
+        raise told from exc
+    warning = _smaller(result["imageBytes"], size)
+    return {**result, "warning": warning} if warning else result
 
 
-def image(ctx, prompt, refs, task, *, channel=None, size=None):
-    """Resolve once and keep the same request key on recovery."""
+def _shown(size):
+    return size.replace("x", " × ")
+
+
+def _about_size(exc, size):
+    """The provider's own error, with the size it was asked for and where to change that."""
+    return Problem(exc.status, tr(
+        "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}",
+        size=_shown(size), reason=str(exc)), code=exc.code, extra=exc.extra)
+
+
+def _smaller(data, size):
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            width, height = picture.size
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None  # not a picture that can be read: whoever uses it says so
+    asked = [int(side) for side in size.split("x")]
+    if width * height >= asked[0] * asked[1]:
+        return None
+    return tr("生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。",
+              got=f"{width} × {height}", size=_shown(size))
+
+
+def tell(ctx, task, warning, **where):
+    """Has the page of a run mention once that the picture `task` came out smaller than asked for."""
+    if warning and not ctx.marked("smaller:" + task):
+        ctx.doubt({"what": warning, **where})
+        ctx.mark("smaller:" + task)
+
+
+def image(ctx, prompt, refs, task, *, channel=None):
+    """Resolve once and keep the same request key on recovery. `warning` in the answer: see `configured_image`."""
     from .flow_media.references import GENERATED, clean_image
 
     store = ctx.store
@@ -115,12 +146,12 @@ def image(ctx, prompt, refs, task, *, channel=None, size=None):
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
 
     def draw():
-        result = configured_image(store, prompt, refs, size=size, task=task, expected=channel)
+        result = configured_image(store, prompt, refs, task=task, expected=channel)
         target = ctx.new_dir() / "original.png"
         target.write_bytes(result["imageBytes"])
         sanitized = clean_image(store, target, **GENERATED)
         target.write_bytes(sanitized.read_bytes())
-        return {"path": str(target), "media": result.get("media") or {
+        return {"path": str(target), "warning": result.get("warning"), "media": result.get("media") or {
             "provider": result["channelName"], "model": result["model"]}}
 
     # Flow manages its own persistent receipt, including interrupted downloads.
@@ -258,8 +289,11 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
         finally:
             active_turn.reset(token)
         details = result["media"]
+        if result.get("warning"):
+            ctx.log(result["warning"])
         output = {"kind": kind, "path": result["path"], "model": details.get("model"),
-                  "provider": details.get("provider"), "credits": details.get("credits")}
+                  "provider": details.get("provider"), "credits": details.get("credits"),
+                  **({"warning": result["warning"]} if result.get("warning") else {})}
         if route == "google_flow":
             ctx.records.once_done(run, "request", {"key": key, "attempt": attempt, "output": output, "refs": ref_ids})
             if requested != ctx.run_id:
@@ -269,9 +303,9 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
 
 
 def preferred_image_size(cfg):
-    """Largest sheet size a channel protocol is likely to honour without an unnecessary rejection."""
-    if not isinstance(cfg, dict):
-        return "1024x1024"
+    """The size a channel draws at: what the person set, else the largest one its protocol is likely to honour."""
+    if cfg.get("imageSize"):
+        return cfg["imageSize"]
     proto = str(cfg.get("protocol") or "").strip().lower()
     base_url = str(cfg.get("baseUrl") or "").strip().lower()
     if proto in ("google_flow", "gemini_image", "gemini", "mcp_image"):

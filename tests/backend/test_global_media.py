@@ -132,7 +132,7 @@ def test_migration_and_automatic_login_do_not_change_explicit_choices(store):
 
 def test_configured_provider_id_is_shared_and_unavailable_does_not_fall_through(store,monkeypatch):
     providers = [{"id":k, "configured":True, "enabled":True, "shortName":k, "protocol":"mcp_image",
-                  "capability":"image", "model":"test","baseUrl":"local"} for k in ("one","two")]
+                  "capability":"image", "model":"test","baseUrl":"local", "imageSize":""} for k in ("one","two")]
     monkeypatch.setattr(ai_keys, "list_ai_providers", lambda store:{"providers":providers})
     monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *args:"test-private")
     rec = Records(store)
@@ -190,7 +190,7 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
     providers = [{
         "id": "byok_img", "configured": True, "enabled": True, "shortName": "BYOK Image",
         "protocol": "openai_image", "capability": "image", "model": "gpt-image-1",
-        "baseUrl": "https://api.example.invalid/v1",
+        "baseUrl": "https://api.example.invalid/v1", "imageSize": "",
     }]
     monkeypatch.setattr(ai_keys, "list_ai_providers", lambda _s: {"providers": list(providers)})
     monkeypatch.setattr(ai_keys, "get_decrypted_key", lambda *_a: "secret-test-key")

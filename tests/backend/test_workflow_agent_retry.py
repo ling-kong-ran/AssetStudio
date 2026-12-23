@@ -95,6 +95,15 @@ def test_it_gives_up_after_the_last_pause(rt, monkeypatch, counter, cli):
     assert len(starts) == 4
 
 
+def test_a_session_that_breaks_off_after_an_answer_has_failed(rt, monkeypatch, counter, cli):
+    """Also when what it said or did mentions a hiccup: it is not started a second time by itself."""
+    outcomes, starts, work, install = cli
+    outcomes += [(1, b'{"event": "tool_call", "tool": "blender_build"}\n{"event": "message", "text": "half of the tower stands"}', BAD_GATEWAY)]
+    with pytest.raises(Problem) as err:
+        _call(rt, _ready(rt, monkeypatch, counter, install), work)
+    assert "Bad Gateway" in str(err.value) and "half of the tower stands" in str(err.value) and len(starts) == 1
+
+
 def test_other_failures_are_not_retried(rt, monkeypatch, counter, cli):
     outcomes, starts, work, install = cli
     outcomes += [(2, b"", b"error: unknown flag --foo")]

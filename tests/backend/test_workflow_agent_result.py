@@ -142,30 +142,65 @@ def test_recovery_restores_corresponding_script_for_chosen_glb(store, step, tmp_
 def test_skill_snapshot_is_reused_across_nodes(store, step, monkeypatch):
     nodes = "assetstudio-modeling/workflow-nodes#"
     every = (nodes + "shape", "assetstudio-part-sheets/workflow-nodes#split", nodes + "mat", "assetstudio-motion")
-    notes = []
 
     def said(*refs):
-        return agent_skills.workflow_guidance(store, refs, every, step, notes.append)
+        return agent_skills.workflow_guidance(store, refs, every, step)
 
     assert "local prototype" in said(nodes + "shape")
     monkeypatch.setattr(agent_skills, "read_skill_layered", lambda *a, **kw: pytest.fail("reloaded"))
     assert "image box" in said("assetstudio-part-sheets/workflow-nodes#split")
     assert "local prototype" not in said(nodes + "mat")
     # A whole skill is installed for the agent, not put into its instructions.
-    assert said("assetstudio-motion") == said() == "" and notes == []
+    assert said("assetstudio-motion") == said() == ""
 
 
-def test_a_section_missing_from_the_local_version_comes_from_the_builtin_one_and_is_reported(store, step):
+def older_edit(store, text, skill="assetstudio-modeling", chapter="workflow-nodes"):
+    """A local version from before the app checked it on saving."""
+    folder = store.root / "skills" / "overrides" / skill
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{chapter}.md").write_text(text, encoding="utf-8")
+
+
+@pytest.mark.parametrize("missing", ["section", "chapter"])
+def test_a_text_missing_from_the_local_version_stops_the_run_and_is_named(store, step, monkeypatch, missing):
+    ref = "assetstudio-modeling/workflow-nodes#shape" if missing == "section" else "assetstudio-modeling/left_out"
+    if missing == "section":
+        older_edit(store, "## mat\nMine.\n")
+    mat = "assetstudio-modeling/workflow-nodes#mat"
+    for refs, every in (((ref,), ()), ((mat,), (mat, ref))):  # also when only a later step of the workflow needs it
+        with pytest.raises(Problem) as stopped:
+            agent_skills.workflow_guidance(store, refs, every, step)
+        told = str(stopped.value)
+        assert all(part in told for part in ("assetstudio-modeling", "1", ref.partition("/")[2], "Agent 技能")), told
+    assert not list(store.root.rglob(".workflow-skills.json"))
+    if missing == "section":
+        from core_daemon import skill_store
+
+        assert agent_skills.workflow_guidance(store, (mat,), (), step) == "Mine."
+        skill_store.reset_override(store, "assetstudio-modeling", "workflow-nodes")
+        assert "local prototype" in agent_skills.workflow_guidance(store, (ref,), (), step), "the retry goes on"
+
+
+def test_only_a_missing_chapter_is_called_missing(store, step):
+    """Something else that is wrong with the skill is told as what it is."""
+    older_edit(store, "## shape\nMine.\n")
+    (store.root / "skills" / "overrides" / "assetstudio-modeling" / "workflow-nodes.meta.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(Problem) as stopped:
+        agent_skills.workflow_guidance(store, ("assetstudio-modeling/workflow-nodes#shape",), (), step)
+    assert stopped.value.code == "SKILL_OVERRIDE_CORRUPT"
+
+
+def test_a_local_version_without_a_section_the_workflows_use_is_not_saved(store):
     from core_daemon import skill_store
 
-    ref = "assetstudio-modeling/workflow-nodes#shape"
-    skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", "## mat\nMine.\n")
-    notes = []
-    assert "local prototype" in agent_skills.workflow_guidance(store, (ref,), (), step, notes.append)
-    assert len(notes) == 1 and ref in notes[0]
-    assert agent_skills.workflow_guidance(store, (ref.replace("shape", "mat"),), (), step, notes.append) == "Mine."
-    with pytest.raises(Problem, match="nothing_like_this"):
-        agent_skills.workflow_guidance(store, (ref.replace("shape", "nothing_like_this"),), (), step, notes.append)
+    official = skill_store.read_official_chapter(store, "assetstudio-modeling", "workflow-nodes")[0]
+    with pytest.raises(Problem) as refused:
+        skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", official.replace("## shape\n", "## outline\n"))
+    assert refused.value.status == 422 and "## shape" in str(refused.value) and "## mat" not in str(refused.value)
+    assert skill_store.get_override(store, "assetstudio-modeling", "workflow-nodes") is None
+    changed = official.replace("## shape\n", "## shape\nKeep the silhouette first.\n")
+    assert skill_store.save_override(store, "assetstudio-modeling", "workflow-nodes", changed)["modified"]
+    assert skill_store.save_override(store, "assetstudio-sfx", "SKILL", "# My own way")["modified"], "a chapter no workflow cuts up"
 
 
 # ---------------------------------------------------------------- build_glb

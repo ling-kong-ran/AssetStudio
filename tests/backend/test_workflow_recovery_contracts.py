@@ -62,7 +62,7 @@ def channel(monkeypatch):
 
 
 def ask(ctx):
-    return media.once(ctx, "k", lambda: media.configured_image(ctx.store, "p", size="1024x1024")["model"])
+    return media.once(ctx, "k", lambda: media.configured_image(ctx.store, "p")["model"])
 
 
 @pytest.mark.parametrize("failure", REFUSED, ids=repr)
@@ -87,7 +87,7 @@ def test_a_failure_after_the_picture_arrived_stays_unresolved(ctx, channel):
     channel += ["ok", "ok"]
 
     def action():
-        media.configured_image(ctx.store, "p", size="1024x1024")
+        media.configured_image(ctx.store, "p")
         raise Problem(422, "the picture cannot be used")
 
     with pytest.raises(Problem):

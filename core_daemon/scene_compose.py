@@ -205,7 +205,7 @@ def _nothing_missing(store, rows, opened, target):
 def _make(store, rows, opened, target, keep):
     """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
     themselves. Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
-    every part that was paid for."""
+    every part that was paid for. Returns the notes about pictures that came out smaller than they should be."""
     from .vfx import api as vfx_api, design
 
     _nothing_missing(store, rows, opened, target)
@@ -221,7 +221,7 @@ def _make(store, rows, opened, target, keep):
             found["graph"] = design.with_blanks(plan["graph"])
     # Again, now that every design is known.
     _nothing_missing(store, rows, opened, target)
-    todo = [(row, name, prompt, vfx_textures.grid_of(row["vfx"], name)) for row in rows for name, prompt in _undrawn(row).items()]
+    notes, todo = [], [(row, name, prompt, vfx_textures.grid_of(row["vfx"], name)) for row in rows for name, prompt in _undrawn(row).items()]
     for row, name, prompt, grid in todo:
         try:
             made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=grid)
@@ -231,8 +231,11 @@ def _make(store, rows, opened, target, keep):
         except Exception as exc:  # the connection to the provider was cut off, for one
             raise Problem(502, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)[:200]), code="VFX_TEXTURE",
                           extra={"texture": name}) from exc
+        if made.get("warning"):
+            notes.append({"assetId": row["assetId"], "status": "smaller", "code": "VFX_TEXTURE", "texture": name, "message": made["warning"]})
         row["vfx"] = {**row["vfx"], "textures": {**row["vfx"]["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}
         keep()
+    return notes
 
 
 def _open(store, row) -> dict[str, Any]:
@@ -392,8 +395,7 @@ def _effects(store, rows, actors, fps, target, keep):
         loose_points(_placed(row, found, actors, fps)[0])
         if _in_words(row):
             _check_words(row)
-    _make(store, rows, opened, target, keep)
-    items, notes = [], []
+    items, notes = [], _make(store, rows, opened, target, keep)
     for row, found in zip(rows, opened):
         item, said = _placed(row, _open(store, row) if row.get("vfx") is not None else found, actors, fps)
         items.append(item)

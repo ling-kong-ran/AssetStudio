@@ -542,7 +542,7 @@ def _views(store, root, state, p):
     notes = p.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 600:
         raise Problem(422, "notes is up to 600 characters of design guidance for the image model")
-    sheet, images, crops, source = None, None, None, "provided"
+    sheet, images, crops, source, warning = None, None, None, "provided", None
     usage = state["usage"]
     block = state["turnaround"]
     block.pop("problem", None)
@@ -553,7 +553,7 @@ def _views(store, root, state, p):
         with np.load(root / "views" / "views.npz") as stored:
             crops = turnaround.swap_front_rear(
                 {view: (stored["rgb_" + view], stored["mask_" + view]) for view in turnaround.VIEWS})
-        source = block["source"]
+        source, warning = block["source"], block.get("warning")
         size = p.get("size", max(block["dimensions"].values()))
     elif p.get("generate"):
         if p.get("charge_again"):
@@ -570,8 +570,8 @@ def _views(store, root, state, p):
 
         start = time.monotonic()
         try:
-            turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
-                                 block.get("asked"), record)
+            warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
+                                           block.get("asked"), record)
             source = "generated_channel"
         except Problem as exc:
             if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown
@@ -606,6 +606,7 @@ def _views(store, root, state, p):
         "status": "ready",
         "source": source,
         "asked": None,
+        "warning": warning,
         "sha256": file_digest(root / "views" / "views.npz"),
         "provenance": "Inferred views. They guide construction and texture, they are not observations.",
     }

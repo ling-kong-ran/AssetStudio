@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 import re
 import threading
-from typing import Any, Callable
+from typing import Any
 
 from .i18n import tr
 from .presets import store as preset_store
@@ -224,28 +224,39 @@ def _section(text: str, section: str) -> str | None:
 
 def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
     """The text a reference points at, in the version this store uses. An installed or locally changed version can lack
-    a newer chapter or section; the built-in one is used then, and the entry says so."""
+    a newer chapter or section: the workflow stops then, since the step would work without its instructions."""
+    from . import skill_store
+
     skill, chapter, section = split_ref(ref)
-    problem: Problem | None = None
-    for source in (store, None):
-        try:
-            layer = read_skill_layered(skill, chapter, store=source, include_lessons=False)
-        except Problem as exc:
-            problem = exc
-            continue
+    try:
+        layer = read_skill_layered(skill, chapter, store=store, include_lessons=False)
+    except Problem as exc:
+        if exc.status != 404:
+            raise
+        layer, body = skill_store.resolve_official_skill(store, skill) or {"version": "?"}, None
+    else:
         body = _section(layer["baseContent"], section) if section else layer["baseContent"].strip()
-        if body:
-            return {**{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")},
-                    "sha256": hashlib.sha256(body.encode()).hexdigest(), "content": body, "delivery": "inline",
-                    **({"builtinInstead": True} if source is None and store is not None else {})}
-    raise problem or Problem(500, tr("技能章节里没有这一节：{ref}", ref=ref))
+    if not body:
+        raise Problem(409, tr(
+            "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。",
+            skill=skill, version=layer["version"], part=ref.partition("/")[2]), code="SKILL_SECTION_MISSING")
+    return {**{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")},
+            "sha256": hashlib.sha256(body.encode()).hexdigest(), "content": body, "delivery": "inline"}
 
 
-def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], work_dir: Path,
-                      note: Callable[[str], None]) -> str:
+def lacking_sections(skill: str, chapter: str, text: str) -> list[str]:
+    """The sections of this chapter that the built-in workflows hand to their steps and that `text` does not have."""
+    from .workflow import registry
+
+    registry.load_builtin()
+    declared = {split_ref(ref) for defn in registry.all() for graph in defn.graphs.values() for node in graph.nodes for ref in node.skills}
+    return sorted(section for at, ch, section in declared if (at, ch) == (skill, chapter) and section and not _section(text, section))
+
+
+def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], work_dir: Path) -> str:
     """The skill text a step declares. The first step that asks pins the texts of all steps of its workflow (`every`)
-    together in the run's folder, so one run never mixes two versions of a skill. `note` is told what the run's page
-    should mention."""
+    together in the run's folder, so one run never mixes two versions of a skill, and one that is missing stops the run
+    before its first model call."""
     wanted = [ref for ref in refs if split_ref(ref)[1]]
     if not wanted:
         return ""
@@ -259,9 +270,6 @@ def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...],
         missing = [ref for ref in dict.fromkeys((*every, *wanted)) if split_ref(ref)[1] and ref not in snapshot]
         if missing:
             snapshot.update({ref: _pinned_text(store, ref) for ref in missing})
-            for ref in missing:
-                if snapshot[ref].get("builtinInstead"):
-                    note(tr("技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节", ref=ref))
             temp = manifest.with_suffix(".tmp")
             temp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
             temp.replace(manifest)

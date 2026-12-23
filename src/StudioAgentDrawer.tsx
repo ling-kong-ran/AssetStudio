@@ -19,6 +19,7 @@ import {
   hasDraggedFiles,
   toAttachmentPayloads,
   useAgentAttachments,
+  type AgentAttachment,
 } from "./agentAttachments";
 import { cancelAgentTurn, fetchAgentTurn, formatTurnElapsed, retryAgentTurn, type AgentLiveTurn } from "./agentTurn";
 import { apiJson, errorCode, post } from "./coreApi";
@@ -43,7 +44,8 @@ export interface AgentChatMessage {
   toolLogs?: AgentToolLog[];
   canUndo?: boolean;
   needsProviderConfig?: boolean;
-  retryPrompt?: { text: string; display?: string; turnId?: string };
+  /** `files`: what was attached, put back into the input when the turn itself cannot be repeated. */
+  retryPrompt?: { text: string; display?: string; turnId?: string; files?: AgentAttachment[] };
 }
 
 export interface AgentRunResult {
@@ -111,7 +113,7 @@ export default function StudioAgentDrawer({
   const [busy, setBusy] = useState(false);
   const [activeTurn, setActiveTurn] = useState<AgentLiveTurn | null>(null);
   const pollRef = useRef<number | null>(null);
-  const lastPromptRef = useRef<{ text: string; display?: string } | null>(null);
+  const lastPromptRef = useRef<{ text: string; display?: string; files?: AgentAttachment[] } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const sessionIdRef = useRef<string>(`as_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
 
@@ -247,7 +249,7 @@ export default function StudioAgentDrawer({
     }
   }
 
-  async function handleRetryMessage(retry: { text: string; display?: string; turnId?: string }) {
+  async function handleRetryMessage(retry: NonNullable<AgentChatMessage["retryPrompt"]>) {
     if (busy) return;
     if (retry.turnId) {
       setBusy(true);
@@ -293,6 +295,7 @@ export default function StudioAgentDrawer({
       } catch (err) {
         setActiveTurn(null);
         setBusy(false);
+        drawerAttachments.restore(retry.files ?? []);
         setMessages((prev) => [
           ...prev,
           {
@@ -312,9 +315,10 @@ export default function StudioAgentDrawer({
     const text = (textRaw ?? input).trim();
     const attPayloads = toAttachmentPayloads(drawerAttachments.attachments);
     if ((!text && attPayloads.length === 0) || busy || drawerAttachments.uploading) return;
-    lastPromptRef.current = { text, display };
+    const files = drawerAttachments.attachments;
+    lastPromptRef.current = { text, display, files };
     setInput("");
-    const attNames = drawerAttachments.attachments.map((a) => a.name);
+    const attNames = files.map((a) => a.name);
     const displayText =
       display ??
       (attNames.length > 0
@@ -369,6 +373,7 @@ export default function StudioAgentDrawer({
             }
             setActiveTurn(null);
             setBusy(false);
+            drawerAttachments.restore(files);
             setMessages((prev) => [
               ...prev,
               {
@@ -383,6 +388,7 @@ export default function StudioAgentDrawer({
     } catch (err) {
       setActiveTurn(null);
       setBusy(false);
+      drawerAttachments.restore(files);
       const needsProviderConfig = errorCode(err) === "AGENT_NOT_CONFIGURED";
       setMessages((prev) => [
         ...prev,

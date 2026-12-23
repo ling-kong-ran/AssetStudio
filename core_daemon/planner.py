@@ -332,7 +332,7 @@ def run_subprocess_bounded(
         t_in.start()
 
     deadline = time.monotonic() + max(1.0, float(timeout))
-    timed_out = False
+    timed_out = finished = False
     try:
         while proc.poll() is None:
             if cancel_event is not None and cancel_event.is_set():
@@ -348,6 +348,7 @@ def run_subprocess_bounded(
                 while proc.poll() is None and time.monotonic() < grace_end:
                     time.sleep(0.05)
                 if proc.poll() is None:
+                    finished = True  # it answered and does not exit: ending it here is no failure of the turn
                     kill_process_tree(proc)
                 break
             time.sleep(0.05)
@@ -363,7 +364,8 @@ def run_subprocess_bounded(
     if reader_errors:
         raise reader_errors[0]
 
-    return (proc.returncode if proc.returncode is not None else -1, b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out)
+    exit_code = 0 if finished else proc.returncode if proc.returncode is not None else -1
+    return (exit_code, b"".join(stdout_chunks), b"".join(stderr_chunks), timed_out)
 
 
 def find_agy_executable() -> Path:

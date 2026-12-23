@@ -72,8 +72,9 @@ def unanswered(asked) -> str:
               reason=asked.get("reason") or tr("任务已中断"))
 
 
-def draw(store, concept, text, out, asked, record) -> str:
-    """Have the configured channel draw the sheet to `out`. Returns the channel's name.
+def draw(store, concept, text, out, asked, record) -> str | None:
+    """Have the configured channel draw the sheet to `out`. Returns what a person should know about it: that it came out
+    smaller than asked for.
 
     `asked` is the request `record` kept last, or None. `record(asked, drawn)` keeps a request before it goes out and
     None once its outcome is known; `drawn` says that a picture came back. A request without a known outcome may have been
@@ -95,7 +96,7 @@ def draw(store, concept, text, out, asked, record) -> str:
         asked = {"channel": channel["id"], "task": uuid4().hex, "text": text}
     record(asked, False)
     try:
-        picture = media.configured_image(store, asked["text"], [Path(concept)], task=asked["task"])["imageBytes"]
+        drawn = media.configured_image(store, asked["text"], [Path(concept)], task=asked["task"])
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
         code = getattr(exc, "code", None)
@@ -107,9 +108,9 @@ def draw(store, concept, text, out, asked, record) -> str:
             raise undecided(tr("Google Flow 里没有找到这张图")) from exc
         raise Problem(getattr(exc, "status", 502), tr("四视图没有画出来：{reason}", reason=reason[:300]),
                       code=code, extra=getattr(exc, "extra", None)) from exc
-    Path(out).write_bytes(picture)
+    Path(out).write_bytes(drawn["imageBytes"])
     record(None, True)
     if not _usable(out, concept):
         Path(out).unlink()
         raise Problem(502, tr("四视图没有画出来：{reason}", reason=tr("图像模型返回的图片不能用")))
-    return channel["name"]
+    return drawn.get("warning")

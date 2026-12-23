@@ -9,8 +9,9 @@ Supports:
 """
 from __future__ import annotations
 
+import io
 import json
-from typing import Any
+from typing import Any, Sequence
 from urllib import error as url_error, request as url_request
 
 try:
@@ -18,7 +19,10 @@ try:
 except ImportError:
     httpx = None
 
+from PIL import Image
+
 from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
+from .flow_media.references import clean_image
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store
@@ -525,6 +529,7 @@ def _run_openai_loop(
     context: dict[str, Any],
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
+    pictures: Sequence[tuple[str, bytes]] = (),
 ) -> str:
     url = cfg["baseUrl"].rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
@@ -538,7 +543,7 @@ def _run_openai_loop(
         content = str(item.get("content") or "")
         if role in ("user", "assistant") and content:
             messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": message})
+    messages.append({"role": "user", "content": ai_keys.user_content("openai", message, pictures)})
 
     for _ in range(4):
         resp = _http_post_json(
@@ -615,6 +620,7 @@ def _run_anthropic_loop(
     context: dict[str, Any],
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
+    pictures: Sequence[tuple[str, bytes]] = (),
 ) -> str:
     url = cfg["baseUrl"].rstrip("/") + "/v1/messages"
     headers = {
@@ -631,7 +637,7 @@ def _run_anthropic_loop(
         content = str(item.get("content") or "")
         if role in ("user", "assistant") and content:
             messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": message})
+    messages.append({"role": "user", "content": ai_keys.user_content("anthropic", message, pictures)})
 
     for _ in range(4):
         resp = _http_post_json(
@@ -673,6 +679,7 @@ def _run_gemini_loop(
     context: dict[str, Any],
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
+    pictures: Sequence[tuple[str, bytes]] = (),
 ) -> str:
     url = f"{cfg['baseUrl'].rstrip('/')}/v1beta/models/{cfg['model']}:generateContent?key={cfg['apiKey']}"
     declarations = [
@@ -685,7 +692,7 @@ def _run_gemini_loop(
         content = str(item.get("content") or "")
         if content:
             contents.append({"role": role, "parts": [{"text": content}]})
-    contents.append({"role": "user", "parts": [{"text": message}]})
+    contents.append({"role": "user", "parts": ai_keys.user_content("gemini", message, pictures)})
 
     for _ in range(4):
         resp = _http_post_json(
@@ -744,6 +751,41 @@ def _build_local_cli_assistant_prompt(
     return "\n\n".join(ctx_lines)
 
 
+# A photo as PNG is too large for some providers; above this it is sent as JPEG.
+_PNG_BYTES = 1_500_000
+
+
+def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
+    """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
+    shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
+    from . import agent_cli
+
+    if cfg is None:
+        return agent_cli.format_attachments_lines(store, attachments), []
+    lines, pictures, unseen = [], [], []
+    for name, _kind, path in agent_cli.attachment_files(store, attachments):
+        try:
+            png = clean_image(store, path).read_bytes()
+        except Problem:
+            unseen.append(name)
+            continue
+        if len(png) > _PNG_BYTES:
+            packed = io.BytesIO()
+            with Image.open(io.BytesIO(png)) as picture:
+                Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
+            pictures.append(("image/jpeg", packed.getvalue()))
+        else:
+            pictures.append(("image/png", png))
+        lines.append(f"  - {name}: {path}")
+    if unseen:
+        raise Problem(422, tr(
+            "对话模型「{model}」只能看 PNG、JPEG、WebP 和 BMP 图片，打不开 {names}。请移除后再发送，或在对应工坊的输入框里添加，那里由本地 Agent 打开文件。",
+            model=cfg["model"], names=", ".join(unseen)), code="ATTACHMENTS")
+    if lines:
+        lines.insert(0, "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:")
+    return lines, pictures
+
+
 def run_studio_agent(
     store: Store,
     *,
@@ -760,7 +802,8 @@ def run_studio_agent(
     from . import agent_cli
 
     ctx = context or {}
-    att_lines = agent_cli.format_attachments_lines(store, ctx.get("attachments"))
+    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    att_lines, pictures = _attached(store, cfg, ctx.get("attachments"))
     clean_msg = message.strip()
     if not clean_msg and not att_lines:
         raise Problem(422, tr("请输入指令内容"))
@@ -770,7 +813,6 @@ def run_studio_agent(
     workspace_commands: list[dict[str, Any]] = []
     tool_logs: list[dict[str, Any]] = []
 
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
     if cfg is None:
         cli_caps = agent_cli.list_cli_capabilities(store)
         if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
@@ -809,11 +851,11 @@ def run_studio_agent(
         agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
     if protocol in ("openai", "ollama"):
-        reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+        reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
     elif protocol == "anthropic":
-        reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+        reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
     elif protocol == "gemini":
-        reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs)
+        reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
     else:
         raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
 
@@ -895,12 +937,11 @@ def start_studio_agent_turn(
     from . import agent_cli
 
     clean_msg = str(message or "").strip()
-    has_attachments = bool(agent_cli.format_attachments_lines(store, (context or {}).get("attachments")))
-    if not clean_msg and not has_attachments:
+    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
+    if not _attached(store, cfg, (context or {}).get("attachments"))[0] and not clean_msg:
         raise Problem(422, tr("请输入指令内容"))
     display_msg = clean_msg or tr("处理已附加的文件")
 
-    cfg = ai_keys.get_active_llm_config(store, provider_id=provider_id)
     cli_caps = agent_cli.list_cli_capabilities(store) if cfg is None else {}
     if cfg is None and not (mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port)):
         raise Problem(

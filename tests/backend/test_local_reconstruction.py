@@ -182,7 +182,7 @@ def _concept(path):
 def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
     from core_daemon import concept_views
 
-    asked, kept = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")]), []
+    asked, kept = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")], warning="came out smaller"), []
     out = tmp_path / "job"
     result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"), out,
                                            record=lambda request, drawn: kept.append((request, drawn)), target_length=1.0)
@@ -194,6 +194,7 @@ def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
     assert Path(result["sheetPath"]).is_file()
     assert any("图像模型" in w and "推断" in w for w in result["warnings"]), result["warnings"]
     assert not any("不一致" in w for w in result["warnings"]), result["warnings"]
+    assert "came out smaller" in result["warnings"]
 
     def alpha(key):
         with Image.open(result["views"][key]) as im:

@@ -118,7 +118,9 @@ def ask_picture(ctx: Any, state: State, name: str, prompt: str, refs: list[Path]
         ctx, [task], lambda: pictures.channel(ctx, [task], state.get("cli")), lambda: nobody,
         lambda _: tr("{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", label=comp.get("label") or comp["id"]))
     ctx.check_cancelled()
-    return Path(media.image(ctx, prompt, refs, task, channel=channel)["path"]), task
+    drawn = media.image(ctx, prompt, refs, task, channel=channel)
+    media.tell(ctx, task, drawn.get("warning"), componentId=comp["id"])
+    return Path(drawn["path"]), task
 
 
 def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:

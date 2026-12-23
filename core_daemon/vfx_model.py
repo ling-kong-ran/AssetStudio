@@ -1,6 +1,5 @@
 """Single-turn creative and visual calls, using the selected dialogue model without agent tools."""
 
-import base64
 import os
 
 from . import ai_keys, planner
@@ -45,8 +44,8 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
     url = config["baseUrl"].rstrip("/")
     model = config["model"]
     key = config.get("apiKey") or ""
-    pixels = base64.b64encode(study_png).decode("ascii") if study_png else None
-    if pixels:
+    pictures = [("image/png", study_png)] if study_png else []
+    if pictures:
         instruction = instruction.replace(
             "Use view_file to inspect the supplied ./study.png in the current directory.",
             "Inspect the attached image.",
@@ -54,44 +53,19 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
     if protocol in ("openai", "ollama"):
         url += "/chat/completions"
         headers = {"Authorization": "Bearer " + key} if key else {}
-        content = instruction
-        if pixels:
-            content = [
-                {"type": "text", "text": instruction},
-                {
-                    "type": "image_url",
-                    "image_url": {"url": "data:image/png;base64," + pixels},
-                },
-            ]
-        body = {"model": model, "messages": [{"role": "user", "content": content}]}
+        body = {"model": model, "messages": [{"role": "user", "content": ai_keys.user_content(protocol, instruction, pictures)}]}
     elif protocol == "anthropic":
         url += "/v1/messages"
         headers = {"x-api-key": key, "anthropic-version": "2023-06-01"}
-        content = [{"type": "text", "text": instruction}]
-        if pixels:
-            content.insert(
-                0,
-                {
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/png",
-                        "data": pixels,
-                    },
-                },
-            )
         body = {
             "model": model,
             "max_tokens": max_tokens,
-            "messages": [{"role": "user", "content": content}],
+            "messages": [{"role": "user", "content": ai_keys.user_content(protocol, instruction, pictures)}],
         }
     elif protocol == "gemini":
         url += f"/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": key}
-        parts = [{"text": instruction}]
-        if pixels:
-            parts.append({"inline_data": {"mime_type": "image/png", "data": pixels}})
-        body = {"contents": [{"parts": parts}]}
+        body = {"contents": [{"parts": ai_keys.user_content(protocol, instruction, pictures)}]}
     else:
         raise planner.PlannerUnavailableError("当前模型不支持特效规划")
     try:

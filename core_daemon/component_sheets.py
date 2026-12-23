@@ -239,6 +239,7 @@ def sheet_prompt(prompt, *, has_draft=False, isolate_only=False, top_front="left
 
 def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, redraw_views=None,
                         redraw_boxes=None, isolate=None, top_front="left"):
+    """Draws the sheet into `out`. Returns what `media` says about a picture that came out smaller than asked for."""
     from .media import configured_image
 
     t0 = time.monotonic()
@@ -250,7 +251,6 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
             store,
             sheet_prompt(isolate, isolate_only=True),
             [Path(src)],
-            size="1024x1024",
         )
         calls += 1
         with Image.open(io.BytesIO(iso_res["imageBytes"])) as im:
@@ -285,7 +285,7 @@ def _redraw_via_channel(store, backend, src, out, prompt, seed, *, draft=None, r
     events = [json.dumps({"stage": "sampling"}) for _ in range(calls)]
     events.append(json.dumps({"stage": "complete", "elapsed": elapsed, "model": backend["model"], "seed": seed}))
     log_path.write_text("\n".join(events) + "\n", encoding="utf-8")
-    return res
+    return res.get("warning")
 
 
 def _vector(value, key):
@@ -938,25 +938,25 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("修订所依据的生成图已被外部修改，请从整图重新生成"))
             if selected:
-                _redraw_via_channel(
+                smaller = _redraw_via_channel(
                     store, backend, source, out, prompt, seed,
                     draft=draft, redraw_views=selected, redraw_boxes=spec.get("redraw_boxes"), **orientation,
                 )
                 edge_issues = _check_locked_views(draft, out, selected, spec.get("redraw_boxes"))
             else:
-                _redraw_via_channel(store, backend, source, out, prompt, seed, draft=draft, **orientation)
+                smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, draft=draft, **orientation)
             if file_digest(draft) != prior["sheetSha256"]:
                 raise ValueError(tr("生成过程中上版参考被修改，请重新生成"))
         elif spec.get("isolate_first"):
             iso_desc = description.strip() + "，" + "、".join(details)
-            _redraw_via_channel(store, backend, source, out, prompt, seed, isolate=iso_desc, **orientation)
+            smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, isolate=iso_desc, **orientation)
             portrait = out.with_name("isolation.png")
             if not portrait.is_file() or file_digest(portrait) in {source_sha, file_digest(out)}:
                 raise ValueError(tr("独立特写缺失或重复，请重新生成"))
             item["isolationPath"] = str(portrait)
             guidance["isolationSha256"] = file_digest(portrait)
         else:
-            _redraw_via_channel(store, backend, source, out, prompt, seed, **orientation)
+            smaller = _redraw_via_channel(store, backend, source, out, prompt, seed, **orientation)
         if file_digest(source) != source_sha:
             raise ValueError(tr("生成期间原图已变化，请重建参考集"))
         check = _sheet_check(out, views, radial, spec.get("size_y_up"), spec.get("landmarks"), top_front=top_front)
@@ -1020,6 +1020,8 @@ def _generate_sheet(item, spec, source, source_sha, views, out, prior, *, store=
             )
     if edge_issues:
         check["repairEdges"] = edge_issues
+    if smaller:
+        item["warnings"].append(smaller)
     if check["requiresRegeneration"]:
         item["warnings"].append(tr("{reason}，需重新生成对应视角", reason=_failure_reason(check)))
     for key, row in check.get("radialCounts", {}).items():

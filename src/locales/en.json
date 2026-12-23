@@ -5010,6 +5010,7 @@
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "The MediaPipe component was not found, so the built-in video motion capture and face retopology are unavailable. Everything else works.",
   "描述要全新创建的动作（不影响当前动作）…": "Describe a new motion (the current one stays as it is)…",
   "模型已完成": "The model is finished",
+  "图片尺寸": "Image size",
   "没有做模型评审：{reason}": "No model review: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "Nobody else has checked the shape; compare it with the original yourself."
 }

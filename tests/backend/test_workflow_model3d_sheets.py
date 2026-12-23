@@ -92,6 +92,17 @@ def test_draw_crops_enlarges_and_draws_a_checked_sheet(store, concept, monkeypat
     assert len(channel.prompts) == 1
 
 
+def test_a_sheet_drawn_smaller_than_asked_for_is_said_with_its_part(store, concept, monkeypatch):
+    with Image.open(io.BytesIO(fake_sheet_png(SIZE))) as drawn:
+        width, height = drawn.size
+    assert width * height < 2048 * 2048, "the channel is asked for 2048 × 2048"
+    Channel(monkeypatch, [fake_sheet_png(SIZE)])
+    with drawing(store) as ctx:
+        sheets.draw({"component": component(), "conceptPath": concept})
+    (doubt,) = ctx.doubts
+    assert doubt["componentId"] == "tower" and f"{width} × {height}" in doubt["what"] and "2048 × 2048" in doubt["what"]
+
+
 def test_a_wrong_sheet_fails_the_program_check_and_goes_back_to_draw(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE, wrong_top=True)])
     state = {"component": component(), "conceptPath": concept}

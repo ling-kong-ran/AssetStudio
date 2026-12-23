@@ -170,5 +170,10 @@ export function useAgentAttachments(options?: { maxFiles?: number; onError?: (ms
     setAttachments([]);
   }, []);
 
-  return { attachments, uploading, addFiles, remove, clear };
+  /** Puts files back that a request did not take, for the next try. */
+  const restore = useCallback((files: AgentAttachment[]) => {
+    setAttachments((prev) => [...files, ...prev.filter((a) => !files.some((f) => f.id === a.id))]);
+  }, []);
+
+  return { attachments, uploading, addFiles, remove, clear, restore };
 }

@@ -5,11 +5,12 @@ import struct
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon.api import create_app
 from core_daemon.model_import import CONVERTIBLE_MODEL_EXTS, is_glb_magic
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
 
 
 def _minimal_glb() -> bytes:
@@ -90,16 +91,17 @@ def test_agent_attachment_staging_and_prompt_formatting(tmp_path: Path):
     assert att["name"] == "concept_spec.png"
     assert Path(att["path"]).is_file()
 
-    # Valid staged file is included; outside-root path spoofing is ignored.
+    # A staged file is included; one that is outside the staging folders or gone is refused by its name.
     outside = tmp_path / "secret.txt"
     outside.write_text("nope", encoding="utf-8")
-    lines = agent_cli.format_attachments_lines(
-        store,
-        [att, {"name": "secret.txt", "path": str(outside), "kind": "text"}],
-    )
+    lines = agent_cli.format_attachments_lines(store, [att])
     assert len(lines) == 1
     assert "concept_spec.png (image):" in lines[0]
-    assert "secret.txt" not in lines[0]
+    gone = {"name": "gone.png", "path": str(Path(att["path"]).with_name("gone.png")), "kind": "image"}
+    for refused in ({"name": "secret.txt", "path": str(outside), "kind": "text"}, gone):
+        with pytest.raises(Problem, match=refused["name"]) as err:
+            agent_cli.format_attachments_lines(store, [att, refused])
+        assert err.value.status == 422 and "concept_spec.png" not in str(err.value)
 
     # Sandbox read_dirs and MCP file roots must both allow reading staged attachments.
     att_path = Path(att["path"]).resolve()

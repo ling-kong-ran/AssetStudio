@@ -57,6 +57,8 @@ export interface AiProviderItem {
   defaultBaseUrl: string;
   model: string;
   defaultModel: string;
+  /** What an image channel draws at, "" for the default. */
+  imageSize: string;
   cachedModels: string[];
   placeholder: string;
   hint: string;
@@ -69,6 +71,7 @@ export interface AiKeysResponse {
   activeLlm: string | null;
   groups: AiCapabilityGroup[];
   templates: AiChannelTemplate[];
+  imageSizes: string[];
   providers: AiProviderItem[];
 }
 
@@ -165,6 +168,7 @@ export default function AiKeyModal({
   const [serverGroups, setServerGroups] = useState<AiCapabilityGroup[] | null>(null);
   const groups = serverGroups ?? defaultGroups();
   const [templates, setTemplates] = useState<AiChannelTemplate[]>([]);
+  const [imageSizes, setImageSizes] = useState<string[]>([]);
   const [providers, setProviders] = useState<AiProviderItem[]>([]);
 
   const [selectedId, setSelectedId] = useState<string>("openai_compatible");
@@ -177,6 +181,7 @@ export default function AiKeyModal({
   const [showKey, setShowKey] = useState(false);
   const [baseUrlInput, setBaseUrlInput] = useState("");
   const [modelInput, setModelInput] = useState("");
+  const [imageSizeInput, setImageSizeInput] = useState("");
 
   // Live model discovery picker state
   const [fetchedModels, setFetchedModels] = useState<string[]>([]);
@@ -393,6 +398,7 @@ export default function AiKeyModal({
     setShowKey(false);
     setBaseUrlInput(p.baseUrl);
     setModelInput(p.model);
+    setImageSizeInput(p.imageSize);
     setFetchedModels(p.cachedModels ?? []);
     setModelSearch("");
     setLastLatencyMs(null);
@@ -416,6 +422,7 @@ export default function AiKeyModal({
     setShowKey(false);
     setBaseUrlInput(defaultUrl);
     setModelInput("");
+    setImageSizeInput("");
     setFetchedModels([]);
     setModelSearch("");
     setLastLatencyMs(null);
@@ -430,6 +437,7 @@ export default function AiKeyModal({
       setProviders(list);
       if (res.groups?.length) setServerGroups(res.groups);
       if (res.templates?.length) setTemplates(res.templates);
+      setImageSizes(res.imageSizes ?? []);
       onChanged?.(res);
 
       if (forceSelectId) {
@@ -454,6 +462,7 @@ export default function AiKeyModal({
           setProtocolInput(cur.protocol);
           setBaseUrlInput(cur.baseUrl);
           setModelInput(cur.model);
+          setImageSizeInput(cur.imageSize);
           if (cur.cachedModels?.length && fetchedModels.length === 0) {
             setFetchedModels(cur.cachedModels);
           }
@@ -573,6 +582,7 @@ export default function AiKeyModal({
           baseUrl: baseUrlInput.trim() || currentProvider?.defaultBaseUrl,
           model: modelInput.trim() || currentProvider?.defaultModel,
           cachedModels: fetchedModels.length ? fetchedModels : undefined,
+          imageSize: capability === "image" ? imageSizeInput : undefined,
           enabled: true,
           setActive: setAsActive,
         }),
@@ -1143,6 +1153,20 @@ export default function AiKeyModal({
                 </button>
               </div>
             </div>
+
+            {capability === "image" && (
+              <label className="as-field">
+                <span>{t("图片尺寸")}</span>
+                <select value={imageSizeInput} onChange={(e) => setImageSizeInput(e.target.value)}>
+                  <option value="">{t("自动")}</option>
+                  {imageSizes.map((size) => (
+                    <option key={size} value={size}>
+                      {size.replace("x", " × ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {fetchedModels.length > 0 && (
               <div className="as-model-picker" aria-label={t("远端可用模型列表")}>

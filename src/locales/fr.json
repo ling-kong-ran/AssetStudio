@@ -5049,6 +5049,7 @@
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "Le composant MediaPipe est introuvable : la capture de mouvement vidéo intégrée et la retopologie du visage sont indisponibles. Le reste fonctionne.",
   "描述要全新创建的动作（不影响当前动作）…": "Décrivez une nouvelle animation (l’actuelle reste inchangée)…",
   "模型已完成": "Le modèle est terminé",
+  "图片尺寸": "Taille d'image",
   "没有做模型评审：{reason}": "Aucune revue du modèle : {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "La forme n'a pas été vérifiée de façon indépendante ; comparez-la vous-même avec l'image d'origine."
 }

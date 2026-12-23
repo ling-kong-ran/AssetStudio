@@ -928,11 +928,12 @@ def test_without_an_image_channel_the_job_waits_at_the_drawings(studio, monkeypa
     with pytest.raises(Problem, match="nothing is modelled without"):
         single_asset.run(store, "asset_preview", key, {"script": "import bpy", "inventory": {"Panel": "face"}})
     # A channel was added: the same call on the same job goes on.
-    asked = channel(monkeypatch, [_sheet(tmp_path / "drawn.png")])
+    asked = channel(monkeypatch, [_sheet(tmp_path / "drawn.png")], warning="came out smaller")
     assert recent(store)[0]["waitingFor"] is None
     drawn = single_asset.run(store, "asset_views", key, {"generate": True})
     assert drawn["turnaround"]["status"] == "ready" and drawn["turnaround"]["source"] == "generated_channel"
     assert len(asked) == 1 and drawn["usage"]["imageCalls"] == 1
+    assert drawn["turnaround"]["warning"] == "came out smaller"
 
 
 def test_a_chosen_channel_that_is_gone_is_named_as_missing(studio, monkeypatch):

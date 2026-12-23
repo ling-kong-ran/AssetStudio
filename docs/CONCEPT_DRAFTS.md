@@ -40,7 +40,7 @@
 
 概念图草稿存放在数据目录 `concept_drafts/cd_<hex>/`，并经 `projects.record_item(store, "concept_draft", id)` 归属当前项目。
 
-- **图片来源**：仅来自用户配置的生图渠道（`ai_keys.generate_image_direct` / `generate_conditioned_image`，不硬编码任何本机模型或特定生图服务），或 Agent 用自带生图工具画完后交过来的本地文件，或用户上传。均不可用时，结果会直接返回规则提示词并说明请 Agent 自行出图或请用户上传。
+- **图片来源**：仅来自用户配置的生图渠道（`ai_keys.generate_image_direct` / `generate_conditioned_image`，不硬编码任何本机模型或特定生图服务），或 Agent 用自带生图工具画完后交过来的本地文件，或用户上传。均不可用时，结果会直接返回规则提示词并说明请 Agent 自行出图或请用户上传。图片按渠道设置的「图片尺寸」请求一次；渠道报错时把它的答复交给用户，画小了则在候选图的检查结果里说明。
 - **候选数量上限**：默认生成 1 张，同一轮最多 4 张，避免无节制消耗生图额度。
 - **状态流转**：
   - `generating`：正在通过用户生图渠道生成候选图；

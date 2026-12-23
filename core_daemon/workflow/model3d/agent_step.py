@@ -195,7 +195,7 @@ def run_cli(
     if syntax_only:
         stage = "json_correction"
     elif stage:
-        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, *ctx.skills(), work_dir, ctx.log))
+        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, *ctx.skills(), work_dir))
         if guidance:
             instruction = guidance + "\n\n" + instruction
         # Some CLIs can only see the prompt and images. Pass validated documents as
@@ -260,12 +260,12 @@ def run_cli(
                 raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=cli_name,
                                       seconds=int(timeout)), code="AGENT_TIMEOUT")
             stdout = out.decode("utf-8", errors="replace")
-            reply, tools, stream_error = agent_cli.extract_output_text(stdout)
-            if rc == 0 or reply:
+            reply, tools, _error = agent_cli.extract_output_text(stdout)
+            detail = agent_cli.turn_failure(rc, stdout, err.decode("utf-8", errors="replace"))
+            if detail is None:
                 break
-            detail = stream_error or err.decode("utf-8", errors="replace")[:300] or str(rc)
             # Only a start that did nothing is repeated: a session that already used tools may have changed things.
-            if pause is None or tools or not _TRANSIENT.search(f"{detail}\n{stdout[-2000:]}"):
+            if pause is None or tools or not _TRANSIENT.search(detail):
                 raise Problem(502, tr("本地 {cli} 命令行执行失败：{detail}", cli=cli_name, detail=detail))
             ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=cli_name, detail=detail[:120],
                        seconds=int(pause)))

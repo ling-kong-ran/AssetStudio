@@ -261,8 +261,8 @@ def test_user_configured_api_key_and_mcp_image_extensions_sign_provenance(tmp_pa
 
     called = []
 
-    def fake_conditioned(st, prompt, refs, *, source=None, size="1024x1024", task_id=None):
-        called.append({"source": source, "refs": len(refs), "prompt": prompt})
+    def fake_conditioned(st, prompt, refs, *, size, task_id=None):
+        called.append({"refs": len(refs), "prompt": prompt})
         return {"source": "byok", "imageBytes": fake_png, "model": "mcp:draw_component", "channelName": "生图 MCP"}
 
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_conditioned)

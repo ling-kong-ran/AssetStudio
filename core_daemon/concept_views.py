@@ -28,15 +28,17 @@ def make_sheet(source_path, views, output_path):
 
 
 def _turnaround_views(store, src, job_dir, asked, record):
-    """Views an image model drew from the concept: their files, the channel and whether they agree with each other."""
+    """Views an image model drew from the concept: their files, the channel, whether they agree with each other and what
+    was wrong with the picture."""
     from . import turnaround, turnaround_draw
 
     work = job_dir / "turnaround"
     work.mkdir(exist_ok=True)
     sheet = work / "sheet.png"
     channel = turnaround_draw.require(store)["name"]
+    warning = None
     if not sheet.is_file():  # one that was drawn before a later step failed is not drawn again
-        turnaround_draw.draw(store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, asked, record)
+        warning = turnaround_draw.draw(store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, asked, record)
     try:
         result = turnaround.ingest(work, sheet=sheet)
     except (Problem, ValueError, IndexError) as exc:
@@ -49,7 +51,7 @@ def _turnaround_views(store, src, job_dir, asked, record):
         dest = job_dir / f"draft_{key}.png"
         shutil.copyfile(result["views"][view]["path"], dest)
         paths[key] = str(dest)
-    return paths, channel, result["consistency"]["consistent"]
+    return paths, channel, result["consistency"]["consistent"], warning
 
 
 def prepare_concept(store, source_path: Path, job_dir: Path, *, record, asked=None, target_length=None) -> dict:
@@ -57,8 +59,10 @@ def prepare_concept(store, source_path: Path, job_dir: Path, *, record, asked=No
     src = local_file(source_path, image=True)
     job_dir = job_dir.resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
-    paths, channel, consistent = _turnaround_views(store, src, job_dir, asked, record)
+    paths, channel, consistent, smaller = _turnaround_views(store, src, job_dir, asked, record)
     warnings = [tr("正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。", provider=channel)]
+    if smaller:
+        warnings.append(smaller)
     if not consistent:
         warnings.append(tr("这几张图之间的比例不一致，建议修改视图或重新生成。"))
     sheet = job_dir / "draft_sheet.png"

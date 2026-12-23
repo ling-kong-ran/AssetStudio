@@ -40,7 +40,7 @@ import os
 import threading
 from typing import Any
 
-from .. import i18n
+from .. import agent_skills, i18n
 
 from ..i18n import tr
 from ..presets import library, store as preset_store
@@ -187,6 +187,12 @@ def _check_order(where: str, graph: GraphSpec) -> None:
                            + (f"; {makers} would have to come before it" if makers else "; no step here makes it"))
 
 
+def _skills(step: NodeSpec, row: dict[str, Any]) -> tuple[str, ...]:
+    """A step whose instructions the package replaces reads no chapter of ours, so none has to be there."""
+    own = row.get("guidance", {}).get("replace")
+    return tuple(ref for ref in step.skills if not (own and agent_skills.split_ref(ref)[1]))
+
+
 def _assemble(doc: dict[str, Any], base: WorkflowDefinition, locale: str) -> dict[str, Any]:
     """The parts of the definition that the package decides."""
 
@@ -200,7 +206,7 @@ def _assemble(doc: dict[str, Any], base: WorkflowDefinition, locale: str) -> dic
     for name, graph in doc["graphs"].items():
         steps = {spec.id: spec for spec in base.graphs[name].nodes}
         graphs[name] = dataclasses.replace(base.graphs[name], entry=graph["entry"], nodes=tuple(
-            dataclasses.replace(steps[row["id"]], stage=row["stage"], next=row["next"],
+            dataclasses.replace(steps[row["id"]], stage=row["stage"], next=row["next"], skills=_skills(steps[row["id"]], row),
                                 label=named(row.get("label"), steps[row["id"]].label))
             for row in graph["nodes"]))
     return {
@@ -401,7 +407,7 @@ def definition(workflow: str, version: int | None = None, *, live: bool = False)
         version = doc["version"]
         for graph in doc["graphs"].values():
             for row in graph["nodes"]:
-                row.pop("guidance", None)
+                row.get("guidance", {}).pop("text", None)
         with _lock:
             _opened[(workflow, version)] = (digest, doc)
     return _build(workflow, version)

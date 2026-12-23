@@ -251,10 +251,11 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("正在画贴图 {name}", name=name))
             drawn = media.image(ctx, prompt, (), key, channel=channel)
         try:
-            png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
+            png, width, height = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
             pictures.refuse(ctx, key)
             raise
+        media.tell(ctx, key, vfx_textures.too_small(drawn, width, height))
         return vfx_textures.archive_texture_png(ctx.store, png, source=channel, prompt=entries[name]["prompt"])
 
     def simulate():
