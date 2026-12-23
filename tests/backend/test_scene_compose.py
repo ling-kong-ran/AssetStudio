@@ -230,19 +230,23 @@ def test_what_is_wrong_with_a_request_stops_it_before_a_design_is_paid_for(studi
     two_layouts, unused = _drawn_design("ring")["graph"], {**synthetic("shield")["graph"], "textures": {"ring": {"prompt": "picture of ring"}}}
     layer = next(x for x in two_layouts["layers"] if (x.get("look") or {}).get("mask", {}).get("type") == "image")
     two_layouts["layers"].append({**layer, "id": "other", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "grid": [2, 2]}}})
+    too_long = json.loads((Path(__file__).parents[1] / "fixtures/vfx/lasting_aura.json").read_text(encoding="utf-8"))["graph"]
+    too_long["layers"][0]["length"] += 5  # has the right format, but does not compile: its phase repeats
     for wrong in ({"items": [{**row, "quality": "ultra"}]}, {"items": [{**row, "socketBinding": {"actorId": "nobody"}}]},
                   {"items": [{**row, "triggerEvent": {"actorId": "hero", "eventName": "jump"}}], "actors": [hero]},
                   {"items": [row, {**mine, "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "unheard"}}], "actors": [hero]},
                   {"items": [row, {**mine, "vfx": {"version": 1}}]}, {"items": [row, {"scale": 2}]},
                   {"items": [row], "audioIds": ["missing"]}, {"items": [row], "camera": {"preset": "drone_unknown"}},
                   {"items": [row], "environment": "dusk"}, {"items": [row], "target": "bad"},
-                  {"items": [{**row, "color": "red"}]}, {"items": [{**row, "color": ""}]}, {"items": [{**row, "category": "fancy"}]},
+                  {"items": [{**row, "color": "red"}]}, {"items": [{**row, "color": ""}]}, {"items": [{**row, "color": "#38b8ff "}]}, {"items": [{**row, "category": "fancy"}]},
                   {"items": [{"prompt": "\u0007"}]}, {"items": [{"prompt": "x" * 100_000}]}, {"items": [{**row, "pointBindings": [{"point": "a"}]}]},
                   {"items": [{**row, "pointBindings": [bound("a", "nobody")]}]}, {"items": [{**row, "pointBindings": [bound("The Tip")]}], "actors": [hero]},
+                  {"items": [{**row, "pointBindings": [bound(f"p{i}") for i in range(9)]}], "actors": [hero]},
                   {"items": [{**row, "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "Hit!"}}], "actors": [hero]},
                   {"items": [row, {**mine, "color": "red"}]}, {"items": [row, {**mine, "category": "fancy"}]},
                   {"items": [row, {**mine, "pointBindings": [bound("unheard")]}], "actors": [hero]},
-                  {"items": [row, {**mine, "vfx": two_layouts}]}, {"items": [row, {**mine, "vfx": unused}]}):
+                  {"items": [row, {**mine, "vfx": two_layouts}]}, {"items": [row, {**mine, "vfx": unused}]},
+                  {"items": [row, {**mine, "vfx": too_long}]}, {"items": [{**mine, "vfx": too_long}]}):
         with pytest.raises(Problem) as refused:
             compose_scene(studio.store, wrong)
         assert not studio.planned and "items" not in refused.value.extra, wrong

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import io
 import json
@@ -20,6 +21,7 @@ from core_daemon.vfx import gas, review, schema
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
+from core_daemon.workflow.types import Cancelled
 from core_daemon.workflow.vfx_steps import library
 from core_daemon.workflow.vfx_steps.state import VfxState
 
@@ -441,15 +443,12 @@ def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypa
         def pay():
             paid.append((channel, prompt.split("sign number ")[1][0]))
             if len(paid) == 3:
-                raise Problem(422, "refused by the provider")
+                refused = Problem(422, "refused by the provider")
+                refused.media_not_submitted = True
+                raise refused
             return world.image(ctx, prompt, refs, task, channel=channel)
 
-        key = f"{channel}:{task}"
-        try:
-            return ctx.once(key, pay)
-        except Problem:
-            ctx.records.once_clear(ctx.run_id, key)
-            raise
+        return media.once(ctx, "global-image:" + task, pay)
 
     monkeypatch.setattr(media, "image", image)
     run_id = start(runtime)
@@ -461,34 +460,46 @@ def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypa
     assert run["status"] == "completed" and len(paid) == 4 and {channel for channel, _ in paid} == {"image_channel"}, paid
 
 
-def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, monkeypatch):
+OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+
+
+@pytest.mark.parametrize("first, then, wrong", [
+    (OPENAI, {"protocol": "google_flow"}, Problem(401, "wrong key")),
+    (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer")),  # may have been billed: a person has to agree first
+    ({"protocol": "google_flow"}, OPENAI, Cancelled()),  # stopped before Flow submitted anything
+    ("codex", OPENAI, Problem(503, "not signed in")),
+])
+def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, monkeypatch, first, then, wrong):
     from core_daemon import ai_keys
+    from core_daemon.flow_media import codex
 
     monkeypatch.undo()
     world.__init__()
     for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
         monkeypatch.setattr(target, name, value)
-    world.graph, config, asked = textured(), [None], []
+    world.graph, channel, asked = textured(), [None], []
 
-    def draw(store, prompt, refs, **_):
-        asked.append(config[0]["protocol"])
-        if config[0]["protocol"] == "openai_image":
-            raise Problem(401, "wrong key")
-        return {"imageBytes": png(), "media": {"provider": "google_flow", "model": "m"}}
+    def draw(*_, **__):
+        asked.append(channel[0])
+        if channel[0] is first:
+            raise wrong
+        return {"imageBytes": png(), "imageBase64": base64.b64encode(png()).decode(), "media": {"provider": "p", "model": "m"}}
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: config[0])
-    monkeypatch.setattr(ai_keys, "generate_image_direct", lambda **_: draw(None, "", ()))
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", draw)
-    monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("other", "/unused"))
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
+    for name in ("generate_image_direct", "generate_conditioned_image"):
+        monkeypatch.setattr(ai_keys, name, draw)
+    monkeypatch.setattr(codex, "picture", draw)
+    monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("codex" if channel[0] == "codex" else "other", "/unused"))
     run_id = start(runtime)
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
-    config[0] = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+    channel[0] = first
     runtime.recover(run_id)
-    assert "wrong key" in wait(runtime, run_id)["error"] and asked == ["openai_image"]
-    config[0] = {"protocol": "google_flow"}
+    assert wait(runtime, run_id)["status"] == ("cancelled" if isinstance(wrong, Cancelled) else "failed") and asked == [first]
+    channel[0] = then
     runtime.recover(run_id)
-    run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and asked == ["openai_image", "google_flow"] and len(world.questions) == 1, run["error"]
+    run, questions = drive(runtime, run_id)
+    assert run["status"] == "completed" and asked == [first, then] and len(world.questions) == 1, run["error"]
+    assert ["上次出图中断" in q["title"] for q in questions].count(True) == (getattr(wrong, "status", None) == 502)
 
 
 def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
@@ -523,6 +534,23 @@ def test_a_given_design_has_only_the_textures_drawn_that_are_missing(runtime, st
     run, _ = drive(runtime, start(runtime, graph=graph, name="Mine", category=CATEGORY))
     assert run["status"] == "completed" and not world.questions and len(world.drawn) == 1 and "number 1" in world.drawn[0][0], run["error"]
     assert state_of(runtime, run["run_id"])["textures"]["sign_0"]["textureId"] == have["textureId"]
+
+
+def test_a_finished_design_can_be_changed_whatever_becomes_of_its_pictures(runtime, store, world):
+    """Only a picture that has to be ordered needs a layer and one layout of frames."""
+    from core_daemon import vfx_textures
+
+    have = vfx_textures.archive_texture_png(store, vfx_textures.process_texture_bytes(png())[0], source="test", prompt="a crack")
+    given = textured()
+    given["textures"]["sign"]["textureId"] = have["textureId"]
+    layer = next(x for x in given["layers"] if (x.get("look") or {}).get("mask", {}).get("type") == "image")
+    unused = {**fixture("shield"), "textures": {"sign": {"prompt": "a crack"}}}
+    twice = textured()
+    twice["layers"].append({**layer, "id": "other", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "grid": [2, 2]}}})
+    for world.graph in (unused, twice):
+        world.questions.clear()
+        run, _ = drive(runtime, start(runtime, graph=given, name="Mine", category=CATEGORY, change="bigger"))
+        assert run["status"] == "completed" and len(world.questions) == 1 and not world.drawn, run["error"]
 
 
 # ------------------------------------------------------------------------------------------------------------- textures
@@ -846,6 +874,40 @@ def test_a_piece_that_was_given_up_stays_so_when_the_one_beside_it_is_tried_agai
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id, answers)
     assert run["status"] == "completed" and [r["status"] for r in run["output"]["digest"]["batchResults"]] == ["completed", "cancelled", "completed"]
+
+
+def test_a_piece_that_was_given_up_and_taken_back_belongs_to_the_batch_again(runtime, world, monkeypatch):
+    model, again, began, hold = world.model, [], threading.Event(), threading.Event()
+
+    def request(config, instruction, **options):
+        if "second brief" in instruction and again:
+            began.set()
+            hold.wait(20)
+        return model(config, instruction, **options)
+
+    monkeypatch.setattr(vfx_model, "request", request)
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "key"})["run_id"]
+    pieces = lambda: {r["title"]: r for r in runtime.records.children(run_id)}
+    end = time.monotonic() + 40
+    while time.monotonic() < end and pieces().get("second brief", {}).get("status") != "cancelled":
+        for item in runtime.records.pending_interrupts(run_id):
+            title = runtime.records.run(item["run_id"])["title"]
+            if title != "third brief":
+                runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "abort" if title == "second brief" else "approve"}, "in_app")
+        time.sleep(0.03)
+    again.append(True)
+    given_up = pieces()["second brief"]["run_id"]
+    while time.monotonic() < end and given_up in runtime._active:
+        time.sleep(0.03)  # the run is marked as cancelled a moment before its thread is done
+    runtime.rollback(given_up, node_id="design")
+    assert began.wait(20)
+    runtime.cancel(run_id)
+    hold.set()
+    wait(runtime, run_id, "cancelled")
+    wait(runtime, given_up, "cancelled")
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and [r["status"] for r in run["output"]["digest"]["batchResults"]] == ["completed"] * 3, run["error"]
 
 
 def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):

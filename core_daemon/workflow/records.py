@@ -576,10 +576,12 @@ class Records:
             return cur.rowcount == 1
 
     def given_up(self, run_id: str) -> bool:
-        """Whether the last answer of a person to this run was to abandon it."""
+        """Whether a person abandoned this run and did not take it back by starting it again from one of its steps."""
         with closing(self.connect()) as db:
-            row = db.execute("SELECT decision_json FROM workflow_interrupts WHERE run_id=? AND status='resolved' "
-                             "ORDER BY resolved_at DESC LIMIT 1", (run_id,)).fetchone()
+            row = db.execute(
+                "SELECT decision_json FROM workflow_interrupts WHERE run_id=? AND status='resolved' AND resolved_at > "
+                "COALESCE((SELECT MAX(ts) FROM workflow_events WHERE run_id=? AND kind='rollback'), 0) "
+                "ORDER BY resolved_at DESC LIMIT 1", (run_id, run_id)).fetchone()
         return bool(row) and (_decode_json(row["decision_json"]) or {}).get("action") == "abort"
 
     def cancel_interrupts(self, run_id: str) -> int:

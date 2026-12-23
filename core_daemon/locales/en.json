@@ -3042,5 +3042,6 @@
   "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": "No image channel is available. The design is made as usual; if it needs drawn textures, the run stops at “Make textures and gas”. Set up an image channel in AI Channels",
   "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": "Textures in this design for an image model to draw: {n}. No image channel is available. Set one up in AI Channels, then try again",
   "没有 {value} 这类素材，可用 {names}": "There is no asset type {value}; use one of {names}",
-  "素材 {id} 的信息不完整，缺少 {names}": "The information for asset {id} is incomplete: {names} missing"
+  "素材 {id} 的信息不完整，缺少 {names}": "The information for asset {id} is incomplete: {names} missing",
+  "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": "An effect has at most {limit} outside points; {count} are attached here"
 }

@@ -3156,5 +3156,6 @@
   "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": "Nessun canale di generazione immagini disponibile. Il progetto viene creato come sempre; se richiede texture da disegnare, il processo si ferma a «Preparare texture e gas». Configura un canale immagini in «Canali AI»",
   "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": "Texture di questo progetto che un modello di immagini deve disegnare: {n}. Nessun canale di generazione immagini è disponibile. Configurane uno in «Canali AI» e riprova",
   "没有 {value} 这类素材，可用 {names}": "Il tipo di risorsa {value} non esiste; valori possibili: {names}",
-  "素材 {id} 的信息不完整，缺少 {names}": "Le informazioni della risorsa {id} sono incomplete, manca: {names}"
+  "素材 {id} 的信息不完整，缺少 {names}": "Le informazioni della risorsa {id} sono incomplete, manca: {names}",
+  "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": "Un effetto ha al massimo {limit} punti esterni; qui ne sono collegati {count}"
 }

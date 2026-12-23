@@ -231,6 +231,8 @@ def _to_draw(graph):
     """A picture can only be ordered for a texture that layers use, all with one layout of frames."""
     wrong = []
     for name in missing_textures(graph):
+        if "textureId" in graph["textures"][name]:
+            continue  # it has its picture already
         try:
             vfx_textures.grid_of(graph, name)
         except Problem as exc:

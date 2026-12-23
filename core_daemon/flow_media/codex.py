@@ -21,10 +21,36 @@ from .references import GENERATED, clean_image
 
 
 RECEIPT = "codex-media:"  # before the task: noted when the request is sent
+IMAGE_TOOLS = {"image_generation", "image_generation_call"}
+# How Codex ends when it gives up itself, for one without a login or quota. After anything else, such as a crash, a picture
+# may exist that it did not report.
+GAVE_UP = (1, 2)
+
+
+def submitted(ctx, task: str) -> bool:
+    """Whether Codex was asked for `task` and may have made it."""
+    return bool((ctx.records.once_get(ctx.run_id, RECEIPT + task) or {}).get("value"))
 
 
 def _error(reason):
     return Problem(503, tr("Codex 贴图尚未生成：{reason}", reason=reason), code="CODEX_VFX_IMAGE")
+
+
+def _tool(item) -> str:
+    kind = item.get("type", "")
+    return item.get("tool", item.get("name")) if kind in {"tool_call", "function_call_output"} else kind
+
+
+def _events(journal: Path) -> list[dict]:
+    return [json.loads(line) for line in journal.read_text(encoding="utf8").splitlines() if line.startswith("{")]
+
+
+def _drew_nothing(journal: Path) -> bool:
+    """Whether the session that gave up never got to its picture."""
+    try:
+        return not any(_tool(event.get("item") or {}) in IMAGE_TOOLS for event in _events(journal))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _thread(events) -> str:
@@ -41,8 +67,8 @@ def _thread(events) -> str:
         kind = item.get("type", "")
         if kind in {"", "reasoning", "agent_message"}:
             continue
-        name = item.get("tool", item.get("name")) if kind in {"tool_call", "function_call_output"} else kind
-        if name in {"image_generation", "image_generation_call"}:
+        name = _tool(item)
+        if name in IMAGE_TOOLS:
             native_ids.add(item.get("id"))
             actions.append((event["type"], "image", item.get("id")))
         elif kind == "tool_call" and name == "exec":
@@ -108,15 +134,14 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
         # This receipt is bound to both this run and its content key. A daemon crash
         # must never cause an implicit second call, even if other jobs run in parallel.
         receipt = RECEIPT + task
-        recorded = ctx.records.once_get(ctx.run_id, receipt)
+        recorded = (ctx.records.once_get(ctx.run_id, receipt) or {}).get("value")
         if recorded:
-            start = recorded["value"]["start"]
-            journal = Path(recorded["value"]["journal"])
+            start = recorded["start"]
+            journal = Path(recorded["journal"])
             ctx.log(tr("正在从本次生图会话恢复贴图"))
         else:
             start = time.time()
             journal = ctx.new_dir() / "session.jsonl"
-            ctx.records.once_done(ctx.run_id, receipt, {"start": start, "journal": str(journal)})
             ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
             with (
                 journal.open("xb") as log,
@@ -130,6 +155,8 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 ) as proc,
             ):
+                # Before the prompt goes in: until then Codex has nothing to do.
+                ctx.records.once_done(ctx.run_id, receipt, {"start": start, "journal": str(journal)})
                 try:
                     data = text.encode("utf-8")
                     while True:
@@ -146,17 +173,13 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                         proc.kill()
                         proc.communicate()
             if proc.returncode:
+                if proc.returncode in GAVE_UP and _drew_nothing(journal):
+                    ctx.records.once_done(ctx.run_id, receipt, None)  # the next try may ask again
                 raise _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度"))
         if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
             raise _error(tr("未收到生成完成事件"))
         try:
-            thread = _thread(
-                [
-                    json.loads(line)
-                    for line in journal.read_text(encoding="utf8").splitlines()
-                    if line.startswith("{")
-                ]
-            )
+            thread = _thread(_events(journal))
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
             raise _error(tr("未收到生成完成事件")) from exc
         home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")

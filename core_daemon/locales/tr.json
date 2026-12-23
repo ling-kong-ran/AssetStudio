@@ -3065,5 +3065,6 @@
   "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": "Kullanılabilir görsel üretim kanalı yok. Tasarım her zamanki gibi yapılır; çizilecek doku gerektiriyorsa işlem \"Dokuları ve gazı hazırla\" adımında durur. \"AI Kanalları\" bölümünden bir görsel üretim kanalı yapılandırın",
   "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": "Bu tasarımda görsel modelinin çizmesi gereken doku sayısı: {n}. Kullanılabilir görsel üretim kanalı yok. \"AI Kanalları\" bölümünden bir kanal yapılandırıp yeniden deneyin",
   "没有 {value} 这类素材，可用 {names}": "{value} diye bir varlık türü yok; kullanılabilir: {names}",
-  "素材 {id} 的信息不完整，缺少 {names}": "{id} varlığının bilgileri eksik: {names} yok"
+  "素材 {id} 的信息不完整，缺少 {names}": "{id} varlığının bilgileri eksik: {names} yok",
+  "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": "Bir efektte en fazla {limit} dış nokta olabilir; burada {count} tane bağlı"
 }

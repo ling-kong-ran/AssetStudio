@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import shutil
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -467,13 +468,47 @@ def test_a_stated_generation_failure_is_submitted_again_only_by_the_next_run_of_
         with pytest.raises(browser.FlowError, match=outcomes[0]):
             provider.Receipt(store, REQ, "form0").execute()
 
+    assert not provider.submitted(workflow, "image", "form0")
     attempt()
     assert len(submitted) == 1, "the same run of the step never orders twice"
+    assert not provider.submitted(workflow, "image", "form0"), "Flow says that it made nothing"
     outcomes[0] = "outcome_unknown"
     attempt()
     assert len(submitted) == 2
     attempt()
     assert len(submitted) == 2, "an unknown end is only looked up"
+    assert provider.submitted(workflow, "image", "form0") and not provider.submitted(workflow, "image", "form1")
+
+
+@pytest.mark.parametrize("ending, again", [
+    ("sys.exit(1)", True),  # no login, no quota
+    ("print(json.dumps({'type': 'item.completed', 'item': {'id': 'i', 'type': 'image_generation'}}), flush=True); sys.exit(1)", False),
+    ("os.kill(os.getpid(), 9)", False),
+])
+def test_codex_is_asked_again_only_if_it_gave_up_before_its_picture(workflow, tmp_path, monkeypatch, ending, again):
+    from core_daemon.flow_media import codex
+
+    script, runs = tmp_path / "codex.py", tmp_path / "runs"
+    script.write_text(f"""import json, os, sys
+sys.stdin.read()
+open({str(runs)!r}, "a").write("x")
+print(json.dumps({{"type": "thread.started", "thread_id": "t"}}), flush=True)
+print(json.dumps({{"type": "error", "message": "image_generation is not available"}}), flush=True)
+{ending}
+""", encoding="utf-8")
+    folders = iter(range(9))
+    workflow.new_dir = lambda: _made(tmp_path / f"out{next(folders)}")
+    monkeypatch.setattr(codex.agent_cli, "codex_command", lambda error: [sys.executable, str(script)])
+    for number in (1, 2):
+        with pytest.raises(Problem) as failed:
+            codex.picture(workflow, "a crack", (), "sign")
+        assert failed.value.code == "CODEX_VFX_IMAGE" and codex.submitted(workflow, "sign") is not again
+    assert len(runs.read_text()) == (2 if again else 1)
+
+
+def _made(folder):
+    folder.mkdir()
+    return folder
 
 
 def test_a_project_that_was_never_created_is_opened_again(store, workflow, monkeypatch):

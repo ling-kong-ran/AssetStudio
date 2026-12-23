@@ -346,20 +346,22 @@ def _check_words(row) -> None:
 
     try:
         planner.validate_prompt(row["prompt"])
-        if row.get("color") is not None:
-            planner.validate_hex_color(row["color"])
     except planner.PlannerValidationError as exc:
         raise Problem(422, exc.user_message, code="VFX_INPUT") from exc
+    if (color := row.get("color")) is not None and not (isinstance(color, str) and schema.HEX.fullmatch(color)):
+        raise Problem(422, tr("颜色格式无效，请使用 #RRGGBB"), code="VFX_INPUT")
     if row.get("category") not in (None, *planner.VFX_PRIMARY_CATEGORIES):
         raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(planner.VFX_PRIMARY_CATEGORIES)), code="VFX_INPUT")
     points, markers = _names(row)
     if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not schema.ID.fullmatch(name)]:
         raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
+    if len(points) > schema.MAX_POINTS:
+        raise Problem(422, tr("一个特效最多 {limit} 个外部点，这里绑定了 {count} 个", limit=schema.MAX_POINTS, count=len(points)), code="VFX_INPUT")
 
 
 def _effects(store, rows, actors, fps, target, keep):
     """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`)."""
-    from .vfx import api as vfx_api, design, gas, item as vfx_item
+    from .vfx import api as vfx_api, design, gas, item as vfx_item, schema
 
     known = {actor["id"] for actor in actors}
 
@@ -380,6 +382,10 @@ def _effects(store, rows, actors, fps, target, keep):
             if row.get("vfx") is not None:
                 graph = found["graph"]
                 found["graph"] = vfx_api.checked(design.with_blanks(graph) if isinstance(graph, dict) else graph)
+                try:
+                    design.to_simulate(found["graph"])  # compiles it, which finds what the format alone does not show
+                except schema.SpecError as exc:
+                    raise vfx_api.refusal(exc) from exc
                 for name in _undrawn(row):
                     vfx_textures.grid_of(found["graph"], name)
         opened.append(found)

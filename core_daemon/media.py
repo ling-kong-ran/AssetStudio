@@ -49,18 +49,13 @@ def _not_submitted(exc):
     return ai_keys.httpx is not None and isinstance(exc, (ai_keys.httpx.ConnectError, ai_keys.httpx.ConnectTimeout))
 
 
-def unsent(exc) -> bool:
-    """Whether a failed request certainly made no picture, so that nothing can have been charged for it."""
-    return bool(getattr(exc, "media_not_submitted", False)) or getattr(exc, "code", None) == "MEDIA_SOURCE"
-
-
 def once(ctx, key, action):
     """`ctx.once` for a configured channel: a request that certainly made no image may be sent again."""
     def guarded():
         try:
             return action()
         except Exception as exc:
-            if unsent(exc):
+            if getattr(exc, "media_not_submitted", False) or getattr(exc, "code", None) == "MEDIA_SOURCE":
                 ctx.records.once_clear(ctx.run_id, key)
             raise
 
@@ -102,8 +97,7 @@ def configured_image(store, prompt, refs=(), *, size=None, task=None, expected=N
             return request("1024x1024")
     except Exception as exc:
         # Only a failure of the request itself counts: a later local check may follow a billed image.
-        if not flow:  # Flow says it itself (flow_media/provider.py)
-            exc.media_not_submitted = _not_submitted(exc)
+        exc.media_not_submitted = not flow and _not_submitted(exc)
         raise
 
 
@@ -114,12 +108,8 @@ def image(ctx, prompt, refs, task, *, channel=None, size=None):
     store = ctx.store
     channel = channel or image_route(store)
     if channel == "codex_image":
-        from .flow_media.codex import RECEIPT, picture
-        try:
-            path = picture(ctx, prompt, tuple(refs), task)
-        except Problem as exc:
-            exc.media_not_submitted = ctx.records.once_get(ctx.run_id, RECEIPT + task) is None
-            raise
+        from .flow_media.codex import picture
+        path = picture(ctx, prompt, tuple(refs), task)
         return {"path": str(path), "media": {"model": "GPT Image", "provider": channel}}
     if channel not in {"google_flow", "image_channel"}:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
@@ -135,6 +125,18 @@ def image(ctx, prompt, refs, task, *, channel=None, size=None):
 
     # Flow manages its own persistent receipt, including interrupted downloads.
     return draw() if channel == "google_flow" else once(ctx, "global-image:" + task, draw)
+
+
+def asked(ctx, channel, task) -> bool:
+    """Whether this channel was asked for the picture `task` and may have made it. A request that certainly made nothing
+    does not count."""
+    if channel == "google_flow":
+        from .flow_media.provider import submitted
+        return submitted(ctx, "image", task)
+    if channel == "codex_image":
+        from .flow_media.codex import submitted
+        return submitted(ctx, task)
+    return ctx.records.once_get(ctx.run_id, "global-image:" + task) is not None
 
 
 def video(store, prompt, *, seconds=6, task=None):

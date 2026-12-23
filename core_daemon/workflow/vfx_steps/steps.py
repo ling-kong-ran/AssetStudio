@@ -14,7 +14,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from PIL import Image
 
@@ -30,7 +30,7 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
-FOUND = "media-channel"  # under which a run that began without anyone to draw keeps whom it found
+FOUND = "media-channel"  # under which a run that began without anyone to draw notes whom it found and asked last
 TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
 
 
@@ -133,17 +133,17 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
             for row in state.get("pictures") or [] if row["seconds"] is not None]
 
 
-def _channel(state: dict[str, Any]) -> str:
-    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up, and keeps
-    whom it found from its first picture on: another one would draw, and charge for, those pictures again."""
+def _channel(state: dict[str, Any], tasks: Sequence[str] = ()) -> str:
+    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up. It keeps
+    whom it found as long as that one may have made one of these pictures (`tasks`): another one would draw, and charge
+    for, that picture again."""
     ctx = gates.context()
     if state["mediaChannel"] != "default":
         return state["mediaChannel"]
-    return _found(ctx) or media.image_route(ctx.store)
-
-
-def _found(ctx) -> str | None:
-    return (ctx.records.once_get(ctx.run_id, FOUND) or {}).get("value")
+    found = (ctx.records.once_get(ctx.run_id, FOUND) or {}).get("value")
+    if found and any(media.asked(ctx, found, task) for task in tasks):
+        return found
+    return media.image_route(ctx.store)
 
 
 def _lacking(state: dict[str, Any]) -> list[str]:
@@ -249,15 +249,13 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             refused += 1
         todo.append((name, prompt, f"{key}:{refused}"))
     # What stops the step does so before a picture is paid for.
-    channel, names = _channel(state), planning.to_simulate(graph)
+    tasks, names = [task for _, _, task in todo], planning.to_simulate(graph)
+    channel = _channel(state, tasks)
     if todo and channel == "default":
         raise vfx_textures.nobody_draws(len(todo))
     gas.check(names, again=True)
-    fresh, sent = not _found(ctx), threading.Event()
-    if todo:
-        ctx.records.once_done(ctx.run_id, FOUND, channel)
     # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
-    unsure = [key for _, _, key in todo if (ctx.records.once_get(ctx.run_id, "global-image:" + key) or {}).get("state") == "started"]
+    unsure = [key for key in tasks if (ctx.records.once_get(ctx.run_id, "global-image:" + key) or {}).get("state") == "started"]
     if unsure:
         gates.ask_person({
             "kind": "form_confirm", "title": tr("上次出图中断"), "personOnly": True, "items": [], "assetId": None,
@@ -266,19 +264,18 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         })
         for key in unsure:
             ctx.records.once_clear(ctx.run_id, "global-image:" + key)
+        channel = _channel(state, tasks)  # those pictures tie the run to nobody any more
+        if channel == "default":
+            raise vfx_textures.nobody_draws(len(todo))
+    if todo:
+        ctx.records.once_done(ctx.run_id, FOUND, channel)
     turns = threading.Semaphore(TOGETHER)
 
     def draw(name, prompt, key):
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            try:
-                drawn = media.image(ctx, prompt, (), key, channel=channel)
-            except BaseException as exc:
-                if not media.unsent(exc):
-                    sent.set()
-                raise
-            sent.set()
+            drawn = media.image(ctx, prompt, (), key, channel=channel)
         try:
             png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
@@ -293,12 +290,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("正在模拟气体（第 {number} 种，共 {total} 种）", number=number, total=len(names)))
             gas.png(name)
 
-    try:
-        _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
-    except BaseException:
-        if fresh and not sent.is_set():
-            ctx.records.once_done(ctx.run_id, FOUND, None)  # it made nothing: the next try may ask another one
-        raise
+    _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}

@@ -3539,6 +3539,16 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个": {
+    "text": "一个特效最多 {limit} 个外部点，这里绑定了 {count} 个",
+    "params": [
+      "count",
+      "limit"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
+    ]
+  },
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": {
     "text": "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。",
     "files": [
@@ -18130,7 +18140,8 @@
   "颜色格式无效，请使用 #RRGGBB": {
     "text": "颜色格式无效，请使用 #RRGGBB",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/planner.py",
+      "core_daemon/scene_compose.py"
     ]
   },
   "风格化动作：{name}": {

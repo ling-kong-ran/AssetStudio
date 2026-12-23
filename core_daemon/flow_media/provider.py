@@ -111,6 +111,17 @@ class MediaResult:
         }
 
 
+def _key(ctx, kind: str, name: str) -> str:
+    return "google-flow:" + _hash([ctx.project_id if ctx else projects.current_project(), ctx.run_id if ctx else None,
+                                   ctx.node_id if ctx else None, kind, name])
+
+
+def submitted(ctx, kind: str, task: str) -> bool:
+    """Whether the current step had Flow make `task`. What Flow itself reported as failed was not made."""
+    data = (ctx.records.once_get(ctx.run_id, _key(ctx, kind, task)) or {}).get("value") or {}
+    return "intent" in data and data.get("reason") != "generation_failed"
+
+
 class Receipt:
     """Keep durable per-run state in the same database as the graph checkpoint."""
 
@@ -133,15 +144,7 @@ class Receipt:
         ]
         self.request_hash = _hash(identity)
         self.run = ctx.run_id if ctx else None
-        self.key = "google-flow:" + _hash(
-            [
-                ctx.project_id if ctx else projects.current_project(),
-                self.run,
-                ctx.node_id if ctx else None,
-                req.kind,
-                task or (self.request_hash if ctx else uuid4().hex),
-            ]
-        )
+        self.key = _key(ctx, req.kind, task or (self.request_hash if ctx else uuid4().hex))
         self.home = store.root / "generated_media" / "google_flow" / self.key.split(":")[1]
         self.data: dict = {}
         self.output = self.home / ("source.mp4" if req.kind == "video" else "source.image")
@@ -379,17 +382,13 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
             reason = tr("Google Flow 已保存提交记录，恢复时只检查结果，不重复提交")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        problem = Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper())
-        problem.media_not_submitted = "intent" not in receipt.data
-        raise problem from exc
+        raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
 
 
 def image(store: Store, prompt: str, *, size: str = "1024x1024", references=(), task=None) -> MediaResult:
     cfg = preferences(store)
     if not cfg.images:
-        problem = Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
-        problem.media_not_submitted = True
-        raise problem
+        raise Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
     match = re.fullmatch(r"([1-9]\d{1,3})x([1-9]\d{1,3})", size)
     w, h = (int(match[1]), int(match[2])) if match else (1024, 1024)
     options = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5")
