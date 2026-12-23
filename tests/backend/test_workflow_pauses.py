@@ -96,7 +96,7 @@ def swallowed_pauses(root: Path) -> tuple[set[str], list[str]]:
 def test_no_step_catches_the_exception_a_pause_is_made_of():
     pausing, bad = swallowed_pauses(ROOT)
     # The search follows the calls: it knows the helpers and the steps that ask through them.
-    assert {"core_daemon.workflow.gates.ask_person", "core_daemon.workflow.model3d.build.submit"} <= pausing
+    assert {"core_daemon.workflow.gates.ask_person", "core_daemon.workflow.model3d.build.ready"} <= pausing
     assert bad == []
 
 

@@ -360,6 +360,7 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 DEFINITION = WorkflowDefinition(
     id="model_3d.standard",
     domain=DOMAIN,
+    version=2,
     starts="prompt",
     default=True,
     options={
