@@ -599,3 +599,20 @@ SOFTWARE.
 ```
 
 Other packages these pull in, with their licenses as declared in their metadata (license files ship in the bundled `dist-info` folders): ormsgpack (Apache-2.0 OR MIT), xxhash (BSD-2-Clause), uuid-utils (BSD-3-Clause), tenacity (Apache-2.0), jsonpatch and jsonpointer (BSD-3-Clause), PyYAML (MIT), zstandard (BSD-3-Clause), requests (Apache-2.0), requests-toolbelt (Apache-2.0), websockets (BSD-3-Clause), aiosqlite (MIT), sqlite-vec (MIT OR Apache-2.0), meteorjson (MPL-2.0 AND (Apache-2.0 OR MIT)), packaging (Apache-2.0 OR BSD-2-Clause).
+
+---
+
+## MHR (Momentum Human Rig, assets v1.2.2)
+
+- **Homepage:** https://github.com/facebookresearch/MHR
+- **Use:** the built-in mannequins `bridges/mannequins/female_mannequin.glb` and `bridges/mannequins/male_mannequin.glb`.
+- **Copyright:** Meta Platforms, Inc. and affiliates.
+- **License:** Apache License 2.0. The full text ships next to the models as `bridges/mannequins/LICENSE-MHR.txt`.
+- **Changes:** `scripts/build_mannequins.py` makes both files from the level-of-detail 1 mesh and the rig: one body shape per figure, scaled to its height; joints merged into the bones of AssetStudio's own skeleton, with at most four weights per vertex; a plain clay material. Pose-dependent corrections and facial expressions are left out.
+
+---
+
+## Universal Animation Library (Quaternius)
+
+- **Use:** the sample walk `bridges/mannequins/demo_walk_cycle.glb` (clip `Walk_Loop` of the Standard pack).
+- **License:** CC0 1.0 Universal, as recorded in the file.
