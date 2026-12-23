@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from ..i18n import tr
-from . import stage
+from . import gas, measure, stage
 from .design import Picture, sheet
 from .schema import FPS
 
@@ -23,6 +23,7 @@ WIDE = (640, 360)
 SMALL = (320, 180)
 KEYS = 12
 TIME_FOR_MOTION = 90  # seconds; a computer without a graphics card gets fewer pictures of the movement
+SIDES = 0.08  # of the sides of its box: gas on more than that shows them as straight cuts
 SEEN = 6  # of 255: a smaller difference to the empty stage is not visible
 
 
@@ -83,10 +84,18 @@ def cost(header) -> dict[str, int]:
     return max(rows, key=lambda r: (r["volumes"], r["drawCalls"]))
 
 
-def beside(reference, png) -> bytes:
+def wanted(path, view) -> Image.Image:
+    """The part of a reference picture that shows the effect, all of it while nobody has said which."""
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        left, top, right, bottom = view["part"] if view else (0, 0, 1, 1)
+        return im.crop((round(left * im.width), round(top * im.height), round(right * im.width), round(bottom * im.height)))
+
+
+def beside(above, png) -> bytes:
     """A moment of the reference above the same moment of the effect."""
-    with Image.open(reference) as above, Image.open(io.BytesIO(png)) as below:
-        above, below = above.convert("RGB"), below.convert("RGB")
+    with Image.open(io.BytesIO(png)) as below:
+        below = below.convert("RGB")
         above = above.resize((below.width, max(1, round(above.height * below.width / above.width))), Image.Resampling.LANCZOS)
         both = Image.new("RGB", (below.width, above.height + 4 + below.height), (255, 255, 0))
         both.paste(above, (0, 0))
@@ -98,8 +107,7 @@ def beside(reference, png) -> bytes:
 
 def _as_filmed(view, reference) -> tuple[tuple[int, int], dict]:
     """Size and camera of a shot that shows the effect as a reference picture was filmed."""
-    with Image.open(reference) as im:
-        aspect = im.width / im.height
+    aspect = reference.width / reference.height
     size = tuple(max(2, round(side * WIDE[0] / max(aspect, 1))) for side in (aspect, 1))
     away = view["width"] / 2 / (math.tan(math.radians(stage.FOV / 2)) * aspect)
     down = math.radians(view["down"])
@@ -149,13 +157,13 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
         at = {seconds: round(seconds * FPS) for seconds, _ in references}
         pairs = []
         for seconds, path in references:
-            frame, over = at[seconds], at[seconds] >= total
+            frame, over, reference = at[seconds], at[seconds] >= total, wanted(path, view)
             if view:
-                size, camera = _as_filmed(view, path)
+                size, camera = _as_filmed(view, reference)
                 picture = shot(-1 if over else frame, *size, **camera)
             else:
                 picture = film(frame, WIDE, empty=over)
-            pairs.append((seconds, beside(path, picture)))
+            pairs.append((seconds, beside(reference, picture), {"reference": measure.picture(reference), "current": measure.picture(Image.open(io.BytesIO(picture)))}))
         count = int(min(total, 60, max(len(keys), TIME_FOR_MOTION / pace)))
         moving = sorted({*keys, *(round(i * (total - 1) / max(1, count - 1)) for i in range(count))})
         for frame in moving:
@@ -181,6 +189,14 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
             if not draws or not any(shows(layer, draws, f, light) for light in (0.0, 1.0) for f in _layer_frames(header, draws)):
                 issues.append({"code": "LAYER_UNSEEN", "layerId": layer["id"],
                                "what": tr("图层「{name}」在采样的时刻看不见", name=layer["name"])})
+        for layer in layers:
+            if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
+                name, _ = gas.remember(layer["size"], layer["field"])
+                share = max(gas.at_sides(name, channel) for channel, look in enumerate(("fire", "smoke")) if layer.get(look))
+                if share > SIDES:
+                    issues.append({"code": "GAS_AT_SIDES", "layerId": layer["id"], "what": tr(
+                        "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
+                        name=layer["name"], share=round(100 * share))})
     if count < min(total, 60):
         log(tr("这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧", seconds=round(pace, 1), n=len(moving)))
 
@@ -206,10 +222,10 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
     motion = io.BytesIO()
     frames[0].save(motion, "WEBP", save_all=True, append_images=frames[1:], duration=[round(1000 * g / FPS) for g in gaps],
                    loop=0, quality=88, method=2)
-    compared = [Picture(f"{seconds:g} s", pair) for seconds, pair in pairs]
+    compared = [Picture(f"{seconds:g} s", pair) for seconds, pair, _ in pairs]
     return {
         "moments": [{"seconds": round(f / FPS, 2), "path": save(f"moment-{f:04}.png", shown[f])} for f in keys],
-        "pairs": [{"seconds": seconds, "path": save(f"pair-{i:02}.png", pair)} for i, (seconds, pair) in enumerate(pairs)],
+        "pairs": [{"seconds": seconds, "path": save(f"pair-{i:02}.png", pair), "measured": measured} for i, (seconds, pair, measured) in enumerate(pairs)],
         "comparePath": save("compare.png", sheet(compared, columns=6, across=2304)) if compared else None,
         "heroPath": save("stage.png", hero), "motionPath": save("sequence.webp", motion.getvalue()),
         "sheetPath": save("moments.png", sheet([Picture(f"{f / FPS:.2f} s  F{f}", shown[f]) for f in keys])),

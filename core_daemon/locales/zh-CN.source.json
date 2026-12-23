@@ -4560,6 +4560,12 @@
       "core_daemon/providers.py"
     ]
   },
+  "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": {
+    "text": "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。",
+    "files": [
+      "core_daemon/vfx/native.py"
+    ]
+  },
   "使用这些贴图": {
     "text": "使用这些贴图",
     "files": [
@@ -6227,6 +6233,16 @@
       "core_daemon/vfx/review.py"
     ]
   },
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": {
+    "text": "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
+    "params": [
+      "name",
+      "share"
+    ],
+    "files": [
+      "core_daemon/vfx/review.py"
+    ]
+  },
   "图片为空或超过 25 MB": {
     "text": "图片为空或超过 25 MB",
     "files": [
@@ -6902,6 +6918,12 @@
     "text": "密钥无效",
     "files": [
       "core_daemon/providers.py"
+    ]
+  },
+  "对照参考再改一轮": {
+    "text": "对照参考再改一轮",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "对话模型没有读对校验码或回复格式不对，未采用": {
@@ -11530,6 +11552,12 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "正在对照参考修改方案": {
+    "text": "正在对照参考修改方案",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
   "正在并行建模 {n} 个独立组件…": {
     "text": "正在并行建模 {n} 个独立组件…",
     "params": [
@@ -11548,6 +11576,12 @@
   },
   "正在按参考和需求设计方案": {
     "text": "正在按参考和需求设计方案",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "正在按意见修改方案": {
+    "text": "正在按意见修改方案",
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
@@ -11827,6 +11861,12 @@
     "text": "没有体检结果，请看画面",
     "files": [
       "core_daemon/workflow/motion_steps/steps.py"
+    ]
+  },
+  "没有参考视频可以对照。请写下修改意见": {
+    "text": "没有参考视频可以对照。请写下修改意见",
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "没有可供试听的音效变体": {

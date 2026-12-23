@@ -272,6 +272,7 @@ SIMULATED = dict(
 )
 
 # ------------------------------------------------------------------------------------------------ layer kinds
+STANDS = flag("true: `position` is the middle of its underside, which stays where it is however the layer is scaled or turned, so it grows out of the ground and shrinks back to it. false: `position` is its centre")
 KINDS = {
     "particles": dict(
         count=integer(1, 4000, "particles released in total, or per source event when `source` is set"),
@@ -342,10 +343,12 @@ KINDS = {
     ),
     "mesh": dict(
         shape=SHAPE,
+        stands=STANDS,
         look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top"),
     ),
     "volume": dict(
         size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
+        stands=STANDS,
         field=variant({
             "recorded": dict(
                 name=dict(type="gas", help="a simulated gas sequence from the library"),
@@ -364,6 +367,7 @@ KINDS = {
             color=gradient("colours from the coolest visible gas at 0 to the hottest at 1"),
             glow=curve(0, 60, "brightness of the hottest gas, 1 is a white sheet of paper; more burns out towards white"),
             density=curve(0, 40, "opacity per metre of hot gas"),
+            heat=curve(0, 1, "how hot the gas still is over the layer's life: 1 as it was made, lower slides its colours towards the cool end of `color` and thins the flame, 0 is out"),
         ), "gas that emits light", optional=True),
         smoke=group(dict(
             color=gradient("colour over the layer's life"),

@@ -46,6 +46,9 @@ def textured(prompt="a crack"):
     return graph
 
 
+FILMED = {"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1}
+
+
 class World:
     """Everything outside the workflow, with what it was asked."""
 
@@ -57,7 +60,7 @@ class World:
         self.questions.append(instruction)
         self.sheets.append(options["study_png"])
         phase = self.graph["design"]["phases"][0]["id"]
-        filmed = {"view": {"down": 30, "width": 8, "aim": 1}} if '"view"' in instruction else {}
+        filmed = {"view": FILMED} if '"view": {"part"' in instruction else {}
         return {**filmed, "title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
                 "beats": [{"phase": phase, "frame": f, "shows": "x"} for f in (0, 2)]}
 
@@ -73,7 +76,8 @@ class World:
         paths = {key: folder / name for key, name in (("heroPath", "stage.png"), ("motionPath", "sequence.webp"),
                                                       ("sheetPath", "moments.png"), ("anglesPath", "angles.png"))}
         moments = [{"seconds": s, "path": str(folder / f"moment-{i}.png")} for i, s in enumerate((0.0, 0.17))]
-        pairs = [{"seconds": s, "path": str(folder / f"pair-{i}.png")} for i, (s, _) in enumerate(references)]
+        pairs = [{"seconds": s, "path": str(folder / f"pair-{i}.png"), "measured": {"reference": {"mean": 0.5}, "current": {"mean": 0.25}}}
+                 for i, (s, _) in enumerate(references)]
         compare = [folder / "compare.png"] if pairs else []
         for path in [*paths.values(), *(Path(row["path"]) for row in moments + pairs), *compare]:
             path.write_bytes(png(len(self.captures)))
@@ -315,8 +319,12 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert all("compare" in items for items in seen)
     first, second = world.questions
     assert "REFERENCE at 0 s" in first and "0 s: above REFERENCE, below CURRENT" in second and "REFERENCE at" not in second
-    # How the video was filmed is measured once and holds for every later look.
-    assert '"view"' in first and '"view"' not in second and world.views == [{"down": 30, "width": 8, "aim": 1}] * 2
+    # How the video was filmed is asked for once and holds for every later look.
+    asks, known = '"view": {"part"', '"view":{"part":[0,0,1,1],"down":30,"width":8,"aim":1}'
+    assert asks in first and known not in first and asks not in second and known in second and world.views == [FILMED] * 2
+    # The first design gets the moments of the video in numbers, a revision those of the current state as well.
+    assert '"measured":[{"seconds":0' in first and '"current":{' not in first
+    assert '{"seconds":0.0,"reference":{"mean":0.5},"current":{"mean":0.25}}' in second.replace('"seconds":0,', '"seconds":0.0,')
     preview = state_of(runtime, run["run_id"])["preview"]
     assert len(preview["pairs"]) == 16 and all(Path(row["path"]).is_file() for row in preview["pairs"])
     detail = runtime.detail(run["run_id"])
@@ -340,14 +348,55 @@ def test_a_video_alone_says_what_to_make(runtime, store, world):
     run_id = runtime.start("vfx", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
     run = wait(runtime, run_id)
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
-    question, = world.questions
-    assert '"request":null' in question and "design the effect that the pictures marked REFERENCE show" in question
+    assert all('"request":null' in question and "design the effect that the pictures marked REFERENCE show" in question for question in world.questions)
+    world.questions.clear()
     drive(runtime, start(runtime, attachments=clip(store)))
-    assert '"request":null' not in world.questions[1] and "marked REFERENCE show" not in world.questions[1]
+    assert world.questions and not any('"request":null' in question or "marked REFERENCE show" in question for question in world.questions)
     for nothing in ({"prompt": ""}, {"prompt": "", "attachments": []}, {"attachments": clip(store)}, {"prompt": 3, "attachments": clip(store)}):
         with pytest.raises(Problem) as err:
             vfx.prepare(store, nothing)
         assert err.value.status == 422
+
+
+def test_without_a_person_a_reference_video_is_compared_once(runtime, store, world):
+    world.issues = [{"code": "ANY", "layerId": "", "what": "measured by a check"}]
+    run, asked = drive(runtime, start(runtime, attachments=clip(store)))
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"] and not asked
+    first, second = world.questions
+    assert vfx.steps.COMPARE not in first and "measuredProblems" not in first.split("# Task")[1]
+    assert vfx.steps.COMPARE in second and "above REFERENCE, below CURRENT" in second and '"measuredProblems":["measured by a check"]' in second
+    assert len(world.captures) == 2 and state_of(runtime, run["run_id"])["previousMotionPath"]
+    said = [e["payload"]["text"] for e in runtime.records.events(run["run_id"]) if e["kind"] == "log"]
+    assert said.count("正在按参考和需求设计方案") == 1 and said.count("正在对照参考修改方案") == 1, "the run says that it compares"
+    # Neither pictures without a time nor a limit of no rework bring a second paid design.
+    picture = store.exports / "agent_attachments/still.png"
+    picture.write_bytes(png(40))
+    for given in (dict(attachments=[{"path": str(picture)}]), dict(attachments=clip(store), policy={"mode": "auto", "maxRework": 0})):
+        world.questions.clear()
+        run, _ = drive(runtime, start(runtime, **given))
+        assert run["status"] == "completed" and len(world.questions) == 1, given
+    # A design that is handed over without asking for a change is not changed, whatever the video shows.
+    world.questions.clear()
+    run, _ = drive(runtime, start(runtime, attachments=clip(store), graph=fixture(), name="Given", category=CATEGORY))
+    assert run["status"] == "completed" and not world.questions and state_of(runtime, run["run_id"])["graph"] == fixture()
+
+
+def test_a_person_asks_for_another_comparison_without_writing_anything(runtime, store, world):
+    seen, answers = [], iter([{"action": "review"}, {"action": "approve"}])
+
+    def decide(request):
+        seen.append([option["action"] for option in request["options"]])
+        return next(answers)
+
+    run, _ = drive(runtime, start(runtime, "key", attachments=clip(store)), decide)
+    assert run["status"] == "completed" and seen[0].count("review") == 1 and vfx.steps.COMPARE in world.questions[1] and len(world.questions) == 2
+    # Without a video there is nothing to compare: it is not offered, and refused when it is sent all the same.
+    run_id = start(runtime, "key")
+    item = pending(runtime, run_id)
+    assert "review" not in {option["action"] for option in item["payload"]["options"]}
+    with pytest.raises(Problem) as err:
+        runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": "review"}, "in_app")
+    assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
 
 
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
@@ -519,7 +568,7 @@ def signs(count):
         **masked["look"]["mask"], "texture": f"sign_{i}"}}} for i in range(1, count)]
     phase = graph["design"]["phases"][0]
     graph["layers"].append(dict(id="steam", name="steam", kind="volume", phase=phase["id"], marker=None, start=0, length=min(30, phase["frames"]),
-                                position=[0, 1.5, 0], size=[2, 3, 2], field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
+                                position=[0, 1.5, 0], size=[2, 3, 2], stands=False, field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
                                 smoke=dict(color=[[0, "#dfe8ee"]], density=2)))
     assert not schema.problems(vfx.steps.planning.with_blanks(graph))
     return graph

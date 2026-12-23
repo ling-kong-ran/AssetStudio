@@ -119,7 +119,8 @@
       "amount": 0.9,
       "warp": 0
      }
-    }
+    },
+    "stands": false
    },
    {
     "id": "foot",
@@ -238,7 +239,8 @@
       "type": "full"
      },
      "rim": 2
-    }
+    },
+    "stands": false
    },
    {
     "id": "light",

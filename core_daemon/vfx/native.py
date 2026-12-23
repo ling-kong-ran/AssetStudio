@@ -67,7 +67,10 @@ def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_P
             files.write(source, path)
         if target == "godot":
             _godot(files, folder, _node_name(name), packed, gases, licence, waits=bool(compiled.header["points"]))
-            use = tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn")
+            use = "\n".join([
+                tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn"),
+                tr("使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。"),
+            ])
         else:
             entry = f"{folder}/{_file_name(name)}.studioeffect"
             files.writestr(entry, _listed(compiled, gases, name, licence))

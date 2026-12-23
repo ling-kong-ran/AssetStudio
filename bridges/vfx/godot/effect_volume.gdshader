@@ -27,7 +27,7 @@ varying vec2 depths;
 varying flat vec4 dose;
 varying flat vec3 smoke_color;
 varying flat vec4 lamp;
-varying flat vec2 shown;
+varying flat vec3 shown;
 
 void vertex() {
 	int id = int(INSTANCE_CUSTOM.x + 0.5);
@@ -41,9 +41,10 @@ void vertex() {
 	vec3 scale = mix(sa.xyz, texel(b + 2).xyz, f);
 	vec4 q = between(texel(a + 1), texel(b + 1), f);
 	float life = age_between(pa.w, pb.w);
-	shown = vec2(presence(life, sa.w), fract(float(id) * 0.618034));
+	vec4 tone = mix(texel(a + 4), texel(b + 4), f);
+	shown = vec3(presence(life, sa.w), fract(float(id) * 0.618034), tone.w);
 	dose = mix(texel(a + 3), texel(b + 3), f);
-	smoke_color = mix(texel(a + 4).rgb, texel(b + 4).rgb, f) * tint;
+	smoke_color = tone.rgb * tint;
 	vec4 at = mix(texel(a + 5), texel(b + 5), f);
 	lamp = vec4(mix(texel(a + 6).rgb, texel(b + 6).rgb, f) * tint, at.w);
 	mat3 r = mat3(turn(q, vec3(1.0, 0.0, 0.0)), turn(q, vec3(0.0, 1.0, 0.0)), turn(q, vec3(0.0, 0.0, 1.0)));
@@ -159,7 +160,7 @@ void fragment() {
 		vec4 n = turbulence(p, metres, shown.y);
 		float reach = field == 2 ? tongues(p, metres, shown.y) : 1.0;
 		vec3 gas = gas_at(p, n, reach);
-		float heat = clamp(gas.r, 0.0, 1.0);
+		float heat = clamp(gas.r, 0.0, 1.0) * shown.z;
 		float fire = dose.z * smoothstep(0.0, 0.8, heat);
 		float smoke = dose.w * gas.g;
 		float total = fire + smoke;

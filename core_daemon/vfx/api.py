@@ -125,6 +125,20 @@ def as_pictures(rows) -> list:
     return out
 
 
+def counted(rows) -> list[dict[str, Any]]:
+    """The moments among the pictures in numbers, the reference and the current state of one moment in one row."""
+    from PIL import Image
+
+    from . import measure
+
+    moments: dict[float, dict[str, Any]] = {}
+    for row in rows:
+        if row.get("seconds") is not None:
+            with Image.open(io.BytesIO(vfx_textures.decode_image_base64(row["image"]))) as image:
+                moments.setdefault(row["seconds"], {"seconds": row["seconds"]})[row["shows"]] = measure.picture(image)
+    return list(moments.values())
+
+
 def words(prompt: str, rows, previous) -> str:
     """What is asked for in words. Only a new design with a reference picture can do without any."""
     if not prompt.strip() and (previous is not None or not any(row["shows"] == "reference" for row in rows)):
@@ -168,7 +182,7 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     prompt, pictures = words(body.prompt, rows, previous), as_pictures(rows)
     return await run_in_threadpool(
         planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
-        previous=previous, pictures=pictures, draw_textures=body.drawTextures)
+        previous=previous, pictures=pictures, measured=await run_in_threadpool(counted, rows), draw_textures=body.drawTextures)
 
 
 @router.post("/production/vfx/source")

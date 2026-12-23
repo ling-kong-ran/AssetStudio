@@ -60,6 +60,7 @@ const STUDIOS: Record<"vfx" | "motion" | "sfx" | "scene", Studio> = {
       ],
       options: [
         { action: "approve", label: "效果满意，完成", style: "primary" },
+        { action: "review", label: "对照参考再改一轮", style: "secondary" },
         { action: "revise", label: "按意见修改", style: "secondary", requiresNote: true },
         { action: "retain", label: "保留草稿，结束本次制作", style: "secondary" },
         { action: "abort", label: "放弃", style: "danger" },
@@ -234,6 +235,19 @@ test("特效确认：检查图和疑点列在确认条里，写了意见才能�
   await expect.poll(() => d.resume()).toMatchObject({ action: "revise", note: "底环再亮一些" });
 });
 
+test("特效确认：对照参考再改一轮不用写意见，写了意见就只能按意见修改", async ({ page }) => {
+  const d = await openStudio(page, "vfx");
+  const again = page.getByRole("button", { name: "对照参考再改一轮" });
+  await expect(again).toBeEnabled({ timeout: 90_000 });
+  await shot(page, "vfx-compare-again");
+  await composer(page).fill("底环再亮一些");
+  await expect(again).toBeDisabled();
+  await composer(page).fill("");
+  await again.click();
+  await expect.poll(() => d.resume()).toMatchObject({ action: "review" });
+  expect(d.resume().note).toBeFalsy();
+});
+
 test("特效确认：什么都不改直接通过", async ({ page }) => {
   const d = await openStudio(page, "vfx");
   await page.getByRole("button", { name: "效果满意，完成" }).click({ timeout: 90_000 });
@@ -299,7 +313,8 @@ for (const theme of ["dark", "light"] as const) {
     for (const key of ["sfx", "vfx", "motion", "scene"] as const) {
       const p = await page.context().newPage();
       await openStudio(p, key, theme);
-      await expect(p.getByRole("dialog")).toBeVisible({ timeout: 90_000 });
+      // Effects are judged in the workshop's own viewport, with the evidence in the bar below it.
+      await expect(key === "vfx" ? p.locator(".wf-evidence") : p.getByRole("dialog")).toBeVisible({ timeout: 90_000 });
       if (key === "sfx") await p.getByRole("button", { name: "选这个" }).nth(1).click();
       await p.waitForTimeout(600);
       await shot(p, `${key}-stop-${theme}`);

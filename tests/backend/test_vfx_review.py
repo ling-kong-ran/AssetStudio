@@ -12,8 +12,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.vfx import review, stage
+from core_daemon.vfx import gas, measure, review, stage
 from core_daemon.vfx.compile import compile_design
+from test_vfx_gas import FLAME, design, own_folder  # noqa: F401  (gas is kept in a folder of the test)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
@@ -71,7 +72,7 @@ def test_every_moment_of_a_reference_stands_above_the_same_moment_of_the_effect(
 def test_the_effect_is_filmed_as_the_reference_was(tmp_path, scene):
     reference = tmp_path / "reference.png"
     Image.new("RGB", (200, 100)).save(reference)
-    look(tmp_path, references=[(0.0, str(reference))], view={"down": 30, "width": 8, "aim": 1})
+    look(tmp_path, references=[(0.0, str(reference))], view={"part": [0, 0, 1, 1], "down": 30, "width": 8, "aim": 1})
     eye, target = scene.cameras[(640, 320)]
     away = np.linalg.norm(np.subtract(eye, target))
     # The picture covers eight metres at the target, twice as wide as high, and looks thirty degrees down.
@@ -79,8 +80,24 @@ def test_the_effect_is_filmed_as_the_reference_was(tmp_path, scene):
     assert target == (0.0, 1, 0.0) and (eye[1] - 1) / away == pytest.approx(0.5)
     upright = tmp_path / "upright.png"
     Image.new("RGB", (100, 200)).save(upright)
-    look(tmp_path, references=[(0.0, str(upright))], view={"down": 0, "width": 2, "aim": 1})
+    look(tmp_path, references=[(0.0, str(upright))], view={"part": [0, 0, 1, 1], "down": 0, "width": 2, "aim": 1})
     assert (320, 640) in scene.cameras
+
+
+def test_only_the_wanted_part_of_a_reference_is_compared_and_counted(tmp_path, scene):
+    """Two pictures side by side under a black bar, of which the right one shows the effect."""
+    reference, picture = tmp_path / "reference.png", Image.new("RGB", (400, 120))
+    picture.paste((0, 250, 0), (0, 20, 200, 120))
+    picture.paste((0, 0, 250), (200, 20, 400, 120))
+    picture.save(reference)
+    _, _, seen = look(tmp_path, references=[(0.0, str(reference))], view={"part": [0.5, 1 / 6, 1, 1], "down": 30, "width": 8, "aim": 1})
+    (pair,) = seen["pairs"]
+    shown = np.asarray(Image.open(pair["path"]))
+    assert shown.shape == (320 + 4 + 320, 640, 3) and (shown[:318] == (0, 0, 250)).all(), "neither the bar nor the other picture"
+    assert pair["measured"]["reference"]["colour"] == "#0000fa" and pair["measured"]["current"] == measure.picture(Image.fromarray(shown[324:]))
+    eye, target = scene.cameras[(640, 320)]
+    away = np.linalg.norm(np.subtract(eye, target))
+    assert 2 * away * np.tan(np.radians(stage.FOV / 2)) == pytest.approx(4), "the eight metres are those of the part"
 
 
 def test_without_a_reference_video_there_is_nothing_to_compare(tmp_path, scene):
@@ -134,3 +151,21 @@ def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
     scene.shows = staticmethod(lambda frame, only, without, daylight: 0.5)
     _, _, seen = look(tmp_path, "area_burst")
     assert not seen["blocked"] and "CUT_OFF" in {i["code"] for i in seen["issues"]}
+
+
+@pytest.mark.parametrize("reach, told", [(0, False), (9, True)])
+def test_gas_that_stands_at_the_sides_of_its_box_is_a_problem(tmp_path, scene, monkeypatch, reach, told):
+    """Measured on the recording itself, so neither the name of a layer nor its words play a part."""
+    monkeypatch.setattr(gas, "CELLS", 40_000)
+    monkeypatch.setattr(gas, "simulate", lambda run: [burning(run["grid"], reach)] * (run["preset"]["frames"] + run["preset"]["overlap"]))
+    graph = design(FLAME)
+    seen = review.capture(compile_design(copy.deepcopy(graph)), tmp_path, layers=graph["layers"])
+    assert [i["layerId"] for i in seen["issues"] if i["code"] == "GAS_AT_SIDES"] == ["gas"] * told
+
+
+def burning(grid, reach):
+    """A column of fire in the middle of the box, `reach` voxels wider than one voxel to every side."""
+    x, y, z = grid
+    out = np.zeros((z, y, x, 2), "<u2")
+    out[max(0, z // 2 - reach):z // 2 + reach + 1, :, max(0, x // 2 - reach):x // 2 + reach + 1, 0] = 8000
+    return out

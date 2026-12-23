@@ -355,7 +355,7 @@ varying vec3 eye, ray, metres, vKey, vLampBox;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
-flat varying float lampRange, show, seed;
+flat varying float lampRange, show, seed, warmth;
 uniform vec3 keyDirection;
 void main() {
   int a = rowAt(frameA, gl_InstanceID), b = rowAt(frameB, gl_InstanceID);
@@ -367,7 +367,9 @@ void main() {
   float life = ageBetween(pa.w, pb.w);
   show = presence(life, sa.w);
   dose = mix(texel(a + 3), texel(b + 3), f);
-  smokeColor = mix(texel(a + 4).rgb, texel(b + 4).rgb, f);
+  vec4 tone = mix(texel(a + 4), texel(b + 4), f);
+  smokeColor = tone.rgb;
+  warmth = tone.w;
   vec4 lamp = mix(texel(a + 5), texel(b + 5), f);
   lampColor = mix(texel(a + 6).rgb, texel(b + 6).rgb, f);
   lampRange = lamp.w;
@@ -400,7 +402,7 @@ varying vec3 eye, ray, metres, vKey, vLampBox;
 varying float eyeDepth, rayDepth;
 flat varying vec4 dose;
 flat varying vec3 smokeColor, lampColor;
-flat varying float lampRange, show, seed;
+flat varying float lampRange, show, seed, warmth;
 uniform sampler3D gasA, gasB, lattice;
 uniform float gasMix, param, detail, detailScale, seconds, loopSeconds, intensity, cameraNear, cameraFar;
 uniform int field, rampBase;
@@ -500,7 +502,7 @@ void main() {
     vec4 n = turbulence(p);
     float reach = field == 2 ? tongues(p) : 1.;
     vec3 gas = gasAt(p, n, reach);
-    float heat = clamp(gas.r, 0., 1.);
+    float heat = clamp(gas.r, 0., 1.) * warmth;
     float fire = dose.z * smoothstep(0., .8, heat), smoke = dose.w * gas.g;
     float total = fire + smoke;
     float depth = total * stride * thickness;

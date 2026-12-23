@@ -16,15 +16,20 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from ... import media, vfx_textures
 from ...i18n import tr
 from ...store import Problem
-from ...vfx import api, design as planning, gas, item as effects, review
+from ...vfx import api, design as planning, gas, item as effects, measure, review
 from ...vfx.compile import compile_design
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 
 
+COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
+           "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
+ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
 TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
 
 
@@ -116,6 +121,15 @@ def _pictures(state: dict[str, Any]) -> list[planning.Picture]:
     return [planning.Picture(label, Path(path).read_bytes()) for label, path in out]
 
 
+def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """The moments of a reference video in numbers and, once there is a current state, the same moments of that."""
+    pairs = (state.get("preview") or {}).get("pairs") if state.get("graph") else None
+    if pairs:
+        return [{"seconds": row["seconds"], **row["measured"]} for row in pairs]
+    return [{"seconds": row["seconds"], "reference": measure.picture(Image.open(row["path"]))}
+            for row in state.get("pictures") or [] if row["seconds"] is not None]
+
+
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     current, change = state.get("graph"), (state.get("change") or "").strip()
@@ -127,11 +141,17 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
-        ctx.log(tr("正在按参考和需求设计方案") if not attempt else tr("方案有不符合格式的地方，退回模型修改（第 {n} 次）", n=attempt))
+        if attempt:
+            ctx.log(tr("方案有不符合格式的地方，退回模型修改（第 {n} 次）", n=attempt))
+        elif current:
+            ctx.log(tr("正在对照参考修改方案") if change == COMPARE else tr("正在按意见修改方案"))
+        else:
+            ctx.log(tr("正在按参考和需求设计方案"))
 
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
-                         revision=change, previous=current, pictures=pictures, draw_textures=state["mediaChannel"] != "default",
-                         filmed=filmed, on_call=asked)
+                         revision=change, previous=current, pictures=pictures,
+                         found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
+                         measured=_measured(state), view=view, draw_textures=state["mediaChannel"] != "default", filmed=filmed, on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"])
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
@@ -309,6 +329,8 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     options = []
     if not blocked:
         options.append({"action": "approve", "label": tr("首件满意，继续批量制作") if first else tr("效果满意，完成"), "style": "primary"})
+    if shown["pairs"]:
+        options.append({"action": "review", "label": tr("对照参考再改一轮"), "style": "secondary"})
     if first:
         summary += " · " + tr("首件确认后才会制作余下 {n} 件", n=first - 1)
     return {
@@ -329,18 +351,27 @@ def validate_confirm(decision: ResumeDecision, state: dict[str, Any]) -> None:
         if not _note(decision):
             raise Problem(422, tr("请写下修改意见"), code="WORKFLOW_NOTE_REQUIRED")
         _check_rounds(state, "confirm")
+    if action == "review":
+        if not state["preview"]["pairs"]:
+            raise Problem(422, tr("没有参考视频可以对照。请写下修改意见"), code="WORKFLOW_BAD_INPUT")
+        _check_rounds(state, "confirm")
 
 
 def judge_confirm(state: dict[str, Any]) -> ResumeDecision:
-    # Unattended, nobody asks for another paid design. What the checks found is left for the person as doubts.
+    """Without a person a design made here is held against the reference video once: of three measured runs two came clearly
+    closer and one stayed as far away. One that was handed over stays as it is. Nobody asks for any further paid design.
+    What the checks found is left for the person as doubts."""
+    limit = min(ALONE, int(gates.context().policy()["maxRework"]))
+    if state["preview"]["pairs"] and state["plan"]["planner"] != "given" and (state.get("rounds") or {}).get("confirm", 0) < limit:
+        return {"action": "review"}
     return {"action": "retain" if state["preview"]["blocked"] else "approve"}
 
 
 def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     action = decision.get("action")
-    if action == "revise":
-        return {"change": _note(decision), "goto": "design", "rounds": _rounds(state, "confirm"),
-                "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": "revise"}]}
+    if action in ("revise", "review"):
+        return {"change": COMPARE if action == "review" else _note(decision), "goto": "design", "rounds": _rounds(state, "confirm"),
+                "previousMotionPath": state["preview"]["motionPath"], "history": [{"node": "confirm", "decision": action}]}
     if action == "approve":
         for issue in state["preview"]["issues"]:
             gates.context().doubt({"componentId": issue["layerId"], "what": issue["what"], "tried": 0, "nodeId": "confirm"})

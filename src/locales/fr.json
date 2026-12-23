@@ -5179,5 +5179,7 @@
   "选择角色模型": "Choisir le modèle du personnage",
   "当前动作集的改动还没有合成，切换后会丢失。继续吗？": "Les modifications de ce jeu de mouvements n’ont pas encore été créées et seront perdues. Continuer ?",
   "导出作品商用": "Usage commercial des exports",
-  "可以，永久有效": "Oui, sans limite de durée"
+  "可以，永久有效": "Oui, sans limite de durée",
+  "位置取底面": "La position est le dessous",
+  "剩余热度": "Chaleur restante"
 }

@@ -55,7 +55,7 @@ export default function StageApprovalBar({ request, more, parts, snips, note, bu
     <GateBar title={changes ? (revise?.label ?? t("按批注返工")) : request.title}
       sub={<>{sub}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</>}>
       {others.map((o) => (
-        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy}
+        <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy || (o.action === "review" && !noteMissing)}
           onClick={() => onSend({ action: o.action })}>{o.label}</button>
       ))}
       {onTouchUp && !changes && <button type="button" className="btn btn-secondary" disabled={busy} onClick={onTouchUp}>{t("手工微调")}</button>}

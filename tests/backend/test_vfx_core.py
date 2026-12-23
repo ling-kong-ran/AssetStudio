@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.vfx import schema
+from core_daemon.vfx import curves, schema
 from core_daemon.vfx.compile import compile_design
 from core_daemon.vfx.schema import SpecError
 
@@ -229,6 +229,29 @@ def wake(phase, length, position, facing="camera", seconds=0.5):
     look = dict(blend="add", color=[[0, "#ffffff"], [1, "#ffffff"]], colorBy="life", glow=1, opacity=1, mask=dict(type="full"))
     return dict(id="way", name="way", kind="ribbon", phase=phase, marker=None, start=0, length=length, position=position,
                 path=dict(type="wake", seconds=seconds), width=[[0, 0], [1, 1]], facing=facing, look=look)
+
+
+def test_what_stands_keeps_its_underside_where_it_is():
+    """However it is scaled or turned. A layer that does not stand keeps its centre there."""
+    g = graph("area_burst")
+    solid = next(x for x in g["layers"] if x["kind"] == "mesh")
+    solid = {k: v for k, v in solid.items() if k not in ("repeat", "follow")}
+    gas = {**{k: solid[k] for k in ("id", "name", "phase", "marker", "start", "length")}, "kind": "volume", "size": [2, 5, 3], "detail": 0, "detailScale": 1,
+           "drift": [0, 0, 0], "field": {"type": "column", "top": 1}, "fire": {"color": [[0, "#ffffff"]], "glow": 1, "density": 1, "heat": 1}}
+    at = dict(position=[1, 0.5, -2], scale=[[0, 0.1], [1, 3]], rotation=[[0, [0, 0, 0]], [1, [40, 70, 20]]])
+    for body, size in ((solid, 12), (gas, 28)):
+        for stands in (True, False):
+            compiled = compile_design({**g, "layers": [{**body, **at, "stands": stands}]})
+            draw, table = rows(compiled, body["id"], size)
+            table = table[table[..., 3] >= 0]
+            foot = 0.5 * table[:, 9]
+            if body is solid:
+                shape = compiled.header["geometries"][draw["geometry"]]
+                points = np.frombuffer(compiled.data, "<f4", shape["vertices"] * 3, shape["positions"] * 4).reshape(-1, 3)
+                foot = -points[:, 1].min() * table[:, 9]
+            assert foot.max() > 5 * foot.min() > 0
+            below = curves.rotate(table[:, 4:8], np.stack([0 * foot, -foot, 0 * foot], 1))
+            assert np.allclose(table[:, :3] + (below if stands else 0), at["position"], atol=1e-3)
 
 
 def test_a_wake_ends_where_the_layer_is_and_remembers_when_it_was_elsewhere():

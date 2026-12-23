@@ -6202,7 +6202,8 @@ def create_compact_mcp(
                     previous = effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, previous))
                 out = await asyncio.to_thread(
                     effects.planned, store, prompt=effects.words(prompt or "", rows, previous), category=category, color=p.get("color"),
-                    revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows), draw_textures=True)
+                    revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows),
+                    measured=await asyncio.to_thread(effects.counted, rows), draw_textures=True)
                 spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
                 return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),
                                            **{k: out[k] for k in ("beats", "notices", "planner", "model")}})

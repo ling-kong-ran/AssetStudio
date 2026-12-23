@@ -26,6 +26,7 @@ CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
 LONGEST = 256  # simulated cells along one side at most
 PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a loop, which repeats the first
 RATE = 40  # pictures per second as long as they fit
+FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
 KEEP = 2_000_000_000  # bytes of recordings on disk; the ones used longest ago go first
 FULL = 8  # what 65535 stands for in the voxels of recording.ts
@@ -147,7 +148,7 @@ def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
     # What leaves the box thins out before it reaches a side, or the side would show as a cut.
     def side(n, both):
         way = np.minimum(np.arange(n), n - 1 - np.arange(n)) if both else n - 1 - np.arange(n)
-        return np.clip(way / min(5, n / 4), 0, 1) ** 1.5
+        return np.clip(way / min(FADE, n / 4), 0, 1) ** 1.5
 
     gas *= (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None, ..., None].astype("f4")
     heat, soot = gas[..., 0], gas[..., 1]
@@ -158,6 +159,17 @@ def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
     if preset["loop"]:
         heat, soot = np.concatenate([heat, heat[:1]]), np.concatenate([soot, soot[:1]])
     return np.concatenate([encode(h, s).reshape(y, z * x, 3) for h, s in zip(np.minimum(heat, 1), np.minimum(soot, 1))])
+
+
+def at_sides(name: str, channel: int) -> float:
+    """Share of the four upright sides where gas still shows, over all pictures: there the box shows as a straight cut.
+    `channel` is 0 for the fire, 1 for the smoke. Looks where the fade towards the side begins."""
+    x, y, z = _known[name]["grid"]
+    with Image.open(io.BytesIO(png(name))) as im:
+        gas = np.asarray(im)[..., channel].reshape(-1, y, z, x)
+    i, k = min(FADE, x // 4), min(FADE, z // 4)
+    sides = np.concatenate([side.reshape(-1) for side in (gas[..., i], gas[..., -1 - i], gas[:, :, k], gas[:, :, -1 - k])])
+    return float((sides > 25).mean())
 
 
 def no_card() -> str:

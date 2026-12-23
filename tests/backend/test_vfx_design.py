@@ -11,7 +11,7 @@ from PIL import Image
 
 from core_daemon import planner
 from core_daemon.store import Problem
-from core_daemon.vfx import design, gas, schema
+from core_daemon.vfx import design, gas, measure, schema
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
@@ -210,10 +210,34 @@ def test_the_chapter_is_about_craft_and_not_about_one_effect():
 
 
 def test_how_a_reference_video_was_filmed_is_asked_for_only_with_one():
-    g, view = fixture("shield"), {"down": 35, "width": 9.5, "aim": 1.2}
+    g, view = fixture("shield"), {"part": [0, 0.1, 0.5, 1], "down": 35, "width": 9.5, "aim": 1.2}
     assert design.plan(None, "x", filmed=True, invoke=Model({**answer(g), "view": view}))["view"] == view
     plain = Model(answer(g))
     assert design.plan(None, "x", invoke=plain)["view"] is None and '"view"' not in plain.questions[0]
-    for wrong in (None, {"down": 35, "width": 9.5}, {**view, "width": 0}, {**view, "down": "steep"}):
+    for wrong in (None, {"down": 35, "width": 9.5}, {**view, "width": 0}, {**view, "down": "steep"}, {k: v for k, v in view.items() if k != "part"},
+                  *({**view, "part": part} for part in (None, [0, 0, 1], [0, 0, 1.2, 1], [0.5, 0, 0.5, 1], [0.8, 0, 0.2, 1], ["0", 0, 1, 1]))):
         model = Model({**answer(g), "view": wrong}, {**answer(g), "view": view})
         assert design.plan(None, "x", filmed=True, invoke=model)["calls"] == 2
+
+
+def test_what_was_counted_on_the_pictures_reaches_the_model_with_its_meaning():
+    g = fixture("shield")
+    model, rows = Model(answer(g)), [{"seconds": 0.5, "reference": {"mean": 0.25}, "current": {"mean": 0.125}}]
+    design.plan(None, "x", previous=g, revision="closer", measured=rows, view={"width": 9.5}, invoke=model)
+    assert '"measured":[{"seconds":0.5,"reference":{"mean":0.25},"current":{"mean":0.125}}]' in model.questions[0] and '"view":{"width":9.5}' in model.questions[0]
+    assert measure.HELP in model.questions[0]
+    plain = Model(answer(g))
+    design.plan(None, "x", invoke=plain)
+    assert measure.HELP not in plain.questions[0] and '"measured"' not in plain.questions[0]
+
+
+def test_measuring_a_picture_says_where_it_is_bright_and_in_which_colour():
+    image = Image.new("RGB", (320, 200), (10, 20, 30))
+    image.paste((255, 240, 200), (240, 20, 304, 60))  # right of the middle and above it
+    image.paste((0, 200, 60), (16, 120, 48, 160))  # bright, not white
+    seen = measure.picture(image)
+    assert seen["white"]["colour"] == "#fff0c8" and seen["white"]["share"] == pytest.approx(0.04, abs=0.001)
+    assert seen["white"]["across"] == pytest.approx([0.25, 0.45], abs=0.02) and seen["white"]["up"] == pytest.approx([0.13, 0.25], abs=0.02)
+    assert seen["bright"]["across"][0] == pytest.approx(-0.45, abs=0.02) and seen["bright"]["share"] > seen["white"]["share"]
+    dark = measure.picture(Image.new("RGB", (64, 64), (5, 5, 5)))
+    assert dark["white"] is None and dark["bright"] is None and dark["mean"] < 0.03 and dark["colour"] == "#050505"

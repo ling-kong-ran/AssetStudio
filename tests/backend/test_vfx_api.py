@@ -2,11 +2,13 @@
 
 import asyncio
 import copy
+import io
 import json
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -90,6 +92,8 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
     assert out["ok"], out
     labels = [p.label for p in asked[0]["pictures"]]
     assert asked[0]["prompt"] == "" and len(labels) == 16 and labels[0] == "REFERENCE at 0 s" and all(label.startswith("REFERENCE at ") for label in labels)
+    counted = asked[0]["measured"]
+    assert [f"REFERENCE at {row['seconds']:g} s" for row in counted] == labels and all(set(row) == {"seconds", "reference"} for row in counted)
 
     # A picture of the present state says nothing about what is wanted, nor does a video that is named twice over.
     for wrong in ({"video_path": str(attached), "shows": "current"}, {"video_path": str(attached), "image_path": str(attached), "shows": "reference"}):
@@ -103,3 +107,20 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
         assert plan(pictures=[{"video_path": str(attached), "shows": "reference"}])["ok"]
     finally:
         MCP_CLIENT_INFO.reset(token)
+
+
+def test_the_moments_a_client_sends_are_counted_and_other_pictures_are_not():
+    """One moment of the reference and of the current state share a row; a picture without a time has no moment."""
+    from core_daemon import vfx_textures
+    from core_daemon.vfx import api as effects
+
+    def picture(colour):
+        data = io.BytesIO()
+        Image.new("RGB", (64, 32), colour).save(data, "PNG")
+        return vfx_textures.data_url(data.getvalue())
+
+    rows = [{"shows": "reference", "seconds": 0.5, "image": picture((255, 255, 255))}, {"shows": "current", "seconds": 0.5, "image": picture((0, 0, 0))},
+            {"shows": "reference", "seconds": 1.0, "image": picture((255, 0, 0))}, {"shows": "reference", "seconds": None, "image": picture((0, 255, 0))}]
+    both, one = effects.counted(rows)
+    assert both["seconds"] == 0.5 and both["reference"]["mean"] == 1 and both["current"]["mean"] == 0
+    assert set(one) == {"seconds", "reference"} and one["reference"]["colour"] == "#ff0000"

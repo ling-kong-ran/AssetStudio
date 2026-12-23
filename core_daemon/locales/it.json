@@ -3071,5 +3071,11 @@
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "Impossibile misurare la velocità di “{name}”: i piedi non arretrano sul suolo. Usa un altro movimento o indica la velocità in m/s",
   "授权：可用于商业项目，永久有效": "Licenza: utilizzabile per sempre in progetti commerciali",
   "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": "Licenza: include contenuti cloud a pagamento. Utilizzabile in progetti commerciali fino al {date}, prorogata con l'abbonamento commerciale",
-  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Licenza: include contenuti cloud a pagamento. Utilizzabile in progetti commerciali finché l'abbonamento commerciale è attivo"
+  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Licenza: include contenuti cloud a pagamento. Utilizzabile in progetti commerciali finché l'abbonamento commerciale è attivo",
+  "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Usa il renderer Forward+ per ottenere la stessa immagine del laboratorio. Il renderer Compatibility somma la luce nei colori dello schermo: fuoco e luce appaiono più rossi e duri.",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "Il gas del livello \"{name}\" arriva ai lati del suo volume: il {share}% delle pareti laterali contiene ancora fuoco o fumo e si vedono bordi dritti. Allarga il volume, riduci la sorgente o la velocità verso l'esterno",
+  "对照参考再改一轮": "Confronta con il riferimento e rivedi ancora una volta",
+  "没有参考视频可以对照。请写下修改意见": "Non c'è un video di riferimento con cui confrontare. Scrivi cosa modificare",
+  "正在对照参考修改方案": "Confronto con il riferimento e revisione del progetto",
+  "正在按意见修改方案": "Revisione del progetto secondo le tue indicazioni"
 }
