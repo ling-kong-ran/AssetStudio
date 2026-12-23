@@ -1,16 +1,21 @@
 """Listening judge: a multimodal model hears the candidates for one sound and scores them blind.
 
 Opt-in through ASSET_STUDIO_SFX_JUDGE=model, because every generation then waits for a model call: the user's
-configured dialogue model judges when its protocol is Gemini (audio sent inline). Configuration or request
-errors are returned to the caller so the run can continue unjudged with a note."""
+configured dialogue model judges when its protocol is Gemini (audio sent inline). Once it is switched on, a
+sound it gave no score for does not pass: the request stops with `SFX_JUDGE_FAILED`."""
 from __future__ import annotations
 
 import base64
+import logging
 import os
 from typing import Any
 
 from . import ai_keys, planner, vfx_model
+from .i18n import tr
+from .store import Problem
 
+logger = logging.getLogger(__name__)
+MODE_ENV = "ASSET_STUDIO_SFX_JUDGE"
 TIMEOUT = 240
 SCORES = ("realism", "fit", "production", "usable")
 PROMPT = """You are a senior game audio designer reviewing sound effects by ear.
@@ -36,16 +41,32 @@ def _names(n: int) -> list[str]:
     return [f"clip_{chr(97 + i)}.wav" for i in range(n)]
 
 
-def _parse(reply: Any, names: list[str]) -> list[dict[str, Any] | None]:
-    out: list[dict[str, Any] | None] = []
-    for name in names:
-        r = reply.get(name) if isinstance(reply, dict) else None
-        if not isinstance(r, dict) or not all(type(r.get(k)) is int and 1 <= r[k] <= 10 for k in SCORES):
-            out.append(None)
-            continue
-        defects = [str(d)[:200] for d in (r.get("defects") or []) if isinstance(d, str)][:3]
-        out.append({**{k: r[k] for k in SCORES}, "defects": defects, "heard": str(r.get("heard") or "")[:300]})
-    return out
+def valid_score(raw: Any) -> dict[str, Any] | None:
+    """The judge's answer about one sound, or None when a score is missing or out of range."""
+    if not isinstance(raw, dict) or not all(
+        isinstance(raw.get(k), (int, float)) and not isinstance(raw[k], bool) and 1 <= raw[k] <= 10 for k in SCORES
+    ):
+        return None
+    defects = [str(d)[:200] for d in (raw.get("defects") or []) if isinstance(d, str)][:3]
+    return {**{k: raw[k] for k in SCORES}, "defects": defects, "heard": str(raw.get("heard") or "")[:300]}
+
+
+def _failed(reason: str) -> Problem:
+    return Problem(503, tr("试听评分没有结果：{reason}。请重试，或者关掉试听评分（环境变量 {env}）。", reason=reason, env=MODE_ENV),
+                   code="SFX_JUDGE_FAILED")
+
+
+def listen(judge, cands: list[dict[str, Any]], want: str) -> list[dict[str, Any]]:
+    """One score per candidate, or `SFX_JUDGE_FAILED`."""
+    try:
+        got = judge(cands, want)
+    except Exception as exc:
+        logger.warning("sfx listening judge failed", exc_info=True)
+        raise _failed(f"{type(exc).__name__}: {exc}") from exc
+    scores = [valid_score(row) for row in got] if isinstance(got, list) else []
+    if len(scores) != len(cands) or None in scores:
+        raise _failed(tr("返回的评分不完整"))
+    return scores
 
 
 def _gemini(config: dict[str, Any]):
@@ -61,32 +82,31 @@ def _gemini(config: dict[str, Any]):
         if not 200 <= status < 300:
             raise RuntimeError(f"listening judge HTTP {status}")
         text = "".join(p.get("text", "") for p in response["candidates"][0]["content"]["parts"])
-        return _parse(planner._strip_fences_and_parse_json(text), names)
+        reply = planner._strip_fences_and_parse_json(text)
+        return [reply.get(name) if isinstance(reply, dict) else None for name in names]
     return judge
 
 
 def available(store=None):
-    """The configured judge, or None when not enabled/configured."""
-    mode = os.environ.get("ASSET_STUDIO_SFX_JUDGE", "").strip().lower()
-    if mode == "model":
-        config = vfx_model.active(store)
-        if config and config.get("protocol") == "gemini":
-            return _gemini(config)
-    return None
-
-
-def resolve(store=None) -> tuple[Any | None, str | None]:
-    """Return (judge_callable_or_None, error_message_or_None) without silently dropping failures."""
+    """The judge, or None when it is switched off. Switched on without a model that can listen: `SFX_JUDGE_FAILED`."""
+    mode = os.environ.get(MODE_ENV, "").strip().lower()
+    if mode in ("", "off"):
+        return None
+    if mode != "model":
+        raise _failed(tr("{env} 只能是 {names}，现在是「{value}」", env=MODE_ENV, names="off、model", value=mode[:40]))
     try:
-        return available(store), None
+        config = vfx_model.active(store)
     except Exception as exc:
-        return None, f"{type(exc).__name__}: {exc}"
+        raise _failed(f"{type(exc).__name__}: {exc}") from exc
+    if not config or config.get("protocol") != "gemini":
+        raise _failed(tr("当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型"))
+    return _gemini(config)
 
 
 def status(store=None) -> dict[str, Any]:
-    mode = os.environ.get("ASSET_STUDIO_SFX_JUDGE", "").strip().lower()
-    fn, err = resolve(store)
-    out: dict[str, Any] = {"mode": mode or "off", "available": fn is not None}
-    if err:
-        out["error"] = err
+    out: dict[str, Any] = {"mode": os.environ.get(MODE_ENV, "").strip().lower() or "off", "available": False}
+    try:
+        out["available"] = available(store) is not None
+    except Problem as exc:
+        out["error"] = str(exc)
     return out

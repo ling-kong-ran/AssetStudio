@@ -195,7 +195,6 @@ def _as_entry(row) -> dict[str, Any]:
     item["gate"] = render.get("gate")
     item["mastering"] = render.get("mastering")
     item["selection"] = render.get("selection")
-    item["warnings"] = render.get("warnings", [])
     item["waveform"] = _parse_json(item.pop("waveform_json", "[]"), [])
     item["spectrum"] = _parse_json(item.pop("spectrum_json", "[]"), [])
     layers = _parse_json(item.pop("layers_json", "[]"), [])
@@ -346,38 +345,68 @@ def _check_class(sound_class: str, material: str | None, weight: str | None) -> 
         raise Problem(422, str(exc), code=exc.code) from exc
 
 
-def render_class(sound_class: str, *, material: str = "", weight: str = "", params: dict[str, Any] | None = None,
-                 layers: dict[str, Any] | None = None, seed: int = 0, variation: int = 0, duration_sec: float | None = None,
-                 description: str = "", judge=None, source: str | None = None,
-                 judge_error: str | None = None) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Best candidate for one take, or (None, info) when no source can render the class."""
+def usable_sources(source: str | None = None) -> tuple[str, ...]:
+    """What may make the sound of a request: the source it names and no other, or every enabled one. A model that plans
+    the sound is asked only after this."""
     try:
-        sfx_sources.normalize_source_choice(source)
+        named = sfx_sources.normalize_source_choice(source)
     except ValueError as exc:
         raise Problem(422, str(exc), code="SFX_UNKNOWN_SOURCE") from exc
+    enabled = enabled_sources()
+    if named is None:
+        if not enabled:
+            raise Problem(503, tr("现在没有可用的音源，可以导入 WAV 文件。"), code="SFX_NO_SOURCE")
+        return enabled
+    if named not in enabled:
+        reason = tr("它被环境变量 {env} 关掉了", env=SOURCES_ENV) if named in sfx_sources.available_sources() \
+            else tr("没有配置音效素材库（{env}）", env=sfx_layering.LIBRARY_ENV)
+        raise Problem(503, tr("用不了指定的音源「{source}」：{reason}。", source=source, reason=reason), code="SFX_NO_SOURCE")
+    return (named,)
+
+
+def no_source(sound_class: str, why: dict[str, str]) -> Problem:
+    """`why`: what keeps each source that may be used from making the sound."""
+    return Problem(503, tr("现在没有能生成「{name}」的音源（{detail}）。", name=sfx_classes.label(sound_class),
+                           detail="; ".join(f"{k}: {v}" for k, v in why.items())), code="SFX_NO_SOURCE")
+
+
+def check_sources(source: str | None, sound_class: str, material: str, weight: str, *,
+                  layers: dict[str, Any] | None = None, params: dict[str, Any] | None = None) -> None:
+    """`SFX_NO_SOURCE` unless a source this request may use can make the sound. Nothing is rendered."""
+    distance = sfx_layering.clamp_params(params)["distance"]
+    why = {s: sfx_sources.obstacle(s, sound_class, material, weight, layers=layers, distance=distance) for s in usable_sources(source)}
+    if all(why.values()):
+        raise no_source(sound_class, why)
+
+
+def render_class(sound_class: str, *, material: str = "", weight: str = "", params: dict[str, Any] | None = None,
+                 layers: dict[str, Any] | None = None, seed: int = 0, variation: int = 0, duration_sec: float | None = None,
+                 description: str = "", judge=None, judge_single: bool = True,
+                 source: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The best candidate for one take and how it was chosen, or `SFX_NO_SOURCE`."""
+    sources = usable_sources(source)
     try:
         sfx_layering.clamp_params(params)
     except ValueError as exc:
         raise Problem(422, str(exc), code="SFX_INVALID_PARAMS") from exc
-    sources = enabled_sources()
-    if not sources:
-        return None, {"reason": "no_source", "skipped": {}}
     cands, skipped = sfx_sources.candidates(sound_class, sources=sources, material=material, weight=weight, params=params,
                                             layers=layers, seed=seed, variation=variation, duration_sec=duration_sec)
-    best, sel = sfx_sources.select(cands, sound_class, description, judge, source=source, judge_error=judge_error)
-    info = {"selection": sel, "skipped": skipped, "candidates": [
+    if not cands:
+        raise no_source(sound_class, skipped)
+    best, sel = sfx_sources.select(cands, sound_class, description, judge if judge_single or len(cands) > 1 else None,
+                                   named=bool(source))
+    return best, {"selection": sel, "skipped": skipped, "candidates": [
         {"source": c["source"], "recipe": c.get("recipe", ""), "gate": c["gate"]["pass"],
          "failures": [f["code"] for f in c["gate"]["failures"]], "judge": c.get("judge")} for c in cands]}
-    if best is None:
-        info["reason"] = "no_sources" if skipped else "no_source"
-    return best, info
 
 
 def synthesize(store: Store, *, sound_class: str, material: str | None = None, weight: str | None = None,
                params: dict[str, Any] | None = None, layers: dict[str, Any] | None = None, seed: int | None = None,
                variations: int = 1, name: str | None = None, duration_sec: float | None = None,
-               description: str = "", category: str | None = None, source: str | None = None) -> dict[str, Any]:
-    """Render 1-4 takes (a round-robin set) of a sound class and archive the chosen candidate of each."""
+               description: str = "", category: str | None = None, source: str | None = None,
+               judge_single: bool = True) -> dict[str, Any]:
+    """Render 1-4 takes (a round-robin set) of a sound class and archive the chosen candidate of each. `judge_single`
+    False: the caller lets the judge hear the takes itself, so here it only chooses between sources."""
     cid, mat, wt = _check_class(sound_class, material, weight)
     loop = sfx_classes.is_loop(cid)
     if category is not None and str(category).strip() != "":
@@ -395,7 +424,7 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
         hashlib.sha256(f"{cid}|{mat}|{wt}|{time.time_ns()}".encode()).digest()[:4], "big") & 0x7FFFFFFF
     from . import sfx_judge
 
-    judge, judge_error = sfx_judge.resolve(store)
+    judge = sfx_judge.available(store)
     want = description or f"{cid} {mat} {wt}".strip()
     try:
         p = sfx_layering.clamp_params(params)
@@ -405,29 +434,15 @@ def synthesize(store: Store, *, sound_class: str, material: str | None = None, w
     results = []
     for i in range(count):
         best, info = render_class(cid, material=mat, weight=wt, params=p, layers=layers, seed=base_seed, variation=i,
-                                  duration_sec=duration_sec, description=want, judge=judge, source=source,
-                                  judge_error=judge_error)
-        if best is None:
-            detail = "; ".join(f"{k}: {v}" for k, v in (info.get("skipped") or {}).items())
-            if detail:
-                raise Problem(
-                    503,
-                    tr("现在没有能生成「{name}」的音源（{detail}）。", name=sfx_classes.label(cid), detail=detail),
-                    code="SFX_NO_SOURCE",
-                )
-            raise Problem(503, tr("现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。", name=sfx_classes.label(cid)),
-                          code="SFX_NO_SOURCE")
-        warnings = list(best["warnings"])
-        sel_judge_err = (info.get("selection") or {}).get("judgeError")
-        if sel_judge_err:
-            warnings.append(f"judge_error:{sel_judge_err}")
+                                  duration_sec=duration_sec, description=want, judge=judge, judge_single=judge_single,
+                                  source=source)
         rec = _persist(
             store, audio=best["audio"], sr=SAMPLE_RATE, name=base_name if count == 1 else f"{base_name} #{i + 1}",
             prompt=description, category=resolved_category,
             sound_class=cid, seed=base_seed + i, layers=best["layers"], params=p, loop=loop, tags=[cid, mat, wt],
             source=f"sfx_{best['source']}",
             render={"soundClass": cid, "material": mat, "weight": wt, "recipe": best.get("recipe", ""),
-                    "gate": _gate_summary(best["gate"]), "selection": info, "warnings": warnings,
+                    "gate": _gate_summary(best["gate"]), "selection": info,
                     "variation": i},
         )
         results.append(rec)
@@ -448,6 +463,7 @@ def generate_sfx(store: Store, *, prompt: str = "", name: str | None = None, cat
     else:
         if not clean:
             raise Problem(422, tr("请提供声音类别或音效描述提示词"))
+        usable_sources(source)
         planned = planner.plan_sound(clean, store=store)
         cid, mat, wt = _check_class(
             planned["soundClass"],
@@ -760,7 +776,7 @@ def plan_auto_foley(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
                       "startFrame": int(cue["startFrame"]), "durationSec": got["durationSec"], "volume": float(cue["volume"]),
                       "muted": False, "linkedTargetId": cue["linkedTargetId"], "linkedTargetName": cue["linkedTargetName"],
                       "reason": cue["reason"], "timing": cue.get("timing", "event"), "engine": got["engine"],
-                      "soundClass": cue["soundClass"], "warnings": got["warnings"], "waveform": got["waveform"]})
+                      "soundClass": cue["soundClass"], "waveform": got["waveform"]})
     unfilled = sum(not c["filled"] for c in cues)
     summary = tr("已安排 {n} 个拟音点", n=len(cues))
     if unfilled:

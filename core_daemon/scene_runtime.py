@@ -11,7 +11,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 
 [rendering]
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 environment/defaults/default_clear_color=Color(0.055, 0.068, 0.088, 1)
 """
 

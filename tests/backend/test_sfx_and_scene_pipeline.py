@@ -227,7 +227,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     })
     assert bad_cat.status_code == 422
 
-    exp = client.post("/production/scene/export-bundle", headers=headers, json={
+    scene = {
         "name": "骑士斩击演示场", "target": "godot", "fps": 30, "environment": "saltlake",
         "actors": [{"id": "a1", "name": "角色", "assetId": actor["id"]}],
         "items": [{"id": "v1", "name": "星光", "category": "战斗特效", "color": "#ffaa22", "startFrame": 16,
@@ -235,7 +235,12 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
                    "socketBinding": {"actorId": "a1", "boneName": "RightHand", "mode": "follow"}}],
         "audioClips": added + [{"id": "cue-inline", "startFrame": 40, "filled": False, "soundClass": "land"}],
         "audioCues": [{"id": "cue-unfilled", "startFrame": 52, "soundClass": "footstep", "unfilledReason": "no_source"}],
-    })
+    }
+    # Markers without a sound are not left out behind the user's back.
+    refused = client.post("/production/scene/export-bundle", headers=headers, json=scene)
+    assert refused.status_code == 422 and refused.json()["code"] == "SCENE_INCOMPLETE" and refused.json()["leaveOut"] == ["sounds"]
+    assert [(row["name"], row["startFrame"]) for row in refused.json()["sounds"]] == [("land", 40), ("footstep", 52)]
+    exp = client.post("/production/scene/export-bundle", headers=headers, json={**scene, "leaveOut": refused.json()["leaveOut"]})
     assert exp.status_code == 200, exp.text
     exp_data = exp.json()
     manifest_p = Path(exp_data["manifestPath"])
@@ -243,7 +248,7 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
     assert manifest["schema"] == "assetstudio.scene_bundle.v1" and exp_data["counts"] == {"models": 1, "vfx": 1, "audio": 1}
     assert (manifest_p.parent / manifest["audioClips"][0]["bundlePath"]).is_file()
 
-    # Exporting a saved scene that contains unfilled audioCues also ignores them cleanly
+    # The same holds for the markers of a saved scene.
     saved = client.post("/scenes", headers=headers, json={
         "name": "含空位场景",
         "scene": {
@@ -255,9 +260,10 @@ def test_auto_foley_scene_ai_frame_edit_and_bundle_export(tmp_path: Path, monkey
         },
     })
     assert saved.status_code == 200, saved.text
-    exp_saved = client.post("/production/scene/export-bundle", headers=headers, json={
-        "sceneId": saved.json()["scene"]["id"], "target": "unity",
-    })
+    of_saved = {"sceneId": saved.json()["scene"]["id"], "target": "unity"}
+    refused = client.post("/production/scene/export-bundle", headers=headers, json=of_saved)
+    assert refused.status_code == 422 and [row["name"] for row in refused.json()["sounds"]] == ["roll"]
+    exp_saved = client.post("/production/scene/export-bundle", headers=headers, json={**of_saved, "leaveOut": ["sounds"]})
     assert exp_saved.status_code == 200, exp_saved.text
     assert exp_saved.json()["counts"] == {"models": 1, "vfx": 0, "audio": 0}
 

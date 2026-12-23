@@ -156,6 +156,32 @@ def unavailable(ref: str, exc: Problem) -> dict[str, Any]:
     return {"code": exc.code or "CLOUD_ERROR", "detail": str(exc), "assetId": f"{FAMILY}.{slug}", **exc.extra}
 
 
+def closed(effects: list[tuple[str, Problem]]) -> Problem:
+    """The preset store's own error for effects that cannot be opened now, [(name, error)], with their names."""
+    first, reasons = effects[0][1], {}
+    for name, exc in effects:
+        reasons.setdefault(str(exc), []).append(name)
+    return Problem(first.status, " ".join(tr("特效 {names} 现在打不开：{reason}。处理好后再试，或者先去掉它。", names="、".join(names), reason=reason)
+                                          for reason, names in reasons.items()),
+                   code=first.code, extra={**first.extra, "effects": [{"name": name, "code": exc.code, "reason": str(exc)} for name, exc in effects]})
+
+
+def fill(scene_item: dict[str, Any]) -> None:
+    """Puts the design of the preset a scene item names (`originPreset`) into it, as if it had been opened when it was
+    placed. Raises what the preset store raises."""
+    found = design(scene_item["originPreset"].removeprefix(FAMILY + "."))
+    preset = found["preset"]
+    scene_item["vfx"] = found["graph"]
+    # Placed while the catalogue could not be read, it does not know these yet.
+    for key in ("color", "category"):
+        if not scene_item.get(key):
+            scene_item[key] = preset[key]
+    if not preset_store.is_paid_tier(preset.get("tier")):
+        scene_item.pop("originPreset")
+    for key in ("unavailable", "previewOnly"):
+        scene_item.pop(key, None)
+
+
 def place_command(ref: str, *, x: float = 0.0, y: float = 0.0, z: float = 0.0) -> dict[str, Any]:
     """The `item.add` command that places a preset the caller named by id. A free preset travels with its design. A paid
     one is a reference only (`originPreset` and the display fields, no design): commands go to agents and into the jobs

@@ -472,8 +472,8 @@ def test_a_composed_scene_holding_a_paid_preset_has_no_plain_design_on_disk(subs
 
 def test_compose_keeps_an_explicit_reference_it_cannot_open_and_marks_it(client, designs):
     """A preset named by id is never replaced by another effect: the item keeps the reference with the reason."""
-    result = compose(client, "free_shield", "credits_vortex", "plan_rain", target="godot")
-    assert result["counts"]["vfx"] == 1  # what went into the bundle
+    result = compose(client, "free_shield", "credits_vortex", "plan_rain")
+    assert result["counts"]["vfx"] == 3
     assert [(n["assetId"], n["status"], n["code"]) for n in result["effects"]] == [
         ("credits_vortex", "unavailable", "NOT_ENTITLED"), ("plan_rain", "unavailable", "NOT_ENTITLED")]
     free, vortex, rain = scene_items(client, result)
@@ -483,10 +483,50 @@ def test_compose_keeps_an_explicit_reference_it_cannot_open_and_marks_it(client,
         assert item["unavailable"]["code"] == "NOT_ENTITLED" and item["unavailable"]["assetId"] == "vfx." + slug
         assert item["unavailable"]["detail"]
     assert all(n["message"] in result["warnings"] for n in result["effects"])
-    # Only the free preset was downloaded and only it went into the bundle: no paid design reached this account.
+    # Only the free preset was downloaded: no paid design reached this account.
     assert len(list((Path(preset_store._root()) / "blobs").iterdir())) == 1
-    manifest = json.loads(Path(result["manifestPath"]).read_text(encoding="utf-8"))
-    assert len(manifest["vfxItems"]) == 1
+
+
+def test_a_scene_is_not_exported_without_an_effect_it_names_and_is_once_the_account_may_open_it(client, subscriber, designs):
+    from core_daemon import scene_director, scenes
+
+    _use(client)
+    with pytest.raises(Problem) as err:
+        compose(client, "free_shield", "plan_rain", target="godot")
+    assert err.value.code == "NOT_ENTITLED" and [row["name"] for row in err.value.extra["effects"]] == ["中文名 plan_rain"]
+    assert "中文名 plan_rain" in str(err.value) and "中文名 free_shield" not in str(err.value)
+    assert not [p for p in (client.root / "exports/scenes").iterdir() if p.is_dir()]
+    scene = scenes.get_scene(client, err.value.extra["sceneId"])["scene"]
+
+    # The same scene with an account that has the licence: the design is fetched, though the scene says it is unavailable.
+    _use(subscriber)
+    assert scene["items"][1]["unavailable"]["code"] == "NOT_ENTITLED"
+    done = scene_director.export_scene_bundle(subscriber, {**scene, "target": "godot"})
+    manifest = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))
+    assert [item["originPreset"] if "originPreset" in item else None for item in manifest["vfxItems"]] == [None, "vfx.plan_rain"]
+
+
+def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_exported(subscriber, designs, monkeypatch):
+    """The scene's own copy of a paid design may have been changed; it is never replaced by the design of the shop."""
+    from core_daemon import scenes
+
+    own = deepcopy(designs["plan_rain"]["graph"])
+    own["layers"][0]["name"] = "changed by the user"
+    item = {"id": "rain", "assetId": "vfx.plan_rain", "originPreset": "vfx.plan_rain", "name": "Rain", "vfx": own}
+    with monkeypatch.context() as offline:
+        saved = scenes.save_scene(subscriber, name="Yard", scene={"name": "Yard", "items": [item]})["id"]
+        preset_store.clear_grants()
+        go_offline(offline)
+        items = scenes.get_scene(subscriber, saved)["scene"]["items"]
+        assert items[0]["vfx"] is None and items[0]["unavailable"]["code"] == "ONLINE_REQUIRED"
+        with pytest.raises(Problem) as err:
+            scenes.open_effects(items)
+        assert err.value.code == "ONLINE_REQUIRED" and "Rain" in str(err.value)
+    scenes.open_effects(items)
+    assert items[0]["vfx"]["layers"][0]["name"] == "changed by the user" and "unavailable" not in items[0]
+    with pytest.raises(Problem) as err:
+        scenes.open_effects([{**item, "previewOnly": True}])
+    assert err.value.status == 402 and err.value.code == "NOT_ENTITLED" and "Rain" in str(err.value)
 
 
 def test_compose_signed_out_or_offline_keeps_the_references_and_still_succeeds(client, stranger, monkeypatch):

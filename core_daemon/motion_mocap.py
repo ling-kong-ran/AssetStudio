@@ -718,15 +718,14 @@ def active_backend_id() -> str:
     return MediaPipePoseBackend.id
 
 
-def resolve_backend(backend: str = "auto") -> VideoMocapBackend:
-    """Resolve explicit video mocap backend without silent fallback."""
+def resolve_backend(backend: str = "auto", root_motion_mode: str = "auto") -> VideoMocapBackend:
+    """Resolve explicit video mocap backend without silent fallback. The path a person really walked ("world") comes from
+    GVHMR alone: the light capture sees the pose, not the place."""
+    world = root_motion_mode == "world"
     choice = (backend or "auto").strip().lower()
     if choice == "auto":
-        env_choice = (os.environ.get("ASSET_STUDIO_MOCAP_BACKEND") or "").strip().lower()
-        if env_choice:
-            choice = env_choice
-        else:
-            choice = MediaPipePoseBackend.id
+        choice = (os.environ.get("ASSET_STUDIO_MOCAP_BACKEND") or "").strip().lower() or (
+            GVHMRBackend.id if world else MediaPipePoseBackend.id)
 
     impl = _BACKENDS.get(choice)
     if impl is None:
@@ -736,8 +735,16 @@ def resolve_backend(backend: str = "auto") -> VideoMocapBackend:
             backend=choice,
             status_code=422,
         )
+    if world and choice == MediaPipePoseBackend.id:
+        raise MocapBackendError(tr(
+            "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，"
+            "并用环境变量 {folder} 或 {command} 指定它的位置。", folder="ASSET_STUDIO_GVHMR_DIR", command="ASSET_STUDIO_GVHMR_CMD",
+        ), backend=choice, status_code=503)
     if choice != MediaPipePoseBackend.id:
         ok, reason = impl.is_available()
         if not ok:
+            if world:
+                reason = tr("保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。",
+                            reason=reason, folder="ASSET_STUDIO_GVHMR_DIR", command="ASSET_STUDIO_GVHMR_CMD")
             raise MocapBackendError(reason, backend=choice, status_code=503)
     return impl

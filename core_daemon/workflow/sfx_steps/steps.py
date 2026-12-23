@@ -10,20 +10,18 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import math
 import operator
 import shutil
 from pathlib import Path
 from typing import Annotated, Any, Literal, Mapping, TypedDict
 
-from ... import planner, sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality, sfx_sources
+from ... import planner, sfx_classes, sfx_engine, sfx_judge, sfx_layering, sfx_master, sfx_procedural, sfx_quality
 from ...i18n import tr
 from ...store import Problem
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision, State
 
-logger = logging.getLogger(__name__)
 
 DEFAULT_VARIATIONS = 3
 MIN_VARIATIONS = 1
@@ -67,9 +65,7 @@ class SfxVariant(TypedDict, total=False):
     audioUrl: str
     gate: dict[str, Any]
     judge: dict[str, Any] | None
-    judgeChecked: bool
     scores: dict[str, Any]
-    warnings: list[str]
     layers: list[dict[str, Any]]
 
 
@@ -142,41 +138,11 @@ def _resolve_class_spec(state: Mapping[str, Any], *, store: Any = None) -> tuple
         raise Problem(422, str(exc), code="WORKFLOW_BAD_INPUT") from exc
 
 
-def _valid_judge_score(raw: Any) -> dict[str, Any] | None:
-    if not isinstance(raw, Mapping):
-        return None
-    if not all(
-        isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and 1 <= float(raw[k]) <= 10
-        for k in sfx_judge.SCORES
-    ):
-        return None
-    out: dict[str, Any] = {k: int(raw[k]) if isinstance(raw[k], int) else float(raw[k]) for k in sfx_judge.SCORES}
-    out["defects"] = [str(d)[:200] for d in (raw.get("defects") or []) if isinstance(d, str)][:3]
-    out["heard"] = str(raw.get("heard") or "")[:300]
-    return out
-
-
 def _extract_judge_score(rec: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Read the listening judge score attached by `sfx_sources.select` during `sfx_engine.synthesize`."""
-    sel_info = rec.get("selection")
-    if not isinstance(sel_info, Mapping):
-        return None
-    cands = sel_info.get("candidates")
-    if not isinstance(cands, list) or not cands:
-        return None
-    order = (sel_info.get("selection") or {}).get("order") or []
-    chosen_source = str(order[0]) if order else str(rec.get("source") or "").removeprefix("sfx_")
-    for cand in cands:
-        if isinstance(cand, Mapping) and cand.get("source") == chosen_source:
-            parsed = _valid_judge_score(cand.get("judge"))
-            if parsed is not None:
-                return parsed
-    for cand in cands:
-        if isinstance(cand, Mapping):
-            parsed = _valid_judge_score(cand.get("judge"))
-            if parsed is not None:
-                return parsed
-    return None
+    """The score of the candidate `sfx_sources.select` kept, when the judge had to choose between sources."""
+    info = rec["selection"]
+    used = info["selection"]["source"]
+    return next(sfx_judge.valid_score(c["judge"]) for c in info["candidates"] if c["source"] == used)
 
 
 def _build_scores(gate: Mapping[str, Any] | None, judge: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -184,7 +150,7 @@ def _build_scores(gate: Mapping[str, Any] | None, judge: Mapping[str, Any] | Non
     g = dict(gate or {})
     failures = list(g.get("failures") or [])
     gate_pass = bool(g.get("pass"))
-    j = _valid_judge_score(judge)
+    j = sfx_judge.valid_score(judge)
     usable = float(j["usable"]) if j is not None else None
     meets_bar = gate_pass and (usable is None or usable >= JUDGE_PASS_USABLE)
     return {
@@ -218,7 +184,7 @@ def _variant_sort_key(variant: Mapping[str, Any], index: int) -> tuple[Any, ...]
     gate_pass = bool(scores["gatePass"] if "gatePass" in scores else gate.get("pass"))
     failures = scores.get("failures") if "failures" in scores else (gate.get("failures") or [])
     failure_count = len(failures) if isinstance(failures, list) else int(scores.get("failureCount") or 0)
-    judge = _valid_judge_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
+    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
     if judge is not None:
         usable = float(judge["usable"])
         avg = sum(float(judge[k]) for k in sfx_judge.SCORES) / len(sfx_judge.SCORES)
@@ -255,7 +221,7 @@ def _failure_note(variant: Mapping[str, Any] | None) -> str:
     if codes:
         parts.append("gate failures: " + ", ".join(codes))
     scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    judge = _valid_judge_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
+    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
     if judge is not None and float(judge["usable"]) < JUDGE_PASS_USABLE:
         parts.append(f"listening usable {judge['usable']}/10 < {JUDGE_PASS_USABLE}")
         if judge.get("defects"):
@@ -272,7 +238,7 @@ def _failure_detail_zh(variant: Mapping[str, Any] | None) -> str:
         names = [_failure_label(code) for code in codes]
         parts.append(tr("技术检查未过：{names}", names="、".join(names)))
     scores = variant.get("scores") if isinstance(variant.get("scores"), Mapping) else {}
-    judge = _valid_judge_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
+    judge = sfx_judge.valid_score(scores.get("judge") if "judge" in scores else variant.get("judge"))
     if judge is not None and float(judge["usable"]) < JUDGE_PASS_USABLE:
         parts.append(tr("听感可用度 {score} 分（需不低于 {bar} 分）", score=judge["usable"], bar=JUDGE_PASS_USABLE))
     return "；".join(parts) if parts else tr("未达到质量门槛")
@@ -311,7 +277,6 @@ def _build_plan(
                 "role": str(layer["role"]),
                 "gainDb": float(layer["gainDb"]),
                 "offsetMs": float(layer["offsetMs"]),
-                "required": bool(layer["required"]),
             }
             for layer in layering_spec["layers"]
         ],
@@ -543,10 +508,7 @@ def review_design(state: State) -> InterruptRequest:
             "id": f"layer_{i}_{layer['role']}",
             "label": str(layer["role"]),
             "status": "pending",
-            "meta": {
-                "tag": tr("{gain} dB · 偏移 {offset} ms", gain=layer["gainDb"], offset=layer["offsetMs"]),
-                "required": layer.get("required", False),
-            },
+            "meta": {"tag": tr("{gain} dB · 偏移 {offset} ms", gain=layer["gainDb"], offset=layer["offsetMs"])},
         }
         for i, layer in enumerate(plan.get("layerPlan") or [])
     ]
@@ -626,6 +588,7 @@ def apply_design(state: State, decision: ResumeDecision) -> dict[str, Any] | Non
     params = sfx_layering.clamp_params(merged.get("params"))
     variations = int(merged.get("variations") or DEFAULT_VARIATIONS)
     fmt = str(merged.get("format") or "wav")
+    sfx_engine.check_sources(merged.get("source"), cid, mat, wt, layers=merged.get("layers"), params=params)
     tweaks["plan"] = _build_plan(cid, mat, wt, params, variations, fmt)
     tweaks["history"] = [{"node": "design", "decision": "approve", "edited": sorted(tweaks.keys())}]
     return tweaks
@@ -671,10 +634,8 @@ def synthesize(state: State) -> dict[str, Any]:
     base_seed = state.get("seed")
     effective_seed = ((int(base_seed) + round_no * 101) & 0x7FFFFFFF) if base_seed is not None else None
 
-    judge_fn, judge_error = sfx_judge.resolve(ctx.store)
-    judge_enabled = judge_fn is not None
-    if judge_error:
-        ctx.log(f"synthesize: listening judge error ({judge_error}); continuing unjudged")
+    # Switched on but unable to listen, the judge stops the run here, before anything is rendered.
+    judge_enabled = sfx_judge.available(ctx.store) is not None
     synth_kwargs: dict[str, Any] = {
         "params": params,
         "layers": layers,
@@ -684,6 +645,7 @@ def synthesize(state: State) -> dict[str, Any]:
         "duration_sec": duration_sec,
         "category": category,
         "source": source,
+        "judge_single": False,  # `audition` lets the judge hear the takes: they are kept when it gives no answer
     }
     ctx.tool("sfx_synthesize", f"{sound_class} x{variations} (round {round_no + 1})")
 
@@ -752,9 +714,7 @@ def synthesize(state: State) -> dict[str, Any]:
             "audioUrl": str(rec.get("fileRoute") or f"/production/sfx/file/{aid}"),
             "gate": gate,
             "judge": judge_score,
-            "judgeChecked": judge_enabled,
             "scores": scores,
-            "warnings": list(rec.get("warnings") or []),
             "layers": _compact_layers(rec.get("layers")),
         })
 
@@ -818,16 +778,12 @@ def judge_synthesize(state: State) -> ResumeDecision:
 # ---------------------------------------------------------------------------
 
 
-def _run_judge_once(
-    ctx: Any, variants: list[dict[str, Any]], want: str, round_no: int
-) -> tuple[list[dict[str, Any] | None], str | None]:
-    judge_fn, resolve_err = sfx_judge.resolve(ctx.store)
-    if judge_fn is None:
-        return [None] * len(variants), resolve_err
+def _run_judge_once(ctx: Any, judge: Any, variants: list[dict[str, Any]], want: str, round_no: int) -> list[dict[str, Any]]:
+    """One score per variant. Without an answer the step ends with an error; the retry asks again."""
     key_basis = f"{round_no}|{want}|" + ",".join(str(v["id"]) for v in variants)
     once_key = f"sfx_judge:{hashlib.sha256(key_basis.encode('utf-8')).hexdigest()[:20]}"
 
-    def _invoke() -> dict[str, Any]:
+    def _invoke() -> list[dict[str, Any]]:
         cands: list[dict[str, Any]] = []
         for v in variants:
             x, sr = sfx_master.read_wav(v["audioPath"])
@@ -836,24 +792,15 @@ def _run_judge_once(
                 "source": str(v.get("source") or ""),
                 "soundClass": str(v.get("soundClass") or ""),
             })
-        try:
-            got = judge_fn(cands, want)
-        except Exception as exc:
-            logger.warning("sfx listening judge failed", exc_info=True)
-            return {"scores": [None] * len(variants), "error": f"{type(exc).__name__}: {exc}"}
-        if not isinstance(got, list) or len(got) != len(variants):
-            return {"scores": [None] * len(variants), "error": "judge returned malformed score list"}
-        return {"scores": [_valid_judge_score(item) for item in got], "error": None}
+        return sfx_judge.listen(judge, cands, want)
 
     ctx.tool("sfx_judge", f"{len(variants)} variants (round {round_no})")
     try:
-        res = ctx.once(once_key, _invoke)
+        return ctx.once(once_key, _invoke)
     except gates.Unsure:
-        res = _invoke()
-        ctx.records.once_done(ctx.run_id, once_key, res)
-    if isinstance(res, list):
-        return res, None
-    return list(res.get("scores") or [None] * len(variants)), res.get("error")
+        scores = _invoke()
+        ctx.records.once_done(ctx.run_id, once_key, scores)
+        return scores
 
 
 def audition(state: State) -> dict[str, Any]:
@@ -889,21 +836,10 @@ def audition(state: State) -> dict[str, Any]:
             checked = sfx_quality.check(x, sr, v_class)
             v["gate"] = sfx_engine._gate_summary(checked)
 
-    # Call `sfx_judge` across variants only when configured and not already scored during `synthesize`.
-    already_scored = any(_valid_judge_score(v.get("judge")) is not None for v in raw_variants)
-    already_checked = all(bool(v.get("judgeChecked")) for v in raw_variants)
-    judge_error: str | None = None
-    if not already_scored and not already_checked:
-        judged, judge_error = _run_judge_once(ctx, raw_variants, want, round_no)
-        for v, score in zip(raw_variants, judged):
+    judge = sfx_judge.available(ctx.store)
+    if judge is not None and any(v.get("judge") is None for v in raw_variants):
+        for v, score in zip(raw_variants, _run_judge_once(ctx, judge, raw_variants, want, round_no)):
             v["judge"] = score
-            v["judgeChecked"] = True
-            if judge_error:
-                warnings = list(v.get("warnings") or [])
-                warnings.append(f"judge_error:{judge_error}")
-                v["warnings"] = warnings
-        if judge_error:
-            ctx.log(f"audition: listening judge error ({judge_error}); continuing unjudged")
 
     scored_variants: list[SfxVariant] = []
     for v in raw_variants:
@@ -979,9 +915,7 @@ def review_audition(state: State) -> InterruptRequest:
         vid = str(v["id"])
         raw_scores = v.get("scores")
         scores = raw_scores if isinstance(raw_scores, Mapping) else _build_scores(v.get("gate"), v.get("judge"))
-        item_warnings = [str(w) for w in (v.get("warnings") or [])]
-        if not scores.get("meetsBar"):
-            item_warnings.insert(0, _failure_detail_zh(v))
+        item_warnings = [] if scores.get("meetsBar") else [_failure_detail_zh(v)]
         items.append({
             "id": vid,
             "label": str(v.get("name") or tr("变体 #{n}", n=idx + 1)),

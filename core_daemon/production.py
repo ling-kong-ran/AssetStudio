@@ -1131,8 +1131,14 @@ async def create_motion_video_job(
     backend: str = Query(default="auto"),
     rootMotionMode: str = Query(default="auto"),
 ) -> dict[str, str]:
+    from . import motion_mocap
+
     store = _get_store(request)
     manager = _get_manager(request)
+    try:
+        motion_mocap.resolve_backend(backend, rootMotionMode)
+    except motion_mocap.MocapBackendError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     content_length_raw = request.headers.get("content-length")
     if content_length_raw:
@@ -3670,6 +3676,7 @@ async def sfx_synthesize_endpoint(body: SfxSynthesizeRequest, request: Request) 
     clean_prompt = body.prompt.strip()
     if not clean_prompt:
         raise HTTPException(status_code=422, detail=tr("请选择声音类别或描述要生成的声音"))
+    await run_in_threadpool(sfx_engine.usable_sources, body.source)
     try:
         planned = await run_in_threadpool(planner.plan_sound, clean_prompt, store=store)
     except PlannerValidationError as exc:

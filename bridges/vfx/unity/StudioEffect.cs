@@ -717,7 +717,10 @@ namespace AssetStudio
                 lamp.range = range;
                 lamp.color = light;
                 lamp.intensity = top;
-                lamp.shadows = draw.shadows && quality == Quality.High ? LightShadows.Soft : LightShadows.None;
+                var shadows = draw.shadows && quality == Quality.High ? LightShadows.Soft : LightShadows.None;
+                if (lamp.shadows == shadows) continue;
+                lamp.shadows = shadows;
+                if (shadows != LightShadows.None) EffectCameras.CastShadows();
             }
         }
 

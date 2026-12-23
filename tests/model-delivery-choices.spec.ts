@@ -170,9 +170,35 @@ test("每个引擎各自选择更新哪个版本，结果里说明保留了什�
   await expect(page.getByText(/这些你在工程里改过，保留了你的版本：Paint/).first()).toBeVisible();
 });
 
+test("没有选 Unreal 工程时，结果说明只是一份交换包，不说已经打开引擎", async ({ page }) => {
+  await open(page, { targetEngine: "unreal" });
+  await page.route(/\/__studio\/api\/assets\/[^/]+\/publish\/unreal/, (r) =>
+    r.fulfill({ json: { assetId: "a", status: "succeeded", target: "unreal", mode: "ue5_bundle", engineLaunched: true, path: "/exports/bundle", projectPath: "/exports", sha256: "0" } }));
+  await deliver(page).click();
+  await expect(page.getByText(/只导出了 UE5 交换包.*import_to_ue5\.py.*\/exports\/bundle/).first()).toBeVisible();
+  await expect(page.getByText(/已导出并自动打开/)).toHaveCount(0);
+});
+
+test("没有 WebGL 2 时舞台说明原因，不画线框代替；交付照常", async ({ page }, info) => {
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      if (kind.startsWith("webgl")) return null;
+      return (real as (...args: unknown[]) => unknown).call(this, kind, ...rest);
+    } as typeof real;
+  });
+  const { sent } = await open(page, { targetEngine: "unity" });
+  await expect(page.locator('canvas[aria-label="模型三维视口"]')).toBeAttached();
+  await expect(page.getByRole("alert").filter({ hasText: "不支持 WebGL 2" })).toBeVisible();
+  await expect(page.getByText("几何线框预览")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("no-webgl.png") });
+  await deliver(page).click();
+  await expect.poll(() => sent.map((s) => s.target)).toEqual(["unity"]);
+});
+
 test("读不出的音效单独列出并能删除，其余音效照常显示", async ({ page }, info) => {
   const deleted: string[] = [];
-  const good = { id: "aaaaaaaaaaaa", name: "木门", prompt: "", source: "imported", engine: "imported", url: "/x.wav", fileRoute: "/x.wav", durationSec: 1, sampleRate: 44100, size: 10, category: "sfx", waveform: [0.5], spectrum: [], layers: [], tags: [], warnings: [], params: { weight: 50, brightness: 0, tightness: 50, distance: 0 }, seed: 0, createdAt: 1, loop: false };
+  const good = { id: "aaaaaaaaaaaa", name: "木门", prompt: "", source: "imported", engine: "imported", url: "/x.wav", fileRoute: "/x.wav", durationSec: 1, sampleRate: 44100, size: 10, category: "sfx", waveform: [0.5], spectrum: [], layers: [], tags: [], params: { weight: 50, brightness: 0, tightness: 50, distance: 0 }, seed: 0, createdAt: 1, loop: false };
   const bad = { id: "bbbbbbbbbbbb", name: "旧铃声", detail: "unknown source" };
   await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { items: [good], unreadable: deleted.length ? [] : [bad] } }));
   await page.route("**/__studio/api/production/sfx/bbbbbbbbbbbb", (r) => {

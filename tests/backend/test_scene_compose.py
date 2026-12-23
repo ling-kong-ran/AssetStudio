@@ -103,21 +103,22 @@ def test_mcp_compose_and_read_back_without_ui(library, monkeypatch):
         response = asyncio.run(server.call_tool("scene", {"action": action, **kwargs}))
         return response[1] if isinstance(response, tuple) else json.loads(response[0].text)
 
-    result = call("compose", name="萤火", asset_id=model["id"], audio_id=audio["id"],
-                  params={"vfxIds": ["forest_fireflies"], "target": "godot"})
+    result = call("compose", name="萤火", asset_id=model["id"], audio_id=audio["id"], params={"vfxIds": ["forest_fireflies"]})
     assert result["ok"], result
     data = result["data"]
-    assert data["counts"] == {"models": 1, "vfx": 0, "audio": 1}  # the bundle: the unavailable effect stays in the scene
-    assert Path(data["projectPath"]).is_file() and Path(data["manifestPath"]).is_file()
+    assert data["counts"] == {"models": 1, "vfx": 1, "audio": 1} and "manifestPath" not in data
     saved = call("get_saved", scene_id=data["sceneId"])["data"]["scene"]
     assert saved["scene"] == json.loads(Path(data["scenePath"]).read_text(encoding="utf-8"))
     assert saved["name"] == "萤火" and saved["scene"]["items"][0]["assetId"] == "forest_fireflies"
     assert not call("compose", scene_id=data["sceneId"], asset_id=model["id"])["ok"]
     assert data["effects"][0]["status"] == "unavailable" and data["effects"][0]["code"] == "AUTH_REQUIRED"
     assert saved["scene"]["items"][0]["unavailable"]["code"] == "AUTH_REQUIRED"
-    # A paid preset signed out is not an error either: the reference stays and is marked.
-    paid = call("compose", params={"vfxIds": ["abyssal_ocean_bubbles"], "target": "godot"})
-    assert paid["ok"] and paid["data"]["effects"][0]["status"] == "unavailable"
+    # A package without the effect is not made. The scene is there, and the error names it and the effect.
+    paid = call("compose", asset_id=model["id"], params={"vfxIds": ["abyssal_ocean_bubbles"], "target": "godot"})
+    assert not paid["ok"] and paid["error"]["details"]["code"] == "AUTH_REQUIRED" and "abyssal_ocean_bubbles" in paid["error"]["message"]
+    kept = call("get_saved", scene_id=paid["error"]["details"]["sceneId"])["data"]["scene"]
+    assert kept["scene"]["items"][0]["originPreset"] == "vfx.abyssal_ocean_bubbles"
+    assert not [p for p in (store.root / "exports/scenes").iterdir() if p.is_dir()]
     # An effect described in words is designed by the design model: the scene holds that model's graph.
     chosen = call("compose", params={"items": [{"prompt": "一圈法阵"}], "target": "godot"})
     assert chosen["ok"] and chosen["data"]["counts"]["vfx"] == 1
@@ -175,8 +176,30 @@ def studio(library, monkeypatch):
     return seen
 
 
+@pytest.fixture
+def opened(monkeypatch):
+    """The preset store: the designs of `free` are there for everybody, those of `paid` for a subscriber, and nothing
+    else can be opened while `signed_in` is off."""
+    from types import SimpleNamespace
+
+    from core_daemon import vfx_library
+    from core_daemon.presets import store as presets
+
+    state = SimpleNamespace(signed_in=True, asked=[])
+
+    def design(slug):
+        state.asked.append(slug)
+        if not state.signed_in:
+            raise presets._auth_required()
+        look = synthetic("shield")
+        return {"graph": look["graph"], "preset": {"assetId": "vfx." + slug, "tier": "free", **{key: look[key] for key in ("name", "category", "color")}}}
+
+    monkeypatch.setattr(vfx_library, "design", design)
+    return state
+
+
 @pytest.mark.parametrize("cause", [Problem(422, "refused", code="REFUSED"), TimeoutError("cut off")])
-def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_back(studio, cause):
+def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_back(studio, opened, cause):
     studio.designs = {"first": _drawn_design("ring"), "second": _drawn_design("star", "dust")}
     studio.refused["dust"] = cause
     asked = [{"prompt": "first", "x": 2, "startFrame": 7}, {"id": "mine", "prompt": "second", "color": "#112233", "quality": "low"}]
@@ -201,6 +224,121 @@ def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_ba
 def test_a_texture_drawn_smaller_than_asked_for_is_used_and_said(studio):
     studio.designs, studio.said = {"x": _drawn_design("ring")}, {"warning": "came out smaller"}
     assert "came out smaller" in compose_scene(studio.store, {"items": [{"prompt": "x"}]})["warnings"]
+
+
+def test_an_effect_that_cannot_be_opened_stops_the_scene_before_another_one_is_paid_for(studio, opened, library):
+    opened.signed_in = False
+    studio.designs = {"x": _drawn_design("ring")}
+    mine = _drawn_design("star")
+    own = {"id": "own", "assetId": "own", **{key: mine[key] for key in ("name", "category", "color")}, "vfx": mine["graph"]}
+    named = {"assetId": "forest_fireflies", "name": "Fireflies"}
+    for items in ([{"prompt": "x"}, named], [own, named]):  # a design to pay for, a picture to pay for
+        with pytest.raises(Problem) as stopped:
+            compose_scene(studio.store, {"items": items})
+        assert stopped.value.code == "AUTH_REQUIRED" and stopped.value.status == 401 and "Fireflies" in str(stopped.value)
+        assert [row["name"] for row in stopped.value.extra["effects"]] == ["Fireflies"]
+        assert not studio.planned and not studio.drawn and not scenes.list_scenes(studio.store)
+    opened.signed_in = True
+    assert compose_scene(studio.store, {"items": [{"prompt": "x"}, named]})["counts"]["vfx"] == 2 and studio.planned == ["x"]
+
+
+def test_after_signing_in_the_saved_scene_is_exported_with_the_effect(opened, library):
+    store, model, _ = library
+    opened.signed_in = False
+    with pytest.raises(Problem) as stopped:
+        compose_scene(store, {"assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "target": "godot"})
+    assert stopped.value.code == "AUTH_REQUIRED" and "forest_fireflies" in str(stopped.value)
+    (saved,) = scenes.list_scenes(store)
+    assert saved["id"] == stopped.value.extra["sceneId"] and saved["vfxCount"] == 1
+    request = {"sceneId": saved["id"], "target": "godot"}
+    with pytest.raises(Problem) as again:
+        scene_director.export_scene_bundle(store, request)
+    assert again.value.code == "AUTH_REQUIRED" and not [p for p in (store.root / "exports/scenes").iterdir() if p.is_dir()]
+    opened.signed_in = True
+    done = scene_director.export_scene_bundle(store, request)
+    (effect,) = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))["vfxItems"]
+    # The renderer the exported effects are made for: another one leaves out their glow, fog and shadows.
+    assert 'renderer/rendering_method="forward_plus"' in Path(done["projectPath"]).read_text(encoding="utf-8")
+    # What the catalogue says of it is in the item now, and a free preset leaves no mark of an origin.
+    assert effect["color"] == synthetic("shield")["color"] and effect["category"] == synthetic("shield")["category"] and "originPreset" not in effect
+
+
+def test_a_sealed_effect_is_opened_from_the_scene_and_a_preview_is_not_the_effect(opened, monkeypatch):
+    """The scene's own copy of a paid design may have been changed: it is never replaced by the design of the shop."""
+    from core_daemon.presets import store as presets
+
+    online, own = [], {**synthetic("lightning")["graph"], "note": "changed"}
+
+    def open_derivative(origins, versions, blob, context):
+        if not online:
+            raise presets._online_required("vfx.rain")
+        assert (origins, context) == (["vfx.rain"], "scene-vfx:rain")
+        return json.dumps(own).encode()
+
+    monkeypatch.setattr(presets, "open_derivative", open_derivative)
+    item = {"id": "rain", "name": "Rain", "originPreset": "vfx.rain", "vfx": None, "unavailable": {"code": "ONLINE_REQUIRED"},
+            "vfxProtected": {"blob": "AAAA", "originPreset": "vfx.rain", "originVersions": {"vfx.rain": 1}}}
+    with pytest.raises(Problem) as stopped:
+        scenes.open_effects([item])
+    assert stopped.value.code == "ONLINE_REQUIRED" and "Rain" in str(stopped.value) and item["vfx"] is None
+    online.append(True)
+    scenes.open_effects([item])
+    assert item["vfx"] == own and not opened.asked and not {"unavailable", "vfxProtected"} & item.keys()
+    with pytest.raises(Problem) as stopped:
+        scenes.open_effects([{**item, "previewOnly": True}])
+    assert stopped.value.status == 402 and stopped.value.code == "NOT_ENTITLED" and "Rain" in str(stopped.value)
+
+
+def test_an_effect_that_has_to_meet_an_event_is_not_placed_by_guess(opened, library):
+    store, model, _ = library
+    opened.signed_in = False
+    hero = {"id": "hero", "assetId": model["id"], "events": [{"name": "hit", "frame": 60}]}
+    row = {"assetId": "forest_fireflies", "triggerEvent": {"actorId": "hero", "eventName": "hit"}}
+    with pytest.raises(Problem) as stopped:
+        compose_scene(store, {"actors": [hero], "items": [{**row, "triggerEvent": {**row["triggerEvent"], "marker": "impact"}}]})
+    assert stopped.value.code == "AUTH_REQUIRED" and "forest_fireflies" in str(stopped.value) and not scenes.list_scenes(store)
+    # Without a moment of its own the effect starts with the event, whatever its design is.
+    made = compose_scene(store, {"actors": [hero], "items": [row]})
+    assert scenes.get_scene(store, made["sceneId"])["scene"]["items"][0]["startFrame"] == 60
+
+
+def test_a_package_goes_without_something_only_when_the_request_names_it(studio, library, monkeypatch):
+    from core_daemon.presets import paid_export
+
+    store, model, _ = library
+    paid = []
+    authorize = paid_export.authorize_export
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: (paid.append(k["vfx_items"]), authorize(*a, **k))[1])
+    look = synthetic("shield")
+    scene = {"name": "Yard", "actors": [{"id": "a", "assetId": model["id"], "role": "prop"}],
+             "items": [{"id": "glow", "assetId": "glow", "name": "Glow", **{key: look[key] for key in ("category", "color")}, "vfx": look["graph"]}],
+             "audioCues": [{"id": "c1", "name": "Late", "soundClass": "swing", "startFrame": 40}],
+             "audioClips": [{"id": "c2", "name": "Early", "soundClass": "footstep", "startFrame": 12, "filled": False}]}
+    for target, agreed, asked in (("blender", None, ["effects", "sounds"]), ("blender", ["effects"], ["sounds"]), ("blender", ["sounds"], ["effects"]),
+                                  ("godot", None, ["sounds"]), ("godot", ["effects"], ["sounds"])):
+        with pytest.raises(Problem) as refused:
+            scene_director.export_scene_bundle(store, {**scene, "target": target, "leaveOut": agreed})
+        error = refused.value
+        assert error.status == 422 and error.code == "SCENE_INCOMPLETE" and not paid
+        assert [kind for kind in ("effects", "sounds") if kind in error.extra] == asked
+        assert ("Glow" in str(error)) == ("effects" in asked) and ("F012 Early、F040 Late" in str(error)) == ("sounds" in asked)
+        done = scene_director.export_scene_bundle(store, {**scene, "target": target, "leaveOut": error.extra["leaveOut"]})
+        manifest = json.loads(Path(done["manifestPath"]).read_text(encoding="utf-8"))
+        assert list(manifest["leftOut"]) == (["effects", "sounds"] if target == "blender" else ["sounds"]) and len(manifest["audioClips"]) == 0
+        assert len(manifest["vfxItems"]) == len(paid.pop()) == (0 if target == "blender" else 1)
+        assert any("Late" in text for text in done["warnings"])
+    for wrong in (["everything"], "effects", [["effects"]]):
+        with pytest.raises(Problem) as refused:
+            scene_director.export_scene_bundle(store, {**scene, "target": "blender", "leaveOut": wrong})
+        assert refused.value.status == 422 and "sounds" in str(refused.value) and not paid
+
+    # Composing asks before an effect is designed that the engine cannot play.
+    studio.designs = {"x": _drawn_design("ring")}
+    with pytest.raises(Problem) as refused:
+        compose_scene(store, {"items": [{"prompt": "x"}], "assetIds": [model["id"]], "target": "blender"})
+    assert refused.value.code == "SCENE_INCOMPLETE" and not studio.planned and not scenes.list_scenes(store)
+    made = compose_scene(store, {"items": [{"prompt": "x"}], "assetIds": [model["id"]], "target": "blender", "leaveOut": ["effects"]})
+    assert made["counts"]["vfx"] == 0 and scenes.get_scene(store, made["sceneId"])["vfxCount"] == 1
 
 
 def test_without_an_image_channel_no_picture_is_replaced_and_the_message_says_where_to_set_one_up(studio):

@@ -632,3 +632,80 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_without_paying_for_its_desig
         assert run["status"] == "completed" and planned[4:] == ["three"], run["error"]
     finally:
         runtime.close()
+
+
+def test_an_effect_that_cannot_be_opened_stops_before_the_review_and_the_retry_opens_it(library, monkeypatch):
+    from core_daemon import vfx_library
+    from core_daemon.presets import store as presets
+
+    store, model, _ = library
+    signed_in = []
+
+    def design(slug):
+        if not signed_in:
+            raise presets._auth_required()
+        look = synthetic("shield")
+        return {"graph": look["graph"], "preset": {"assetId": "vfx." + slug, "tier": "free", **{key: look[key] for key in ("name", "category", "color")}}}
+
+    monkeypatch.setattr(vfx_library, "design", design)
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(store)
+
+    def settled(run_id):
+        deadline = time.monotonic() + 200
+        while time.monotonic() < deadline and runtime.records.run(run_id)["status"] not in ("completed", "failed", "waiting_human"):
+            time.sleep(.04)
+        return runtime.records.run(run_id)
+
+    try:
+        run_id = runtime.start("scene.standard", {"name": "Glade", "assetIds": [model["id"]], "vfxIds": ["forest_fireflies"], "sampleFrames": [0]},
+                               policy={"mode": "auto"})["run_id"]
+        run = settled(run_id)
+        assert run["status"] == "failed" and "forest_fireflies" in run["error"], run
+        # The scene is kept with the reference, and nothing was exported.
+        (saved,) = scenes.list_scenes(store)
+        assert saved["vfxCount"] == 1 and not [p for p in (store.root / "exports/scenes").iterdir() if p.is_dir()]
+        signed_in.append(True)
+        runtime.recover(run_id)
+        run = settled(run_id)
+        assert run["status"] == "completed", run["error"]
+        manifest = json.loads(Path(run["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8"))
+        assert [effect["color"] for effect in manifest["vfxItems"]] == [synthetic("shield")["color"]] and len(scenes.list_scenes(store)) == 1
+    finally:
+        runtime.close()
+
+
+def test_what_a_package_cannot_hold_is_asked_at_the_start_and_again_when_an_edit_adds_to_it(library, monkeypatch):
+    from core_daemon import planner
+
+    store, model, audio = library
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(store)
+    try:
+        with pytest.raises(Problem) as refused:
+            runtime.start("scene.standard", _sample_input(model, audio, target="blender"), policy={"mode": "auto"})
+        assert refused.value.code == "SCENE_INCOMPLETE" and refused.value.extra["leaveOut"] == ["effects"] and "星环" in str(refused.value)
+    finally:
+        runtime.close()
+
+    # No source can make the sound an edit asks for, so it stays an empty marker.
+    monkeypatch.setenv("ASSET_STUDIO_SFX_SOURCES", "none")
+    monkeypatch.setattr(planner, "plan_scene_edit", lambda *a, **k: [
+        {"addSound": {"soundClass": "swing", "material": "blade", "weight": "light", "name": "Whoosh", "frame": 30, "description": "a blade"}}])
+
+    def run(answer: str):
+        def decide(item: dict[str, Any], count: int) -> dict[str, Any]:
+            if item["node_id"] == "export":
+                return {"action": answer}
+            return {"action": "revise", "itemDecisions": {"frame_020": {"note": "a blade passes"}}} if count == 1 else {"action": "approve"}
+
+        return _drive(store, _sample_input(model, audio, target="blender", leaveOut=["effects"]), {"mode": "key", "maxRework": 2}, decide)
+
+    final, _, asked = run("approve")
+    assert final["status"] == "completed", final["error"]
+    assert [item["node_id"] for item in asked] == ["review", "review", "export"]
+    assert "F030 Whoosh" in asked[-1]["payload"]["summary"] and asked[-1]["payload"]["personOnly"]
+    manifest = json.loads(Path(final["output"]["digest"]["manifestPath"]).read_text(encoding="utf-8"))
+    assert list(manifest["leftOut"]) == ["effects", "sounds"]
+    final, _, _ = run("abort")
+    assert final["status"] == "cancelled" and "manifestPath" not in ((final.get("output") or {}).get("digest") or {})

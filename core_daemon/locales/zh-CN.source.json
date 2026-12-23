@@ -2100,8 +2100,8 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
-  "{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。": {
-    "text": "{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。",
+  "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。": {
+    "text": "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。",
     "params": [
       "engine",
       "names",
@@ -2109,6 +2109,17 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "{env} 只能是 {names}，现在是「{value}」": {
+    "text": "{env} 只能是 {names}，现在是「{value}」",
+    "params": [
+      "env",
+      "names",
+      "value"
+    ],
+    "files": [
+      "core_daemon/sfx_judge.py"
     ]
   },
   "{error_prefix}未生成有效的 GLB 文件": {
@@ -2244,6 +2255,16 @@
     "files": [
       "core_daemon/scene_compose.py",
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "{field} 需要是列表，可用 {names}": {
+    "text": "{field} 需要是列表，可用 {names}",
+    "params": [
+      "field",
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "{field}.count 需为白模实测的整数，预期 {expected} 个，数量不符请重建后复核": {
@@ -3104,6 +3125,15 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹": {
+    "text": "{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "{plain}% 表面积仅使用材质基础色，无基础色贴图或顶点色。": {
     "text": "{plain}% 表面积仅使用材质基础色，无基础色贴图或顶点色。",
     "params": [
@@ -3536,16 +3566,6 @@
       "core_daemon/scene_compose.py"
     ]
   },
-  "「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。": {
-    "text": "「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。",
-    "params": [
-      "marker",
-      "name"
-    ],
-    "files": [
-      "core_daemon/scene_compose.py"
-    ]
-  },
   "「{name}」的 sound 字段必须是对象。": {
     "text": "「{name}」的 sound 字段必须是对象。",
     "params": [
@@ -3675,6 +3695,12 @@
     "text": "下载被重定向到非官方来源，已中止",
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "不带这些，照样导出": {
+    "text": "不带这些，照样导出",
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "不支持外部缓冲区 URI，请先嵌入 GLB": {
@@ -4806,6 +4832,17 @@
       "core_daemon/workflow/model3d/engineering.py"
     ]
   },
+  "保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。": {
+    "text": "保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。",
+    "params": [
+      "command",
+      "folder",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/motion_mocap.py"
+    ]
+  },
   "保留草稿，结束本次制作": {
     "text": "保留草稿，结束本次制作",
     "files": [
@@ -5702,6 +5739,12 @@
     "text": "动捕清洗参数无效",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "动捕结果里没有人物走过的路线，无法保留真实位移（world）": {
+    "text": "动捕结果里没有人物走过的路线，无法保留真实位移（world）",
+    "files": [
+      "core_daemon/motion_engine.py"
     ]
   },
   "单件检查": {
@@ -7080,6 +7123,15 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "它被环境变量 {env} 关掉了": {
+    "text": "它被环境变量 {env} 关掉了",
+    "params": [
+      "env"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
+    ]
+  },
   "安装包校验失败（与官方校验和不一致），已删除，请重试": {
     "text": "安装包校验失败（与官方校验和不一致），已删除，请重试",
     "files": [
@@ -8429,6 +8481,12 @@
     "text": "当前用户无法解密本机 Meshy 密钥，请重新配置",
     "files": [
       "core_daemon/providers.py"
+    ]
+  },
+  "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型": {
+    "text": "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型",
+    "files": [
+      "core_daemon/sfx_judge.py"
     ]
   },
   "当前离线，这个预设还没有下载到本机": {
@@ -10717,6 +10775,12 @@
       "core_daemon/character_set.py"
     ]
   },
+  "有些内容放不进场景包": {
+    "text": "有些内容放不进场景包",
+    "files": [
+      "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
   "有候选未通过生成或交付检查，详见逐轮记录。": {
     "text": "有候选未通过生成或交付检查，详见逐轮记录。",
     "files": [
@@ -10997,12 +11061,6 @@
     ],
     "files": [
       "core_daemon/workflow/shape.py"
-    ]
-  },
-  "未指定 .uproject，已生成 UE5 交换包": {
-    "text": "未指定 .uproject，已生成 UE5 交换包",
-    "files": [
-      "core_daemon/publish.py"
     ]
   },
   "未收到生成完成事件": {
@@ -12391,6 +12449,12 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
+  "没有指定 Unreal 工程，已生成 UE5 交换包": {
+    "text": "没有指定 Unreal 工程，已生成 UE5 交换包",
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "没有指定角色，不做多片段打包": {
     "text": "没有指定角色，不做多片段打包",
     "files": [
@@ -12437,12 +12501,6 @@
     "text": "没有缩略图",
     "files": [
       "core_daemon/presets/api.py"
-    ]
-  },
-  "没有能打进引擎包的内容（特效现在都打不开），只保存了场景。": {
-    "text": "没有能打进引擎包的内容（特效现在都打不开），只保存了场景。",
-    "files": [
-      "core_daemon/scene_compose.py"
     ]
   },
   "没有说明要修改哪一个：缺少 {key}": {
@@ -12550,6 +12608,16 @@
     "text": "没有配置账号服务地址",
     "files": [
       "core_daemon/cloud_client.py"
+    ]
+  },
+  "没有配置音效素材库（{env}）": {
+    "text": "没有配置音效素材库（{env}）",
+    "params": [
+      "env"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py",
+      "core_daemon/sfx_layering.py"
     ]
   },
   "没有需要应用的修改": {
@@ -12769,6 +12837,16 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "特效 {names} 现在打不开：{reason}。处理好后再试，或者先去掉它。": {
+    "text": "特效 {names} 现在打不开：{reason}。处理好后再试，或者先去掉它。",
+    "params": [
+      "names",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx_library.py"
+    ]
+  },
   "特效·{name}": {
     "text": "特效·{name}",
     "params": [
@@ -12778,15 +12856,6 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "特效「{id}」为仅预览项，无法导出。": {
-    "text": "特效「{id}」为仅预览项，无法导出。",
-    "params": [
-      "id"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
-    ]
-  },
   "特效「{id}」关联的角色不存在。": {
     "text": "特效「{id}」关联的角色不存在。",
     "params": [
@@ -12794,16 +12863,6 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
-    ]
-  },
-  "特效「{id}」当前不可用（{reason}），导出时将跳过。": {
-    "text": "特效「{id}」当前不可用（{reason}），导出时将跳过。",
-    "params": [
-      "id",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
   "特效「{id}」没有外部点 {point}，可用：{names}。": {
@@ -13045,11 +13104,8 @@
       "core_daemon/component_inspection.py"
     ]
   },
-  "现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。": {
-    "text": "现在没有能生成「{name}」的音源。音效库将由服务器下发，现在可以导入 WAV 文件。",
-    "params": [
-      "name"
-    ],
+  "现在没有可用的音源，可以导入 WAV 文件。": {
+    "text": "现在没有可用的音源，可以导入 WAV 文件。",
     "files": [
       "core_daemon/sfx_engine.py"
     ]
@@ -13233,6 +13289,16 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "用不了指定的音源「{source}」：{reason}。": {
+    "text": "用不了指定的音源「{source}」：{reason}。",
+    "params": [
+      "reason",
+      "source"
+    ],
+    "files": [
+      "core_daemon/sfx_engine.py"
     ]
   },
   "用这个预算": {
@@ -13733,6 +13799,15 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "空间距离超过 {limit} 的声音要加混响，素材库里没有脉冲响应录音": {
+    "text": "空间距离超过 {limit} 的声音要加混响，素材库里没有脉冲响应录音",
+    "params": [
+      "limit"
+    ],
+    "files": [
+      "core_daemon/sfx_layering.py"
+    ]
+  },
   "穿模与脚步审阅": {
     "text": "穿模与脚步审阅",
     "files": [
@@ -14125,6 +14200,15 @@
     ],
     "files": [
       "core_daemon/presets/library.py"
+    ]
+  },
+  "素材库缺少这些分层的录音：{roles}": {
+    "text": "素材库缺少这些分层的录音：{roles}",
+    "params": [
+      "roles"
+    ],
+    "files": [
+      "core_daemon/sfx_layering.py"
     ]
   },
   "紧凑度": {
@@ -15968,6 +16052,16 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "试听评分没有结果：{reason}。请重试，或者关掉试听评分（环境变量 {env}）。": {
+    "text": "试听评分没有结果：{reason}。请重试，或者关掉试听评分（环境变量 {env}）。",
+    "params": [
+      "env",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/sfx_judge.py"
+    ]
+  },
   "该 Agent 会话正在运行中，请先停止或等待完成": {
     "text": "该 Agent 会话正在运行中，请先停止或等待完成",
     "files": [
@@ -16149,6 +16243,7 @@
     "text": "请先解锁正式特效",
     "files": [
       "core_daemon/presets/paid_export.py",
+      "core_daemon/scenes.py",
       "core_daemon/vfx/item.py"
     ]
   },
@@ -16886,6 +16981,16 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。": {
+    "text": "轻量动捕（MediaPipe）看不出人物在场景里实际走过的路线，保留真实位移（world）要用 GVHMR：请把动捕后端改为 gvhmr，并用环境变量 {folder} 或 {command} 指定它的位置。",
+    "params": [
+      "command",
+      "folder"
+    ],
+    "files": [
+      "core_daemon/motion_mocap.py"
+    ]
+  },
   "输入存在零面积三角形，请先修复源网格": {
     "text": "输入存在零面积三角形，请先修复源网格",
     "files": [
@@ -16964,6 +17069,12 @@
     ],
     "files": [
       "core_daemon/ai_keys.py"
+    ]
+  },
+  "返回的评分不完整": {
+    "text": "返回的评分不完整",
+    "files": [
+      "core_daemon/sfx_judge.py"
     ]
   },
   "返工": {
@@ -17187,6 +17298,15 @@
     ],
     "files": [
       "core_daemon/presets/store.py"
+    ]
+  },
+  "这些音效标记还没有声音，包里也不会有：{names}。": {
+    "text": "这些音效标记还没有声音，包里也不会有：{names}。",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_director.py"
     ]
   },
   "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": {

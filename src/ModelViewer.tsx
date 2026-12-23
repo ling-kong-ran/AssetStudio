@@ -379,58 +379,6 @@ function collectInfo(asset: GLTF): ModelInfo {
   };
 }
 
-function wireframe(
-  ctx: CanvasRenderingContext2D,
-  camera: THREE.Camera,
-  model: THREE.Group | undefined,
-  w: number,
-  h: number,
-) {
-  ctx.fillStyle = "#e6e8ec";
-  ctx.fillRect(0, 0, w, h);
-  if (!model) return;
-  const vertex = new THREE.Vector3();
-  const meshes: THREE.Mesh[] = [];
-  model.traverseVisible((node) => {
-    if (node instanceof THREE.Mesh) meshes.push(node);
-  });
-  const tris = meshes.reduce(
-    (sum, m) =>
-      sum +
-      (m.geometry.index?.count ?? m.geometry.attributes.position?.count ?? 0) /
-        3,
-    0,
-  );
-  const stride = Math.max(1, Math.ceil(tris / 14000));
-  ctx.strokeStyle = "#5b6270";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  for (const mesh of meshes) {
-    const geom = mesh.geometry,
-      index = geom.index;
-    if (!geom.attributes.position) continue;
-    const count = index?.count ?? geom.attributes.position.count;
-    for (let i = 0; i + 2 < count; i += 3 * stride) {
-      const corners: { x: number; y: number }[] = [];
-      for (let j = 0; j < 3; j++) {
-        mesh.getVertexPosition(index ? index.getX(i + j) : i + j, vertex);
-        vertex.applyMatrix4(mesh.matrixWorld).project(camera);
-        if (vertex.z < -1 || vertex.z > 1) break;
-        corners.push({
-          x: ((vertex.x + 1) * w) / 2,
-          y: ((1 - vertex.y) * h) / 2,
-        });
-      }
-      if (corners.length !== 3) continue;
-      ctx.moveTo(corners[0].x, corners[0].y);
-      ctx.lineTo(corners[1].x, corners[1].y);
-      ctx.lineTo(corners[2].x, corners[2].y);
-      ctx.closePath();
-    }
-  }
-  ctx.stroke();
-}
-
 type ViewerRuntime = {
   load: (bytes: ArrayBuffer | null) => void;
   refresh: () => void;
@@ -488,7 +436,7 @@ export default function ModelViewer(props: ModelViewerProps) {
   const [status, setStatus] = useState("");
   const [ownInspection, setInspection] = useState<InspectionMode>("standard");
   const inspection = props.inspection ?? ownInspection;
-  const [hasWebGL, setHasWebGL] = useState(false);
+  const [stageError, setStageError] = useState("");
   const [clickPickMode, setClickPickMode] = useState(false);
   const effectiveClickPick = props.clickPickEnabled ?? clickPickMode;
   const clickPickRef = useRef(false);
@@ -502,8 +450,8 @@ export default function ModelViewer(props: ModelViewerProps) {
   latest.current = props;
   useEffect(() => {
     const host = hostRef.current!;
-    let canvas = document.createElement("canvas"),
-      renderer: THREE.WebGLRenderer | null = null;
+    const canvas = document.createElement("canvas");
+    let renderer: THREE.WebGLRenderer | null = null;
     try {
       renderer = new THREE.WebGLRenderer({
         canvas,
@@ -517,17 +465,12 @@ export default function ModelViewer(props: ModelViewerProps) {
       renderer.toneMappingExposure = LIGHTING_PRESETS.studio.exposure;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    } catch {
-      // Capability probe: when WebGL is unavailable, report canvas2d wireframe status via hasWebGL/aria-label.
-      canvas = document.createElement("canvas");
+    } catch (error) {
+      // Nothing is drawn then. The model is still read: its parts, clips and bones count for work that needs no picture.
+      const reason = error instanceof Error ? error.message : String(error);
+      setStageError(t("无法显示三维画面：这台电脑或当前的显卡驱动不支持 WebGL 2。{reason}", { reason }));
     }
-    const ctx = renderer ? null : canvas.getContext("2d");
-    setHasWebGL(Boolean(renderer));
-    canvas.dataset.renderer = renderer ? "webgl" : "canvas2d";
-    canvas.setAttribute(
-      "aria-label",
-      renderer ? t("模型三维视口") : t("模型几何线框视口"),
-    );
+    canvas.setAttribute("aria-label", t("模型三维视口"));
     canvas.style.cssText =
       "display:block;width:100%;height:100%;touch-action:none";
     host.appendChild(canvas);
@@ -1003,8 +946,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       scene.updateMatrixWorld(true);
       camera.updateMatrixWorld();
       rigMarkers?.update(height);
-      if (renderer) renderer.render(scene, camera);
-      else if (ctx) wireframe(ctx, camera, asset?.scene, width, height);
+      renderer?.render(scene, camera);
       updateOverlays();
     }
     let framedGroup: string | undefined;
@@ -1123,7 +1065,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           jointPoser.apply(jointPose.joints, jointPose.values);
           applyJointTint();
           applyHidden();
-          setStatus(renderer ? "" : t("几何线框预览"));
+          setStatus("");
           latest.current.onInfo?.(info);
           invalidate();
         } catch (error) {
@@ -1146,11 +1088,7 @@ export default function ModelViewer(props: ModelViewerProps) {
       height = h;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      if (renderer) renderer.setSize(w, h, false);
-      else {
-        canvas.width = w;
-        canvas.height = h;
-      }
+      renderer?.setSize(w, h, false);
       // Setting the size emptied the canvas, and this frame is about to be shown.
       draw();
     };
@@ -1301,12 +1239,12 @@ export default function ModelViewer(props: ModelViewerProps) {
         invalidate();
       },
       captureFrame() {
+        if (!renderer) return null; // the banner on the stage says why there is no picture
         const rect = canvas.getBoundingClientRect();
         if (rect.width < 10 || rect.height < 10) return null;
         scene.updateMatrixWorld(true);
         camera.updateMatrixWorld();
-        if (renderer) renderer.render(scene, camera);
-        else if (ctx) wireframe(ctx, camera, asset?.scene, width, height);
+        renderer.render(scene, camera);
         try {
           const rawDataUrl = canvas.toDataURL("image/png");
           const p = camera.position;
@@ -1766,8 +1704,8 @@ export default function ModelViewer(props: ModelViewerProps) {
           <select
             aria-label={t("质检视图")}
             title={t("质检视图")}
-            disabled={!hasWebGL}
-            value={hasWebGL ? inspection : "wireframe"}
+            disabled={Boolean(stageError)}
+            value={inspection}
             onChange={(e) => setInspection(e.target.value as InspectionMode)}
             style={{
               fontSize: 12,
@@ -1811,6 +1749,16 @@ export default function ModelViewer(props: ModelViewerProps) {
           </div>
           {props.stageOverlays.gridLabel && <div className="corner at-br">{props.stageOverlays.gridLabel}</div>}
         </>
+      )}
+      {stageError && (
+        <div
+          className="banner error"
+          role="alert"
+          // In the middle: the corners hold the labels and buttons of the stage.
+          style={{ position: "absolute", top: "50%", left: 12, right: 12, zIndex: 20, pointerEvents: "auto" }}
+        >
+          <span>{stageError}</span>
+        </div>
       )}
       {status && props.stageOverlays && (
         <span role="status" className="stage-chip mv-stage-status">{status}</span>

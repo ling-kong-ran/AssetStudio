@@ -178,6 +178,22 @@ def _protect_scene_for_storage(scene: dict) -> dict:
     return out
 
 
+def _is_sealed(item) -> bool:
+    return isinstance(item, dict) and isinstance(item.get("vfxProtected"), dict) and bool(item["vfxProtected"].get("blob"))
+
+
+def _unseal(item: dict, index: int) -> None:
+    """Puts the design of a sealed effect back into the item, or raises why this account cannot open it now."""
+    prot = item["vfxProtected"]
+    origin = str(prot.get("originPreset") or item.get("originPreset") or "")
+    versions = prot.get("originVersions") if isinstance(prot.get("originVersions"), dict) else {}
+    item["originPreset"] = origin
+    raw = preset_store.open_derivative([origin], versions, preset_crypto.unb64u(str(prot["blob"])), f"scene-vfx:{item.get('id') or f'vfx-{index}'}")
+    item["vfx"] = json.loads(raw.decode("utf-8"))
+    item.pop("unavailable", None)
+    item.pop("vfxProtected", None)
+
+
 def _unprotect_scene_for_load(scene: dict) -> dict:
     """Decrypt protected VFX items in memory via live grants; unavailable items get a placeholder record rather than
     breaking the scene."""
@@ -185,29 +201,45 @@ def _unprotect_scene_for_load(scene: dict) -> dict:
     if not isinstance(items, list) or not items:
         return scene
     for idx, item in enumerate(items):
-        if not isinstance(item, dict):
+        if not _is_sealed(item):
             continue
-        prot = item.get("vfxProtected")
-        if not isinstance(prot, dict) or not prot.get("blob"):
-            continue
-        origin = str(prot.get("originPreset") or item.get("originPreset") or "")
-        versions = prot.get("originVersions") if isinstance(prot.get("originVersions"), dict) else {}
-        item_id = str(item.get("id") or f"vfx-{idx}")
-        item["originPreset"] = origin
         try:
-            raw = preset_store.open_derivative([origin], versions, preset_crypto.unb64u(str(prot["blob"])), f"scene-vfx:{item_id}")
-            item["vfx"] = json.loads(raw.decode("utf-8"))
-            item.pop("unavailable", None)
-            item.pop("vfxProtected", None)
+            _unseal(item, idx)
         except Problem as exc:
             item["vfx"] = None
             item["unavailable"] = {
                 "code": exc.code or "CLOUD_ERROR",
                 "detail": str(exc),
-                "assetId": origin,
+                "assetId": item["originPreset"],
                 **exc.extra,
             }
     return scene
+
+
+def open_effects(items: list[dict]) -> None:
+    """Gives every effect of a scene its design, for what cannot do without one. An effect that could not be opened earlier
+    is asked for again: the account may be signed in by now. When some cannot be opened, the error of the preset store
+    names them."""
+    from . import vfx_library
+
+    closed: list[tuple[str, Problem]] = []
+    for index, item in enumerate(items):
+        name = str(item.get("name") or item.get("id"))
+        try:
+            if item.get("previewOnly") and item.get("vfx") is not None:
+                raise Problem(402, tr("请先解锁正式特效"), code="NOT_ENTITLED")
+            # Without an origin there is nothing to fetch, and a design that was withheld from an agent may differ from
+            # the preset's: the check of the effect says what is missing.
+            if item.get("vfx") is not None or not item.get("originPreset") or item.get(WITHHELD):
+                continue
+            if _is_sealed(item):
+                _unseal(item, index)
+            else:
+                vfx_library.fill(item)
+        except Problem as exc:
+            closed.append((name, exc))
+    if closed:
+        raise vfx_library.closed(closed)
 
 
 WITHHELD = "vfxWithheld"

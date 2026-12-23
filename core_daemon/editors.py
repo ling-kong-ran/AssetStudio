@@ -62,7 +62,7 @@ EDITOR_SPECS: dict[EditorKind, dict[str, Any]] = {
         "required": False,
         "recommended": "UE 5.3+",
         "downloadUrl": "https://www.unrealengine.com/download",
-        "purpose": "一键导入 UE5 工程（未安装时仍可自动生成标准 UE5 交换包）",
+        "purpose": "一键导入 UE5 工程（可选；不指定工程时只生成 UE5 交换包）",
         # min: the "UE 5.3+" recommendation above; tested: bridges/unreal + effect runs on UE 5.8.3
         "supported": {"min": "5.3", "tested": "5.8", "note": "最低 5.3（沿用推荐版本，未逐版验证）；导入脚本与特效实测基于 UE 5.8.3"},
         "exeNames": ("UnrealEditor-Cmd.exe", "UnrealEditor.exe") if os.name == "nt" else ("UnrealEditor-Cmd", "UnrealEditor"),

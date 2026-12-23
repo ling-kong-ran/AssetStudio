@@ -112,7 +112,6 @@ export interface SfxRecord {
   url: string;
   fileRoute?: string;
   engine?: string;
-  warnings?: string[];
   gate?: GateResult | null;
   mastering?: Mastering | null;
   selection?: { selection?: { method?: string; order?: string[] } } | null;

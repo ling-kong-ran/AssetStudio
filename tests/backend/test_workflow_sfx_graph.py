@@ -439,11 +439,12 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
     monkeypatch: pytest.MonkeyPatch,
 ):
     # Case 1: stub listening judge rates the 3 variations 6, 9, 5 -> picks variation #2 without rework.
-    scores_by_call = iter([
-        [{"realism": 6, "fit": 6, "production": 6, "usable": 6, "defects": [], "heard": "v1"}],
-        [{"realism": 9, "fit": 9, "production": 9, "usable": 9, "defects": [], "heard": "v2"}],
-        [{"realism": 5, "fit": 5, "production": 5, "usable": 5, "defects": [], "heard": "v3"}],
-    ])
+    # It hears them side by side, in one call.
+    scores_by_call = iter([[
+        {"realism": 6, "fit": 6, "production": 6, "usable": 6, "defects": [], "heard": "v1"},
+        {"realism": 9, "fit": 9, "production": 9, "usable": 9, "defects": [], "heard": "v2"},
+        {"realism": 5, "fit": 5, "production": 5, "usable": 5, "defects": [], "heard": "v3"},
+    ]])
     monkeypatch.setattr(sfx_judge, "available", lambda _store=None: (lambda cands, want: next(scores_by_call)))
 
     run_ok = runtime.start(
@@ -480,6 +481,67 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
     assert done_low["output"]["digest"]["passed"] is False
     doubts_low = runtime.records.doubts(run_low["run_id"])
     assert any(d["nodeId"] == "audition" and d["tried"] == 1 for d in doubts_low)
+
+
+def test_without_an_answer_of_the_judge_the_run_waits_with_its_sounds(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
+    good = {"realism": 8, "fit": 8, "production": 8, "usable": 8, "defects": [], "heard": "a knock"}
+    answers = iter([TimeoutError("cut off"), None, [good], [good, None], [good, good]])
+    heard: list[int] = []
+
+    def listen(cands, _want):
+        heard.append(len(cands))
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(sfx_judge, "available", lambda _store=None: listen)
+    spec = {"soundClass": "impact", "material": "wood", "weight": "medium", "variations": 2, "seed": 31}
+    run_id = runtime.start("sfx.standard", spec, policy={"mode": "auto"})["run_id"]
+    values = lambda: runtime._graph({"workflow_id": "sfx.standard", "graph": "main"}).get_state(runtime._config(run_id)).values  # noqa: E731
+    made = None
+    for _ in range(4):
+        stopped = finish(runtime, run_id, "failed")
+        assert sfx_judge.MODE_ENV in str(stopped["error"])
+        kept = [v["id"] for v in values()["variants"]]
+        made = made or kept
+        assert kept == made and len(kept) == 2
+        runtime.recover(run_id)
+    done = finish(runtime, run_id)
+    assert done["status"] == "completed", done.get("error")
+    assert heard == [2] * 5 and _node_done_count(runtime, run_id, "synthesize") == 1
+    assert [v["scores"]["usable"] for v in values()["variants"]] == [8, 8]
+
+    # Switched off, the same step goes on with the technical check alone.
+    monkeypatch.setattr(sfx_judge, "available", lambda _store=None: lambda cands, want: None)
+    run_id = runtime.start("sfx.standard", spec, policy={"mode": "auto"})["run_id"]
+    finish(runtime, run_id, "failed")
+    monkeypatch.setattr(sfx_judge, "available", lambda _store=None: None)
+    runtime.recover(run_id)
+    assert finish(runtime, run_id)["status"] == "completed"
+
+
+def test_a_judge_that_cannot_listen_stops_the_run_before_a_sound_is_made(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv(sfx_judge.MODE_ENV, "model")
+    monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: {"protocol": "openai"})
+    monkeypatch.setattr(sfx_engine, "synthesize", lambda *a, **k: pytest.fail("made"))
+    run = runtime.start("sfx.standard", {"soundClass": "impact", "material": "wood", "weight": "medium"}, policy={"mode": "auto"})
+    assert "Gemini" in str(finish(runtime, run["run_id"], "failed")["error"])
+
+
+def test_a_named_source_that_cannot_make_the_sound_is_refused_at_the_start(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(planner, "plan_sound", lambda *a, **k: pytest.fail("planned"))
+    steps_on_snow = {"soundClass": "footstep", "material": "snow", "weight": "medium", "source": "recipe"}
+    for raw in ({"prompt": "a step", "source": "library"}, steps_on_snow):
+        with pytest.raises(Problem) as err:
+            runtime.start("sfx.standard", raw, policy={"mode": "auto"})
+        assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE"
+    # A change in the plan that no source can follow is refused on the spot, and the plan stays open for another one.
+    state = {**steps_on_snow, "material": "stone", "params": None}
+    with pytest.raises(Problem) as err:
+        steps.apply_design(state, {"action": "approve", "formValues": {"material": "snow"}})
+    assert err.value.code == "SFX_NO_SOURCE"
+    assert steps.apply_design(state, {"action": "approve", "formValues": {"material": "grass"}})["material"] == "grass"
 
 
 def test_auto_mode_reworks_when_technical_gate_fails_and_caps(

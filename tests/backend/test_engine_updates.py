@@ -352,13 +352,32 @@ def test_the_materials_of_a_skinned_model_are_renewed_inside_the_engine(unreal):
 
 
 def test_a_bundle_nobody_imported_cannot_be_updated(unreal, monkeypatch):
-    monkeypatch.setattr(publish, "unreal_target", lambda project: (None, None, "no engine"))
-    empty = unreal.project.parent / "bundle only"
-    empty.mkdir()
-    unreal.project = empty
-    assert unreal.put(unreal.v1)["mode"] == "ue5_bundle"
-    assert publish.deliveries(unreal.store, unreal.v2, "unreal", empty)["updatable"] == []
+    unreal.project = None  # no project named
+    bundle = unreal.put(unreal.v1)
+    assert bundle["mode"] == "ue5_bundle" and bundle["detail"] and unreal.calls == []
+    assert publish.deliveries(unreal.store, unreal.v2, "unreal", None)["updatable"] == []
     unreal.refused(422, unreal.v2, replaces=unreal.v1)
+
+
+def test_a_named_unreal_project_gets_the_model_or_nothing(unreal, monkeypatch):
+    """No files for a manual import where an import was asked for, and nothing is paid for it."""
+    from core_daemon.presets import paid_export
+
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("paid"))
+    before = _files(unreal.project)
+    empty = unreal.project.parent / "no project"
+    empty.mkdir()
+    game, unreal.project = unreal.project, empty
+    assert str(empty) in str(unreal.refused(422, unreal.v2)) and not list(empty.iterdir())
+    unreal.project = game
+
+    def missing(_kind, store=None):
+        raise Problem(503, "no editor", code="EDITOR_NOT_FOUND")
+
+    monkeypatch.setattr(publish, "editor_path", missing)
+    assert unreal.refused(503, unreal.v2).code == "EDITOR_NOT_FOUND"
+    assert unreal.refused(503, unreal.v2, replaces=unreal.v1).code == "EDITOR_NOT_FOUND"
+    assert _files(unreal.project) == before and unreal.calls == []
 
 
 def test_only_a_running_unreal_editor_counts_as_open(tmp_path):

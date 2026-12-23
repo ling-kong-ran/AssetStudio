@@ -131,14 +131,14 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
     if kind == "generated_video":
         from ... import media, motion_mocap
 
-        eff_backend = str(state.get("mocapBackend") or "auto")
-        is_world_cam = eff_backend == "gvhmr" or (
-            eff_backend == "auto" and motion_mocap.active_backend_id() == "gvhmr"
-        )
+        try:  # before the video is paid for
+            capture = motion_mocap.resolve_backend(state.get("mocapBackend") or "auto", state.get("rootMotionMode") or "auto")
+        except motion_mocap.MocapBackendError as exc:
+            raise Problem(exc.status_code, str(exc), code="MOCAP_BACKEND") from exc
         prefix = (
             "Single full-body performer against a clean uncluttered background. "
             "Keep full body, hands and feet clearly visible throughout, continuous single take, no cuts. "
-            if is_world_cam
+            if capture.id == motion_mocap.GVHMRBackend.id
             else "Fixed camera, single full-body performer against a plain background. "
                  "Keep hands and feet visible throughout, no cuts. "
         )

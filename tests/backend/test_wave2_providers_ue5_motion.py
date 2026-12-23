@@ -273,11 +273,11 @@ def test_free_plan_can_publish_to_unreal_for_commercial_use(workspace, tmp_path)
     source = tmp_path / "free.glb"
     source.write_bytes(sample_glb())
     asset = store.import_path(source)
-    response = client.post(f"/assets/{asset['id']}/publish/unreal", json={"projectPath": str(tmp_path)})
+    response = client.post(f"/assets/{asset['id']}/publish/unreal", json={})
     assert response.status_code == 200, response.text
     receipt = response.json()
     assert (receipt["licence"], receipt["licenceUntil"]) == ("commercial", "perpetual")
-    bundle = tmp_path / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
+    bundle = store.exports / "unreal" / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
     manifest = json.loads((bundle / "asset_manifest.json").read_text(encoding="utf-8"))
     assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
 
@@ -287,11 +287,14 @@ def test_publish_unreal_bundle_reuse_and_tamper(paid_workspace, skinned_model, t
     store, client = paid_workspace
     asset = store.import_path(skinned_model)
     route = f"/assets/{asset['id']}/publish/unreal"
-    response = client.post(route, json={"projectPath": str(tmp_path)})
+    # A folder that is no Unreal project gets no files dropped into it.
+    refused = client.post(route, json={"projectPath": str(tmp_path)})
+    assert refused.status_code == 422 and str(tmp_path) in refused.text and not (tmp_path / "AssetStudioAssets").exists()
+    response = client.post(route, json={})
     assert response.status_code == 200, response.text
     receipt = response.json()
     assert receipt["mode"] == "ue5_bundle" and receipt["reused"] is False
-    bundle = tmp_path / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
+    bundle = store.exports / "unreal" / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
     manifest = json.loads(Path(receipt["path"]).read_text(encoding="utf-8"))
     assert Path(receipt["path"]) == bundle / "asset_manifest.json"
     assert manifest["assetId"] == asset["id"]
@@ -315,11 +318,11 @@ def test_publish_unreal_bundle_reuse_and_tamper(paid_workspace, skinned_model, t
     assert (bundle / "model.fbx").read_bytes().startswith(b"Kaydara FBX Binary")
     bridge = Path(__file__).resolve().parents[2] / "bridges" / "unreal" / "import_asset.py"
     assert (bundle / "import_to_ue5.py").read_bytes() == bridge.read_bytes()
-    repeated = client.post(route, json={"projectPath": str(tmp_path)})
+    repeated = client.post(route, json={})
     assert repeated.status_code == 200, repeated.text
     assert repeated.json() == {**receipt, "reused": True}
     (bundle / "model.fbx").write_bytes(b"edited")
-    assert client.post(route, json={"projectPath": str(tmp_path)}).status_code == 409
+    assert client.post(route, json={}).status_code == 409
 
 
 @pytest.mark.blender
@@ -339,31 +342,27 @@ def test_unreal_project_publish(paid_workspace, skinned_model, tmp_path, monkeyp
     monkeypatch.setenv("UE-LocalDataCachePath", str(tmp_path / "DDC"))
     asset = store.import_path(skinned_model)
     route = f"/assets/{asset['id']}/publish/unreal"
-    try:
-        editor_path("unreal")
-    except Problem:
-        expected_mode = "ue5_bundle"
-    else:
-        expected_mode = "ue5_import"
     with monkeypatch.context() as missing_editor:
         missing_editor.setenv("ASSET_STUDIO_UNREAL", str(tmp_path / "missing-editor.exe"))
         offline = client.post(route, json={"projectPath": str(project)})
-    assert offline.status_code == 200, offline.text
-    assert offline.json()["mode"] == "ue5_bundle"
+    assert offline.status_code == 503 and not (tmp_path / "AssetStudioAssets").exists()
+    try:
+        editor_path("unreal")
+    except Problem:
+        pytest.skip("no Unreal editor on this machine")
     response = client.post(route, json={"projectPath": str(project)})
     assert response.status_code == 200, response.text
     receipt = response.json()
-    assert receipt["mode"] == expected_mode
-    if expected_mode == "ue5_import":
-        native = json.loads(Path(receipt["path"]).read_text(encoding="utf-8"))
-        assert native["status"] == "succeeded" and native["assetId"] == asset["id"]
-        assert {"AnimSequence", "Skeleton", "SkeletalMesh"} <= {item["class"] for item in native["assets"]}
-        for item in native["assets"]:
-            if item["class"] == "AnimSequence":
-                assert item["durationSeconds"] > 0
-            package = item["path"].removeprefix("/Game/").split(".")[0]
-            assert package.startswith(f"AssetStudioAssets/{_folder_name(asset['name'], asset['id'])}/")
-            assert file_digest(tmp_path / "Content" / (package + ".uasset")) == item["sha256"]
+    assert receipt["mode"] == "ue5_import"
+    native = json.loads(Path(receipt["path"]).read_text(encoding="utf-8"))
+    assert native["status"] == "succeeded" and native["assetId"] == asset["id"]
+    assert {"AnimSequence", "Skeleton", "SkeletalMesh"} <= {item["class"] for item in native["assets"]}
+    for item in native["assets"]:
+        if item["class"] == "AnimSequence":
+            assert item["durationSeconds"] > 0
+        package = item["path"].removeprefix("/Game/").split(".")[0]
+        assert package.startswith(f"AssetStudioAssets/{_folder_name(asset['name'], asset['id'])}/")
+        assert file_digest(tmp_path / "Content" / (package + ".uasset")) == item["sha256"]
     repeated = client.post(route, json={"projectPath": str(project)})
     assert repeated.status_code == 200 and repeated.json() == {**receipt, "reused": True}
 

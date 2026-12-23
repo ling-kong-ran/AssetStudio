@@ -637,8 +637,8 @@ export default function ModelStudio({
           const res = await publishAsset(asset, target, engineFolders[target] ?? null, true, null, replaces);
           setReceipt(res);
           if (res.updated) done.push(t("已更新 {engine} 中的模型，工程里的引用保持不变：{path}", { engine, path: res.path }));
-          else done.push(res.engineLaunched ? t("已导出并自动打开 {engine}：{path}", { engine, path: res.path })
-            : res.mode === "ue5_bundle" ? t("已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}", { path: res.path })
+          else done.push(res.mode === "ue5_bundle" ? t("没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}", { path: res.path })
+            : res.engineLaunched ? t("已导出并自动打开 {engine}：{path}", { engine, path: res.path })
               : t("已导入 {engine}：{path}", { engine, path: res.path }));
           if (res.missingParts?.length) {
             const names = res.missingParts.join(", ");

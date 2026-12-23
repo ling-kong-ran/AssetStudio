@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 #if ASSETSTUDIO_URP
@@ -51,6 +52,9 @@ namespace AssetStudio
 
 #if ASSETSTUDIO_URP
         static readonly Pictures pictures = new Pictures();
+        // What the console has been told already: once for each camera, once for the shadows.
+        static readonly HashSet<Camera> told = new HashSet<Camera>();
+        static bool toldShadows;
 
         static void Universal(ScriptableRenderContext context, Camera camera)
         {
@@ -59,7 +63,14 @@ namespace AssetStudio
             var renderer = camera.TryGetComponent(out UniversalAdditionalCameraData extra) ? extra.scriptableRenderer : asset.scriptableRenderer;
             bool takes = renderer is UniversalRenderer;
             Shader.SetGlobalFloat(HasPicture, takes && picture > 0 ? 1 : 0);
-            if (!takes) return;
+            if (!takes)
+            {
+                if (camera.cameraType != CameraType.Preview && told.Add(camera))
+                    Debug.LogError("StudioEffect: camera '" + camera.name + "' draws with " + (renderer == null ? "no renderer" : renderer.GetType().Name)
+                        + ", which takes no picture of the scene. Heat and other layers that bend the background are missing on it, and smoke is not cut off by objects."
+                        + " Choose a renderer of the type Universal Renderer for this camera, in the camera or in the URP asset '" + asset.name + "'", camera);
+                return;
+            }
             pictures.ConfigureInput((depth > 0 ? ScriptableRenderPassInput.Depth : 0) | (picture > 0 ? ScriptableRenderPassInput.Color : 0));
             renderer.EnqueuePass(pictures);
         }
@@ -80,12 +91,27 @@ namespace AssetStudio
         }
 #endif
 
+        /// <summary>Called when a light of an effect starts to cast shadows, which a URP project can have switched off.</summary>
+        public static void CastShadows()
+        {
+#if ASSETSTUDIO_URP
+            if (toldShadows || !(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset asset) || asset.supportsAdditionalLightShadows) return;
+            toldShadows = true;
+            Debug.LogWarning("StudioEffect: the light of an effect shines through objects, because the URP asset '" + asset.name
+                + "' has Cast Shadows switched off under Lighting, Additional Lights", asset);
+#endif
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void Forget()
         {
             // Without a domain reload the counts of the last run would stay.
             Need(true, false, -depth);
             Need(false, true, -picture);
+#if ASSETSTUDIO_URP
+            told.Clear();
+            toldShadows = false;
+#endif
         }
     }
 }

@@ -16,7 +16,7 @@ from .store import Problem, Store, inspect_glb_meta
 
 
 # What a compose request adds to the scene fields (scenes.SCENE_FIELDS).
-COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target"})
+COMPOSE_FIELDS = frozenset({"assetIds", "vfxIds", "audioIds", "description", "target", "leaveOut"})
 
 
 def _text(value, field: str) -> str:
@@ -167,16 +167,18 @@ def _actors(store, rows):
 
 
 @contextmanager
-def _handing_back(rows):
-    """An error names the effects as far as they were made, as `items`: sent again, nothing of it is paid for twice."""
+def _handing_back(rows, kept):
+    """An error says what there is by now: the effects as far as they were made, as `items` (sent again, nothing of it is
+    paid for twice), and what was put into `kept`."""
     given = [dict(row) for row in rows]
     try:
         yield
     except Exception as exc:
-        if rows == given:
+        made = {**kept, **({"items": rows} if rows != given else {})}
+        if not made:
             raise
         problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}"[:400])
-        problem.extra = {**problem.extra, "items": rows}
+        problem.extra = {**problem.extra, **made}
         raise problem from exc.__cause__ if problem is exc else exc
 
 
@@ -246,7 +248,8 @@ def _open(store, row) -> dict[str, Any]:
       preset store. When the account cannot open it now (signed out, offline, no commercial licence, subscription
       lapsed, ...) nothing else is put in its place: the item keeps the reference (`originPreset`) with no design and
       an `unavailable` record {code, detail, assetId, ...} like a placed actor whose protected design cannot be
-      unlocked on load (scenes.py), and a note says why. An id the signed-in catalogue lacks is a wrong reference.
+      unlocked on load (scenes.py), and a note says why. `closed` is the error, for what cannot go on without the
+      design. An id the signed-in catalogue lacks is a wrong reference.
     """
     from . import vfx_library
 
@@ -263,7 +266,7 @@ def _open(store, row) -> dict[str, Any]:
             raise
         unavailable = vfx_library.unavailable(aid, exc)
         hint = library.find(unavailable["assetId"]) or {}
-        return {"assetId": aid, "graph": None, "origin": unavailable["assetId"], "unavailable": unavailable,
+        return {"assetId": aid, "graph": None, "origin": unavailable["assetId"], "unavailable": unavailable, "closed": exc,
                 "preset": {"name": hint.get("name") or aid, "color": hint.get("color"),
                            "category": hint.get("category") or row.get("category")}}
     from .presets import store as preset_store
@@ -276,6 +279,7 @@ def _open(store, row) -> dict[str, Any]:
 
 def _placed(row, opened, actors, fps):
     """(item, notes): one effect in the scene, or what is wrong with its row."""
+    from . import vfx_library
     from .vfx import api as vfx_api, item as vfx_item
 
     aid, preset, graph, unavailable, notes = opened["assetId"], opened["preset"], opened["graph"], opened.get("unavailable"), []
@@ -326,8 +330,8 @@ def _placed(row, opened, actors, fps):
             # Designs run at 30 frames a second, the scene at its own rate.
             before = round(vfx_item.marker_frame(vfx_api.checked(graph)["design"], _text(marker, "triggerEvent.marker")) * fps / 30)
         elif marker is not None and unavailable:
-            notes.append({"assetId": aid, "status": "unaligned", "code": "VFX_MARKER", "reason": unavailable["detail"],
-                          "message": tr("「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。", name=item["name"], marker=marker)})
+            # When that moment comes is known to the design alone.
+            raise vfx_library.closed([(item["name"], opened["closed"])])
         item["startFrame"] = max(0, int(target_actor["startFrame"]) + int(actor_ev["frame"]) + offset - before)
         item["triggerEvent"] = {"actorId": target_actor["id"], "eventName": ev_name, "frameOffset": offset,
                                 **({"marker": marker} if marker is not None else {})}
@@ -364,6 +368,7 @@ def _check_words(row) -> None:
 
 def _effects(store, rows, actors, fps, target, keep):
     """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`)."""
+    from . import vfx_library
     from .vfx import api as vfx_api, design, gas, item as vfx_item, schema
 
     known = {actor["id"] for actor in actors}
@@ -374,7 +379,7 @@ def _effects(store, rows, actors, fps, target, keep):
         return scene_director.check_point_bindings(item, graph, known)
 
     # Whatever is wrong with a row stops the request before anything is paid for.
-    opened = []
+    opened, closed = [], []
     for row in rows:
         if _in_words(row):
             if not row.get("prompt"):
@@ -392,9 +397,14 @@ def _effects(store, rows, actors, fps, target, keep):
                 for name in _undrawn(row):
                     vfx_textures.grid_of(found["graph"], name)
         opened.append(found)
-        loose_points(_placed(row, found, actors, fps)[0])
+        item = _placed(row, found, actors, fps)[0]
+        loose_points(item)
         if _in_words(row):
             _check_words(row)
+        if found.get("closed"):
+            closed.append((item["name"], found["closed"]))
+    if closed and any(_in_words(row) or _undrawn(row) for row in rows):
+        raise vfx_library.closed(closed)
     items, notes = [], _make(store, rows, opened, target, keep)
     for row, found in zip(rows, opened):
         item, said = _placed(row, _open(store, row) if row.get("vfx") is not None else found, actors, fps)
@@ -434,8 +444,9 @@ def _audio(store, row):
 
 def compose_scene(store: Store, params: dict, *, name: str | None = None,
                   asset_id: str | None = None, audio_id: str | None = None, keep=None) -> dict:
-    """Resolve references, optionally export, then save under a fresh ID. Never load a UI draft. `keep` gets the `items` as
-    far as they are, after every design and picture that was paid for."""
+    """Resolve references, save under a fresh ID, then optionally export. Never load a UI draft. `keep` gets the `items` as
+    far as they are, after every design and picture that was paid for. When the export fails the scene stays, and the error
+    names it in `sceneId`."""
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))
     scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
@@ -452,12 +463,15 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     look = {"fps": fps, "durationFrames": length, "camera": camera, "environment": scene_director._environment(params)}
     rows = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
     own = rows[:len(params.get("items", []))]  # without those `vfxIds` names
-    with _handing_back(own):
+    if target:
+        scene_director.check_complete({"items": rows}, target, params.get("leaveOut"))
+    kept: dict[str, Any] = {}
+    with _handing_back(own, kept):
         items, notes = _effects(store, rows, actors, fps, target, lambda: keep(own) if keep else None)
-        return _saved(store, params, title, actors, radii, items, notes, audio, look)
+        return _saved(store, params, title, actors, radii, items, notes, audio, look, kept)
 
 
-def _saved(store, params, title, actors, radii, items, effect_notes, audio, look) -> dict:
+def _saved(store, params, title, actors, radii, items, effect_notes, audio, look, kept) -> dict:
     camera, length, fps = look["camera"], look["durationFrames"], look["fps"]
     if not actors and not items and not audio:
         raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。") +
@@ -484,22 +498,6 @@ def _saved(store, params, title, actors, radii, items, effect_notes, audio, look
         raise Problem(422, tr("场景包含非 JSON 数据。")) from exc
     if len(encoded) > scenes.MAX_SCENE_JSON_BYTES:
         raise Problem(413, tr("场景数据超过 16 MiB 上限。"))
-    result = {"counts": {"models": len(actors), "vfx": len(items), "audio": len(audio)}, "warnings": []}
-    if params.get("target"):
-        # An effect whose design cannot be opened now stays in the saved scene but cannot go into the bundle.
-        shipped = {**scene, "items": [i for i in items if not i.get("unavailable")], "target": params["target"]}
-        if actors or shipped["items"] or audio:
-            result = scene_director.export_scene_bundle(store, shipped)
-        else:
-            result["warnings"].append(tr("没有能打进引擎包的内容（特效现在都打不开），只保存了场景。"))
-    # Report unavailable explicit references without substituting an unrelated design.
-    result["effects"] = effect_notes
-    # The export says some of it already.
-    result["warnings"].extend(n["message"] for n in effect_notes if n["message"] not in result["warnings"])
-    if not items and not actors:
-        result["warnings"].append(tr("仅含声音，场景没有可见模型或特效。"))
-    if fps != 30 or length != 180:
-        result["warnings"].append(tr("导出沿用指定时长和帧率，编辑器时间线固定为 180 帧、30 fps。"))
     ident = "scene-" + uuid.uuid4().hex
     path = store.root / "exports" / "scenes" / (ident + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -511,4 +509,16 @@ def _saved(store, params, title, actors, radii, items, effect_notes, audio, look
     except Exception:
         path.unlink(missing_ok=True)
         raise
+    kept["sceneId"] = ident
+    result = {"counts": {"models": len(actors), "vfx": len(items), "audio": len(audio)}, "warnings": []}
+    if params.get("target"):
+        result = scene_director.export_scene_bundle(store, {**scene, **{key: params[key] for key in ("target", "leaveOut") if key in params}})
+    # Report unavailable explicit references without substituting an unrelated design.
+    result["effects"] = effect_notes
+    # The export says some of it already.
+    result["warnings"].extend(n["message"] for n in effect_notes if n["message"] not in result["warnings"])
+    if not items and not actors:
+        result["warnings"].append(tr("仅含声音，场景没有可见模型或特效。"))
+    if fps != 30 or length != 180:
+        result["warnings"].append(tr("导出沿用指定时长和帧率，编辑器时间线固定为 180 帧、30 fps。"))
     return {**result, "sceneId": ident, "sceneName": title, "scenePath": str(path.resolve())}
