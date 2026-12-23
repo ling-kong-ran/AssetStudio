@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from test_single_asset import _sheet
 
 from core_daemon import blender, mcp_compact, script_check, single_asset
 from core_daemon.store import Problem, Store
@@ -179,7 +180,8 @@ def test_a_script_is_checked_by_every_entry_point(tmp_path: Path) -> None:
     mcp_compact._require_blender_script(store, None, str(job / "good.py"))
 
     Image.new("RGB", (64, 64), "white").save(tmp_path / "ref.png")
-    key = single_asset.create(store, {"reference": str(tmp_path / "ref.png"), "views": "off"})["id"]
+    key = single_asset.create(store, {"reference": str(tmp_path / "ref.png")})["id"]
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
     for params in ({"script": "import os\n"}, {"script_path": str(job / "bad.py")}):
         with pytest.raises(Problem) as err:
             single_asset.run(store, "asset_preview", key, {**params, "inventory": {"A": "box"}})

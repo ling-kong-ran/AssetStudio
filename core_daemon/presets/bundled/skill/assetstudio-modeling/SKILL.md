@@ -16,12 +16,12 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 
 ## Standalone single-concept job
 1. **Start the job**: `model_3d(action="create_asset", params={"reference": "/abs/path/concept.png", "quality": "balanced"})`.
-2. **Generate or supply 4 orthographic drawings**: `model_3d(action="asset_views", job_id="<id>", params={"generate": True, "size": 0.6})` (pass real longest dimension in metres; or supply `sheet_path` / `images`). If no image model exists anywhere, restart with `views: "off"`.
+2. **Generate or supply 4 orthographic drawings**: `model_3d(action="asset_views", job_id="<id>", params={"generate": True, "size": 0.6})` (pass real longest dimension in metres; or supply `sheet_path` / `images`). Nothing is modelled without these drawings. If neither AssetStudio nor you can draw them, stop: tell the user to set up an image channel in AI Channels or to supply four drawings. The job stays at this step; call `asset_views` again with the same `job_id` once either exists.
 3. **Measure off `turnaround.rulersPath`**: open the ruler image before writing any script. Read real metre coordinates; never guess depths drawn in `side` or `top`.
 4. **Preview geometry & read measurements**: `model_3d(action="asset_preview", job_id="<id>", params={"script_path": "...", "inventory": {"Body": "visible; inferred"}})`. A geometry preview without `materials` runs UV ready check + Stage 2 bakes and returns `check.materialReport.partMeasurements` (shading-removed colours, size, AO/curvature/thickness stats, touching parts, and saved concept crop PNGs per part).
 5. **Author explicit materials per part**: inspect each part's concept crop and measurements, then pass explicit typed layer stacks via `model_3d(action="asset_preview", job_id="<id>", params={"materials": {...}})` (see `materials` and `reference-materials`). There is **no** material library, no stack-by-name picking, and no grey fallback. The product checks every part under neutral light against its concept crop and sends failing parts back with both images and numbers; revise until every part passes (or record a per-part `intended_difference`).
-6. **Inspect `check.turnaround.sheetPath` (`check.jpg`)**: inspect BOTH the red/cyan ortho diffs AND the two oblique renders, plus `check.review.defects`, `check.materialCheck`, and `check.warnings`. Iterate while previews remain until every trusted view matches >= 90, `check.review.shape >= 6` (when available), and `check.materialCheck.passed` is true.
-7. **Deliver**: `model_3d(action="asset_deliver", job_id="<id>", params={"review": {"Body": "verified; inferred"}})`.
+6. **Inspect `check.turnaround.sheetPath` (`check.jpg`)**: inspect BOTH the red/cyan ortho diffs AND the two oblique renders, plus `check.review.defects`, `check.materialCheck`, and `check.warnings`. Iterate while previews remain until every trusted view matches >= 90, `check.review.shape >= 6`, and `check.materialCheck.passed` is true. A review with `available: false` did not run and is not a pass.
+7. **Deliver**: `model_3d(action="asset_deliver", job_id="<id>", params={"review": {"Body": "verified; inferred"}})`. If the independent review could not run, this runs it again for the same revision without a preview. If it still cannot run, stop and tell the user the reason.
 
 ## Decisions that go wrong most often
 - **Cross sections**: Choose construction from the observed profile. Flat `trace()` keeps parallel sides, `round` or `edge` changes the section, `Part.form()` combines two profiles and `turn()` revolves a profile.
@@ -35,8 +35,8 @@ Follow the assigned section of `workflow-nodes.md` and the supplied component co
 - **Invalid part names**: `Part(name)` must match `[A-Za-z_][A-Za-z0-9_]*` and be unique case-insensitively (no hyphens or spaces).
 
 ## Stop conditions
-- **Done**: `asset_deliver` succeeds with `ready=true`, `check.materialCheck.passed=true`, `check.review.shape >= 6` (if available), zero unresolved `check.warnings`, and every `inventory` key reviewed honestly.
-- **Hand back to user**: previews are exhausted without passing, no image channel and no agent image tool can draw views, or the user wants to accept an earlier revision in the desktop panel.
+- **Done**: `asset_deliver` succeeds with `ready=true`, `check.materialCheck.passed=true`, `check.review.shape >= 6`, zero unresolved `check.warnings`, and every `inventory` key reviewed honestly.
+- **Hand back to user**: previews are exhausted without passing, no image channel and no agent image tool can draw the views, the independent review cannot run, or the user wants to accept an earlier revision in the desktop panel.
 
 ## Chapters & references
 - `views-and-rulers`: reading `rulersPath`, `trusted` views, `side_mirrored` / `swap_front_rear`, redrawing bad sheets.

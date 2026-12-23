@@ -1,0 +1,109 @@
+import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// Set CONCEPT_SHOTS_DIR to keep screenshots of the panels for review.
+const shots = process.env.CONCEPT_SHOTS_DIR;
+const shot = async (page: Page, name: string) => {
+  if (shots) await page.screenshot({ path: join(shots, name + ".png") });
+};
+const image = readFileSync(join(process.cwd(), "public", "icon.png"));
+const noReviewer = "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行";
+const noChannel = "没有可用的生图渠道。如果 Agent 自己也不能画图，建模会停在画四视图这一步：请在「AI 渠道」配置生图渠道，"
+  + "或把画好的四视图交给 Agent，然后继续。";
+const passed = { available: true, reason: null, shape: 8, surface: 7, clean: 7, defects: [], pass: true, bar: 6 };
+const missing = { available: false, reason: noReviewer, shape: null, surface: null, clean: null, defects: null, pass: null, bar: null };
+
+const revision = (n: number, match: number, review: unknown) => ({
+  revision: n, asset: "rev" + n, triangles: 24000, meshCount: 6, buildSeconds: 41, meanMatch: match,
+  views: Object.fromEntries(["front", "side", "back", "top"].map(view => [view, { match, iou: match }])),
+  ready: match >= 90, stale: false, trusted: ["front", "side"], blockers: [], warnings: [], parts: ["Body"],
+  review, mesh: null, joints: null,
+});
+const job = (extra: object) => ({
+  id: "job-1", name: "箱子", stage: "review", busy: false, elapsedSeconds: 300, remainingSeconds: 420,
+  overBudget: false, timeBudget: 720, maxImageCalls: 2, usage: { imageCalls: 1, cacheHits: 0 }, selectedRevision: 1,
+  accepted: null, acceptedBelow: [], maxPreviews: 4, downloads: [], waitingFor: null,
+  turnaround: { status: "ready", source: "provided", dimensions: { width: 0.6, depth: 0.4, height: 0.5 },
+    consistency: { consistent: true, trusted: ["front", "side", "back", "top"], repairs: [] } },
+  revisions: [], ...extra,
+});
+
+async function openJob(page: Page, read: () => object) {
+  await page.route("**/__studio/api/mcp/concepts", r => r.fulfill({ json: { jobs: [read()] } }));
+  await page.route("**/__studio/api/mcp/concepts/job-1/**", r => r.fulfill({ body: image, contentType: "image/png" }));
+  await page.goto("/");
+  await page.getByRole("button", { name: /^任务/ }).click();
+  return page.getByRole("region", { name: "单图交付检查" });
+}
+
+test("没有生图渠道时，单图任务说明停在四视图以及去哪里配置", async ({ page }) => {
+  let state = job({ stage: "planning", selectedRevision: null, waitingFor: noChannel,
+    turnaround: { status: "needed", source: null, dimensions: null, consistency: null } });
+  const watch = await openJob(page, () => state);
+  await expect(watch.getByRole("status")).toHaveText(noChannel);
+  await expect(watch).toContainText("等待四视图");
+  await shot(page, "1-no-channel");
+  state = { ...state, waitingFor: null };
+  await expect(watch.getByRole("status")).toHaveCount(0);
+});
+
+test("评审没有做成的版本不能算通过，用户可以对照原图确认后交付", async ({ page }) => {
+  const waiting = `第 1 版还缺模型评审：${noReviewer}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。`;
+  let state = job({ waitingFor: waiting, revisions: [revision(1, 95, missing)] });
+  const watch = await openJob(page, () => state);
+  await expect(watch.getByRole("status")).toHaveText(waiting);
+  await expect(watch).toContainText("没有做模型评审：" + noReviewer);
+  await expect(watch).not.toContainText("能否交付只看");
+  await shot(page, "2-no-review");
+  let accepted = "";
+  await page.route("**/__studio/api/mcp/concepts/job-1/accept**", r => {
+    accepted = new URL(r.request().url()).search;
+    state = { ...state, stage: "completed", waitingFor: null, accepted: 1, acceptedBelow: ["review"] };
+    return r.fulfill({ json: { ok: true } });
+  });
+  await watch.getByRole("button", { name: "仍按 V1 交付…" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认交付未达标的版本" });
+  await expect(dialog).toContainText(noReviewer);
+  await expect(dialog).toContainText("造型没有经过独立检查，请自己对照原图确认。");
+  await shot(page, "3-confirm");
+  await dialog.getByRole("button", { name: "确认交付" }).click();
+  await expect(watch).toContainText(`这一版由用户确认后交付，交付时没有做模型评审：${noReviewer}。`);
+  expect(accepted).toBe("?revision=1");
+  await shot(page, "4-delivered");
+});
+
+test("通过评审的版本没有额外提示，轮廓没对上的版本不说成等评审", async ({ page }) => {
+  const watch = await openJob(page, () => job({ revisions: [
+    revision(1, 95, passed), revision(2, 70, { ...missing, reason: "轮廓还没有对上图纸，对上之后才做模型评审" }),
+  ] }));
+  await expect(watch).toContainText("造型分达到 6 分");
+  await expect(watch.getByRole("status")).toHaveCount(0);
+  await expect(watch.getByRole("button", { name: /仍按 V1/ })).toHaveCount(0);
+  await watch.getByRole("button", { name: "V2", exact: true }).click();
+  await watch.getByRole("button", { name: "仍按 V2 交付…" }).click();
+  const dialog = page.getByRole("dialog", { name: "确认交付未达标的版本" });
+  await expect(dialog).toContainText("低于 90%");
+  await expect(dialog).not.toContainText("造型没有经过独立检查");
+});
+
+test("确认概念图之前就能看到没有生图渠道", async ({ page }) => {
+  const draft = (viewsWarning: string | null) => ({
+    id: "cd_1", description: "一个旧木箱", state: "waiting", createdAt: 1, updatedAt: 1, currentRound: 1, roundCandidateCount: 1,
+    maxCandidatesPerRound: 4, selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
+    channelAvailable: false, viewsWarning,
+    candidates: [{ id: "c1", source: "agent_tool", round: 1, check: { ok: true, findings: [] },
+      imageUrl: "/concept-drafts/cd_1/candidates/c1/image" }],
+  });
+  let warning: string | null = noChannel;
+  await page.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [] } }));
+  await page.route("**/__studio/api/concept-drafts", r => r.fulfill({ json: { drafts: [draft(warning)] } }));
+  await page.route("**/__studio/api/concept-drafts/cd_1/**", r => r.fulfill({ body: image, contentType: "image/png" }));
+  await page.goto("/");
+  const card = page.getByRole("article", { name: "概念图草稿" }).first();
+  await expect(card.getByRole("status")).toHaveText(noChannel);
+  await expect(card.getByRole("button", { name: "用这张建模" })).toBeEnabled();
+  await shot(page, "5-draft");
+  warning = null;
+  await expect(card.getByRole("status")).toHaveCount(0);
+});

@@ -2,6 +2,8 @@
 
 Each section below is matched by error code (or sub-case) and inlined automatically on the first occurrence in a job or session.
 
+When something is missing (an account, a licence, a connection, a channel, a program), stop at that step and tell the user what is missing and where to add it. Keep the finished work. Make or use something else in its place only if the user asks for that.
+
 ## USER_ONLY_ACTION
 Only the user in the desktop app may approve, decline, or request another concept draft.
 - Do not pass `approve`, `decline`, or `another` via MCP.
@@ -15,23 +17,48 @@ Only the user in the desktop app may approve, decline, or request another concep
 
 ## AUTH_REQUIRED
 This cloud preset or feature requires a signed-in AssetStudio account.
-- Stop retrying immediately; tell the user to sign in inside the desktop app, or switch to a local workflow (e.g., `create_asset` or `blender_build`).
+- Stop retrying immediately and tell the user to sign in inside the desktop app. Continue at this step once they have.
 
 ## NOT_ENTITLED
 The current account does not have access to this paid cloud preset or paid VFX drop. Every paid tier (`plan`, `planFree`, and `credits`) requires an active Commercial subscription online; `credits` assets without `planFree` also require a credit unlock (while subscribed). Unlocks are remembered across renewal.
-- Do not retry the same paid preset request. Inform the user clearly (subscription required/lapsed, or credit unlock needed), or switch to a free preset or local workflow when appropriate.
+- Do not retry the same paid preset request. Tell the user what it needs (a subscription, a renewed one, or a credit unlock). Another preset or a self-made one is their choice, not yours.
 
 ## ONLINE_REQUIRED
 Paid cloud presets and assets derived from them require an active online connection to verify entitlement and obtain a short-lived in-memory grant. They never work offline, even if encrypted cache exists locally.
-- Do not retry in a loop. Tell the user paid content requires network access, or switch to a cached free preset or local workflow.
+- Do not retry in a loop. Tell the user paid content requires network access and continue once the connection is back.
 
 ## OFFLINE_NOT_CACHED
 The requested free cloud preset is not cached locally and the daemon cannot reach the cloud catalog.
-- Do not retry in a loop. Tell the user the asset needs network access or switch to a local procedural/Blender workflow.
+- Do not retry in a loop. Tell the user the asset needs network access once and continue when the connection is back.
 
 ## LICENCE_EXPIRED
 The local licence token has expired.
 - Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
+
+## IMAGE_GEN_NOT_CONFIGURED
+AssetStudio has no image channel, so it cannot draw. Nothing was drawn or charged, and the job stays at this step.
+- If you have an image tool of your own, draw the picture with it from the prompt in the result and hand the file over.
+- Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply the drawings themselves. Once either exists, repeat the same call with the same `job_id`.
+- Do not go on without the drawings and do not make them from crops, outlines or renders.
+
+## IMAGE_OUTCOME_UNKNOWN
+A picture was asked for and no answer came back. It may exist and may have been charged, so the request is not sent again on its own.
+- Tell the user that, and ask whether to draw again at the risk of a second charge.
+- Only if they agree, repeat the call with `params.charge_again: true` (`asset_views` with `generate: true`, or `concept_views` with `job_id`). They can also supply the drawings instead.
+
+## REVIEW_UNAVAILABLE
+The independent review could not run, so this revision is not delivered. The model and the previews are kept.
+- Tell the user the reason in the message: a dialogue model in AI Channels or a local agent program is missing or did not answer.
+- Once it is dealt with, call `asset_deliver` again with the same revision: only the review is repeated.
+- Your own look at the renders does not replace the review. The user can also deliver the revision as it is in the desktop panel.
+
+## CRITIC_NO_SCORE
+The reviewer named in `params.critic_provider` gave no score. `error.details.providerTrace` says what each one answered.
+- Tell the user the reason and repeat the audit once it is dealt with. Name another reviewer only if the user wants that.
+
+## GPU_PYTHON_MISSING
+`enable_gpu_geometry` or `enable_gpu_pbr` was asked for, and no Python with PyTorch was found. Nothing was started.
+- Tell the user how to add one, as the message says. Leave the passes out only if the user agrees.
 
 ## TOOL_OUT_OF_SCOPE
 The active MCP session is restricted to a workshop scope (`X-AssetStudio-Scope`).
@@ -39,7 +66,7 @@ The active MCP session is restricted to a workshop scope (`X-AssetStudio-Scope`)
 
 ## HTTP_402
 Payment, credit balance, or Commercial plan access is required for this paid content (e.g., paid VFX drop, locked volume, or plan-tier cloud preset). Local features, engine exports, and engine publish do not require payment.
-- Do not retry. Report the exact entitlement message to the user, or fall back to free presets / local tools if acceptable.
+- Do not retry. Report the exact entitlement message to the user and continue once it is settled.
 
 ## HTTP_404
 The referenced job ID, asset ID, scene ID, skill name, or local file path does not exist.
@@ -50,7 +77,7 @@ The referenced job ID, asset ID, scene ID, skill name, or local file path does n
 Conflict or lock error: either the job is currently busy (`Job busy`), the source image changed on disk, or a revision is stale/blocked from delivery.
 - **Job busy**: wait briefly and poll `model_3d(action="asset_status", job_id="<id>")` before submitting another change.
 - **Stale revisions**: drawings were replaced by `asset_views`; run `model_3d(action="asset_preview")` on the new drawings before `asset_deliver`.
-- **Delivery blocked**: inspect `check.turnaround.ready`, `check.review.shape`, and `check.joints` — fix the failing bar or hand back to the user to accept in the desktop panel.
+- **Delivery blocked**: inspect `check.turnaround.ready`, `check.review`, and `check.joints`. Fix the failing bar or hand back to the user, who can accept the revision in the desktop panel.
 
 ## HTTP_422
 Validation error on parameters, script contents, joint specs, or delivery rules.

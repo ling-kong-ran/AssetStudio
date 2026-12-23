@@ -252,7 +252,7 @@ def test_tripo_and_turnaround_propagate_key_errors(tmp_path: Path, monkeypatch: 
         tripo_client.resolve_settings(store)
 
     monkeypatch.setattr(
-        "core_daemon.ai_keys.is_image_generation_configured",
+        "core_daemon.ai_keys.get_active_image_config",
         lambda s: (_ for _ in ()).throw(Problem(500, "corrupt ai_keys")),
     )
     with pytest.raises(Problem, match="corrupt ai_keys"):

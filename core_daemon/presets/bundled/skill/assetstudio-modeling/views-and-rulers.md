@@ -3,7 +3,7 @@
 ## 1. Obtain the 4-view turnaround sheet
 - **Server image channel available**: call `model_3d(action="asset_views", job_id="<id>", params={"generate": True, "size": 0.6})`. Pass real longest dimension in metres (`size`) whenever you know it — leaving `size` unset defaults to 1.0 m.
 - **Your own image tool**: draw a 2x2 sheet from `turnaround.prompt` with `conceptPath` attached, save locally, and call `model_3d(action="asset_views", job_id="<id>", params={"sheet_path": "/abs/path/sheet.png", "size": 0.6})` (or `params={"images": {"front": ..., "side": ..., "back": ..., "top": ...}}`).
-- **No image model at all**: restart with `model_3d(action="create_asset", params={"reference": "...", "views": "off"})` and note in `inventory` and `review` that unseen sides are inferred.
+- **Nobody can draw (no image channel and no image tool of your own)**: stop. Tell the user to set up an image channel in AI Channels or to supply four drawings. The job stays at this step; once either exists, call `asset_views` again with the same `job_id`.
 
 ## 2. Open `turnaround.rulersPath` before scripting
 Open `rulers.png` directly with your file/image viewer. All four views share one metric coordinate frame:

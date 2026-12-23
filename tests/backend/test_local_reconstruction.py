@@ -3,10 +3,10 @@ import hashlib
 import json
 from pathlib import Path
 import socket
-import sys
 import time
 
 import numpy as np
+from image_channel import channel, turned_down
 from PIL import Image, ImageDraw
 import pytest
 
@@ -87,31 +87,27 @@ def test_reject_ambiguous_or_nonlocal_input(tmp_path):
     assert not st.list_assets()
 
 
-@pytest.fixture
-def no_image_model(monkeypatch):
-    """A developer's configured image channel must never draw during these tests."""
-    from core_daemon import turnaround_draw
+def _box_sheet(path):
+    """The turnaround of the box in `_images` with rounded corners, one unit is 2 px."""
+    sheet = Image.new("RGB", (1024, 1024), "white")
+    draw = ImageDraw.Draw(sheet)
+    for (column, row), (w, h) in {(0, 0): (206, 286), (1, 0): (166, 286), (0, 1): (206, 286), (1, 1): (206, 166)}.items():
+        x, y = column * 512 + (512 - w) // 2, row * 512 + (512 - h) // 2
+        draw.rounded_rectangle((x, y, x + w - 1, y + h - 1), 24, fill="#477ab1")
+    sheet.save(path)
+    return path
 
-    def unavailable(*args, **kwargs):
-        raise Problem(422, "No image model could draw the turnaround.")
 
-    monkeypatch.setattr(turnaround_draw, "draw", unavailable)
-
-
-def test_offline_concept_mcp_requires_review_before_asset_import(tmp_path, no_image_model):
+def test_offline_concept_mcp_requires_review_before_asset_import(tmp_path, monkeypatch):
     st = Store(tmp_path / "catalog")
     server = create_compact_mcp(st)
     views = _images(tmp_path)
+    asked = channel(monkeypatch, [_box_sheet(tmp_path / "drawn.png")])
     result = _call(server, "concept_views", params={"ref_image_path": views["front"], "material_plan": MAT})
     assert result["ok"], result
     jid = result["data"]["id"]
-    until = time.monotonic()+15
-    while True:
-        job = _call(server, "concept_status", job_id=jid)["data"]
-        if job["stage"] != "preparing" or time.monotonic() > until:
-            break
-        time.sleep(.1)
-    assert job["stage"] == "review" and job["conceptMethod"] == "silhouette", job
+    job = _settled(server, jid)
+    assert job["stage"] == "review" and len(asked) == 1, job
     assert job["parts"] and not st.list_assets()
     approved = _call(server, "concept_approve", job_id=jid, params={"replacements": {"right": views["right"]}})
     assert approved["ok"], approved
@@ -119,6 +115,15 @@ def test_offline_concept_mcp_requires_review_before_asset_import(tmp_path, no_im
     assert delivered["stage"] == "completed" and Path(delivered["path"]).is_file(), delivered
     assert "right" not in delivered["audit"]["inferredViews"] and delivered["audit"]["heldOut"] is None
     assert not _call(server, "concept_approve", job_id=jid)["ok"]
+
+
+def _settled(server, jid):
+    until = time.monotonic()+15
+    while True:
+        job = _call(server, "concept_status", job_id=jid)["data"]
+        if job["stage"] != "preparing" or time.monotonic() > until:
+            return job
+        time.sleep(.1)
 
 
 def test_reference_status_reader_cannot_interrupt_atomic_publication(tmp_path, monkeypatch):
@@ -174,28 +179,16 @@ def _concept(path):
     return path
 
 
-def _drawing(sheet):
-    """A stand-in for turnaround_draw.draw that writes the given sheet and records its calls."""
-    calls = []
-
-    def draw(store, concept, text, out, provider="auto"):
-        calls.append((store, Path(concept), text))
-        sheet(out)
-        return {"provider": "channel", "seconds": 0, "tried": []}
-
-    return draw, calls
-
-
 def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
-    from core_daemon import concept_views, turnaround_draw
+    from core_daemon import concept_views
 
-    draw, calls = _drawing(_asymmetric_sheet)
-    monkeypatch.setattr(turnaround_draw, "draw", draw)
-    store = Store(tmp_path / "catalog")
+    asked, kept = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")]), []
     out = tmp_path / "job"
-    result = concept_views.prepare_concept(store, _concept(tmp_path / "concept.png"), out, target_length=1.0)
-    assert result["method"] == "turnaround" and result["draftGlbPath"] is None
-    assert len(calls) == 1 and calls[0][0] is store and "turnaround" in calls[0][2]
+    result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"), out,
+                                           record=lambda request, drawn: kept.append((request, drawn)), target_length=1.0)
+    assert result["draftGlbPath"] is None and len(asked) == 1 and "turnaround" in asked[0][1]
+    # The request is kept before it goes out and dropped once the picture is here.
+    assert kept[0][0]["task"] == asked[0][0] and kept[0][1] is False and kept[1:] == [(None, True)]
     assert set(result["views"]) == {"front", "right", "top"} and isinstance(result["parts"], list)
     assert all(Path(p).parent == out.resolve() and Path(p).is_file() for p in result["views"].values())
     assert Path(result["sheetPath"]).is_file()
@@ -215,40 +208,74 @@ def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
     assert side[:, 0].nonzero()[0].min() > side.shape[0] * 0.5
 
 
-def test_concept_views_estimate_the_silhouette_without_an_image_model(tmp_path, no_image_model):
+def test_concept_views_are_refused_without_an_image_channel(tmp_path):
+    store = Store(tmp_path / "catalog")
+    refused = _call(create_compact_mcp(store), "concept_views",
+                    params={"ref_image_path": str(_concept(tmp_path / "concept.png")), "material_plan": MAT})
+    assert not refused["ok"] and refused["error"]["details"]["code"] == "IMAGE_GEN_NOT_CONFIGURED"
+    message = refused["error"]["message"]
+    assert "「AI 渠道」" in message
+    for word in ("轮廓", "本机", "本地"):
+        assert word not in message
+    # Before a job exists, so there is none to repair either.
+    assert not list((store.root / "reference_jobs").glob("r3d_*"))
+
+
+def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeypatch):
+    store = Store(tmp_path / "catalog")
+    server = create_compact_mcp(store)
+    asked = channel(monkeypatch, [turned_down(Problem(402, "no credit left")), _asymmetric_sheet(tmp_path / "drawn.png")])
+    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
+                                                "material_plan": MAT})["data"]["id"]
+    failed = _settled(server, jid)
+    assert failed["stage"] == "failed" and "no credit left" in failed["error"] and "viewPaths" not in failed
+    assert _call(server, "concept_views", job_id=jid)["ok"]
+    job = _settled(server, jid)
+    assert job["stage"] == "review" and job["id"] == jid and len(asked) == 2 and not job["error"]
+    # Only a failed job runs again.
+    assert not _call(server, "concept_views", job_id=jid)["ok"] and len(asked) == 2
+
+
+def test_concept_views_are_drawn_twice_only_when_a_person_agrees(tmp_path, monkeypatch):
+    store = Store(tmp_path / "catalog")
+    server = create_compact_mcp(store)
+    asked = channel(monkeypatch, [TimeoutError("read timed out"), _asymmetric_sheet(tmp_path / "drawn.png")])
+    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
+                                                "material_plan": MAT})["data"]["id"]
+    for _ in range(2):
+        failed = _settled(server, jid)
+        assert failed["stage"] == "failed" and failed["errorCode"] == "IMAGE_OUTCOME_UNKNOWN" and "再次计费" in failed["error"]
+        assert _call(server, "concept_views", job_id=jid)["ok"]
+    assert _settled(server, jid)["stage"] == "failed" and len(asked) == 1
+    assert _call(server, "concept_views", job_id=jid, params={"charge_again": True})["ok"]
+    assert _settled(server, jid)["stage"] == "review" and len(asked) == 2
+
+
+def test_a_drawn_sheet_is_not_paid_for_again_after_a_later_step_failed(tmp_path, monkeypatch):
     from core_daemon import concept_views
 
-    result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"),
-                                           tmp_path / "job")
-    assert result["method"] == "silhouette" and result["draftGlbPath"] is None
-    assert set(result["views"]) == {"front", "right", "top"} and result["parts"]
-    assert any("没有画出四视图" in w and "轮廓" in w for w in result["warnings"]), result["warnings"]
-    # Nothing is configured: the message says what to set up and names no local model or generator.
-    warning = next(w for w in result["warnings"] if "没有画出四视图" in w)
-    assert "「AI 渠道」" in warning and "Agent" in warning
-    for word in ("Qwen", "ComfyUI", "本机", "本地"):
-        assert word not in warning
+    server = create_compact_mcp(Store(tmp_path / "catalog"))
+    asked = channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")])
+    measure = concept_views.measure_parts
+    monkeypatch.setattr(concept_views, "measure_parts", lambda *a, **k: (_ for _ in ()).throw(MemoryError("no memory")))
+    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
+                                                "material_plan": MAT})["data"]["id"]
+    assert _settled(server, jid)["stage"] == "failed"
+    monkeypatch.setattr(concept_views, "measure_parts", measure)
+    assert _call(server, "concept_views", job_id=jid)["ok"]
+    assert _settled(server, jid)["stage"] == "review" and len(asked) == 1
 
 
-def test_concept_views_tell_a_failing_channel_from_a_missing_one(tmp_path, no_image_model, monkeypatch):
-    from core_daemon import concept_views, turnaround_draw
-
-    monkeypatch.setattr(turnaround_draw, "available", lambda store: ["channel"])
-    result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"),
-                                           tmp_path / "job")
-    warning = next(w for w in result["warnings"] if "没有画出四视图" in w)
-    assert "没有画出可用的四视图" in warning and "「AI 渠道」" in warning
-    assert "没有可用的图像模型" not in warning
-
-
-def test_concept_views_fall_back_when_the_drawn_sheet_cannot_be_split(tmp_path, monkeypatch):
-    from core_daemon import concept_views, turnaround_draw
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+def test_a_sheet_that_cannot_be_split_fails_the_job_and_is_drawn_again(tmp_path, monkeypatch):
     from test_turnaround import _sheet
 
-    draw, calls = _drawing(lambda out: _sheet(out, gap=False))
-    monkeypatch.setattr(turnaround_draw, "draw", draw)
-    result = concept_views.prepare_concept(Store(tmp_path / "catalog"), _concept(tmp_path / "concept.png"),
-                                           tmp_path / "job")
-    assert len(calls) == 1 and result["method"] == "silhouette"
-    assert any("无法切分" in w for w in result["warnings"]), result["warnings"]
+    server = create_compact_mcp(Store(tmp_path / "catalog"))
+    joined = tmp_path / "joined.png"
+    _sheet(joined, gap=False)
+    asked = channel(monkeypatch, [joined, _asymmetric_sheet(tmp_path / "drawn.png")])
+    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
+                                                "material_plan": MAT})["data"]["id"]
+    failed = _settled(server, jid)
+    assert failed["stage"] == "failed" and "无法切分" in failed["error"]
+    assert _call(server, "concept_views", job_id=jid)["ok"]
+    assert _settled(server, jid)["stage"] == "review" and len(asked) == 2

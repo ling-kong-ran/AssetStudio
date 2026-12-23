@@ -77,7 +77,8 @@ def test_unavailable_without_a_model_offline_or_a_render(model, monkeypatch, tmp
     monkeypatch.setattr(vfx_model, "active", lambda store: None)
     # No agent command line either, whatever the developer has installed.
     monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
-    assert "没有配置" in model_critic.review(None, *model)["reason"]
+    missing = model_critic.review(None, *model)["reason"]
+    assert "没有可用的评审模型" in missing and "「AI 渠道」" in missing and model_critic.localize_reason(missing) == missing
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
     assert "离线" in model_critic.review(None, *model)["reason"]
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE")
@@ -94,9 +95,8 @@ def test_the_not_yet_reviewed_reason_is_known_and_distinct_from_no_model():
     waiting = single_asset.not_reviewed_reason({"turnaround": {"ready": False}})
     assert "轮廓还没有对上图纸" in waiting and model_critic.localize_reason(waiting) == waiting
     # Anything else that left a revision without a review keeps the general text.
-    assert single_asset.not_reviewed_reason({}) == "这一版没有做模型评审"
     assert single_asset.not_reviewed_reason({"turnaround": {"ready": True}}) == "这一版没有做模型评审"
-    assert "没有配置" not in waiting
+    assert "没有可用的评审模型" not in waiting
 
 
 def test_the_job_decides_whether_a_revision_is_worth_asking_about(model, monkeypatch):

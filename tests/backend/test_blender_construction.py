@@ -10,7 +10,7 @@ from core_daemon import blender
 
 
 @pytest.mark.blender
-def test_curved_patch_slotted_shell_and_survey(tmp_path):
+def test_curved_patch_and_slotted_shell(tmp_path):
     scripts = Path(__file__).resolve().parents[2] / "core_daemon/scripts"
     for helper in scripts.glob("studio_*.py"):
         shutil.copyfile(helper, tmp_path / helper.name)
@@ -22,28 +22,8 @@ def test_curved_patch_slotted_shell_and_survey(tmp_path):
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
 import bmesh
-from studio_forms import Survey, fair, Part, mat, X, Y, Z, finish, frame
+from studio_forms import fair, Part, mat, X, Y, Z, finish, frame
 
-survey=Survey(37,31,(214,173),52)
-point=(.4,-.9,1.6)
-for k,key in enumerate("xyz"):
-    q=survey.at(survey.project(point),**{key:point[k]})
-    assert max(abs(a-b) for a,b in zip(q,point)) < 1e-5
-a,b,err=survey.pair(survey.project((-2,.8,1)),survey.project((2,.8,1)))
-assert err<1e-6 and max(abs(a[k]-v) for k,v in enumerate((-2,.8,1)))<1e-5
-assert max(abs(b[k]-v) for k,v in enumerate((2,.8,1)))<1e-5
-radius,axis=survey.disk({"major":104,"minor":52,"angle":0})
-assert abs(radius-1)<1e-6 and abs(axis.length-1)<1e-6
-assert abs(abs(sum(axis[k]*survey.axes[1,k] for k in range(3)))/52-(.75**.5))<1e-5
-for axis in (X,Y,Z):
-    length,error=survey.span(survey.project(q),survey.project(q+axis*2.5),axis)
-    assert abs(length-2.5)<1e-5 and error<1e-4
-try:
-    Survey(0,0,(0,0),24).at((3,4),z=1)
-except ValueError:
-    pass
-else:
-    raise AssertionError("Edge-on construction plane accepted")
 stations=[(0.,.5),(.4,.72),(.8,.72),(1.,.3)]
 fine=fair(stations,4)
 assert len(fine)==13

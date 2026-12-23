@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from core_daemon import agent_skills
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
@@ -176,6 +178,30 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert d2["data"]["id"] != d1["data"]["id"]
     assert d2["skill"]["name"] == "assetstudio-concept-drafts"
     assert d2["skill"]["inlined"] is True
+
+
+@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "REVIEW_UNAVAILABLE",
+                                  "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
+def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: str) -> None:
+    tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
+    refused = {"ok": False, "error": {"code": "HTTP_409", "message": "x", "details": {"code": code}}}
+    ref, inlined, _ = tracker.attach("model_3d", "asset_deliver", refused)
+    assert ref == f"assetstudio-modeling/reference-errors#{code}" and inlined
+    assert refused["skill"]["content"].startswith("## " + code) and "user" in refused["skill"]["content"]
+    # Without one the status still brings the general section.
+    plain = {"ok": False, "error": {"code": "HTTP_409", "message": "x"}}
+    assert tracker.attach("model_3d", "asset_deliver", plain)[0].endswith("#HTTP_409")
+
+
+def test_a_preview_without_a_review_is_not_ready_to_deliver() -> None:
+    def chapter(review):
+        check = {"turnaround": {"ready": True}, "review": review}
+        data = {"turnaround": {"status": "ready"}, "revisions": [{"check": check}, {"check": check}]}
+        return agent_skills.resolve_stage_chapter("model_3d", "asset_preview", {"ok": True, "data": data})
+
+    assert chapter({"available": True, "pass": True}) == "assetstudio-game-delivery"
+    for review in ({"available": False, "reason": "no model"}, {"available": True, "pass": False}):
+        assert chapter(review) == "assetstudio-modeling/review-and-iterate"
 
 
 def test_error_recovery_inlined_once_and_activity_log_records_skills(tmp_path: Path) -> None:

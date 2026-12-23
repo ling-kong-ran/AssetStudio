@@ -44,10 +44,10 @@ Use only for an explicitly assigned provider task. Login and shape category do n
      - **Export format trap**: after Retopology or Auto-Rigging, Tripo often silently resets Export format to **FBX**. Always check the export modal via `snapshot` and explicitly switch back to **GLB** before downloading!
    - **Meshy**:
      - Prefer latest HD model with **PBR maps enabled** (avoid heavy baked lighting); always export **GLB** with embedded PBR textures.
-4. **Auth, Quota & Offline Fallback**:
+4. **Auth, Quota & Connection**:
    - Follow **Observe → Act → Verify** strictly; never guess `index` without a fresh `snapshot`.
    - If the snapshot shows a login wall, insufficient credits, or CAPTCHA, **STOP immediately** and tell the user — never attempt to bypass CAPTCHAs or auth gates.
-   - If `provider_browser` reports the desktop provider panel is offline/disconnected during a hybrid modeling job, fall back cleanly to Blender modeling for that component instead of failing or stalling the whole job.
+   - If `provider_browser` reports that the desktop provider panel is offline or disconnected, stop at that component: tell the user which provider needs a connection or a login (on a tracked task call `model_3d(action="task_fail")` with that reason and the `asset_id` of every finished component). Finished components stay. Make the component another way only if the user asks for it.
 
 ---
 

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from joint_fixtures import box, chest, write_glb
 from PIL import Image
+from test_single_asset import _sheet
 
 from core_daemon import joints, single_asset
 from core_daemon.api import create_app
@@ -269,17 +270,21 @@ def test_package_ships_the_clear_range_and_records_the_declared_one():
 
 @pytest.fixture
 def job(tmp_path, monkeypatch):
-    """A direct single-concept job whose every preview builds the chest."""
-    # The model review is not under test. Online, every ready preview would start the agent CLI installed on this
-    # machine and wait for a real model.
-    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "offline")
+    """A single-concept job whose every preview builds the chest and passes the outline and review bars."""
+    from core_daemon import model_critic, turnaround_check
     image = tmp_path / "concept.png"
     Image.new("RGB", (64, 64), "white").save(image)
     store = Store(tmp_path / "data")
     model = chest(tmp_path / "chest.glb")
     monkeypatch.setattr(store, "asset_path", lambda key: model)
-    key = single_asset.create(store, {"reference": str(image), "quality": "quick", "views": "off",
-                                      "articulated": True})["id"]
+    views = ("front", "side", "back", "top")
+    monkeypatch.setattr(turnaround_check, "compare", lambda *a: {
+        "ready": True, "verdict": "", "trustedViews": list(views), "sheetPath": str(image), "meanMatch": 95.0,
+        "views": {view: {"match": 95.0, "iou": 95.0} for view in views}})
+    monkeypatch.setattr(model_critic, "review", lambda *a: {
+        "available": True, "shape": 8, "surface": 8, "clean": 8, "defects": [], "pass": True, "bar": 6, "seconds": 0})
+    key = single_asset.create(store, {"reference": str(image), "quality": "quick", "articulated": True})["id"]
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
     builds = []
 
     def preview(**params):

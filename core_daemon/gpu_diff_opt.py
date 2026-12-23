@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -51,10 +52,26 @@ def find_gpu_python() -> str | None:
 
 
 GPU_PYTHON_HINT = (
-    "No Python with PyTorch was found, so the GPU refinement passes were skipped. "
+    "The GPU refinement passes (enable_gpu_geometry, enable_gpu_pbr) need a Python with PyTorch, and none was found. "
     "Set ASSET_STUDIO_GPU_PYTHON to the path of a Python that has PyTorch installed, "
     "or install PyTorch in the app's own Python environment."
 )
+
+
+def require_gpu_python() -> str:
+    """`find_gpu_python()`, checked: passes that were asked for are refused before any work instead of left out."""
+    from .store import Problem  # the passes run in that other Python, which need not have what the daemon needs
+
+    python = find_gpu_python()
+    if python is not None and python != sys.executable:
+        try:
+            found = subprocess.run([python, "-c", "import torch"], capture_output=True, timeout=120).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            found = False
+        python = python if found else None
+    if python is None:
+        raise Problem(422, GPU_PYTHON_HINT, code="GPU_PYTHON_MISSING")
+    return python
 
 
 def _split_4view_quadrants(ref_path: str, quadrants: dict[str, list[int]] | None = None) -> dict[str, np.ndarray]:

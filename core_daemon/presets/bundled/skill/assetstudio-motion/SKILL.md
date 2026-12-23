@@ -49,7 +49,7 @@ motion(action="export_pack", asset_id="glb-anim03", target_model_id="glb-hero01"
 ```
 
 ## Decisions that go wrong most often
-- **Retrying unavailable cloud presets**: `list_presets` shows cloud access; `AUTH_REQUIRED`, `NOT_ENTITLED`, `ONLINE_REQUIRED`, `OFFLINE_NOT_CACHED`, or `LICENCE_EXPIRED` mean stop and inform the user (or author custom keyframes with `keyframe_build`). Paid presets require an active Commercial subscription online.
+- **Retrying unavailable cloud presets**: `list_presets` shows cloud access; `AUTH_REQUIRED`, `NOT_ENTITLED`, `ONLINE_REQUIRED`, `OFFLINE_NOT_CACHED`, or `LICENCE_EXPIRED` mean stop and tell the user what is missing. Build the motion another way only if they ask for it. Paid presets require an active Commercial subscription online.
 - **Passing unmapped custom skeletons straight to `retarget`**: always run `get_rig_map` first; if key bones are unmapped, call `update_rig_map` with an explicit `skeletonStandard` or explicit `boneMap`/`rigProfile` (confirming any `spatialProposal` entries manually).
 - **Wrong joint names in `keyframe_build`**: if a joint name fails validation, read the `allowed joints` list returned in the `HTTP_422` error and fix the names.
 - **Forgetting `rootMotionMode`**: specify `"in_place"` for gameplay locomotion controllers unless the engine explicitly consumes root motion.

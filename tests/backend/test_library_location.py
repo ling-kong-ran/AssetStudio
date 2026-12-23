@@ -120,7 +120,7 @@ def test_single_asset_download_and_idempotent_deliver_survive_move(tmp_path: Pat
         "timeBudget": 900,
         "maxPreviews": 6,
         "usage": {},
-        "turnaround": {"status": "off"},
+        "turnaround": {"status": "ready"},
         "sourceSha256": file_digest(concept_png),
         "selectedRevision": 1,
         "review": review_payload,

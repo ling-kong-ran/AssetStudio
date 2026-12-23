@@ -51,7 +51,7 @@ scene(action="add_audio", audio_id="aud_...", frame=18, params={"volume": 0.9})
 - **Asking for preset IDs**: AssetStudio SFX has **no presets** — always supply one of the 14 `sound_class` IDs (see `reference-sound-classes`) plus `material` and `weight`, or a descriptive `prompt`.
 - **Ignoring `filled: false` cues from `auto_foley`**: `auto_foley` only fills cues it can classify and synthesize; check every clip in the plan and synthesize unfilled cues explicitly.
 - **Requesting `detail="full"` unnecessarily**: `detail="summary"` strips huge raw waveform float arrays; keep the default `"summary"` to avoid bloating context.
-- **Picking an unsupported material**: unknown materials silently fall back to the class default — check `reference-sound-classes` first.
+- **Picking an unsupported material**: a material the class does not list is refused with the allowed ones. Check `reference-sound-classes` first.
 
 ## Stop conditions
 - **Done**: every required clip (and round-robin variation) is synthesized or imported, mastered to its class target, and archived (`audio.id` ready for `scene(action="add_audio")` or `scene(action="compose")`).

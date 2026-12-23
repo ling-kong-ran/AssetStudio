@@ -382,7 +382,13 @@ def _prepare_views(store: Store, job: dict[str, Any], jd: Path) -> None:
     job["startedAt"] = time.time()
     _write(store, job)
     params = job.get("params") or {}
-    result = prepare_concept(store, store.resolve(job["sourcePath"]), jd, target_length=params.get("targetLength"))
+
+    def record(asked, drawn):
+        job["asked"] = asked
+        _write(store, job)
+
+    result = prepare_concept(store, store.resolve(job["sourcePath"]), jd, asked=job.get("asked"), record=record,
+                             target_length=params.get("targetLength"))
     views = result["views"]
     if not set(CONCEPT_VIEWS[:3]).issubset(views):
         raise RuntimeError(tr("缺少正视、右视或俯视图，请检查概念图"))
@@ -397,7 +403,7 @@ def _prepare_views(store: Store, job: dict[str, Any], jd: Path) -> None:
     sheet = Path(result["sheetPath"]).resolve()
     if sheet.parent != jd or not _MEDIA_RE.fullmatch(sheet.name) or not sheet.is_file():
         raise RuntimeError(tr("无法读取多视图预览图"))
-    job.update(stage="review", conceptMethod=result.get("method"), parts=result.get("parts") or [],
+    job.update(stage="review", parts=result.get("parts") or [],
                conceptWarnings=result.get("warnings") or [], viewPaths=paths,
                referenceFile=sheet.name, referencePath=str(sheet))
     _write(store, job)
@@ -423,12 +429,14 @@ def start_concept_upload(store: Store, *, image_base64: str, name: str, target_l
 def _start_concept(store: Store, image: Image.Image, name: str, target_length: float | None,
                    run_async: bool, platform: str | None = None, category: str | None = None,
                    material_plan: dict[str, Any] | None = None) -> dict[str, Any]:
+    from . import turnaround_draw
     from .deliver import resolve_budget
     from .local_reconstruction import checked_material_plan
     checked_material_plan(material_plan)  # needed after the review; asked for before a picture is drawn
     budget = resolve_budget(category, platform) if (category is not None or platform is not None) else None
     if target_length is not None and (type(target_length) not in (float, int) or not .001 <= target_length <= 10000):
         raise Problem(422, tr("target_length 需为 0.001 到 10000 米"))
+    turnaround_draw.require(store)
     job_id = f"r3d_{uuid.uuid4().hex[:12]}"
     jd = _job_dir(store, job_id)
     jd.mkdir(parents=True)
@@ -443,6 +451,34 @@ def _start_concept(store: Store, image: Image.Image, name: str, target_length: f
     from . import projects
     projects.record_item(store, "reference_job", job_id)
     return _launch(store, job, _claim(jd), run_async)
+
+
+def rerun_concept(store: Store, job_id: str, *, charge_again: bool = False, run_async: bool = False) -> dict[str, Any]:
+    """Go on with a failed concept job. Views it already has go back to review instead of being drawn again.
+
+    `charge_again`: a person agreed to a second drawing although the first request may have been paid for."""
+    from . import turnaround_draw
+
+    get_job(store, job_id)  # settles a job that a restart interrupted
+    lease = _claim(_job_dir(store, job_id))
+    try:
+        job = _read(_job_dir(store, job_id))
+        if job.get("kind") != "concept" or job["stage"] != "failed":
+            raise Problem(409, tr("仅失败的概念图任务可以重新运行"))
+        job.update(error=None, errorCode=None, finishedAt=None)
+        if job.get("viewPaths"):
+            job.update(stage="review", approvedAt=None)
+            _write(store, job)
+            lease.close()
+            return job
+        turnaround_draw.require(store)
+        if charge_again:
+            job["asked"] = None
+        job["stage"] = "preparing"
+    except BaseException:
+        lease.close()
+        raise
+    return _launch(store, job, lease, run_async)
 
 
 def approve_concept(store: Store, job_id: str, replacements: dict[str, str | Path | Image.Image] | None = None,
@@ -610,7 +646,7 @@ def _run_locked(store: Store, job_id: str) -> None:
             )
             _write(store, job)
         except Exception as exc:  # the UI shows the message; the job stays inspectable
-            job.update(stage="failed", finishedAt=time.time(), error=str(exc)[:600])
+            job.update(stage="failed", finishedAt=time.time(), error=str(exc)[:600], errorCode=getattr(exc, "code", None))
             _write(store, job)
 
 

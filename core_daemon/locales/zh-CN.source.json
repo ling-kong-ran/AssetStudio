@@ -884,6 +884,12 @@
       "core_daemon/flow_media/provider.py"
     ]
   },
+  "Google Flow 里没有找到这张图": {
+    "text": "Google Flow 里没有找到这张图",
+    "files": [
+      "core_daemon/turnaround_draw.py"
+    ]
+  },
   "HTTP {code}（{hostname}）": {
     "text": "HTTP {code}（{hostname}）",
     "params": [
@@ -1663,6 +1669,15 @@
     "text": "correction 需描述保留项与需改正的细节，最多 1000 字",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "critic_provider 只接受：{allowed}": {
+    "text": "critic_provider 只接受：{allowed}",
+    "params": [
+      "allowed"
+    ],
+    "files": [
+      "core_daemon/blueprint_vision.py"
     ]
   },
   "decimate 操作请显式传入 targetTriangles 或 ratio，不要使用 value": {
@@ -4336,6 +4351,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "仅失败的概念图任务可以重新运行": {
+    "text": "仅失败的概念图任务可以重新运行",
+    "files": [
+      "core_daemon/reference_jobs.py"
+    ]
+  },
   "仅待确认的概念图任务可以提交": {
     "text": "仅待确认的概念图任务可以提交",
     "files": [
@@ -4478,7 +4499,8 @@
     "files": [
       "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
-      "core_daemon/media.py"
+      "core_daemon/media.py",
+      "core_daemon/turnaround_draw.py"
     ]
   },
   "任务已修订，请重新装配": {
@@ -6359,6 +6381,15 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "四视图没有画出来：{reason}": {
+    "text": "四视图没有画出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/turnaround_draw.py"
+    ]
+  },
   "四视图需要四个有效分图。单张输入请使用 ref_image_path。": {
     "text": "四视图需要四个有效分图。单张输入请使用 ref_image_path。",
     "files": [
@@ -6421,25 +6452,26 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "图像模型没有画出可用的四视图。请检查「AI 渠道」里的图像模型设置后重试，或让 Agent 用自己的出图工具画好四视图后提供。": {
-    "text": "图像模型没有画出可用的四视图。请检查「AI 渠道」里的图像模型设置后重试，或让 Agent 用自己的出图工具画好四视图后提供。",
-    "files": [
-      "core_daemon/concept_views.py"
-    ]
-  },
   "图像模型画出的四视图无法切分（{exc}）": {
     "text": "图像模型画出的四视图无法切分（{exc}）",
     "params": [
       "exc"
     ],
     "files": [
-      "core_daemon/concept_views.py"
+      "core_daemon/concept_views.py",
+      "core_daemon/single_asset.py"
     ]
   },
   "图像模型返回了原始整图，请重写组件描述后再生成": {
     "text": "图像模型返回了原始整图，请重写组件描述后再生成",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "图像模型返回的图片不能用": {
+    "text": "图像模型返回的图片不能用",
+    "files": [
+      "core_daemon/turnaround_draw.py"
     ]
   },
   "图层「{name}」在采样的时刻看不见": {
@@ -9037,6 +9069,16 @@
       "core_daemon/production.py"
     ]
   },
+  "指定的评审 {provider} 没有给出分数：{reason}": {
+    "text": "指定的评审 {provider} 没有给出分数：{reason}",
+    "params": [
+      "provider",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/blueprint_vision.py"
+    ]
+  },
   "按你的选择建造": {
     "text": "按你的选择建造",
     "files": [
@@ -9947,12 +9989,6 @@
     ],
     "files": [
       "core_daemon/publish.py"
-    ]
-  },
-  "无法分离物体，请使用透明或纯色背景的概念图": {
-    "text": "无法分离物体，请使用透明或纯色背景的概念图",
-    "files": [
-      "core_daemon/concept_views.py"
     ]
   },
   "无法取得智能体预算估算：{exc}": {
@@ -12189,16 +12225,16 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "没有可用的图像模型。请在「AI 渠道」配置图像模型，或让 Agent 用自己的出图工具画好四视图后提供。": {
-    "text": "没有可用的图像模型。请在「AI 渠道」配置图像模型，或让 Agent 用自己的出图工具画好四视图后提供。",
-    "files": [
-      "core_daemon/concept_views.py"
-    ]
-  },
   "没有可用的模型文件": {
     "text": "没有可用的模型文件",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "没有可用的生图渠道。如果 Agent 自己也不能画图，建模会停在画四视图这一步：请在「AI 渠道」配置生图渠道，或把画好的四视图交给 Agent，然后继续。": {
+    "text": "没有可用的生图渠道。如果 Agent 自己也不能画图，建模会停在画四视图这一步：请在「AI 渠道」配置生图渠道，或把画好的四视图交给 Agent，然后继续。",
+    "files": [
+      "core_daemon/turnaround_draw.py"
     ]
   },
   "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": {
@@ -12211,6 +12247,12 @@
     "text": "没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行": {
+    "text": "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行",
+    "files": [
+      "core_daemon/model_critic.py"
     ]
   },
   "没有可重做的操作": {
@@ -12324,15 +12366,6 @@
     ],
     "files": [
       "core_daemon/blender.py"
-    ]
-  },
-  "没有画出四视图：{exc}。已把原图当作正视图，根据轮廓估计厚度。侧视和俯视仅供检查体积。": {
-    "text": "没有画出四视图：{exc}。已把原图当作正视图，根据轮廓估计厚度。侧视和俯视仅供检查体积。",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/concept_views.py"
     ]
   },
   "没有登录 {provider}": {
@@ -12449,18 +12482,6 @@
     ],
     "files": [
       "core_daemon/game_asset.py"
-    ]
-  },
-  "没有配置对话模型或本地 Agent 命令行，没有做模型评审": {
-    "text": "没有配置对话模型或本地 Agent 命令行，没有做模型评审",
-    "files": [
-      "core_daemon/model_critic.py"
-    ]
-  },
-  "没有配置对话模型，没有做模型评审": {
-    "text": "没有配置对话模型，没有做模型评审",
-    "files": [
-      "core_daemon/model_critic.py"
     ]
   },
   "没有配置生图渠道，请提供一张概念图的文件路径。": {
@@ -13166,6 +13187,15 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。": {
+    "text": "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/turnaround_draw.py"
+    ]
+  },
   "画板": {
     "text": "画板",
     "files": [
@@ -13836,6 +13866,16 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。": {
+    "text": "第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
+    "params": [
+      "reason",
+      "revision"
+    ],
+    "files": [
+      "core_daemon/single_asset.py"
     ]
   },
   "第 {round} 轮共合成 {n} 个变体": {

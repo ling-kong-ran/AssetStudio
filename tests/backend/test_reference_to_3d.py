@@ -13,7 +13,9 @@ from core_daemon.blueprint_vision import _sheet_split_lines
 from core_daemon.fidelity import hull_alignment, load_reference_views
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from image_channel import channel  # noqa: E402
 from test_fidelity import BG, _colorize, _place, _shape, _sheet, _views  # noqa: E402
+from test_local_reconstruction import _asymmetric_sheet  # noqa: E402
 
 
 import pytest
@@ -195,17 +197,6 @@ def _forbid_providers(monkeypatch, reference_jobs):
         monkeypatch.setattr(reference_jobs, name, unexpected)
 
 
-def _no_image_model(monkeypatch):
-    """Concept preparation asks an image model first. A developer's image channel must not answer."""
-    from core_daemon import turnaround_draw
-    from core_daemon.store import Problem
-
-    def unavailable(*args, **kwargs):
-        raise Problem(422, "No image model could draw the turnaround.")
-
-    monkeypatch.setattr(turnaround_draw, "draw", unavailable)
-
-
 def test_reference3d_default_route_creates_a_local_asset(tmp_path: Path, monkeypatch):
     from fastapi.testclient import TestClient
 
@@ -319,7 +310,7 @@ def test_concept_http_waits_for_review_and_only_builds_after_confirmation(tmp_pa
 
     store = Store(tmp_path / "store")
     _forbid_providers(monkeypatch, reference_jobs)
-    _no_image_model(monkeypatch)
+    channel(monkeypatch, [_asymmetric_sheet(tmp_path / "drawn.png")])
     original = _concept_image(tmp_path / "concept.png")
     payload = base64.b64encode(original.read_bytes()).decode()
     with TestClient(api.create_app(store, "test-token"), headers={"Authorization": "Bearer test-token"}) as client:
@@ -335,7 +326,7 @@ def test_concept_http_waits_for_review_and_only_builds_after_confirmation(tmp_pa
         # A new reader sees the same review and won't mark the paused stage as interrupted.
         assert reference_jobs.get_job(Store(store.root), job_id)["stage"] == "review"
         review = client.get("/production/reference3d/jobs").json()["jobs"][0]
-        assert review["stage"] == "review" and review["conceptMethod"] == "silhouette"
+        assert review["stage"] == "review"
         assert "assetId" not in review and not list(store.objects.glob("*.glb"))
         assert set(review["viewUrls"]) == {"front", "right", "top"}
         for url in [review["sourceUrl"], review["referenceUrl"], *review["viewUrls"].values()]:
@@ -376,7 +367,7 @@ def test_six_view_concept_builds_from_the_reviewed_views(tmp_path: Path, monkeyp
         views = {key: str(_concept_image(out / f"{key}.png")) for key in reference_jobs.CONCEPT_VIEWS}
         sheet = out / "sheet.png"
         concept_views.make_sheet(path, views, sheet)
-        return {"views": views, "method": "turnaround", "sheetPath": str(sheet), "warnings": ["预览"],
+        return {"views": views, "sheetPath": str(sheet), "warnings": ["预览"],
                 "parts": [{"id": "p01"}], "draftGlbPath": None}
 
     def build(store, **kwargs):
@@ -384,6 +375,7 @@ def test_six_view_concept_builds_from_the_reviewed_views(tmp_path: Path, monkeyp
         return {"asset": {"id": "local"}, "path": str(tmp_path / "final.glb"),
                 "stats": {"triangles": 8}, "parts": [{"id": "p02"}]}
 
+    channel(monkeypatch, [])
     monkeypatch.setattr(concept_views, "prepare_concept", prepare)
     monkeypatch.setattr(local_reconstruction, "reconstruct", build)
     queued = reference_jobs.start_concept(store, source_path=source, target_length=2.5, material_plan=SURFACE, run_async=True)
@@ -402,7 +394,7 @@ def test_six_view_concept_builds_from_the_reviewed_views(tmp_path: Path, monkeyp
     assert done["stage"] == "completed" and done["parts"][0]["id"] == "p02"
     assert len(received) == 1 and received[0]["concept"] is True
     assert len(received[0]["views"]) == 6 and received[0]["target_length"] == 2.5
-    assert review["conceptMethod"] == "turnaround" and "draftGlbPath" not in review
+    assert "draftGlbPath" not in review
     assert received[0].get("edited_views") == ([edit] if edit else None)
 
 

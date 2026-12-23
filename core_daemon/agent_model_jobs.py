@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import io
 import json
 import os
@@ -243,7 +244,13 @@ def _single_assets_root(store: Store) -> Path:
     return store.exports / "single_assets"
 
 
-def _decorate_single_asset_job(store: Store, folder: Path, raw: dict[str, Any]) -> dict[str, Any]:
+def _waiting_for(store, state, undrawn=None):
+    from . import single_asset, turnaround_draw
+
+    return single_asset.waiting_for(state, undrawn or (lambda: turnaround_draw.missing(store)))
+
+
+def _decorate_single_asset_job(store: Store, folder: Path, raw: dict[str, Any], undrawn=None) -> dict[str, Any]:
     jid = str(raw.get("id") or folder.name)
     created = float(raw.get("createdAt") or folder.stat().st_mtime)
     revs = list(raw.get("revisions") or [])
@@ -358,7 +365,7 @@ def _decorate_single_asset_job(store: Store, folder: Path, raw: dict[str, Any]) 
         },
         "assetId": asset_id,
         "deliverables": deliverables,
-        "error": tr("外部 MCP 会话超时未更新，任务已中断") if stage == "failed" else None,
+        "error": (_waiting_for(store, raw, undrawn) or tr("外部 MCP 会话超时未更新，任务已中断")) if stage == "failed" else None,
     }
 
 
@@ -386,13 +393,19 @@ def list_jobs(store: Store, limit: int = 30) -> list[dict[str, Any]]:
             jobs.append(_decorate_job(_reconcile(store, raw_job), store))
     sa_root = _single_assets_root(store)
     if sa_root.is_dir():
+        from . import turnaround_draw
+
+        undrawn = functools.cache(lambda: turnaround_draw.missing(store))
         for d in sa_root.iterdir():
             f = d / "job.json"
             if d.is_dir() and _SINGLE_JOB_ID_RE.fullmatch(d.name) and f.is_file():
                 raw_sa = damaged_files.read(store, f)
                 if raw_sa is None:
                     continue
-                jobs.append(_decorate_single_asset_job(store, d, raw_sa))
+                try:
+                    jobs.append(_decorate_single_asset_job(store, d, raw_sa, undrawn))
+                except (KeyError, TypeError) as exc:  # not a record this version writes
+                    damaged_files.skipped(store, f, exc)
     jobs.sort(key=lambda j: float(j.get("createdAt") or 0), reverse=True)
     return jobs[: max(1, int(limit))]
 
@@ -662,7 +675,7 @@ def _terminate_proc(proc: subprocess.Popen) -> None:
 
 
 def _single_instruction(store, job, directory):
-    from .single_asset import create
+    from .single_asset import create, reopen
     budget_cfg = job.get("input", {}).get("budget")
     create_params: dict[str, Any] = {
         "reference": str(directory / job["input"]["referenceFile"]),
@@ -674,19 +687,19 @@ def _single_instruction(store, job, directory):
     if isinstance(budget_cfg, dict) and isinstance(budget_cfg.get("maxTriangles"), (int, float)):
         tris_cap = max(256, min(2_000_000, int(round(float(budget_cfg["maxTriangles"])))))
         create_params["triangle_budget"] = tris_cap
-    data = create(store, create_params, job["name"])
-    job["singleAssetId"] = data["id"]
+    if not job.get("singleAssetId") or not reopen(store, job["singleAssetId"]):
+        job["singleAssetId"] = create(store, create_params, job["name"])["id"]
     budget_line = _format_budget_line(budget_cfg if isinstance(budget_cfg, dict) else job.get("budget"))
     extra = f" {budget_line}" if budget_line else ""
-    return (f'Claim the job via AssetStudio MCP model_3d(action="asset_status", job_id="{data["id"]}"). '
-            'Inspect conceptPath and decide yourself how to complete missing/invalid views: '
+    return (f'Claim the job via AssetStudio MCP model_3d(action="asset_status", job_id="{job["singleAssetId"]}") '
+            'and follow its suggestedStep: a job taken up again keeps its drawings and revisions. '
+            'While turnaround.status is needed, inspect conceptPath and decide yourself how to complete missing/invalid views: '
             'if 1 concept image -> generate full 4-view turnaround; '
             'if 3-view sheet -> preserve the 3 views and generate only the missing view via params.images; '
             'if 4-view sheet fails consistency/layout checks -> regenerate a clean 4-view sheet. '
             'Use asset_views(generate=true) or any image tool/MCP you have. '
-            'If neither AssetStudio nor you have an image generator, judge before modeling: '
-            'call asset_views(params={"skip":true}) to model directly from conceptPath with procedural PBR if geometry/materials are viable without generated views, '
-            'OR stop early and explain concisely what image capability or reference views are needed so you do not waste quota. '
+            'Nothing is modelled without the drawings. If neither AssetStudio nor you can draw them, stop and say that '
+            'an image channel in AI Channels or four drawings from the user are needed. '
             'Follow conceptPath on any conflict. Do not call task_complete for this job.'
             + extra)
 
@@ -695,13 +708,16 @@ def _single_result(store, job):
     from .single_asset import run
     state = run(store, "asset_status", job["singleAssetId"], {})
     if state["stage"] != "completed":
+        if reason := _waiting_for(store, state):
+            job.update(stage="failed", message=tr("任务已中断"), error=reason)
+            _write(store, job)
+            return True
         if stuck := state.get("jointsOnlyRevisions"):
             job.update(stage="failed", message=tr("活动部件的关节检查未通过，没有交付"),
                        error=tr("第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。", revision=stuck[-1]))
             _write(store, job)
             return True
-        rows = [r["check"]["turnaround"] for r in state["revisions"] if "ready" in r["check"].get("turnaround", {})
-                and r["revision"] not in state["staleRevisions"]]
+        rows = [r["check"]["turnaround"] for r in state["revisions"] if r["revision"] not in state["staleRevisions"]]
         if not rows or any(r["ready"] for r in rows):
             return False
         match, view = max(min((r["views"][v]["match"], v) for v in r["trustedViews"]) for r in rows)
@@ -1048,8 +1064,14 @@ def start_job(
     budget: dict[str, Any] | None = None,
     parallel_mode: str | None = None,
     parallel_concurrency: int | None = None,
+    single_asset_id: str | None = None,
+    component_set: dict[str, Any] | None = None,
+    previous_error: str | None = None,
 ) -> dict[str, Any]:
-    """Create a UI-initiated modeling job and launch the local agent CLI."""
+    """Create a UI-initiated modeling job and launch the local agent CLI.
+
+    `single_asset_id` is an unfinished single-concept job to go on with instead of starting a new one, `component_set` the
+    drawings an earlier component job made, and `previous_error` why that one stopped."""
     if single_quality is not None and (component_workflow or single_quality not in ("quick", "balanced", "premium")):
         raise Problem(422, tr("请选择一种建模流程及其质量档位"))
     if parallel_mode is not None and str(parallel_mode).strip().lower() not in ("auto", "parallel", "off"):
@@ -1112,6 +1134,7 @@ def start_job(
         "updatedAt": now,
         "source": "ui",
         "singleQuality": single_quality,
+        **({"singleAssetId": single_asset_id} if single_asset_id else {}),
         "componentWorkflow": component_workflow,
         "parallelMode": eff_pmode,
         "parallelModeExplicit": parallel_mode is not None,
@@ -1148,7 +1171,12 @@ def start_job(
         "assetId": None,
         "deliverables": {},
         "error": None,
+        **({"previousError": previous_error} if previous_error else {}),
     }
+    if component_set is not None:
+        queued = job["message"]
+        _bind_component_set(store, job, component_set)
+        job["message"] = queued
     _write(store, job)
 
     with _STATE_LOCK:
@@ -1183,6 +1211,17 @@ def start_job(
     )
 
 
+def _refuse_second_agent(store: Store, single_id: str) -> None:
+    """Two agents must not work on the same single-concept job."""
+    running = _is_single_asset_lock_live(_single_assets_root(store) / single_id)
+    for f in _jobs_root(store).glob("am_*/job.json"):
+        row = damaged_files.read(store, f)
+        running = running or bool(row and row.get("singleAssetId") == single_id
+                                  and _reconcile(store, row)["stage"] in ACTIVE_STAGES)
+    if running:
+        raise Problem(409, tr("该建模任务仍在运行中"))
+
+
 def retry_job(
     store: Store,
     job_id: str,
@@ -1190,15 +1229,19 @@ def retry_job(
     mcp_port: int | None = None,
     run_async: bool = True,
 ) -> dict[str, Any]:
-    """Re-run a finished/failed/cancelled modeling job (`am_*` or `sa_*`) with the same reference image and budget."""
+    """Re-run a finished/failed/cancelled modeling job (`am_*` or `sa_*`) with the same reference image and budget.
+
+    An unfinished job goes on with what it made: a single-concept job with its drawings and revisions, a component job with
+    its drawings."""
     job = get_job(store, job_id)
     if _SINGLE_JOB_ID_RE.fullmatch(job_id or ""):
         sd = _single_assets_root(store) / job_id
         jf = sd / "job.json"
         if not jf.is_file():
             raise Problem(404, tr("未找到该建模任务"))
-        if _is_single_asset_lock_live(sd):
+        if job["stage"] in ACTIVE_STAGES:
             raise Problem(409, tr("该建模任务仍在运行中"))
+        _refuse_second_agent(store, job_id)
         raw_sa = json.loads(shared_files.read_text(jf))
         ref_path = sd / "concept.png"
         if not ref_path.is_file():
@@ -1207,8 +1250,6 @@ def retry_job(
                 ref_path = cands[0]
         if not ref_path.is_file():
             raise Problem(404, tr("原任务参考图已丢失，请重新上传参考图建模"))
-        mode = str(raw_sa.get("mode") or "").strip().lower()
-        single_quality = mode if mode in ("quick", "balanced", "premium") else "balanced"
         tri_budget = raw_sa.get("triangleBudget")
         budget = {"maxTriangles": int(tri_budget)} if isinstance(tri_budget, (int, float)) and tri_budget > 0 else None
         return start_job(
@@ -1218,11 +1259,26 @@ def retry_job(
             name=str(raw_sa.get("name") or job.get("name") or "").strip() or None,
             mcp_port=mcp_port,
             run_async=run_async,
-            single_quality=single_quality,
+            single_quality=raw_sa["quality"],
             budget=budget,
+            single_asset_id=job_id,
         )
     if str(job.get("stage") or "") in (*ACTIVE_STAGES, "running", "planning", "component_sheets", "building"):
         raise Problem(409, tr("该建模任务仍在运行中"))
+    single_id = job.get("singleAssetId")
+    if single_id and not (_single_assets_root(store) / single_id / "job.json").is_file():
+        single_id = None  # deleted: the job starts again
+    if single_id:
+        _refuse_second_agent(store, single_id)
+    component_set = None
+    if job.get("componentSetId") and job["stage"] != "completed":
+        from .component_sheets import load_set
+
+        try:
+            component_set = load_set(store, job["componentSetId"])
+        except Problem as exc:
+            if exc.status != 404:
+                raise  # deleted drawings have to be made again, damaged ones are an error
     jd = _job_dir(store, job_id)
     inp = job.get("input") or {}
     ref_name = str(inp.get("referenceFile") or "reference.png")
@@ -1249,6 +1305,9 @@ def retry_job(
         budget=budget,
         parallel_mode=job.get("parallelMode") if job.get("parallelModeExplicit") else None,
         parallel_concurrency=int(job["parallelConcurrency"]) if job.get("parallelConcurrency") else None,
+        single_asset_id=single_id,
+        component_set=component_set,
+        previous_error=str(job.get("error") or "") or None if job.get("componentWorkflow") else None,
     )
 
 
@@ -1390,6 +1449,7 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
         "inputKind": raw["input"]["kind"],
         "componentWorkflow": bool(raw.get("componentWorkflow")),
         "componentSetId": raw.get("componentSetId"),
+        "previousError": raw.get("previousError"),
         "parallelMode": raw.get("parallelMode") or get_cli_settings(store)["componentParallelMode"],
         "parallelConcurrency": int(raw.get("parallelConcurrency") or get_cli_settings(store)["componentParallelConcurrency"]),
         "parallelDecision": raw.get("parallelDecision"),
@@ -1414,7 +1474,7 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
         res["componentInstructions"] = (
             f"查看整机原图（refImagePath），由你自主判断拆件粒度并调用 model_3d(action='component_views',params={{'task_id':'{task_id}'}})。"
             "第一次调用还要在 params 里给 target_length：整个物体最长边的真实长度，单位米。"
-            "已有 componentSetId 时续用该顶层 job_id。首次提交和每次修订都带 params.task_id 和最新 job_id。"
+            "已有 componentSetId 时续用该顶层 job_id。previousError 是上次停下的原因，其中列出的已完成组件按 asset_id 直接绑定，不要重做。首次提交和每次修订都带 params.task_id 和最新 job_id。"
             "多部件复杂资产（建筑/要塞/载具/机甲/角色/多模块武器或机械）应按功能拆分为 2 至 4 套核心总成并逐件生成独立四视图，对称同件用 mirror_of 复用；"
             "仅当原图本身是极简单体道具（无明显可拆子总成）时才规划为 1 套总成。"
             "需要独立枢轴时让 Blender 保留网格节点，在 component_assets 对应项设 preserve_nodes=true。"
@@ -1436,7 +1496,7 @@ def task_get(store: Store, task_id: str, *, include_skills: bool | None = None) 
             "details:['按清单顺序逐项写核对结论']}}]。待审核清空后再分件建模。"
             "分件建模时每一件由你自己决定怎么做（支持混合装配）：根据你自己擅长什么、手边有哪些工具、桌面端是否在线并已登录、剩余点数、本项目里各方式过去的复核分来判断，不要套用固定规则。"
             "自己用 Blender 脚本建的通过 component_assets 绑定；想用在线生成时，先阅读 provider-browser-3d 技能，再调用 provider_browser(action='generate_web', provider='tripo', file_path=该件单张干净独立视图, prompt=...)（或 meshy；切勿把 2x2 四宫格直接传给单图槽位，导出务必选 GLB+PBR）生成高模 GLB 入库后，直接把返回的 asset_id 绑定到 build_game_asset 的 component_assets 中参与统一装配与重拓扑；也可以先用在线生成出底模，再自己精修；"
-            "若 provider_browser 提示桌面端未连接或未登录，则自动回退用 Blender 完成该组件，切勿卡死流程。"
+            "若 provider_browser 提示桌面端未连接或未登录，不要改用别的方式代替：用 task_fail 说明是哪一件、缺哪个平台的连接或登录，并列出已完成组件的 id 和 asset_id，用户处理后重试会接着做。"
             + budget_hint +
             "调用 build_game_asset(component_set_id) 装配并核对多角度、碰撞、分件和材质。"
             "逐件打开 data.componentModels[].inspectionPath，近看核对每个细节。"
@@ -1727,6 +1787,47 @@ def prepare_component_task(store: Store, task_id: str, parent: str | None, param
     return params
 
 
+def _bind_component_set(store: Store, raw: dict[str, Any], data: dict[str, Any]) -> None:
+    raw["componentSetId"] = data["id"]
+    raw["message"] = {
+        "planning": tr("正在规划组件"),
+        "generating": tr("已提交组件四视图生成任务"),
+        "incomplete": tr("部分组件需重新生成"),
+        "review": tr("正在复核组件四视图") if data.get("pendingReview") else tr("组件四视图已核对"),
+    }[data["stage"]]
+    if data["stage"] == "review" and (data.get("missingComponents") or data.get("planChanges")):
+        raw["message"] = tr("原图清单未完成，请核对缺件与细节变更")
+    elif data["stage"] == "review" and not data.get("pendingReview"):
+        from .component_contracts import (
+            build_contracts_from_component_set,
+            decide_parallel_mode,
+            write_component_contracts,
+        )
+
+        budget_cfg = (raw.get("input") or {}).get("budget") or {}
+        budget_cat = str(budget_cfg.get("category") or "").strip() or None
+        manifest = build_contracts_from_component_set(
+            data,
+            job_id=raw["id"],
+            overall_budget=budget_cfg.get("maxTriangles"),
+            platform=str(budget_cfg.get("platform") or "pc"),
+            category=budget_cat,
+            include_budget=bool(budget_cat),
+            budgets_data=_load_game_budgets(),
+        )
+        cli_cfg = get_cli_settings(store)
+        override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
+        decision = decide_parallel_mode(
+            manifest,
+            setting_mode=cli_cfg["componentParallelMode"],
+            job_mode_override=override,
+            budgets=_load_game_budgets(),
+        )
+        write_component_contracts(_job_dir(store, raw["id"]), manifest, decision=decision)
+        raw["parallelDecision"] = decision
+        raw.pop("parallelDecisionError", None)
+
+
 def attach_component_set(store: Store, task_id: str, parent: str | None, set_id: str) -> None:
     from .component_sheets import _folder, load_set
 
@@ -1744,44 +1845,7 @@ def attach_component_set(store: Store, task_id: str, parent: str | None, set_id:
         raw = _require_open_task(store, task_id)
         if not raw.get("componentWorkflow") or raw.get("componentSetId") != parent:
             raise Problem(409, tr("任务已更改，请获取最新版本"))
-        raw["componentSetId"] = set_id
-        raw["message"] = {
-            "planning": tr("正在规划组件"),
-            "generating": tr("已提交组件四视图生成任务"),
-            "incomplete": tr("部分组件需重新生成"),
-            "review": tr("正在复核组件四视图") if data.get("pendingReview") else tr("组件四视图已核对"),
-        }[data["stage"]]
-        if data["stage"] == "review" and (data.get("missingComponents") or data.get("planChanges")):
-            raw["message"] = tr("原图清单未完成，请核对缺件与细节变更")
-        elif data["stage"] == "review" and not data.get("pendingReview"):
-            from .component_contracts import (
-                build_contracts_from_component_set,
-                decide_parallel_mode,
-                write_component_contracts,
-            )
-
-            budget_cfg = (raw.get("input") or {}).get("budget") or {}
-            budget_cat = str(budget_cfg.get("category") or "").strip() or None
-            manifest = build_contracts_from_component_set(
-                data,
-                job_id=task_id,
-                overall_budget=budget_cfg.get("maxTriangles"),
-                platform=str(budget_cfg.get("platform") or "pc"),
-                category=budget_cat,
-                include_budget=bool(budget_cat),
-                budgets_data=_load_game_budgets(),
-            )
-            cli_cfg = get_cli_settings(store)
-            override = raw.get("parallelMode") if raw.get("parallelModeExplicit") else None
-            decision = decide_parallel_mode(
-                manifest,
-                setting_mode=cli_cfg["componentParallelMode"],
-                job_mode_override=override,
-                budgets=_load_game_budgets(),
-            )
-            write_component_contracts(_job_dir(store, task_id), manifest, decision=decision)
-            raw["parallelDecision"] = decision
-            raw.pop("parallelDecisionError", None)
+        _bind_component_set(store, raw, data)
         _write(store, raw)
 
 

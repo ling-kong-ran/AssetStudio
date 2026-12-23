@@ -1,6 +1,6 @@
 # Reference: `studio_forms` Modeling Kernel
 
-Import: `from studio_forms import Part, mat, finish, ring, fair, unit, frame, Survey, X, Y, Z, PARAMS, VIEWS`
+Import: `from studio_forms import Part, mat, finish, ring, fair, unit, frame, X, Y, Z, PARAMS, VIEWS`
 Frame: world metres, `X` right, `Y` rear, `Z` up, front faces `-Y`, ground at `Z = 0`.
 
 ## Top-level functions
@@ -36,12 +36,9 @@ Frame: world metres, `X` right, `Y` rear, `Z` up, front faces `-Y`, ground at `Z
 | `mirror(name, axis=0)` | Mirror `Part` and pivot across X=0 (`axis=0`), Y=0 (`1`), or Z=0 (`2`) |
 | `array(count, axis=Z, center=(0, 0, 0))` | Radially repeat current geometry `count` times (1..512) |
 
-## `VIEWS` and `Survey` helpers
+## `VIEWS` helpers
 | Helper & signature | Purpose |
 |---|---|
 | `VIEWS.size` | Turnaround bounding box `(W, D, H)` in metres |
 | `VIEWS.spans(view, along, box=None, color=None, tol=60, steps=40)` | Sample `[(pos, low, high)]` foreground extents along `"u"` or `"v"` |
 | `VIEWS.outline(view, box=None, color=None, tol=60, detail=0.004)` | Extract simplified 2D outline loops from one drawing |
-| `Survey(azimuth, elevation, origin, ppm)` | Orthographic stand-in for concept-only (`views:"off"`) camera |
-| `sv.project(point)` / `sv.at(pixel, x|y|z=val)` / `sv.span(p, q, axis)` | Project 3D->px, intersect px with world plane, measure axis length |
-| `sv.disk(rim, facing=1)` / `sv.pair(p, q, x=0.)` | Recover circle radius/axis from ellipse, or symmetric X pair |

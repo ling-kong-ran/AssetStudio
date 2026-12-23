@@ -404,9 +404,6 @@ def resolve_stage_chapter(
                 return "assetstudio-modeling/views-and-rulers"
             return "assetstudio-concept-drafts"
         if action == "create_asset":
-            ta_status = (data.get("turnaround") or {}).get("status")
-            if ta_status == "off":
-                return "assetstudio-modeling/geometry-and-forms"
             return "assetstudio-modeling"
         if action == "asset_views":
             ta_status = (data.get("turnaround") or {}).get("status")
@@ -419,7 +416,7 @@ def resolve_stage_chapter(
                 return "assetstudio-joints/sweep-and-fix"
             ta_ready = bool((chk.get("turnaround") or {}).get("ready"))
             rv = chk.get("review") or {}
-            rv_ok = (not rv.get("available")) or bool(rv.get("pass")) or (isinstance(rv.get("shape"), (int, float)) and rv["shape"] >= 6)
+            rv_ok = bool(rv.get("available") and rv.get("pass"))
             if ta_ready and rv_ok:
                 return "assetstudio-game-delivery"
             if len(revs) <= 1:
@@ -710,7 +707,11 @@ class SkillDeliveryTracker:
         if res.get("ok") is False:
             err = res.get("error") if isinstance(res.get("error"), dict) else {}
             err_code = str(err.get("code") or "")
-            found = extract_error_recovery(err_code, str(err.get("message") or ""), store=self._store)
+            message = str(err.get("message") or "")
+            # The stable code says more than the HTTP status it came with.
+            stable = str((err.get("details") or {}).get("code") or "")
+            found = (extract_error_recovery(stable, message, store=self._store)
+                     or extract_error_recovery(err_code, message, store=self._store))
             chapter = resolve_stage_chapter(tool, action, res, ctx=ctx)
             if self._store is not None and err_code:
                 try:

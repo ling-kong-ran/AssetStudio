@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, concept_guide, damaged_files, media, projects
+from . import ai_keys, concept_guide, damaged_files, media, projects, turnaround_draw
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -169,7 +169,9 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         "prompt": state.get("prompt") or "",
         "candidates": cands_out,
         "rounds": list(state.get("rounds") or []),
-        "channelAvailable": _channel_configured(store) is not None,
+        "channelAvailable": turnaround_draw.available(store),
+        # Modelling starts with drawings of the approved picture: said before the approval, not after it.
+        "viewsWarning": turnaround_draw.missing(store) if state["state"] != "approved" else None,
     }
     if state.get("channelMessage"):
         out["channelMessage"] = state["channelMessage"]

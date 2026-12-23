@@ -149,29 +149,3 @@ def compare(glb, views_dir, out_dir, concept=None, trusted=("front", "side", "ba
         "sheetPath": str(path),
         "provenance": "The drawings were used to build this model. Agreement with them is not independent validation.",
     }
-
-
-def contact(glb, out_dir, concept):
-    """Without drawings there is nothing to measure against: show the concept
-    beside the model from five directions and leave the judgement to the reader."""
-    scene = load_scene(glb)[0]
-    font = ImageFont.load_default(size=15)
-    sheet = Image.new("RGB", (TILE * 3, TILE * 2), (246, 246, 248))
-    draw = ImageDraw.Draw(sheet)
-    with Image.open(concept) as image:
-        image = image.convert("RGB")
-        image.thumbnail((TILE, TILE))
-        sheet.paste(image, ((TILE - image.width) // 2, (TILE - image.height) // 2))
-    draw.text((8, 6), "concept (the only observed view)", fill=(10, 10, 10), font=font)
-    shots = (("three-quarter", 35, 22), ("front", 0, 0), ("right side", 90, 0), ("rear three-quarter", 215, 25), ("top", 0, 89))
-    for index, (label, azimuth, elevation) in enumerate(shots, 1):
-        frame = orbit_frame(scene, azimuth, elevation, size=TILE)
-        flat = np.where(frame.rgba[:, :, 3:] > 0, frame.rgba[:, :, :3], 246).astype(np.uint8)
-        x, y = index % 3 * TILE, index // 3 * TILE
-        sheet.paste(Image.fromarray(flat), (x, y))
-        draw.text((x + 8, y + 6), f"model, {label}", fill=(10, 10, 10), font=font)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / "check.jpg"
-    sheet.save(path, quality=88)
-    return {"sheetPath": str(path), "provenance": "Unmeasured renders for visual comparison with the concept."}

@@ -49,6 +49,8 @@ export interface ConceptDraft {
   declineNote: string;
   channelAvailable: boolean;
   channelMessage?: string;
+  /** Why the job would stop at the four views, for as long as the drawing is not approved. */
+  viewsWarning: string | null;
   candidates: ConceptCandidate[];
 }
 
@@ -610,6 +612,8 @@ export function ConceptDraftCard({
 
       {activeCandidate && <ConceptFindingsList findings={activeCandidate.check?.findings || []} />}
 
+      {draft.viewsWarning && <p className="cdc-warning" role="status">{draft.viewsWarning}</p>}
+
       {error && <p className="cdc-error" role="alert">{error}</p>}
 
       {declining ? (
@@ -723,105 +727,6 @@ export default function ConceptDraftList({
           onSendFeedback={onSendFeedback}
         />
       ))}
-    </div>
-  );
-}
-
-/**
- * Advisory check rows + "重画成干净的概念图" + "出图建议" for an existing uploaded reference image.
- */
-export function ConceptUploadCheck({
-  imageDataUrl,
-  description = "",
-  compact = false,
-}: {
-  imageDataUrl: string | null | undefined;
-  description?: string;
-  compact?: boolean;
-}) {
-  const t = useT();
-  const [check, setCheck] = useState<ConceptCheckResult | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [redrawing, setRedrawing] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (!imageDataUrl) {
-      setCheck(null);
-      setNotice("");
-      setError("");
-      return;
-    }
-    const ctrl = new AbortController();
-    setChecking(true);
-    setNotice("");
-    setError("");
-    apiJson<{ ok: boolean; check: ConceptCheckResult }>(
-      "/concept-drafts/check",
-      { ...post({ imageBase64: imageDataUrl }), signal: ctrl.signal },
-    )
-      .then((res) => {
-        if (!ctrl.signal.aborted && res?.check) {
-          setCheck(res.check);
-        }
-      })
-      .catch((err) => {
-        if (!ctrl.signal.aborted) {
-          setCheck(null);
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setChecking(false);
-      });
-    return () => ctrl.abort();
-  }, [imageDataUrl]);
-
-  if (!imageDataUrl) return null;
-
-  async function handleRedraw() {
-    if (!imageDataUrl || redrawing) return;
-    setRedrawing(true);
-    setError("");
-    setNotice("");
-    try {
-      await apiJson<{ ok: boolean; draft: ConceptDraft }>(
-        "/concept-drafts/redraw",
-        post({ imageBase64: imageDataUrl, description }),
-      );
-      setNotice(t("已生成重画草稿，请过目确认"));
-      notifyConceptDraftsChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("重画失败，请检查生图渠道配置"));
-    } finally {
-      setRedrawing(false);
-    }
-  }
-
-  return (
-    <div className={"cdc-upload-check" + (compact ? " is-compact" : "")}>
-      {checking ? (
-        <p className="cdc-progress-line">{t("正在检查概念图…")}</p>
-      ) : check ? (
-        <ConceptFindingsList findings={check.findings} />
-      ) : null}
-      {notice && <p className="cdc-progress-line">{notice}</p>}
-      {error && <p className="cdc-error" role="alert">{error}</p>}
-      <div className="cdc-actions">
-        {check && check.findings.length > 0 && (
-          <button
-            type="button"
-            className="cdc-btn cdc-btn-quiet"
-            disabled={redrawing}
-            onClick={() => void handleRedraw()}
-          >
-            {redrawing ? t("重画中…") : t("重画成干净的概念图")}
-          </button>
-        )}
-        <span className="cdc-spacer" />
-        <ConceptRulesLink />
-      </div>
     </div>
   );
 }
