@@ -13,6 +13,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import studio_bakes  # noqa: E402
 import studio_materials  # noqa: E402
 
 
@@ -43,16 +44,22 @@ def main() -> None:
     if not objs:
         raise RuntimeError(f"No mesh objects imported from {in_glb}")
 
-    report = studio_materials.apply_material_process(
-        objs,
-        budget=opts.get("budget"),
-        materials=opts.get("materials"),
-        auto_unwrap=bool(opts.get("autoUnwrap", True)),
-        crease_deg=float(opts.get("creaseDeg", 43.0)),
-        ao_samples=int(opts.get("aoSamples", 8)),
-        thickness_samples=int(opts.get("thicknessSamples", 4)),
-        bevel_samples=int(opts.get("bevelSamples", 4)),
-    )
+    try:
+        report = studio_materials.apply_material_process(
+            objs,
+            budget=opts.get("budget"),
+            materials=opts.get("materials"),
+            auto_unwrap=bool(opts.get("autoUnwrap", True)),
+            crease_deg=float(opts.get("creaseDeg", 43.0)),
+            ao_samples=int(opts.get("aoSamples", 8)),
+            thickness_samples=int(opts.get("thicknessSamples", 4)),
+            bevel_samples=int(opts.get("bevelSamples", 4)),
+        )
+    except studio_bakes.ReadyCheckError as exc:
+        if exc.report.get("uvBlockers"):
+            # Another unwrap solves this one, not another material: the caller reads which it is from the code.
+            print("ASTUDIO_RESULT " + json.dumps({"error": str(exc), "code": "UV_INVALID"}), flush=True)
+        raise
 
     bpy.ops.object.select_all(action="DESELECT")
     for ob in objs:

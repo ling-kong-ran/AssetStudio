@@ -128,6 +128,8 @@ SHEET_NODES = (
 BUILD_TEXTS = {
     "choose": (tr("选建模方式"), "", ""),
     "shape": (tr("建外形"), tr("脚本、网格、在线建模任务的编号"), tr("从已保存的脚本接着做；已提交的任务凭编号取结果")),
+    "ready": (tr("确认建模网站可用"), "", ""),
+    "picture": (tr("画单件图"), "", ""),
     "submit": (tr("提交在线建模"), "", ""),
     "collect": (tr("等在线建模结果"), "", ""),
     "uv": (tr("展 UV"), tr("带 UV 的模型"), tr("这一步")),
@@ -275,12 +277,11 @@ def quality_target(state: State) -> dict[str, Any]:
     unresolved = []
     for cid in active:
         part = parts.get(cid) or {}
-        if (part.get("failed") or not (part.get("checks") or {}).get("ok")
-                or not (part.get("review") or {}).get("accept")):
+        if not (part.get("checks") or {}).get("ok") or not (part.get("review") or {}).get("accept"):
             unresolved.append(cid)
     complete = bool(state.get("passed") and qa.get("passed") and not qa.get("notRun") and not qa.get("faults")
                     and active and not unresolved and verdict.get("accept") and not verdict.get("missing")
-                    and not verdict.get("issues") and not (state.get("assembly") or {}).get("missing")
+                    and not verdict.get("issues")
                     and interface.get("ok") and not interface.get("sendBacks"))
     from ..model3d import assembly_review, quality_card
     card = None
@@ -328,9 +329,6 @@ def unmet_reasons(state: State) -> list[str]:
         reasons.append(tr("整机复核没有通过（{score} 分）", score=verdict.get("score", 0)))
     if verdict.get("missing"):
         reasons.append(tr("整机里缺少：{names}", names="、".join(str(m) for m in verdict["missing"])))
-    failed = [cid for cid, part in (state.get("built") or {}).items() if part.get("failed")]
-    if failed:
-        reasons.append(tr("这些零件没有建成：{names}", names="、".join(failed)))
     qa = state.get("qa") or {}
     if qa.get("passed") is False or qa.get("ok") is False:
         reasons.append(tr("交付体检没有通过"))
@@ -362,6 +360,7 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 DEFINITION = WorkflowDefinition(
     id="model_3d.standard",
     domain=DOMAIN,
+    version=2,
     starts="prompt",
     default=True,
     options={

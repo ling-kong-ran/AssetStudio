@@ -607,7 +607,6 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
             if cid not in group_keys
             and cid in context
             and isinstance(part, dict)
-            and not part.get("failed")
             and part.get("glbPath")
             and Path(part["glbPath"]).is_file()
         }
@@ -617,7 +616,7 @@ def group_children(state, members: list[ChildSpec]) -> list[ChildSpec]:
             "graph": "module",
             "key": gid,
             "title": title,
-            "required": any(not (r.get("previous") or {}).get("glbPath") for r in group.values()),
+            "required": any(job["required"] for job in members if job["key"] in group),
             "input": {
                 "moduleId": gid,
                 "members": group,

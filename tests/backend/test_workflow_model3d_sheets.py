@@ -11,7 +11,8 @@ from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, answer, fake_sheet_png, install_cli, run_context
 from core_daemon import ai_keys
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
+from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, sheets
 
 SIZE = [2.0, 1.0, 1.0]
@@ -37,8 +38,12 @@ def concept(tmp_path):
     return str(path)
 
 
+def drawing(store, **kwargs):
+    return run_context(store, receipts=True, **kwargs)
+
+
 class Channel:
-    """The image model: returns the pictures it is told to, records what it was asked."""
+    """The image model: returns the pictures it is told to (an exception is raised), records what it was asked."""
 
     def __init__(self, monkeypatch, pictures):
         self.pictures = list(pictures)
@@ -49,47 +54,52 @@ class Channel:
 
     def generate(self, store, prompt, refs, **kwargs):
         self.prompts.append(prompt)
-        return {"imageBytes": self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0], "model": "fake"}
+        picture = self.pictures.pop(0) if len(self.pictures) > 1 else self.pictures[0]
+        if isinstance(picture, Exception):
+            raise picture
+        return {"imageBytes": picture, "channelName": "fake", "model": "fake"}
 
 
 def no_channel(monkeypatch):
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+    monkeypatch.setattr(sheets.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
 
 
-def isolation_png():
+def blank_png():
     buffer = io.BytesIO()
     Image.new("RGB", (256, 256), (240, 240, 250)).save(buffer, format="PNG")
     return buffer.getvalue()
 
 
+def ask(monkeypatch, *answers):
+    """The person's answers, in order. Returns the questions."""
+    asked, left = [], list(answers)
+    monkeypatch.setattr(gates, "ask_person", lambda question: (asked.append(question), {"action": left.pop(0)})[1])
+    monkeypatch.setattr(gates, "task_id", lambda: "t")
+    return asked
+
+
 def test_draw_crops_enlarges_and_draws_a_checked_sheet(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
-    with run_context(store):
+    with drawing(store):
         update = sheets.draw({"component": component(), "conceptPath": concept})
     sheet = update["sheet"]
     assert Path(sheet["path"]).is_file() and len(sheet["sha256"]) == 64 and update["round"] == 1
-    assert sheet["check"]["ok"] is True and sheet["skipped"] is False and sheet["singlePath"] is None
+    assert sheet["check"]["ok"] is True
     assert min(Image.open(sheet["cropPath"]).size) >= sheets.CROP_MIN_SIDE
     assert "a round tower" in channel.prompts[0] and "roof" in channel.prompts[0]
-    assert "front pointing down" in channel.prompts[0] and "俯视2.00" in channel.prompts[0]
+    assert "front pointing down" in channel.prompts[0] and "top view 2.00" in channel.prompts[0]
     assert len(channel.prompts) == 1
-
-
-def test_draw_makes_a_clean_single_view_for_a_paid_backend(store, concept, monkeypatch):
-    Channel(monkeypatch, [isolation_png(), fake_sheet_png(SIZE)])
-    with run_context(store):
-        sheet = sheets.draw({"component": component(backend="tripo"), "conceptPath": concept})["sheet"]
-    assert Path(sheet["singlePath"]).is_file()
 
 
 def test_a_wrong_sheet_fails_the_program_check_and_goes_back_to_draw(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE, wrong_top=True)])
     state = {"component": component(), "conceptPath": concept}
-    with run_context(store):
+    with drawing(store):
         state.update(sheets.draw(state))
         update = sheets.sheetcheck(state)
     check = update["sheet"]["check"]
-    assert "前端朝下" in channel.prompts[-1] and "前端朝左" not in channel.prompts[-1]
+    assert len(channel.prompts) == 1  # drawing it again is up to the check that follows, not to this step
     assert check["ok"] is False and check["reasons"]
     state.update(update)
     judged = sheets.judge_sheetcheck(state)
@@ -102,7 +112,7 @@ def test_redraw_gives_the_feedback_to_the_image_model(store, concept, monkeypatc
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept, "round": 1,
              "sheet": {"path": "old.png", "feedback": "the door is on the wrong side"}}
-    with run_context(store):
+    with drawing(store):
         update = sheets.draw(state)
     assert "the door is on the wrong side" in channel.prompts[0]
     assert update["round"] == 2 and update["sheet"]["attempts"] == 2 and update["sheet"]["feedback"] is None
@@ -122,7 +132,7 @@ def test_cli_receives_only_this_parts_feedback_plus_common_note(store, concept, 
 
     monkeypatch.setattr(codex, "picture", draws)
     state = {"component": component(), "conceptPath": concept, "round": 1, "sheet": {}, "cli": "codex"}
-    with run_context(store):
+    with drawing(store):
         state.update(sheets.apply_blueprint(state, {
             "action": "revise", "note": "same scale", "itemDecisions": {
                 "other": {"note": "remove pipes"}, "tower": {"note": "move door to left"},
@@ -171,53 +181,117 @@ def test_draw_keeps_complex_tiny_online_and_reviewed_parts(store, concept, monke
     with Image.open(concept) as image:
         image.paste((10, 50, 20), (50, 35, 190, 110))
         image.save(concept)
-    no_channel(monkeypatch)
-    routes = []
-    monkeypatch.setattr(sheets.media, "image_route", lambda *a, **kw: (routes.append(1), "default")[1])
-    with run_context(store, mode=mode):
-        update = sheets.draw({"component": {**component(primitive="box"), **extra}, "conceptPath": concept})
-    assert len(routes) == 1 and not update["sheet"].get("direct")
-
-
-def test_replay_after_submission_waits_on_existing_job(store, concept, monkeypatch):
     channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
-    saved = {}
-    def once(key, action):
-        if key not in saved:
-            saved[key] = action()
-        return saved[key]
+    with drawing(store, mode=mode):
+        update = sheets.draw({"component": {**component(primitive="box"), **extra}, "conceptPath": concept})
+    assert len(channel.prompts) == 1 and not update["sheet"].get("direct")
+
+
+def test_a_drawn_sheet_is_not_paid_for_again_when_the_step_runs_again(store, concept, monkeypatch):
+    channel = Channel(monkeypatch, [fake_sheet_png(SIZE)])
     state = {"component": component(), "conceptPath": concept}
-    with run_context(store) as ctx:
-        ctx.once = once
+    with drawing(store):
         first = sheets.draw(state)
-        recovered = sheets.draw(state)
-    assert recovered["sheet"]["jobId"] == first["sheet"]["jobId"]
-    assert len(channel.prompts) == 1
+        again = sheets.draw(state)
+    assert again["sheet"]["sha256"] == first["sheet"]["sha256"] and len(channel.prompts) == 1
 
 
-def test_failed_drawing_restores_the_crop_for_modelling(store, concept, monkeypatch):
+def test_a_failed_drawing_stops_with_the_reason_of_the_provider_and_the_retry_draws_it(store, concept, monkeypatch):
+    channel = Channel(monkeypatch, [Problem(402, "quota used up", code="IMAGE_QUOTA"), fake_sheet_png(SIZE)])
+    state = {"component": component(), "conceptPath": concept}
+    with drawing(store) as ctx:
+        with pytest.raises(Problem) as err:
+            sheets.draw(state)
+        assert "quota used up" in str(err.value) and not ctx.doubts
+        assert Path(sheets.draw(state)["sheet"]["path"]).is_file()
+    assert len(channel.prompts) == 2
+
+
+def test_a_picture_that_is_no_sheet_is_asked_for_again_by_the_retry(store, concept, monkeypatch):
+    channel = Channel(monkeypatch, [blank_png(), fake_sheet_png(SIZE)])
+    state = {"component": component(), "conceptPath": concept}
+    with drawing(store):
+        with pytest.raises(Problem):
+            sheets.draw(state)
+        assert Path(sheets.draw(state)["sheet"]["path"]).is_file()
+    assert len(channel.prompts) == 2
+
+
+def test_a_drawing_with_an_unknown_outcome_is_put_to_the_person_and_never_counts_as_a_sheet(store, concept, monkeypatch):
+    channel = Channel(monkeypatch, [TimeoutError("cut off"), fake_sheet_png(SIZE)])
+    asked = ask(monkeypatch, "approve")
+    state = {"component": component(), "conceptPath": concept}
+    with drawing(store):
+        with pytest.raises(TimeoutError):
+            sheets.draw(state)
+        assert not asked
+        update = sheets.draw(state)
+    (question,) = asked
+    assert question["personOnly"] and "可能已经计费" in question["summary"] and "Tower" in question["summary"]
+    assert [o["action"] for o in question["options"]] == ["approve", "abort"]
+    assert Path(update["sheet"]["path"]).is_file() and len(channel.prompts) == 2
+
+
+def test_nobody_to_draw_stops_the_part_and_makes_no_sheet(store, concept, monkeypatch):
+    no_channel(monkeypatch)
+    with drawing(store) as ctx:
+        with pytest.raises(Problem) as err:
+            sheets.draw({"component": component(), "conceptPath": concept})
+    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and err.value.status == 422 and "生图渠道" in str(err.value)
+    assert not ctx.doubts
+    assert not sheets.accepted({"approved": True, "verdict": {"accept": True}}) and not sheets.accepted(None)
+
+
+def test_the_run_stops_before_the_first_sheet_when_nobody_can_draw(store, concept, monkeypatch):
+    with Image.open(concept) as image:
+        image.paste((10, 50, 20), (50, 35, 190, 110))
+        image.save(concept)
+    no_channel(monkeypatch)
+    started = []
+
+    def wait(specs):
+        started.append([s["key"] for s in specs])
+        return [{"key": s["key"], "status": "completed",
+                 "output": {"sheet": {"direct": True, "approved": True, "cropPath": "c.png"}, "cropPath": "c.png"}} for s in specs]
+
+    monkeypatch.setattr(gates, "wait_children", wait)
+    monkeypatch.setattr(gates, "answering", lambda: False)
+    parts = {"box": component(id="box", primitive="box", details=[]), "tower": component(), "gate": component(id="gate")}
+    state = {"components": parts, "order": list(parts), "conceptPath": concept, "inputKind": "concept"}
+    with drawing(store):
+        with pytest.raises(Problem) as err:
+            sheets.wait_sheets(state)
+        assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "2 个零件" in str(err.value) and not started
+        # A part that is built from its crop by design needs nobody to draw.
+        out = sheets.wait_sheets({**state, "order": ["box"]})
+        assert started == [["box"]] and out["sheets"]["box"]["direct"]
+        # The person's own drawing is only looked at.
+        sheets.wait_sheets({**state, "inputKind": "sheet", "sheetPath": "given.png"})
+        assert started[1] == list(parts)
+    with drawing(store, mode="key"), pytest.raises(Problem) as err:
+        sheets.wait_sheets(state)
+    assert "3 个零件" in str(err.value)  # whoever reviews the sheets gets one for every part
+
+
+def test_the_start_of_a_run_says_that_nobody_can_draw(store, concept, monkeypatch):
+    no_channel(monkeypatch)
+    with drawing(store) as ctx:
+        sheets.warn_undrawn(ctx, {"inputKind": "sheet", "sheetPath": "given.png"})
+        assert ctx.logs == []
+        sheets.warn_undrawn(ctx, {"inputKind": "concept"})
+        assert len(ctx.logs) == 1 and "画四视图" in ctx.logs[0]
+        Channel(monkeypatch, [])
+        sheets.warn_undrawn(ctx, {"inputKind": "concept"})
+        assert len(ctx.logs) == 1
+
+
+def test_a_new_drawing_replaces_the_old_one_whole():
     from core_daemon.workflow.model3d.state import replace_sheets
 
-    monkeypatch.setattr(sheets.gates, "wait_children", lambda specs: [{"key": "tower", "status": "failed"}])
-    with run_context(store):
-        result = sheets.wait_sheets({"components": {"tower": component()}, "order": ["tower"], "conceptPath": concept})
-    crop = result["components"]["tower"]["cropPath"]
-    assert Path(crop).is_file() and result["sheets"]["tower"]["cropPath"] == crop
-    prior = {"tower": {"path": "bad.png", "singlePath": "bad_single.png"}, "wall": {"path": "keep.png"}}
-    merged = replace_sheets(prior, result["sheets"])
-    assert merged["tower"] == result["sheets"]["tower"] and merged["wall"] == prior["wall"]
+    prior = {"tower": {"path": "bad.png", "verdict": {"accept": False}}, "wall": {"path": "keep.png"}}
+    merged = replace_sheets(prior, {"tower": {"path": "new.png"}})
+    assert merged == {"tower": {"path": "new.png"}, "wall": {"path": "keep.png"}}
     assert replace_sheets(merged, {"tower": None}) == {"wall": prior["wall"]}
-
-
-def test_no_image_model_and_no_agent_tool_skips_the_sheet_with_a_doubt(store, concept, monkeypatch):
-    no_channel(monkeypatch)
-    monkeypatch.setattr(sheets.media, "image_route", lambda *a, **kw: "default")
-    with run_context(store) as ctx:
-        update = sheets.draw({"component": component(), "conceptPath": concept})
-    assert update["sheet"]["skipped"] is True and "path" not in update["sheet"]
-    assert len(ctx.doubts) == 1 and ctx.doubts[0]["componentId"] == "tower" and ctx.doubts[0]["nodeId"] == "draw"
-    assert "没有生图模型" in ctx.doubts[0]["what"]
-    assert sheets.route_draw(update) == "__end__"
 
 
 def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, monkeypatch):
@@ -233,13 +307,13 @@ def test_sheet_uses_shared_agent_image_and_preserves_feedback(store, concept, mo
         return target
 
     monkeypatch.setattr(codex, "picture", draws)
-    with run_context(store) as ctx:
+    with drawing(store) as ctx:
         update = sheets.draw({"component": component(), "conceptPath": concept, "cli": "codex",
                               "sheet": {"feedback": "fix the door"}, "round": 1})
     assert len(calls) == 1 and "fix the door" in calls[0][0]
     assert calls[0][1][0] == Path(concept) and len(calls[0][1]) == 2
-    assert calls[0][2] == "sheet:tower:2"
-    assert update["sheet"]["skipped"] is False and update["sheet"]["check"]["ok"] is True
+    assert calls[0][2] == "sheet:tower:2:0"
+    assert update["sheet"]["check"]["ok"] is True
     assert Path(update["sheet"]["path"]).is_file() and not ctx.doubts
     assert sheets.route_draw(update) is None
 
@@ -253,11 +327,6 @@ def test_sheetcheck_of_a_sheet_given_by_the_user(store, tmp_path):
     with run_context(store):
         update = sheets.sheetcheck(state)
     assert update["sheet"]["check"]["ok"] is True and len(update["sheet"]["sha256"]) == 64
-
-
-def test_sheetcheck_passes_a_skipped_sheet():
-    update = sheets.sheetcheck({"component": component(), "sheet": {"skipped": True}})
-    assert update["sheet"]["check"]["skipped"] is True
 
 
 CHECKLIST = {
@@ -298,13 +367,6 @@ def test_blueprint_rejects_wrong_counts_missing_details_and_sends_a_broken_check
     assert "one entry per listed detail" in cli.calls[1]["instruction"]
     assert verdict["accept"] is False
     assert any("copies" in i for i in verdict["issues"]) and "detail missing: roof" in verdict["issues"]
-
-
-def test_blueprint_of_a_skipped_sheet_makes_no_ai_call(store, monkeypatch):
-    cli = install_cli(monkeypatch, [])
-    with run_context(store):
-        update = sheets.blueprint({"component": component(), "sheet": {"skipped": True}})
-    assert update["sheet"]["verdict"]["accept"] is True and cli.calls == []
 
 
 def sheet_state(*, ok=True, accept=True, round_=1, issues=()):
@@ -369,12 +431,12 @@ def test_only_rejected_or_missing_sheets_are_redrawn():
             "a": {"path": "a.png", "verdict": {"accept": True}},
             "b": {"path": "b.png", "verdict": {"accept": False}},
             "c": {"path": "c.png", "verdict": {"accept": False}, "approved": True},
-            "d": {"skipped": True, "verdict": {"accept": True}},
+            "d": {"direct": True, "approved": True},
         },
     }
     assert sheets.pending_sheets(state) == ["b"]
     (spec,) = sheets.sheet_children(state)
-    assert spec["graph"] == "sheet" and spec["key"] == "b" and spec["input"]["component"] is comps["b"]
+    assert spec["graph"] == "sheet" and spec["key"] == "b" and spec["required"] and spec["input"]["component"] is comps["b"]
     assert spec["input"]["sheet"] == {} and spec["input"]["round"] == 0
     state["sheets"] = {}
     assert [s["key"] for s in sheets.sheet_children(state)] == list("abcd")
@@ -459,10 +521,8 @@ def test_the_cli_of_the_run_reaches_the_drawing_helpers(store, tmp_path, monkeyp
 
 
 def test_drawing_failures_are_shown_in_chinese(store, concept, monkeypatch):
-    from core_daemon.store import Problem
-
-    Channel(monkeypatch, [b"not a picture"])
-    with run_context(store):
+    Channel(monkeypatch, [blank_png()])
+    with drawing(store):
         with pytest.raises(Problem) as err:
             sheets.draw({"component": component(), "conceptPath": concept})
     assert err.value.code == "WORKFLOW_DRAW_FAILED" and str(err.value).startswith("画 tower 的四视图失败")

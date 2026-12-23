@@ -170,7 +170,7 @@ def _warm(state, ctx, stop):
     for cid in state["order"]:
         check()
         part = state["built"][cid]
-        if part.get("failed") or not part.get("constructionPath"):
+        if not part.get("constructionPath"):
             continue
         data = Path(part["constructionPath"]).read_bytes()
         if sha256(data).hexdigest() != part.get("constructionSha256"):

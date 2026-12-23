@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 BACKENDS = ("blender", "tripo", "meshy")
 PROVIDERS = ("tripo", "meshy")
 REVIEW_GATE = 6.0
-END = "__end__"
 UNWRAP_TIMEOUT = 900.0
 BAKE_TIMEOUT = 1800.0
 CONCEPT_CHECK_TIMEOUT = 600.0
@@ -57,8 +56,14 @@ def first_glb(*sources: dict[str, Any] | None) -> Path | None:
     return None
 
 
+def _kept_shape(state: dict[str, Any]) -> dict[str, Any] | None:
+    """The earlier version, for a run that starts from its geometry. One that builds the geometry anew never passes the old
+    one off as its result."""
+    return state.get("previous") if _locked(state) else None
+
+
 def final_glb(state: dict[str, Any]) -> Path | None:
-    return first_glb(state.get("textured"), state.get("unwrapped"), state.get("shape"), state.get("previous"))
+    return first_glb(state.get("textured"), state.get("unwrapped"), state.get("shape"), _kept_shape(state))
 
 
 def glb_summary(path: Path) -> dict[str, Any]:
@@ -135,21 +140,22 @@ def _atlas_size(state: dict[str, Any]) -> int:
 
 
 def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
-                 timeout: float) -> str | None:
-    """None when the script ran, otherwise what went wrong (a missing Blender is not caught: nothing can run)."""
+                 timeout: float) -> dict[str, str | None] | None:
+    """None when the script ran, otherwise what went wrong, with the code the script gave it (a missing Blender is not
+    caught: nothing can run)."""
     try:
         blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes, timeout=timeout,
                     store=ctx.store)
     except blender.NotInstalled:
         raise
     except blender.BlenderError as exc:
-        return exc.user_message
+        return {"error": exc.user_message, "code": exc.code}
     return None
 
 
 def uv(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    source = first_glb(state.get("shape"), state.get("previous"))
+    source = first_glb(state.get("shape"), _kept_shape(state))
     if source is None:
         return {"unwrapped": {}}
     out = ctx.new_dir()
@@ -177,10 +183,10 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(f"uv: input UV audit unavailable ({str(exc)[:180]}), running Blender unwrap")
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
-    error = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
-                         what=tr("UV 展开"), writes=[target, report], timeout=UNWRAP_TIMEOUT)
-    if error:
-        return {"unwrapped": {"error": error}}
+    failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
+                          what=tr("UV 展开"), writes=[target, report], timeout=UNWRAP_TIMEOUT)
+    if failed:
+        return {"unwrapped": failed}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
 
 
@@ -372,7 +378,7 @@ def _reuse_surface(state, parts):
 
 def mat(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    source = first_glb(state.get("unwrapped"), state.get("previous"))
+    source = first_glb(state.get("unwrapped"), _kept_shape(state))
     checks = {**(state.get("checks") or {}), "next": None}
     if source is None:
         return {"materials": None, "checks": checks}
@@ -572,17 +578,17 @@ def _bake_budget(state: dict[str, Any]) -> dict[str, Any]:
 
 def maps(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
-    source = first_glb(state.get("unwrapped"), state.get("previous"))
+    source = first_glb(state.get("unwrapped"), _kept_shape(state))
     recipe = state.get("materials") or (state.get("previous") or {}).get("materials")
     if source is None or not recipe:
         return {"textured": {}}
     out = ctx.new_dir()
     target, meta = out / "textured.glb", out / "material_meta.json"
     options = {"budget": _bake_budget(state), "materials": recipe, "autoUnwrap": False}
-    error = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
-                         what=tr("生成贴图"), writes=[target, meta], timeout=BAKE_TIMEOUT)
-    if error:
-        return {"textured": {"error": error}}
+    failed = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
+                          what=tr("生成贴图"), writes=[target, meta], timeout=BAKE_TIMEOUT)
+    if failed:
+        return {"textured": failed}
     return {
         "textured": {
             "glbPath": str(target),
@@ -699,7 +705,7 @@ def _step_faults(ctx: Any, state: dict[str, Any], glb: Path, out: Path) -> tuple
         except Problem as exc:
             return [fault(name, tr("模型文件无法检查：{reason}", reason=str(exc)[:160]), "shape")], steps
         steps[name] = result
-        faults += [fault(name, text, "uv" if name == "uv_material_check" and "UV" in text else fix)
+        faults += [fault(name, text, "uv" if text in (result.get("uvIssues") or ()) else fix)
                    for text in result.get("issues") or []]
         faults += [fault(name, text, fix, "warning") for text in result.get("warnings") or []]
     faults += _scale_faults(steps["topology_scale_check"])
@@ -751,7 +757,7 @@ def _earlier_faults(state: dict[str, Any]) -> list[dict[str, str]]:
     for key, fix in (("shape", "shape"), ("unwrapped", "uv"), ("textured", "mat")):
         error = (state.get(key) or {}).get("error")
         if error:
-            if key == "textured" and "uv" in error.lower():
+            if state[key].get("code") == "UV_INVALID":
                 fix = "uv"
             # `_run_blender` already names the action, a modelling session gives only the reason.
             faults.append(fault(key, f"{tr('建外形失败')}：{error}" if key == "shape" else error, fix))
@@ -880,8 +886,7 @@ def candidate_part(state: dict[str, Any]) -> dict[str, Any] | None:
         "renders": state.get("renders") or {},
         "backend": state.get("backend"),
         "attempts": attempt_of(state),
-        "failed": False,
-        "error": None,
+        "singlePath": state.get("singlePath") or (state.get("previous") or {}).get("singlePath"),
     }
 
 
@@ -939,16 +944,6 @@ def judge_partcheck(state: dict[str, Any]) -> ResumeDecision:
     return {"action": "revise", "note": _feedback(checks["faults"], targets[:1]), "formValues": {"goto": targets[0]}}
 
 
-def _failed_part(state: dict[str, Any], reason: str) -> dict[str, Any]:
-    return {
-        "failed": True,
-        "error": reason,
-        "backend": state.get("backend"),
-        "attempts": attempt_of(state),
-        "checks": state.get("checks") or {},
-    }
-
-
 def _remaining_doubt(ctx: Any, state: dict[str, Any], texts: list[str], node: str) -> None:
     ctx.doubt(
         {
@@ -963,6 +958,11 @@ def _remaining_doubt(ctx: Any, state: dict[str, Any], texts: list[str], node: st
             ),
         }
     )
+
+
+def validate_partcheck(decision: ResumeDecision, state: dict[str, Any]) -> None:
+    if decision.get("action") == "approve" and not state.get("best") and final_glb(state) is None:
+        raise Problem(422, tr("这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止"), code="WORKFLOW_PART_NOT_BUILT")
 
 
 def apply_partcheck(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
@@ -982,20 +982,16 @@ def apply_partcheck(state: dict[str, Any], decision: ResumeDecision) -> dict[str
     if goto in ("shape", "uv", "mat", "choose") and decision.get("action") in ("revise", "fallback"):
         note = decision.get("note") or _feedback(checks.get("faults") or [], [goto])
         return {**update, **prepare_rework(state, goto, note, "checks")}
+    validate_partcheck({"action": "approve"}, state)
     if not checks.get("ok"):
         _remaining_doubt(ctx, state, checks.get("issues") or [], "partcheck")
-    if "best" not in update and not state.get("best"):
-        reason = "; ".join(checks.get("issues") or []) or "no usable model"
-        update["best"] = _failed_part(state, reason)
     return update
 
 
 def route_partcheck(state: dict[str, Any]) -> str | None:
-    if (state.get("best") or {}).get("failed"):
-        return END
     goto = (state.get("checks") or {}).get("next")
     if goto == "shape":
-        return "shape" if (state.get("backend") or "blender") == "blender" else "submit"
+        return "shape" if (state.get("backend") or "blender") == "blender" else "ready"
     return goto if goto in ("uv", "mat", "choose") else None
 
 
@@ -1083,9 +1079,7 @@ def _check_review(raw: dict[str, Any], checklist: list[dict[str, str]]) -> dict[
 
 
 def partreview(state: dict[str, Any]) -> dict[str, Any]:
-    best = state.get("best") or {}
-    if best.get("failed") or not best.get("glbPath"):
-        return {"review": {"skipped": True, "accept": False, "score": 0.0, "checklist": [], "issues": [], "next": None}}
+    best = state["best"]
     checklist = _checklist(state)
     out = gates.context().new_dir()
     listing = out / "checklist.json"
@@ -1185,8 +1179,8 @@ def judge_partreview(state: dict[str, Any]) -> ResumeDecision:
     # budget. Technical failures still go through judge_partcheck, and a
     # missing prototype being recovered for the first time gets normal review.
     prior = state.get("previous") or {}
-    parent_repair = state.get("assemblyRevision") and prior.get("glbPath") and not prior.get("failed")
-    if (review.get("accept") or review.get("skipped") or not targets or parent_repair
+    parent_repair = state.get("assemblyRevision") and prior.get("glbPath")
+    if (review.get("accept") or not targets or parent_repair
             or attempt_of(state) - 1 >= _max_rework()):
         return {"action": "approve"}
     faults = _review_faults(review)
@@ -1213,54 +1207,46 @@ def _import_asset(ctx: Any, state: dict[str, Any], part: dict[str, Any]) -> str 
 def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[str, Any]:
     ctx: Any = gates.context()
     review = state.get("review") or {}
-    best = state.get("best") or {}
-    if best.get("glbPath") and not review.get("skipped"):
-        best = promote(best, {**{k: v for k, v in best.items() if k != "others"}, "review": review}, reviewed=True)
+    best = state["best"]
+    best = promote(best, {**{k: v for k, v in best.items() if k != "others"}, "review": review}, reviewed=True)
     goto = (decision.get("formValues") or {}).get("goto")
     if decision.get("action") == "revise" and goto is None:
         goto = (_targets(_review_faults(review), state) or [None])[0]
     if decision.get("action") == "revise" and goto in ("shape", "mat") and not (goto == "shape" and _locked(state)):
         note = decision.get("note") or _feedback(_review_faults(review), [goto])
         return {"best": best, **prepare_rework(state, goto, note, "review")}
-    update: dict[str, Any] = {"best": best}
-    if best.get("glbPath"):
-        final = {k: v for k, v in best.items() if k != "others"}
-        update["best"] = {**best, "assetId": _import_asset(ctx, state, final)}
-        # The selected version can be an earlier, higher-scoring attempt.
-        review = best.get("review") or review
-        update["review"] = {**review, "next": None}
-        unsure = [r["text"] for r in review.get("checklist") or [] if r["present"] == "unsure"]
-        if unsure:
-            ctx.doubt(
-                {
-                    "componentId": component_id(state),
-                    "nodeId": "partreview",
-                    "tried": attempt_of(state),
-                    "what": tr(
-                        "{label} 的这些细节复核时看不清，请过目：{items}",
-                        label=part_label(state),
-                        items="；".join(unsure)[:300],
-                    ),
-                }
-            )
-        if not review.get("accept") and not review.get("skipped"):
-            _remaining_doubt(ctx, state, [r["text"] for r in _review_faults(review)], "partreview")
-    return update
+    final = {k: v for k, v in best.items() if k != "others"}
+    # The selected version can be an earlier, higher-scoring attempt.
+    review = best.get("review") or review
+    unsure = [r["text"] for r in review.get("checklist") or [] if r["present"] == "unsure"]
+    if unsure:
+        ctx.doubt(
+            {
+                "componentId": component_id(state),
+                "nodeId": "partreview",
+                "tried": attempt_of(state),
+                "what": tr(
+                    "{label} 的这些细节复核时看不清，请过目：{items}",
+                    label=part_label(state),
+                    items="；".join(unsure)[:300],
+                ),
+            }
+        )
+    if not review.get("accept"):
+        _remaining_doubt(ctx, state, [r["text"] for r in _review_faults(review)], "partreview")
+    return {"best": {**best, "assetId": _import_asset(ctx, state, final)}, "review": {**review, "next": None}}
 
 
 def route_partreview(state: dict[str, Any]) -> str | None:
     goto = (state.get("review") or {}).get("next")
     if goto == "shape":
-        return "shape" if (state.get("backend") or "blender") == "blender" else "submit"
+        return "shape" if (state.get("backend") or "blender") == "blender" else "ready"
     return "mat" if goto == "mat" else None
 
 
 def part_output(state: dict[str, Any]) -> dict[str, Any]:
-    """What the child run hands to its parent: the best version, or a failed part with its reason."""
-    best = state.get("best")
-    if not best:
-        return {"failed": True, "error": "the part build ended without a model", "backend": state.get("backend")}
-    return {k: v for k, v in best.items() if k != "others"}
+    """What the child run hands to its parent: the best version."""
+    return {k: v for k, v in state["best"].items() if k != "others"}
 
 
 def surface_nodes(stage: str) -> list[NodeSpec]:
@@ -1318,7 +1304,8 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             judge=judge_partcheck,
             apply=apply_partcheck,
             route=route_partcheck,
-            routes=("shape", "submit", "uv", "mat", "choose", END),
+            validate_decision=validate_partcheck,
+            routes=("shape", "ready", "uv", "mat", "choose"),
             next="partreview",
             reads=("textured",), writes=("checks",),
         ),
@@ -1334,7 +1321,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             judge=judge_partreview,
             apply=apply_partreview,
             route=route_partreview,
-            routes=("shape", "submit", "mat"),
+            routes=("shape", "ready", "mat"),
             reads=("checks",), writes=("review",), guided=True, skills=("assetstudio-modeling/workflow-nodes#partreview",),
         ),
     ]

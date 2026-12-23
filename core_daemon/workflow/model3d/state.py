@@ -71,16 +71,13 @@ class ComponentSpec(TypedDict, total=False):
 class Sheet(TypedDict, total=False):
     path: str
     sha256: str
-    singlePath: str | None           # clean single view for Tripo / Meshy
     check: dict[str, Any]            # result of `sheetcheck`
     verdict: dict[str, Any]          # result of `blueprint`: {"accept", "issues", "details"}
     given: bool                      # the user's own sheet of the whole model: checked, never redrawn
     cropPath: str | None
-    jobId: str                       # component_sheets job it came from
     approved: bool                   # a person or the judge allowed progress
     verified: bool                   # both visual and program checks actually passed
-    skipped: bool                    # built from the concept directly
-    direct: bool                     # simple geometry with a usable reference crop
+    direct: bool                     # no sheet: built from the crop of the concept
     attempts: int
     feedback: str | None
 
@@ -98,8 +95,7 @@ class Part(TypedDict, total=False):
     renders: dict[str, str]
     backend: Backend
     attempts: int
-    failed: bool
-    error: str | None
+    singlePath: str | None           # the one picture of the part that a model website was given
 
 
 class Model3DState(TypedDict, total=False):
@@ -194,6 +190,8 @@ class PartState(TypedDict, total=False):
 
     backend: Backend
     tried: list[str]
+    ready: bool                      # the chosen model website was found able to take a task
+    singlePath: str | None           # the one picture of the part that it is given
     task: dict[str, Any] | None      # {"provider", "jobId"} of a submitted Tripo / Meshy task
     shape: dict[str, Any]            # {"glbPath", "scriptPath", "triangles", "parts"}
     unwrapped: dict[str, Any]

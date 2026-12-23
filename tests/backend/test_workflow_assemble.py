@@ -10,6 +10,7 @@ from PIL import Image
 
 from _workflow_model3d_helpers import FakeStore, answer, install_cli, run_context
 from core_daemon.motion_edit import _load_glb
+from core_daemon.store import Problem
 from core_daemon.workflow.model3d import agent_step, assemble, blockout
 
 
@@ -59,18 +60,19 @@ def joined(tmp_path, store, components, **extra):
     return state, report, ctx
 
 
-def test_join_places_every_placement_by_name_and_reports_missing_parts(tmp_path, store):
+def test_join_places_every_placement_by_name_and_never_leaves_a_part_out(tmp_path, store):
     twin = {"id": "twin", "label": "twin", "placements": [place("twin_1", [-1.5, .5, 0], [.5, 1, .5]),
                                                           place("twin_2", [1.5, .5, 0], [.5, 1, .5])]}
-    ghost = {"id": "ghost", "label": "ghost", "placements": [place("ghost", [0, 3, 0], [1, 1, 1])]}
-    state = state_of(tmp_path, {"wall": WALL, "twin": twin, "ghost": ghost})
-    state["built"]["ghost"] = {"failed": True, "error": "no model"}
+    state = state_of(tmp_path, {"wall": WALL, "twin": twin})
     with run_context(store) as ctx:
         out = assemble.join(state)["assembly"]
     names = {n["name"] for n in _load_glb(Path(out["glbPath"])).gltf["nodes"]}
     assert names == {"wall", "twin_1", "twin_2"}
     assert out["owners"] == {"wall": "wall", "twin_1": "twin", "twin_2": "twin"} and out["triangles"] == 36
-    assert out["missing"] == ["ghost"] and ctx.doubts[0]["componentId"] == "ghost"
+    Path(state["built"]["twin"]["glbPath"]).unlink()
+    with run_context(store) as ctx, pytest.raises(Problem, match="twin") as err:
+        assemble.join(state)
+    assert err.value.code == "WORKFLOW_PART_NOT_BUILT" and not ctx.doubts
 
 
 def test_embedded_part_is_exempt_from_penetration_but_not_others(tmp_path, store):
@@ -116,12 +118,31 @@ def test_diagnostic_view_fits_dense_geometry_without_raising_work_limits(tmp_pat
         render.orbit_frame(scene, 0, 0, size=512, fit_budget=True)
 
 
-def test_render_makes_six_views_the_concept_camera_and_a_comparison(tmp_path, store):
+@pytest.fixture
+def lights(monkeypatch):
+    """Blender's lighting pass: writes the pictures it is told to, then raises what it is told to."""
+    from core_daemon import blender
+
+    shots = {"concept_lit.png": (21, 62, 124, 255), "studio_lit.png": (219, 61, 51, 255), "raises": None}
+
+    def render(script, args, *, cwd, **_):
+        wanted = ["concept_lit.png", *(["studio_lit.png"] if json.loads(args[2])["studioPreview"] else [])]
+        for name in wanted:
+            if shots[name]:
+                Image.new("RGBA", (640, 640), shots[name]).save(cwd / name)
+        if shots["raises"]:
+            raise shots["raises"]
+
+    monkeypatch.setattr(blender, "run", render)
+    return shots
+
+
+def test_render_makes_six_views_the_concept_camera_and_a_comparison(tmp_path, store, lights):
     concept = tmp_path / "concept.png"
     Image.new("RGB", (300, 200), (255, 255, 255)).save(concept)
     state = state_of(tmp_path, {"wall": WALL, "skirt": skirt([0, 1.5, 0], [4, .4, 1])},
-                     conceptPath=str(concept), camera={"azimuthDeg": 40.0, "elevationDeg": 35.0})
-    with run_context(store):
+                     conceptPath=str(concept), camera={"azimuthDeg": 40.0, "elevationDeg": 35.0, "target": [0, .5, 0]})
+    with run_context(store) as ctx:
         state.update(assemble.join(state))
         paths = assemble.render(state)["renders"]
     assert set(paths) == set(assemble.ANGLES) | {"conceptCamera", "compare"}
@@ -129,30 +150,54 @@ def test_render_makes_six_views_the_concept_camera_and_a_comparison(tmp_path, st
         assert Image.open(p).size[0] >= 300
     left_right = Image.open(paths["compare"]).size
     assert left_right[0] > Image.open(paths["conceptCamera"]).size[0]
+    assert ctx.doubts == []
+    # An edit has no concept camera: nothing is compared then, and nothing is missing.
+    with run_context(store):
+        assert set(assemble.render({**state, "camera": {}})["renders"]) == set(assemble.ANGLES)
 
 
-@pytest.mark.parametrize("late_failure",[True,False])
-def test_second_lighting_preserves_the_measured_frame_even_on_timeout(tmp_path, store, monkeypatch, late_failure):
+def lit_state(tmp_path):
+    concept = tmp_path / "concept.png"
+    Image.new("RGB", (64, 64), (40, 50, 60)).save(concept)
+    return state_of(tmp_path, {"wall": WALL}, conceptPath=str(concept), modulePlan={"style": "layered"},
+                    camera={"azimuthDeg": 40., "elevationDeg": 30., "target": [0, .5, 0]})
+
+
+def test_the_second_lighting_is_kept_beside_the_measured_frame(tmp_path, store, lights):
+    state = lit_state(tmp_path)
+    with run_context(store) as ctx:
+        state.update(assemble.join(state))
+        paths = assemble.render(state)["renders"]
+    assert Image.open(paths["conceptCamera"]).getpixel((2, 2)) == (21, 62, 124)
+    assert Image.open(paths["studioLight"]).getpixel((2, 2)) == (219, 61, 51) and ctx.doubts == []
+
+
+def test_the_second_lighting_may_fail_with_a_doubt(tmp_path, store, lights):
     from core_daemon import blender
 
-    concept = tmp_path / "concept.png"
-    Image.new("RGB", (64, 64), (40,50,60)).save(concept)
-    def render(script,args,*,cwd,**_):
-        assert json.loads(args[2])["studioPreview"] is True
-        Image.new("RGBA",(64,64),(21,62,124,255)).save(cwd/"concept_lit.png")
-        if late_failure:
-            raise blender.TimedOut("slow")
-        Image.new("RGBA",(64,64),(219,61,51,255)).save(cwd/"studio_lit.png")
-    monkeypatch.setattr(blender,"run",render)
-    state=state_of(tmp_path,{"wall":WALL},conceptPath=str(concept),
-                   camera={"azimuthDeg":40.,"elevationDeg":30.,"target":[0,.5,0]})
+    lights.update({"studio_lit.png": None, "raises": blender.TimedOut("too slow")})
+    state = lit_state(tmp_path)
+    with run_context(store) as ctx:
+        state.update(assemble.join(state))
+        paths = assemble.render(state)["renders"]
+    assert Image.open(paths["conceptCamera"]).getpixel((2, 2)) == (21, 62, 124) and "studioLight" not in paths
+    (doubt,) = ctx.doubts
+    assert doubt["nodeId"] == "render" and "too slow" in doubt["what"]
+
+
+def test_no_lit_picture_from_the_concept_camera_stops_with_the_reason(tmp_path, store, lights):
+    from core_daemon import blender
+
+    lights.update({"concept_lit.png": None, "studio_lit.png": None, "raises": blender.TimedOut("too slow")})
+    state = lit_state(tmp_path)
     with run_context(store):
         state.update(assemble.join(state))
-        paths=assemble.render({**state,"modulePlan":{"style":"layered"}})["renders"]
-    assert Image.open(paths["conceptCamera"]).getpixel((2,2))==(21,62,124)
-    assert ("studioLight" in paths) != late_failure
-    if not late_failure:
-        assert Image.open(paths["studioLight"]).getpixel((2,2))==(219,61,51)
+        with pytest.raises(blender.BlenderError, match="too slow"):
+            assemble.render(state)
+        lights["raises"] = None  # it says that it is done, and there is no picture
+        with pytest.raises(Problem) as err:
+            assemble.render(state)
+    assert err.value.code == "WORKFLOW_RENDER_FAILED"
 
 
 # --- highpoly ---------------------------------------------------------------------------------------------------
@@ -204,7 +249,6 @@ def test_high_score_cannot_hide_missing_or_bad_interfaces(tmp_path):
     reported = check({**GOOD, "parts": {**GOOD["parts"], "wall": {"seen": 0}},
                       "issues": [{"componentId": "wall", "from": "placement", "what": "floating"}]})
     assert not reported["accept"] and not assemble._to_rebuild(reported)
-    assert not assemble._checked_verdict({"assembly": {"missing": ["wall"]}}, check(GOOD))["accept"]
     assert not assemble._checked_verdict({"interfaces": {"ok": False}}, check(GOOD))["accept"]
     assert [p["id"] for p in assemble.part_list(review_state(tmp_path, order=["wall"]))] == ["wall"]
 

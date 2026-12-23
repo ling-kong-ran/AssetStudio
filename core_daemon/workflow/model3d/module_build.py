@@ -1339,6 +1339,5 @@ def module_output(state):
     return {
         "parts": best,
         "renders": {"iso_color": preview},
-        "failed": not bool(best),
         **({"palettePatch": patch} if patch else {}),
     }

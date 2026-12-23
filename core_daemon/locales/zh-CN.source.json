@@ -2645,6 +2645,16 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "{label} 的单件图不能用：{reason}": {
+    "text": "{label} 的单件图不能用：{reason}",
+    "params": [
+      "label",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
   "{label} 的四视图": {
     "text": "{label} 的四视图",
     "params": [
@@ -2659,6 +2669,15 @@
     "params": [
       "label",
       "what"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
+    "text": "{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
+    "params": [
+      "label"
     ],
     "files": [
       "core_daemon/workflow/model3d/sheets.py"
@@ -2697,18 +2716,19 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "{label}：{what}": {
-    "text": "{label}：{what}",
-    "params": [
-      "label",
-      "what"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
   "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
     "text": "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
+    "params": [
+      "label",
+      "provider",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
+    "text": "{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
     "params": [
       "label",
       "provider",
@@ -3089,6 +3109,16 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": {
+    "text": "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
+    "params": [
+      "label",
+      "provider"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
     ]
   },
   "{provider} 暂时用不了（{why}），改用 {other} 建造": {
@@ -3565,7 +3595,7 @@
   "上次出图中断": {
     "text": "上次出图中断",
     "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/workflow/pictures.py"
     ]
   },
   "上轮未完成 {n} 套，本轮未重试。": {
@@ -4920,6 +4950,7 @@
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
+      "core_daemon/workflow/pictures.py",
       "core_daemon/workflow/scene_steps/steps.py"
     ]
   },
@@ -5227,16 +5258,6 @@
   },
   "几何检查无阻断缺陷，已跳过修复。": {
     "text": "几何检查无阻断缺陷，已跳过修复。",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "凸包分解失败，已按部件生成 {n} 个包围盒碰撞体。": {
-    "text": "凸包分解失败，已按部件生成 {n} 个包围盒碰撞体。",
-    "params": [
-      "n"
-    ],
-    "plural": true,
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
@@ -9043,6 +9064,15 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
+  "按参数重建 LOD 失败：{reason}": {
+    "text": "按参数重建 LOD 失败：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
   "按复核意见返工": {
     "text": "按复核意见返工",
     "files": [
@@ -10591,6 +10621,16 @@
       "core_daemon/vfx/review.py"
     ]
   },
+  "有 {n} 个零件的四视图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": {
+    "text": "有 {n} 个零件的四视图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
   "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
     "text": "有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
     "params": [
@@ -10779,12 +10819,6 @@
     ],
     "files": [
       "core_daemon/api.py"
-    ]
-  },
-  "未找到恢复后的模块文件": {
-    "text": "未找到恢复后的模块文件",
-    "files": [
-      "core_daemon/workflow/model3d/assemble.py"
     ]
   },
   "未找到指定的{label}": {
@@ -11490,6 +11524,15 @@
       "core_daemon/planner.py"
     ]
   },
+  "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}": {
+    "text": "棚拍灯光下的整机图没有渲染成功，复核时少看了这一张：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "棱角微调需要指定 params.edge": {
     "text": "棱角微调需要指定 params.edge",
     "files": [
@@ -11575,6 +11618,15 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "概念视角的灯光渲染图读不出来：{reason}": {
+    "text": "概念视角的灯光渲染图读不出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "模块检查结果与待复核项": {
     "text": "模块检查结果与待复核项",
     "files": [
@@ -11599,8 +11651,8 @@
       "core_daemon/store.py"
     ]
   },
-  "模型中没有可用于生成碰撞体的可见部件，已输出空碰撞体清单，请人工核对": {
-    "text": "模型中没有可用于生成碰撞体的可见部件，已输出空碰撞体清单，请人工核对",
+  "模型中没有可见的部件，无法生成碰撞体": {
+    "text": "模型中没有可见的部件，无法生成碰撞体",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
@@ -12135,12 +12187,6 @@
       "core_daemon/presets/library.py"
     ]
   },
-  "没有一个零件建成，无法装配": {
-    "text": "没有一个零件建成，无法装配",
-    "files": [
-      "core_daemon/workflow/model3d/assemble.py"
-    ]
-  },
   "没有体检结果，请看画面": {
     "text": "没有体检结果，请看画面",
     "files": [
@@ -12199,6 +12245,12 @@
     "text": "没有可用的模型文件",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道": {
+    "text": "没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道",
+    "files": [
+      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": {
@@ -12293,22 +12345,10 @@
       "core_daemon/workflow/motion_steps/steps.py"
     ]
   },
-  "没有概念图可以参照，这一件的四视图没有画": {
-    "text": "没有概念图可以参照，这一件的四视图没有画",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
   "没有概念图或没有拆件，粗模没有和概念图比对": {
     "text": "没有概念图或没有拆件，粗模没有和概念图比对",
     "files": [
       "core_daemon/workflow/model3d/blockout.py"
-    ]
-  },
-  "没有生图模型，这一件的四视图没有画，直接参照概念图建模": {
-    "text": "没有生图模型，这一件的四视图没有画，直接参照概念图建模",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "没有生成可用变体": {
@@ -13035,12 +13075,6 @@
       "core_daemon/ai_keys.py"
     ]
   },
-  "生图模型太久没有画完这一件的四视图": {
-    "text": "生图模型太久没有画完这一件的四视图",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
   "生图渠道缺少接口地址或 API Key": {
     "text": "生图渠道缺少接口地址或 API Key",
     "files": [
@@ -13160,10 +13194,23 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
+  "画单件图": {
+    "text": "画单件图",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
   "画四视图": {
     "text": "画四视图",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "画四视图需要一张概念图": {
+    "text": "画四视图需要一张概念图",
+    "files": [
+      "core_daemon/workflow/model3d/sheets.py"
     ]
   },
   "画板": {
@@ -13524,6 +13571,13 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "确认建模网站可用": {
+    "text": "确认建模网站可用",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
   "确认母带标准化结果": {
     "text": "确认母带标准化结果",
     "files": [
@@ -13559,6 +13613,15 @@
     ],
     "files": [
       "core_daemon/engine_lods.py"
+    ]
+  },
+  "碰撞体生成失败：{reason}": {
+    "text": "碰撞体生成失败：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "碰撞体生成结果": {
@@ -14947,6 +15010,15 @@
       "core_daemon/workflow/edits.py"
     ]
   },
+  "缺少这些零件的模型文件，无法装配：{names}": {
+    "text": "缺少这些零件的模型文件，无法装配：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
   "缺少面数预算配置文件：{p}": {
     "text": "缺少面数预算配置文件：{p}",
     "params": [
@@ -15143,12 +15215,6 @@
   },
   "自动修复改变了部件名称或轴心，已回退保留原高模": {
     "text": "自动修复改变了部件名称或轴心，已回退保留原高模",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围": {
-    "text": "自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
@@ -16898,18 +16964,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "这一件没有做出来，整机里缺这一件": {
-    "text": "这一件没有做出来，整机里缺这一件",
-    "files": [
-      "core_daemon/workflow/model3d/assemble.py"
-    ]
-  },
-  "这一件的四视图没有画成，直接参照概念图建模": {
-    "text": "这一件的四视图没有画成，直接参照概念图建模",
-    "files": [
-      "core_daemon/workflow/model3d/sheets.py"
-    ]
-  },
   "这一步": {
     "text": "这一步",
     "files": [
@@ -17061,10 +17115,10 @@
       "core_daemon/workflow/api.py"
     ]
   },
-  "这个零件没有建成，整机里缺少它": {
-    "text": "这个零件没有建成，整机里缺少它",
+  "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": {
+    "text": "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止",
     "files": [
-      "core_daemon/workflow/model3d/plan.py"
+      "core_daemon/workflow/model3d/surface.py"
     ]
   },
   "这个零件重做后与相邻部件冲突，保留了上一版": {
@@ -17073,8 +17127,11 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "这个零件重做失败，保留了上一版": {
-    "text": "这个零件重做失败，保留了上一版",
+  "这个零件重做失败，保留了上一版：{reason}": {
+    "text": "这个零件重做失败，保留了上一版：{reason}",
+    "params": [
+      "reason"
+    ],
     "files": [
       "core_daemon/workflow/model3d/plan.py"
     ]
@@ -17092,15 +17149,6 @@
     ],
     "files": [
       "core_daemon/presets/store.py"
-    ]
-  },
-  "这些零件没有建成：{names}": {
-    "text": "这些零件没有建成：{names}",
-    "params": [
-      "names"
-    ],
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "这份 UE5 交换包还没导入工程，不能原位更新，请作为新资产交付": {
@@ -17608,7 +17656,7 @@
   "重新画": {
     "text": "重新画",
     "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/workflow/pictures.py"
     ]
   },
   "重新编排并保存场景": {

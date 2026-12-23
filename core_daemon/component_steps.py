@@ -234,15 +234,17 @@ def _handle_uv_material_check(ctx: dict[str, Any]) -> dict[str, Any]:
     issues: list[str] = []
     warnings: list[str] = []
 
+    uv_issues: list[str] = []  # the ones another unwrap solves
     zero_uv = int(audit.get("zeroAreaTexturedUVs") or 0)
     if zero_uv > 0:
-        issues.append(tr("组件存在 {n} 个零面积贴图 UV 三角面，请重新展开 UV", n=zero_uv))
+        uv_issues.append(tr("组件存在 {n} 个零面积贴图 UV 三角面，请重新展开 UV", n=zero_uv))
 
     surf_mats = audit.get("surfaceMaterials") or {}
     invalid_maps = int(surf_mats.get("invalidMapCount") or 0)
     uv_only = min(invalid_maps, int(surf_mats.get("invalidUvMapCount") or 0))
     if uv_only and not zero_uv:
-        issues.append(tr("有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV", n=uv_only))
+        uv_issues.append(tr("有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV", n=uv_only))
+    issues += uv_issues
     if invalid_maps > uv_only:
         issues.append(tr("组件包含 {n} 张损坏或无法读取的材质贴图", n=invalid_maps - uv_only))
 
@@ -264,6 +266,7 @@ def _handle_uv_material_check(ctx: dict[str, Any]) -> dict[str, Any]:
     return {
         "ok": not issues,
         "issues": issues,
+        "uvIssues": uv_issues,
         "warnings": warnings,
         "zeroAreaTexturedUVs": zero_uv,
         "invalidMapCount": invalid_maps,

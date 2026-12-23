@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import time
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +11,7 @@ from PIL import Image
 from ... import component_sheets, media
 from ...i18n import tr
 from ...store import Problem
-from .. import gates
+from .. import gates, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
 from . import agent_step
 from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_ref, representative, size_text
@@ -20,8 +19,6 @@ from .plan import BACKENDS, PRIMITIVES, _file_sha, backend_options, reference_re
 CROP_MARGIN = 0.12
 CROP_MIN_SIDE = 768
 CROP_MAX_SIDE = 2048
-POLL_SECONDS = 0.25
-DRAW_TIMEOUT = 900.0
 DEFAULT_REWORK = 2
 STATUSES = ("yes", "no", "unsure")
 
@@ -101,96 +98,86 @@ def _summary(check: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _wait_set(ctx: Any, job_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + DRAW_TIMEOUT
-    while True:
-        data = component_sheets.load_set(ctx.store, job_id)
-        if data.get("stage") != "generating":
-            return data
-        ctx.check_cancelled()
-        if time.monotonic() > deadline:
-            raise Problem(504, tr("生图模型太久没有画完这一件的四视图"), code="WORKFLOW_DRAW_TIMEOUT")
-        time.sleep(POLL_SECONDS)
+def nobody_draws(count: int) -> Problem:
+    return pictures.not_configured(
+        tr("有 {n} 个零件的四视图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count))
 
 
-def _from_set(ctx: Any, data: dict[str, Any], cid: str) -> dict[str, Any]:
-    row = next((r for r in data.get("components") or [] if r["id"] == cid), None)
-    if row is None:
-        errors = "; ".join(e["message"] for e in data.get("errors") or []) or "no sheet was produced"
-        raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=cid, errors=errors), code="WORKFLOW_DRAW_FAILED")
-    return {
-        "path": row["sheetPath"], "sha256": row["sheetSha256"], "singlePath": row.get("isolationPath"),
-        "check": _summary(row["check"]), "jobId": data["id"], "skipped": False,
-    }
+def warn_undrawn(ctx: Any, state: State) -> None:
+    """Says at the start of a run that it will stop at the first sheet, before anything is spent on the plan."""
+    if not _given(state) and media.image_route(ctx.store, cli=state.get("cli")) == pictures.NOBODY:
+        ctx.log(tr("没有可用的生图渠道。拆件照常进行，到「画四视图」这一步会停下，请在「AI 渠道」配置生图渠道"))
+
+
+def ask_picture(ctx: Any, state: State, name: str, prompt: str, refs: list[Path], nobody: Problem) -> tuple[Path, str]:
+    """One picture of this part and the key it was asked for under. The channel, the receipt and what is asked after a
+    request that was cut off are the same for a sheet and for the single view a model website needs."""
+    comp = state["component"]
+    task = pictures.task_for(ctx, name)
+    channel = pictures.settled(
+        ctx, [task], lambda: pictures.channel(ctx, [task], state.get("cli")), lambda: nobody,
+        lambda _: tr("{label} 的图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", label=comp.get("label") or comp["id"]))
+    ctx.check_cancelled()
+    return Path(media.image(ctx, prompt, refs, task, channel=channel)["path"]), task
+
+
+def _sheet_prompt(comp: dict[str, Any], description: str, cropped: bool) -> str:
+    x, y, z = size_of(comp)
+    text = (f"{str(comp.get('label') or comp['id'])[:120]} - {description[:2900]}. Details: {'; '.join(_details(comp))}. "
+            f"Dimensions in metres (width, height, depth): {[x, y, z]}. Width to height of the outline: top view {x / z:.2f}, "
+            f"front view {x / y:.2f}, right view {z / y:.2f}. Never write these numbers in the picture.")
+    if cropped:
+        text += " The second reference is an enlarged crop of this part."
+    return component_sheets.sheet_prompt(text, top_front="down")
+
+
+def _checked(comp: dict[str, Any], picture: Path, source: Path, views: dict[str, Any], out: Path) -> dict[str, Any]:
+    """The drawing as a sheet, with the program's findings about it. ValueError when it is no four-view sheet of its own."""
+    row: dict[str, Any] = {"warnings": []}
+    component_sheets._ingest_agent_sheet(row, {
+        "description": str(comp.get("description") or ""), "details": _details(comp), "size_y_up": size_of(comp),
+        "top_front": "down", "sheet_path": str(picture),
+    }, _file_sha(source), views, out)
+    return {"path": row["sheetPath"], "sha256": row["sheetSha256"], "check": _summary(row["check"])}
+
+
+def _direct_crop(ctx: Any, state: State, crop: Path | None) -> bool:
+    """Whether the part is built from its crop of the concept and gets no sheet: only when nobody looks on, and the crop
+    shows all there is to it."""
+    comp = state["component"]
+    return bool(crop and ctx.unattended() and _can_build_directly(comp, Path(state["conceptPath"]), _crop_box(comp), crop))
 
 
 def draw(state: State) -> dict[str, Any]:
     ctx: Any = gates.context()
     comp = state["component"]
-    concept = state.get("conceptPath")
-    folder = ctx.new_dir()
-    box = _crop_box(comp)
-    crop = crop_part(Path(concept), box, folder) if concept and box else None
-    source = crop or (Path(concept) if concept else None)
+    if not state.get("conceptPath"):
+        raise Problem(422, tr("画四视图需要一张概念图"), code="WORKFLOW_NO_CONCEPT")
+    concept, box, folder = Path(state["conceptPath"]), _crop_box(comp), ctx.new_dir()
+    crop = crop_part(concept, box, folder) if box else None
     round_no = int(state.get("round") or 0) + 1
     base = {"attempts": round_no, "feedback": None, "cropPath": str(crop) if crop else None}
-    if source is None:
-        return _skipped(ctx, comp, base, tr("没有概念图可以参照，这一件的四视图没有画"))
     feedback = (state.get("sheet") or {}).get("feedback")
-    if (round_no == 1 and not feedback and crop and box and ctx.unattended()
-            and _can_build_directly(comp, Path(concept), box, crop)):
+    if round_no == 1 and not feedback and _direct_crop(ctx, state, crop):
         ctx.log(f"{comp['id']}: build {comp.get('primitive') or 'part'} directly from crop and dimensions")
-        return {"sheet": {**base, "skipped": True, "direct": True, "approved": True}, "round": round_no}
+        return {"sheet": {**base, "direct": True, "approved": True}, "round": round_no}
     description = str(comp.get("description") or comp.get("label") or comp["id"])
     if feedback:
         description += f". Fix from the last drawing: {feedback}"
-    spec = {
-        "id": comp["id"], "label": str(comp.get("label") or comp["id"])[:120], "description": description[:2900],
-        "details": _details(comp), "size_y_up": size_of(comp), "top_front": "down",
-        "isolate_first": comp.get("backend") in ("tripo", "meshy"),
-    }
-
-    def submit() -> str | None:
-        target = max(spec["size_y_up"])
-        route = media.image_route(ctx.store, cli=state.get("cli"))
-        if route == "default":
-            return None
-        if route == "codex_image":
-            detail = (f"{spec['label']} - {spec['description']}. "
-                      f"Details: {'; '.join(spec['details'])}. "
-                      f"Dimensions in metres (width, height, depth): {spec['size_y_up']}.")
-            if crop:
-                detail += " The second reference is an enlarged crop of this part."
-            prompt = component_sheets.sheet_prompt(detail, top_front=spec["top_front"])
-            refs = [Path(concept)] + ([crop] if crop else [])
-            result = media.image(ctx, prompt, refs, f"sheet:{comp['id']}:{round_no}", channel=route)
-            spec.pop("isolate_first", None)
-            spec["sheet_path"] = result["path"]
-        return component_sheets.component_views(
-            ctx.store, ref_image_path=str(source), components=[spec], target_length=target
-        )["id"]
-
-    # Store the job id before polling. A resumed drawing must wait for the same job, not submit another.
+    source = crop or concept
+    views = component_sheets._load_source(source, "concept")
+    picture, task = ask_picture(ctx, state, f"sheet:{comp['id']}:{round_no}", _sheet_prompt(comp, description, bool(crop)),
+                                [concept, *([crop] if crop else [])], nobody_draws(1))
     try:
-        job_id = ctx.once(f"draw:{comp['id']}:{round_no}", submit)
-    except gates.Unsure:
-        return _skipped(ctx, comp, base, tr("这一件的四视图没有画成，直接参照概念图建模"))
-    if not job_id:
-        return _skipped(ctx, comp, base, tr("没有生图模型，这一件的四视图没有画，直接参照概念图建模"))
-    sheet = _from_set(ctx, _wait_set(ctx, job_id), comp["id"])
+        sheet = _checked(comp, picture, source, views, folder / "sheet.png")
+    except (Problem, ValueError) as exc:
+        pictures.refuse(ctx, task)
+        raise Problem(502, tr("画 {id} 的四视图失败：{errors}", id=comp["id"], errors=exc), code="WORKFLOW_DRAW_FAILED") from exc
     return {"sheet": {**base, **sheet}, "round": round_no}
 
 
-def _skipped(ctx: Any, comp: dict[str, Any], base: dict[str, Any], what: str) -> dict[str, Any]:
-    ctx.doubt({
-        "componentId": comp["id"], "anchor": None, "tried": 0, "tool": "", "nodeId": "draw",
-        "what": tr("{label}：{what}", label=comp.get("label") or comp["id"], what=what),
-    })
-    return {"sheet": {**base, "skipped": True}, "round": base["attempts"]}
-
-
 def route_draw(state: State) -> str | None:
-    return "__end__" if (state.get("sheet") or {}).get("skipped") else None
+    return "__end__" if state["sheet"].get("direct") else None
 
 
 # ---------------------------------------------------------------- sheetcheck
@@ -198,8 +185,6 @@ def route_draw(state: State) -> str | None:
 
 def sheetcheck(state: State) -> dict[str, Any]:
     sheet = dict(state.get("sheet") or {})
-    if sheet.get("skipped"):
-        return {"sheet": {**sheet, "check": {"ok": True, "skipped": True, "reasons": []}}}
     if sheet.get("given"):
         # A whole-model sheet of the user: the per-part checks do not apply, it is only identified.
         return {"sheet": {**sheet, "sha256": sheet.get("sha256") or _file_sha(Path(sheet["path"])),
@@ -231,7 +216,7 @@ def _sheet_item(state: State) -> dict[str, Any]:
         "imagePath": sheet.get("path") or "", "imageUrl": image or "",
         "status": "error" if bad else ("warning" if warnings else "pending"),
         "meta": {"size": size_text(comp.get("placements") or []), "qty": len(comp.get("placements") or []),
-                 "warnings": warnings, "attempts": sheet.get("attempts"), "singlePath": sheet.get("singlePath"),
+                 "warnings": warnings, "attempts": sheet.get("attempts"),
                  "backend": comp.get("backend"), "backendOptions": backend_options(),
                  **({"recommended": comp["backend"]} if comp.get("backend") else {})},
         "editableFields": {"backend": comp.get("backend")},
@@ -378,8 +363,6 @@ def verdict_of_given(answer: dict[str, Any]) -> dict[str, Any]:
 def blueprint(state: State) -> dict[str, Any]:
     sheet = dict(state.get("sheet") or {})
     comp = state["component"]
-    if sheet.get("skipped"):
-        return {"sheet": {**sheet, "verdict": {"accept": True, "issues": [], "unsure": [], "details": []}}}
     details = _details(comp)
     if sheet.get("given"):
         answer = agent_step.ask_json(
@@ -481,7 +464,7 @@ def sheet_output(state: State) -> dict[str, Any]:
 
 
 def accepted(sheet: dict[str, Any] | None) -> bool:
-    if not sheet or not (sheet.get("skipped") or sheet.get("path")):
+    if not sheet or not (sheet.get("direct") or sheet.get("path")):
         return False
     return bool(sheet.get("approved") or (sheet.get("verdict") or {}).get("accept", False))
 
@@ -492,20 +475,34 @@ def pending_sheets(state: State) -> list[str]:
     return [cid for cid in state.get("order") or [] if not accepted(sheets.get(cid))]
 
 
+def _given(state: State) -> bool:
+    """The person drew the four views: they are only looked at."""
+    return bool(state.get("inputKind") == "sheet" and state.get("sheetPath"))
+
+
 def sheet_children(state: State) -> list[ChildSpec]:
     components = state.get("components") or {}
-    given = (
-        {"path": state["sheetPath"], "given": True}
-        if state.get("inputKind") == "sheet" and state.get("sheetPath") else {}
-    )
+    given = {"path": state["sheetPath"], "given": True} if _given(state) else {}
     return [
         {
-            "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid,
+            "graph": "sheet", "key": cid, "title": components[cid].get("label") or cid, "required": True,
             "input": {"component": components[cid], "conceptPath": state.get("conceptPath"),
                       "prompt": state.get("prompt") or "", "sheet": given, "round": 0, "cli": state.get("cli")},
         }
         for cid in pending_sheets(state)
     ]
+
+
+def _undrawable(ctx: Any, state: State, specs: list[ChildSpec]) -> int:
+    """How many of these sheets have to be drawn while nobody can draw."""
+    if _given(state) or media.image_route(ctx.store, cli=state.get("cli")) != pictures.NOBODY:
+        return 0
+    folder, count = ctx.new_dir(), 0
+    for spec in specs:
+        box = _crop_box(spec["input"]["component"])
+        crop = crop_part(Path(state["conceptPath"]), box, folder) if box and state.get("conceptPath") else None
+        count += not _direct_crop(ctx, spec["input"], crop)
+    return count
 
 
 def wait_sheets(state: State) -> dict[str, Any]:
@@ -523,29 +520,19 @@ def wait_sheets(state: State) -> dict[str, Any]:
                 dest.mkdir(exist_ok=True)
                 path = str(crop_part(concept, box, dest))
             updates[cid] = {"cropPath": path}
-            references[cid] = {"skipped": True, "direct": True, "cropPath": path, "source": "module_context"}
+            references[cid] = {"direct": True, "cropPath": path, "source": "module_context"}
         ctx.log(f"Prepared {len(references)} member references from the source image and spatial plan")
         return {"redraw": [], "sheets": references, "components": updates}
     specs = sheet_children(state)
     if not specs:
         return {"redraw": []}
+    # Once for the whole model, and not again when the drawings are back: their results have to be read then.
+    if not gates.answering() and (count := _undrawable(ctx, state, specs)):
+        raise nobody_draws(count)
     sheets: dict[str, Any] = {}
     comps: dict[str, Any] = {}
     for result in gates.wait_children(specs):
-        cid = result["key"]
-        output = result.get("output") or {}
-        if result.get("status") == "completed" and output.get("sheet"):
-            sheets[cid] = output["sheet"]
-            comps[cid] = {k: output[k] for k in ("cropPath", "backend", "backendChoice") if output.get(k)}
-            continue
-        box = _crop_box(state["components"][cid])
-        concept = state.get("conceptPath")
-        crop = crop_part(Path(concept), box, ctx.new_dir()) if box and concept and Path(concept).is_file() else None
-        comps[cid] = {"cropPath": str(crop) if crop else None}
-        sheets[cid] = {"skipped": True, "cropPath": comps[cid]["cropPath"],
-                       "verdict": {"accept": True, "issues": [], "unsure": [], "details": []}}
-        ctx.doubt({
-            "componentId": cid, "anchor": None, "tried": 0, "tool": "", "nodeId": "wait_sheets",
-            "what": tr("这一件的四视图没有画成，直接参照概念图建模"),
-        })
+        cid, output = result["key"], result["output"]
+        sheets[cid] = output["sheet"]
+        comps[cid] = {k: output[k] for k in ("cropPath", "backend", "backendChoice") if output.get(k)}
     return {"sheets": sheets, "components": comps, "redraw": []}

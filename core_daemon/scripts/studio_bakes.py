@@ -881,6 +881,7 @@ def ready_check(
     import studio_uv
 
     blockers: list[str] = []
+    uv_blockers: list[str] = []
     warnings: list[str] = []
     mesh_objs = [o for o in objects if o is not None and o.type == "MESH" and len(o.data.polygons) > 0]
     if not mesh_objs:
@@ -1037,7 +1038,7 @@ def ready_check(
         for cob in c_objs:
             me = cob.data
             if not me.uv_layers.active:
-                blockers.append(f"Part '{cob.name}' has no active UV layer")
+                uv_blockers.append(f"Part '{cob.name}' has no active UV layer")
                 continue
             me.calc_loop_triangles()
             cnt = len(me.loop_triangles)
@@ -1092,11 +1093,11 @@ def ready_check(
             overlap_pct = (100.0 * over_n / max(cov_n, 1)) if cov_n else 0.0
 
         if out_of_bounds_uvs > 0:
-            blockers.append(f"Set {si}: {out_of_bounds_uvs} part(s) have UVs outside [0, 1]")
+            uv_blockers.append(f"Set {si}: {out_of_bounds_uvs} part(s) have UVs outside [0, 1]")
         if zero_uv_tris > 0:
             warnings.append(f"Set {si}: {zero_uv_tris} zero-area UV triangles")
         if overlap_pct > max_overlap_pct:
-            blockers.append(f"Set {si}: UV overlap {overlap_pct:.2f}% exceeds limit {max_overlap_pct:.1f}%")
+            uv_blockers.append(f"Set {si}: UV overlap {overlap_pct:.2f}% exceeds limit {max_overlap_pct:.1f}%")
 
         achieved_tpm = math.sqrt(max(total_uv_area, 1e-9) / max(total_3d_area, 1e-9)) * atlas_size
         texture_sets.append({
@@ -1112,9 +1113,11 @@ def ready_check(
             "surfaceAreaM2": round(total_3d_area, 4),
         })
 
+    blockers += uv_blockers
     report = {
         "passed": len(blockers) == 0,
         "blockers": blockers,
+        "uvBlockers": uv_blockers,
         "warnings": warnings,
         "parts": part_names,
         "bounds": {"min": [round(float(x), 4) for x in bmin], "max": [round(float(x), 4) for x in bmax]},

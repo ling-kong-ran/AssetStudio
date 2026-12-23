@@ -20,7 +20,7 @@ from workflow_fixture import wait_for
 
 from core_daemon import provider_login
 from core_daemon import store as store_module
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import agent_step, build, surface
 from core_daemon.workflow.records import Records
@@ -191,7 +191,8 @@ def part_state(tmp: Path, **over) -> dict:
             "bounds": {"sizeYUp": [1.0, 2.0, 1.0], "centerYUp": [0, 1, 0], "pivotYUp": [0, 1, 0]},
             "budget": {"triangleBudget": 200, "textureBudgetPx": 1024},
         },
-        "sheet": {"path": str(sheet), "singlePath": str(isolated)},
+        "sheet": {"path": str(sheet)},
+        "singlePath": str(isolated),
         "platform": "pc",
         "attempt": 1,
         "tried": [],
@@ -221,7 +222,7 @@ def test_user_fixed_backend_is_used_without_an_ai_call(harness, agent, tmp_path)
     assert agent.calls == []
     assert update["backend"] == "meshy"
     assert update["component"]["backendChoice"]["by"] == "user"
-    assert build.route_choose({**state, **update}) == "submit"
+    assert build.route_choose({**state, **update}) == "ready"
 
 
 def test_only_blender_available_needs_no_ai_call(harness, agent, tmp_path):
@@ -258,7 +259,7 @@ def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_pat
     assert facts["pastScoresByBackend"]["tripo"]["meanScore"] == 8.5
     assert facts["providers"]["tripo"]["desktopOnline"] is True
     assert facts["agent"]
-    assert build.route_choose({"backend": "tripo"}) == "submit"
+    assert build.route_choose({"backend": "tripo"}) == "ready"
 
 
 def test_no_rule_by_shape_exists(harness, agent, tmp_path):
@@ -364,6 +365,33 @@ def test_a_failed_session_becomes_a_fault_instead_of_a_crash(harness, agent, tmp
     with harness.node("partcheck"):
         checks = surface.partcheck({**part_state(tmp_path), **update})["checks"]
     assert not checks["ok"] and {f["fix"] for f in checks["faults"]} == {"shape"}
+    assert build.route_shape(update) == "partcheck"  # there is nothing to unwrap or to paint
+
+
+def test_a_part_that_is_never_built_stops_the_run_and_the_retry_builds_it(harness, agent, tmp_path):
+    agent.when("Build the 3D part", "I could not do it", builder)
+    state, ctx = part_state(tmp_path, attempt=3), harness.ctx("shape")  # no rework is left
+    with harness.node("shape", ctx), pytest.raises(Problem) as err:
+        build.shape(state)
+    assert "没有留下建好的模型文件" in str(err.value) and harness.records.doubts(ctx.root_run_id) == []
+    with harness.node("shape", restart(harness, ctx)):
+        update = build.shape(state)
+    assert Path(update["shape"]["glbPath"]).is_file() and len(agent.calls) == 2
+
+
+def test_a_rework_that_gives_nothing_keeps_the_version_it_was_to_improve(harness, agent, tmp_path):
+    agent.when("Build the 3D part", "I could not do it")
+    best = {**good_shape(tmp_path, "first.glb"), "attempts": 2, "checks": {"ok": False, "score": 5.0, "issues": ["old fault"]}}
+    state = part_state(tmp_path, attempt=3, best=best, backend="blender")
+    with harness.node("shape"):
+        state.update(build.shape(state))
+    with harness.node("partcheck"):
+        state.update(surface.partcheck(state))
+    _, update, route, ctx = decide(harness, state)
+    out = surface.part_output({**state, **update})
+    assert route is None and out["glbPath"] == best["glbPath"] and out["attempts"] == 2
+    assert out["checks"]["issues"] == ["old fault"]  # still open, and not taken for an improvement
+    assert "没有留下建好的模型文件" in harness.records.doubts(ctx.root_run_id)[0]["what"]
 
 
 def test_a_crashed_session_is_resumed_from_its_folder(harness, agent, tmp_path):
@@ -494,8 +522,21 @@ def provider_state(tmp: Path, backend: str = "tripo", **over) -> dict:
     Image.new("RGB", (64, 64), (200, 200, 210)).save(crop)
     state = part_state(tmp, backend=backend, tried=[], **over)
     state["component"]["cropPath"] = str(crop)
-    state["sheet"] = {**(state.get("sheet") or {}), "singlePath": str(crop)}
+    state["singlePath"] = str(crop)
     return state
+
+
+def ask(monkeypatch, *answers) -> list[dict]:
+    """The person's answers, in order; an answer can also be a function that does something first. Returns the questions."""
+    asked, left = [], list(answers)
+
+    def person(question):
+        asked.append(question)
+        answer = left.pop(0)
+        return {"action": answer() if callable(answer) else answer}
+
+    monkeypatch.setattr(gates, "ask_person", person)
+    return asked
 
 
 @pytest.fixture
@@ -503,15 +544,88 @@ def fast_polls(monkeypatch):
     monkeypatch.setattr(build, "POLL_S", 0.02)
 
 
-def test_submit_never_sends_the_whole_concept_or_a_sheet(harness, tmp_path):
+def test_only_the_picture_of_the_part_alone_is_ever_sent(harness, tmp_path):
     harness.online()
-    state = provider_state(tmp_path)
+    state = {**provider_state(tmp_path), "singlePath": None}
     state["conceptPath"] = state["component"]["cropPath"]
-    for sheet in ({}, {"singlePath": state["conceptPath"]}, {"path": state["conceptPath"]}):
-        with harness.node("submit", harness.ctx("submit")):
-            update = build.submit({**state, "sheet": sheet})
-        assert update["backend"] == "blender" and update["task"] is None
+    for sheet in ({}, {"path": state["conceptPath"]}):
+        with harness.node("submit"), pytest.raises(Problem) as err:
+            build.submit({**state, "sheet": sheet})
+        assert err.value.code == "WORKFLOW_PART_IMAGE_REQUIRED"
     assert not jobs(harness)
+    assert build.route_ready({**state, "ready": True}) == "picture"
+    assert build.route_ready({**provider_state(tmp_path), "ready": True}) == "submit"
+
+
+# ------------------------------------------------------------------ the single picture a website needs
+
+
+class Painter:
+    """The image channel of the settings."""
+
+    def __init__(self, monkeypatch, *pictures):
+        from core_daemon import ai_keys
+
+        self.pictures, self.prompts = list(pictures), []
+        monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: {
+            "id": "x", "name": "fake", "protocol": "openai_image", "baseUrl": "u", "model": "m", "apiKey": "k"})
+        monkeypatch.setattr(ai_keys, "generate_conditioned_image", self.generate)
+
+    def generate(self, store, prompt, refs, **kwargs):
+        self.prompts.append(prompt)
+        picture = self.pictures.pop(0)
+        if isinstance(picture, Exception):
+            raise picture
+        return {"imageBytes": picture, "channelName": "fake", "model": "fake"}
+
+
+def png(color) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (128, 128), color).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_a_missing_picture_is_drawn_once_and_kept_with_the_part(harness, monkeypatch, tmp_path):
+    painter = Painter(monkeypatch, png((10, 20, 30)))
+    state, ctx = {**provider_state(tmp_path), "singlePath": None}, harness.ctx("picture")
+    with harness.node("picture", ctx):
+        update = build.picture(state)
+    with harness.node("picture", restart(harness, ctx)):
+        assert build.picture(state) == update
+    assert len(painter.prompts) == 1 and "a gun turret" in painter.prompts[0]
+    assert build._part_reference({**state, **update}) == Path(update["singlePath"])
+    with harness.node("partcheck"):
+        part = surface.candidate_part({**state, **update, "shape": good_shape(tmp_path)})
+    assert build._part_reference({**part_state(tmp_path), "singlePath": None, "previous": part}) == Path(update["singlePath"])
+
+
+def test_a_picture_that_cannot_be_drawn_stops_the_part_with_the_reason(harness, monkeypatch, tmp_path):
+    painter = Painter(monkeypatch, Problem(402, "quota used up"), b"no picture", png((10, 20, 30)))
+    state, ctx = {**provider_state(tmp_path), "singlePath": None}, harness.ctx("picture")
+    with harness.node("picture", ctx), pytest.raises(Problem, match="quota used up"):
+        build.picture(state)
+    with harness.node("picture", ctx), pytest.raises(Problem):
+        build.picture(state)
+    asked = ask(monkeypatch, "approve")  # that answer came, so it may have been billed
+    monkeypatch.setattr(gates, "task_id", lambda: "t")
+    with harness.node("picture", ctx):
+        assert Path(build.picture(state)["singlePath"]).is_file()
+    assert len(painter.prompts) == 3 and "可能已经计费" in asked[0]["summary"] and jobs(harness) == []
+
+
+def test_nobody_to_draw_the_picture_stops_and_never_changes_the_builder(harness, monkeypatch, tmp_path):
+    from core_daemon import agent_cli, ai_keys
+
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda s, p=None: None)
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda store, cli=None: ("claude", "mock"))
+    with harness.node("picture") as ctx, pytest.raises(Problem) as err:
+        build.picture({**provider_state(tmp_path), "singlePath": None})
+    assert err.value.code == "IMAGE_GEN_NOT_CONFIGURED" and "Tripo" in str(err.value) and "炮塔" in str(err.value)
+    assert jobs(harness) == [] and harness.records.doubts(ctx.root_run_id) == []
 
 
 def test_submit_queues_exactly_one_task_without_tracking_provider_credits(harness, tmp_path):
@@ -528,7 +642,6 @@ def test_submit_queues_exactly_one_task_without_tracking_provider_credits(harnes
     assert Path(command["imagePath"]).name == "crop.png" and "a gun turret" in command["prompt"]
     assert job["id"] == update["task"]["jobId"] and "tower" in job["id"] and "_1_" in job["id"]
     assert harness.records.spent(ctx.root_run_id) == {}
-    assert build.route_submit({**state, **update}) == "collect"
 
 
 def test_a_process_killed_between_queueing_and_recording_never_pays_twice(harness, monkeypatch, tmp_path):
@@ -593,17 +706,30 @@ def test_a_kill_before_anything_was_queued_submits_once(harness, monkeypatch, tm
     assert len(jobs(harness)) == 1
 
 
-def test_provider_offline_unattended_switches_backend_and_leaves_a_doubt(harness, tmp_path):
+def test_an_offline_website_is_put_to_the_person_even_in_an_unattended_run(harness, monkeypatch, tmp_path):
     harness.offline()
-    state = provider_state(tmp_path)
-    ctx = harness.ctx("submit")
-    with harness.node("submit", ctx):
-        update = build.submit(state)
+    state, ctx = provider_state(tmp_path), harness.ctx("ready")
+    asked = ask(monkeypatch, "approve", "fallback")
+    with harness.node("ready", ctx):
+        update = build.ready(state)
+    assert len(asked) == 2 and all(q["personOnly"] and "桌面版没有在线" in q["summary"] for q in asked)
+    assert [o["action"] for o in asked[0]["options"]] == ["approve", "fallback", "abort"]
+    assert "积分" not in asked[0]["summary"]  # nothing was started yet
     assert jobs(harness) == [] and update["backend"] == "blender" and not update.get("task")
     assert update["component"]["backendChoice"]["failed"] == ["tripo"]
-    assert build.route_submit({**state, **update}) == "shape"
+    assert build.route_ready({**state, **update}) == "shape"
     (doubt,) = harness.records.doubts(ctx.root_run_id)
     assert doubt["componentId"] == "tower" and "tripo" in doubt["what"] and "blender" in doubt["what"]
+
+
+def test_the_builder_that_was_chosen_goes_on_as_soon_as_it_can(harness, monkeypatch, tmp_path):
+    harness.offline()
+    state = provider_state(tmp_path)
+    ask(monkeypatch, lambda: harness.online() or "approve")
+    with harness.node("ready") as ctx:
+        update = build.ready(state)
+    assert update == {"ready": True} and build.route_ready({**state, **update}) == "submit"
+    assert harness.records.doubts(ctx.root_run_id) == []
 
 
 def test_collect_waits_for_the_recorded_job_again_after_a_restart(harness, tmp_path, fast_polls):
@@ -676,33 +802,74 @@ def test_cancel_withdraws_a_command_nobody_has_claimed(harness, tmp_path, fast_p
     assert Desktop(harness).poll() is None
 
 
-def test_a_command_the_desktop_never_claims_is_withdrawn_and_the_part_goes_to_blender(
-    harness, tmp_path, monkeypatch, fast_polls
-):
-    monkeypatch.setattr(build, "CLAIM_WAIT_S", 0.1)
+def collecting(h: Harness, tmp_path: Path, answer: dict | None = None) -> dict:
+    """A part whose task was handed to the desktop, and what the desktop answered."""
+    h.online()
     state = provider_state(tmp_path)
-    harness.online()
-    with harness.node("submit"):
-        task = build.submit(state)["task"]
-    state["task"] = task
-    ctx = harness.ctx("collect")
-    with harness.node("collect", ctx):
-        update = build.collect(state)
-    assert harness.store.job(task["jobId"])["result"]["code"] == "WITHDRAWN"
-    assert update["backend"] == "blender" and update["task"] is None
-    assert build.route_collect({**state, **update}) == "shape" and len(harness.records.doubts(ctx.root_run_id)) == 1
-
-
-def test_a_failed_task_switches_backend_when_unattended(harness, tmp_path, fast_polls):
-    desktop, state = Desktop(harness), provider_state(tmp_path)
-    harness.online()
-    with harness.node("submit"):
+    with h.node("submit"):
         state["task"] = build.submit(state)["task"]
-    desktop.fail(desktop.poll(), "TIMEOUT", "waiting for the login timed out")
+    if answer:
+        claim = Desktop(h).poll()
+        h.store.ack(claim["id"], "desktop", claim["lease"], {"ok": False, **answer})
+    return state
+
+
+def test_a_command_the_desktop_never_claims_is_withdrawn_and_put_to_the_person(harness, tmp_path, monkeypatch, fast_polls):
+    monkeypatch.setattr(build, "CLAIM_WAIT_S", 0.1)
+    state = collecting(harness, tmp_path)
+    asked = ask(monkeypatch, "approve")
     with harness.node("collect") as ctx:
         update = build.collect(state)
+    assert harness.store.job(state["task"]["jobId"])["result"]["code"] == "WITHDRAWN"
+    (question,) = asked
+    assert question["personOnly"] and "桌面版没有接任务" in question["summary"] and "积分" not in question["summary"]
+    # Trying again is with the same website.
+    assert update == {"task": None, "shape": {}} and build.route_collect({**state, **update}) == "ready"
+    assert harness.records.doubts(ctx.root_run_id) == []
+
+
+@pytest.mark.parametrize("answer, charged", [
+    ({"code": "LOGIN_REQUIRED", "error": "not signed in", "submitted": False}, False),
+    ({"code": "TIMEOUT", "error": "late", "submitted": True}, True),
+    ({"code": "OUTCOME_UNKNOWN", "error": "window closed"}, True),
+])
+def test_a_failed_task_is_put_to_the_person_who_hears_whether_credits_may_be_gone(
+    harness, tmp_path, monkeypatch, fast_polls, answer, charged
+):
+    state = collecting(harness, tmp_path, answer)
+    asked = ask(monkeypatch, "fallback")
+    with harness.node("collect") as ctx:
+        update = build.collect(state)
+    (question,) = asked
+    assert question["personOnly"] and answer["error"] in question["summary"]
+    assert ("可能已经扣了 Tripo 的积分" in question["summary"]) is charged
     assert update["backend"] in ("blender", "meshy") and update["task"] is None
-    assert "waiting for the login" in harness.records.doubts(ctx.root_run_id)[0]["what"]
+    assert answer["error"] in harness.records.doubts(ctx.root_run_id)[0]["what"]
+    assert harness.records.spent(ctx.root_run_id) == {} and len(jobs(harness)) == 1
+
+
+def test_a_model_that_arrives_while_the_question_stands_is_used(harness, tmp_path, monkeypatch, fast_polls):
+    monkeypatch.setattr(build, "LOST_LEASE_S", 0.0)
+    state, ctx = collecting(harness, tmp_path), harness.ctx("collect")
+    claim = Desktop(harness).poll()
+    real_job = harness.store.job
+    monkeypatch.setattr(harness.store, "job", lambda ident: {**real_job(ident), "status": "outcome_unknown"})
+
+    def stops(question):
+        raise Crash()  # LangGraph leaves the node here, and runs it again for the answer
+
+    monkeypatch.setattr(gates, "ask_person", stops)
+    with harness.node("collect", ctx), pytest.raises(Crash):
+        build.collect(state)
+    asked = ask(monkeypatch, "approve")
+    monkeypatch.setattr(build, "LOST_LEASE_S", 3600.0)
+    with harness.node("collect", restart(harness, ctx)):
+        assert build.collect(state) == {"task": None, "shape": {}} and len(asked) == 1  # without waiting once more
+    monkeypatch.setattr(harness.store, "job", real_job)
+    Desktop(harness).finish(claim, box_glb(tmp_path / "provider.glb"))
+    with harness.node("collect", restart(harness, ctx)):
+        assert Path(build.collect(state)["shape"]["glbPath"]).is_file()
+    assert len(asked) == 1 and len(jobs(harness)) == 1
 
 
 # ------------------------------------------------------------------ signed in or not
@@ -736,51 +903,23 @@ def test_a_website_that_keeps_failing_is_not_offered(harness, agent, tmp_path):
         assert build.choose(part_state(tmp_path))["component"]["backendChoice"]["available"] == ["blender"]
 
 
-def test_a_part_chosen_for_a_signed_out_website_is_never_submitted_unattended(harness, tmp_path):
+def test_a_part_chosen_for_a_signed_out_website_asks_before_anything_is_submitted(harness, monkeypatch, tmp_path):
     signed_in(harness, tripo=False, meshy=True)
-    state, ctx = provider_state(tmp_path), harness.ctx("submit")
-    with harness.node("submit", ctx):
-        update = build.submit(state)
-    assert jobs(harness) == [] and harness.records.spent(ctx.root_run_id) == {}
-    assert update["backend"] == "meshy" and not update.get("task")  # the other website is signed in
-    assert "没有登录 Tripo" in harness.records.doubts(ctx.root_run_id)[0]["what"]
-
-
-def test_sign_in_lost_before_generation_falls_back_to_blender(harness, tmp_path, fast_polls):
-    signed_in(harness, tripo=True, meshy=False)
-    desktop, state = Desktop(harness), provider_state(tmp_path)
-    ctx = harness.ctx("submit")
-    with harness.node("submit", ctx):
-        state["task"] = build.submit(state)["task"]
-    claim = desktop.poll()
-    assert claim["command"]["loginWaitMs"] == build.LOGIN_WAIT_MS[0]
-    harness.store.ack(claim["id"], "desktop", claim["lease"], {
-        "ok": False, "code": "LOGIN_REQUIRED", "error": "not signed in", "submitted": False})
-    with harness.node("collect", ctx):
-        update = build.collect(state)
-    assert update["backend"] == "blender" and not harness.records.spent(ctx.root_run_id)
-
-
-def test_generation_failure_does_not_record_provider_spend(harness, tmp_path, fast_polls):
-    signed_in(harness, tripo=True, meshy=False)
-    desktop, state, ctx = Desktop(harness), provider_state(tmp_path), harness.ctx("submit")
-    with harness.node("submit", ctx):
-        state["task"] = build.submit(state)["task"]
-    claim = desktop.poll()
-    harness.store.ack(claim["id"], "desktop", claim["lease"], {
-        "ok": False, "code": "TIMEOUT", "error": "late", "submitted": True})
-    with harness.node("collect", ctx):
-        build.collect(state)
-    assert harness.records.spent(ctx.root_run_id) == {}
+    asked = ask(monkeypatch, lambda: signed_in(harness, tripo=True) or "approve")
+    monkeypatch.setattr(provider_login, "check", lambda store, provider, fresh=False, cancel=None: fresh)
+    with harness.node("ready") as ctx:
+        assert build.ready(provider_state(tmp_path)) == {"ready": True}
+    assert len(asked) == 1 and "没有登录 Tripo" in asked[0]["summary"]
+    assert jobs(harness) == [] and harness.records.doubts(ctx.root_run_id) == []
 
 
 # ------------------------------------------------------------------ provider flow through the real runtime
 
 
 def provider_definition() -> WorkflowDefinition:
-    keep = ("choose", "shape", "submit", "collect")
+    keep = ("choose", "shape", "ready", "picture", "submit", "collect")
     nodes = [n for n in build.part_nodes() if n.id in keep]
-    nodes.append(NodeSpec("uv", "uv", "high", "program", fn=lambda state: {}))
+    nodes += [NodeSpec(n, n, "high", "program", fn=lambda state: {}) for n in ("uv", "partcheck")]
 
     def digest(state: dict) -> dict:
         shape = state.get("shape") or {}
@@ -832,7 +971,7 @@ def test_offline_provider_asks_a_person_and_the_fallback_answer_builds_with_blen
     run_id = start_part(h, tmp_path, "key")
     wait_for(lambda: h.records.run(run_id)["status"] == "waiting_human")
     (pending,) = h.runtime.detail(run_id)["interrupts"]
-    assert pending["kind"] == "manual_action" and "tripo" in pending["title"]
+    assert pending["kind"] == "manual_action" and "Tripo" in pending["title"]
     h.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "fallback"}, "in_app")
     wait_for(lambda: h.records.run(run_id)["status"] == "completed")
     assert digest_of(h, run_id) == {"backend": "blender", "glb": True, "task": False}
@@ -855,12 +994,37 @@ def test_offline_provider_then_login_continues_with_the_same_provider(runtime_fl
     assert len(jobs(h)) == 1
 
 
-def test_unattended_run_never_stops_for_an_offline_provider(runtime_flow, tmp_path):
+def test_an_unattended_run_waits_for_the_person_too(runtime_flow, tmp_path):
     h = runtime_flow
     h.offline()
     run_id = start_part(h, tmp_path, "auto")
+    wait_for(lambda: h.records.run(run_id)["status"] == "waiting_human")
+    (pending,) = h.runtime.detail(run_id)["interrupts"]
+    assert jobs(h) == [] and h.records.doubts(run_id) == []
+    h.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "fallback"}, "in_app")
     wait_for(lambda: h.records.run(run_id)["status"] == "completed")
     assert digest_of(h, run_id)["backend"] == "blender" and jobs(h) == []
+
+
+def test_the_picture_is_only_paid_for_once_the_website_can_take_it(runtime_flow, monkeypatch, tmp_path):
+    h, desktop = runtime_flow, Desktop(runtime_flow)
+    painter = Painter(monkeypatch, png((10, 20, 30)))
+    h.offline()
+    state = {**provider_state(tmp_path), "singlePath": None}
+    state["component"]["backendChoice"] = {"by": "user"}
+    policy = {"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
+    run_id = h.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
+    wait_for(lambda: h.records.run(run_id)["status"] == "waiting_human")
+    assert painter.prompts == []
+    (pending,) = h.runtime.detail(run_id)["interrupts"]
+    desktop.poll()
+    h.runtime.resume(run_id, {"interruptId": pending["interruptId"], "action": "approve"}, "in_app")
+    claim = wait_for(desktop.poll)
+    assert len(painter.prompts) == 1 and Path(claim["command"]["imagePath"]).name == "original.png"
+    box_glb(tmp_path / "provider.glb")
+    desktop.finish(claim, tmp_path / "provider.glb")
+    wait_for(lambda: h.records.run(run_id)["status"] == "completed")
+    assert digest_of(h, run_id) == {"backend": "tripo", "glb": True, "task": True} and len(painter.prompts) == 1
 
 
 # ------------------------------------------------------------------ mat
@@ -921,7 +1085,7 @@ def test_outer_visual_rework_cannot_multiply_inner_budget(monkeypatch):
     state["checks"] = {"ok": False, "faults": [surface.fault("uv", "folded", "uv")]}
     assert surface.judge_partcheck(state)["action"] == "revise"
     assert surface.judge_partreview({**state, "assemblyRevision": 0})["action"] == "revise"
-    assert surface.judge_partreview({**state, "previous": {"failed": True}})["action"] == "revise"
+    assert surface.judge_partreview({**state, "previous": None})["action"] == "revise"
 
 
 def test_contract_aspect_conflict_is_kept_for_assembly_without_rebuilding_the_same_box():
@@ -1103,14 +1267,13 @@ def test_partcheck_names_each_fault_and_the_node_that_can_fix_it(harness, tmp_pa
 
 
 def test_partcheck_reports_what_earlier_steps_could_not_do(harness, tmp_path):
-    state = part_state(
-        tmp_path, backend="blender", shape=good_shape(tmp_path), textured={"error": "ready_check: no UVs"}
-    )
-    with harness.node("partcheck"):
-        checks = surface.partcheck(state)["checks"]
-    assert {"id": "textured", "fix": "uv"} == {
-        k: f[k] for f in checks["faults"] if f["id"] == "textured" for k in ("id", "fix")
-    }
+    # The code of the script says which step can solve it, whatever words the message has.
+    for textured, fix in (({"error": "blocked", "code": "UV_INVALID"}, "uv"),
+                          ({"error": "the brush for part `louvre` is unknown", "code": None}, "mat")):
+        state = part_state(tmp_path, backend="blender", shape=good_shape(tmp_path), textured=textured)
+        with harness.node("partcheck"):
+            checks = surface.partcheck(state)["checks"]
+        assert [f["fix"] for f in checks["faults"] if f["id"] == "textured"] == [fix]
 
 
 def test_partcheck_without_any_model_asks_for_the_shape(harness, tmp_path):
@@ -1165,13 +1328,13 @@ def test_a_shape_fault_goes_back_to_shape_and_wipes_everything_after_it(harness,
     assert (
         update["shape"] == {} and update["unwrapped"] == {} and update["textured"] == {} and update["materials"] is None
     )
-    assert update["best"]["glbPath"] == state["shape"]["glbPath"] and update["best"]["failed"] is False
+    assert update["best"]["glbPath"] == state["shape"]["glbPath"]
 
 
 def test_a_provider_part_is_resubmitted_instead_of_rebuilt(harness, tmp_path):
     state = failing(tmp_path, fault("scale", "shape"))
     state["backend"] = "tripo"
-    assert decide(harness, state)[2] == "submit"
+    assert decide(harness, state)[2] == "ready"
 
 
 def test_a_surface_fault_goes_back_to_mat_and_keeps_the_geometry(harness, tmp_path):
@@ -1194,7 +1357,7 @@ def test_rework_stops_at_max_rework_keeps_the_part_and_says_what_is_wrong(harnes
     state = failing(tmp_path, fault("names", "shape"), attempt=3)  # two reworks are already done
     decision, update, route, ctx = decide(harness, state)
     assert decision == {"action": "approve"} and route is None
-    assert update["best"]["failed"] is False and update["best"]["glbPath"] == state["shape"]["glbPath"]
+    assert update["best"]["glbPath"] == state["shape"]["glbPath"]
     (doubt,) = harness.records.doubts(ctx.root_run_id)
     assert "炮塔" in doubt["what"] and "names is wrong" in doubt["what"] and doubt["componentId"] == "tower"
 
@@ -1265,20 +1428,22 @@ def test_a_version_the_reviewer_rejected_ranks_below_an_unreviewed_one(tmp_path)
     )
 
 
-def test_no_usable_model_at_all_fails_the_part_with_an_error(harness, tmp_path):
+def test_a_part_without_any_model_can_never_be_accepted(harness, tmp_path):
     state = part_state(
         tmp_path,
         backend="blender",
         attempt=3,
         checks={"ok": False, "score": 0, "faults": [fault("no_model", "shape")], "issues": ["no model"], "next": None},
     )
-    decision, update, route, _ = decide(harness, state)
-    assert (
-        decision["action"] == "approve" and update["best"]["failed"] is True and "no model" in update["best"]["error"]
-    )
-    assert route == surface.END
-    out = surface.part_output({**state, **update})
-    assert out["failed"] is True and out["error"] and "others" not in out
+    for wrong in (state, {**state, "previous": good_shape(tmp_path)}):  # an older version is not this build's result
+        with harness.node("partcheck"), pytest.raises(Problem) as err:
+            surface.validate_partcheck({"action": "approve"}, wrong)
+        assert err.value.code == "WORKFLOW_PART_NOT_BUILT"
+        with harness.node("partcheck"), pytest.raises(Problem):
+            surface.apply_partcheck(wrong, surface.judge_partcheck(wrong))
+    with harness.node("partcheck"):
+        surface.validate_partcheck({"action": "revise"}, state)
+        surface.validate_partcheck({"action": "approve"}, {**state, "best": {"glbPath": "earlier.glb"}})
 
 
 def test_an_edit_that_starts_at_mat_never_reshapes(harness, tmp_path):
@@ -1298,7 +1463,7 @@ def test_a_person_at_the_gate_can_accept_rework_or_switch(harness, tmp_path):
         switch = surface.apply_partcheck(state, {"action": "fallback"})
     assert {o["action"] for o in request["options"]} == {"approve", "revise", "fallback", "abort"}
     assert request["kind"] == "gallery_review" and "names is wrong" in request["summary"]
-    assert accepted["best"]["failed"] is False and "attempt" not in accepted
+    assert accepted["best"]["glbPath"] == state["shape"]["glbPath"] and "attempt" not in accepted
     assert redo["checks"]["next"] == "mat" and redo["feedback"] == "the hatch"
     assert switch["checks"]["next"] == "choose"
 
@@ -1319,7 +1484,6 @@ def reviewable(tmp: Path, **over) -> dict:
         "checks": {"score": 9.0, "ok": True},
         "renders": {"iso_color": str(render)},
         "backend": "blender",
-        "failed": False,
     }
     state = part_state(tmp, backend="blender", best=best, **over)
     state["component"]["cropPath"] = str(crop)
@@ -1424,7 +1588,7 @@ def test_an_accepted_part_is_finished_with_an_asset_and_doubts_for_what_could_no
     assert decision == {"action": "approve"} and route is None
     out = surface.part_output({**state, **update})
     assert out["assetId"] and harness.store.asset(out["assetId"])["name"].endswith("tower")
-    assert out["failed"] is False and "others" not in out and out["review"]["score"] == 8.0
+    assert "others" not in out and out["review"]["score"] == 8.0
     (doubt,) = harness.records.doubts(ctx.root_run_id)
     assert "a round hatch on top" in doubt["what"] and "炮塔" in doubt["what"]
     with harness.node("partreview", restart(harness, ctx)):  # a restart in this node imports the part only once
@@ -1440,18 +1604,9 @@ def test_a_part_still_rejected_at_the_limit_is_kept_with_a_doubt(harness, agent,
         state["review"] = surface.partreview(state)["review"]
     decision, update, route, ctx = decide(harness, state, "partreview")
     out = surface.part_output({**state, **update})
-    assert decision == {"action": "approve"} and route is None and out["failed"] is False and out["assetId"]
+    assert decision == {"action": "approve"} and route is None and out["assetId"]
     (doubt,) = harness.records.doubts(ctx.root_run_id)
     assert "two barrels" in doubt["what"]
-
-
-def test_a_failed_part_is_not_reviewed(harness, agent, tmp_path):
-    state = part_state(tmp_path, best={"failed": True, "error": "no model"})
-    with harness.node("partreview"):
-        update = surface.partreview(state)
-    assert agent.calls == [] and update["review"]["skipped"] is True
-    _, final, route, _ = decide(harness, {**state, **update}, "partreview")
-    assert route is None and surface.part_output({**state, **final})["failed"] is True
 
 
 def test_a_person_can_accept_a_rejected_part_or_send_it_back(harness, tmp_path):
@@ -1483,7 +1638,7 @@ def gate_definition() -> WorkflowDefinition:
 
     real = [n for n in build.part_nodes() if n.id in ("partcheck", "partreview")]
     ends = [
-        NodeSpec(node, node, "high", "program", fn=lambda state: {}) for node in ("shape", "submit", "uv", "mat", "choose")
+        NodeSpec(node, node, "high", "program", fn=lambda state: {}) for node in ("shape", "ready", "uv", "mat", "choose")
     ]
 
     def digest(state: dict) -> dict:
@@ -1627,6 +1782,18 @@ def test_unwrap_failure_is_reported_not_raised(harness, tmp_path):
     assert update["unwrapped"]["error"] and "glbPath" not in update["unwrapped"]
 
 
+@pytest.mark.blender
+@needs_blender
+def test_the_material_script_says_when_only_another_unwrap_helps(harness, tmp_path):
+    source = two_node_glb(tmp_path / "grey.glb")  # it has no UVs
+    recipe = {name: STEEL["tower_body"] for name in ("tower_body", "tower_arm")}
+    state = part_state(tmp_path, backend="blender", unwrapped={"glbPath": str(source)}, materials=recipe)
+    with harness.node("maps"):
+        state.update(surface.maps(state))
+    assert state["textured"]["code"] == "UV_INVALID" and "UV" in state["textured"]["error"]
+    assert surface._earlier_faults(state)[0]["fix"] == "uv"
+
+
 def full_definition() -> WorkflowDefinition:
     from core_daemon.workflow.model3d.state import PartState
 
@@ -1660,7 +1827,7 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         run = harness.records.run(run_id)
         assert run["status"] == "completed", run["error"]
         part = run["output"]["output"]
-        assert part["failed"] is False and part["assetId"] and part["backend"] == "blender" and part["attempts"] == 1
+        assert part["assetId"] and part["backend"] == "blender" and part["attempts"] == 1
         assert part["checks"]["ok"] and part["review"]["accept"] and "others" not in part
         assert any(layer["type"] == "transmission" for layer in part["materials"]["tower_body"]["layers"])
         gltf = surface._load_glb(Path(part["glbPath"])).gltf
@@ -1680,7 +1847,7 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         assert edited["status"] == "completed", edited["error"]
         assert len(agent.asked("Build the 3D part")) == built_before  # no shape step, the geometry is not touched
         out = edited["output"]["output"]
-        assert out["failed"] is False and out["sha256"] != part["sha256"]
+        assert out["sha256"] != part["sha256"]
         assert [n["name"] for n in surface._load_glb(Path(out["glbPath"])).gltf["nodes"]] == ["tower_body"]
         assert "KHR_materials_transmission" not in (
             surface._load_glb(Path(out["glbPath"])).gltf.get("extensionsUsed") or []

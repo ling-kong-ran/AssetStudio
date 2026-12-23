@@ -857,10 +857,10 @@ def test_lod_drops_thin_from_lod2_and_keeps_transparent_materials_separate(tmp_p
 
 
 # ---------------------------------------------------------------------------
-# 6. collider — real build_model_colliders + box-per-part fallback with doubt on error
+# 6. collider — real build_model_colliders, and no stand-in when it fails
 # ---------------------------------------------------------------------------
 
-def test_collider_runs_real_decomposition_and_falls_back_to_boxes_with_doubt(
+def test_collider_runs_real_decomposition_and_stops_with_the_reason_when_it_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     src_glb = _make_jointed_chest_glb(tmp_path / "inputs" / "chest.glb")
@@ -872,7 +872,6 @@ def test_collider_runs_real_decomposition_and_falls_back_to_boxes_with_doubt(
         out_ok = ds.collider({"lods": {"lod0Path": str(src_glb), "paths": [str(src_glb)]}})
     _assert_state_keys(out_ok)
     col_ok = out_ok["colliders"]
-    assert col_ok["fallback"] is False
     assert col_ok["pieceCount"] >= 2
     _assert_under(col_ok["path"], ctx_ok.dirs)
     assert json.loads(Path(col_ok["path"]).read_text(encoding="utf-8"))["colliders"] == col_ok["colliders"]
@@ -880,27 +879,15 @@ def test_collider_runs_real_decomposition_and_falls_back_to_boxes_with_doubt(
     assert ctx_ok.doubts == []
     assert file_digest(src_glb) == orig_sha
 
-    # Failure -> box per part + Chinese doubt, NEVER raises
     def _boom(parts_info: list[dict[str, Any]]) -> Any:
         raise RuntimeError("qhull simplex failure")
 
     monkeypatch.setattr(collider_decomp, "build_model_colliders", _boom)
-    ctx_fb = FakeContext(tmp_path / "run_fb")
-    with _with_ctx(ctx_fb):
-        out_fb = ds.collider({"lods": {"lod0Path": str(src_glb), "paths": [str(src_glb)]}})
-    _assert_state_keys(out_fb)
-    col_fb = out_fb["colliders"]
-    assert col_fb["fallback"] is True
-    assert col_fb["pieceCount"] == 2
-    assert {c["name"] for c in col_fb["colliders"]} == {"Base", "Lid"}
-    for box in col_fb["colliders"]:
-        assert box["type"] == "box"
-        assert len(box["points"]) == 8
-    # Fallback boxes still pass real collision containment check!
-    check_res = stage_quality.check_collision(src_glb, col_fb["colliders"])
-    assert check_res["passed"] is True
-    assert len(ctx_fb.doubts) == 1
-    assert _ZH_RE.search(ctx_fb.doubts[0]["what"])
+    ctx_bad = FakeContext(tmp_path / "run_bad")
+    with _with_ctx(ctx_bad), pytest.raises(Problem) as error:
+        ds.collider({"lods": {"lod0Path": str(src_glb), "paths": [str(src_glb)]}})
+    assert error.value.code == "WORKFLOW_COLLIDER_FAILED" and "qhull simplex failure" in str(error.value)
+    assert ctx_bad.doubts == [] and not list(tmp_path.glob("run_bad/**/colliders.json"))
 
 
 # ---------------------------------------------------------------------------
@@ -1217,6 +1204,7 @@ def test_engine_skips_without_project_or_editor(tmp_path: Path, monkeypatch: pyt
     assert out1["engine"]["verified"] is False
     assert _ZH_RE.search(out1["engine"]["reason"])
     assert not publish_called
+    assert ctx1.doubts == []  # no check was asked for
 
     # 2. projectPath set, editor NOT installed (`editor_path` raises)
     user_proj = tmp_path / "unity_proj"
@@ -1238,6 +1226,54 @@ def test_engine_skips_without_project_or_editor(tmp_path: Path, monkeypatch: pyt
     assert out2["engine"]["verified"] is False
     assert _ZH_RE.search(out2["engine"]["reason"])
     assert not publish_called
+    (doubt,) = ctx2.doubts
+    assert doubt["nodeId"] == "engine" and "unity editor not found" in doubt["what"]
+
+
+def test_an_import_check_that_was_configured_and_not_done_is_an_open_doubt(tmp_path, monkeypatch):
+    unity, plain = tmp_path / "unity", tmp_path / "plain"
+    (unity / "ProjectSettings").mkdir(parents=True)
+    (unity / "ProjectSettings" / "ProjectVersion.txt").write_text("m_EditorVersion: 2022.3\n", encoding="utf-8")
+    plain.mkdir()
+
+    def editor(engine, store=None):
+        if engine == "godot":
+            raise Problem(422, "godot editor not found")
+        return "fake-editor"
+
+    monkeypatch.setattr(publish_mod, "editor_path", editor)
+    monkeypatch.setattr(ds, "_project_copy_bytes", lambda path: ds.MAX_PROJECT_COPY_BYTES + 1)
+    package = {"assetId": "glb-1"}
+    for number, (state, told) in enumerate([
+        ({"engines": ["unity"], "projectPath": str(tmp_path / "gone"), "package": package}, "工程路径不存在"),
+        ({"engines": [], "projectPath": str(plain), "package": package}, "没有可本地验证的编辑器"),
+        ({"engines": ["godot"], "projectPath": str(plain), "package": package}, "godot editor not found"),
+        ({"engines": ["unity"], "projectPath": str(unity), "package": package}, "请在引擎中手动导入检查"),
+    ]):
+        ctx = FakeContext(tmp_path / f"run{number}")
+        with _with_ctx(ctx):
+            result = ds.engine(state)["engine"]
+        assert result["verified"] is False and told in result["reason"]
+        assert [d["what"] for d in ctx.doubts] == [result["reason"]] and ctx.doubts[0]["nodeId"] == "engine"
+
+
+def test_an_editor_that_is_missing_among_several_is_not_passed_over(tmp_path, monkeypatch):
+    project = tmp_path / "plain"
+    project.mkdir()
+
+    def editor(engine, store=None):
+        if engine == "godot":
+            raise Problem(422, "godot editor not found")
+        return "fake-editor"
+
+    monkeypatch.setattr(publish_mod, "editor_path", editor)
+    monkeypatch.setattr(publish_mod, "publish", lambda store, ident, target, **kw: {"status": "succeeded"})
+    monkeypatch.setattr(ds, "_verify_import_receipt", lambda *a: None)
+    ctx = FakeContext(tmp_path / "run")
+    with _with_ctx(ctx):
+        result = ds.engine({"engines": ["unity", "godot"], "projectPath": str(project), "package": {"assetId": "a"}})["engine"]
+    assert result["results"]["unity"]["verified"] and not result["verified"]
+    assert "godot editor not found" in ctx.doubts[0]["what"]
 
 
 def test_engine_imports_into_throwaway_copy_and_never_touches_user_project(
@@ -1542,25 +1578,42 @@ def test_shared_albedo_keeps_distinct_material_stacks_and_detects_lost_transmiss
     assert any("GlassPane" in issue and "transmission" in issue for issue in report["issues"])
 
 
-def test_lod_then_collider_fallback_and_missing_level_is_not_duplicated(tmp_path, monkeypatch):
+def test_lod_and_collider_are_separate_steps_and_a_missing_level_is_not_duplicated(tmp_path, monkeypatch):
     model = _make_clean_box_glb(tmp_path / "box.glb", subdiv=4)
     state = {"assetType": "rigid_assembly", "budget": {"category": "small_prop", "platform": "pc"}, "baked": {"path": str(model)}}
     attempts = []
-
-    def fail_decomp(parts):
-        attempts.append(parts)
-        raise ValueError("injected convex failure")
-
-    monkeypatch.setattr(collider_decomp, "build_model_colliders", fail_decomp)
+    real = collider_decomp.build_model_colliders
+    monkeypatch.setattr(collider_decomp, "build_model_colliders", lambda parts: (attempts.append(parts), real(parts))[1])
     with _with_ctx(FakeContext(tmp_path / "run")):
         state.update(ds.lod(state))
         assert not attempts
         state.update(ds.collider(state))
-        assert len(attempts) == 1 and state["colliders"]["fallback"]
+        assert len(attempts) == 1 and state["colliders"]["colliders"]
         Path(state["lods"]["paths"][1]).unlink()
         with pytest.raises(Problem) as error:
             ds.pack(state)
         assert error.value.code == "INCOMPLETE_LOD_CHAIN"
+
+
+def test_levels_that_cannot_be_rebuilt_from_the_recipe_stop_instead_of_being_decimated(tmp_path, monkeypatch):
+    from core_daemon.workflow.model3d import module_lods
+
+    model = _make_clean_box_glb(tmp_path / "box.glb", subdiv=4)
+    state = {"assetType": "rigid_assembly", "budget": {"category": "small_prop", "platform": "pc"},
+             "baked": {"path": str(model)}, "modulePlan": {"titles": {}}}
+
+    def broken(*args):
+        raise ValueError("missing LOD prototype")
+
+    monkeypatch.setattr(module_lods, "build", broken)
+    ctx = FakeContext(tmp_path / "run")
+    with _with_ctx(ctx):
+        with pytest.raises(Problem) as error:
+            ds.lod(state)
+        assert error.value.code == "WORKFLOW_LOD_FAILED" and "missing LOD prototype" in str(error.value)
+        # A model that was not built from recipes has none to rebuild from: reducing its mesh is the way by design.
+        monkeypatch.setattr(module_lods, "build", lambda *args: None)
+        assert len(ds.lod(state)["lods"]["paths"]) == 3
 
 
 def test_damaged_legacy_lod_reuses_bake_without_overwriting_any_input(tmp_path):
@@ -1698,7 +1751,7 @@ def test_end_to_end_delivery_graph_clean_pass(
     assert final["baked"]["skipped"] is True
     assert [asset["id"] for asset in ctx.store.list_assets()] == [final["package"]["assetId"]]
     assert len(final["lods"]["paths"]) == 3
-    assert final["colliders"]["fallback"] is False
+    assert final["colliders"]["pieceCount"] >= 1
     assert final["qa"]["passed"] is True
     assert final["passed"] is True
     assert Path(final["package"]["files"]["godot"]["bundle"]).is_file()

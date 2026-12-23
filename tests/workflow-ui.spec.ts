@@ -368,6 +368,21 @@ test("建形任务结束但没有模型时标记失败并排除成功数", async
   await expect(panel.getByRole("listitem", { name: "部件甲 · 没成功" })).toHaveClass(/is-fail/);
 });
 
+test("有一件没做成而停下时，写出是哪一件、停在哪一步和原因", async ({ page }) => {
+  const d = new Daemon("failed", "draw");
+  d.run.error = "必要的任务没有完成（部件甲），重试时保留已完成的部分";
+  const child = { graph: "sheet", currentNode: "draw", currentLabel: "画四视图", error: null, updatedAt: 1 };
+  d.run.children = [
+    { ...child, id: "r1:sheet:a", componentId: "a", title: "部件甲", status: "failed", error: "生图渠道拒绝了请求：额度已经用完" },
+    { ...child, id: "r1:sheet:b", componentId: "b", title: "部件乙", status: "completed" },
+  ];
+  await open(page, d);
+  const bar = page.locator(".wf-bar.is-bad");
+  await expect(bar).toContainText("部件甲 · 画四视图 · 生图渠道拒绝了请求：额度已经用完");
+  await expect(bar).not.toContainText("部件乙");
+  if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/stuck-part.png` });
+});
+
 test("高模进度只统计正在执行的模块并展示工作流并发上限", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   d.run.workerCapacity = 6;

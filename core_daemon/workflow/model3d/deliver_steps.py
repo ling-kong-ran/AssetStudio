@@ -630,34 +630,6 @@ def _extract_collider_parts(glb_path: Path) -> list[dict[str, Any]]:
     return parts
 
 
-def _box_colliders_per_part(parts_info: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Fallback: one strictly convex 8-corner bounding box collider per mesh part."""
-    boxes: list[dict[str, Any]] = []
-    for part in parts_info:
-        pts = np.asarray(part["localPoints"], dtype=np.float64)
-        lo = pts.min(axis=0)
-        hi = pts.max(axis=0)
-        span = hi - lo
-        pad = np.where(span < 1e-4, 1e-3, 0.0)
-        lo = lo - pad * 0.5
-        hi = hi + pad * 0.5
-        corners = np.array(
-            [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
-            dtype=np.float64,
-        )
-        world = np.asarray(part["worldMatrix"], dtype=np.float64)
-        boxes.append({
-            "nodeIndex": int(part["nodeIndex"]),
-            "name": str(part["name"]),
-            "type": "box",
-            "points": corners.tolist(),
-            "matrix": world.T.ravel().tolist(),
-            "boundsMin": lo.tolist(),
-            "boundsMax": hi.tolist(),
-        })
-    return boxes
-
-
 # ---------------------------------------------------------------------------
 # Blender driver helpers (thin wrappers calling existing bridges; mocked in tests)
 # ---------------------------------------------------------------------------
@@ -2087,8 +2059,8 @@ def lod(state: Model3DState) -> dict[str, Any]:
         try:
             analytic = module_lods.build(state, src_path, base_dir, src_stats["triangles"], lod_budget,
                                          ctx.check_cancelled)
-        except (Problem, ValueError, KeyError, OSError, ArithmeticError) as exc:
-            ctx.log(f"LOD: using mesh reduction after parametric rebuild failed: {str(exc)[:240]}")
+        except (ValueError, KeyError, OSError, ArithmeticError) as exc:
+            raise Problem(500, tr("按参数重建 LOD 失败：{reason}", reason=str(exc)[:300]), code="WORKFLOW_LOD_FAILED") from exc
     try:
         base_report = analytic or engine_lods.build_engine_lods(
             src_path, base_dir, budget=lod_budget, include_colliders=False
@@ -2229,13 +2201,13 @@ def review_lod(state: Model3DState) -> InterruptRequest:
 
 
 # ---------------------------------------------------------------------------
-# Node 6: collider — build_model_colliders, fallback to box per part + doubt
+# Node 6: collider — build_model_colliders
 # ---------------------------------------------------------------------------
 
 @master_source.preserved
 @lod_checkpoint.verified
 def collider(state: Model3DState) -> dict[str, Any]:
-    """Generate convex colliders via `collider_decomp.build_model_colliders`; fall back to boxes on failure."""
+    """Generate convex colliders via `collider_decomp.build_model_colliders`."""
     ctx = gates.context()
     ctx.check_cancelled()
     src_path = _latest_model_path(state, prefer=("lods", "baked", "low", "repaired", "master"))
@@ -2259,39 +2231,15 @@ def collider(state: Model3DState) -> dict[str, Any]:
             part["rigidGroup"]="static"
 
     if not parts_info:
-        col_path.write_text(json.dumps({"colliders": [], "fallback": True}, ensure_ascii=False), encoding="utf-8")
-        ctx.doubt({
-            "what": tr("模型中没有可用于生成碰撞体的可见部件，已输出空碰撞体清单，请人工核对"),
-            "nodeId": "collider",
-            "tool": "part",
-        })
-        return {
-            "colliders": {"path": str(col_path), "colliders": [], "pieceCount": 0, "fallback": True},
-            "history": [{"node": "collider", "pieces": 0, "fallback": True}],
-        }
-
-    fallback = False
-    error_text: str | None = None
+        raise Problem(422, tr("模型中没有可见的部件，无法生成碰撞体"), code="WORKFLOW_COLLIDER_FAILED")
     try:
         colliders_list, decomp = collider_decomp.build_model_colliders(parts_info)
     except Exception as exc:
-        logger.warning("build_model_colliders failed on %s, falling back to boxes: %s", src_path, exc)
-        ctx.log(f"collider: convex decomposition failed ({exc}); using one box per part")
-        fallback = True
-        error_text = str(exc)[:300]
-        colliders_list = _box_colliders_per_part(parts_info)
-        decomp = {"decomposedParts": [], "pieceCount": len(colliders_list), "fallback": True}
-        ctx.doubt({
-            "what": tr("自动凸包碰撞体生成失败，已退回为每个部件一个包围盒碰撞体，请在引擎中复核碰撞范围"),
-            "nodeId": "collider",
-            "tool": "part",
-        })
+        logger.exception("build_model_colliders failed on %s", src_path)
+        raise Problem(500, tr("碰撞体生成失败：{reason}", reason=(str(exc) or type(exc).__name__)[:300]),
+                      code="WORKFLOW_COLLIDER_FAILED") from exc
 
-    col_path.write_text(
-        json.dumps({"colliders": colliders_list, **({"fallback": True} if fallback else {})},
-                   ensure_ascii=False, allow_nan=False),
-        encoding="utf-8",
-    )
+    col_path.write_text(json.dumps({"colliders": colliders_list}, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     quality: dict[str, Any] | None = None
     try:
         quality = delivery_checks.collision(ctx,src_path,colliders_list)
@@ -2305,26 +2253,19 @@ def collider(state: Model3DState) -> dict[str, Any]:
             "path": str(col_path),
             "colliders": colliders_list,
             "pieceCount": len(colliders_list),
-            "fallback": fallback,
-            **({"error": error_text} if error_text else {}),
             "decomposition": decomp,
             "quality": quality,
         },
-        "history": [{"node": "collider", "pieces": len(colliders_list), "fallback": fallback}],
+        "history": [{"node": "collider", "pieces": len(colliders_list)}],
     }
 
 
 def review_collider(state: Model3DState) -> InterruptRequest:
     col = state.get("colliders") or {}
-    summary = (
-        tr("凸包分解失败，已按部件生成 {n} 个包围盒碰撞体。", n=col.get("pieceCount") or 0)
-        if col.get("fallback")
-        else tr("已生成 {n} 块凸包碰撞体。", n=col.get("pieceCount") or 0)
-    )
     return {
         "kind": "form_confirm",
         "title": tr("碰撞体生成结果"),
-        "summary": summary,
+        "summary": tr("已生成 {n} 块凸包碰撞体。", n=col.get("pieceCount") or 0),
         "items": [],
         "assetId": (state.get("master") or {}).get("assetId"),
         "options": [
@@ -3046,9 +2987,7 @@ def pack(state: Model3DState) -> dict[str, Any]:
         shutil.copyfile(Path(str(col_state["path"])), col_dst)
     else:
         col_dst.write_text(
-            json.dumps({"colliders": list(col_state.get("colliders") or []),
-                        **({"fallback": True} if col_state.get("fallback") else {})},
-                       ensure_ascii=False, allow_nan=False),
+            json.dumps({"colliders": list(col_state.get("colliders") or [])}, ensure_ascii=False, allow_nan=False),
             encoding="utf-8",
         )
 
@@ -3417,14 +3356,17 @@ def engine(state: Model3DState) -> dict[str, Any]:
             "history": [{"node": "engine", "verified": False}],
         }
 
-    user_project = Path(raw_project).resolve()
-    if not user_project.exists():
-        reason = tr("目标引擎工程路径不存在，未执行引擎内验证")
-        ctx.log(f"engine: skipped (projectPath does not exist: {user_project})")
+    def undone(reason: str, results: dict[str, Any] | None = None) -> dict[str, Any]:
+        # The person named a project to check the import in: that it was not checked belongs on the finished run.
+        ctx.doubt({"what": reason, "nodeId": "engine"})
         return {
-            "engine": {"verified": False, "reason": reason, "screenshots": [], "results": {}},
+            "engine": {"verified": False, "reason": reason, "screenshots": [], "results": results or {}},
             "history": [{"node": "engine", "verified": False}],
         }
+
+    user_project = Path(raw_project).resolve()
+    if not user_project.exists():
+        return undone(tr("目标引擎工程路径不存在，未执行引擎内验证"))
 
     raw_engines = [str(e).strip().lower() for e in (state.get("engines") or []) if str(e).strip()]
     targets = list(dict.fromkeys(e for e in raw_engines if e in _PUBLISH_ENGINES))
@@ -3432,18 +3374,14 @@ def engine(state: Model3DState) -> dict[str, Any]:
     if inferred and not targets:
         targets = [inferred]
     if not targets:
-        reason = tr("目标引擎列表中没有可本地验证的编辑器（需指定 unity、unreal、godot 或 blender）")
-        ctx.log("engine: skipped (no verifiable target engine)")
-        return {
-            "engine": {"verified": False, "reason": reason, "screenshots": [], "results": {}},
-            "history": [{"node": "engine", "verified": False}],
-        }
+        return undone(tr("目标引擎列表中没有可本地验证的编辑器（需指定 unity、unreal、godot 或 blender）"))
 
     # Probe installed editors through `publish.editor_path`.
     installed: list[tuple[str, str]] = []
     missing_reasons: dict[str, str] = {}
+    foreign = [eng for eng in targets if inferred and eng != inferred]  # no project was given to check these in
     for eng in targets:
-        if inferred and eng != inferred:
+        if eng in foreign:
             missing_reasons[eng] = tr("当前工程为 {engine}，未执行此目标的导入验证", engine=inferred)
             continue
         try:
@@ -3456,33 +3394,16 @@ def engine(state: Model3DState) -> dict[str, Any]:
             missing_reasons[eng] = str(exc)[:200]
 
     if not installed:
-        reason = tr("未执行引擎内验证：{detail}", detail="；".join(missing_reasons.values()))
-        ctx.log(f"engine: skipped (editors not installed: {missing_reasons})")
-        return {
-            "engine": {
-                "verified": False,
-                "reason": reason,
-                "screenshots": [],
-                "results": {e: {"verified": False, "reason": r} for e, r in missing_reasons.items()},
-            },
-            "history": [{"node": "engine", "verified": False}],
-        }
+        return undone(tr("未执行引擎内验证：{detail}", detail="；".join(missing_reasons.values())),
+                      {e: {"verified": False, "reason": r} for e, r in missing_reasons.items()})
 
     pkg = state.get("package") or {}
     asset_id = pkg.get("assetId")
     if not asset_id:
-        return {
-            "engine": {"verified": False, "reason": tr("缺少已打包的 LOD0 资产"), "screenshots": [], "results": {}},
-            "history": [{"node": "engine", "verified": False}],
-        }
+        return undone(tr("缺少已打包的 LOD0 资产"))
 
     if _project_copy_bytes(user_project) > MAX_PROJECT_COPY_BYTES:
-        reason = tr("目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查", size=MAX_PROJECT_COPY_BYTES // 1024**3)
-        ctx.log("engine: skipped (project too large to copy)")
-        return {
-            "engine": {"verified": False, "reason": reason, "screenshots": [], "results": {}},
-            "history": [{"node": "engine", "verified": False}],
-        }
+        return undone(tr("目标工程超过 {size} GB，为免占满硬盘未复制验证，请在引擎中手动导入检查", size=MAX_PROJECT_COPY_BYTES // 1024**3))
 
     out_dir = ctx.new_dir()
     results: dict[str, dict[str, Any]] = {
@@ -3546,8 +3467,7 @@ def engine(state: Model3DState) -> dict[str, Any]:
     else:
         detail = "；".join(f"{e}: {results[e].get('reason', '')}" for e in failed_engines)
         reason = tr("引擎内导入验证未全部通过：{detail}", detail=detail)
-        # Only raise a doubt when an installed editor actually failed an import attempt.
-        if any(e not in missing_reasons for e in failed_engines):
+        if set(failed_engines) - set(foreign):
             ctx.doubt({
                 "what": tr("目标引擎导入验证失败（{detail}），交付包已保留，请在引擎中手动导入检查", detail=detail),
                 "nodeId": "engine",

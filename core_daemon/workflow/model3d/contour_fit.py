@@ -965,7 +965,7 @@ def normalize_world(state, report, ctx):
     ):
         return {}
     assembly = state["assembly"]
-    if assembly.get("missing") or not assembly.get("procedural"):
+    if not assembly.get("procedural"):
         return {}
     ctx.check_cancelled()
     # No acceleration structure is needed to find the occupied extent.

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import itertools
 import json
 import re
 import threading
@@ -24,14 +23,13 @@ from ...i18n import tr
 from ...store import Problem
 from ...vfx import api, design as planning, gas, item as effects, measure, review
 from ...vfx.compile import compile_design
-from .. import gates
+from .. import gates, pictures
 from ..types import InterruptRequest, ResumeDecision
 
 
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
-FOUND = "media-channel"  # under which a run that began without anyone to draw notes whom it found and asked last
 TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
 
 
@@ -135,16 +133,8 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _channel(state: dict[str, Any], tasks: Sequence[str] = ()) -> str:
-    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up. It keeps
-    whom it found as long as that one may have made one of these pictures (`tasks`): another one would draw, and charge
-    for, that picture again."""
-    ctx = gates.context()
-    if state["mediaChannel"] != "default":
-        return state["mediaChannel"]
-    found = (ctx.records.once_get(ctx.run_id, FOUND) or {}).get("value")
-    if found and any(media.asked(ctx, found, task) for task in tasks):
-        return found
-    return media.image_route(ctx.store)
+    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up."""
+    return state["mediaChannel"] if state["mediaChannel"] != pictures.NOBODY else pictures.channel(gates.context(), tasks)
 
 
 def _lacking(state: dict[str, Any]) -> list[str]:
@@ -245,36 +235,14 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         elif name in made:
             continue
         prompt = vfx_textures.texture_prompt(entry["prompt"], vfx_textures.grid_of(graph, name))
-        key, refused = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0)), 0
-        while ctx.marked(f"refused:{key}:{refused}"):
-            refused += 1
-        todo.append((name, prompt, f"{key}:{refused}"))
+        key = "vfx-texture:" + _digest(name, prompt, (state.get("rounds") or {}).get("textures", 0))
+        todo.append((name, prompt, pictures.task_for(ctx, key)))
     # What stops the step does so before a picture is paid for.
     tasks, names = [task for _, _, task in todo], planning.to_simulate(graph)
-    channel = _channel(state, tasks)
-    if todo and channel == "default":
-        raise vfx_textures.nobody_draws(len(todo))
     gas.check(names, again=True)
-    # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
-    unsure = [task for task in tasks if media.lost(ctx, channel, task)]
-    for number in itertools.count() if unsure else ():
-        gates.ask_person({
-            "kind": "form_confirm", "title": tr("上次出图中断"), "personOnly": True, "items": [], "assetId": None,
-            "summary": tr("有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", n=len(unsure)),
-            "options": [{"action": "approve", "label": tr("重新画"), "style": "primary"}, _stop()],
-        })
-        used = f"redraw:{gates.task_id()}:{number}"
-        if ctx.marked(used):
-            continue  # LangGraph gives this step its earlier answers again, and that one was about another request
-        ctx.mark(used)
-        for task in unsure:
-            media.forget(ctx, channel, task)
-        channel = _channel(state, tasks)  # those pictures tie the run to nobody any more
-        if channel == "default":
-            raise vfx_textures.nobody_draws(len(todo))
-        break
-    if todo:
-        ctx.records.once_done(ctx.run_id, FOUND, channel)
+    channel = pictures.settled(
+        ctx, tasks, lambda: _channel(state, tasks), lambda: vfx_textures.nobody_draws(len(todo)),
+        lambda n: tr("有 {n} 张贴图上次发出后没有收到结果，可能已经计费。重新画会再次计费。", n=n)) if todo else None
     turns = threading.Semaphore(TOGETHER)
 
     def draw(name, prompt, key):
@@ -285,8 +253,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         try:
             png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
-            # The picture cannot be used. Running the step again asks for a new one instead of opening it once more.
-            ctx.mark("refused:" + key)
+            pictures.refuse(ctx, key)
             raise
         return vfx_textures.archive_texture_png(ctx.store, png, source=channel, prompt=entries[name]["prompt"])
 
