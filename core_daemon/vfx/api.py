@@ -176,7 +176,7 @@ def planned(store, **request) -> dict[str, Any]:
 @router.post("/production/vfx")
 async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     """A new design from words and pictures, or a change of the one given, and the textures of it that are still to be drawn."""
-    from .design import missing_textures
+    from .design import missing_textures, unsimulated
 
     previous = checked(body.graph) if body.graph is not None else None
     rows = [p.model_dump() for p in body.pictures]
@@ -184,7 +184,7 @@ async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     out = await run_in_threadpool(
         planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
         previous=previous, pictures=pictures, measured=await run_in_threadpool(counted, rows))
-    return {**out, "texturesToDraw": missing_textures(out["graph"])}
+    return {**out, "notices": [*out["notices"], *await run_in_threadpool(unsimulated, out["graph"])], "texturesToDraw": missing_textures(out["graph"])}
 
 
 @router.post("/production/vfx/source")

@@ -1,6 +1,7 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { WorkspaceBus, type WorkspaceCommand } from "../src/commandBus";
 import { design, fields } from "./fixtures/vfxDesigns";
+import { openDirector } from "./fixtures/vfxWorkshop";
 
 /* What the user is told when something could not be read, and the choices auto-foley needs before it makes a sound. */
 
@@ -32,10 +33,6 @@ async function start(page: Page, draft?: string) {
   }, [DIRECTOR_DRAFT, draft ?? ""] as const);
   await page.goto("/");
 }
-const openDirector = async (page: Page) => {
-  await page.locator("button", { hasText: "导演台" }).first().click();
-  await expect(page.locator(".dr.sd .timeline")).toBeVisible({ timeout: 60_000 });
-};
 
 test("损坏的本地记录：启动后提示一次，在运行环境里逐个列出文件和原因", async ({ page }, info) => {
   const path = "/library/agent_turns/turn_1/turn.json";

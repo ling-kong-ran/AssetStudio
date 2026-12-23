@@ -102,6 +102,15 @@ def to_simulate(graph) -> list[str]:
     return gas.missing(compile_design(with_blanks(graph)).header["gases"])
 
 
+def unsimulated(graph) -> list[str]:
+    """What keeps this computer from showing the gases of a design, in words. The design is as good as anywhere."""
+    try:
+        gas.check(to_simulate(graph), again=True)
+    except Problem as exc:
+        return [str(exc)]
+    return []
+
+
 def missing_textures(graph) -> dict[str, str]:
     """Textures the design asks for that have not been drawn yet: name to what they show."""
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
@@ -289,10 +298,6 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
             "; ".join(str(w) for w in wrong[:40]))
     cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
     notices = list(result["notes"])
-    try:
-        gas.check(to_simulate(result["graph"]))
-    except Problem as exc:  # the design is as good as anywhere; it is the next step that needs the card
-        notices.append(str(exc))
     if attempt:
         notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=attempt))
     return {

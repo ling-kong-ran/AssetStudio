@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { test } from "@playwright/test";
+import { expect, openDirector } from "./fixtures/vfxWorkshop";
 
 /* The director's "generate by class" chips: the daemon renders a class sound only with an explicit material (for a
    class that has materials) and weight, so the chip asks for both and sends exactly those fields. */
@@ -25,8 +26,7 @@ test("按类别生成音效先选材质和轻重，请求体带齐 soundClass、
     localStorage.setItem("assetstudio.locale", "zh-CN");
   });
 
-  await page.goto("/");
-  await page.locator("button", { hasText: "导演台" }).first().click();
+  await openDirector(page);
   await page.locator(".dr.sd .rail .rail-item", { hasText: "资产库" }).click();
   await page.locator(".dr.sd .drawer.assets button", { hasText: "音效" }).first().click();
 

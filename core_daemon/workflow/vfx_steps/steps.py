@@ -30,6 +30,7 @@ from ..types import InterruptRequest, ResumeDecision
 COMPARE = ("Bring the current state closer to the reference. Compare every pair of pictures and correct the differences, the largest first: "
            "what is missing, what is too much, where it is, how large, how bright, which colour, and when. The request wins where it differs from the reference.")
 ALONE = 1  # corrections against a reference video without a person: a round takes as long as the first design
+FOUND = "media-channel"  # under which a run that began without anyone to draw keeps whom it found
 TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
 
 
@@ -71,15 +72,17 @@ def pack(store, graph: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     return graph, textures
 
 
-def whole(state: dict[str, Any]) -> dict[str, Any]:
-    """The design with its textures, as it is compiled and delivered."""
+def whole(state: dict[str, Any], *, undrawn: bool = False) -> dict[str, Any]:
+    """The design with its textures, as it is compiled and delivered. `undrawn`: some may still have to be drawn."""
     graph = copy.deepcopy(state["graph"])
     for name, entry in (graph.get("textures") or {}).items():
         made = (state.get("textures") or {}).get(name)
         if made is None:
+            if undrawn:
+                continue
             raise Problem(422, tr("贴图 {name} 还没有画好，请回到贴图步骤", name=name), code="VFX_TEXTURE")
         entry.update(textureId=made["textureId"], url=vfx_textures.data_url(Path(made["path"]).read_bytes()))
-    return api.checked(graph)
+    return api.checked(planning.with_blanks(graph) if undrawn else graph)
 
 
 def version(state: dict[str, Any]) -> str:
@@ -131,29 +134,32 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _channel(state: dict[str, Any]) -> str:
-    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up."""
-    return media.image_route(gates.context().store) if state["mediaChannel"] == "default" else state["mediaChannel"]
+    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up, and keeps
+    whom it found from its first picture on: another one would draw, and charge for, those pictures again."""
+    ctx = gates.context()
+    if state["mediaChannel"] != "default":
+        return state["mediaChannel"]
+    found = ctx.records.once_get(ctx.run_id, FOUND)
+    return found["value"] if found else media.image_route(ctx.store)
 
 
-def _undrawn(count: int) -> Problem:
-    return Problem(422, tr("方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count),
-                   code="IMAGE_GEN_NOT_CONFIGURED")
+def _lacking(state: dict[str, Any]) -> list[str]:
+    """What the next step will stop for as things are now, in words."""
+    undrawn = len((state["graph"].get("textures") or {}).keys() - (state.get("textures") or {}).keys())
+    return [*([str(vfx_textures.nobody_draws(undrawn))] if undrawn and _channel(state) == "default" else []),
+            *planning.unsimulated(state["graph"])]
 
 
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     current, change = state.get("graph"), (state.get("change") or "").strip()
     if current and not change:
-        whole(state)
+        whole(state, undrawn=True)
         return {"plan": {"planner": "given", "notices": [], "beats": [], "view": None}, "goto": ""}
     pictures, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
-    channel = _channel(state)
-    if channel == "default":
-        ctx.log(tr("没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道"))
-    if reason := gas.no_card():
-        ctx.log(tr("这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=reason))
+    channel, card = _channel(state), gas.obstacle(again=True)
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -163,6 +169,11 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("正在对照参考修改方案") if change == COMPARE else tr("正在按意见修改方案"))
         else:
             ctx.log(tr("正在按参考和需求设计方案"))
+        # Last, so that they stay in sight while the model works.
+        if channel == "default":
+            ctx.log(tr("没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道"))
+        if card:
+            ctx.log(tr("这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=str(card)))
 
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
                          revision=change, previous=current, pictures=pictures,
@@ -173,11 +184,9 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     kept = {name: made for name, made in (state.get("textures") or {}).items()
             if name in names and names[name].get("textureId") == made["textureId"]}
     textures = {**kept, **drawn}
-    if channel == "default" and (undrawn := len(names.keys() - textures.keys())):
-        result["notices"].append(str(_undrawn(undrawn)))
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
     return {
-        "graph": graph, "textures": textures, "mediaChannel": channel,
+        "graph": graph, "textures": textures,
         "effect": {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
                    "description": state["prompt"]},
         "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")}, "view": view or result["view"]},
@@ -191,8 +200,8 @@ def review_design(state: dict[str, Any]) -> InterruptRequest:
     seconds = sum(p["frames"] * p["repeats"] for p in phases) / 30
     return {
         "kind": "form_confirm", "title": tr("特效方案"),
-        "summary": tr("{name}：{layers} 层，{phases} 个阶段，{seconds} 秒", name=state["effect"]["name"], layers=len(_visible(graph)),
-                      phases=len(phases), seconds=f"{seconds:.1f}"),
+        "summary": " · ".join([tr("{name}：{layers} 层，{phases} 个阶段，{seconds} 秒", name=state["effect"]["name"], layers=len(_visible(graph)),
+                                  phases=len(phases), seconds=f"{seconds:.1f}"), *_lacking(state)]),
         "items": [{"id": layer["id"], "label": layer["name"], "status": "pending", "meta": {"tag": layer["kind"]}} for layer in _visible(graph)],
         "assetId": None,
         "options": [{"action": "approve", "label": tr("就这样做"), "style": "primary"},
@@ -239,8 +248,10 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     # What stops the step does so before a picture is paid for.
     channel, names = _channel(state), planning.to_simulate(graph)
     if todo and channel == "default":
-        raise _undrawn(len(todo))
+        raise vfx_textures.nobody_draws(len(todo))
     gas.check(names, again=True)
+    if todo:
+        ctx.records.once_done(ctx.run_id, FOUND, channel)
     # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
     unsure = [key for _, _, key in todo if (ctx.records.once_get(ctx.run_id, "global-image:" + key) or {}).get("state") == "started"]
     if unsure:

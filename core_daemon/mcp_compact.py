@@ -6209,7 +6209,8 @@ def create_compact_mcp(
                     measured=await asyncio.to_thread(effects.counted, rows))
                 spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
                 return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),
-                                           **{k: out[k] for k in ("beats", "notices", "planner", "model")}})
+                                           "notices": [*out["notices"], *await asyncio.to_thread(designing.unsimulated, out["graph"])],
+                                           **{k: out[k] for k in ("beats", "planner", "model")}})
             if action == "add_to_scene":
                 place = {k: float(p.pop(k, 0.0)) for k in ("x", "y", "z")}
                 spec = p.pop("spec", None)

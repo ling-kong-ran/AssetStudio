@@ -6,9 +6,10 @@ import json
 import math
 import struct
 import uuid
+from contextlib import contextmanager
 from typing import Any
 
-from . import scene_director, scenes, sfx_engine, vfx_textures
+from . import ai_keys, scene_director, scenes, sfx_engine, vfx_textures
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store, inspect_glb_meta
@@ -165,131 +166,186 @@ def _actors(store, rows):
     return actors, radii
 
 
-def _drawn(store, aid, plan):
-    """The design with its textures drawn. When one cannot be, the error hands back a row with the design and those that
-    were: sent again, nothing of it is paid for twice."""
-    from .vfx import design
+@contextmanager
+def _handing_back(rows):
+    """An error names the effects as far as they were made, as `items`: sent again, nothing of it is paid for twice."""
+    given = [dict(row) for row in rows]
+    try:
+        yield
+    except Exception as exc:
+        if rows == given:
+            raise
+        problem = exc if isinstance(exc, Problem) else Problem(500, f"{type(exc).__name__}: {exc}"[:400])
+        problem.extra = {**problem.extra, "items": rows}
+        raise problem from exc.__cause__ if problem is exc else exc
 
-    graph = plan["graph"]
-    missing = design.missing_textures(graph)
-    if missing:
-        graph = {**graph, "textures": dict(graph["textures"])}
-    for name, prompt in missing.items():
+
+def _in_words(row) -> bool:
+    return row.get("vfx") is None and row.get("assetId") is None
+
+
+def _undrawn(row) -> dict[str, str]:
+    """The textures of the design in a row that are described and have no picture yet."""
+    textures = (row.get("vfx") or {}).get("textures") or {}
+    return {name: entry["prompt"] for name, entry in textures.items() if "url" not in entry and "textureId" not in entry}
+
+
+def _make(store, rows, keep):
+    """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
+    themselves. Neither a matching title nor an available preset authorizes substituting a design, and nothing takes the
+    place of what cannot be drawn or simulated here. `keep` is called after every part that was paid for."""
+    from .vfx import api as vfx_api, design, gas
+
+    begun = [row for row in rows if _in_words(row) or _undrawn(row)]
+    for row in begun:
+        if _in_words(row):
+            plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"))
+            del row["prompt"]
+            row.update(assetId="designed." + uuid.uuid4().hex, vfx=design.without_pictures(plan["graph"]),
+                       **{key: plan[key] for key in ("name", "category", "color") if row.get(key) is None})
+            keep()
+    # What stops the request does so before a picture is paid for.
+    todo = [(row, name, prompt) for row in begun for name, prompt in _undrawn(row).items()]
+    if todo and not ai_keys.get_active_image_config(store):
+        raise vfx_textures.nobody_draws(len(todo))
+    gas.check([name for row in begun for name in design.to_simulate(row["vfx"])], again=True)
+    for row, name, prompt in todo:
+        graph = row["vfx"]
         try:
             made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=vfx_textures.grid_of(graph, name))
         except Problem as exc:
-            exc.extra = {**exc.extra, "texture": name, "row": {
-                "assetId": aid, **{key: plan[key] for key in ("name", "category", "color")}, "vfx": design.without_pictures(graph)}}
+            exc.extra = {**exc.extra, "texture": name}
             raise
-        graph["textures"][name] = {**vfx_textures.entry(made), "prompt": prompt}
-    return graph
+        except Exception as exc:  # the connection to the provider was cut off, for one
+            raise Problem(502, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)[:200]), code="VFX_TEXTURE",
+                          extra={"texture": name}) from exc
+        row["vfx"] = {**graph, "textures": {**graph["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}
+        keep()
 
 
-def _effects(store, rows, actors, fps):
-    """(items, notes). Three kinds of row:
+def _open(store, row) -> dict[str, Any]:
+    """What a row places, of two kinds:
 
     - a design in the row (`vfx`): used as it is, with the pictures its textures name by `textureId`;
     - a preset named by its id (`assetId`, `vfxIds`): an explicit reference. Its design comes from the cloud through the
       preset store. When the account cannot open it now (signed out, offline, no commercial licence, subscription
       lapsed, ...) nothing else is put in its place: the item keeps the reference (`originPreset`) with no design and
       an `unavailable` record {code, detail, assetId, ...} like a placed actor whose protected design cannot be
-      unlocked on load (scenes.py), and `notes` says why. An id the signed-in catalogue lacks is a wrong reference;
-    - a text-only request goes to the selected planner, and the textures of its design are drawn. Neither a matching
-      title nor an available preset authorizes substituting a design.
+      unlocked on load (scenes.py), and a note says why. An id the signed-in catalogue lacks is a wrong reference.
     """
     from . import vfx_library
+
+    if row.get("vfx") is not None:
+        aid = _text(row.get("assetId"), tr("特效 assetId"))
+        return {"assetId": aid, "graph": vfx_textures.with_pictures(store, row["vfx"]), "origin": row.get("originPreset"),
+                "preset": {"name": _text(row.get("name", aid), "name"), "color": _text(row.get("color"), "color"),
+                           "category": _text(row.get("category"), "category")}}
+    aid = _text(row.get("assetId"), tr("特效 assetId"))
+    try:
+        found = vfx_library.design(aid.removeprefix(vfx_library.FAMILY + "."))
+    except Problem as exc:
+        if exc.code == "PRESET_NOT_FOUND":
+            raise
+        unavailable = vfx_library.unavailable(aid, exc)
+        hint = library.find(unavailable["assetId"]) or {}
+        return {"assetId": aid, "graph": None, "origin": unavailable["assetId"], "unavailable": unavailable,
+                "preset": {"name": hint.get("name") or aid, "color": hint.get("color"),
+                           "category": hint.get("category") or row.get("category")}}
+    from .presets import store as preset_store
+
+    preset = found["preset"]
+    # A paid preset's origin travels with the item (the scene store seals such designs).
+    return {"assetId": aid, "graph": found["graph"], "preset": preset,
+            "origin": preset["assetId"] if preset_store.is_paid_tier(preset.get("tier")) else None}
+
+
+def _placed(row, opened, actors, fps):
+    """(item, notes): one effect in the scene, or what is wrong with its row."""
     from .vfx import api as vfx_api, item as vfx_item
 
-    items, notes = [], []
+    aid, preset, graph, unavailable, notes = opened["assetId"], opened["preset"], opened["graph"], opened.get("unavailable"), []
+    if unavailable:
+        notes.append({"assetId": aid, "status": "unavailable", "code": unavailable["code"],
+                      "reason": unavailable["detail"],
+                      "message": tr("「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
+                                    id=aid, reason=unavailable["detail"])})
+    item = {
+        **_spatial(row, preset["name"], 20), "assetId": aid,
+        "color": row.get("color", preset["color"]),
+        **({"category": preset["category"]} if preset.get("category") else {}),
+        "intensity": _number(row.get("intensity", 1), "intensity", 0, 2),
+    }
+    if opened["origin"]:
+        item["originPreset"] = opened["origin"]
+    binding = row.get("socketBinding")
+    if binding is not None:
+        if not isinstance(binding, dict) or not any(a["id"] == binding.get("actorId") for a in actors):
+            raise Problem(422, tr("「{name}」绑定的角色不存在。", name=item["name"]))
+        mode = binding.get("mode", "follow")
+        if mode not in ("follow", "detach_at_start"):
+            raise Problem(422, tr("特效绑定模式无效。"))
+        item["socketBinding"] = {"actorId": binding["actorId"], "mode": mode,
+                                 "boneName": _text(binding.get("boneName", "Root"), "boneName")}
+    if row.get("pointBindings") is not None:
+        item["pointBindings"] = row["pointBindings"]
+    if row.get("quality") is not None:
+        if row["quality"] not in ("low", "medium", "high"):
+            raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
+        item["quality"] = row["quality"]
+    trigger = row.get("triggerEvent")
+    if trigger is not None:
+        if not isinstance(trigger, dict):
+            raise Problem(422, tr("特效触发事件配置必须是对象。"))
+        target_actor = next((a for a in actors if a["id"] == trigger.get("actorId")), None)
+        if target_actor is None:
+            raise Problem(422, tr("「{name}」触发事件绑定的角色不存在。", name=item["name"]))
+        ev_name = _text(trigger.get("eventName"), "triggerEvent.eventName")
+        actor_ev = next((e for e in (target_actor.get("events") or []) if e["name"] == ev_name), None)
+        if actor_ev is None:
+            raise Problem(422, tr("角色「{actor}」不存在显式事件「{event}」。", actor=target_actor["id"], event=ev_name))
+        scenes.check_fields(trigger, scenes.TRIGGER_FIELDS, "triggerEvent")
+        offset = _number(trigger.get("frameOffset", 0), "triggerEvent.frameOffset", -600, 600, integer=True)
+        marker = trigger.get("marker")
+        before = 0
+        if marker is not None and graph is not None:
+            # Designs run at 30 frames a second, the scene at its own rate.
+            before = round(vfx_item.marker_frame(vfx_api.checked(graph)["design"], _text(marker, "triggerEvent.marker")) * fps / 30)
+        elif marker is not None and unavailable:
+            notes.append({"assetId": aid, "status": "unaligned", "code": "VFX_MARKER", "reason": unavailable["detail"],
+                          "message": tr("「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。", name=item["name"], marker=marker)})
+        item["startFrame"] = max(0, int(target_actor["startFrame"]) + int(actor_ev["frame"]) + offset - before)
+        item["triggerEvent"] = {"actorId": target_actor["id"], "eventName": ev_name, "frameOffset": offset,
+                                **({"marker": marker} if marker is not None else {})}
+    item["vfx"] = graph
+    if unavailable:
+        item["unavailable"] = unavailable
+    return item, notes
+
+
+def _effects(store, rows, actors, fps, keep):
+    """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`)."""
+    from .vfx import api as vfx_api, design, item as vfx_item
+
+    # Whatever is wrong with a row stops the request before anything is paid for.
+    opened = []
     for row in rows:
-        graph = row.get("vfx")
-        unavailable = None
-        paid_origin = None
-        if graph is not None:
-            graph = vfx_textures.with_pictures(store, graph)
-            aid = _text(row.get("assetId"), tr("特效 assetId"))
-            preset = {"name": _text(row.get("name", aid), "name"), "color": _text(row.get("color"), "color"),
-                      "category": _text(row.get("category"), "category")}
-            paid_origin = row.get("originPreset")
-        elif row.get("assetId") is None:
+        if _in_words(row):
             if not row.get("prompt"):
                 raise Problem(422, tr("请写一句话描述要做的特效"), code="VFX_INPUT")
-            plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"))
-            aid = "designed." + uuid.uuid4().hex
-            preset, graph = plan, _drawn(store, aid, plan)
+            found = {"assetId": "", "graph": None, "origin": None, "preset": {"name": _text(row["prompt"], "prompt")[:40], "color": None}}
         else:
-            aid = _text(row.get("assetId"), tr("特效 assetId"))
-            try:
-                found = vfx_library.design(aid.removeprefix(vfx_library.FAMILY + "."))
-            except Problem as exc:
-                if exc.code == "PRESET_NOT_FOUND":
-                    raise
-                unavailable = vfx_library.unavailable(aid, exc)
-                hint = library.find(unavailable["assetId"]) or {}
-                preset = {"name": hint.get("name") or aid, "color": hint.get("color"),
-                          "category": hint.get("category") or row.get("category")}
-                paid_origin = unavailable["assetId"]
-                notes.append({"assetId": aid, "status": "unavailable", "code": unavailable["code"],
-                              "reason": unavailable["detail"],
-                              "message": tr("「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
-                                            id=aid, reason=unavailable["detail"])})
-            else:
-                from .presets import store as preset_store
-
-                preset, graph = found["preset"], found["graph"]
-                # A paid preset's origin travels with the item (the scene store seals such designs).
-                paid_origin = preset["assetId"] if preset_store.is_paid_tier(preset.get("tier")) else None
-        item = {
-            **_spatial(row, preset["name"], 20), "assetId": aid,
-            "color": row.get("color", preset["color"]),
-            **({"category": preset["category"]} if preset.get("category") else {}),
-            "intensity": _number(row.get("intensity", 1), "intensity", 0, 2),
-        }
-        if paid_origin:
-            item["originPreset"] = paid_origin
-        binding = row.get("socketBinding")
-        if binding is not None:
-            if not isinstance(binding, dict) or not any(a["id"] == binding.get("actorId") for a in actors):
-                raise Problem(422, tr("「{name}」绑定的角色不存在。", name=item["name"]))
-            mode = binding.get("mode", "follow")
-            if mode not in ("follow", "detach_at_start"):
-                raise Problem(422, tr("特效绑定模式无效。"))
-            item["socketBinding"] = {"actorId": binding["actorId"], "mode": mode,
-                                     "boneName": _text(binding.get("boneName", "Root"), "boneName")}
-        if row.get("pointBindings") is not None:
-            item["pointBindings"] = row["pointBindings"]
-        if row.get("quality") is not None:
-            if row["quality"] not in ("low", "medium", "high"):
-                raise Problem(422, tr("特效品质档位仅支持 low、medium 或 high。"))
-            item["quality"] = row["quality"]
-        trigger = row.get("triggerEvent")
-        if trigger is not None:
-            if not isinstance(trigger, dict):
-                raise Problem(422, tr("特效触发事件配置必须是对象。"))
-            target_actor = next((a for a in actors if a["id"] == trigger.get("actorId")), None)
-            if target_actor is None:
-                raise Problem(422, tr("「{name}」触发事件绑定的角色不存在。", name=item["name"]))
-            ev_name = _text(trigger.get("eventName"), "triggerEvent.eventName")
-            actor_ev = next((e for e in (target_actor.get("events") or []) if e["name"] == ev_name), None)
-            if actor_ev is None:
-                raise Problem(422, tr("角色「{actor}」不存在显式事件「{event}」。", actor=target_actor["id"], event=ev_name))
-            scenes.check_fields(trigger, scenes.TRIGGER_FIELDS, "triggerEvent")
-            offset = _number(trigger.get("frameOffset", 0), "triggerEvent.frameOffset", -600, 600, integer=True)
-            marker = trigger.get("marker")
-            before = 0
-            if marker is not None and graph is not None:
-                # Designs run at 30 frames a second, the scene at its own rate.
-                before = round(vfx_item.marker_frame(vfx_api.checked(graph)["design"], _text(marker, "triggerEvent.marker")) * fps / 30)
-            elif marker is not None:
-                notes.append({"assetId": aid, "status": "unaligned", "code": "VFX_MARKER", "reason": unavailable["detail"],
-                              "message": tr("「{name}」现在打不开，触发点 {marker} 的时间未知，先让特效的开头对上事件。", name=item["name"], marker=marker)})
-            item["startFrame"] = max(0, int(target_actor["startFrame"]) + int(actor_ev["frame"]) + offset - before)
-            item["triggerEvent"] = {"actorId": target_actor["id"], "eventName": ev_name, "frameOffset": offset,
-                                    **({"marker": marker} if marker is not None else {})}
-        item["vfx"] = graph
-        if unavailable:
-            item["unavailable"] = unavailable
+            found = _open(store, row)
+            if row.get("vfx") is not None:
+                graph = found["graph"]
+                found["graph"] = vfx_api.checked(design.with_blanks(graph) if isinstance(graph, dict) else graph)
+        opened.append(found)
+        _placed(row, found, actors, fps)
+    _make(store, rows, keep)
+    items, notes = [], []
+    for row, found in zip(rows, opened):
+        item, said = _placed(row, _open(store, row) if row.get("vfx") is not None else found, actors, fps)
         items.append(item)
+        notes.extend(said)
     for item in items:
         if item.get("unavailable"):
             continue
@@ -321,24 +377,36 @@ def _audio(store, row):
 
 
 def compose_scene(store: Store, params: dict, *, name: str | None = None,
-                  asset_id: str | None = None, audio_id: str | None = None) -> dict:
-    """Resolve references, optionally export, then save under a fresh ID. Never load a UI draft."""
+                  asset_id: str | None = None, audio_id: str | None = None, keep=None) -> dict:
+    """Resolve references, optionally export, then save under a fresh ID. Never load a UI draft. `keep` gets the `items` as
+    far as they are, after every design and picture that was paid for."""
     if not isinstance(params, dict):
         raise Problem(422, tr("场景参数必须是对象。"))
     scenes.check_scene_fields(params, extra=COMPOSE_FIELDS, row_extra={"prompt"})
     title = _text(name or params.get("name") or tr("新建场景"), "name")[:80]
     length = _number(params.get("durationFrames", 180), "durationFrames", 1, 1000000, integer=True)
     fps = _number(params.get("fps", 30), "fps", 1, 240, integer=True)
+    if params.get("target"):
+        scene_director.export_target(params)
     actors, radii = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
-    items, effect_notes = _effects(store, _rows(params, "items", "vfxIds", "assetId", "vfx", length), actors, fps)
     audio = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
-    if not actors and not items and not audio:
-        raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。") +
-                      "".join(" " + n["message"] for n in effect_notes), extra={"effects": effect_notes})
     try:
         camera = scene_director._camera(params)
     except (TypeError, ValueError, OverflowError) as exc:
         raise Problem(422, tr("相机参数无效。")) from exc
+    look = {"fps": fps, "durationFrames": length, "camera": camera, "environment": scene_director._environment(params)}
+    rows = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
+    own = rows[:len(params.get("items", []))]  # without those `vfxIds` names
+    with _handing_back(own):
+        items, notes = _effects(store, rows, actors, fps, lambda: keep(own) if keep else None)
+        return _saved(store, params, title, actors, radii, items, notes, audio, look)
+
+
+def _saved(store, params, title, actors, radii, items, effect_notes, audio, look) -> dict:
+    camera, length, fps = look["camera"], look["durationFrames"], look["fps"]
+    if not actors and not items and not audio:
+        raise Problem(422, tr("请提供至少一个模型、特效或音频 ID。") +
+                      "".join(" " + n["message"] for n in effect_notes), extra={"effects": effect_notes})
     if actors and not params.get("camera"):
         anchors = actors + [item for item in items if not item.get("socketBinding")]
         center, extent = [], []
@@ -353,9 +421,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
         camera.update(position=[x, y + distance * .25, z + distance], target=[x, y, z])
     scene = {
         "name": title, "actors": actors, "items": items, "audioClips": audio,
-        "selectedId": items[0]["id"] if items else None, "customAssets": [],
-        "fps": fps, "durationFrames": length, "camera": camera,
-        "environment": scene_director._environment(params),
+        "selectedId": items[0]["id"] if items else None, "customAssets": [], **look,
     }
     try:
         encoded = json.dumps(scene, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()

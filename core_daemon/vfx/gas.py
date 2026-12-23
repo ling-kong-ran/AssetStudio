@@ -36,6 +36,7 @@ EMULATED = False  # whether the processor may imitate a missing graphics card: o
 _known: dict[str, dict] = {}
 _folder: list[Path] = []
 _running = threading.Lock()
+_asking = threading.Lock()  # apart from the above: whether there is a card is known while a simulation runs
 _card: list[str] = []
 
 
@@ -183,35 +184,46 @@ def at_sides(name: str) -> float:
     return float((sides > 25).mean())
 
 
-def no_card(again: bool = False) -> str:
-    """Why this computer cannot simulate, empty when it can. The answer takes the start of a browser and is kept. `again`
-    asks anew after a no: the user may have put right what was missing."""
+def obstacle(again: bool = False) -> Problem | None:
+    """What keeps this computer from simulating, None when nothing does. The answer about its graphics card takes the start
+    of a browser and is kept. `again` asks anew after a no: the user may have put right what was missing."""
     from .stage import computing
 
     def look():
         with computing(20_000) as page:
             return page.evaluate("emulated => StudioReview.noCard(emulated)", EMULATED)
 
-    with _running:
+    with _asking:
         if again and _card and _card[0]:
             _card.clear()
         if not _card:
             try:
-                with ThreadPoolExecutor(1) as pool:
-                    _card.append(pool.submit(look).result())
-            except Exception as exc:  # a browser that did not start may do so the next time
-                return str(exc).splitlines()[0][:200]
-        return _card[0]
+                _card.append(_browser(look))
+            except Problem as exc:  # a browser that did not start may do so the next time
+                return exc
+        return _refused(_card[0]) if _card[0] else None
 
 
 def check(names, again: bool = False) -> None:
     """Raises when these gases have to be simulated and this computer cannot. Nothing else is shown in their place."""
-    if names and (reason := no_card(again)):
-        raise _refused(reason)
+    if names and (problem := obstacle(again)):
+        raise problem
 
 
 def _refused(reason: str) -> Problem:
     return Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=reason[:200]), code="VFX_GAS_NO_CARD")
+
+
+def _browser(work):
+    """The answer of `work`, which starts a browser. Playwright wants a thread that nothing else of it runs on."""
+    from ..flow_media.browser import FlowError
+
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(work).result()
+    except Exception as exc:
+        reason = tr("没有找到 Edge 或 Chrome，请先安装其中一个") if isinstance(exc, FlowError) and exc.code == "browser_missing" else str(exc).splitlines()[0][:200]
+        raise Problem(502, tr("气体模拟没有完成：{reason}", reason=reason), code="VFX_GAS") from exc
 
 
 def _shipped(name: str) -> Path | None:
@@ -242,12 +254,7 @@ def simulate(run: dict) -> list[np.ndarray]:
             page.route(ORIGIN + "/picture/*", picture)
             return page.evaluate("job => StudioReview.simulate(job)", {**run, "emulated": EMULATED})
 
-    try:
-        # Playwright wants a thread that nothing else of it runs on.
-        with ThreadPoolExecutor(1) as pool:
-            said = pool.submit(work).result()
-    except Exception as exc:
-        raise Problem(502, tr("气体模拟没有完成：{reason}", reason=str(exc).splitlines()[0][:200]), code="VFX_GAS") from exc
+    said = _browser(work)
     if said["noCard"]:
         raise _refused(said["noCard"])
     return [got[i] for i in range(physics["frames"] + physics["overlap"])]

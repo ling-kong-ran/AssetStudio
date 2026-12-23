@@ -8,7 +8,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from ... import planner
+from ... import planner, vfx_textures
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
@@ -31,7 +31,8 @@ def _batch_next(state: State) -> dict[str, Any]:
     done = state.get("batchResults") or []
     items = state["batchItems"][len(done):len(done) + (BESIDE if done else 1)]
     results = gates.wait_children([
-        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40],
+        # `required`: a piece that failed stops the batch as failed, so that it goes on from there once the cause is put right.
+        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40], "required": True,
          "input": {**item, "batchFirst": 0 if done else len(state["batchItems"])}} for number, item in enumerate(items, len(done) + 1)])
     return {"batchResults": [*done, *({
         "id": result["runId"], "passed": result.get("status") == "completed" and (result.get("output") or {}).get("passed") is True,
@@ -147,6 +148,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if category is None or name is None:
         raise _fail(tr("自带特效方案时需要写明 name 和 category"))
     # Textures that were not drawn yet are drawn by the run; everything else has to be right.
+    graph = vfx_textures.with_pictures(store, graph)
     found = schema.problems(steps.planning.with_blanks(graph)) if isinstance(graph, dict) else [tr("需要对象")]
     if found:
         raise _fail(tr("特效方案不符合格式：{problem}", problem=str(found[0])))

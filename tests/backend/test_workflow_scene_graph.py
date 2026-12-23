@@ -590,3 +590,38 @@ def test_scene_workflow_rejects_unknown_environment_action_and_render_failures(
     monkeypatch.setattr(stage, "stage", broken_stage)
     final, _, _ = _drive(store, {"name": "RenderFail", "actors": [{"id": "a1", "assetId": model["id"]}]}, {"mode": "auto"})
     assert final["status"] == "failed" and "the page could not draw" in str(final["error"])
+
+
+def test_a_scene_that_stopped_for_a_picture_goes_on_without_paying_for_its_designs_again(library, monkeypatch):
+    from test_scene_compose import _drawn_design
+    from vfx_designs import ramp
+
+    from core_daemon import ai_keys, media
+    from core_daemon.vfx import api as effects
+
+    store, _, _ = library
+    planned, drawn, channel = [], [], [None]
+    monkeypatch.setattr(effects, "planned", lambda store, *, prompt, **_: (planned.append(prompt), _drawn_design("ring"))[1])
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: channel[0])
+    monkeypatch.setattr(media, "configured_image", lambda *a, **k: (drawn.append(1), {
+        "imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"})[1])
+    registry.register(DEFN)
+    runtime = WorkflowRuntime(store)
+
+    def finished(run_id):
+        deadline = time.monotonic() + 200
+        while time.monotonic() < deadline and runtime.records.run(run_id)["status"] not in ("completed", "failed"):
+            time.sleep(.04)
+        return runtime.records.run(run_id)
+
+    try:
+        run_id = runtime.start("scene.standard", {"name": "Words", "items": [{"prompt": "one"}, {"prompt": "two"}]}, policy={"mode": "auto"})["run_id"]
+        run = finished(run_id)
+        assert run["status"] == "failed" and "AI 渠道" in run["error"] and planned == ["one", "two"] and not drawn
+        channel[0] = {"protocol": "openai"}
+        runtime.recover(run_id)
+        run = finished(run_id)
+        assert planned == ["one", "two"] and len(drawn) == 2, run["error"]
+        assert len(scenes.list_scenes(store)) == 1
+    finally:
+        runtime.close()

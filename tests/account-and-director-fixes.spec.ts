@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { presetRow, servePresets } from "./fixtures/presets";
+import { openDirector } from "./fixtures/vfxWorkshop";
 
 function baseStatus(signedIn: boolean, plan = "free", credits = 0) {
   const isPaid = plan !== "free";
@@ -183,9 +184,7 @@ test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效�
     );
   });
 
-  await page.goto("/");
-  await page.locator("button", { hasText: "导演台" }).first().click();
-  await page.waitForSelector(".dr.sd .timeline");
+  await openDirector(page);
 
   // Filled clips and unfilled cues pack without overlapping.
   const boxes = await page.locator(".dr.sd .tl-lane .clip.sfx").evaluateAll((els) =>

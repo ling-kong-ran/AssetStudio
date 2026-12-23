@@ -16,7 +16,7 @@ from PIL import Image
 
 from core_daemon import media, planner, vfx_model
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import review, schema
+from core_daemon.vfx import gas, review, schema
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import vfx
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -99,6 +99,7 @@ def world(monkeypatch):
     monkeypatch.setattr(media, "image", fake.image)
     monkeypatch.setattr(media, "image_route", lambda store, **_: "image_channel")
     monkeypatch.setattr(review, "capture", fake.capture)
+    monkeypatch.setattr(gas, "obstacle", lambda again=False: None)
     return fake
 
 
@@ -143,6 +144,13 @@ def pending(runtime, run_id):
 def state_of(runtime, run_id):
     run = runtime.records.run(run_id)
     return runtime._graph(run).get_state(runtime._config(run_id)).values
+
+
+def said(runtime, run_id, *, before):
+    """What the run told the user up to the line that begins with `before` or the end."""
+    lines = [e["payload"]["text"] for e in runtime.records.events(run_id) if e["kind"] == "log"]
+    end = next((i for i, line in enumerate(lines) if line.startswith(before)), len(lines))
+    return lines[:end]
 
 
 def start(runtime, mode="auto", **given):
@@ -412,12 +420,45 @@ def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textu
     assert run["status"] == "failed" and "生图渠道" in run["error"] and not world.drawn
     assert len(set(world.questions)) == 1, "the model is asked the same with and without a channel"
     kept = state_of(runtime, run_id)
-    assert kept["graph"]["textures"] == {"sign": {"prompt": "a crack"}} and any("生图渠道" in line for line in kept["plan"]["notices"])
+    assert kept["graph"]["textures"] == {"sign": {"prompt": "a crack"}}
+    assert "生图渠道" in said(runtime, run_id, before="方案来自")[-1], "the last line in sight while the model works"
+    asked = pending(runtime, start(runtime, "every"))
+    assert "生图渠道" in asked["payload"]["summary"]
     routes[0] = "image_channel"
     monkeypatch.setattr(vfx_model, "request", lambda *a, **k: pytest.fail("the design was paid for already"))
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.drawn) == 1, run["error"]
+    assert "生图渠道" not in str(run["output"]["digest"]["notices"]), "what was put right is not reported any more"
+
+
+def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypatch, simulated):
+    """Receipts belong to a channel: another one would draw the finished pictures again."""
+    world.graph, routes, paid = signs(3), ["default"], []
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+
+    def image(ctx, prompt, refs, task, *, channel):
+        def pay():
+            paid.append((channel, prompt.split("sign number ")[1][0]))
+            if len(paid) == 3:
+                raise Problem(422, "refused by the provider")
+            return world.image(ctx, prompt, refs, task, channel=channel)
+
+        key = f"{channel}:{task}"
+        try:
+            return ctx.once(key, pay)
+        except Problem:
+            ctx.records.once_clear(ctx.run_id, key)
+            raise
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = start(runtime)
+    assert wait(runtime, run_id)["status"] == "failed" and not paid
+    for route in ("image_channel", "google_flow"):
+        routes[0] = route
+        runtime.recover(run_id)
+        run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(paid) == 4 and {channel for channel, _ in paid} == {"image_channel"}, paid
 
 
 def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
@@ -440,6 +481,18 @@ def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, wo
     run, _ = drive(runtime, start(runtime, change="rain instead", **given))
     state = state_of(runtime, run["run_id"])
     assert len(world.questions) == 1 and state["graph"] == world.graph and state["effect"]["name"] == "Mine"
+
+
+def test_a_given_design_has_only_the_textures_drawn_that_are_missing(runtime, store, world):
+    from core_daemon import vfx_textures
+
+    have = vfx_textures.archive_texture_png(store, vfx_textures.process_texture_bytes(png())[0], source="test", prompt="sign number 0")
+    graph = signs(2)
+    graph["layers"].pop()  # its gas
+    graph["textures"]["sign_0"]["textureId"] = have["textureId"]
+    run, _ = drive(runtime, start(runtime, graph=graph, name="Mine", category=CATEGORY))
+    assert run["status"] == "completed" and not world.questions and len(world.drawn) == 1 and "number 1" in world.drawn[0][0], run["error"]
+    assert state_of(runtime, run["run_id"])["textures"]["sign_0"]["textureId"] == have["textureId"]
 
 
 # ------------------------------------------------------------------------------------------------------------- textures
@@ -608,8 +661,6 @@ def signs(count):
 
 @pytest.fixture
 def simulated(monkeypatch, tmp_path):
-    from core_daemon.vfx import gas
-
     kept, asked = list(gas._folder), []
     gas.attach(tmp_path)
     monkeypatch.setattr(gas, "png", lambda name: asked.append(name))
@@ -618,8 +669,6 @@ def simulated(monkeypatch, tmp_path):
 
 
 def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch, simulated):
-    from core_daemon.vfx import gas
-
     world.graph = signs(3)
     meet, draw = threading.Barrier(4), world.image  # opens only when three pictures and the gas are under way together
     monkeypatch.setattr(media, "image", lambda *a, **k: (meet.wait(20), draw(*a, **k))[1])
@@ -633,13 +682,18 @@ def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch,
 
 
 def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_there_is_one(runtime, world, monkeypatch, simulated):
-    from core_daemon.vfx import gas
+    world.graph, found, kept_answer = signs(2), ["no adapter"], []
 
-    world.graph, found = signs(2), ["no adapter"]
-    monkeypatch.setattr(gas, "no_card", lambda again=False: found[0])
+    def obstacle(again=False):  # as the real one: a no is kept until somebody asks again
+        if again or not kept_answer:
+            kept_answer[:] = found
+        return gas._refused(kept_answer[0]) if kept_answer[0] else None
+
+    monkeypatch.setattr(gas, "obstacle", obstacle)
     run_id = start(runtime)
     run = wait(runtime, run_id)
     assert run["status"] == "failed" and "no adapter" in run["error"] and not world.drawn and not simulated
+    assert "no adapter" in said(runtime, run_id, before="方案来自")[-1]
     kept = state_of(runtime, run_id)["graph"]
     assert any((layer.get("field") or {}).get("type") == "simulated" for layer in kept["layers"]), "nothing took the place of the gas"
     found[0] = ""
@@ -647,6 +701,7 @@ def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_t
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.drawn) == 2 and len(simulated) == 1, run["error"]
+    assert "no adapter" not in str(run["output"]["digest"]["notices"]), "what was put right is not reported any more"
 
 
 def test_a_failed_texture_does_not_cost_the_others_again(runtime, world, monkeypatch, simulated):
@@ -720,6 +775,18 @@ def test_the_rest_of_a_batch_is_made_side_by_side(runtime, world, monkeypatch):
     run, _ = drive(runtime, run_id)
     assert run["output"]["digest"]["passed"] and [r["name"] for r in run["output"]["digest"]["batchResults"]] == ["first brief", "second brief", "third brief"]
     assert alone == [0]
+
+
+def test_a_batch_that_stopped_for_a_missing_channel_goes_on_from_there(runtime, world, monkeypatch):
+    routes, world.graph = ["default"], textured()
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
+    assert wait(runtime, run_id)["status"] == "failed" and len(world.questions) == 1 and not world.drawn
+    routes[0] = "image_channel"
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True], run["error"]
+    assert len(world.questions) == 2 and len(world.drawn) == 2, "the first design was not paid for again"
 
 
 def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):

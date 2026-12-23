@@ -9417,7 +9417,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/vfx_textures.py"
     ]
   },
   "施法": {
@@ -12001,6 +12001,12 @@
     ],
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "没有找到 Edge 或 Chrome，请先安装其中一个": {
+    "text": "没有找到 Edge 或 Chrome，请先安装其中一个",
+    "files": [
+      "core_daemon/vfx/gas.py"
     ]
   },
   "没有找到与身体分开的手臂，手臂关节是按比例估计的。T 形或 A 形站姿的模型才能量出手臂。": {
@@ -16167,6 +16173,16 @@
       "core_daemon/cloud_client.py"
     ]
   },
+  "贴图 {name} 没有画成：{reason}": {
+    "text": "贴图 {name} 没有画成：{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
+    ]
+  },
   "贴图 {name} 还没有画好，请回到贴图步骤": {
     "text": "贴图 {name} 还没有画好，请回到贴图步骤",
     "params": [
@@ -16783,15 +16799,6 @@
       "core_daemon/concept_views.py"
     ]
   },
-  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": {
-    "text": "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
-    ]
-  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "text": "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧",
     "params": [
@@ -16801,6 +16808,15 @@
     "plural": true,
     "files": [
       "core_daemon/vfx/review.py"
+    ]
+  },
+  "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": {
+    "text": "这台电脑现在不能模拟气体。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "这处手工修改在新模型上找不到原来的位置，请重新确认": {

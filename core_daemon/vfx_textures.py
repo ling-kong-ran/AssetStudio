@@ -135,6 +135,12 @@ def texture_prompt(prompt: str, grid: list[int]) -> str:
             f"no frame, no background scene. {layout} " + json.dumps({"brief": prompt}, ensure_ascii=False))
 
 
+def nobody_draws(count: int) -> Problem:
+    """Nothing takes the place of a picture: the work stops here and goes on once there is somebody to draw it."""
+    return Problem(422, tr("方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count),
+                   code="IMAGE_GEN_NOT_CONFIGURED")
+
+
 def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None, media_task: str | None = None,
                          reference_paths: tuple[Path, ...] = (), channel: str | None = None) -> dict:
     from . import media as shared_media

@@ -1,4 +1,4 @@
-import { expect as baseExpect, type Page } from "@playwright/test";
+import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
 import { presetRow, servePresets, type State } from "./presets";
 import { design, fields, type DesignName } from "./vfxDesigns";
@@ -9,18 +9,32 @@ import { design, fields, type DesignName } from "./vfxDesigns";
 
 export const SLOW = 60_000;
 
-/** `expect` with room for a busy machine: the browser draws WebGL in software and the workshop is a lazily loaded chunk. */
-export const expect = baseExpect.configure({ timeout: 15_000 });
+/** `expect` with room for a busy machine. The browser draws WebGL in software and the page stands still meanwhile: with the
+ *  eight cores at twice their load, reading one value from it took 17 s and one click 28 s. */
+export const expect = baseExpect.configure({ timeout: SLOW });
 
-/** Opens the app and switches to the VFX workshop (nav entry: text 特效, accessible name 特效工坊). */
-export async function openWorkshop(page: Page) {
-  await page.goto("/");
-  const nav = page.getByRole("button", { name: "特效工坊", exact: true });
-  // The navigation is redrawn while the app loads (the language file, the lazy workshop): click until it took.
+/** Switches to one of the places of the app. The navigation is redrawn while the app loads (the language file, the lazy
+ *  workshop), so this clicks until it took. */
+async function openPlace(page: Page, name: string) {
+  test.info().setTimeout(Math.max(test.info().timeout, SLOW * 5));
+  const nav = page.getByRole("button", { name, exact: true });
   await expect(async () => {
     await nav.click({ timeout: 20_000 });
     await expect(nav).toHaveAttribute("aria-current", "page", { timeout: 10_000 });
   }).toPass({ timeout: SLOW * 2 });
+}
+
+/** Switches to the director, and opens the app first when it is not open yet. */
+export async function openDirector(page: Page) {
+  if (page.url() === "about:blank") await page.goto("/");
+  await openPlace(page, "场景导演台");
+  await expect(page.locator(".dr.sd .timeline")).toBeVisible({ timeout: SLOW * 2 });
+}
+
+/** Opens the app and switches to the VFX workshop (nav entry: text 特效, accessible name 特效工坊). */
+export async function openWorkshop(page: Page) {
+  await page.goto("/");
+  await openPlace(page, "特效工坊");
   await expect(page.getByRole("heading", { name: "特效预览" })).toBeVisible({ timeout: SLOW });
   await expect(composer(page)).toBeVisible({ timeout: SLOW });
 }

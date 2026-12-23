@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { test } from "@playwright/test";
 import { WorkspaceBus, type WorkspaceCommand } from "../src/commandBus";
-import { expect, SLOW } from "./fixtures/vfxWorkshop";
+import { expect, openDirector, SLOW } from "./fixtures/vfxWorkshop";
 import { design, fields } from "./fixtures/vfxDesigns";
 
 const DRAFT = "asset-studio.v1.scene-director-draft";
@@ -38,8 +38,7 @@ test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角�
     return new WorkspaceBus({ getItem: () => draft, setItem: () => {} }).readWorkspace().items.find((i) => i.id === effect);
   };
   await page.setViewportSize({ width: 1440, height: 800 });
-  await page.goto("/");
-  await page.locator("button", { hasText: "导演台" }).first().click();
+  await openDirector(page);
   await expect(page.locator(".dr.sd .rail")).toBeVisible({ timeout: SLOW * 2 });
 
   const a = page.getByRole("group", { name: "外部点 a" }), b = page.getByRole("group", { name: "外部点 b" });

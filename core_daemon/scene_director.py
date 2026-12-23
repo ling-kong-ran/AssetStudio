@@ -737,6 +737,13 @@ def _publish_bundle(stage: Path, destination: Path) -> None:
             time.sleep(backoff[attempt])
 
 
+def export_target(payload: dict[str, Any]) -> str:
+    target = str(payload.get("target") or "unity").strip().lower()
+    if target not in ("blender", "unity", "unreal", "godot"):
+        raise Problem(400, tr("不支持的导出引擎：{target}", target=target))
+    return target
+
+
 def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]:
     """Build and validate in staging so a failed export cannot leave a misleading package."""
     scenes.check_scene_fields(payload, extra=EXPORT_FIELDS)
@@ -746,9 +753,7 @@ def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]
         # paid_export.authorize_export in the export routes).
         saved = scenes.get_scene(store, str(scene_id), reveal=True)
         payload = {**saved["scene"], "name": saved["name"], **payload}
-    target = str(payload.get("target") or "unity").strip().lower()
-    if target not in ("blender", "unity", "unreal", "godot"):
-        raise Problem(400, tr("不支持的导出引擎：{target}", target=target))
+    target = export_target(payload)
     title = str(payload.get("name") or "").strip()
     if not title:
         raise Problem(422, tr("请填写场景名称"), code="SCENE_NAME_REQUIRED")

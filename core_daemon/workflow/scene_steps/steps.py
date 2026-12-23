@@ -202,13 +202,18 @@ def compose(state: State) -> dict[str, Any]:
         params = copy.deepcopy(state.get("composeParams") or {})
         # Export happens in the dedicated `export` node after keyframe review, not during compose.
         params.pop("target", None)
+        # The effects that a try before this one paid for. Once the scene is made they are forgotten: a rollback asks for new ones.
+        if made := (ctx.records.once_get(ctx.run_id, "compose-items") or {}).get("value"):
+            params["items"] = made
         composed = scene_compose.compose_scene(
             ctx.store,
             params,
             name=name,
             asset_id=state.get("assetId"),
             audio_id=state.get("audioId"),
+            keep=lambda items: ctx.records.once_done(ctx.run_id, "compose-items", items),
         )
+        ctx.records.once_done(ctx.run_id, "compose-items", None)
         scene_id = composed["sceneId"]
         name = composed["sceneName"]
         scene_path = composed.get("scenePath")
