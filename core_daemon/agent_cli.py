@@ -27,8 +27,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import damaged_files, turn_work
+from . import agent_skills, damaged_files, turn_work
 from .i18n import tr
+from .presets import store as preset_store
 from .store import Problem, Store
 
 _LOG = logging.getLogger(__name__)
@@ -1529,15 +1530,15 @@ def _build_retry_context_prefix(
 
 
 # ---------------------------------------------------------------------------
-# Native skills: expose the built-in `.agents/skills` to the CLI as its own skills
+# Native skills: expose the skills that ship with the app to the CLI as its own skills
 # ---------------------------------------------------------------------------
 
 # CLI id -> project skills directory, relative to the directory the CLI process runs in.
 # Every launch path runs the process with cwd=work_dir (codex additionally gets `-C work_dir`),
 # so the copy goes under work_dir. Each location was checked against the CLI's own docs
 # (see docs/AGENT_SKILLS.md, "Native skills in agent CLIs"); each of these CLIs wants a folder
-# per skill holding `SKILL.md` with `name`/`description` front matter, which is the repo layout,
-# so a plain copy is enough.
+# per skill holding `SKILL.md` with `name`/`description` front matter, which is what a skill of the
+# preset store is made of, so a plain copy is enough.
 # Deliberately absent (unverified, so no guess): "cursor" (its docs do not document the
 # cursor-agent CLI's skill directories), "copilot" (documented only for a trusted git repository
 # checkout, which the job directory is not), "custom" (unknown program).
@@ -1551,48 +1552,31 @@ NATIVE_SKILLS_DIR_BY_CLI: dict[str, str] = {
 }
 
 
-def _native_skill_dirs(root: Path) -> list[Path]:
-    return [
-        d for d in sorted(root.iterdir())
-        if d.is_dir() and (d / "SKILL.md").is_file()
-        and (d.name.startswith("assetstudio-") or d.name == "provider-browser-3d")
-    ]
-
-
 def install_native_skills(cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
     """Copy the built-in skills into `work_dir` where `cli_name` discovers its own skills: all of them for the
     general assistant, only those its step declares (`skills`) for a workflow.
 
-    Returns the destination directory, or None when the CLI has no verified location or nothing
-    was copied. Idempotent (a file is rewritten only when its bytes differ).
+    Returns the destination directory, or None when the CLI has no verified location.
+    Idempotent (a file is rewritten only when its bytes differ).
     """
     rel = NATIVE_SKILLS_DIR_BY_CLI.get(str(cli_name or "").strip().lower())
     if not rel:
         return None
-    from .agent_skills import skills_root
-
-    root = skills_root()
-    if not root.is_dir():
-        raise Problem(500, tr("内置技能目录不存在：{root}", root=root))
+    there = preset_store.bundled(agent_skills.FAMILY)
+    if not there:
+        raise Problem(500, tr("内置技能目录不存在：{root}", root=agent_skills.skills_root()))
+    if unknown := sorted(set(skills or ()) - {entry["slug"] for entry in there.values()}):
+        raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
     dest_root = Path(work_dir) / rel
-    copied = 0
-    dirs = _native_skill_dirs(root)
-    if skills is not None:
-        unknown = sorted(set(skills) - {d.name for d in dirs})
-        if unknown:
-            raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
-        dirs = [d for d in dirs if d.name in skills]
-    for skill_dir in dirs:
-        for src in sorted(skill_dir.rglob("*")):
-            if not src.is_file() or src.is_symlink():
-                continue
-            dst = dest_root / skill_dir.name / src.relative_to(skill_dir)
-            data = src.read_bytes()
+    for asset_id, entry in there.items():
+        if skills is not None and entry["slug"] not in skills:
+            continue
+        for name, data in preset_store.bundled_files(asset_id).items():
+            dst = dest_root / entry["slug"] / name
             if not (dst.is_file() and dst.read_bytes() == data):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(data)
-            copied += 1
-    return dest_root if copied else None
+    return dest_root
 
 
 CODEX_DISABLED_FEATURES: tuple[str, ...] = (

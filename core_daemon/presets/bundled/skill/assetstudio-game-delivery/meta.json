@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-game-delivery",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "游戏交付",
+      "description": "按面数预算整理做好的模型，备齐 LOD、碰撞体和贴图，检查后送进 Unity、Unreal、Godot 或 Blender。"
+    },
+    "zh-TW": {
+      "name": "遊戲交付",
+      "description": "按面數預算整理做好的模型，備齊 LOD、碰撞體和貼圖，檢查後送進 Unity、Unreal、Godot 或 Blender。"
+    },
+    "en": {
+      "name": "Game Delivery",
+      "description": "Fits a finished model to its triangle budget, adds LODs and colliders, checks it and sends it to your engine."
+    },
+    "ja": {
+      "name": "ゲームへの納品",
+      "description": "完成したモデルを予算内に収め、LODやコライダーをそろえ、確認してエンジンに渡します。"
+    },
+    "ko": {
+      "name": "게임 납품",
+      "description": "완성된 모델을 폴리곤 예산에 맞추고 LOD, 콜라이더, 텍스처를 갖춘 뒤 점검해 Unity, Unreal, Godot 또는 Blender로 보냅니다."
+    },
+    "de": {
+      "name": "Übergabe ans Spiel",
+      "description": "Bringt ein fertiges Modell ins Dreiecksbudget, ergänzt LODs und Kollisionen, prüft es und übergibt es der Engine."
+    },
+    "fr": {
+      "name": "Livraison au jeu",
+      "description": "Ajuste un modèle fini à son budget de triangles, ajoute LOD et colliders, le vérifie et l'envoie au moteur."
+    },
+    "es": {
+      "name": "Entrega al juego",
+      "description": "Ajusta un modelo terminado a su presupuesto de triángulos, añade LOD y colisionadores y lo envía al motor."
+    },
+    "pt-BR": {
+      "name": "Entrega para o jogo",
+      "description": "Ajusta um modelo pronto ao orçamento de triângulos, adiciona LODs e colisores e o envia para a engine."
+    },
+    "ru": {
+      "name": "Передача в игру",
+      "description": "Укладывает готовую модель в бюджет, добавляет LOD и коллайдеры, проверяет и передаёт в движок."
+    },
+    "it": {
+      "name": "Consegna al gioco",
+      "description": "Porta un modello finito entro il budget di triangoli, aggiunge LOD e collider, lo controlla e lo invia al motore."
+    },
+    "tr": {
+      "name": "Oyuna Teslim",
+      "description": "Bitmiş modeli üçgen bütçesine sığdırır, LOD ve çarpışma gövdeleri ekler, denetler ve motora gönderir."
+    },
+    "pl": {
+      "name": "Przekazanie do gry",
+      "description": "Mieści gotowy model w budżecie trójkątów, dodaje LOD-y i kolizje, sprawdza go i przekazuje do silnika."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

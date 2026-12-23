@@ -51,13 +51,15 @@ def check_studio_runtime():
 
     if not scene_runtime.GODOT_SCRIPT:
         raise RuntimeError("Scene export failed")
-    from core_daemon.presets import store as preset_store
+    from core_daemon.presets import library, store as preset_store
     shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
-    if not all(shipped.get(family) for family in ("motion", "vfx")):
+    if not all(shipped.get(family) for family in ("motion", "vfx", "skill")):
         raise RuntimeError(f"Missing packaged presets: {preset_store.BUNDLED}")
-    for asset_id in (asset_id for entries in shipped.values() for asset_id in entries):
-        if not preset_store.open(asset_id) or not preset_store.thumbnail(asset_id):
-            raise RuntimeError(f"Empty packaged preset: {asset_id}")
+    for family, entries in shipped.items():
+        for asset_id in entries:
+            files = preset_store.bundled_files(asset_id)
+            if not files or not all(files.values()) or bool(preset_store.thumbnail(asset_id)) != library.FAMILIES[family].thumb:
+                raise RuntimeError(f"Empty packaged preset: {asset_id}")
     design = {
         "version": 2,
         "design": {"radius": 1, "color": "#ffffff", "seed": 1, "markers": {}, "phases": [

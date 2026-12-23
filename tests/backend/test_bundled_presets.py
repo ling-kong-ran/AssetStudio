@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import motion_library, vfx_library
+from core_daemon import agent_skills, motion_library, skill_store, vfx_library
 from core_daemon.api import create_app
 from core_daemon.presets import asset_checks, library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
@@ -163,6 +163,50 @@ def test_without_account_and_network_an_effect_is_listed_opened_placed_and_expor
     assert command["vfx"] == graph and "originPreset" not in command
     grant = paid_export.authorize_export(signed_out, target="vfx_godot", vfx_items=[{"assetId": row["assetId"], "graph": graph}])
     assert not grant.contains_paid and grant.licence == "commercial"
+
+
+def test_every_skill_has_a_name_and_a_sentence_for_people_in_every_language() -> None:
+    entries = preset_store.bundled(agent_skills.FAMILY)
+    assert len(entries) == 13
+    for language in LOCALES | {"zh-TW"}:
+        texts = [entry["i18n"][language] for entry in entries.values()]
+        assert all(set(text) == {"name", "description"} and all(text.values()) for text in texts)
+        assert len({text["name"] for text in texts}) == len(texts)  # told apart by the name alone
+    for asset_id, entry in entries.items():
+        assert entry["meta"] == {"version": 1} and not entry["thumbUrl"]
+        files = preset_store.bundled_files(asset_id)
+        assert "SKILL.md" in files and all(name.endswith(".md") and data for name, data in files.items())
+
+
+def test_the_list_of_skills_is_a_list_of_finished_assets(signed_out: Store, monkeypatch) -> None:
+    """/production/presets has them under their translated names, /production/skills, which the settings pane reads, under
+    the names and descriptions agents know, both in the same state. The cloud has no family of skills and is not asked."""
+    cloud = _Cloud(422)
+    monkeypatch.setattr(preset_store, "_client", lambda: cloud)
+    skill_store.save_override(signed_out, "assetstudio-sfx", "SKILL", "# My own way")
+    web = TestClient(create_app(signed_out, TOKEN), headers={"Authorization": "Bearer " + TOKEN})
+    for signed_in in (False, True):
+        monkeypatch.setattr(preset_store, "_token", lambda: "t" if signed_in else None)
+        listed = web.get("/production/presets?family=skill").json()
+        pane = {skill["name"]: skill for skill in web.get("/production/skills").json()["skills"]}
+        assert listed["skipped"] == 0 and list(pane) == [row["id"] for row in listed["presets"]]
+        for row in listed["presets"]:
+            skill = pane[row["id"]]
+            text = (agent_skills.skills_root() / row["id"] / "SKILL.md").read_text(encoding="utf-8")
+            assert skill.pop("description") == agent_skills.parse_frontmatter(text)[0]["description"]
+            assert skill.pop("name") == row["id"]
+            assert set(skill) == {"version", "source", "modified", "updateAvailable", "chapters"}
+            assert skill == {key: row[key] for key in skill}
+    assert cloud.asked == []
+    rows = {row["id"]: row for row in listed["presets"]}
+    assert set(rows) == {path.name for path in agent_skills.skills_root().iterdir()}
+    row = rows["assetstudio-sfx"]
+    assert (row["assetId"], row["name"], row["state"], row["thumb"]) == ("skill.assetstudio-sfx", "音效", "ready", False)
+    assert (row["version"], row["source"], row["modified"], row["updateAvailable"]) == (1, "bundled", True, False)
+    assert {c["id"]: c["modified"] for c in row["chapters"]} == {"SKILL": True, "layering-and-foley": False, "reference-sound-classes": False}
+    assert not rows["assetstudio-vfx"]["modified"]
+    no_picture = web.get("/production/presets/skill.assetstudio-sfx/thumbnail")
+    assert no_picture.status_code == 404 and no_picture.json()["code"] == "NO_THUMBNAIL"
 
 
 @pytest.mark.parametrize("slug", EFFECTS)

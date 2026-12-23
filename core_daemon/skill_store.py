@@ -1,7 +1,8 @@
 """Client-side skill layers, local overrides, structured lessons, job outcomes, and signed update sync.
 
 Official skills never get rewritten on the client:
-- Bundled baseline (version 1) ships in `.agents/skills/<skill>/`.
+- The baseline ships with the app like every free finished asset, in `core_daemon/presets/bundled/skill/<skill>/`; its
+  version is `meta.version` in its meta.json (1 in the repository, a build may put a published one in its place).
 - Signed updates verified against pinned Ed25519 keys live in `<data>/skills/official/<version>/<skill>/`.
 - Optional user-created local overrides live in `<data>/skills/overrides/<skill>/<chapter>.md` and are never
   overwritten by official updates (when a newer official version arrives, the UI shows a diff and lets the user reset).
@@ -32,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import cloud_client, damaged_files, projects, shared_files, skill_packages
 from .i18n import tr
+from .presets import library
 from .store import Problem, Store
 from .request_body import RequestBody
 
@@ -324,28 +326,6 @@ def has_running_job(store: Store) -> bool:
 # Official updates & layer resolution
 # ---------------------------------------------------------------------------
 
-def _bundled_skill_dir(skill_id: str) -> Path | None:
-    from . import agent_skills
-
-    d = agent_skills.skills_root() / skill_id
-    return d if d.is_dir() and (d / "SKILL.md").is_file() else None
-
-
-def bundled_skill_version(skill_id: str) -> int:
-    """Return the version baked into the bundled skills directory (defaults to 1)."""
-    from . import agent_skills
-
-    manifest_path = agent_skills.skills_root() / "bundled_versions.json"
-    if manifest_path.is_file():
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            raise Problem(500, f"Invalid bundled_versions.json ({manifest_path}): expected JSON object", code="BUNDLED_VERSIONS_CORRUPT")
-        val = raw.get(skill_id)
-        if type(val) is int and val >= 1:
-            return val
-    return 1
-
-
 def _read_installed_package(sdir: Path, skill_id: str, version: int) -> dict[str, Any]:
     """The record of an installed package whose files are exactly the signed ones; raises Problem otherwise."""
     pkg_file = sdir / "package.json"
@@ -379,12 +359,15 @@ def resolve_official_skill(
     """Pick the newest installed official version newer than the bundled baseline, else bundled.
 
     `damaged` in the result lists the installed versions that were passed over because their files are not the signed ones."""
-    cur_v = current_app_version or skill_packages.app_version()
-    bundled_ver = bundled_skill_version(skill_id)
+    from . import agent_skills
+
+    ours = agent_skills.shipped(skill_id)
+    bundled_ver = library.fields(ours, "version")["version"] if ours is not None else 0
     best: dict[str, Any] | None = None
     damaged: list[dict[str, Any]] = []
 
     if store is not None:
+        cur_v = current_app_version or skill_packages.app_version()
         settings = read_settings(store)
         withdrawn = set((settings.get("withdrawnVersions") or {}).get(skill_id) or [])
         base = official_root(store)
@@ -421,13 +404,12 @@ def resolve_official_skill(
     if best is not None:
         return {**best, "damaged": damaged}
 
-    bdir = _bundled_skill_dir(skill_id)
-    if bdir is not None:
+    if ours is not None:
         return {
             "skill": skill_id,
             "version": bundled_ver,
             "source": "bundled",
-            "dir": bdir,
+            "dir": agent_skills.skills_root() / skill_id,
             "manifest": None,
             "installedAt": None,
             "damaged": damaged,
@@ -1734,50 +1716,9 @@ def share_lessons(
 def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
     from . import agent_skills
 
-    cur_v = skill_packages.app_version()
-    skills_raw = agent_skills.list_skills(store=store)
-    skills_out: list[dict[str, Any]] = []
-    damaged: list[dict[str, Any]] = []
-    for sk in skills_raw:
-        sid = sk["name"]
-        resolved = resolve_official_skill(store, sid, current_app_version=cur_v)
-        if resolved:
-            damaged += resolved["damaged"]
-        ov_map = list_overrides_for_skill(store, sid)
-        official_ver = int(resolved["version"]) if resolved else 1
-        source = str(resolved["source"]) if resolved else "bundled"
-        chapter_ids = ["SKILL", *sk["chapters"]]
-        chapters_out = []
-        any_modified = False
-        any_update_avail = False
-        for cid in chapter_ids:
-            ov = ov_map.get(cid)
-            mod = ov is not None
-            upd_avail = bool(ov is not None and official_ver > int(ov["baseVersion"]))
-            if mod:
-                any_modified = True
-            if upd_avail:
-                any_update_avail = True
-            chapters_out.append(
-                {
-                    "id": cid,
-                    "modified": mod,
-                    "overrideBaseVersion": ov["baseVersion"] if ov is not None else None,
-                    "updateAvailable": upd_avail,
-                }
-            )
-        skills_out.append(
-            {
-                "name": sid,
-                "description": sk["description"],
-                "version": official_ver,
-                "source": source,
-                "modified": any_modified,
-                "updateAvailable": any_update_avail,
-                "chapters": chapters_out,
-            }
-        )
-
+    # `name` and `description` are the skill's own, as agents read them.
+    skills = [{**skill, **agent_skills.local_state(store, skill["name"])} for skill in agent_skills.list_skills(store=store)]
+    damaged = [record for skill in skills for record in resolve_official_skill(store, skill["name"])["damaged"]]
     settings = read_settings(store)
     lessons = list_lessons(store, project=project)
     with closing(store.connect()) as db:
@@ -1787,8 +1728,8 @@ def overview(store: Store, *, project: str | None = None) -> dict[str, Any]:
         )
     return {
         "ok": True,
-        "appVersion": cur_v,
-        "skills": skills_out,
+        "appVersion": skill_packages.app_version(),
+        "skills": skills,
         "damagedPackages": damaged,
         "lessons": lessons,
         "settings": {

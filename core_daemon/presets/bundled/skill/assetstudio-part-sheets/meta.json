@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-part-sheets",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "拆件与组装",
+      "description": "把复杂的物体拆成部件，逐件画出四视图并审核，分别建模后再装成一个整体。"
+    },
+    "zh-TW": {
+      "name": "拆件與組裝",
+      "description": "把複雜的物體拆成部件，逐件畫出四視圖並審核，分別建模後再裝成一個整體。"
+    },
+    "en": {
+      "name": "Parts & Assembly",
+      "description": "Splits a complex object into parts, draws and reviews four views of each, models them and assembles them."
+    },
+    "ja": {
+      "name": "パーツ分割と組み立て",
+      "description": "複雑な物体をパーツに分け、それぞれの四面図を描いて確認し、個別にモデリングしてから一つに組み立てます。"
+    },
+    "ko": {
+      "name": "부품 분할과 조립",
+      "description": "복잡한 물체를 부품으로 나누고, 부품마다 4면도를 그려 검토한 뒤 따로 모델링해 하나로 조립합니다."
+    },
+    "de": {
+      "name": "Teile & Montage",
+      "description": "Zerlegt ein komplexes Objekt in Teile, zeichnet und prüft je vier Ansichten, modelliert und montiert sie."
+    },
+    "fr": {
+      "name": "Pièces et assemblage",
+      "description": "Découpe un objet complexe en pièces, dessine et vérifie quatre vues de chacune, les modélise et les assemble."
+    },
+    "es": {
+      "name": "Piezas y ensamblaje",
+      "description": "Divide un objeto complejo en piezas, dibuja y revisa cuatro vistas de cada una, las modela y las ensambla."
+    },
+    "pt-BR": {
+      "name": "Peças e montagem",
+      "description": "Divide um objeto complexo em peças, desenha e revisa quatro vistas de cada, modela e monta o conjunto."
+    },
+    "ru": {
+      "name": "Детали и сборка",
+      "description": "Делит сложный объект на детали, рисует и проверяет четыре вида каждой, моделирует и собирает."
+    },
+    "it": {
+      "name": "Parti e assemblaggio",
+      "description": "Divide un oggetto complesso in parti, disegna e controlla quattro viste di ognuna, le modella e le assembla."
+    },
+    "tr": {
+      "name": "Parçalar ve Birleştirme",
+      "description": "Karmaşık bir nesneyi parçalara ayırır, her birinin dört görünüşünü çizip inceler, ayrı ayrı modeller ve bütünü birleştirir."
+    },
+    "pl": {
+      "name": "Części i montaż",
+      "description": "Dzieli złożony obiekt na części, rysuje i sprawdza cztery widoki każdej z nich, modeluje je osobno i składa w całość."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

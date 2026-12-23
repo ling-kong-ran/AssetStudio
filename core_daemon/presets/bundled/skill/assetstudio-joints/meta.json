@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-joints",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "活动关节",
+      "description": "给模型上能转动或滑动的部件设置转轴、滑轨和活动范围，检查活动时会不会撞到别的部件。"
+    },
+    "zh-TW": {
+      "name": "活動關節",
+      "description": "給模型上能轉動或滑動的部件設定轉軸、滑軌和活動範圍，檢查活動時會不會撞到別的部件。"
+    },
+    "en": {
+      "name": "Moving Joints",
+      "description": "Gives turning and sliding parts of a model their pivots, rails and range, and checks that nothing collides."
+    },
+    "ja": {
+      "name": "可動ジョイント",
+      "description": "回転・スライドする部品に軸、レール、可動範囲を設定し、他の部品とぶつからないか確かめます。"
+    },
+    "ko": {
+      "name": "가동 관절",
+      "description": "모델에서 회전하거나 미끄러지는 부품에 축, 레일, 가동 범위를 설정하고 움직일 때 다른 부품과 부딪히지 않는지 확인합니다."
+    },
+    "de": {
+      "name": "Bewegliche Gelenke",
+      "description": "Gibt drehenden und gleitenden Modellteilen Achsen, Schienen und Bewegungsbereich und prüft auf Kollisionen."
+    },
+    "fr": {
+      "name": "Articulations mobiles",
+      "description": "Donne aux pièces qui tournent ou coulissent axes, glissières et amplitude, et vérifie les collisions."
+    },
+    "es": {
+      "name": "Articulaciones móviles",
+      "description": "Da a las piezas que giran o se deslizan sus ejes, guías y rango de movimiento, y comprueba que no choquen."
+    },
+    "pt-BR": {
+      "name": "Articulações móveis",
+      "description": "Dá às peças que giram ou deslizam seus eixos, trilhos e limites de movimento e verifica se não colidem."
+    },
+    "ru": {
+      "name": "Подвижные шарниры",
+      "description": "Задаёт вращающимся и скользящим деталям оси, направляющие и пределы и проверяет столкновения."
+    },
+    "it": {
+      "name": "Giunti mobili",
+      "description": "Dà alle parti che ruotano o scorrono perni, guide ed escursione, e controlla che non si urtino."
+    },
+    "tr": {
+      "name": "Hareketli Eklemler",
+      "description": "Dönen ve kayan model parçalarına eksen, ray ve hareket aralığı verir, çarpışma olup olmadığını denetler."
+    },
+    "pl": {
+      "name": "Ruchome przeguby",
+      "description": "Nadaje obracającym się i przesuwnym częściom osie, prowadnice i zakres ruchu oraz sprawdza kolizje."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

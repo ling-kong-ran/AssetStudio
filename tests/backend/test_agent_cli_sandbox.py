@@ -5,6 +5,7 @@ Nothing here depends on which CLIs are installed: executables are fake paths and
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import pytest
@@ -307,7 +308,7 @@ def test_single_turn_text_runs_are_gated_like_jobs(store: Store) -> None:
 
 
 def test_a_job_with_an_unswitched_cli_fails_with_the_reason(store: Store, tmp_path: Path) -> None:
-    job_id = "am_0123456789ab"
+    job_id = f"am_{uuid.uuid4().hex[:12]}"  # a cancelled id stays cancelled for the whole process
     jd = agent_model_jobs._job_dir(store, job_id)
     jd.mkdir(parents=True)
     agent_model_jobs._write(store, {"id": job_id, "stage": "queued", "progress": 0, "input": {}, "createdAt": 1, "updatedAt": 1})

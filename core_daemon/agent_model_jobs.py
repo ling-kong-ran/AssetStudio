@@ -26,7 +26,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, damaged_files, projects, shared_files
+from . import agent_cli, agent_skills, damaged_files, projects, shared_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -71,12 +71,8 @@ MCP_IDLE_TIMEOUT_SECONDS = 600
 # Paths, settings, and persistence helpers
 # ---------------------------------------------------------------------------
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parent.parent
-
-
 def _skills_dir() -> Path:
-    return _repo_root() / ".agents" / "skills" / "assetstudio-modeling"
+    return agent_skills.skills_root() / "assetstudio-modeling"
 
 
 def _budgets_path() -> Path:

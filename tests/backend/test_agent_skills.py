@@ -13,7 +13,7 @@ from core_daemon.vfx import api as effects
 from vfx_designs import planned
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SKILLS_ROOT = REPO_ROOT / ".agents" / "skills"
+SKILLS_ROOT = REPO_ROOT / "core_daemon" / "presets" / "bundled" / "skill"
 
 REQUIRED_SKILLS = (
     "assetstudio-modeling",
@@ -239,10 +239,35 @@ def test_error_recovery_inlined_once_and_activity_log_records_skills(tmp_path: P
     assert any(item.get("skillDelivered") == "assetstudio-modeling/reference-errors#USER_ONLY_ACTION" for item in snap["items"])
 
 
-def test_packaging_spec_and_self_test_cover_all_skills() -> None:
-    spec_text = (REPO_ROOT / "build" / "core.spec").read_text(encoding="utf-8")
-    assert "skill_datas" in spec_text and "assetstudio-" in spec_text
+def _packed_assets(root: Path) -> dict[str, str]:
+    """What build/core.spec packs into core_daemon/presets/bundled, {destination: source}, for a repository at `root`."""
+    spec = (REPO_ROOT / "build" / "core.spec").read_text(encoding="utf-8")
+    start, end = spec.index("bundled = root"), spec.index("\ndatas = [\n")
+    scope: dict = {"root": root}
+    exec(spec[start:end], scope)  # noqa: S102 - the build's own lines
+    assert "*bundled_datas," in spec[end:] and "presets" not in spec[end:]
+    packed = {dest: source for source, dest in scope["bundled_datas"]}
+    assert len(packed) == len(scope["bundled_datas"])
+    return packed
 
+
+def test_the_installer_packs_every_bundled_asset_once_and_a_published_skill_in_place_of_ours(tmp_path) -> None:
+    bundled = REPO_ROOT / "core_daemon" / "presets" / "bundled"
+    ours = _packed_assets(REPO_ROOT)
+    assert set(ours) == {f"core_daemon/presets/bundled/{p.parent.name}/{p.name}" for p in bundled.glob("*/*") if p.is_dir()}
+    assert {f"core_daemon/presets/bundled/skill/{name}" for name in REQUIRED_SKILLS} <= set(ours)
+
+    for place in ("core_daemon/presets/bundled/skill/one", "core_daemon/presets/bundled/skill/two",
+                  "core_daemon/presets/bundled/vfx/one", ".cache/published-presets/skill/one"):
+        (tmp_path / place).mkdir(parents=True)
+    assert _packed_assets(tmp_path) == {
+        "core_daemon/presets/bundled/skill/one": str(tmp_path / ".cache/published-presets/skill/one"),
+        "core_daemon/presets/bundled/skill/two": str(tmp_path / "core_daemon/presets/bundled/skill/two"),
+        "core_daemon/presets/bundled/vfx/one": str(tmp_path / "core_daemon/presets/bundled/vfx/one"),
+    }
+
+
+def test_every_skill_and_its_first_chapter_can_be_read() -> None:
     # Exercise the exact skill verification logic used in build/core_entry.py
     skills_list = agent_skills.list_skills()
     assert len(skills_list) >= len(REQUIRED_SKILLS)

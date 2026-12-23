@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-modeling",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "3D 建模",
+      "description": "照着一张概念图或四视图，用 Blender 做出带材质的游戏模型，并反复对照原图修正。"
+    },
+    "zh-TW": {
+      "name": "3D 建模",
+      "description": "照著一張概念圖或四視圖，用 Blender 做出帶材質的遊戲模型，並反覆對照原圖修正。"
+    },
+    "en": {
+      "name": "3D Modeling",
+      "description": "Builds a textured game model in Blender from a concept image or four views and keeps checking it against them."
+    },
+    "ja": {
+      "name": "3Dモデリング",
+      "description": "コンセプト画像や四面図からBlenderで質感付きのゲームモデルを作り、見比べて直します。"
+    },
+    "ko": {
+      "name": "3D 모델링",
+      "description": "콘셉트 이미지 한 장이나 4면도를 바탕으로 Blender에서 재질이 입혀진 게임 모델을 만들고, 원본과 대조하며 거듭 수정합니다."
+    },
+    "de": {
+      "name": "3D-Modellierung",
+      "description": "Baut in Blender nach Konzeptbild oder Vier-Seiten-Blatt ein texturiertes Spielmodell und gleicht es damit ab."
+    },
+    "fr": {
+      "name": "Modélisation 3D",
+      "description": "Construit dans Blender un modèle de jeu texturé d'après une image ou quatre vues, et le corrige d'après elles."
+    },
+    "es": {
+      "name": "Modelado 3D",
+      "description": "Construye en Blender un modelo de juego texturizado a partir de una imagen o cuatro vistas y lo corrige con ellas."
+    },
+    "pt-BR": {
+      "name": "Modelagem 3D",
+      "description": "Constrói no Blender um modelo de jogo texturizado a partir de uma imagem ou quatro vistas e o corrige por elas."
+    },
+    "ru": {
+      "name": "3D-моделирование",
+      "description": "Строит в Blender игровую модель с материалами по концепт-арту или четырём видам и сверяет с ними."
+    },
+    "it": {
+      "name": "Modellazione 3D",
+      "description": "Costruisce in Blender un modello di gioco con materiali da un'immagine o quattro viste e lo corregge su di esse."
+    },
+    "tr": {
+      "name": "3D Modelleme",
+      "description": "Konsept görselinden veya dört görünüşten Blender'da malzemeli oyun modeli kurar ve onlara göre düzeltir."
+    },
+    "pl": {
+      "name": "Modelowanie 3D",
+      "description": "Buduje w Blenderze model do gry z materiałami z grafiki lub czterech widoków i poprawia go według nich."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

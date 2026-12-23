@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-scene",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "场景导演",
+      "description": "把角色、特效、声音、灯光和镜头编排成一个场景，按你在画面上的批注修改，再导出。"
+    },
+    "zh-TW": {
+      "name": "場景導演",
+      "description": "把角色、特效、聲音、燈光和鏡頭編排成一個場景，按你在畫面上的註解修改，再匯出。"
+    },
+    "en": {
+      "name": "Scene Direction",
+      "description": "Arranges actors, effects, sound, lights and cameras into a scene, revises it from your notes and exports it."
+    },
+    "ja": {
+      "name": "シーン演出",
+      "description": "キャラ、エフェクト、音、照明、カメラを1つのシーンにまとめ、指示に沿って直し、書き出します。"
+    },
+    "ko": {
+      "name": "씬 연출",
+      "description": "캐릭터, 이펙트, 소리, 조명, 카메라를 하나의 씬으로 구성하고, 화면에 남긴 메모에 따라 수정한 뒤 내보냅니다."
+    },
+    "de": {
+      "name": "Szenenregie",
+      "description": "Ordnet Figuren, Effekte, Ton, Licht und Kameras zur Szene, ändert sie nach deinen Notizen und exportiert sie."
+    },
+    "fr": {
+      "name": "Mise en scène",
+      "description": "Compose une scène avec personnages, effets, sons, lumières et caméras, la corrige selon vos notes, l'exporte."
+    },
+    "es": {
+      "name": "Dirección de escena",
+      "description": "Compone una escena con personajes, efectos, sonido, luces y cámaras, la corrige según tus notas y la exporta."
+    },
+    "pt-BR": {
+      "name": "Direção de cena",
+      "description": "Compõe uma cena com personagens, efeitos, som, luzes e câmeras, corrige-a por suas notas e a exporta."
+    },
+    "ru": {
+      "name": "Режиссура сцены",
+      "description": "Собирает персонажей, эффекты, звук, свет и камеры в сцену, правит её по пометкам и экспортирует."
+    },
+    "it": {
+      "name": "Regia scena",
+      "description": "Compone una scena con personaggi, effetti, suoni, luci e camere, la corregge con le tue note e la esporta."
+    },
+    "tr": {
+      "name": "Sahne Yönetmenliği",
+      "description": "Karakter, efekt, ses, ışık ve kameraları bir sahnede düzenler, notlarına göre düzeltir ve dışa aktarır."
+    },
+    "pl": {
+      "name": "Reżyseria sceny",
+      "description": "Układa postacie, efekty, dźwięk, światła i kamery w scenę, poprawia ją według uwag i eksportuje."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

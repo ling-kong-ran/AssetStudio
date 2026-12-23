@@ -1,0 +1,66 @@
+{
+  "slug": "provider-browser-3d",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "网页端 3D 生成",
+      "description": "在你已登录的 Tripo 或 Meshy 网页里生成指定的部件，并把生成的模型存进素材库。"
+    },
+    "zh-TW": {
+      "name": "網頁端 3D 生成",
+      "description": "在你已登入的 Tripo 或 Meshy 網頁裡生成指定的部件，並把生成的模型存進素材庫。"
+    },
+    "en": {
+      "name": "Online 3D Generation",
+      "description": "Generates an assigned part on the Tripo or Meshy website you are signed in to and saves the model to the library."
+    },
+    "ja": {
+      "name": "Web 3D生成",
+      "description": "ログイン済みのTripoまたはMeshyのサイトで指定された部品を生成し、できたモデルをライブラリに保存します。"
+    },
+    "ko": {
+      "name": "웹 3D 생성",
+      "description": "로그인해 둔 Tripo 또는 Meshy 웹사이트에서 지정된 부품을 생성하고 그 모델을 라이브러리에 저장합니다."
+    },
+    "de": {
+      "name": "3D-Erzeugung im Web",
+      "description": "Erzeugt ein Teil auf der Tripo- oder Meshy-Website, bei der du angemeldet bist, und speichert das Modell."
+    },
+    "fr": {
+      "name": "Génération 3D en ligne",
+      "description": "Génère une pièce désignée sur le site Tripo ou Meshy où vous êtes connecté et enregistre le modèle dans la bibliothèque."
+    },
+    "es": {
+      "name": "Generación 3D en línea",
+      "description": "Genera la pieza indicada en la web de Tripo o Meshy donde has iniciado sesión y guarda el modelo."
+    },
+    "pt-BR": {
+      "name": "Geração 3D on-line",
+      "description": "Gera a peça indicada no site do Tripo ou do Meshy em que você está conectado e salva o modelo na biblioteca."
+    },
+    "ru": {
+      "name": "3D-генерация онлайн",
+      "description": "Создаёт деталь на сайте Tripo или Meshy, где вы вошли, и сохраняет модель в библиотеку."
+    },
+    "it": {
+      "name": "Generazione 3D online",
+      "description": "Genera la parte indicata sul sito di Tripo o Meshy a cui hai effettuato l'accesso e salva il modello nella libreria."
+    },
+    "tr": {
+      "name": "Çevrimiçi 3D Üretim",
+      "description": "Oturum açtığın Tripo veya Meshy sitesinde belirlenen parçayı üretir ve modeli kitaplığa kaydeder."
+    },
+    "pl": {
+      "name": "Generowanie 3D online",
+      "description": "Generuje wskazaną część w serwisie Tripo lub Meshy, w którym jesteś zalogowany, i zapisuje model w bibliotece."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

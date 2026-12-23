@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-ui",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "游戏界面",
+      "description": "制作可以继续编辑的游戏界面，例如血条、背包和科技树，统一风格后导出到引擎。"
+    },
+    "zh-TW": {
+      "name": "遊戲介面",
+      "description": "製作可以繼續編輯的遊戲介面，例如血條、背包和科技樹，統一風格後匯出到引擎。"
+    },
+    "en": {
+      "name": "Game UI",
+      "description": "Makes editable game screens such as health bars and inventories in one consistent style and exports them."
+    },
+    "ja": {
+      "name": "ゲームUI",
+      "description": "体力バーやインベントリなど編集できるゲーム画面を作り、スタイルをそろえて書き出します。"
+    },
+    "ko": {
+      "name": "게임 UI",
+      "description": "체력 바, 인벤토리, 기술 트리처럼 계속 편집할 수 있는 게임 화면을 만들고 스타일을 통일해 엔진으로 내보냅니다."
+    },
+    "de": {
+      "name": "Spiel-UI",
+      "description": "Erstellt bearbeitbare Spieloberflächen wie Lebensbalken und Inventare in einem Stil und exportiert sie."
+    },
+    "fr": {
+      "name": "Interface de jeu",
+      "description": "Crée des écrans de jeu modifiables, comme barres de vie et inventaires, d'un style cohérent, et les exporte."
+    },
+    "es": {
+      "name": "Interfaz de juego",
+      "description": "Crea pantallas de juego editables, como barras de vida e inventarios, con un estilo coherente, y las exporta."
+    },
+    "pt-BR": {
+      "name": "Interface de jogo",
+      "description": "Cria telas de jogo editáveis, como barras de vida e inventários, com um estilo consistente, e as exporta."
+    },
+    "ru": {
+      "name": "Игровой интерфейс",
+      "description": "Делает редактируемые экраны игры, например полосы здоровья и инвентарь, в едином стиле."
+    },
+    "it": {
+      "name": "Interfaccia di gioco",
+      "description": "Crea schermate di gioco modificabili, come barre della salute e inventari, in uno stile coerente e le esporta."
+    },
+    "tr": {
+      "name": "Oyun Arayüzü",
+      "description": "Can çubuğu ve envanter gibi düzenlenebilir oyun ekranlarını tek bir stilde yapar ve motorlara aktarır."
+    },
+    "pl": {
+      "name": "Interfejs gry",
+      "description": "Tworzy edytowalne ekrany gry, takie jak paski zdrowia i ekwipunek, w spójnym stylu i eksportuje je."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -116,7 +116,7 @@ npm run dev
 
 ## 🤖 接入你自己的 AI Agent（MCP）
 
-AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` 工具按人的方式进入各工坊，也就是工坊的输入框：`list` 列出工坊、各工坊是否就绪（Agent 命令行、Blender、模型、生图渠道、应用窗口）和输入框接受的内容；`run` 提交请求，可同时运行多个；`runs` 查看所有运行，包括在应用里启动的；`status` 加 `detail` 查看运行的步骤、部件、待确认问题和中间产物；`cancel` 停止运行。运行中需要确认的环节在应用里由人完成。工坊内部的工具和 [`.agents/skills/`](./.agents/skills/) 里的技能只给 AssetStudio 在输入框背后启动的 Agent 使用。
+AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` 工具按人的方式进入各工坊，也就是工坊的输入框：`list` 列出工坊、各工坊是否就绪（Agent 命令行、Blender、模型、生图渠道、应用窗口）和输入框接受的内容；`run` 提交请求，可同时运行多个；`runs` 查看所有运行，包括在应用里启动的；`status` 加 `detail` 查看运行的步骤、部件、待确认问题和中间产物；`cancel` 停止运行。运行中需要确认的环节在应用里由人完成。工坊内部的工具和 [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) 里的技能只给 AssetStudio 在输入框背后启动的 Agent 使用。
 
 <details>
 <summary><b>⚡ Claude Code / Codex / Cursor / Antigravity MCP 配置示例</b></summary>

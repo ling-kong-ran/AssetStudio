@@ -190,7 +190,7 @@ class NodeSpec:
     writes: tuple[str, ...] = ()
     # The step asks a model with instructions a paid workflow may add to or replace (packs.for_current_node).
     guided: bool = False
-    # The skills this step hands to its model (.agents/skills): "skill" installs the whole skill for an agent session,
+    # The skills this step hands to its model (presets/bundled/skill): "skill" installs the whole skill for an agent session,
     # "skill/chapter" and "skill/chapter#section" put that text into the step's instructions.
     skills: tuple[str, ...] = ()
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.

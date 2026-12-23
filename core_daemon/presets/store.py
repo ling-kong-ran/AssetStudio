@@ -546,7 +546,8 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
 
 
 def bundled(family: str) -> dict[str, dict[str, Any]]:
-    """The presets of `family` that ship with the app, <family>/<slug>/{meta.json, payload.*, thumb.png}, by asset id."""
+    """The presets of `family` that ship with the app, by asset id. Each lies in <family>/<slug>/: meta.json, thumb.png
+    if it has a picture, and what it is made of (`files`), which is one payload.* or, for a skill, its chapters."""
     return dict(_shipped(BUNDLED, family))
 
 
@@ -558,22 +559,35 @@ def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
         if (doc["family"], doc["slug"], doc["tier"]) != (family, place.name, "free"):
             raise ValueError(f"{place}: what ships with the app is free and lies in <family>/<slug>")
         asset_id = f"{family}.{place.name}"
+        # Not .DS_Store and the like, and not gas/, which vfx/gas.py reads.
+        names = sorted(file.name for file in place.iterdir() if file.is_file() and not file.name.startswith("."))
         out[asset_id] = {
             **{k: doc[k] for k in ("slug", "family", "tier", "i18n", "meta")},
             "id": asset_id, "bundled": True, "price": 0, "yourPrice": 0, "planFree": False, "unlocked": False,
             "subscriptionRequired": False, "subscriptionLapsed": False, "access": "granted", "state": "ready",
-            "cached": True, "cachedVersion": None, "thumbUrl": f"/production/presets/{asset_id}/thumbnail",
+            "cached": True, "cachedVersion": None,
+            "files": [name for name in names if name not in ("meta.json", "thumb.png")],
+            "thumbUrl": f"/production/presets/{asset_id}/thumbnail" if "thumb.png" in names else None,
         }
     return out
 
 
-def _bundled_file(asset_id: str, name: str) -> bytes | None:
-    """The one file of a bundled preset called `name`, which may be a pattern; None when `asset_id` is not one."""
+def bundled_files(asset_id: str) -> dict[str, bytes] | None:
+    """What a bundled preset is made of, by file name; None when `asset_id` is not one."""
     entry = bundled(family_of(asset_id)).get(asset_id)
     if entry is None:
         return None
-    path, = (BUNDLED / entry["family"] / entry["slug"]).glob(name)
-    return path.read_bytes()
+    return {name: (BUNDLED / entry["family"] / entry["slug"] / name).read_bytes() for name in entry["files"]}
+
+
+def _bundled_payload(asset_id: str) -> bytes | None:
+    files = bundled_files(asset_id)
+    if files is None:
+        return None
+    payload = [data for name, data in files.items() if name.startswith("payload.")]
+    if len(payload) != 1:
+        raise ValueError(f"{asset_id} has no single payload, bundled_files gives what it is made of")
+    return payload[0]
 
 
 def catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]]:
@@ -1049,7 +1063,7 @@ def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
 def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - the store's verb
     """The decrypted payload, in memory. Free tier works offline when cached and licensed; every paid tier requires
     a live (or unexpired short-lived in-memory) cloud grant and never reads a key from disk."""
-    ours = _bundled_file(asset_id, "payload.*")
+    ours = _bundled_payload(asset_id)
     if ours is not None:
         return ours
     entry = get(asset_id)
@@ -1229,7 +1243,7 @@ def open_preview(asset_id: str) -> bytes:
     """In-memory payload for live 3D viewport preview only (works logged out or locked; requests a short-lived
     signed link from the cloud and retries once on PREVIEW_LINK_EXPIRED; never writes plaintext or links to disk
     and never grants export rights)."""
-    ours = _bundled_file(asset_id, "payload.*")
+    ours = _bundled_payload(asset_id)
     if ours is not None:
         return ours
     if _token():
@@ -1283,9 +1297,9 @@ def open_preview(asset_id: str) -> bytes:
 def thumbnail(asset_id: str) -> bytes | None:
     """Public catalogue thumbnail, cached on disk (thumbnails are not protected, so signed out the one the last
     account saw is still shown)."""
-    ours = _bundled_file(asset_id, "thumb.png")
+    ours = bundled(family_of(asset_id)).get(asset_id)
     if ours is not None:
-        return ours
+        return (BUNDLED / ours["family"] / ours["slug"] / "thumb.png").read_bytes() if ours["thumbUrl"] else None
     try:
         entry = get(asset_id)
     except Problem as exc:

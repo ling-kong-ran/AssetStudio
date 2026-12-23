@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-project-brief",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "项目简报",
+      "description": "开始前先读项目的美术要求、目标引擎和平台，查清本机能用的模型和工具，需要你拿主意时请你在应用里审阅。"
+    },
+    "zh-TW": {
+      "name": "專案簡報",
+      "description": "開始前先讀專案的美術要求、目標引擎和平台，查清本機能用的模型和工具，需要你拿主意時請你在應用程式裡審閱。"
+    },
+    "en": {
+      "name": "Project Brief",
+      "description": "Reads the project's art direction, engine and platform, checks the tools here, and asks you when it is your call."
+    },
+    "ja": {
+      "name": "プロジェクト概要",
+      "description": "アート方針・エンジン・対応機種と使えるツールを確認し、判断が必要ならアプリで尋ねます。"
+    },
+    "ko": {
+      "name": "프로젝트 개요",
+      "description": "작업 전에 프로젝트의 아트 방향, 대상 엔진, 플랫폼을 읽고 이 컴퓨터에서 쓸 수 있는 모델과 도구를 확인하며, 결정이 필요하면 앱에서 검토를 요청합니다."
+    },
+    "de": {
+      "name": "Projektbriefing",
+      "description": "Liest Stil, Engine und Plattform des Projekts, prüft die Werkzeuge hier und fragt dich, wenn du entscheiden musst."
+    },
+    "fr": {
+      "name": "Brief du projet",
+      "description": "Lit le style, le moteur et la plateforme du projet, vérifie les outils et vous consulte pour vos décisions."
+    },
+    "es": {
+      "name": "Resumen del proyecto",
+      "description": "Lee el estilo, el motor y la plataforma del proyecto, comprueba las herramientas y te consulta tus decisiones."
+    },
+    "pt-BR": {
+      "name": "Resumo do projeto",
+      "description": "Lê o estilo, a engine e a plataforma do projeto, verifica as ferramentas e consulta você nas decisões."
+    },
+    "ru": {
+      "name": "Описание проекта",
+      "description": "Читает стиль, движок и платформу проекта, проверяет инструменты и спрашивает вас о решениях."
+    },
+    "it": {
+      "name": "Brief del progetto",
+      "description": "Legge stile, motore e piattaforma del progetto, verifica gli strumenti e ti consulta quando decidi tu."
+    },
+    "tr": {
+      "name": "Proje Özeti",
+      "description": "Projenin stilini, motorunu ve platformunu okur, araçları denetler ve karar senin olduğunda sana sorar."
+    },
+    "pl": {
+      "name": "Założenia projektu",
+      "description": "Czyta styl, silnik i platformę projektu, sprawdza dostępne narzędzia i pyta cię, gdy decyzja jest twoja."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

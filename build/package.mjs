@@ -95,7 +95,7 @@ export function freezeCore() {
   if (cloudUrl) {
     run(python, ["scripts/sync_published_skills_for_build.py", "--config", cloudConfig]);
   } else {
-    rmSync(path.join(root, ".cache", "bundled-skills"), { recursive: true, force: true });
+    rmSync(path.join(root, ".cache", "published-presets"), { recursive: true, force: true });
   }
   run(python, [
     "-m",

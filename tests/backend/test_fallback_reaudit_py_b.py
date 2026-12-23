@@ -108,13 +108,16 @@ def test_skill_store_rejects_corrupt_settings_keys_overrides_and_non_json_200(
     with pytest.raises(ValueError):
         skill_store._row_to_lesson({"evidence_json": "{bad"}, "default")
 
-    # Corrupt bundled_versions.json must raise
-    fake_skills = tmp_path / "fake_bundled_skills"
-    fake_skills.mkdir()
-    (fake_skills / "bundled_versions.json").write_text("{bad", encoding="utf-8")
-    monkeypatch.setattr("core_daemon.agent_skills.skills_root", lambda: fake_skills)
-    with pytest.raises(ValueError):
-        skill_store.bundled_skill_version("assetstudio-vfx")
+    # A skill that ships with the app without a version must raise instead of counting as version 1
+    with monkeypatch.context() as patch:
+        patch.setattr("core_daemon.presets.store.BUNDLED", tmp_path / "shipped")
+        vfx = tmp_path / "shipped" / "skill" / "assetstudio-vfx"
+        vfx.mkdir(parents=True)
+        (vfx / "SKILL.md").write_text("# VFX", encoding="utf-8")
+        (vfx / "meta.json").write_text(json.dumps(
+            {"slug": "assetstudio-vfx", "family": "skill", "tier": "free", "i18n": {}, "meta": {}}), encoding="utf-8")
+        with pytest.raises(Problem, match="version"):
+            skill_store.resolve_official_skill(None, "assetstudio-vfx")
 
     # has_running_job must propagate DB errors instead of returning False
     monkeypatch.setattr(store, "connect", lambda: (_ for _ in ()).throw(RuntimeError("db broken")))

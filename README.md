@@ -168,7 +168,7 @@ Installed desktop clients ship with `https://github.com/ling-kong-ran/AssetStudi
 
 ## 🤖 MCP & Agent CLI Integration
 
-AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops, whether each is ready (agent CLI, Blender, models, image channel, app window) and what their boxes accept; `run` requests, several in parallel; `runs` to see every run, also those started in the app; `status` with `detail` for a run's steps, parts, review questions and intermediate files; `cancel` to stop one. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`.agents/skills/`](./.agents/skills/) are used by the agents AssetStudio starts behind those input boxes.
+AssetStudio exposes an MCP server (`stdio` and `streamable-http`) whose `workflow` tool reaches each workshop the way a person does, through its input box: `list` the workshops, whether each is ready (agent CLI, Blender, models, image channel, app window) and what their boxes accept; `run` requests, several in parallel; `runs` to see every run, also those started in the app; `status` with `detail` for a run's steps, parts, review questions and intermediate files; `cancel` to stop one. Reviews a run stops for are answered in the app. The workshops' own tools and the procedural skills under [`core_daemon/presets/bundled/skill/`](./core_daemon/presets/bundled/skill/) are used by the agents AssetStudio starts behind those input boxes.
 
 <details>
 <summary><b>⚡ Claude Code / Cursor / Antigravity / Codex MCP Configuration</b></summary>
@@ -224,11 +224,11 @@ AssetStudio/
 │   ├── motion_mocap.py       # Pluggable 3D video mocap protocol (GVHMR + MediaPipe)
 │   ├── motion_t2m.py         # Pluggable T2M adapters (Agent IK, Local Neural, Cloud HTTP)
 │   ├── vfx/                  # Effects: one compiler, played back by the workshop and the engine players
+│   ├── presets/bundled/      # Finished assets that ship with the app: motions, effects and the 13 Agent skills
 │   └── locales/              # 13-language daemon i18n
 ├── src/                      # React 19 + TypeScript + Three.js studio UI (5 workshops + Scene Director)
 ├── bridges/                  # Native Godot, Unity, Unreal Engine 5.8 (C++ & Python), and Blender bridges
 ├── desktop/                  # Electron desktop shell + auto-updater
-├── .agents/skills/           # Built-in Agent skill definitions (13 studio domains)
 ├── tests/                    # Backend pytest suites, counterexample tests & updater/packaging tests
 └── build/                    # Cross-platform PyInstaller & Electron packaging specs
 ```

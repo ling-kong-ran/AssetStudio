@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-sfx",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "音效",
+      "description": "按声音类别合成游戏音效，叠加层次、做出变化，为场景安排音效的时机，并统一响度。"
+    },
+    "zh-TW": {
+      "name": "音效",
+      "description": "按聲音類別合成遊戲音效，疊加層次、做出變化，為場景安排音效的時機，並統一響度。"
+    },
+    "en": {
+      "name": "Sound Effects",
+      "description": "Synthesizes game sounds by class, layers and varies them, times them to a scene and evens out loudness."
+    },
+    "ja": {
+      "name": "効果音",
+      "description": "種類ごとに効果音を合成して重ね、変化を付け、シーンに合わせて鳴らし、音量をそろえます。"
+    },
+    "ko": {
+      "name": "효과음",
+      "description": "소리 종류별로 게임 효과음을 합성해 겹치고 변화를 주며, 씬에 맞춰 타이밍을 정하고 음량을 고르게 맞춥니다."
+    },
+    "de": {
+      "name": "Soundeffekte",
+      "description": "Erzeugt Spielsounds nach Klangart, schichtet und variiert sie, passt sie der Szene an und gleicht die Lautheit ab."
+    },
+    "fr": {
+      "name": "Effets sonores",
+      "description": "Synthétise des sons de jeu par catégorie, les superpose et les varie, les cale sur une scène et harmonise leur volume."
+    },
+    "es": {
+      "name": "Efectos de sonido",
+      "description": "Sintetiza sonidos de juego por categoría, los superpone y varía, los sincroniza con una escena e iguala su sonoridad."
+    },
+    "pt-BR": {
+      "name": "Efeitos sonoros",
+      "description": "Sintetiza sons de jogo por categoria, sobrepõe e varia camadas, sincroniza-os com a cena e equaliza o volume."
+    },
+    "ru": {
+      "name": "Звуковые эффекты",
+      "description": "Синтезирует звуки по типам, наслаивает и варьирует их, расставляет по сцене, ровняет громкость."
+    },
+    "it": {
+      "name": "Effetti sonori",
+      "description": "Sintetizza suoni di gioco per categoria, li stratifica e li varia, li sincronizza con una scena e ne uniforma il volume."
+    },
+    "tr": {
+      "name": "Ses Efektleri",
+      "description": "Oyun seslerini türüne göre sentezler, katmanlar ve çeşitlendirir, sahneye göre zamanlar ve ses yüksekliğini eşitler."
+    },
+    "pl": {
+      "name": "Efekty dźwiękowe",
+      "description": "Syntetyzuje dźwięki według rodzaju, nakłada i urozmaica je, dopasowuje do sceny i wyrównuje głośność."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

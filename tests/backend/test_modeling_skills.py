@@ -7,14 +7,15 @@ import re
 import sys
 from pathlib import Path
 
+from core_daemon.agent_skills import skills_root
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
-SKILLS_DIR = Path(__file__).resolve().parents[2] / ".agents" / "skills" / "assetstudio-modeling"
-OLD_SKILL = Path(__file__).resolve().parents[2] / ".agents" / "skills" / "blender-hardsurface-mcp" / "SKILL.md"
+SKILLS_DIR = skills_root() / "assetstudio-modeling"
+OLD_SKILL = skills_root() / "blender-hardsurface-mcp" / "SKILL.md"
 EXPECTED_SKILLS = (
     "read-and-split",
     "blockout-to-form",

@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-motion",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "角色动作",
+      "description": "生成、导入和修改人形角色的动作，把动作换到别的角色身上，修好骨骼问题后导出。"
+    },
+    "zh-TW": {
+      "name": "角色動作",
+      "description": "生成、匯入和修改人形角色的動作，把動作換到別的角色身上，修好骨骼問題後匯出。"
+    },
+    "en": {
+      "name": "Character Motion",
+      "description": "Creates, imports and edits humanoid motions, moves them onto other characters, repairs rigs and exports."
+    },
+    "ja": {
+      "name": "キャラクターモーション",
+      "description": "人型の動きを生成・読み込み・編集し、別のキャラに移し、リグを直して書き出します。"
+    },
+    "ko": {
+      "name": "캐릭터 모션",
+      "description": "인간형 캐릭터의 모션을 만들고 가져오고 편집하며, 다른 캐릭터에 옮기고 리그 문제를 고쳐 내보냅니다."
+    },
+    "de": {
+      "name": "Charakterbewegung",
+      "description": "Erzeugt, importiert und bearbeitet humanoide Bewegungen, überträgt sie auf andere Charaktere und exportiert sie."
+    },
+    "fr": {
+      "name": "Mouvement des personnages",
+      "description": "Crée, importe et modifie des mouvements humanoïdes, les transfère à d'autres personnages et les exporte."
+    },
+    "es": {
+      "name": "Movimiento de personajes",
+      "description": "Crea, importa y edita movimientos humanoides, los pasa a otros personajes, repara el rig y los exporta."
+    },
+    "pt-BR": {
+      "name": "Movimento de personagens",
+      "description": "Cria, importa e edita movimentos humanoides, transfere-os a outros personagens, corrige o rig e exporta."
+    },
+    "ru": {
+      "name": "Анимация персонажей",
+      "description": "Создаёт, импортирует и правит движения, переносит их на других персонажей и экспортирует."
+    },
+    "it": {
+      "name": "Movimento dei personaggi",
+      "description": "Crea, importa e modifica movimenti umanoidi, li trasferisce su altri personaggi, ripara il rig ed esporta."
+    },
+    "tr": {
+      "name": "Karakter Hareketi",
+      "description": "İnsansı hareketler üretir, içe aktarır, düzenler, başka karakterlere taşır, rig'i onarır ve dışa aktarır."
+    },
+    "pl": {
+      "name": "Ruch postaci",
+      "description": "Tworzy, importuje i edytuje ruchy postaci, przenosi je na inne postacie, naprawia rig i eksportuje."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -13,10 +13,14 @@ from ..store import Problem
 
 @dataclass(frozen=True)
 class Family:
-    """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the module that says whether the kind is offered."""
+    """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the
+    module that says whether the kind is offered. `cloud`: the cloud has assets of this kind too, else all of them ship
+    with the app. `thumb`: every asset of this kind has a picture."""
 
     module: str
     switch: str | None = None
+    cloud: bool = True
+    thumb: bool = True
 
     def load(self) -> ModuleType:
         return importlib.import_module(self.module)
@@ -27,6 +31,7 @@ FAMILIES = {
     "motion": Family("core_daemon.motion_library"),
     "vfx": Family("core_daemon.vfx_library"),
     "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
+    "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }
 
 
@@ -71,7 +76,7 @@ def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -
     kind = _family(family)
     if kind.switch and not getattr(kind.load(), kind.switch)():
         return {"presets": [], "skipped": 0}
-    if bundled_only:
+    if bundled_only or not kind.cloud:
         entries = list(store.bundled(family).values())
     else:
         entries = store.catalog(family, refresh=refresh) if store.signed_in() else []

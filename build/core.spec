@@ -12,33 +12,25 @@ embree_libs = [
     for lib in folder.glob("*")
     if lib.is_file() and (lib.suffix in (".dll", ".dylib") or ".so" in lib.name)
 ]
-skills_root = root / ".agents" / "skills"
-bundled_skills_override = root / ".cache" / "bundled-skills"
 # Pictures of effects and scenes are drawn with the same modules as the editor.
 subprocess.run(["node", str(root / "scripts" / "build-vfx-review.mjs")], cwd=root, check=True)
-skill_datas = [
-    (
-        str(
-            (bundled_skills_override / d.name if (bundled_skills_override / d.name / "SKILL.md").is_file() else d)
-            / "*.md"
-        ),
-        f".agents/skills/{d.name}",
-    )
-    for d in sorted(skills_root.iterdir())
-    if d.is_dir() and (d.name.startswith("assetstudio-") or d.name == "provider-browser-3d") and (d / "SKILL.md").is_file()
+# The finished assets that ship with the app, <family>/<slug>/. A published version of one replaces the repository's
+# (scripts/sync_published_skills_for_build.py).
+bundled = root / "core_daemon" / "presets" / "bundled"
+published = root / ".cache" / "published-presets"
+bundled_datas = [
+    (str(published / asset if (published / asset).is_dir() else bundled / asset),
+     f"core_daemon/presets/bundled/{asset.as_posix()}")
+    for asset in sorted(place.relative_to(bundled) for place in bundled.glob("*/*") if place.is_dir())
 ]
-if (bundled_skills_override / "bundled_versions.json").is_file():
-    skill_datas.append((str(bundled_skills_override / "bundled_versions.json"), ".agents/skills"))
 datas = [
     (str(root / "bridges"), "bridges"),
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
-    # The finished assets that ship with the app.
-    (str(root / "core_daemon" / "presets" / "bundled"), "core_daemon/presets/bundled"),
+    *bundled_datas,
     (str(root / "core_daemon" / "data" / "game_budgets.json"), "core_daemon/data"),
     (str(root / "core_daemon" / "data" / "materials.json"), "core_daemon/data"),
     # Cloud URL and pinned licence key, written by scripts/write_cloud_client_config.py before a release build.
     *([(str(root / "core_daemon" / "data" / "cloud_public_key.json"), "core_daemon/data")] if (root / "core_daemon" / "data" / "cloud_public_key.json").is_file() else []),
-    *skill_datas,
     # Blender runs these as files (material_process.SCRIPTS_DIR, single_asset.FORMS), so they ship as data, all of them.
     (str(root / "core_daemon" / "scripts" / "*.py"), "core_daemon/scripts"),
     # Translations of the daemon's messages (i18n.LOCALE_DIR); the generated source list is for translators only.

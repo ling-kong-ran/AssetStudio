@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-concept-drafts",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "概念图",
+      "description": "只有文字描述时先画出概念图请你确认；已经有图时先检查，需要时重画一张干净的再建模。"
+    },
+    "zh-TW": {
+      "name": "概念圖",
+      "description": "只有文字描述時先畫出概念圖請你確認；已經有圖時先檢查，需要時重畫一張乾淨的再建模。"
+    },
+    "en": {
+      "name": "Concept Images",
+      "description": "Draws a concept image for your approval from a description, or checks and cleans up a picture you already have."
+    },
+    "ja": {
+      "name": "コンセプト画像",
+      "description": "説明文からコンセプト画像を描いて確認を求め、手元の画像は点検して必要なら描き直します。"
+    },
+    "ko": {
+      "name": "콘셉트 이미지",
+      "description": "설명만 있을 때는 먼저 콘셉트 이미지를 그려 확인을 받고, 이미 이미지가 있으면 점검한 뒤 필요하면 깔끔하게 다시 그려 모델링에 넘깁니다."
+    },
+    "de": {
+      "name": "Konzeptbilder",
+      "description": "Zeichnet nach einer Beschreibung ein Konzeptbild zur Freigabe oder prüft und bereinigt ein vorhandenes Bild."
+    },
+    "fr": {
+      "name": "Images conceptuelles",
+      "description": "Dessine une image conceptuelle à valider d'après une description, ou vérifie et nettoie une image existante."
+    },
+    "es": {
+      "name": "Imágenes conceptuales",
+      "description": "Dibuja una imagen conceptual para tu aprobación a partir de una descripción, o revisa y limpia la que ya tienes."
+    },
+    "pt-BR": {
+      "name": "Imagens conceituais",
+      "description": "Desenha uma imagem conceitual para sua aprovação a partir de um texto, ou revisa e limpa a que você já tem."
+    },
+    "ru": {
+      "name": "Концепт-арт",
+      "description": "Рисует концепт-арт по описанию на ваше утверждение или проверяет и чистит готовую картинку."
+    },
+    "it": {
+      "name": "Immagini concettuali",
+      "description": "Disegna da una descrizione un'immagine concettuale da approvare, o controlla e ripulisce quella che hai già."
+    },
+    "tr": {
+      "name": "Konsept Görselleri",
+      "description": "Açıklamadan onayın için konsept görseli çizer ya da elindeki görseli denetleyip temizler."
+    },
+    "pl": {
+      "name": "Grafiki koncepcyjne",
+      "description": "Rysuje z opisu grafikę koncepcyjną do zatwierdzenia albo sprawdza i oczyszcza obraz, który już masz."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

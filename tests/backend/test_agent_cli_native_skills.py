@@ -1,6 +1,7 @@
 """Built-in skills are copied where each agent CLI looks for its own project skills."""
 from __future__ import annotations
 
+import json
 import os
 import stat
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from core_daemon import agent_cli, agent_skills
+from core_daemon.presets import store as preset_store
 
 MCP_URL = "http://127.0.0.1:4178/mcp?scope=motion"
 
@@ -28,18 +30,16 @@ def _build(cli: str, work_dir: Path):
 
 @pytest.fixture()
 def fake_root(tmp_path: Path, monkeypatch) -> Path:
-    root = tmp_path / "skills_src"
+    monkeypatch.setattr(preset_store, "BUNDLED", tmp_path / "shipped")
+    root = agent_skills.skills_root()
     for name, extra in (("assetstudio-vfx", "layers.md"), ("assetstudio-sfx", None), ("provider-browser-3d", None)):
         d = root / name
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text(f"---\nname: {name}\ndescription: Use when testing {name}.\n---\n\n# {name}\n", encoding="utf-8")
+        (d / "meta.json").write_text(
+            json.dumps({"slug": name, "family": "skill", "tier": "free", "i18n": {}, "meta": {"version": 1}}), encoding="utf-8")
         if extra:
             (d / extra).write_text("chapter\n", encoding="utf-8")
-    # Not a built-in AssetStudio skill, must not be installed into the agent's skills.
-    other = root / "impeccable"
-    other.mkdir()
-    (other / "SKILL.md").write_text("---\nname: impeccable\ndescription: x\n---\n", encoding="utf-8")
-    monkeypatch.setattr(agent_skills, "skills_root", lambda: root)
     return root
 
 
@@ -60,6 +60,8 @@ def test_supported_cli_gets_skills_in_its_directory(tmp_path: Path, fake_root: P
     meta, _ = agent_skills.parse_frontmatter(text)
     assert meta == {"name": "assetstudio-vfx", "description": "Use when testing assetstudio-vfx."}
     assert (dest / "assetstudio-vfx" / "layers.md").read_text(encoding="utf-8") == "chapter\n"
+    # What the asset store keeps of a skill is not part of it.
+    assert sorted(p.name for p in (dest / "assetstudio-vfx").iterdir()) == ["SKILL.md", "layers.md"]
 
 
 def test_cli_aliases_are_rejected(tmp_path: Path, fake_root: Path) -> None:
@@ -81,9 +83,8 @@ def test_unsupported_cli_gets_no_skills(tmp_path: Path, fake_root: Path, cli: st
 
 
 def test_real_skills_keep_front_matter_for_every_supported_cli(tmp_path: Path) -> None:
-    src = agent_skills.skills_root()
-    expected = {d.name for d in src.iterdir() if d.is_dir() and (d.name.startswith("assetstudio-") or d.name == "provider-browser-3d")}
-    assert expected
+    expected = {d.name for d in agent_skills.skills_root().iterdir() if d.is_dir()}
+    assert len(expected) == 13
     for cli, rel in SUPPORTED.items():
         work = tmp_path / cli
         work.mkdir()
@@ -93,6 +94,7 @@ def test_real_skills_keep_front_matter_for_every_supported_cli(tmp_path: Path) -
         for name in expected:
             meta, _ = agent_skills.parse_frontmatter((work / rel / name / "SKILL.md").read_text(encoding="utf-8"))
             assert meta.get("name") == name and meta.get("description")
+            assert {p.suffix for p in (work / rel / name).iterdir()} == {".md"}
 
 
 def test_second_call_does_not_duplicate_or_corrupt(tmp_path: Path, fake_root: Path) -> None:
@@ -122,10 +124,10 @@ def test_gemini_keeps_its_settings_next_to_skills(tmp_path: Path, fake_root: Pat
     assert (tmp_path / ".gemini" / "skills" / "assetstudio-sfx" / "SKILL.md").is_file()
 
 
-def test_missing_skills_root_raises(tmp_path: Path, monkeypatch) -> None:
+def test_an_app_without_skills_raises(tmp_path: Path, monkeypatch) -> None:
     from core_daemon.store import Problem
 
-    monkeypatch.setattr(agent_skills, "skills_root", lambda: tmp_path / "does_not_exist")
+    monkeypatch.setattr(preset_store, "BUNDLED", tmp_path / "does_not_exist")
     for cli in SUPPORTED:
         work = tmp_path / cli
         work.mkdir()
@@ -134,12 +136,9 @@ def test_missing_skills_root_raises(tmp_path: Path, monkeypatch) -> None:
         assert exc_info.value.status == 500
 
 
-def test_skills_root_lookup_failure_propagates(tmp_path: Path, monkeypatch) -> None:
-    def boom():
-        raise RuntimeError("frozen layout")
-
-    monkeypatch.setattr(agent_skills, "skills_root", boom)
-    with pytest.raises(RuntimeError, match="frozen layout"):
+def test_a_damaged_skill_folder_propagates(tmp_path: Path, fake_root: Path) -> None:
+    (fake_root / "assetstudio-sfx" / "meta.json").write_text("{bad", encoding="utf-8")
+    with pytest.raises(ValueError):
         _build("claude", tmp_path)
 
 

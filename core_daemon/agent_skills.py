@@ -1,4 +1,7 @@
-"""Built-in agent skill discovery, stage-triggered inline delivery, and error recovery lookup."""
+"""Built-in agent skill discovery, stage-triggered inline delivery, and error recovery lookup.
+
+The skills that ship with the app are finished assets of the family `skill` (core_daemon/presets/bundled/skill/): what
+lies there is a skill. What only a skill has, signed updates, the user's own chapters and lessons, is in skill_store.py."""
 from __future__ import annotations
 
 import hashlib
@@ -10,8 +13,10 @@ import threading
 from typing import Any, Callable
 
 from .i18n import tr
+from .presets import store as preset_store
 from .store import Problem
 
+FAMILY = "skill"
 MAX_INLINE_LINES = 60
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
@@ -20,8 +25,47 @@ _JOB_ID_PREFIXES = ("sa_", "cd_", "cs_", "r3d_", "am_", "asm_", "scn_", "rev_", 
 
 
 def skills_root() -> Path:
-    """Return the root `.agents/skills` directory (works in dev and frozen builds)."""
-    return Path(__file__).resolve().parent.parent / ".agents" / "skills"
+    """Where the skills that ship with the app lie, a folder for each."""
+    return preset_store.BUNDLED / FAMILY
+
+
+def shipped(skill_id: str) -> dict[str, Any] | None:
+    """The store's entry of a skill that ships with the app."""
+    return preset_store.bundled(FAMILY).get(f"{FAMILY}.{skill_id}")
+
+
+def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    """What only a skill has in the list of finished assets (presets/library.py)."""
+    return local_state(preset_store._store(), entry["slug"])
+
+
+def local_state(store: Any, skill_id: str) -> dict[str, Any]:
+    """The version of a skill that agents get on this computer and where it came from, and its chapters with whether the
+    user changed them."""
+    from . import skill_store
+
+    active = skill_store.resolve_official_skill(store, skill_id)
+    changed = skill_store.list_overrides_for_skill(store, skill_id)
+    chapters = [
+        {
+            "id": chapter,
+            "modified": chapter in changed,
+            "overrideBaseVersion": changed[chapter]["baseVersion"] if chapter in changed else None,
+            "updateAvailable": chapter in changed and active["version"] > changed[chapter]["baseVersion"],
+        }
+        for chapter in ("SKILL", *_chapters(active["dir"]))
+    ]
+    return {
+        "version": active["version"],
+        "source": active["source"],
+        "modified": any(c["modified"] for c in chapters),
+        "updateAvailable": any(c["updateAvailable"] for c in chapters),
+        "chapters": chapters,
+    }
+
+
+def _chapters(folder: Path) -> list[str]:
+    return sorted(p.stem for p in folder.glob("*.md") if p.name not in ("SKILL.md", "INDEX.md"))
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -41,37 +85,21 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return meta, text[m.end():]
 
 
-def list_skills(*, include_external: bool = True, store: Any = None) -> list[dict[str, Any]]:
-    """Return metadata, installed version/source, and chapter names for all AssetStudio skills."""
+def list_skills(*, store: Any = None) -> list[dict[str, Any]]:
+    """Every skill as agents are told about it: when to use it (the front matter's description), its chapters, and the
+    version in use and where that came from."""
     from . import skill_store
 
-    root = skills_root()
-    if not root.is_dir():
-        return []
     out: list[dict[str, Any]] = []
-    for entry in sorted(root.iterdir()):
-        if not entry.is_dir():
-            continue
-        if not (entry.name.startswith("assetstudio-") or (include_external and entry.name == "provider-browser-3d")):
-            continue
-        skill_id = entry.name
-        resolved = skill_store.resolve_official_skill(store, skill_id) if store is not None else None
-        active_dir = resolved["dir"] if resolved is not None else entry
-        skill_md = active_dir / "SKILL.md"
-        if not skill_md.is_file():
-            continue
-        meta, _ = parse_frontmatter(skill_md.read_text(encoding="utf-8"))
-        chapters = sorted(
-            p.stem for p in active_dir.glob("*.md") if p.name not in ("SKILL.md", "INDEX.md")
-        )
-        version = int(resolved["version"]) if resolved is not None else skill_store.bundled_skill_version(skill_id)
-        source = str(resolved["source"]) if resolved is not None else "bundled"
+    for entry in preset_store.bundled(FAMILY).values():
+        active = skill_store.resolve_official_skill(store, entry["slug"])
+        meta, _ = parse_frontmatter((active["dir"] / "SKILL.md").read_text(encoding="utf-8"))
         out.append({
-            "name": meta.get("name") or skill_id,
+            "name": entry["slug"],
             "description": meta.get("description") or "",
-            "chapters": chapters,
-            "version": version,
-            "source": source,
+            "chapters": _chapters(active["dir"]),
+            "version": active["version"],
+            "source": active["source"],
         })
     return out
 
@@ -86,21 +114,13 @@ def _resolve_chapter_base(
     """Return `(raw_text, official_version, source, override_used)` for `(skill_id, chapter_id)`."""
     from . import skill_store
 
-    resolved = skill_store.resolve_official_skill(store, skill_id, current_app_version=current_app_version) if store is not None else None
-    if resolved is not None:
-        official_dir = resolved["dir"]
-        official_ver = int(resolved["version"])
-        source = str(resolved["source"])
-    else:
-        official_dir = skills_root() / skill_id
-        official_ver = skill_store.bundled_skill_version(skill_id)
-        source = "bundled"
-
-    target = official_dir / f"{chapter_id}.md"
-    if not target.is_file():
+    resolved = skill_store.resolve_official_skill(store, skill_id, current_app_version=current_app_version)
+    target = resolved["dir"] / f"{chapter_id}.md" if resolved is not None else None
+    if target is None or not target.is_file():
         raise Problem(404, f"Skill not found: {skill_id!r}/{chapter_id!r}")
+    official_ver, source = resolved["version"], resolved["source"]
 
-    ov = skill_store.get_override(store, skill_id, chapter_id) if store is not None else None
+    ov = skill_store.get_override(store, skill_id, chapter_id)
     if ov is not None:
         return ov["content"], official_ver, source, True
     return target.read_text(encoding="utf-8"), official_ver, source, False
@@ -119,7 +139,6 @@ def read_skill_layered(
     """Load a skill chapter across layers: local override -> verified official update -> bundled baseline, + lessons."""
     from . import skill_store
 
-    root = skills_root()
     raw_name = str(name or "").strip()
     raw_ch = str(chapter or "").strip() if chapter is not None else ""
     if not raw_name or "\\" in raw_name or ".." in raw_name or "\\" in raw_ch or ".." in raw_ch:
@@ -139,7 +158,7 @@ def read_skill_layered(
 
     if not ch and key.upper() == "INDEX":
         canon, skill_id, chapter_id = "INDEX", "assetstudio-modeling", "INDEX"
-    elif _NAME_RE.fullmatch(key) and (root / key).is_dir():
+    elif shipped(key) is not None:
         skill_id = key
         if not ch or ch.upper() == "SKILL":
             canon, chapter_id = key, "SKILL"
@@ -149,7 +168,7 @@ def read_skill_layered(
             canon, chapter_id = f"{key}/{ch}", ch
         else:
             raise Problem(404, f"Skill not found: {name!r}/{chapter!r}")
-    elif not ch and _NAME_RE.fullmatch(key) and (root / "assetstudio-modeling" / f"{key}.md").is_file():
+    elif not ch and _NAME_RE.fullmatch(key) and (skills_root() / "assetstudio-modeling" / f"{key}.md").is_file():
         canon, skill_id, chapter_id = key, "assetstudio-modeling", key
     else:
         raise Problem(404, f"Skill not found: {name!r}")

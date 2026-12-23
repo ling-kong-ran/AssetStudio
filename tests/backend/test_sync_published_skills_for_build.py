@@ -10,6 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core_daemon import agent_skills, skill_packages, skill_store
+from core_daemon.presets import store as preset_store
 from core_daemon.store import Store
 
 SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "sync_published_skills_for_build.py"
@@ -60,13 +61,14 @@ def test_sync_published_skills_verifies_signature_and_skips_partial_rollout(tmp_
                 "skills": [
                     {"skill": "assetstudio-vfx", "version": 2, "rolloutPct": 100},
                     {"skill": "assetstudio-sfx", "version": 2, "rolloutPct": 25},
+                    {"skill": "of-a-newer-app", "version": 2, "rolloutPct": 100},
                 ],
             }
         if url.endswith("/cloud/skills/packages/assetstudio-vfx/2"):
             return {"ok": True, "package": env2, "files": files_v2}
         raise AssertionError(f"Unexpected fetch URL: {url}")
 
-    out_dir = tmp_path / "bundled-skills"
+    out_dir = tmp_path / "published"
     res = syncer.sync_published_skills(
         config_path=cfg_path,
         out_dir=out_dir,
@@ -75,9 +77,13 @@ def test_sync_published_skills_verifies_signature_and_skips_partial_rollout(tmp_
         valid_actions={"vfx": frozenset({"list"}), "studio_info": frozenset({"status"})},
     )
     assert res["synced"] == {"assetstudio-vfx": 2}
-    assert json.loads((out_dir / "bundled_versions.json").read_text(encoding="utf-8")) == {"assetstudio-vfx": 2}
-    assert (out_dir / "assetstudio-vfx" / "SKILL.md").read_bytes() == files_v2["SKILL.md"].encode("utf-8")
-    assert not (out_dir / "assetstudio-sfx").exists()
+    assert res["notShipped"] == ["of-a-newer-app"]
+    # The folder is laid out like the one it replaces: the published chapters, and our own meta.json with their version.
+    assert [p.name for p in out_dir.iterdir()] == ["assetstudio-vfx"]
+    packed = out_dir / "assetstudio-vfx"
+    assert {p.name: p.read_text(encoding="utf-8") for p in packed.glob("*.md")} == files_v2
+    ours = json.loads((agent_skills.skills_root() / "assetstudio-vfx" / "meta.json").read_text(encoding="utf-8"))
+    assert json.loads((packed / "meta.json").read_text(encoding="utf-8")) == {**ours, "meta": {**ours["meta"], "version": 2}}
 
 
 def test_sync_published_skills_rejects_tampered_package(tmp_path: Path) -> None:
@@ -109,20 +115,21 @@ def test_sync_published_skills_rejects_tampered_package(tmp_path: Path) -> None:
     with pytest.raises(skill_packages.PackageError):
         syncer.sync_published_skills(
             config_path=cfg_path,
-            out_dir=tmp_path / "bundled-skills",
+            out_dir=tmp_path / "published",
             app_version="0.2.0",
             fetcher=fake_fetch,
             valid_actions={"vfx": frozenset({"list"}), "studio_info": frozenset({"status"})},
         )
 
 
-def test_bundled_versions_manifest_respected_by_skill_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_skills_root = tmp_path / ".agents" / "skills"
-    vfx_dir = fake_skills_root / "assetstudio-vfx"
+def test_the_version_a_build_packed_is_respected_by_skill_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(preset_store, "BUNDLED", tmp_path / "shipped")
+    vfx_dir = agent_skills.skills_root() / "assetstudio-vfx"
     vfx_dir.mkdir(parents=True)
     (vfx_dir / "SKILL.md").write_bytes(_sample_files("baked-v2")["SKILL.md"].encode("utf-8"))
-    (fake_skills_root / "bundled_versions.json").write_text(json.dumps({"assetstudio-vfx": 2}), encoding="utf-8")
-    monkeypatch.setattr(agent_skills, "skills_root", lambda: fake_skills_root)
+    (vfx_dir / "meta.json").write_text(
+        json.dumps({"slug": "assetstudio-vfx", "family": "skill", "tier": "free", "i18n": {}, "meta": {"version": 2}}),
+        encoding="utf-8")
 
     store = Store(tmp_path / "data")
     # Bundled baseline now reports version 2 (not 1).

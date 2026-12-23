@@ -5,9 +5,9 @@ Reads `cloudUrl` and pinned Ed25519 `skillKeys` from `cloud_public_key.json`, qu
 `<cloudUrl>/cloud/skills/index?appVersion=<version>` without an `installId` (so only skills
 explicitly reviewed and rolled out to 100% are eligible), verifies each downloaded package's
 Ed25519 signature, SHA-256 digests, and tool-call references via `core_daemon.skill_packages`,
-and writes them into `.cache/bundled-skills/` plus `bundled_versions.json` for `build/core.spec`.
-
-The git working tree (`.agents/skills/`) is never modified.
+and writes each into `.cache/published-presets/skill/<skill>/`, laid out like the skill it replaces in the installer
+(`core_daemon/presets/bundled/skill/<skill>/`): the published chapters, and the repository's `meta.json` with the published
+version. `build/core.spec` packs that folder instead. The git working tree is never modified.
 """
 from __future__ import annotations
 
@@ -28,10 +28,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from core_daemon import skill_packages  # noqa: E402
+from core_daemon import agent_skills, skill_packages  # noqa: E402
 
 DEFAULT_CONFIG = REPO_ROOT / "core_daemon" / "data" / "cloud_public_key.json"
-DEFAULT_OUT = REPO_ROOT / ".cache" / "bundled-skills"
+DEFAULT_OUT = REPO_ROOT / ".cache" / "published-presets" / agent_skills.FAMILY
 
 
 def _http_get_json(url: str, *, retries: int = 3, timeout: float = 15.0) -> dict[str, Any]:
@@ -78,7 +78,8 @@ def sync_published_skills(
     fetcher=_http_get_json,
     valid_actions: dict[str, frozenset[str]] | None = None,
 ) -> dict[str, Any]:
-    """Always clear `out_dir` first, then populate with verified published skills (if any)."""
+    """Always clear `out_dir` first, then populate with verified published skills (if any). `notShipped` in the result
+    names the published skills this app has no folder for: they are left out of the installer."""
     if out_dir.exists():
         shutil.rmtree(out_dir)
 
@@ -102,7 +103,8 @@ def sync_published_skills(
     if not isinstance(offered, list) or not offered:
         return {"synced": {}, "appVersion": cur_v, "cloudUrl": cloud_url}
 
-    bundled_versions: dict[str, int] = {}
+    synced: dict[str, int] = {}
+    not_shipped: list[str] = []
     for item in offered:
         if not isinstance(item, dict):
             continue
@@ -112,6 +114,9 @@ def sync_published_skills(
         if not skill_packages.SKILL_NAME_RE.fullmatch(skill_id) or type(version) is not int or version < 2:
             continue
         if rollout_pct is not None and int(rollout_pct) < 100:
+            continue
+        if agent_skills.shipped(skill_id) is None:
+            not_shipped.append(skill_id)
             continue
         pkg_doc = fetcher(f"{cloud_url}/cloud/skills/packages/{skill_id}/{version}")
         envelope = pkg_doc.get("package")
@@ -130,15 +135,12 @@ def sync_published_skills(
         target_dir.mkdir(parents=True, exist_ok=True)
         for fname, content in sorted(files.items()):
             (target_dir / fname).write_bytes(content.encode("utf-8"))
-        bundled_versions[skill_id] = version
+        meta = json.loads((agent_skills.skills_root() / skill_id / "meta.json").read_text(encoding="utf-8"))
+        meta["meta"]["version"] = version
+        (target_dir / "meta.json").write_bytes((json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        synced[skill_id] = version
 
-    if bundled_versions:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "bundled_versions.json").write_bytes(
-            (json.dumps(bundled_versions, sort_keys=True, indent=2) + "\n").encode("utf-8")
-        )
-
-    return {"synced": bundled_versions, "appVersion": cur_v, "cloudUrl": cloud_url}
+    return {"synced": synced, "notShipped": not_shipped, "appVersion": cur_v, "cloudUrl": cloud_url}
 
 
 def main(argv: list[str] | None = None) -> int:

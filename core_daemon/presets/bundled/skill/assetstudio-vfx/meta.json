@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-vfx",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "特效",
+      "description": "设计和修改实时特效，放进场景里看效果，再导出到游戏引擎。"
+    },
+    "zh-TW": {
+      "name": "特效",
+      "description": "設計和修改即時特效，放進場景裡看效果，再匯出到遊戲引擎。"
+    },
+    "en": {
+      "name": "VFX",
+      "description": "Designs and edits real-time effects, places them in a scene to look at them, and exports them to game engines."
+    },
+    "ja": {
+      "name": "VFX",
+      "description": "リアルタイムエフェクトを設計・編集し、シーンに置いて見え方を確かめ、ゲームエンジンに書き出します。"
+    },
+    "ko": {
+      "name": "VFX",
+      "description": "실시간 이펙트를 설계하고 수정해 씬에 배치하여 확인한 뒤 게임 엔진으로 내보냅니다."
+    },
+    "de": {
+      "name": "VFX",
+      "description": "Entwirft und bearbeitet Echtzeiteffekte, setzt sie zum Ansehen in eine Szene und exportiert sie in Spiel-Engines."
+    },
+    "fr": {
+      "name": "VFX",
+      "description": "Conçoit et modifie des effets en temps réel, les place dans une scène et les exporte vers les moteurs."
+    },
+    "es": {
+      "name": "VFX",
+      "description": "Diseña y edita efectos en tiempo real, los coloca en una escena para verlos y los exporta a motores de juego."
+    },
+    "pt-BR": {
+      "name": "VFX",
+      "description": "Cria e edita efeitos em tempo real, coloca-os em uma cena para ver o resultado e os exporta para engines de jogo."
+    },
+    "ru": {
+      "name": "VFX",
+      "description": "Создаёт и правит эффекты реального времени, показывает их в сцене и экспортирует в движки."
+    },
+    "it": {
+      "name": "VFX",
+      "description": "Progetta e modifica effetti in tempo reale, li colloca in una scena per vederli e li esporta nei motori di gioco."
+    },
+    "tr": {
+      "name": "VFX",
+      "description": "Gerçek zamanlı efektler tasarlar ve düzenler, görmek için sahneye yerleştirir ve oyun motorlarına aktarır."
+    },
+    "pl": {
+      "name": "VFX",
+      "description": "Projektuje i edytuje efekty czasu rzeczywistego, umieszcza je w scenie do obejrzenia i eksportuje do silników gier."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

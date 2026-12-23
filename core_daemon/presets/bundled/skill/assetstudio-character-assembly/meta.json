@@ -1,0 +1,66 @@
+{
+  "slug": "assetstudio-character-assembly",
+  "family": "skill",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "角色组装",
+      "description": "把绑好骨骼的角色和一组动作合成一个文件，也能做成在 Godot 或 Unity 里马上可以操作的角色。"
+    },
+    "zh-TW": {
+      "name": "角色組裝",
+      "description": "把綁好骨骼的角色和一組動作合成一個檔案，也能做成在 Godot 或 Unity 裡馬上可以操作的角色。"
+    },
+    "en": {
+      "name": "Character Assembly",
+      "description": "Combines a rigged character and its motions into one file, or into a character playable in Godot or Unity."
+    },
+    "ja": {
+      "name": "キャラクターの組み立て",
+      "description": "リグ付きキャラクターとモーションを1つのファイルや、Godot・Unityで動かせるキャラにまとめます。"
+    },
+    "ko": {
+      "name": "캐릭터 조립",
+      "description": "리깅된 캐릭터와 여러 모션을 파일 하나로 합치거나, Godot나 Unity에서 바로 조작할 수 있는 캐릭터로 만듭니다."
+    },
+    "de": {
+      "name": "Charakter-Zusammenbau",
+      "description": "Vereint geriggten Charakter und Bewegungen in einer Datei oder als spielbaren Charakter für Godot oder Unity."
+    },
+    "fr": {
+      "name": "Assemblage du personnage",
+      "description": "Réunit un personnage riggé et ses mouvements en un fichier, ou en personnage jouable dans Godot ou Unity."
+    },
+    "es": {
+      "name": "Montaje de personajes",
+      "description": "Une un personaje con rig y sus movimientos en un archivo, o en un personaje jugable en Godot o Unity."
+    },
+    "pt-BR": {
+      "name": "Montagem de personagens",
+      "description": "Reúne personagem com rig e movimentos em um arquivo, ou em um personagem jogável no Godot ou na Unity."
+    },
+    "ru": {
+      "name": "Сборка персонажа",
+      "description": "Собирает персонажа с ригом и его движения в один файл или в игрового персонажа для Godot и Unity."
+    },
+    "it": {
+      "name": "Assemblaggio del personaggio",
+      "description": "Riunisce un personaggio con rig e i suoi movimenti in un file, o in un personaggio giocabile in Godot o Unity."
+    },
+    "tr": {
+      "name": "Karakter Birleştirme",
+      "description": "Rig'li bir karakteri ve bir dizi hareketi tek dosyada ya da Godot veya Unity'de hemen oynanabilen bir karakterde birleştirir."
+    },
+    "pl": {
+      "name": "Składanie postaci",
+      "description": "Łączy postać z rigiem i zestaw ruchów w jeden plik albo w postać, którą od razu można sterować w Godot lub Unity."
+    }
+  },
+  "meta": {
+    "version": 1
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}
