@@ -5,7 +5,7 @@ import "./presets.css";
 
 /**
  * Server-delivered presets as the daemon reports them (core_daemon/preset_store.py): who may use a preset, whether it
- * is on this machine, and the small UI pieces that show it. Presets need a login except the bundled samples.
+ * is on this machine, and the small UI pieces that show it. Presets need a login.
  * Paid presets (`plan` and `credits`) require an active Commercial subscription and live online grant at each use.
  */
 export type PresetState =
@@ -34,7 +34,6 @@ export interface PresetEntry {
   access?: "granted" | "plan" | "credits";
   state?: PresetState;
   progress?: { received?: number; total?: number } | null;
-  bundled?: boolean;
   drop?: Record<string, unknown> | null;
 }
 

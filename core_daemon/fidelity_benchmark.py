@@ -11,7 +11,7 @@ decimation) against that reference with:
   * exact 3D error against the ground truth (surface Chamfer, F-score at 1% / 2% of the diagonal, normal consistency)
 
 Usage:
-  python -m core_daemon.fidelity_benchmark --out <dir> [--glb a.glb --glb b.glb] [--quick]
+  python -m core_daemon.fidelity_benchmark --out <dir> --glb a.glb [--glb b.glb] [--quick]
 Writes <dir>/benchmark.json and <dir>/benchmark.md.
 """
 from __future__ import annotations
@@ -19,13 +19,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import sys
-import tempfile
 import time
-from contextlib import ExitStack, contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -33,30 +30,6 @@ from PIL import Image
 from . import fidelity
 
 REPO = Path(__file__).resolve().parent.parent
-# Ground truth the weights were calibrated on (docs/FIDELITY.md). cannon_01 and treasure_chest are bundled samples;
-# the other two are catalogue presets, so a full run needs a logged-in account.
-DEFAULT_MODEL_IDS = ("portable_generator", "cannon_01", "treasure_chest", "street_lamp_01")
-
-
-@contextmanager
-def default_models() -> Iterator[list[Path]]:
-    """The ground-truth GLBs as files named <id>.glb. Catalogue ones are private temporary copies for Blender,
-    removed when the block ends."""
-    from . import model_library, preset_store
-
-    with tempfile.TemporaryDirectory(prefix="as_bench_gt_") as tmp:
-        out = []
-        for pid in DEFAULT_MODEL_IDS:
-            if pid in model_library.SAMPLE_MODEL_PRESETS:
-                out.append(model_library.BUILTIN_MODELS_DIR / f"{pid}.glb")
-                continue
-            path = Path(tmp) / f"{pid}.glb"
-            data = preset_store.open(f"model.{pid}")
-            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as dst:
-                dst.write(data)
-            out.append(path)
-        yield out
-
 # Reference looks rendered from the ground truth; every candidate is rendered with product capture lighting.
 REFERENCE_STYLES = ("studio", "concept")
 
@@ -500,7 +473,7 @@ def correlations(models: list[dict[str, Any]]) -> dict[str, dict[str, float | No
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", required=True)
-    ap.add_argument("--glb", action="append", help="ground-truth GLB (repeatable); default: 4 bundled Poly Haven props")
+    ap.add_argument("--glb", action="append", required=True, help="ground-truth GLB (repeatable)")
     ap.add_argument("--quick", action="store_true", help="5 variants instead of 14")
     ap.add_argument("--width", type=int, default=768)
     ap.add_argument("--height", type=int, default=576)
@@ -518,9 +491,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir = Path(args.out).expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     variants = [v for v in DEFAULT_VARIANTS if (not args.quick or v["name"] in QUICK_VARIANTS)]
-    with ExitStack() as stack:
-        glbs = [Path(g).expanduser().resolve() for g in args.glb] if args.glb else stack.enter_context(default_models())
-        return _run(args, out_dir, variants, glbs)
+    return _run(args, out_dir, variants, [Path(g).expanduser().resolve() for g in args.glb])
 
 
 def _run(args: argparse.Namespace, out_dir: Path, variants: list[dict[str, Any]], glbs: list[Path]) -> int:

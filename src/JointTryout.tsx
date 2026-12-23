@@ -11,7 +11,7 @@ import {
 // One back-and-forth (or one wheel turn) per period for every joint, so a screen recording loops.
 const DEMO_PERIOD_S = 4.5;
 
-/** Drop the prefix all part names share ("treasure_chest_lid" -> "lid"), keeping the full name in titles. */
+/** Drop the prefix all part names share ("crate_lid" -> "lid"), keeping the full name in titles. */
 export function shortNames(names: string[]): (name: string) => string {
   const unique = [...new Set(names)];
   if (unique.length < 2) return (name) => name;

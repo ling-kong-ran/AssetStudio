@@ -1,4 +1,5 @@
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { touchupGlb } from "./fixtures/touchupGlb";
 
 /* Where a model is delivered: every chosen engine gets its turn, and the choices are the project's own and are kept. */
 
@@ -32,11 +33,14 @@ async function open(page: Page, settings: Record<string, string>, missing: strin
     localStorage.setItem("asset-studio.theme", "dark");
     localStorage.setItem("assetstudio.locale", "zh-CN");
   });
+  // The library is shared with the other specs: it may already hold a model. The workshop opens the newest one.
+  const headers = { "X-Studio-Client": "workspace" };
+  const { assets } = await (await page.request.get("/__studio/api/assets", { headers })).json() as { assets: unknown[] };
+  if (!assets.length) {
+    const made = await page.request.post("/__studio/api/assets?name=" + encodeURIComponent("测试模型.glb"), { headers, data: touchupGlb() });
+    expect(made.ok(), await made.text()).toBe(true);
+  }
   await page.goto("/");
-  // The library is shared with the other specs: it may already hold a model, which is then open.
-  const sample = page.getByRole("button", { name: "宝箱", exact: true });
-  await expect(sample.or(page.locator(".insp .plate-foot button.btn-primary:enabled")).first()).toBeVisible({ timeout: 60_000 });
-  if (await sample.isVisible()) await sample.click();
   await expect(deliver(page)).toBeEnabled({ timeout: 60_000 });
   return { sent, current };
 }

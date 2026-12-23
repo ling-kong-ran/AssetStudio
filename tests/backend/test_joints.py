@@ -407,53 +407,68 @@ def test_asset_joints_routes_mcp_action_and_presets(tmp_path, monkeypatch):
                                                  "params": {"joints": {"Lid": dict(LID, range=[0, 100])}}}))
     data = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
     assert data["ok"] and "range sign" in data["nextHint"] and store.joints(asset)[0]["declaredRange"] == [0, 100]
-    # A builtin preset may carry a declaration in glTF world. Importing it checks and keeps the joints.
-    folder = tmp_path / "builtin"
-    folder.mkdir()
-    chest(folder / "test_chest.glb")
-    preset = model_library._preset("test_chest", "test_chest", "Chest", "Props", "scene_prop", [], "test", [.6, .36, .4],
-                                   joints={"Lid": LID})
-    _bundle_test_chest(monkeypatch, folder, preset)
+    # A model preset may carry a declaration in glTF world. Importing it checks and keeps the joints.
+    _offer_preset(monkeypatch, chest(tmp_path / "preset.glb"), {"Lid": LID}, [.6, .36, .4])
     made = model_library.generate_builtin_model(store, "test_chest")
     assert made["jointsStatus"] == "ready" and store.joints(made["asset"]["id"]) == made["joints"]
 
 
-def _bundle_test_chest(monkeypatch, folder, preset):
-    """Registers a test model as a bundled preset (as the three samples are) for the length of the test."""
-    from core_daemon import model_library, preset_store
+def _offer_preset(monkeypatch, glb, declared, dimensions):
+    """Puts a model in the catalogue as `test_chest` for the length of the test, the way the cloud describes one."""
+    from core_daemon import preset_store
 
-    monkeypatch.setattr(model_library, "BUILTIN_MODELS_DIR", folder)
-    monkeypatch.setitem(preset_store._bundled, "model.test_chest", None)
-    preset_store.register_bundled(model_library._bundled_entry(preset), folder / "test_chest.glb")
+    entry = {"id": "model.test_chest", "slug": "test_chest", "family": "model", "tier": "free", "access": "granted",
+             "state": "ready", "i18n": {"zh-CN": {"name": "Chest"}},
+             "meta": {"storeCategory": "scene_prop", "dimensions": dimensions, "joints": declared}}
+    data = glb.read_bytes()
+    monkeypatch.setattr(preset_store, "get", {entry["id"]: entry}.__getitem__)
+    monkeypatch.setattr(preset_store, "open", {entry["id"]: data}.__getitem__)
 
 
-def test_builtin_presets_import_with_their_declared_joints(preset_login, tmp_path):
-    """Every model preset that declares joints (the bundled samples and catalogue presets) imports with exactly
-    those joints, checked and clear. Poly Haven parts are open meshes, so the surface sweep checks them."""
+def _shell(solid, hidden):
+    """The surface of a solid without the triangles that face `hidden`: an open mesh, as scanned parts are."""
+    mesh = solid.to_mesh64()
+    points, faces = np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
+    a, b, c = (points[faces[:, i]] for i in range(3))
+    normals = np.cross(b - a, c - a)
+    return points, faces[normals @ np.asarray(hidden, float) < .99 * np.linalg.norm(normals, axis=1)]
+
+
+def test_a_preset_of_open_shells_imports_with_exactly_its_declared_joints(tmp_path, monkeypatch):
+    """Every kind of joint, a chain and a fixed follower. The parts are open meshes, so the surface sweep checks them."""
     from core_daemon import model_library
 
-    declared = {p["id"]: p["joints"] for p in model_library.list_model_presets() if p.get("joints") and not p["drop"]}
-    assert {"treasure_chest", "cannon_01", "large_castle_door"} <= set(declared)
+    parts = {
+        "Base": (_shell(box((-.5, 0, -.3), (.5, .4, .3)), (0, -1, 0)), (0, 0, 0)),
+        "Arm": (_shell(box((-.1, .42, -.1), (.1, .5, .6)), (0, 0, -1)), (0, .42, -.1)),
+        "Tip": (_shell(box((-.08, .52, .5), (.08, .6, .58)), (0, -1, 0)), (0, .52, .54)),
+        "Tray": (_shell(box((-.4, .05, .32), (.4, .15, .5)), (0, 0, -1)), (0, .1, .32)),
+        "Wheel": (_shell(md.Manifold.cylinder(.05, .1, .1, 24, True).rotate((0, 90, 0)).translate((.56, .1, 0)), (1, 0, 0)),
+                  (.56, .1, 0)),
+    }
+    declared = {
+        "Arm": {"type": "hinge", "axis": [-1, 0, 0], "origin": [0, .42, -.1], "range": [0, 60]},
+        "Tip": {"type": "fixed", "parent": "Arm"},
+        "Tray": {"type": "slide", "axis": [0, 0, 2], "range": [0, .2]},
+        "Wheel": {"type": "spin", "axis": "X", "origin": [.56, .1, 0]},
+    }
+    _offer_preset(monkeypatch, write_glb(tmp_path / "preset.glb", parts), declared, [1.1, .6, .8])
     store = Store(tmp_path / "data")
-    for pid, declaration in declared.items():
-        made = model_library.generate_builtin_model(store, pid)
-        assert "jointsError" not in made, made.get("jointsError")
-        records = made["joints"]
-        assert store.joints(made["asset"]["id"]) == records
-        assert made["jointsStatus"] == joints.status(records) == "ready"
-        assert sorted(r["name"] for r in records) == sorted(declaration)
-        for record in records:
-            spec = declaration[record["name"]]
-            assert record["type"] == spec["type"] and record["parent"] == spec.get("parent")
-            if spec["type"] == "fixed":
-                continue
-            axis = np.array(joints._LETTERS[spec["axis"]] if isinstance(spec["axis"], str) else spec["axis"], float)
-            assert record["axis"] == pytest.approx(axis / np.linalg.norm(axis))
-            if "origin" in spec:
-                assert record["origin"] == pytest.approx(spec["origin"])
-            assert record["declaredRange"] == spec.get("range", [0, 360])
-            assert record["verified"] and record["method"] == "surface", (pid, record)
-            assert record["hits"] == [] and record["range"] == record["declaredRange"], (pid, record)
+    made = model_library.generate_builtin_model(store, "test_chest")
+    assert "jointsError" not in made, made.get("jointsError")
+    records = {r["name"]: r for r in made["joints"]}
+    assert store.joints(made["asset"]["id"]) == made["joints"] and set(records) == set(declared)
+    assert made["jointsStatus"] == joints.status(made["joints"]) == "ready"
+    assert records["Tip"]["type"] == "fixed" and records["Tip"]["parent"] == "Arm"
+    for name, axis, origin, reach in (("Arm", [-1, 0, 0], [0, .42, -.1], [0, 60]), ("Tray", [0, 0, 1], None, [0, .2]),
+                                      ("Wheel", [1, 0, 0], [.56, .1, 0], [0, 360])):
+        record = records[name]
+        assert record["type"] == declared[name]["type"] and record["parent"] is None
+        assert record["axis"] == pytest.approx(axis)
+        if origin:
+            assert record["origin"] == pytest.approx(origin)
+        assert record["verified"] and record["method"] == "surface", record
+        assert record["hits"] == [] and record["range"] == record["declaredRange"] == reach, record
 
 
 def test_resized_presets_carry_their_joints(tmp_path, monkeypatch):
@@ -461,17 +476,12 @@ def test_resized_presets_carry_their_joints(tmp_path, monkeypatch):
     an axis it scales evenly across and drops the others, which it would shear."""
     from core_daemon import model_library
 
-    folder = tmp_path / "builtin"
-    folder.mkdir()
     parts = {**_chest_parts(), **WALL, "Drawer": (box((-.25, .03, -.18), (.25, .12, .21)), (0, .075, .2)),
              "Knob": (md.Manifold.cylinder(.04, .03, circular_segments=24).rotate((-90, 0, 0)).translate((.2, .36, .1)),
                       (.2, .38, .1))}
-    write_glb(folder / "test_chest.glb", parts)
     declared = {"Lid": LID, "Drawer": {"type": "slide", "axis": "Z", "range": [0, .1]},
                 "Knob": {"type": "spin", "axis": "Y", "origin": [.2, .38, .1], "parent": "Lid"}}
-    preset = model_library._preset("test_chest", "test_chest", "Chest", "Props", "scene_prop", [], "test", [.8, 1, .7],
-                                   joints=declared)
-    _bundle_test_chest(monkeypatch, folder, preset)
+    _offer_preset(monkeypatch, write_glb(tmp_path / "preset.glb", parts), declared, [.8, 1, .7])
     lo = np.min([np.asarray(p.bounding_box()).reshape(2, 3)[0] for p, _ in parts.values()], axis=0)
     hi = np.max([np.asarray(p.bounding_box()).reshape(2, 3)[1] for p, _ in parts.values()], axis=0)
     # The variant script scales about the centre of the footprint on the floor and leaves the model standing there.

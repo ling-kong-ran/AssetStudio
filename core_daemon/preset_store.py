@@ -1,13 +1,13 @@
 """Client store of server-delivered presets: catalogue cache, licence check, encrypted blob cache, in-memory decryption.
 
-    catalog("model")          bundled samples + the cloud catalogue (logged in; cached copy when offline)
-    get("model.cannon_01")    one catalogue entry
+    catalog("model")          the cloud catalogue (logged in; cached copy when offline)
+    get("motion.walk_cycle")  one catalogue entry
     open("motion.walk_cycle") the decrypted payload as bytes (downloads it first when needed)
     ensure(asset_id)          downloads and caches the encrypted blob and its device-wrapped key, no decryption
 
 Under <data>/presets/ the store keeps the last catalogue, ciphertext blobs and the content keys wrapped to this
 device. It never writes a decrypted preset: `temp_file` (Blender only) is the one exception, a private file removed
-when the block ends. Logged out it serves only bundled samples; offline it serves what is cached and licensed.
+when the block ends. Logged out it serves nothing; offline it serves what is cached and licensed.
 Failures carry stable codes: AUTH_REQUIRED, NOT_ENTITLED, OFFLINE_NOT_CACHED, LICENCE_EXPIRED (and INTEGRITY_FAILED).
 
 Account, device key, cloud URL and the signed licence belong to the accounts side: cloud_client (session token,
@@ -42,7 +42,6 @@ _DERIVATIVE_INFO = b"assetstudio-derivative-v1|"
 _lock = threading.RLock()
 _file_lock = threading.Lock()  # held only while a cache file is read or replaced
 _cfg: dict[str, Any] = {"store": None, "root": None, "client": None, "cache_limit": None, "pinned": False, "clock": None}
-_bundled: dict[str, dict[str, Any]] = {}
 _progress: dict[str, dict[str, Any]] = {}
 _net = {"online": None, "checked": 0.0}
 _fetched: dict[str, float] = {}
@@ -133,12 +132,6 @@ def attach(store: Store) -> None:
     """The local daemon's store, set when its app is created (unless a test pinned another one)."""
     if not _cfg["pinned"]:
         configure(store=store)
-
-
-def register_bundled(entry: dict[str, Any], path: Path) -> None:
-    """A preset that ships with the app and works logged out (sample models). Its payload is a plain file."""
-    _bundled[entry["id"]] = {**entry, "bundled": True, "path": str(path), "access": "granted", "tier": "free",
-                             "price": 0, "yourPrice": 0}
 
 
 def invalidate_catalog() -> None:
@@ -514,7 +507,6 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
         "unlocked": unlocked,
         "subscriptionRequired": sub_req,
         "subscriptionLapsed": sub_lapsed,
-        "bundled": False,
         "cached": cached,
         "cachedVersion": rec.get("version") if cached else None,
     }
@@ -535,14 +527,13 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
 
 
 def catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]]:
-    bundled = [{**e, "cached": True, "state": "ready"} for e in _bundled.values() if e["family"] == family]
     token = _token()
     if not token:
-        return bundled
+        return []
     items = _fetch_catalog(family, token, force=refresh).get("items") or []
-    index, seen = _index(), {e["id"] for e in bundled}
+    index = _index()
     local_lapsed = _local_plan_lapsed() if _net["online"] is not True else False
-    return bundled + [_entry(item, index, local_lapsed=local_lapsed) for item in items if item.get("id") not in seen]
+    return [_entry(item, index, local_lapsed=local_lapsed) for item in items]
 
 
 def signed_in() -> bool:
@@ -607,7 +598,6 @@ def public_catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]
             **item,
             "price": price,
             "yourPrice": price,
-            "bundled": False,
             "cached": False,
             "state": "login",
             "access": "login",
@@ -626,13 +616,11 @@ def remembered(family: str) -> list[dict[str, Any]]:
     if _store() is None:
         return []
     items = (_read("catalog.json", {}).get("families", {}).get(family) or {}).get("items") or []
-    return [{**item, "bundled": False, "cached": False, "state": "locked", "access": "login"}
+    return [{**item, "cached": False, "state": "locked", "access": "login"}
             for item in items if isinstance(item, dict) and item.get("id")]
 
 
 def get(asset_id: str) -> dict[str, Any]:
-    if asset_id in _bundled:
-        return {**_bundled[asset_id], "cached": True, "state": "ready"}
     if not _token():
         raise _auth_required()
     entry = next((e for e in catalog(_family(asset_id)) if e["id"] == asset_id), None)
@@ -840,10 +828,8 @@ def _cached_record(asset_id: str) -> dict[str, Any] | None:
 
 def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
     """Makes the current version's encrypted blob available locally (and the wrapped key on disk for free tier only;
-    paid tiers keep their wrapped key in memory only). Returns the cache record (bundled presets: their entry)."""
+    paid tiers keep their wrapped key in memory only). Returns the cache record."""
     entry = get(asset_id)
-    if entry.get("bundled"):
-        return entry
     paid = is_paid_tier(entry.get("tier"))
     if entry.get("access") != "granted":
         raise _not_entitled(entry)
@@ -941,8 +927,6 @@ def ensure(asset_id: str, on_progress: Callable[[int, int], None] | None = None)
 def check(asset_id: str) -> dict[str, Any]:
     """Without downloading: the error a use of this preset would fail with now, if any (else its entry)."""
     entry = get(asset_id)
-    if entry.get("bundled"):
-        return entry
     paid = is_paid_tier(entry.get("tier"))
     if entry.get("access") != "granted":
         raise _not_entitled(entry)
@@ -959,7 +943,7 @@ def check(asset_id: str) -> dict[str, Any]:
 def start_download(asset_id: str) -> dict[str, Any]:
     """ensure() on a background thread; progress() reports it."""
     entry = check(asset_id)
-    if entry.get("bundled") or entry.get("state") == "ready":
+    if entry.get("state") == "ready":
         return {"state": "ready"}
     with _lock:
         if (_progress.get(asset_id) or {}).get("state") == "downloading":
@@ -1005,8 +989,6 @@ def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
 def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - the store's verb
     """The decrypted payload, in memory. Free tier works offline when cached and licensed; every paid tier requires
     a live (or unexpired short-lived in-memory) cloud grant and never reads a key from disk."""
-    if asset_id in _bundled:
-        return Path(_bundled[asset_id]["path"]).read_bytes()
     entry = get(asset_id)
     paid = is_paid_tier(entry.get("tier"))
     _check_first_gate(entry, paid=paid)
@@ -1063,8 +1045,6 @@ def require_live_grant(
 ) -> dict[str, Any]:
     """Verify a live (or valid in-memory) cloud grant for a paid preset without returning decrypted bytes.
     Used for exports/deliveries containing paid assets (e.g. placed paid VFX designs)."""
-    if asset_id in _bundled:
-        return _bundled[asset_id]
     try:
         entry = get(asset_id)
     except Problem as exc:
@@ -1080,7 +1060,7 @@ def require_live_grant(
 
 def is_paid_preset(asset_id: str) -> bool:
     """True when `asset_id` is known (from catalogue or remembered cache) to be a non-free cloud preset."""
-    if not asset_id or asset_id in _bundled:
+    if not asset_id:
         return False
     tiers = _catalog_tiers()
     if asset_id in tiers:
@@ -1184,8 +1164,6 @@ def open_preview(asset_id: str) -> bytes:
     """In-memory payload for live 3D viewport preview only (works logged out or locked; requests a short-lived
     signed link from the cloud and retries once on PREVIEW_LINK_EXPIRED; never writes plaintext or links to disk
     and never grants export rights)."""
-    if asset_id in _bundled:
-        return Path(_bundled[asset_id]["path"]).read_bytes()
     if _token():
         try:
             return open(asset_id, purpose="viewport")
@@ -1248,9 +1226,6 @@ def thumbnail(asset_id: str) -> bytes | None:
             entry = next((e for e in public_catalog(fam) if e["id"] == asset_id), None)
         if entry is None:
             raise
-    if entry.get("bundled"):
-        thumb = entry.get("thumbPath")
-        return Path(thumb).read_bytes() if thumb and Path(thumb).is_file() else None
     if not entry.get("thumbUrl"):
         return None
     path = _root() / "thumbs" / f"{entry['versionId']}.img"
@@ -1293,5 +1268,5 @@ def require(family: str) -> None:
     """For planners that need the catalogue: AUTH_REQUIRED logged out, OFFLINE_NOT_CACHED with no cached catalogue."""
     if not _token():
         raise _auth_required()
-    if not [e for e in catalog(family) if not e.get("bundled")] and _net["online"] is False:
+    if not catalog(family) and _net["online"] is False:
         raise _offline(family)

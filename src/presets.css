@@ -1,10 +1,10 @@
 .dr .preset-price { display: inline-flex; align-items: baseline; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
 .dr .preset-price-base { color: var(--text-3); text-decoration: line-through; font-size: var(--fs-xs); font-weight: var(--fw-regular); }
-.dr .ms-samples .preset-price-base { color: var(--stage-text-dim); }
+.dr .ms-presets .preset-price-base { color: var(--stage-text-dim); }
 .dr .preset-price-secondary { color: var(--text-3); font-size: var(--fs-xs); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
-.dr .ms-samples { max-width: 520px; }
-.dr .ms-samples .chip { max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; flex-wrap: wrap; row-gap: 2px; justify-content: center; }
-.dr .ms-samples .preset-price-secondary { color: var(--stage-text-dim); }
+.dr .ms-presets { max-width: 520px; }
+.dr .ms-presets .chip { max-width: 100%; height: auto; min-height: 26px; padding-block: 3px; white-space: normal; flex-wrap: wrap; row-gap: 2px; justify-content: center; }
+.dr .ms-presets .preset-price-secondary { color: var(--stage-text-dim); }
 .as-vfx-price-badge { box-sizing: border-box; max-width: calc(100% - 8px); left: 4px; top: 4px; font-size: 10px; line-height: 1.2; padding: 2px 5px; gap: 3px; flex-wrap: wrap; row-gap: 1px; }
 .as-vfx-price-badge > svg { flex-shrink: 0; }
 /* Long languages wrap onto more lines; nothing on a card is cut off, with an ellipsis or otherwise. */

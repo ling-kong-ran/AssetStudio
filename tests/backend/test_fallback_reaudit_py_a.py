@@ -584,19 +584,12 @@ def test_concept_guide_brief_propagates_and_vision_check_reports_config_error(tm
     assert "key store broken" in meta["error"]
 
 
-def test_fidelity_benchmark_propagates_default_models_and_nonzero_exit_on_failure(tmp_path: Path, monkeypatch):
-    from core_daemon import fidelity_benchmark, preset_store
+def test_fidelity_benchmark_needs_models_and_exits_nonzero_on_failure(tmp_path: Path, monkeypatch, capsys):
+    from core_daemon import fidelity_benchmark
 
-    monkeypatch.setattr(fidelity_benchmark, "DEFAULT_MODEL_IDS", ["cloud_chair"])
-    monkeypatch.setattr(
-        preset_store,
-        "open",
-        lambda _id: (_ for _ in ()).throw(Problem(401, "login required", code="AUTH_REQUIRED")),
-    )
-    with pytest.raises(Problem) as exc_info:
-        with fidelity_benchmark.default_models():
-            pass
-    assert exc_info.value.code == "AUTH_REQUIRED"
+    with pytest.raises(SystemExit):
+        fidelity_benchmark.main(["--out", str(tmp_path / "none")])
+    assert "--glb" in capsys.readouterr().err and not (tmp_path / "none").exists()
 
     # _run returns 1 and writes failed models into benchmark.md and fit_demo.md
     monkeypatch.setattr(

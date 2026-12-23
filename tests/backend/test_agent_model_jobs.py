@@ -21,9 +21,8 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from joint_fixtures import box, chest, write_glb  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
-
-BUILTIN_GLB = Path(__file__).resolve().parents[2] / "bridges" / "builtin_models" / "cannon_01.glb"
 
 
 def _b64_four_view_sheet(tmp_path: Path) -> str:
@@ -76,7 +75,7 @@ def _write_fake_agent_script(path: Path, mode: str, store_root: Path, render_img
         store = Store(Path({str(store_root)!r}))
         mcp = create_compact_mcp(store)
         sess_dir = store.root / "blender_sessions" / task_id
-        asset = store.import_path(Path({str(BUILTIN_GLB)!r}), source="test")
+        asset = store.import_path(Path({str(chest(path.with_suffix(".glb")))!r}), source="test")
 
         async def run():
             tool = mcp._tool_manager.get_tool("model_3d")
@@ -209,7 +208,7 @@ def _started_task(tmp_path: Path) -> tuple[Store, str, Path, str]:
     store = Store(tmp_path / "data")
     sheet_p = _sheet(_views(_shape()), tmp_path / "ref_sheet.png")
     tid = agent_model_jobs.task_start(store, ref_image_path=sheet_p, prompt="校验斜视评分")["taskId"]
-    asset_id = store.import_path(BUILTIN_GLB, source="test")["id"]
+    asset_id = store.import_path(chest(tmp_path / "model.glb"), source="test")["id"]
     return store, tid, store.root / "blender_sessions" / tid, asset_id
 
 
@@ -805,7 +804,7 @@ def test_viewport_local_refine_uses_model_3d_scope_and_returns_new_asset(tmp_pat
     from core_daemon import agent_cli
 
     store = Store(tmp_path / "data")
-    orig = store.import_path(BUILTIN_GLB, source="test", name="CannonBase")
+    orig = store.import_path(chest(tmp_path / "model.glb"), source="test", name="Base")
 
     fake_refiner = tmp_path / "fake_refiner.py"
     fake_refiner.write_text(
@@ -820,7 +819,7 @@ def test_viewport_local_refine_uses_model_3d_scope_and_returns_new_asset(tmp_pat
             assert os.environ.get("ASSETSTUDIO_MCP_SCOPE") == "model_3d", os.environ.get("ASSETSTUDIO_MCP_SCOPE")
             assert (Path.cwd() / "snip_1.png").is_file()
             s = Store(Path({str(store.root)!r}))
-            updated = s.import_path(Path({str(BUILTIN_GLB.with_name("treasure_chest.glb"))!r}), source="mcp", name="CannonBase_refined")
+            updated = s.import_path(Path({str(chest(tmp_path / "refined.glb", extra=True))!r}), source="mcp", name="Base_refined")
             print(json.dumps({{"event": "result", "response": f"已修改并入库 {{updated['id']}}"}}))
             """
         ),
@@ -860,7 +859,7 @@ def test_viewport_local_refine_uses_model_3d_scope_and_returns_new_asset(tmp_pat
 
             assert os.environ.get("ASSETSTUDIO_MCP_SCOPE") == "model_3d"
             s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(BUILTIN_GLB.with_name("large_castle_door.glb"))!r}), source="mcp", name="CastleDoor")
+            created = s.import_path(Path({str(write_glb(tmp_path / "new.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))}))!r}), source="mcp", name="NewModel")
             print(json.dumps({{"event": "result", "response": f"已新建模型 {{created['id']}}"}}))
             """
         ),
@@ -903,7 +902,7 @@ def test_live_turn_streams_events_and_supports_cancel(tmp_path: Path) -> None:
             print(json.dumps({{"event": "tool_call", "tool": "model_3d", "arguments": {{"action": "blender_build"}}}}), flush=True)
             time.sleep(0.15)
             s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(BUILTIN_GLB)!r}), source="mcp", name="LiveCannon")
+            created = s.import_path(Path({str(chest(tmp_path / "model.glb"))!r}), source="mcp", name="LiveModel")
             print(json.dumps({{"event": "tool_result", "tool": "model_3d", "ok": True}}), flush=True)
             print(json.dumps({{"event": "result", "response": f"实时流完成 {{created['id']}}"}}), flush=True)
             """
@@ -995,7 +994,7 @@ def test_failed_turn_preserves_context_recovers_after_restart_and_retries(tmp_pa
             # Retry path: preserved marker + snip_1.png still exist!
             assert marker.read_text(encoding="utf-8") == "halfway_done"
             s = Store(Path({str(store.root)!r}))
-            created = s.import_path(Path({str(BUILTIN_GLB)!r}), source="mcp", name="RecoveredCannon")
+            created = s.import_path(Path({str(chest(tmp_path / "model.glb"))!r}), source="mcp", name="RecoveredModel")
             print(json.dumps({{"event": "result", "response": f"恢复上下文并完成 {{created['id']}}"}}), flush=True)
             """
         ),

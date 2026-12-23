@@ -14,11 +14,9 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from blender_env import has_blender
 from cloud_fixture import offline_licence
+from joint_fixtures import trolley
 
 _HAS_BLENDER = has_blender()
-_MODELS = Path(__file__).resolve().parents[2] / "bridges" / "builtin_models"
-# Multi-part hard-surface prop that Quadriflow solves (7 parts, like an agent's part-by-part model).
-_BUILTIN_DELIVER = _MODELS / "cannon_01.glb"
 
 
 def test_game_budgets_json_and_texel_size() -> None:
@@ -80,7 +78,6 @@ def test_free_plan_default_formats_skip_engine_only(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
-@pytest.mark.skipif(not _BUILTIN_DELIVER.is_file(), reason="Built-in cannon_01.glb not found")
 def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path) -> None:
     """No silent switch to another remesher: if every Quadriflow attempt fails, deliver fails and says why."""
     from core_daemon import deliver as deliver_mod
@@ -96,7 +93,7 @@ def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path)
     store = Store(tmp_path / "data")
     _set_plan(store, "commercial")
     with pytest.raises(Problem) as exc:
-        deliver_session(store, "m5_qf_fail", source_path=_BUILTIN_DELIVER, category="large_prop",
+        deliver_session(store, "m5_qf_fail", source_path=trolley(tmp_path / "trolley.glb"), category="large_prop",
                         platform="pc", formats=["glb"], target_length=0.85)
     assert exc.value.status == 500
     msg = str(exc.value)
@@ -105,9 +102,9 @@ def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path)
 
 
 @pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
-@pytest.mark.skipif(not _BUILTIN_DELIVER.is_file(), reason="Built-in cannon_01.glb not found")
 def test_deliver_all_formats_and_engine_presets(tmp_path: Path) -> None:
-    """Run full M5 deliver on a built-in multi-part prop across all engines & formats."""
+    """Run full M5 deliver on a multi-part prop (like an agent's part-by-part model) across all engines & formats."""
+    source = trolley(tmp_path / "trolley.glb")
     store = Store(tmp_path / "data")
     _set_plan(store, "commercial")  # engine presets / FBX / USD are a member entitlement
     mcp = create_compact_mcp(store)
@@ -120,7 +117,7 @@ def test_deliver_all_formats_and_engine_presets(tmp_path: Path) -> None:
             params={
                 "session_id": "m5_gen_deliver",
                 "op": "deliver",
-                "base_glb_path": str(_BUILTIN_DELIVER),
+                "base_glb_path": str(source),
                 "name": "GenDeliverTest",
                 "category": "large_prop",
                 "platform": "pc",

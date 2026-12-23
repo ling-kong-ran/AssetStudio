@@ -1535,7 +1535,7 @@ def create_compact_mcp(
             "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal), deliveries (versions of a model already in a Godot/Unity/Unreal project)\n"
             "3. `model_3d`: list_presets, generate_builtin, generate_variant, generate_model, inspect, refine, task_get/start/update/complete/fail, "
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
-            "   Model and motion presets come from the account's cloud catalogue (three sample models work logged out). list_presets shows access "
+            "   Model and motion presets come from the account's cloud catalogue. list_presets shows access "
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
             "4. `motion`: list_presets, generate_preset, keyframe_build, import_mocap, extract_video, retarget, apply_hand_pose, stylize, mirror, trim_loop, blend_layers, sequence, pack_clips, export_pack, analyze, get_doc, commit_doc, edit_joint, propose_rig, bind_rig, get_rig_map, update_rig_map, diagnose_rig, repair_rig, audit_quality\n"
             "5. `character_assembly`: list, save, delete, bake\n"

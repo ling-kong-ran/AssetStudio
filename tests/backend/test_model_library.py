@@ -1,4 +1,4 @@
-"""Model presets: three bundled samples plus the synthetic content pack served by
+"""Model presets: the synthetic content pack served by
 the in-process cloud (tests/backend/cloud_fixture.py), and the PBR variant engine."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from cloud_fixture import SYNTHETIC_MODEL_DROPS, SYNTHETIC_MODEL_GROUPS
+from cloud_fixture import SYNTHETIC_MODEL_CREDIT, SYNTHETIC_MODEL_DROPS, SYNTHETIC_MODEL_GROUPS
 from core_daemon import model_library, preset_store, scenes
 from core_daemon.store import Problem, Store, inspect_glb_meta
 
@@ -72,25 +72,22 @@ def _glb_triangle_count(gltf: dict) -> int:
     return tris
 
 
-SAMPLES = {"treasure_chest", "cannon_01", "large_castle_door"}
 DROPS = {slug: price for slug, (price, _pf) in SYNTHETIC_MODEL_DROPS.items()}
 
 
-def test_logged_out_lists_only_the_bundled_samples(preset_logged_out, tmp_path: Path):
-    presets = model_library.list_model_presets()
-    assert {p["id"] for p in presets} == SAMPLES
-    for p in presets:
-        assert p["bundled"] and p["packedReady"] and p["state"] == "ready" and p["access"] == "granted"
-        assert p["sizeBytes"] >= 200 * 1024
-    with pytest.raises(Problem) as err:
-        model_library.get_model_preset("wine_barrel_01")
-    assert err.value.code == "AUTH_REQUIRED"
+def test_logged_out_offline_has_no_model_presets(preset_logged_out, tmp_path: Path):
+    """No model ships with the app: without a login and a cloud there is nothing, and using one asks for a login."""
+    assert model_library.list_model_presets() == []
     store = Store(tmp_path / "store")
-    res = model_library.generate_builtin_model(store, "treasure_chest")
-    assert res["asset"]["source"] == "builtin" and res["joints"]
+    for use in (lambda: model_library.get_model_preset("test_prop"),
+                lambda: model_library.generate_builtin_model(store, "test_prop")):
+        with pytest.raises(Problem) as err:
+            use()
+        assert err.value.code == "AUTH_REQUIRED"
+    assert store.list_assets() == []
 
 
-def test_polyhaven_catalog_metadata_and_schemas(preset_login):
+def test_catalogue_metadata_and_schemas(preset_login):
     presets = model_library.list_model_presets()
     by_id = {p["id"]: p for p in presets}
     assert set(by_id) == {pid for ids in EXPECTED_PRESET_GROUPS.values() for pid in ids} | set(DROPS)
@@ -108,16 +105,11 @@ def test_polyhaven_catalog_metadata_and_schemas(preset_login):
         assert p["name"]
         assert p["filename"].endswith(".glb")
         assert p["category"] == p["group"]
-        assert p["credit"] == "CC0 · Poly Haven"
+        assert p["credit"] == SYNTHETIC_MODEL_CREDIT
         assert p["storeCategory"] in ("scene_prop", "weapon_prop")
-        assert p["packedReady"] is (p["id"] in SAMPLES)
-        assert p["bundled"] is (p["id"] in SAMPLES)
-        if p["bundled"]:
-            assert p["sizeBytes"] >= 200 * 1024
-        else:
-            assert p["sizeBytes"] > 0
+        assert p["packedReady"] is False and p["sizeBytes"] > 0  # nothing is downloaded yet
         assert p["i18n"]["zh-CN"]["name"] == p["name"]
-        assert p["bundled"] or p["i18n"]["en"]["name"]  # samples are translated by the bundled content catalogue
+        assert p["i18n"]["en"]["name"]
         schema = p["paramSchema"]
         keys = {s["key"] for s in schema}
         assert keys == PBR_PARAM_KEYS
@@ -129,7 +121,7 @@ def test_polyhaven_catalog_metadata_and_schemas(preset_login):
 
     # Verify parameter clamping (including targetTris 0 vs [3000..40000])
     resolved = model_library.resolve_preset_params(
-        "wine_barrel_01",
+        "test_prop",
         {
             "scale": 99.0,
             "heightScale": 0.1,
@@ -156,52 +148,16 @@ def test_polyhaven_catalog_metadata_and_schemas(preset_login):
     assert resolved["displaceStrength"] == 0.08
     assert resolved["targetTris"] == 3000
 
-    assert model_library.resolve_preset_params("wine_barrel_01", {"targetTris": 0})["targetTris"] == 0
-    assert model_library.resolve_preset_params("wine_barrel_01", {"targetTris": 999999})["targetTris"] == 40000
-    assert model_library.is_default_variant_params(model_library.resolve_preset_params("wine_barrel_01"))
+    assert model_library.resolve_preset_params("test_prop", {"targetTris": 0})["targetTris"] == 0
+    assert model_library.resolve_preset_params("test_prop", {"targetTris": 999999})["targetTris"] == 40000
+    assert model_library.is_default_variant_params(model_library.resolve_preset_params("test_prop"))
 
     with pytest.raises(Problem):
         model_library.get_model_preset("nonexistent_preset")
 
 
-def _inspect_glb_textures(gltf: dict, bin_bytes: bytes) -> dict:
-    """Extract embedded image max dimension and RGBA PNG presence from a parsed GLB."""
-    bvs = gltf.get("bufferViews") or []
-    max_tex_dim = 0
-    has_rgba_png = False
-    for img in gltf.get("images") or []:
-        bv_idx = img.get("bufferView")
-        if bv_idx is None or bv_idx >= len(bvs):
-            continue
-        bv = bvs[bv_idx]
-        off = bv.get("byteOffset", 0)
-        raw = bin_bytes[off : off + bv["byteLength"]]
-        if raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) >= 26:
-            w, h, _bd, ct = struct.unpack(">IIBB", raw[16:26])
-            max_tex_dim = max(max_tex_dim, w, h)
-            if ct == 6:
-                has_rgba_png = True
-        elif raw[:2] == b"\xff\xd8":
-            i = 2
-            while i + 9 < len(raw):
-                if raw[i] != 0xFF:
-                    i += 1
-                    continue
-                marker = raw[i + 1]
-                if marker in (0xC0, 0xC1, 0xC2):
-                    h, w = struct.unpack(">HH", raw[i + 5 : i + 9])
-                    max_tex_dim = max(max_tex_dim, w, h)
-                    break
-                if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
-                    i += 2
-                    continue
-                seg_len = struct.unpack(">H", raw[i + 2 : i + 4])[0]
-                i += 2 + max(2, seg_len)
-    return {"maxTexDim": max_tex_dim, "hasRgbaPng": has_rgba_png}
-
-
-def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp_path: Path):
-    """Bundled samples pass full 2K PBR QA; synthetic catalogue models are valid grounded PBR GLBs."""
+def test_catalogue_glbs_open_as_grounded_pbr_models(preset_login, tmp_path: Path):
+    """Every preset opens as a grounded, textured GLB without degenerate faces."""
     presets = [p for p in model_library.list_model_presets() if not p["drop"] and p["access"] == "granted"]
     expected_count = sum(len(ids) for ids in EXPECTED_PRESET_GROUPS.values()) - 1  # plan_model_prop is locked for free user
     assert len(presets) == expected_count
@@ -210,13 +166,7 @@ def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp
         pid = p["id"]
         glb_path = tmp_path / f"{pid}.glb"  # the test inspects a plain copy; the store itself never writes one
         glb_path.write_bytes(preset_store.open(p["assetId"]))
-        size_bytes = glb_path.stat().st_size
-        if p["bundled"]:
-            assert 200 * 1024 <= size_bytes <= 16 * 1024 * 1024, (
-                f"{pid} size out of bounds: {size_bytes / 1024 / 1024:.2f} MB"
-            )
-        else:
-            assert size_bytes > 0
+        assert glb_path.stat().st_size == p["sizeBytes"]
 
         gltf, bin_bytes = _read_glb(glb_path)
         assert len(gltf.get("images", [])) >= 1, f"{pid} missing embedded PBR textures!"
@@ -226,12 +176,6 @@ def test_bundled_samples_and_synthetic_catalogue_glbs_verified(preset_login, tmp
         assert max_y > 0.1, f"{pid} degenerate height (maxY={max_y})"
         tris = _glb_triangle_count(gltf)
         assert 100 <= tris <= 50_000, f"{pid} unexpected triangle count: {tris}"
-
-        if p["bundled"]:
-            tex_info = _inspect_glb_textures(gltf, bin_bytes)
-            assert tex_info["maxTexDim"] >= 2048, f"{pid} not 2K resolution (maxTexDim={tex_info['maxTexDim']})"
-            if any(m.get("alphaMode") == "MASK" for m in gltf.get("materials") or []):
-                assert tex_info["hasRgbaPng"] is True, f"{pid} missing 32-bit RGBA PNG (color_type=6)!"
 
         # Verify zero strictly degenerate triangles (area < 1e-8) in exported GLB geometry
         import numpy as np
@@ -265,14 +209,14 @@ def test_instant_pristine_import_and_pbr_variant_generation(preset_login, tmp_pa
     store = Store(tmp_path / "store")
 
     # 1. Instant pristine import (all default params)
-    base_res = model_library.generate_builtin_model(store, "wine_barrel_01")
+    base_res = model_library.generate_builtin_model(store, "test_prop")
     assert base_res["ok"] is True
     assert base_res["variantApplied"] is False
-    assert base_res["credit"] == "CC0 · Poly Haven"
+    assert base_res["credit"] == SYNTHETIC_MODEL_CREDIT
     base_asset = base_res["asset"]
     assert base_asset["source"] == "builtin"
     assert base_asset["category"] == "scene_prop"
-    assert "Poly Haven" in base_asset["tags"]
+    assert "测试模型" in base_asset["tags"]
 
     base_glb = store.asset_path(base_asset["id"])
     base_meta = inspect_glb_meta(base_glb)
@@ -285,7 +229,7 @@ def test_instant_pristine_import_and_pbr_variant_generation(preset_login, tmp_pa
     # 2. PBR-preserving parametric variant compiled via headless Blender 5.2.2
     custom_res = model_library.generate_builtin_model(
         store,
-        "wine_barrel_01",
+        "test_prop",
         params={
             "scale": 1.25,
             "heightScale": 1.35,
@@ -299,12 +243,12 @@ def test_instant_pristine_import_and_pbr_variant_generation(preset_login, tmp_pa
             "displaceStrength": 0.012,
             "targetTris": 3000,
         },
-        name="做旧镀铜橡木酒桶.glb",
+        name="做旧变体.glb",
     )
     assert custom_res["ok"] is True
     assert custom_res["variantApplied"] is True
     assert custom_res["asset"]["id"] != base_asset["id"]
-    assert custom_res["asset"]["name"] == "做旧镀铜橡木酒桶.glb"
+    assert custom_res["asset"]["name"] == "做旧变体.glb"
     assert "PBR变体" in custom_res["asset"]["tags"]
 
     cust_glb = store.asset_path(custom_res["asset"]["id"])
@@ -331,7 +275,7 @@ def test_instant_pristine_import_and_pbr_variant_generation(preset_login, tmp_pa
     assert hist
     op = hist[0]["operation"]
     assert op["kind"] == "pbr_variant"
-    assert op["presetId"] == "wine_barrel_01"
+    assert op["presetId"] == "test_prop"
     assert op["params"]["normalStrength"] == 1.8
     # Blender read a private temporary copy of the decrypted preset and it is gone.
     assert not list((store.stage).rglob("as_preset_*"))
@@ -341,7 +285,7 @@ def test_instant_pristine_import_and_pbr_variant_generation(preset_login, tmp_pa
 def test_generate_asset_variant_on_existing_store_asset(preset_login, tmp_path: Path):
     """Any GLB already in Store can be procedurally customized via generate_asset_variant."""
     store = Store(tmp_path / "store")
-    src = model_library.generate_builtin_model(store, "service_pistol")["asset"]
+    src = model_library.generate_builtin_model(store, "test_tool")["asset"]
 
     var_res = model_library.generate_asset_variant(
         store,
@@ -353,14 +297,14 @@ def test_generate_asset_variant_on_existing_store_asset(preset_login, tmp_path: 
             "roughnessDelta": -0.15,
             "normalStrength": 1.5,
         },
-        name="战术加长手枪变体.glb",
+        name="加长变体.glb",
     )
     assert var_res["ok"] is True
     assert var_res["variantApplied"] is True
     assert var_res["sourceAssetId"] == src["id"]
     assert var_res["asset"]["source"] == "pbr_variant"
     assert var_res["asset"]["category"] == "weapon_prop"
-    assert var_res["asset"]["name"] == "战术加长手枪变体.glb"
+    assert var_res["asset"]["name"] == "加长变体.glb"
 
     src_gltf, _ = _read_glb(store.asset_path(src["id"]))
     var_gltf, _ = _read_glb(store.asset_path(var_res["asset"]["id"]))
@@ -377,13 +321,13 @@ def test_reset_and_seed_workspace_entitled_models(preset_login, tmp_path: Path):
     store = Store(tmp_path / "store")
     demo = model_library.generate_builtin_model(
         store,
-        "service_pistol",
+        "test_tool",
         params={"scale": 1.11},
         name="demo_char_placeholder.glb",
     )["asset"]
     junk = model_library.generate_builtin_model(
         store,
-        "shrub_02",
+        "test_plant",
         params={"scale": 0.77},
         name="old_junk.glb",
     )["asset"]

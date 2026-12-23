@@ -267,13 +267,6 @@ def test_godot_script_has_exact_bone_binding_and_no_silent_fallbacks():
     assert "names.size() == 1" not in script
 
 
-def test_builtin_model_manifest_is_data_driven():
-    samples = {item["id"]: item for item in model_library._load_bundled_samples()}
-    assert {"large_castle_door", "treasure_chest", "cannon_01"} <= set(samples)
-    for slug in ("large_castle_door", "treasure_chest", "cannon_01"):
-        assert samples[slug]["joints"], f"{slug} missing joints in manifest.json"
-
-
 def test_sequence_motions_reports_lossless_mode(tmp_path: Path):
     p1 = tmp_path / "a.glb"
     p2 = tmp_path / "b.glb"

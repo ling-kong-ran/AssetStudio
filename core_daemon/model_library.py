@@ -1,10 +1,8 @@
-"""AssetStudio 3D model presets: three bundled samples, the cloud catalogue, and the PBR variant engine.
+"""AssetStudio 3D model presets: the cloud catalogue and the PBR variant engine.
 
-  - The samples ``treasure_chest``, ``cannon_01`` and ``large_castle_door`` ship as plain GLBs in
-    ``bridges/builtin_models`` with their joint declarations and work without an account.
-  - Every other model preset (the Poly Haven CC0 scans, the official drops) comes from the cloud catalogue through
-    ``preset_store``: it needs a login, is cached encrypted, and is decrypted in memory when used.
-  - ``list_model_presets(group=None)``: samples plus catalogue entries with access and download state.
+  - Every model preset comes from the cloud catalogue through ``preset_store``: it needs a login, is cached encrypted,
+    and is decrypted in memory when used. No model ships with the app.
+  - ``list_model_presets(group=None)``: the catalogue entries with access and download state.
   - ``generate_builtin_model(store, preset_id, params=None, name=None)``: default params import the preset as is;
     other params compile a PBR-preserving variant with Blender (on a private temporary copy, removed afterwards).
   - ``generate_asset_variant`` tweaks any GLB in the store; ``reset_and_seed_workspace`` resets a demo workspace.
@@ -26,12 +24,8 @@ from .store import Problem, Store
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-BUILTIN_MODELS_DIR = _REPO_ROOT / "bridges" / "builtin_models"
 _VARIANT_SCRIPT = _REPO_ROOT / "bridges" / "blender_pbr_variant.py"
 
-POLYHAVEN_CREDIT = "CC0 · Poly Haven"
-
-# Matches ProceduralModelDrawer.tsx filter tabs cleanly.
 MODEL_GROUPS: tuple[str, ...] = ("建筑类", "植物类", "场景类", "武器类")
 
 # Demo workspace motions. They come from the catalogue, so a logged-out reset seeds none of them.
@@ -108,74 +102,6 @@ PBR_VARIANT_PARAM_SCHEMA: list[dict[str, Any]] = build_pbr_variant_schema()
 _DEFAULT_VARIANT_PARAMS: dict[str, Any] = {s["key"]: s["default"] for s in PBR_VARIANT_PARAM_SCHEMA}
 
 
-def _preset(
-    preset_id: str,
-    polyhaven_id: str,
-    name: str,
-    group: str,
-    store_category: str,
-    tags: list[str],
-    description: str,
-    dimensions: list[float],
-    joints: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """joints: a declaration in glTF world (see core_daemon/joints.py), checked and stored on every import."""
-    return {
-        **({"joints": joints} if joints else {}),
-        "id": preset_id,
-        "polyhavenId": polyhaven_id,
-        "name": name,
-        "filename": f"{name}.glb",
-        "group": group,
-        "category": group,
-        "storeCategory": store_category,
-        "tags": ["内置模型", "PBR", "Poly Haven", group, *tags],
-        "description": description,
-        "credit": POLYHAVEN_CREDIT,
-        "dimensions": list(dimensions),
-        "paramSchema": build_pbr_variant_schema(),
-    }
-
-def _load_bundled_samples() -> list[dict[str, Any]]:
-    manifest_path = BUILTIN_MODELS_DIR / "manifest.json"
-    if not manifest_path.is_file():
-        return []
-    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
-    return [
-        _preset(
-            item["id"],
-            item["polyhavenId"],
-            item["name"],
-            item["group"],
-            item["storeCategory"],
-            list(item.get("tags") or []),
-            item["description"],
-            list(item.get("dimensions") or []),
-            joints=item.get("joints"),
-        )
-        for item in entries
-    ]
-
-
-_SAMPLE_LIST: list[dict[str, Any]] = _load_bundled_samples()
-
-SAMPLE_MODEL_PRESETS: dict[str, dict[str, Any]] = {p["id"]: p for p in _SAMPLE_LIST}
-
-
-def _bundled_entry(p: dict[str, Any]) -> dict[str, Any]:
-    path = BUILTIN_MODELS_DIR / f"{p['id']}.glb"
-    meta = {k: p[k] for k in ("polyhavenId", "group", "storeCategory", "credit", "dimensions", "tags", "paramSchema")}
-    if p.get("joints"):
-        meta["joints"] = p["joints"]
-    return {"id": f"model.{p['id']}", "family": "model", "slug": p["id"], "version": 0, "versionId": None, "meta": meta,
-            "i18n": {"zh-CN": {"name": p["name"], "description": p["description"]}}, "keywords": [],
-            "size": 0, "plainSize": path.stat().st_size if path.is_file() else 0}
-
-
-for _sample in _SAMPLE_LIST:
-    preset_store.register_bundled(_bundled_entry(_sample), BUILTIN_MODELS_DIR / f"{_sample['id']}.glb")
-
-
 def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
     """A catalogue entry in the shape this module and the UI use. `name` is the canonical Chinese name, stored on
     imported assets; `i18n` carries the per-locale display text."""
@@ -187,7 +113,6 @@ def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
         **({"joints": meta["joints"]} if meta.get("joints") else {}),
         "id": entry["slug"],
         "assetId": entry["id"],
-        "polyhavenId": meta.get("polyhavenId") or entry["slug"],
         "name": name,
         "filename": f"{name}.glb",
         "group": group,
@@ -195,7 +120,7 @@ def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
         "storeCategory": meta.get("storeCategory") or "scene_prop",
         "tags": list(meta.get("tags") or []),
         "description": str(zh.get("description") or ""),
-        "credit": meta.get("credit") or POLYHAVEN_CREDIT,
+        "credit": str(meta.get("credit") or ""),
         "dimensions": list(meta.get("dimensions") or []),
         "paramSchema": build_pbr_variant_schema(),
         "i18n": entry.get("i18n") or {},
@@ -207,7 +132,6 @@ def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
         "unlocked": bool(entry.get("unlocked")),
         "subscriptionRequired": bool(entry.get("subscriptionRequired")),
         "subscriptionLapsed": bool(entry.get("subscriptionLapsed")),
-        "bundled": bool(entry.get("bundled")),
         "progress": entry.get("progress"),
         "planFree": bool(entry.get("planFree")),
         "drop": meta.get("drop"),
@@ -268,7 +192,7 @@ def _inspect_glb_quick(glb: Path | bytes) -> dict[str, Any]:
 # Catalog & Parameter Validation
 # ---------------------------------------------------------------------------
 def list_model_presets(group: str | None = None) -> list[dict[str, Any]]:
-    """Samples plus the model catalogue (logged out: samples + read-only public catalogue marked login)."""
+    """The model catalogue (logged out: the read-only public catalogue marked login)."""
     target = group.strip() if isinstance(group, str) and group.strip() and group.strip() != "all" else None
     entries = list(preset_store.catalog("model"))
     if not preset_store.signed_in():
@@ -279,7 +203,7 @@ def list_model_presets(group: str | None = None) -> list[dict[str, Any]]:
         p = _preset_from_entry(entry)
         if target and p["group"] != target:
             continue
-        p["packedReady"] = p["bundled"] or p["state"] == "ready"
+        p["packedReady"] = p["state"] == "ready"
         p["sizeBytes"] = p.pop("plainSize")
         p["tagLabels"] = display_tags(p.get("i18n"), p["tags"])
         out.append(p)
@@ -293,10 +217,7 @@ def get_model_preset(preset_id: str) -> dict[str, Any]:
 
 @contextmanager
 def _source_file(preset: dict[str, Any], directory: Path) -> Iterator[Path]:
-    """A file Blender can read: the bundled sample itself, or a private temporary copy of a catalogue preset."""
-    if preset["bundled"]:
-        yield BUILTIN_MODELS_DIR / f"{preset['id']}.glb"
-        return
+    """A file Blender can read: a private temporary copy of a catalogue preset."""
     with preset_store.temp_file(preset["assetId"], directory=directory) as path:
         yield path
 
@@ -460,9 +381,9 @@ def generate_builtin_model(
     out_name = (name or preset["filename"]).strip()
     if not out_name.lower().endswith(".glb"):
         out_name += ".glb"
-    operation = {"presetId": preset_id, "polyhavenId": preset["polyhavenId"], "credit": preset["credit"], "params": merged}
+    operation = {"presetId": preset_id, "credit": preset["credit"], "params": merged}
 
-    is_paid = (not preset["bundled"]) and preset_store.is_paid_tier(preset.get("tier"))
+    is_paid = preset_store.is_paid_tier(preset.get("tier"))
 
     if is_default_variant_params(merged):
         data = preset_store.open(preset["assetId"])
@@ -472,7 +393,7 @@ def generate_builtin_model(
                 data,
                 out_name,
                 source="builtin",
-                operation={"kind": "polyhaven_pbr_model", **operation},
+                operation={"kind": "model_preset", **operation},
                 category=preset["storeCategory"],
                 tags=list(preset["tags"]),
             )
@@ -481,7 +402,7 @@ def generate_builtin_model(
                 data,
                 out_name,
                 source="builtin",
-                operation={"kind": "polyhaven_pbr_model", **operation},
+                operation={"kind": "model_preset", **operation},
                 category=preset["storeCategory"],
                 tags=list(preset["tags"]),
             )
@@ -639,7 +560,7 @@ def generate_asset_variant(
 
 
 # ---------------------------------------------------------------------------
-# Clean workspace reset & seed (samples, then the catalogue presets this account can use)
+# Clean workspace reset & seed (the catalogue presets this account can use)
 # ---------------------------------------------------------------------------
 def reset_and_seed_workspace(
     store: Store,
@@ -650,7 +571,7 @@ def reset_and_seed_workspace(
     clear_scenes: bool = True,
 ) -> dict[str, Any]:
     """Reset workspace store & scenes, optionally preserving a demo character, then seed presets. By default the
-    models are every entitled model preset (logged out: the samples). Presets this account or this offline cache
+    models are every entitled model preset (logged out: none). Presets this account or this offline cache
     cannot provide are listed in `skipped` with their code."""
     cleared_scenes: list[str] = []
     if clear_scenes:

@@ -26,7 +26,7 @@ from .store import Problem, Store
 STUDIO_TOOLS: tuple[dict[str, Any], ...] = (
     {
         "name": "list_catalog",
-        "description": "查询当前本地资产库中的 3D 模型/动作，以及模型预设（3 个内置示例和账号云端目录）与动作预设（账号云端目录，需要登录）。",
+        "description": "查询当前本地资产库中的 3D 模型/动作，以及模型预设与动作预设（账号云端目录，需要登录）。",
         "parameters": {
             "type": "object",
             "properties": {
@@ -223,7 +223,7 @@ def _system_prompt(store: Store, context: dict[str, Any]) -> str:
 
     vfx_brief = context.get("vfxCatalogBrief") or []
     vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
-    # Presets this account can use right now (catalogue; logged out only the three sample models).
+    # Presets this account can use right now (the cloud catalogue; logged out none).
     motion_brief = [f"{p['id']}({p['name']})" for p in motion_library.list_motion_presets() if p["access"] == "granted"]
     from . import model_library
 

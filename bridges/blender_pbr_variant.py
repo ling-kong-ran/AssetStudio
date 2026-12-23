@@ -1,7 +1,6 @@
 """Headless Blender 5.2.2 PBR-Preserving Parametric Variant Generator.
 
-Loads ANY high-resolution PBR `.glb` (any of the 16 built-in Poly Haven CC0 models
-or any user-uploaded/generated model in `Store`) and applies non-destructive geometric,
+Loads ANY high-resolution PBR `.glb` (a model preset or any user-uploaded/generated model in `Store`) and applies non-destructive geometric,
 surface-weathering, LOD, and PBR material adjustments while preserving 100% of the
 original 1K/2K PBR textures (Albedo, Normal, Roughness, Metallic, AO, Alpha).
 

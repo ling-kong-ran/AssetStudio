@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import agent_benchmark  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from joint_fixtures import chest  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 
@@ -63,7 +64,7 @@ def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, mon
                 await t.fn(action="task_update", params={{
                     "task_id": tid, "stage": "modeling", "progress": 80, "round": {{"round": 1}},
                 }})
-                asset = store.import_path(Path({str(Path(__file__).resolve().parents[2] / "bridges" / "builtin_models" / "cannon_01.glb")!r}), source="test")
+                asset = store.import_path(Path({str(chest(tmp_path / "model.glb"))!r}), source="test")
                 r = await t.fn(action="task_complete", params={{"task_id": tid, "asset_id": asset["id"]}})
                 assert r["ok"], r
 

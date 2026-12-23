@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { touchupGlb } from "./fixtures/touchupGlb";
 
 test("项目切换、资产隔离、全部项目展示、移动资产与迁移删除完整流程", async ({ page, request }) => {
   test.setTimeout(90_000);
@@ -41,10 +42,12 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   await expect(switcher).toBeVisible({ timeout: 30_000 });
   await expect(switcher).toContainText("默认项目");
 
-  // 2. Import a bundled sample model in the default project (宝箱)
-  const sampleBtn = page.getByRole("button", { name: "宝箱" });
-  await expect(sampleBtn).toBeVisible({ timeout: 35_000 });
-  await sampleBtn.click();
+  // 2. Import a local model in the default project from the empty stage
+  const importBtn = page.getByRole("button", { name: "导入本地模型" });
+  await expect(importBtn).toBeVisible({ timeout: 35_000 });
+  const choosing = page.waitForEvent("filechooser");
+  await importBtn.click();
+  await (await choosing).setFiles({ name: "测试模型.glb", mimeType: "model/gltf-binary", buffer: touchupGlb() });
 
   // Open the model library drawer and verify the imported model is visible
   const libraryRailBtn = page.locator(".rail button", { hasText: "模型库" }).first();
@@ -52,7 +55,7 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   await libraryRailBtn.click();
 
   const libList = page.locator(".lib-scroll");
-  await expect(libList).toContainText("宝箱", { timeout: 20_000 });
+  await expect(libList).toContainText("测试模型", { timeout: 20_000 });
 
   // 3. Create a second project from the switcher via the inline input
   await switcher.click();
@@ -68,22 +71,22 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
 
   // 4. Open library drawer in the second project and see an empty library
   await libraryRailBtn.click();
-  await expect(page.locator(".lib-scroll")).not.toContainText("宝箱", { timeout: 10_000 });
-  // Empty stage also shows the sample chips again
-  await expect(page.getByRole("button", { name: "宝箱" })).toBeVisible();
+  await expect(page.locator(".lib-scroll")).not.toContainText("测试模型", { timeout: 10_000 });
+  // The empty stage offers the import again
+  await expect(importBtn).toBeVisible();
 
   // 5. Switch back to the default project and see the model again
   await switcher.click();
   await page.getByTestId("project-switcher-menu").getByRole("menuitemradio", { name: "默认项目" }).click();
   await expect(switcher).toContainText("默认项目", { timeout: 10_000 });
   await libraryRailBtn.click();
-  await expect(page.locator(".lib-scroll")).toContainText("宝箱", { timeout: 10_000 });
+  await expect(page.locator(".lib-scroll")).toContainText("测试模型", { timeout: 10_000 });
 
   // 6. Select "全部项目" and see the model with its project name as quiet text
   await switcher.click();
   await page.getByTestId("project-option-all").click();
   await expect(switcher).toContainText("全部项目", { timeout: 10_000 });
-  const modelCard = page.locator(".lib-scroll .lib-card, .lib-scroll .lib-row").filter({ hasText: "宝箱" }).first();
+  const modelCard = page.locator(".lib-scroll .lib-card, .lib-scroll .lib-row").filter({ hasText: "测试模型" }).first();
   await expect(modelCard).toBeVisible({ timeout: 10_000 });
   await expect(modelCard.locator(".proj-row-badge")).toHaveText("默认项目");
 
@@ -131,5 +134,5 @@ test("项目切换、资产隔离、全部项目展示、移动资产与迁移�
   if (!(await page.locator(".lib-scroll").isVisible())) {
     await libraryRailBtn.click();
   }
-  await expect(page.locator(".lib-scroll")).toContainText("宝箱", { timeout: 10_000 });
+  await expect(page.locator(".lib-scroll")).toContainText("测试模型", { timeout: 10_000 });
 });

@@ -58,3 +58,24 @@ def chest(path, *, extra=False):
             "Drawer": (box((-.25, .03, -.18), (.25, .12, .2)), (0, .075, .2)),
         })
     return write_glb(path, parts)
+
+
+def trolley(path):
+    """A 1.2 m trolley of seven smooth closed parts with 60k triangles, over every prop's triangle budget: a rounded
+    deck, a rounded load, a push bar and four wheels, none touching another."""
+    def rounded(lo, hi, r):
+        ball = md.Manifold.sphere(r, 48)
+        lo, hi = np.asarray(lo, float) + r, np.asarray(hi, float) - r
+        return md.Manifold.batch_hull([ball.translate(tuple(np.where(pick, hi, lo)))
+                                       for pick in np.ndindex(2, 2, 2)]).refine_to_length(.02)
+
+    def wheel(x, z):
+        return (md.Manifold.cylinder(.05, .1, .1, 64, True).refine_to_length(.01).rotate((0, 90, 0))
+                .translate((x, .1, z)), (x, .1, z))
+
+    return write_glb(path, {
+        "Deck": (rounded((-.3, .22, -.6), (.3, .3, .5), .03), (0, .26, 0)),
+        "Load": (rounded((-.22, .31, -.4), (.22, .6, .4), .06), (0, .31, 0)),
+        "Bar": (rounded((-.28, .31, -.58), (.28, .95, -.5), .035), (0, .31, -.54)),
+        "Wheel1": wheel(-.24, -.42), "Wheel2": wheel(.24, -.42), "Wheel3": wheel(-.24, .36), "Wheel4": wheel(.24, .36),
+    })

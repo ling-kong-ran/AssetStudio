@@ -63,7 +63,6 @@ def harvest() -> None:
     # their own translations (asset i18n, docs/PRESET_DELIVERY.md); the UI shows them with the same fallback rules.
     # Model tags are matched and searched but never shown, so they are not listed.
     add("model_library.MODEL_GROUPS", list(model_library.MODEL_GROUPS))
-    fields("model_library.SAMPLES", model_library._SAMPLE_LIST, "name", "group", "description")
     fields("model_library.PBR_VARIANT_PARAM_SCHEMA", model_library.PBR_VARIANT_PARAM_SCHEMA, "label", "unit")
 
     # Finished VFX presets are cloud presets that carry their own translations (asset i18n).

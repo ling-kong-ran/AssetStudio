@@ -129,21 +129,6 @@
       "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
     ]
   },
-  "Poly Haven CC0 做旧海盗木质铁箍宝箱，含精细铆钉、锈蚀金属与旧木纹 PBR 贴图": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.description"
-    ]
-  },
-  "Poly Haven CC0 城堡重型拱券石木大门与铸铁门环，含高精度木纹与风化石材 PBR 贴图": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.description"
-    ]
-  },
-  "Poly Haven CC0 战舰/要塞青铜古炮与重型木轮炮架，含铸铜氧化与木架 PBR 贴图": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.description"
-    ]
-  },
   "Tripo3D 建模 API": {
     "sources": [
       "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
@@ -162,11 +147,6 @@
   "个人学习与非商业项目": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.description"
-    ]
-  },
-  "中世纪青铜古炮": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.name"
     ]
   },
   "中道具": {
@@ -212,11 +192,6 @@
   "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
     "sources": [
       "core_daemon/ai_keys._LEGACY_META.hint"
-    ]
-  },
-  "写实海盗铁箍宝箱": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.name"
     ]
   },
   "原生 Anthropic Messages 协议，支持多步工具调用": {
@@ -301,13 +276,7 @@
   },
   "场景类": {
     "sources": [
-      "core_daemon/model_library.MODEL_GROUPS",
-      "core_daemon/model_library.SAMPLES.group"
-    ]
-  },
-  "城堡重型石木大门": {
-    "sources": [
-      "core_daemon/model_library.SAMPLES.name"
+      "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
   "多模态": {
@@ -417,8 +386,7 @@
   },
   "建筑类": {
     "sources": [
-      "core_daemon/model_library.MODEL_GROUPS",
-      "core_daemon/model_library.SAMPLES.group"
+      "core_daemon/model_library.MODEL_GROUPS"
     ]
   },
   "开通商业授权": {

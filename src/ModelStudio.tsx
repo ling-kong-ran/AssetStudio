@@ -9,7 +9,7 @@ import Master3DStudioPanel, { type AgentModelJob } from "./Master3DStudioPanel";
 import ConceptReview from "./ConceptReview";
 import ModelViewer, { MODEL_VIEWER_FOCAL_MM, type ModelInfo, type ViewerJointApi, type ViewportVisualSnip } from "./ModelViewer";
 import TryMotionDock, { jointReadout, shortNames, useJointTryout } from "./JointTryout";
-import SampleModels from "./SampleModels";
+import ModelPresets from "./ModelPresets";
 import { openPlansDialog, presetErrorText, presetName, promptAccountLogin, unlockPreset, type PresetEntry } from "./presets";
 import { formatNumber, t, tcName, tRich, useT } from "./i18n";
 import { useDeliveryPrefs } from "./model/deliveryPrefs";
@@ -1433,7 +1433,7 @@ export default function ModelStudio({
                   <button type="button" className="btn btn-secondary has-icon" onClick={()=>quickImport.current?.click()}><Upload className="i"/>{t("导入本地模型")}</button>
                   <input ref={quickImport} type="file" accept={MODEL_IMPORT_ACCEPT} hidden onChange={imp.handleUpload}/>
                 </div>
-                {prod.loaded && <SampleModels onOpen={handleMasterSelectAsset} onPreview={(p) => void handlePreviewModelPreset(p)} onError={prod.setError}/>}
+                {prod.loaded && <ModelPresets onOpen={handleMasterSelectAsset} onPreview={(p) => void handlePreviewModelPreset(p)} onError={prod.setError}/>}
               </div>
             )}
             {agentCaps && !agentCaps.available && !quickRefImage && quickPrompt.trim() && (

@@ -56,11 +56,7 @@ function formatSize(bytes?: number): string {
 }
 
 function isBuiltInAsset(asset: ProductionAsset): boolean {
-  return (
-    asset.source === "builtin" ||
-    asset.source === "polyhaven" ||
-    asset.source === "procedural"
-  );
+  return asset.source === "builtin";
 }
 
 function isMasterAIAsset(asset: ProductionAsset): boolean {

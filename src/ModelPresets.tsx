@@ -18,19 +18,12 @@ import {
   type PresetEntry,
 } from "./presets";
 
-// Part-split builtin presets. Default params import the packed GLB as is: no Blender, no licence, no unlock.
-const SAMPLES = [
-  { id: "treasure_chest", get label() { return t("宝箱"); } },
-  { id: "cannon_01", get label() { return t("古炮"); } },
-  { id: "large_castle_door", get label() { return t("城堡大门"); } },
-];
-
 /**
- * The three built-in samples of the empty model stage, then the account's model presets from the cloud catalogue
+ * The account's model presets from the cloud catalogue on the empty model stage; nothing when there are none
  * (logged out: a line and the login button; locked: plan / price; expired: lapsed subscription; online_required:
  * paid asset offline; downloading: progress; offline: free uncached). Rendered inside the Darkroom stage (.dr).
  */
-export default function SampleModels({
+export default function ModelPresets({
   onOpen,
   onPreview,
   onError,
@@ -43,7 +36,6 @@ export default function SampleModels({
   const [busy, setBusy] = useState("");
   const [fraction, setFraction] = useState<number | null>(null);
   const { presets, store, reload } = usePresetList<PresetEntry>("/production/models/presets");
-  const catalogue = presets.filter((p) => !p.bundled);
 
   async function open(id: string) {
     setBusy(id);
@@ -51,7 +43,7 @@ export default function SampleModels({
       const res = await apiJson<{ asset?: { id: string } }>(
         "/production/models/presets/" + encodeURIComponent(id) + "/generate", jsonPost({}),
       );
-      if (!res.asset?.id) throw Error(t("示例没有导入成功"));
+      if (!res.asset?.id) throw Error(t("预设没有导入成功"));
       window.dispatchEvent(new Event("studio-assets-changed"));
       onOpen(res.asset.id);
     } catch (err) {
@@ -113,23 +105,15 @@ export default function SampleModels({
     void openPresetAction(p);
   }
 
+  const offline = !!store?.loggedIn && store.online === false;
+  if (!presets.length && !offline) return null;
   return (
-    <div className="ms-samples" role="group" aria-label={t("内置示例")}>
-      <span className="ms-samples-title">{t("或打开内置示例，拖动部件试试")}</span>
-      <div className="chips">
-        {SAMPLES.map((s) => (
-          <button key={s.id} type="button" className="chip outline" disabled={!!busy} onClick={() => void open(s.id)}>
-            {busy === s.id && <span className="spinner sm is-spinning" aria-hidden="true" />}
-            {busy === s.id ? t("正在打开…") : s.label}
-          </button>
-        ))}
-      </div>
-      <small>{t("示例是随软件附带的 Poly Haven CC0 模型，不是本软件建模的结果。")}</small>
-      {catalogue.length > 0 && (
+    <div className="ms-presets" role="group" aria-label={t("模型预设")}>
+      {presets.length > 0 && (
         <>
-          <span className="ms-samples-title">{t("模型预设")}</span>
-          <div className="chips" aria-label={t("模型预设")}>
-            {catalogue.map((p) => {
+          <span className="ms-presets-title">{t("模型预设")}</span>
+          <div className="chips">
+            {presets.map((p) => {
               const blocked = presetBlockLabel(p);
               const secondaryPrice = presetSecondaryCreditPrice(p);
               const loading = busy === p.id;
@@ -174,7 +158,7 @@ export default function SampleModels({
           </div>
         </>
       )}
-      {store?.loggedIn && store.online === false && (
+      {offline && (
         <div className="chips" role="status">
           <small>{t("当前离线：仅已下载的免费预设可用，付费内容需要联网。")}</small>
           <button type="button" className="chip outline" onClick={() => reload(true)}>{t("重试")}</button>

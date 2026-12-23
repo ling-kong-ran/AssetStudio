@@ -9,7 +9,7 @@ def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
     from scipy import ndimage, signal
-    from core_daemon import deliver, model_library, preset_crypto, scene_runtime
+    from core_daemon import deliver, preset_crypto, scene_runtime
     from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library, vfx_volume
     from core_daemon.vfx import native as vfx_native
     from core_daemon.api import create_app
@@ -29,14 +29,7 @@ def check_studio_runtime():
     # OGG export must not depend on a system ffmpeg: the packaged libsndfile has to load and round-trip.
     if sfx_master._soundfile_module() is None or len(sfx_master.read_ogg(sfx_master.encode_ogg(hit, 48000))[0]) != len(hit):
         raise RuntimeError("Bundled OGG encoder failed")
-    # Model and motion presets come from the cloud; only the sample models ship. Check them and the decryption path.
-    for sample in model_library.SAMPLE_MODEL_PRESETS:
-        path = model_library.BUILTIN_MODELS_DIR / f"{sample}.glb"
-        if not path.is_file():
-            raise RuntimeError(f"Missing bundled sample model: {sample}")
-        with path.open("rb") as stream:
-            if stream.read(4) != b"glTF":
-                raise RuntimeError(f"Invalid bundled sample model: {sample}")
+    # Model and motion presets come from the cloud; the decryption path has to work.
     if preset_crypto.decrypt_payload(preset_crypto.encrypt_payload(b"probe", bytes(32), "probe"), bytes(32), "probe") != b"probe":
         raise RuntimeError("Preset decryption failed")
     filtered = signal.sosfilt(signal.butter(2, 0.5, output="sos"), np.ones(16))
@@ -93,8 +86,7 @@ def check_studio_runtime():
         review_js = vfx_stage.script()
         if not review_js.is_file() or review_js.stat().st_size == 0:
             raise RuntimeError(f"Missing packaged VFX preview bundle: {review_js}")
-    return {"sampleModels": len(model_library.SAMPLE_MODEL_PRESETS),
-            "basicVolumes": len(vfx_volume.bundled()), "propBudget": budget["maxTriangles"],
+    return {"basicVolumes": len(vfx_volume.bundled()), "propBudget": budget["maxTriangles"],
             "playwright": sync_playwright.__name__}
 
 

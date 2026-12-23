@@ -37,7 +37,7 @@ export function png(size: number, pixel: (x: number, y: number) => [number, numb
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", deflateSync(raw, { level: 1 })), chunk("IEND", Buffer.alloc(0))]);
 }
 
-interface Box { name: string; size: [number, number, number]; at: [number, number, number]; region: [number, number, number, number] }
+export interface Box { name: string; size: [number, number, number]; at: [number, number, number]; region?: [number, number, number, number] }
 
 /** A box whose six faces are six separate blocks of the colour map (4 x 3 cells with a margin), like a real seam layout. */
 function box(b: Box) {
@@ -51,7 +51,7 @@ function box(b: Box) {
     { n: [0, 0, -1], c: [[w, -h, -d], [-w, -h, -d], [-w, h, -d], [w, h, -d]], cell: [3, 1] },
   ];
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
-  const [x0, y0, x1, y1] = b.region;
+  const [x0, y0, x1, y1] = b.region ?? [0, 0, 1, 1];
   faces.forEach((f, i) => {
     const cw = (x1 - x0) / 4, ch = (y1 - y0) / 3, m = 0.12;
     const u0 = x0 + f.cell[0] * cw + cw * m, v0 = y0 + f.cell[1] * ch + ch * m, u1 = x0 + (f.cell[0] + 1) * cw - cw * m, v1 = y0 + (f.cell[1] + 1) * ch - ch * m;
@@ -71,9 +71,12 @@ export const PARTS: Box[] = [
 ];
 
 /** A textured GLB with the three parts above, all sharing one material and one colour map of `texture` pixels. */
-export function touchupGlb(texture = 256): Buffer {
+export const touchupGlb = (texture = 256): Buffer => boxesGlb(PARTS, texture);
+
+/** A textured GLB with one flat, named node per box, all sharing one material and one colour map. */
+export function boxesGlb(boxes: Box[], texture = 256): Buffer {
   // Geometry is centred on each node, which carries the position, the way assembled parts are.
-  const parts = PARTS.map((p) => box({ ...p, at: [0, 0, 0] }));
+  const parts = boxes.map((p) => box({ ...p, at: [0, 0, 0] }));
   const image = png(texture);
   const chunks: Buffer[] = [];
   const views: Array<{ buffer: number; byteOffset: number; byteLength: number }> = [];
@@ -100,8 +103,8 @@ export function touchupGlb(texture = 256): Buffer {
   const imageView = add(image);
   const bin = Buffer.concat(chunks);
   const json = {
-    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2] }],
-    nodes: PARTS.map((p, i) => ({ name: p.name, mesh: i, translation: p.at })),
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: boxes.map((_, i) => i) }],
+    nodes: boxes.map((p, i) => ({ name: p.name, mesh: i, translation: p.at })),
     meshes, materials: [{ name: "skin", pbrMetallicRoughness: { baseColorTexture: { index: 0 }, metallicFactor: 0, roughnessFactor: 0.8 } }],
     textures: [{ source: 0 }], images: [{ bufferView: imageView, mimeType: "image/png" }],
     buffers: [{ byteLength: bin.length }], bufferViews: views, accessors,

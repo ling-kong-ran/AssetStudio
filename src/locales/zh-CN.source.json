@@ -781,12 +781,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "Blender 正在编译保留 2K 贴图的 PBR 变体…": {
-    "text": "Blender 正在编译保留 2K 贴图的 PBR 变体…",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "Blender 装配脚本已生成。": {
     "text": "Blender 装配脚本已生成。",
     "files": [
@@ -1038,15 +1032,6 @@
     "text": "OpenCV 视频编码",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "PBR 精品库 & 参数化变体（{count} 套 CC0 扫描级）": {
-    "text": "PBR 精品库 & 参数化变体（{count} 套 CC0 扫描级）",
-    "params": [
-      "count"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "PC / 主机": {
@@ -1702,15 +1687,6 @@
       "src/director/DirectorTimeline.tsx"
     ]
   },
-  "{name} · PBR 参数调节": {
-    "text": "{name} · PBR 参数调节",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "{name} · Seed #{seed} · 拖拽直接放入「场景合成」": {
     "text": "{name} · Seed #{seed} · 拖拽直接放入「场景合成」",
     "params": [
@@ -1907,15 +1883,6 @@
     ],
     "files": [
       "src/director/SoundFields.tsx"
-    ]
-  },
-  "{name}（自动命名）": {
-    "text": "{name}（自动命名）",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "{node}（{notes}）": {
@@ -2513,7 +2480,7 @@
     ],
     "files": [
       "src/AssetLibrary.tsx",
-      "src/SampleModels.tsx",
+      "src/ModelPresets.tsx",
       "src/presets.tsx"
     ]
   },
@@ -4060,7 +4027,7 @@
       "name"
     ],
     "files": [
-      "src/SampleModels.tsx"
+      "src/ModelPresets.tsx"
     ]
   },
   "使用内置 MediaPipe 3D 动捕与平滑滤波": {
@@ -4255,12 +4222,6 @@
     "text": "保持原手指（不修改）",
     "files": [
       "src/motion/model.ts"
-    ]
-  },
-  "保持原模": {
-    "text": "保持原模",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "保留": {
@@ -4784,7 +4745,6 @@
     "files": [
       "src/AssetLibrary.tsx",
       "src/AssetLibraryPanel.tsx",
-      "src/ProceduralModelDrawer.tsx",
       "src/director/DirectorAssets.tsx",
       "src/motion/MotionLibrary.tsx",
       "src/settings/AgentHistoryPane.tsx",
@@ -5193,12 +5153,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "内置 Poly Haven 扫描库": {
-    "text": "内置 Poly Haven 扫描库",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "内置 Tripo / Meshy 浏览器": {
     "text": "内置 Tripo / Meshy 浏览器",
     "files": [
@@ -5215,12 +5169,6 @@
     "text": "内置矢量图标库",
     "files": [
       "src/uivector/UiDrawers.tsx"
-    ]
-  },
-  "内置示例": {
-    "text": "内置示例",
-    "files": [
-      "src/SampleModels.tsx"
     ]
   },
   "内置组件": {
@@ -6280,12 +6228,6 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "加载 Poly Haven CC0 PBR 精品库…": {
-    "text": "加载 Poly Haven CC0 PBR 精品库…",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "加载 UI 矢量工程失败": {
     "text": "加载 UI 矢量工程失败",
     "files": [
@@ -7130,12 +7072,6 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "古炮": {
-    "text": "古炮",
-    "files": [
-      "src/SampleModels.tsx"
-    ]
-  },
   "另一侧也改": {
     "text": "另一侧也改",
     "files": [
@@ -7941,7 +7877,7 @@
   "商业授权折扣已生效": {
     "text": "商业授权折扣已生效",
     "files": [
-      "src/SampleModels.tsx",
+      "src/ModelPresets.tsx",
       "src/motion/MotionDrawer.tsx",
       "src/presets.tsx"
     ]
@@ -8662,21 +8598,6 @@
       "src/director/DirectorPresetDrawers.tsx"
     ]
   },
-  "城堡大门": {
-    "text": "城堡大门",
-    "files": [
-      "src/SampleModels.tsx"
-    ]
-  },
-  "基于「{name}」调节 PBR 变体": {
-    "text": "基于「{name}」调节 PBR 变体",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "基础矢量组件（插入当前容器）": {
     "text": "基础矢量组件（插入当前容器）",
     "files": [
@@ -9383,12 +9304,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "完整保留 1K/2K Albedo/法线/粗糙度贴图 · 非破坏调色/形变/LOD": {
-    "text": "完整保留 1K/2K Albedo/法线/粗糙度贴图 · 非破坏调色/形变/LOD",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "完整倒影、辉光与粒子": {
     "text": "完整倒影、辉光与粒子",
     "files": [
@@ -9452,12 +9367,6 @@
     "text": "宝石",
     "files": [
       "src/sfx/model.ts"
-    ]
-  },
-  "宝箱": {
-    "text": "宝箱",
-    "files": [
-      "src/SampleModels.tsx"
     ]
   },
   "实体 3D 弧形无影墙 + 标定地面圆盘 + 三点柔光箱": {
@@ -12010,15 +11919,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "已生成 PBR 变体「{name}」并载入预览": {
-    "text": "已生成 PBR 变体「{name}」并载入预览",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "已生成、母带处理和导入的声音": {
     "text": "已生成、母带处理和导入的声音",
     "files": [
@@ -13161,15 +13061,6 @@
       "src/model/ModelStage.tsx"
     ]
   },
-  "当前模型：{name}": {
-    "text": "当前模型：{name}",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "当前游戏 UI 套件": {
     "text": "当前游戏 UI 套件",
     "files": [
@@ -13231,7 +13122,7 @@
     "text": "当前离线：仅已下载的免费预设可用，付费内容需要联网。",
     "files": [
       "src/AssetLibrary.tsx",
-      "src/SampleModels.tsx",
+      "src/ModelPresets.tsx",
       "src/motion/MotionDrawer.tsx"
     ]
   },
@@ -13597,12 +13488,6 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
-  "恢复原版 PBR 参数": {
-    "text": "恢复原版 PBR 参数",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "恢复失败": {
     "text": "恢复失败",
     "files": [
@@ -13683,12 +13568,6 @@
     "text": "或从电脑选择。导入的声音可试听、母带处理、导出和发送到场景。",
     "files": [
       "src/sfx/SfxDrawers.tsx"
-    ]
-  },
-  "或打开内置示例，拖动部件试试": {
-    "text": "或打开内置示例，拖动部件试试",
-    "files": [
-      "src/SampleModels.tsx"
     ]
   },
   "战斗": {
@@ -17340,7 +17219,6 @@
   "未选择": {
     "text": "未选择",
     "files": [
-      "src/ProceduralModelDrawer.tsx",
       "src/director/SoundFields.tsx",
       "src/director/useDirector.tsx"
     ]
@@ -18303,7 +18181,6 @@
   "模型": {
     "text": "模型",
     "files": [
-      "src/ProceduralModelDrawer.tsx",
       "src/settings/DropsPane.tsx"
     ]
   },
@@ -18461,7 +18338,7 @@
   "模型预设": {
     "text": "模型预设",
     "files": [
-      "src/SampleModels.tsx"
+      "src/ModelPresets.tsx"
     ]
   },
   "模式": {
@@ -18674,12 +18551,6 @@
     "text": "正在展示行走示例。用上方的文字编排或模板创建第一段动作。",
     "files": [
       "src/motion/MotionLibrary.tsx"
-    ]
-  },
-  "正在打开…": {
-    "text": "正在打开…",
-    "files": [
-      "src/SampleModels.tsx"
     ]
   },
   "正在打开工作区…": {
@@ -20627,12 +20498,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "生成 / 载入该写实 PBR 模型": {
-    "text": "生成 / 载入该写实 PBR 模型",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "生成 3D 模型": {
     "text": "生成 3D 模型",
     "files": [
@@ -20756,12 +20621,6 @@
     "text": "生成底座",
     "files": [
       "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "生成当前模型的 PBR 变体": {
-    "text": "生成当前模型的 PBR 变体",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "生成新随机种子": {
@@ -21483,18 +21342,6 @@
     "text": "示例描述",
     "files": [
       "src/MotionStudio.tsx"
-    ]
-  },
-  "示例是随软件附带的 Poly Haven CC0 模型，不是本软件建模的结果。": {
-    "text": "示例是随软件附带的 Poly Haven CC0 模型，不是本软件建模的结果。",
-    "files": [
-      "src/SampleModels.tsx"
-    ]
-  },
-  "示例没有导入成功": {
-    "text": "示例没有导入成功",
-    "files": [
-      "src/SampleModels.tsx"
     ]
   },
   "神圣": {
@@ -22974,12 +22821,6 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "自动命名 PBR 变体": {
-    "text": "自动命名 PBR 变体",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "自动对齐初始姿势（T / A-pose）": {
     "text": "自动对齐初始姿势（T / A-pose）",
     "files": [
@@ -23091,12 +22932,6 @@
     "text": "自定义兼容接口",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "自定义变体名称（可选）": {
-    "text": "自定义变体名称（可选）",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "自定义源定义不是列表。": {
@@ -24078,12 +23913,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "请先在右侧资产库选中一个 3D 模型": {
-    "text": "请先在右侧资产库选中一个 3D 模型",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "请先填写自定义 Agent 可执行命令或路径": {
     "text": "请先填写自定义 Agent 可执行命令或路径",
     "files": [
@@ -24106,12 +23935,6 @@
     "text": "请先解锁该图层。",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "请先选中一个 3D 模型": {
-    "text": "请先选中一个 3D 模型",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "请先重试保存当前修改": {
@@ -24315,12 +24138,6 @@
     "text": "调用记录",
     "files": [
       "src/settings/McpPane.tsx"
-    ]
-  },
-  "调节当前选中模型": {
-    "text": "调节当前选中模型",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
     ]
   },
   "账号": {
@@ -26341,12 +26158,6 @@
       "src/uivector/UiStage.tsx"
     ]
   },
-  "重置原版": {
-    "text": "重置原版",
-    "files": [
-      "src/ProceduralModelDrawer.tsx"
-    ]
-  },
   "重置密码": {
     "text": "重置密码",
     "files": [
@@ -26403,7 +26214,7 @@
     "files": [
       "src/AssetLibrary.tsx",
       "src/Master3DStudioPanel.tsx",
-      "src/SampleModels.tsx",
+      "src/ModelPresets.tsx",
       "src/StudioAgentDrawer.tsx",
       "src/Viewport.tsx",
       "src/WorkshopAgent.tsx",
@@ -27331,6 +27142,12 @@
       "src/presets.tsx"
     ]
   },
+  "预设没有导入成功": {
+    "text": "预设没有导入成功",
+    "files": [
+      "src/ModelPresets.tsx"
+    ]
+  },
   "预设色板": {
     "text": "预设色板",
     "files": [
@@ -27406,7 +27223,7 @@
   "首次使用需要下载": {
     "text": "首次使用需要下载",
     "files": [
-      "src/SampleModels.tsx"
+      "src/ModelPresets.tsx"
     ]
   },
   "首次生成问题　{reason}": {
