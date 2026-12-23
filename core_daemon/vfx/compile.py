@@ -511,16 +511,15 @@ class _Build:
             out[..., 12] = (play % 1 if field_["steady"] else np.minimum(play, 1)) * (frames - 1)
         if gas and gas not in self.gases:
             self.gases.append(gas)
-        fire, smoke = layer.get("fire"), layer.get("smoke")
+        emission, scattering = layer.get("emission"), layer.get("scattering")
         ramp = np.zeros((LUT, 4), "f4")
-        if fire:
-            ramp[:, :3] = curves.gradient(fire["color"], np.linspace(0, 1, LUT), self.recolor)
-            out[..., 13] = curves.curve(fire["glow"], life)
-            out[..., 14] = curves.curve(fire["density"], life)
-        if smoke:
-            out[..., 15] = curves.curve(smoke["density"], life)
-            out[..., 16:19] = curves.gradient(smoke["color"], life, self.recolor)
-        if smoke:
+        if emission:
+            ramp[:, :3] = curves.gradient(emission["color"], np.linspace(0, 1, LUT), self.recolor)
+            out[..., 13] = curves.curve(emission["glow"], life)
+            out[..., 14] = curves.curve(emission["density"], life)
+        if scattering:
+            out[..., 15] = curves.curve(scattering["density"], life)
+            out[..., 16:19] = curves.gradient(scattering["color"], life, self.recolor)
             for f in range(len(rows)):
                 for i in range(rows.shape[1]):
                     lamp = self.strongest(first + f, rows[f, i, :3])

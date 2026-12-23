@@ -8,7 +8,7 @@ Go through the labelled moments one after the other and account for each: what i
 
 - Split the effect into the phases a game needs: gathering or warning, flight, contact, aftermath. Use only those that exist. A phase that waits for the game (a flight, a charge that is held, a lasting state) loops; everything else plays once. In a loop every layer must close: the last value of a track equals the first, and lives fit into one turn.
 - Decide the beats before the layers: when it starts, when it peaks, when the shape is readable, when it is over. Contact should be felt within two or three frames. What is quick starts at full strength and falls off early; what is heavy starts slowly and lingers. Put most of a curve's change into its first third for impacts, spread it for ambient motion.
-- Let things overlap. Layers that all start and end together read as one flat image. Light leads, bodies follow, dust and residue stay last.
+- Let things overlap. Layers that all start and end together read as one flat image. Light leads, bodies follow, what remains stays last.
 
 ## Then the layers
 
@@ -31,16 +31,16 @@ Choose the kind by how the thing exists in space. Gas that has depth is a `volum
 - Bright `add` layers disappear on bright ground, dark `mix` layers disappear at night. An effect that must read everywhere needs both a bright and a dark part.
 - `light` is in candela. What arrives is the intensity divided by the square of the distance in metres: on dark grey ground 3 is a faint glow, 10 a clearly lit patch, 30 strong light, 100 and more washes the ground out to near white and belongs to a flash of a few frames. So a lamp 2 m above the ground needs 40 for a clearly lit patch, one at 1 m needs 10. Lights add up: count all that shine at the same time. `range` is where it ends, two to four times the radius of the effect.
 - `shadows` are hard edged, as from a small bright source: a point or a lamp. A large shining body casts hardly any: leave them off there.
-- Smoke, dust and rock have no light of their own. They are lit by the scene and by the lights of the effect.
+- What has no light of its own is lit by the scene and by the lights of the effect. Do not make it glow to be seen.
 
 ## Size, density and motion
 
-- A person is 1.75 m tall. State sizes against that. `radius` is the area that matters for play, not the reach of sparks.
+- A person is 1.75 m tall. State sizes against that. `radius` is the area that matters for play, not how far loose parts fly.
 - `volume`: `density` is per metre. At 0.5 a body of two metres is a veil, at 10 it hides what is behind it. `detail` 0.6 to 0.95 gives broken edges. `detailScale` near 3 suits a body of two metres, higher values suit smaller ones. `drift` is what makes it live. Leave room in the box in the direction it moves. `position` is the centre of the box: when `scale` changes and one side has to stay where it is, move `position` along.
 - `simulated` gas moves as gas does, so use it for gas the player looks at. The box is the layer's `size`; the gas thins out before the sides and the top, so leave a quarter of the width free on each side and let the tips end below the top. Layers with the same box and the same numbers share one recording, each other gas costs seconds to make and memory to play: six different ones are a lot.
-- `steady` true keeps feeding the source: the gas stays attached to it and is drawn out into pointed shapes. `patches` towards 1 leaves gaps between them. `velocity` and `lift` say how far they are drawn out: three times the height of the box per second with a lift of 60 to 120 is violent, a third of the speed with a tenth of the lift is calm. `cooling` says where they end: 8 to 11 close to the source, 2 to 4 far away from it.
+- `steady` true keeps feeding the source: the gas stays attached to it and is drawn out into pointed shapes. `patches` towards 1 leaves gaps between them. `velocity` and `lift` say how far they are drawn out: three times the height of the box per second with a lift of 100 to 200 is violent, a third of the speed with a tenth of the lift is calm. `life` says where they end: the gas is worth 1 where it leaves the source and is used up after that time, a third of a second close to it, a second far away.
 - A gas that starts into still air (`steady` false) always rolls up into a round head; `swell` and `open` say how large and how fast. What has to shoot out in one direction is a steady gas that `scale` and `position` bring out within a few frames and `density` thins out afterwards.
-- `outward` with little `lift` spreads the gas along the ground. `fuel` makes gas that shines, `smoke` gas that is lit; with `fuel` 0 it has no light of its own. A `cooling` below 2 lets it last.
+- `outward` with little `lift` spreads the gas along the ground. `emission` draws gas that shines, `scattering` gas that catches light; a layer can have both, and what the gas is worth runs through the colours of the first and the opacity of either.
 - `play` 1 over the life of a layer runs the recording once: at `seconds` 0.6 and a length of 36 frames a steady gas needs `play` [[0, 0], [1, 2]] to move at its own speed. Slower than half of it looks like syrup.
 - `particles`: 0.01 to 0.06 m reads as a point, 0.03 to 0.15 m as a splinter, 0.15 to 0.5 m as a body. Bursts have `release` [0, 0], streams [0, 1]. Give falling things gravity 9.8 and contact with the ground; give light things drag and turbulence. A `streak` with `smear` 0.02 to 0.05 s shows speed.
 - A moving thing needs its trace. Use a `wake` ribbon for the thing itself and unattached particles for what it sheds. `travel` moves the effect in its phase, so do not move the layers as well.

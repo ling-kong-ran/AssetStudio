@@ -152,6 +152,8 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
                          revision=change, previous=current, pictures=pictures,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
                          measured=_measured(state), view=view, draw_textures=state["mediaChannel"] != "default", filmed=filmed, on_call=asked)
+    if state["mediaChannel"] == "default":
+        result["notices"].append(tr("没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行"))
     graph, drawn = pack(ctx.store, result["graph"])
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()

@@ -167,6 +167,7 @@ def digest(state: State) -> dict[str, Any]:
     return {
         "assetId": None, "passed": passed, "summary": summary, "reasons": [] if passed else [summary, *issues[:2]],
         "draft": not passed, "unmetNode": None if passed else "confirm", "issues": issues,
+        "notices": (state.get("plan") or {}).get("notices") or [],
         **({"name": state["effect"]["name"], "category": state["effect"]["category"], "file": delivered["file"],
             "preview": preview["folder"], "native": [p["target"] for p in delivered["packages"]],
             "packages": [Path(p["path"]).name for p in delivered["packages"]]} if passed else {"native": []}),

@@ -51,8 +51,8 @@ def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_P
     check_target(target)
     compiled = compile_design(item["graph"], color=item.get("color"))
     packed = compiled.pack()
-    smoking = _smoking(item["graph"])
-    gases = {name: _recording(name, smoke=name in smoking) for name in compiled.header["gases"]}
+    lit = _lit(item["graph"])
+    gases = {name: _recording(name, lit=name in lit) for name in compiled.header["gases"]}
     ident = "fx_" + hashlib.sha256(packed).hexdigest()[:12]
     folder, name = f"{EFFECTS[target]}/{ident}", item.get("name") or ident
     manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
@@ -97,23 +97,23 @@ def _install(target, entry):
     ])
 
 
-def _smoking(graph) -> set[str]:
-    """The recordings of which a layer shows the smoke."""
-    layers = [row for row in graph["layers"] if row["kind"] == "volume" and row.get("smoke")]
+def _lit(graph) -> set[str]:
+    """The recordings that a layer shows as gas that catches light."""
+    layers = [row for row in graph["layers"] if row["kind"] == "volume" and row.get("scattering")]
     return {simulation.remember(row["size"], row["field"])[0] if row["field"]["type"] == "simulated" else row["field"].get("name") for row in layers}
 
 
-def _recording(name, *, smoke):
-    """A recording for a game. Red is the heat; green and blue are the smoke and its shade, three quarters of the file, which
-    no player reads for a layer that only burns."""
+def _recording(name, *, lit):
+    """A recording for a game. Red is gas that shines; green and blue are gas that is lit and its shade, three quarters of the
+    file, which no player reads for a layer that only shines."""
     from .. import vfx_volume
 
     entry, png = vfx_volume.find(name), vfx_volume.gas_png(name)
-    if not smoke:
+    if not lit:
         with Image.open(io.BytesIO(png)) as im:
-            heat = im.convert("RGB").getchannel("R")
-        empty, out = Image.new("L", heat.size), io.BytesIO()
-        Image.merge("RGB", (heat, empty, empty)).save(out, "PNG", compress_level=6)
+            shining = im.convert("RGB").getchannel("R")
+        empty, out = Image.new("L", shining.size), io.BytesIO()
+        Image.merge("RGB", (shining, empty, empty)).save(out, "PNG", compress_level=6)
         png = out.getvalue()
     return dict(png=png, size=entry["size"], frames=entry["frames"])
 

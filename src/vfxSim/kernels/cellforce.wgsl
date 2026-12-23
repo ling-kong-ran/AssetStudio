@@ -1,7 +1,7 @@
-// Body forces at cell centres: buoyancy, vorticity confinement (boosted in
-// flame), disturbance and curl-noise turbulence. World-space operators keep
+// Body forces at cell centres: lift, vorticity confinement (twice as strong
+// where the value is 1), disturbance and curl-noise turbulence. World-space operators keep
 // their look when the grid size changes.
-// 1 scal  texture_3d       rgba32float  soot, temperature, fuel, flame
+// 1 scal  texture_3d       rgba32float  value, 0, 0, 0
 // 2 curl  texture_3d       rgba32float  curl, |curl|
 // 3 dst   storage write    rgba32float  acceleration (cells/s^2)
 @group(0) @binding(1) var scal: texture_3d<f32>;
@@ -19,18 +19,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let i = vec3<i32>(id);
   if (!in_grid(i)) { return; }
   let dx = P.grid.w;
-  let s = textureLoad(scal, i, 0);
-  var f = vec3<f32>(0.0, (P.air.x * s.y - P.air.y * s.x) / dx, 0.0);
+  let value = textureLoad(scal, i, 0).x;
+  var f = vec3<f32>(0.0, P.air.x * value / dx, 0.0);
 
   let g = 0.5 * vec3<f32>(
     mag(i + unit(0)) - mag(i - unit(0)),
     mag(i + unit(1)) - mag(i - unit(1)),
     mag(i + unit(2)) - mag(i - unit(2)));
   let w = textureLoad(curl, i, 0).xyz;
-  let eps = P.swirl.x * (1.0 + P.swirl.y * min(s.w, 1.0));
+  let eps = P.swirl.x * (1.0 + value);
   f += eps * cross(g / (length(g) + 1e-5), w);
 
-  let mask = clamp(max(s.y, s.x) / max(P.turb.w, 1e-4), 0.0, 1.0);
+  let mask = clamp(value / P.swirl.y, 0.0, 1.0);
   if (mask > 0.0) {
     let p = world(vec3<f32>(i));
     let block = vec3<i32>(floor(p / max(P.swirl.w, 1e-4)));

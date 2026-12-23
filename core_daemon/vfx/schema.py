@@ -156,7 +156,9 @@ MASKS = {
     ),
     "full": dict(),
     "image": dict(
-        texture=dict(type="texture", help="a texture of this design; brightness times alpha is the pattern"),
+        texture=dict(type="texture", help=(
+            "a texture of this design, painted by an image model; brightness times alpha is the pattern. Use it wherever the pattern has "
+            "a drawing of its own; the other types are bare geometry")),
         grid=vector(1, 16, 2, "columns and rows of a flipbook, [1, 1] is a single picture"),
         cycles=number(0, 60, "how often the flipbook plays over the life"),
     ),
@@ -257,12 +259,9 @@ SIMULATED = dict(
     grain=number(0.02, 10, "size of the patches and of the ragged rim of the source", "m"),
     velocity=vector(-60, 60, 3, "speed at which the gas leaves the source", "m/s"),
     outward=number(0, 60, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
-    swell=number(0, 60, "how fast the gas expands in the source: 0 a jet, 10 a burst, 30 a detonation", "1/s"),
-    fuel=number(0, 4, "what is left to burn after the source: 0 nothing, 1.5 keeps it shining well beyond the source"),
-    burn=number(0.5, 30, "how fast the fuel burns up: 4 carries the shining gas far, 15 keeps it close to the source", "1/s"),
-    smoke=number(0, 20, "smoke set free in the source; burning leaves some as well", "1/s"),
-    cooling=number(0, 30, "how fast it cools: 2 lasting clouds, 10 thin tips that go out early", "1/s"),
-    lift=number(-200, 200, "acceleration of the hottest gas upwards, negative sinks: 5 is slow, 40 to 100 draws it out far", "m/s2"),
+    swell=number(0, 60, "how fast the gas expands in the source and pushes away what is around it: 0 not at all, 10 strongly, 30 violently", "1/s"),
+    life=number(0.03, 20, "time in which the gas is used up on its way. It is worth 1 where it leaves the source and falls evenly to 0, its colour, its opacity and its lift with it: short ends in thin tips close to the source, long carries far and lasts", "s"),
+    lift=number(-400, 400, "upward acceleration of gas that is worth 1, negative sinks: 5 is slow, 100 to 200 draws it out far", "m/s2"),
     drag=number(0, 10, "air resistance per second"),
     turbulence=group(dict(
         strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
@@ -356,16 +355,16 @@ KINDS = {
             "column": dict(top=number(0, 3, "width at the top relative to the bottom")),
             "slab": dict(falloff=number(0.05, 1, "share of the height that thins out")),
             "torus": dict(thickness=number(0.03, 0.9, "tube radius over ring radius")),
-        }, "where there is gas: a simulation run from numbers, a recording from the library, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit mist, dust and glow"),
+        }, "where there is gas: a simulation run from numbers, a recording from the library, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
         detail=number(0, 1, "fine structure carved by noise"),
         detailScale=number(0.2, 16, "size of that structure, higher is finer"),
         drift=vector(-20, 20, 3, "how the fine structure moves", "m/s"),
-        fire=group(dict(
-            color=gradient("colours from the coolest visible gas at 0 to the hottest at 1"),
-            glow=curve(0, 60, "brightness of the hottest gas, 1 is a white sheet of paper; more burns out towards white"),
-            density=curve(0, 40, "opacity per metre of hot gas"),
+        emission=group(dict(
+            color=gradient("colours from thin gas at 0 to full gas at 1; in a simulation from used up to fresh out of the source"),
+            glow=curve(0, 60, "brightness of full gas, 1 is a white sheet of paper; more burns out towards white"),
+            density=curve(0, 40, "opacity per metre of full gas"),
         ), "gas that emits light", optional=True),
-        smoke=group(dict(
+        scattering=group(dict(
             color=gradient("colour over the layer's life"),
             density=curve(0, 80, "opacity per metre"),
         ), "gas that catches light", optional=True),
@@ -725,8 +724,8 @@ def _layer(layer, layers, fields, path, ctx, design):
     begin, frames = start_of(layer, design), phase_of(design, layer["phase"])["frames"]
     if not 0 <= begin < frames:
         _fail(f"{path}.start", f"开始帧是 {begin}，需要在 0 到 {frames - 1} 之间")
-    if layer["kind"] == "volume" and not (layer.get("fire") or layer.get("smoke")):
-        _fail(path, "体积图层需要 fire 或 smoke")
+    if layer["kind"] == "volume" and not (layer.get("emission") or layer.get("scattering")):
+        _fail(path, "体积图层需要 emission 或 scattering")
     if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
         _simulated(layer, path)
     if layer["kind"] == "particles":
@@ -751,8 +750,6 @@ def _simulated(layer, path):
         _fail(f"{path[:-6]}.size", "模拟的盒子最长边不能超过最短边的 16 倍")
     if field["steady"] and field["open"] != 1:
         _fail(f"{path}.open", "steady 为 true 时气源一直开着，写 1")
-    if layer.get("smoke") and not field["smoke"] and not field["fuel"]:
-        _fail(f"{path}.smoke", "图层要画烟，但气源既不放烟（smoke）也没有燃料（fuel）")
 
 
 def _ribbon(layer, path):

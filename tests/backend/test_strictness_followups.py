@@ -7,7 +7,6 @@ import json
 import time
 from pathlib import Path
 
-import numpy as np
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -16,7 +15,7 @@ from PIL import Image
 
 from core_daemon import (
     agent_cli, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production, publish, reference_jobs,
-    scene_runtime, scenes, sfx_engine, sfx_sources, skill_packages, skill_store, vfx_textures, vfx_volume_bake,
+    scene_runtime, scenes, sfx_engine, sfx_sources, skill_packages, skill_store, vfx_textures,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
@@ -301,20 +300,6 @@ def test_concept_views_checks_the_budget_of_the_category_it_is_given(tmp_path, m
 
 
 # --- Volumes and licence terms ---------------------------------------------------------------------------------------
-
-def test_the_gas_solver_writes_the_weights_the_volume_bake_reads(tmp_path):
-    source = (Path(__file__).resolve().parents[2] / "src" / "vfxSim" / "run.ts").read_text(encoding="utf-8")
-    assert "emissionWeights: { flame: preset.bake.glowFlame, temperature: preset.bake.glowTemperature }" in source
-    shape = (2, 3, 4)
-    grids = {"flame": 2.0, "temperature": 5.0, "density": 0.5}
-    for name, value in grids.items():
-        np.full(shape, value, "<f4").tofile(tmp_path / f"{name}_0.f32")
-    meta = {"format": "assetstudio.gas-fields", "shape": shape, "frames": 1, "emissionWeights": {"flame": 3.0, "temperature": 0.5},
-            "fields": {name: {"file": name + "_%d.f32"} for name in grids}}
-    (tmp_path / "fields.json").write_text(json.dumps(meta), encoding="utf-8")
-    _meta, heat, soot = vfx_volume_bake.read_dump(tmp_path)
-    assert float(heat[0].max()) == 8.5 and float(soot[0].max()) == 0.5
-
 
 def test_the_licence_terms_are_shown_and_a_missing_file_is_an_error(client, monkeypatch):
     shown = client.get("/public/licence-terms")

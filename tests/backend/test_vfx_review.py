@@ -157,15 +157,15 @@ def test_nothing_to_see_blocks_and_an_abrupt_end_is_reported(tmp_path, scene):
 def test_gas_that_stands_at_the_sides_of_its_box_is_a_problem(tmp_path, scene, monkeypatch, reach, told):
     """Measured on the recording itself, so neither the name of a layer nor its words play a part."""
     monkeypatch.setattr(gas, "CELLS", 40_000)
-    monkeypatch.setattr(gas, "simulate", lambda run: [burning(run["grid"], reach)] * (run["preset"]["frames"] + run["preset"]["overlap"]))
+    monkeypatch.setattr(gas, "simulate", lambda run: [burning(run["grid"], reach)] * (run["physics"]["frames"] + run["physics"]["overlap"]))
     graph = design(FLAME)
     seen = review.capture(compile_design(copy.deepcopy(graph)), tmp_path, layers=graph["layers"])
     assert [i["layerId"] for i in seen["issues"] if i["code"] == "GAS_AT_SIDES"] == ["gas"] * told
 
 
 def burning(grid, reach):
-    """A column of fire in the middle of the box, `reach` voxels wider than one voxel to every side."""
+    """A column of gas in the middle of the box, `reach` voxels wider than one voxel to every side."""
     x, y, z = grid
-    out = np.zeros((z, y, x, 2), "<u2")
-    out[max(0, z // 2 - reach):z // 2 + reach + 1, :, max(0, x // 2 - reach):x // 2 + reach + 1, 0] = 8000
+    out = np.zeros((z, y, x), "<u2")
+    out[max(0, z // 2 - reach):z // 2 + reach + 1, :, max(0, x // 2 - reach):x // 2 + reach + 1] = 30000
     return out

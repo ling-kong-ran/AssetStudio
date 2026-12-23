@@ -28,15 +28,18 @@ from core_daemon.vfx.compile import compile_design
 ROOT = Path(__file__).parents[2]
 FLAME = dict(
     type="simulated", play=[[0, 0], [1, 2]], seconds=0.6, steady=True, source=dict(type="disc", radius=0.4, inner=0.1, thickness=0.1),
-    height=0.1, open=1, patches=0.5, grain=0.1, velocity=[0, 4, 0], outward=0, swell=0, fuel=1.5, burn=8, smoke=0, cooling=6, lift=30, drag=0,
+    height=0.1, open=1, patches=0.5, grain=0.1, velocity=[0, 4, 0], outward=0, swell=0, life=0.3, lift=60, drag=0,
     turbulence=dict(strength=20, size=0.2), seed=1)
 STEAM = {**FLAME, "steady": False, "play": 1, "seconds": 1, "open": 0.4, "source": dict(type="sphere", radius=0.3, inner=0), "height": 0.4,
-         "fuel": 0, "smoke": 6, "cooling": 1, "lift": 3, "swell": 6}
+         "life": 2, "lift": 3, "swell": 6}
+
+
+LIT = dict(scattering=dict(color=[[0, "#dfe8ee"]], density=2))
 
 
 def design(field, *, size=(2, 3, 2), name="gas", **more):
-    looks = dict(smoke=dict(color=[[0, "#dfe8ee"]], density=2)) if field["smoke"] else dict(
-        fire=dict(color=[[0, "#02040c"], [0.5, "#2b6bff"], [1, "#e6f4ff"]], glow=3, density=4))
+    looks = LIT if field["steady"] is False else dict(
+        emission=dict(color=[[0, "#02040c"], [0.5, "#2b6bff"], [1, "#e6f4ff"]], glow=3, density=4))
     row = dict(id="gas", name=name, kind="volume", phase="all", marker=None, start=0, length=60, position=[0, 1.5, 0], size=list(size), field=field,
                detail=0, detailScale=1, drift=[0, 0, 0], **looks)
     return {"version": schema.VERSION, "design": dict(radius=2, color="#2b6bff", seed=1, markers={}, phases=[dict(id="all", frames=60, loop=False, repeats=1, fade=0, travel=[0, 0, 0])]),
@@ -64,9 +67,9 @@ def runs(monkeypatch):
     def simulate(run):
         asked.append(run)
         x, y, z = run["grid"]
-        ball = np.zeros((z, y, x, 2), "<u2")
-        ball[z // 4:-z // 4, y // 4:-y // 4, x // 4:-x // 4] = 9000
-        return [ball * (i % 3 + 1) for i in range(run["preset"]["frames"] + run["preset"]["overlap"])]
+        ball = np.zeros((z, y, x), "<u2")
+        ball[z // 4:-z // 4, y // 4:-y // 4, x // 4:-x // 4] = 20000
+        return [ball * (i % 3 + 1) for i in range(run["physics"]["frames"] + run["physics"]["overlap"])]
 
     monkeypatch.setattr(gas, "simulate", simulate)
     monkeypatch.setattr(gas, "CELLS", 40_000)
@@ -85,24 +88,24 @@ def test_pictures_have_the_proportions_of_the_box_and_fit_every_player(size):
 
 
 def test_the_run_has_the_numbers_of_the_design():
-    run = gas.job([2, 3, 2], FLAME)["preset"]
+    run = gas.job([2, 3, 2], FLAME)["physics"]
     assert run["domain"] == [2, 3, 2] and run["source"]["centre"] == [1, 0.1, 1] and run["loop"] and run["warmup"] > 0
     assert (run["source"]["shape"], run["source"]["radius"], run["source"]["inner"], run["source"]["patches"]) == ("disc", 0.4, 0.1, 0.5)
     assert run["frames"] / run["fps"] == pytest.approx(0.6) and run["source"]["end"] == -1
-    puff = gas.job([2, 3, 2], STEAM)["preset"]
+    puff = gas.job([2, 3, 2], STEAM)["physics"]
     assert not puff["loop"] and puff["warmup"] == 0 and puff["overlap"] == 0 and puff["source"]["end"] == pytest.approx(0.4)
-    assert (puff["source"]["soot"], puff["source"]["fuel"], puff["source"]["expansion"]) == (6, 0, 6)
+    assert (puff["air"]["life"], puff["air"]["lift"], puff["source"]["expansion"]) == (2, 3, 6)
 
 
 def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does():
     base = drawn(design(FLAME))
     assert base["gas"].startswith("simulated_") and base["field"] == "recorded"
     changes = [dict(seconds=0.5), dict(height=0.2), dict(patches=0.4), dict(grain=0.2), dict(velocity=[0, 4, 1]), dict(outward=1), dict(swell=1),
-               dict(fuel=1), dict(burn=9), dict(smoke=1), dict(cooling=7), dict(lift=-30), dict(drag=1), dict(seed=2),
+               dict(life=0.4), dict(lift=-30), dict(drag=1), dict(seed=2),
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
                dict(steady=False)]
-    names = [drawn(design({**FLAME, **c}, fire=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
+    names = [drawn(design({**FLAME, **c}, emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
     touched = {k for c in changes for k in c} | {"type", "play", "open"}
     assert touched == {"type", *schema.SIMULATED}, "a new number needs a line above"
@@ -115,10 +118,10 @@ def test_a_steady_gas_goes_round_and_another_one_ends():
     from test_vfx_core import rows
 
     _, moving = rows(compile_design(design(FLAME)), "gas", 28)
-    at, last = moving[:60, 0, 12], gas.job([2, 3, 2], FLAME)["preset"]["frames"]
+    at, last = moving[:60, 0, 12], gas.job([2, 3, 2], FLAME)["physics"]["frames"]
     assert at.max() < last and np.sum(np.diff(at) < 0) == 1, "two rounds have one place where they start again"
     _, held = rows(compile_design(design({**STEAM, "play": [[0, 0], [1, 3]]})), "gas", 28)
-    assert np.all(np.diff(held[:60, 0, 12]) >= 0) and held[59, 0, 12] == gas.job([2, 3, 2], STEAM)["preset"]["frames"] - 1
+    assert np.all(np.diff(held[:60, 0, 12]) >= 0) and held[59, 0, 12] == gas.job([2, 3, 2], STEAM)["physics"]["frames"] - 1
 
 
 @pytest.mark.parametrize("change,size,place", [
@@ -133,9 +136,16 @@ def test_what_cannot_be_simulated_is_named(change, size, place):
     assert [p.path.split("].", 1)[-1] for p in found] == [place]
 
 
-def test_smoke_needs_something_that_gives_smoke():
-    found = schema.problems(design({**STEAM, "smoke": 0}, smoke=dict(color=[[0, "#ffffff"]], density=1)))
-    assert [p.path.split("].", 1)[-1] for p in found] == ["field.smoke"]
+def test_one_gas_is_drawn_shining_or_lit_or_both():
+    """What a gas looks like is the matter of the layer: the simulation knows neither fire nor smoke."""
+    shining, both = design(FLAME), design(FLAME, **LIT)
+    lit = design(FLAME, **LIT)
+    del lit["layers"][0]["emission"]
+    assert not any(schema.problems(g) for g in (shining, both, lit)) and len({drawn(g)["gas"] for g in (shining, both, lit)}) == 1
+    del shining["layers"][0]["emission"]
+    assert [p.path for p in schema.problems(shining)] == ["layers[0]"], "one of the two is needed"
+    for word in ("fire", "smoke", "fuel", "burn", "cooling", "heat"):
+        assert schema.problems(design({**FLAME, word: 1})) and schema.problems(design(FLAME, **{word: 1})), f"{word} is no part of the format"
 
 
 def test_a_recording_is_made_once_and_kept(runs, own_folder):
@@ -149,10 +159,10 @@ def test_a_recording_is_made_once_and_kept(runs, own_folder):
 def test_a_loop_closes_and_no_gas_touches_the_sides_or_the_top(runs):
     run = gas.job([2, 3, 2], FLAME)
     x, y, z = run["grid"]
-    full = [np.full((z, y, x, 2), 20000 + 900 * i, "<u2") for i in range(run["preset"]["frames"] + run["preset"]["overlap"])]
+    full = [np.full((z, y, x), 40000 + 700 * i, "<u2") for i in range(run["physics"]["frames"] + run["physics"]["overlap"])]
     atlas = gas.pictures(run, full)
     frames = atlas.reshape(-1, y, z, x, 3)
-    assert len(frames) == run["preset"]["frames"] + 1 and np.array_equal(frames[0], frames[-1])
+    assert len(frames) == run["physics"]["frames"] + 1 and np.array_equal(frames[0], frames[-1])
     assert not frames[:, -1, :, :, :2].any(), "a picture starts with the floor"
     assert not frames[:, :, 0, :, :2].any() and not frames[:, :, -1, :, :2].any() and not frames[:, :, :, 0, :2].any() and not frames[:, :, :, -1, :2].any()
     assert frames[:, 0, z // 2, x // 2, 0].min() > 100, "the floor is solid and stays"
@@ -219,12 +229,12 @@ def test_engine_packages_carry_the_recording_like_any_other(runs, target):
     assert len(runs) == 1
 
 
-@pytest.mark.parametrize("field, looks, smoke", [(FLAME, {}, False), (STEAM, {}, True), (FLAME, dict(smoke=dict(color=[[0, "#dfe8ee"]], density=2)), True)])
-def test_a_package_leaves_out_the_smoke_that_no_layer_shows(runs, field, looks, smoke):
+@pytest.mark.parametrize("field, looks, lit", [(FLAME, {}, False), (STEAM, {}, True), (FLAME, LIT, True)])
+def test_a_package_leaves_out_the_shade_that_no_layer_shows(runs, field, looks, lit):
     graph = design(field, **looks)
     name = drawn(graph)["gas"]
-    # The same gas once more as mere fire does not take the smoke away from the layer that shows it.
-    graph["layers"].append({k: v for k, v in graph["layers"][0].items() if k != "smoke"} | dict(id="again", fire=dict(color=[[0, "#ffffff"]], glow=1, density=1)))
+    # The same gas once more in a layer that only shines does not take the shade away from the layer that shows it.
+    graph["layers"].append({k: v for k, v in graph["layers"][0].items() if k != "scattering"} | dict(id="again", emission=dict(color=[[0, "#ffffff"]], glow=1, density=1)))
     pack = zipfile.ZipFile(io.BytesIO(native.package({"title": "Gas", "graph": graph}, "unity")))
     raw = pack.read(next(n for n in pack.namelist() if n.endswith(".studioeffect")))
     head = compiling.packed_header(raw)
@@ -232,7 +242,7 @@ def test_a_package_leaves_out_the_smoke_that_no_layer_shows(runs, field, looks, 
     start = 8 + int.from_bytes(raw[4:8], "little") + row["at"]
     sent, kept = (np.asarray(Image.open(io.BytesIO(png)).convert("RGB")) for png in (raw[start:start + row["length"]], vfx_volume.gas_png(name)))
     assert (sent[..., 0] == kept[..., 0]).all() and kept[..., 1].any()
-    assert (sent == kept).all() if smoke else not sent[..., 1:].any()
+    assert (sent == kept).all() if lit else not sent[..., 1:].any()
 
 
 def test_the_recordings_used_longest_ago_make_room(runs, own_folder, monkeypatch):
@@ -300,12 +310,16 @@ def test_a_stage_shows_the_gas_where_the_simulation_put_it(runs):
 
 @pytest.mark.skipif(not (os.environ.get("ASSET_STUDIO_BROWSER") and shutil.which("xvfb-run")), reason="needs ASSET_STUDIO_BROWSER and xvfb-run")
 def test_the_solver_in_the_page_answers_with_rising_gas(tmp_path):
-    field = {**copy.deepcopy(STEAM), "seconds": 0.2, "fuel": 1.5, "burn": 8, "lift": 60, "velocity": [0, 5, 0]}
+    field = {**copy.deepcopy(STEAM), "seconds": 0.2, "life": 0.5, "lift": 60, "velocity": [0, 5, 0]}
     done = subprocess.run(["xvfb-run", "-a", sys.executable, "-c", REAL, str(tmp_path / "gas.npy")], input=json.dumps([[2, 2, 2], field]),
                           cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr[-2000:]
     pictures = np.load(tmp_path / "gas.npy").astype(float)
-    assert pictures.shape == (8, 12, 12, 12, 2)
-    heat = pictures[..., 0].sum(axis=(1, 3))
-    height = (heat * np.arange(12)).sum(1) / heat.sum(1)
-    assert heat[-1].sum() > 0 and height[-1] > height[0] + 0.5, "y grows upwards and hot gas rises"
+    assert pictures.shape == (8, 12, 12, 12)
+    gas_in = pictures.sum(axis=(1, 3))
+    height = (gas_in * np.arange(12)).sum(1) / gas_in.sum(1)
+    assert gas_in[-1].sum() > 0 and height[-1] > height[0] + 0.5, "y grows upwards and gas with lift rises"
+    assert pictures.max() <= 65535 and pictures[:3].max() > 40000, "fresh gas is worth 1 and never more"
+    # The source closes after 0.08 of 0.2 seconds: from then on every picture is worth less than the one before.
+    worth = pictures.sum(axis=(1, 2, 3))
+    assert (np.diff(worth[5:]) < 0).all()

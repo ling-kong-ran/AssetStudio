@@ -240,12 +240,12 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
     return route.fulfill({ contentType: "image/png", body: png(entry.size[0] * entry.size[2], entry.size[1] * entry.frames, [90, 0, 255]) });
   });
   const graph = structuredClone(design("projectile_impact")) as unknown as { layers: Record<string, unknown>[] };
-  const fire = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "recorded")!;
-  fire.field = {
+  const gas = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "recorded")!;
+  gas.field = {
     type: "simulated", play: [[0, 0], [1, 1]], seconds: 0.4, steady: false, source: { type: "sphere", radius: 0.6, inner: 0 }, height: 1, open: 0.2, patches: 0.4, grain: 0.3,
-    velocity: [0, 6, 0], outward: 2, swell: 12, fuel: 1.5, burn: 8, smoke: 1, cooling: 4, lift: 20, drag: 0.2, turbulence: { strength: 30, size: 0.4 }, seed: 3,
+    velocity: [0, 6, 0], outward: 2, swell: 12, life: 0.6, lift: 40, drag: 0.2, turbulence: { strength: 30, size: 0.4 }, seed: 3,
   };
-  graph.layers = [fire];
+  graph.layers = [gas];
   await openWorkshop(page);
   const created = await runCommand(page, { type: "vfx.create", ...fields("projectile_impact"), name: "模拟火焰", description: "测试", graph });
   await runCommand(page, { type: "item.add", assetId: created.data.assetId });
@@ -263,13 +263,13 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   await page.locator(".vfx-layer-name").first().click();
   const body = page.locator(".vfx-layer-body");
   await body.getByText("气体分布", { exact: true }).click();
-  for (const name of ["气源高度", "气源开启占比", "剩余燃料", "冷却快慢", "热气上升"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
-  const burn = body.getByRole("textbox", { name: "燃烧快慢", exact: true });
-  await burn.scrollIntoViewIfNeeded();
+  for (const name of ["气源高度", "气源开启占比", "消散时间", "上升力"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
+  const life = body.getByRole("textbox", { name: "消散时间", exact: true });
+  await life.scrollIntoViewIfNeeded();
   await page.screenshot({ path: "test-results/gas-form.png" });
   const before = asked.at(-1);
-  await burn.fill("12");
-  await burn.press("Enter");
-  await expect.poll(async () => (await placed(page)).layers[0].field.burn).toBe(12);
+  await life.fill("0.9");
+  await life.press("Enter");
+  await expect.poll(async () => (await placed(page)).layers[0].field.life).toBe(0.9);
   await expect.poll(() => asked.at(-1), { timeout: SLOW }).not.toBe(before);
 });

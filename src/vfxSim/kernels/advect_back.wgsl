@@ -1,4 +1,4 @@
-// Semi-Lagrangian step of the scalars along the projected velocity; the
+// Semi-Lagrangian step of the value along the projected velocity; the
 // first half of MacCormack, and the fallback result.
 // 1 vel   texture_3d       rgba32float  face velocity (cells/s)
 // 2 src   texture_3d       rgba32float  scalars

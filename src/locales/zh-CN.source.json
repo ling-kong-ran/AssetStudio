@@ -2872,6 +2872,12 @@
       "src/sfx/model.ts"
     ]
   },
+  "上升力": {
+    "text": "上升力",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "上升高度": {
     "text": "上升高度",
     "files": [
@@ -5266,12 +5272,6 @@
       "src/Inspector.tsx"
     ]
   },
-  "冷却快慢": {
-    "text": "冷却快慢",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "冻结当前特写角度，画红圈或拉红框让 AI 按图局部修改": {
     "text": "冻结当前特写角度，画红圈或拉红框让 AI 按图局部修改",
     "files": [
@@ -6079,6 +6079,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "制作说明": {
+    "text": "制作说明",
+    "files": [
+      "src/workflow/useWorkflowSurface.tsx"
+    ]
+  },
   "刷新": {
     "text": "刷新",
     "files": [
@@ -6182,12 +6188,6 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "剩余燃料": {
-    "text": "剩余燃料",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "剪贴板写入被拒绝，请手动选中复制": {
@@ -15427,12 +15427,6 @@
       "src/director/DirectorAssets.tsx"
     ]
   },
-  "放出烟量": {
-    "text": "放出烟量",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "放回原处": {
     "text": "放回原处",
     "files": [
@@ -19554,6 +19548,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "消散时间": {
+    "text": "消散时间",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "消耗 {price} 点解锁": {
     "text": "消耗 {price} 点解锁",
     "params": [
@@ -20234,12 +20234,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "热气上升": {
-    "text": "热气上升",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "焊接距离 (m)": {
     "text": "焊接距离 (m)",
     "files": [
@@ -20262,12 +20256,6 @@
     "text": "熔岩裂谷",
     "files": [
       "src/director/model.ts"
-    ]
-  },
-  "燃烧快慢": {
-    "text": "燃烧快慢",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "爆炸": {

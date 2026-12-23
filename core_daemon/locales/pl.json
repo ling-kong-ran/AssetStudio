@@ -3130,7 +3130,8 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Symulacja gazu wymaga karty graficznej, na której przeglądarka może liczyć (WebGPU). Na tym komputerze jej nie znaleziono: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Symulacja gazu ({number} z {total})",
   "气体模拟没有完成：{reason}": "Symulacja gazu nie została ukończona: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "Ten komputer nie ma karty graficznej, na której przeglądarka może liczyć, więc projekt nie będzie zawierał symulowanego gazu. Ogień i dym pochodzą z biblioteki lub prostych kształtów: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "Ten komputer nie ma karty graficznej, na której przeglądarka może liczyć, więc projekt nie będzie zawierał symulowanego gazu. Gaz pochodzi z biblioteki lub prostych kształtów: {reason}",
+  "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Brak dostępnego kanału obrazów, dlatego wszystkie wzory w tym projekcie rysuje program: koła, pierścienie, promienie, pęknięcia i inną geometrię. Aby tekstury namalował model obrazów, skonfiguruj kanał obrazów w sekcji „Kanały AI” i uruchom ponownie",
   "附件超过 {limit} MiB 限制": "Załącznik przekracza limit {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {
     "one": "Po zatwierdzeniu pierwszego powstanie pozostały {n} element",
@@ -3164,7 +3165,7 @@
   "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": "Licencja: zawiera płatne treści z chmury. Można używać w projektach komercyjnych do {date}, przedłuża się wraz z subskrypcją komercyjną",
   "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Licencja: zawiera płatne treści z chmury. Można używać w projektach komercyjnych, dopóki subskrypcja komercyjna jest aktywna",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Użyj renderera Forward+, aby obraz był taki sam jak w warsztacie. Renderer Compatibility dodaje światło w kolorach ekranu, więc ogień i światło są bardziej czerwone i ostrzejsze.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "Gaz warstwy „{name}” dochodzi do boków swojego pudełka: na {share}% ścian bocznych nadal jest ogień lub dym, przez co widać proste krawędzie. Poszerz pudełko, zmniejsz źródło albo prędkość na zewnątrz",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "Gaz warstwy „{name}” dochodzi do boków swojego pudełka: na {share}% ścian bocznych nadal jest gaz, przez co widać proste krawędzie. Poszerz pudełko, zmniejsz źródło albo prędkość na zewnątrz",
   "对照参考再改一轮": "Porównaj z materiałem i popraw jeszcze raz",
   "没有参考视频可以对照。请写下修改意见": "Brak filmu referencyjnego do porównania. Napisz, co zmienić",
   "正在对照参考修改方案": "Porównywanie z materiałem i poprawianie projektu",

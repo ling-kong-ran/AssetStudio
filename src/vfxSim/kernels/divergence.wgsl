@@ -1,5 +1,5 @@
-// Right-hand side of the pressure solve: divergence minus the expansion that
-// burning asks for. Faces beyond the open low sides copy the inner face; the
+// Right-hand side of the pressure solve: divergence minus the expansion in
+// the source. Faces beyond the open low sides copy the inner face; the
 // floor face is zero.
 // 1 vel   texture_3d       rgba32float  face velocity (cells/s)
 // 2 grow  texture_3d       r32float     target divergence (1/s)

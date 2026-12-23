@@ -104,7 +104,7 @@
      1.6,
      0
     ],
-    "fire": {
+    "emission": {
      "color": [
       [
        0,
@@ -530,7 +530,7 @@
      1.2,
      0
     ],
-    "fire": {
+    "emission": {
      "color": [
       [
        0,
@@ -582,7 +582,7 @@
       ]
      ]
     },
-    "smoke": {
+    "scattering": {
      "color": [
       [
        0,
@@ -661,7 +661,7 @@
      9,
      0
     ],
-    "fire": {
+    "emission": {
      "color": [
       [
        0,

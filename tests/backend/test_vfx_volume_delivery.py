@@ -1,6 +1,6 @@
 """Gas volumes beyond rise and blast are cloud presets of the family vfx_volume (docs/PRESET_DELIVERY.md): the merged
 list, what each state says, the layer check, the export that refuses what it cannot load, the routes the workshop
-uses, the seed script's payload check and the bake option that writes a content pack asset. Runs against a real
+uses and the seed script's payload check. Runs against a real
 cloud over HTTP seeded from a tiny synthetic pack built here (no content pack, no network beyond loopback)."""
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import base64
 import io
 import json
 import re
-import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -25,7 +24,6 @@ from core_daemon.store import Problem, Store
 from core_daemon.vfx import native
 from core_daemon.vfx.api import checked
 from core_daemon.vfx.compile import compile_design
-from test_vfx_volume_library import dump
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -345,44 +343,3 @@ def test_the_cloud_refuses_a_volume_payload_that_is_not_a_png(volume_cloud, tmp_
                                    content=seed_cloud_assets.package(item, b"GIF89a...."),
                                    headers={**volume_cloud.ops, "Content-Type": "application/zip"})
     assert res.status_code == 422 and res.json()["code"] == "BAD_PAYLOAD"
-
-
-# ------------------------------------------------------------------------------------------------------- the bake
-def test_bake_writes_a_content_pack_asset(tmp_path):
-    entry, _ = vfx_volume_bake.write(dump(tmp_path / "d", shape=(32, 40, 32)), tmp_path / "x" / "blob.png", crop=False)
-    png = (tmp_path / "x" / "blob.png").read_bytes()
-    pack = tmp_path / "pack"
-    (pack / "vfx_volume").mkdir(parents=True)
-    (pack / "pack.json").write_text(json.dumps({"version": 1, "families": ["vfx_volume"]}), encoding="utf-8")
-    text = {"zh-CN": {"name": "团", "description": "一团"}, "en": {"name": "Blob", "description": "a blob"}}
-    folder = vfx_volume_bake.write_pack_asset(pack, "blob", png, entry["blob"], text)
-    assert sorted(p.name for p in folder.iterdir()) == ["meta.json", "payload.png", "thumb.png"]
-    doc = json.loads((folder / "meta.json").read_text("utf8"))
-    assert (doc["family"], doc["tier"], doc["price"]) == ("vfx_volume", "free", 0)
-    assert doc["meta"] == {k: v for k, v in entry["blob"].items() if k != "file"}
-    assert seed_cloud_assets.load_pack(pack)[1][0]["slug"] == "blob"
-    with pytest.raises(ValueError):
-        vfx_volume_bake.write_pack_asset(pack, "blob", png, entry["blob"], {"zh-CN": text["zh-CN"]})
-
-
-def run_bake(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, str(ROOT / "scripts" / "bake_vfx_volume.py"), *map(str, args)],
-                          capture_output=True, text=True, cwd=ROOT)
-
-
-def test_bake_cli_pack_option(tmp_path):
-    folder, pack = dump(tmp_path / "d", shape=(32, 40, 32)), tmp_path / "pack"
-    texts = ["--title-zh", "团", "--title-en", "Blob", "--about-zh", "一团", "--about-en", "a blob"]
-    done = run_bake(folder, "blob.png", "--no-crop", "--pack", pack, *texts)
-    assert done.returncode == 0, done.stderr
-    assert (pack / "vfx_volume" / "blob" / "payload.png").is_file()
-    assert not (tmp_path / "blob.png").exists() and not (ROOT / "blob.png").exists()
-    # The texts are required with --pack.
-    assert run_bake(folder, "blob.png", "--pack", pack).returncode == 2
-    # A volume whose box cuts the gas is refused and nothing is written.
-    full = dump(tmp_path / "full", shape=(32, 40, 32))
-    for frame in range(8):
-        for name in ("density", "temperature", "flame"):
-            np.ones(32 * 40 * 32, "<f4").tofile(full / f"{name}_{frame:04d}.f32")
-    refused = run_bake(full, "cut.png", "--no-crop", "--pack", pack, *texts)
-    assert refused.returncode != 0 and not (pack / "vfx_volume" / "cut").exists()

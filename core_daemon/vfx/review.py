@@ -192,10 +192,10 @@ def capture(compiled, folder, *, layers, beats=(), references=(), view=None, che
         for layer in layers:
             if layer["kind"] == "volume" and layer["field"]["type"] == "simulated":
                 name, _ = gas.remember(layer["size"], layer["field"])
-                share = max(gas.at_sides(name, channel) for channel, look in enumerate(("fire", "smoke")) if layer.get(look))
+                share = gas.at_sides(name)
                 if share > SIDES:
                     issues.append({"code": "GAS_AT_SIDES", "layerId": layer["id"], "what": tr(
-                        "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
+                        "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度",
                         name=layer["name"], share=round(100 * share))})
     if count < min(total, 60):
         log(tr("这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧", seconds=round(pace, 1), n=len(moving)))

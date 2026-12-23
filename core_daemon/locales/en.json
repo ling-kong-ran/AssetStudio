@@ -2927,7 +2927,8 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simulating gas needs a graphics card the browser can compute on (WebGPU). None was found on this computer: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulating gas ({number} of {total})",
   "气体模拟没有完成：{reason}": "The gas simulation did not finish: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "This computer has no graphics card the browser can compute on, so the design has no simulated gas. Fire and smoke use the library or simple shapes: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "This computer has no graphics card the browser can compute on, so the design has no simulated gas. Its gas uses the library or simple shapes: {reason}",
+  "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "No image channel is available, so every pattern in this design is drawn by the program: discs, rings, rays, cracks and other geometry. To have an image model paint textures, set up an image channel in AI Channels and run again",
   "附件超过 {limit} MiB 限制": "Attachment exceeds the {limit} MiB limit",
   "首件确认后才会制作余下 {n} 件": {
     "one": "The remaining {n} item is made after you approve the first",
@@ -2959,7 +2960,7 @@
   "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": "Licence: contains paid cloud content. May be used in commercial projects until {date}, extended with the Commercial subscription",
   "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Licence: contains paid cloud content. May be used in commercial projects while the Commercial subscription is active",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Use the Forward+ renderer to match the workshop. The Compatibility renderer adds light in display colors, so fire and light look redder and harsher.",
-  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有火或烟，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "The gas of layer \"{name}\" reaches the sides of its box: {share}% of the side walls still carry fire or smoke, which shows as straight edges. Widen the box, make the source smaller, or lower the outward speed",
+  "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "The gas of layer \"{name}\" reaches the sides of its box: {share}% of the side walls still carry gas, which shows as straight edges. Widen the box, make the source smaller, or lower the outward speed",
   "对照参考再改一轮": "Compare with the reference and revise once more",
   "没有参考视频可以对照。请写下修改意见": "There is no reference video to compare with. Write down what to change",
   "正在对照参考修改方案": "Comparing with the reference and revising the design",

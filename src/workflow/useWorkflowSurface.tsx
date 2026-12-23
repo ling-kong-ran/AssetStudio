@@ -163,6 +163,8 @@ export function useWorkflowSurface(opts: SurfaceOptions): WorkflowSurface {
             sub={reasons.length > 0 ? reasons.join(t("；")) : (run.error ?? t("结果已保存，可以预览，但没有自动发布到引擎工程。"))} />,
         );
       }
+      const notices = Array.isArray(run.digest?.notices) ? (run.digest!.notices as unknown[]).filter((x): x is string => typeof x === "string") : [];
+      if (notices.length > 0) extra.push(<GateBar key="notices" mark={<i className="dot" />} title={t("制作说明")} sub={notices.join(t("；"))} />);
       if (run.doubts.length > 0) extra.push(<DoubtList key="doubts" doubts={run.doubts} label={o.partLabel} onOpen={opts.onDoubt}
           onTouchUp={o.onTouchUp && run.assetId ? (d) => o.onTouchUp!({ runId: touchRun, assetId: run.assetId!, tool: d.tool === "joint" ? "joint" : d.tool === "part" ? "part" : "texture", part: d.componentId ?? undefined }) : undefined} />);
     }

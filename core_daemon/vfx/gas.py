@@ -21,7 +21,7 @@ from PIL import Image
 from ..i18n import tr
 from ..store import Problem, default_root
 
-VERSION = 1  # part of every name: raise it when the same numbers would give another picture
+VERSION = 2  # part of every name: raise it when the same numbers would give another picture
 CELLS = 3_300_000  # simulated cells in the box, eight for every stored voxel
 LONGEST = 256  # simulated cells along one side at most
 PICTURES = (8, 28)  # stored pictures of a recording, without the last one of a loop, which repeats the first
@@ -29,7 +29,6 @@ RATE = 40  # pictures per second as long as they fit
 FADE = 5  # voxels over which the gas thins out before a side of the box
 OVERLAP = 6  # pictures over which the end of a loop runs into its beginning
 KEEP = 2_000_000_000  # bytes of recordings on disk; the ones used longest ago go first
-FULL = 8  # what 65535 stands for in the voxels of recording.ts
 PATIENCE = 600_000  # milliseconds for one simulation
 EMULATED = False  # whether the processor may imitate a missing graphics card: only for a handful of cells, as in the tests
 
@@ -62,28 +61,24 @@ def job(size, field) -> dict:
     source, swirl, steady = field["source"], field["turbulence"], field["steady"]
     pictures = min(PICTURES[1], max(PICTURES[0], round(field["seconds"] * RATE)))
     fastest = max(math.hypot(*field["velocity"]) + field["outward"], math.sqrt(2 * abs(field["lift"]) * size[1]), 0.5)
-    return dict(cells=longest, grid=[n // 2 for n in sides], preset=dict(
+    return dict(cells=longest, grid=[n // 2 for n in sides], physics=dict(
         domain=list(size), fps=pictures / field["seconds"], frames=pictures, loop=steady, overlap=OVERLAP if steady else 0,
         # Long enough for the gas to cross the box a few times.
         warmup=min(4.0, max(0.4, 2.5 * max(size) / fastest)) if steady else 0, seed=field["seed"],
         source=dict(shape=source["type"], centre=[size[0] / 2, field["height"], size[2] / 2], radius=source["radius"],
                     halfHeight=source.get("thickness", 0) / 2, inner=source["inner"], patches=field["patches"], edgeNoise=0.8,
-                    noiseScale=field["grain"], fuel=field["fuel"], temperature=1, soot=field["smoke"], velocity=list(field["velocity"]),
-                    radial=field["outward"], velocityBlend=1, start=0, end=-1 if steady else field["open"] * field["seconds"],
-                    pulse=0, pulseRate=0, expansion=field["swell"]),
-        burn=dict(ignition=0.2, rate=field["burn"], heat=1.6, soot=0.4, expansion=0, flameGain=0.08,
-                  flameLife=min(0.6, max(0.03, 0.6 / field["burn"])), fuelDissipation=0.6),
-        air=dict(buoyancy=field["lift"], sootWeight=0, cooling=field["cooling"], sootDissipation=1.2, wind=[0, 0, 0], drag=field["drag"]),
-        shape=dict(vorticity=0.2, flameVorticity=1, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
-                   turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5, maskReference=0.6),
-        solver=dict(cfl=1.5, maxSubsteps=24, vcycles=2, smooth=2, coarseSweeps=16, jacobi=40, maxTemperature=4, maxSoot=FULL),
-        bake=dict(glowFlame=1, glowTemperature=0.3, edgeFade=0)))
+                    noiseScale=field["grain"], velocity=list(field["velocity"]), radial=field["outward"], expansion=field["swell"],
+                    end=-1 if steady else field["open"] * field["seconds"]),
+        air=dict(lift=field["lift"], life=field["life"], drag=field["drag"]),
+        swirl=dict(vorticity=0.2, reference=0.6, disturbance=0.25 * swirl["strength"], disturbanceBlock=0.3 * swirl["size"],
+                   turbulence=swirl["strength"], turbulenceScale=swirl["size"], turbulenceSpeed=0.5),
+        solver=dict(cfl=1.5, maxSubsteps=24, vcycles=2, smooth=2, coarseSweeps=16)))
 
 
 def entry(name: str, run: dict) -> dict:
     """What a player has to know about the recording. The last picture of a loop is its first one again."""
-    preset = run["preset"]
-    return dict(file=f"{name}.png", size=run["grid"], frames=preset["frames"] + bool(preset["loop"]))
+    physics = run["physics"]
+    return dict(file=f"{name}.png", size=run["grid"], frames=physics["frames"] + bool(physics["loop"]))
 
 
 def name_of(run: dict) -> str:
@@ -132,14 +127,14 @@ def keep(name: str, atlas: np.ndarray) -> None:
 
 
 def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
-    """Heat and soot of every picture [z][y][x][2] as the atlas players read: lines of X within Z, pictures below each
-    other, red heat, green soot, blue what reaches a voxel of the key light."""
+    """What the gas is worth in every picture [z][y][x] as the atlas players read: lines of X within Z, pictures below each
+    other. Red is for a layer that shines and green for one that is lit, blue is what reaches a voxel of the key light."""
     from ..vfx_volume_bake import encode
 
-    preset = run["preset"]
+    physics = run["physics"]
     x, y, z = run["grid"]
-    count, over = preset["frames"], preset["overlap"]
-    gas = np.stack(frames).astype("f4") * (FULL / 65535)
+    count, over = physics["frames"], physics["overlap"]
+    gas = np.stack(frames).astype("f4") / 65535
     for i in range(over):
         near = (i + 0.5) / over
         gas[i] = gas[i] * near + gas[count + i] * (1 - near)
@@ -150,23 +145,18 @@ def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
         way = np.minimum(np.arange(n), n - 1 - np.arange(n)) if both else n - 1 - np.arange(n)
         return np.clip(way / min(FADE, n / 4), 0, 1) ** 1.5
 
-    gas *= (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None, ..., None].astype("f4")
-    heat, soot = gas[..., 0], gas[..., 1]
-    for channel in (heat, soot):
-        top = float(channel.max())
-        if top > 1e-4:
-            channel /= np.percentile(channel[channel > 0.02 * top], 98)
-    if preset["loop"]:
-        heat, soot = np.concatenate([heat, heat[:1]]), np.concatenate([soot, soot[:1]])
-    return np.concatenate([encode(h, s).reshape(y, z * x, 3) for h, s in zip(np.minimum(heat, 1), np.minimum(soot, 1))])
+    gas *= (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None].astype("f4")
+    if physics["loop"]:
+        gas = np.concatenate([gas, gas[:1]])
+    return np.concatenate([encode(picture, picture).reshape(y, z * x, 3) for picture in gas])
 
 
-def at_sides(name: str, channel: int) -> float:
+def at_sides(name: str) -> float:
     """Share of the four upright sides where gas still shows, over all pictures: there the box shows as a straight cut.
-    `channel` is 0 for the fire, 1 for the smoke. Looks where the fade towards the side begins."""
+    Looks where the fade towards the side begins."""
     x, y, z = _known[name]["grid"]
     with Image.open(io.BytesIO(png(name))) as im:
-        gas = np.asarray(im)[..., channel].reshape(-1, y, z, x)
+        gas = np.asarray(im)[..., 0].reshape(-1, y, z, x)
     i, k = min(FADE, x // 4), min(FADE, z // 4)
     sides = np.concatenate([side.reshape(-1) for side in (gas[..., i], gas[..., -1 - i], gas[:, :, k], gas[:, :, -1 - k])])
     return float((sides > 25).mean())
@@ -200,12 +190,12 @@ def simulate(run: dict) -> list[np.ndarray]:
     from .stage import ORIGIN, computing
 
     x, y, z = run["grid"]
-    preset = run["preset"]
+    physics = run["physics"]
     got: dict[int, np.ndarray] = {}
 
     def picture(route):
         number = int(route.request.url.rsplit("/", 1)[1])
-        got[number] = np.frombuffer(route.request.post_data_buffer, "<u2").reshape(z, y, x, 2)
+        got[number] = np.frombuffer(route.request.post_data_buffer, "<u2").reshape(z, y, x)
         route.fulfill(status=204, body="")
 
     def work():
@@ -221,4 +211,4 @@ def simulate(run: dict) -> list[np.ndarray]:
         raise Problem(502, tr("气体模拟没有完成：{reason}", reason=str(exc).splitlines()[0][:200]), code="VFX_GAS") from exc
     if said["noCard"]:
         raise Problem(503, tr("模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}", reason=said["noCard"][:200]), code="VFX_GAS_NO_CARD")
-    return [got[i] for i in range(preset["frames"] + preset["overlap"])]
+    return [got[i] for i in range(physics["frames"] + physics["overlap"])]

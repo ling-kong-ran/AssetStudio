@@ -1,5 +1,2 @@
-# The check of tools/vfx_sim/glsl compares hashes of these files, so their line endings must not change.
-src/vfxSim/kernels/*.wgsl text eol=lf
-tools/vfx_sim/glsl/* text eol=lf
 # built.json keeps the hashes of these files.
 bridges/vfx/unreal_built/* -text

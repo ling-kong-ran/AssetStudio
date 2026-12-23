@@ -399,6 +399,16 @@ def test_a_person_asks_for_another_comparison_without_writing_anything(runtime, 
     assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
 
 
+def test_the_person_learns_that_no_image_model_was_there(runtime, world, monkeypatch):
+    run, _ = drive(runtime, start(runtime))
+    assert not any("生图渠道" in line for line in run["output"]["digest"]["notices"]) and '"image"' in world.questions[-1]
+    monkeypatch.setattr(media, "image_route", lambda store, **_: "default")
+    world.graph = fixture()
+    run, _ = drive(runtime, start(runtime))
+    assert run["status"] == "completed", run["error"]
+    assert any("生图渠道" in line for line in run["output"]["digest"]["notices"]) and "painted by an image model" not in world.questions[-1]
+
+
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
     given = dict(graph=fixture("shield"), name="Mine", category=CATEGORY)
     run, _ = drive(runtime, start(runtime, **given))
@@ -569,7 +579,7 @@ def signs(count):
     phase = graph["design"]["phases"][0]
     graph["layers"].append(dict(id="steam", name="steam", kind="volume", phase=phase["id"], marker=None, start=0, length=min(30, phase["frames"]),
                                 position=[0, 1.5, 0], size=[2, 3, 2], field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
-                                smoke=dict(color=[[0, "#dfe8ee"]], density=2)))
+                                scattering=dict(color=[[0, "#dfe8ee"]], density=2)))
     assert not schema.problems(vfx.steps.planning.with_blanks(graph))
     return graph
 

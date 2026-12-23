@@ -286,7 +286,7 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
     cli = "model" if config else (agent_cli.resolve_cli(store)[0] if store is not None else "agy")
     notices = list(result["notes"])
     if no_card:
-        notices.append(tr("这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}", reason=no_card))
+        notices.append(tr("这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}", reason=no_card))
     if attempt:
         notices.insert(0, tr("方案退回修改了 {n} 次才符合格式", n=attempt))
     return {

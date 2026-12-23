@@ -1,12 +1,11 @@
 import common from "./kernels/common.wgsl?raw";
-import react from "./kernels/react.wgsl?raw";
+import source from "./kernels/source.wgsl?raw";
 import curl from "./kernels/curl.wgsl?raw";
 import cellforce from "./kernels/cellforce.wgsl?raw";
 import apply from "./kernels/apply.wgsl?raw";
 import divergence from "./kernels/divergence.wgsl?raw";
 import jacobi from "./kernels/jacobi.wgsl?raw";
 import project from "./kernels/project.wgsl?raw";
-import accum from "./kernels/accum.wgsl?raw";
 import advectBack from "./kernels/advect_back.wgsl?raw";
 import advectFwd from "./kernels/advect_fwd.wgsl?raw";
 import maccormack from "./kernels/maccormack.wgsl?raw";
@@ -14,23 +13,18 @@ import advectVel from "./kernels/advect_vel.wgsl?raw";
 import peak from "./kernels/peak.wgsl?raw";
 import restrict from "./kernels/restrict.wgsl?raw";
 import prolong from "./kernels/prolong.wgsl?raw";
-import compose from "./kernels/compose.wgsl?raw";
-import loopmix from "./kernels/loopmix.wgsl?raw";
-import loopstore from "./kernels/loopstore.wgsl?raw";
-import transmit from "./kernels/transmit.wgsl?raw";
-import view from "./kernels/view.wgsl?raw";
 import exportFields from "./kernels/export.wgsl?raw";
+import { PARAMS } from "./params";
 
 export const KERNELS = {
-  react, curl, cellforce, apply, divergence, jacobi, restrict, prolong, project, accum,
+  source, curl, cellforce, apply, divergence, jacobi, restrict, prolong, project,
   advect_back: advectBack, advect_fwd: advectFwd, maccormack, advect_vel: advectVel,
-  peak, compose, loopmix, loopstore, transmit, view, export: exportFields,
+  peak, export: exportFields,
 };
 export type KernelName = keyof typeof KERNELS;
 
 // Every format here also exists as a Vulkan storage image format.
-export type FieldFormat = "r32float" | "rgba16float" | "rgba32float";
-const BYTES: Record<FieldFormat, number> = { r32float: 4, rgba16float: 8, rgba32float: 16 };
+export type FieldFormat = "r32float" | "rgba32float";
 
 export class SimError extends Error {}
 /** This browser has nothing to compute on, as opposed to a run that went wrong. */
@@ -115,7 +109,7 @@ export class Kernels {
   private next = 1;
 
   constructor(readonly device: GPUDevice) {
-    this.uniform = device.createBuffer({ size: 272, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.uniform = device.createBuffer({ size: PARAMS, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   }
 
   async compile(names = Object.keys(KERNELS) as KernelName[]) {
@@ -179,10 +173,6 @@ export function field(device: GPUDevice, size: number[], format: FieldFormat, la
     size: size as [number, number, number],
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
   });
-}
-
-export function bytesOf(size: number[], format: FieldFormat) {
-  return size.reduce((a, b) => a * b, 1) * BYTES[format];
 }
 
 // Reads a whole rgba32float or r32float texture into a tightly packed array,

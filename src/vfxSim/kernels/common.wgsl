@@ -3,27 +3,19 @@
 // in cell units, y up. Velocity is staggered (MAC): texel (i, j, k) holds
 // u.x on the face at (i + 0.5, j, k), u.y at (i, j + 0.5, k), u.z at
 // (i, j, k + 0.5), in cells per second. Open boundaries on x, z and the top
-// (scalars zero outside, pressure zero outside); solid floor below j = 0.
+// (value zero outside, pressure zero outside); solid floor below j = 0.
 // Binding 0 of group 0 is always this uniform block (std140: vec4 fields only).
 
 struct Params {
   grid: vec4<f32>,      // nx, ny, nz, dx (world units per cell)
-  clock: vec4<f32>,     // time (s), dt (s), 1 on the first substep of a frame, seed
+  clock: vec4<f32>,     // time (s), dt (s), seed, cells averaged along each axis when fields are read
   srcPos: vec4<f32>,    // source centre x, y, z (world), radius (world)
   srcShape: vec4<f32>,  // kind (0 sphere, 1 vertical disc), half height, edge noise, noise scale (world)
-  srcAmount: vec4<f32>, // fuel, temperature, soot per second, velocity blend (0..1)
   srcVel: vec4<f32>,    // velocity x, y, z (world/s), radial speed (world/s)
-  srcTime: vec4<f32>,   // start (s), end (s, < 0 never), pulse depth (0..1), pulse rate (Hz)
-  burn: vec4<f32>,      // ignition temperature, burn rate (1/s), heat per fuel, soot per fuel
-  burn2: vec4<f32>,     // expansion per fuel, flame gain, flame life (s), fuel dissipation (1/s)
-  air: vec4<f32>,       // buoyancy (world/s^2 per temperature), soot weight, cooling (1/s), soot dissipation (1/s)
-  wind: vec4<f32>,      // wind x, y, z (world/s), drag (1/s)
-  swirl: vec4<f32>,     // vorticity confinement, flame boost, disturbance (world/s^2), disturbance block (world)
-  turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), mask reference
-  limits: vec4<f32>,    // cfl (cells per substep), max temperature, max soot, unused
-  bake: vec4<f32>,      // extinction per cell, lift, supersampling scale, edge fade (cells)
-  glow: vec4<f32>,      // flame glow, temperature glow, loop weight, downsample factor
-  push: vec4<f32>,      // source expansion (1/s while the source runs), Jacobi weight, empty inner radius (world), patchiness (0..1)
+  srcFlow: vec4<f32>,   // when it closes (s, < 0 never), expansion (1/s), empty inner radius (world), patchiness (0..1)
+  air: vec4<f32>,       // lift (world/s^2 where the value is 1), life (s), drag (1/s), cfl (cells per substep)
+  swirl: vec4<f32>,     // vorticity confinement, value from which swirls act fully, disturbance (world/s^2), its block (world)
+  turb: vec4<f32>,      // turbulence (world/s^2), scale (world), drift speed (world/s), unused
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -138,23 +130,18 @@ fn vnoise(p: vec3<f32>, s: u32) -> f32 {
   return r;
 }
 
-fn seed() -> u32 { return u32(P.clock.w); }
+fn seed() -> u32 { return u32(P.clock.z); }
 
 fn world(p: vec3<f32>) -> vec3<f32> { return (p + 0.5) * P.grid.w; }
 
-fn source_on() -> f32 {
-  let t = P.clock.x;
-  let on = t >= P.srcTime.x && (P.srcTime.y < 0.0 || t < P.srcTime.y);
-  let pulse = 1.0 - P.srcTime.z * (0.5 + 0.5 * sin(6.2831853 * P.srcTime.w * t));
-  return select(0.0, pulse, on);
-}
+fn source_on() -> bool { return P.srcFlow.x < 0.0 || P.clock.x < P.srcFlow.x; }
 
 // Source coverage 0..1 at a position in cells, with an animated noisy edge
 // up to two cells soft. On coarse grids the source is kept at least two
 // cells in radius and two cells thick, otherwise it would barely reach a
 // single cell centre and inject almost nothing.
 fn hollow(r: f32, soft: f32) -> f32 {
-  return select(1.0, clamp((r - P.push.z) / soft, 0.0, 1.0), P.push.z > 0.0);
+  return select(1.0, clamp((r - P.srcFlow.z) / soft, 0.0, 1.0), P.srcFlow.z > 0.0);
 }
 
 fn source_mask(p: vec3<f32>) -> f32 {
@@ -167,7 +154,7 @@ fn source_mask(p: vec3<f32>) -> f32 {
   let soft = min(2.0 * dx, 0.5 * base);
   // Patches: the source is strong here and weak there, which splits what leaves it into strands.
   let spot = vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
-  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot), P.push.w);
+  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot), P.srcFlow.w);
   if (P.srcShape.x < 0.5) {
     return patches * clamp((r - length(d)) / soft, 0.0, 1.0) * hollow(length(d), soft);
   }
