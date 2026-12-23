@@ -346,16 +346,12 @@ KINDS = {
     "volume": dict(
         size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
         field=variant({
-            "recorded": dict(
-                name=dict(type="gas", help="a simulated gas sequence from the library"),
-                play=curve(0, 1, "position in the recording over the layer's life"),
-            ),
             "simulated": SIMULATED,
             "ellipsoid": dict(hollow=number(0, 0.95, "0 filled, towards 1 a shell")),
             "column": dict(top=number(0, 3, "width at the top relative to the bottom")),
             "slab": dict(falloff=number(0.05, 1, "share of the height that thins out")),
             "torus": dict(thickness=number(0.03, 0.9, "tube radius over ring radius")),
-        }, "where there is gas: a simulation run from numbers, a recording from the library, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
+        }, "where there is gas: a simulation run from numbers, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit gas that hardly moves"),
         detail=number(0, 1, "fine structure carved by noise"),
         detailScale=number(0.2, 16, "size of that structure, higher is finer"),
         drift=vector(-20, 20, 3, "how the fine structure moves", "m/s"),
@@ -566,9 +562,6 @@ def check(value, spec, path, ctx):
         for i, name in enumerate(value):
             if name not in ctx["points"]:
                 _fail(f"{path}[{i}]", f"没有外部点 {name}；已有 {', '.join(ctx['points']) or '无'}")
-    elif kind == "gas":
-        if value not in ctx["gases"]():
-            _fail(path, f"没有体积数据 {value}；可用 {', '.join(sorted(ctx['gases']()))}")
     else:
         raise AssertionError(kind)
 
@@ -589,12 +582,6 @@ def _noting(found):
         if found is None:
             raise
         found.append(exc)
-
-
-def gas_names():
-    from .. import vfx_volume
-
-    return set(vfx_volume.manifest())
 
 
 def problems(graph: Any) -> list[SpecError]:
@@ -691,7 +678,7 @@ def validate(graph: Any, found: list | None = None) -> dict[str, Any]:
             if layer.get("phase") not in names:
                 _fail(f"{path}.phase", f"没有阶段 {layer.get('phase')}；已有 {', '.join(names)}")
             mates = [l["id"] for l in layers if l.get("phase") == layer["phase"]]
-            ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, gases=gas_names, points=points, found=found,
+            ctx = dict(layers=mates, id=layer["id"], phases=names, textures=textures, points=points, found=found,
                        markers=[k for k, m in markers.items() if m["phase"] == layer["phase"]])
             _layer(layer, layers, fields, path, ctx, design)
     if len(found or ()) == before:
@@ -862,11 +849,6 @@ def _words(spec, depth):
         return f"list of 1..{spec['most']} names of design.points{note}"
     if kind == "choice":
         return " | ".join(f'"{o}"' for o in spec["options"]) + note
-    if kind == "gas":
-        from .. import vfx_volume
-
-        known = vfx_volume.manifest()
-        return " | ".join(f'"{n}" ({known[n]["i18n"]["en"]["description"]})' for n in sorted(known)) + note
     if kind == "text":
         return f"text up to {spec['most']} characters{note}"
     if kind == "group":
@@ -903,7 +885,7 @@ def contract(*, pictures: bool, gas: bool) -> str:
         field = KINDS["volume"]["field"]
         offered["volume"] = {**KINDS["volume"], "field": {
             **field, "options": {k: v for k, v in field["options"].items() if k != "simulated"},
-            "help": "where there is gas: a recording from the library, or a shape broken up by noise"}}
+            "help": "where there is gas: a shape broken up by noise"}}
     masks = MASKS if pictures else {k: v for k, v in MASKS.items() if k != "image"}
     textures = (', "textures": {name: {"prompt": what the picture shows, white on black}, up to 12, only when a mask of type image uses them}'
                 if pictures else "")

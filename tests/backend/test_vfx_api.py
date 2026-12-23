@@ -51,7 +51,7 @@ def test_what_is_wrong_is_named_with_its_place(client):
 def test_the_form_is_built_from_the_definitions_of_the_format(client):
     out = client.get("/production/vfx/format").json()
     assert out["targets"] == list(native.TARGETS) and set(out["compiled"]) <= set(out["targets"])
-    assert set(out["kinds"]) == set(schema.KINDS) and out["version"] == schema.VERSION and "blast" in out["gases"]
+    assert set(out["kinds"]) == set(schema.KINDS) and out["version"] == schema.VERSION
 
 
 def test_agents_get_the_same_contract_and_check(tmp_path):

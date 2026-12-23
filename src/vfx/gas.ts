@@ -5,21 +5,12 @@ import { t } from "../i18n";
 /** Entry of a recorded gas sequence; size is X, Y, Z in voxels. */
 export type GasEntry = { file: string; size: [number, number, number]; frames: number };
 export type GasSource = (name: string) => Promise<{ entry: GasEntry; png: Blob }>;
-type GasListing = { name: string; bundled: boolean; entry: GasEntry };
 
-/**
- * The two recordings that ship with the app are static files. The daemon downloads and decrypts the others of the library
- * and simulates what a design describes by numbers, once, which takes some seconds.
- */
+/** The daemon simulates what a design describes by numbers, once, which takes some seconds. */
 export const daemonGas: GasSource = async (name) => {
-  const found = await apiJson<GasListing>("/production/vfx/volumes/" + encodeURIComponent(name));
-  if (found.bundled) {
-    const reply = await fetch("./vfx/volume/" + found.entry.file);
-    if (!reply.ok) throw new Error(t("无法载入气体录像 {file}", { file: found.entry.file }));
-    return { entry: found.entry, png: await reply.blob() };
-  }
-  const bytes = await apiBytes("/production/vfx/volumes/" + encodeURIComponent(name) + "/png?preview=1");
-  return { entry: found.entry, png: new Blob([bytes], { type: "image/png" }) };
+  const route = "/production/vfx/gas/" + encodeURIComponent(name);
+  const { entry } = await apiJson<{ entry: GasEntry }>(route);
+  return { entry, png: new Blob([await apiBytes(route + "/png")], { type: "image/png" }) };
 };
 
 /**

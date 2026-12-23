@@ -16,7 +16,7 @@ export type VfxField = { optional?: boolean; help?: string } & (
   | { type: "rows"; fields: VfxFields; most: number }
   | { type: "variant"; options: Record<string, VfxFields> }
   | { type: "text" | "held"; most: number }
-  | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "texture" | "gas" }
+  | { type: "flag" | "gradient" | "color" | "layer" | "phase" | "marker" | "texture" }
 );
 export type VfxFields = Record<string, VfxField>;
 export type VfxFormat = {
@@ -32,7 +32,6 @@ export type VfxFormat = {
   point: VfxFields;
   layer: VfxFields;
   kinds: Record<string, VfxFields>;
-  gases: string[];
   /** Engines with a player. */
   targets: string[];
   /** Engines whose player has to be compiled, each with the version it comes compiled for, null when it does not. */

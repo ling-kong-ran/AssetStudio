@@ -21,7 +21,7 @@ import json
 import zipfile
 from typing import Any
 
-from . import preset_store, vfx_volume
+from . import preset_store
 from .i18n import display_tags, tr
 from .store import Problem
 from .vfx import item, schema
@@ -31,7 +31,7 @@ from .vfx.images import DATA_URL
 FAMILY = "vfx"
 DESIGN = "design.json"
 MAX_PAYLOAD = 24 << 20
-META_KEYS = ("category", "tags", "color", "phases", "markers", "points", "volumes")
+META_KEYS = ("category", "tags", "color", "phases", "markers", "points")
 # Optional: an effect that is an official drop ("官方上新") carries the same `drop` block as a model or a motion.
 DROP_KEYS = ("badge", "version", "author")
 CATEGORIES = ("战斗特效", "环境特效", "交互特效")  # i18n-ignore: stored content values, shown through tc()
@@ -56,9 +56,8 @@ def pack_payload(graph: dict[str, Any]) -> tuple[bytes, str]:
     return out.getvalue(), "zip"
 
 
-def parse_payload(data: bytes, pack_volumes: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The design of a payload with its pictures inlined as data URLs, checked. Raises ValueError. `pack_volumes`: gas
-    recordings that ship together with it (name -> manifest entry)."""
+def parse_payload(data: bytes) -> dict[str, Any]:
+    """The design of a payload with its pictures inlined as data URLs, checked. Raises ValueError."""
     try:
         if data[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(data)) as packed:
@@ -77,24 +76,13 @@ def parse_payload(data: bytes, pack_volumes: dict[str, Any] | None = None) -> di
             graph = json.loads(data.decode("utf-8"))
     except (zipfile.BadZipFile, KeyError, UnicodeError, TypeError, AttributeError, json.JSONDecodeError) as exc:
         raise ValueError("特效包无效") from exc
-    with _known(pack_volumes):
-        return schema.validate(graph)
-
-
-def _known(pack_volumes: dict[str, Any] | None):
-    return vfx_volume.provisional({k: v for k, v in (pack_volumes or {}).items() if k not in vfx_volume.bundled()})
+    return schema.validate(graph)
 
 
 # ------------------------------------------------------------------------------------------------ what a design is
-def check_design(graph: dict[str, Any], pack_volumes: dict[str, Any] | None = None) -> None:
-    """Raise ValueError unless this design can ship: it follows the format and compiles, with the gas recordings that
-    are bundled or among `pack_volumes` (name -> manifest entry of the content pack's recordings)."""
-    with _known(pack_volumes):
-        available = {**vfx_volume.bundled(), **(pack_volumes or {})}
-        for name in item.gases(schema.validate(graph)):
-            if name not in available:
-                raise ValueError(f"体积数据 {name} 不存在（既不是基础体积，也不在内容包里）")
-        compile_design(graph)
+def check_design(graph: dict[str, Any]) -> None:
+    """Raise ValueError unless this design can ship: it follows the format and compiles."""
+    compile_design(schema.validate(graph))
 
 
 def check_drop(drop: Any) -> dict[str, str]:
@@ -139,7 +127,6 @@ def describe(entry: dict[str, Any]) -> dict[str, Any]:
         "phases": meta.get("phases"),
         "markers": meta.get("markers"),
         "points": meta.get("points"),
-        "volumes": meta.get("volumes"),
         "drop": meta.get("drop"),
         "tier": entry.get("tier", "free"),
         "price": price,

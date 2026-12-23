@@ -406,8 +406,6 @@ function Field({ name, spec, value, onChange, owner, path }: { name: string; spe
     }
     case "texture":
       return list(Object.keys(graph.textures ?? {}).map((id) => ({ value: id, label: id })));
-    case "gas":
-      return list(format.gases.map((id) => ({ value: id, label: id })));
     case "points":
       return <Block title={label} wrong={bad} extra={remove}><PointRows label={label} spec={spec} value={value} onChange={onChange} /></Block>;
     case "group":

@@ -686,7 +686,6 @@
   "体检 {score} 分，没有通过：{why}": "Verificação: {score} pts, reprovado: {why}",
   "体检 {score} 分，通过": "Verificação: {score} pts, aprovado",
   "体检报告": "Relatório de verificação",
-  "体积数据「{name}」暂时无法使用：{reason}": "Os dados de volume \"{name}\" não estão disponíveis no momento: {reason}",
   "余额不足或套餐不支持 API": "Saldo insuficiente ou o plano não inclui a API",
   "你正在重置 AssetStudio 账号 {username} 的密码。验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。": "Você está redefinindo a senha da conta AssetStudio {username}. Seu código é {code} e é válido por 10 minutos. Se não foi você, ignore este e-mail; sua senha não será alterada.",
   "你的验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件。": "Seu código é {code} e é válido por 10 minutos. Se não foi você, ignore este e-mail.",
@@ -3033,7 +3032,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simular gás exige uma placa de vídeo que o navegador possa usar para cálculo (WebGPU). Nenhuma foi encontrada neste computador: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulando gás ({number} de {total})",
   "气体模拟没有完成：{reason}": "A simulação de gás não terminou: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "Este computador não tem placa de vídeo que o navegador possa usar para cálculo, então o projeto não terá gás simulado. O gás usa a biblioteca ou formas simples: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Este computador não tem uma placa de vídeo que o navegador possa usar para cálculo, então o design não tem gás simulado e usa só formas simples: {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Nenhum canal de imagem está disponível, então todos os padrões deste projeto são desenhados pelo programa: discos, anéis, raios, rachaduras e outras formas geométricas. Para que um modelo de imagem pinte as texturas, configure um canal de imagem em \"Canais de IA\" e execute de novo",
   "附件超过 {limit} MiB 限制": "O anexo excede o limite de {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {

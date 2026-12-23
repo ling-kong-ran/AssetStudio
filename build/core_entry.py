@@ -10,7 +10,7 @@ def check_studio_runtime():
     import numpy as np
     from scipy import ndimage, signal
     from core_daemon import deliver, preset_crypto, scene_runtime
-    from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library, vfx_volume
+    from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library
     from core_daemon.vfx import native as vfx_native
     from core_daemon.api import create_app
     from core_daemon.scripts.studio_materials import load_vocabulary
@@ -57,8 +57,6 @@ def check_studio_runtime():
     for asset_id in (asset_id for entries in shipped.values() for asset_id in entries):
         if not preset_store.open(asset_id) or not preset_store.thumbnail(asset_id):
             raise RuntimeError(f"Empty packaged preset: {asset_id}")
-    if set(vfx_volume.bundled()) != set(vfx_volume.BASIC) or not (vfx_volume.ROOT / "rise.png").is_file():
-        raise RuntimeError("Missing basic volumes")
     design = {
         "version": 2,
         "design": {"radius": 1, "color": "#ffffff", "seed": 1, "markers": {}, "phases": [
@@ -92,7 +90,7 @@ def check_studio_runtime():
         review_js = vfx_stage.script()
         if not review_js.is_file() or review_js.stat().st_size == 0:
             raise RuntimeError(f"Missing packaged VFX preview bundle: {review_js}")
-    return {"basicVolumes": len(vfx_volume.bundled()), "propBudget": budget["maxTriangles"],
+    return {"bundledPresets": sum(map(len, shipped.values())), "propBudget": budget["maxTriangles"],
             "playwright": sync_playwright.__name__}
 
 

@@ -497,13 +497,7 @@ class _Build:
         out = np.zeros((*rows.shape[:2], 28), "f4")
         out[..., :12] = rows
         gas, frames, grid = None, 1, None
-        if field_["type"] == "recorded":
-            from .. import vfx_volume
-
-            entry = vfx_volume.manifest()[field_["name"]]
-            gas, frames, grid = field_["name"], entry["frames"], entry["size"]
-            out[..., 12] = curves.curve(field_["play"], life) * (frames - 1)
-        elif field_["type"] == "simulated":
+        if field_["type"] == "simulated":
             gas, entry = simulation.remember(layer["size"], field_)
             frames, grid = entry["frames"], entry["size"]
             play = curves.curve(field_["play"], life)

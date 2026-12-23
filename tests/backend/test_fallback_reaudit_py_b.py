@@ -19,7 +19,6 @@ from core_daemon import (
     turnaround_draw,
     ui_engine,
     ui_vector,
-    vfx_volume,
 )
 from core_daemon import damaged_files
 from core_daemon.store import Problem, Store
@@ -278,34 +277,6 @@ def test_ui_engine_and_ui_vector_reject_invalid_color_and_corrupt_files(tmp_path
     assert [row["path"] for row in damaged_files.listed(store)] == [str(proj_path)]
     with ui_vector._UI_LOCK, pytest.raises(ValueError):
         ui_vector._load_project_locked(store, "p1")
-
-
-def test_vfx_volume_propagates_bad_catalog_and_unknown_problem(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Invalid catalog entry raises ValueError instead of silent drop
-    monkeypatch.setattr("core_daemon.preset_store.signed_in", lambda: True)
-    monkeypatch.setattr(
-        "core_daemon.preset_store.catalog",
-        lambda fam: [{"id": "vfx_volume.bad", "slug": "bad", "meta": {"size": -1}}],
-    )
-    with pytest.raises(ValueError):
-        vfx_volume.delivered()
-
-    # Unknown Problem code in library() must propagate instead of mapping to "offline"
-    monkeypatch.setattr(
-        vfx_volume,
-        "delivered",
-        lambda: {"custom": ({"asset": "vfx_volume.custom"}, {"i18n": {}})},
-    )
-    monkeypatch.setattr("core_daemon.preset_store.licence", lambda: None)
-    monkeypatch.setattr(
-        "core_daemon.preset_store.check",
-        lambda aid: (_ for _ in ()).throw(Problem(502, "integrity broken", code="INTEGRITY_FAILED")),
-    )
-    with pytest.raises(Problem) as e_lib:
-        vfx_volume.library()
-    assert e_lib.value.code == "INTEGRITY_FAILED"
 
 
 def test_desktop_os_pending_rejects_invalid_cursor() -> None:

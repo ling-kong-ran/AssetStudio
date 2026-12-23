@@ -19,7 +19,6 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import vfx_volume
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import compile as compiling, gas, native, schema
@@ -165,9 +164,11 @@ def test_one_gas_is_drawn_shining_or_lit_or_both():
 
 def test_a_recording_is_made_once_and_kept(runs, own_folder):
     name = drawn(design(FLAME))["gas"]
-    entry, png = vfx_volume.find(name), vfx_volume.gas_png(name)
-    vfx_volume.check_png(entry, png)
-    assert vfx_volume.gas_png(drawn(design(FLAME, name="another"))["gas"]) == png and len(runs) == 1
+    entry, png = gas.known(name), gas.png(name)
+    x, y, z = entry["size"]
+    with Image.open(io.BytesIO(png)) as im:
+        assert (im.mode, im.size) == ("RGB", (x * z, entry["frames"] * y))
+    assert gas.png(drawn(design(FLAME, name="another"))["gas"]) == png and len(runs) == 1
     assert [p.name for p in own_folder.iterdir()] == [f"{name}.png"]
 
 
@@ -193,11 +194,11 @@ def test_a_failure_reaches_the_user_and_leaves_no_recording(monkeypatch, tmp_pat
     name = drawn(design(FLAME))["gas"]
     client = TestClient(create_app(Store(tmp_path / "data"), "t"), headers={"Authorization": "Bearer t"})
     gas.attach(tmp_path)
-    assert client.get(f"/production/vfx/volumes/{name}").json()["simulated"] is True
-    reply = client.get(f"/production/vfx/volumes/{name}/png")
+    assert client.get(f"/production/vfx/gas/{name}").json()["entry"] == gas.known(name)
+    reply = client.get(f"/production/vfx/gas/{name}/png")
     assert (reply.status_code, reply.json()["code"]) == (503, "VFX_GAS_NO_CARD")
     assert not own_folder.exists() or not list(own_folder.iterdir())
-    assert client.get("/production/vfx/volumes/simulated_unheard_of").status_code == 404
+    assert client.get("/production/vfx/gas/simulated_unheard_of").status_code == 404
     with pytest.raises(Problem):
         native.package({"title": "Blue flame", "graph": design(FLAME)}, "godot")
 
@@ -229,7 +230,7 @@ def test_a_browser_that_did_not_start_is_tried_again_and_an_answer_is_kept(monke
 def test_engine_packages_carry_the_recording_like_any_other(runs, target):
     pack = zipfile.ZipFile(io.BytesIO(native.package({"title": "Steam", "graph": design(STEAM)}, target)))
     name = drawn(design(STEAM))["gas"]
-    with Image.open(io.BytesIO(vfx_volume.gas_png(name))) as im:
+    with Image.open(io.BytesIO(gas.png(name))) as im:
         size = im.size
 
     def pictures(raw):
@@ -255,7 +256,7 @@ def test_a_package_leaves_out_the_shade_that_no_layer_shows(runs, field, looks, 
     head = compiling.packed_header(raw)
     row = next(r for r in head["recordings"] if r["name"] == name)
     start = 8 + int.from_bytes(raw[4:8], "little") + row["at"]
-    sent, kept = (np.asarray(Image.open(io.BytesIO(png))) for png in (raw[start:start + row["length"]], vfx_volume.gas_png(name)))
+    sent, kept = (np.asarray(Image.open(io.BytesIO(png))) for png in (raw[start:start + row["length"]], gas.png(name)))
     sent, far = sent[..., :3], sent[..., 3]
     x, y, z = row["size"]
     assert (far == native.room(sent[..., 0].reshape(-1, y, z, x)).reshape(far.shape)).all(), "how far the gas is stands beside it"

@@ -656,7 +656,6 @@
   "体检 {score} 分，没有通过：{why}": "Check scored {score}, failed: {why}",
   "体检 {score} 分，通过": "Check scored {score}, passed",
   "体检报告": "Check report",
-  "体积数据「{name}」暂时无法使用：{reason}": "Volume data \"{name}\" is not available right now: {reason}",
   "余额不足或套餐不支持 API": "Insufficient balance, or the plan does not include the API",
   "你正在重置 AssetStudio 账号 {username} 的密码。验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。": "You are resetting the password of the AssetStudio account {username}. Your code is {code} and is valid for 10 minutes. If this was not you, ignore this email; your password will not change.",
   "你的验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件。": "Your code is {code} and is valid for 10 minutes. If this was not you, ignore this email.",
@@ -2920,7 +2919,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simulating gas needs a graphics card the browser can compute on (WebGPU). None was found on this computer: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulating gas ({number} of {total})",
   "气体模拟没有完成：{reason}": "The gas simulation did not finish: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "This computer has no graphics card the browser can compute on, so the design has no simulated gas. Its gas uses the library or simple shapes: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "This computer has no graphics card the browser can compute on, so the design has no simulated gas and uses simple shapes instead: {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "No image channel is available, so every pattern in this design is drawn by the program: discs, rings, rays, cracks and other geometry. To have an image model paint textures, set up an image channel in AI Channels and run again",
   "附件超过 {limit} MiB 限制": "Attachment exceeds the {limit} MiB limit",
   "首件确认后才会制作余下 {n} 件": {

@@ -17,12 +17,10 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from cloud_fixture import _serve, closed_url, make_cloud, preset_account, seed_volume, seed_vfx_preset
-from core_daemon import api, cloud_client, preset_store, vfx_library, vfx_volume
+from cloud_fixture import _serve, closed_url, make_cloud, preset_account, seed_vfx_preset
+from core_daemon import api, cloud_client, preset_store, vfx_library
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
-from core_daemon.vfx import item as effect_item, native
-from test_vfx_volume_delivery import FLAME, atlas
 from vfx_designs import planned, synthetic, textured
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,19 +31,10 @@ HEADERS = {"Authorization": "Bearer " + TOKEN}
 TAGS = ("科幻", "护盾")
 
 
-def torch_camp() -> dict:
-    """An effect whose recorded gas is the delivered volume test_flame."""
-    item = synthetic("projectile_impact")
-    for layer in item["graph"]["layers"]:
-        if layer["kind"] == "volume" and layer["field"]["type"] == "recorded":
-            layer["field"]["name"] = "test_flame"
-    return item
-
-
 @pytest.fixture(scope="module")
 def designs() -> dict[str, dict]:
     return {"free_shield": synthetic("shield"), "plan_rain": synthetic("weather"), "credits_vortex": textured("shield"),
-            "credits_beam": synthetic("lightning"), "torch_camp": torch_camp()}
+            "credits_beam": synthetic("lightning"), "torch_camp": synthetic("projectile_impact")}
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +42,6 @@ def vfx_cloud(tmp_path_factory, designs):
     patch = pytest.MonkeyPatch()
     made = make_cloud(tmp_path_factory.mktemp("vfx_cloud"), patch)
     stop = _serve(made)
-    seed_volume(made, "test_flame", FLAME, atlas(FLAME), zh="测试火焰", en="Test flame")
     plans = {"free_shield": dict(), "plan_rain": dict(tier="plan"), "credits_vortex": dict(tier="credits", price=15),
              "credits_beam": dict(tier="credits", price=10, plan_free=True), "torch_camp": dict()}
     for slug, item in designs.items():
@@ -144,8 +132,7 @@ def test_the_list_says_what_each_preset_is_for_this_account(client, designs):
     assert (vortex["access"], vortex["state"], vortex["price"], vortex["yourPrice"]) == ("plan", "locked", 15, 15)
     assert (beam["access"], beam["state"], beam["planFree"]) == ("plan", "locked", True)
     assert (plan["access"], plan["state"]) == ("plan", "locked")
-    assert listed["torch_camp"]["volumes"] == ["test_flame"] and listed["free_shield"]["volumes"] == effect_item.facts(designs["free_shield"]["graph"])["volumes"]
-    # Listing downloads nothing and reveals no design.
+        # Listing downloads nothing and reveals no design.
     assert not list((Path(preset_store._root()) / "blobs").iterdir())
     assert "graph" not in free and "design" not in free
 
@@ -280,8 +267,6 @@ def test_signed_out_the_list_says_login_and_nothing_opens(client, designs):
 def test_an_installation_that_never_signed_in_lists_what_it_ships(stranger):
     assert [r["id"] for r in vfx_library.presets()] == shipped()
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
-    # The workshop still has everything it ships: the two basic volumes and the design tools.
-    assert set(vfx_volume.manifest()) == {"rise", "blast"}
 
 
 def test_never_signed_in_online_browses_public_catalog_but_cannot_open(vfx_cloud, tmp_path, monkeypatch, designs):
@@ -308,18 +293,6 @@ def test_offline_a_downloaded_preset_opens_and_the_rest_say_so(client, designs, 
     listed = rows()
     assert listed["free_shield"]["state"] == "ready" and listed["torch_camp"]["state"] == "offline"
     assert code(vfx_library.check_access, "torch_camp") == "OFFLINE_NOT_CACHED"
-
-
-# ------------------------------------------------------------------------------------- a preset with a delivered volume
-def test_a_preset_that_needs_a_delivered_volume_places_and_exports(client, designs):
-    found = vfx_library.design("torch_camp")
-    item = {**{k: found["preset"][k] for k in ("name", "color", "category")}, "graph": found["graph"]}
-    assert native.package(item, "godot").startswith(b"PK")
-    # The placed design is the user's: it stays valid after signing out, but exporting it needs the volume.
-    cloud_client.logout(client)
-    with pytest.raises(Problem) as err:
-        native.package(item, "godot")
-    assert (err.value.code, err.value.extra["volume"]) == ("AUTH_REQUIRED", "test_flame")
 
 
 # ------------------------------------------------------------------------------------------------------ the MCP tool
@@ -368,8 +341,7 @@ def code_of(reply: dict) -> str | None:
 
 
 # ------------------------------------------------------------------------------------------- the seed check
-def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: bool = True, volumes: dict | None = None,
-              payload: bytes | None = None, ext: str | None = None, tags_i18n: dict | None = None) -> Path:
+def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: bool = True, payload: bytes | None = None, ext: str | None = None, tags_i18n: dict | None = None) -> Path:
     pack = tmp_path / "pack"
     (pack / "vfx" / "test_design").mkdir(parents=True, exist_ok=True)
     body, kind_ext = vfx_library.pack_payload(graph)
@@ -387,16 +359,7 @@ def good_pack(tmp_path: Path, graph: dict, *, meta: dict | None = None, thumb: b
     (folder / "meta.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     if thumb:
         Image.new("RGB", (64, 64), (30, 60, 90)).save(folder / "thumb.png")
-    families = ["vfx"]
-    for name, (entry, png) in (volumes or {}).items():
-        (pack / "vfx_volume" / name).mkdir(parents=True, exist_ok=True)
-        (pack / "vfx_volume" / name / "payload.png").write_bytes(png)
-        (pack / "vfx_volume" / name / "meta.json").write_text(json.dumps(
-            {"slug": name, "family": "vfx_volume", "tier": "free", "price": 0, "planFree": False,
-             "i18n": {"zh-CN": {"name": "名", "description": "述"}, "en": {"name": "N", "description": "D"}},
-             "meta": entry}), encoding="utf-8")
-        families.append("vfx_volume")
-    (pack / "pack.json").write_text(json.dumps({"version": 1, "families": families}), encoding="utf-8")
+    (pack / "pack.json").write_text(json.dumps({"version": 1, "families": ["vfx"]}), encoding="utf-8")
     return pack
 
 
@@ -407,16 +370,6 @@ def test_the_seed_check_accepts_a_good_design_with_and_without_pictures(tmp_path
     zipped = textured()["graph"]
     _, items = seed_cloud_assets.load_pack(good_pack(tmp_path / "b", zipped), families=["vfx"])
     assert items[0]["payloadName"].endswith(".zip")
-
-
-def test_the_seed_check_knows_the_volumes_of_the_pack(tmp_path):
-    graph = torch_camp()["graph"]
-    with pytest.raises(seed_cloud_assets.PackError, match="test_flame"):
-        seed_cloud_assets.load_pack(good_pack(tmp_path / "a", graph), families=["vfx"])
-    pack = good_pack(tmp_path / "b", graph, volumes={"test_flame": ({k: v for k, v in FLAME.items()}, atlas(FLAME))})
-    _, items = seed_cloud_assets.load_pack(pack)
-    assert {i["family"] for i in items} == {"vfx", "vfx_volume"}
-    assert next(i for i in items if i["family"] == "vfx")["meta"]["volumes"] == ["test_flame"]
 
 
 @pytest.mark.parametrize("tags_i18n,message", [
@@ -444,7 +397,6 @@ def test_the_seed_check_accepts_more_languages_when_they_are_complete(tmp_path):
     ("broken", "layers\\[0\\]"),
     ("not_a_design", "graph: "),
     ("wrong_phases", "meta.phases"),
-    ("wrong_volumes", "meta.volumes"),
     ("wrong_color", "meta.color"),
     ("bad_category", "category must be"),
     ("no_thumb", "thumb.png"),
@@ -460,8 +412,6 @@ def test_the_seed_check_refuses(tmp_path, case, message):
         kw = dict(payload=json.dumps({"hello": 1}).encode())
     elif case == "wrong_phases":
         meta = {**meta, "phases": []}
-    elif case == "wrong_volumes":
-        meta = {**meta, "volumes": ["blast"]}
     elif case == "wrong_color":
         meta = {**meta, "color": "#123456"}
     elif case == "bad_category":
@@ -599,7 +549,7 @@ def test_the_agent_and_the_mcp_tool_place_an_explicit_preset_or_fail_with_the_st
 
 
 # ------------------------------------------------------------------------------------ nothing is bundled
-def test_no_finished_preset_ships_in_the_repository():
+def test_finished_effects_ship_only_as_bundled_assets():
     data = ROOT / "core_daemon" / "data"
     assert not list(data.glob("vfx_*presets*.json")) and not (data / "vfx_preset_masks").exists()
     with pytest.raises(ImportError):
@@ -608,7 +558,7 @@ def test_no_finished_preset_ships_in_the_repository():
     assert "export const assets" not in library and "vaultProtected" not in library
     spec = (ROOT / "build" / "core.spec").read_text(encoding="utf-8")
     assert "vfx_presets" not in spec and "vfx_hero_presets" not in spec and "vfx_preset_masks" not in spec
-    assert not any(p.suffix == ".png" for p in (ROOT / "public" / "vfx" / "volume").iterdir() if p.stem not in ("rise", "blast"))
+    assert not (ROOT / "public" / "vfx").exists()
     # The starter drops that used to be generated in code are not in the installer either.
     from core_daemon import commercial, vfx_delivery
     assert not hasattr(commercial, "STARTER_OFFICIAL_DROPS") and not hasattr(vfx_delivery, "starter_spec")
@@ -617,7 +567,6 @@ def test_no_finished_preset_ships_in_the_repository():
 @pytest.mark.parametrize("case,message", [
     ("broken", "layers\\[0\\]"),
     ("wrong_phases", "meta.phases"),
-    ("wrong_volumes", "meta.volumes"),
     ("wrong_color", "meta.color"),
     ("bad_category", "category must be"),
     ("no_thumb", "thumb.png"),
@@ -634,8 +583,6 @@ def test_the_console_upload_refuses_what_the_seed_check_refuses(vfx_cloud, tmp_p
         graph["layers"][0]["kind"] = "sparkle"
     elif case == "wrong_phases":
         meta = {**meta, "phases": []}
-    elif case == "wrong_volumes":
-        meta = {**meta, "volumes": ["blast"]}
     elif case == "wrong_color":
         meta = {**meta, "color": "#123456"}
     elif case == "bad_category":

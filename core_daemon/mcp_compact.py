@@ -6160,7 +6160,7 @@ def create_compact_mcp(
                 # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, plan,
                 # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
                 all_rows = await asyncio.to_thread(vfx_library.presets)
-                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "volumes", "tier", "price", "yourPrice",
+                keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "yourPrice",
                         "planFree", "access", "state")
                 rows = [{k: r[k] for k in keys} for r in all_rows]
                 if category:

@@ -686,7 +686,6 @@
   "体检 {score} 分，没有通过：{why}": "Contrôle : {score} pts, échec : {why}",
   "体检 {score} 分，通过": "Contrôle : {score} pts, réussi",
   "体检报告": "Rapport de contrôle",
-  "体积数据「{name}」暂时无法使用：{reason}": "Les données de volume « {name} » sont momentanément indisponibles : {reason}",
   "余额不足或套餐不支持 API": "Solde insuffisant ou forfait ne prenant pas en charge l'API",
   "你正在重置 AssetStudio 账号 {username} 的密码。验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。": "Vous réinitialisez le mot de passe du compte AssetStudio {username}. Votre code est {code} et il est valide pendant 10 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail ; votre mot de passe ne sera pas modifié.",
   "你的验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件。": "Votre code est {code} et il est valide pendant 10 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.",
@@ -3033,7 +3032,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "La simulation de gaz nécessite une carte graphique utilisable par le navigateur pour le calcul (WebGPU). Aucune n'a été trouvée sur cet ordinateur : {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulation du gaz ({number} sur {total})",
   "气体模拟没有完成：{reason}": "La simulation de gaz n'a pas abouti : {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "Cet ordinateur n'a pas de carte graphique utilisable par le navigateur pour le calcul : le projet n'aura pas de gaz simulé. Le gaz vient de la bibliothèque ou de formes simples : {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Cet ordinateur n’a pas de carte graphique utilisable par le navigateur pour le calcul : la conception ne contient pas de gaz simulé, seulement des formes simples : {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Aucun canal d'images n'est disponible : tous les motifs de ce projet sont dessinés par le programme (disques, anneaux, rayons, fissures et autres formes géométriques). Pour que des textures soient peintes par un modèle d'image, configurez un canal d'images dans « Canaux IA » et relancez",
   "附件超过 {limit} MiB 限制": "La pièce jointe dépasse la limite de {limit} Mio",
   "首件确认后才会制作余下 {n} 件": {

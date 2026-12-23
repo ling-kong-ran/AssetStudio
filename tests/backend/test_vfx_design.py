@@ -54,7 +54,7 @@ def test_a_computer_without_a_graphics_card_is_not_offered_simulated_gas(monkeyp
     monkeypatch.setattr(gas, "_card", ["no adapter"])
     out = design.plan(None, "anything", invoke=model)
     assert "no adapter" in out["notices"][0], "the person learns why"
-    assert '"simulated"' not in model.questions[1] and '"recorded"' in model.questions[1] and '"ellipsoid"' in model.questions[1]
+    assert '"simulated"' not in model.questions[1] and '"ellipsoid"' in model.questions[1]
 
 
 @pytest.mark.parametrize("shapes,columns", [

@@ -3977,12 +3977,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "体积数据": {
-    "text": "体积数据",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "余": {
     "text": "余",
     "files": [
@@ -16199,15 +16193,6 @@
       "src/App.tsx"
     ]
   },
-  "无法载入气体录像 {file}": {
-    "text": "无法载入气体录像 {file}",
-    "params": [
-      "file"
-    ],
-    "files": [
-      "src/vfx/gas.ts"
-    ]
-  },
   "无法连接账号服务，请检查网络后重试": {
     "text": "无法连接账号服务，请检查网络后重试",
     "files": [
@@ -19243,12 +19228,6 @@
   },
   "气体分布": {
     "text": "气体分布",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
-  "气体库录像": {
-    "text": "气体库录像",
     "files": [
       "src/vfxLabels.ts"
     ]

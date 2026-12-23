@@ -668,7 +668,6 @@
   "体检 {score} 分，没有通过：{why}": "Prüfung: {score} Punkte, nicht bestanden: {why}",
   "体检 {score} 分，通过": "Prüfung: {score} Punkte, bestanden",
   "体检报告": "Prüfbericht",
-  "体积数据「{name}」暂时无法使用：{reason}": "Die Volumendaten „{name}“ sind derzeit nicht verfügbar: {reason}",
   "余额不足或套餐不支持 API": "Unzureichendes Guthaben oder Tarif unterstützt die API nicht",
   "你正在重置 AssetStudio 账号 {username} 的密码。验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。": "Du setzt das Passwort des AssetStudio-Kontos {username} zurück. Dein Code ist {code} und 10 Minuten gültig. Wenn du das nicht warst, ignoriere diese E-Mail; dein Passwort bleibt unverändert.",
   "你的验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件。": "Dein Code ist {code} und 10 Minuten gültig. Wenn du das nicht warst, ignoriere diese E-Mail.",
@@ -2995,7 +2994,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Für die Gassimulation braucht es eine Grafikkarte, auf der der Browser rechnen kann (WebGPU). Auf diesem Computer wurde keine gefunden: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Gas wird simuliert ({number} von {total})",
   "气体模拟没有完成：{reason}": "Die Gassimulation wurde nicht fertig: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "Dieser Computer hat keine Grafikkarte, auf der der Browser rechnen kann. Der Entwurf enthält daher kein simuliertes Gas; Gas kommt aus der Bibliothek oder aus einfachen Formen: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Dieser Computer hat keine Grafikkarte, auf der der Browser rechnen kann. Der Entwurf enthält deshalb kein simuliertes Gas, sondern nur einfache Formen: {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Es ist kein Bildkanal verfügbar. Alle Muster dieses Entwurfs zeichnet das Programm: Scheiben, Ringe, Strahlen, Risse und andere Geometrie. Damit ein Bildmodell Texturen malt, unter „AI-Kanäle“ einen Bildkanal einrichten und erneut starten",
   "附件超过 {limit} MiB 限制": "Der Anhang überschreitet das Limit von {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {

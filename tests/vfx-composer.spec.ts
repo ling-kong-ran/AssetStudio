@@ -230,17 +230,17 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   // The recordings come from the test: whether a computer can simulate depends on its graphics card.
   const asked: string[] = [];
   let answer: "refuse" | "wait" | "give" = "refuse";
-  await page.route("**/production/vfx/volumes/simulated_*/png*", async (route) => {
+  await page.route("**/production/vfx/gas/simulated_*/png", async (route) => {
     const name = /simulated_[0-9a-f]+/.exec(route.request().url())![0];
     asked.push(name);
     if (answer === "refuse") return route.fulfill({ status: 503, json: { detail: "这台电脑上没有找到显卡", code: "VFX_GAS_NO_CARD" } });
     while (answer === "wait") await new Promise((done) => setTimeout(done, 100));
     const { entry } = await page.evaluate(async (name) =>
-      (await fetch("/__studio/api/production/vfx/volumes/" + name, { headers: { "X-Studio-Client": "workspace" } })).json(), name) as { entry: { size: number[]; frames: number } };
+      (await fetch("/__studio/api/production/vfx/gas/" + name, { headers: { "X-Studio-Client": "workspace" } })).json(), name) as { entry: { size: number[]; frames: number } };
     return route.fulfill({ contentType: "image/png", body: png(entry.size[0] * entry.size[2], entry.size[1] * entry.frames, [90, 0, 255]) });
   });
   const graph = structuredClone(design("projectile_impact")) as unknown as { layers: Record<string, unknown>[] };
-  const gas = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "recorded")!;
+  const gas = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "ellipsoid")!;
   gas.field = {
     type: "simulated", play: [[0, 0], [1, 1]], seconds: 0.4, steady: false, source: { type: "sphere", radius: 0.6, inner: 0 }, height: 1, open: 0.2, patches: 0.4, grain: 0.3,
     velocity: [0, 6, 0], outward: 2, swell: 12, life: 0.6, lift: 40, drag: 0.2, turbulence: { strength: 30, size: 0.4 }, seed: 3,

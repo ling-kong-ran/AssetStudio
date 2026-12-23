@@ -136,8 +136,6 @@ def keep(name: str, atlas: np.ndarray) -> None:
 def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
     """What the gas is worth in every picture [z][y][x] as the atlas players read: lines of X within Z, pictures below each
     other. Red is for a layer that shines and green for one that is lit, blue is what reaches a voxel of the key light."""
-    from ..vfx_volume_bake import encode
-
     physics = run["physics"]
     x, y, z = run["grid"]
     count, over = physics["frames"], physics["overlap"]
@@ -155,7 +153,20 @@ def pictures(run: dict, frames: list[np.ndarray]) -> np.ndarray:
     gas *= (side(z, True)[:, None, None] * side(y, False)[None, :, None] * side(x, True)[None, None, :])[None].astype("f4")
     if physics["loop"]:
         gas = np.concatenate([gas, gas[:1]])
-    return np.concatenate([encode(picture, picture).reshape(y, z * x, 3) for picture in gas])
+    return np.concatenate([_lit(picture).reshape(y, z * x, 3) for picture in gas])
+
+
+def _lit(gas: np.ndarray) -> np.ndarray:
+    """One picture [z][y][x] as [y][z][x][3], with the key light from above and one side worked out."""
+    z, y, x = gas.shape
+    step = 15.36 / x  # how much a full voxel takes from the light, the same over the whole box at every size
+    depth = np.zeros_like(gas)
+    for row in reversed(range(y - 1)):
+        previous = depth[:, row + 1] + step * gas[:, row + 1]
+        depth[:-1, row, 1:] = 0.5 * (previous[:-1, 1:] + previous[1:, :-1])
+    edge = np.clip(gas / 0.046, 0, 1)
+    light = np.exp(-depth) * edge * edge * (3 - 2 * edge)
+    return (np.clip(np.stack([gas, gas, light], axis=-1), 0, 1) * 255 + 0.5).astype("uint8").transpose(1, 0, 2, 3)
 
 
 def at_sides(name: str) -> float:

@@ -140,7 +140,7 @@ export async function serveCatalogue(
       id: p.slug, assetId: "vfx." + p.slug, name: p.name, description: "说明：" + p.name,
       i18n: { en: { name: p.name, description: "About" } },
       color: f.color, category: f.category, tags: p.tags ?? f.tags,
-      phases: [{ id: "hold", frames: 60, loop: true }], markers: [], volumes: [],
+      phases: [{ id: "hold", frames: 60, loop: true }], markers: [],
       tier, price: p.price ?? 0, yourPrice: p.price ?? 0, planFree: false, thumb: true,
       access: p.access ?? (open ? "granted" : tier === "plan" ? "plan" : tier === "credits" ? "credits" : "granted"),
       state: p.state,

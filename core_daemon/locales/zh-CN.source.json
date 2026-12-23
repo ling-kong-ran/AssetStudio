@@ -4592,16 +4592,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "体积数据「{name}」暂时无法使用：{reason}": {
-    "text": "体积数据「{name}」暂时无法使用：{reason}",
-    "params": [
-      "name",
-      "reason"
-    ],
-    "files": [
-      "core_daemon/vfx_volume.py"
-    ]
-  },
   "余额不足或套餐不支持 API": {
     "text": "余额不足或套餐不支持 API",
     "files": [
@@ -12143,7 +12133,6 @@
     ],
     "files": [
       "core_daemon/preset_store.py",
-      "core_daemon/vfx/api.py",
       "core_daemon/vfx_library.py"
     ]
   },
@@ -16764,8 +16753,8 @@
       "core_daemon/concept_views.py"
     ]
   },
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": {
-    "text": "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": {
+    "text": "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}",
     "params": [
       "reason"
     ],

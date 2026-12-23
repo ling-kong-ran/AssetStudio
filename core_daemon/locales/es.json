@@ -686,7 +686,6 @@
   "体检 {score} 分，没有通过：{why}": "Comprobación: {score} puntos, no superada: {why}",
   "体检 {score} 分，通过": "Comprobación: {score} puntos, superada",
   "体检报告": "Informe de comprobación",
-  "体积数据「{name}」暂时无法使用：{reason}": "Los datos de volumen «{name}» no están disponibles por ahora: {reason}",
   "余额不足或套餐不支持 API": "Saldo insuficiente o el plan no incluye la API",
   "你正在重置 AssetStudio 账号 {username} 的密码。验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件，你的密码不会改变。": "Estás restableciendo la contraseña de la cuenta de AssetStudio {username}. Tu código es {code} y es válido durante 10 minutos. Si no realizaste esta acción, ignora este correo; tu contraseña no cambiará.",
   "你的验证码是 {code}，10 分钟内有效。如果不是你本人操作，请忽略这封邮件。": "Tu código de verificación es {code} y es válido durante 10 minutos. Si no realizaste esta acción, ignora este correo.",
@@ -3033,7 +3032,7 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simular gas requiere una tarjeta gráfica que el navegador pueda usar para calcular (WebGPU). No se encontró ninguna en este equipo: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulando gas ({number} de {total})",
   "气体模拟没有完成：{reason}": "La simulación de gas no terminó: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用气体库或简单形状：{reason}": "Este equipo no tiene una tarjeta gráfica que el navegador pueda usar para calcular, así que el diseño no tendrá gas simulado. El gas usa la biblioteca o formas simples: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，只能用简单形状：{reason}": "Este equipo no tiene una tarjeta gráfica con la que el navegador pueda calcular, así que el diseño no incluye gas simulado y solo usa formas simples: {reason}",
   "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "No hay ningún canal de imágenes disponible, así que todos los motivos de este diseño los dibuja el programa: discos, anillos, rayos, grietas y otras formas geométricas. Para que un modelo de imagen pinte las texturas, configura un canal de imágenes en «Canales de IA» y vuelve a ejecutar",
   "附件超过 {limit} MiB 限制": "El adjunto supera el límite de {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {

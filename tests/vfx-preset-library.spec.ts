@@ -13,7 +13,7 @@ function preset(slug: string, state: string, extra: Record<string, unknown> = {}
   const f = fields("shield");
   return {
     id: slug, assetId: "vfx." + slug, name: "中文名", description: "说明", i18n: { en: { name: "Name", description: "About" } },
-    color: f.color, category: f.category, tags: f.tags, phases: [{ id: "hold", frames: 60, loop: true }], markers: [], volumes: [],
+    color: f.color, category: f.category, tags: f.tags, phases: [{ id: "hold", frames: 60, loop: true }], markers: [],
     tier: "free", price: 0, yourPrice: 0, planFree: false, thumb: true, access: "granted", state, ...extra,
   };
 }

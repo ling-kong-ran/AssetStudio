@@ -22,7 +22,6 @@ from core_daemon import (
     component_steps,
     fidelity,
     game_bundle,
-    paid_export,
     production,
     reference_jobs,
     stage_quality,
@@ -327,10 +326,3 @@ def test_agent_step_keep_chosen_raises_on_invalid_output_json(tmp_path: Path) ->
     with pytest.raises(Problem) as err:
         agent_step._keep_chosen(store, work, glb)
     assert err.value.status == 422
-
-
-def test_paid_export_vfx_volume_presets_propagates_corrupt_volume_layer() -> None:
-    bad_item = {"graph": {"layers": [{"medium": {"mode": "volume", "volume": 12345}}]}}
-    # Corrupt non-string volume field must not be silently swallowed.
-    with pytest.raises(Exception):
-        paid_export._vfx_volume_presets(bad_item)

@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .. import vfx_volume
 from ..i18n import tr
 from ..store import Problem
 from . import gas
@@ -90,13 +89,13 @@ def _answer(files):
         if path in files:
             return route.fulfill(content_type="application/octet-stream", body=files[path])
         wanted = re.fullmatch(r"/gas/([a-z0-9_]+)\.(json|png)", path)
-        entry = vfx_volume.find(wanted[1]) if wanted else None
+        entry = gas.known(wanted[1]) if wanted else None
         if entry is None:
             return route.fulfill(status=404, body="")
         if wanted[2] == "json":
             return route.fulfill(content_type="application/json", body=json.dumps({k: entry[k] for k in ("file", "size", "frames")}))
         try:
-            return route.fulfill(content_type="image/png", body=vfx_volume.gas_png(wanted[1]))
+            return route.fulfill(content_type="image/png", body=gas.png(wanted[1]))
         except Problem as exc:
             return route.fulfill(status=exc.status, body="")
 

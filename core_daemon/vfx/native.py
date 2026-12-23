@@ -122,10 +122,8 @@ def _recording(name, *, lit):
     """A recording for a game. Red is gas that shines; green and blue are gas that is lit and its shade, which no
     player reads for a layer that only shines. Alpha is how far away the nearest gas is, so that a player need not look
     where there is none."""
-    from .. import vfx_volume
-
-    entry, out = vfx_volume.find(name), io.BytesIO()
-    with Image.open(io.BytesIO(vfx_volume.gas_png(name))) as im:
+    entry, out = simulation.known(name), io.BytesIO()
+    with Image.open(io.BytesIO(simulation.png(name))) as im:
         gas = np.array(im.convert("RGB"))
     if not lit:
         gas[..., 1:] = 0

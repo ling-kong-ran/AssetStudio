@@ -40,24 +40,23 @@ def check_tags(meta: dict[str, Any], i18n: dict[str, dict[str, Any]]) -> None:
             raise ValueError(f"i18n['en'].tags must be English, found {text!r}")
 
 
-def check_vfx_design(payload: bytes, volumes: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A vfx payload is a design (JSON, or a zip with design.json and its pictures): it follows the format, compiles, and
-    every gas it plays exists (bundled, or among `volumes`: name -> manifest entry of the recordings delivered from the
-    cloud). Returns the design."""
-    graph = vfx_library.parse_payload(payload, volumes)
-    vfx_library.check_design(graph, volumes)
+def check_vfx_design(payload: bytes) -> dict[str, Any]:
+    """A vfx payload is a design (JSON, or a zip with design.json and its pictures): it follows the format and
+    compiles. Returns the design."""
+    graph = vfx_library.parse_payload(payload)
+    vfx_library.check_design(graph)
     return graph
 
 
 def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[str, Any]], *,
-                    volumes: dict[str, Any] | None = None, thumbnail: bool | None = None) -> None:
+                    thumbnail: bool | None = None) -> None:
     """A finished effect, as it is published: the design, `meta` (exactly the keys of vfx_library.META_KEYS; the facts
     derived from the design must match; category and tags in range), Simplified Chinese and English name,
     description and tag text, and a thumbnail (`thumbnail=None` leaves the thumbnail unchecked: a draft that has not got
     one yet)."""
     from .vfx.item import facts as facts_of
 
-    graph = check_vfx_design(payload, volumes)
+    graph = check_vfx_design(payload)
     facts = facts_of(graph)
     if "drop" in meta:
         vfx_library.check_drop(meta["drop"])

@@ -90,23 +90,6 @@ class ExportAuthorization:
         )
 
 
-def _vfx_item_paid_volumes(item: dict[str, Any]) -> list[str]:
-    graph = item.get("graph")
-    if graph is None:
-        return []
-    from . import vfx_volume
-    from .vfx import api, item as effect
-
-    out: list[str] = []
-    for vol in effect.gases(api.checked(graph)):
-        if vol in vfx_volume.BASIC:
-            continue
-        aid = f"{vfx_volume.FAMILY}.{vol}"
-        if preset_store.is_paid_preset(aid):
-            out.append(aid)
-    return out
-
-
 def collect_paid_presets(
     store: Store | None,
     *,
@@ -156,8 +139,6 @@ def collect_paid_presets(
             prot = item.get("vfxProtected") if isinstance(item.get("vfxProtected"), dict) else {}
             vers = prot.get("originVersions") if isinstance(prot.get("originVersions"), dict) else {}
             _add(origin, vers.get(origin))
-        for vol_aid in _vfx_item_paid_volumes(item):
-            _add(vol_aid, None)
 
     for pid in preset_ids:
         clean = str(pid or "").strip()

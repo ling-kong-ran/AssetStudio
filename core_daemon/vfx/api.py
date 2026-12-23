@@ -109,7 +109,7 @@ async def effect_format() -> dict[str, Any]:
 
     return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES, "maxPoints": schema.MAX_POINTS,
             "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS,
-            "gases": sorted(schema.gas_names()), "targets": list(native.TARGETS), "compiled": native.compiled()}
+            "targets": list(native.TARGETS), "compiled": native.compiled()}
 
 
 def as_pictures(rows) -> list:
@@ -232,39 +232,23 @@ async def get_texture(texture_id: str, request: Request):
     return FileResponse(path, media_type="image/png")
 
 
-@router.get("/production/vfx/volumes")
-def vfx_volume_list() -> dict[str, Any]:
-    """Every gas volume the workshop can draw, with whether this account can load it right now (state:
-    available, login, offline, licence, locked). The two basic volumes are static files; the rest are
-    delivered presets of the family vfx_volume."""
-    from .. import vfx_volume
-    return {"volumes": vfx_volume.library()}
+@router.get("/production/vfx/gas/{name}")
+def vfx_gas_entry(name: str) -> dict[str, Any]:
+    """The gas a compiled effect names. Its pictures (/png) may first have to be computed, which takes some seconds on a graphics card."""
+    return {"name": name, "entry": _gas(name)}
 
 
-@router.get("/production/vfx/volumes/{name}")
-def vfx_volume_entry(name: str) -> dict[str, Any]:
-    """One gas by the name a compiled effect uses. `bundled` ones are static files, of the others /png has the pictures;
-    `simulated` ones may first have to be computed then, which takes some seconds on a graphics card."""
-    from .. import vfx_volume
-    entry = vfx_volume.find(name)
+@router.get("/production/vfx/gas/{name}/png")
+def vfx_gas_png(name: str) -> Response:
+    _gas(name)
+    return Response(content=gas.png(name), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+def _gas(name: str) -> dict[str, Any]:
+    entry = gas.known(name)
     if entry is None:
-        raise Problem(404, tr("没有名为 {name} 的气体录像", name=name[:60]), code="PRESET_NOT_FOUND")
-    return {"name": name, "bundled": name in vfx_volume.bundled(), "simulated": gas.known(name) is not None, "entry": entry}
-
-
-@router.get("/production/vfx/volumes/{name}/png")
-def vfx_volume_png(name: str, preview: bool = False) -> Response:
-    """The atlas PNG of a simulated volume, or of a delivered one, downloaded when needed and decrypted in memory (never
-    written to disk), the way the retargeted motion preview is served. Fails with the preset store's codes unless `preview=True`."""
-    from .. import preset_store, vfx_volume
-    if gas.known(name):
-        return Response(content=gas.png(name), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
-    entry = vfx_volume.manifest().get(name)
-    if entry is not None and "asset" not in entry:
-        raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=f"{vfx_volume.FAMILY}.{name[:40]}"), code="PRESET_NOT_FOUND")
-    asset = entry["asset"] if entry else f"{vfx_volume.FAMILY}.{name[:40]}"
-    data = preset_store.open_preview(asset) if preview else preset_store.open(asset)
-    return Response(content=data, media_type="image/png", headers={"Cache-Control": "no-store"})
+        raise Problem(404, tr("没有名为 {name} 的气体录像", name=name[:60]), code="VFX_GAS_UNKNOWN")
+    return entry
 
 
 @router.get("/production/vfx/presets")

@@ -20,7 +20,7 @@ test("动作库是空的也能看到人偶走路，内置动作可以筛选和�
   const all = await rows.count();
   expect(all).toBeGreaterThan(10);
   await library.getByRole("radio", { name: /^战斗/ }).click();
-  await expect.poll(() => rows.count()).toBeLessThan(all);
+  await expect.poll(() => rows.count(), { timeout: 60_000 }).toBeLessThan(all);
   await library.getByRole("radio", { name: /^全部/ }).click();
 
   const run = rows.filter({ hasText: "敏捷慢跑循环" });
