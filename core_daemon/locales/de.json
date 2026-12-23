@@ -1630,7 +1630,6 @@
   "更新检查请求必须为 JSON": "Der Anfragetext für die Updateprüfung muss ein JSON-Objekt sein",
   "更新特效 {target_id} 属性": "Eigenschaften von Effekt {target_id} aktualisiert",
   "更新请求必须为 JSON": "Die Aktualisierungsanfrage muss im JSON-Format sein.",
-  "最多添加 8 张参考图": "Bis zu 8 Referenzbilder hinzufügen",
   "最多附带 {n} 张截图": {
     "one": "Höchstens {n} Screenshot anhängen",
     "other": "Höchstens {n} Screenshots anhängen"
@@ -2737,7 +2736,6 @@
   "镜像实例共用源件的细节检查，请只修订源件": "Eine gespiegelte Instanz teilt die Detailprüfungen des Quellteils. Überarbeiten Sie nur das Quellteil.",
   "镜像引用与生成图不一致": "Die Spiegelreferenz stimmt nicht mit dem generierten Bild überein.",
   "镜像必须关联一个独立组件": "Eine Spiegelung muss auf ein unabhängiges Teil verweisen.",
-  "附件超过 50 MiB 限制": "Anhang überschreitet das Limit von 50 MiB",
   "附件路径无效：{path}": "Ungültiger Anhangspfad: {path}",
   "随机种子必须是整数": "Der Zufalls-Seed muss eine Ganzzahl sein",
   "随源件核对": "Wird mit dem Quellteil geprüft",
@@ -2800,10 +2798,6 @@
   "颜色必须为 #RRGGBB 十六进制格式。": "Die Farbe muss im Hex-Format #RRGGBB vorliegen.",
   "颜色格式无效，请使用 #RRGGBB": "Ungültiges Farbformat. Bitte #RRGGBB verwenden",
   "风格化动作：{name}": "Stilisierte Bewegung: {name}",
-  "首件确认后才会逐件制作余下 {n} 件": {
-    "one": "Nach Freigabe des ersten Elements wird {n} verbleibendes Element erstellt",
-    "other": "Nach Freigabe des ersten Elements werden die verbleibenden {n} Elemente nacheinander erstellt"
-  },
   "验证码不正确": "Falscher Code",
   "验证码不正确，还可尝试 {n} 次": {
     "one": "Falscher Code, noch {n} Versuch",
@@ -2881,7 +2875,6 @@
     "one": "Ein Referenzvideo darf maximal {n} Sekunde lang sein. Bitte zuerst den gewünschten Abschnitt ausschneiden.",
     "other": "Ein Referenzvideo darf maximal {n} Sekunden lang sein. Bitte zuerst den gewünschten Abschnitt ausschneiden."
   },
-  "只画还没有的和打回的贴图": "Zeichnet nur fehlende und abgelehnte Texturen",
   "可编辑的特效文件和引擎包": "Bearbeitbare Effektdatei und Engine-Pakete",
   "图层「{name}」在采样的时刻看不见": "Die Ebene „{name}“ ist zu keinem abgetasteten Zeitpunkt sichtbar",
   "声音的 at 和 marker 只能写一个。": "Ein Sound akzeptiert entweder at oder marker, nicht beides.",
@@ -2894,7 +2887,6 @@
     "one": "Der Entwurf entspricht nicht dem Format; zur Korrektur an das Modell zurückgesendet (Versuch {n})",
     "other": "Der Entwurf entspricht nicht dem Format; zur Korrektur an das Modell zurückgesendet (Versuch {n})"
   },
-  "方案要用的贴图": "Texturen für den Entwurf",
   "方案退回修改了 {n} 次才符合格式": {
     "one": "Der Entwurf wurde {n} Mal zur Korrektur zurückgesendet, bevor er dem Format entsprach",
     "other": "Der Entwurf wurde {n} Mal zur Korrektur zurückgesendet, bevor er dem Format entsprach"
@@ -2928,7 +2920,6 @@
   "特效没有触发点 {name}，可用 {names}": "Der Effekt hat keinen Marker {name}. Verfügbar: {names}",
   "特效源文件和收据不一致，请重新下载或联系发布者。": "Die Effekt-Quelldatei stimmt nicht mit dem Beleg überein. Bitte erneut herunterladen oder den Herausgeber kontaktieren.",
   "特效贴图": "Effekttexturen",
-  "画贴图": "Texturen zeichnen",
   "画面没有渲染出来：{reason}": "Die Bilder konnten nicht gerendert werden: {reason}",
   "确认之后特效又有改动，请重新确认": "Der Effekt wurde nach dem Review geändert. Bitte erneut prüfen.",
   "确认的版本": "Freigegebene Version",
@@ -3009,5 +3000,21 @@
   "缺少关节位置：{names}。请先识别关节，再补齐这些位置。": "Fehlende Gelenkpositionen: {names}. Suchen Sie zuerst die Gelenke und ergänzen Sie diese dann.",
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Die Zehen zeigen nach hinten; die Figur steht womöglich mit dem Rücken zur gewählten Vorderseite. Prüfen Sie zuerst die Richtung.",
   "自动绑骨失败": "Automatisches Rigging fehlgeschlagen",
-  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Das Charaktermodell hat keine Knochen und kann noch keine Bewegungen aus dem Motion-Studio übernehmen. Humanoide lassen sich im Inspektor der 3D-Modell-Werkstatt automatisch riggen; andere Körper bitte in Software wie Blender riggen und skinnen und dann importieren"
+  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Das Charaktermodell hat keine Knochen und kann noch keine Bewegungen aus dem Motion-Studio übernehmen. Humanoide lassen sich im Inspektor der 3D-Modell-Werkstatt automatisch riggen; andere Körper bitte in Software wie Blender riggen und skinnen und dann importieren",
+  "没有名为 {name} 的三维烟火数据": "Keine 3D-Feuer- und Rauchdaten mit dem Namen {name} vorhanden",
+  "「{name}」不是能读取的图片或视频": "„{name}“ ist kein lesbares Bild oder Video",
+  "准备贴图和气体": "Texturen und Gas vorbereiten",
+  "贴图与气体": "Texturen und Gas",
+  "只做还没有的和打回的部分": "Nur Fehlendes und Zurückgewiesenes erstellen",
+  "方案要用的贴图和气体录像": "Texturen und Gasaufnahmen des Entwurfs",
+  "最多添加 8 个参考文件": "Höchstens 8 Referenzdateien",
+  "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Für die Gassimulation braucht es eine Grafikkarte, auf der der Browser rechnen kann (WebGPU). Auf diesem Computer wurde keine gefunden: {reason}",
+  "正在模拟气体（第 {number} 种，共 {total} 种）": "Gas wird simuliert ({number} von {total})",
+  "气体模拟没有完成：{reason}": "Die Gassimulation wurde nicht fertig: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "Dieser Computer hat keine Grafikkarte, auf der der Browser rechnen kann. Der Entwurf enthält daher kein simuliertes Gas; Feuer und Rauch kommen aus der Bibliothek oder aus einfachen Formen: {reason}",
+  "附件超过 {limit} MiB 限制": "Der Anhang überschreitet das Limit von {limit} MiB",
+  "首件确认后才会制作余下 {n} 件": {
+    "one": "Nach Freigabe des ersten Elements wird das übrige {n} erstellt",
+    "other": "Nach Freigabe des ersten Elements werden die übrigen {n} erstellt"
+  }
 }

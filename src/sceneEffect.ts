@@ -53,6 +53,10 @@ export function createSceneEffect(onChange: () => void) {
     get busy() {
       return waiting || player.loading;
     },
+    /** The rest of the effect is there, its gas is still being simulated or downloaded. */
+    get awaitsGas() {
+      return player.awaitsGas;
+    },
     get header() {
       return player.header;
     },

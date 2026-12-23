@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   Bot,
   CheckCircle2,
-  FileText,
   KeyRound,
   Loader2,
   Paperclip,
@@ -24,6 +23,7 @@ import {
 import { cancelAgentTurn, fetchAgentTurn, formatTurnElapsed, retryAgentTurn, type AgentLiveTurn } from "./agentTurn";
 import { apiJson, errorCode, post } from "./coreApi";
 import { tc, useT } from "./i18n";
+import { AttachmentChip } from "./AttachmentChip";
 import ConceptDraftList from "./model/ConceptDraftCard";
 
 export interface AgentToolLog {
@@ -583,24 +583,7 @@ export default function StudioAgentDrawer({
 
       {(drawerAttachments.attachments.length > 0 || drawerAttachments.uploading) && (
         <div className="as-agent-attach-tray">
-          {drawerAttachments.attachments.map((att) => (
-            <span key={att.id} className="tag outline wa-attach-chip" title={att.name}>
-              {att.previewUrl ? (
-                <img src={att.previewUrl} alt="" className="wa-attach-thumb" />
-              ) : (
-                <FileText className="i xs" aria-hidden="true" />
-              )}
-              <span className="trunc">{att.name}</span>
-              <button
-                type="button"
-                className="wa-composer-tag-x"
-                aria-label={t("移除 {name}", { name: att.name })}
-                onClick={() => drawerAttachments.remove(att.id)}
-              >
-                <X className="i" />
-              </button>
-            </span>
-          ))}
+          {drawerAttachments.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => drawerAttachments.remove(att.id)} />)}
           {drawerAttachments.uploading && (
             <span className="tag outline wa-attach-chip">
               <Loader2 className="i xs spin" aria-hidden="true" />

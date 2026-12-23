@@ -323,6 +323,33 @@ def test_a_reference_video_is_shown_beside_the_same_moments(runtime, store, worl
     assert detail["inputPicture"], "the run page shows the first reference while it works"
 
 
+def clip(store, name="clip.mp4", frames=30):
+    import cv2
+    import numpy as np
+
+    folder = store.exports / "agent_attachments"
+    folder.mkdir(parents=True, exist_ok=True)
+    video = cv2.VideoWriter(str(folder / name), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+    for i in range(frames):
+        video.write(np.full((48, 64, 3), i * 4, np.uint8))
+    video.release()
+    return [{"path": str(folder / name)}]
+
+
+def test_a_video_alone_says_what_to_make(runtime, store, world):
+    run_id = runtime.start("vfx", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
+    run = wait(runtime, run_id)
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
+    question, = world.questions
+    assert '"request":null' in question and "design the effect that the pictures marked REFERENCE show" in question
+    drive(runtime, start(runtime, attachments=clip(store)))
+    assert '"request":null' not in world.questions[1] and "marked REFERENCE show" not in world.questions[1]
+    for nothing in ({"prompt": ""}, {"prompt": "", "attachments": []}, {"attachments": clip(store)}, {"prompt": 3, "attachments": clip(store)}):
+        with pytest.raises(Problem) as err:
+            vfx.prepare(store, nothing)
+        assert err.value.status == 422
+
+
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
     given = dict(graph=fixture("shield"), name="Mine", category=CATEGORY)
     run, _ = drive(runtime, start(runtime, **given))
@@ -477,6 +504,124 @@ def test_a_run_stopped_in_any_step_goes_on_to_the_end(store, world, swap, node):
     finally:
         runtime.close()
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run
+
+
+# ------------------------------------------------------------------------------------------------------- side by side
+def signs(count):
+    """A design with that many textures and one gas that is simulated from numbers."""
+    from test_vfx_gas import STEAM
+
+    graph = textured()
+    graph["textures"] = {f"sign_{i}": {"prompt": f"sign number {i}"} for i in range(count)}
+    masked = next(x for x in graph["layers"] if (x.get("look") or {}).get("mask", {}).get("type") == "image")
+    masked["look"]["mask"]["texture"] = "sign_0"
+    graph["layers"] += [{**copy.deepcopy(masked), "id": f"sign_{i}", "look": {**copy.deepcopy(masked["look"]), "mask": {
+        **masked["look"]["mask"], "texture": f"sign_{i}"}}} for i in range(1, count)]
+    phase = graph["design"]["phases"][0]
+    graph["layers"].append(dict(id="steam", name="steam", kind="volume", phase=phase["id"], marker=None, start=0, length=min(30, phase["frames"]),
+                                position=[0, 1.5, 0], size=[2, 3, 2], field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
+                                smoke=dict(color=[[0, "#dfe8ee"]], density=2)))
+    assert not schema.problems(vfx.steps.planning.with_blanks(graph))
+    return graph
+
+
+@pytest.fixture
+def simulated(monkeypatch, tmp_path):
+    from core_daemon.vfx import gas
+
+    kept, asked = list(gas._folder), []
+    gas.attach(tmp_path)
+    monkeypatch.setattr(gas, "png", lambda name: asked.append(name))
+    yield asked
+    gas._folder[:] = kept
+
+
+def test_textures_and_gas_are_made_at_the_same_time(runtime, world, monkeypatch, simulated):
+    from core_daemon.vfx import gas
+
+    world.graph = signs(3)
+    meet, draw = threading.Barrier(4), world.image  # opens only when three pictures and the gas are under way together
+    monkeypatch.setattr(media, "image", lambda *a, **k: (meet.wait(20), draw(*a, **k))[1])
+    monkeypatch.setattr(gas, "png", lambda name: (meet.wait(20), simulated.append(name)))
+    run, _ = drive(runtime, start(runtime))
+    assert run["status"] == "completed", run["error"]
+    made = state_of(runtime, run["run_id"])["textures"]
+    assert list(made) == ["sign_0", "sign_1", "sign_2"] and len(simulated) == 1
+    prompts = {name: next(p for p, *_ in world.drawn if f"number {name[-1]}" in p) for name in made}
+    assert len(set(prompts.values())) == 3 and all(f"number {name[-1]}" in made[name]["prompt"] for name in made), "each keeps its own picture"
+
+
+def test_a_failed_texture_does_not_cost_the_others_again(runtime, world, monkeypatch, simulated):
+    world.graph, tries = signs(3), []
+
+    def image(ctx, prompt, refs, task, *, channel):
+        def pay():
+            tries.append(prompt)
+            if "number 1" in prompt and sum("number 1" in t for t in tries) == 1:
+                raise Problem(422, "refused by the provider")
+            return world.image(ctx, prompt, refs, task, channel=channel)
+
+        try:
+            return ctx.once("global-image:" + task, pay)
+        except Problem:
+            ctx.records.once_clear(ctx.run_id, "global-image:" + task)
+            raise
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = start(runtime)
+    assert wait(runtime, run_id)["status"] == "failed" and "refused by the provider" in runtime.records.run(run_id)["error"]
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and run["output"]["digest"]["passed"]
+    assert sorted(sum(f"number {i}" in t for t in tries) for i in range(3)) == [1, 1, 2]
+
+
+def test_several_runs_work_at_the_same_time_and_keep_apart(runtime, world, monkeypatch):
+    meet, model = threading.Barrier(2), world.model
+
+    def both(config, instruction, **options):
+        meet.wait(20)  # opens only when both designs are being made
+        return {**model(config, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
+
+    monkeypatch.setattr(vfx_model, "request", both)
+    ids = [runtime.start("vfx", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("one brief", "another brief")]
+    runs = [wait(runtime, run_id) for run_id in ids]
+    assert [r["status"] for r in runs] == ["completed"] * 2
+    states = [state_of(runtime, run_id) for run_id in ids]
+    assert [s["effect"]["name"] for s in states] == ["First", "Second"]
+    folders = [{part for part in ids if part in s["delivered"]["path"] or part in s["preview"]["heroPath"]} for s in states]
+    assert folders == [{ids[0]}, {ids[1]}]
+
+
+def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch):
+    model = world.model
+
+    def request(config, instruction, **options):
+        if "broken brief" in instruction:
+            raise planner.PlannerUnavailableError("gone")
+        return model(config, instruction, **options)
+
+    monkeypatch.setattr(vfx_model, "request", request)
+    bad, good = (runtime.start("vfx", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("broken brief", "good brief"))
+    assert wait(runtime, bad)["status"] == "failed"
+    assert wait(runtime, good)["output"]["digest"]["passed"]
+
+
+def test_the_rest_of_a_batch_is_made_side_by_side(runtime, world, monkeypatch):
+    model, alone, meet = world.model, [], threading.Barrier(2)
+
+    def request(config, instruction, **options):
+        if "first brief" in instruction:
+            alone.append(len(world.questions))
+        else:
+            meet.wait(20)
+        return model(config, instruction, **options)
+
+    monkeypatch.setattr(vfx_model, "request", request)
+    run_id = runtime.start("vfx", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
+    run, _ = drive(runtime, run_id)
+    assert run["output"]["digest"]["passed"] and [r["name"] for r in run["output"]["digest"]["batchResults"]] == ["first brief", "second brief", "third brief"]
+    assert alone == [0]
 
 
 def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):

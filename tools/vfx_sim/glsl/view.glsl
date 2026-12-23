@@ -294,6 +294,12 @@ float source_on() {
     return (on ? pulse : 0.0);
 }
 
+float hollow(float r_4, float soft) {
+    float _e5 = P.push.z;
+    float _e14 = P.push.z;
+    return ((_e14 > 0.0) ? clamp(((r_4 - _e5) / soft), 0.0, 1.0) : 1.0);
+}
+
 float source_mask(vec3 p_7) {
     float dx = P.grid.w;
     vec3 _e5 = world(p_7);
@@ -306,15 +312,23 @@ float source_mask(vec3 p_7) {
     float _e36 = P.srcPos.w;
     float base = max(_e36, (2.0 * dx));
     float _e43 = P.srcShape.z;
-    float r_5 = (base * (1.0 + (_e43 * _e32)));
-    float soft = min((2.0 * dx), (0.5 * base));
-    float _e56 = P.srcShape.x;
-    if ((_e56 < 0.5)) {
-        return clamp(((r_5 - length(d_1)) / soft), 0.0, 1.0);
+    float r_6 = (base * (1.0 + (_e43 * _e32)));
+    float soft_1 = min((2.0 * dx), (0.5 * base));
+    float _e60 = P.srcShape.w;
+    float _e70 = P.clock.x;
+    uint _e77 = seed();
+    float _e80 = vnoise(((vec3(_e5.x, 0.0, _e5.z) / vec3(max((_e60 * 1.7), 0.0001))) + vec3(3.1, (1.5 * _e70), 7.7)), (_e77 + 11u));
+    float _e87 = P.push.w;
+    float patches = mix(1.0, smoothstep(-0.1, 0.35, _e80), _e87);
+    float _e93 = P.srcShape.x;
+    if ((_e93 < 0.5)) {
+        float _e104 = hollow(length(d_1), soft_1);
+        return ((patches * clamp(((r_6 - length(d_1)) / soft_1), 0.0, 1.0)) * _e104);
     }
-    float radial = clamp(((r_5 - length(d_1.xz)) / soft), 0.0, 1.0);
-    float _e75 = P.srcShape.y;
-    float thick = max(_e75, dx);
+    float _e116 = hollow(length(d_1.xz), soft_1);
+    float radial = ((patches * clamp(((r_6 - length(d_1.xz)) / soft_1), 0.0, 1.0)) * _e116);
+    float _e121 = P.srcShape.y;
+    float thick = max(_e121, dx);
     return (radial * clamp((((thick - abs(d_1.y)) / dx) + 0.5), 0.0, 1.0));
 }
 
@@ -370,7 +384,7 @@ vec2 stencil(sampler3D p_8, ivec3 i_6, ivec3 n) {
 }
 
 vec4 lerp_clamp(sampler3D t_4, vec3 p_9) {
-    vec4 r_4 = vec4(0.0);
+    vec4 r_5 = vec4(0.0);
     int c_7 = 0;
     vec3 b_3 = floor(p_9);
     vec3 f_3 = (p_9 - b_3);
@@ -393,12 +407,12 @@ vec4 lerp_clamp(sampler3D t_4, vec3 p_9) {
             int _e21 = c_7;
             ivec3 o_3 = ivec3((_e13 & 1), ((_e16 >> 1u) & 1), ((_e21 >> 2u) & 1));
             vec3 w_3 = mix((vec3(1.0) - f_3), f_3, vec3(o_3));
-            vec4 _e32 = r_4;
+            vec4 _e32 = r_5;
             vec4 _e39 = load_clamp(t_4, (i_11 + o_3));
-            r_4 = (_e32 + (((w_3.x * w_3.y) * w_3.z) * _e39));
+            r_5 = (_e32 + (((w_3.x * w_3.y) * w_3.z) * _e39));
         }
     }
-    vec4 _e45 = r_4;
+    vec4 _e45 = r_5;
     return _e45;
 }
 

@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/jacobi.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "25eecc086042822e1f5677addc729b66e28ff312e28889b4b2a82c213f18b0d8"
+  "sha256": "ce9affde69b6aeda65bcbae81e0bc18733e725b999ffd53d00d65d5d92768465"
  },
  "naga": {
   "package": "naga-wasm",

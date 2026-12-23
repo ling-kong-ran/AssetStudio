@@ -84,7 +84,7 @@ def portable_request(request: dict[str, Any], folder: Path) -> dict[str, Any]:
 
 
 _RESULT_KEYS = ("previewPath", "renderPath", "imagePath")
-_INPUT_KEYS = ("conceptPath", "imagePath", "referencePath")
+_INPUT_KEYS = ("conceptPath", "imagePath", "referencePath", "referencesPath")
 
 
 def input_picture(input: dict[str, Any] | None, folder: Path) -> str | None:

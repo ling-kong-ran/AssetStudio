@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -45,13 +46,16 @@ def clean_image(store, path: Path, *, max_side: int = 2048) -> Path:
         with Image.open(path, formats=["PNG", "JPEG", "WEBP", "BMP"]) as img:
             if img.width * img.height > MAX_PIXELS or getattr(img, "is_animated", False):
                 raise ValueError
-            pixels = ImageOps.exif_transpose(img).convert("RGBA")
-            pixels.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
-            pixels.info.clear()
-            data = io.BytesIO()
-            pixels.save(data, format="PNG")
+            return _archive(store, ImageOps.exif_transpose(img).convert("RGBA"), max_side)
     except (OSError, ValueError, Image.DecompressionBombError) as exc:
         raise Problem(422, tr("请使用有效的 PNG、JPEG、WebP 或 BMP 参考图"), code="MEDIA_REFERENCE") from exc
+
+
+def _archive(store, pixels: Image.Image, max_side: int) -> Path:
+    pixels.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    pixels.info.clear()
+    data = io.BytesIO()
+    pixels.save(data, format="PNG")
     content = data.getvalue()
     folder = store.root / "workflow_inputs" / "images"
     folder.mkdir(parents=True, exist_ok=True)
@@ -64,7 +68,7 @@ def _uploaded(store, attachments) -> list[Path]:
     if not attachments:
         return []
     if not isinstance(attachments, list) or len(attachments) > 8:
-        raise Problem(422, tr("最多添加 8 张参考图"), code="MEDIA_REFERENCE")
+        raise Problem(422, tr("最多添加 8 个参考文件"), code="MEDIA_REFERENCE")
     roots = [(folder / "agent_attachments").resolve() for folder in (store.root, store.exports)]
     result = []
     for item in attachments:
@@ -150,13 +154,14 @@ def workshop_pictures(store, attachments) -> list[dict]:
     for path in _uploaded(store, attachments):
         moments = video_frames(path)
         if moments is None:
-            result.append({"path": str(clean_image(store, path)), "seconds": None})
+            try:
+                result.append({"path": str(clean_image(store, path)), "seconds": None})
+            except Problem as exc:
+                raise Problem(422, tr("「{name}」不是能读取的图片或视频", name=path.name.split("_", 1)[-1]), code="MEDIA_REFERENCE") from exc
             continue
-        for seconds, image in moments:
-            image.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
-            with tempfile.TemporaryDirectory(dir=store.stage) as folder:
-                image.save(Path(folder) / "frame.png")
-                result.append({"path": str(clean_image(store, Path(folder) / "frame.png")), "seconds": seconds})
+        with ThreadPoolExecutor(8) as pool:
+            files = list(pool.map(lambda moment: _archive(store, moment[1], 1280), moments))
+        result += [{"path": str(file), "seconds": seconds} for file, (seconds, _) in zip(files, moments)]
     if len(result) > 24:
         raise Problem(422, tr("参考画面最多 24 张，一段视频会取 {n} 张", n=VIDEO_FRAMES), code="MEDIA_REFERENCE")
     return result

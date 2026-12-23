@@ -2210,8 +2210,8 @@ export default function App() {
               <WorkshopComposer
                 className="vfx-composer"
                 ariaLabel={t("特效 AI 指令栏")}
-                placeholder={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要创建的特效，或说明要修改的地方…")}
-                placeholderNew={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要新建的特效，当前实例保持不变…")}
+                placeholder={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("说明要修改的地方，可附上参考图片、视频…")}
+                placeholderNew={reviewed ? t("哪里不满意？写在这里，再点「按意见修改」") : t("描述要新建的特效，或放入参考图片、视频…")}
                 prompt={vfxPrompt}
                 onPrompt={setVfxPrompt}
                 agent={vfxAgent}
@@ -2245,13 +2245,13 @@ export default function App() {
                       try {
                         // One durable workflow owns the unsent briefs and releases one child at a time.
                         const batch = pending.length > 1;
-                        const title = batch ? t("批量特效 · {n} 件", { n: pending.length }) : pending[0].slice(0, 40);
+                        const title = batch ? t("批量特效 · {n} 件", { n: pending.length }) : (pending[0] || attachments[0].name).slice(0, 40);
                         await startStudioRun("vfx", batch
                           ? { batch: pending, attachments }
                           : { prompt: pending[0], attachments }, title, true);
                         setVfxPrompt(current => current.trim() === text ? "" : current);
                         vfxAgent.clearAttachments();
-                        if (batch) notify(t("先制作首件，确认后再逐件继续"));
+                        if (batch) notify(t("先制作首件，确认后其余同时制作"));
                       } catch (e) {
                         reportError(e instanceof Error ? e.message : t("特效制作没有开始"));
                       } finally {

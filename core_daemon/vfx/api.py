@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from typing import Any, Literal
@@ -15,7 +16,7 @@ from .. import planner, vfx_textures
 from ..i18n import tr
 from ..request_body import RequestBody
 from ..store import Problem
-from . import schema
+from . import gas, schema
 from .compile import compile_design
 
 router = APIRouter()
@@ -124,6 +125,29 @@ def as_pictures(rows) -> list:
     return out
 
 
+def words(prompt: str, rows, previous) -> str:
+    """What is asked for in words. Only a new design with a reference picture can do without any."""
+    if not prompt.strip() and (previous is not None or not any(row["shows"] == "reference" for row in rows)):
+        raise Problem(422, tr("提示词不能为空"), code="VFX_PLAN")
+    return prompt
+
+
+def moments(path) -> list[dict[str, Any]]:
+    """The telling moments of a reference video, as rows for `as_pictures`."""
+    from ..flow_media.references import video_frames
+
+    found = video_frames(path)
+    if found is None:
+        raise Problem(422, tr("无法打开或解码视频文件：{video_path}", video_path=str(path)), code="MEDIA_REFERENCE")
+    rows = []
+    for seconds, image in found:
+        data = io.BytesIO()
+        image.thumbnail((1280, 1280))
+        image.save(data, "PNG")
+        rows.append({"seconds": seconds, "image": vfx_textures.data_url(data.getvalue())})
+    return rows
+
+
 def planned(store, **request) -> dict[str, Any]:
     """`design.plan` with the errors of the planner as HTTP problems."""
     from .design import plan
@@ -140,9 +164,10 @@ def planned(store, **request) -> dict[str, Any]:
 async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
     """A new design from words and pictures, or a change of the one given."""
     previous = checked(body.graph) if body.graph is not None else None
-    pictures = as_pictures([p.model_dump() for p in body.pictures])
+    rows = [p.model_dump() for p in body.pictures]
+    prompt, pictures = words(body.prompt, rows, previous), as_pictures(rows)
     return await run_in_threadpool(
-        planned, request.app.state.store, prompt=body.prompt, category=body.category, color=body.color, revision=body.revision,
+        planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
         previous=previous, pictures=pictures, draw_textures=body.drawTextures)
 
 
@@ -203,11 +228,24 @@ def vfx_volume_list() -> dict[str, Any]:
     return {"volumes": vfx_volume.library()}
 
 
+@router.get("/production/vfx/volumes/{name}")
+def vfx_volume_entry(name: str) -> dict[str, Any]:
+    """One gas by the name a compiled effect uses. `bundled` ones are static files, of the others /png has the pictures;
+    `simulated` ones may first have to be computed then, which takes some seconds on a graphics card."""
+    from .. import vfx_volume
+    entry = vfx_volume.find(name)
+    if entry is None:
+        raise Problem(404, tr("没有名为 {name} 的三维烟火数据", name=name[:60]), code="PRESET_NOT_FOUND")
+    return {"name": name, "bundled": name in vfx_volume.bundled(), "simulated": gas.known(name) is not None, "entry": entry}
+
+
 @router.get("/production/vfx/volumes/{name}/png")
 def vfx_volume_png(name: str, preview: bool = False) -> Response:
-    """The atlas PNG of a delivered volume, downloaded when needed and decrypted in memory (never written to disk),
-    the way the retargeted motion preview is served. Fails with the preset store's codes unless `preview=True`."""
+    """The atlas PNG of a simulated volume, or of a delivered one, downloaded when needed and decrypted in memory (never
+    written to disk), the way the retargeted motion preview is served. Fails with the preset store's codes unless `preview=True`."""
     from .. import preset_store, vfx_volume
+    if gas.known(name):
+        return Response(content=gas.png(name), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
     entry = vfx_volume.manifest().get(name)
     if entry is not None and "asset" not in entry:
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=f"{vfx_volume.FAMILY}.{name[:40]}"), code="PRESET_NOT_FOUND")

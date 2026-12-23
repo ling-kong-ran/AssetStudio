@@ -5,12 +5,13 @@ import io
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from core_daemon import planner
 from core_daemon.store import Problem
-from core_daemon.vfx import design, schema
+from core_daemon.vfx import design, gas, schema
 
 FIXTURES = Path(__file__).parents[1] / "fixtures/vfx"
 
@@ -44,7 +45,31 @@ def test_a_design_that_fits_is_returned_unchanged():
     model = Model(answer(g))
     out = design.plan(None, "anything", invoke=model)
     assert out["graph"] == g and out["calls"] == 1 and out["color"] == g["design"]["color"]
-    assert schema.contract(pictures=False) in model.questions[0]
+    assert schema.contract(pictures=False, gas=True) in model.questions[0]
+
+
+def test_a_computer_without_a_graphics_card_is_not_offered_simulated_gas(monkeypatch):
+    model = Model(answer(fixture("lightning")))
+    assert not design.plan(None, "anything", invoke=model)["notices"] and '"simulated"' in model.questions[0]
+    monkeypatch.setattr(gas, "_card", ["no adapter"])
+    out = design.plan(None, "anything", invoke=model)
+    assert "no adapter" in out["notices"][0], "the person learns why"
+    assert '"simulated"' not in model.questions[1] and '"recorded"' in model.questions[1] and '"ellipsoid"' in model.questions[1]
+
+
+@pytest.mark.parametrize("shapes,columns", [
+    ([(960, 270)] * 16, 2), ([(1280, 720)] * 16, 3), ([(720, 1280)] * 16, 6), ([(500, 500)], 1), ([(640, 360)] * 2, 1)])
+def test_pictures_on_a_sheet_are_as_large_as_it_allows(shapes, columns):
+    pictures = []
+    for size in shapes:
+        data = io.BytesIO()
+        Image.new("RGB", size, "red").save(data, "PNG")
+        pictures.append(design.Picture("x", data.getvalue()))
+    with Image.open(io.BytesIO(design.sheet(pictures))) as im:
+        assert max(im.size) <= design.SHEET
+        assert round(design._columns(shapes, design.SHEET)[0]) == columns
+        area = (np.asarray(im.convert("RGB")) == (255, 0, 0)).all(-1).mean()
+    assert len(shapes) < 3 or area > 0.6
 
 
 def test_the_result_follows_the_answer_and_never_the_words():

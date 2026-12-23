@@ -13,11 +13,13 @@ import re
 import struct
 import zipfile
 
+from PIL import Image
+
 from ..i18n import tr
 from ..licence_mark import manifest_fields, normalize_licence, report_line
 from ..publish import bridge_scripts
 from ..store import Problem
-from . import unreal_build
+from . import gas as simulation, unreal_build
 from .compile import compile_design
 
 TARGETS = ("godot", "unity", "unreal")
@@ -50,7 +52,8 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
     mark = normalize_licence(licence)
     compiled = compile_design(item["graph"], color=item.get("color"))
     packed = compiled.pack()
-    gases = {name: _recording(name) for name in compiled.header["gases"]}
+    smoking = _smoking(item["graph"])
+    gases = {name: _recording(name, smoke=name in smoking) for name in compiled.header["gases"]}
     ident = "fx_" + hashlib.sha256(packed).hexdigest()[:12]
     folder, name = f"{EFFECTS[target]}/{ident}", item.get("name") or ident
     manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
@@ -92,11 +95,25 @@ def _install(target, entry):
     ])
 
 
-def _recording(name):
+def _smoking(graph) -> set[str]:
+    """The recordings of which a layer shows the smoke."""
+    layers = [row for row in graph["layers"] if row["kind"] == "volume" and row.get("smoke")]
+    return {simulation.remember(row["size"], row["field"])[0] if row["field"]["type"] == "simulated" else row["field"].get("name") for row in layers}
+
+
+def _recording(name, *, smoke):
+    """A recording for a game. Red is the heat; green and blue are the smoke and its shade, three quarters of the file, which
+    no player reads for a layer that only burns."""
     from .. import vfx_volume
 
-    entry = vfx_volume.manifest()[name]
-    return dict(png=vfx_volume.gas_png(name), size=entry["size"], frames=entry["frames"])
+    entry, png = vfx_volume.find(name), vfx_volume.gas_png(name)
+    if not smoke:
+        with Image.open(io.BytesIO(png)) as im:
+            heat = im.convert("RGB").getchannel("R")
+        empty, out = Image.new("L", heat.size), io.BytesIO()
+        Image.merge("RGB", (heat, empty, empty)).save(out, "PNG", compress_level=6)
+        png = out.getvalue()
+    return dict(png=png, size=entry["size"], frames=entry["frames"])
 
 
 def _node_name(name):

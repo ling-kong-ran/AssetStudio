@@ -174,6 +174,7 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
     for picture in p.get("pictures") or []:
         if isinstance(picture, dict):
             walk(picture.get("image_path"), "pictures.image_path", allow_cli_images=True)
+            walk(picture.get("video_path"), "pictures.video_path")
     for component in p.get("components") or []:
         if isinstance(component, dict):
             for key in ("sheet_path", "image_path", "path"):
@@ -1232,10 +1233,13 @@ def create_compact_mcp(
 ) -> FastMCP:
     """Create the compact MCP server (Streamable HTTP + stdio)."""
     from . import preset_store
+    from .vfx import gas
 
     # The vfx tool opens cloud presets through the preset store, which serves one store per process: this one (as
     # create_app does for the HTTP routes), so a server built on its own never reads another store's account.
+    # Simulated gas is kept the same way.
     preset_store.attach(store)
+    gas.attach(store.root)
     telemetry = activity_log or McpActivityLog()
 
     instructions = (
@@ -6136,7 +6140,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
         Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
-        Actions: list_presets (the account's cloud presets with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, optional category, params.color, params.pictures [{image_path, shows: 'reference'|'current', seconds?}]; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
+        Actions: list_presets (the account's cloud presets with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
         Skill: assetstudio-vfx."""
         from .vfx import api as effects
         from .vfx import design as designing
@@ -6165,8 +6169,9 @@ def create_compact_mcp(
                     rows = [r for r in rows if q in r["name"].lower() or q in r["id"].lower() or any(q in t.lower() for t in r["tags"])]
                 return _ok("vfx", action, _paginate(rows, limit, offset))
             if action == "contract":
+                from .vfx.gas import no_card
                 from .vfx.schema import contract
-                return _ok("vfx", action, {"contract": contract(pictures=True)})
+                return _ok("vfx", action, {"contract": contract(pictures=True, gas=not await asyncio.to_thread(no_card))})
             if action == "check":
                 _check_params(p, "graph")
                 graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))
@@ -6179,17 +6184,23 @@ def create_compact_mcp(
                 for row in p.get("pictures") or []:
                     if not isinstance(row, dict):
                         raise Problem(422, "params.pictures: a list of {image_path, shows, seconds?}")
-                    _check_params(row, "image_path", "shows", "seconds")
+                    _check_params(row, "image_path", "video_path", "shows", "seconds")
                     if row.get("shows") not in ("reference", "current"):
                         raise Problem(422, "params.pictures[].shows must be reference or current")
-                    path = _validate_local_file(row.get("image_path"), "params.pictures[].image_path")
+                    if (row.get("image_path") is None) == (row.get("video_path") is None):
+                        raise Problem(422, "params.pictures[]: either image_path or video_path")
+                    if row.get("video_path") is not None:
+                        path = _validate_local_file(row["video_path"], "params.pictures[].video_path")
+                        rows += [{"shows": row["shows"], **moment} for moment in await asyncio.to_thread(effects.moments, path)]
+                        continue
+                    path = _validate_local_file(row["image_path"], "params.pictures[].image_path")
                     rows.append({"shows": row["shows"], "seconds": row.get("seconds"),
                                  "image": vfx_textures.data_url(path.read_bytes())})
                 previous = p.get("graph")
                 if previous is not None:
                     previous = effects.checked(await asyncio.to_thread(vfx_textures.with_pictures, store, previous))
                 out = await asyncio.to_thread(
-                    effects.planned, store, prompt=_require_str(prompt, "prompt"), category=category, color=p.get("color"),
+                    effects.planned, store, prompt=effects.words(prompt or "", rows, previous), category=category, color=p.get("color"),
                     revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows), draw_textures=True)
                 spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
                 return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),

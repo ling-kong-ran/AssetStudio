@@ -1165,7 +1165,9 @@ def create_app(
         cloud_gateway.load_extension().mount(app, store)
     else:
         from . import preset_store
+        from .vfx import gas
         preset_store.attach(store)
+        gas.attach(store.root)
         app.include_router(skill_store.create_local_router(), dependencies=auth)
         from .workflow import api as workflow_api
         app.include_router(workflow_api.create_router(store), dependencies=auth)

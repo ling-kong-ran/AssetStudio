@@ -1,9 +1,10 @@
 import { WorkflowSlot } from "./workflow/WorkflowLayer";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTabChoice } from "./workflow/tabChoice";
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, FileText, ListPlus, Loader2, Paperclip, Plus, RotateCcw, Send, Sparkles, Square, Wrench, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, ListPlus, Loader2, Paperclip, Plus, RotateCcw, Send, Sparkles, Square, Wrench, X } from "lucide-react";
 import { apiJson } from "./coreApi";
 import { useT } from "./i18n";
+import { AttachmentChip } from "./AttachmentChip";
 import {
   extractFilesFromTransfer,
   hasDraggedFiles,
@@ -487,24 +488,7 @@ export function WorkshopComposer({
       <WorkshopAgentSession agent={agent} />
       {hasAttachments && (
         <div className="wa-attach-tray">
-          {agent.attachments.map((att) => (
-            <span key={att.id} className="tag outline wa-attach-chip" title={att.name}>
-              {att.previewUrl ? (
-                <img src={att.previewUrl} alt="" className="wa-attach-thumb" />
-              ) : (
-                <FileText className="i xs" aria-hidden="true" />
-              )}
-              <span className="trunc">{att.name}</span>
-              <button
-                type="button"
-                className="wa-composer-tag-x"
-                aria-label={t("移除 {name}", { name: att.name })}
-                onClick={() => agent.removeAttachment(att.id)}
-              >
-                <X className="i" />
-              </button>
-            </span>
-          ))}
+          {agent.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => agent.removeAttachment(att.id)} />)}
           {agent.uploadingFiles && (
             <span className="tag outline wa-attach-chip">
               <Loader2 className="i xs spin" aria-hidden="true" />
@@ -532,7 +516,7 @@ export function WorkshopComposer({
       {multiple && (
         <textarea className="wa-batch-text" value={prompt} rows={4}
           disabled={disabled || agent.busy} aria-label={ariaLabel}
-          placeholder={t("每行一个特效。确认首件后，逐件制作。")}
+          placeholder={t("每行一个特效。确认首件后，其余同时制作。")}
           onChange={e=>onPrompt(e.target.value)}/>
       )}
       <form
@@ -545,7 +529,7 @@ export function WorkshopComposer({
         <button
           type="button"
           className="ibtn"
-          title={t("附加图片或文件（也可直接 Ctrl+V 粘贴或拖入输入框）")}
+          title={t("附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）")}
           aria-label={t("附加文件")}
           disabled={disabled || agent.busy || agent.uploadingFiles}
           onClick={() => fileInputRef.current?.click()}
@@ -656,7 +640,7 @@ export function WorkshopComposer({
         )}
         {multiple ?
           <span className={"wa-batch-hint trunc"+(batchError?" warn":"")} role="status">
-            {batchError || (hasAttachments ? t("共用附件，确认首件后逐件制作") : t("每行一个特效，确认首件后逐件制作"))}
+            {batchError || (hasAttachments ? t("共用附件，确认首件后其余同时制作") : t("每行一个特效，确认首件后其余同时制作"))}
           </span> : <label className="input fill">
           <input
             ref={inputRef}

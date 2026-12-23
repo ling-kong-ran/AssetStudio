@@ -154,3 +154,17 @@ def test_godot_plays_the_package(tmp_path):
     out = subprocess.run([*run, "-s", "check_effect.gd", "--", *effects], capture_output=True, text=True, encoding="utf-8", timeout=120)
     text = out.stdout + out.stderr
     assert "CHECKED 0" in text and "SCRIPT ERROR" not in text, text
+
+
+@pytest.mark.skipif(not GODOT, reason="ASSET_STUDIO_GODOT is not set")
+def test_godot_compiles_every_shader_of_the_player(tmp_path):
+    unpack("shield").extractall(tmp_path)
+    (tmp_path / "project.godot").write_text('config_version=5\n[application]\nconfig/name="check"\n', encoding="utf-8")
+    shutil.copy(ROOT / "godot/check_shaders.gd", tmp_path)
+    out = subprocess.run([GODOT, "--headless", "--audio-driver", "Dummy", "--path", str(tmp_path), "-s", "check_shaders.gd", "--",
+                          "res://" + native.PLAYER["godot"]], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    text = out.stdout + out.stderr
+    # A shader that does not compile has no uniforms.
+    found = dict(re.findall(r"^SHADER (\S+) (\d+)$", text, re.M))
+    assert set(found) == {Path(name).name for name, _ in native.player("godot") if name.endswith(".gdshader")}, text
+    assert "0" not in found.values() and "SHADER ERROR" not in text, text

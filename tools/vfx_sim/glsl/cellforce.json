@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/cellforce.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "8f555ffd2270190870f3d894213012838de5e7fa3038e7a3058f49ae7618901d"
+  "sha256": "5d328673eeb474a97b76fcf4ab55542cc2d891047a99a4faa05b78e9005d6f11"
  },
  "naga": {
   "package": "naga-wasm",

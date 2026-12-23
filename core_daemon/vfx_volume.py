@@ -19,6 +19,7 @@ from PIL import Image
 from . import preset_store
 from .i18n import tr
 from .store import Problem
+from .vfx import gas
 
 ROOT = Path(__file__).resolve().parents[1] / "public" / "vfx" / "volume"
 FAMILY = "vfx_volume"
@@ -171,9 +172,17 @@ def _named(name, exc):
     )
 
 
+def find(name):
+    """The entry of a gas by the name a compiled effect uses: a recording, or one simulated from the numbers of a design."""
+    return gas.known(name) or manifest().get(name)
+
+
 def gas_png(name):
-    """The atlas PNG of a volume. A delivered one is downloaded when needed and decrypted in memory. For a name this
-    installation does not know, the preset store says why (AUTH_REQUIRED, PRESET_NOT_FOUND, ...)."""
+    """The atlas PNG of a volume. A simulated one is made on first use, a delivered one is downloaded when needed and
+    decrypted in memory. For a name this installation does not know, the preset store says why (AUTH_REQUIRED,
+    PRESET_NOT_FOUND, ...)."""
+    if gas.known(name):
+        return gas.png(name)
     entry = manifest().get(name) or {"asset": f"{FAMILY}.{name}"}
     if "asset" in entry:
         try:

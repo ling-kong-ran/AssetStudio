@@ -52,6 +52,7 @@ WORKSHOPS: dict[str, dict[str, Any]] = {
     },
     "vfx": {
         "name": "Visual effects", "entry": "workflow", "image": False, "attachments": {"max": 8, "kinds": ("image", "video")},
+        "prompt": "What to make. May be left out when an attached picture or video shows it; a video is split into its telling moments.",
         "options": {"engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is always delivered."}, "new": {}, "target": None, "needs": (("agentCli", "dialogueModel"),),
     },
     "motion": {
@@ -143,7 +144,7 @@ def missing(workshop: str, checks: dict[str, dict[str, Any]]) -> list[dict[str, 
 def listing(checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for key, spec in WORKSHOPS.items():
-        accepts: dict[str, str] = {"prompt": "What to make or change, as typed into the input box."}
+        accepts: dict[str, str] = {"prompt": spec.get("prompt") or "What to make or change, as typed into the input box."}
         if spec["image"]:
             accepts["image"] = "Path of a concept image on this machine (the box's picture slot)."
         limit = spec["attachments"]

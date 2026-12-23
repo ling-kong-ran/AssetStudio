@@ -224,3 +224,52 @@ test("保存组合后重开，设计保持不变，也能从导演台回到工�
   await expect(page.getByRole("button", { name: "特效工坊", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(track(page, "测试雷击")).toBeVisible();
 });
+
+test("按参数模拟的气体：模拟时有提示，失败时说明原因并能重试，改一个数就换一段录像", async ({ page }) => {
+  test.setTimeout(400_000);
+  // The recordings come from the test: whether a computer can simulate depends on its graphics card.
+  const asked: string[] = [];
+  let answer: "refuse" | "wait" | "give" = "refuse";
+  await page.route("**/production/vfx/volumes/simulated_*/png*", async (route) => {
+    const name = /simulated_[0-9a-f]+/.exec(route.request().url())![0];
+    asked.push(name);
+    if (answer === "refuse") return route.fulfill({ status: 503, json: { detail: "这台电脑上没有找到显卡", code: "VFX_GAS_NO_CARD" } });
+    while (answer === "wait") await new Promise((done) => setTimeout(done, 100));
+    const { entry } = await page.evaluate(async (name) =>
+      (await fetch("/__studio/api/production/vfx/volumes/" + name, { headers: { "X-Studio-Client": "workspace" } })).json(), name) as { entry: { size: number[]; frames: number } };
+    return route.fulfill({ contentType: "image/png", body: png(entry.size[0] * entry.size[2], entry.size[1] * entry.frames, [90, 0, 255]) });
+  });
+  const graph = structuredClone(design("projectile_impact")) as unknown as { layers: Record<string, unknown>[] };
+  const fire = graph.layers.find((l) => (l.field as { type?: string } | undefined)?.type === "recorded")!;
+  fire.field = {
+    type: "simulated", play: [[0, 0], [1, 1]], seconds: 0.4, steady: false, source: { type: "sphere", radius: 0.6, inner: 0 }, height: 1, open: 0.2, patches: 0.4, grain: 0.3,
+    velocity: [0, 6, 0], outward: 2, swell: 12, fuel: 1.5, burn: 8, smoke: 1, cooling: 4, lift: 20, drag: 0.2, turbulence: { strength: 30, size: 0.4 }, seed: 3,
+  };
+  graph.layers = [fire];
+  await openWorkshop(page);
+  const created = await runCommand(page, { type: "vfx.create", ...fields("projectile_impact"), name: "模拟火焰", description: "测试", graph });
+  await runCommand(page, { type: "item.add", assetId: created.data.assetId });
+  await expect(track(page, "模拟火焰")).toBeVisible();
+
+  const canvas = page.locator(".viewport, .vfx-viewport, main").filter({ has: page.locator("canvas") }).first();
+  await expect(page.getByText("这台电脑上没有找到显卡").first()).toBeVisible({ timeout: SLOW });
+  await page.screenshot({ path: "test-results/gas-refused.png" });
+  answer = "wait";
+  await canvas.getByRole("button", { name: "重试", exact: true }).first().click();
+  await expect(page.getByText("正在准备气体，第一次模拟需要几秒").first()).toBeVisible({ timeout: SLOW });
+  answer = "give";
+  await expect(page.getByText("正在准备气体，第一次模拟需要几秒")).toHaveCount(0, { timeout: SLOW });
+
+  await page.locator(".vfx-layer-name").first().click();
+  const body = page.locator(".vfx-layer-body");
+  await body.getByText("气体分布", { exact: true }).click();
+  for (const name of ["气源高度", "气源开启占比", "剩余燃料", "冷却快慢", "热气上升"]) await expect(body.getByRole("textbox", { name, exact: true })).toBeVisible();
+  const burn = body.getByRole("textbox", { name: "燃烧快慢", exact: true });
+  await burn.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/gas-form.png" });
+  const before = asked.at(-1);
+  await burn.fill("12");
+  await burn.press("Enter");
+  await expect.poll(async () => (await placed(page)).layers[0].field.burn).toBe(12);
+  await expect.poll(() => asked.at(-1), { timeout: SLOW }).not.toBe(before);
+});

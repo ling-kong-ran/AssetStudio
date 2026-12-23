@@ -23,7 +23,7 @@ struct Params {
   limits: vec4<f32>,    // cfl (cells per substep), max temperature, max soot, unused
   bake: vec4<f32>,      // extinction per cell, lift, supersampling scale, edge fade (cells)
   glow: vec4<f32>,      // flame glow, temperature glow, loop weight, downsample factor
-  push: vec4<f32>,      // source expansion (1/s while the source runs), Jacobi weight, unused x 2
+  push: vec4<f32>,      // source expansion (1/s while the source runs), Jacobi weight, empty inner radius (world), patchiness (0..1)
 }
 
 @group(0) @binding(0) var<uniform> P: Params;
@@ -153,6 +153,10 @@ fn source_on() -> f32 {
 // up to two cells soft. On coarse grids the source is kept at least two
 // cells in radius and two cells thick, otherwise it would barely reach a
 // single cell centre and inject almost nothing.
+fn hollow(r: f32, soft: f32) -> f32 {
+  return select(1.0, clamp((r - P.push.z) / soft, 0.0, 1.0), P.push.z > 0.0);
+}
+
 fn source_mask(p: vec3<f32>) -> f32 {
   let dx = P.grid.w;
   let w = world(p);
@@ -161,10 +165,13 @@ fn source_mask(p: vec3<f32>) -> f32 {
   let base = max(P.srcPos.w, 2.0 * dx);
   let r = base * (1.0 + P.srcShape.z * n);
   let soft = min(2.0 * dx, 0.5 * base);
+  // Patches: the source is strong here and weak there, which splits what leaves it into strands.
+  let spot = vnoise(vec3<f32>(w.x, 0.0, w.z) / max(P.srcShape.w * 1.7, 1e-4) + vec3<f32>(3.1, 1.5 * P.clock.x, 7.7), seed() + 11u);
+  let patches = mix(1.0, smoothstep(-0.1, 0.35, spot), P.push.w);
   if (P.srcShape.x < 0.5) {
-    return clamp((r - length(d)) / soft, 0.0, 1.0);
+    return patches * clamp((r - length(d)) / soft, 0.0, 1.0) * hollow(length(d), soft);
   }
-  let radial = clamp((r - length(d.xz)) / soft, 0.0, 1.0);
+  let radial = patches * clamp((r - length(d.xz)) / soft, 0.0, 1.0) * hollow(length(d.xz), soft);
   let thick = max(P.srcShape.y, dx);
   return radial * clamp((thick - abs(d.y)) / dx + 0.5, 0.0, 1.0);
 }

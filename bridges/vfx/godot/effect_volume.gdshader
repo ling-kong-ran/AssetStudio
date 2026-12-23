@@ -184,8 +184,8 @@ void fragment() {
 			vec3 arrive = ambient + key_color * shade;
 			vec3 to_lamp = lamp_box - (p - 0.5) * metres;
 			// What shines is a body, not a point: gas beside it must not burn out in a bright ball.
-			float body = max(0.3, lamp.w * 0.1);
-			float d2 = dot(to_lamp, to_lamp) + body * body;
+			float wide = max(0.3, lamp.w * 0.1);
+			float d2 = dot(to_lamp, to_lamp) + wide * wide;
 			float window = clamp(1.0 - d2 * d2 / pow(max(lamp.w, 0.01), 4.0), 0.0, 1.0);
 			vec3 l = to_lamp / sqrt(d2) / metres;
 			float through = gas_at(p + l * 0.12 * finest, n, reach).g + gas_at(p + l * 0.3 * finest, n, reach).g;

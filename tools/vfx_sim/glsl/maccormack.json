@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/maccormack.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "f18ed4719772e3543ae4a7d463c548dd281811cd03dbc0b60a63a6fecd8a8b2a"
+  "sha256": "2969679582a5abec54851d1be36b7cb8e50578d114120c345fcc39532243a930"
  },
  "naga": {
   "package": "naga-wasm",

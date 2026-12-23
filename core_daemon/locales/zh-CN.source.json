@@ -3309,6 +3309,15 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "「{name}」不是能读取的图片或视频": {
+    "text": "「{name}」不是能读取的图片或视频",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/flow_media/references.py"
+    ]
+  },
   "「{name}」无可见模型。纯动作素材需包含单个片段。": {
     "text": "「{name}」无可见模型。纯动作素材需包含单个片段。",
     "params": [
@@ -4989,6 +4998,12 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "准备贴图和气体": {
+    "text": "准备贴图和气体",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "几何修复结果": {
     "text": "几何修复结果",
     "files": [
@@ -5741,6 +5756,12 @@
       "core_daemon/production.py"
     ]
   },
+  "只做还没有的和打回的部分": {
+    "text": "只做还没有的和打回的部分",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
   "只有 Meshy API 支持配置密钥": {
     "text": "只有 Meshy API 支持配置密钥",
     "files": [
@@ -5754,12 +5775,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "只画还没有的和打回的贴图": {
-    "text": "只画还没有的和打回的贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "只能分享状态为「已验证」的经验": {
@@ -8978,7 +8993,8 @@
   "提示词不能为空": {
     "text": "提示词不能为空",
     "files": [
-      "core_daemon/planner.py"
+      "core_daemon/planner.py",
+      "core_daemon/vfx/api.py"
     ]
   },
   "提示词必须是文本": {
@@ -9298,8 +9314,8 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "方案要用的贴图": {
-    "text": "方案要用的贴图",
+  "方案要用的贴图和气体录像": {
+    "text": "方案要用的贴图和气体录像",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
     ]
@@ -9696,7 +9712,8 @@
       "video_path"
     ],
     "files": [
-      "core_daemon/motion_mocap.py"
+      "core_daemon/motion_mocap.py",
+      "core_daemon/vfx/api.py"
     ]
   },
   "无法按零件拆开原模型：{reason}": {
@@ -10186,8 +10203,8 @@
       "core_daemon/vfx/review.py"
     ]
   },
-  "最多添加 8 张参考图": {
-    "text": "最多添加 8 张参考图",
+  "最多添加 8 个参考文件": {
+    "text": "最多添加 8 个参考文件",
     "files": [
       "core_daemon/flow_media/references.py"
     ]
@@ -11406,6 +11423,15 @@
       "core_daemon/auto_rig.py"
     ]
   },
+  "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": {
+    "text": "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx/gas.py"
+    ]
+  },
   "正在下载…": {
     "text": "正在下载…",
     "files": [
@@ -11474,6 +11500,16 @@
     "text": "正在核对的那一件",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "正在模拟气体（第 {number} 种，共 {total} 种）": {
+    "text": "正在模拟气体（第 {number} 种，共 {total} 种）",
+    "params": [
+      "number",
+      "total"
+    ],
+    "files": [
+      "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
   "正在画的那一张": {
@@ -11701,6 +11737,15 @@
       "core_daemon/component_build.py"
     ]
   },
+  "气体模拟没有完成：{reason}": {
+    "text": "气体模拟没有完成：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx/gas.py"
+    ]
+  },
   "汇总模块检查": {
     "text": "汇总模块检查",
     "files": [
@@ -11777,6 +11822,15 @@
     "text": "没有可重做的操作",
     "files": [
       "core_daemon/ui_vector.py"
+    ]
+  },
+  "没有名为 {name} 的三维烟火数据": {
+    "text": "没有名为 {name} 的三维烟火数据",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/vfx/api.py"
     ]
   },
   "没有名为 {name} 的贴图，可用 {names}": {
@@ -12726,12 +12780,6 @@
     "text": "画笔颜色通道必须在 0 到 255 之间",
     "files": [
       "core_daemon/workflow/edits.py"
-    ]
-  },
-  "画贴图": {
-    "text": "画贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "画进图里的明暗会留在贴图里，无法随游戏灯光变化；藏在死黑阴影里的部件只能靠猜。灯带与发光屏没关系，产品会按自发光处理。": {
@@ -15848,12 +15896,6 @@
       "core_daemon/cloud_client.py"
     ]
   },
-  "贴图": {
-    "text": "贴图",
-    "files": [
-      "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
   "贴图 {name} 还没有画好，请回到贴图步骤": {
     "text": "贴图 {name} 还没有画好，请回到贴图步骤",
     "params": [
@@ -15877,6 +15919,12 @@
     "text": "贴图与材质",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "贴图与气体": {
+    "text": "贴图与气体",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
     ]
   },
   "贴图图层不是可读的 PNG 图片": {
@@ -16426,6 +16474,15 @@
       "core_daemon/concept_views.py"
     ]
   },
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": {
+    "text": "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/vfx/design.py"
+    ]
+  },
   "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧": {
     "text": "这台电脑渲染一帧需要 {seconds} 秒，动态预览只取 {n} 帧",
     "params": [
@@ -16951,8 +17008,11 @@
       "core_daemon/vfx/native.py"
     ]
   },
-  "附件超过 50 MiB 限制": {
-    "text": "附件超过 50 MiB 限制",
+  "附件超过 {limit} MiB 限制": {
+    "text": "附件超过 {limit} MiB 限制",
+    "params": [
+      "limit"
+    ],
     "files": [
       "core_daemon/production.py"
     ]
@@ -17374,8 +17434,8 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
-  "首件确认后才会逐件制作余下 {n} 件": {
-    "text": "首件确认后才会逐件制作余下 {n} 件",
+  "首件确认后才会制作余下 {n} 件": {
+    "text": "首件确认后才会制作余下 {n} 件",
     "params": [
       "n"
     ],

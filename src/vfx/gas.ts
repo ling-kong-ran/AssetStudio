@@ -7,11 +7,12 @@ export type GasEntry = { file: string; size: [number, number, number]; frames: n
 export type GasSource = (name: string) => Promise<{ entry: GasEntry; png: Blob }>;
 type GasListing = { name: string; bundled: boolean; entry: GasEntry };
 
-/** The two recordings that ship with the app are static files; the daemon downloads and decrypts all others. */
+/**
+ * The two recordings that ship with the app are static files. The daemon downloads and decrypts the others of the library
+ * and simulates what a design describes by numbers, once, which takes some seconds.
+ */
 export const daemonGas: GasSource = async (name) => {
-  const { volumes } = await apiJson<{ volumes: GasListing[] }>("/production/vfx/volumes");
-  const found = volumes.find((v) => v.name === name);
-  if (!found) throw new Error(t("没有名为 {name} 的三维烟火数据", { name }));
+  const found = await apiJson<GasListing>("/production/vfx/volumes/" + encodeURIComponent(name));
   if (found.bundled) {
     const reply = await fetch("./vfx/volume/" + found.entry.file);
     if (!reply.ok) throw new Error(t("无法载入三维烟火数据 {file}", { file: found.entry.file }));

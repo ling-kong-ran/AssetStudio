@@ -1601,7 +1601,6 @@
   "更新检查请求必须为 JSON": "Güncelleme denetimi isteğinin gövdesi bir JSON nesnesi olmalıdır",
   "更新特效 {target_id} 属性": "{target_id} efektinin özellikleri güncellendi",
   "更新请求必须为 JSON": "Güncelleme isteği JSON olmalıdır.",
-  "最多添加 8 张参考图": "En fazla 8 referans görsel ekleyin",
   "最多附带 {n} 张截图": {
     "one": "En fazla {n} ekran görüntüsü eklenebilir",
     "other": "En fazla {n} ekran görüntüsü eklenebilir"
@@ -2687,7 +2686,6 @@
   "镜像实例共用源件的细节检查，请只修订源件": "Aynalanmış örnek, kaynak parçanın detay kontrollerini paylaşır. Yalnızca kaynak parçayı güncelleyin.",
   "镜像引用与生成图不一致": "Ayna referansı oluşturulan görselle eşleşmiyor.",
   "镜像必须关联一个独立组件": "Ayna bağımsız bir parçaya bağlanmalıdır.",
-  "附件超过 50 MiB 限制": "Ek dosya 50 MiB sınırını aşıyor",
   "附件路径无效：{path}": "Geçersiz ek yolu: {path}",
   "随机种子必须是整数": "Rastgele tohum bir tam sayı olmalıdır",
   "随源件核对": "Kaynak parçayla birlikte kontrol edildi",
@@ -2748,10 +2746,6 @@
   "颜色必须为 #RRGGBB 十六进制格式。": "Renk #RRGGBB onaltılık biçiminde olmalıdır.",
   "颜色格式无效，请使用 #RRGGBB": "Geçersiz renk biçimi. #RRGGBB kullanın",
   "风格化动作：{name}": "Stilize hareket: {name}",
-  "首件确认后才会逐件制作余下 {n} 件": {
-    "one": "İlk öğe onaylandıktan sonra kalan {n} öğe tek tek hazırlanır",
-    "other": "İlk öğe onaylandıktan sonra kalan {n} öğe tek tek hazırlanır"
-  },
   "验证码不正确": "Doğrulama kodu yanlış",
   "验证码不正确，还可尝试 {n} 次": {
     "one": "Doğrulama kodu yanlış, {n} deneme hakkı kaldı",
@@ -2829,7 +2823,6 @@
     "one": "Referans videosu en fazla {n} saniye olabilir. Önce referans alınacak bölümü kesin.",
     "other": "Referans videosu en fazla {n} saniye olabilir. Önce referans alınacak bölümü kesin."
   },
-  "只画还没有的和打回的贴图": "Yalnızca eksik ve reddedilen dokuları çizer",
   "可编辑的特效文件和引擎包": "Düzenlenebilir efekt dosyası ve motor paketleri",
   "图层「{name}」在采样的时刻看不见": "“{name}” katmanı örneklenen anların hiçbirinde görünmüyor",
   "声音的 at 和 marker 只能写一个。": "Bir ses için at veya marker alanlarından yalnızca biri belirtilebilir.",
@@ -2842,7 +2835,6 @@
     "one": "Tasarım biçime uymuyor, düzeltme için modele geri gönderildi ({n}. deneme)",
     "other": "Tasarım biçime uymuyor, düzeltme için modele geri gönderildi ({n}. deneme)"
   },
-  "方案要用的贴图": "Tasarımın kullandığı dokular",
   "方案退回修改了 {n} 次才符合格式": {
     "one": "Tasarım biçime uyması için {n} kez düzeltmeye geri gönderildi",
     "other": "Tasarım biçime uyması için {n} kez düzeltmeye geri gönderildi"
@@ -2876,7 +2868,6 @@
   "特效没有触发点 {name}，可用 {names}": "Efektte {name} tetik noktası yok. Kullanılabilir: {names}",
   "特效源文件和收据不一致，请重新下载或联系发布者。": "Efekt kaynak dosyası makbuzuyla uyuşmuyor. Yeniden indirin veya yayıncıyla iletişime geçin.",
   "特效贴图": "Efekt dokuları",
-  "画贴图": "Dokuları çiz",
   "画面没有渲染出来：{reason}": "Görüntüler render edilemedi: {reason}",
   "确认之后特效又有改动，请重新确认": "İncelemeden sonra efektte değişiklik yapıldı. Lütfen yeniden inceleyin.",
   "确认的版本": "Onaylanan sürüm",
@@ -2957,5 +2948,21 @@
   "缺少关节位置：{names}。请先识别关节，再补齐这些位置。": "Eksik eklem konumları: {names}. Önce eklemleri bulun, sonra bu konumları tamamlayın.",
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Ayak uçları arkaya bakıyor; karakter seçilen önün tersine dönük olabilir. Önce yönü kontrol edin.",
   "自动绑骨失败": "Otomatik iskelet bağlama başarısız oldu",
-  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Karakter modelinde kemik yok; Hareket Atölyesi'ndeki hareketler henüz uygulanamaz. İnsansılar 3D Model Atölyesi'nin denetçisinde otomatik bağlanabilir; diğer gövdeler için Blender gibi bir yazılımda iskelet ve deri bağlayıp modeli içe aktarın"
+  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Karakter modelinde kemik yok; Hareket Atölyesi'ndeki hareketler henüz uygulanamaz. İnsansılar 3D Model Atölyesi'nin denetçisinde otomatik bağlanabilir; diğer gövdeler için Blender gibi bir yazılımda iskelet ve deri bağlayıp modeli içe aktarın",
+  "没有名为 {name} 的三维烟火数据": "{name} adlı 3B ateş ve duman verisi yok",
+  "「{name}」不是能读取的图片或视频": "\"{name}\" okunabilen bir görsel veya video değil",
+  "准备贴图和气体": "Dokuları ve gazı hazırla",
+  "贴图与气体": "Dokular ve gaz",
+  "只做还没有的和打回的部分": "Yalnızca eksik veya geri çevrilenleri yap",
+  "方案要用的贴图和气体录像": "Tasarımın kullandığı dokular ve gaz kayıtları",
+  "最多添加 8 个参考文件": "En fazla 8 referans dosyası eklenebilir",
+  "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Gaz simülasyonu için tarayıcının hesaplamada kullanabileceği bir ekran kartı (WebGPU) gerekir. Bu bilgisayarda bulunamadı: {reason}",
+  "正在模拟气体（第 {number} 种，共 {total} 种）": "Gaz simüle ediliyor ({number}/{total})",
+  "气体模拟没有完成：{reason}": "Gaz simülasyonu tamamlanmadı: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "Bu bilgisayarda tarayıcının hesaplamada kullanabileceği bir ekran kartı yok; tasarımda simüle gaz olmayacak. Ateş ve duman kitaplıktan veya basit şekillerden gelir: {reason}",
+  "附件超过 {limit} MiB 限制": "Ek {limit} MiB sınırını aşıyor",
+  "首件确认后才会制作余下 {n} 件": {
+    "one": "İlk öğe onaylandıktan sonra kalan {n} öğe yapılır",
+    "other": "İlk öğe onaylandıktan sonra kalan {n} öğe yapılır"
+  }
 }

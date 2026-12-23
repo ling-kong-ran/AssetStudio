@@ -1,8 +1,9 @@
-"""The VFX workshop as a workflow: design an effect from words and pictures, draw its textures, look at it in the
+"""The VFX workshop as a workflow: design an effect from words, pictures and videos, make its textures and gas, look at it in the
 workshop's own player, let a person confirm or change it, then deliver it as a file and as engine packages."""
 
 from __future__ import annotations
 
+import tempfile
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -16,28 +17,30 @@ from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
 
 DOMAIN = "vfx"
-STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图")), StageSpec("look", tr("预览与确认")), StageSpec("deliver", tr("交付")))
+STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气体")), StageSpec("look", tr("预览与确认")), StageSpec("deliver", tr("交付")))
+BESIDE = 3  # pieces of a batch under way at once, and so the most that is spent after one of them fails
 KEY_STOPS = frozenset({"confirm"})
 EVERY_STOPS = frozenset({"design", "textures", "confirm"})
 INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments", "batch", packs.INPUT_KEY})
 
 
 def _batch_next(state: State) -> dict[str, Any]:
-    """Only the running item exists. Both its interrupt and the unsent briefs live in the checkpointer."""
-    index = len(state.get("batchResults") or [])
-    item = state["batchItems"][index]
-    result, = gates.wait_children([{"graph": "main", "key": f"piece{index + 1:03d}", "title": item["prompt"][:40],
-                                    "input": {**item, "batchFirst": len(state["batchItems"]) if not index else 0}}])
-    receipt = result.get("output") or {}
-    return {"batchResults": [*(state.get("batchResults") or []), {
-        "id": result["runId"], "passed": result.get("status") == "completed" and receipt.get("passed") is True,
+    """The first piece alone, the others a few at a time. Only running items exist: their interrupts and the unsent briefs
+    live in the checkpointer."""
+    done = state.get("batchResults") or []
+    items = state["batchItems"][len(done):len(done) + (BESIDE if done else 1)]
+    results = gates.wait_children([
+        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40],
+         "input": {**item, "batchFirst": 0 if done else len(state["batchItems"])}} for number, item in enumerate(items, len(done) + 1)])
+    return {"batchResults": [*done, *({
+        "id": result["runId"], "passed": result.get("status") == "completed" and (result.get("output") or {}).get("passed") is True,
         "status": result["status"], "name": item["prompt"][:40],
-    }]}
+    } for item, result in zip(items, results))]}
 
 
 def _continue_batch(state: State) -> str:
     done = state["batchResults"]
-    return "batch_next" if done[-1]["passed"] and len(done) < len(state["batchItems"]) else "__end__"
+    return "batch_next" if all(r["passed"] for r in done) and len(done) < len(state["batchItems"]) else "__end__"
 
 
 NODES = (
@@ -46,8 +49,8 @@ NODES = (
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
              apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design),
-    NodeSpec(id="textures", label=tr("画贴图"), stage="art", by="ai", fn=steps.textures, next="preview", routes=("textures",),
-             saves=tr("方案要用的贴图"), redo=tr("只画还没有的和打回的贴图"), review=steps.review_textures, judge=steps.judge_textures,
+    NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="art", by="ai", fn=steps.assets, next="preview", routes=("textures",),
+             saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
              apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
              saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览")),
@@ -61,6 +64,21 @@ NODES = (
 
 def _fail(text: str) -> Problem:
     return Problem(422, text, code="WORKFLOW_BAD_INPUT")
+
+
+def _overview(store, pictures) -> str | None:
+    """All references with their seconds on one sheet: what the run page shows, so a person sees which moments of a video
+    were taken."""
+    if len(pictures) < 2:
+        return None
+    from ...flow_media.references import clean_image
+
+    rows = [steps.planning.Picture(str(i) if row["seconds"] is None else f"{row['seconds']:g} s", Path(row["path"]).read_bytes())
+            for i, row in enumerate(pictures, 1)]
+    with tempfile.TemporaryDirectory(dir=store.stage) as folder:
+        path = Path(folder) / "references.png"
+        path.write_bytes(steps.planning.sheet(rows))
+        return str(clean_image(store, path))
 
 
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
@@ -78,7 +96,8 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
                 or not all(isinstance(p, str) for p in prompts)):
             raise _fail(tr("批量制作需要 2 到 100 条新建指令"))
         # Validate all lines before launching even the first. Resolve identical attachments only once.
-        pictures = workshop_pictures(store, raw.get("attachments"))
+        shared = workshop_pictures(store, raw.get("attachments"))
+        overview = _overview(store, shared)
         items, seen = [], set()
         for line in prompts:
             item = prepare(store, {**{k: raw[k] for k in ("engines", "category", "color") if k in raw}, "prompt": line})
@@ -86,11 +105,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             if normalized in seen:
                 raise _fail(tr("有重复指令，请先修改"))
             seen.add(normalized)
-            items.append({**item, "pictures": pictures})
+            items.append({**item, "pictures": shared, "referencesPath": overview})
         return {"batchItems": items, "batchResults": []}
 
+    pictures = workshop_pictures(store, raw.get("attachments"))
     try:
-        prompt = planner.validate_prompt(raw.get("prompt"))
+        # A reference says what is wanted as well as words do.
+        prompt = "" if raw.get("prompt") == "" and pictures and raw.get("graph") is None else planner.validate_prompt(raw.get("prompt"))
         color = None if raw.get("color") is None else planner.validate_hex_color(raw["color"])
     except planner.PlannerValidationError as exc:
         raise _fail(exc.user_message) from exc
@@ -107,7 +128,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
                        names="、".join(native.TARGETS)))
     data: dict[str, Any] = {
         "prompt": prompt, "category": category, "color": color, "name": name.strip()[:60] if name else None,
-        "change": change.strip(), "engines": list(dict.fromkeys(engines)), "pictures": workshop_pictures(store, raw.get("attachments")),
+        "change": change.strip(), "engines": list(dict.fromkeys(engines)), "pictures": pictures, "referencesPath": _overview(store, pictures),
         # The channel is resolved once, so a run keeps it when it is continued after the settings changed.
         "mediaChannel": media.image_route(store),
     }

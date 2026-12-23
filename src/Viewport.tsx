@@ -1371,6 +1371,15 @@ export default function Viewport(props: ViewportProps) {
             actionLabel: t("重试"),
             onAction: () => failed.retry(),
           });
+        } else if (item.visible && effect.awaitsGas) {
+          placeholderPills.push({
+            key: `item:${item.id}`,
+            pos: effect.group.position.clone().setY(effect.group.position.y + 0.9 * item.scale),
+            name: item.name,
+            status: t("正在准备气体，第一次模拟需要几秒"),
+            actionLabel: null,
+            onAction: () => {},
+          });
         }
 
         if (

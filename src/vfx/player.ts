@@ -199,6 +199,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
   let historySpan = 1;
   let generation = 0;
   let loading = false;
+  let awaitsGas = false;
   let errors: string[] = [];
 
   function clear() {
@@ -226,15 +227,18 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     );
     const drop = () => [...Object.values(pictures), ...(cells ? [cells] : [])].forEach((t) => t.dispose());
     if (mine !== generation) return drop();
+    // Held before the old ones are let go, so gas that both use is not fetched again.
+    const holds = next.header.gases.map((name) => ({ name, hold: holdGas(name, gas) }));
     clear();
     effect = next;
+    gases = holds.map((h) => h.hold);
     build(next, pictures, cells);
     owned.push({ dispose: drop });
-    // Gas arrives later; until then its layers are not drawn and `loading` says so.
+    // Gas arrives later; until then its layers are not drawn and `awaitsGas` says so.
+    awaitsGas = holds.length > 0;
+    onChange?.();
     await Promise.all(
-      next.header.gases.map(async (name) => {
-        const hold = holdGas(name, gas);
-        gases.push(hold);
+      holds.map(async ({ name, hold }) => {
         try {
           const frames = await hold.frames;
           if (mine !== generation) return;
@@ -246,7 +250,7 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
       }),
     );
     if (mine !== generation) return;
-    loading = false;
+    loading = awaitsGas = false;
     onChange?.();
   }
 
@@ -548,6 +552,10 @@ export function createEffectPlayer(gas: GasSource, onChange?: () => void) {
     },
     get loading() {
       return loading;
+    },
+    /** Everything but the gas is shown. */
+    get awaitsGas() {
+      return awaitsGas;
     },
     get errors(): readonly string[] {
       return errors;

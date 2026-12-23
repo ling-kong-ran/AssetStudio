@@ -9,18 +9,60 @@ export interface AgentAttachment {
   size: number;
   mime: string;
   kind: "image" | "model" | "audio" | "video" | "text" | "file";
-  /** Local object/data URL for inline thumbnail preview of raster images. */
+  /** Local data URL for the thumbnail of a raster image, or of a moment of a video. */
   previewUrl?: string;
+  /** Length of a video the browser can read. */
+  seconds?: number;
 }
 
 export type AgentAttachmentPayload = Pick<AgentAttachment, "id" | "name" | "path" | "size" | "mime" | "kind">;
 
 const RASTER_IMG_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
-const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const MAX_ATTACHMENT_MB = 50;
+const MAX_VIDEO_MB = 200;
 
 export function isRasterImageFile(file: File): boolean {
   if (file.type && /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type)) return true;
   return RASTER_IMG_RE.test(file.name || "");
+}
+
+export function isVideoFile(file: File): boolean {
+  return /^video\//i.test(file.type) || /\.(mp4|mov|webm|mkv|avi)$/i.test(file.name || "");
+}
+
+/** A picture from the middle of a video and its length. Nothing for a format this browser cannot play: the daemon reads more of them. */
+async function videoPreview(file: File): Promise<{ previewUrl?: string; seconds?: number }> {
+  const video = document.createElement("video");
+  const url = URL.createObjectURL(file);
+  const arrives = (event: string) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(event)), 4000);
+      video.addEventListener(event, () => (clearTimeout(timer), resolve()), { once: true });
+      video.addEventListener("error", () => (clearTimeout(timer), reject(new Error("unreadable"))), { once: true });
+    });
+  try {
+    video.muted = true;
+    video.preload = "auto";
+    const loaded = arrives("loadeddata");
+    video.src = url;
+    await loaded;
+    const seconds = Number.isFinite(video.duration) ? video.duration : undefined;
+    if (seconds) {
+      const there = arrives("seeked");
+      video.currentTime = seconds / 2;
+      await there;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 96;
+    canvas.height = Math.max(1, Math.round((96 * video.videoHeight) / video.videoWidth));
+    canvas.getContext("2d")!.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return { previewUrl: canvas.toDataURL("image/png"), seconds };
+  } catch {
+    return {};
+  } finally {
+    video.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** True only when a drag event carries real OS files (not internal workspace card drags). */
@@ -66,11 +108,12 @@ function readAsDataUrl(file: File): Promise<string | undefined> {
 }
 
 export async function uploadAgentAttachment(file: File): Promise<AgentAttachment> {
-  if (file.size > MAX_ATTACHMENT_BYTES) {
-    throw new Error(t("文件「{name}」超过 50 MB 限制", { name: file.name || t("未命名文件") }));
+  const video = isVideoFile(file), limit = video ? MAX_VIDEO_MB : MAX_ATTACHMENT_MB;
+  if (file.size > limit * 1024 * 1024) {
+    throw new Error(t("文件「{name}」超过 {limit} MB 限制", { name: file.name || t("未命名文件"), limit }));
   }
   const safeName = file.name && file.name.trim() ? file.name.trim() : `pasted_${Date.now()}.${file.type.split("/")[1] || "bin"}`;
-  const [res, previewUrl] = await Promise.all([
+  const [res, preview] = await Promise.all([
     apiJson<{ ok: boolean; attachment: AgentAttachmentPayload }>(
       `/production/agent-attachments?name=${encodeURIComponent(safeName)}`,
       {
@@ -79,12 +122,10 @@ export async function uploadAgentAttachment(file: File): Promise<AgentAttachment
         headers: { "Content-Type": file.type || "application/octet-stream" },
       },
     ),
-    isRasterImageFile(file) && file.size <= 12 * 1024 * 1024 ? readAsDataUrl(file) : Promise.resolve(undefined),
+    video ? videoPreview(file)
+      : isRasterImageFile(file) && file.size <= 12 * 1024 * 1024 ? readAsDataUrl(file).then((previewUrl) => ({ previewUrl })) : {},
   ]);
-  return {
-    ...res.attachment,
-    ...(previewUrl ? { previewUrl } : {}),
-  };
+  return { ...res.attachment, ...preview };
 }
 
 export function toAttachmentPayloads(items: AgentAttachment[]): AgentAttachmentPayload[] {

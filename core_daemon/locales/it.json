@@ -1656,7 +1656,6 @@
   "更新检查请求必须为 JSON": "Il corpo della richiesta di verifica aggiornamenti deve essere un oggetto JSON",
   "更新特效 {target_id} 属性": "Proprietà dell'effetto {target_id} aggiornate",
   "更新请求必须为 JSON": "La richiesta di aggiornamento deve essere in formato JSON.",
-  "最多添加 8 张参考图": "Aggiungi fino a 8 immagini di riferimento",
   "最多附带 {n} 张截图": {
     "many": "Al massimo {n} screenshot allegati",
     "one": "Al massimo {n} screenshot allegato",
@@ -2763,7 +2762,6 @@
   "镜像实例共用源件的细节检查，请只修订源件": "Un'istanza speculare condivide i controlli dei dettagli della parte sorgente. Modifica solo la parte sorgente.",
   "镜像引用与生成图不一致": "Il riferimento speculare non corrisponde all'immagine generata.",
   "镜像必须关联一个独立组件": "Uno specchio deve fare riferimento a una parte indipendente.",
-  "附件超过 50 MiB 限制": "L'allegato supera il limite di 50 MiB",
   "附件路径无效：{path}": "Percorso allegato non valido: {path}",
   "随机种子必须是整数": "Il seed casuale deve essere un intero",
   "随源件核对": "Verificato con la parte sorgente",
@@ -2824,11 +2822,6 @@
   "颜色必须为 #RRGGBB 十六进制格式。": "Il colore deve essere nel formato esadecimale #RRGGBB.",
   "颜色格式无效，请使用 #RRGGBB": "Formato colore non valido. Usa #RRGGBB",
   "风格化动作：{name}": "Movimento stilizzato: {name}",
-  "首件确认后才会逐件制作余下 {n} 件": {
-    "one": "Dopo l'approvazione del primo elemento, verrà elaborato {n} elemento restante",
-    "many": "Dopo l'approvazione del primo elemento, verranno elaborati uno alla volta i {n} elementi restanti",
-    "other": "Dopo l'approvazione del primo elemento, verranno elaborati uno alla volta i {n} elementi restanti"
-  },
   "验证码不正确": "Codice di verifica non corretto",
   "验证码不正确，还可尝试 {n} 次": {
     "many": "Codice di verifica non corretto, rimangono {n} tentativi",
@@ -2913,7 +2906,6 @@
     "many": "Un video di riferimento può durare al massimo {n} secondi. Ritaglia prima la parte da usare come riferimento",
     "other": "Un video di riferimento può durare al massimo {n} secondi. Ritaglia prima la parte da usare come riferimento"
   },
-  "只画还没有的和打回的贴图": "Disegna solo le texture mancanti e quelle respinte",
   "可编辑的特效文件和引擎包": "File effetto modificabile e pacchetti motore",
   "图层「{name}」在采样的时刻看不见": "Il livello “{name}” non è visibile in alcun istante campionato",
   "声音的 at 和 marker 只能写一个。": "Un suono accetta solo at o marker, non entrambi.",
@@ -2927,7 +2919,6 @@
     "many": "Il progetto non rispetta il formato; rimandato al modello per la modifica (tentativo {n})",
     "other": "Il progetto non rispetta il formato; rimandato al modello per la modifica (tentativo {n})"
   },
-  "方案要用的贴图": "Texture usate dal progetto",
   "方案退回修改了 {n} 次才符合格式": {
     "one": "Il progetto è stato rimandato {n} volta prima di rispettare il formato",
     "many": "Il progetto è stato rimandato {n} volte prima di rispettare il formato",
@@ -2966,7 +2957,6 @@
   "特效没有触发点 {name}，可用 {names}": "L'effetto non ha il marcatore {name}. Disponibili: {names}",
   "特效源文件和收据不一致，请重新下载或联系发布者。": "Il file sorgente dell'effetto non corrisponde alla ricevuta. Scaricalo di nuovo o contatta l'autore.",
   "特效贴图": "Texture dell'effetto",
-  "画贴图": "Disegna texture",
   "画面没有渲染出来：{reason}": "Impossibile eseguire il render delle immagini: {reason}",
   "确认之后特效又有改动，请重新确认": "L'effetto è stato modificato dopo la revisione. Esegui nuovamente la revisione",
   "确认的版本": "Versione approvata",
@@ -3049,5 +3039,22 @@
   "缺少关节位置：{names}。请先识别关节，再补齐这些位置。": "Mancano le posizioni delle articolazioni: {names}. Trova prima le articolazioni, poi completa queste posizioni.",
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "Le punte dei piedi sono rivolte all'indietro: il personaggio potrebbe dare le spalle al fronte scelto. Controlla prima l'orientamento.",
   "自动绑骨失败": "Rigging automatico non riuscito",
-  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Il personaggio non ha ossa e non può ancora ricevere movimenti da Studio Motion. Gli umanoidi si possono riggare automaticamente nell'ispettore del Laboratorio Modelli 3D; per altri corpi esegui rig e skinning in un software come Blender e importa il modello"
+  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "Il personaggio non ha ossa e non può ancora ricevere movimenti da Studio Motion. Gli umanoidi si possono riggare automaticamente nell'ispettore del Laboratorio Modelli 3D; per altri corpi esegui rig e skinning in un software come Blender e importa il modello",
+  "没有名为 {name} 的三维烟火数据": "Nessun dato 3D di fuoco e fumo chiamato {name}",
+  "「{name}」不是能读取的图片或视频": "«{name}» non è un'immagine o un video leggibile",
+  "准备贴图和气体": "Preparare texture e gas",
+  "贴图与气体": "Texture e gas",
+  "只做还没有的和打回的部分": "Creare solo ciò che manca o è stato respinto",
+  "方案要用的贴图和气体录像": "Texture e registrazioni di gas del progetto",
+  "最多添加 8 个参考文件": "Massimo 8 file di riferimento",
+  "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Per simulare il gas serve una scheda grafica utilizzabile dal browser per il calcolo (WebGPU). Non ne è stata trovata su questo computer: {reason}",
+  "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulazione del gas ({number} di {total})",
+  "气体模拟没有完成：{reason}": "La simulazione del gas non è terminata: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "Questo computer non ha una scheda grafica utilizzabile dal browser per il calcolo, quindi il progetto non avrà gas simulato. Fuoco e fumo usano la libreria o forme semplici: {reason}",
+  "附件超过 {limit} MiB 限制": "L'allegato supera il limite di {limit} MiB",
+  "首件确认后才会制作余下 {n} 件": {
+    "one": "Il {n} elemento restante verrà creato dopo l'approvazione del primo",
+    "many": "I {n} elementi restanti verranno creati dopo l'approvazione del primo",
+    "other": "I {n} elementi restanti verranno creati dopo l'approvazione del primo"
+  }
 }

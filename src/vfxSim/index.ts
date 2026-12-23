@@ -7,3 +7,4 @@ export { shade, shadeStrip, blackbody } from "./shade";
 export { encodePng } from "./png";
 export { PRESETS, gridOf, packParams, SIGMA, LIFT, type Preset } from "./params";
 export { runPreset, type RunOptions, type FrameStats } from "./run";
+export { recordGas, type GasJob } from "./recording";

@@ -109,3 +109,27 @@ test("选中特效时请求按修改发送，解除关联后按全新创建发�
   expect(runs[0]).toMatchObject({ domain: "vfx", input: { prompt: "青色传送门，循环" } });
   expect(agent.asked).toHaveLength(1);
 });
+
+test("只放参考视频不写字也能开始：附件显示封面和时长，后台拆出各时刻", async ({ page }) => {
+  await openWorkshop(page);
+  await expect(composer(page)).toHaveAttribute("placeholder", /视频/);
+  await page.locator(".wa-composer input[type=file]").setInputFiles("tests/fixtures/clip.webm");
+  const chip = page.locator(".wa-attach-chip");
+  await expect(chip).toContainText("clip.webm");
+  await expect(chip).toContainText("1.5 秒");
+  await expect(chip.locator("img")).toHaveAttribute("src", /^data:image\/png/);
+  await page.screenshot({ path: "test-results/video-entry.png" });
+
+  const started = page.waitForResponse((r) => r.url().endsWith("/workflow/runs") && r.request().method() === "POST", { timeout: SLOW });
+  await page.getByRole("button", { name: "交给 Agent" }).click();
+  const reply = await started;
+  expect(reply.request().postDataJSON()).toMatchObject({ domain: "vfx", title: "clip.webm", input: { prompt: "", attachments: [{ kind: "video" }] } });
+  expect(reply.status(), await reply.text()).toBe(200);
+  await expect(chip).toHaveCount(0);
+  const { run } = (await reply.json()) as { run: { id: string } };
+  const shown = await page.evaluate(async (id) => {
+    const headers = { "X-Studio-Client": "workspace" };
+    return (await (await fetch(`/__studio/api/workflow/runs/${id}`, { headers })).json()) as { run?: { inputPicture?: string }; inputPicture?: string };
+  }, run.id);
+  expect((shown.run ?? shown).inputPicture, "all moments on one sheet").toBeTruthy();
+});

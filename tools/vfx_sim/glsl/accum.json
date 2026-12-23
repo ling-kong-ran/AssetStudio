@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/accum.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "ce685117d414ad1f1adb4cb51526842bbf6b387c9beeceb731f566dbd4facf95"
+  "sha256": "89f73e805eb86af5e904ebfe010bfc604c63f6afc0a92fd57a1536b3d82fa785"
  },
  "naga": {
   "package": "naga-wasm",

@@ -2502,6 +2502,15 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{seconds} 秒": {
+    "text": "{seconds} 秒",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "src/AttachmentChip.tsx"
+    ]
+  },
   "{step}没通过": {
     "text": "{step}没通过",
     "params": [
@@ -4536,8 +4545,8 @@
       "src/MotionStudio.tsx"
     ]
   },
-  "先制作首件，确认后再逐件继续": {
-    "text": "先制作首件，确认后再逐件继续",
+  "先制作首件，确认后其余同时制作": {
+    "text": "先制作首件，确认后其余同时制作",
     "files": [
       "src/App.tsx"
     ]
@@ -4853,8 +4862,8 @@
       "src/settings/AgentHistoryPane.tsx"
     ]
   },
-  "共用附件，确认首件后逐件制作": {
-    "text": "共用附件，确认首件后逐件制作",
+  "共用附件，确认首件后其余同时制作": {
+    "text": "共用附件，确认首件后其余同时制作",
     "files": [
       "src/WorkshopAgent.tsx"
     ]
@@ -5230,6 +5239,12 @@
     "text": "冰川蓝",
     "files": [
       "src/Inspector.tsx"
+    ]
+  },
+  "冷却快慢": {
+    "text": "冷却快慢",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "冻结当前特写角度，画红圈或拉红框让 AI 按图局部修改": {
@@ -6142,6 +6157,12 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "剩余燃料": {
+    "text": "剩余燃料",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "剪贴板写入被拒绝，请手动选中复制": {
@@ -7678,6 +7699,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "向外速度": {
+    "text": "向外速度",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "向心力": {
     "text": "向心力",
     "files": [
@@ -7892,6 +7919,12 @@
     "text": "商业授权有效期内可用",
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "喷出速度": {
+    "text": "喷出速度",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "四张图由图像模型根据原图推断，用来量尺寸和投影贴图，与原图矛盾时以原图为准。": {
@@ -13176,6 +13209,12 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "录像时长": {
+    "text": "录像时长",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "录音音效库正在重建，将由服务器下发；现在按类别生成的声音来自内置配方，也可以导入 WAV 文件。": {
     "text": "录音音效库正在重建，将由服务器下发；现在按类别生成的声音来自内置配方，也可以导入 WAV 文件。",
     "files": [
@@ -14322,6 +14361,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "持续流动并循环": {
+    "text": "持续流动并循环",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "挂点": {
     "text": "挂点",
     "files": [
@@ -14375,6 +14420,12 @@
     "text": "按业务场景自由接入任意云端或本机接口，支持一键拉取远端可用模型列表",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "按参数模拟": {
+    "text": "按参数模拟",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "按图修改": {
@@ -14738,14 +14789,8 @@
       "src/UiVectorStudio.tsx"
     ]
   },
-  "描述要创建的特效，或说明要修改的地方…": {
-    "text": "描述要创建的特效，或说明要修改的地方…",
-    "files": [
-      "src/App.tsx"
-    ]
-  },
-  "描述要新建的特效，当前实例保持不变…": {
-    "text": "描述要新建的特效，当前实例保持不变…",
+  "描述要新建的特效，或放入参考图片、视频…": {
+    "text": "描述要新建的特效，或放入参考图片、视频…",
     "files": [
       "src/App.tsx"
     ]
@@ -15290,6 +15335,12 @@
       "src/director/DirectorAssets.tsx"
     ]
   },
+  "放出烟量": {
+    "text": "放出烟量",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "放回原处": {
     "text": "放回原处",
     "files": [
@@ -15460,10 +15511,11 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
-  "文件「{name}」超过 50 MB 限制": {
-    "text": "文件「{name}」超过 50 MB 限制",
+  "文件「{name}」超过 {limit} MB 限制": {
+    "text": "文件「{name}」超过 {limit} MB 限制",
     "params": [
-      "name"
+      "name",
+      "limit"
     ],
     "files": [
       "src/agentAttachments.ts"
@@ -18347,12 +18399,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "模拟数据": {
-    "text": "模拟数据",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "模板": {
     "text": "模板",
     "files": [
@@ -18449,6 +18495,12 @@
     "text": "正在停止本地服务…",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "正在准备气体，第一次模拟需要几秒": {
+    "text": "正在准备气体，第一次模拟需要几秒",
+    "files": [
+      "src/Viewport.tsx"
     ]
   },
   "正在加载 UI 矢量场景图...": {
@@ -18997,14 +19049,14 @@
       "src/vfxLabels.ts"
     ]
   },
-  "每行一个特效。确认首件后，逐件制作。": {
-    "text": "每行一个特效。确认首件后，逐件制作。",
+  "每行一个特效。确认首件后，其余同时制作。": {
+    "text": "每行一个特效。确认首件后，其余同时制作。",
     "files": [
       "src/WorkshopAgent.tsx"
     ]
   },
-  "每行一个特效，确认首件后逐件制作": {
-    "text": "每行一个特效，确认首件后逐件制作",
+  "每行一个特效，确认首件后其余同时制作": {
+    "text": "每行一个特效，确认首件后其余同时制作",
     "files": [
       "src/WorkshopAgent.tsx"
     ]
@@ -19041,6 +19093,36 @@
   },
   "气体分布": {
     "text": "气体分布",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "气体库录像": {
+    "text": "气体库录像",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "气源": {
+    "text": "气源",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "气源开启占比": {
+    "text": "气源开启占比",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "气源疏密": {
+    "text": "气源疏密",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
+  "气源高度": {
+    "text": "气源高度",
     "files": [
       "src/vfxLabels.ts"
     ]
@@ -19116,15 +19198,6 @@
     "text": "没有可用音源",
     "files": [
       "src/sfx/SfxInspector.tsx"
-    ]
-  },
-  "没有名为 {name} 的三维烟火数据": {
-    "text": "没有名为 {name} 的三维烟火数据",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/vfx/gas.ts"
     ]
   },
   "没有声音": {
@@ -20056,6 +20129,12 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "热气上升": {
+    "text": "热气上升",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "焊接距离 (m)": {
     "text": "焊接距离 (m)",
     "files": [
@@ -20078,6 +20157,12 @@
     "text": "熔岩裂谷",
     "files": [
       "src/director/model.ts"
+    ]
+  },
+  "燃烧快慢": {
+    "text": "燃烧快慢",
+    "files": [
+      "src/vfxLabels.ts"
     ]
   },
   "爆炸": {
@@ -20926,6 +21011,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "疏密颗粒大小": {
+    "text": "疏密颗粒大小",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "瘪进": {
     "text": "瘪进",
     "files": [
@@ -21501,8 +21592,7 @@
       "name"
     ],
     "files": [
-      "src/StudioAgentDrawer.tsx",
-      "src/WorkshopAgent.tsx",
+      "src/AttachmentChip.tsx",
       "src/commandBus.ts",
       "src/model/Composer.tsx"
     ]
@@ -22807,6 +22897,12 @@
       "src/DopeSheet.tsx"
     ]
   },
+  "膨胀": {
+    "text": "膨胀",
+    "files": [
+      "src/vfxLabels.ts"
+    ]
+  },
   "自动": {
     "text": "自动",
     "files": [
@@ -23899,6 +23995,12 @@
     "text": "说明红圈里要改哪里（也可留空直接让 AI 按图修改）…",
     "files": [
       "src/model/Composer.tsx"
+    ]
+  },
+  "说明要修改的地方，可附上参考图片、视频…": {
+    "text": "说明要修改的地方，可附上参考图片、视频…",
+    "files": [
+      "src/App.tsx"
     ]
   },
   "请上传 PNG、JPG 或 WebP 格式的参考图": {
@@ -26470,6 +26572,12 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）": {
+    "text": "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）",
+    "files": [
+      "src/WorkshopAgent.tsx"
+    ]
+  },
   "附加图片或文件（也可直接 Ctrl+V 粘贴或拖入窗口）": {
     "text": "附加图片或文件（也可直接 Ctrl+V 粘贴或拖入窗口）",
     "files": [
@@ -26479,7 +26587,6 @@
   "附加图片或文件（也可直接 Ctrl+V 粘贴或拖入输入框）": {
     "text": "附加图片或文件（也可直接 Ctrl+V 粘贴或拖入输入框）",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx"
     ]
   },

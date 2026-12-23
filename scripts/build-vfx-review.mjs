@@ -23,6 +23,13 @@ const result = await build({
     setup(b) {
       b.onLoad({filter:/[\\/]locales[\\/].+\.json$/}, () => ({loader:"json",contents:"{}"}));
     },
+  }, {
+    // The kernels of the gas solver, which Vite imports the same way.
+    name: "raw-text",
+    setup(b) {
+      b.onResolve({filter:/\?raw$/}, (a) => ({path:path.join(a.resolveDir, a.path.slice(0, -4)),namespace:"raw"}));
+      b.onLoad({filter:/.*/,namespace:"raw"}, async (a) => ({loader:"text",contents:await fs.readFile(a.path, "utf8")}));
+    },
   }],
 });
 const temp = path.join(dir, "review-" + process.pid + ".js");

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  FileText,
   Layers,
   Loader2,
   MousePointerClick,
@@ -26,6 +25,7 @@ import {
 } from "../agentAttachments";
 import { formatTurnElapsed, type AgentLiveTurn } from "../agentTurn";
 import { useT } from "../i18n";
+import { AttachmentChip } from "../AttachmentChip";
 import type { ViewportVisualSnip } from "../ModelViewer";
 
 export interface ComposerProps {
@@ -269,26 +269,7 @@ export default function Composer(p: ComposerProps) {
       )}
       {hasAttachments && (
         <div className="composer-tray wa-attach-tray">
-          {attachments.map((att) => (
-            <span key={att.id} className="tag outline wa-attach-chip" title={att.name}>
-              {att.previewUrl ? (
-                <img src={att.previewUrl} alt="" className="wa-attach-thumb" />
-              ) : (
-                <FileText className="i xs" aria-hidden="true" />
-              )}
-              <span className="trunc">{att.name}</span>
-              {p.onRemoveAttachment && (
-                <button
-                  type="button"
-                  className="composer-tag-x"
-                  aria-label={t("移除 {name}", { name: att.name })}
-                  onClick={() => p.onRemoveAttachment?.(att.id)}
-                >
-                  <X className="i" />
-                </button>
-              )}
-            </span>
-          ))}
+          {attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={p.onRemoveAttachment && (() => p.onRemoveAttachment?.(att.id))} />)}
           {p.uploadingFiles && (
             <span className="tag outline wa-attach-chip">
               <Loader2 className="i xs spin" aria-hidden="true" />

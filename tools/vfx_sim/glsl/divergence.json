@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/divergence.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "880e01d95baf110a24a665128501d5a15e6837665f3f10aa4564099e6e08d538"
+  "sha256": "b4c27a2a833f2b5f8f622ef33612e83bdafd8cb95fa21799e8f6042f5fd965f5"
  },
  "naga": {
   "package": "naga-wasm",

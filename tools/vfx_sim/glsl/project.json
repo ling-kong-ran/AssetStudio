@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/project.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "f0d60d08fb4c6dde6dea51953876299b90c8c1bd3d65787f336640a545a9863b"
+  "sha256": "5516ca587609ca34303878f41ed563add7936baa4f5c7a1ba17abef83ed7534e"
  },
  "naga": {
   "package": "naga-wasm",

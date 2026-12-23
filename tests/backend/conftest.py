@@ -88,6 +88,14 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture(autouse=True)
+def _a_computer_that_can_simulate(monkeypatch):
+    """Whether gas can be simulated decides what a design may use. The question starts a browser, so tests answer it."""
+    from core_daemon.vfx import gas
+
+    monkeypatch.setattr(gas, "_card", [""])
+
+
+@pytest.fixture(autouse=True)
 def _release_preset_store():
     """The preset store serves one Store per process and `create_app` / `create_compact_mcp` bind it. Release it after
     every test, so the account of one test (its session token, remembered catalogue) never answers in the next."""

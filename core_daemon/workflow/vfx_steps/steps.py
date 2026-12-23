@@ -10,16 +10,41 @@ import copy
 import hashlib
 import json
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
 from typing import Any
 
 from ... import media, vfx_textures
 from ...i18n import tr
 from ...store import Problem
-from ...vfx import api, design as planning, item as effects, review
+from ...vfx import api, design as planning, gas, item as effects, review
 from ...vfx.compile import compile_design
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
+
+
+TOGETHER = 4  # paid pictures under way at once: more run into the limits of the usual accounts
+
+
+def _side_by_side(tasks) -> list[Any]:
+    """Runs the tasks at the same time and returns their results in order. After a failure or a stop no further one begins,
+    and the first failure is raised once those under way are finished: what was paid for is kept for the next try."""
+    failed = threading.Event()
+
+    def run(task):
+        if failed.is_set():
+            return None
+        try:
+            return task()
+        except BaseException:
+            failed.set()
+            raise
+
+    with ThreadPoolExecutor(max(1, len(tasks)), thread_name_prefix="vfx-assets") as pool:
+        running = [pool.submit(copy_context().run, run, task) for task in tasks]
+    return [future.result() for future in running]
 
 
 def _stop() -> dict[str, str]:
@@ -156,7 +181,9 @@ def apply_design(state: dict[str, Any], decision: ResumeDecision) -> dict[str, A
 
 
 # --------------------------------------------------------------------------------------------------------- textures
-def textures(state: dict[str, Any]) -> dict[str, Any]:
+def assets(state: dict[str, Any]) -> dict[str, Any]:
+    """Draws the textures and simulates the gas of a design. The two wait for different things, a provider and the graphics
+    card of this computer, so they run at the same time."""
     ctx = gates.context()
     graph, made = copy.deepcopy(state["graph"]), dict(state.get("textures") or {})
     entries, redraw, todo = graph.get("textures") or {}, state.get("redraw") or {}, []
@@ -180,17 +207,30 @@ def textures(state: dict[str, Any]) -> dict[str, Any]:
         })
         for key in unsure:
             ctx.records.once_clear(ctx.run_id, "global-image:" + key)
-    for name, prompt, key in todo:
-        ctx.check_cancelled()
-        ctx.log(tr("正在画贴图 {name}", name=name))
-        drawn = media.image(ctx, prompt, (), key, channel=state["mediaChannel"])
+    turns = threading.Semaphore(TOGETHER)
+
+    def draw(name, prompt, key):
+        with turns:
+            ctx.check_cancelled()
+            ctx.log(tr("正在画贴图 {name}", name=name))
+            drawn = media.image(ctx, prompt, (), key, channel=state["mediaChannel"])
         try:
             png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
             # The picture cannot be used. Running the step again asks for a new one instead of opening it once more.
             ctx.mark("refused:" + key)
             raise
-        kept = vfx_textures.archive_texture_png(ctx.store, png, source=state["mediaChannel"], prompt=entries[name]["prompt"])
+        return vfx_textures.archive_texture_png(ctx.store, png, source=state["mediaChannel"], prompt=entries[name]["prompt"])
+
+    def simulate():
+        names = gas.missing(compile_design(planning.with_blanks(graph)).header["gases"])
+        for number, name in enumerate(names, 1):
+            ctx.check_cancelled()
+            ctx.log(tr("正在模拟气体（第 {number} 种，共 {total} 种）", number=number, total=len(names)))
+            gas.png(name)
+
+    _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
+    for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
     return {"graph": graph, "textures": {name: made[name] for name in entries}, "redraw": {}, "goto": ""}
@@ -270,7 +310,7 @@ def review_confirm(state: dict[str, Any]) -> InterruptRequest:
     if not blocked:
         options.append({"action": "approve", "label": tr("首件满意，继续批量制作") if first else tr("效果满意，完成"), "style": "primary"})
     if first:
-        summary += " · " + tr("首件确认后才会逐件制作余下 {n} 件", n=first - 1)
+        summary += " · " + tr("首件确认后才会制作余下 {n} 件", n=first - 1)
     return {
         "kind": "viewport_review", "personOnly": bool(first), "title": tr("效果确认"), "summary": summary, "assetId": None,
         "items": [{"id": key, "label": label, "imagePath": path, "status": "pending"} for key, label, path in views if path],

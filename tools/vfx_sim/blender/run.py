@@ -229,7 +229,7 @@ def pack_params(preset, dims, dx, clock, knobs):
         v["cfl"], v["maxTemperature"], v["maxSoot"], 0,
         SIGMA, LIFT, knobs["scale"], k["edgeFade"],
         k["glowFlame"], k["glowTemperature"], knobs["loopWeight"], knobs["downsample"],
-        s["expansion"], 6 / 7 if v["vcycles"] > 0 else 1, 0, 0,
+        s["expansion"], 6 / 7 if v["vcycles"] > 0 else 1, s["inner"], s["patches"],
     ], dtype=np.float64).astype(np.float32)
 
 

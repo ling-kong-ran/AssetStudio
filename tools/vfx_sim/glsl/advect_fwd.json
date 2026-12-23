@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/advect_fwd.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "26f44b7a755b2fa294c77c5bbfc98bff219e99b4c577704c5e829c5841fddef8"
+  "sha256": "e5e41f3f9d256340e4b21eedbe2efd993e1b00bd21bfa248b9dceff8174a1470"
  },
  "naga": {
   "package": "naga-wasm",

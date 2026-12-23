@@ -50,7 +50,9 @@ def main():
             parser.exit(2, f"{exc}\n")
     store = Store(args.data_dir)
     from . import preset_store
+    from .vfx import gas
     preset_store.attach(store)
+    gas.attach(store.root)
     if args.mode == "mcp":
         if args.transport == "stdio" and os.name == "nt":
             # scipy.special loads native runtimes that initialize stdio. On Windows

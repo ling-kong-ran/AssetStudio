@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import curves, geometry, images, particles
+from . import curves, gas as simulation, geometry, images, particles
 from .schema import FPS, SpecError, length_of, phase_of, start_of, validate
 
 LUT = 64
@@ -44,6 +44,11 @@ class Compiled:
         raw = json.dumps(head, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
         raw += b" " * (-len(raw) % 4)
         return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
+
+
+def packed_header(data: bytes) -> dict:
+    """The header of a container that `Compiled.pack` made."""
+    return json.loads(data[8:8 + struct.unpack_from("<I", data, 4)[0]])
 
 
 class _Blob:
@@ -498,8 +503,14 @@ class _Build:
             entry = vfx_volume.manifest()[field_["name"]]
             gas, frames, grid = field_["name"], entry["frames"], entry["size"]
             out[..., 12] = curves.curve(field_["play"], life) * (frames - 1)
-            if gas not in self.gases:
-                self.gases.append(gas)
+        elif field_["type"] == "simulated":
+            gas, entry = simulation.remember(layer["size"], field_)
+            frames, grid = entry["frames"], entry["size"]
+            play = curves.curve(field_["play"], life)
+            # A loop holds its first picture once more at the end, so its last moment runs into the first.
+            out[..., 12] = (play % 1 if field_["steady"] else np.minimum(play, 1)) * (frames - 1)
+        if gas and gas not in self.gases:
+            self.gases.append(gas)
         fire, smoke = layer.get("fire"), layer.get("smoke")
         ramp = np.zeros((LUT, 4), "f4")
         if fire:
@@ -516,7 +527,7 @@ class _Build:
                     if lamp is not None:
                         out[f, i, 20:23], out[f, i, 24:27], out[f, i, 23] = lamp[:3], lamp[4:7], lamp[3]
         shape = {k: field_.get(k, 0) for k in ("hollow", "top", "falloff", "thickness")}
-        self.draw(layer, "volume", out, first, gas=gas, gasFrames=frames, grid=grid, field=field_["type"],
+        self.draw(layer, "volume", out, first, gas=gas, gasFrames=frames, grid=grid, field="recorded" if gas else field_["type"],
                   param=max(shape.values()), detail=layer["detail"], detailScale=layer["detailScale"],
                   drift=layer["drift"], ramp=self.blob.add(ramp) // 4, size=layer["size"])
 

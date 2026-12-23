@@ -3047,7 +3047,8 @@ class WorkshopAgentTurnRequest(RequestBody):
     cli: str | None = Field(default=None, max_length=32)
 
 
-_MAX_AGENT_ATTACHMENT_BYTES = 50 * 1024 * 1024
+_MAX_AGENT_ATTACHMENT_MIB = 50
+_MAX_AGENT_VIDEO_MIB = 200  # a minute of screen recording
 _IMAGE_ATT_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".tga", ".tif", ".tiff", ".exr", ".hdr"}
 _MODEL_ATT_EXTS = {".glb", ".gltf", ".fbx", ".obj", ".stl", ".ply", ".usd", ".usda", ".usdc", ".usdz", ".dae", ".blend", ".bvh"}
 _AUDIO_ATT_EXTS = {".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".aiff"}
@@ -3065,6 +3066,11 @@ def _attachment_target(store, name: str) -> tuple[Path, str, str]:
     ext = Path(raw_name).suffix.lower()
     stem = re.sub(r"[^A-Za-z0-9\u4e00-\u9fff._-]+", "_", Path(raw_name).stem).strip("._-") or "file"
     return att_dir / f"{_uuid.uuid4().hex[:12]}_{stem[:80]}{ext[:16]}", raw_name, ext
+
+
+def _attachment_limit(ext: str, mime: str) -> int:
+    """MiB an attached file may have."""
+    return _MAX_AGENT_VIDEO_MIB if ext in _VIDEO_ATT_EXTS or mime.startswith("video/") else _MAX_AGENT_ATTACHMENT_MIB
 
 
 def _attachment_record(dest: Path, raw_name: str, ext: str, size: int, mime: str) -> dict[str, Any]:
@@ -3100,11 +3106,12 @@ def stage_attachment(store, source: Path) -> dict[str, Any]:
         raise Problem(422, tr("找不到附件：{path}", path=str(source))) from None
     if not source.is_file():
         raise Problem(422, tr("找不到附件：{path}", path=str(source)))
-    if size > _MAX_AGENT_ATTACHMENT_BYTES:
-        raise Problem(413, tr("附件超过 50 MiB 限制"))
+    mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+    limit = _attachment_limit(source.suffix.lower(), mime)
+    if size > limit * 1024 * 1024:
+        raise Problem(413, tr("附件超过 {limit} MiB 限制", limit=limit))
     dest, raw_name, ext = _attachment_target(store, source.name)
     shutil.copyfile(source, dest)
-    mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
     return _attachment_record(dest, raw_name, ext, size, mime)
 
 
@@ -3116,13 +3123,14 @@ async def upload_agent_attachment_endpoint(
     """Stage any pasted or dropped file on local disk so local Agent CLIs can inspect or import it."""
     store = _get_store(request)
     dest, raw_name, ext = _attachment_target(store, name)
-    count = 0
+    mime = (request.headers.get("content-type") or "").split(";")[0].strip() or "application/octet-stream"
+    limit, count = _attachment_limit(ext, mime), 0
     try:
         with dest.open("wb") as fh:
             async for chunk in request.stream():
                 count += len(chunk)
-                if count > _MAX_AGENT_ATTACHMENT_BYTES:
-                    raise HTTPException(status_code=413, detail=tr("附件超过 50 MiB 限制"))
+                if count > limit * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail=tr("附件超过 {limit} MiB 限制", limit=limit))
                 fh.write(chunk)
     except HTTPException:
         dest.unlink(missing_ok=True)
@@ -3131,7 +3139,6 @@ async def upload_agent_attachment_endpoint(
         dest.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-    mime = (request.headers.get("content-type") or "").split(";")[0].strip() or "application/octet-stream"
     return {"ok": True, "attachment": _attachment_record(dest, raw_name, ext, count, mime)}
 
 

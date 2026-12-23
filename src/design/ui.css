@@ -621,8 +621,9 @@ button.ver:hover { background: var(--bg-hover); }
 .composer.wa-composer.is-drag { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
 .composer.wa-composer > .wa-session { margin-bottom: var(--sp-2); }
 .wa-attach-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding-bottom: var(--sp-2); min-width: 0; }
-.wa-attach-chip { max-width: 210px; gap: var(--sp-2); }
-.wa-attach-thumb { width: 16px; height: 16px; border-radius: var(--r-inner); object-fit: cover; flex: none; }
+.wa-attach-chip { max-width: 240px; height: 28px; gap: var(--sp-2); }
+.wa-attach-thumb { width: 32px; height: 20px; border-radius: var(--r-inner); object-fit: cover; flex: none; }
+.wa-attach-time { flex: none; color: var(--text-3); }
 .wa-composer-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: calc(var(--h-control) + 16px); }
 .wa-composer-row > .input.fill { flex: 1; min-width: 0; }
 .wa-composer-row > .btn { flex: none; }

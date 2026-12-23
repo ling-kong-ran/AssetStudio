@@ -60,9 +60,46 @@ def test_agents_get_the_same_contract_and_check(tmp_path):
         blocks = result[0] if isinstance(result, tuple) else result
         return json.loads(blocks[0].text)
 
-    assert schema.contract(pictures=True) in call(action="contract")["data"]["contract"]
+    assert schema.contract(pictures=True, gas=True) in call(action="contract")["data"]["contract"]
     g = fixture("lightning")
     assert call(action="check", params={"graph": g})["data"]["ok"]
     broken = copy.deepcopy(g)
     broken["layers"][0]["width"] = "wide"
     assert call(action="check", params={"graph": broken})["data"]["problems"][0]["path"] == "layers[0].width"
+
+
+def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_path, monkeypatch):
+    from vfx_designs import planned
+
+    from core_daemon.mcp_compact import MCP_CLIENT_INFO
+    from core_daemon.vfx import api as effects
+
+    store = Store(tmp_path / "studio")
+    server, asked = create_compact_mcp(store), []
+    monkeypatch.setattr(effects, "planned", lambda store, **request: asked.append(request) or planned("shield"))
+    attached = store.root / "agent_attachments" / "clip.webm"
+    attached.parent.mkdir(parents=True, exist_ok=True)
+    clip = Path(__file__).parents[1] / "fixtures/clip.webm"
+    attached.write_bytes(clip.read_bytes())
+
+    def plan(prompt=None, **params):
+        result = asyncio.run(server.call_tool("vfx", {"action": "plan", "params": params, **({"prompt": prompt} if prompt else {})}))
+        return json.loads((result[0] if isinstance(result, tuple) else result)[0].text)
+
+    out = plan(pictures=[{"video_path": str(attached), "shows": "reference"}])
+    assert out["ok"], out
+    labels = [p.label for p in asked[0]["pictures"]]
+    assert asked[0]["prompt"] == "" and len(labels) == 16 and labels[0] == "REFERENCE at 0 s" and all(label.startswith("REFERENCE at ") for label in labels)
+
+    # A picture of the present state says nothing about what is wanted, nor does a video that is named twice over.
+    for wrong in ({"video_path": str(attached), "shows": "current"}, {"video_path": str(attached), "image_path": str(attached), "shows": "reference"}):
+        assert not plan(pictures=[wrong])["ok"]
+    assert not plan()["ok"] and len(asked) == 1
+
+    token = MCP_CLIENT_INFO.set({"ip": "127.0.0.1", "isRemote": False, "source": "local", "scope": "all", "appRun": True})
+    try:
+        refused = plan(pictures=[{"video_path": str(clip), "shows": "reference"}])
+        assert not refused["ok"] and "PATH_OUTSIDE_JOB_DIR" in json.dumps(refused)
+        assert plan(pictures=[{"video_path": str(attached), "shows": "reference"}])["ok"]
+    finally:
+        MCP_CLIENT_INFO.reset(token)

@@ -1,3 +1,6 @@
+import { NoCardError } from "../vfxSim/gpu";
+import { recordGas, type GasJob } from "../vfxSim/recording";
+export { noCard } from "../vfxSim/recording";
 import type { GasSource } from "./gas";
 import { createEffectStage, type ActorPlacement, type EffectPlacement, type Hold, type OutsidePoint, type StageOptions } from "./stage";
 
@@ -48,4 +51,21 @@ export async function open(input: {
     },
     dispose: () => stage.dispose(),
   };
+}
+
+/**
+ * Simulates one gas on the graphics card; each picture goes to the daemon as soon as it is there. `noCard` says why there
+ * is nothing to compute on, every other failure is thrown.
+ */
+export async function simulate(job: GasJob) {
+  try {
+    await recordGas(job, async (frame, voxels) => {
+      const reply = await fetch("/picture/" + frame, { method: "POST", body: voxels });
+      if (!reply.ok) throw new Error(`/picture/${frame}: ${reply.status}`);
+    });
+    return { noCard: "" };
+  } catch (error) {
+    if (error instanceof NoCardError) return { noCard: error.message };
+    throw error;
+  }
 }

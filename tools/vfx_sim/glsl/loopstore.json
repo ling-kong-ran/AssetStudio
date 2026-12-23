@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/loopstore.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "2278e5332e606ec9dc02d4f6b4e8e69f5269e333900f04498652f6a20bdd2642"
+  "sha256": "5d8d428ede04d1fbf05db777359ceb1c8e9d392981ac02af9632dcf9be7d1c4d"
  },
  "naga": {
   "package": "naga-wasm",

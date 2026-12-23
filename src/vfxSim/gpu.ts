@@ -33,15 +33,17 @@ export type FieldFormat = "r32float" | "rgba16float" | "rgba32float";
 const BYTES: Record<FieldFormat, number> = { r32float: 4, rgba16float: 8, rgba32float: 16 };
 
 export class SimError extends Error {}
+/** This browser has nothing to compute on, as opposed to a run that went wrong. */
+export class NoCardError extends SimError {}
 
 // Validation errors raised by any device; the solver checks this each frame.
 export const errors: string[] = [];
 
 export async function openDevice(minDim = 0) {
   if (typeof navigator === "undefined" || !navigator.gpu)
-    throw new SimError("WebGPU is not available in this browser (navigator.gpu is missing). Chromium needs --enable-unsafe-webgpu on Linux.");
+    throw new NoCardError("WebGPU is not available in this browser (navigator.gpu is missing). Chromium needs --enable-unsafe-webgpu on Linux.");
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
-  if (!adapter) throw new SimError("No WebGPU adapter. On a machine without a GPU, start Chromium with --use-webgpu-adapter=swiftshader and an X display.");
+  if (!adapter) throw new NoCardError("No WebGPU adapter. On a machine without a GPU, start Chromium with --use-webgpu-adapter=swiftshader and an X display.");
   const need = {
     maxTextureDimension3D: minDim,
     maxStorageTexturesPerShaderStage: 4,
@@ -50,7 +52,7 @@ export async function openDevice(minDim = 0) {
   };
   for (const [key, value] of Object.entries(need)) {
     const have = adapter.limits[key as keyof GPUSupportedLimits] as number;
-    if (have < value) throw new SimError(`WebGPU adapter limit ${key} is ${have}, the simulation needs ${value}.`);
+    if (have < value) throw new NoCardError(`WebGPU adapter limit ${key} is ${have}, the simulation needs ${value}.`);
   }
   const limits: Record<string, number> = {};
   for (const key of ["maxBufferSize", "maxStorageBufferBindingSize", "maxTextureDimension3D", "maxTextureDimension2D"])
@@ -63,6 +65,7 @@ export async function openDevice(minDim = 0) {
     console.error("WebGPU error: " + message);
   });
   void device.lost.then((l) => {
+    if (l.reason === "destroyed") return;
     const message = `WebGPU device lost: ${l.message}`;
     errors.push(message);
     console.error(message);

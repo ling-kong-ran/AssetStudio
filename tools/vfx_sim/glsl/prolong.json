@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/prolong.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "b7aee9aafb92be0b97e68bcc236443f622604d8198ade8fe5b0c7e05e3005bbb"
+  "sha256": "d6260ecb4dcbbe4d2df51e70b1756acfbd91a60a5af992d3c6a361530ca0b1fe"
  },
  "naga": {
   "package": "naga-wasm",

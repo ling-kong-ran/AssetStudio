@@ -9,7 +9,7 @@ An effect is a list of layers in one or more phases, named by how they are drawn
 
 ## Choose the operation
 
-- For a new effect or a written change use vfx(action="plan"). Pass the current graph for a change, and pictures when there are references.
+- For a new effect or a written change use vfx(action="plan"). Pass the current graph for a change, and pictures when there are references. A reference video goes in as video_path: the server splits it into its telling moments.
 - To design it yourself read design.md and get the format with vfx(action="contract"). Check your graph with vfx(action="check"); it returns every problem with its place. Do not turn a failed call into a preset search.
 - Use vfx(action="list_presets") when asked to browse existing assets. Only place an explicitly selected preset. If it is unavailable, say why. Use vfx(action="unlock_preset") only with permission to unlock the selected item.
 - To place an effect use vfx(action="add_to_scene") with the complete returned spec and the intended target. Use the returned ID for vfx(action="update_item"). For a character attachment use scene(action="bind_vfx_socket") with the actual actor and socket.

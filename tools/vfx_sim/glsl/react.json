@@ -6,7 +6,7 @@
    "src/vfxSim/kernels/react.wgsl"
   ],
   "joined": "common + \"\\n\" + kernel",
-  "sha256": "946b041cbe0c663903b4a9bc4141658e65eafabe5cd2fa2ac701ec32ec13cf62"
+  "sha256": "360bd77ecd2883d63d4801bfb201b503c0636d243a1e80cdf0cb3c899ea466e7"
  },
  "naga": {
   "package": "naga-wasm",

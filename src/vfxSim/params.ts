@@ -12,6 +12,8 @@ export type Preset = {
   seed: number;
   source: {
     shape: "sphere" | "disc"; centre: Vec3; radius: number; halfHeight: number; edgeNoise: number; noiseScale: number;
+    /** Empty middle (world units, 0 is filled), and how much stronger the source is in some spots than in others (0..1). */
+    inner: number; patches: number;
     fuel: number; temperature: number; soot: number; velocity: Vec3; radial: number; velocityBlend: number;
     start: number; end: number; pulse: number; pulseRate: number; expansion: number;
   };
@@ -59,6 +61,6 @@ export function packParams(preset: Preset, dims: Vec3, dx: number, clock: Clock,
     v.cfl, v.maxTemperature, v.maxSoot, 0,
     SIGMA, LIFT, bake.scale, k.edgeFade,
     k.glowFlame, k.glowTemperature, bake.loopWeight, bake.downsample,
-    s.expansion, v.vcycles > 0 ? 6 / 7 : 1, 0, 0,
+    s.expansion, v.vcycles > 0 ? 6 / 7 : 1, s.inner, s.patches,
   ]);
 }

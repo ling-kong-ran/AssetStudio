@@ -1594,7 +1594,6 @@
   "更新检查请求必须为 JSON": "Update check request body must be a JSON object",
   "更新特效 {target_id} 属性": "Updated properties of effect {target_id}",
   "更新请求必须为 JSON": "The update request must be JSON.",
-  "最多添加 8 张参考图": "Add up to 8 reference images",
   "最多附带 {n} 张截图": {
     "one": "At most {n} screenshot can be attached",
     "other": "At most {n} screenshots can be attached"
@@ -2665,7 +2664,6 @@
   "镜像实例共用源件的细节检查，请只修订源件": "A mirrored instance shares the source part's detail checks. Revise the source part only.",
   "镜像引用与生成图不一致": "The mirror reference does not match the generated image.",
   "镜像必须关联一个独立组件": "A mirror must refer to an independent part.",
-  "附件超过 50 MiB 限制": "Attachment exceeds the 50 MiB limit",
   "附件路径无效：{path}": "Invalid attachment path: {path}",
   "随机种子必须是整数": "Random seed must be an integer",
   "随源件核对": "Checked with the source part",
@@ -2728,7 +2726,6 @@
   "颜色必须为 #RRGGBB 十六进制格式。": "Color must be in #RRGGBB hex format.",
   "颜色格式无效，请使用 #RRGGBB": "Invalid color format. Use #RRGGBB",
   "风格化动作：{name}": "Stylized motion: {name}",
-  "首件确认后才会逐件制作余下 {n} 件": "After approval of the first item, the remaining {n} will run one at a time",
   "验证码不正确": "Wrong code",
   "验证码不正确，还可尝试 {n} 次": {
     "one": "Wrong code, {n} attempt left",
@@ -2803,7 +2800,6 @@
     "one": "A reference video can be at most {n} second long. Cut out the part to follow first.",
     "other": "A reference video can be at most {n} seconds long. Cut out the part to follow first."
   },
-  "只画还没有的和打回的贴图": "Draws only missing and rejected textures",
   "可编辑的特效文件和引擎包": "The editable effect file and engine packages",
   "图层「{name}」在采样的时刻看不见": "The layer “{name}” is not visible at any sampled moment",
   "声音的 at 和 marker 只能写一个。": "A sound takes either at or marker, not both.",
@@ -2816,7 +2812,6 @@
     "one": "The design does not follow the format; sent back to the model (attempt {n})",
     "other": "The design does not follow the format; sent back to the model (attempt {n})"
   },
-  "方案要用的贴图": "The textures the design uses",
   "方案退回修改了 {n} 次才符合格式": {
     "one": "The design was sent back {n} time before it followed the format",
     "other": "The design was sent back {n} times before it followed the format"
@@ -2850,7 +2845,6 @@
   "特效没有触发点 {name}，可用 {names}": "The effect has no marker {name}. Available: {names}",
   "特效源文件和收据不一致，请重新下载或联系发布者。": "The effect source does not match its receipt. Download it again or contact the publisher.",
   "特效贴图": "Effect textures",
-  "画贴图": "Draw textures",
   "画面没有渲染出来：{reason}": "The images could not be rendered: {reason}",
   "确认之后特效又有改动，请重新确认": "The effect changed after the review. Please review it again.",
   "确认的版本": "The approved version",
@@ -2931,5 +2925,21 @@
   "缺少关节位置：{names}。请先识别关节，再补齐这些位置。": "Missing joint positions: {names}. Find the joints first, then add these positions.",
   "脚尖朝后，角色可能背对选定的正面，请先核对朝向。": "The toes point backwards, so the character may face away from the chosen front; check the direction first.",
   "自动绑骨失败": "Auto rigging failed",
-  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "The character has no bones and cannot take motions from the Motion Studio yet. Humanoids can be auto rigged in the inspector of the 3D Model Workshop; rig and skin other bodies in software such as Blender and import the rigged model"
+  "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": "The character has no bones and cannot take motions from the Motion Studio yet. Humanoids can be auto rigged in the inspector of the 3D Model Workshop; rig and skin other bodies in software such as Blender and import the rigged model",
+  "没有名为 {name} 的三维烟火数据": "There is no 3D fire and smoke data named {name}",
+  "「{name}」不是能读取的图片或视频": "\"{name}\" is not an image or video that can be read",
+  "准备贴图和气体": "Make textures and gas",
+  "贴图与气体": "Textures and gas",
+  "只做还没有的和打回的部分": "Make only what is missing or was sent back",
+  "方案要用的贴图和气体录像": "Textures and gas recordings the design uses",
+  "最多添加 8 个参考文件": "Add up to 8 reference files",
+  "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simulating gas needs a graphics card the browser can compute on (WebGPU). None was found on this computer: {reason}",
+  "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulating gas ({number} of {total})",
+  "气体模拟没有完成：{reason}": "The gas simulation did not finish: {reason}",
+  "这台电脑没有浏览器能用来计算的显卡，方案里不会有按参数模拟的气体，火和烟只能用气体库或简单形状：{reason}": "This computer has no graphics card the browser can compute on, so the design has no simulated gas. Fire and smoke use the library or simple shapes: {reason}",
+  "附件超过 {limit} MiB 限制": "Attachment exceeds the {limit} MiB limit",
+  "首件确认后才会制作余下 {n} 件": {
+    "one": "The remaining {n} item is made after you approve the first",
+    "other": "The remaining {n} items are made after you approve the first"
+  }
 }
