@@ -5,8 +5,6 @@ import { boxesGlb, type Box } from "./fixtures/touchupGlb";
 
 test.use({ locale: "zh-CN" });
 // Software WebGL in CI-like runs is slow.
-test.describe.configure({ timeout: 240_000 });
-
 // Set JOINT_SHOTS_DIR to keep screenshots of the panel for review.
 const shots = process.env.JOINT_SHOTS_DIR;
 const shot = async (page: Page, name: string) => {

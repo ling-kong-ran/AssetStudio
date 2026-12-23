@@ -3,47 +3,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EditOp } from "../src/workflow/types";
 import { png, touchupGlb } from "./fixtures/touchupGlb";
+import { open, screen, spot, tool, type Fake } from "./fixtures/touchupPage";
 import { withStroke } from "../src/workflow/touchup/ops";
 
 // The hand touch-up as a user works in it, against a faked daemon: the model is a small real textured GLB (three parts
 // that share one colour map), and the records the page saves are read back from the fake.
 
-test.describe.configure({ timeout: 180_000 });
-
 const SHOTS = process.env.TU_SHOTS ?? "";
-
-interface Fake { edits: EditOp[]; saves: number; applied: number; layers: string[] }
-
-async function open(page: Page, texture = 256, theme: "dark" | "light" = "dark", before: (fake: Fake) => Promise<void> = async () => {}): Promise<Fake> {
-  const fake: Fake = { edits: [], saves: 0, applied: 0, layers: [] };
-  await page.addInitScript((th) => {
-    localStorage.setItem("asset-studio.theme", th);
-    localStorage.setItem("assetstudio.locale", "zh-CN");
-    sessionStorage.removeItem("asset-studio.workflow.dismissed");
-  }, theme);
-  const glb = touchupGlb(texture);
-  await page.route("**/__studio/api/workflow/**", (r) => r.fulfill({ json: { runs: [], definitions: [] } }));
-  await page.route("**/__studio/api/workflow/edits/layer", async (r) => {
-    fake.layers.push(JSON.parse(r.request().postData() ?? "{}").dataUrl);
-    await r.fulfill({ json: { layerPath: `workflow_edits/layer${fake.layers.length}.png` } });
-  });
-  await page.route("**/__studio/api/assets/hp/file", (r) => r.fulfill({ body: glb, contentType: "model/gltf-binary" }));
-  await page.route("**/__studio/api/assets/hp/joints", (r) => r.fulfill({ json: { joints: [] } }));
-  await page.route("**/__studio/api/assets/hp/edits/apply", async (r) => { fake.applied++; await r.fulfill({ json: { assetId: "hp2", applied: fake.edits.map((e) => e.id), reconfirm: [], notes: [] } }); });
-  await page.route("**/__studio/api/assets/hp/edits", async (r) => {
-    if (r.request().method() === "PUT") { fake.edits = JSON.parse(r.request().postData() ?? "{}").edits; fake.saves++; }
-    await r.fulfill({ json: { edits: fake.edits, rerunFrom: null } });
-  });
-  await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [{ id: "hp", name: "Tower", source: "agent" }] } }));
-  await before(fake);
-  await page.goto("/");
-  await page.getByRole("button", { name: "3D 模型", exact: true }).click();
-  await expect(page.locator(".ms-root")).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "微调", exact: true }).click({ timeout: 60_000 });
-  await expect(page.locator(".tu-3d canvas")).toBeVisible({ timeout: 90_000 });
-  await page.waitForFunction(() => Boolean((window as never as { __touchup?: unknown }).__touchup), undefined, { timeout: 60_000 });
-  return fake;
-}
 
 const ops = (page: Page) => page.evaluate(() => window.__touchup!.ops());
 
@@ -59,24 +25,6 @@ test("资产库微调可以请求 AI 建议，确认前不会应用", async ({ p
   expect(fake.edits[0].target.part).toBe("lid");
   expect(fake.applied).toBe(0);
 });
-const tool = (page: Page, name: string) => page.getByRole("tab", { name, exact: true }).click();
-
-/** Screen position of a model-space point, in page pixels. */
-const screen = (page: Page, p: [number, number, number]) =>
-  page.evaluate(([x, y, z]) => {
-    const v = window.__touchup!.viewer;
-    const THREE_V = v.camera.position.clone().set(x, y, z);
-    return v.project(THREE_V);
-  }, p);
-
-/** Model-space point and map position of a spot on the shared colour map. */
-const spot = (page: Page, u: number, v: number) =>
-  page.evaluate(([uu, vv]) => {
-    const w = window.__touchup!.viewer;
-    const hit = w.targets[0].atUv(uu, vv);
-    return hit ? { pos: hit.pos, uv: hit.uv } : null;
-  }, [u, v]);
-
 const partBox = (page: Page, name: string) =>
   page.evaluate((n) => {
     const v = window.__touchup!.viewer;
@@ -382,32 +330,6 @@ test("界面上没有 UV、法线、权重、顶点这些词", async ({ page }) 
     const labels = await page.locator(".tu-host [aria-label], .tu-host [title]").evaluateAll((els) => els.map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("title") ?? ""}`).join(" "));
     expect(labels).not.toMatch(/UV|法线|权重|顶点/i);
   }
-});
-
-test("4K 贴图上连续绘制的延迟", async ({ page }) => {
-  await open(page, 4096);
-  await tool(page, "贴图");
-  await page.keyboard.press("b");
-  const a = await spot(page, 0.16, 0.45);
-  const b = await spot(page, 0.22, 0.55);
-  const p = await screen(page, a!.pos), q = await screen(page, b!.pos);
-  await page.evaluate(() => { window.__touchup!.viewer.latency.length = 0; window.__touchup!.viewer.renderMs.length = 0; });
-  await page.mouse.move(p.x, p.y);
-  await page.mouse.down();
-  for (let i = 1; i <= 60; i++) await page.mouse.move(p.x + ((q.x - p.x) * i) / 60, p.y + ((q.y - p.y) * i) / 60);
-  await page.mouse.up();
-  const lat = await page.evaluate(() => [...window.__touchup!.viewer.latency]);
-  expect(lat.length).toBeGreaterThan(20);
-  const rend = await page.evaluate(() => [...window.__touchup!.viewer.renderMs].sort((x, y) => x - y));
-  const sorted = [...lat].sort((x, y) => x - y);
-  const p50 = sorted[Math.floor(sorted.length * 0.5)], p95 = sorted[Math.floor(sorted.length * 0.95)];
-  // A frame paced the way the page actually presents: the time of a rAF after the last stroke work.
-  const frame = await page.evaluate(() => new Promise<number>((r) => { const t0 = performance.now(); requestAnimationFrame(() => requestAnimationFrame(() => r(performance.now() - t0))); }));
-  console.log(`4K render+upload (GPU finished): n=${rend.length} p50=${rend[Math.floor(rend.length / 2)]?.toFixed(2)} ms p95=${rend[Math.floor(rend.length * 0.95)]?.toFixed(2)} ms max=${rend[rend.length - 1]?.toFixed(2)} ms`);
-  console.log(`4K stroke latency: n=${lat.length} p50=${p50.toFixed(2)} ms p95=${p95.toFixed(2)} ms max=${sorted[sorted.length - 1].toFixed(2)} ms, two frames after the stroke ${frame.toFixed(1)} ms`);
-  test.info().annotations.push({ type: "4K latency", description: `p50 ${p50.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms` });
-  expect(p95).toBeLessThan(100);
-  expect(rend[Math.floor(rend.length * 0.95)]).toBeLessThan(100);
 });
 
 for (const theme of ["dark", "light"] as const) {

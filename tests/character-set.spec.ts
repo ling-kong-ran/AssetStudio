@@ -3,8 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 // The character set in the motion workshop: clips get their use from the user, never from their names, and only what was
 // chosen is saved and baked.
 test.use({ locale: "zh-CN" });
-test.describe.configure({ timeout: 120_000 });
-
 type Clip = Record<string, unknown>;
 type Saved = { id?: string; name: string; rigAssetId: string; clips: Clip[]; tags: string[]; notes: string };
 

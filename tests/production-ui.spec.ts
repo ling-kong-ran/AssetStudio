@@ -62,7 +62,6 @@ test("质检视图切换和父版本预览保留当前精修目标", async ({ pa
 
 test("图层显隐写进设计，历史分支可追溯", async ({ page }) => {
   test.setTimeout(600_000);
-  page.setDefaultTimeout(60_000);
   await openWorkshop(page);
   await expect(page).toHaveTitle(/AssetStudio/);
   await openDesign(page, "shield", "测试护盾");
@@ -265,7 +264,6 @@ test("Tripo 网页版 AI 浏览器自动生成可调用桌面桥接并展示实�
 
 test("时间轴只看一个图层、拖动图层的时间，视口拖动特效，横向对比与居中叠合", async ({ page }) => {
   test.setTimeout(600_000);
-  page.setDefaultTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkshop(page);
 
@@ -347,7 +345,6 @@ test("时间轴只看一个图层、拖动图层的时间，视口拖动特效�
 
 test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前改后一键对比端到端可用", async ({ page }) => {
   test.setTimeout(600_000);
-  page.setDefaultTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openWorkshop(page);
 

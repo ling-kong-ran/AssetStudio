@@ -29,10 +29,9 @@ async function withEffect(page: Page) {
   await expect(track(page)).toBeVisible()
 }
 
-test.beforeEach(({ page }) => {
+test.beforeEach(() => {
   // Software WebGL and a lazily loaded workshop: every step can be slow, and the scene never stops drawing.
   test.setTimeout(600_000)
-  page.setDefaultTimeout(60_000)
 })
 
 test('拖放在地面落点创建独立实例，修改单条轨道可以撤回', async ({ page }) => {

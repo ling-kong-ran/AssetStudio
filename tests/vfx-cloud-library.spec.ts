@@ -7,7 +7,6 @@ import { design } from "./fixtures/vfxDesigns";
 // states a preset can have for an account: ready, download, locked (credits or commercial licence), offline, login.
 
 test.use({ locale: "zh-CN" });
-test.beforeEach(({ page }) => page.setDefaultTimeout(60_000));
 
 const tile = (page: Page, name: string) => page.getByRole("button", { name: `添加${name}到场景` });
 const items = (page: Page) =>

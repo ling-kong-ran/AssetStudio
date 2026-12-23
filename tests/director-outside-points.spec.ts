@@ -8,7 +8,6 @@ const DRAFT = "asset-studio.v1.scene-director-draft";
 
 /* The director lets bones of actors move the outside points of an effect. Real daemon, real model, software WebGL. */
 test.use({ locale: "zh-CN" });
-test.beforeEach(({ page }) => page.setDefaultTimeout(60_000));
 
 test("外部点：选角色和骨骼、写偏移，画面跟着走；删掉角色后回到预览运动", async ({ page }, info) => {
   test.setTimeout(400_000);

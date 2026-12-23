@@ -23,7 +23,6 @@ const effect = (markers: Record<string, { phase: string; frame: number }> = {}):
 };
 
 async function start(page: Page, draft?: string) {
-  page.setDefaultTimeout(60_000);
   await page.addInitScript(([key, value]) => {
     localStorage.setItem("asset-studio.theme", "dark");
     localStorage.setItem("assetstudio.locale", "zh-CN");

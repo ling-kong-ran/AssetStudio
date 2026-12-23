@@ -3,8 +3,6 @@ import { expect, test, type Page } from "@playwright/test";
 // Automatic rigging in the model workshop: joints are proposed, checked and moved on the model, and only what the
 // user confirmed is sent to be bound.
 test.use({ locale: "zh-CN" });
-test.describe.configure({ timeout: 120_000 });
-
 /** A closed box, 1 x 2 x 0.5 m, standing on the ground: its middle (0, 1, 0) is the middle of the picture. */
 function boxGlb(extra: Record<string, unknown> = {}) {
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? 0.5 : -0.5, i & 2 ? 2 : 0, i & 4 ? 0.25 : -0.25]);

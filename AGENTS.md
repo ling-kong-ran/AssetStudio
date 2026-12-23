@@ -77,6 +77,7 @@
 | 后端 | `python -m pytest tests/backend -n 4`（依赖见 `requirements-dev.txt`）；开发中先跑相关文件 |
 | 前端 | `npm run build`；相关的 `tests/check-*.mjs`，启动参数见文件首行，没写的直接用 `node` 运行 |
 | 界面行为 | `npx playwright test <文件>`；同一台机器有多个检出时各设 `PLAYWRIGHT_PORT`，否则会测到别的检出 |
+| 界面速度 | `npm run test:speed`，只在电脑空闲时运行，忙的时候会拒绝测量；速度上限只写在 `tests/*.speed.ts`，不写进普通界面测试 |
 | 文案 | `npm run i18n:check`（Python 要装有守护进程的依赖，用 `.venv` 或 `ASSET_STUDIO_PYTHON` 指定） |
 
 - 涉及创作决策的改动，用固定的模型返回做反例测试。改名、换措辞、加入否定或多个时间点，不得改变已给定的结构化结果；换一份结构化输入应产生相应变化。涉及关联时，覆盖多来源、无绑定、隐藏与换序。涉及异常时，验证不会偷偷代编方案或重复付费。

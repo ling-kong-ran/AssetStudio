@@ -8,7 +8,6 @@ import { design, fields } from "./fixtures/vfxDesigns";
 // software rendering here, hence the generous limits.
 
 test.use({ locale: "zh-CN" });
-test.beforeEach(({ page }) => page.setDefaultTimeout(120_000));
 
 const draft = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("asset-studio.v1.vfx-lab-draft")!));
 const placed = async (page: Page) => (await draft(page)).items[0].vfx;

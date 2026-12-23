@@ -5,7 +5,6 @@ import { expect, openWorkshop, serveCatalogue } from "./fixtures/vfxWorkshop";
 // belongs to one fix.
 
 test.use({ locale: "zh-CN" });
-test.beforeEach(({ page }) => page.setDefaultTimeout(60_000));
 
 test("需要商业授权的预设，按钮通向方案页而不是官方上新", async ({ page }) => {
   await serveCatalogue(page, {

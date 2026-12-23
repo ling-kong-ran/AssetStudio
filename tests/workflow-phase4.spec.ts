@@ -9,8 +9,6 @@ import { design, fields } from "./fixtures/vfxDesigns";
 // The review stops of the VFX, motion, sound and scene workshops, as a person meets them, and the shape and bend tools
 // of the hand touch-up. The daemon is a fake; only what the page sends back is checked.
 
-test.describe.configure({ timeout: 180_000 });
-
 const SHOTS = process.env.P4_SHOTS ?? "";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
 
