@@ -644,7 +644,6 @@ export default function ModelViewer(props: ModelViewerProps) {
       height = 0,
       disposed = false,
       generation = 0,
-      pending = false,
       raf = 0;
     let asset: GLTF | undefined,
       mixer: THREE.AnimationMixer | undefined,
@@ -891,12 +890,14 @@ export default function ModelViewer(props: ModelViewerProps) {
       index = -1;
       seconds = 0;
     };
+    // One picture per browser frame, however many changes ask for one. Drawing at once let playback feed itself: a picture
+    // reports its frame, the workshop renders and changes a prop, and that asked for the next picture, with no room for
+    // input in between when a picture takes long.
     function invalidate() {
-      if (disposed || pending) return;
-      pending = true;
-      queueMicrotask(() => {
-        pending = false;
-        if (!disposed) draw();
+      if (disposed || raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        draw();
       });
     }
     const fit = (view: "iso" | "front" | "side" | "back" | "keep" = "iso", target?: THREE.Object3D) => {
@@ -988,12 +989,7 @@ export default function ModelViewer(props: ModelViewerProps) {
           state.onTimeChange?.(seconds);
         }
         poseController?.syncAfterFrame(mixer, action.getClip(), seconds, action, Boolean(state.playing && !controlled));
-        if (!controlled && state.playing && duration > 0 && !raf) {
-          raf = requestAnimationFrame(() => {
-            raf = 0;
-            invalidate();
-          });
-        }
+        if (!controlled && state.playing && duration > 0) invalidate();
       } else if (asset) {
         poseController?.applyActiveOverridesToRig();
         poseController?.syncAfterFrame();
@@ -1155,7 +1151,8 @@ export default function ModelViewer(props: ModelViewerProps) {
         canvas.width = w;
         canvas.height = h;
       }
-      invalidate();
+      // Setting the size emptied the canvas, and this frame is about to be shown.
+      draw();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(host);

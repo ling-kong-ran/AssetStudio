@@ -1092,6 +1092,21 @@ export default function MotionStudio({
   );
 
   const currentFrame = Math.round(displayTime * 30);
+  // The same object while nothing in it changes: this renders on every played frame, and the viewer sets up its handles anew
+  // for a new one.
+  const poseGizmo = useMemo(() => ({
+    enabled: Boolean(prod.selected) && gizmoEnabled,
+    transformMode,
+    lockLeftFoot,
+    lockRightFoot,
+    showCom,
+    showTrajectories,
+    showGhosting,
+    hideHandlesWhilePlaying,
+    trajectories,
+    boneMap: stageRigMap,
+  }), [prod.selected, gizmoEnabled, transformMode, lockLeftFoot, lockRightFoot, showCom, showTrajectories, showGhosting,
+    hideHandlesWhilePlaying, trajectories, stageRigMap]);
   const rootLabel = styleRootMode === "in_place" ? t("原地") : t("真实位移");
   const boneCount = modelInfo?.bones.length ?? 0;
   const stageMeta = bytes ? (
@@ -1212,18 +1227,7 @@ export default function MotionStudio({
             showGroundGrid={showGroundGrid}
             mannequinMode="none"
             hideOverlayControls={true}
-            poseGizmo={{
-              enabled: Boolean(prod.selected) && gizmoEnabled,
-              transformMode,
-              lockLeftFoot,
-              lockRightFoot,
-              showCom,
-              showTrajectories,
-              showGhosting,
-              hideHandlesWhilePlaying,
-              trajectories,
-              boneMap: stageRigMap,
-            }}
+            poseGizmo={poseGizmo}
             poseResetToken={poseResetToken}
             onSelectBone={(info) => {
               setSelectedBoneLabel(info?.label ?? null);

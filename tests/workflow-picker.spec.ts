@@ -6,7 +6,6 @@ import { boxesGlb } from "./fixtures/touchupGlb";
 // id, and show nothing to pick while there is only one. The daemon's list is answered here; everything else is the app.
 
 const SLOW = 90_000;
-test.setTimeout(240_000);
 
 interface Def { id: string; domain: string; label: string; starts: "prompt" | "action"; default: boolean }
 const def = (id: string, label: string, starts: Def["starts"], isDefault: boolean): Def => ({ id, domain: id.split(".")[0], label, starts, default: isDefault });
@@ -124,7 +123,7 @@ test("特效有两个工作流：选中的那个被启动，刷新后还是它�
   await box.press("Enter");
   await expect.poll(() => fake.started.length).toBe(2);
   await page.getByRole("button", { name: "工作流任务" }).click();
-  await expect(page.getByText(/特效 · 像素特效/)).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.getByText(/特效 · 像素特效/)).toHaveCount(2);
   await page.reload();
   await page.getByRole("button", { name: "特效工坊", exact: true }).click();
   await expect(pick(page)).toHaveValue("vfx.pixel", { timeout: SLOW });
@@ -151,6 +150,9 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
     await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { unreadable: [], items: [] } }));
     await open(page, fake, tab);
+    // The sample motion plays on its own. Drawn in software it leaves little time for input (13 s for one key press), and
+    // nothing here is about it.
+    if (domain === "motion") await page.getByRole("button", { name: "暂停", exact: true }).click({ timeout: SLOW });
     const box = page.getByRole("textbox", { name, exact: true });
     await expect(box).toBeVisible({ timeout: SLOW });
     const loose = page.getByRole("button", { name: "解除关联，改为全新创建" });
@@ -171,7 +173,7 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     await expect.poll(() => fake.started).toEqual([{ workflow: id, title: "做一个新的", input: { prompt: "做一个新的", attachments: [] } }]);
     await expect(box).toHaveValue("");
     // The run is followed in its own workshop, on the same surface as everywhere else.
-    await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
     if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/picker-${domain}.png` });
     expect(turns).toEqual([]);
   });
@@ -255,7 +257,7 @@ test("付费工作流是选择器里独立的一项：能用时直接选、直�
   await box.press("Enter");
   await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual([PAID.id]);
   await expect.poll(() => fake.opened).toEqual([PAID.id]);
-  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
 });
 
 test("没买的付费工作流能看介绍和购买入口，选不中也启动不了；订阅到期后，之前选的那个说明原因", async ({ page }) => {

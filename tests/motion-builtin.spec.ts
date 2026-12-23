@@ -43,3 +43,27 @@ test("没登录也能把内置动作加入动作库", async ({ page }) => {
   await rows.first().getByRole("button", { name: "删除此动作" }).click();
   await expect(rows).toHaveCount(1, { timeout: 60_000 });
 });
+
+test("播放动作时，浏览器每一帧最多画一次舞台", async ({ page }) => {
+  // A picture that asks for the next one by itself leaves no time for input where pictures are slow.
+  await page.addInitScript(() => {
+    const seen = { pictures: 0, frames: 0 };
+    Object.assign(window, { seen });
+    const gl = WebGL2RenderingContext.prototype;
+    const { bindFramebuffer, clear } = gl;
+    let offscreen = false; // the shadow pass clears too, but not the canvas
+    gl.bindFramebuffer = function (target, buffer) { offscreen = Boolean(buffer); return bindFramebuffer.call(this, target, buffer); };
+    gl.clear = function (mask) { if (!offscreen) seen.pictures += 1; return clear.call(this, mask); };
+    const next = () => { seen.frames += 1; requestAnimationFrame(next); };
+    requestAnimationFrame(next);
+  });
+  await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
+  await page.goto("/");
+  await page.getByRole("button", { name: "动作工坊", exact: true }).click();
+  await expect(page.locator(".mo-empty")).toHaveCount(0, { timeout: 60_000 });
+  const read = () => page.evaluate(() => ({ ...(window as unknown as { seen: { pictures: number; frames: number } }).seen }));
+  const from = await read();
+  await expect.poll(async () => (await read()).pictures - from.pictures, { timeout: 120_000 }).toBeGreaterThan(20);
+  const to = await read();
+  expect(to.pictures - from.pictures).toBeLessThanOrEqual(to.frames - from.frames + 1);
+});
