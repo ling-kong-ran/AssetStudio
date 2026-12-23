@@ -3927,12 +3927,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "位置取底面": {
-    "text": "位置取底面",
-    "files": [
-      "src/vfxLabels.ts"
-    ]
-  },
   "低于产品实测版本 {tested}（高于最低 {min}，仍可使用）": {
     "text": "低于产品实测版本 {tested}（高于最低 {min}，仍可使用）",
     "params": [
@@ -6188,12 +6182,6 @@
     ],
     "files": [
       "src/ConceptReview.tsx"
-    ]
-  },
-  "剩余热度": {
-    "text": "剩余热度",
-    "files": [
-      "src/vfxLabels.ts"
     ]
   },
   "剩余燃料": {

@@ -168,8 +168,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         return 0.0;
     }
     float4 dose = lerp(av_texel(AV_PASS, o.a + 3), av_texel(AV_PASS, o.b + 3), o.f);
-    float4 tone = lerp(av_texel(AV_PASS, o.a + 4), av_texel(AV_PASS, o.b + 4), o.f);
-    float3 smoke_color = tone.rgb * av_tint;
+    float3 smoke_color = lerp(av_texel(AV_PASS, o.a + 4).rgb, av_texel(AV_PASS, o.b + 4).rgb, o.f) * av_tint;
     float4 lamp_at = lerp(av_texel(AV_PASS, o.a + 5), av_texel(AV_PASS, o.b + 5), o.f);
     float4 lamp = float4(lerp(av_texel(AV_PASS, o.a + 6).rgb, av_texel(AV_PASS, o.b + 6).rgb, o.f) * av_tint, lamp_at.w);
     float3 lamp_way = lamp_at.xyz - o.centre;
@@ -197,7 +196,7 @@ float4 av_march(AV_TABLES, AV_GAS, int id, float3 eye, float3 from_eye, float sc
         float4 n = av_turbulence(AV_GAS_PASS, p, metres, o.seed);
         float reach = AV_INT(av_field) == 2 ? av_tongues(AV_GAS_PASS, p, metres, o.seed) : 1.0;
         float3 gas = av_gas_at(AV_GAS_PASS, p, n, reach);
-        float heat = saturate(gas.r) * tone.w;
+        float heat = saturate(gas.r);
         float fire = dose.z * smoothstep(0.0, 0.8, heat);
         float smoke = dose.w * gas.g;
         float total = fire + smoke;

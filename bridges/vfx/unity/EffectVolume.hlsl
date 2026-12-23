@@ -24,7 +24,7 @@ struct Seen {
     nointerpolation float4 dose : TEXCOORD7;
     nointerpolation float3 smoke_color : TEXCOORD8;
     nointerpolation float4 lamp : TEXCOORD9;
-    nointerpolation float3 shown : TEXCOORD10;
+    nointerpolation float2 shown : TEXCOORD10;
 };
 
 Seen vert(Box v) {
@@ -40,10 +40,9 @@ Seen vert(Box v) {
     float3 scale = lerp(sa.xyz, texel(b + 2).xyz, f);
     float4 q = between(texel(a + 1), texel(b + 1), f);
     float life = age_between(pa.w, pb.w);
-    float4 tone = lerp(texel(a + 4), texel(b + 4), f);
-    o.shown = float3(presence(life, sa.w), frac((float)id * 0.618034), tone.w);
+    o.shown = float2(presence(life, sa.w), frac((float)id * 0.618034));
     o.dose = lerp(texel(a + 3), texel(b + 3), f);
-    o.smoke_color = tone.rgb * av_tint.rgb;
+    o.smoke_color = lerp(texel(a + 4).rgb, texel(b + 4).rgb, f) * av_tint.rgb;
     float4 at = lerp(texel(a + 5), texel(b + 5), f);
     o.lamp = float4(lerp(texel(a + 6).rgb, texel(b + 6).rgb, f) * av_tint.rgb, at.w);
     // The edges of the box in the world. They stay at right angles: an effect is only ever scaled as a whole.
@@ -183,7 +182,7 @@ float4 frag(Seen i) : SV_Target {
         float4 n = turbulence(p, metres, i.shown.y);
         float reach = AV_INT(av_field) == 2 ? tongues(p, metres, i.shown.y) : 1.0;
         float3 gas = gas_at(p, n, reach);
-        float heat = saturate(gas.r) * i.shown.z;
+        float heat = saturate(gas.r);
         float fire = i.dose.z * smoothstep(0.0, 0.8, heat);
         float smoke = i.dose.w * gas.g;
         float total = fire + smoke;

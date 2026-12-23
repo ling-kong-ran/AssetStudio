@@ -36,8 +36,8 @@ STEAM = {**FLAME, "steady": False, "play": 1, "seconds": 1, "open": 0.4, "source
 
 def design(field, *, size=(2, 3, 2), name="gas", **more):
     looks = dict(smoke=dict(color=[[0, "#dfe8ee"]], density=2)) if field["smoke"] else dict(
-        fire=dict(color=[[0, "#02040c"], [0.5, "#2b6bff"], [1, "#e6f4ff"]], glow=3, density=4, heat=1))
-    row = dict(id="gas", name=name, kind="volume", phase="all", marker=None, start=0, length=60, position=[0, 1.5, 0], size=list(size), stands=False, field=field,
+        fire=dict(color=[[0, "#02040c"], [0.5, "#2b6bff"], [1, "#e6f4ff"]], glow=3, density=4))
+    row = dict(id="gas", name=name, kind="volume", phase="all", marker=None, start=0, length=60, position=[0, 1.5, 0], size=list(size), field=field,
                detail=0, detailScale=1, drift=[0, 0, 0], **looks)
     return {"version": schema.VERSION, "design": dict(radius=2, color="#2b6bff", seed=1, markers={}, phases=[dict(id="all", frames=60, loop=False, repeats=1, fade=0, travel=[0, 0, 0])]),
             "layers": [{**row, **more}]}
@@ -102,7 +102,7 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
                dict(turbulence=dict(strength=21, size=0.2)), dict(turbulence=dict(strength=20, size=0.3)),
                dict(source=dict(type="disc", radius=0.5, inner=0.1, thickness=0.1)), dict(source=dict(type="sphere", radius=0.4, inner=0.1)),
                dict(steady=False)]
-    names = [drawn(design({**FLAME, **c}, fire=dict(color=[[0, "#ffffff"]], glow=1, density=1, heat=1)))["gas"] for c in changes]
+    names = [drawn(design({**FLAME, **c}, fire=dict(color=[[0, "#ffffff"]], glow=1, density=1)))["gas"] for c in changes]
     assert len({base["gas"], *names}) == len(changes) + 1
     touched = {k for c in changes for k in c} | {"type", "play", "open"}
     assert touched == {"type", *schema.SIMULATED}, "a new number needs a line above"
@@ -224,7 +224,7 @@ def test_a_package_leaves_out_the_smoke_that_no_layer_shows(runs, field, looks, 
     graph = design(field, **looks)
     name = drawn(graph)["gas"]
     # The same gas once more as mere fire does not take the smoke away from the layer that shows it.
-    graph["layers"].append({k: v for k, v in graph["layers"][0].items() if k != "smoke"} | dict(id="again", fire=dict(color=[[0, "#ffffff"]], glow=1, density=1, heat=1)))
+    graph["layers"].append({k: v for k, v in graph["layers"][0].items() if k != "smoke"} | dict(id="again", fire=dict(color=[[0, "#ffffff"]], glow=1, density=1)))
     pack = zipfile.ZipFile(io.BytesIO(native.package({"title": "Gas", "graph": graph}, "unity")))
     raw = pack.read(next(n for n in pack.namelist() if n.endswith(".studioeffect")))
     head = compiling.packed_header(raw)

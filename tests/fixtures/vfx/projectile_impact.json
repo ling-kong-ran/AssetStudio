@@ -133,10 +133,8 @@
        1,
        9
       ]
-     ],
-     "heat": 1
-    },
-    "stands": false
+     ]
+    }
    },
    {
     "id": "orb_glow",
@@ -582,8 +580,7 @@
        0.8,
        0
       ]
-     ],
-     "heat": 1
+     ]
     },
     "smoke": {
      "color": [
@@ -618,8 +615,7 @@
        0
       ]
      ]
-    },
-    "stands": false
+    }
    },
    {
     "id": "column",
@@ -711,10 +707,8 @@
        1,
        0
       ]
-     ],
-     "heat": 1
-    },
-    "stands": false
+     ]
+    }
    },
    {
     "id": "flash",

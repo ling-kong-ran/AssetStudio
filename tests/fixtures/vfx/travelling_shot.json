@@ -355,8 +355,7 @@
       "warp": 0
      },
      "rim": 2
-    },
-    "stands": false
+    }
    },
    {
     "id": "wake",
@@ -674,8 +673,7 @@
      "mask": {
       "type": "full"
      }
-    },
-    "stands": false
+    }
    },
    {
     "id": "glow",
@@ -883,8 +881,7 @@
      "mask": {
       "type": "full"
      }
-    },
-    "stands": false
+    }
    },
    {
     "id": "dent",

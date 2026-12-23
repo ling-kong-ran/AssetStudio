@@ -212,8 +212,7 @@
      "roughness": 0.12,
      "metallic": 0,
      "rim": 1.6
-    },
-    "stands": false
+    }
    },
    {
     "id": "centre",
@@ -298,8 +297,7 @@
      "roughness": 0.1,
      "metallic": 0,
      "rim": 1.8
-    },
-    "stands": false
+    }
    },
    {
     "id": "mist",
@@ -374,8 +372,7 @@
        0
       ]
      ]
-    },
-    "stands": false
+    }
    },
    {
     "id": "shards",

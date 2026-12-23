@@ -82,7 +82,7 @@ class _Build:
         self.graph, self.design = graph, graph["design"]
         self.recolor, self.load = recolor, load
         self.blob, self.images = _Blob(), {}
-        self.geometries, self.feet, self.gases, self.notes = [], [], [], []
+        self.geometries, self.gases, self.notes = [], [], []
         self.by_id = {layer["id"]: layer for layer in graph["layers"]}
         self.sims, self.paths, self.shapes = {}, {}, {}
         self.memory = 1 / FPS  # seconds for which a player has to remember where the effect was
@@ -190,9 +190,8 @@ class _Build:
         p = self.at(layer, start_of(layer, self.design) + np.clip(age, 0, layer["length"])) + curves.rotate(q, offset)
         return p, curves.quat_mul(q, np.tile(turn, (len(t), 1))), self.scales(layer, t)
 
-    def bodies(self, layer, lift=0.0, foot=0.0):
-        """Rows of a layer that is drawn as whole copies. `foot` is how far below its middle a copy of size 1 has the point
-        that the position of the layer names."""
+    def bodies(self, layer, lift=0.0):
+        """Rows of a layer that is drawn as whole copies."""
         offsets, turn, size, delay = self.copies(layer)
         first, last = self.window(layer, int(delay.max()))
         frames = np.arange(first, last + 1)
@@ -204,7 +203,7 @@ class _Build:
                 age = age % total
             alive = (age >= 0) & (age <= length)
             p, q, s = self.pose(layer, age, offsets[i], turn[i])
-            rows[:, i, :3] = p + [0, lift, 0] + curves.rotate(q, np.stack([np.zeros(len(s)), foot * s * size[i], np.zeros(len(s))], 1))
+            rows[:, i, :3] = p + [0, lift, 0]
             rows[:, i, 3] = np.where(alive, np.clip(age / length, 0, 1), -1)
             rows[:, i, 4:8] = q
             rows[:, i, 8:11] = s[:, None] * size[i]
@@ -223,7 +222,6 @@ class _Build:
                 mesh = geometry.build(spec, self.design["seed"], self.load)
             p, n, uv, idx = mesh
             self.shapes[key] = len(self.geometries)
-            self.feet.append(-float(np.min(p[:, 1])))
             self.geometries.append(dict(vertices=len(p), positions=self.blob.add(p), normals=self.blob.add(n),
                                         uvs=self.blob.add(uv), indices=self.blob.add(idx), count=len(idx)))
         return self.shapes[key]
@@ -363,10 +361,9 @@ class _Build:
                   relief=layer.get("relief") is not None)
 
     def mesh(self, layer):
-        geometry = self.shape(layer["shape"])
-        rows, first = self.bodies(layer, foot=self.feet[geometry] if layer["stands"] else 0.0)
+        rows, first = self.bodies(layer)
         self.draw(layer, "instances", rows, first, look=self.look(layer, self.phase["frames"] / FPS),
-                  geometry=geometry, facing="none", curved=True)
+                  geometry=self.shape(layer["shape"]), facing="none", curved=True)
 
     def wake(self, layer, points=32):
         standing = layer["facing"] == "flat" and not layer.get("heldBy")
@@ -493,7 +490,7 @@ class _Build:
 
     def volume(self, layer):
         self.images["lattice"] = images.lattice_png()
-        rows, first = self.bodies(layer, foot=layer["size"][1] / 2 if layer["stands"] else 0.0)
+        rows, first = self.bodies(layer)
         rows[..., 8:11] *= np.asarray(layer["size"], float)
         life = np.maximum(rows[..., 3], 0)
         field_ = layer["field"]
@@ -520,7 +517,6 @@ class _Build:
             ramp[:, :3] = curves.gradient(fire["color"], np.linspace(0, 1, LUT), self.recolor)
             out[..., 13] = curves.curve(fire["glow"], life)
             out[..., 14] = curves.curve(fire["density"], life)
-            out[..., 19] = curves.curve(fire["heat"], life)
         if smoke:
             out[..., 15] = curves.curve(smoke["density"], life)
             out[..., 16:19] = curves.gradient(smoke["color"], life, self.recolor)

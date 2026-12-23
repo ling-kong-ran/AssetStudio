@@ -568,7 +568,7 @@ def signs(count):
         **masked["look"]["mask"], "texture": f"sign_{i}"}}} for i in range(1, count)]
     phase = graph["design"]["phases"][0]
     graph["layers"].append(dict(id="steam", name="steam", kind="volume", phase=phase["id"], marker=None, start=0, length=min(30, phase["frames"]),
-                                position=[0, 1.5, 0], size=[2, 3, 2], stands=False, field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
+                                position=[0, 1.5, 0], size=[2, 3, 2], field=STEAM, detail=0, detailScale=1, drift=[0, 0, 0],
                                 smoke=dict(color=[[0, "#dfe8ee"]], density=2)))
     assert not schema.problems(vfx.steps.planning.with_blanks(graph))
     return graph

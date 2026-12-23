@@ -245,7 +245,7 @@ PATHS = {
 SIMULATED = dict(
     play=curve(0, 40, "position in the recording, 1 is its end. A steady one closes into a loop and goes on past 1, any other holds its last picture"),
     seconds=number(0.1, 4, "length of the recording. It keeps 28 pictures at most, so what moves fast needs a short one", "s"),
-    steady=flag("true: the gas has been flowing for a while and the recording loops, a burning source gives tall pointed tongues; let `scale`, `position` and `density` make it appear and go. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front"),
+    steady=flag("true: the gas has been flowing for a while and the recording loops, gas that rises fast is drawn out into points; let `scale`, `position` and `density` make it appear and go. false: the source opens into still air at the first picture, which gives a cloud with a round rolling front"),
     source=variant({
         "sphere": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m")),
         "disc": dict(radius=number(0.02, 50, "radius", "m"), inner=number(0, 50, "radius of an empty middle, 0 filled", "m"),
@@ -258,21 +258,20 @@ SIMULATED = dict(
     velocity=vector(-60, 60, 3, "speed at which the gas leaves the source", "m/s"),
     outward=number(0, 60, "speed away from the middle on top of that, over the ground for a disc", "m/s"),
     swell=number(0, 60, "how fast the gas expands in the source: 0 a jet, 10 a burst, 30 a detonation", "1/s"),
-    fuel=number(0, 4, "what is left to burn after the source: 0 nothing, 1.5 lively fire"),
-    burn=number(0.5, 30, "how fast the fuel burns up: 4 carries flames far, 15 keeps them close to the source", "1/s"),
+    fuel=number(0, 4, "what is left to burn after the source: 0 nothing, 1.5 keeps it shining well beyond the source"),
+    burn=number(0.5, 30, "how fast the fuel burns up: 4 carries the shining gas far, 15 keeps it close to the source", "1/s"),
     smoke=number(0, 20, "smoke set free in the source; burning leaves some as well", "1/s"),
     cooling=number(0, 30, "how fast it cools: 2 lasting clouds, 10 thin tips that go out early", "1/s"),
-    lift=number(-200, 200, "acceleration of the hottest gas upwards, negative sinks: 5 a slow camp fire, 40 to 100 the tall flames of games", "m/s2"),
+    lift=number(-200, 200, "acceleration of the hottest gas upwards, negative sinks: 5 is slow, 40 to 100 draws it out far", "m/s2"),
     drag=number(0, 10, "air resistance per second"),
     turbulence=group(dict(
-        strength=number(0, 200, "acceleration, 20 to 80 for lively fire", "m/s2"),
+        strength=number(0, 200, "acceleration, 20 to 80 tears the outline apart", "m/s2"),
         size=number(0.02, 20, "size of the swirls, about a third of the source", "m"),
     ), "air that tears the gas"),
     seed=integer(0, 65535, "another number gives another course of the same gas"),
 )
 
 # ------------------------------------------------------------------------------------------------ layer kinds
-STANDS = flag("true: `position` is the middle of its underside, which stays where it is however the layer is scaled or turned, so it grows out of the ground and shrinks back to it. false: `position` is its centre")
 KINDS = {
     "particles": dict(
         count=integer(1, 4000, "particles released in total, or per source event when `source` is set"),
@@ -343,12 +342,10 @@ KINDS = {
     ),
     "mesh": dict(
         shape=SHAPE,
-        stands=STANDS,
         look=group(LOOK, "appearance, the picture wraps around the axis and runs from bottom to top"),
     ),
     "volume": dict(
         size=vector(0.02, 200, 3, "size of the box the gas fills", "m"),
-        stands=STANDS,
         field=variant({
             "recorded": dict(
                 name=dict(type="gas", help="a simulated gas sequence from the library"),
@@ -359,7 +356,7 @@ KINDS = {
             "column": dict(top=number(0, 3, "width at the top relative to the bottom")),
             "slab": dict(falloff=number(0.05, 1, "share of the height that thins out")),
             "torus": dict(thickness=number(0.03, 0.9, "tube radius over ring radius")),
-        }, "where there is gas: a simulation run from numbers, a recording from the library, or a shape broken up by noise. Flames, blasts and smoke that are seen as such need a simulation, the shapes suit mist, dust and glow"),
+        }, "where there is gas: a simulation run from numbers, a recording from the library, or a shape broken up by noise. Gas whose motion is seen needs a simulation, the shapes suit mist, dust and glow"),
         detail=number(0, 1, "fine structure carved by noise"),
         detailScale=number(0.2, 16, "size of that structure, higher is finer"),
         drift=vector(-20, 20, 3, "how the fine structure moves", "m/s"),
@@ -367,7 +364,6 @@ KINDS = {
             color=gradient("colours from the coolest visible gas at 0 to the hottest at 1"),
             glow=curve(0, 60, "brightness of the hottest gas, 1 is a white sheet of paper; more burns out towards white"),
             density=curve(0, 40, "opacity per metre of hot gas"),
-            heat=curve(0, 1, "how hot the gas still is over the layer's life: 1 as it was made, lower slides its colours towards the cool end of `color` and thins the flame, 0 is out"),
         ), "gas that emits light", optional=True),
         smoke=group(dict(
             color=gradient("colour over the layer's life"),
