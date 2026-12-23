@@ -19,6 +19,7 @@ from .store import Problem, Store, default_root
 
 
 ENTRY_FIELDS = ("textureId", "prompt", "url")
+PATTERN_SIDE = 1024  # the longest side of a pattern in an effect
 PNG_DATA_URL = "data:image/png;base64,"
 # A picture inside a request. A file on this computer may be as large as what the app archives (image_limits).
 MAX_TEXTURE_BYTES = 16 * 1024 * 1024
@@ -73,7 +74,7 @@ def _encode_png(image: Image.Image) -> bytes:
     return stream.getvalue()
 
 
-def process_texture_bytes(raw_bytes: bytes, *, max_size: int = 1024) -> tuple[bytes, int, int]:
+def process_texture_bytes(raw_bytes: bytes, *, max_size: int = PATTERN_SIDE) -> tuple[bytes, int, int]:
     """A picture as a pattern: upright, within `max_size`, only its brightness and transparency matter."""
     with read_texture_image(raw_bytes) as source:
         image = ImageOps.exif_transpose(source).convert("RGBA").convert("LA")
@@ -141,6 +142,11 @@ def nobody_draws(count: int) -> Problem:
                    code="IMAGE_GEN_NOT_CONFIGURED")
 
 
+def too_small(drawn: dict, width: int, height: int) -> str | None:
+    """What `media` said about a picture smaller than asked for, when the pattern made of it is smaller for that reason."""
+    return drawn.get("warning") if max(width, height) < PATTERN_SIDE else None
+
+
 def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = None, media_task: str | None = None,
                          reference_paths: tuple[Path, ...] = (), channel: str | None = None) -> dict:
     from . import media as shared_media
@@ -151,8 +157,10 @@ def generate_vfx_texture(store: Store, *, prompt: str, grid: list[int] | None = 
     except PlannerValidationError as exc:
         raise Problem(422, exc.user_message) from exc
     result = shared_media.configured_image(store, texture_prompt(prompt, grid or [1, 1]), reference_paths, task=media_task, expected=channel)
-    png, _, _ = process_texture_bytes(result["imageBytes"])
+    png, width, height = process_texture_bytes(result["imageBytes"])
     texture = archive_texture_png(store, png, source=result["source"], prompt=prompt)
+    if warning := too_small(result, width, height):
+        texture["warning"] = warning
     if result.get("media") is not None:
         texture["media"] = result["media"]
     return texture

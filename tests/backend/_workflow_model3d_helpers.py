@@ -33,6 +33,7 @@ class FakeCtx:
         self.mode = mode
         self.max_rework = max_rework
         self.doubts: list[dict[str, Any]] = []
+        self.marks: set[str] = set()
         self.logs: list[str] = []
         self.spent_tokens = 0
         self._counter = 0
@@ -53,6 +54,12 @@ class FakeCtx:
 
     def doubt(self, doubt: dict[str, Any]) -> None:
         self.doubts.append(doubt)
+
+    def mark(self, key: str) -> None:
+        self.marks.add(key)
+
+    def marked(self, key: str) -> bool:
+        return key in self.marks
 
     def policy(self) -> dict[str, Any]:
         return {"mode": self.mode, "stops": {}, "maxRework": self.max_rework, "spendCap": {}}

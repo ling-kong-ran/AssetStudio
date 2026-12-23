@@ -177,7 +177,10 @@ def draw(state: State) -> dict[str, Any]:
         return _skipped(ctx, comp, base, tr("这一件的四视图没有画成，直接参照概念图建模"))
     if not job_id:
         return _skipped(ctx, comp, base, tr("没有生图模型，这一件的四视图没有画，直接参照概念图建模"))
-    sheet = _from_set(ctx, _wait_set(ctx, job_id), comp["id"])
+    done = _wait_set(ctx, job_id)
+    sheet = _from_set(ctx, done, comp["id"])
+    media.tell(ctx, f"sheet:{comp['id']}:{round_no}", next(r for r in done["components"] if r["id"] == comp["id"]).get("smallerPicture"),
+               componentId=comp["id"])
     return {"sheet": {**base, **sheet}, "round": round_no}
 
 

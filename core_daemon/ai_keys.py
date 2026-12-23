@@ -20,7 +20,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 from urllib import error as url_error, request as url_request
 
 try:
@@ -59,6 +59,8 @@ CAPABILITY_GROUPS: tuple[dict[str, str], ...] = (
 
 VALID_CAPABILITIES = ("dialogue", "image", "model3d", "multimodal")
 VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "tripo", "meshy", "openai_image", "gemini_image", "mcp_image")
+# What the person may set an image channel to draw at. Unset: media.preferred_image_size decides.
+IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
 CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
     {
@@ -544,6 +546,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "defaultBaseUrl": spec["defaultBaseUrl"],
                 "model": model,
                 "defaultModel": spec["defaultModel"],
+                "imageSize": str(entry.get("imageSize") or ""),
                 "cachedModels": cached_models[:200],
                 "placeholder": spec["placeholder"],
                 "hint": spec["hint"],
@@ -576,6 +579,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
         "activeLlm": active_llm,
         "groups": list(CAPABILITY_GROUPS),
         "templates": list(CHANNEL_TEMPLATES),
+        "imageSizes": list(IMAGE_SIZES),
         "providers": items,
     }
 
@@ -594,7 +598,11 @@ def configure_ai_provider(
     capability: str | None = None,
     protocol: str | None = None,
     cached_models: list[str] | None = None,
+    image_size: str | None = None,
 ) -> dict[str, Any]:
+    """Every argument left None keeps what is saved; an empty `image_size` goes back to the default."""
+    if image_size and image_size not in IMAGE_SIZES:
+        raise Problem(422, tr("不支持的图片尺寸：{size}（可选：{allowed}）", size=image_size, allowed=", ".join(IMAGE_SIZES)))
     raw = damaged_files.for_saving(store, _keys_file(store), lambda: _read_raw(store))
     provs = raw.setdefault("providers", {})
     existing_entry = provs.get(provider_id) if isinstance(provs.get(provider_id), dict) else {}
@@ -661,6 +669,9 @@ def configure_ai_provider(
         entry["model"] = model.strip() or spec["defaultModel"]
     elif not entry.get("model"):
         entry["model"] = spec["defaultModel"]
+
+    if image_size is not None:
+        entry["imageSize"] = image_size
 
     if cached_models is not None:
         entry["cachedModels"] = [m.strip() for m in cached_models if isinstance(m, str) and m.strip()][:200]
@@ -1013,6 +1024,7 @@ def get_active_image_config(store: Store | None, provider_id: str | None = None)
         "protocol": chosen["protocol"],
         "baseUrl": chosen["baseUrl"],
         "model": chosen["model"],
+        "imageSize": chosen["imageSize"],
         "apiKey": get_decrypted_key(store, chosen["id"]),
     }
 
@@ -1064,7 +1076,7 @@ async def _mcp_image_session_call(
     *,
     tool_name: str = "",
     prompt: str = "",
-    size: str = "1024x1024",
+    size: str = "",
     reference_b64s: list[str] | None = None,
 ):
     import tempfile
@@ -1167,7 +1179,7 @@ def _extract_mcp_image_b64(reply) -> str:
         for blk in getattr(reply, "content", None) or ():
             if getattr(blk, "type", None) == "text":
                 msg += str(getattr(blk, "text", ""))
-        raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=msg[:200] or "unknown"))
+        raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=msg[:200] or "unknown"), code="IMAGE_REFUSED")
 
     def _from_dict(obj: dict[str, Any]) -> str | None:
         for k in ("imageBase64", "image_base64", "b64_json", "image"):
@@ -1230,7 +1242,7 @@ def _call_mcp_image_direct(
     tool_name: str,
     prompt: str,
     *,
-    size: str = "1024x1024",
+    size: str,
     reference_b64s: list[str] | None = None,
 ) -> dict[str, Any]:
     selected_name, b64 = _run_coro_sync(
@@ -1251,6 +1263,25 @@ def _call_mcp_image_direct(
     }
 
 
+def user_content(protocol: str, text: str, pictures: Sequence[tuple[str, bytes]] = ()) -> Any:
+    """What a user message holds in this protocol: the text, and pictures given as (media type, bytes)."""
+    encoded = [(kind, base64.b64encode(data).decode("ascii")) for kind, data in pictures]
+    if protocol == "anthropic":
+        return [*({"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in encoded),
+                {"type": "text", "text": text}]
+    if protocol == "gemini":
+        return [{"text": text}, *({"inline_data": {"mime_type": kind, "data": data}} for kind, data in encoded)]
+    if not encoded:
+        return text
+    return [{"type": "text", "text": text},
+            *({"type": "image_url", "image_url": {"url": f"data:{kind};base64,{data}"}} for kind, data in encoded)]
+
+
+def _refused(status: int, text: str) -> Problem:
+    """No login, no credit and a rate limit have nothing to do with the size asked for; the other answers may."""
+    return Problem(502 if status >= 500 else status, text, code="IMAGE_REFUSED" if status in (400, 422) or status >= 500 else None)
+
+
 def generate_image_direct(
     *,
     protocol: str,
@@ -1258,10 +1289,13 @@ def generate_image_direct(
     api_key: str,
     model: str,
     prompt: str,
-    size: str = "1024x1024",
+    size: str,
     reference_images: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Execute a direct image-generation (or reference-conditioned edit) call via `openai_image`, `gemini_image`, or `mcp_image`."""
+    """Execute a direct image-generation (or reference-conditioned edit) call via `openai_image`, `gemini_image`, or `mcp_image`.
+
+    The picture is asked for at `size` once. A provider that does not draw it answers with its own error, code
+    IMAGE_REFUSED when the size may be the reason."""
     proto = str(protocol or "openai_image").strip().lower()
     url_base = str(base_url or "").strip().rstrip("/")
     key = str(api_key or "").strip()
@@ -1326,7 +1360,7 @@ def generate_image_direct(
                 timeout=120.0,
             )
         if not (200 <= status < 300):
-            raise Problem(502 if status >= 500 else status, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
+            raise _refused(status, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
         data_arr = parsed.get("data") if isinstance(parsed, dict) else None
         if not isinstance(data_arr, list) or not data_arr:
             raise Problem(502, tr("OpenAI 生图接口未返回图像数据"))
@@ -1376,12 +1410,8 @@ def generate_image_direct(
             gen_cfg["imageConfig"] = {"imageSize": img_tier}
         req_body = {"contents": [{"parts": parts_req}], "generationConfig": gen_cfg}
         status, parsed, snippet = _http_post_json(ep, req_body, headers={}, timeout=180.0)
-        if status == 400 and "imageConfig" in gen_cfg:
-            # Older Gemini image models reject imageConfig.imageSize; retry at model default.
-            gen_cfg.pop("imageConfig", None)
-            status, parsed, snippet = _http_post_json(ep, req_body, headers={}, timeout=180.0)
         if not (200 <= status < 300):
-            raise Problem(502 if status >= 500 else status, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
+            raise _refused(status, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
         b64 = None
         mime = "image/png"
         if isinstance(parsed, dict):
@@ -1402,76 +1432,18 @@ def generate_image_direct(
     raise Problem(422, tr("不支持的生图协议：{proto}", proto=proto))
 
 
-def build_four_view_sheet_prompt(user_prompt: str) -> str:
-    clean = str(user_prompt or "").strip()
-    if not clean:
-        raise Problem(422, tr("请先描述要绘制的 3D 物体"))
-    return (
-        f"Clean 2x2 four-view studio reference sheet of {clean} on a pure solid white background. "
-        "Top-left quadrant: 3/4 isometric perspective view. "
-        "Top-right quadrant: top-down orthographic view. "
-        "Bottom-left quadrant: front orthographic view. "
-        "Bottom-right quadrant: side orthographic view. "
-        "The exact same object at identical proportions and scale across all four quadrants, "
-        "even studio lighting, crisp silhouette edges, no text, no labels, no borders, no grid lines."
-    )
-
-
-def generate_four_view_sheet(
-    store: Store,
-    prompt: str,
-    *,
-    source: str | None = None,
-    size: str = "1024x1024",
-    task_id: str | None = None,
-) -> dict[str, Any]:
-    """Generate a 4-view reference sheet via the user-configured image API key or image MCP extension."""
-    del source
-    sheet_prompt = build_four_view_sheet_prompt(prompt)
-    cfg = get_active_image_config(store)
-    if cfg and cfg.get("protocol")=="google_flow":
-        from .flow_media.provider import image
-        art = image(store,sheet_prompt,size=size,task=task_id)
-        return {"ok":True,**art.image(),"channelName":"Google Flow","creditsCharged":0,"sheetPrompt":sheet_prompt}
-    if cfg is None or (cfg.get("protocol") != "mcp_image" and not cfg.get("apiKey")):
-        raise Problem(
-            422,
-            tr("未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。"),
-            code="IMAGE_GEN_NOT_CONFIGURED",
-        )
-    res = generate_image_direct(
-        protocol=cfg["protocol"],
-        base_url=cfg["baseUrl"],
-        api_key=cfg["apiKey"],
-        model=cfg["model"],
-        prompt=sheet_prompt,
-        size=size,
-    )
-    return {
-        "ok": True,
-        "source": "byok",
-        "imageBase64": res["imageBase64"],
-        "model": res["model"],
-        "channelName": cfg["name"],
-        "creditsCharged": 0,
-        "sheetPrompt": sheet_prompt,
-    }
-
-
 def generate_conditioned_image(
     store: Store,
     prompt: str,
     reference_paths: list[Path | str],
     *,
-    source: str | None = None,
-    size: str = "1024x1024",
+    size: str,
     task_id: str | None = None,
 ) -> dict[str, Any]:
     """Server-owned reference-conditioned image generation via user-configured image API key or MCP extension."""
     import io
     from PIL import Image
 
-    del source
     cfg = get_active_image_config(store)
     if cfg and cfg.get("protocol")=="google_flow":
         from .flow_media.provider import image

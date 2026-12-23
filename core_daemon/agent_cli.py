@@ -2341,8 +2341,9 @@ def parse_stream_line(raw_line: str) -> list[dict[str, Any]]:
             if isinstance(res, str) and res.strip():
                 return [{"kind": "message", "text": res.strip()}]
             return []
-        if ev_type == "error":
-            return [{"kind": "error", "text": str(ev.get("message") or ev.get("error") or "agent error")}]
+        if ev_type in ("error", "turn.failed"):
+            failure = ev.get("message") or ev.get("error")
+            return [{"kind": "error", "text": str((failure.get("message") if isinstance(failure, dict) else failure) or "agent error")}]
         if ev_type in ("item.started", "item.updated", "item.completed"):
             item = ev.get("item")
             if isinstance(item, dict):
@@ -2366,7 +2367,11 @@ def parse_stream_line(raw_line: str) -> list[dict[str, Any]]:
 
 
 def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], str | None]:
-    """Extract `(final_text, tool_logs, stream_error)` from stream-json, JSON, or plain text CLI output."""
+    """Extract `(final_text, tool_logs, error)` from stream-json, JSON, or plain text CLI output.
+
+    `error` is what the turn ended with. The closing event decides: `result` of Claude Code and Antigravity,
+    `turn.completed` or `turn.failed` of Codex. An error the CLI went on after, such as a reconnect, is none.
+    """
     result_text: str | None = None
     stream_error: str | None = None
     assistant_chunks: list[str] = []
@@ -2390,9 +2395,9 @@ def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], st
             parsed_any_event = True
             if ev_name == "result":
                 res_obj = ev.get("result")
-                if isinstance(res_obj, dict) and res_obj.get("status") == "ERROR":
-                    stream_error = str(res_obj.get("error") or "agent error")
-                elif isinstance(res_obj, dict) and isinstance(res_obj.get("response"), str) and res_obj["response"].strip():
+                failed = isinstance(res_obj, dict) and res_obj.get("status") == "ERROR"
+                stream_error = str(res_obj.get("error") or stream_error or "agent error") if failed else None
+                if isinstance(res_obj, dict) and isinstance(res_obj.get("response"), str) and res_obj["response"].strip():
                     result_text = res_obj["response"].strip()
                 elif isinstance(ev.get("response"), str) and ev["response"].strip():
                     result_text = ev["response"].strip()
@@ -2405,11 +2410,14 @@ def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], st
                 elif err_val:
                     stream_error = str(err_val)
             elif ev_name in ("tool_call", "tool_result"):
+                stream_error = None
                 tname = str(ev.get("tool") or ev.get("name") or "mcp")
                 tool_logs.append({"tool": tname, "ok": ev.get("ok", True) is not False, "summary": tname})
+            elif ev_name in ("step_update", "assistant", "message"):
+                stream_error = None
             continue
 
-        # Claude Code & Codex JSONL formats (`type`: result / assistant / item.completed / error)
+        # Claude Code & Codex JSONL formats (`type`: result / assistant / item.completed / turn.completed / turn.failed / error)
         ev_type = ev.get("type")
         if isinstance(ev_type, str):
             parsed_any_event = True
@@ -2417,11 +2425,20 @@ def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], st
                 res = ev.get("result")
                 if isinstance(res, str) and res.strip():
                     result_text = res.strip()
-                if ev.get("is_error"):
-                    stream_error = str(res or ev.get("error") or "agent error")
+                # A turn that ran out of steps carries only a subtype such as `error_max_turns`.
+                kind = str(ev.get("subtype") or "")
+                failed = ev.get("is_error") or kind.startswith("error")
+                listed = ev.get("errors") if isinstance(ev.get("errors"), list) else []
+                stream_error = str(res or "; ".join(map(str, listed)) or ev.get("error") or kind or "agent error") if failed else None
+            elif ev_type == "turn.completed":
+                stream_error = None
+            elif ev_type == "turn.failed":
+                failure = ev.get("error")
+                stream_error = str((failure.get("message") if isinstance(failure, dict) else failure) or stream_error or "agent error")
             elif ev_type == "error":
                 stream_error = str(ev.get("message") or ev.get("error") or "agent error")
             elif ev_type == "assistant":
+                stream_error = None
                 msg = ev.get("message")
                 if isinstance(msg, dict) and isinstance(msg.get("content"), list):
                     for block in msg["content"]:
@@ -2433,6 +2450,7 @@ def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], st
                             tname = str(block.get("name") or "tool")
                             tool_logs.append({"tool": tname, "ok": True, "summary": tname})
             elif ev_type == "item.completed":
+                stream_error = None
                 item = ev.get("item")
                 if isinstance(item, dict):
                     itype = str(item.get("type") or "")
@@ -2449,6 +2467,27 @@ def extract_output_text(stdout_text: str) -> tuple[str, list[dict[str, Any]], st
     if parsed_any_event:
         return "", tool_logs, stream_error
     return stdout_text.strip(), tool_logs, stream_error
+
+
+def turn_failure(exit_code: int, stdout_text: str, stderr_text: str = "") -> str | None:
+    """Why a CLI turn broke off, with the last thing the CLI said, or None for a turn that ran to its end.
+
+    A turn that broke off has failed, whatever it said before: its text describes work it did not finish.
+    """
+    reply, _tools, error = extract_output_text(stdout_text)
+    if exit_code == 0 and not error:
+        return None
+    reason = (error or stderr_text.strip()[-300:] or f"exit {exit_code}").strip()
+    said, streaming = "", False
+    for line in stdout_text.splitlines():
+        for item in parse_stream_line(line):
+            if item["kind"] == "log":
+                said += "\n" + item["text"]
+            elif item["kind"] == "message":
+                said = said + item["text"] if streaming and item.get("append") else item["text"]
+            streaming = item["kind"] == "message"
+    last = (said or reply).strip()[-300:]
+    return reason if not last or last in reason else f"{reason}\n{last}"
 
 
 # ---------------------------------------------------------------------------
@@ -2501,7 +2540,8 @@ def invoke_json(
             # A structured final result excludes intermittent CLI commentary and avoids
             # ambiguous concatenation of several assistant messages in the JSON stream.
             last = work_dir / "result.json"
-            if (cli_name == "codex" and output_schema is not None and rc == 0 and not timed_out
+            broke_off = turn_failure(rc, stdout_bytes.decode("utf-8", errors="replace"), stderr_bytes.decode("utf-8", errors="replace"))
+            if (cli_name == "codex" and output_schema is not None and not broke_off and not timed_out
                     and last.is_file() and not last.is_symlink()
                     and 0 < last.stat().st_size <= planner.MAX_SUBPROCESS_OUTPUT_BYTES):
                 return planner._strip_fences_and_parse_json(last.read_text("utf-8-sig"))
@@ -2516,17 +2556,12 @@ def invoke_json(
     if timed_out:
         raise planner.PlannerTimeoutError(tr("规划服务响应超时，请稍后重试"), f"{cli_name} timed out after {timeout}s")
 
-    stdout_text = stdout_bytes.decode("utf-8", errors="replace")
-    stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
-    reply_text, _tool_logs, stream_error = extract_output_text(stdout_text)
-
-    if stream_error and not reply_text:
-        raise planner.PlannerError(tr("规划服务返回错误，请稍后重试"), stream_error)
-    if rc != 0 and not reply_text:
+    if broke_off:
         raise planner.PlannerError(
-            tr("规划服务调用失败，请检查 Agent 命令行登录状态或网络"),
-            f"{cli_name} exited with code {rc}: {stderr_text[:400]}",
+            tr("本地 {label} 命令行执行失败：{detail}", label=active_cli_label(store, cli_name), detail=broke_off),
+            f"{cli_name} exited with code {rc}: {broke_off}",
         )
+    reply_text, _tool_logs, _error = extract_output_text(stdout_bytes.decode("utf-8", errors="replace"))
     if not reply_text:
         raise planner.PlannerError(tr("规划服务未返回有效结果"), f"{cli_name} empty output")
     return planner._strip_fences_and_parse_json(reply_text)
@@ -2722,7 +2757,7 @@ def run_mcp_turn(
 
     stdout_text = stdout_bytes.decode("utf-8", errors="replace")
     stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
-    reply_text, tool_logs, stream_error = extract_output_text(stdout_text)
+    reply_text, tool_logs, _error = extract_output_text(stdout_text)
 
     if session_entry is not None:
         captured_id = extract_session_id(stdout_text)
@@ -2731,15 +2766,13 @@ def run_mcp_turn(
                 if session_id in _SESSIONS and _SESSIONS[session_id].get("cli") == cli_name:
                     _SESSIONS[session_id]["resumeId"] = captured_id
 
-    if rc != 0 and not reply_text:
-        detail = stream_error or stderr_text[:280] or f"exit {rc}"
-        raise Problem(502, tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=detail))
+    if broke_off := turn_failure(rc, stdout_text, stderr_text):
+        raise Problem(502, tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=broke_off))
 
     if not reply_text and not tool_logs:
-        err_lower = f"{stream_error or ''}\n{stderr_text}".lower()
-        if stream_error or "no output produced" in err_lower or "auto-denied" in err_lower or "permission" in err_lower:
-            detail = (stream_error or stderr_text)[:320]
-            raise Problem(502, tr("本地 {label} 未产生有效输出：{detail}", label=label, detail=detail))
+        err_lower = stderr_text.lower()
+        if "no output produced" in err_lower or "auto-denied" in err_lower or "permission" in err_lower:
+            raise Problem(502, tr("本地 {label} 未产生有效输出：{detail}", label=label, detail=stderr_text[:320]))
 
     return {
         "cli": cli_name,
@@ -2790,23 +2823,32 @@ _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
 }
 
 
+MAX_ATTACHMENTS = 12
+
+
 def attachment_files(store: Store, attachments: Any) -> list[tuple[str, str, Path]]:
-    """(name, kind, file) of the staged attachments that are there; anything outside the staging folders is left out."""
-    if not isinstance(attachments, list):
+    """(name, kind, file) of the staged attachments. One that is gone, or lies outside the staging folders, is refused."""
+    if attachments is None:
         return []
+    if (not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS
+            or not all(isinstance(row, dict) and str(row.get("path") or "").strip() for row in attachments)):
+        raise Problem(422, tr("附件最多 {n} 个，每个都要有文件路径", n=MAX_ATTACHMENTS), code="ATTACHMENTS")
     roots = [(store.exports / "agent_attachments").resolve(), (store.root / "agent_attachments").resolve()]
-    found = []
-    for raw in attachments[:12]:
-        raw_path = str(raw.get("path") or "").strip() if isinstance(raw, dict) else ""
-        if not raw_path:
-            continue
+    found, missing = [], []
+    for row in attachments:
+        path = Path(str(row["path"]).strip())
+        name = str(row.get("name") or path.name)
         try:
-            resolved = Path(raw_path).resolve()
-        except (OSError, ValueError) as exc:
-            raise Problem(422, tr("附件路径无效：{path}", path=raw_path)) from exc
-        if resolved.is_file() and any(resolved.is_relative_to(root) for root in roots):
-            found.append((str(raw.get("name") or resolved.name).strip() or resolved.name,
-                          str(raw.get("kind") or "file").strip() or "file", resolved))
+            resolved = path.resolve()
+            there = any(resolved.is_relative_to(root) for root in roots) and resolved.is_file()
+        except (OSError, ValueError):
+            there = False
+        if there:
+            found.append((name, str(row.get("kind") or "file"), resolved))
+        else:
+            missing.append(name)
+    if missing:
+        raise Problem(422, tr("找不到附件 {names}。请移除后重新添加，再发送", names=", ".join(missing)), code="ATTACHMENTS")
     return found
 
 

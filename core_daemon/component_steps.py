@@ -360,7 +360,7 @@ def _run_fresh_step(
             instruction = f"Run step `{sid}` for isolated component `{cid}` using `contract.json` and `checks.json` in cwd."
 
         log_path = out_dir / f"step_{sid}.log"
-        rc, output_text, timed_out = _run_isolated_cli_process(
+        failure, output_text, timed_out = _run_isolated_cli_process(
             store,
             job_id=job_id,
             proc_key=f"step:{cid}:{sid}",
@@ -378,8 +378,8 @@ def _run_fresh_step(
             return {"ok": False, "cancelled": True, "issues": [tr("已取消")]}
         if timed_out:
             return {"ok": False, "issues": [tr("步骤 {sid} 执行超时", sid=sid)]}
-        if rc != 0:
-            return {"ok": False, "issues": [tr("步骤 {sid} 进程异常退出（退出码 {rc}）", sid=sid, rc=rc)]}
+        if failure:
+            return {"ok": False, "issues": [failure]}
 
         # Read output BEFORE deleting scratch dir (Binding Constraint #2)
         parsed = _parse_review_json(work_dir, output_text)

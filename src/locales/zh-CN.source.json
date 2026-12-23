@@ -8066,6 +8066,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "图片尺寸": {
+    "text": "图片尺寸",
+    "files": [
+      "src/AiKeyModal.tsx"
+    ]
+  },
   "图片暂不可用": {
     "text": "图片暂不可用",
     "files": [

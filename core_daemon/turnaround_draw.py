@@ -30,25 +30,11 @@ def _valid(path, concept):
         return False
 
 
-def _channel(store, concept, text, out, *, size=None):
+def _channel(store, concept, text, out):
     """Reference-conditioned image edit on the user's configured AI image channel."""
-    res = configured_image(store, text, [Path(concept)], size=size)
+    res = configured_image(store, text, [Path(concept)])
     out.write_bytes(res["imageBytes"])
-
-
-def redraw_view(store, view_path, concept_path, view_name, out, *, background="pure white", size=None):
-    """Redraw a single accepted turnaround view crop at higher resolution with identical geometry."""
-    prompt = (
-        f"Redraw this exact {view_name} orthographic view of the object from the reference concept at higher resolution. "
-        "Same drawing, same layout, same silhouette, same proportions and colours, more crisp surface detail. "
-        f"Strict orthographic projection, flat even lighting, no shadows, solid {background} background, no text or borders."
-    )
-    refs = [Path(view_path)]
-    if concept_path and Path(concept_path).is_file():
-        refs.append(Path(concept_path))
-    res = configured_image(store, prompt, refs, size=size)
-    Path(out).write_bytes(res["imageBytes"])
-    return res
+    return res.get("warning")
 
 
 def available(store):
@@ -64,7 +50,7 @@ def available(store):
 
 
 def draw(store, concept, text, out, provider="auto"):
-    """Write a sheet to `out`. Returns {provider, seconds, tried}."""
+    """Write a sheet to `out`. Returns {provider, seconds, tried, warning}; `warning`: it came out smaller than asked for."""
     if provider != "auto" and provider not in PROVIDERS:
         raise Problem(422, "provider must be auto, " + ", ".join(PROVIDERS))
     concept, out = Path(concept), Path(out)
@@ -72,14 +58,14 @@ def draw(store, concept, text, out, provider="auto"):
     for name in PROVIDERS if provider == "auto" else (provider,):
         started = time.monotonic()
         try:
-            _channel(store, concept, text, out)
+            warning = _channel(store, concept, text, out)
             if not _valid(out, concept):
                 raise Problem(502, "the result is not a usable image")
         except (Problem, OSError, KeyError, ValueError) as exc:
             out.unlink(missing_ok=True)
             tried.append({"provider": name, "error": str(getattr(exc, "detail", exc))[:300]})
             continue
-        return {"provider": name, "seconds": round(time.monotonic() - started, 1), "tried": tried}
+        return {"provider": name, "seconds": round(time.monotonic() - started, 1), "tried": tried, "warning": warning}
     reasons = "; ".join(f"{row['provider']}: {row['error']}" for row in tried)
     raise Problem(
         422,

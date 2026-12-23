@@ -109,6 +109,15 @@ def _generate_via_channel(
     return media.configured_image(store, prompt, refs)
 
 
+def _checked(store: Store, picture: Path, drawn: dict[str, Any]) -> dict[str, Any]:
+    """The advisory check of a picture the channel drew, with a finding when it came out smaller than asked for."""
+    found = concept_guide.check(picture, store=store)
+    if not drawn.get("warning"):
+        return found
+    smaller = concept_guide._finding("requested_size", "warning", drawn["warning"], fixable=False)
+    return {**found, "ok": False, "findings": [smaller, *found["findings"]]}
+
+
 def _current_round(state: dict[str, Any]) -> int:
     rounds = state.get("rounds") or []
     return max((int(r.get("round") or 1) for r in rounds), default=1)
@@ -385,7 +394,7 @@ def propose(
                 fname = f"{cid}.png"
                 dest = folder / fname
                 _save_image_file(dest, raw_bytes=gen["imageBytes"])
-                checked = concept_guide.check(dest, store=store)
+                checked = _checked(store, dest, gen)
                 state["candidates"].append(
                     {
                         "id": cid,
@@ -499,7 +508,7 @@ def redraw_from_upload(
     fname = f"{cid}.png"
     dest = folder / fname
     _save_image_file(dest, raw_bytes=gen["imageBytes"])
-    checked = concept_guide.check(dest, store=store)
+    checked = _checked(store, dest, gen)
     state["candidates"].append(
         {
             "id": cid,
@@ -689,7 +698,7 @@ def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[st
     fname = f"{cid}.png"
     dest = folder / fname
     _save_image_file(dest, raw_bytes=gen["imageBytes"])
-    checked = concept_guide.check(dest, store=store)
+    checked = _checked(store, dest, gen)
     now = time.time()
     state["candidates"].append(
         {

@@ -660,7 +660,7 @@ def run_assembly_with_sendback(
 
                 instruction = _build_assembly_instruction(manifest, iface_report, round_idx)
                 log_path = asm_export_dir / f"assembly_r{round_idx}.log"
-                rc, output_text, timed_out = _run_isolated_cli_process(
+                failure, output_text, timed_out = _run_isolated_cli_process(
                     store,
                     job_id=job_id,
                     proc_key=f"asm:r{round_idx}",
@@ -682,8 +682,8 @@ def run_assembly_with_sendback(
                     return state
                 if timed_out:
                     raise Problem(504, tr("装配复核超时（超过 {sec} 秒）", sec=int(round(assembly_timeout_s))))
-                if rc != 0:
-                    raise Problem(502, tr("装配复核进程异常退出（退出码 {rc}）", rc=rc))
+                if failure:
+                    raise Problem(502, failure)
                 # Read result BEFORE deleting scratch directory (Binding Constraint #2)
                 agent_decision = _parse_assembly_result(work_dir, output_text)
                 (asm_export_dir / f"assembly_result_r{round_idx}.json").write_text(

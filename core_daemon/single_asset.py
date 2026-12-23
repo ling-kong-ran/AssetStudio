@@ -580,6 +580,7 @@ def _views(store, root, state, p):
         **result,
         "status": "ready",
         "source": source,
+        "warning": block.get("warning") if crops else drawn["warning"] if drawn else None,
         # Another image model is one cure for drawings that disagree.
         "otherProviders": block.get("otherProviders", []) if crops else
         [name for name in turnaround_draw.available(store) if drawn and name != drawn["provider"]],

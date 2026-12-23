@@ -382,8 +382,10 @@ def _run_isolated_cli_process(
     cancel_event: threading.Event,
     log_path: Path,
     build_cmd_fn: Callable[..., tuple[list[str], dict[str, str], Path | None]] | None = None,
-) -> tuple[int, str, bool]:
-    """Run one isolated CLI subprocess enforcing the unrestricted gate, `workdir=`, native skills, and cancel."""
+) -> tuple[str | None, str, bool]:
+    """Run one isolated CLI subprocess enforcing the unrestricted gate, `workdir=`, native skills, and cancel.
+
+    Returns what the turn broke off with (None when it ran to its end), its output, and whether time ran out."""
     # Binding constraint #3: every parallel run passes through the unrestricted CLI gate.
     agent_cli.require_cli_allowed(store, cli_name)
     mcp_url, mcp_token = agent_cli.resolve_mcp_connection(store, mcp_port=mcp_port, scope="model_3d")
@@ -434,7 +436,10 @@ def _run_isolated_cli_process(
             except Exception:
                 pass
     output_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-    return rc, output_text, timed_out
+    failure = agent_cli.turn_failure(rc, output_text)
+    if failure:
+        failure = tr("本地 {label} 命令行执行失败：{detail}", label=agent_cli.active_cli_label(store, cli_name), detail=failure)
+    return failure, output_text, timed_out
 
 
 def _collect_component_output(
@@ -551,7 +556,7 @@ def run_single_component(
         instruction = build_component_instruction(contract, feedback=feedback, attempt=cur_attempt)
 
         try:
-            rc, output_text, timed_out = _run_isolated_cli_process(
+            failure, output_text, timed_out = _run_isolated_cli_process(
                 store,
                 job_id=job_id,
                 proc_key=f"comp:{cid}:{cur_attempt}",
@@ -571,9 +576,8 @@ def run_single_component(
                 return state["components"][cid]
             if timed_out:
                 raise Problem(504, tr("组件 {cid} 建模超时（超过 {sec} 秒）", cid=cid, sec=int(round(timeout_s))))
-            if rc != 0:
-                tail = "\n".join(output_text.splitlines()[-12:]).strip()
-                raise Problem(502, tr("组件 {cid} 进程退出异常（退出码 {rc}）：{tail}", cid=cid, rc=rc, tail=tail[:300]))
+            if failure:
+                raise Problem(502, failure)
 
             # Binding constraint #2: collect output to exports/store BEFORE removing scratch work_dir!
             asset_id, master_path, master_sha = _collect_component_output(

@@ -541,6 +541,8 @@ def read_official_chapter(store: Store | None, skill_id: str, chapter_id: str) -
 
 
 def save_override(store: Store, skill_id: str, chapter: str, content: str | None = None) -> dict[str, Any]:
+    from . import agent_skills
+
     if not skill_packages.SKILL_NAME_RE.fullmatch(skill_id):
         raise Problem(422, tr("技能名无效"), code="INVALID_SKILL")
     ch = _normalize_chapter_id(chapter)
@@ -550,6 +552,9 @@ def save_override(store: Store, skill_id: str, chapter: str, content: str | None
         raise Problem(422, tr("章节内容不能为空"), code="EMPTY_CHAPTER")
     if len(body.encode("utf-8")) > 64 * 1024:
         raise Problem(422, tr("章节内容不能超过 64 KB"), code="CHAPTER_TOO_LARGE")
+    if content is not None and (lacking := agent_skills.lacking_sections(skill_id, ch, body)):
+        raise Problem(422, tr("工作流要用到这一章的这些小节，请保留它们的标题和内容：{sections}",
+                              sections=", ".join("## " + name for name in lacking)), code="CHAPTER_SECTIONS")
     md_path, meta_path = _override_paths(store, skill_id, ch)
     existing = get_override(store, skill_id, ch)
     base_ver = existing["baseVersion"] if existing is not None else official_ver

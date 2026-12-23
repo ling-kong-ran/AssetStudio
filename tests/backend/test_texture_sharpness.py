@@ -27,48 +27,6 @@ import studio_materials  # noqa: E402
 import studio_uv  # noqa: E402
 
 
-def test_gemini_image_size_tier_and_channel_fallback(monkeypatch, tmp_path):
-    calls = []
-
-    def fake_post(url, body, headers, timeout=180.0):
-        calls.append(body["generationConfig"].copy())
-        if "imageConfig" in body["generationConfig"]:
-            return 400, {"error": "imageConfig unsupported"}, "imageConfig unsupported"
-        import base64
-
-        buf = io.BytesIO()
-        Image.new("RGB", (64, 64), "white").save(buf, format="PNG")
-        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
-        return 200, {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b64}}]}}]}, ""
-
-    monkeypatch.setattr(ai_keys, "_http_post_json", fake_post)
-    res = ai_keys.generate_image_direct(
-        protocol="gemini_image",
-        base_url="https://generativelanguage.googleapis.com",
-        api_key="test-key",
-        model="gemini-2.5-flash-image-preview",
-        prompt="test",
-        size="2048x2048",
-    )
-    assert res["protocol"] == "gemini_image"
-    assert calls[0].get("imageConfig") == {"imageSize": "2K"}
-    assert "imageConfig" not in calls[1]
-
-    sizes = []
-
-    def fake_gen(store_, text, refs, *, size="1024x1024", **kw):
-        sizes.append(size)
-        if size == "2048x2048":
-            raise Problem(400, "invalid size")
-        return {"imageBytes": b"PNG"}
-
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: {"protocol": "gemini_image", "baseUrl": "https://x"})
-    monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_gen)
-    out = tmp_path / "sheet.png"
-    turnaround_draw._channel(None, tmp_path / "c.png", "prompt", out)
-    assert sizes == ["2048x2048", "1024x1024"] and out.read_bytes() == b"PNG"
-
-
 def test_turnaround_draw_has_no_local_provider(monkeypatch, tmp_path):
     assert turnaround_draw.PROVIDERS == ("channel",)
     assert not hasattr(turnaround_draw, "_local")

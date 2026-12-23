@@ -96,7 +96,7 @@ def _turnaround_views(store, src, job_dir):
         dest = job_dir / f"draft_{key}.png"
         shutil.copyfile(result["views"][view]["path"], dest)
         paths[key] = str(dest)
-    return paths, drawn["provider"], result["consistency"]["consistent"]
+    return paths, drawn, result["consistency"]["consistent"]
 
 
 def prepare_concept(store, source_path: Path, job_dir: Path, *, target_length=None) -> dict:
@@ -104,14 +104,16 @@ def prepare_concept(store, source_path: Path, job_dir: Path, *, target_length=No
     job_dir = job_dir.resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
-        paths, provider, consistent = _turnaround_views(store, src, job_dir)
+        paths, drawn, consistent = _turnaround_views(store, src, job_dir)
     except Problem as exc:
         paths = _silhouette_draft(src, job_dir)
         method = "silhouette"
         warnings = [tr("没有画出四视图：{exc}。已把原图当作正视图，根据轮廓估计厚度。侧视和俯视仅供检查体积。", exc=exc)]
     else:
         method = "turnaround"
-        warnings = [tr("正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。", provider=provider)]
+        warnings = [tr("正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。", provider=drawn["provider"])]
+        if drawn["warning"]:
+            warnings.append(drawn["warning"])
         if not consistent:
             warnings.append(tr("这几张图之间的比例不一致，建议修改视图或重新生成。"))
     sheet = job_dir / "draft_sheet.png"

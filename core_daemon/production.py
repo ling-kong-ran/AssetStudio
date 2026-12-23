@@ -2702,6 +2702,7 @@ class AiKeyConfigRequest(RequestBody):
     capability: Optional[str] = None
     protocol: Optional[str] = None
     cachedModels: Optional[list[str]] = None
+    imageSize: Optional[str] = Field(default=None, max_length=32, description="One of ai_keys.IMAGE_SIZES, empty for the default.")
 
 
 class AiKeyTestRequest(RequestBody):
@@ -2724,12 +2725,6 @@ class StudioAgentChatRequest(RequestBody):
     context: dict[str, Any] = Field(default_factory=dict)
     providerId: Optional[str] = None
     sessionId: Optional[str] = Field(default=None, max_length=80)
-
-
-class GenerateSheetRequest(RequestBody):
-    prompt: str = Field(min_length=1, max_length=400)
-    source: Optional[Literal["byok"]] = None
-    size: str = Field(default="1024x1024", max_length=32)
 
 
 class AssetExportRequest(RequestBody):
@@ -2780,6 +2775,7 @@ async def configure_ai_key_endpoint(body: AiKeyConfigRequest, request: Request) 
             capability=body.capability,
             protocol=body.protocol,
             cached_models=body.cachedModels,
+            image_size=body.imageSize,
         )
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
@@ -3366,19 +3362,6 @@ async def agent_model_save_settings_endpoint(body: AgentCliSettingsRequest, requ
         component_parallel_concurrency=body.componentParallelConcurrency,
     )
     return {"ok": True, **saved}
-
-
-@router.post("/production/agent-model/generate-sheet")
-async def agent_model_generate_sheet_endpoint(body: GenerateSheetRequest, request: Request) -> dict[str, Any]:
-    from . import ai_keys
-
-    return await run_in_threadpool(
-        ai_keys.generate_four_view_sheet,
-        _get_store(request),
-        body.prompt,
-        source=body.source,
-        size=body.size,
-    )
 
 
 class ExportPreflightRequest(RequestBody):

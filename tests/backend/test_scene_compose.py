@@ -155,7 +155,7 @@ def studio(library, monkeypatch):
     from core_daemon import ai_keys
     from core_daemon.vfx import api as effects
 
-    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, channel={"protocol": "openai"})
+    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, said={}, channel={"protocol": "openai"})
 
     def plan(store, *, prompt, category, color, points, markers):
         seen.planned.append(prompt)
@@ -167,7 +167,7 @@ def studio(library, monkeypatch):
         seen.drawn.append(shows)
         if shows in seen.refused:
             raise seen.refused[shows]
-        return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"}
+        return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture", **seen.said}
 
     monkeypatch.setattr(effects, "planned", plan)
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: seen.channel)
@@ -196,6 +196,11 @@ def test_an_effect_in_words_gets_its_textures_or_everything_made_so_far_comes_ba
     assert not studio.planned and studio.drawn == ["dust"] and len(items) == 3
     assert all(entry["url"].startswith("data:image/png") for item in items[:2] for entry in item["vfx"]["textures"].values())
     assert (items[0]["x"], items[0]["startFrame"], items[1]["color"], items[1]["quality"]) == (2, 7, "#112233", "low")
+
+
+def test_a_texture_drawn_smaller_than_asked_for_is_used_and_said(studio):
+    studio.designs, studio.said = {"x": _drawn_design("ring")}, {"warning": "came out smaller"}
+    assert "came out smaller" in compose_scene(studio.store, {"items": [{"prompt": "x"}]})["warnings"]
 
 
 def test_without_an_image_channel_no_picture_is_replaced_and_the_message_says_where_to_set_one_up(studio):

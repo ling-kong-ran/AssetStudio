@@ -5185,5 +5185,6 @@
   "视频动捕与人脸识别": "Captura de movimiento desde vídeo y detección facial",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "No se encontró el componente MediaPipe, así que la captura de movimiento integrada desde vídeo y la retopología facial no están disponibles. Lo demás funciona.",
   "描述要全新创建的动作（不影响当前动作）…": "Describe un movimiento nuevo (el actual no cambia)…",
-  "模型已完成": "El modelo está listo"
+  "模型已完成": "El modelo está listo",
+  "图片尺寸": "Tamaño de imagen"
 }

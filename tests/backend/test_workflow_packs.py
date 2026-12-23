@@ -289,6 +289,23 @@ def test_the_instructions_of_a_step_are_opened_for_that_step_and_kept_nowhere(rt
             assert SECRET.encode() not in path.read_bytes(), path
 
 
+def test_a_step_with_its_own_instructions_needs_none_of_our_chapters(rt, paid):
+    """Its text replaces ours completely, so a chapter that is missing on this computer does not concern it."""
+    heard = {}
+    ours = ("assetstudio-modeling", "assetstudio-modeling/workflow-nodes#shape")
+    base = registry.get(fx.WORKFLOW)
+    main = dataclasses.replace(base.graphs["main"], nodes=tuple(
+        dataclasses.replace(n, skills=ours) if n.id == "plan" else n for n in base.graphs["main"].nodes))
+    registry.register(dataclasses.replace(base, graphs={**base.graphs, "main": main}))
+    fx.hooks["plan"] = lambda _run: heard.__setitem__("plan", gates.context().skills())
+    finish(rt, rt.start(GLOW, {})["run_id"])
+    assert heard["plan"] == (ours, ours), "a text that is added to ours still needs ours"
+    paid.docs[GLOW] = glow(version=2)
+    paid.docs[GLOW]["graphs"]["main"]["nodes"][1]["guidance"]["replace"] = True
+    finish(rt, rt.start(GLOW, {})["run_id"])
+    assert heard["plan"] == (ours[:1], ours[:1])
+
+
 def test_an_account_that_may_not_use_it_starts_nothing(rt, paid):
     paid.refuse = Problem(403, "subscribe first", code="NOT_ENTITLED")
     with pytest.raises(Problem, match="subscribe first"):

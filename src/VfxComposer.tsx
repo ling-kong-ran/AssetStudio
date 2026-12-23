@@ -406,8 +406,9 @@ function TextureFields({ graph, edit }: { graph: VfxGraph; edit: Edit }) {
     setBusy(name);
     setError("");
     try {
-      const made = await work();
-      edit((g) => ({ ...g, textures: { ...g.textures, [name]: made } }));
+      const { texture, warning } = await work();
+      edit((g) => ({ ...g, textures: { ...g.textures, [name]: texture } }));
+      if (warning) setError(warning);
       setWords("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

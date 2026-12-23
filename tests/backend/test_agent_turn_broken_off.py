@@ -1,0 +1,135 @@
+"""A CLI turn that breaks off has failed, whatever it had said by then; an error the CLI recovers from is none.
+
+The streams are the shapes the supported CLIs print; nothing is started but small local scripts.
+"""
+import json
+import sys
+import textwrap
+
+import pytest
+
+from core_daemon import agent_cli, component_parallel, planner
+from core_daemon.store import Problem, Store
+
+HALF = "The hull is built, the turret comes next."
+
+
+def lines(*events):
+    return "\n".join(json.dumps(e) for e in events)
+
+
+def claude(**closing):
+    return lines({"type": "system", "subtype": "init"},
+                 {"type": "assistant", "message": {"content": [{"type": "text", "text": HALF}]}}, {"type": "result", **closing})
+
+
+def codex(*events):
+    return lines({"type": "thread.started", "thread_id": "t"}, {"type": "turn.started"}, *events)
+
+
+CODEX_TEXT = {"type": "item.completed", "item": {"type": "agent_message", "text": HALF}}
+BROKEN = {
+    "claude: the closing event is an error": (0, claude(is_error=True, subtype="success", result="API Error: overloaded"), "", "overloaded"),
+    "claude: out of steps, the closing event only has a kind": (0, claude(is_error=False, subtype="error_max_turns"), "", "error_max_turns"),
+    "claude: the errors are a list": (1, claude(is_error=True, subtype="error_during_execution", errors=["socket closed"]), "", "socket closed"),
+    "codex: the turn failed": (1, codex(CODEX_TEXT, {"type": "error", "message": "stream disconnected"},
+                                        {"type": "turn.failed", "error": {"message": "usage limit reached"}}), "", "usage limit reached"),
+    "codex: the exit code hides it": (0, codex(CODEX_TEXT, {"type": "turn.failed", "error": {"message": "usage limit reached"}}), "", "usage limit"),
+    "antigravity: the closing event is an error": (0, lines(
+        {"event": "step_update", "step_update": {"state": "ACTIVE", "text_delta": HALF[:20]}},
+        {"event": "step_update", "step_update": {"state": "ACTIVE", "text_delta": HALF[20:]}},
+        {"event": "result", "result": {"status": "ERROR", "error": "model unavailable"}}), "", "model unavailable"),
+    "antigravity: ended on an error without a closing event": (0, lines(
+        {"event": "step_update", "step_update": {"state": "DONE"}}, {"event": "error", "error": {"message": "gone"}}), "", "gone"),
+    "plain text: only the exit code tells": (3, HALF, "Error: quota exhausted", "quota exhausted"),
+    "plain text: nothing but the exit code": (3, HALF, "", "exit 3"),
+}
+WHOLE = {
+    "claude": claude(is_error=False, subtype="success", result="done"),
+    "codex: a lost connection it got back": codex({"type": "error", "message": "Reconnecting... 1/5"}, CODEX_TEXT, {"type": "turn.completed", "usage": {}}),
+    "codex: the lost connection was the last thing before the end": codex(
+        CODEX_TEXT, {"type": "error", "message": "Reconnecting... 1/5"}, {"type": "turn.completed", "usage": {}}),
+    "antigravity: a step that failed on the way": lines({"event": "error", "error": "tool timeout"}, {"event": "result", "response": "done"}),
+    "antigravity: an error it went on after": lines({"event": "error", "error": "tool timeout"}, {"event": "message", "text": "done"}),
+    "plain text": HALF,
+}
+
+
+@pytest.mark.parametrize("case", BROKEN)
+def test_a_broken_off_turn_is_told_with_its_reason_and_the_last_words(case):
+    code, out, err, reason = BROKEN[case]
+    told = agent_cli.turn_failure(code, out, err)
+    assert reason in told
+    if HALF[:20] in out:
+        assert HALF in told
+
+
+@pytest.mark.parametrize("case", WHOLE)
+def test_an_error_on_the_way_does_not_fail_a_turn_that_ended_well(case):
+    assert agent_cli.turn_failure(0, WHOLE[case], "a warning on stderr") is None
+
+
+@pytest.fixture
+def store(tmp_path):
+    return Store(tmp_path / "library")
+
+
+def script(store, tmp_path, text):
+    """Selects a local script as the agent CLI."""
+    path = tmp_path / "cli.py"
+    path.write_text(textwrap.dedent(text), encoding="utf-8")
+    agent_cli.save_cli_settings(store, preferred_cli="custom", allow_unrestricted={"custom": True}, custom_cli_name="CLI",
+                                custom_cli_command=sys.executable, custom_cli_args=f'"{path}" --prompt {{prompt}}')
+
+
+HALF_TURN = """
+    import json, sys
+    from pathlib import Path
+    if Path("half.txt").exists():
+        print(json.dumps({"event": "result", "response": "finished from " + Path("half.txt").read_text()}))
+        sys.exit(0)
+    Path("half.txt").write_text("the first half")
+    print(json.dumps({"event": "message", "text": "The hull is built, the turret comes next."}))
+    sys.exit(1)
+"""
+
+
+def test_a_workshop_turn_that_breaks_off_fails_and_the_retry_goes_on_in_the_same_folder(store, tmp_path):
+    script(store, tmp_path, HALF_TURN)
+    work = tmp_path / "work"
+    with pytest.raises(Problem) as broke:
+        agent_cli.run_mcp_turn(store, "build a tank", scope="model_3d", work_dir_override=work)
+    assert broke.value.status == 502 and HALF in str(broke.value)
+    assert agent_cli.run_mcp_turn(store, "build a tank", scope="model_3d", work_dir_override=work)["reply"] == "finished from the first half"
+
+
+def test_a_single_answer_that_breaks_off_is_not_taken(store, tmp_path):
+    script(store, tmp_path, """
+        import json, sys
+        print(json.dumps({"event": "message", "text": json.dumps({"name": "half a plan"})}))
+        sys.exit(1)
+    """)
+    with pytest.raises(planner.PlannerError) as broke:
+        agent_cli.invoke_json("plan", store=store)
+    assert "half a plan" in broke.value.user_message and "half a plan" in str(broke.value)
+
+
+def test_a_cli_that_answers_and_does_not_exit_is_ended_without_failing(tmp_path):
+    path = tmp_path / "cli.py"
+    path.write_text('import json, time\nprint(json.dumps({"event": "result", "response": "ok"}), flush=True)\ntime.sleep(60)\n', encoding="utf-8")
+    code, out, _, timed_out = planner.run_subprocess_bounded([sys.executable, str(path)], cwd=tmp_path, timeout=50, stop_on_result_event=True)
+    assert (code, timed_out) == (0, False) and b"ok" in out
+
+
+def test_the_parallel_part_builder_reads_the_closing_event_too(store, tmp_path):
+    import threading
+
+    script(store, tmp_path, """
+        import json
+        print(json.dumps({"event": "result", "result": {"status": "ERROR", "error": "model unavailable", "response": "half"}}))
+    """)
+    name, exe = agent_cli.resolve_cli(store, None)
+    failure, _, timed_out = component_parallel._run_isolated_cli_process(
+        store, job_id="job", proc_key="part", work_dir=tmp_path, instruction="build", cli_name=name, cli_exe=exe, mcp_port=None,
+        timeout_s=60, cancel_event=threading.Event(), log_path=tmp_path / "log" / "part.log")
+    assert "model unavailable" in failure and not timed_out

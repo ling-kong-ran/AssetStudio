@@ -135,16 +135,17 @@ def test_turnaround_is_inferred_and_budgeted(studio, monkeypatch, tmp_path):
     assert sheet["dimensions"]["height"] == pytest.approx(2.0, abs=0.03)
     assert sheet["consistency"]["consistent"] and "not observations" in sheet["provenance"]
     assert Path(sheet["rulersPath"]).is_file() and ready["suggestedStep"] == "asset_preview"
-    assert sheet["otherProviders"] == []
+    assert sheet["otherProviders"] == [] and sheet["warning"] is None
 
     def fake(store_, concept, text, out, provider="auto"):
         Image.open(_sheet(tmp_path / "drawn.png")).save(out)
-        return {"provider": "channel", "seconds": 0.1, "tried": []}
+        return {"provider": "channel", "seconds": 0.1, "tried": [], "warning": "came out smaller"}
 
     monkeypatch.setattr(turnaround_draw, "draw", fake)
     monkeypatch.setattr(turnaround_draw, "available", lambda store_: ["channel"])
     drawn = single_asset.run(store, "asset_views", single_asset.create(store, config)["id"], {"generate": True})
     assert drawn["turnaround"]["source"] == "generated_channel" and drawn["turnaround"]["otherProviders"] == []
+    assert drawn["turnaround"]["warning"] == "came out smaller"
     direct = single_asset.create(store, dict(config, views="off"))
     with pytest.raises(Problem, match="straight from the concept"):
         single_asset.run(store, "asset_views", direct["id"], {"sheet_path": _sheet(tmp_path / "again.png")})

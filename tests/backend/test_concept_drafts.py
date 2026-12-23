@@ -388,7 +388,7 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
         calls["direct"] += 1
         return {"imageBase64": clean_uri, "model": "img-1", "protocol": "openai_image"}
 
-    def fake_conditioned(st, prompt, refs, *, size="1024x1024", **kwargs):
+    def fake_conditioned(st, prompt, refs, **kwargs):
         calls["conditioned"] += 1
         return {"source": "byok", "imageBytes": clean_bytes, "model": "img-1", "channelName": "TestImg"}
 

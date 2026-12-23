@@ -476,13 +476,8 @@ def _model_input(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def attachments_of(store: Any, raw: Any) -> list[dict[str, Any]]:
-    if raw is None:
-        return []
-    if not isinstance(raw, list) or len(raw) > 12 or not all(isinstance(row, dict) and row.get("path") for row in raw):
-        raise _fail(tr("附件最多 12 个，每个都要有文件路径"))
-    if len(agent_cli.attachment_files(store, raw)) != len(raw):
-        raise _fail(tr("有附件已经不在了，请重新添加"))
-    return [dict(row) for row in raw]
+    agent_cli.attachment_files(store, raw)  # refuses what is not there
+    return [dict(row) for row in raw or []]
 
 
 def prepare(domain: str, *, edit: bool, store: Any, raw: dict[str, Any]) -> dict[str, Any]:

@@ -5040,5 +5040,6 @@
   "视频动捕与人脸识别": "Videodan hareket yakalama ve yüz algılama",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "MediaPipe bileşeni bulunamadı; yerleşik videodan hareket yakalama ve yüz retopolojisi kullanılamıyor. Diğer her şey çalışıyor.",
   "描述要全新创建的动作（不影响当前动作）…": "Yeni bir hareket tarif edin (geçerli olan değişmez)…",
-  "模型已完成": "Model tamamlandı"
+  "模型已完成": "Model tamamlandı",
+  "图片尺寸": "Görsel boyutu"
 }

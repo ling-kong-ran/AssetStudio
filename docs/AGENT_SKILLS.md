@@ -70,7 +70,7 @@ Which skill is used where is written on the workflow's nodes (`NodeSpec.skills` 
 - `assetstudio-sfx`: the whole skill, installed for the CLI of an agent step.
 - `assetstudio-vfx/chapter` or `assetstudio-modeling/workflow-nodes#highpoly`: a chapter, or one `##` section of it, put into the step's own prompt. The text is pinned for the run at its first use.
 
-An installed or edited skill that lacks a declared section falls back to the built-in text, and the run's page says so.
+An installed or edited skill that lacks a declared chapter or section stops the run before its first model call. The message names the skill, its version and the missing part. An edit that drops a declared section is refused when it is saved. A step whose instructions a paid workflow replaces completely needs no chapter.
 
 ## 4. How Use Is Measured
 

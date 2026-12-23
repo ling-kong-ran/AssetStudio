@@ -30,6 +30,7 @@ type Job = {
     status: "needed" | "ready" | "off"; source: string | null;
     dimensions: {width:number; depth:number; height:number} | null;
     consistency: {consistent:boolean; trusted:ViewName[]; repairs:string[]} | null;
+    warning?: string | null;
   };
 };
 const viewNames: Record<ViewName,string> = {
@@ -163,6 +164,7 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
     {sheet.status==="ready" && sheet.dimensions && <details>
       <summary>{t("四视图 · {source} · {width} × {depth} × {height} 米", {source: sources[sheet.source||""] || t("已就绪"), width: formatFixed(sheet.dimensions.width, 2), depth: formatFixed(sheet.dimensions.depth, 2), height: formatFixed(sheet.dimensions.height, 2)})}</summary>
       <Media path={base+"rulers"} label={t("带标尺的四视图")}/>
+      {sheet.warning && <small>{sheet.warning}</small>}
       <small>{t("四张图由图像模型根据原图推断，用来量尺寸和投影贴图，与原图矛盾时以原图为准。")}</small>
       {sheet.consistency && sheet.consistency.trusted.length<4 && <small>
         {untrusted.length > 0 && t("{views}图与正视、右视对不上，不作为建模目标。", {views: formatList(untrusted), n: untrusted.length})}

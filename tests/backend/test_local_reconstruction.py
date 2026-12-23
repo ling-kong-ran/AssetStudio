@@ -181,7 +181,7 @@ def _drawing(sheet):
     def draw(store, concept, text, out, provider="auto"):
         calls.append((store, Path(concept), text))
         sheet(out)
-        return {"provider": "channel", "seconds": 0, "tried": []}
+        return {"provider": "channel", "seconds": 0, "tried": [], "warning": "came out smaller"}
 
     return draw, calls
 
@@ -200,6 +200,7 @@ def test_concept_views_come_from_a_drawn_turnaround(tmp_path, monkeypatch):
     assert all(Path(p).parent == out.resolve() and Path(p).is_file() for p in result["views"].values())
     assert Path(result["sheetPath"]).is_file()
     assert any("图像模型" in w and "推断" in w for w in result["warnings"]), result["warnings"]
+    assert "came out smaller" in result["warnings"]
     assert not any("不一致" in w for w in result["warnings"]), result["warnings"]
 
     def alpha(key):
