@@ -7,7 +7,6 @@ import { composer, expect, openDesign, openWorkshop, serveAgent, SLOW } from "./
 
 test.use({ locale: "zh-CN" });
 test.beforeEach(({ page }) => {
-  test.setTimeout(240_000); // the live preview is slow to draw without a GPU
   page.setDefaultTimeout(120_000);
 });
 

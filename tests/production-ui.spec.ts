@@ -115,7 +115,7 @@ test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ p
   const settingsDialog = page.getByRole("dialog", { name: "设置" });
   await expect(settingsDialog).toBeVisible();
   await settingsDialog.locator('[data-nav-pane="env"]').click();
-  await expect(settingsDialog).toContainText(/Blender/i, { timeout: 15_000 });
+  await expect(settingsDialog).toContainText(/Blender/i);
   await expect(settingsDialog).toContainText(/Godot/i);
   await expect(settingsDialog).toContainText(/Unity/i);
   await expect(settingsDialog).toContainText(/Unreal/i);
@@ -363,7 +363,7 @@ test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前
   await drawer.getByLabel("逐帧修改留言").fill("第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥");
   await drawer.getByRole("button", { name: "添加帧批注" }).click();
 
-  await expect(drawer.getByText("第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥")).toBeVisible({ timeout: 10_000 });
+  await expect(drawer.getByText("第 24 帧把地表霜纹换成哥特血纹法阵并压低冰锥")).toBeVisible();
   await expect(page.getByRole("button", { name: "定位到第 24 帧批注" }).first()).toBeVisible();
 
   // Simulate an external MCP Agent claiming the note via live backend API:
@@ -470,7 +470,7 @@ test("逐帧批注留言、MCP实时修改直播、3D视口截帧回传与改前
   }, noteInfo);
 
   const compareBtn = drawer.getByRole("button", { name: "对比第 24 帧改前效果" });
-  await expect(compareBtn).toBeVisible({ timeout: 10_000 });
+  await expect(compareBtn).toBeVisible();
   await compareBtn.click();
   // Comparing stays in the workshop that owns the note (it once jumped to the director stage).
   await expect(page.getByRole("button", { name: "特效工坊", exact: true })).toHaveAttribute("aria-current", "page");

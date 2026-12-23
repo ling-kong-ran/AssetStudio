@@ -1,4 +1,4 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { deflateSync } from "node:zlib";
 import { presetRow, servePresets, type State } from "./presets";
 import { design, fields, type DesignName } from "./vfxDesigns";
@@ -9,14 +9,11 @@ import { design, fields, type DesignName } from "./vfxDesigns";
 
 export const SLOW = 60_000;
 
-/** `expect` with room for a busy machine. The browser draws WebGL in software and the page stands still meanwhile: with the
- *  eight cores at twice their load, reading one value from it took 17 s and one click 28 s. */
-export const expect = baseExpect.configure({ timeout: SLOW });
+export { expect };
 
 /** Switches to one of the places of the app. The navigation is redrawn while the app loads (the language file, the lazy
  *  workshop), so this clicks until it took. */
 async function openPlace(page: Page, name: string) {
-  test.info().setTimeout(Math.max(test.info().timeout, SLOW * 5));
   const nav = page.getByRole("button", { name, exact: true });
   await expect(async () => {
     await nav.click({ timeout: 20_000 });

@@ -1,10 +1,8 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { touchupGlb } from "./fixtures/touchupGlb";
 
 /* Where a model is delivered: every chosen engine gets its turn, and the choices are the project's own and are kept. */
 
-const expect = baseExpect.configure({ timeout: 20_000 });
-test.setTimeout(240_000); // WebGL is drawn in software here
 
 type Version = { assetId: string; name: string; path: string; direct: boolean };
 type Sent = { target: string; projectPath: string | null };

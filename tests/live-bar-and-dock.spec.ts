@@ -16,12 +16,12 @@ test("MCP 直播条关掉后不再自己弹出，可在 MCP 中心重新打开",
   await expect(bar).toBeHidden();
   const closedAt = seq;
   // Several more polls, however slowly this machine draws the page.
-  await expect.poll(() => seq, { timeout: 30_000 }).toBeGreaterThan(closedAt + 3);
+  await expect.poll(() => seq).toBeGreaterThan(closedAt + 3);
   await expect(bar).toBeHidden();
 
   await page.reload();
   const reloadedAt = seq;
-  await expect.poll(() => seq, { timeout: 30_000 }).toBeGreaterThan(reloadedAt + 2);
+  await expect.poll(() => seq).toBeGreaterThan(reloadedAt + 2);
   await expect(bar).toBeHidden();
 
   await page.evaluate(() => localStorage.setItem("asset-studio.mcp-live-bar", "on"));

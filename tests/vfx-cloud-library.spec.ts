@@ -49,7 +49,6 @@ test("未登录：说明要登录，缩略图和名称仍可见，点用时说�
 });
 
 test("登录后：各状态的标记和按钮，取设计放进场景，实例带着设计，可以导出引擎包", async ({ page }) => {
-  test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const catalogue = await serveCatalogue(page, {
@@ -115,7 +114,6 @@ test("登录后：各状态的标记和按钮，取设计放进场景，实例�
 });
 
 test("点数预设：先确认价格，取消不扣点；确认后按云端价格解锁，列表刷新后可放进场景", async ({ page }) => {
-  test.setTimeout(300_000);
   const catalogue = await serveCatalogue(page, {
     signedIn: true,
     presets: [{ slug: "paid_shield", name: "点数护盾", state: "locked", tier: "credits", price: 10 }],

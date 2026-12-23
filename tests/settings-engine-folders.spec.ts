@@ -59,7 +59,7 @@ async function openAiPane(page: Page, locale: string, folders: Folder[]) {
         window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "ai" } }));
       });
       return page.locator('.sw-window[data-pane="ai"]').count();
-    }, { timeout: 20_000 })
+    })
     .toBeGreaterThan(0);
   const section = page.getByTestId("engine-folders");
   await section.scrollIntoViewIfNeeded();

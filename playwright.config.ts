@@ -27,7 +27,10 @@ export default defineConfig({
   testDir: "./tests",
   globalSetup: "./tests/global-setup.ts",
   workers: 1,
-  timeout: 45_000,
+  // Limits for something that never happens, not for how fast it is: the browser draws WebGL in software, and with twice as much
+  // work on the machine as it has cores, opening a workshop took 40 s, one click 28 s and reading a value 17 s.
+  timeout: 300_000,
+  expect: { timeout: 60_000 },
   use: {
     browserName: "chromium",
     baseURL,
@@ -42,7 +45,7 @@ export default defineConfig({
     command: `npm run dev -- --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
-    timeout: 45_000,
+    timeout: 120_000,
     env: {
       ...process.env,
       // Use reproducible prompt plans without requiring an external AI provider.

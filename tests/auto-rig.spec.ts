@@ -48,7 +48,7 @@ async function open(page: Page, body: Buffer) {
   await page.route("**/__studio/api/assets/hero/joints", r => r.fulfill({ json: { joints: [] } }));
   await page.goto("/");
   await page.getByRole("button", { name: "3D 模型", exact: true }).click();
-  await expect(page.locator(".parts .row")).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.locator(".parts .row")).toHaveCount(1);
 }
 const section = (page: Page) => page.locator('[data-section="autorig"]');
 const row = (page: Page, name: string) => section(page).getByRole("listbox", { name: "关节" }).getByRole("option", { name });
@@ -97,7 +97,7 @@ test("识别关节后可在模型上点选拖动，确认骨架标准才绑定",
   await expect(bind).toBeDisabled();
   await section(page).getByLabel("骨架标准").selectOption("mixamo");
   await bind.click();
-  await expect(page.locator(".app-toast")).toContainText("自动绑骨完成 · 碰撞体不会跟随骨骼", { timeout: 15_000 });
+  await expect(page.locator(".app-toast")).toContainText("自动绑骨完成 · 碰撞体不会跟随骨骼");
   expect(bound).toHaveLength(1);
   const { joints, skeletonStandard, front } = bound[0];
   expect([skeletonStandard, front]).toEqual(["mixamo", "+Z"]);

@@ -1,11 +1,10 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { WorkspaceBus, type WorkspaceCommand } from "../src/commandBus";
 import { design, fields } from "./fixtures/vfxDesigns";
 import { openDirector } from "./fixtures/vfxWorkshop";
 
 /* What the user is told when something could not be read, and the choices auto-foley needs before it makes a sound. */
 
-const expect = baseExpect.configure({ timeout: 20_000 });
 const DIRECTOR_DRAFT = "asset-studio.v1.scene-director-draft";
 
 /** The draft the director stores after these commands. */
@@ -24,7 +23,6 @@ const effect = (markers: Record<string, { phase: string; frame: number }> = {}):
 };
 
 async function start(page: Page, draft?: string) {
-  test.setTimeout(240_000); // WebGL is drawn in software here
   page.setDefaultTimeout(60_000);
   await page.addInitScript(([key, value]) => {
     localStorage.setItem("asset-studio.theme", "dark");

@@ -63,7 +63,6 @@ async function layoutProblems(page: import("@playwright/test").Page) {
 for (const [lang, name] of [["zh-CN", "中文"], ["en", "英语"], ["de", "德语"], ["ru", "俄语"]] as const) {
   for (const [width, height] of [[1440, 900], [840, 600], [390, 844]] as const) {
     test(`特效库左侧面板在${name}下，窗口 ${width} 像素宽：标签、徽标、解锁条、名称和标签都不超出所在框也不被截断`, async ({ page }) => {
-      test.setTimeout(240_000);
       page.setDefaultTimeout(60_000);
       await serveCatalogue(page, { signedIn: true, presets: PANEL_PRESETS });
       await page.setViewportSize({ width, height });
@@ -80,7 +79,7 @@ for (const [lang, name] of [["zh-CN", "中文"], ["en", "英语"], ["de", "德�
       await expect(page.locator(".as-vfx-price-badge")).toHaveCount(PANEL_PRESETS.length - 1);
       await page.evaluate(() => document.fonts.ready);
       // The words and the layout settle after the first paint (the language file, the pictures): wait for that.
-      await expect.poll(() => layoutProblems(page), { timeout: 20_000 }).toEqual([]);
+      await expect.poll(() => layoutProblems(page)).toEqual([]);
     });
   }
 }

@@ -3,7 +3,6 @@ import { composer, expect, openDesign, openWorkshop, serveAgent, SLOW } from "./
 
 /* A request that fails, or lacks something, must leave the user able to go on. */
 
-test.setTimeout(300_000); // WebGL is drawn in software here
 
 test("一次会话查询失败只提示一次，任务照常跟到完成", async ({ page }) => {
   const agent = await serveAgent(page);

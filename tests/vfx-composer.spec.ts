@@ -187,7 +187,6 @@ test("外部点：改名时条带跟着改，新点补全位置前不生效，�
 });
 
 test("检查并入库：把整份设计和它的名称、分类、颜色交给工作流，不带工作流不认识的字段", async ({ page }) => {
-  test.setTimeout(240_000);
   const started = await takeRuns(page);
   await openWorkshop(page);
   await openDesign(page, "shield", "测试护盾");
@@ -199,7 +198,6 @@ test("检查并入库：把整份设计和它的名称、分类、颜色交给�
 });
 
 test("保存组合后重开，设计保持不变，也能从导演台回到工坊继续改", async ({ page }) => {
-  test.setTimeout(300_000);
   await openWorkshop(page);
   await openDesign(page, "lightning", "测试雷击");
   await expect(track(page, "测试雷击")).toBeVisible();

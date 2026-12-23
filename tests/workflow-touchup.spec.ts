@@ -385,7 +385,6 @@ test("界面上没有 UV、法线、权重、顶点这些词", async ({ page }) 
 });
 
 test("4K 贴图上连续绘制的延迟", async ({ page }) => {
-  test.setTimeout(240_000);
   await open(page, 4096);
   await tool(page, "贴图");
   await page.keyboard.press("b");
@@ -414,7 +413,6 @@ test("4K 贴图上连续绘制的延迟", async ({ page }) => {
 for (const theme of ["dark", "light"] as const) {
   test(`截图 ${theme}`, async ({ page }) => {
     test.skip(!SHOTS, "set TU_SHOTS to a folder to write screenshots");
-    test.setTimeout(180_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page, 256, theme);
     mkdirSync(SHOTS, { recursive: true });

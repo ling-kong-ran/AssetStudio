@@ -684,11 +684,11 @@ test("守护进程中断后自动重连，事件不丢不重", async ({ page }) 
   d.push("log", { message: "第二条" }, "shape");
   await expect(page.locator(".wf-log")).toContainText("第二条");
   d.down = true;
-  await expect(page.getByText("正在重新连接…")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("正在重新连接…")).toBeVisible();
   d.push("log", { message: "第三条" }, "shape");
   d.push("log", { message: "第四条" }, "shape");
   d.down = false;
-  await expect(page.locator(".wf-log")).toContainText("第四条", { timeout: 15_000 });
+  await expect(page.locator(".wf-log")).toContainText("第四条");
   await expect(page.getByText("正在重新连接…")).toHaveCount(0);
   const lines = await page.locator(".wf-log > div > span:last-child").allInnerTexts();
   expect(lines.filter((l) => l.startsWith("第"))).toEqual(["第一条", "第二条", "第三条", "第四条"]);
@@ -710,7 +710,6 @@ test("离开工坊后不再轮询事件", async ({ page }) => {
 test("截图", async ({ page }) => {
   const dir = process.env.WF_SHOTS;
   test.skip(!dir, "set WF_SHOTS to a folder");
-  test.setTimeout(240_000);
   const d = new Daemon("waiting_human", "blueprint", [interrupt("gallery_review")]);
   await open(page, d);
   const shoot = async (name: string) => {
@@ -803,7 +802,7 @@ test("详情读取失败后会自己重试，直到确认项出现", async ({ pa
   broken = true;
   d.run = d.build("waiting_human", "blueprint", [interrupt("viewport_review", { nodeId: "blueprint" })]);
   d.push("interrupt", {}, "blueprint"); // the only event: nothing else would make the page read again
-  await expect(page.getByRole("button", { name: "定版并交付" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "定版并交付" })).toBeVisible();
   expect(failures).toBe(2);
 });
 

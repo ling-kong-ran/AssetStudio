@@ -132,7 +132,7 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   // "Open in workshop" closes settings window and opens Motion workshop with template preset list showing.
   await motionRow.getByRole("button", { name: "在工坊中打开" }).click();
   await expect(page.locator(".sw-window")).toHaveCount(0);
-  await expect(page.locator('select[aria-label="选择动作模板"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('select[aria-label="选择动作模板"]')).toBeVisible();
 });
 
 test("窄音效片段只显示图标并保留完整悬浮提示，拖入音效可填充空位且撤销恢复", async ({ page }) => {

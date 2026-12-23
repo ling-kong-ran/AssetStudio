@@ -6,7 +6,7 @@ test("审批设置从后端读取五个工坊，首屏只提供 Token 上限", a
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page.getByRole("button", { name: "审批与通知", exact: true }).click();
   const panel = page.locator('.sw-window[data-pane="approvals"]');
-  await expect(panel.getByLabel("Token 上限")).toBeInViewport({ timeout: 20_000 });
+  await expect(panel.getByLabel("Token 上限")).toBeInViewport();
   await expect(panel.getByLabel(/^(Tripo|Meshy) 上限$/)).toHaveCount(0);
   for (const name of ["3D 模型", "动作", "特效", "音效", "导演台"]) {
     await expect(panel.getByLabel(name + " 的审批方式", { exact: true })).toHaveCount(1);
@@ -15,7 +15,6 @@ test("审批设置从后端读取五个工坊，首屏只提供 Token 上限", a
 });
 
 test("真实音效工作流可以在刷新后继续审批并交付所选变体", async ({ page }) => {
-  test.setTimeout(120_000);
   await page.goto("/");
   const headers = { "X-Studio-Client": "workspace", "X-Studio-Locale": "zh-CN" };
   const base = "/__studio/api/workflow/runs";
@@ -34,10 +33,10 @@ test("真实音效工作流可以在刷新后继续审批并交付所选变体",
     await page.reload();
     await page.getByRole("button", { name: "音效工坊", exact: true }).click();
     const choose = page.getByRole("button", { name: "选这个", exact: true });
-    await expect(choose).toHaveCount(3, { timeout: 20_000 });
+    await expect(choose).toHaveCount(3);
     await choose.nth(1).click();
     await page.getByRole("button", { name: "选用变体并母带导出" }).click();
-    await expect.poll(async () => (await read()).status, { timeout: 30_000 }).toBe("completed");
+    await expect.poll(async () => (await read()).status).toBe("completed");
     const done = await read();
     expect(done.interrupts).toEqual([]);
     expect(done.digest.mastered.sourceAudioId).toBe(approval.items[1].id);

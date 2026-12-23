@@ -66,11 +66,11 @@ test("试动面板按关节摆放部件，父链联动，碰撞区间标红", as
   await page.getByRole("button", { name: "3D 模型", exact: true }).click();
 
   const panel = page.getByRole("region", { name: "试动" });
-  await expect(panel).toBeVisible({ timeout: 30_000 });
+  await expect(panel).toBeVisible();
   await expect(panel.locator(".joint")).toHaveCount(7); // fixed parts get no row
   await expect(panel.locator('.joint[data-joint="rig_block"]')).toContainText("未校验");
   await expect.poll(() => page.evaluate(() => !!(window as unknown as { __assetStudioJoints?: Hook })
-    .__assetStudioJoints?.partMatrix("rig_arm")), { timeout: 30_000 }).toBe(true);
+    .__assetStudioJoints?.partMatrix("rig_arm"))).toBe(true);
   await page.waitForTimeout(400);
   await shot(page, "1-rest");
 
@@ -261,7 +261,7 @@ test("单图任务的版本列出活动部件、碰撞部件和姿态图", async
   await page.route("**/__studio/api/mcp/concepts", r => r.fulfill({ json: { jobs: [job] } }));
   await page.route("**/__studio/api/mcp/concepts/job-1/**", r => r.fulfill({ body: image, contentType: "image/png" }));
   await page.goto("/");
-  await page.getByRole("button", { name: /^任务/ }).click({ timeout: 30_000 });
+  await page.getByRole("button", { name: /^任务/ }).click();
   const watch = page.getByRole("region", { name: "单图交付检查" });
   const summary = watch.locator("summary", { hasText: "活动部件" });
   await expect(summary).toHaveText("活动部件 · 3 个，Lid 会碰撞，部分未校验");

@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-test.setTimeout(300_000); // WebGL is drawn in software here
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("assetstudio.locale", "zh-CN"));
