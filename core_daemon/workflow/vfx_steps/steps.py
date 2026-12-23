@@ -130,6 +130,16 @@ def _measured(state: dict[str, Any]) -> list[dict[str, Any]]:
             for row in state.get("pictures") or [] if row["seconds"] is not None]
 
 
+def _channel(state: dict[str, Any]) -> str:
+    """Who draws the pictures of this run. A run without anyone looks again, as the person was told to set one up."""
+    return media.image_route(gates.context().store) if state["mediaChannel"] == "default" else state["mediaChannel"]
+
+
+def _undrawn(count: int) -> Problem:
+    return Problem(422, tr("方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试", n=count),
+                   code="IMAGE_GEN_NOT_CONFIGURED")
+
+
 def design(state: dict[str, Any]) -> dict[str, Any]:
     ctx = gates.context()
     current, change = state.get("graph"), (state.get("change") or "").strip()
@@ -139,8 +149,11 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     pictures, view = _pictures(state), (state.get("plan") or {}).get("view")
     filmed = view is None and any(row["seconds"] is not None for row in state.get("pictures") or [])
 
+    channel = _channel(state)
+    if channel == "default":
+        ctx.log(tr("没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道"))
     if reason := gas.no_card():
-        ctx.log(tr("这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}", reason=reason))
+        ctx.log(tr("这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}", reason=reason))
 
     def asked(attempt: int) -> None:
         ctx.check_cancelled()
@@ -154,16 +167,17 @@ def design(state: dict[str, Any]) -> dict[str, Any]:
     result = api.planned(ctx.store, prompt=state["prompt"], category=state.get("category"), color=state.get("color"),
                          revision=change, previous=current, pictures=pictures,
                          found=[issue["what"] for issue in (state.get("preview") or {}).get("issues") or []] if current else [],
-                         measured=_measured(state), view=view, draw_textures=state["mediaChannel"] != "default", filmed=filmed, on_call=asked)
-    if state["mediaChannel"] == "default":
-        result["notices"].append(tr("没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行"))
+                         measured=_measured(state), view=view, filmed=filmed, on_call=asked)
     graph, drawn = pack(ctx.store, result["graph"])
     names = graph.get("textures") or {}
     kept = {name: made for name, made in (state.get("textures") or {}).items()
             if name in names and names[name].get("textureId") == made["textureId"]}
+    textures = {**kept, **drawn}
+    if channel == "default" and (undrawn := len(names.keys() - textures.keys())):
+        result["notices"].append(str(_undrawn(undrawn)))
     ctx.log(tr("方案来自 {planner}", planner=result["model"]))
     return {
-        "graph": graph, "textures": {**kept, **drawn},
+        "graph": graph, "textures": textures, "mediaChannel": channel,
         "effect": {"name": state.get("name") or result["name"], "category": result["category"], "color": result["color"],
                    "description": state["prompt"]},
         "plan": {**{key: result[key] for key in ("planner", "model", "notices", "beats", "skill", "calls")}, "view": view or result["view"]},
@@ -211,8 +225,6 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     card of this computer, so they run at the same time."""
     ctx = gates.context()
     graph, made = copy.deepcopy(state["graph"]), dict(state.get("textures") or {})
-    names = planning.to_simulate(graph)
-    gas.check(names, again=True)  # before a picture is paid for
     entries, redraw, todo = graph.get("textures") or {}, state.get("redraw") or {}, []
     for name, entry in entries.items():
         if name in redraw:
@@ -224,6 +236,11 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         while ctx.marked(f"refused:{key}:{refused}"):
             refused += 1
         todo.append((name, prompt, f"{key}:{refused}"))
+    # What stops the step does so before a picture is paid for.
+    channel, names = _channel(state), planning.to_simulate(graph)
+    if todo and channel == "default":
+        raise _undrawn(len(todo))
+    gas.check(names, again=True)
     # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
     unsure = [key for _, _, key in todo if (ctx.records.once_get(ctx.run_id, "global-image:" + key) or {}).get("state") == "started"]
     if unsure:
@@ -240,14 +257,14 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = media.image(ctx, prompt, (), key, channel=state["mediaChannel"])
+            drawn = media.image(ctx, prompt, (), key, channel=channel)
         try:
             png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
             # The picture cannot be used. Running the step again asks for a new one instead of opening it once more.
             ctx.mark("refused:" + key)
             raise
-        return vfx_textures.archive_texture_png(ctx.store, png, source=state["mediaChannel"], prompt=entries[name]["prompt"])
+        return vfx_textures.archive_texture_png(ctx.store, png, source=channel, prompt=entries[name]["prompt"])
 
     def simulate():
         for number, name in enumerate(names, 1):
@@ -259,7 +276,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
-    return {"graph": graph, "textures": {name: made[name] for name in entries}, "redraw": {}, "goto": ""}
+    return {"graph": graph, "textures": {name: made[name] for name in entries}, "mediaChannel": channel, "redraw": {}, "goto": ""}
 
 
 def review_textures(state: dict[str, Any]) -> InterruptRequest | None:

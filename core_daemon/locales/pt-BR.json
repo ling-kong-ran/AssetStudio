@@ -3032,8 +3032,9 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Simular gás exige uma placa de vídeo que o navegador possa usar para cálculo (WebGPU). Nenhuma foi encontrada neste computador: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Simulando gás ({number} de {total})",
   "气体模拟没有完成：{reason}": "A simulação de gás não terminou: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}": "Este computador não tem uma placa de vídeo com a qual o navegador possa calcular. O design é feito normalmente; se tiver gás para simular, o processo para na criação dos recursos: {reason}",
-  "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Nenhum canal de imagem está disponível, então todos os padrões deste projeto são desenhados pelo programa: discos, anéis, raios, rachaduras e outras formas geométricas. Para que um modelo de imagem pinte as texturas, configure um canal de imagem em \"Canais de IA\" e execute de novo",
+  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Este computador não tem uma placa de vídeo com a qual o navegador possa calcular. O design é feito normalmente; se tiver gás para simular, o processo para em \"Preparar texturas e gás\": {reason}",
+  "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": "Nenhum canal de geração de imagem disponível. O design é feito normalmente; se precisar de texturas desenhadas, o processo para em \"Preparar texturas e gás\". Configure um canal de imagem em \"Canais de IA\"",
+  "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": "Texturas deste design que um modelo de imagem precisa desenhar: {n}. Nenhum canal de geração de imagem está disponível. Configure um em \"Canais de IA\" e tente novamente",
   "附件超过 {limit} MiB 限制": "O anexo excede o limite de {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {
     "one": "O {n} item restante será feito após aprovar o primeiro",

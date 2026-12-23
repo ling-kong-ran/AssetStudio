@@ -13,7 +13,7 @@ An effect is a list of layers in one or more phases, named by how they are drawn
 - To design it yourself read design.md and get the format with vfx(action="contract"). Check your graph with vfx(action="check"); it returns every problem with its place. Do not turn a failed call into a preset search.
 - Use vfx(action="list_presets") when asked to browse existing assets. Only place an explicitly selected preset. If it is unavailable, say why. Use vfx(action="unlock_preset") only with permission to unlock the selected item.
 - To place an effect use vfx(action="add_to_scene") with the complete returned spec and the intended target. Use the returned ID for vfx(action="update_item"). For a character attachment use scene(action="bind_vfx_socket") with the actual actor and socket.
-- Use the workflow for previews, feedback and drawn textures. A change should touch only the requested layers and what depends on them. Honour the configured image provider. Do not ask the user to generate or download a texture.
+- Use the workflow for previews, feedback and drawn textures. A change should touch only the requested layers and what depends on them. Honour the configured image provider. Do not ask the user to generate or download a texture. When a texture cannot be drawn or a gas cannot be simulated, say what is missing and keep the design as it is; do not swap in a simpler layer.
 
 ## Verify the result
 

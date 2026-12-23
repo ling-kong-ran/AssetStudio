@@ -877,11 +877,9 @@ def fields_in_words(fields, depth=0):
 SHARED = {"MASK": MASKS, "SHAPE": GEOMETRY}
 
 
-def contract(*, pictures: bool) -> str:
-    """The whole format, for the model that designs. `pictures` says whether it may ask for drawn textures."""
-    masks = MASKS if pictures else {k: v for k, v in MASKS.items() if k != "image"}
-    textures = (', "textures": {name: {"prompt": what the picture shows, white on black}, up to 12, only when a mask of type image uses them}'
-                if pictures else "")
+def contract() -> str:
+    """The whole format, for the model that designs. The same everywhere: what a computer lacks stops the step that needs
+    it and never makes the design a lesser one."""
     kinds = "\n".join(
         f'kind "{name}"\n' + "\n".join(
             f"  look: LOOK  // {spec['help']}" if key == "look"
@@ -898,7 +896,7 @@ A field marked ? may be left out or null. Every other field is needed. Unknown f
 All lengths are metres, +Y is up, the ground is y = 0, the effect sits at the origin. {FPS} frames are one second.
 
 Design
-{{"version": {VERSION}, "design": DESIGN, "layers": [1 to {MAX_LAYERS} LAYER, drawn in this order]{textures}}}
+{{"version": {VERSION}, "design": DESIGN, "layers": [1 to {MAX_LAYERS} LAYER, drawn in this order], "textures": {{name: {{"prompt": what the picture shows, white on black}}, up to 12, only when a mask of type image uses them}}}}
 DESIGN
 {fields_in_words(DESIGN, 1)}
   phases: list of 1..8, one after another, 1800 frames at most in total {{
@@ -920,6 +918,6 @@ LAYER
 LOOK
 {fields_in_words(LOOK, 1)}
 MASK, object with type
-{_options(masks, 1)}
+{_options(MASKS, 1)}
 SHAPE, object with type
 {_options(GEOMETRY, 1)}"""

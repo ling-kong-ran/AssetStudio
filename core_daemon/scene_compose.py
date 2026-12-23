@@ -8,7 +8,7 @@ import struct
 import uuid
 from typing import Any
 
-from . import scene_director, scenes, sfx_engine
+from . import scene_director, scenes, sfx_engine, vfx_textures
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store, inspect_glb_meta
@@ -165,16 +165,36 @@ def _actors(store, rows):
     return actors, radii
 
 
+def _drawn(store, aid, plan):
+    """The design with its textures drawn. When one cannot be, the error hands back a row with the design and those that
+    were: sent again, nothing of it is paid for twice."""
+    from .vfx import design
+
+    graph = plan["graph"]
+    missing = design.missing_textures(graph)
+    if missing:
+        graph = {**graph, "textures": dict(graph["textures"])}
+    for name, prompt in missing.items():
+        try:
+            made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=vfx_textures.grid_of(graph, name))
+        except Problem as exc:
+            exc.extra = {**exc.extra, "texture": name, "row": {
+                "assetId": aid, **{key: plan[key] for key in ("name", "category", "color")}, "vfx": design.without_pictures(graph)}}
+            raise
+        graph["textures"][name] = {**vfx_textures.entry(made), "prompt": prompt}
+    return graph
+
+
 def _effects(store, rows, actors, fps):
     """(items, notes). Three kinds of row:
 
-    - a design in the row (`vfx`): used as it is;
+    - a design in the row (`vfx`): used as it is, with the pictures its textures name by `textureId`;
     - a preset named by its id (`assetId`, `vfxIds`): an explicit reference. Its design comes from the cloud through the
       preset store. When the account cannot open it now (signed out, offline, no commercial licence, subscription
       lapsed, ...) nothing else is put in its place: the item keeps the reference (`originPreset`) with no design and
       an `unavailable` record {code, detail, assetId, ...} like a placed actor whose protected design cannot be
       unlocked on load (scenes.py), and `notes` says why. An id the signed-in catalogue lacks is a wrong reference;
-    - a text-only request goes to the selected planner. Neither a matching
+    - a text-only request goes to the selected planner, and the textures of its design are drawn. Neither a matching
       title nor an available preset authorizes substituting a design.
     """
     from . import vfx_library
@@ -186,6 +206,7 @@ def _effects(store, rows, actors, fps):
         unavailable = None
         paid_origin = None
         if graph is not None:
+            graph = vfx_textures.with_pictures(store, graph)
             aid = _text(row.get("assetId"), tr("特效 assetId"))
             preset = {"name": _text(row.get("name", aid), "name"), "color": _text(row.get("color"), "color"),
                       "category": _text(row.get("category"), "category")}
@@ -195,7 +216,7 @@ def _effects(store, rows, actors, fps):
                 raise Problem(422, tr("请写一句话描述要做的特效"), code="VFX_INPUT")
             plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"))
             aid = "designed." + uuid.uuid4().hex
-            preset, graph = plan, plan["graph"]
+            preset, graph = plan, _drawn(store, aid, plan)
         else:
             aid = _text(row.get("assetId"), tr("特效 assetId"))
             try:

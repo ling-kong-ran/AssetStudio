@@ -40,7 +40,6 @@ class PlanBody(RequestBody):
     graph: dict[str, Any] | None = None
     revision: str = ""
     pictures: list[PictureBody] = Field(default_factory=list, max_length=24)
-    drawTextures: bool = False
 
 
 class TextureBody(RequestBody):
@@ -176,13 +175,16 @@ def planned(store, **request) -> dict[str, Any]:
 
 @router.post("/production/vfx")
 async def plan_effect(body: PlanBody, request: Request) -> dict[str, Any]:
-    """A new design from words and pictures, or a change of the one given."""
+    """A new design from words and pictures, or a change of the one given, and the textures of it that are still to be drawn."""
+    from .design import missing_textures
+
     previous = checked(body.graph) if body.graph is not None else None
     rows = [p.model_dump() for p in body.pictures]
     prompt, pictures = words(body.prompt, rows, previous), as_pictures(rows)
-    return await run_in_threadpool(
+    out = await run_in_threadpool(
         planned, request.app.state.store, prompt=prompt, category=body.category, color=body.color, revision=body.revision,
-        previous=previous, pictures=pictures, measured=await run_in_threadpool(counted, rows), draw_textures=body.drawTextures)
+        previous=previous, pictures=pictures, measured=await run_in_threadpool(counted, rows))
+    return {**out, "texturesToDraw": missing_textures(out["graph"])}
 
 
 @router.post("/production/vfx/source")

@@ -107,7 +107,7 @@ def missing_textures(graph) -> dict[str, str]:
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
 
 
-def _instruction(guidance, prompt, *, category, color, revision, previous, labels, pictures, filmed, brief, found, measured, view):
+def _instruction(guidance, prompt, *, category, color, revision, previous, labels, filmed, brief, found, measured, view):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
     if brief:
         job["projectBrief"] = brief
@@ -124,7 +124,7 @@ def _instruction(guidance, prompt, *, category, color, revision, previous, label
         "Use view_file to inspect the supplied ./study.png in the current directory." if labels else "",
         guidance,
         "# Format",
-        contract(pictures=pictures),
+        contract(),
         "# Answer",
         '{"title": short name in ' + ("the language of the request, " if prompt else f"{current_locale()}, ") +
         f'"category": {" | ".join(json.dumps(c, ensure_ascii=False) for c in planner.VFX_PRIMARY_CATEGORIES)}, '
@@ -253,10 +253,9 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, revision="", previous=None, pictures=(), found=(), measured=(), view=None, draw_textures=False,
-         filmed=False, invoke=None, on_call=None):
-    """`pictures` are references and views of the current state; with a reference the prompt may be empty. `draw_textures`
-    tells whether textures can be drawn afterwards. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
+def plan(store, prompt, *, category=None, color=None, revision="", previous=None, pictures=(), found=(), measured=(), view=None, filmed=False,
+         invoke=None, on_call=None):
+    """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `measured` rows of `measure.picture` for moments of the reference and of the current state,
     `view` how the reference was filmed once that is known. `on_call` hears about every request to the model before it is sent."""
     from .. import projects
@@ -272,7 +271,7 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
     study = sheet(list(pictures))
     ask = invoke or (lambda text: vfx_model.request(config, text, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
     text = _instruction(guidance, prompt, category=category, color=color, revision=revision, previous=previous,
-                        labels=[p.label for p in pictures], pictures=draw_textures, filmed=filmed, found=found, measured=measured, view=view,
+                        labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view,
                         brief=projects.saved_settings(store)["brief"] if store is not None else "")
     question, wrong = text, []
     for attempt in range(1 + CORRECTIONS):

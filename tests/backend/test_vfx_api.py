@@ -62,7 +62,7 @@ def test_agents_get_the_same_contract_and_check(tmp_path):
         blocks = result[0] if isinstance(result, tuple) else result
         return json.loads(blocks[0].text)
 
-    assert schema.contract(pictures=True) in call(action="contract")["data"]["contract"]
+    assert schema.contract() in call(action="contract")["data"]["contract"]
     g = fixture("lightning")
     assert call(action="check", params={"graph": g})["data"]["ok"]
     broken = copy.deepcopy(g)
@@ -107,6 +107,20 @@ def test_an_agent_plans_from_a_video_alone_and_only_from_its_own_folders(tmp_pat
         assert plan(pictures=[{"video_path": str(attached), "shows": "reference"}])["ok"]
     finally:
         MCP_CLIENT_INFO.reset(token)
+
+
+def test_a_plan_over_http_names_the_textures_that_are_still_to_be_drawn(tmp_path, monkeypatch):
+    from vfx_designs import planned, textured
+
+    from core_daemon.vfx import api as effects
+
+    plan = planned("lightning")
+    plan["graph"] = textured("lightning")["graph"]
+    del plan["graph"]["textures"]["ramp"]["url"]
+    monkeypatch.setattr(effects, "planned", lambda store, **request: plan)
+    client = TestClient(create_app(Store(tmp_path / "studio"), "t"), headers={"Authorization": "Bearer t"})
+    assert client.post("/production/vfx", json={"prompt": "x"}).json()["texturesToDraw"] == {"ramp": "a grey ramp"}
+    assert client.post("/production/vfx", json={"prompt": "x", "drawTextures": False}).status_code == 422
 
 
 def test_the_moments_a_client_sends_are_counted_and_other_pictures_are_not():

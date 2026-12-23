@@ -45,7 +45,7 @@ def test_a_design_that_fits_is_returned_unchanged():
     model = Model(answer(g))
     out = design.plan(None, "anything", invoke=model)
     assert out["graph"] == g and out["calls"] == 1 and out["color"] == g["design"]["color"]
-    assert schema.contract(pictures=False) in model.questions[0]
+    assert schema.contract() in model.questions[0]
 
 
 def test_a_computer_without_a_graphics_card_gets_the_same_design_and_a_warning(monkeypatch, tmp_path):
@@ -174,12 +174,10 @@ def test_textures_keep_their_picture_until_their_description_changes():
     assert design.missing_textures(out) == {"burst": "a star"}
 
 
-def test_pictures_may_only_be_asked_for_when_they_can_be_drawn():
-    g = fixture("shield")
-    with_, without = Model(answer(g)), Model(answer(g))
-    design.plan(None, "x", invoke=with_, draw_textures=True)
-    design.plan(None, "x", invoke=without)
-    assert '"image":' in with_.questions[0] and '"image":' not in without.questions[0]
+def test_the_model_may_always_ask_for_pictures_and_for_simulated_gas():
+    model = Model(answer(fixture("shield")))
+    design.plan(None, "x", invoke=model)
+    assert "painted by an image model" in model.questions[0] and '"textures": {name:' in model.questions[0] and '"simulated"' in model.questions[0]
 
 
 def test_a_change_needs_words_and_shows_the_current_design():

@@ -8,9 +8,9 @@ import wave
 
 import pytest
 from glb_fixture import sample_glb
-from vfx_designs import planned, synthetic
+from vfx_designs import planned, ramp, synthetic, textured
 
-from core_daemon import scene_director, scenes, sfx_engine
+from core_daemon import media, scene_director, scenes, sfx_engine
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.scene_compose import compose_scene
 from core_daemon.store import Problem, Store
@@ -124,6 +124,43 @@ def test_mcp_compose_and_read_back_without_ui(library, monkeypatch):
     (item,) = json.loads(Path(chosen["data"]["scenePath"]).read_text(encoding="utf-8"))["items"]
     assert item["assetId"].startswith("designed.") and item["vfx"] == synthetic("lightning")["graph"]
     assert len(scenes.list_scenes(store)) == 3
+
+
+def test_an_effect_in_words_gets_its_textures_or_the_design_comes_back(library, monkeypatch):
+    from core_daemon.vfx import api as effects
+
+    store, *_ = library
+    plan = planned("lightning")
+    plan["graph"] = textured("lightning")["graph"]
+    layer = next(x for x in plan["graph"]["layers"] if (x.get("look") or {}).get("mask", {}).get("type") == "image")
+    plan["graph"]["layers"].append({**layer, "id": "second", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "texture": "star"}}})
+    plan["graph"]["textures"] = {"ramp": {"prompt": "a grey ramp"}, "star": {"prompt": "a star"}}
+    planning, asked, refused = [], [], ["a star"]
+    monkeypatch.setattr(effects, "planned", lambda *a, **k: (planning.append(1), plan)[1])
+
+    def draw(store, prompt, refs=(), **_):
+        shows = next(text for text in ("a grey ramp", "a star") if text in prompt)
+        asked.append(shows)
+        if shows in refused:
+            raise Problem(422, "no channel", code="IMAGE_GEN_NOT_CONFIGURED")
+        return {"imageBytes": base64.b64decode(ramp().split(",")[1]), "source": "fixture"}
+
+    monkeypatch.setattr(media, "configured_image", draw)
+    with pytest.raises(Problem) as stopped:
+        compose_scene(store, {"items": [{"prompt": "x"}]})
+    assert stopped.value.code == "IMAGE_GEN_NOT_CONFIGURED" and stopped.value.extra["texture"] == "star" and not scenes.list_scenes(store)
+    row = stopped.value.extra["row"]
+    assert "textureId" in row["vfx"]["textures"]["ramp"] and row["vfx"]["textures"]["star"] == {"prompt": "a star"} and "base64" not in json.dumps(row)
+
+    refused.clear()
+    made = compose_scene(store, {"items": [{"prompt": "x"}]})
+    (item,) = scenes.get_scene(store, made["sceneId"], reveal=True)["scene"]["items"]
+    assert all(entry["url"].startswith("data:image/png") for entry in item["vfx"]["textures"].values())
+    # The row of the error, completed, is placed without asking the model or drawing the first picture again.
+    planning.clear(), asked.clear()
+    row["vfx"]["textures"]["star"] = {key: item["vfx"]["textures"]["star"][key] for key in ("textureId", "prompt")}
+    again = compose_scene(store, {"items": [row]})
+    assert scenes.get_scene(store, again["sceneId"], reveal=True)["scene"]["items"][0]["vfx"] == item["vfx"] and not planning and not asked
 
 
 def test_compose_and_export_reject_unknown_environment_and_quality(library):

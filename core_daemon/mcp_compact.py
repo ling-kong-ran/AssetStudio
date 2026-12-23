@@ -6175,7 +6175,7 @@ def create_compact_mcp(
                 return _ok("vfx", action, _paginate(rows, limit, offset))
             if action == "contract":
                 from .vfx.schema import contract
-                return _ok("vfx", action, {"contract": contract(pictures=True)})
+                return _ok("vfx", action, {"contract": contract()})
             if action == "check":
                 _check_params(p, "graph")
                 graph = await asyncio.to_thread(vfx_textures.with_pictures, store, p.get("graph"))
@@ -6206,7 +6206,7 @@ def create_compact_mcp(
                 out = await asyncio.to_thread(
                     effects.planned, store, prompt=effects.words(prompt or "", rows, previous), category=category, color=p.get("color"),
                     revision=p.get("revision") or "", previous=previous, pictures=effects.as_pictures(rows),
-                    measured=await asyncio.to_thread(effects.counted, rows), draw_textures=True)
+                    measured=await asyncio.to_thread(effects.counted, rows))
                 spec = {**{k: out[k] for k in ("name", "category", "color")}, "graph": designing.without_pictures(out["graph"])}
                 return _ok("vfx", action, {"spec": spec, "texturesToDraw": designing.missing_textures(out["graph"]),
                                            **{k: out[k] for k in ("beats", "notices", "planner", "model")}})

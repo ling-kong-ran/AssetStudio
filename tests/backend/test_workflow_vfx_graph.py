@@ -399,14 +399,36 @@ def test_a_person_asks_for_another_comparison_without_writing_anything(runtime, 
     assert err.value.status == 422 and pending(runtime, run_id)["interrupt_id"] == item["interrupt_id"]
 
 
-def test_the_person_learns_that_no_image_model_was_there(runtime, world, monkeypatch):
+def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textures(runtime, world, monkeypatch):
+    routes = ["image_channel"]
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    drive(runtime, start(runtime))
+    routes[0] = "default"
     run, _ = drive(runtime, start(runtime))
-    assert not any("生图渠道" in line for line in run["output"]["digest"]["notices"]) and '"image"' in world.questions[-1]
-    monkeypatch.setattr(media, "image_route", lambda store, **_: "default")
-    world.graph = fixture()
-    run, _ = drive(runtime, start(runtime))
-    assert run["status"] == "completed", run["error"]
-    assert any("生图渠道" in line for line in run["output"]["digest"]["notices"]) and "painted by an image model" not in world.questions[-1]
+    assert run["status"] == "completed" and not run["output"]["digest"]["notices"], "nothing in it has to be drawn"
+    world.graph = textured()
+    run_id = start(runtime)
+    run = wait(runtime, run_id)
+    assert run["status"] == "failed" and "生图渠道" in run["error"] and not world.drawn
+    assert len(set(world.questions)) == 1, "the model is asked the same with and without a channel"
+    kept = state_of(runtime, run_id)
+    assert kept["graph"]["textures"] == {"sign": {"prompt": "a crack"}} and any("生图渠道" in line for line in kept["plan"]["notices"])
+    routes[0] = "image_channel"
+    monkeypatch.setattr(vfx_model, "request", lambda *a, **k: pytest.fail("the design was paid for already"))
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and len(world.drawn) == 1, run["error"]
+
+
+def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
+    world.graph, used = textured(), []
+    draw = world.image
+    monkeypatch.setattr(media, "image", lambda *a, channel, **k: (used.append(channel), draw(*a, channel=channel, **k))[1])
+    run_id = start(runtime, "every")
+    pending(runtime, run_id)
+    monkeypatch.setattr(media, "image_route", lambda store, **_: "google_flow")
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and used == ["image_channel"], run["error"]
 
 
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):

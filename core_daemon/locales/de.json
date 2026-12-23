@@ -2994,8 +2994,9 @@
   "模拟气体需要一块浏览器能用来计算的显卡（WebGPU），这台电脑上没有找到：{reason}": "Für die Gassimulation braucht es eine Grafikkarte, auf der der Browser rechnen kann (WebGPU). Auf diesem Computer wurde keine gefunden: {reason}",
   "正在模拟气体（第 {number} 种，共 {total} 种）": "Gas wird simuliert ({number} von {total})",
   "气体模拟没有完成：{reason}": "Die Gassimulation wurde nicht fertig: {reason}",
-  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在制作素材这一步：{reason}": "Dieser Computer hat keine Grafikkarte, auf der der Browser rechnen kann. Der Entwurf entsteht wie gewohnt; enthält er zu simulierendes Gas, hält der Ablauf beim Erstellen der Assets an: {reason}",
-  "没有可用的生图渠道，方案里的图案都由程序画，只有圆、环、射线、裂纹这类几何形状。要用图像模型画贴图，请在「AI 渠道」配置生图渠道后重新运行": "Es ist kein Bildkanal verfügbar. Alle Muster dieses Entwurfs zeichnet das Programm: Scheiben, Ringe, Strahlen, Risse und andere Geometrie. Damit ein Bildmodell Texturen malt, unter „AI-Kanäle“ einen Bildkanal einrichten und erneut starten",
+  "这台电脑没有浏览器能用来计算的显卡。方案照常设计，里面有要模拟的气体时会停在「准备贴图和气体」这一步：{reason}": "Dieser Computer hat keine Grafikkarte, auf der der Browser rechnen kann. Der Entwurf entsteht wie gewohnt; enthält er zu simulierendes Gas, hält der Ablauf bei „Texturen und Gas vorbereiten“ an: {reason}",
+  "没有可用的生图渠道。方案照常设计，里面有要画的贴图时会停在「准备贴图和气体」这一步，请在「AI 渠道」配置生图渠道": "Kein Bildkanal verfügbar. Der Entwurf entsteht wie gewohnt; braucht er gezeichnete Texturen, hält der Ablauf bei „Texturen und Gas vorbereiten“ an. Bitte unter „AI-Kanäle“ einen Bildkanal einrichten",
+  "方案里有 {n} 张贴图要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试": "Texturen in diesem Entwurf, die ein Bildmodell zeichnen muss: {n}. Es ist kein Bildkanal verfügbar. Bitte unter „AI-Kanäle“ einen einrichten und erneut versuchen",
   "附件超过 {limit} MiB 限制": "Der Anhang überschreitet das Limit von {limit} MiB",
   "首件确认后才会制作余下 {n} 件": {
     "one": "Nach Freigabe des ersten Elements wird das übrige {n} erstellt",
