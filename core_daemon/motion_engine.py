@@ -650,7 +650,7 @@ def video_motion_glb(
     if mode_norm not in ("auto", "world", "in_place", "relative_hips"):
         raise ValueError(f"Unsupported root_motion_mode {root_motion_mode!r}")
 
-    mocap_backend = motion_mocap.resolve_backend(backend)
+    mocap_backend = motion_mocap.resolve_backend(backend, mode_norm)
     mocap_res = mocap_backend.extract(
         os.path.abspath(video_path) if isinstance(video_path, str) else video_path,
         max_seconds=_MAX_VIDEO_SECONDS,
@@ -670,6 +670,9 @@ def video_motion_glb(
         mocap_res.world_root_positions is not None
         and len(mocap_res.world_root_positions) == len(raw_frames)
     )
+    if mode_norm == "world" and not has_world_roots:
+        raise motion_mocap.MocapBackendError(
+            tr("动捕结果里没有人物走过的路线，无法保留真实位移（world）"), backend=mocap_backend.id, status_code=502)
     default_corr = "world-metric" if has_world_roots else "relative-hips"
     lo, hi, report = motion_quality.assess(
         raw_times,

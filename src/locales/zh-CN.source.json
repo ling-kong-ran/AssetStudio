@@ -3076,6 +3076,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "不带这些内容，照样导出吗？": {
+    "text": "不带这些内容，照样导出吗？",
+    "files": [
+      "src/director/leaveOut.ts"
+    ]
+  },
   "不支持的属性或值：{key}": {
     "text": "不支持的属性或值：{key}",
     "params": [
@@ -5232,12 +5238,6 @@
     "text": "几何平滑",
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "几何线框预览": {
-    "text": "几何线框预览",
-    "files": [
-      "src/ModelViewer.tsx"
     ]
   },
   "几何细节": {
@@ -11236,15 +11236,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": {
-    "text": "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}",
-    "params": [
-      "path"
-    ],
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "已导出 [{engine}]：{path}": {
     "text": "已导出 [{engine}]：{path}",
     "params": [
@@ -16013,6 +16004,7 @@
       "reason"
     ],
     "files": [
+      "src/ModelViewer.tsx",
       "src/Viewport.tsx"
     ]
   },
@@ -18269,12 +18261,6 @@
       "src/ModelViewer.tsx"
     ]
   },
-  "模型几何线框视口": {
-    "text": "模型几何线框视口",
-    "files": [
-      "src/ModelViewer.tsx"
-    ]
-  },
   "模型动作片段": {
     "text": "模型动作片段",
     "files": [
@@ -19232,6 +19218,15 @@
     "text": "没有连上 AssetStudio 桌面版：网页版需要打开桌面版（在桌面版里登录 Tripo）",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": {
+    "text": "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}",
+    "params": [
+      "path"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
     ]
   },
   "没有选择工程目录，交付到应用的导出文件夹": {

@@ -717,7 +717,6 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
   const clipSource = currentClip ? engineName(currentClip.engine) : t("未生成");
   const editable = Boolean(currentClip && canGenerate && (currentClip.engine === "recipe" || currentClip.engine === "layered"));
   const dirty = Boolean(lastRequest) && lastRequest !== requestKey({ soundClass, material, weight, params, overrides, seed, durationSec });
-  const warning = renderError || currentClip?.warnings?.filter((w) => !w.startsWith("missing_layer")).join(" ") || "";
   const sourceDetail = currentClip?.prompt || (currentClip?.soundClass ? classLabel(currentClip.soundClass) : "");
   const deskHint = !currentClip ? t("生成后可查看每层的波形")
     : layers.length === 0 ? t("导入和母带处理的音频支持试听、下载和发送到场景")
@@ -761,10 +760,10 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
     </>
   ) : t("未生成");
 
-  const warningBanner = warning ? (
-    <div className={"banner " + (renderError ? "error" : "warning")} role={renderError ? "alert" : "status"}>
+  const errorBanner = renderError ? (
+    <div className="banner error" role="alert">
       <AlertTriangle className="i" />
-      <span>{warning}</span>
+      <span>{renderError}</span>
     </div>
   ) : null;
 
@@ -991,7 +990,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
           mastering={mastering}
           sourceName={clipSource}
           sourceDetail={sourceDetail}
-          warning={warningBanner}
+          error={errorBanner}
           onReusePrompt={currentClip?.prompt ? () => setPromptInput(currentClip.prompt) : undefined}
           onReset={handleReset}
           onGenerate={handleGenerate}

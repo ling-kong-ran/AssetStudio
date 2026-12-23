@@ -107,7 +107,7 @@ export default function SfxInspector({
   mastering,
   sourceName,
   sourceDetail,
-  warning,
+  error,
   onReusePrompt,
   onReset,
   onGenerate,
@@ -157,7 +157,7 @@ export default function SfxInspector({
   mastering: Mastering | null;
   sourceName: string;
   sourceDetail?: string;
-  warning: ReactNode;
+  error: ReactNode;
   onReusePrompt?: () => void;
   onReset: () => void;
   onGenerate: () => void;
@@ -397,7 +397,7 @@ export default function SfxInspector({
           summary={sourceName}
           collapsed={sections.collapsed("source")}
           onToggle={() => sections.toggle("source")}
-          actions={warning && sections.collapsed("source") ? (
+          actions={error && sections.collapsed("source") ? (
             <span className="tag warn" title={t("有提示，展开查看")}><AlertTriangle className="i" />{t("提示")}</span>
           ) : undefined}
         >
@@ -426,7 +426,7 @@ export default function SfxInspector({
               </button>
             </div>
           )}
-          {warning}
+          {error}
         </Section>
       </div>
       <div className="plate-foot sfx-insp-foot">

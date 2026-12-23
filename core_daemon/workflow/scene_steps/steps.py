@@ -48,6 +48,7 @@ class SceneState(TypedDict, total=False):
     environment: str
     sampleFrames: list[int]
     expectedCredits: int | None
+    leaveOut: list[str]
 
     # Produced across nodes
     scenePath: str | None
@@ -387,19 +388,6 @@ def _run_existing_checks(
     drawable_vfx_count = 0
     for item in items:
         start_f = int(item.get("startFrame") or 0)
-        if item.get("unavailable"):
-            reason = str((item["unavailable"] or {}).get("detail") or (item["unavailable"] or {}).get("code") or "")
-            warnings.append(tr("特效「{id}」当前不可用（{reason}），导出时将跳过。", id=item["id"], reason=reason))
-            continue
-        if item.get("previewOnly"):
-            add_issue(
-                "VFX_PREVIEW_ONLY",
-                tr("特效「{id}」为仅预览项，无法导出。", id=item["id"]),
-                frame=start_f,
-                target_id=item["id"],
-                kind="vfx",
-            )
-            continue
         try:
             scene_director.check_binding(item, valid_actor_ids)
             effect = vfx_item.source(scenes.bake_item(item), item["id"])
@@ -461,7 +449,14 @@ def sample(state: State) -> dict[str, Any]:
     """Sample key frames from the current scene, render PNGs, and collect existing check reports."""
     ctx: Any = gates.context()
     ctx.check_cancelled()
-    scene = state.get("scene") or {}
+    whole = copy.deepcopy(state.get("scene") or {})
+    if "effects" in scene_director.without(whole, state["target"]):
+        scene = {**whole, "items": []}  # the pictures show what the package will hold
+    else:
+        # Nobody can put this right by changing the scene, so it is no finding of the check: the step stops, and running
+        # it again asks for the effects again.
+        scenes.open_effects(whole.get("items") or [])
+        scene = whole
     out_dir = ctx.new_dir()
     frame_numbers = choose_sample_frames(scene, state.get("sampleFrames"))
     issues, warnings, drawn_actors, drawn_effects = _run_existing_checks(ctx.store, scene, frame_numbers)
@@ -489,8 +484,7 @@ def sample(state: State) -> dict[str, Any]:
         active_vfx = [
             str(item.get("id") or f"vfx_{idx + 1}")
             for idx, item in enumerate(items)
-            if isinstance(item, dict) and item.get("visible", True)
-            and not item.get("unavailable") and int(item.get("startFrame") or 0) <= frame
+            if isinstance(item, dict) and item.get("visible", True) and int(item.get("startFrame") or 0) <= frame
         ]
         active_audio = [
             str(clip.get("id") or f"audio_{idx + 1}")
@@ -516,6 +510,7 @@ def sample(state: State) -> dict[str, Any]:
     }
     ctx.log(f"sample: rendered {len(sampled)} frames, passed={frame_checks['passed']}, issues={len(issues)}")
     return {
+        "scene": whole,
         "frames": sampled,
         "frameChecks": frame_checks,
         "history": [{
@@ -986,14 +981,18 @@ def export(state: State) -> dict[str, Any]:
     else:
         scene_data = copy.deepcopy(state.get("scene") or {})
 
-    items = scene_data.get("items") if isinstance(scene_data.get("items"), list) else []
-    payload: dict[str, Any] = {
-        **scene_data,
-        "name": scene_name,
-        "target": target,
-        # Unavailable cloud VFX stay in the saved scene but cannot be baked into the bundle.
-        "items": [i for i in items if isinstance(i, dict) and not i.get("unavailable")],
-    }
+    leave_out = list(state.get("leaveOut") or [])
+    missing = scene_director.without(scene_data, target)
+    if gates.answering() or not set(missing) <= set(leave_out):
+        # The start asked about the scene as it was. An edit of a frame can have added a sound that nothing here can make.
+        gates.ask_person({
+            "kind": "form_confirm", "title": tr("有些内容放不进场景包"), "personOnly": True, "items": [], "assetId": None,
+            "summary": " ".join(scene_director.without_text(missing, target)),
+            "options": [{"action": "approve", "label": tr("不带这些，照样导出"), "style": "primary"},
+                        {"action": "abort", "label": tr("停止"), "style": "danger"}],
+        })
+        leave_out = list(missing)
+    payload: dict[str, Any] = {**scene_data, "name": scene_name, "target": target, "leaveOut": leave_out}
     if state.get("expectedCredits") is not None:
         payload["expectedCredits"] = state["expectedCredits"]
 

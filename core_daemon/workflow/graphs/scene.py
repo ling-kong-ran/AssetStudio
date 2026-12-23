@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import ModuleType
 from typing import Any, Callable
 
-from ... import scenes
+from ... import scene_director, scenes
 from ...i18n import tr
 from ...store import Problem
 from .. import registry
@@ -30,7 +30,7 @@ _COMPOSE_SINGLE_KEYS = ("assetId", "audioId")
 # for them.
 _INPUT_FIELDS = frozenset({
     *_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, "name", "description", "target", "sceneId", "scene", "fps",
-    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "prompt", "imageBase64",
+    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "leaveOut", "prompt", "imageBase64",
 })
 
 
@@ -90,7 +90,7 @@ MAIN_NODES = (
         next="review",
         saves=tr("关键帧渲染图与抽检结果"),
         redo=tr("重新采样并渲染关键帧"),
-        reads=("scene", "sceneId"), writes=("frames",),
+        reads=("scene", "sceneId"), writes=("scene", "frames"),
     ),
     _node(
         steps,
@@ -184,6 +184,10 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             raise _fail(tr("找不到指定的已保存场景：{id}", id=scene_id)) from exc
 
     base_scene = raw_scene if raw_scene is not None else ((saved_existing or {}).get("scene") or {})
+    # An error that names what the package goes without is the same as that of an export: the app asks about it.
+    leave_out = scene_director.leave_out(data.get("leaveOut"))
+    scene_director.check_complete(base_scene or {"items": [*(data.get("items") or []), *({"name": ident} for ident in data.get("vfxIds") or [])]},
+                                  target, leave_out)
     duration = _positive_int(
         data.get("durationFrames", base_scene.get("durationFrames", 180)),
         "durationFrames",
@@ -207,8 +211,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
 
     name = str(data.get("name") or "").strip()[:80]
     description = str(data.get("description") or "").strip()[:300]
-    from ... import scene_director
-
     def _validate_env(raw_env: Any) -> str:
         try:
             return scene_director._environment({"environment": raw_env})
@@ -235,6 +237,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             "environment": resolved_env,
             "sampleFrames": sample_frames,
             "expectedCredits": expected_credits,
+            "leaveOut": leave_out,
         }
 
     if saved_existing is not None:
@@ -251,6 +254,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             "environment": resolved_env,
             "sampleFrames": sample_frames,
             "expectedCredits": expected_credits,
+            "leaveOut": leave_out,
         }
 
     if not has_compose:
@@ -286,6 +290,7 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         "environment": str(compose_params["environment"]),
         "sampleFrames": sample_frames,
         "expectedCredits": expected_credits,
+        "leaveOut": leave_out,
     }
 
 

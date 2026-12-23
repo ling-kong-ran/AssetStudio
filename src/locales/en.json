@@ -1024,7 +1024,6 @@
   "减面重拓扑（按比例）": "Decimate and retopologize (by ratio)",
   "几何": "Geometry",
   "几何平滑": "Smooth geometry",
-  "几何线框预览": "Wireframe preview",
   "几何细节": "Geometry detail",
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": "Images {images}/{maxImages} · Previews {previews}/{maxPreviews}",
   "出图建议": "Concept advice",
@@ -1940,7 +1939,6 @@
   "已导入模型：{name}": "Imported model: {name}",
   "已导入独立场景文件": "Scene file imported",
   "已导出": "Exported",
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": "Exported UE5 exchange package (FBX + GLB + import_to_ue5.py): {path}",
   "已导出 [{engine}]：{path}": "Exported [{engine}]: {path}",
   "已导出 {format} 至 {engine}：{target}": "Exported {format} to {engine}: {target}",
   "已导出 {name}": "Exported {name}",
@@ -3093,7 +3091,6 @@
   "模型 · {name}": "Model · {name}",
   "模型、动作与声音装配脚本": "Assembly script for models, motions and sound",
   "模型三维视口": "3D model viewport",
-  "模型几何线框视口": "Model wireframe viewport",
   "模型动作片段": "Model motion clip",
   "模型历史产物、版本血缘与网格体检": "Model history, version lineage and mesh check",
   "模型历史产物（点击切换预览）": "Model history (click to switch preview)",
@@ -5145,5 +5142,7 @@
   "视频动捕与人脸识别": "Video motion capture and face detection",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "The MediaPipe component was not found, so the built-in video motion capture and face retopology are unavailable. Everything else works.",
   "描述要全新创建的动作（不影响当前动作）…": "Describe a new motion (the current one stays as it is)…",
-  "模型已完成": "The model is finished"
+  "模型已完成": "The model is finished",
+  "不带这些内容，照样导出吗？": "Export without them?",
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "No Unreal project was chosen, so only a UE5 exchange package was exported. Run its import_to_ue5.py inside your project to import it: {path}"
 }

@@ -38,7 +38,10 @@ _PATCH_FIELD_SPECS: dict[tuple[str, str], tuple[str, tuple[str, ...], tuple[floa
 
 # What a request adds to the scene it carries (scenes.SCENE_FIELDS).
 EDIT_FIELDS = frozenset({"frame", "instruction", "issues", "patches", "selectedItemId", "selectedActorId", "selectedAudioId"})
-EXPORT_FIELDS = frozenset({"sceneId", "target", "expectedCredits"})
+EXPORT_FIELDS = frozenset({"sceneId", "target", "expectedCredits", "leaveOut"})
+# What a person may agree to go without: `effects` where the engine has no player for them, `sounds` that are still empty
+# markers.
+LEAVE_OUT = ("effects", "sounds")
 CAMERA_FIELDS = frozenset({"preset", "fov", "position", "target"})
 
 
@@ -516,6 +519,55 @@ def loose_points(name: str, points: list[str]) -> str:
     return tr("特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。", name=name, points=", ".join(points))
 
 
+def leave_out(raw: Any) -> list[str]:
+    """The checked `leaveOut` of a request."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or any(kind not in LEAVE_OUT for kind in raw):
+        raise Problem(422, tr("{field} 需要是列表，可用 {names}", field="leaveOut", names="、".join(LEAVE_OUT)), code="SCENE_LEAVE_OUT")
+    return raw
+
+
+def without(scene: dict[str, Any], target: str) -> dict[str, list[dict[str, Any]]]:
+    """What a package of this scene has to go without, by the kinds of `LEAVE_OUT`."""
+    from .vfx import native
+
+    def listed(key: str) -> list[dict[str, Any]]:
+        rows = scene.get(key) or []
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise Problem(422, tr("{kind} 数据格式无效。", kind=key))
+        return rows
+
+    empty = [row for row in listed("audioCues") if row.get("filled") is not True]
+    empty += [row for row in listed("audioClips") if row.get("filled") is False]
+    effects = [] if target in native.TARGETS else [
+        {"id": row.get("id"), "name": str(row.get("name") or row.get("prompt") or row.get("assetId"))} for row in listed("items")]
+    sounds = [{"id": row.get("id"), "name": str(row.get("name") or row.get("soundClass")), "startFrame": int(row.get("startFrame") or 0)}
+              for row in empty]
+    found = {"effects": effects, "sounds": sorted(sounds, key=lambda row: row["startFrame"])}
+    return {kind: rows for kind, rows in found.items() if rows}
+
+
+def without_text(found: dict[str, list[dict[str, Any]]], target: str) -> list[str]:
+    from .vfx import native
+
+    names = {
+        "effects": lambda rows: tr("{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。", engine=target,
+                                   names="、".join(row["name"] for row in rows), targets="、".join(native.TARGETS)),
+        "sounds": lambda rows: tr("这些音效标记还没有声音，包里也不会有：{names}。", names="、".join(f"F{row['startFrame']:03d} {row['name']}" for row in rows)),
+    }
+    return [names[kind](rows) for kind, rows in found.items()]
+
+
+def check_complete(scene: dict[str, Any], target: str, allowed: Any) -> dict[str, list[dict[str, Any]]]:
+    """What the package goes without, or an error that lists it while `allowed` (`leaveOut`) does not name it."""
+    agreed, found = leave_out(allowed), without(scene, target)
+    asked = {kind: rows for kind, rows in found.items() if kind not in agreed}
+    if asked:
+        raise Problem(422, " ".join(without_text(asked, target)), code="SCENE_INCOMPLETE", extra={"leaveOut": list(found), **asked})
+    return found
+
+
 def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
     from .presets import paid_export
     from .publish import bridge_scripts
@@ -525,9 +577,12 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     length = int(_check_range(int(payload.get("durationFrames", 180)), 1, 1000000, tr("场景帧数")))
     actors = _rows(payload.get("actors", []), "actor", length)
     items = _rows(payload.get("items", []), "vfx", length)
+    audio = _rows(payload.get("audioClips", []), "audio", length)
+    omitted = check_complete({"items": items, "audioClips": audio, "audioCues": payload.get("audioCues")}, target, payload.get("leaveOut"))
+    items = [] if "effects" in omitted else items
+    audio = [row for row in audio if row.get("filled") is not False]
+    scenes.open_effects(items)
     bake_items = [scenes.bake_item(item) for item in items]
-    # Unfilled cues (audioCues, or audioClips rows marked filled=False) stay out of engine exports.
-    audio = [row for row in _rows(payload.get("audioClips", []), "audio", length) if row.get("filled") is not False]
 
     actor_asset_ids = [str(a.get("assetId") or "").strip() for a in actors if str(a.get("assetId") or "").strip()]
     raw_expected = payload.get("expectedCredits")
@@ -536,8 +591,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         store,
         target=f"scene_{target}",
         asset_ids=actor_asset_ids,
-        # Effects that stay out of the bundle are not paid for.
-        vfx_items=bake_items if target in native.TARGETS else [],
+        vfx_items=bake_items,
         expected_credits=expected_credits,
     )
     licence = export_auth.licence
@@ -545,8 +599,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
     account_code = export_auth.account_code
     licence_fields = export_auth.manifest_fields()
     licence_line = export_auth.report_line()
-    warnings: list[str] = []
-    omitted: list[dict[str, str]] = []
+    warnings = without_text(omitted, target)
     # Unity only imports what lies in Assets, and one project may hold several scenes.
     files_at = f"Assets/AssetStudioScenes/{name}/" if target == "unity" else ""
     for folder in ("models", "audio"):
@@ -599,21 +652,14 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
             effect = vfx_item.source(portable, item["id"])
             check_binding(item, placed)
             loose = check_point_bindings(item, effect["graph"], placed)
-            if loose and target in native.TARGETS:
+            if loose:
                 warnings.append(loose_points(effect["name"], loose))
-            if target not in native.TARGETS:
-                omitted.append({"id": item["id"], "name": effect["name"], "reason": "NO_PLAYER"})
-                continue
             packed = export_auth.apply_export_bytes(native.package(
                 effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
             with zipfile.ZipFile(io.BytesIO(packed)) as files:
                 files.extractall(root)
                 item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))
-        if omitted:
-            warnings.append(tr("{engine} 还没有特效播放器，这些特效没有打进包里：{names}。特效可以导出到 {targets}。", engine=target,
-                               names="、".join(o["name"] for o in omitted), targets="、".join(native.TARGETS)))
-            items = []
-    if not models and not items and not audio and not omitted:
+    if not models and not items and not audio:
         raise Problem(422, tr("场景没有可导出的模型、特效或音频。请先添加素材。"))
 
     # Structured combat hit-frame sync manifest (zero heuristic inference; explicit events only)
@@ -665,7 +711,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
         "schema": "assetstudio.scene_bundle.v1", "sceneName": name, "targetEngine": target,
         **licence_fields, "licenceNotice": licence_line,
         "fps": fps, "durationFrames": length, "environment": environment,
-        "camera": camera, "actors": models, "vfxItems": items, "omittedEffects": omitted, "audioClips": audio,
+        "camera": camera, "actors": models, "vfxItems": items, "leftOut": omitted, "audioClips": audio,
         "combatSync": combat_sync,
         "audioLinks": payload.get("audioLinks", {}), "bindingModes": payload.get("bindingModes", {}),
         "exportedAt": int(time.time()), "warnings": warnings,

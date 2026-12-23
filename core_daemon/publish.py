@@ -689,19 +689,17 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, previou
 
 
 def unreal_target(project):
+    """The .uproject a delivery goes into and the editor that imports it. Both have to be there."""
     if project.is_file():
         descriptor = project
     else:
         projects = sorted(p for p in project.glob("*.uproject") if p.is_file())
         if len(projects) > 1:
             raise Problem(422, tr("目录中有多个 Unreal 工程，请指定目标 .uproject 文件"))
-        descriptor = projects[0] if projects else None
-    if descriptor is None:
-        return None, None, tr("未指定 .uproject，已生成 UE5 交换包")
-    try:
-        return descriptor, editor_path("unreal"), None
-    except Problem as exc:
-        return descriptor, None, str(exc)
+        if not projects:
+            raise Problem(422, tr("{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹", path=str(project)))
+        descriptor = projects[0]
+    return descriptor, editor_path("unreal")
 
 
 def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
@@ -860,9 +858,7 @@ def _unreal_put_back(package: Path, root: Path, receipt: Path) -> None:
 def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered: same folder, same asset names, so levels and blueprints keep
     their references. Meshes the project changed keep its settings and get the new geometry; changed materials stay."""
-    descriptor, editor, reason = unreal_target(project)
-    if editor is None:
-        raise Problem(503, reason)
+    descriptor, editor = unreal_target(project)
     root = descriptor.parent
     if _unreal_has_open(descriptor):
         raise Problem(409, tr("Unreal 编辑器正开着这个工程，请先保存并关闭它再更新"))
@@ -940,8 +936,11 @@ def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict
 
 
 def export_unreal(source, project, tmp, ident, folder, external, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
-    descriptor, editor, reason = unreal_target(project)
-    root = descriptor.parent if descriptor else project
+    """Import into the project the user named; without one the result is a bundle that is imported by hand."""
+    root, descriptor, editor = project, None, None
+    if external:
+        descriptor, editor = unreal_target(project)
+        root = descriptor.parent
     package = root / "AssetStudioAssets" / folder
     manifest, data = unreal_bundle(source, package, tmp, ident, folder, licence=licence, licence_until=licence_until, account_code=account_code)
     fbx, glb, script = [package / name for name in ("model.fbx", "model.glb", "import_to_ue5.py")]
@@ -950,7 +949,7 @@ def export_unreal(source, project, tmp, ident, folder, external, *, licence: str
     info.update(mode="ue5_bundle", manifestPath=str(manifest), fbxPath=str(fbx),
                 glbPath=str(glb), importScript=str(script))
     if editor is None:
-        return manifest, {**info, "detail": reason}, [fbx, glb, script]
+        return manifest, {**info, "detail": tr("没有指定 Unreal 工程，已生成 UE5 交换包")}, [fbx, glb, script]
     result, native_files = _unreal_run(editor, descriptor, tmp, package,
                                        check=lambda result: (result, verified_unreal_assets(result, data, root)))
     receipt = root / "Saved" / "AssetStudioAssets" / folder / "import_receipt.json"
@@ -1208,6 +1207,9 @@ def publish(
                 tr("未检测到本机安装的 {engine}，无法直接导出并启动该引擎。请先安装或点击右上角「运行环境」指定 {engine} 路径。", engine=engine_names[target]),
                 code="EDITOR_NOT_FOUND",
             ) from exc
+    project, descriptor, lock_project = _delivery_project(store, target, project_path)
+    if target == "unreal" and project_path:
+        unreal_target(project)  # an import that cannot be made is refused before anything is paid for it
     from .presets import paid_export
 
     model = store.asset(ident)
@@ -1223,7 +1225,6 @@ def publish(
     licence_fields = export_auth.manifest_fields()
     licence_line = export_auth.report_line()
     store.check_asset_access(ident)
-    project, descriptor, lock_project = _delivery_project(store, target, project_path)
     # A second Unity cannot open the project; the running one shows the change by itself.
     editor_has_it = target == "unity" and _unity_has_open(project)
     key = json.dumps([str(lock_project),target,ident])
@@ -1266,8 +1267,7 @@ def publish(
             if (place is None and receipt.get("licence") == licence
                     and receipt.get("licenceUntil") == licence_until
                     and receipt.get("accountCode") == account_code
-                    and (target != "unreal" or receipt.get("mode") != "ue5_bundle"
-                         or not unreal_target(project)[1])):
+                    and not (receipt.get("mode") == "ue5_bundle" and project_path)):
                 reused_out = {
                     # What an earlier delivery changed is not what this one did.
                     **{k: v for k, v in receipt.items() if k not in ("updated", "replaced", "missingParts", "keptAssets", "unplacedClips")},

@@ -1180,7 +1180,6 @@
   "减面重拓扑（按比例）": "Decymacja i retopologia (proporcjonalnie)",
   "几何": "Geometria",
   "几何平滑": "Wygładź geometrię",
-  "几何线框预览": "Podgląd siatki szkieletowej",
   "几何细节": "Szczegóły geometrii",
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": "Obrazy {images}/{maxImages} · Podglądy {previews}/{maxPreviews}",
   "出图建议": "Zalecenia do grafiki",
@@ -2102,7 +2101,6 @@
   "已导入模型：{name}": "Zaimportowano model: {name}",
   "已导入独立场景文件": "Zaimportowano plik sceny",
   "已导出": "Wyeksportowano",
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": "Wyeksportowano pakiet wymiany UE5 (FBX + GLB + import_to_ue5.py): {path}",
   "已导出 [{engine}]：{path}": "Wyeksportowano [{engine}]: {path}",
   "已导出 {format} 至 {engine}：{target}": "Wyeksportowano {format} do {engine}: {target}",
   "已导出 {name}": "Wyeksportowano {name}",
@@ -3278,7 +3276,6 @@
   "模型 · {name}": "Model · {name}",
   "模型、动作与声音装配脚本": "Skrypt montażu modeli, ruchów i dźwięku",
   "模型三维视口": "Widok 3D modelu",
-  "模型几何线框视口": "Widok siatki szkieletowej modelu",
   "模型动作片段": "Klip ruchu modelu",
   "模型历史产物、版本血缘与网格体检": "Historia modelu, pochodzenie wersji i kontrola siatki",
   "模型历史产物（点击切换预览）": "Historia modelu (kliknij, aby przełączyć podgląd)",
@@ -5332,5 +5329,7 @@
   "视频动捕与人脸识别": "Przechwytywanie ruchu z wideo i wykrywanie twarzy",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "Nie znaleziono składnika MediaPipe, więc wbudowane przechwytywanie ruchu z wideo i retopologia twarzy są niedostępne. Reszta działa.",
   "描述要全新创建的动作（不影响当前动作）…": "Opisz nowy ruch (bieżący pozostanie bez zmian)…",
-  "模型已完成": "Model jest gotowy"
+  "模型已完成": "Model jest gotowy",
+  "不带这些内容，照样导出吗？": "Wyeksportować mimo to bez tych elementów?",
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Nie wybrano projektu Unreal, więc wyeksportowano tylko pakiet wymiany UE5. Aby go zaimportować, uruchom w projekcie dołączony import_to_ue5.py: {path}"
 }

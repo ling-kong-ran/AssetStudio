@@ -21,6 +21,7 @@ description: Use when synthesizing game sound effects by sound class, layering v
    - `weight`: `"light"`, `"medium"`, or `"heavy"`.
    - `variations`: `1..4` (returns `data.audio`, `data.variations`, and `data.roundRobin` clip names).
    - Optional `params.layers` customizes layer balance; optional `params.durationSec` overrides duration within class bounds; optional `params.seed` makes renders reproducible.
+   - Leave `params.source` out unless the user asks for one: with `"recipe"` or `"library"` only that source is used, and `SFX_NO_SOURCE` says why it cannot make the sound.
 3. **Plan auto-foley for a scene**:
    ```json
    sfx(action="auto_foley", params={"scene": {"actors": [...], "items": [...]}})
@@ -51,7 +52,7 @@ scene(action="add_audio", audio_id="aud_...", frame=18, params={"volume": 0.9})
 - **Asking for preset IDs**: AssetStudio SFX has **no presets** — always supply one of the 14 `sound_class` IDs (see `reference-sound-classes`) plus `material` and `weight`, or a descriptive `prompt`.
 - **Ignoring `filled: false` cues from `auto_foley`**: `auto_foley` only fills cues it can classify and synthesize; check every clip in the plan and synthesize unfilled cues explicitly.
 - **Requesting `detail="full"` unnecessarily**: `detail="summary"` strips huge raw waveform float arrays; keep the default `"summary"` to avoid bloating context.
-- **Picking an unsupported material**: unknown materials silently fall back to the class default — check `reference-sound-classes` first.
+- **Picking an unsupported material**: an unknown material is refused with the list of valid ones — check `reference-sound-classes` first.
 
 ## Stop conditions
 - **Done**: every required clip (and round-robin variation) is synthesized or imported, mastered to its class target, and archived (`audio.id` ready for `scene(action="add_audio")` or `scene(action="compose")`).

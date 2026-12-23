@@ -32,7 +32,7 @@ from core_daemon import (
     motion_t2m,
     rig_linter,
 )
-from core_daemon.store import Store
+from core_daemon.store import Problem, Store
 
 
 # ---------------------------------------------------------------------------
@@ -266,6 +266,42 @@ def test_a1_explicit_gvhmr_unavailable_raises_without_silent_fallback(
     with pytest.raises(motion_mocap.MocapBackendError) as exc_info:
         motion_engine.video_motion_glb(fake_video, backend="gvhmr")
     assert exc_info.value.backend == "gvhmr"
+
+
+def test_a1_a_real_path_is_captured_or_refused_before_the_capture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from core_daemon import media
+    from core_daemon.workflow.graphs import motion as motion_graph
+
+    for name in ("ASSET_STUDIO_GVHMR_DIR", "ASSET_STUDIO_GVHMR_CMD", "ASSET_STUDIO_MOCAP_BACKEND"):
+        monkeypatch.delenv(name, raising=False)
+    light = motion_mocap.MediaPipePoseBackend.id
+    capture = motion_mocap.get_backend(light)
+    monkeypatch.setattr(type(capture), "extract", lambda *a, **k: pytest.fail("captured"))
+    monkeypatch.setattr(media, "video", lambda *a, **k: pytest.fail("paid"))
+    video = tmp_path / "run.mp4"
+    video.write_bytes(b"x")
+    store = Store(tmp_path / "store")
+    for backend in ("auto", light, "gvhmr"):
+        with pytest.raises(motion_mocap.MocapBackendError, match="ASSET_STUDIO_GVHMR_DIR") as refused:
+            motion_engine.video_motion_glb(video, backend=backend, root_motion_mode="world")
+        assert refused.value.status_code == 503
+        for source in ({"videoPath": str(video)}, {"videoPrompt": "a run"}):
+            with pytest.raises(Problem, match="ASSET_STUDIO_GVHMR_CMD") as stopped:
+                motion_graph.prepare(store, {**source, "mocapBackend": backend, "rootMotionMode": "world"})
+            assert stopped.value.status == 503
+    # The other modes do not ask for the path, and with GVHMR set up it is what an open choice means.
+    for mode in ("auto", "in_place", "relative_hips"):
+        assert motion_mocap.resolve_backend("auto", mode).id == light
+        assert motion_graph.prepare(store, {"videoPath": str(video), "rootMotionMode": mode})["rootMotionMode"] == mode
+    monkeypatch.setenv("ASSET_STUDIO_GVHMR_CMD", "gvhmr --run")
+    assert motion_mocap.resolve_backend("auto", "world").id == "gvhmr" and motion_mocap.resolve_backend("auto").id == light
+
+    # A capture without the path in it is no result either.
+    result = motion_mocap.VideoMocapResult(engine="gvhmr", source_fps=30.0, times=[0.0], frames=[None], confidence=[1.0])
+    monkeypatch.setattr(motion_mocap.GVHMRBackend, "extract", lambda *a, **k: result)
+    with pytest.raises(motion_mocap.MocapBackendError) as empty:
+        motion_engine.video_motion_glb(video, root_motion_mode="world")
+    assert empty.value.status_code == 502
 
 
 def test_a1_kinematics_metrics_and_rig_linter_augmentation(tmp_path: Path):

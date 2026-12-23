@@ -204,10 +204,15 @@ def test_export_by_scene_id_and_validation(sample):
     server = create_compact_mcp(store)
     sid = scenes.save_scene(store, name="Walk", scene=scene)["id"]
     for target in ("godot", "unity", "unreal", "blender"):
+        plays = target in native.TARGETS
         result = mcp(server, "scene", "export_bundle", scene_id=sid, params={"target": target})
+        if not plays:
+            # An engine without a player for effects gets none, and only when the request says so.
+            assert not result["ok"] and result["error"]["details"]["code"] == "SCENE_INCOMPLETE"
+            assert [e["id"] for e in result["error"]["details"]["effects"]] == ["glow"]
+            result = mcp(server, "scene", "export_bundle", scene_id=sid, params={"target": target, "leaveOut": ["effects"]})
         assert result["ok"], result
         data = result["data"]
-        plays = target in native.TARGETS
         assert data["counts"] == {"models": 1, "vfx": int(plays), "audio": 1}
         base = Path(data["bundleDir"])
         doc = json.loads(Path(data["manifestPath"]).read_text(encoding="utf-8"))
@@ -226,10 +231,9 @@ def test_export_by_scene_id_and_validation(sample):
         assert doc["durationFrames"] == 140 and doc["audioClips"][0]["startFrame"] == 35
         for key in ("actors", "audioClips"):
             assert (base / doc[key][0]["bundlePath"]).is_file()
-        # An engine without a player for effects gets none, and the result says which were left out.
         assert [e["id"] for e in doc["vfxItems"]] == (["glow"] if plays else [])
-        assert [e["id"] for e in doc["omittedEffects"]] == ([] if plays else ["glow"])
-        assert plays or any("glow" in w or "特效" in w for w in data["warnings"])
+        assert [e["id"] for e in doc["leftOut"].get("effects", [])] == ([] if plays else ["glow"])
+        assert plays or any("Glow" in w for w in data["warnings"])
         if target == "godot":
             assert doc["delivery"] == "godot_project"
             assert Path(data["projectPath"]).is_file() and (base / "main.tscn").is_file()

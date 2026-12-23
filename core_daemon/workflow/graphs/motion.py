@@ -158,6 +158,13 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if root_mode not in ROOT_MOTION_MODES:
         raise _fail(tr("不支持的根位移模式：{mode}", mode=root_mode))
     data["rootMotionMode"] = root_mode
+    if kind in ("video", "generated_video"):
+        from ... import motion_mocap
+
+        try:
+            motion_mocap.resolve_backend(mocap_backend, root_mode)
+        except motion_mocap.MocapBackendError as exc:
+            raise Problem(exc.status_code, str(exc), code="MOCAP_BACKEND") from exc
     if "clean" in data and data["clean"] is not None and not isinstance(data["clean"], (bool, dict)):
         raise _fail(tr("动捕清洗参数无效"))
     data["retarget"] = _clean_retarget(data.get("retarget"))

@@ -1098,7 +1098,6 @@
   "减面重拓扑（按比例）": "Diezmar y retopologizar (por proporción)",
   "几何": "Geometría",
   "几何平滑": "Suavizar geometría",
-  "几何线框预览": "Vista previa de estructura de alambre",
   "几何细节": "Detalle geométrico",
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": "Imágenes {images}/{maxImages} · Vistas previas {previews}/{maxPreviews}",
   "出图建议": "Sugerencias de generación",
@@ -2007,7 +2006,6 @@
   "已导入模型：{name}": "Modelo importado: {name}",
   "已导入独立场景文件": "Archivo de escena importado",
   "已导出": "Exportado",
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": "Paquete de intercambio para UE5 exportado (FBX + GLB + import_to_ue5.py): {path}",
   "已导出 [{engine}]：{path}": "Exportado [{engine}]: {path}",
   "已导出 {format} 至 {engine}：{target}": "{format} exportado a {engine}: {target}",
   "已导出 {name}": "Se exportó {name}",
@@ -3158,7 +3156,6 @@
   "模型 · {name}": "Modelo · {name}",
   "模型、动作与声音装配脚本": "Script de ensamblaje de modelos, movimientos y sonido",
   "模型三维视口": "Visor 3D del modelo",
-  "模型几何线框视口": "Visor de estructura de alambre del modelo",
   "模型动作片段": "Clip de movimiento del modelo",
   "模型历史产物、版本血缘与网格体检": "Historial del modelo, linaje de versiones y revisión de malla",
   "模型历史产物（点击切换预览）": "Historial del modelo (haz clic para cambiar la vista previa)",
@@ -5185,5 +5182,7 @@
   "视频动捕与人脸识别": "Captura de movimiento desde vídeo y detección facial",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "No se encontró el componente MediaPipe, así que la captura de movimiento integrada desde vídeo y la retopología facial no están disponibles. Lo demás funciona.",
   "描述要全新创建的动作（不影响当前动作）…": "Describe un movimiento nuevo (el actual no cambia)…",
-  "模型已完成": "El modelo está listo"
+  "模型已完成": "El modelo está listo",
+  "不带这些内容，照样导出吗？": "¿Exportar de todos modos sin estos elementos?",
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "No se eligió ningún proyecto de Unreal, así que solo se exportó un paquete de intercambio UE5. Ejecuta su import_to_ue5.py en tu proyecto para importarlo: {path}"
 }

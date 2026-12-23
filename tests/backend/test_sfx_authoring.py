@@ -45,13 +45,18 @@ def dev_library(tmp_path, monkeypatch):
         _write(root / rel_soft, _tone_hit(60, 0.06, 0.1, 0.4, i + 13))
         tags[rel_soft] = ["soft", "thump", "heavy"]
 
+    # The layers a hit on a body has besides the blow itself.
+    for rel, own, f in (("impacts/clip_f.wav", ["hit", "flesh"], 1800), ("misc/clip_g.wav", ["cloth"], 900)):
+        _write(root / rel, _tone_hit(f, 0.02, 0.5, 0.2, f))
+        tags[rel] = own
+
     rel_latch = "misc/clip_e.wav"
     _write(root / rel_latch, _tone_hit(2400, 0.02, 0.6, 0.25, 21))
     tags[rel_latch] = ["latch", "metal"]
 
     (root / sfx_layering.TAGS_MANIFEST).write_text(json.dumps(tags, indent=2), encoding="utf-8")
     manifest = sfx_layering.index_directory(root)
-    assert manifest["count"] == 13
+    assert manifest["count"] == 15
     step = next(e for e in manifest["entries"] if e["file"] == "steps/clip_a_0.wav")
     assert step["tags"] == ["footstep", "stone"] and step["lengthSec"] > 0
     monkeypatch.setenv(sfx_layering.LIBRARY_ENV, str(root))
@@ -174,7 +179,7 @@ def test_no_source_is_an_honest_503(tmp_path, monkeypatch):
 def test_layering_from_a_source_library_without_substitution(dev_library):
     take = sfx_layering.render("impact", material="flesh", weight="heavy", seed=3)
     roles = [layer["role"] for layer in take["layers"]]
-    assert roles[0] == "body" and "low" in roles
+    assert roles == ["body", "low", "crack", "cloth"]
     assert take["layers"][0]["source"].startswith("impacts/clip_c_")
     assert take["reverb"] == "off"
     assert take["master"]["after"]["truePeakDb"] <= -1.0
@@ -203,14 +208,6 @@ def test_selection_explicit_source_listening_judge_and_error_reporting(dev_libra
     best, how = sfx_sources.select(cands, "footstep")
     assert best["source"] == "recipe" and how["basis"] == "unjudged"
 
-    # Explicit source parameter selects recipe or library.
-    best_lib, how_lib = sfx_sources.select(cands, "footstep", source="library")
-    assert best_lib["source"] == "layered" and how_lib["method"] == "explicit" and how_lib["basis"] == "explicit"
-    best_rec, how_rec = sfx_sources.select(cands, "footstep", source="recipe")
-    assert best_rec["source"] == "recipe" and how_rec["method"] == "explicit"
-    with pytest.raises(ValueError, match="allowed"):
-        sfx_sources.select(cands, "footstep", source="invalid_source")
-
     def judge(scores):
         return lambda wavs, want: [{"usable": scores[w["source"]], "fit": 5, "realism": 5, "production": 5, "defects": []} for w in wavs]
 
@@ -220,18 +217,86 @@ def test_selection_explicit_source_listening_judge_and_error_reporting(dev_libra
     best_j2, _ = sfx_sources.select(cands, "footstep", "one step on grass", judge({"recipe": 7, "layered": 6}))
     assert best_j2["source"] == "recipe"
 
-    # Judge exception is reported in the result, never swallowed.
-    best_err, how_err = sfx_sources.select(cands, "footstep", "x", lambda wavs, want: 1 / 0)
-    assert best_err["source"] == "recipe" and how_err["basis"] == "unjudged"
-    assert "ZeroDivisionError" in how_err["judgeError"]
+    # A judge that is switched on and gives no score for every sound chooses nothing.
+    whole = {"usable": 9, "fit": 9, "realism": 9, "production": 9}
+    for broken in (lambda wavs, want: 1 / 0, lambda wavs, want: [whole], lambda wavs, want: [whole, None], lambda wavs, want: None,
+                   lambda wavs, want: [whole, {**whole, "usable": 11}]):
+        with pytest.raises(Problem) as err:
+            sfx_sources.select(cands, "footstep", "x", broken)
+        assert err.value.status == 503 and err.value.code == "SFX_JUDGE_FAILED" and sfx_judge.MODE_ENV in str(err.value)
 
-    # sfx_judge.resolve surfaces configuration errors instead of quietly returning None.
-    monkeypatch.setenv("ASSET_STUDIO_SFX_JUDGE", "model")
-    monkeypatch.setattr(sfx_judge.vfx_model, "active", lambda _store: (_ for _ in ()).throw(RuntimeError("bad key")))
-    fn, err_text = sfx_judge.resolve(None)
-    assert fn is None and "bad key" in (err_text or "")
-    st = sfx_judge.status(None)
-    assert st["available"] is False and "bad key" in st["error"]
+    # Switched on without a model that can listen is an error as well, and the status says which.
+    monkeypatch.setenv(sfx_judge.MODE_ENV, "model")
+    for active, reason in ((lambda _store: (_ for _ in ()).throw(RuntimeError("bad key")), "bad key"), (lambda _store: None, "Gemini"),
+                           (lambda _store: {"protocol": "openai"}, "Gemini")):
+        monkeypatch.setattr(sfx_judge.vfx_model, "active", active)
+        with pytest.raises(Problem) as err:
+            sfx_judge.available(None)
+        assert err.value.code == "SFX_JUDGE_FAILED" and reason in str(err.value)
+        st = sfx_judge.status(None)
+        assert st["available"] is False and reason in st["error"]
+    monkeypatch.setenv(sfx_judge.MODE_ENV, "yes")
+    with pytest.raises(Problem, match="yes"):
+        sfx_judge.available(None)
+    monkeypatch.setenv(sfx_judge.MODE_ENV, "off")
+    assert sfx_judge.available(None) is None
+
+
+def test_a_named_source_is_the_only_one_used(dev_library, tmp_path, monkeypatch):
+    store = Store(tmp_path / "store")
+    spec = {"sound_class": "footstep", "material": "grass", "weight": "medium", "seed": 2}
+    for source, engine in (("library", "layered"), ("recipe", "recipe")):
+        made = sfx.synthesize(store, source=source, **spec)["audio"]
+        assert made["engine"] == engine and made["selection"]["selection"] == {
+            "method": "explicit", "basis": "explicit", "source": engine, "order": [engine]}
+
+    # Without a recording for a layer, or without a room for a sound far away, the other source does not step in.
+    boot = {"sound_class": "impact", "material": "flesh", "weight": "heavy"}
+    assert sfx.synthesize(store, source="library", **boot)["audio"]["engine"] == "layered"
+    manifest = dev_library / sfx_layering.MANIFEST
+    entries = json.loads(manifest.read_text(encoding="utf-8"))
+    entries["entries"] = [e for e in entries["entries"] if "cloth" not in e["tags"]]
+    manifest.write_text(json.dumps(entries), encoding="utf-8")
+    monkeypatch.setattr(sfx_layering, "_LIBRARY", None)
+    before = len(sfx.list_audio(store))
+    for request, missing in ((boot, "cloth"), ({**spec, "params": {"distance": 60}}, "30")):
+        with pytest.raises(Problem) as err:
+            sfx.synthesize(store, source="library", **request)
+        assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE" and missing in str(err.value)
+        made = sfx.synthesize(store, **request)["audio"]  # no source named: the recipe is one like the other
+        assert made["engine"] == "recipe" and missing in made["selection"]["skipped"]["layered"]
+    assert len(sfx.list_audio(store)) == before + 2
+    # A layer the request switches off needs no recording.
+    assert sfx.synthesize(store, source="library", layers={"cloth": {"enabled": False}}, **boot)["audio"]["engine"] == "layered"
+
+    # No library at all, or a source this installation has switched off: said before a model plans the sound.
+    monkeypatch.setattr(sfx.planner, "plan_sound", lambda *a, **k: pytest.fail("planned"))
+    monkeypatch.setenv(sfx.SOURCES_ENV, "layered")
+    with pytest.raises(Problem, match=sfx.SOURCES_ENV):
+        sfx.generate_sfx(store, prompt="a step", source="recipe")
+    monkeypatch.delenv(sfx.SOURCES_ENV)
+    monkeypatch.delenv(sfx_layering.LIBRARY_ENV)
+    for call in (lambda: sfx.synthesize(store, source="library", **spec), lambda: sfx.generate_sfx(store, prompt="a step", source="library")):
+        with pytest.raises(Problem, match=sfx_layering.LIBRARY_ENV) as err:
+            call()
+        assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE"
+
+
+def test_two_layers_never_share_the_only_recording(dev_library, monkeypatch):
+    """What the library is said to be able to make is always made: no layer runs out of recordings while mixing."""
+    files = {"glass": ["glass"], "glass_hit": ["glass", "impact"]}
+    manifest = dev_library / sfx_layering.MANIFEST
+    listed = json.loads(manifest.read_text(encoding="utf-8"))
+    entry = listed["entries"][0]
+    for enough in (False, True):
+        listed["entries"] = [{**entry, "id": name, "tags": tags} for name, tags in files.items()]
+        manifest.write_text(json.dumps(listed), encoding="utf-8")
+        monkeypatch.setattr(sfx_layering, "_LIBRARY", None)
+        assert sfx_sources.can_render("layered", "shatter", "glass", "medium") is enough
+        files["glass_2"] = ["glass"]
+    for variation in range(4):
+        take = sfx_layering.render("shatter", material="glass", weight="medium", seed=1, variation=variation)
+        assert [layer["role"] for layer in take["layers"]] == ["hit", "body", "sparkle"]
 
 
 def test_auto_foley_uses_only_explicit_contacts_and_sound_specs(tmp_path, monkeypatch):

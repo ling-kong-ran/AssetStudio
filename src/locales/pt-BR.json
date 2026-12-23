@@ -1098,7 +1098,6 @@
   "减面重拓扑（按比例）": "Dizimar e retopologizar (por proporção)",
   "几何": "Geometria",
   "几何平滑": "Suavizar geometria",
-  "几何线框预览": "Pré-visualização em estrutura de arame",
   "几何细节": "Detalhes da geometria",
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": "Imagens {images}/{maxImages} · Pré-visualizações {previews}/{maxPreviews}",
   "出图建议": "Sugestões de geração",
@@ -2007,7 +2006,6 @@
   "已导入模型：{name}": "Modelo importado: {name}",
   "已导入独立场景文件": "Arquivo de cena importado",
   "已导出": "Exportado",
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": "Pacote de intercâmbio UE5 exportado (FBX + GLB + import_to_ue5.py): {path}",
   "已导出 [{engine}]：{path}": "Exportado [{engine}]: {path}",
   "已导出 {format} 至 {engine}：{target}": "{format} exportado para {engine}: {target}",
   "已导出 {name}": "{name} exportado",
@@ -3158,7 +3156,6 @@
   "模型 · {name}": "Modelo · {name}",
   "模型、动作与声音装配脚本": "Script de montagem para modelos, movimentos e som",
   "模型三维视口": "Viewport de modelo 3D",
-  "模型几何线框视口": "Viewport de estrutura de arame do modelo",
   "模型动作片段": "Clipe de movimento do modelo",
   "模型历史产物、版本血缘与网格体检": "Histórico do modelo, linhagem de versões e verificação de malha",
   "模型历史产物（点击切换预览）": "Histórico do modelo (clique para alternar a pré-visualização)",
@@ -5186,5 +5183,7 @@
   "视频动捕与人脸识别": "Captura de movimento por vídeo e detecção facial",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "O componente MediaPipe não foi encontrado; a captura de movimento por vídeo integrada e a retopologia facial estão indisponíveis. O restante funciona.",
   "描述要全新创建的动作（不影响当前动作）…": "Descreva um movimento novo (o atual não muda)…",
-  "模型已完成": "O modelo está pronto"
+  "模型已完成": "O modelo está pronto",
+  "不带这些内容，照样导出吗？": "Exportar mesmo assim sem estes itens?",
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Nenhum projeto do Unreal foi escolhido, então só foi exportado um pacote de intercâmbio UE5. Execute o import_to_ue5.py dele no seu projeto para importar: {path}"
 }

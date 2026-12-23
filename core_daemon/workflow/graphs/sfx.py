@@ -145,6 +145,14 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     material = data.get("material")
     weight = data.get("weight")
 
+    raw_source = data.get("source")
+    try:
+        sfx_sources.normalize_source_choice(raw_source)
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
+    source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
+    sfx_engine.usable_sources(source)
+
     if raw_class:
         try:
             cid, norm_mat, norm_wt = sfx_classes.normalize(raw_class, material, weight)
@@ -165,13 +173,6 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
             )
         except sfx_classes.InvalidSoundSpecError as exc:
             raise _fail(str(exc)) from exc
-
-    raw_source = data.get("source")
-    try:
-        sfx_sources.normalize_source_choice(raw_source)
-    except ValueError as exc:
-        raise _fail(str(exc)) from exc
-    source = str(raw_source).strip().lower() if raw_source is not None and str(raw_source).strip() else None
 
     raw_variations = data.get("variations")
     if raw_variations is None:
@@ -236,6 +237,8 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
     if raw_layers is not None and not isinstance(raw_layers, Mapping):
         raise _fail(tr("分层覆写配置必须是对象"))
     layers = dict(raw_layers) if isinstance(raw_layers, Mapping) else None
+    if source:
+        sfx_engine.check_sources(source, cid, norm_mat, norm_wt, layers=layers, params=params)
 
     name = str(data.get("name") or "").strip()[:64] or sfx_classes.label(cid)
     data.update(

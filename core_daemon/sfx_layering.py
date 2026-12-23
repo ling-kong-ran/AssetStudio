@@ -24,6 +24,7 @@ import numpy as np
 from scipy import signal
 
 from . import sfx_classes, sfx_master, sfx_quality
+from .i18n import tr
 from .sfx_classes import SOUND_CLASSES, is_loop
 
 SR = sfx_master.MASTER_RATE
@@ -32,10 +33,11 @@ TAGS_MANIFEST = "tags.json"
 LIBRARY_ENV = "ASSET_STUDIO_SFX_LIBRARY"
 DEFAULT_PARAMS = {"weight": 50.0, "brightness": 0.0, "tightness": 50.0, "distance": 0.0}
 PARAM_LIMITS = {"weight": (0.0, 100.0), "brightness": (-100.0, 100.0), "tightness": (0.0, 100.0), "distance": (0.0, 100.0)}
+REVERB_FROM = 30.0  # the distance from which a sound gets the room of an impulse response
 
 
 class SourceUnavailable(Exception):
-    """No library, or no sources for a required layer. `code` is no_library or no_sources."""
+    """The library cannot make the sound. `code` is no_library, invalid_library or no_sources; the text says what is missing."""
 
     def __init__(self, code: str, detail: str = ""):
         super().__init__(detail or code)
@@ -160,10 +162,10 @@ def status() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def _L(role, any_tags=(), *, all_tags=(), none=(), gain=0.0, pitch=0.0, jitter=0.6, offset=0.0, align="onset",
-       hp=None, lp=None, max_ms=None, required=False, prefer=None, decay=False) -> dict[str, Any]:
+       hp=None, lp=None, max_ms=None, prefer=None, decay=False) -> dict[str, Any]:
     return {"role": role, "any": tuple(any_tags), "all": tuple(all_tags), "none": tuple(none), "gainDb": gain,
             "pitchSt": pitch, "jitterSt": jitter, "offsetMs": offset, "align": align, "hp": hp, "lp": lp,
-            "maxMs": max_ms, "required": required, "prefer": prefer or {}, "decay": decay}
+            "maxMs": max_ms, "prefer": prefer or {}, "decay": decay}
 
 
 def recipe(sound_class: str, material: str, weight: str) -> dict[str, Any]:
@@ -174,13 +176,13 @@ def recipe(sound_class: str, material: str, weight: str) -> dict[str, Any]:
     if cid == "swing":
         if mat == "blade":
             body = _L("body", ("blade",), none=("ambience", "clash", "draw", "slice"), pitch=-3 * w,
-                      required=True, align="peak", prefer={"lengthSec": (0.08, 0.9), "tags": ("blade",)}, max_ms=800)
+                      align="peak", prefer={"lengthSec": (0.08, 0.9), "tags": ("blade",)}, max_ms=800)
         elif mat == "blunt":
             body = _L("body", ("whoosh",), all_tags=("blunt",), none=("ambience", "clash", "draw", "slice"),
-                      pitch=-3 * w, required=True, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
+                      pitch=-3 * w, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
         else:  # cloth
             body = _L("body", ("cloth",), all_tags=("swing", "cloth"), none=("ambience",),
-                      pitch=-3 * w, required=True, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
+                      pitch=-3 * w, align="peak", prefer={"lengthSec": (0.08, 0.9)}, max_ms=800)
         layers = [body]
         if heavy:
             layers += [_L("low", ("thump",), all_tags=("soft",), gain=-8, pitch=-4, lp=220, max_ms=260, align="peak"),
@@ -189,39 +191,39 @@ def recipe(sound_class: str, material: str, weight: str) -> dict[str, Any]:
         return {"layers": layers, "comp": False}
     if cid == "impact":
         if mat == "metal":
-            layers = [_L("body", ("clash",), required=True, pitch=-2 * w)]
+            layers = [_L("body", ("clash",), pitch=-2 * w)]
             if heavy:
                 layers.append(_L("low", ("metal",), all_tags=("impact", "heavy"), gain=-10, lp=400, max_ms=300))
         elif mat in ("wood", "stone"):
-            layers = [_L("body", (mat,), all_tags=("impact",), required=True, pitch=-2 * w),
+            layers = [_L("body", (mat,), all_tags=("impact",), pitch=-2 * w),
                       _L("low", ("thump",), all_tags=("soft",), gain=-8 if heavy else -14, lp=250, max_ms=300)]
         elif mat == "flesh":
-            layers = [_L("body", ("punch",), required=True, pitch=-2 * w,
+            layers = [_L("body", ("punch",), pitch=-2 * w,
                          prefer={"tags": ("heavy",) if heavy else ("medium",)}),
                       _L("low", ("thump",), all_tags=("soft",), gain=-4 if heavy else -9, lp=260, max_ms=350),
                       _L("crack", ("hit",), none=("impact",), gain=-12, hp=1800, max_ms=120),
                       _L("cloth", ("cloth",), gain=-18, hp=400, max_ms=250, decay=True)]
         else:  # soft
-            layers = [_L("body", ("thump",), all_tags=("soft",), required=True, pitch=-2 * w),
+            layers = [_L("body", ("thump",), all_tags=("soft",), pitch=-2 * w),
                       _L("cloth", ("cloth",), gain=-16, hp=400, max_ms=250, decay=True)]
         return {"layers": layers, "comp": False}
     if cid == "explosion":
-        return {"layers": [_L("body", ("crunch",), all_tags=("explosion",), required=True, pitch=-2 * w),
+        return {"layers": [_L("body", ("crunch",), all_tags=("explosion",), pitch=-2 * w),
                            _L("low", ("low",), all_tags=("explosion",), gain=-3 if heavy else -7, lp=180, pitch=-2 * w),
                            _L("crack", ("explosion",), none=("crunch", "low"), gain=-6, hp=600),
                            _L("debris", ("debris",), gain=-14, offset=140, hp=300, decay=True)], "comp": True}
     if cid == "cast":
-        return {"layers": [_L("body", all_tags=("cast", mat), required=True, pitch=-1.5 * w),
+        return {"layers": [_L("body", all_tags=("cast", mat), pitch=-1.5 * w),
                            _L("roar", (mat,), all_tags=("roar",), gain=-9, lp=6000, max_ms=900, decay=True),
                            _L("tail", (mat,), none=("cast", "roar"), gain=-16, offset=120, max_ms=700, decay=True)],
                 "comp": True}
     if cid == "charge":
-        return {"layers": [_L("body", all_tags=("charge", mat), required=True, pitch=-2 * w),
+        return {"layers": [_L("body", all_tags=("charge", mat), pitch=-2 * w),
                            _L("rise", ("engine",), gain=-8, max_ms=900, decay=False),
                            _L("sparkle", (mat,), none=("charge",), gain=-10, hp=1500, offset=250, decay=True)],
                 "comp": True, "glide": ("rise", 0.75, 1.6)}
     if cid in ("footstep", "land"):
-        layers = [_L("body", all_tags=(cid, mat), none=("ambience",), required=True, pitch=-1.5 * w, jitter=0.8,
+        layers = [_L("body", all_tags=(cid, mat), none=("ambience",), pitch=-1.5 * w, jitter=0.8,
                      prefer={"lengthSec": (0.03, 0.30)}, max_ms=300 if cid == "footstep" else 600)]
         if heavy or cid == "land":
             layers.append(_L("low", ("thump",), all_tags=("soft",), gain=-6 if cid == "land" else -12, lp=180,
@@ -230,41 +232,41 @@ def recipe(sound_class: str, material: str, weight: str) -> dict[str, Any]:
         return {"layers": layers, "comp": False}
     if cid == "shot":
         if mat == "laser":
-            return {"layers": [_L("body", ("laser",), required=True, pitch=-2 * w)], "comp": False}
-        return {"layers": [_L("body", all_tags=("shot", mat), required=True, pitch=-2 * w,
+            return {"layers": [_L("body", ("laser",), pitch=-2 * w)], "comp": False}
+        return {"layers": [_L("body", all_tags=("shot", mat), pitch=-2 * w,
                               prefer={"lengthSec": (0.15, 2.5)}),
                            _L("low", ("low",), all_tags=("explosion",), gain=-8 if heavy else -16, lp=140, max_ms=600, decay=True)],
                 "comp": False}
     if cid == "ui_click":
-        return {"layers": [_L("body", ("click",), none=("chain", "latch"), required=True, jitter=0.4, max_ms=140,
+        return {"layers": [_L("body", ("click",), none=("chain", "latch"), jitter=0.4, max_ms=140,
                               prefer={"lengthSec": (0.01, 0.12)}),
                            _L("sparkle", ("glass",), none=("impact",), gain=-16, hp=4000, max_ms=120, decay=True)],
                 "comp": False}
     if cid == "pickup":
-        return {"layers": [_L("body", (mat,), required=True, jitter=0.5, max_ms=700, decay=True),
+        return {"layers": [_L("body", (mat,), jitter=0.5, max_ms=700, decay=True),
                            _L("sparkle", ("gem", "bell"), none=("impact",), gain=-10, hp=2500, max_ms=600, decay=True)],
                 "comp": False}
     if cid == "shatter":
         if mat == "glass":
-            return {"layers": [_L("hit", ("glass",), all_tags=("impact",), none=("ui",), required=True, pitch=-1.5 * w),
+            return {"layers": [_L("hit", ("glass",), all_tags=("impact",), none=("ui",), pitch=-1.5 * w),
                                _L("body", ("glass", "dishes"), none=("impact", "ui"), gain=-2, offset=6),
                                _L("sparkle", ("dishes", "glass"), none=("impact", "ui"), gain=-12, hp=3000, offset=70)],
                     "comp": False}
-        return {"layers": [_L("hit", all_tags=("shatter", mat), none=("ui",), required=True, pitch=-1.5 * w)],
+        return {"layers": [_L("hit", all_tags=("shatter", mat), none=("ui",), pitch=-1.5 * w)],
                 "comp": False}
     if cid == "mechanism":
         if mat == "metal":
-            layers = [_L("body", all_tags=("latch", "metal"), required=True, pitch=-2 * w)]
+            layers = [_L("body", all_tags=("latch", "metal"), pitch=-2 * w)]
             if heavy:
                 layers.append(_L("low", ("metal",), all_tags=("impact", "heavy"), gain=-10, lp=400, max_ms=250))
         else:  # wood
-            layers = [_L("body", all_tags=("mechanism", "wood"), required=True, pitch=-2 * w)]
+            layers = [_L("body", all_tags=("mechanism", "wood"), pitch=-2 * w)]
         return {"layers": layers, "comp": False}
     if cid == "roll":
-        return {"layers": [_L("body", all_tags=("roll", mat), required=True, jitter=0.8),
+        return {"layers": [_L("body", all_tags=("roll", mat), jitter=0.8),
                            _L("gear", ("leather",), gain=-8, offset=60, decay=True)], "comp": False}
     if cid == "ambience":
-        return {"layers": [_L("body", all_tags=("ambience", mat), required=True, jitter=0.0)],
+        return {"layers": [_L("body", all_tags=("ambience", mat), jitter=0.0)],
                 "comp": False}
     raise KeyError(cid)
 
@@ -378,14 +380,31 @@ def _stereo(x: np.ndarray) -> np.ndarray:
 # Rendering
 # ---------------------------------------------------------------------------
 
-def can_render(sound_class: str, material: str, weight: str) -> bool:
-    """Whether the source library holds every layer this sound needs."""
-    lib = library()
+def check(sound_class: str, material: str, weight: str, *, layers: dict[str, Any] | None = None,
+          distance: float = 0.0, lib: SourceLibrary | None = None) -> None:
+    """Raise `SourceUnavailable` unless the library holds a recording of its own for every layer of this sound (those the
+    request switches off aside), and an impulse response when the sound is far enough away to need one."""
+    lib = lib or library()
     if lib is None:
-        return False
-    layers = recipe(sound_class, material, weight)["layers"]
-    found = [bool(lib.find(spec["all"], spec["any"], spec["none"])) for spec in layers]
-    return any(found) and all(ok for ok, spec in zip(found, layers) if spec["required"])
+        raise SourceUnavailable("no_library", tr("没有配置音效素材库（{env}）", env=LIBRARY_ENV))
+    lacking: list[str] = []
+    taken: list[set[str]] = []
+    for spec in recipe(sound_class, material, weight)["layers"]:
+        if _override(layers, spec["role"]).get("enabled") is False:
+            continue
+        ids = {e["id"] for e in lib.find(spec["all"], spec["any"], spec["none"])}
+        # No recording is used twice in one sound, so the layers before this one may each take one of these.
+        if len(ids) <= sum(bool(ids & other) for other in taken):
+            lacking.append(spec["role"])
+        taken.append(ids)
+    if lacking:
+        raise SourceUnavailable("no_sources", tr("素材库缺少这些分层的录音：{roles}", roles="、".join(lacking)))
+    if distance > REVERB_FROM and not lib.find(all_tags=("ir",)):
+        raise SourceUnavailable("no_sources", tr("空间距离超过 {limit} 的声音要加混响，素材库里没有脉冲响应录音", limit=int(REVERB_FROM)))
+
+
+def _override(layers: dict[str, Any] | None, role: str) -> dict[str, Any]:
+    return (layers or {}).get(role) or {}
 
 
 def _score(entry: dict[str, Any], spec: dict[str, Any], weight: str) -> float:
@@ -403,10 +422,8 @@ def _score(entry: dict[str, Any], spec: dict[str, Any], weight: str) -> float:
 
 
 def _pick(lib: SourceLibrary, spec: dict[str, Any], weight: str, rng: np.random.Generator, variation: int,
-          used: set[str]) -> dict[str, Any] | None:
+          used: set[str]) -> dict[str, Any]:
     cands = [e for e in lib.find(spec["all"], spec["any"], spec["none"]) if e["id"] not in used]
-    if not cands:
-        return None
     scored = sorted(cands, key=lambda e: (-_score(e, spec, weight), e["id"]))
     best = _score(scored[0], spec, weight)
     top = [e for e in scored if _score(e, spec, weight) >= best - 0.5][:8]
@@ -439,10 +456,9 @@ def render(sound_class: str, *, material: str = "", weight: str = "", params: di
            lib: SourceLibrary | None = None) -> dict[str, Any]:
     """One take. `layers` holds the user's per-role overrides: {"role": {"gainDb", "enabled", "offsetMs"}}."""
     lib = lib or library()
-    if lib is None:
-        raise SourceUnavailable("no_library")
     cid, mat, eff_weight = sfx_classes.normalize(sound_class, material, weight)
     p = clamp_params(params)
+    check(cid, mat, eff_weight, layers=layers, distance=p["distance"], lib=lib)
     rec = recipe(cid, mat, eff_weight)
     rng = np.random.default_rng([int(seed) & 0x7FFFFFFF, variation])
     weight_st = -(p["weight"] - 50) / 50 * 2.5
@@ -450,17 +466,11 @@ def render(sound_class: str, *, material: str = "", weight: str = "", params: di
     dist = p["distance"] / 100
     used: set[str] = set()
     placed: list[dict[str, Any]] = []
-    warnings: list[str] = []
     for spec in rec["layers"]:
-        ov = (layers or {}).get(spec["role"]) or {}
+        ov = _override(layers, spec["role"])
         if ov.get("enabled") is False:
             continue
         entry = _pick(lib, spec, eff_weight, rng, variation, used)
-        if entry is None:
-            if spec["required"]:
-                raise SourceUnavailable("no_sources", f"{cid}:{mat or '-'}:{spec['role']}")
-            warnings.append(f"missing_layer:{spec['role']}")
-            continue
         used.add(entry["id"])
         x, sr = lib.load(entry)
         x = _stereo(sfx_master.resample(sfx_quality.as_frames(x), sr, SR))
@@ -514,8 +524,8 @@ def render(sound_class: str, *, material: str = "", weight: str = "", params: di
     if dist > 0.01:
         # Air absorption: the further away, the lower the cutoff (20 kHz down to 3.5 kHz).
         mix = _filter(mix, None, 20000 * (3500 / 20000) ** dist)
-        irs = lib.find(all_tags=("ir",))
-        if irs and dist > 0.3:
+        if p["distance"] > REVERB_FROM:
+            irs = lib.find(all_tags=("ir",))
             ir, ir_sr = lib.load(irs[int(rng.integers(len(irs)))])
             ir = _stereo(sfx_master.resample(sfx_quality.as_frames(ir), ir_sr, SR))
             wet = signal.fftconvolve(mix, ir / (np.abs(ir).sum(axis=0) + 1e-9), axes=0)[: len(mix) + len(ir)]
@@ -538,7 +548,7 @@ def render(sound_class: str, *, material: str = "", weight: str = "", params: di
         li["waveform"] = [round(float(v / top), 3) for v in li.pop("peaks")]
     return {"audio": out, "sampleRate": SR, "soundClass": cid, "material": mat, "weight": eff_weight,
             "params": p, "seed": int(seed), "variation": variation, "layers": layer_info, "master": report,
-            "gate": gate, "warnings": warnings, "reverb": "ir" if lib.find(all_tags=("ir",)) and dist > 0.3 else "off"}
+            "gate": gate, "reverb": "ir" if p["distance"] > REVERB_FROM else "off"}
 
 
 def render_set(sound_class: str, count: int = 4, *, retries: int = 2, **kwargs: Any) -> list[dict[str, Any]]:

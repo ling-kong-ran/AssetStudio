@@ -58,6 +58,7 @@ import { chosenWorkflow } from "../workflow/definitions";
 import { foleyActor } from "../sceneFoley";
 import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
 import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
+import { askWhatToLeaveOut } from "./leaveOut";
 import type { SoundClass, SoundSpec, UnreadableSfx } from "../sfx/model";
 import type { FrameNote } from "../useFrameNotes";
 import { collapseAssetLineages, type ProductionAsset } from "../useProduction";
@@ -1262,7 +1263,7 @@ export function useDirector(input: DirectorInput) {
       setExportResult(null);
       setExportBusy(target);
       try {
-        const res = await apiJson<ExportBundleResponse>(
+        const res = await askWhatToLeaveOut((agreed) => apiJson<ExportBundleResponse>(
           "/production/scene/export-bundle",
           post({
             name: exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景"),
@@ -1278,8 +1279,10 @@ export function useDirector(input: DirectorInput) {
             bindingModes,
             audioLinks,
             ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
+            ...agreed,
           }),
-        );
+        ));
+        if (!res) return;
         setExportResult(res);
         onNotice?.(target === "godot" ? t("Godot 工程已生成，导入项目后按 F5 播放。") :
           target === "blender" ? t("Blender 装配脚本已生成。") :
@@ -1299,7 +1302,8 @@ export function useDirector(input: DirectorInput) {
     async (target: PublishTarget, expectedCredits?: number) => {
       const name = exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景");
       try {
-        await startStudioRun(await chosenWorkflow("scene", "action"), {
+        const workflow = await chosenWorkflow("scene", "action");
+        await askWhatToLeaveOut((agreed) => startStudioRun(workflow, {
           name,
           target,
           fps: FPS,
@@ -1319,7 +1323,8 @@ export function useDirector(input: DirectorInput) {
             audioLinks,
           },
           ...(typeof expectedCredits === "number" ? { expectedCredits } : {}),
-        }, name);
+          ...agreed,
+        }, name));
       } catch (err) {
         onError?.(err instanceof Error ? err.message : t("整包导出失败"));
       }

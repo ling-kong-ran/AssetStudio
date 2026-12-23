@@ -1060,7 +1060,6 @@
   "减面重拓扑（按比例）": "Dezimieren (nach Verhältnis)",
   "几何": "Geometrie",
   "几何平滑": "Geometrie glätten",
-  "几何线框预览": "Drahtgitter-Vorschau",
   "几何细节": "Geometriedetails",
   "出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}": "Bilder {images}/{maxImages}  Vorschauen {previews}/{maxPreviews}",
   "出图建议": "Bildhinweise",
@@ -1982,7 +1981,6 @@
   "已导入模型：{name}": "Modell importiert: {name}",
   "已导入独立场景文件": "Szenendatei importiert",
   "已导出": "Exportiert",
-  "已导出 UE5 交换包 (FBX + GLB + import_to_ue5.py)：{path}": "UE5-Austauschpaket exportiert (FBX + GLB + import_to_ue5.py): {path}",
   "已导出 [{engine}]：{path}": "Exportiert [{engine}]: {path}",
   "已导出 {format} 至 {engine}：{target}": "{format} nach {engine} exportiert: {target}",
   "已导出 {name}": "{name} exportiert",
@@ -3150,7 +3148,6 @@
   "模型 · {name}": "Modell · {name}",
   "模型、动作与声音装配脚本": "Montageskript für Modelle, Bewegungen und Sound",
   "模型三维视口": "3D-Modell-Viewport",
-  "模型几何线框视口": "Modell-Drahtgitter-Viewport",
   "模型动作片段": "Modell-Bewegungsclip",
   "模型历史产物、版本血缘与网格体检": "Modellverlauf, Versionsabstammung und Mesh-Prüfung",
   "模型历史产物（点击切换预览）": "Modellverlauf (Klicken zum Wechseln der Vorschau)",
@@ -5220,5 +5217,7 @@
   "视频动捕与人脸识别": "Video-Motion-Capture und Gesichtserkennung",
   "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": "Die MediaPipe-Komponente wurde nicht gefunden. Das eingebaute Video-Motion-Capture und die Gesichts-Retopologie sind daher nicht verfügbar. Alles andere funktioniert.",
   "描述要全新创建的动作（不影响当前动作）…": "Neue Bewegung beschreiben (die aktuelle bleibt unverändert) …",
-  "模型已完成": "Das Modell ist fertig"
+  "模型已完成": "Das Modell ist fertig",
+  "不带这些内容，照样导出吗？": "Trotzdem ohne diese Inhalte exportieren?",
+  "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Es wurde kein Unreal-Projekt gewählt, daher wurde nur ein UE5-Austauschpaket exportiert. Führe darin import_to_ue5.py in deinem Projekt aus, um es zu importieren: {path}"
 }
