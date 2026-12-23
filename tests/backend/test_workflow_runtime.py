@@ -133,10 +133,12 @@ def test_login_child_waits_while_sibling_finishes_then_continues_at_once(rt):
     assert detail["status"] == "waiting_children"
     request = detail["interrupts"][0]
     assert request["kind"] == "manual_action" and request["runId"] == children["b"]["id"]
+    # The question can be answered from the moment it is recorded, a little before it is announced.
+    wait_for(lambda: rt.bus.calls)
+    assert rt.bus.calls[0][0] == "opened"
     rt.resume(children["b"]["id"], {"action": "approve", "interruptId": request["interruptId"]}, "in_app")
     finish(rt, run_id)
     assert rt.records.run(children["b"]["id"])["status"] == "completed"
-    assert rt.bus.calls[0][0] == "opened"
 
 
 def test_single_worker_does_not_deadlock_on_waiting_parent(tmp_path, monkeypatch, counter):
