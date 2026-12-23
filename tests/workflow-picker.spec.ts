@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { presetRow, servePresets, type Row } from "./fixtures/presets";
+import { boxesGlb } from "./fixtures/touchupGlb";
 
 // A workshop can have several workflows. Its box and its make buttons let the person pick one, start that one by its
 // id, and show nothing to pick while there is only one. The daemon's list is answered here; everything else is the app.
@@ -178,6 +179,12 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
 
 test("建模工坊：新建时可以选工作流，修改已打开的模型时不出现选择器", async ({ page }) => {
   await page.route("**/__studio/api/production/agent-model/capabilities", (r) => r.fulfill({ json: { available: true, activeCli: "codex" } }));
+  // The workshop opens the newest model of the library, which is empty when no other test has run before.
+  const made = await page.request.post("/__studio/api/assets?name=box.glb", {
+    data: boxesGlb([{ name: "box", size: [1, 1, 1], at: [0, 0.5, 0] }], 64),
+    headers: { "Content-Type": "model/gltf-binary", "X-Studio-Client": "workspace" },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
   const fake = new Fake([...STANDARD, def("model_3d.other", "另一种建模", "prompt", false)]);
   await open(page, fake, "3D 模型");
   const box = page.getByRole("textbox", { name: "向 3D 建模 Agent 发送新建或修改指令" });
