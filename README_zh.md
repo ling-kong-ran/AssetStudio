@@ -63,7 +63,7 @@
 3. **🔥 特效工坊**：一份分层设计同时包含粒子、拖尾与闪电、地面图案、网格、体积烟火、灯光与震屏，并按阶段（蓄力、飞行、命中、循环）组织。参考图和参考视频按时刻作为关键画面交给设计模型，成品可与参考同机位逐时刻对照。编译器把设计变成数据表，工坊和引擎回放器播放结果一致。
 4. **🔊 音效工坊**：按材质与声源分层合成脚步、挥砍、命中、爆炸与环境音，内置真峰值母带处理与 48 kHz WAV / OGG 导出。
 5. **🎨 矢量 UI 工坊**：可编辑矢量游戏界面文档与 Unity / Godot UI 资源包导出。
-6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、分层特效（骨骼跟随/世界脱离，随 Godot 和 Unity 场景导出）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
+6. **🎬 场景导演**：将 C3 绑定角色、A1–A3 战斗动作（带显式命中帧事件 `events[]`）、分层特效（骨骼跟随/世界脱离，随 Godot、Unity 和 Unreal 场景导出）与拟音组装并导出至 Godot / Unity / Unreal，动作命中帧与特效触发帧误差 **≤ 1 帧**。
 
 ---
 
@@ -147,7 +147,7 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 
 - **Godot 4.3–4.7+**：可运行 `project.godot`、`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点。
 - **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
-- **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作、`assemble_in_unreal.py`。特效暂不支持。
+- **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作、`assemble_in_unreal.py`。特效：`.studioeffect` + C++ 插件（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`），首次打开工程时编译，需要 Visual Studio 的 C++ 工具。
 - **Blender 4.2 / 5.2**：`.blend`、`GLB`、自动蒙皮体检与场景装配脚本。
 
 ---

@@ -71,6 +71,11 @@ jobs:
             exit 1
           fi
 
+      # Exports leave out a compiled Unreal player that does not belong to the source; a release has to bring one.
+      - name: Check the compiled Unreal player
+        shell: bash
+        run: python scripts/build_unreal_plugin.py --check
+
       - name: Install Linux runtime libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0 libsndfile1

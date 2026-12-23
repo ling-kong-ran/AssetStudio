@@ -336,8 +336,9 @@ print("AssetStudio scene ready:", data["sceneName"])
 
 UNREAL_SCENE_SCRIPT = r'''"""Unreal Engine 5.8: imports the characters (SkeletalMesh and AnimSequence) and effects of an AssetStudio scene bundle.
 
-Where and when they stand is in `scene_timeline.json`. Effects need the plugin of this bundle: put `Plugins/AssetStudioVfx`
-into the project and compile it before running this script.
+Where and when they stand is in `scene_timeline.json`. Effects need the plugin of this bundle: close the editor,
+put `Plugins/AssetStudioVfx` into the project and open it again before running this script. The README of each effect says
+whether the plugin has to be compiled.
 """
 import json
 from pathlib import Path
@@ -368,7 +369,7 @@ def main() -> dict:
         unreal.log("AssetStudio: exported under a non-commercial licence.")
     effects = MANIFEST["vfxItems"]
     if effects and not hasattr(unreal, "StudioEffectData"):
-        raise RuntimeError("Put Plugins/AssetStudioVfx of this bundle into the project, compile it, and run this script again.")
+        raise RuntimeError("Close the editor, put Plugins/AssetStudioVfx of this bundle into the project, open it again and run this script once more.")
     imported_actors = {}
     for actor in MANIFEST.get("actors", []):
         glb = ROOT / actor["bundlePath"]

@@ -17,6 +17,7 @@ from ..i18n import tr
 from ..licence_mark import manifest_fields, normalize_licence, report_line
 from ..publish import bridge_scripts
 from ..store import Problem
+from . import unreal_build
 from .compile import compile_design
 
 TARGETS = ("godot", "unity", "unreal")
@@ -81,8 +82,12 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
 def _install(target, entry):
     if target == "unity":
         return tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
+    built = unreal_build.built(bridge_scripts())
     return "\n".join([
-        tr("Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。"),
+        tr("Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。"),
+        tr("播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。",
+           version=built["engine"]) if built else
+        tr("播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。"),
         tr("把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。", scene=entry, name="Studio Effect"),
     ])
 
@@ -128,8 +133,11 @@ def _usage(header, target):
 def player(target):
     """The files of the player: their place in a game project and their source here."""
     root = bridge_scripts() / "vfx" / target
-    kinds = {"godot": (".gd", ".gdshader", ".gdshaderinc"), "unity": (".cs", ".shader", ".hlsl", ".asmdef"),
-             "unreal": (".uplugin", ".cs", ".h", ".cpp", ".ush")}[target]
+    if target == "unreal":
+        built = unreal_build.built(bridge_scripts())
+        files = unreal_build.sources(bridge_scripts()) + (built["files"] if built else [])
+        return [(f"{PLAYER[target]}/{name}", path) for name, path in files]
+    kinds = {"godot": (".gd", ".gdshader", ".gdshaderinc"), "unity": (".cs", ".shader", ".hlsl", ".asmdef")}[target]
     return [(f"{PLAYER[target]}/{path.relative_to(root).as_posix()}", path) for path in sorted(root.rglob("*")) if path.suffix in kinds]
 
 

@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from core_daemon.publish import bridge_scripts
 from core_daemon.store import Problem
-from core_daemon.vfx import native
+from core_daemon.vfx import native, unreal_build
 from core_daemon.vfx.compile import compile_design
 
 ROOT = Path(__file__).parents[1]
@@ -75,7 +76,7 @@ def test_unity_shaders_declare_what_their_materials_are_given():
 
 def test_unreal_materials_and_player_use_the_same_parameters():
     """A parameter only one side knows keeps its default without a word."""
-    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in native.player("unreal")}
+    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in unreal_build.sources(bridge_scripts())}
     names = {n for n, text in re.findall(r'\b(\w+) = TEXT\("(\w+)"\)', files["StudioEffectParameters.h"]) if n == text}
     assert names
     used = {part: set(re.findall(r"\bP::(\w+)", files[part])) & names for part in ("StudioEffect.cpp", "StudioEffectMaterials.cpp")}
@@ -83,7 +84,7 @@ def test_unreal_materials_and_player_use_the_same_parameters():
 
 
 def test_unreal_brings_every_shader_file_it_includes():
-    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in native.player("unreal")}
+    files = {Path(name).name: source.read_text(encoding="utf-8") for name, source in unreal_build.sources(bridge_scripts())}
     named = {n for text in files.values() for n in re.findall(r'/Plugin/AssetStudioVfx/(\w+\.ush)', text)}
     assert named and named <= set(files)
 
