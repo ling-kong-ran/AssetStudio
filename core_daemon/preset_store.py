@@ -4,7 +4,7 @@
     get("motion.walk_cycle")  one catalogue entry
     open("motion.walk_cycle") the decrypted payload as bytes (downloads it first when needed)
     ensure(asset_id)          downloads and caches the encrypted blob and its device-wrapped key, no decryption
-    bundled("motion")         the free presets that ship with the app (bridges/presets/), by asset id
+    bundled("motion")         the free presets that ship with the app (core_daemon/presets/bundled/), by asset id
 
 A bundled preset is a plain file of the installation: every verb below serves it signed out and offline, and it stands
 in for a cloud preset of the same id. The rest of this text is about the cloud's.
@@ -24,10 +24,10 @@ import contextlib
 import hashlib
 import json
 import os
-import sys
 import tempfile
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
@@ -38,6 +38,7 @@ from . import damaged_files, preset_crypto, shared_files
 from .i18n import tr
 from .store import Problem, Store, default_root
 
+BUNDLED = Path(__file__).resolve().parent / "presets" / "bundled"
 CATALOG_TTL = 60.0
 RETRY_OFFLINE = 15.0
 DEFAULT_CACHE_LIMIT = 2 << 30
@@ -542,17 +543,19 @@ def _entry(item: dict[str, Any], index: dict[str, Any], *, local_lapsed: bool = 
     return entry
 
 
-def _bundled_root() -> Path:
-    base = getattr(sys, "_MEIPASS", None)
-    return (Path(base) if base else Path(__file__).resolve().parent.parent) / "bridges" / "presets"
-
-
 def bundled(family: str) -> dict[str, dict[str, Any]]:
-    """The presets of `family` in the installation, <family>/<slug>/{meta.json, payload.glb, thumb.png}, by asset id."""
-    out: dict[str, dict[str, Any]] = {}
-    for path in sorted((_bundled_root() / family).glob("*/meta.json")):
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        asset_id = f"{family}.{doc['slug']}"
+    """The presets of `family` that ship with the app, <family>/<slug>/{meta.json, payload.*, thumb.png}, by asset id."""
+    return dict(_shipped(BUNDLED, family))
+
+
+@lru_cache(maxsize=32)
+def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
+    folder, out = root / family, {}
+    for place in sorted(folder.iterdir()) if folder.is_dir() else ():
+        doc = json.loads((place / "meta.json").read_text(encoding="utf-8"))
+        if (doc["family"], doc["slug"], doc["tier"]) != (family, place.name, "free"):
+            raise ValueError(f"{place}: what ships with the app is free and lies in <family>/<slug>")
+        asset_id = f"{family}.{place.name}"
         out[asset_id] = {
             **{k: doc[k] for k in ("slug", "family", "tier", "i18n", "meta")},
             "id": asset_id, "bundled": True, "price": 0, "yourPrice": 0, "planFree": False, "unlocked": False,
@@ -563,11 +566,12 @@ def bundled(family: str) -> dict[str, dict[str, Any]]:
 
 
 def _bundled_file(asset_id: str, name: str) -> bytes | None:
-    """A file of a bundled preset; None when `asset_id` is not one."""
+    """The one file of a bundled preset called `name`, which may be a pattern; None when `asset_id` is not one."""
     entry = bundled(_family(asset_id)).get(asset_id)
     if entry is None:
         return None
-    return (_bundled_root() / entry["family"] / entry["slug"] / name).read_bytes()
+    path, = (BUNDLED / entry["family"] / entry["slug"]).glob(name)
+    return path.read_bytes()
 
 
 def catalog(family: str, *, refresh: bool = False) -> list[dict[str, Any]]:
@@ -1043,7 +1047,7 @@ def _check_first_gate(entry: dict[str, Any], *, paid: bool) -> None:
 def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - the store's verb
     """The decrypted payload, in memory. Free tier works offline when cached and licensed; every paid tier requires
     a live (or unexpired short-lived in-memory) cloud grant and never reads a key from disk."""
-    ours = _bundled_file(asset_id, "payload.glb")
+    ours = _bundled_file(asset_id, "payload.*")
     if ours is not None:
         return ours
     entry = get(asset_id)
@@ -1223,7 +1227,7 @@ def open_preview(asset_id: str) -> bytes:
     """In-memory payload for live 3D viewport preview only (works logged out or locked; requests a short-lived
     signed link from the cloud and retries once on PREVIEW_LINK_EXPIRED; never writes plaintext or links to disk
     and never grants export rights)."""
-    ours = _bundled_file(asset_id, "payload.glb")
+    ours = _bundled_file(asset_id, "payload.*")
     if ours is not None:
         return ours
     if _token():
@@ -1315,6 +1319,8 @@ def unlock(asset_id: str, expected: int | None = None) -> dict[str, Any]:
     returns the new licence), then refreshes the catalogue."""
     from . import cloud_client
 
+    if asset_id in bundled(_family(asset_id)):
+        raise Problem(422, tr("{asset_id} 随软件附带，不用解锁", asset_id=asset_id), code="NOTHING_TO_UNLOCK")
     store = _store()
     if store is None or not _token():
         raise _auth_required()

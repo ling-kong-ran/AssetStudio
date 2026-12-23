@@ -82,7 +82,14 @@ def entry(name: str, run: dict) -> dict:
 
 
 def name_of(run: dict) -> str:
-    raw = json.dumps([VERSION, run], sort_keys=True, separators=(",", ":"))
+    def plain(value):  # 1 and 1.0 are one number: a design that has been through a browser has the first where Python has the second
+        if isinstance(value, dict):
+            return {key: plain(part) for key, part in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [plain(part) for part in value]
+        return float(value) if type(value) is int else value
+
+    raw = json.dumps(plain([VERSION, run]), sort_keys=True, separators=(",", ":"))
     return "simulated_" + hashlib.sha256(raw.encode()).hexdigest()[:20]
 
 

@@ -1,4 +1,5 @@
-"""The motions that ship with the app work signed out and offline, and stand in for a cloud preset of the same id."""
+"""What ships with the app (core_daemon/presets/bundled) works signed out and offline, and stands in for a cloud preset of
+the same id."""
 from __future__ import annotations
 
 import json
@@ -8,12 +9,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import motion_library, preset_store
+from core_daemon import asset_checks, motion_library, paid_export, preset_store, vfx_library
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
 TOKEN = "bundled-presets-token-0123456789abcdef"
 LOCALES = {"zh-CN", "en", "ja", "ko", "de", "fr", "es", "pt-BR", "ru", "it", "tr", "pl"}
+EFFECTS = [e["slug"] for e in preset_store.bundled(vfx_library.FAMILY).values()]
 
 
 @pytest.fixture()
@@ -28,7 +30,7 @@ def test_every_bundled_motion_is_free_public_domain_and_complete() -> None:
     entries = preset_store.bundled("motion")
     assert len(entries) >= 12
     for asset_id, entry in entries.items():
-        folder = preset_store._bundled_root() / "motion" / entry["slug"]
+        folder = preset_store.BUNDLED / "motion" / entry["slug"]
         doc = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
         assert folder.name == entry["slug"] and asset_id == f"motion.{entry['slug']}"
         assert doc["tier"] == "free" and doc["provenance"]["license"] == "CC0-1.0" == doc["meta"]["license"]
@@ -113,3 +115,67 @@ def test_a_cloud_without_an_answer_is_not_asked_again_at_once(signed_out: Store,
     cloud.status = 200
     preset_store.public_catalog(family)
     assert len(cloud.asked) == 3
+
+
+@pytest.mark.parametrize("slug", EFFECTS)
+def test_an_effect_passes_what_a_cloud_preset_has_to_pass(slug):
+    folder = preset_store.BUNDLED / vfx_library.FAMILY / slug
+    doc = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    payload, = folder.glob("payload.*")
+    asset_checks.check_vfx_asset(payload.read_bytes(), doc["meta"], doc["i18n"], thumbnail=(folder / "thumb.png").is_file())
+
+
+@pytest.mark.parametrize("slug", EFFECTS)
+def test_without_account_and_network_an_effect_is_listed_opened_placed_and_exported(signed_out, slug):
+    web = TestClient(create_app(signed_out, TOKEN), headers={"Authorization": "Bearer " + TOKEN})
+    row = next(r for r in web.get("/production/vfx/presets").json()["presets"] if r["id"] == slug)
+    assert (row["tier"], row["price"], row["access"], row["state"]) == ("free", 0, "granted", "ready")
+    assert web.get(f"/production/presets/{row['assetId']}/thumbnail").content[:4] == b"\x89PNG"
+    opened = web.get(f"/production/vfx/presets/{slug}/preview").json()
+    graph = web.get(f"/production/vfx/presets/{slug}/design").json()["graph"]
+    # Not a preview that has to be unlocked: the user may keep and export it.
+    assert opened["previewOnly"] is False and opened["graph"] == graph
+    command = vfx_library.place_command(row["assetId"])
+    assert command["vfx"] == graph and "originPreset" not in command
+    grant = paid_export.authorize_export(signed_out, target="vfx_godot", vfx_items=[{"assetId": row["assetId"], "graph": graph}])
+    assert not grant.contains_paid and grant.licence == "commercial"
+
+
+@pytest.fixture
+def shipped(tmp_path, monkeypatch):
+    """Puts assets in the place of what ships with the app."""
+    root = tmp_path / "shipped"
+    root.mkdir()
+    monkeypatch.setattr(preset_store, "BUNDLED", root)
+
+    def put(asset_id, payload=b"{}", **change):
+        family, slug = asset_id.split(".")
+        (root / family / slug).mkdir(parents=True)
+        doc = {"slug": slug, "family": family, "tier": "free", "meta": {}, "i18n": {"zh-CN": {"name": "名", "description": "述"}}, **change}
+        (root / family / slug / "meta.json").write_text(json.dumps(doc), encoding="utf-8")
+        (root / family / slug / "payload.bin").write_bytes(payload)
+        (root / family / slug / "thumb.png").write_bytes(b"picture of " + slug.encode())
+
+    return put
+
+
+@pytest.mark.parametrize("family", ["model", "motion", "vfx", "workflow"])
+def test_every_family_is_answered_for_in_the_same_way(shipped, signed_out, family):
+    asset_id = f"{family}.mine"
+    shipped(asset_id, b"the content")
+    assert [e["id"] for e in preset_store.catalog(family)] == [e["id"] for e in preset_store.public_catalog(family)] == [asset_id]
+    assert preset_store.catalog("other") == []
+    assert preset_store.get(asset_id)["state"] == "ready" and preset_store.check(asset_id)["access"] == "granted"
+    assert preset_store.open(asset_id) == preset_store.open_preview(asset_id) == b"the content"
+    assert preset_store.thumbnail(asset_id) == b"picture of mine"
+    assert preset_store.start_download(asset_id) == {"state": "ready"} and not preset_store.is_paid_preset(asset_id)
+    with pytest.raises(Problem) as refused:
+        preset_store.unlock(asset_id)
+    assert refused.value.code == "NOTHING_TO_UNLOCK"
+
+
+@pytest.mark.parametrize("change", [{"tier": "credits"}, {"slug": "another"}, {"family": "motion"}])
+def test_what_is_not_free_or_lies_under_another_name_is_refused(shipped, change):
+    shipped("vfx.mine", **change)
+    with pytest.raises(ValueError, match="mine"):
+        preset_store.bundled("vfx")

@@ -4,8 +4,9 @@ import type { Asset, VfxCategory } from "./types";
 import type { VfxGraph } from "./vfx";
 
 /**
- * Finished VFX presets are cloud presets of the family `vfx` (core_daemon/vfx_library.py, docs/PRESET_DELIVERY.md).
- * Before a preset is granted the workshop knows its public thumbnail, name and description and nothing else; using one
+ * Finished VFX presets: the ones that ship with the app, free and always ready, and the cloud presets of the family `vfx`
+ * (core_daemon/vfx_library.py, docs/PRESET_DELIVERY.md).
+ * Before a cloud preset is granted the workshop knows its public thumbnail, name and description and nothing else; using one
  * fetches its design through the preset store, and the placed effect carries that design as the user's own scene data.
  */
 export interface VfxPreset extends PresetEntry {

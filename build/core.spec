@@ -32,8 +32,9 @@ if (bundled_skills_override / "bundled_versions.json").is_file():
 datas = [
     (str(root / "bridges"), "bridges"),
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
-    # The basic gas recordings. Finished effects are cloud presets, not bundled.
+    # The basic gas recordings, and the finished assets that ship with the app.
     (str(root / "public" / "vfx" / "volume"), "public/vfx/volume"),
+    (str(root / "core_daemon" / "presets" / "bundled"), "core_daemon/presets/bundled"),
     (str(root / "core_daemon" / "data" / "game_budgets.json"), "core_daemon/data"),
     (str(root / "core_daemon" / "data" / "materials.json"), "core_daemon/data"),
     # Cloud URL and pinned licence key, written by scripts/write_cloud_client_config.py before a release build.

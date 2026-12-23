@@ -10,9 +10,9 @@
 //   - any line in src/ marked `// i18n-content: reason` (and the line after it): its CJK literals.
 // The result is the translators' source list src/locales/content/zh-CN.source.json.
 //
-// Finished presets, models and motions are not in the code: they are assets of the content pack (private/content/, shipped
-// from the cloud, docs/PRESET_DELIVERY.md) and carry their own translations in their i18n blocks, the way names and
-// descriptions do. This check reads the pack too: every asset needs Simplified Chinese and English name, description
+// Finished presets, models and motions are not in the code: they are assets, the free ones that ship with the app
+// (core_daemon/presets/bundled/) and those of the content pack (private/content/, delivered by the cloud), and carry their own translations in their i18n blocks, the way names and
+// descriptions do. This check reads both: every asset needs Simplified Chinese and English name, description
 // and tag text (the tag text parallel to meta.tags), and no language that does not write Han characters may carry
 // them. The pack itself (designs, volumes, thumbnails) is checked by the pack's own scripts/seed_cloud_assets.py --dry-run, which
 // this check runs as well.
@@ -210,20 +210,14 @@ for (const locale of readLocales()) {
 }
 
 // ---- content pack ----------------------------------------------------------------------------
-const PACK_FAMILIES = ["model", "motion", "vfx", "vfx_volume"];
 const packStats = new Map(); // locale -> {names, tags} of assets that carry them
 let packAssets = 0;
-function checkPack() {
-  const dir = process.env.ASSET_STUDIO_CONTENT_DIR || path.join(ROOT, "private", "content");
-  if (!fs.existsSync(dir)) {
-    warnings.push(`content pack not found at ${dir}: its translations were not checked`);
-    return;
-  }
+/** The assets of `dir`, <family>/<slug>/meta.json: what ships with the app and the content pack are laid out alike. */
+function checkAssets(dir) {
   const locales = readLocales();
   const text = (v) => typeof v === "string" && v.trim() !== "";
-  for (const family of PACK_FAMILIES) {
+  for (const family of fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()) {
     const familyDir = path.join(dir, family);
-    if (!fs.existsSync(familyDir)) continue;
     for (const slug of fs.readdirSync(familyDir).sort()) {
       const file = path.join(familyDir, slug, "meta.json");
       if (!fs.existsSync(file)) continue;
@@ -267,6 +261,15 @@ function checkPack() {
       if (stable.length && JSON.stringify(i18n["zh-CN"]?.tags) !== JSON.stringify(stable)) errors.push(`content/${at}: i18n.zh-CN.tags must equal meta.tags`);
     }
   }
+}
+function checkPack() {
+  checkAssets(path.join(ROOT, "core_daemon", "presets", "bundled"));
+  const dir = process.env.ASSET_STUDIO_CONTENT_DIR || path.join(ROOT, "private", "content");
+  if (!fs.existsSync(dir)) {
+    warnings.push(`content pack not found at ${dir}: its translations were not checked`);
+    return;
+  }
+  checkAssets(dir);
   // The pack's own rules (designs, volumes, thumbnails, tag shape) are the seed check's.
   const pythons = [process.env.ASSET_STUDIO_PYTHON, path.join(ROOT, ".venv", "bin", "python"), path.join(ROOT, ".venv", "Scripts", "python.exe"), "python3", "python"];
   for (const py of pythons.filter(Boolean)) {
@@ -291,7 +294,7 @@ for (const s of stats) {
   console.log(`  ${s.locale.padEnd(6)} ${String(s.translated).padStart(5)} / ${keys.size}  missing ${s.missing.length}, stale ${s.stale.length}`);
   if (flag("--verbose")) for (const k of s.missing) console.log(`         missing: ${k}`);
 }
-console.log(`\nContent pack: ${packAssets} assets; names and tag text per language (of ${packAssets}):`);
+console.log(`\nAssets: ${packAssets}; names and tag text per language (of ${packAssets}):`);
 for (const [locale, st] of [...packStats].sort()) console.log(`  ${locale.padEnd(6)} names ${String(st.names).padStart(3)}, tags ${String(st.tags).padStart(3)}`);
 if (stats.some((x) => x.pruned)) console.log(`\nPruned stale entries: ${stats.map((x) => `${x.locale} ${x.pruned ?? 0}`).join(", ")}`);
 if (warnings.length) {

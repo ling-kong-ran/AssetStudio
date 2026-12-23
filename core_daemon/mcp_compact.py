@@ -1601,7 +1601,7 @@ def create_compact_mcp(
             "archivedGlbAssets": len(store.list_assets()),
             "builtinModelPresets": len(model_library.list_model_presets()),
             "builtinMotionPresets": len(motion_library.list_motion_presets()),
-            "cloudVfxPresets": len(vfx_library.presets()),
+            "vfxPresets": len(vfx_library.presets()),
             "sfxSoundClasses": len(sfx_engine.list_sound_classes()["classes"]),
             "archivedAudioClips": len(sfx_engine.list_audio(store)),
             "savedAssemblies": len(assemblies.list_assemblies(store)),
@@ -6141,7 +6141,7 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Design, check, place, change, texture and unlock real-time game effects in the VFX workshop or Scene Director.
         Do not use to place actors/audio/cameras (use scene) or manage review notes (use frame_notes).
-        Actions: list_presets (the account's cloud presets with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
+        Actions: list_presets (finished effects with access and price, by category or params.search), contract (the design format: every field, range and unit), check (params.graph: every problem of a design with its place, and what the compiler notes), plan (design from prompt, which a reference picture or video may replace, optional category, params.color, params.pictures [{image_path or video_path, shows: 'reference'|'current', seconds? for an image}], a video is split into its telling moments; with params.graph and params.revision it changes that design; returns a spec and the textures still to be drawn), add_to_scene (params.spec {name, category, color, graph} or preset_id into target; params x, y, z, rotation, scale, intensity, startFrame), update_item (params.patch: fields of a placed effect such as x, scale, color, startFrame, visible, or vfx with a whole design), unlock_preset (with plan or credits), generate_texture (draw prompt as a white on black pattern, params.grid [columns, rows] for a flipbook), set_texture (the same from params.image_path or image_base64, prompt says what it shows). Texture actions return an entry with its textureId for graph.textures and, with item_id and texture (its name in the design), put it into the placed effect; the server fills in the bytes.
         Skill: assetstudio-vfx."""
         from .vfx import api as effects
         from .vfx import design as designing
@@ -6157,7 +6157,7 @@ def create_compact_mcp(
             _confine_run_paths(store, p)
             wait_seconds = float(p.pop("waitSeconds", 8.0))
             if action == "list_presets":
-                # The cloud catalogue of finished presets, as the workshop library shows it: access (granted, plan,
+                # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, plan,
                 # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
                 all_rows = await asyncio.to_thread(vfx_library.presets)
                 keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "volumes", "tier", "price", "yourPrice",
@@ -6223,7 +6223,7 @@ def create_compact_mcp(
                         return _command_envelope("vfx", action, creation)
                     cmd: dict[str, Any] = {"type": "item.add", "assetId": pid, **place}
                 else:
-                    # A cloud preset (session, licence and entitlement are checked here: AUTH_REQUIRED,
+                    # A preset (for a cloud one session, licence and entitlement are checked here: AUTH_REQUIRED,
                     # NOT_ENTITLED, OFFLINE_NOT_CACHED as for any preset). A free preset travels with its design; a
                     # paid one only as a reference, the app fetches the design with its own session and the agent
                     # never sees it.

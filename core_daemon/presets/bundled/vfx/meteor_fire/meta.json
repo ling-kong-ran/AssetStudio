@@ -1,0 +1,175 @@
+{
+  "slug": "meteor_fire",
+  "family": "vfx",
+  "tier": "free",
+  "i18n": {
+    "zh-CN": {
+      "name": "陨火",
+      "description": "火球在法阵上空凝聚，掀起地砖和碎石，随后砸向目标，炸开冲天火柱、火浪和火星，地面留下灼热裂纹。",
+      "tags": [
+        "火焰",
+        "法阵",
+        "爆炸",
+        "碎石",
+        "单次"
+      ]
+    },
+    "zh-TW": {
+      "name": "隕火",
+      "description": "火球在法陣上空凝聚，掀起地磚和碎石，隨後砸向目標，炸開沖天火柱、火浪和火星，地面留下灼熱裂紋。",
+      "tags": [
+        "火焰",
+        "法陣",
+        "爆炸",
+        "碎石",
+        "單次"
+      ]
+    },
+    "en": {
+      "name": "Meteor Fire",
+      "description": "A fireball gathers above a magic circle, tears up tiles and rubble, then slams into the target and bursts into a tower of flame, waves of fire and sparks, leaving glowing cracks in the ground.",
+      "tags": [
+        "fire",
+        "magic circle",
+        "explosion",
+        "debris",
+        "one-shot"
+      ]
+    },
+    "ja": {
+      "name": "隕火",
+      "description": "魔法陣の上に火球が集まり、敷石と瓦礫を巻き上げてから目標に激突。火柱と炎の波、火の粉が噴き上がり、地面に赤熱した亀裂が残ります。",
+      "tags": [
+        "炎",
+        "魔法陣",
+        "爆発",
+        "瓦礫",
+        "単発"
+      ]
+    },
+    "ko": {
+      "name": "운석 화염",
+      "description": "마법진 위로 화염구가 모여 바닥 타일과 돌 조각을 들어 올린 뒤 목표에 내리꽂힙니다. 불기둥과 화염 파도, 불티가 터지고 바닥에는 달아오른 균열이 남습니다.",
+      "tags": [
+        "화염",
+        "마법진",
+        "폭발",
+        "파편",
+        "1회 재생"
+      ]
+    },
+    "de": {
+      "name": "Meteorfeuer",
+      "description": "Über einem Magiekreis ballt sich ein Feuerball, reißt Platten und Geröll hoch und schlägt dann ins Ziel ein: Feuersäule, Flammenwellen und Funken, am Boden bleiben glühende Risse.",
+      "tags": [
+        "Feuer",
+        "Magiekreis",
+        "Explosion",
+        "Trümmer",
+        "einmalig"
+      ]
+    },
+    "fr": {
+      "name": "Feu de météore",
+      "description": "Une boule de feu se forme au-dessus d’un cercle magique, soulève dalles et gravats, puis s’écrase sur la cible en une colonne de flammes, des vagues de feu et des étincelles, laissant des fissures incandescentes au sol.",
+      "tags": [
+        "feu",
+        "cercle magique",
+        "explosion",
+        "débris",
+        "lecture unique"
+      ]
+    },
+    "es": {
+      "name": "Fuego de meteoro",
+      "description": "Una bola de fuego se concentra sobre un círculo mágico, levanta losas y escombros y se estrella contra el objetivo en una columna de llamas, olas de fuego y chispas, dejando grietas candentes en el suelo.",
+      "tags": [
+        "fuego",
+        "círculo mágico",
+        "explosión",
+        "escombros",
+        "una vez"
+      ]
+    },
+    "pt-BR": {
+      "name": "Fogo de meteoro",
+      "description": "Uma bola de fogo se forma sobre um círculo mágico, ergue lajes e entulho e então atinge o alvo em uma coluna de chamas, ondas de fogo e faíscas, deixando rachaduras incandescentes no chão.",
+      "tags": [
+        "fogo",
+        "círculo mágico",
+        "explosão",
+        "destroços",
+        "uma vez"
+      ]
+    },
+    "ru": {
+      "name": "Метеорное пламя",
+      "description": "Над магическим кругом собирается огненный шар, поднимает плиты и обломки, а затем врезается в цель: столб пламени, волны огня и искры, на земле остаются раскалённые трещины.",
+      "tags": [
+        "огонь",
+        "магический круг",
+        "взрыв",
+        "обломки",
+        "однократно"
+      ]
+    },
+    "it": {
+      "name": "Fuoco meteorico",
+      "description": "Una palla di fuoco si addensa sopra un cerchio magico, solleva lastre e detriti, poi si schianta sul bersaglio in una colonna di fiamme, onde di fuoco e scintille, lasciando crepe incandescenti a terra.",
+      "tags": [
+        "fuoco",
+        "cerchio magico",
+        "esplosione",
+        "detriti",
+        "singola"
+      ]
+    },
+    "tr": {
+      "name": "Meteor Ateşi",
+      "description": "Büyü çemberinin üzerinde bir ateş topu toplanır, zemin taşlarını ve molozları havaya kaldırır, ardından hedefe çarpar: alev sütunu, ateş dalgaları ve kıvılcımlar, yerde kızgın çatlaklar kalır.",
+      "tags": [
+        "ateş",
+        "büyü çemberi",
+        "patlama",
+        "moloz",
+        "tek sefer"
+      ]
+    },
+    "pl": {
+      "name": "Ogień meteoru",
+      "description": "Nad magicznym kręgiem zbiera się kula ognia, podrywa płyty i gruz, po czym uderza w cel: słup płomieni, fale ognia i iskry, a na ziemi zostają rozżarzone pęknięcia.",
+      "tags": [
+        "ogień",
+        "magiczny krąg",
+        "wybuch",
+        "odłamki",
+        "jednorazowy"
+      ]
+    }
+  },
+  "meta": {
+    "category": "战斗特效",
+    "tags": [
+      "火焰",
+      "法阵",
+      "爆炸",
+      "碎石",
+      "单次"
+    ],
+    "color": "#ff8a30",
+    "phases": [
+      {
+        "id": "all",
+        "frames": 105,
+        "loop": false
+      }
+    ],
+    "markers": [],
+    "points": [],
+    "volumes": []
+  },
+  "provenance": {
+    "source": "AssetStudio",
+    "license": "Apache-2.0"
+  }
+}

@@ -50,7 +50,13 @@ def check_studio_runtime():
 
     if not scene_runtime.GODOT_SCRIPT:
         raise RuntimeError("Scene export failed")
-    # No finished preset ships in the build (they are cloud presets); the basic gas volumes and the payload format do.
+    from core_daemon import preset_store
+    shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
+    if not all(shipped.get(family) for family in ("motion", "vfx")):
+        raise RuntimeError(f"Missing packaged presets: {preset_store.BUNDLED}")
+    for asset_id in (asset_id for entries in shipped.values() for asset_id in entries):
+        if not preset_store.open(asset_id) or not preset_store.thumbnail(asset_id):
+            raise RuntimeError(f"Empty packaged preset: {asset_id}")
     if set(vfx_volume.bundled()) != set(vfx_volume.BASIC) or not (vfx_volume.ROOT / "rise.png").is_file():
         raise RuntimeError("Missing basic volumes")
     design = {
@@ -102,8 +108,7 @@ def smoke_test():
         result = pose.process(np.zeros((96, 96, 3), dtype=np.uint8))
     required = ["blender/import_glb.py", "godot/import_model.gd", "unity/AssetStudioBridge.cs",
                 "blender_deliver.py", "blender_session_runner.py",
-                "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb",
-                "presets/motion/walk_cycle/payload.glb", "presets/motion/walk_cycle/meta.json"]
+                "mannequins/male_mannequin.glb", "mannequins/female_mannequin.glb", "mannequins/demo_walk_cycle.glb"]
     for relative in required:
         if not (Path(bridge_scripts()) / relative).is_file():
             raise RuntimeError(f"Missing packaged bridge: {relative}")

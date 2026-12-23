@@ -120,7 +120,7 @@ export default function AssetLibrary({
   const [dragId, setDragId] = useState<string | null>(null);
   const [aiErr, setAiErr] = useState("");
 
-  // The finished presets are the cloud catalogue (src/vfxPresets.ts); the user's own effects come first.
+  // The finished presets are what ships with the app and the cloud catalogue (src/vfxPresets.ts); the user's own effects come first.
   const { presets, store, reload } = useVfxPresets();
   const byAsset = useMemo(() => new Map(presets.map((p) => [p.assetId, p])), [presets]);
   const [presetNotice, setPresetNotice] = useState("");

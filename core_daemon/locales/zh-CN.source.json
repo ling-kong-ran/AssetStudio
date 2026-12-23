@@ -1969,6 +1969,15 @@
       "core_daemon/sfx_engine.py"
     ]
   },
+  "{asset_id} 随软件附带，不用解锁": {
+    "text": "{asset_id} 随软件附带，不用解锁",
+    "params": [
+      "asset_id"
+    ],
+    "files": [
+      "core_daemon/preset_store.py"
+    ]
+  },
   "{base_stem}_变体.glb": {
     "text": "{base_stem}_变体.glb",
     "params": [

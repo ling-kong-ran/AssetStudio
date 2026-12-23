@@ -114,6 +114,21 @@ def test_every_number_of_the_gas_gives_another_recording_and_nothing_else_does()
     assert drawn(design({**STEAM, "open": 0.5}))["gas"] != drawn(design(STEAM))["gas"]
 
 
+def test_a_whole_number_names_the_same_gas_however_it_is_written():
+    """JSON written by a browser has 1 where Python wrote 1.0: the gas would be simulated a second time."""
+    def rewritten(value, kind):
+        if isinstance(value, dict):
+            return {k: rewritten(v, kind) for k, v in value.items()}
+        if isinstance(value, list):
+            return [rewritten(v, kind) for v in value]
+        return kind(value) if type(value) in (int, float) and value == int(value) else value
+
+    whole = {**FLAME, "seconds": 1, "height": 1, "life": 1, "source": dict(type="disc", radius=1, inner=0, thickness=1)}
+    names = {gas.name_of(rewritten(gas.job(size, rewritten(whole, kind)), kind)) for kind, size in ((int, (2, 3, 2)), (float, (2.0, 3.0, 2.0)))}
+    assert len(names) == 1
+    assert gas.name_of(gas.job((2, 3, 2), {**whole, "height": 1.5})) not in names
+
+
 def test_a_steady_gas_goes_round_and_another_one_ends():
     from test_vfx_core import rows
 

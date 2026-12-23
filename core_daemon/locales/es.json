@@ -3087,5 +3087,6 @@
   "这个工作流需要新版客户端，请先更新 AssetStudio": "Este flujo de trabajo necesita una versión más reciente del cliente. Actualiza AssetStudio primero.",
   "这个工作流还没有适配当前版本的客户端，暂时不能用": "Este flujo de trabajo aún no está adaptado a esta versión del cliente, así que por ahora no se puede usar.",
   "付费工作流的内容无效：{message}": "Contenido no válido en el flujo de trabajo de pago: {message}",
-  "{folder} 是指向别处的链接，没有清理": "{folder} es un enlace a otra ubicación y no se ha vaciado"
+  "{folder} 是指向别处的链接，没有清理": "{folder} es un enlace a otra ubicación y no se ha vaciado",
+  "{asset_id} 随软件附带，不用解锁": "{asset_id} viene con la aplicación y no hace falta desbloquearlo"
 }

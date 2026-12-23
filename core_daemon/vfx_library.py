@@ -1,4 +1,4 @@
-"""Finished VFX presets: cloud presets of the family `vfx` (docs/PRESET_DELIVERY.md).
+"""Finished VFX presets: the family `vfx` of the preset store (docs/PRESET_DELIVERY.md).
 
 A preset is its design and nothing else. The payload of the asset is that design as the product stores it:
 
@@ -156,17 +156,13 @@ def describe(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def presets() -> list[dict[str, Any]]:
-    """The VFX library for this account: the cloud catalogue (the cached copy when offline). Signed out, the
+    """The VFX library for this account: what ships with the app, then the cloud catalogue (the cached copy when offline). Signed out, the
     public catalogue (falling back to the last cached copy), every preset marked `login`: names, descriptions and
     thumbnails are public, and live 3D viewport preview is available via `preview_design` (read-only,
     `previewOnly: True`) through short-lived signed cloud links, while `design()` and export require sign-in and
     entitlement."""
-    if preset_store.signed_in():
-        return [describe(e) for e in preset_store.catalog(FAMILY)]
-    rows = [describe(e) for e in preset_store.public_catalog(FAMILY)]
-    for row in rows:
-        row["state"], row["yourPrice"] = "login", row["price"]
-    return rows
+    entries = preset_store.catalog(FAMILY) if preset_store.signed_in() else preset_store.public_catalog(FAMILY)
+    return [describe(e) for e in entries]
 
 
 def get(preset_id: str) -> dict[str, Any]:

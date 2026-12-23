@@ -1,4 +1,4 @@
-// Finished presets are cloud presets (core_daemon/vfx_library.py, src/vfxPresets.ts): nothing here ships a design.
+// Finished presets come from the daemon (core_daemon/vfx_library.py, src/vfxPresets.ts): nothing here ships a design.
 import type { VfxCategory } from "./types";
 
 export const VFX_CATEGORIES: readonly VfxCategory[] = [

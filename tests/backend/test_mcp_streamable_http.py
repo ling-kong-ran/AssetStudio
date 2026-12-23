@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli
+from core_daemon import agent_cli, preset_store
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import SCHEMA_VERSION, create_compact_mcp
 from core_daemon.store import Store
@@ -109,10 +109,12 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     assert res["schemaVersion"] == SCHEMA_VERSION
     assert len(res["data"]["domains"]) == 11
 
-    # 2. vfx list_presets (paginated): the cloud catalogue, which is empty when nobody is signed in
+    # 2. vfx list_presets (paginated): what ships with the app; the cloud catalogue is empty when nobody is signed in
     vfx_res = call("vfx", {"action": "list_presets", "limit": 5, "offset": 0})
     assert vfx_res["ok"] is True
-    assert vfx_res["data"]["total"] == 0 and vfx_res["data"]["items"] == []
+    ships = [e["slug"] for e in preset_store.bundled("vfx").values()]
+    assert vfx_res["data"]["total"] == len(ships)
+    assert [r["id"] for r in vfx_res["data"]["items"]] == ships[:5]
     assert vfx_res["data"]["hasMore"] is False
 
     # 3. sfx sound classes + synthesis (summary strips raw waveform array!)
@@ -142,10 +144,10 @@ def test_compact_mcp_domain_actions_and_envelope(tmp_path: Path, monkeypatch):
     assert len(vfx_notes) == 1 and vfx_notes[0]["comment"] == "增强星环亮度"
     assert len(scn_notes) == 1 and scn_notes[0]["status"] == "open"
 
-    # 4b. Finished presets are cloud presets: signed out, vfx lists nothing and refuses to place or unlock one with the
-    # preset store's code (tests/backend/test_vfx_library_delivery.py covers the signed-in states).
-    listed = call("vfx", {"action": "list_presets"})
-    assert listed["ok"] is True and listed["data"]["items"] == []
+    # 4b. Signed out, vfx refuses to place or unlock a cloud preset with the preset store's code
+    # (tests/backend/test_vfx_library_delivery.py covers the signed-in states). What ships with the app needs no unlock.
+    shipped = call("vfx", {"action": "unlock_preset", "preset_id": ships[0]})
+    assert shipped["ok"] is False and shipped["error"]["details"]["code"] == "NOTHING_TO_UNLOCK"
     unlock_bad = call("vfx", {"action": "unlock_preset", "preset_id": "nonexistent_vfx_xyz"})
     assert unlock_bad["ok"] is False and unlock_bad["error"]["details"]["code"] == "AUTH_REQUIRED"
     placed = call("vfx", {"action": "add_to_scene", "preset_id": "rune"})

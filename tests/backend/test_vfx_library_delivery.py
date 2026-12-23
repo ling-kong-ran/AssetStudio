@@ -106,7 +106,16 @@ def stranger(tmp_path, monkeypatch) -> Store:
 
 
 def rows() -> dict[str, dict]:
-    return {r["id"]: r for r in vfx_library.presets()}
+    """The cloud presets of the library. What ships with the app comes before them (test_presets_bundled.py)."""
+    return delivered(vfx_library.presets())
+
+
+def shipped() -> list[str]:
+    return [e["slug"] for e in preset_store.bundled(vfx_library.FAMILY).values()]
+
+
+def delivered(presets) -> dict[str, dict]:
+    return {r["id"]: r for r in presets if r["assetId"] not in preset_store.bundled(vfx_library.FAMILY)}
 
 
 def code(fn, *args) -> str | None:
@@ -188,7 +197,7 @@ def test_display_tags_per_tag_fallback():
 def test_routes_of_the_library(client, designs):
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
     body = web.get("/production/vfx/presets").json()
-    assert {p["id"] for p in body["presets"]} == set(designs) and body["store"]["loggedIn"] is True
+    assert set(delivered(body["presets"])) == set(designs) and body["store"]["loggedIn"] is True
     thumb = web.get("/production/presets/vfx.free_shield/thumbnail")
     assert thumb.status_code == 200 and thumb.content[:4] == b"\x89PNG"
     ok = web.get("/production/vfx/presets/free_shield/design")
@@ -265,11 +274,11 @@ def test_signed_out_the_list_says_login_and_nothing_opens(client, designs):
     assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"  # public, so the last account's picture stays
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
     assert web.get("/production/vfx/presets/free_shield/design").json()["code"] == "AUTH_REQUIRED"
-    assert {p["state"] for p in web.get("/production/vfx/presets").json()["presets"]} == {"login"}
+    assert {p["state"] for p in delivered(web.get("/production/vfx/presets").json()["presets"]).values()} == {"login"}
 
 
-def test_an_installation_that_never_signed_in_lists_nothing(stranger):
-    assert vfx_library.presets() == []
+def test_an_installation_that_never_signed_in_lists_what_it_ships(stranger):
+    assert [r["id"] for r in vfx_library.presets()] == shipped()
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
     # The workshop still has everything it ships: the two basic volumes and the design tools.
     assert set(vfx_volume.manifest()) == {"rise", "blast"}
@@ -280,7 +289,7 @@ def test_never_signed_in_online_browses_public_catalog_but_cannot_open(vfx_cloud
     store = Store(tmp_path / "visitor")
     _use(store)
     try:
-        listed = {r["id"]: r for r in vfx_library.presets()}
+        listed = rows()
         assert set(listed) == set(designs) and {r["state"] for r in listed.values()} == {"login"}
         assert listed["free_shield"]["name"] == "中文名 free_shield" and listed["free_shield"]["thumb"]
         assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"
@@ -323,7 +332,7 @@ def test_the_mcp_tool_reports_the_same_states_and_places_through_the_same_path(c
 
     listed = call({"action": "list_presets"})["data"]["items"]
     by_id = {r["id"]: r for r in listed}
-    assert {k: (by_id[k]["state"], by_id[k]["access"]) for k in by_id} == {
+    assert {k: (by_id[k]["state"], by_id[k]["access"]) for k in by_id if k not in shipped()} == {
         k: (r["state"], r["access"]) for k, r in rows().items()}
     assert call({"action": "list_presets", "category": "no-such-category"})["data"]["items"] == []
     refused = call({"action": "add_to_scene", "preset_id": "credits_vortex"})
