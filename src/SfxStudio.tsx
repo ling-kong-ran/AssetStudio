@@ -6,6 +6,7 @@ import {
 import { apiBytes, apiJson, post } from "./coreApi";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import { startStudioRun } from "./workflow/start";
+import { chosenWorkflow } from "./workflow/definitions";
 import { openContextMenu } from "./ContextMenu";
 import { projectDraftKey, reportOpenItemProject } from "./projects";
 import { buildMoveToProjectEntry } from "./projectMenu";
@@ -418,7 +419,8 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
     if (busy || !canGenerate) return;
     // Four variants to pick from is what the audition stop is for: that goes through the workflow.
     const loop = classes.find((c) => c.id === soundClass)?.loop ?? false;
-    startStudioRun("sfx", { soundClass, material: material || undefined, weight: weight || undefined, variations: 4, durationSec: loop ? durationSec : undefined })
+    chosenWorkflow("sfx", "action")
+      .then((workflow) => startStudioRun(workflow, { soundClass, material: material || undefined, weight: weight || undefined, variations: 4, durationSec: loop ? durationSec : undefined }))
       .catch((err) => onError?.(err instanceof Error ? err.message : t("音效生成失败")));
   };
 
@@ -897,6 +899,7 @@ export function SfxStudio({ onSendToScene, onNotice, onError }: SfxStudioProps) 
 
         <WorkshopComposer
           className="sfx-composer"
+          workshop="sfx"
           ariaLabel={t("音效 AI 指令栏")}
           placeholder={t("描述新建音效，或说明要修改当前音效哪里（如增强低频、做母带、生成变体）…")}
           placeholderNew={t("描述要全新合成的声音（如骑士石板重脚步、重剑挥砍），不影响当前音效…")}

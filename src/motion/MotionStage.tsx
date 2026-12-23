@@ -1,4 +1,5 @@
 import { WorkflowSlot } from "../workflow/WorkflowLayer";
+import WorkflowPicker from "../workflow/WorkflowPicker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ClipboardCheck, Download, Eye } from "lucide-react";
 import { useT } from "../i18n";
@@ -90,6 +91,9 @@ export default function MotionStage({
             { value: "back", label: t("背面") },
           ]}
         />
+        {onReview && (
+          <WorkflowPicker domain="motion" starts="action" />
+        )}
         {onReview && (
           <button type="button" className="btn btn-secondary has-icon" onClick={onReview}
             title={t("把当前动作交给工作流：套到角色上、自动审片，在审片处停下给你看，通过后导出")}>

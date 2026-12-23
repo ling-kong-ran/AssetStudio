@@ -81,14 +81,19 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
         raise ValueError("a vfx preset needs thumb.png")
 
 
-def check_workflow_pack(payload: bytes) -> dict:
-    """A workflow package (core_daemon/workflow/packs.py): its format, a built-in workflow it adapts, guidance only for
-    that workflow's nodes, input defaults. Returns the package."""
+def check_workflow_pack(payload: bytes, meta: dict | None) -> dict:
+    """A paid workflow (core_daemon/workflow/packs.py): its format, that its steps exist here and can run in that order,
+    and that the catalogue entry's `meta` says the same as the payload. `meta` None: a draft without it yet. Returns
+    the checked payload."""
     from .store import Problem
     from .workflow import packs, registry
 
     registry.load_builtin()
     try:
-        return packs.parse(payload)
+        doc = packs.parse(payload)
     except Problem as exc:
         raise ValueError(str(exc)) from None
+    wanted = packs.meta_of(doc)
+    if meta is not None and {key: meta.get(key) for key in wanted} != wanted:
+        raise ValueError(f"meta must hold {wanted}")
+    return doc

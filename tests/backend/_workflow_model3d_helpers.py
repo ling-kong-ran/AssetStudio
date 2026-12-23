@@ -24,6 +24,7 @@ class FakeCtx:
     def __init__(self, store: Any, mode: str = "auto", max_rework: int = 2):
         self.store = store
         self.run_id = self.root_run_id = "run1"
+        self.workflow_id = "model_3d.standard"
         self.domain = "model_3d"
         self.project_id = None
         self.component_id = None

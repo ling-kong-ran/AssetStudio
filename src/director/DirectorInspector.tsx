@@ -25,6 +25,7 @@ import { FootstepFields, SoundFields } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import { classLabel, materialLabel } from "../sfx/model";
 import type { PointBinding, SceneItem } from "../types";
+import WorkflowPicker from "../workflow/WorkflowPicker";
 import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
 function ObjHead({ icon, tone, title, sub }: { icon: ReactNode; tone: "motion" | "vfx" | "sfx"; title: string; sub: string }) {
@@ -563,6 +564,7 @@ function ExportTab() {
             </div>
           ))}
         </div>
+        <WorkflowPicker domain="scene" starts="action" disabled={Boolean(d.exportBusy) || nothing} />
         <PaidExportNotice
           target="scene_unity"
           assetIds={actorAssetIds}

@@ -270,7 +270,7 @@ def _run_state(ctx: Any, asset_id: str) -> dict[str, Any] | None:
     records = getattr(ctx, "records", None)
     if records is None:
         return None
-    for run in records.runs(domain="model_3d", limit=200):
+    for run in records.runs(domain=ctx.domain, limit=200):
         if run.get("final_asset_id") != asset_id:
             continue
         saved = checkpointer.open_saver(ctx.store).get_tuple({"configurable": {"thread_id": run["run_id"]}})

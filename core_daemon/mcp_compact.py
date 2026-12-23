@@ -7055,7 +7055,7 @@ def create_compact_mcp(
         attachments: list[str] | None = None,
         image: str | None = None,
         options: dict[str, Any] | None = None,
-        workflow_pack: str | None = None,
+        workflow: str | None = None,
         target: str | None = None,
         run_id: str | None = None,
         detail: bool = False,
@@ -7063,10 +7063,10 @@ def create_compact_mcp(
         limit: int = 30,
     ) -> dict[str, Any]:
         """Use AssetStudio's workshops through their input boxes and follow the runs.
-        list: the environment checks, each workshop with ready/missing and what its input box accepts, and the
-        account's workflow packs.
+        list: the environment checks, each workshop with ready/missing, what its input box accepts and the workflows it
+        can start (with their options), paid ones included.
         run: submit a request to one workshop's input box (prompt, optional local file paths as attachments, and image,
-        options, workflow_pack and target where the workshop lists them); returns a runId. Runs go on in parallel.
+        workflow, options and target where the workshop lists them); returns a runId. Runs go on in parallel.
         runs: every run, newest first, optionally of one workshop, including runs started in the app.
         status: one run by run_id; detail=true adds its stages and steps, parts, review questions, intermediate files
         per step, doubts, spend and the live feed. Waits up to wait_seconds (max 30) while the run is running.
@@ -7074,11 +7074,12 @@ def create_compact_mcp(
         async def _run():
             if action == "list":
                 checks = await asyncio.to_thread(mcp_workflows.environment, store)
-                listed: dict[str, Any] = {"environment": checks, "workshops": mcp_workflows.listing(checks)}
+                listed: dict[str, Any] = {"environment": checks}
                 try:
-                    listed["workflowPacks"] = await asyncio.to_thread(mcp_workflows.pack_listing)
+                    paid = await asyncio.to_thread(mcp_workflows.paid)
                 except Problem as exc:
-                    listed["workflowPacks"], listed["workflowPacksError"] = [], str(exc)
+                    paid, listed["paidWorkflowsError"] = [], str(exc)
+                listed["workshops"] = mcp_workflows.listing(checks, paid)
                 return _ok("workflow", action, listed)
             if action == "runs":
                 return _ok("workflow", action, {"runs": await asyncio.to_thread(mcp_workflows.runs, store, workshop, limit)})
@@ -7088,7 +7089,7 @@ def create_compact_mcp(
                                 "Call workflow(action='list') for the workshops.")
                 try:
                     started = await asyncio.to_thread(mcp_workflows.run, store, workshop, prompt, attachments, image,
-                                                    options, workflow_pack, target)
+                                                    options, target, workflow=workflow)
                 except mcp_workflows.NotReady as exc:
                     return _err("workflow", action, "NOT_READY", str(exc),
                                 "The person sets this up in AssetStudio's settings; workflow(action='list') shows it.")

@@ -26,9 +26,10 @@ def request(title: str = "q", **extra: Any) -> dict:
             "options": [{"action": "approve", "label": "ok"}], **extra}
 
 
-def define(rt, nodes: list[NodeSpec], *, entry: str, enter: Callable | None = None, every: set[str] | None = None):
+def define(rt, nodes: list[NodeSpec], *, entry: str, enter: Callable | None = None, enters: tuple[str, ...] = (),
+           every: set[str] | None = None):
     defn = WorkflowDefinition(
-        domain="mini", label="Mini", graphs={"main": GraphSpec("main", MiniState, entry, nodes, enter=enter)},
+        id="mini.standard", domain="mini", label="Mini", graphs={"main": GraphSpec("main", MiniState, entry, nodes, enter=enter, enters=enters)},
         stages=(StageSpec("s", "S"),), every_stops=frozenset(every or ()), key_stops=frozenset(every or ()),
     )
     registry.register(defn)
@@ -38,7 +39,7 @@ def define(rt, nodes: list[NodeSpec], *, entry: str, enter: Callable | None = No
 @pytest.fixture(autouse=True)
 def _forget_mini():
     yield
-    registry.unregister("mini")
+    registry.unregister("mini.standard")
 
 
 def pending(rt, run_id):
@@ -60,14 +61,14 @@ def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt):
         NodeSpec("second", "Second", "s", by="ai", fn=lambda s: {"path": ["second"]}),
     ]
     define(rt, nodes, entry="first")
-    run_id = rt.start("mini", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})["run_id"]
+    run_id = rt.start("mini.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     login = pending(rt, run_id)[0]
     assert login["kind"] == "manual_action"
     rt.records.add_spend(run_id, run_id, "first", "tokens", 50)
     rt.resume(run_id, {"action": "approve", "note": "logged in", "interruptId": login["interruptId"]}, "in_app")
     wait_for(lambda: [r for r in pending(rt, run_id) if r["nodeId"] == "second"])
-    assert rt._graph("mini", "main").get_state(rt._config(run_id)).values["got"] == "logged in"
+    assert rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values["got"] == "logged in"
     cap = pending(rt, run_id)[0]
     assert cap["data"]["reason"] == "spend_cap"
     rt.resume(run_id, {"action": "approve", "interruptId": cap["interruptId"]}, "in_app")
@@ -76,7 +77,7 @@ def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt):
 
 def test_raise_cap_is_idempotent_for_the_same_decision(rt):
     define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})
+    run = rt.start("mini.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})
     finish(rt, run["run_id"])
     rt.records.add_spend(run["run_id"], run["run_id"], "only", "tokens", 5)
     ctx = RunCtx(rt, rt.records.run(run["run_id"]), threading.Event())
@@ -96,7 +97,7 @@ def test_gate_exception_is_a_node_error_of_the_gate_node(rt, where):
     kwargs = {"review": lambda s: request(), "judge": lambda s: {"action": "approve"}, "apply": None}
     kwargs[where] = broken
     define(rt, [NodeSpec("n", "Node", "s", fn=lambda s: {}, **kwargs)], entry="n")
-    run_id = rt.start("mini", {})["run_id"]
+    run_id = rt.start("mini.standard", {})["run_id"]
     run = finish(rt, run_id, "failed")
     assert f"{where} broke" in run["error"]
     errors = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_error"]
@@ -122,22 +123,22 @@ def test_route_enter_judge_apply_and_rework_loop(rt):
         NodeSpec("done", "Done", "s", fn=lambda s: {"path": ["done"]}),
         NodeSpec("alt", "Alt", "s", fn=lambda s: {"path": ["alt"]}),
     ]
-    define(rt, nodes, entry="work", enter=lambda s: "alt" if s.get("start") == "alt" else "work")
-    run_id = rt.start("mini", {})["run_id"]
+    define(rt, nodes, entry="work", enter=lambda s: "alt" if s.get("start") == "alt" else "work", enters=("alt",))
+    run_id = rt.start("mini.standard", {})["run_id"]
     finish(rt, run_id)
     assert runs == ["work"] * 3
-    state = rt._graph("mini", "main").get_state(rt._config(run_id)).values
+    state = rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values
     assert state["flag"] is True and state["path"] == ["done"]
-    alt = rt.start("mini", {"start": "alt"})["run_id"]
+    alt = rt.start("mini.standard", {"start": "alt"})["run_id"]
     finish(rt, alt)
-    assert rt._graph("mini", "main").get_state(rt._config(alt)).values["path"] == ["alt"]
+    assert rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(alt)).values["path"] == ["alt"]
     judged = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_done"]
     assert len(judged) == 4
 
 
 def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt):
     define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini", {})
+    run = rt.start("mini.standard", {})
     finish(rt, run["run_id"])
     ctx = RunCtx(rt, rt.records.run(run["run_id"]), threading.Event())
     calls: list[int] = []
@@ -151,7 +152,7 @@ def test_once_runs_the_action_once_and_flags_an_unfinished_one(rt):
 
 def test_new_dir_is_versioned_and_windows_safe(rt):
     define(rt, [NodeSpec("only", "Only", "s")], entry="only")
-    run = rt.start("mini", {})
+    run = rt.start("mini.standard", {})
     finish(rt, run["run_id"])
     ctx = RunCtx(rt, {**rt.records.run(run["run_id"]), "run_id": "a:b:c", "component_id": "x/y"}, threading.Event())
     ctx.node_id = "shape"

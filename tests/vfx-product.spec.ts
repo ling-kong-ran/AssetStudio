@@ -106,7 +106,7 @@ test("选中特效时请求按修改发送，解除关联后按全新创建发�
   await composer(page).fill("青色传送门，循环");
   await composer(page).press("Enter");
   await expect.poll(() => runs.length).toBe(1);
-  expect(runs[0]).toMatchObject({ domain: "vfx", input: { prompt: "青色传送门，循环" } });
+  expect(runs[0]).toMatchObject({ workflow: "vfx.standard", input: { prompt: "青色传送门，循环" } });
   expect(agent.asked).toHaveLength(1);
 });
 
@@ -123,7 +123,7 @@ test("只放参考视频不写字也能开始：附件显示封面和时长，�
   const started = page.waitForResponse((r) => r.url().endsWith("/workflow/runs") && r.request().method() === "POST", { timeout: SLOW });
   await page.getByRole("button", { name: "交给 Agent" }).click();
   const reply = await started;
-  expect(reply.request().postDataJSON()).toMatchObject({ domain: "vfx", title: "clip.webm", input: { prompt: "", attachments: [{ kind: "video" }] } });
+  expect(reply.request().postDataJSON()).toMatchObject({ workflow: "vfx.standard", title: "clip.webm", input: { prompt: "", attachments: [{ kind: "video" }] } });
   expect(reply.status(), await reply.text()).toBe(200);
   await expect(chip).toHaveCount(0);
   const { run } = (await reply.json()) as { run: { id: string } };

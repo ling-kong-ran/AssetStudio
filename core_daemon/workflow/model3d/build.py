@@ -79,7 +79,7 @@ def _past_scores(ctx: Any) -> dict[str, Any]:
     if records is None:
         return {}
     totals: dict[str, list[float]] = {}
-    for run in records.runs(project=ctx.project_id, domain="model_3d", limit=300, parents_only=False):
+    for run in records.runs(project=ctx.project_id, domain=ctx.domain, limit=300, parents_only=False):
         out = (run.get("output") or {}).get("output") or {}
         if (
             run.get("graph") != "build"
@@ -775,6 +775,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_choose,
             routes=("shape", "submit"),
             hidden=True,
+            writes=("backend",), guided=True,
         ),
         NodeSpec(
             "shape",
@@ -789,6 +790,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_shape,
             routes=("shape",),
             next="uv",
+            writes=("shape",), guided=True,
         ),
         NodeSpec(
             "submit",
@@ -800,6 +802,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_submit,
             routes=("collect", "shape", "submit"),
             hidden=True,
+            reads=("backend",), writes=("task",),
         ),
         NodeSpec(
             "collect",
@@ -811,6 +814,7 @@ def part_nodes(stage: str = "high") -> list[NodeSpec]:
             route=route_collect,
             routes=("uv", "shape", "submit"),
             hidden=True,
+            reads=("task",), writes=("shape",),
         ),
         *surface_nodes(stage),
     ]

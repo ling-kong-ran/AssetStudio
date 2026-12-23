@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { Check, CircleAlert, CircleDashed, LayoutGrid, Pause, RotateCcw, SlidersHorizontal, Workflow, X } from "lucide-react";
 import { useT } from "../i18n";
+import { Popover } from "./Popover";
 import { clock, ModePicker, modeLabel } from "./ui";
 import { StageOutputs } from "./NodeOutputs";
 import type { WorkflowController } from "./useWorkflow";
@@ -124,8 +124,8 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
           <X className="i" />
         </button>
       )}
-      {pop && createPortal(
-        <Popover anchor={pop.anchor} onClose={() => setPop(null)} wide={pop.kind === "gates"}
+      {pop && (
+        <Popover keep="[data-step], .wf-policy" anchor={pop.anchor} onClose={() => setPop(null)} wide={pop.kind === "gates"}
           label={pop.kind === "gates" ? t("在哪些步骤停") : (infos.find((s) => s.stage.id === pop.id)?.stage.label ?? "")}>
           {pop.kind === "gates"
             ? <GatesBody wf={wf} definition={wf.definition} onGraph={() => { setPop(null); if (!graphOpen) onToggleGraph(); }} />
@@ -137,8 +137,7 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
                   const target = info?.stage.rerunNodeId === undefined ? info?.nodes[0]?.id : info.stage.rerunNodeId;
                   if (target) void wf.rollback(target);
                 }} />}
-        </Popover>,
-        document.body,
+        </Popover>
       )}
       {outputs && (
         <StageOutputs runId={run.id} nodes={outputs.nodes.map((n) => n.id)} title={t("{name}的产出", { name: outputs.stage.label })}
@@ -146,25 +145,6 @@ export default function WorkflowStepper({ wf, graphOpen, onToggleGraph, onOpenSt
       )}
     </div>
   );
-}
-
-function Popover({ anchor, onClose, children, label, wide }: { anchor: DOMRect; onClose: () => void; children: React.ReactNode; label: string; wide?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: anchor.left, top: anchor.bottom + 6 });
-  useLayoutEffect(() => {
-    const w = ref.current?.offsetWidth ?? 288;
-    const left = wide ? anchor.right - w : anchor.left;
-    setPos({ left: Math.max(8, Math.min(left, window.innerWidth - w - 8)), top: anchor.bottom + 6 });
-  }, [anchor, wide]);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("button, select, input")?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest?.("[data-step], .wf-policy")) onClose(); };
-    window.addEventListener("keydown", key, true);
-    document.addEventListener("mousedown", down);
-    return () => { window.removeEventListener("keydown", key, true); document.removeEventListener("mousedown", down); };
-  }, [onClose]);
-  return <div className="dr"><div ref={ref} className="wf-pop" role="dialog" aria-label={label} style={pos}>{children}</div></div>;
 }
 
 function StageBody({ info, onRerun, onOutputs, disabled }: { info: StepInfo; onRerun: () => void; onOutputs: () => void; disabled: boolean }) {

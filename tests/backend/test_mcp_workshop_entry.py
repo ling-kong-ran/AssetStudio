@@ -7,6 +7,7 @@ including a url that only claims `run=app`, gets the `workflow` tool.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import urllib.parse
 from pathlib import Path
@@ -19,6 +20,7 @@ from core_daemon import agent_cli, mcp_workflows
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from core_daemon.workflow import packs, registry
 
 HEADERS = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
 
@@ -87,9 +89,9 @@ class _Runtime:
         self.details: dict[str, dict] = {}
         self.outputs: dict[str, dict] = {}
 
-    def start(self, domain, data, *, title=None):
-        self.started.append((domain, data, title))
-        return {"run_id": f"{domain}-{len(self.started)}"}
+    def start(self, workflow, data, *, title=None):
+        self.started.append((workflow, data, title))
+        return {"run_id": f"{registry.get(workflow).domain}-{len(self.started)}"}
 
     def summary(self, run):
         return {"status": run["status"], "currentLabel": "check", "assetId": run.get("asset"), "error": None,
@@ -133,12 +135,17 @@ class _Services:
 
 
 def _row(run_id: str, domain: str, status: str, created: float = 1.0, **extra) -> dict:
-    return {"run_id": run_id, "root_run_id": run_id, "domain": domain, "status": status, "title": run_id,
+    return {"run_id": run_id, "root_run_id": run_id, "workflow_id": f"{domain}.standard", "domain": domain, "status": status, "title": run_id,
             "created_at": created, **extra}
 
 
 @pytest.fixture
 def entry(tmp_path: Path, monkeypatch):
+    # The real definitions: other test modules replace or unregister them, and an imported module registers only once.
+    from core_daemon.workflow.graphs import model_3d, vfx
+
+    registry.register(model_3d.DEFINITION)
+    registry.register(vfx.DEFINITION)
     store = Store(tmp_path / "data")
     svc = _Services(store, tmp_path / "runs")
     monkeypatch.setattr(mcp_workflows, "_services", lambda _store: svc)
@@ -188,9 +195,12 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     # The effect designer runs on the agent command line or on a dialogue model: one of them is enough.
     assert rows["vfx"]["ready"] is True and rows["motion"]["ready"] is False
     assert "image" in rows["model_3d"]["accepts"] and "image" not in rows["vfx"]["accepts"]
-    assert "workflow_pack" in rows["vfx"]["accepts"] and "workflow_pack" not in rows["motion"]["accepts"]
+    assert "workflow" in rows["vfx"]["accepts"] and "workflow" not in rows["motion"]["accepts"]
+    assert [(f["id"], f["default"], f["ready"]) for f in rows["model_3d"]["workflows"]] == [("model_3d.standard", True, False)]
+    assert set(rows["vfx"]["workflows"][0]["options"]) == {"engines"} and rows["motion"]["workflows"] == []
     assert "target" in rows["sfx"]["accepts"] and "target" not in rows["ui"]["accepts"]
-    assert out["data"]["workflowPacks"] == []  # signed out and offline: nothing listed, no error
+    # Paid workflows are not on sale: nothing of them is listed.
+    assert not any("paid" in f for row in rows.values() for f in row["workflows"])
 
 
 def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_path: Path) -> None:
@@ -207,16 +217,15 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     store, svc, turns, _live, _checks, call = entry
     svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
     ref = _png(tmp_path / "ref.png")
-    out = call(action="run", workshop="vfx", prompt="一团地面爆炸", attachments=[str(ref)],
-               workflow_pack="workflow.pixel_vfx")
+    out = call(action="run", workshop="vfx", prompt="一团地面爆炸", attachments=[str(ref)])
     assert out["ok"], out
     assert out["data"]["runId"] == "vfx-1" and out["data"]["status"] == "running"
-    domain, data, title = svc.runtime.started[0]
-    assert domain == "vfx" and title == "一团地面爆炸"
-    assert data["prompt"] == "一团地面爆炸" and data["workflowPack"] == "workflow.pixel_vfx"
+    workflow, data, title = svc.runtime.started[0]
+    assert workflow == "vfx.standard" and out["data"]["workflow"] == "vfx.standard" and title == "一团地面爆炸"
+    assert data["prompt"] == "一团地面爆炸"
     staged = Path(data["attachments"][0]["path"])
     assert staged.parent == (store.exports / "agent_attachments").resolve() and staged.read_bytes() == ref.read_bytes()
-    assert set(data) == {"prompt", "attachments", "workflowPack"}
+    assert set(data) == {"prompt", "attachments"}
     assert not turns
 
     # The model workshop's picture slot and box options; nothing else gets through.
@@ -228,11 +237,61 @@ def test_run_hands_the_workflow_what_the_input_box_would(entry, tmp_path: Path) 
     assert data["prompt"] == "" and title is None
 
 
+def test_a_workshop_offers_every_workflow_it_has_with_that_workflows_own_options(entry) -> None:
+    _store, svc, turns, _live, _checks, call = entry
+    second = dataclasses.replace(registry.get("vfx.standard"), id="vfx.second", label="Second", default=False,
+                                 options={"frames": "How many."}, needs=())
+    text = dataclasses.replace(second, id="motion.second", domain="motion")
+    registry.register(second)
+    registry.register(text)
+    try:
+        rows = {row["workshop"]: row for row in call(action="list")["data"]["workshops"]}
+        assert [f["id"] for f in rows["vfx"]["workflows"]] == ["vfx.standard", "vfx.second"]
+        svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
+        assert call(action="run", workshop="vfx", workflow="vfx.second", prompt="x", options={"frames": 8})["ok"]
+        assert svc.runtime.started[0][0] == "vfx.second" and svc.runtime.started[0][1]["frames"] == 8
+        refused = call(action="run", workshop="vfx", workflow="vfx.second", prompt="x", options={"engines": ["godot"]})
+        assert "vfx.second has no option engines" in refused["error"]["message"]
+        # A workshop whose box goes to the agent can have a text-driven workflow too, when the request names it.
+        svc.records.rows["motion-2"] = _row("motion-2", "motion", "running")
+        assert call(action="run", workshop="motion", workflow="motion.second", prompt="x")["ok"]
+        assert svc.runtime.started[1][0] == "motion.second" and not turns
+        assert call(action="run", workshop="motion", prompt="x")["ok"] and len(turns) == 1
+    finally:
+        registry.unregister("vfx.second")
+        registry.unregister("motion.second")
+
+
+def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch) -> None:
+    _store, svc, _turns, _live, _checks, call = entry
+    row = {"id": "workflow.glow", "domain": "vfx", "starts": "prompt", "steps": "vfx.standard", "version": 3, "name": "Glow",
+           "description": "Glowing effects", "fits": "ok", "tier": "plan", "price": 0, "yourPrice": 0, "access": "granted", "state": "ready"}
+    locked = {**row, "id": "workflow.smoke", "access": "plan", "state": "locked"}
+    late = {**row, "id": "workflow.ice", "fits": "client_outdated"}
+    byclick = {**row, "id": "workflow.click", "starts": "action"}
+    monkeypatch.setattr(packs, "offers", lambda refresh=False: {"enabled": True, "workflows": [row, locked, late, byclick], "skipped": 0})
+    opened = []
+    monkeypatch.setattr(packs, "definition", lambda workflow, *a, **k: opened.append(workflow) or dataclasses.replace(
+        registry.find("vfx.standard"), id=workflow))
+    listed = {r["workshop"]: r for r in call(action="list")["data"]["workshops"]}["vfx"]["workflows"]
+    assert [(f["id"], f["ready"], [m["needs"] for m in f["missing"]]) for f in listed] == [
+        ("vfx.standard", True, []), ("workflow.glow", True, []), ("workflow.smoke", False, ["access"]), ("workflow.ice", False, ["update"])]
+    assert listed[1]["paid"]["tier"] == "plan" and "engines" in listed[1]["options"]
+    svc.records.rows["vfx-1"] = _row("vfx-1", "vfx", "running")
+    assert call(action="run", workshop="vfx", workflow="workflow.glow", prompt="x")["ok"]
+    assert svc.runtime.started[0][0] == "workflow.glow" and set(opened) == {"workflow.glow"}
+    # It belongs to one workshop.
+    assert "it has: model_3d.standard" in call(action="run", workshop="model_3d", workflow="workflow.glow", prompt="x")["error"]["message"]
+
+
 @pytest.mark.parametrize("args, text", [
     ({"workshop": "vfx", "prompt": "x", "image": "a.png"}, "no image slot"),
     ({"workshop": "vfx", "prompt": "x", "options": {"cli": "codex"}}, "no option cli"),
     ({"workshop": "model_3d", "prompt": "x", "options": {"conceptPath": "/etc/passwd"}}, "no option conceptPath"),
-    ({"workshop": "motion", "prompt": "x", "workflow_pack": "workflow.a"}, "takes no workflow pack"),
+    ({"workshop": "vfx", "prompt": "x", "workflow": "workflow.a"}, "it has: vfx.standard"),
+    ({"workshop": "vfx", "prompt": "x", "workflow": "model_3d.standard"}, "it has: vfx.standard"),
+    # Cleaning up a motion needs a motion to work on; it is not something the text box can start.
+    ({"workshop": "motion", "prompt": "x", "workflow": "motion.standard"}, "it has: none"),
     ({"workshop": "ui", "prompt": "x", "target": "doc-1"}, "selection in the app window"),
     ({"workshop": "vfx", "prompt": "x", "target": "fx-1"}, "selection in the app window"),
 ])
@@ -378,8 +437,8 @@ def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) ->
     store.claim("window-1")  # the app window's command receiver polls
     assert mcp_workflows.environment(store)["appWindow"]["ok"] is True
     assert store.provider_worker()["online"] is False  # the window is not the desktop provider worker
-    assert [m["needs"] for m in mcp_workflows.missing("vfx", checks)] == []
-    assert [m["needs"] for m in mcp_workflows.missing("motion", checks)] == ["agentCli"]
+    assert [m["needs"] for m in mcp_workflows.missing(registry.default("vfx", "prompt").needs, checks)] == []
+    assert [m["needs"] for m in mcp_workflows.missing(mcp_workflows.WORKSHOPS["motion"]["needs"], checks)] == ["agentCli"]
 
 
 def test_missing_attachment_is_reported(entry, tmp_path: Path) -> None:

@@ -44,7 +44,7 @@ def _call(rt, run_id, work_dir):
 def _ready(rt, monkeypatch, counter, install):
     monkeypatch.setenv("WF_COUNTER", str(counter))
     fx.register_demo()
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     install()
     return run_id
@@ -53,7 +53,7 @@ def _ready(rt, monkeypatch, counter, install):
 def test_codex_review_uses_saved_model_stdin_and_image(rt, monkeypatch, counter, tmp_path):
     monkeypatch.setenv("WF_COUNTER", str(counter))
     fx.register_demo()
-    run_id = rt.start("demo", {"cli": "codex", "cliModel": "gpt-6.3-astra"})["run_id"]
+    run_id = rt.start("demo.standard", {"cli": "codex", "cliModel": "gpt-6.3-astra"})["run_id"]
     finish(rt, run_id)
     work = tmp_path / "review"
     work.mkdir()

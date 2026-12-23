@@ -55,7 +55,7 @@ class Harness:
         return self.records.create_run(
             run_id=run_id,
             project_id=self.project,
-            domain="model_3d",
+            workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
             graph="build",
             status="running",
             component_id=component,
@@ -241,7 +241,7 @@ def test_agent_decides_from_facts_and_the_reason_is_kept(harness, agent, tmp_pat
     harness.records.create_run(
         run_id="old-part",
         project_id="proj",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         graph="build",
         status="completed",
         output={"output": {"backend": "tripo", "review": {"score": 8.5}, "checks": {"score": 9}}, "digest": None},
@@ -789,9 +789,9 @@ def provider_definition() -> WorkflowDefinition:
         )
         return {"assetId": None, "summary": summary, "passed": True}
 
-    graph = GraphSpec(name="build", state=surface_state(), entry="choose", nodes=nodes, enter=build.enter)
+    graph = GraphSpec(name="build", state=surface_state(), entry="choose", nodes=nodes, enter=build.enter, enters=("uv",))
     return WorkflowDefinition(
-        domain="model_3d",
+        id="model_3d.standard", domain="model_3d",
         label="part",
         graphs={"build": graph},
         main="build",
@@ -811,14 +811,14 @@ def runtime_flow(harness, agent):
     registry.register(provider_definition())
     agent.when("Build the 3D part", builder)
     yield harness
-    registry.unregister("model_3d")
+    registry.unregister("model_3d.standard")
 
 
 def start_part(h: Harness, tmp: Path, mode: str):
     state = provider_state(tmp)
     state["component"]["backendChoice"] = {"by": "user"}
     policy = {"mode": mode, "stops": {}, "maxRework": 2, "spendCap": {}}
-    run = h.runtime.start("model_3d", state, policy=policy)
+    run = h.runtime.start("model_3d.standard", state, policy=policy)
     return run["run_id"]
 
 
@@ -1498,7 +1498,7 @@ def gate_definition() -> WorkflowDefinition:
 
     graph = GraphSpec(name="build", state=PartState, entry="partcheck", nodes=[*real, *ends])
     return WorkflowDefinition(
-        domain="model_3d",
+        id="model_3d.standard", domain="model_3d",
         label="part",
         graphs={"build": graph},
         main="build",
@@ -1519,12 +1519,12 @@ def test_an_unattended_run_reworks_at_the_gate_by_the_judge(harness, tmp_path):
             materials={"Cube.001": STEEL["tower_body"]},
         )
         run_id = harness.runtime.start(
-            "model_3d", state, policy={"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
+            "model_3d.standard", state, policy={"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
         )["run_id"]
         wait_for(lambda: harness.records.run(run_id)["status"] == "completed", timeout=60)
         assert digest_of(harness, run_id) == {"attempt": 2, "next": "shape", "best": 1}
     finally:
-        registry.unregister("model_3d")
+        registry.unregister("model_3d.standard")
 
 
 def test_a_person_at_the_partcheck_gate_decides(harness, tmp_path):
@@ -1535,7 +1535,7 @@ def test_a_person_at_the_partcheck_gate_decides(harness, tmp_path):
             tmp_path, backend="blender", shape=good_shape(tmp_path), textured={"glbPath": str(glb)}, materials=ICE, sheet={}
         )
         policy = {"mode": "custom", "stops": {"partcheck": True}, "maxRework": 2, "spendCap": {}}
-        run_id = harness.runtime.start("model_3d", state, policy=policy)["run_id"]
+        run_id = harness.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
         wait_for(lambda: harness.records.run(run_id)["status"] == "waiting_human", timeout=60)
         (pending,) = harness.runtime.detail(run_id)["interrupts"]
         assert pending["nodeId"] == "partcheck" and pending["kind"] == "gallery_review"
@@ -1544,7 +1544,7 @@ def test_a_person_at_the_partcheck_gate_decides(harness, tmp_path):
         wait_for(lambda: harness.records.run(run_id)["status"] == "completed", timeout=60)
         assert digest_of(harness, run_id) == {"attempt": 2, "next": "mat", "best": 1}
     finally:
-        registry.unregister("model_3d")
+        registry.unregister("model_3d.standard")
 
 
 # ------------------------------------------------------------------ real Blender
@@ -1636,10 +1636,11 @@ def full_definition() -> WorkflowDefinition:
         entry="choose",
         nodes=build.part_nodes(),
         enter=build.enter,
+        enters=("uv", "mat", "maps"),
         output=surface.part_output,
     )
     return WorkflowDefinition(
-        domain="model_3d", label="part", graphs={"build": graph}, main="build", stages=(StageSpec("high", "High"),)
+        id="model_3d.standard", domain="model_3d", label="part", graphs={"build": graph}, main="build", stages=(StageSpec("high", "High"),)
     )
 
 
@@ -1654,7 +1655,7 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         state = part_state(tmp_path)
         state["component"].update(backend="blender", backendChoice={"by": "user"})
         policy = {"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {}}
-        run_id = harness.runtime.start("model_3d", state, policy=policy)["run_id"]
+        run_id = harness.runtime.start("model_3d.standard", state, policy=policy)["run_id"]
         wait_for(lambda: harness.records.run(run_id)["status"] in ("completed", "failed"), timeout=400)
         run = harness.records.run(run_id)
         assert run["status"] == "completed", run["error"]
@@ -1673,7 +1674,7 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
         agent.rules.clear()
         agent.when("Author the PBR material recipe", STEEL)
         agent.when("Review the 3D part", answers(score=8.0))
-        edit_id = harness.runtime.start("model_3d", edit, policy=policy)["run_id"]
+        edit_id = harness.runtime.start("model_3d.standard", edit, policy=policy)["run_id"]
         wait_for(lambda: harness.records.run(edit_id)["status"] in ("completed", "failed"), timeout=400)
         edited = harness.records.run(edit_id)
         assert edited["status"] == "completed", edited["error"]
@@ -1685,4 +1686,4 @@ def test_the_whole_part_graph_with_blender_and_an_edit_that_starts_at_mat(harnes
             surface._load_glb(Path(out["glbPath"])).gltf.get("extensionsUsed") or []
         )
     finally:
-        registry.unregister("model_3d")
+        registry.unregister("model_3d.standard")

@@ -1281,6 +1281,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             route=route_uv,
             routes=("maps", "partcheck"),
             next="mat",
+            reads=("shape",), writes=("unwrapped",),
         ),
         NodeSpec(
             "mat",
@@ -1295,6 +1296,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             route=route_mat,
             routes=("mat",),
             next="maps",
+            reads=("unwrapped",), writes=("materials",), guided=True,
         ),
         NodeSpec(
             "maps",
@@ -1306,6 +1308,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             redo=tr("这一步"),
             review=review_maps,
             next="partcheck",
+            reads=("unwrapped", "materials"), writes=("textured",),
         ),
         NodeSpec(
             "partcheck",
@@ -1321,6 +1324,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             route=route_partcheck,
             routes=("shape", "submit", "uv", "mat", "choose", END),
             next="partreview",
+            reads=("textured",), writes=("checks",),
         ),
         NodeSpec(
             "partreview",
@@ -1335,5 +1339,6 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             apply=apply_partreview,
             route=route_partreview,
             routes=("shape", "submit", "mat"),
+            reads=("checks",), writes=("review",), guided=True,
         ),
     ]

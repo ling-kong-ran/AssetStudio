@@ -54,6 +54,7 @@ import {
   type ModelingBudgetPayload,
 } from "./model/ModelDialogs";
 import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
+import { chosenWorkflow, STANDARD_MODEL } from "./workflow/definitions";
 import "./model/model.css";
 
 // Refine and LOD tools of the removed topology/material drawer (commit 030d16f, M8). Their handlers below are
@@ -1047,7 +1048,14 @@ export default function ModelStudio({
     const image = quickRefImage?.dataUrl ?? null;
     const cached = getConfirmedBudget(budgetPlatform, null, image, txt);
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
-    const started = await surface.wf.start({
+    let workflow: string;
+    try {
+      workflow = await chosenWorkflow("model_3d", "prompt");
+    } catch (err) {
+      prod.setError(messageOf(err));
+      return;
+    }
+    const started = await surface.wf.start(workflow, {
       engines: targets.length ? targets : ["generic"],
       ...(targets.length === 1 && engineFolders[targets[0]] ? { projectPath: engineFolders[targets[0]] } : {}),
       prompt: txt,
@@ -1513,6 +1521,7 @@ export default function ModelStudio({
           }
           submitTitle={submitSingle ? t("从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产") : undefined}
           onSubmit={() => void handleQuickCapsuleSubmit()}
+          startsNew={submitSingle || !prod.selected && !viewportSnips.length}
           onOpenJobs={activeMasterJob ? () => setLeftDrawer("jobs") : undefined}
           canSnip={!!bytes}
           onSnip={() => setTriggerSnipSeq((s) => s + 1)}
@@ -1594,7 +1603,7 @@ export default function ModelStudio({
               startingWorkflow.current = true;
               try {
                 const targets = engines.filter(target => target !== "blender");
-                await surface.wf.start({
+                await surface.wf.start(STANDARD_MODEL, {
                   inputKind: "model",
                   sourceAssetId: prod.selected,
                   deriveFromMaster: true,

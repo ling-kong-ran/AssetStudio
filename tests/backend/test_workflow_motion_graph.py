@@ -178,7 +178,7 @@ def drive(store: Store, data: dict[str, Any], policy: dict[str, Any],
           answer: Callable[[dict, int], dict] | None = None) -> tuple[dict, list[dict], WorkflowRuntime]:
     """Run to the end, answering every stop with `answer(interrupt, nth_at_that_node)` (approve by default)."""
     runtime = WorkflowRuntime.for_store(store)
-    run = runtime.start("motion", data, policy=policy)
+    run = runtime.start("motion.standard", data, policy=policy)
     seen: list[dict] = []
     counts: dict[str, int] = {}
     deadline = time.time() + 90
@@ -227,10 +227,10 @@ def clip_count(store: Store, asset_id: str) -> int:
 
 
 def test_definition_registers_through_the_builtin_loader():
-    registry.unregister("motion")
+    registry.unregister("motion.standard")
     sys.modules.pop("core_daemon.workflow.graphs.motion")
     registry.load_builtin()
-    loaded = registry.get("motion")
+    loaded = registry.get("motion.standard")
     assert loaded.label == DEFN.label and loaded.main == "main" and set(loaded.graphs) == {"main"}
 
 

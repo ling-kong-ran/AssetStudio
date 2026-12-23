@@ -2221,6 +2221,15 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "{folder} 是指向别处的链接，没有清理": {
+    "text": "{folder} 是指向别处的链接，没有清理",
+    "params": [
+      "folder"
+    ],
+    "files": [
+      "core_daemon/storage.py"
+    ]
+  },
   "{gain} dB · 偏移 {offset} ms": {
     "text": "{gain} dB · 偏移 {offset} ms",
     "params": [
@@ -3179,7 +3188,9 @@
     ],
     "files": [
       "core_daemon/scenes.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/api.py",
+      "core_daemon/workflow/graphs/vfx.py",
+      "core_daemon/workflow/policy.py"
     ]
   },
   "{where} 的 id 重复：{id}。": {
@@ -4297,6 +4308,15 @@
     "text": "付费内容需要联网使用",
     "files": [
       "core_daemon/preset_store.py"
+    ]
+  },
+  "付费工作流的内容无效：{message}": {
+    "text": "付费工作流的内容无效：{message}",
+    "params": [
+      "message"
+    ],
+    "files": [
+      "core_daemon/workflow/packs.py"
     ]
   },
   "以下组件建模失败：{ids}": {
@@ -7191,15 +7211,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "工作流包无效：{message}": {
-    "text": "工作流包无效：{message}",
-    "params": [
-      "message"
-    ],
-    "files": [
-      "core_daemon/workflow/packs.py"
-    ]
-  },
   "工作流已取消，任务不再执行": {
     "text": "工作流已取消，任务不再执行",
     "files": [
@@ -7233,8 +7244,8 @@
       "core_daemon/workflow/channels/base.py"
     ]
   },
-  "工坊默认审批设置无效": {
-    "text": "工坊默认审批设置无效",
+  "工作流默认审批设置无效": {
+    "text": "工作流默认审批设置无效",
     "files": [
       "core_daemon/workflow/policy.py"
     ]
@@ -12095,10 +12106,10 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "没有这个工作流：{domain}": {
-    "text": "没有这个工作流：{domain}",
+  "没有这个工作流：{workflow}": {
+    "text": "没有这个工作流：{workflow}",
     "params": [
-      "domain"
+      "workflow"
     ],
     "files": [
       "core_daemon/workflow/registry.py"
@@ -16609,6 +16620,27 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "这个工作流还没有适配当前版本的客户端，暂时不能用": {
+    "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
+    "files": [
+      "core_daemon/workflow/packs.py"
+    ]
+  },
+  "这个工作流需要新版客户端，请先更新 AssetStudio": {
+    "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
+    "files": [
+      "core_daemon/workflow/packs.py"
+    ]
+  },
+  "这个工坊没有默认工作流：{domain}": {
+    "text": "这个工坊没有默认工作流：{domain}",
+    "params": [
+      "domain"
+    ],
+    "files": [
+      "core_daemon/workflow/registry.py"
+    ]
+  },
   "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）": {
     "text": "这个模型没有记录资产结构类型，请在输入里给出 assetType（可选：{allowed}）",
     "params": [
@@ -16647,6 +16679,13 @@
   "这个确认已经处理过了": {
     "text": "这个确认已经处理过了",
     "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
+  "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次": {
+    "text": "这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次",
+    "files": [
+      "core_daemon/workflow/packs.py",
       "core_daemon/workflow/runtime.py"
     ]
   },

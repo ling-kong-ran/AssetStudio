@@ -1,4 +1,3 @@
-import type { StartInput } from "./api";
 import { CircleAlert, Play, RotateCcw } from "lucide-react";
 import { useT } from "../i18n";
 import { GateBar } from "./StageApprovalBar";
@@ -20,9 +19,12 @@ export default function RecoverBar({ wf }: { wf: WorkflowController }) {
         {shown.length > 0
           ? <span className="wf-list-line">{shown.map((c) => <span key={c.id}>{c.title}{c.currentLabel ? ` · ${c.currentLabel}` : ""}</span>)}{stuck.length > shown.length && <span>{t("等 {n} 件", { n: stuck.length })}</span>}</span>
           : run.currentLabel && <span>{t("停在：{step}", { step: run.currentLabel })}</span>}
+        {!run.fits && <span>{run.workflowLabel === null
+          ? t("这个版本的客户端没有它用的工作流（{workflow}），只能查看", { workflow: run.workflow })
+          : t("它是用另一个版本的工作流做的，不能接着做，可以从头重建")}</span>}
       </>}>
-      <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy}
-        onClick={() => void wf.start(run.input as unknown as StartInput, run.title)}><RotateCcw className="i" />{t("从头重建")}</button>
+      <button type="button" className="btn btn-quiet has-icon" disabled={wf.busy || run.workflowLabel === null}
+        onClick={() => void wf.restart()}><RotateCcw className="i" />{t("从头重建")}</button>
       <button type="button" className="btn btn-primary has-icon" disabled={wf.busy || !run.recoverable} onClick={() => void wf.recover()}>
         <Play className="i" />{failed ? t("重试") : t("接着做")}
       </button>

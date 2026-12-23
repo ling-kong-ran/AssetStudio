@@ -16,7 +16,7 @@ const track = (page: Page, name: string) => page.getByRole("button", { name: `�
 
 /** Answers every request to start a workflow with a finished run, and keeps what was asked for. */
 async function takeRuns(page: Page) {
-  const started: Array<{ domain: string; title?: string; input: Record<string, unknown> }> = [];
+  const started: Array<{ workflow: string; title?: string; input: Record<string, unknown> }> = [];
   await page.route("**/__studio/api/workflow/runs", (route) => {
     if (route.request().method() !== "POST") return route.fallback();
     started.push(route.request().postDataJSON());
@@ -37,7 +37,7 @@ test("要一个特效，改图层的数值和曲线，向引擎和导演台发�
   await composer(page).fill(prompt);
   await page.getByRole("button", { name: "交给 Agent" }).click();
   await expect.poll(() => started.length).toBe(1);
-  expect(started[0]).toMatchObject({ domain: "vfx", input: { prompt } });
+  expect(started[0]).toMatchObject({ workflow: "vfx.standard", input: { prompt } });
   await expect(composer(page)).toHaveValue("");
 
   // An agent places a design through the workspace commands (the path of the MCP tools).
@@ -195,7 +195,7 @@ test("检查并入库：把整份设计和它的名称、分类、颜色交给�
   await page.getByRole("button", { name: "检查并入库" }).click();
   await expect.poll(() => started.length).toBe(1);
   const { color, category } = fields("shield");
-  expect(started[0]).toEqual({ domain: "vfx", title: "测试护盾", input: { prompt: "测试护盾", name: "测试护盾", color, category, graph: design("shield") } });
+  expect(started[0]).toEqual({ workflow: "vfx.standard", title: "测试护盾", input: { prompt: "测试护盾", name: "测试护盾", color, category, graph: design("shield") } });
 });
 
 test("保存组合后重开，设计保持不变，也能从导演台回到工坊继续改", async ({ page }) => {

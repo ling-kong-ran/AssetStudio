@@ -1302,7 +1302,6 @@
   "单次 Flow 积分上限": "Crédits Flow par demande",
   "单次上限": "Plafond par demande",
   "单独查看此画板": "Afficher ce plan de travail seul",
-  "单独设置某个工坊": "Configurer un studio en particulier",
   "单画板查看": "Plan de travail unique",
   "即时合成并试听": "Synthétiser et écouter",
   "历史": "Historique",
@@ -5177,5 +5176,18 @@
   "导出作品商用": "Usage commercial des exports",
   "可以，永久有效": "Oui, sans limite de durée",
   "无法载入气体录像 {file}": "Impossible de charger l’enregistrement de gaz {file}",
-  "气体录像 {file} 的尺寸不对": "L’enregistrement de gaz {file} n’a pas la bonne taille"
+  "气体录像 {file} 的尺寸不对": "L’enregistrement de gaz {file} n’a pas la bonne taille",
+  "单独设置某个工作流": "Configurer un workflow en particulier",
+  "选择工作流": "Choisir un workflow",
+  "用哪种工作流来做": "Workflow à utiliser",
+  "工作流没有读到": "Impossible de charger les workflows",
+  "这个工坊没有可用的工作流": "Aucun workflow n’est disponible pour ce studio",
+  "这个版本的客户端没有它用的工作流（{workflow}），只能查看": "Cette version du client ne contient pas le workflow utilisé ({workflow}) ; consultation seulement",
+  "它是用另一个版本的工作流做的，不能接着做，可以从头重建": "Créé avec une autre version du workflow, impossible à poursuivre ; vous pouvez recommencer",
+  "这个工作流需要新版客户端，请先更新 AssetStudio": "Ce workflow nécessite une version plus récente du client. Mettez d’abord AssetStudio à jour.",
+  "这个工作流还没有适配当前版本的客户端，暂时不能用": "Ce workflow n’est pas encore adapté à cette version du client ; il est inutilisable pour le moment.",
+  "付费": "Payant",
+  "需要更新客户端": "Mise à jour requise",
+  "付费工作流没有读到": "Impossible de charger les workflows payants",
+  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} libérés. Non vidés ({n}) : {details}"
 }

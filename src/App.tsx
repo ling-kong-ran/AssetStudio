@@ -52,6 +52,7 @@ import { useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
 import { toAttachmentPayloads } from "./agentAttachments";
 import { startStudioRun } from "./workflow/start";
+import { chosenWorkflow, STANDARD_VFX } from "./workflow/definitions";
 import { useVfxPresets } from "./useVfxPresets";
 import { openPlansDialog, presetErrorText, promptAccountLogin } from "./presets";
 import { previewAnchorAt } from "./anchor";
@@ -1997,7 +1998,7 @@ export default function App() {
                   onClick={()=>{
                     if (!guardVfxExport([selected])) return;
                     // The agent made or edited the effect; the workflow takes it from here (check, confirm, library).
-                    startStudioRun("vfx", { prompt: tc(selected.name), graph: selected.vfx, name: tc(selected.name), color: selected.color, category: selected.category }, tc(selected.name))
+                    startStudioRun(STANDARD_VFX, { prompt: tc(selected.name), graph: selected.vfx, name: tc(selected.name), color: selected.color, category: selected.category }, tc(selected.name))
                       .catch((e) => reportError(e instanceof Error ? e.message : t("特效审核没有开始")));
                   }}>{t("检查并入库")}</button>}
                 {selected?.vfx && <div className="vfx-quick-publish">
@@ -2228,6 +2229,8 @@ export default function App() {
                     : []
                 }
                 allowBatch
+                workshop="vfx"
+                boxRunsWorkflow
                 associationKey={composerKey && composerKey + ".detached"}
                 onSubmit={(detached, requests) => {
                   const text = vfxPrompt.trim();
@@ -2241,7 +2244,7 @@ export default function App() {
                         // One durable workflow owns the unsent briefs and releases one child at a time.
                         const batch = pending.length > 1;
                         const title = batch ? t("批量特效 · {n} 件", { n: pending.length }) : (pending[0] || attachments[0].name).slice(0, 40);
-                        await startStudioRun("vfx", batch
+                        await startStudioRun(await chosenWorkflow("vfx", "prompt"), batch
                           ? { batch: pending, attachments }
                           : { prompt: pending[0], attachments }, title, true);
                         setVfxPrompt(current => current.trim() === text ? "" : current);

@@ -202,7 +202,8 @@ def _definition_shape(defn) -> dict[str, Any]:
                           "saves": spec.saves, "redo": spec.redo, "returnsTo": back,
                           "nextNodes": [k for k in edges if k not in back]})
     return {
-        "domain": defn.domain, "label": defn.label, "stages": [{"id": s.id, "label": s.label} for s in defn.stages],
+        "id": defn.id, "version": defn.version, "domain": defn.domain, "label": defn.label, "summary": defn.summary,
+        "starts": defn.starts, "default": defn.default, "stages": [{"id": s.id, "label": s.label} for s in defn.stages],
         "nodes": nodes, "keyStops": sorted(defn.key_stops), "everyStops": sorted(defn.every_stops),
     }
 
@@ -283,6 +284,11 @@ def create_router(store) -> APIRouter:
     def definitions():
         return {"definitions": [_definition_shape(d) for d in registry.all()]}
 
+    @router.get("/definitions/{workflow}")
+    def definition(workflow: str):
+        """One workflow by its id. A paid one is opened for it, which needs the account's entitlement."""
+        return {"definition": _definition_shape(registry.get(workflow))}
+
     @router.get("/defaults")
     def get_defaults():
         return {"defaults": policy_rules.load_defaults(records)}
@@ -355,26 +361,31 @@ def create_router(store) -> APIRouter:
 
     @router.get("/packs")
     def list_packs(refresh: bool = False):
-        return {"packs": packs.catalog(refresh=refresh)}
+        """The paid workflows the workshops' pickers offer, with what this account may do with each."""
+        return packs.offers(refresh=refresh)
 
     @router.get("/runs")
-    def list_runs(domain: str | None = None, limit: int = 50):
+    def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = 50):
         project = projects.resolve_read_project(store)
-        runs = records.runs(project=project, domain=domain, limit=max(1, min(limit, 200)))
+        runs = records.runs(project=project, domain=domain, workflow=workflow, limit=max(1, min(limit, 200)))
         return {"runs": [runtime.summary(run) for run in runs]}
 
     @router.post("/runs")
     def start_run(body: JsonBody):
         data = _dict_body(body)
-        domain = data.get("domain")
-        if not isinstance(domain, str):
+        known = {"workflow", "input", "title", "policy"}
+        unknown = sorted(set(data) - known)
+        if unknown:
+            raise Problem(422, tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="body", fields=", ".join(unknown),
+                                  allowed=", ".join(sorted(known))), code="WORKFLOW_BAD_BODY")
+        workflow = data.get("workflow")
+        if not isinstance(workflow, str):
             raise Problem(422, tr("缺少工作流类型"), code="WORKFLOW_BAD_BODY")
-        registry.get(domain)
         given = data.get("policy")
         policy = None
         if given is not None:
-            policy = {**policy_rules.default_policy(records, domain), **_dict_body(given)}
-        run = runtime.start(domain, data.get("input") or {}, title=data.get("title"), policy=policy)
+            policy = {**policy_rules.default_policy(records, workflow), **_dict_body(given)}
+        run = runtime.start(workflow, data.get("input") or {}, title=data.get("title"), policy=policy)
         return detail(run["run_id"])
 
     @router.get("/runs/{run_id}")
@@ -556,7 +567,7 @@ def _edit_routes(router: APIRouter, svc: Services) -> None:
 
     def assembly_of(run_id: str) -> dict[str, Any]:
         run = runtime._need(runtime._root(run_id))
-        graph = runtime._graph(run["domain"], run["graph"])
+        graph = runtime._graph(run)
         state = graph.get_state(runtime._config(run["run_id"])).values
         return state.get("assembly") or {}
 

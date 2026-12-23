@@ -184,6 +184,10 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .ms-root > .composer.has-wf > :not(.wf-top) { margin-left: var(--sp-3); margin-right: var(--sp-3); }
 .ms-root > .composer.has-wf > .composer-row { flex: none; }
 .wf-top { display: flex; flex-direction: column; min-width: 0; }
+.wf-flow { flex: none; display: inline-flex; align-items: center; gap: var(--sp-3); min-width: 0; }
+.wf-flow > .input { flex: none; width: auto; max-width: 180px; }
+.wf-paid { border: 0; cursor: pointer; font-family: inherit; }
+.wf-pop-acts { display: flex; justify-content: flex-end; gap: var(--sp-3); }
 .wa-composer > .wf-top { max-height: min(26vh, 200px); overflow-y: auto; overscroll-behavior: contain; }
 .wa-composer > .wf-top > * { flex: none; }
 .ms-root > .composer.has-wf.is-gate { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }

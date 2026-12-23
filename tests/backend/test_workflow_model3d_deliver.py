@@ -83,6 +83,7 @@ class FakeContext:
         self.store = store if store is not None else Store(root / "store")
         self.run_id = run_id
         self.root_run_id = run_id
+        self.workflow_id = "model_3d.standard"
         self.domain = "model_3d"
         self.project_id: str | None = None
         self.component_id: str | None = None
@@ -1336,7 +1337,7 @@ def _build_delivery_graph():
     )
     graph_spec = GraphSpec(name="main", state=Model3DState, entry="arc", nodes=nodes)
     defn = WorkflowDefinition(
-        domain="model_3d",
+        id="model_3d.standard", domain="model_3d",
         label="3D Delivery",
         graphs={"main": graph_spec},
         stages=(StageSpec("delivery", "交付"),),

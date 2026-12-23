@@ -7,6 +7,7 @@ import pytest
 
 from core_daemon.store import Problem
 from core_daemon.workflow import policy
+from core_daemon.workflow.graphs import model_3d, vfx  # noqa: F401  (registers them)
 from core_daemon.workflow.records import Records
 from core_daemon.workflow.types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
 
@@ -43,7 +44,7 @@ def _make_defn(*, include_hidden_in_stops: bool = False) -> WorkflowDefinition:
         key_stops.add("wait_parts")
         every_stops.update({"wait_parts", "submit_paid"})
     return WorkflowDefinition(
-        domain="model_3d",
+        id="model_3d.standard", domain="model_3d",
         label="3D Model",
         graphs={"main": main_graph, "part": child_graph},
         stages=(
@@ -238,9 +239,9 @@ def test_defaults_load_save_and_default_policy(tmp_path):
     rec = Records(store)
 
     initial = policy.load_defaults(rec)
-    assert set(initial.keys()) == {"mode", "spendCap", "maxRework", "domains"}
-    assert initial == {"mode": "auto", "spendCap": {}, "maxRework": 2, "domains": {}}
-    assert policy.default_policy(rec, "model_3d") == policy.DEFAULT_POLICY
+    assert set(initial.keys()) == {"mode", "spendCap", "maxRework", "workflows"}
+    assert initial == {"mode": "auto", "spendCap": {}, "maxRework": 2, "workflows": {}}
+    assert policy.default_policy(rec, "model_3d.standard") == policy.DEFAULT_POLICY
 
     rec.put_setting("policy_defaults", {"spendCap": {"tripoCredits": 0, "meshyCredits": 0, "tokens": 500}})
     assert policy.load_defaults(rec)["spendCap"] == {"tokens": 500}
@@ -251,56 +252,56 @@ def test_defaults_load_save_and_default_policy(tmp_path):
             "mode": "key",
             "maxRework": 3,
             "spendCap": {"tripoCredits": 40, "tokens": 500},
-            "domains": {"model_3d": "every", "vfx": "auto"},
+            "workflows": {"model_3d.standard": "every", "vfx.standard": "auto"},
         },
     )
     assert saved == {
         "mode": "key",
         "maxRework": 3,
         "spendCap": {"tokens": 500.0},
-        "domains": {"model_3d": "every", "vfx": "auto"},
+        "workflows": {"model_3d.standard": "every", "vfx.standard": "auto"},
     }
 
-    # Domain with its own mode uses it; other domains fall back to global mode.
-    assert policy.default_policy(rec, "model_3d") == {
+    # A workflow with its own mode uses it; the others fall back to global mode.
+    assert policy.default_policy(rec, "model_3d.standard") == {
         "mode": "every",
         "stops": {},
         "maxRework": 3,
         "spendCap": {"tokens": 500.0},
     }
-    assert policy.default_policy(rec, "vfx") == {
+    assert policy.default_policy(rec, "vfx.standard") == {
         "mode": "auto",
         "stops": {},
         "maxRework": 3,
         "spendCap": {"tokens": 500.0},
     }
-    assert policy.default_policy(rec, "sfx") == {
+    assert policy.default_policy(rec, "sfx.standard") == {
         "mode": "key",
         "stops": {},
         "maxRework": 3,
         "spendCap": {"tokens": 500.0},
     }
 
-    # Setting a domain override to None clears only that domain; global and other domains stay.
-    updated = policy.save_defaults(rec, {"domains": {"model_3d": None}})
-    assert updated["domains"] == {"vfx": "auto"}
-    assert policy.default_policy(rec, "model_3d")["mode"] == "key"
-    assert policy.default_policy(rec, "vfx")["mode"] == "auto"
+    # Setting an override to None clears only that workflow; the global mode and the others stay.
+    updated = policy.save_defaults(rec, {"workflows": {"model_3d.standard": None}})
+    assert updated["workflows"] == {"vfx.standard": "auto"}
+    assert policy.default_policy(rec, "model_3d.standard")["mode"] == "key"
+    assert policy.default_policy(rec, "vfx.standard")["mode"] == "auto"
 
     # Reopen Records and verify persistence.
     rec2 = Records(store)
     assert policy.load_defaults(rec2) == updated
-    assert policy.default_policy(rec2, "model_3d")["mode"] == "key"
-    assert policy.default_policy(rec2, "vfx")["mode"] == "auto"
+    assert policy.default_policy(rec2, "model_3d.standard")["mode"] == "key"
+    assert policy.default_policy(rec2, "vfx.standard")["mode"] == "auto"
 
     # Invalid defaults raise Problem 422.
     for bad in (
         "not_a_dict",
         {"mode": "custom"},
         {"mode": "bad"},
-        {"domains": {"model_3d": "custom"}},
-        {"domains": {"model_3d": "bogus"}},
-        {"domains": ["model_3d"]},
+        {"workflows": {"model_3d.standard": "custom"}},
+        {"workflows": {"model_3d.standard": "bogus"}},
+        {"workflows": ["model_3d.standard"]},
         {"spendCap": {"tokens": -5}},
         {"maxRework": 9},
     ):

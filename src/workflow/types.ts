@@ -1,6 +1,9 @@
 // Shapes of the /workflow API. The daemon side is core_daemon/workflow/types.py and api.py.
+import type { PresetEntry } from "../presets";
 
 export type WorkflowDomain = "model_3d" | "vfx" | "motion" | "sfx" | "ui" | "scene";
+/** How a workflow is started: from the workshop's text box, or by a button on something that already exists. */
+export type WorkflowStarts = "prompt" | "action";
 export type RunStatus =
   | "queued" | "running" | "waiting_human" | "waiting_children" | "interrupted" | "completed" | "failed" | "cancelled";
 /** A model website. The workflow uses the ones the user is signed in to; `loggedIn` is null when nobody looked yet. */
@@ -96,6 +99,13 @@ export interface WorkflowNode {
 export interface WorkflowRunSummary {
   id: string;
   domain: WorkflowDomain;
+  /** Which workflow of the workshop made it, and in which version. */
+  workflow: string;
+  workflowVersion: number;
+  /** null when this app does not have the workflow. */
+  workflowLabel: string | null;
+  /** This app has the workflow in the run's version: the run can go on here. */
+  fits: boolean;
   title: string;
   status: RunStatus;
   currentNode: string | null;
@@ -161,19 +171,40 @@ export interface WorkflowEvent {
 }
 
 export interface WorkflowDefinition {
+  id: string;
+  version: number;
   domain: WorkflowDomain;
   label: string;
+  summary: string;
+  starts: WorkflowStarts;
+  /** The one its workshop uses until the person picks another; at most one per workshop and way of starting. */
+  default: boolean;
   stages: WorkflowStage[];
   nodes: Array<Pick<WorkflowNode, "id" | "label" | "stage" | "by" | "saves" | "redo"> & { returnsTo: string[]; nextNodes?: string[] }>;
   keyStops: string[];
   everyStops: string[];
 }
 
+/** A paid workflow as the catalogue describes it: enough to offer it, nothing of how it works. */
+export interface PaidWorkflow extends Omit<PresetEntry, "access"> {
+  domain: WorkflowDomain;
+  starts: WorkflowStarts;
+  version: number;
+  description: string;
+  access: NonNullable<PresetEntry["access"]> | "login";
+  /** Whether this app has the steps it is made of, in the version it was made for. */
+  fits: "ok" | "client_outdated" | "pack_outdated";
+}
+
+/** `enabled` false: this app has no paid workflows and shows nothing of them. */
+export interface PaidWorkflows { enabled: boolean; workflows: PaidWorkflow[]; skipped: number }
+
 export interface WorkflowDefaults {
   mode: Exclude<PolicyMode, "custom">;
   maxRework: number;
   spendCap: WorkflowPolicy["spendCap"];
-  domains: Partial<Record<WorkflowDomain, Exclude<PolicyMode, "custom"> | null>>;
+  /** Per workflow id; null or absent follows `mode`. */
+  workflows: Record<string, Exclude<PolicyMode, "custom"> | null>;
 }
 
 export interface ChannelSettings {

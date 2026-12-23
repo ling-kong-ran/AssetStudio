@@ -54,6 +54,7 @@ import { presetDescription, presetErrorText, presetName } from "../presets";
 import type { ActorMeta } from "../sceneActors";
 import { FPS, LAST_FRAME } from "../sceneLimits";
 import { startStudioRun } from "../workflow/start";
+import { chosenWorkflow } from "../workflow/definitions";
 import { foleyActor } from "../sceneFoley";
 import { cuesFrom, filledCueKeys, type FoleyCue } from "./foleyCues";
 import type { Asset, AudioCategory, SceneActor, SceneAudioClip, SceneItem, VfxCategory } from "../types";
@@ -1298,7 +1299,7 @@ export function useDirector(input: DirectorInput) {
     async (target: PublishTarget, expectedCredits?: number) => {
       const name = exportSceneName.trim() || studio.sceneTitle || t("未命名关卡场景");
       try {
-        await startStudioRun("scene", {
+        await startStudioRun(await chosenWorkflow("scene", "action"), {
           name,
           target,
           fps: FPS,

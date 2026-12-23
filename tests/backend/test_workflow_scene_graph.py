@@ -85,7 +85,7 @@ def _drive(
     runtime = WorkflowRuntime(store)
     seen_interrupts: list[dict[str, Any]] = []
     try:
-        run = runtime.start("scene", payload, policy=policy)
+        run = runtime.start("scene.standard", payload, policy=policy)
         run_id = run["run_id"]
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -114,11 +114,11 @@ def _drive(
 
 
 def test_registry_load_builtin_registers_scene():
-    registry.unregister("scene")
+    registry.unregister("scene.standard")
     sys.modules.pop("core_daemon.workflow.graphs.scene", None)
     try:
         registry.load_builtin()
-        loaded = registry.get("scene")
+        loaded = registry.get("scene.standard")
         assert loaded.domain == "scene"
         assert loaded.key_stops == frozenset({"review"})
         assert loaded.every_stops == frozenset({"compose", "review", "export"})

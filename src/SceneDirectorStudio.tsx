@@ -142,6 +142,7 @@ function DirectorWorkspace() {
       {showComposer && (
         <WorkshopComposer
           className="dir-composer"
+          workshop="scene"
           ariaLabel={t("场景导演 AI 指令栏")}
           placeholder={t("告诉 Agent 编排镜头、灯光、角色站位、特效时机或自动配音…")}
           prompt={scenePrompt}

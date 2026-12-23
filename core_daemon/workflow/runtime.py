@@ -160,6 +160,7 @@ class RunCtx:
         self.store = runtime.store
         self.run_id: str = run["run_id"]
         self.root_run_id: str = run["root_run_id"] or run["run_id"]
+        self.workflow_id: str = run["workflow_id"]
         self.domain: str = run["domain"]
         self.project_id: str | None = run.get("project_id")
         self.component_id: str | None = run.get("component_id")
@@ -407,20 +408,34 @@ class WorkflowRuntime:
         self.records.update_run(root_run_id, policy=policy)
         self._emit(root_run_id, "policy", {"policy": policy})
 
-    def _graph(self, domain: str, name: str):
-        defn = registry.get(domain)
-        cached = self._graphs.get((domain, name))
+    def _graph(self, run: dict[str, Any]):
+        defn = registry.of_run(run)
+        workflow, name = run["workflow_id"], run["graph"]
+        cached = self._graphs.get((workflow, name))
         if cached is None or cached[0] is not defn:
             spec = defn.graphs[name]
             cached = (defn, gates.build(spec, defn).compile(checkpointer=self.saver))
-            self._graphs[(domain, name)] = cached
+            self._graphs[(workflow, name)] = cached
         return cached[1]
+
+    @staticmethod
+    def _fits(run: dict[str, Any]) -> bool:
+        """Whether this app still has the workflow, at the version the run was made with."""
+        if packs.is_pack(run["workflow_id"]):
+            return packs.may_continue(run["workflow_id"], run["workflow_version"])
+        defn = registry.find(run["workflow_id"])
+        return defn is not None and defn.version == run["workflow_version"]
+
+    def _need_fit(self, run: dict[str, Any]) -> None:
+        defn = registry.of_run(run, live=True)
+        if defn.version != run["workflow_version"]:
+            raise Problem(409, tr("这个运行是用另一个版本的工作流做的，不能接着做；请重新开始一次"), code="WORKFLOW_VERSION_CHANGED")
 
     def _config(self, run_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": run_id}, "recursion_limit": RECURSION_LIMIT}
 
     def _graph_spec(self, run: dict[str, Any]) -> GraphSpec:
-        return registry.get(run["domain"]).graphs[run["graph"]]
+        return registry.of_run(run).graphs[run["graph"]]
 
     def _tree(self, run_id: str) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
@@ -500,7 +515,7 @@ class WorkflowRuntime:
         if run is None or not self._set(run_id, "running", expect=["queued"]):
             return
         ctx = RunCtx(self, run, cancel)
-        graph = self._graph(run["domain"], run["graph"])
+        graph = self._graph(run)
         cfg = self._config(run_id)
         token = gates.set_context(ctx)
         try:
@@ -584,7 +599,8 @@ class WorkflowRuntime:
 
     def _fail(self, run_id: str, exc: Exception, node_id: str) -> None:
         run = self._need(run_id)
-        node = registry.get(run["domain"]).node(node_id)
+        defn = registry.known(run)
+        node = defn.node(node_id) if defn else None
         text = str(exc).strip().splitlines()[0][:300] if str(exc).strip() else type(exc).__name__
         if not isinstance(exc, Problem):
             text = tr("步骤“{node}”出错：{error}", node=node.label if node else node_id or "-", error=text)
@@ -676,7 +692,7 @@ class WorkflowRuntime:
         return self.records.interrupt(record_id), request
 
     def _complete(self, run: dict[str, Any], snap: Any) -> None:
-        defn = registry.get(run["domain"])
+        defn = registry.of_run(run)
         spec = defn.graphs[run["graph"]]
         values = snap.values
         output: dict[str, Any] = {}
@@ -735,7 +751,8 @@ class WorkflowRuntime:
             run_id = f"{base}.{number}"
         root = parent["root_run_id"] or parent["run_id"]
         self.records.create_run(
-            run_id=run_id, project_id=parent.get("project_id"), domain=parent["domain"], graph=spec["graph"],
+            run_id=run_id, project_id=parent.get("project_id"), workflow_id=parent["workflow_id"],
+            workflow_version=parent["workflow_version"], domain=parent["domain"], graph=spec["graph"],
             title=spec.get("title") or spec["key"], status="queued", parent_run_id=parent["run_id"], root_run_id=root,
             parent_interrupt_id=interrupt_id, child_key=spec["key"],
             component_id=(spec.get("input") or {}).get("componentId") or spec["key"],
@@ -756,7 +773,7 @@ class WorkflowRuntime:
         """Resume a parent when every child it waits for has ended."""
         if parent["status"] != "waiting_children":
             return
-        graph = self._graph(parent["domain"], parent["graph"])
+        graph = self._graph(parent)
         snap = graph.get_state(self._config(parent["run_id"]))
         waits = [item for item in snap.interrupts if self._is_wait(item)]
         if not waits:
@@ -793,23 +810,21 @@ class WorkflowRuntime:
     # ------------------------------------------------------------ public API
 
     def start(
-        self, domain: str, input: dict[str, Any], *, project: str | None = None, title: str | None = None,
+        self, workflow: str, input: dict[str, Any], *, project: str | None = None, title: str | None = None,
         policy: dict[str, Any] | None = None, locale: str | None = None,
     ) -> dict[str, Any]:
-        defn = registry.get(domain)
-        given = packs.with_defaults(domain, dict(input))
-        prepared = defn.prepare(self.store, dict(given)) if defn.prepare else dict(given)
-        if given.get(packs.INPUT_KEY):
-            prepared[packs.INPUT_KEY] = given[packs.INPUT_KEY]
+        defn = registry.get(workflow)
+        prepared = defn.prepare(self.store, dict(input)) if defn.prepare else dict(input)
         chosen = policy_rules.clean_policy(
-            policy if policy is not None else policy_rules.default_policy(self.records, domain), defn
+            policy if policy is not None else policy_rules.default_policy(self.records, workflow), defn
         )
-        run_id = f"{domain}-{int(time.time())}-{os.urandom(3).hex()}"
+        run_id = f"{defn.domain}-{int(time.time())}-{os.urandom(3).hex()}"
         now = time.time()
         self.records.create_run(
-            run_id=run_id, project_id=projects.resolve_write_project(self.store, project), domain=domain,
-            graph=defn.main, title=title or defn.label, status="queued", root_run_id=run_id, policy=chosen,
-            input=prepared, locale=locale or current_locale(), created_at=now, updated_at=now,
+            run_id=run_id, project_id=projects.resolve_write_project(self.store, project), workflow_id=defn.id,
+            workflow_version=defn.version, domain=defn.domain, graph=defn.main,
+            title=title or defn.label, status="queued", root_run_id=run_id, policy=chosen, input=prepared,
+            locale=locale or current_locale(), created_at=now, updated_at=now,
         )
         self._roots[run_id] = run_id
         self._emit(run_id, "run_status", {"status": "queued"})
@@ -819,6 +834,7 @@ class WorkflowRuntime:
     @_tree_control
     def resume(self, run_id: str, decision: dict[str, Any], channel: str) -> dict[str, Any]:
         run = self._need(run_id)
+        self._need_fit(run)
         interrupt_id = decision.get("interruptId")
         if not interrupt_id:
             pending = [r for r in self.records.pending_interrupts(self._root(run_id)) if r["run_id"] == run_id]
@@ -831,9 +847,9 @@ class WorkflowRuntime:
         if data.get("reason") == "spend_cap" and answer.get("action") not in ("approve", "abort"):
             raise Problem(422, tr("花费上限设置无效"), code="INVALID_POLICY")
         if data.get("origin") == "gate" and answer.get("action") != "abort":
-            spec = registry.get(run["domain"]).node(record["node_id"])
+            spec = registry.of_run(run).node(record["node_id"])
             if spec and spec.validate_decision:
-                graph = self._graph(run["domain"], run["graph"])
+                graph = self._graph(run)
                 state = graph.get_state(self._config(run_id)).values
                 # In the run's context, so that a refusal can depend on its policy.
                 token = gates.set_context(RunCtx(self, run, threading.Event()))
@@ -854,8 +870,9 @@ class WorkflowRuntime:
 
     def set_policy(self, run_id: str, policy: dict[str, Any]) -> dict[str, Any]:
         run = self._need(run_id)
+        self._need_fit(run)
         root_id = run["root_run_id"] or run_id
-        defn = registry.get(run["domain"])
+        defn = registry.of_run(run)
         cleaned = policy_rules.clean_policy(policy, defn)
         self._save_policy(root_id, cleaned)
         for record in self.records.pending_interrupts(root_id):
@@ -869,9 +886,9 @@ class WorkflowRuntime:
 
     def _autopilot(self, record: dict[str, Any]) -> None:
         run = self._need(record["run_id"])
-        defn = registry.get(run["domain"])
+        defn = registry.of_run(run)
         node = defn.node(record.get("node_id") or "")
-        graph = self._graph(run["domain"], run["graph"])
+        graph = self._graph(run)
         try:
             with use_locale(run.get("locale")), projects.use_project(run.get("project_id")):
                 state = graph.get_state(self._config(run["run_id"])).values
@@ -918,6 +935,7 @@ class WorkflowRuntime:
     @_tree_control
     def recover(self, run_id: str) -> dict[str, Any]:
         run = self._need(run_id)
+        self._need_fit(run)
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.
         self._recover_tree(run, ("interrupted",) if run["status"] == "waiting_children" else RECOVERABLE)
         return self._need(run_id)
@@ -929,7 +947,7 @@ class WorkflowRuntime:
         # whose output cannot reach the resumed checkpoint.
         pending = {}
         if self._latest_children(run["run_id"]):
-            graph = self._graph(run["domain"], run["graph"])
+            graph = self._graph(run)
             snapshot = graph.get_state(self._config(run["run_id"]))
             for item in snapshot.interrupts:
                 if self._is_wait(item):
@@ -960,13 +978,14 @@ class WorkflowRuntime:
         values: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         run = self._need(run_id)
+        self._need_fit(run)
         # An executor that has set a settled status only has bookkeeping left; it never writes the graph again.
         if run["status"] in LIVE_STATUSES or (run["status"] == "cancelled" and run_id in self._active):
             raise Problem(409, tr("这个运行正在执行，请先停止再回退"), code="WORKFLOW_RUN_BUSY")
-        graph = self._graph(run["domain"], run["graph"])
+        graph = self._graph(run)
         cfg = self._config(run_id)
         lineage = self._lineage(graph, cfg)
-        definition = registry.get(run["domain"])
+        definition = registry.of_run(run)
         if run["graph"] == definition.main and node_id and checkpoint_id is None:
             for child in definition.graphs.values():
                 if child.parent_node and any(n.id == node_id for n in child.nodes):
@@ -1073,13 +1092,35 @@ class WorkflowRuntime:
             if run["parent_run_id"]:
                 continue
             fresh = self.records.run(run["run_id"])
-            if fresh["status"] == "waiting_human":
-                self._recheck_waiting(fresh)
-            if self._policy_of(run["run_id"])["mode"] == "auto":
-                # Only what the shutdown cut off; a run the person stopped or one that failed waits for 「恢复」.
-                self._recover_tree(fresh, ("interrupted",))
-            else:
-                self._wake_tree(fresh)
+            if not self._fits(fresh):
+                # Its steps are gone or changed. It stays in the list, where a person sees it cannot be continued.
+                continue
+            if not packs.is_pack(fresh["workflow_id"]):
+                self._continue_tree(fresh)
+            elif fresh["status"] in NON_TERMINAL:
+                # Opening a paid workflow asks the cloud, which must not hold up the start of the app.
+                self._submit(lambda run_id=run["run_id"]: self._continue_paid(run_id), run["run_id"])
+
+    def _continue_tree(self, run: dict[str, Any]) -> None:
+        """Take up a run after a restart."""
+        if run["status"] == "waiting_human":
+            self._recheck_waiting(run)
+        if self._policy_of(run["run_id"])["mode"] == "auto":
+            # Only what the shutdown cut off; a run the person stopped or one that failed waits for 「恢复」.
+            self._recover_tree(run, ("interrupted",))
+        else:
+            self._wake_tree(run)
+
+    def _continue_paid(self, run_id: str) -> None:
+        run = self._need(run_id)
+        with use_locale(run.get("locale")):
+            try:
+                self._need_fit(run)
+            except Problem as exc:
+                # It stays interrupted, or waiting for the person; continuing by hand says the same.
+                self._emit(run_id, "log", {"text": str(exc), "level": "notice"})
+                return
+            self._continue_tree(self._need(run_id))
 
     def _recheck_waiting(self, run: dict[str, Any]) -> None:
         """A crash between the checkpoint and the interrupt record leaves a run waiting for nothing."""
@@ -1120,19 +1161,23 @@ class WorkflowRuntime:
     # ----------------------------------------------------------- read models
 
     def summary(self, run: dict[str, Any], *, tree: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        defn = registry.get(run["domain"])
+        # A list must not fail over one run whose workflow this app does not have, nor open a paid one.
+        defn = registry.known(run)
+        fits = self._fits(run)
         root = run["root_run_id"] or run["run_id"]
-        node = defn.node(run.get("current_node") or "")
+        node = defn.node(run.get("current_node") or "") if defn else None
         status = run["status"]
         if status == "waiting_children" and any(c["status"] == "interrupted" for c in tree or self._latest_tree(run)):
             status = "interrupted"
         digest = (run.get("output") or {}).get("digest") if run["status"] == "completed" else None
         return {
-            "id": run["run_id"], "domain": run["domain"], "title": run["title"], "status": status,
+            "id": run["run_id"], "workflow": run["workflow_id"], "workflowVersion": run["workflow_version"],
+            "workflowLabel": defn.label if defn else packs.name_of(run["workflow_id"]), "fits": fits,
+            "domain": run["domain"], "title": run["title"], "status": status,
             "currentNode": run.get("current_node"), "currentLabel": node.label if node else None,
             "assetId": run.get("final_asset_id"), "error": run.get("error"), "createdAt": run["created_at"],
             "updatedAt": run["updated_at"], "mode": self._policy_of(root)["mode"],
-            "recoverable": status in RECOVERABLE,
+            "recoverable": fits and status in RECOVERABLE,
             "pending": len(self.records.pending_interrupts(root)),
             "passed": digest.get("passed") if digest else None,
         }
@@ -1142,7 +1187,7 @@ class WorkflowRuntime:
         state keys it changed (cut down for reading) and the pictures and models those point at."""
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
-        defn = registry.get(run["domain"])
+        defn = registry.of_run(run)
         folder = self.tree_dir(root_id)
         tree = self._latest_tree(self._need(root_id))
         out: dict[str, dict[str, Any]] = {}
@@ -1197,7 +1242,7 @@ class WorkflowRuntime:
         return flow
 
     def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
-        lineage = self._lineage(self._graph(run["domain"], run["graph"]), self._config(run["run_id"]))
+        lineage = self._lineage(self._graph(run), self._config(run["run_id"]))
         ran: dict[str, int] = {}
         for before, after in zip(lineage, lineage[1:]):
             if after.metadata.get("source") == "loop":
@@ -1230,7 +1275,7 @@ class WorkflowRuntime:
         cursor, events = self.records.timing_events(self._root(run_id))
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
-        defn = registry.get(run["domain"])
+        defn = registry.of_run(run)
         policy = self._policy_of(root_id)
         tree = self._latest_tree(run)
         flows = {item["run_id"]: self._flow(item) for item in tree}

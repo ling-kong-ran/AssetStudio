@@ -99,7 +99,7 @@ def _make_run(
 ) -> dict[str, Any]:
     return records.create_run(
         run_id=run_id,
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         title=title,
         status="waiting_human",
         current_node="blueprint",

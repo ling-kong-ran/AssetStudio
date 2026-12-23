@@ -21,6 +21,7 @@ import { useUiDraft } from "./useUiDraft";
 import Rail, { type RailEntry } from "./shell/Rail";
 import { useSections } from "./shell/Plate";
 import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import WorkflowLayer from "./workflow/WorkflowLayer";
 import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
 import {
@@ -1294,6 +1295,7 @@ export default function UiVectorStudio({
           </section>
         )}
 
+        <WorkflowLayer domain="ui" onFinished={() => void loadState(false)}>
         <UiStage
           title={doc?.name ?? t("UI 矢量工坊")}
           meta={doc ? <>{doc.gameTag || t("游戏")} · {t("{n} 画板", { n: doc.artboards.length })} · <span className="num">Rev {doc.revision}</span></> : null}
@@ -1349,6 +1351,7 @@ export default function UiVectorStudio({
 
         <WorkshopComposer
           className="uiv-composer"
+          workshop="ui"
           ariaLabel={t("UI 矢量 AI 指令栏")}
           placeholder={t("描述新建画板/界面，或说明要修改当前画板哪里（如换配色、调布局）…")}
           placeholderNew={t("描述要全新设计的游戏 UI 画板或套件（不覆盖当前画板）…")}
@@ -1408,6 +1411,7 @@ export default function UiVectorStudio({
             );
           }}
         />
+        </WorkflowLayer>
 
         <UiInspector
           sections={sections}

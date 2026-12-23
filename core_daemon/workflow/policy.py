@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from .. import store
 from ..i18n import tr
+from . import registry
 from .types import PolicyMode, WorkflowDefinition, WorkflowPolicy
 
 POLICY_MODES: tuple[PolicyMode, ...] = ("auto", "key", "every", "custom")
@@ -159,13 +160,13 @@ def over_cap(policy: Mapping[str, Any], spent: Mapping[str, float]) -> list[str]
 
 
 def load_defaults(records: Any) -> dict[str, Any]:
-    """Load persisted global and per-domain workflow policy defaults."""
+    """Load persisted global and per-workflow approval defaults."""
     raw = records.get_setting(_DEFAULTS_KEY)
     base: dict[str, Any] = {
         "mode": DEFAULT_POLICY["mode"],
         "maxRework": DEFAULT_POLICY["maxRework"],
         "spendCap": {},
-        "domains": {},
+        "workflows": {},
     }
     if not isinstance(raw, Mapping):
         return base
@@ -190,22 +191,26 @@ def load_defaults(records: Any) -> dict[str, Any]:
             ):
                 spend_cap[kind] = float(limit)
         base["spendCap"] = spend_cap
-    raw_domains = raw.get("domains")
-    if isinstance(raw_domains, Mapping):
-        domains: dict[str, str] = {}
-        for dom, dom_mode in raw_domains.items():
-            if isinstance(dom, str) and dom.strip() and isinstance(dom_mode, str) and dom_mode in DEFAULT_MODES:
-                domains[dom] = dom_mode
-        base["domains"] = domains
+    raw_workflows = raw.get("workflows")
+    if isinstance(raw_workflows, Mapping):
+        workflows: dict[str, str] = {}
+        for flow, flow_mode in raw_workflows.items():
+            if isinstance(flow, str) and flow.strip() and isinstance(flow_mode, str) and flow_mode in DEFAULT_MODES:
+                workflows[flow] = flow_mode
+        base["workflows"] = workflows
     return base
 
 
 def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate and persist default policy settings; setting a domain to None clears its override."""
+    """Validate and persist default policy settings; setting a workflow to None clears its override."""
     if not isinstance(body, Mapping):
         raise store.Problem(422, tr("默认审批设置必须为对象"), code="INVALID_POLICY")
 
     current = load_defaults(records)
+    unknown = sorted(str(key) for key in set(body) - set(current))
+    if unknown:
+        raise store.Problem(422, tr("{where} 有不认识的字段：{fields}。可用字段：{allowed}。", where="policy", fields=", ".join(unknown),
+                                        allowed=", ".join(sorted(current))), code="INVALID_POLICY")
 
     mode = current["mode"]
     if "mode" in body and body["mode"] is not None:
@@ -226,47 +231,50 @@ def save_defaults(records: Any, body: Mapping[str, Any]) -> dict[str, Any]:
     if "spendCap" in body:
         spend_cap = _clean_spend_cap(body["spendCap"])
 
-    domains = dict(current["domains"])
-    if "domains" in body:
-        raw_domains = body["domains"]
-        if raw_domains is None:
-            domains = {}
+    workflows = dict(current["workflows"])
+    if "workflows" in body:
+        raw_workflows = body["workflows"]
+        if raw_workflows is None:
+            workflows = {}
         else:
-            if not isinstance(raw_domains, Mapping):
-                raise store.Problem(422, tr("工坊默认审批设置无效"), code="INVALID_POLICY")
-            for dom, dom_mode in raw_domains.items():
-                if not isinstance(dom, str) or not dom.strip():
-                    raise store.Problem(422, tr("工坊默认审批设置无效"), code="INVALID_POLICY")
-                if dom_mode is None:
-                    domains.pop(dom, None)
+            if not isinstance(raw_workflows, Mapping):
+                raise store.Problem(422, tr("工作流默认审批设置无效"), code="INVALID_POLICY")
+            for flow, flow_mode in raw_workflows.items():
+                if not isinstance(flow, str) or not flow.strip():
+                    raise store.Problem(422, tr("工作流默认审批设置无效"), code="INVALID_POLICY")
+                if flow_mode is None:
+                    workflows.pop(flow, None)
                     continue
-                if not isinstance(dom_mode, str) or dom_mode not in DEFAULT_MODES:
+                # One saved earlier may belong to a workflow this version of the app does not have; it is kept.
+                if flow not in workflows:
+                    registry.get(flow)
+                if not isinstance(flow_mode, str) or flow_mode not in DEFAULT_MODES:
                     raise store.Problem(
                         422,
-                        tr("不支持的审批方式：{mode}", mode=str(dom_mode)),
+                        tr("不支持的审批方式：{mode}", mode=str(flow_mode)),
                         code="INVALID_POLICY",
                     )
-                domains[dom] = dom_mode
+                workflows[flow] = flow_mode
 
     saved: dict[str, Any] = {
         "mode": mode,
         "maxRework": max_rework,
         "spendCap": spend_cap,
-        "domains": domains,
+        "workflows": workflows,
     }
     records.put_setting(_DEFAULTS_KEY, saved)
     return {
         "mode": saved["mode"],
         "maxRework": saved["maxRework"],
         "spendCap": dict(saved["spendCap"]),
-        "domains": dict(saved["domains"]),
+        "workflows": dict(saved["workflows"]),
     }
 
 
-def default_policy(records: Any, domain: str | None = None) -> WorkflowPolicy:
-    """Build the starting WorkflowPolicy for `domain`, preferring the domain's mode override over the global mode."""
+def default_policy(records: Any, workflow: str | None = None) -> WorkflowPolicy:
+    """Build the starting WorkflowPolicy for `workflow`, preferring the workflow's mode override over the global mode."""
     defaults = load_defaults(records)
-    mode = defaults["domains"].get(domain) if domain else None
+    mode = defaults["workflows"].get(workflow) if workflow else None
     if mode not in DEFAULT_MODES:
         mode = defaults["mode"]
     return {

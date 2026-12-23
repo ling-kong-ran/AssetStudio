@@ -1224,7 +1224,6 @@
   "单次 Flow 积分上限": "Flow credit limit per request",
   "单次上限": "Per request",
   "单独查看此画板": "View this artboard alone",
-  "单独设置某个工坊": "Per-studio override",
   "单画板查看": "Single artboard",
   "即时合成并试听": "Synthesize and preview now",
   "历史": "History",
@@ -5137,5 +5136,18 @@
   "导出作品商用": "Commercial use of exports",
   "可以，永久有效": "Yes, for good",
   "无法载入气体录像 {file}": "Gas recording {file} cannot be loaded",
-  "气体录像 {file} 的尺寸不对": "Gas recording {file} has the wrong size"
+  "气体录像 {file} 的尺寸不对": "Gas recording {file} has the wrong size",
+  "单独设置某个工作流": "Per-workflow override",
+  "选择工作流": "Choose a workflow",
+  "用哪种工作流来做": "Which workflow to use",
+  "工作流没有读到": "The workflows could not be loaded",
+  "这个工坊没有可用的工作流": "This studio has no available workflow",
+  "这个版本的客户端没有它用的工作流（{workflow}），只能查看": "This version of the client does not have the workflow it uses ({workflow}); it can only be viewed",
+  "它是用另一个版本的工作流做的，不能接着做，可以从头重建": "It was made with a different version of the workflow and cannot be continued; you can start over",
+  "这个工作流需要新版客户端，请先更新 AssetStudio": "This workflow needs a newer version of the client. Update AssetStudio first.",
+  "这个工作流还没有适配当前版本的客户端，暂时不能用": "This workflow has not been updated for this version of the client yet and cannot be used for now.",
+  "付费": "Paid",
+  "需要更新客户端": "Update required",
+  "付费工作流没有读到": "Paid workflows could not be loaded",
+  "已释放 {size}，有 {n} 处没有清理：{details}": "Freed {size}. Not cleared ({n}): {details}"
 }

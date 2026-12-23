@@ -52,7 +52,7 @@ jobs:
         run: >-
           npm test -- tests/workflow-ui.spec.ts tests/workflow-integration.spec.ts
           tests/workflow-notifications.spec.ts tests/workflow-phase4.spec.ts
-          tests/workflow-touchup.spec.ts tests/production-ui.spec.ts
+          tests/workflow-touchup.spec.ts tests/workflow-picker.spec.ts tests/production-ui.spec.ts
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -21,7 +21,7 @@ def test_constructor_accepts_store_and_duck_root_idempotent_wal_and_indexes(tmp_
     rec1 = Records(duck)
     assert (duck.root / "workflows.db").is_file()
 
-    rec1.create_run(run_id="r1", domain="model_3d", title="Keep me")
+    rec1.create_run(run_id="r1", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", title="Keep me")
     # Constructing a second instance on the same root must be idempotent and keep existing data.
     rec2 = Records(duck)
     assert rec2.run("r1")["title"] == "Keep me"
@@ -48,7 +48,7 @@ def test_constructor_accepts_store_and_duck_root_idempotent_wal_and_indexes(tmp_
     # Also works with a real Store instance.
     real_store = Store(tmp_path / "real_store")
     rec_real = Records(real_store)
-    created = rec_real.create_run(run_id="r_real", domain="vfx")
+    created = rec_real.create_run(run_id="r_real", workflow_id="vfx.standard", workflow_version=1, domain="vfx")
     assert created["run_id"] == "r_real"
 
 
@@ -59,7 +59,7 @@ def test_runs_crud_json_decoding_filters_and_hierarchy(tmp_path):
     r1 = rec.create_run(
         run_id="r1",
         project_id="prj_a",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         title="Fortress",
         status="queued",
         policy={"mode": "key", "stops": {}, "maxRework": 2, "spendCap": {"tripoCredits": 50.0}},
@@ -79,7 +79,7 @@ def test_runs_crud_json_decoding_filters_and_hierarchy(tmp_path):
     r2 = rec.create_run(
         run_id="r2",
         project_id="prj_b",
-        domain="vfx",
+        workflow_id="vfx.standard", workflow_version=1, domain="vfx",
         title="Sparks",
         created_at=t0 + 10,
         updated_at=t0 + 10,
@@ -87,7 +87,7 @@ def test_runs_crud_json_decoding_filters_and_hierarchy(tmp_path):
     child_a = rec.create_run(
         run_id="r1:build:citadel",
         project_id="prj_a",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         graph="build",
         title="Citadel",
         parent_run_id="r1",
@@ -101,7 +101,7 @@ def test_runs_crud_json_decoding_filters_and_hierarchy(tmp_path):
     child_b = rec.create_run(
         run_id="r1:build:wall",
         project_id="prj_a",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         graph="build",
         title="Wall",
         parent_run_id="r1",
@@ -146,7 +146,7 @@ def test_runs_crud_json_decoding_filters_and_hierarchy(tmp_path):
 
 def test_unknown_columns_raise_value_error(tmp_path):
     rec = Records(_fake_store(tmp_path))
-    rec.create_run(run_id="r1", domain="model_3d", status="queued")
+    rec.create_run(run_id="r1", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", status="queued")
 
     bad_payloads = [
         {"nonexistent": 1},
@@ -155,7 +155,7 @@ def test_unknown_columns_raise_value_error(tmp_path):
     ]
     for bad in bad_payloads:
         with pytest.raises(ValueError):
-            rec.create_run(run_id="r_bad", domain="model_3d", **bad)
+            rec.create_run(run_id="r_bad", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", **bad)
         with pytest.raises(ValueError):
             rec.update_run("r1", **bad)
         with pytest.raises(ValueError):
@@ -169,7 +169,7 @@ def test_unknown_columns_raise_value_error(tmp_path):
 
 def test_set_status_atomic_compare_and_set(tmp_path):
     rec = Records(_fake_store(tmp_path))
-    rec.create_run(run_id="r1", domain="model_3d", status="queued")
+    rec.create_run(run_id="r1", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", status="queued")
 
     assert rec.set_status("r1", "running", expect=("waiting_human",)) is False
     assert rec.run("r1")["status"] == "queued"
@@ -191,7 +191,7 @@ def test_set_status_atomic_compare_and_set(tmp_path):
     assert rec.set_status("missing", "running") is False
 
     # Contention test: 16 threads race to claim queued -> running.
-    rec.create_run(run_id="r_race", domain="model_3d", status="queued")
+    rec.create_run(run_id="r_race", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", status="queued")
     barrier = threading.Barrier(16)
     winners: list[bool] = []
     lock = threading.Lock()
@@ -213,9 +213,9 @@ def test_set_status_atomic_compare_and_set(tmp_path):
 
 def test_interrupts_idempotency_no_reopen_cancel_seen_and_tree_scope(tmp_path):
     rec = Records(_fake_store(tmp_path))
-    rec.create_run(run_id="root1", domain="model_3d")
-    rec.create_run(run_id="root1:build:a", domain="model_3d", parent_run_id="root1", root_run_id="root1")
-    rec.create_run(run_id="root2", domain="vfx")
+    rec.create_run(run_id="root1", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d")
+    rec.create_run(run_id="root1:build:a", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", parent_run_id="root1", root_run_id="root1")
+    rec.create_run(run_id="root2", workflow_id="vfx.standard", workflow_version=1, domain="vfx")
 
     req1 = {
         "interruptId": "int_1",
@@ -299,7 +299,7 @@ def test_interrupts_idempotency_no_reopen_cancel_seen_and_tree_scope(tmp_path):
 
 def test_resolve_interrupt_16_threads_exactly_one_wins(tmp_path):
     rec = Records(_fake_store(tmp_path))
-    rec.create_run(run_id="r1", domain="model_3d")
+    rec.create_run(run_id="r1", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d")
     assert rec.add_interrupt(
         {
             "interruptId": "int_contended",
@@ -495,7 +495,7 @@ def test_procs_settings_edits_and_reopen_with_second_instance(tmp_path):
     rec1.create_run(
         run_id="r1",
         project_id="p1",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         title="Mech",
         policy={"mode": "auto", "stops": {}, "maxRework": 2, "spendCap": {"tokens": 5000.0}},
         input={"prompt": "mech"},
@@ -503,7 +503,7 @@ def test_procs_settings_edits_and_reopen_with_second_instance(tmp_path):
     rec1.create_run(
         run_id="r1:build:arm",
         project_id="p1",
-        domain="model_3d",
+        workflow_id="model_3d.standard", workflow_version=1, domain="model_3d",
         graph="build",
         parent_run_id="r1",
         root_run_id="r1",
@@ -543,7 +543,7 @@ def test_procs_settings_edits_and_reopen_with_second_instance(tmp_path):
     rec1.add_spend("r1", "r1:build:arm", "shape", "meshyCredits", 12.5)
     rec1.add_doubt("r1", "r1", {"componentId": "arm", "nodeId": "highpoly", "what": "back face"})
     rec1.add_proc(12345, 987654.25, "r1", "shape", "blender")
-    rec1.put_setting("policy_defaults", {"mode": "key", "maxRework": 3, "spendCap": {}, "domains": {}})
+    rec1.put_setting("policy_defaults", {"mode": "key", "maxRework": 3, "spendCap": {}, "workflows": {}})
     rec1.put_setting("explicit_none", None)
     rec1.put_edits("r1", [{"id": "e1", "tool": "part", "enabled": True}])
 
@@ -590,17 +590,17 @@ def test_procs_settings_edits_and_reopen_with_second_instance(tmp_path):
 
 def test_one_child_per_parent_interrupt_and_key(tmp_path) -> None:
     records = Records(_fake_store(tmp_path))
-    records.create_run(run_id="r", domain="d")
-    records.create_run(run_id="r:part:a", domain="d", parent_run_id="r", parent_interrupt_id="i1", child_key="a")
+    records.create_run(run_id="r", workflow_id="d.standard", workflow_version=1, domain="d")
+    records.create_run(run_id="r:part:a", workflow_id="d.standard", workflow_version=1, domain="d", parent_run_id="r", parent_interrupt_id="i1", child_key="a")
     with pytest.raises(sqlite3.IntegrityError):
-        records.create_run(run_id="r:part:a.2", domain="d", parent_run_id="r", parent_interrupt_id="i1", child_key="a")
-    records.create_run(run_id="r:part:a.2", domain="d", parent_run_id="r", parent_interrupt_id="i2", child_key="a")
+        records.create_run(run_id="r:part:a.2", workflow_id="d.standard", workflow_version=1, domain="d", parent_run_id="r", parent_interrupt_id="i1", child_key="a")
+    records.create_run(run_id="r:part:a.2", workflow_id="d.standard", workflow_version=1, domain="d", parent_run_id="r", parent_interrupt_id="i2", child_key="a")
     assert records.child("i2", "a")["run_id"] == "r:part:a.2"
 
 
 def test_leaving_a_final_status_clears_the_finish_time(tmp_path) -> None:
     records = Records(_fake_store(tmp_path))
-    records.create_run(run_id="r", domain="d")
+    records.create_run(run_id="r", workflow_id="d.standard", workflow_version=1, domain="d")
     records.set_status("r", "failed")
     assert records.run("r")["finished_at"]
     records.set_status("r", "running")
@@ -620,8 +620,8 @@ def test_once_can_be_retried_only_when_cleared_before_it_was_done(tmp_path) -> N
 def test_delete_tree_leaves_other_runs_alone(tmp_path) -> None:
     records = Records(_fake_store(tmp_path))
     for root in ("a", "b"):
-        records.create_run(run_id=root, domain="d")
-        records.create_run(run_id=root + ":c", domain="d", parent_run_id=root, parent_interrupt_id="i" + root, child_key="c")
+        records.create_run(run_id=root, workflow_id="d.standard", workflow_version=1, domain="d")
+        records.create_run(run_id=root + ":c", workflow_id="d.standard", workflow_version=1, domain="d", parent_run_id=root, parent_interrupt_id="i" + root, child_key="c")
         records.add_interrupt({"interruptId": "q" + root, "runId": root + ":c", "nodeId": "n", "kind": "form_confirm"}, None)
         records.add_dispatch("q" + root, "webhook", "interrupt")
         records.add_dispatch(root, "webhook", "done")
@@ -637,7 +637,7 @@ def test_delete_tree_leaves_other_runs_alone(tmp_path) -> None:
 
 def test_failed_event_insert_does_not_expose_terminal_state(tmp_path, monkeypatch):
     rec = Records(_fake_store(tmp_path))
-    rec.create_run(run_id="r", domain="model_3d", status="running")
+    rec.create_run(run_id="r", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", status="running")
 
     def fail(*_):
         assert rec.run("r")["status"] == "running"

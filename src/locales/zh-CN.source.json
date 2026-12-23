@@ -3450,7 +3450,8 @@
     "text": "交给 Agent",
     "files": [
       "src/ModelStudio.tsx",
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopAgent.tsx",
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "交给 Agent · {n} 条": {
@@ -3718,6 +3719,12 @@
       "src/settings/PlansPane.tsx"
     ]
   },
+  "付费": {
+    "text": "付费",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
+    ]
+  },
   "付费内容需要联网使用": {
     "text": "付费内容需要联网使用",
     "files": [
@@ -3738,6 +3745,12 @@
     "text": "付费导出",
     "files": [
       "src/settings/PlansPane.tsx"
+    ]
+  },
+  "付费工作流没有读到": {
+    "text": "付费工作流没有读到",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "付费服务": {
@@ -5079,6 +5092,7 @@
     "files": [
       "src/ModelStudio.tsx",
       "src/MotionStudio.tsx",
+      "src/WorkshopAgent.tsx",
       "src/settings/shared.tsx"
     ]
   },
@@ -6576,8 +6590,8 @@
       "src/uivector/UiStage.tsx"
     ]
   },
-  "单独设置某个工坊": {
-    "text": "单独设置某个工坊",
+  "单独设置某个工作流": {
+    "text": "单独设置某个工作流",
     "files": [
       "src/workflow/ChannelSettings.tsx"
     ]
@@ -9296,6 +9310,12 @@
       "src/AiKeyModal.tsx"
     ]
   },
+  "它是用另一个版本的工作流做的，不能接着做，可以从头重建": {
+    "text": "它是用另一个版本的工作流做的，不能接着做，可以从头重建",
+    "files": [
+      "src/workflow/RecoverBar.tsx"
+    ]
+  },
   "安全框 {pct}": {
     "text": "安全框 {pct}",
     "params": [
@@ -10369,6 +10389,7 @@
     "files": [
       "src/ModelStudio.tsx",
       "src/settings/SettingsWindow.tsx",
+      "src/workflow/WorkflowPicker.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
   },
@@ -10376,6 +10397,12 @@
     "text": "工作流任务",
     "files": [
       "src/workflow/WorkflowTasks.tsx"
+    ]
+  },
+  "工作流没有读到": {
+    "text": "工作流没有读到",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "工作流进度": {
@@ -12289,6 +12316,18 @@
     "text": "已采纳",
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "已释放 {size}，有 {n} 处没有清理：{details}": {
+    "text": "已释放 {size}，有 {n} 处没有清理：{details}",
+    "params": [
+      "size",
+      "n",
+      "details"
+    ],
+    "plural": true,
+    "files": [
+      "src/settings/StoragePane.tsx"
     ]
   },
   "已重做 UI 修改": {
@@ -16516,7 +16555,8 @@
   "暂不可用": {
     "text": "暂不可用",
     "files": [
-      "src/sceneActors.ts"
+      "src/sceneActors.ts",
+      "src/workflow/definitions.ts"
     ]
   },
   "暂不登录": {
@@ -17945,6 +17985,12 @@
     "text": "查看待确认的视图",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "查看方案": {
+    "text": "查看方案",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "查看日志": {
@@ -20886,6 +20932,12 @@
       "src/Reference3DPanel.tsx"
     ]
   },
+  "用哪种工作流来做": {
+    "text": "用哪种工作流来做",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
+    ]
+  },
   "用户名": {
     "text": "用户名",
     "files": [
@@ -21128,7 +21180,8 @@
     "files": [
       "src/Viewport.tsx",
       "src/presets.tsx",
-      "src/settings/AccountPane.tsx"
+      "src/settings/AccountPane.tsx",
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "登录 Google Flow": {
@@ -23719,7 +23772,8 @@
     "text": "解锁",
     "files": [
       "src/VfxComposer.tsx",
-      "src/settings/DropsPane.tsx"
+      "src/settings/DropsPane.tsx",
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "解锁 · {cost} 点": {
@@ -25415,6 +25469,24 @@
       "src/commandBus.ts"
     ]
   },
+  "这个工作流还没有适配当前版本的客户端，暂时不能用": {
+    "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
+    "files": [
+      "src/workflow/definitions.ts"
+    ]
+  },
+  "这个工作流需要新版客户端，请先更新 AssetStudio": {
+    "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
+    "files": [
+      "src/workflow/definitions.ts"
+    ]
+  },
+  "这个工坊没有可用的工作流": {
+    "text": "这个工坊没有可用的工作流",
+    "files": [
+      "src/workflow/definitions.ts"
+    ]
+  },
   "这个文件打不开，请用 PNG、JPG 或 WebP。": {
     "text": "这个文件打不开，请用 PNG、JPG 或 WebP。",
     "files": [
@@ -25425,6 +25497,15 @@
     "text": "这个模型打不开。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
+    ]
+  },
+  "这个版本的客户端没有它用的工作流（{workflow}），只能查看": {
+    "text": "这个版本的客户端没有它用的工作流（{workflow}），只能查看",
+    "params": [
+      "workflow"
+    ],
+    "files": [
+      "src/workflow/RecoverBar.tsx"
     ]
   },
   "这个特效比时间轴长，这里只到第 {frame} 帧；重播可以看完整": {
@@ -25772,6 +25853,12 @@
     "text": "选择动作模板",
     "files": [
       "src/motion/MotionDrawer.tsx"
+    ]
+  },
+  "选择工作流": {
+    "text": "选择工作流",
+    "files": [
+      "src/workflow/WorkflowPicker.tsx"
     ]
   },
   "选择或拖入 3D 模型文件": {
@@ -26472,6 +26559,7 @@
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/DropsPane.tsx",
       "src/workflow/RecoverBar.tsx",
+      "src/workflow/WorkflowPicker.tsx",
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
@@ -26942,6 +27030,12 @@
     "text": "需要展开",
     "files": [
       "src/model/ModelInspector.tsx"
+    ]
+  },
+  "需要更新客户端": {
+    "text": "需要更新客户端",
+    "files": [
+      "src/workflow/definitions.ts"
     ]
   },
   "需要本机安装主流 Agent 命令行或配置自定义 CLI，也可直接调用 MCP。": {

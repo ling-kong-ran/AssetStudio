@@ -47,6 +47,8 @@ def _node(
     hidden: bool = False,
     fn: Callable | None = None,
     route: Callable | None = None,
+    reads: tuple[str, ...] = (),
+    writes: tuple[str, ...] = (),
 ) -> NodeSpec:
     return NodeSpec(
         id=node_id,
@@ -63,6 +65,8 @@ def _node(
         judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None),
         route=route or getattr(module, f"route_{node_id}", None),
+        reads=reads,
+        writes=writes,
     )
 
 
@@ -75,6 +79,7 @@ MAIN_NODES = (
         next="synthesize",
         saves=tr("声音类别、材质、轻重与分层方案"),
         redo=tr("这一步"),
+        writes=("plan", "soundClass"),
     ),
     _node(
         steps,
@@ -84,6 +89,7 @@ MAIN_NODES = (
         next="audition",
         saves=tr("候选变体音频与技术检测结果"),
         redo=tr("重新合成这一轮变体"),
+        reads=("soundClass",), writes=("variants",),
     ),
     _node(
         steps,
@@ -94,6 +100,7 @@ MAIN_NODES = (
         routes=("synthesize",),
         saves=tr("各变体评分与最终挑版结果"),
         redo=tr("重新评估当前变体"),
+        reads=("variants",), writes=("pickedId",),
     ),
     _node(
         steps,
@@ -103,6 +110,7 @@ MAIN_NODES = (
         next="export",
         saves=tr("48 kHz 标准化母带音频与前后读数"),
         redo=tr("重新处理母带"),
+        reads=("variants", "pickedId"), writes=("mastered",),
     ),
     _node(
         steps,
@@ -112,6 +120,7 @@ MAIN_NODES = (
         next=None,
         saves=tr("导出音频文件与轮换变体压缩包"),
         redo=tr("重新打包导出"),
+        reads=("mastered",), writes=("exported",),
     ),
 )
 
@@ -302,7 +311,10 @@ def digest(state: State) -> dict[str, Any]:
 
 
 DEFINITION = WorkflowDefinition(
+    id="sfx.standard",
     domain=DOMAIN,
+    starts="action",
+    default=True,
     label=tr("音效制作"),
     graphs={"main": GraphSpec(name="main", state=SfxState, entry="design", nodes=MAIN_NODES)},
     stages=STAGES,

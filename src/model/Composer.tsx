@@ -26,6 +26,7 @@ import {
 import { formatTurnElapsed, type AgentLiveTurn } from "../agentTurn";
 import { useT } from "../i18n";
 import { AttachmentChip } from "../AttachmentChip";
+import WorkflowPicker from "../workflow/WorkflowPicker";
 import type { ViewportVisualSnip } from "../ModelViewer";
 
 export interface ComposerProps {
@@ -48,6 +49,8 @@ export interface ComposerProps {
   onSubmit: () => void;
   /** Agent part-splitting from the attached image (shown while an image is attached). */
   components?: { blocker: string; onStart: () => void };
+  /** Submitting starts a new model (a workflow run), it does not edit the shown one. */
+  startsNew?: boolean;
   /** A job is running: shortcut to its drawer. */
   onOpenJobs?: () => void;
   canSnip: boolean;
@@ -379,6 +382,7 @@ export default function Composer(p: ComposerProps) {
             <Layers className="i" />{t("Agent 拆件")}
           </button>
         )}
+        {p.startsNew && <WorkflowPicker domain="model_3d" starts="prompt" disabled={p.busy} />}
         <button type="submit" className="btn btn-secondary has-icon" title={p.submitTitle} disabled={!canSubmit}>
           {local ? <Sparkles className="i" /> : <Send className="i" />}
           {p.submitLabel}

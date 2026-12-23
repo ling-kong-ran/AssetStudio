@@ -246,7 +246,7 @@ def _run(store, concept, policy):
     registry.register(_fake_definition(concept))
     runtime = WorkflowRuntime.for_store(store)
     try:
-        run = runtime.start("model_3d", {"conceptPath": concept, "prompt": "fort", "assetType": "rigid_assembly"}, policy=policy)
+        run = runtime.start("model_3d.standard", {"conceptPath": concept, "prompt": "fort", "assetType": "rigid_assembly"}, policy=policy)
         resolved = []
         deadline = time.time() + 90
         while time.time() < deadline:
@@ -307,7 +307,7 @@ def test_live_progress_only_counts_chosen_branch(store, concept, modular):
         main,nodes=tuple(node if n.id=="split" else n for n in main.nodes))}))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d",{"conceptPath":concept, "assetType": "rigid_assembly"},
+        rid = runtime.start("model_3d.standard",{"conceptPath":concept, "assetType": "rigid_assembly"},
                             policy={"mode":"custom","stops":{"split":True}})["run_id"]
         _wait(runtime,rid,lambda run:run["status"]=="waiting_human")
         detail = runtime.detail(rid)
@@ -338,14 +338,14 @@ def test_split_choice_reaches_budget_and_invalid_answer_can_be_corrected(store, 
     monkeypatch.setattr(plan.agent_step, "ask_json", lambda *a, **kw: next(answers))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 1000, "category": "small_prop"},
+        rid = runtime.start("model_3d.standard", {"conceptPath": concept, "assetType": "rigid_assembly", "maxTriangles": 1000, "category": "small_prop"},
                             policy={"mode": "custom", "stops": {"split": True, "budget": True}})["run_id"]
         _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
         detail = runtime.detail(rid)
         assert not next(n for n in detail["nodes"] if n["id"] == "intake")["canReview"]
         runtime.resume(rid, {"action": "approve", "itemDecisions": {"wheel": {"backend": "blender"}}}, "in_app")
         _wait(runtime, rid, lambda r: r["status"] == "waiting_human")
-        graph = runtime._graph("model_3d", "main")
+        graph = runtime._graph({"workflow_id": "model_3d.standard", "graph": "main"})
         wheel = graph.get_state(runtime._config(rid)).values["components"]["wheel"]
         assert wheel["backend"] == "blender" and wheel["backendChoice"]["by"] == "user"
         question, = runtime.detail(rid)["interrupts"]
@@ -369,7 +369,7 @@ def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):
     registry.register(_fake_definition(concept))
     runtime = WorkflowRuntime(store)
     try:
-        rid = runtime.start("model_3d", {"conceptPath": concept, "assetType": "rigid_assembly"}, policy={"mode": "auto"})["run_id"]
+        rid = runtime.start("model_3d.standard", {"conceptPath": concept, "assetType": "rigid_assembly"}, policy={"mode": "auto"})["run_id"]
         _wait(runtime, rid, lambda r: r["status"] == "completed")
         stages = {s["id"]: s["rerunNodeId"] for s in runtime.detail(rid)["stages"]}
         assert stages["sheets"] == "wait_sheets"

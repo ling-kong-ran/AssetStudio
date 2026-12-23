@@ -4,7 +4,8 @@ import { useT } from "../i18n";
 import { MenuButton, type MenuEntry } from "../shell/Menu";
 import { workflowApi } from "./api";
 import { isActiveStatus } from "./useWorkflow";
-import type { RunStatus, WorkflowDomain, WorkflowRunSummary } from "./types";
+import { loadDefinitions } from "./definitions";
+import type { RunStatus, WorkflowDefinition, WorkflowDomain, WorkflowRunSummary } from "./types";
 
 const POLL_MS = 5000;
 const RECENT_S = 24 * 3600;
@@ -16,6 +17,7 @@ const RECENT_S = 24 * 3600;
 export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSummary) => void }) {
   const t = useT();
   const [runs, setRuns] = useState<WorkflowRunSummary[] | null>(null);
+  const [defs, setDefs] = useState<WorkflowDefinition[]>([]);
   const [loadError, setLoadError] = useState<string>("");
 
   useEffect(() => {
@@ -23,8 +25,9 @@ export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSum
     let timer: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
       try {
-        const got = await workflowApi.allRuns(150);
+        const [got, known] = await Promise.all([workflowApi.allRuns(150), loadDefinitions()]);
         if (alive) {
+          setDefs(known);
           setRuns(got);
           setLoadError("");
         }
@@ -51,9 +54,11 @@ export default function WorkflowTasks({ onOpen }: { onOpen: (run: WorkflowRunSum
   const recent = all.filter((r) => !isActiveStatus(r.status) && now - r.updatedAt < RECENT_S);
   const waiting = active.filter((r) => r.pending > 0 || r.status === "waiting_human" || r.status === "interrupted");
 
+  // In a workshop with one workflow its name says nothing the workshop's does not.
+  const several = (r: WorkflowRunSummary) => defs.filter((d) => d.domain === r.domain).length > 1 || !defs.some((d) => d.id === r.workflow);
   const row = (r: WorkflowRunSummary): MenuEntry => ({
     label: r.title || domain[r.domain] || r.domain,
-    meta: [domain[r.domain] ?? r.domain, r.currentLabel,
+    meta: [domain[r.domain] ?? r.domain, several(r) ? r.workflowLabel ?? r.workflow : null, r.currentLabel,
       r.status === "completed" && r.passed === false ? t("未达标") : status(r.pending > 0 ? "waiting_human" : r.status)]
       .filter(Boolean).join(" · "),
     onSelect: () => onOpen(r),

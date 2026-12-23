@@ -176,14 +176,14 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition) -> Callable[[State], An
 def build(graph: GraphSpec, defn: WorkflowDefinition) -> StateGraph:
     """The LangGraph graph of one `GraphSpec`: node `<id>`, and behind it (unless hidden) `gate_<id>`."""
     builder = StateGraph(graph.state)
-    ids = [spec.id for spec in graph.nodes]
     for spec in graph.nodes:
         builder.add_node(spec.id, _wrap_node(spec))
         if not spec.hidden:
             builder.add_node(f"gate_{spec.id}", _wrap_gate(spec, defn))
     if graph.enter is not None:
         enter = graph.enter
-        builder.add_conditional_edges(START, lambda state: enter(state) or graph.entry, ids)
+        builder.add_conditional_edges(START, lambda state: enter(state) or graph.entry,
+                                      list(dict.fromkeys((graph.entry, *graph.enters))))
     else:
         builder.add_edge(START, graph.entry)
     for spec in graph.nodes:

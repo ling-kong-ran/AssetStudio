@@ -21,7 +21,7 @@ def pending(rt, run_id):
 
 
 def test_run_completes_once_per_node_and_reports(rt, counter):
-    run = rt.start("demo", {"login": False})
+    run = rt.start("demo.standard", {"login": False})
     run_id = run["run_id"]
     finish(rt, run_id)
     assert fx.node_counts(counter) == NORMAL
@@ -44,7 +44,7 @@ def test_node_exception_fails_with_readable_message_and_recovers(rt, counter):
         raise RuntimeError("provider exploded")
 
     fx.hooks["collect"] = boom
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     run = finish(rt, run_id, "failed")
     assert "provider exploded" in run["error"] and "Collect" in run["error"] and "Traceback" not in run["error"]
     errors = [e for e in rt.events(run_id, 0, 1000) if e["kind"] == "node_error"]
@@ -64,7 +64,7 @@ def test_node_exception_fails_with_readable_message_and_recovers(rt, counter):
 
 
 def test_stage_timing_counts_old_revisions_and_unions_parallel_steps(rt, monkeypatch):
-    root = rt.start("demo", {"login": False})["run_id"]
+    root = rt.start("demo.standard", {"login": False})["run_id"]
     finish(rt, root)
     detail = rt.detail(root)
     node = next(n for n in detail["nodes"] if n["id"] == "draw")
@@ -96,7 +96,7 @@ def test_required_child_recovery_rejoins_only_after_its_checkpoint_finishes(rt, 
             raise RuntimeError("child b broke")
 
     fx.hooks["fin"] = fail_b
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id, "failed")
     before = fx.node_counts(counter)
     assert not before.get("assemble") and before["draw"] == 2
@@ -115,7 +115,7 @@ def test_failed_child_does_not_fail_parent(rt):
             raise RuntimeError("child b broke")
 
     fx.hooks["fin"] = fail_b
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     summary = json.loads(rt.detail(run_id)["digest"]["summary"])
     parts = {key: status for key, status, _ in summary["parts"]}
@@ -124,7 +124,7 @@ def test_failed_child_does_not_fail_parent(rt):
 
 
 def test_login_child_waits_while_sibling_finishes_then_continues_at_once(rt):
-    run_id = rt.start("demo", {"login": True})["run_id"]
+    run_id = rt.start("demo.standard", {"login": True})["run_id"]
     wait_for(lambda: pending(rt, run_id) and {c["status"] for c in rt.detail(run_id)["children"]} ==
              {"completed", "waiting_human"})
     detail = rt.detail(run_id)
@@ -145,15 +145,15 @@ def test_single_worker_does_not_deadlock_on_waiting_parent(tmp_path, monkeypatch
     fx.register_demo()
     runtime = WorkflowRuntime(Store(tmp_path / "store"), workers=1)
     try:
-        run_id = runtime.start("demo", {})["run_id"]
+        run_id = runtime.start("demo.standard", {})["run_id"]
         finish(runtime, run_id, timeout=60)
     finally:
         runtime.close()
-        registry.unregister("demo")
+        registry.unregister("demo.standard")
 
 
 def test_policy_auto_while_stopped_lets_judge_answer(rt):
-    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     plan = pending(rt, run_id)[0]
     assert plan["nodeId"] == "plan"
@@ -176,14 +176,14 @@ def test_an_answer_between_the_record_and_the_waiting_status_still_wakes_the_run
         return record, request
 
     monkeypatch.setattr(rt, "_register", answer_at_once)
-    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     finish(rt, run_id)
     assert rt.records.pending_interrupts(run_id) == []
 
 
 def test_person_only_interrupt_survives_switch_to_auto(rt):
     cap = {"mode": "auto", "spendCap": {"tokens": 10}}
-    run_id = rt.start("demo", {}, policy=cap)["run_id"]
+    run_id = rt.start("demo.standard", {}, policy=cap)["run_id"]
     wait_for(lambda: pending(rt, run_id))
     request = pending(rt, run_id)[0]
     assert request["personOnly"] and request["data"]["reason"] == "spend_cap" and request["nodeId"] == "submit"
@@ -198,8 +198,8 @@ def test_person_only_interrupt_survives_switch_to_auto(rt):
 def test_stop_set_while_running_applies_at_next_gate(rt):
     entered, release = threading.Event(), threading.Event()
     fx.hooks["plan"] = lambda run_id: (entered.set(), release.wait(20))
-    defn = registry.get("demo")
-    run_id = rt.start("demo", {})["run_id"]
+    defn = registry.get("demo.standard")
+    run_id = rt.start("demo.standard", {})["run_id"]
     assert entered.wait(20)
     rt.set_policy(run_id, policy_rules.with_stop(policy_rules.DEFAULT_POLICY, defn, "deliver", True))
     release.set()
@@ -214,7 +214,7 @@ def test_stop_set_while_running_applies_at_next_gate(rt):
 
 
 def test_sixteen_threads_resume_once(rt, counter):
-    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     interrupt_id = pending(rt, run_id)[0]["interruptId"]
     barrier = threading.Barrier(16)
@@ -244,7 +244,7 @@ def test_resume_unknown_run_and_wrong_interrupt(rt):
     with pytest.raises(Problem) as missing:
         rt.resume("nope", {"action": "approve"}, "in_app")
     assert missing.value.status == 404
-    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     with pytest.raises(Problem) as wrong:
         rt.resume(run_id, {"action": "approve", "interruptId": "not-mine"}, "in_app")
@@ -252,7 +252,7 @@ def test_resume_unknown_run_and_wrong_interrupt(rt):
 
 
 def test_abort_decision_cancels_run(rt):
-    run_id = rt.start("demo", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     rt.resume(run_id, {"action": "abort"}, "in_app")
     finish(rt, run_id, "cancelled")
@@ -262,7 +262,7 @@ def test_a_run_that_starts_while_it_is_being_stopped_is_stopped_too(rt, monkeypa
     """Stopping one part frees a worker, so the next queued part can start in the middle of the stop."""
     jobs, seen, real = [], [], rt._set
     monkeypatch.setattr(rt, "_submit", lambda job, key: jobs.append(job))
-    run_id = rt.start("demo", {}, policy={"mode": "auto"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto"})["run_id"]
 
     def settle(*args):  # the run has just started when the stop reaches its status
         seen.append(rt._cancel[run_id].is_set())
@@ -288,7 +288,7 @@ class Started(Exception):
 
 
 def test_spend_cap_stops_before_ai_node_even_in_auto_and_raise_continues(rt, counter):
-    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     request = pending(rt, run_id)[0]
     assert request["nodeId"] == "submit" and request["data"]["kinds"] == ["tokens"]
@@ -300,7 +300,7 @@ def test_spend_cap_stops_before_ai_node_even_in_auto_and_raise_continues(rt, cou
 
 
 def test_spend_cap_approve_without_numbers_raises_by_itself(rt):
-    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     rt.resume(run_id, {"action": "approve"}, "in_app")
     finish(rt, run_id)
@@ -308,7 +308,7 @@ def test_spend_cap_approve_without_numbers_raises_by_itself(rt):
 
 
 def test_spend_cap_abort_stops_run(rt):
-    run_id = rt.start("demo", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 10}})["run_id"]
     wait_for(lambda: pending(rt, run_id))
     rt.resume(run_id, {"action": "abort"}, "in_app")
     finish(rt, run_id, "cancelled")
@@ -316,7 +316,7 @@ def test_spend_cap_abort_stops_run(rt):
 
 @pytest.mark.parametrize("node", fx.MAIN_NODES)
 def test_rollback_reruns_from_node_on(rt, counter, node):
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     before = fx.node_counts(counter)
     old_children = {c["run_id"] for c in rt.records.children(run_id)}
@@ -343,7 +343,7 @@ def test_rollback_reruns_from_node_on(rt, counter, node):
 
 def test_rollback_with_values_and_busy_refusal(rt):
     entered, release = threading.Event(), threading.Event()
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     fx.hooks["collect"] = lambda r: (entered.set(), release.wait(20))
     rt.rollback(run_id, node_id="collect", values={"job": "forced"})
@@ -353,12 +353,12 @@ def test_rollback_with_values_and_busy_refusal(rt):
     assert busy.value.status == 409
     release.set()
     finish(rt, run_id)
-    graph = rt._graph("demo", "main")
+    graph = rt._graph({"workflow_id": "demo.standard", "graph": "main"})
     assert graph.get_state(rt._config(run_id)).values["job"] == "forced"
 
 
 def test_rollback_claims_parent_before_cancelling_last_child(rt, counter):
-    run_id = rt.start("demo", {"login": True}, policy={"mode": "key"})["run_id"]
+    run_id = rt.start("demo.standard", {"login": True}, policy={"mode": "key"})["run_id"]
     wait_for(lambda: {c["status"] for c in rt.records.children(run_id)} == {"completed", "waiting_human"})
     first = pending(rt, run_id)[0]
     rt.rollback(run_id, node_id="plan")
@@ -382,7 +382,7 @@ def test_manual_restart_reports_interrupted_child_and_only_recovers_that_child(r
             gates.context().check_cancelled()
 
     fx.hooks["draw"] = hold_b
-    run_id = rt.start("demo", {}, policy={"mode": "key"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "key"})["run_id"]
     assert started.wait(10)
     wait_for(lambda: any(c["status"] == "completed" for c in rt.records.children(run_id)))
     rt.close()
@@ -406,9 +406,9 @@ def test_close_leaves_no_non_daemon_threads(tmp_path, monkeypatch, counter):
     fx.register_demo()
     before = {t for t in threading.enumerate()}
     runtime = WorkflowRuntime(Store(tmp_path / "store"))
-    finish(runtime, runtime.start("demo", {})["run_id"])
+    finish(runtime, runtime.start("demo.standard", {})["run_id"])
     runtime.close()
-    registry.unregister("demo")
+    registry.unregister("demo.standard")
     leftovers = [t for t in threading.enumerate() if t not in before and not t.daemon and t.is_alive()]
     assert leftovers == []
     assert not any(t.name.startswith("workflow-") and t.is_alive() for t in threading.enumerate())
@@ -418,7 +418,7 @@ def test_events_are_stored_before_published_and_replayable(rt):
     import asyncio
 
     async def scenario():
-        run = rt.start("demo", {}, policy={"mode": "every"})
+        run = rt.start("demo.standard", {}, policy={"mode": "every"})
         with rt.subscribe(run["run_id"]) as queue:
             seen = []
             while True:
@@ -452,7 +452,7 @@ def test_work_of_several_trees_takes_turns_on_the_workers(tmp_path):
 
 def test_reading_a_run_again_does_not_reread_unchanged_histories(rt, monkeypatch):
     """The run page asks for the detail every few seconds: a part whose history did not move is not read again."""
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     # The status row is written before the final event. Compare snapshots at the same cursor.
     wait_for(lambda: ("finished", (run_id, "done")) in rt.bus.calls)
@@ -465,7 +465,7 @@ def test_reading_a_run_again_does_not_reread_unchanged_histories(rt, monkeypatch
 
 
 def test_a_step_shows_what_it_produced_for_the_run_and_every_part(rt):
-    run_id = rt.start("demo", {}, policy={"mode": "auto"})["run_id"]
+    run_id = rt.start("demo.standard", {}, policy={"mode": "auto"})["run_id"]
     finish(rt, run_id)
     out = rt.node_outputs(run_id, ["collect", "draw", "nothing"])
     collect = out["collect"]
@@ -487,7 +487,7 @@ def test_retry_after_completed_join_does_not_repeat_abandoned_children(rt, count
 
     fx.hooks["fin"]=fail_b
     fx.hooks["assemble"]=fail_parent
-    run_id=rt.start("demo", {})["run_id"]
+    run_id=rt.start("demo.standard", {})["run_id"]
     finish(rt,run_id,"failed")
     before=fx.node_counts(counter)
     assert before["draw"]==2

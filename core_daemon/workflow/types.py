@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Protocol, Sequence, TypedDict
 
 WorkflowDomain = Literal["model_3d", "vfx", "motion", "sfx", "ui", "scene"]
+# Where a workflow is started: from the workshop's input box, or by a button that already knows what to work on.
+Starts = Literal["prompt", "action"]
 RunStatus = Literal[
     "queued", "running", "waiting_human", "waiting_children", "interrupted", "completed", "failed", "cancelled"
 ]
@@ -131,6 +133,7 @@ class RunContext(Protocol):
     store: Any
     run_id: str
     root_run_id: str
+    workflow_id: str
     domain: str
     project_id: str | None
     component_id: str | None
@@ -178,6 +181,12 @@ class NodeSpec:
     # Every node id `route` may return (needed to draw and compile the graph). END is written "__end__".
     routes: tuple[str, ...] = ()
     next: str | None = None
+    # What another order of the steps has to keep: the state keys an earlier step must have written for this one to
+    # work, and the ones this step writes for later ones. Keys of the run's input are not listed.
+    reads: tuple[str, ...] = ()
+    writes: tuple[str, ...] = ()
+    # The step asks a model with instructions a paid workflow may add to or replace (packs.for_current_node).
+    guided: bool = False
     # A helper node (waiting for children, submitting a paid task) is not listed in the flow picture and never stops.
     hidden: bool = False
     # Pure validation against the state, before the first answer becomes irrevocable (in-app and webhook). Whatever
@@ -203,6 +212,8 @@ class GraphSpec:
     nodes: Sequence[NodeSpec]
     # Alternative entries: called with the input, returns the first node id. None means `entry`.
     enter: Callable[[State], str] | None = None
+    # Every node id `enter` may return besides `entry`.
+    enters: tuple[str, ...] = ()
     # What a child run hands to its parent when it completes.
     output: Callable[[State], dict[str, Any]] | None = None
     # Main-graph checkpoint that launches this stage's children.
@@ -211,6 +222,11 @@ class GraphSpec:
 
 @dataclass(frozen=True)
 class WorkflowDefinition:
+    """One workflow of a workshop. Every workshop uses this same base and may have several."""
+
+    # Stable name, such as "model_3d.standard": runs, saved settings and paid workflows refer to it.
+    id: str
+    # The workshop it belongs to.
     domain: str
     label: str
     graphs: Mapping[str, GraphSpec]
@@ -227,6 +243,19 @@ class WorkflowDefinition:
     # Unused child branches once the main run has selected a route. This
     # only affects progress, never scheduling or recorded child executions.
     inactive_graphs: Callable[[State], frozenset[str]] | None = None
+    # One line that tells it apart from the workshop's other workflows.
+    summary: str = ""
+    # Raise it when saved runs, inputs or paid workflows made for the previous version no longer fit (steps renamed or
+    # removed, state or input changed). An unfinished run of another version is then not continued, and a paid
+    # workflow that takes its steps from another version is refused.
+    version: int = 1
+    starts: Starts = "prompt"
+    # What this workshop runs when a request started this way names no workflow.
+    default: bool = False
+    # Further controls it takes from the input box, name -> what it accepts; and what must be set up before it can
+    # start, each entry a group of which any one will do.
+    options: Mapping[str, str] = field(default_factory=dict)
+    needs: tuple[tuple[str, ...], ...] = ()
 
     def node(self, node_id: str) -> NodeSpec | None:
         for graph in self.graphs.values():

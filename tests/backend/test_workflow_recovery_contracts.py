@@ -133,7 +133,7 @@ def test_motion_step_keys_follow_their_inputs():
 
 
 def test_the_end_of_a_rerun_is_announced_again(rt, counter):  # noqa: F811
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     assert rt.records.add_dispatch(run_id, "in_app", "done")
     assert rt.records.add_dispatch(run_id, "in_app", "done") is None
@@ -147,7 +147,7 @@ def test_the_end_of_a_rerun_is_announced_again(rt, counter):  # noqa: F811
 def test_a_stopped_run_is_deleted_only_after_its_step_returned(rt):  # noqa: F811
     entered, release = threading.Event(), threading.Event()
     fx.hooks["collect"] = lambda r: (entered.set(), release.wait(20))
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     assert entered.wait(20)
     rt.cancel(run_id)
     with pytest.raises(Problem) as busy:

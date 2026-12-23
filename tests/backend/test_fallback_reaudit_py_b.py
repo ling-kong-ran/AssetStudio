@@ -473,7 +473,7 @@ def test_workflow_registry_and_runtime_error_reporting(tmp_path: Path, monkeypat
     store = Store(tmp_path)
     rt = runtime.WorkflowRuntime(store)
     rt.records.create_run(
-        run_id="r-bus", project_id="default", domain="model_3d", graph="main",
+        run_id="r-bus", project_id="default", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", graph="main",
         title="t", status="running", root_run_id="r-bus", policy={}, input={}, locale="zh-CN",
         created_at=1.0, updated_at=1.0,
     )
@@ -484,7 +484,7 @@ def test_workflow_registry_and_runtime_error_reporting(tmp_path: Path, monkeypat
 
     # runtime._drain marks run failed if _run_job crashes outside its node
     rt.records.create_run(
-        run_id="r-crash", project_id="default", domain="model_3d", graph="main",
+        run_id="r-crash", project_id="default", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", graph="main",
         title="t", status="running", root_run_id="r-crash", policy={}, input={}, locale="zh-CN",
         created_at=1.0, updated_at=1.0,
     )
@@ -498,18 +498,18 @@ def test_workflow_registry_and_runtime_error_reporting(tmp_path: Path, monkeypat
 
     # runtime._autopilot emits log event when judge fails
     rt.records.create_run(
-        run_id="r-auto", project_id="default", domain="model_3d", graph="main",
+        run_id="r-auto", project_id="default", workflow_id="model_3d.standard", workflow_version=1, domain="model_3d", graph="main",
         title="t", status="waiting_human", root_run_id="r-auto", policy={}, input={}, locale="zh-CN",
         created_at=1.0, updated_at=1.0,
     )
     monkeypatch.setattr(
         registry,
-        "get",
-        lambda domain: SimpleNamespace(
+        "of_run",
+        lambda run, live=False: SimpleNamespace(
             node=lambda nid: SimpleNamespace(judge=lambda st: (_ for _ in ()).throw(RuntimeError("judge exploded")))
         ),
     )
-    monkeypatch.setattr(rt, "_graph", lambda d, g: SimpleNamespace(get_state=lambda cfg: SimpleNamespace(values={})))
+    monkeypatch.setattr(rt, "_graph", lambda run: SimpleNamespace(get_state=lambda cfg: SimpleNamespace(values={})))
     rt._autopilot({"run_id": "r-auto", "interrupt_id": "int-1", "node_id": "n1"})
     auto_evts = rt.events("r-auto")
     assert any(e["kind"] == "log" and "judge exploded" in e["payload"].get("text", "") for e in auto_evts)

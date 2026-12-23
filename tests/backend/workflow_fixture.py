@@ -33,6 +33,7 @@ from core_daemon.workflow.types import (  # noqa: E402
 )
 
 DOMAIN = "demo"
+WORKFLOW = "demo.standard"
 MAIN_NODES = ("plan", "spawn", "assemble", "submit", "collect", "grind", "deliver")
 CHILD_NODES = ("draw", "check", "fin")
 HOLD_POINTS = (*MAIN_NODES, "submit_accept", *CHILD_NODES)
@@ -239,7 +240,7 @@ def _digest(state: dict) -> dict:
 
 def definition() -> WorkflowDefinition:
     return WorkflowDefinition(
-        domain=DOMAIN, label="Demo",
+        id=WORKFLOW, domain=DOMAIN, label="Demo",
         graphs={"main": _main_graph(), "part": _part_graph()},
         stages=(StageSpec("plan", "Plan"), StageSpec("build", "Build"), StageSpec("parts", "Parts"),
                 StageSpec("ship", "Ship")),
@@ -299,7 +300,7 @@ def rt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, counter: Path) -> Iterat
     runtime = WorkflowRuntime(Store(tmp_path / "store"), bus=RecordingBus())
     yield runtime
     runtime.close()
-    registry.unregister(DOMAIN)
+    registry.unregister(WORKFLOW)
     hooks.clear()
 
 
@@ -351,7 +352,7 @@ def _drive(mode: str, root: Path, extra: list[str]) -> None:
     runtime = WorkflowRuntime(Store(root))
     ids = root / "run_id.txt"
     if mode in ("start", "rollback"):
-        run = runtime.start(DOMAIN, {"login": False})
+        run = runtime.start(WORKFLOW, {"login": False})
         ids.write_text(run["run_id"])
     else:
         runtime.startup()

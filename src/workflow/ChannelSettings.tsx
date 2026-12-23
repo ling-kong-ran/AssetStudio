@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { Check, Monitor, PanelTopOpen, Webhook, Box, Footprints, Sparkles, AudioWaveform, Clapperboard, PenTool } from "lucide-react";
 import { useT } from "../i18n";
 import { PaneHead, SettingsNotice } from "../settings/shared";
+import { presetDescription, presetName } from "../presets";
 import { messageOf } from "../useProduction";
 import { workflowApi, type TestableChannel } from "./api";
+import { loadPaid, paidBlock } from "./definitions";
 import { ModelSites } from "./ModelSites";
 import { ModePicker } from "./ui";
-import type { ChannelSettings as Channels, WorkflowDefaults, WorkflowDefinition, WorkflowDomain } from "./types";
+import type { ChannelSettings as Channels, WorkflowDefaults, WorkflowDomain } from "./types";
 
 type Mode = WorkflowDefaults["mode"];
 const WORKSHOPS: Array<[WorkflowDomain, typeof Box]> = [
@@ -25,7 +27,7 @@ function workshopName(id: WorkflowDomain, t: (s: string) => string): string {
 
 interface Form {
   mode: Mode;
-  domains: WorkflowDefaults["domains"];
+  workflows: WorkflowDefaults["workflows"];
   tokenLimit: string;
   desktopOn: boolean;
   delay: string;
@@ -38,7 +40,7 @@ interface Form {
 
 function toForm(d: WorkflowDefaults, c: Channels): Form {
   return {
-    mode: d.mode, domains: d.domains,
+    mode: d.mode, workflows: d.workflows,
     tokenLimit: String(d.spendCap.tokens ?? ""),
     desktopOn: c.desktop.enabled, delay: String(c.desktop.delaySeconds),
     hookOn: c.webhook.enabled, url: c.webhook.url, secret: "", secretCleared: false, includePaths: c.webhook.includePaths,
@@ -49,7 +51,7 @@ export default function ChannelSettings() {
   const t = useT();
   const [form, setForm] = useState<Form | null>(null);
   const [channels, setChannels] = useState<Channels | null>(null);
-  const [defs, setDefs] = useState<WorkflowDefinition[]>([]);
+  const [defs, setDefs] = useState<Array<{ id: string; domain: WorkflowDomain; label: string; summary: string }>>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
@@ -58,7 +60,17 @@ export default function ChannelSettings() {
   useEffect(() => {
     let alive = true;
     void Promise.all([workflowApi.defaults(), workflowApi.channels(), workflowApi.definitions()])
-      .then(([d, c, all]) => { if (alive) { setForm(toForm(d, c)); setChannels(c); setDefs(all); } })
+      .then(([d, c, all]) => {
+        if (!alive) return;
+        setForm(toForm(d, c));
+        setChannels(c);
+        setDefs(all);
+        // Of the paid ones, those this account can run. The settings of the others do not wait for them.
+        return loadPaid().then((paid) => {
+          if (alive) setDefs([...all, ...paid.workflows.filter((w) => !paidBlock(w))
+            .map((w) => ({ id: w.id, domain: w.domain, label: presetName(w), summary: presetDescription(w) }))]);
+        });
+      })
       .catch((err) => { if (alive) setNotice({ tone: "error", text: messageOf(err) }); });
     return () => { alive = false; };
   }, []);
@@ -72,7 +84,7 @@ export default function ChannelSettings() {
     try {
       const spendCap = form.tokenLimit === "" ? {} : { tokens: Number(form.tokenLimit) };
       const [d, c] = await Promise.all([
-        workflowApi.saveDefaults({ mode: form.mode, spendCap, domains: form.domains }),
+        workflowApi.saveDefaults({ mode: form.mode, spendCap, workflows: form.workflows }),
         workflowApi.saveChannels({
           desktop: { enabled: form.desktopOn, delaySeconds: Math.max(0, Math.round(Number(form.delay) || 0)) },
           webhook: {
@@ -103,7 +115,6 @@ export default function ChannelSettings() {
   if (!form || !channels) {
     return <div className="sw-pane"><PaneHead title={t("审批与通知")} /><div className="sw-pane-body">{notice ? <SettingsNotice tone="error" text={notice.text} /> : <p className="sw-muted">{t("正在读取设置…")}</p>}</div></div>;
   }
-  const live = new Set(defs.map((d) => d.domain));
   const modes: Array<[Mode, string, string]> = [
     ["auto", t("无人托管（推荐）"), t("从头跑到交付。AI 自己审核、自己返工，没把握的地方最后列给你")],
     ["key", t("关键处确认"), t("只在关键确认点停")],
@@ -142,16 +153,22 @@ export default function ChannelSettings() {
           </div>
         </section>
         <section className="sw-sec">
-          <div className="sw-sec-head"><h3 className="sw-sec-title">{t("单独设置某个工坊")}</h3></div>
+          <div className="sw-sec-head"><h3 className="sw-sec-title">{t("单独设置某个工作流")}</h3></div>
           <div>
-            {WORKSHOPS.map(([id, Icon]) => { const name = workshopName(id, t); return (
-              <div key={id} className="wf-ws-row"><Icon className="i" /><span>{name}</span>
-                {live.has(id)
-                  ? <ModePicker width={200} label={t("{name} 的审批方式", { name })} value={form.domains[id] ?? ""} extra={[["", t("跟随默认")]]}
-                      onChange={(v) => set({ domains: { ...form.domains, [id]: (v || null) as Mode | null } })} />
-                  : <span className="dim">{t("还没接入工作流")}</span>}
-              </div>
-            ); })}
+            {WORKSHOPS.flatMap(([domain, Icon]) => {
+              const workshop = workshopName(domain, t);
+              const own = defs.filter((d) => d.domain === domain);
+              if (!own.length) return [<div key={domain} className="wf-ws-row"><Icon className="i" /><span>{workshop}</span><span className="dim">{t("还没接入工作流")}</span></div>];
+              return own.map((d) => {
+                const name = own.length > 1 ? `${workshop} · ${d.label}` : workshop;
+                return (
+                  <div key={d.id} className="wf-ws-row"><Icon className="i" /><span title={d.summary || undefined}>{name}</span>
+                    <ModePicker width={200} label={t("{name} 的审批方式", { name })} value={form.workflows[d.id] ?? ""} extra={[["", t("跟随默认")]]}
+                      onChange={(v) => set({ workflows: { ...form.workflows, [d.id]: (v || null) as Mode | null } })} />
+                  </div>
+                );
+              });
+            })}
           </div>
           <div className="section-note" style={{ margin: "6px 0 0" }}>{t("具体停在哪几步，在各工坊的进度条右侧设置。")}</div>
         </section>

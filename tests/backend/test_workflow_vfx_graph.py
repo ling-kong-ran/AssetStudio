@@ -142,20 +142,20 @@ def pending(runtime, run_id):
 
 def state_of(runtime, run_id):
     run = runtime.records.run(run_id)
-    return runtime._graph(run["domain"], run["graph"]).get_state(runtime._config(run_id)).values
+    return runtime._graph(run).get_state(runtime._config(run_id)).values
 
 
 def start(runtime, mode="auto", **given):
     policy = given.pop("policy", {"mode": mode})
-    return runtime.start("vfx", {"prompt": "a brief", **given}, policy=policy)["run_id"]
+    return runtime.start("vfx.standard", {"prompt": "a brief", **given}, policy=policy)["run_id"]
 
 
 # ------------------------------------------------------------------------------------------------------- structure
 def test_the_definition_loads_and_every_target_exists():
-    registry.unregister("vfx")
+    registry.unregister("vfx.standard")
     sys.modules.pop("core_daemon.workflow.graphs.vfx")
     registry.load_builtin()
-    defn = registry.get("vfx")
+    defn = registry.get("vfx.standard")
     graph = defn.graphs["main"]
     ids = [spec.id for spec in graph.nodes if not spec.hidden]
     assert ids == ["design", "textures", "preview", "confirm", "deliver"]
@@ -345,7 +345,7 @@ def clip(store, name="clip.mp4", frames=30):
 
 
 def test_a_video_alone_says_what_to_make(runtime, store, world):
-    run_id = runtime.start("vfx", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
+    run_id = runtime.start("vfx.standard", {"prompt": "", "attachments": clip(store)}, policy={"mode": "auto"})["run_id"]
     run = wait(runtime, run_id)
     assert run["status"] == "completed" and run["output"]["digest"]["passed"], run["error"]
     assert all('"request":null' in question and "design the effect that the pictures marked REFERENCE show" in question for question in world.questions)
@@ -643,7 +643,7 @@ def test_several_runs_work_at_the_same_time_and_keep_apart(runtime, world, monke
         return {**model(config, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
 
     monkeypatch.setattr(vfx_model, "request", both)
-    ids = [runtime.start("vfx", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("one brief", "another brief")]
+    ids = [runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("one brief", "another brief")]
     runs = [wait(runtime, run_id) for run_id in ids]
     assert [r["status"] for r in runs] == ["completed"] * 2
     states = [state_of(runtime, run_id) for run_id in ids]
@@ -661,7 +661,7 @@ def test_a_failed_run_leaves_the_one_beside_it_alone(runtime, world, monkeypatch
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)
-    bad, good = (runtime.start("vfx", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("broken brief", "good brief"))
+    bad, good = (runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"] for text in ("broken brief", "good brief"))
     assert wait(runtime, bad)["status"] == "failed"
     assert wait(runtime, good)["output"]["digest"]["passed"]
 
@@ -677,14 +677,14 @@ def test_the_rest_of_a_batch_is_made_side_by_side(runtime, world, monkeypatch):
         return model(config, instruction, **options)
 
     monkeypatch.setattr(vfx_model, "request", request)
-    run_id = runtime.start("vfx", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
     run, _ = drive(runtime, run_id)
     assert run["output"]["digest"]["passed"] and [r["name"] for r in run["output"]["digest"]["batchResults"]] == ["first brief", "second brief", "third brief"]
     assert alone == [0]
 
 
 def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):
-    run_id = runtime.start("vfx", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief"]}, policy={"mode": "auto"})["run_id"]
     item = None
     end = time.monotonic() + 20
     while time.monotonic() < end and not item:

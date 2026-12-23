@@ -52,7 +52,7 @@ def test_tracking_outside_a_workflow_is_a_noop(sleepers):
 
 def test_cancel_kills_the_process_tree_and_recover_finishes(rt, monkeypatch, counter):
     monkeypatch.setenv("WF_SLOW_PROC", "60")
-    run_id = rt.start("demo", {})["run_id"]
+    run_id = rt.start("demo.standard", {})["run_id"]
     row = wait_for(lambda: rt.records.procs())[0]
     assert row["run_id"] == run_id and row["node_id"] == "grind" and alive(row["pid"])
     rt.cancel(run_id)
@@ -101,7 +101,7 @@ def test_second_backend_on_the_same_folder_leaves_the_first_alone(tmp_path, monk
         finish(second, run_id, timeout=60)
     finally:
         second.close()
-        fx.registry.unregister(fx.DOMAIN)
+        fx.registry.unregister(fx.WORKFLOW)
 
 
 
@@ -110,7 +110,7 @@ def test_startup_in_auto_mode_leaves_cancelled_and_failed_runs_alone(rt, monkeyp
     monkeypatch.setenv("WF_SLOW_PROC", "60")
 
     def ended_as(status: str) -> str:
-        run_id = rt.start("demo", {}, policy={"mode": "auto"})["run_id"]
+        run_id = rt.start("demo.standard", {}, policy={"mode": "auto"})["run_id"]
         wait_for(lambda: any(row["run_id"] == run_id for row in rt.records.procs()))
         rt.cancel(run_id)
         wait_for(lambda: run_id not in rt._active and not rt.records.procs())

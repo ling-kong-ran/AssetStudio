@@ -20,7 +20,7 @@ test("真实音效工作流可以在刷新后继续审批并交付所选变体",
   const headers = { "X-Studio-Client": "workspace", "X-Studio-Locale": "zh-CN" };
   const base = "/__studio/api/workflow/runs";
   const start = await page.request.post(base, { headers, data: {
-    domain: "sfx", policy: { mode: "key" },
+    workflow: "sfx.standard", policy: { mode: "key" },
     input: { soundClass: "impact", material: "flesh", weight: "heavy", variations: 3, seed: 17 },
   } });
   expect(start.ok(), await start.text()).toBeTruthy();

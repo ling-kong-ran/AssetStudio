@@ -25,6 +25,7 @@ import MotionExportModal from "./MotionExportModal";
 import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
 import WorkflowLayer from "./workflow/WorkflowLayer";
 import { startStudioRun } from "./workflow/start";
+import { chosenWorkflow } from "./workflow/definitions";
 import type { GizmoTransformMode, MotionAnalysisTrajectories, PoseBoneOverride } from "./poseGizmo";
 import {
   apiBytes,
@@ -1184,7 +1185,8 @@ export default function MotionStudio({
           exportDisabled={!prod.selected && !previewPreset}
           onReview={prod.selected && !previewPreset ? () => {
             // The agent made or edited the motion; the workflow takes it from here (retarget, check, export).
-            startStudioRun("motion", { motionId: prod.selected, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) })
+            chosenWorkflow("motion", "action")
+              .then((workflow) => startStudioRun(workflow, { motionId: prod.selected, ...(previewModelId ? { modelId: previewModelId } : { mannequin }) }))
               .catch((e) => prod.setError(e instanceof Error ? e.message : t("动作审核没有开始")));
           } : undefined}
         >
@@ -1292,6 +1294,7 @@ export default function MotionStudio({
 
         <WorkshopComposer
           className="mo-composer"
+          workshop="motion"
           ariaLabel={t("动作 AI 指令栏")}
           placeholder={t("描述新建动作，或说明要修改当前动作哪里（如加快下砸、修复滑步）…")}
           placeholderNew={t("描述要全新创建的动作（不影响当前动作），由 Agent 用 IK 编排并审片…")}

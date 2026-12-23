@@ -3,6 +3,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTabChoice } from "./workflow/tabChoice";
 import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, ListPlus, Loader2, Paperclip, Plus, RotateCcw, Send, Sparkles, Square, Wrench, X } from "lucide-react";
 import { apiJson } from "./coreApi";
+import { startStudioRun } from "./workflow/start";
+import { TO_AGENT, useWorkflowChoice } from "./workflow/definitions";
+import { WorkflowSelect } from "./workflow/WorkflowPicker";
+import type { WorkflowDomain } from "./workflow/types";
 import { useT } from "./i18n";
 import { AttachmentChip } from "./AttachmentChip";
 import {
@@ -374,6 +378,8 @@ export function WorkshopComposer({
   submitting,
   associationKey,
   menuTitle,
+  workshop,
+  boxRunsWorkflow = false,
 }: {
   className?: string;
   ariaLabel: string;
@@ -391,8 +397,16 @@ export function WorkshopComposer({
   tags?: WorkshopComposerTag[];
   menuGroups?: WorkshopComposerMenuGroup[];
   menuTitle?: string;
+  /** Whose workflows can be picked for a new request. Without it the box only talks to the agent. */
+  workshop?: WorkflowDomain;
+  /** New requests always run a workflow and `onSubmit` starts the chosen one; otherwise the agent takes them unless a
+      workflow is picked, which this box then starts itself. */
+  boxRunsWorkflow?: boolean;
 }) {
   const t = useT();
+  const workflow = useWorkflowChoice(workshop, "prompt", !boxRunsWorkflow);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const target = activeTarget?.key;
   const [detachedFor, setDetachedFor] = useTabChoice(associationKey, "");
@@ -414,7 +428,7 @@ export function WorkshopComposer({
     : lines.some(s=>s.length>2000) ? t("每条最多 2000 字")
     : new Set(lines.map(s=>s.normalize("NFKC").replace(/\s+/gu,"").toLowerCase())).size < lines.length
       ? t("有重复指令，请先修改") : "";
-  const canSubmit = !disabled && !agent.busy && !agent.uploadingFiles && (multiple
+  const canSubmit = !disabled && !starting && !agent.busy && !agent.uploadingFiles && (multiple
     ? lines.length > 0 && !batchError
     : Boolean(prompt.trim()) || agent.attachments.length > 0);
 
@@ -449,6 +463,19 @@ export function WorkshopComposer({
     onPrompt(text);
     setMenuOpen(false);
     inputRef.current?.focus();
+  };
+
+  const submit = () => {
+    const own = !boxRunsWorkflow && effectiveDetached && workflow.chosen !== TO_AGENT ? workflow.chosen : null;
+    if (!own) return onSubmit(effectiveDetached, multiple ? lines : undefined);
+    if (workflow.blocked) return setStartError(workflow.blocked);
+    const text = prompt.trim();
+    setStarting(true);
+    setStartError("");
+    void startStudioRun(own, { prompt: text, attachments: toAttachmentPayloads(agent.attachments) }, (text || agent.attachments[0].name).slice(0, 40))
+      .then(() => { onPrompt(""); agent.clearAttachments(); })
+      .catch((err) => setStartError(err instanceof Error ? err.message : String(err)))
+      .finally(() => setStarting(false));
   };
 
   return (
@@ -486,6 +513,12 @@ export function WorkshopComposer({
     >
       <WorkflowSlot name="top" />
       <WorkshopAgentSession agent={agent} />
+      {startError && (
+        <div className="banner error" role="alert">
+          <div className="fill"><div className="b">{startError}</div></div>
+          <button type="button" className="ibtn" aria-label={t("关闭提示")} onClick={() => setStartError("")}><X className="i sm" /></button>
+        </div>
+      )}
       {hasAttachments && (
         <div className="wa-attach-tray">
           {agent.attachments.map((att) => <AttachmentChip key={att.id} file={att} onRemove={() => agent.removeAttachment(att.id)} />)}
@@ -523,7 +556,7 @@ export function WorkshopComposer({
         className="wa-composer-row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canSubmit) onSubmit(effectiveDetached, multiple ? lines : undefined);
+          if (canSubmit) submit();
         }}
       >
         <button
@@ -653,16 +686,17 @@ export function WorkshopComposer({
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing && canSubmit) {
                 e.preventDefault();
-                onSubmit(effectiveDetached);
+                submit();
               }
             }}
           />
         </label>}
 
+        {effectiveDetached && <WorkflowSelect choice={workflow} agent={!boxRunsWorkflow} disabled={disabled || agent.busy || starting} />}
         <button type="submit" className="btn btn-primary has-icon" disabled={!canSubmit}>
-          {submitting ? <Loader2 className="i spin" aria-hidden="true"/> : <Send className="i" />}
+          {submitting || starting ? <Loader2 className="i spin" aria-hidden="true"/> : <Send className="i" />}
           {submitting ? <span role="status">{t("提交中")}{submitting.total>1 ? ` · ${submitting.sent}/${submitting.total}` : ""}</span>
-            : agent.busy ? t("执行中…") : multiple
+            : starting ? t("提交中") : agent.busy ? t("执行中…") : multiple
               ? t("交给 Agent · {n} 条", {n:lines.length}) : t("交给 Agent")}
         </button>
       </form>

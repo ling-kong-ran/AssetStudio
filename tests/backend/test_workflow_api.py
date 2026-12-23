@@ -64,11 +64,11 @@ def env(tmp_path, monkeypatch):
     app = create_app(store, "test-token")
     yield types.SimpleNamespace(store=store, app=app, client=TestClient(app), svc=workflow_api.services(store))
     workflow_api.stop(store)
-    registry.unregister(fx.DOMAIN)
+    registry.unregister(fx.WORKFLOW)
 
 
 def start_run(env, **body):
-    response = env.client.post("/workflow/runs", headers=H, json={"domain": "demo", "input": {}, **body})
+    response = env.client.post("/workflow/runs", headers=H, json={"workflow": "demo.standard", "input": {}, **body})
     assert response.status_code == 200, response.text
     return response.json()["run"]
 
@@ -97,6 +97,7 @@ ROUTES = [
     ("GET", "/workflow/packs"),
     ("GET", "/workflow/channels"), ("PUT", "/workflow/channels"), ("POST", "/workflow/channels/webhook/test"),
     ("POST", "/workflow/presence"), ("GET", "/workflow/desktop/pending"), ("POST", "/workflow/desktop/1/ack"),
+    ("GET", "/workflow/definitions/demo.standard"),
     ("GET", "/workflow/runs"), ("POST", "/workflow/runs"), ("GET", "/workflow/runs/x"), ("DELETE", "/workflow/runs/x"),
     ("POST", "/workflow/runs/x/resume"), ("PUT", "/workflow/runs/x/policy"), ("POST", "/workflow/runs/x/recover"),
     ("POST", "/workflow/runs/x/cancel"), ("POST", "/workflow/runs/x/rollback"),
@@ -129,6 +130,7 @@ def test_every_workflow_route_is_in_the_auth_list(env):
     for method, path in shapes - {callback}:
         probe = path.replace("{run_id}", "x").replace("{path:path}", "a.png").replace("{asset_id}", "a")
         probe = probe.replace("{channel}", "webhook").replace("{item_id}", "1").replace("{provider}", "tripo")
+        probe = probe.replace("{workflow}", "demo.standard")
         probe = probe.replace("{owner}", "x").replace("{name}", "layer_0123456789abcdef.png")
         assert (method, probe) in listed, (method, path)
 
@@ -143,8 +145,8 @@ def test_definitions_and_defaults(env):
     assert set(demo["nodes"][0]) == {"id", "label", "stage", "by", "saves", "redo", "returnsTo", "nextNodes"}
     assert env.client.get("/workflow/defaults", headers=H).json()["defaults"]["mode"] == "auto"
     saved = env.client.put("/workflow/defaults", headers=H, json={
-        "mode": "key", "spendCap": {"tokens": 50}, "domains": {"demo": "every"}}).json()["defaults"]
-    assert saved["mode"] == "key" and saved["domains"] == {"demo": "every"}
+        "mode": "key", "spendCap": {"tokens": 50}, "workflows": {"demo.standard": "every"}}).json()["defaults"]
+    assert saved["mode"] == "key" and saved["workflows"] == {"demo.standard": "every"}
     assert env.client.get("/workflow/defaults", headers=H).json()["defaults"] == saved
     assert env.client.put("/workflow/defaults", headers=H, json={"mode": "custom"}).status_code == 422
     run = start_run(env)

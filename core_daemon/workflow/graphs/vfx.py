@@ -12,7 +12,7 @@ from ... import planner
 from ...i18n import tr
 from ...store import Problem
 from ...vfx import review
-from .. import gates, packs, registry
+from .. import gates, registry
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
 from ..vfx_steps import steps
 from ..vfx_steps.state import VfxState
@@ -22,7 +22,7 @@ STAGES = (StageSpec("design", tr("方案")), StageSpec("art", tr("贴图与气�
 BESIDE = 3  # pieces of a batch under way at once, and so the most that is spent after one of them fails
 KEY_STOPS = frozenset({"confirm"})
 EVERY_STOPS = frozenset({"design", "textures", "confirm"})
-INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments", "batch", packs.INPUT_KEY})
+INPUT = frozenset({"prompt", "graph", "change", "color", "name", "category", "engines", "attachments", "batch"})
 
 
 def _batch_next(state: State) -> dict[str, Any]:
@@ -49,17 +49,22 @@ NODES = (
              fn=_batch_next, route=_continue_batch, routes=("batch_next", "__end__")),
     NodeSpec(id="design", label=tr("设计特效"), stage="design", by="ai", fn=steps.design, next="textures", routes=("design",),
              saves=tr("分阶段、分图层的特效方案"), redo=tr("按意见重新设计方案"), review=steps.review_design, judge=steps.judge_design,
-             apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design),
+             apply=steps.apply_design, route=steps.route, validate_decision=steps.validate_design,
+             writes=("effect", "graph", "plan"), guided=True),
     NodeSpec(id="textures", label=tr("准备贴图和气体"), stage="art", by="ai", fn=steps.assets, next="preview", routes=("textures",),
              saves=tr("方案要用的贴图和气体录像"), redo=tr("只做还没有的和打回的部分"), review=steps.review_textures, judge=steps.judge_textures,
-             apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures),
+             apply=steps.apply_textures, route=steps.route, validate_decision=steps.validate_textures,
+             reads=("graph",), writes=("textures",)),
     NodeSpec(id="preview", label=tr("渲染与检查"), stage="look", fn=steps.preview, next="confirm",
-             saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览")),
+             saves=tr("动态预览、关键时刻、多视角画面和检查结果"), redo=tr("重新渲染预览"),
+             reads=("effect", "graph", "plan", "textures"), writes=("preview",)),
     NodeSpec(id="confirm", label=tr("效果确认"), stage="look", fn=steps.confirm, next="deliver", routes=("design", "deliver", "__end__"),
              saves=tr("确认的版本"), redo=tr("按意见修改方案并重新预览"), review=steps.review_confirm, judge=steps.judge_confirm,
-             apply=steps.apply_confirm, route=steps.route, validate_decision=steps.validate_confirm),
+             apply=steps.apply_confirm, route=steps.route, validate_decision=steps.validate_confirm,
+             reads=("effect", "graph", "plan", "preview"), writes=("approved",)),
     NodeSpec(id="deliver", label=tr("入库与导出"), stage="deliver", fn=steps.deliver, saves=tr("可编辑的特效文件和引擎包"),
-             redo=tr("重新写出文件")),
+             redo=tr("重新写出文件"),
+             reads=("effect", "graph", "textures", "approved"), writes=("delivered",)),
 )
 
 
@@ -176,9 +181,15 @@ def digest(state: State) -> dict[str, Any]:
 
 
 DEFINITION = WorkflowDefinition(
+    id="vfx.standard",
     domain=DOMAIN,
+    starts="prompt",
+    default=True,
+    options={"engines": "List of engines to build packages for, any of godot, unity, unreal. The editable effect is "
+                        "always delivered."},
+    needs=(("agentCli", "dialogueModel"),),
     label=tr("特效"),
-    graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES,
+    graphs={"main": GraphSpec(name="main", state=VfxState, entry="design", nodes=NODES, enters=("batch_next",),
                               enter=lambda state: "batch_next" if state.get("batchItems") else None,
                               output=lambda state: {"passed": bool(state.get("passed") and state.get("delivered")), "assetId": None})},
     stages=STAGES,

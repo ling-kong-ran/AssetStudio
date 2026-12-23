@@ -123,7 +123,7 @@ class Daemon {
       status: i < at ? "done" : i === at ? "waiting" : "pending", startedAt: 1, seconds: i < at ? 4 : null, progress: null,
     }));
     this.run = {
-      id: "r1", domain: s.domain, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
+      id: "r1", domain: s.domain, workflow: `${s.domain}.standard`, workflowVersion: 1, workflowLabel: s.tab, fits: true, title: "测试", status: "waiting_human", currentNode: s.node, currentLabel: s.nodes[at][1], assetId: null,
       error: null, createdAt: Date.now() / 1000 - 60, updatedAt: Date.now() / 1000, mode: "key", recoverable: true, pending: 1, passed: null,
       input: {}, stages: s.stages, nodes, children: [], interrupts: [s.request()], history: [], doubts: [], spent: {},
       policy: { mode: "key", stops: {}, maxRework: 2, spendCap: {} }, digest: null, lastSeq: 0,
@@ -140,16 +140,16 @@ class Daemon {
     if (method !== "GET") this.calls.push({ method, path, body });
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
-      return json({ definitions: [{ domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
+      return json({ definitions: [{ id: `${this.s.domain}.standard`, version: 1, summary: "", starts: this.s.domain === "vfx" ? "prompt" : "action", default: true, domain: this.s.domain, label: this.s.tab, stages: this.s.stages, keyStops: [this.s.node], everyStops: [this.s.node],
         nodes: this.s.nodes.map(([id, label, stage]) => ({ id, label, stage, by: "program", saves: "", redo: "", returnsTo: [] })) }] });
     }
-    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, domains: {} } });
+    if (path === "/workflow/defaults") return json({ defaults: { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} } });
     if (path === "/workflow/channels") return json({ channels: { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null, includePaths: false } } });
     if (path === "/workflow/presence") return json({ ok: true });
     if (path === "/workflow/runs" && method === "GET") {
       const r = this.run;
       const mine = url.searchParams.get("domain") === this.s.domain;
-      return json({ runs: mine ? [{ id: r.id, domain: r.domain, title: r.title, status: r.status, currentNode: r.currentNode, currentLabel: r.currentLabel, assetId: null, error: null, createdAt: r.createdAt, updatedAt: r.updatedAt, mode: r.mode, recoverable: true, pending: r.pending, passed: null }] : [] });
+      return json({ runs: mine ? [{ id: r.id, domain: r.domain, workflow: r.workflow, workflowVersion: r.workflowVersion, workflowLabel: r.workflowLabel, fits: r.fits, title: r.title, status: r.status, currentNode: r.currentNode, currentLabel: r.currentLabel, assetId: null, error: null, createdAt: r.createdAt, updatedAt: r.updatedAt, mode: r.mode, recoverable: true, pending: r.pending, passed: null }] : [] });
     }
     if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
     if (path.includes("/files/")) {

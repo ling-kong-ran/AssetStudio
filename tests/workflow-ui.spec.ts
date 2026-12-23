@@ -63,7 +63,7 @@ class Daemon {
   calls: Array<{ method: string; path: string; body: any }> = [];
   eventPolls = 0;
   channels = { desktop: { enabled: false, delaySeconds: 30, available: true }, webhook: { enabled: false, url: "", secretMasked: null as string | null, includePaths: false } };
-  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, domains: {} };
+  defaults: any = { mode: "auto", maxRework: 2, spendCap: {}, workflows: {} };
 
   sites = [
     { id: "tripo", label: "Tripo", desktopOnline: true, loggedIn: true as boolean | null, resting: false },
@@ -85,7 +85,7 @@ class Daemon {
     }));
     const policy: WorkflowPolicy = { mode: "key", stops: {}, maxRework: 2, spendCap: {} };
     return {
-      id: "r1", domain: "model_3d", title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
+      id: "r1", domain: "model_3d", workflow: "model_3d.standard", workflowVersion: 1, workflowLabel: "3D 建模", fits: true, title: "冰霜磁轨要塞", status, currentNode: at, currentLabel: NODE_DEFS[idx]?.[1] ?? null,
       assetId: status === "completed" ? "hp" : null, error: null, createdAt: Date.now() / 1000 - 90, updatedAt: Date.now() / 1000, mode: "key",
       recoverable: status !== "completed", pending: interrupts.length, passed: status === "completed" ? true : null,
       input: { prompt: "塔" }, stages: STAGES, nodes, children: [], interrupts, history: [], doubts: [], spent: {}, policy, digest: null, lastSeq: 0,
@@ -109,7 +109,7 @@ class Daemon {
     if (path.startsWith("/workflow/") && method !== "GET" && !path.endsWith("/presence")) this.calls.push({ method, path, body });
     const json = (j: unknown) => route.fulfill({ json: j as object });
     if (path === "/workflow/definitions") {
-      return json({ definitions: [{ domain: "model_3d", label: "3D 模型", stages: STAGES, keyStops: STOPS, everyStops: ["budget", "blueprint"],
+      return json({ definitions: [{ id: "model_3d.standard", version: 1, summary: "", starts: "prompt", default: true, domain: "model_3d", label: "3D 建模", stages: STAGES, keyStops: STOPS, everyStops: ["budget", "blueprint"],
         nodes: NODE_DEFS.map(([id, label, stage, by]) => ({ id, label, stage, by, saves: "", redo: "", returnsTo: id === "blueprint" ? ["draw"] : [] })) }] });
     }
     if (path === "/workflow/defaults") { if (method === "PUT") this.defaults = { ...this.defaults, ...body }; return json({ defaults: this.defaults }); }
@@ -126,9 +126,9 @@ class Daemon {
     if (path.startsWith("/workflow/channels/")) return json({ ok: true });
     if (path === "/workflow/presence") return json({ ok: true });
     if (path === "/workflow/runs" && method === "GET") {
-      const { id, domain, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed } = this.run;
+      const { id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed } = this.run;
       if (url.searchParams.get("domain") && url.searchParams.get("domain") !== domain) return json({ runs: [] });
-      return json({ runs: [{ id, domain, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed }] });
+      return json({ runs: [{ id, domain, workflow, workflowVersion, workflowLabel, fits, title, status, currentNode, currentLabel, assetId, error, createdAt, updatedAt, mode, recoverable, pending, passed }] });
     }
     if (path === "/workflow/runs" && method === "POST") return json({ run: this.run });
     if (path.includes("/files/")) return route.fulfill({ body: PNG, contentType: "image/png" });
@@ -222,7 +222,7 @@ for (const hasModel of [true, false]) {
     await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
     expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
     expect(lastCall(d, "/runs")?.body).toMatchObject({
-      domain: "model_3d", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
+      workflow: "model_3d.standard", input: { prompt: "", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
     });
     expect(legacy).toEqual([]);
     await expect(page.getByRole("button", { name: "移除参考图" })).toHaveCount(0);

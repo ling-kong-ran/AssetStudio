@@ -103,3 +103,15 @@ def _release_preset_store():
     from core_daemon import preset_store
 
     preset_store.configure(store=None, root=None, client=None, cache_limit=None, pinned=False)
+
+
+@pytest.fixture(autouse=True)
+def _keep_workflows():
+    """Tests replace and unregister built-in workflows. Put back what was there, so the next test on this worker still
+    finds them: an imported module registers its workflow only once."""
+    registry = sys.modules.get("core_daemon.workflow.registry")
+    before = registry.all() if registry else []
+    yield
+    for definition in before:
+        if registry.find(definition.id) is not definition:
+            registry.register(definition)

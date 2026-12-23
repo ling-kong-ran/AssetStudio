@@ -1217,7 +1217,6 @@
   "单次 Flow 积分上限": "İstek başına Flow kredi sınırı",
   "单次上限": "İstek sınırı",
   "单独查看此画板": "Yalnızca bu çalışma yüzeyini görüntüle",
-  "单独设置某个工坊": "Belirli bir atölyeyi ayrı ayarla",
   "单画板查看": "Tek çalışma yüzeyi",
   "即时合成并试听": "Hemen sentezle ve dinle",
   "历史": "Geçmiş",
@@ -5032,5 +5031,18 @@
   "导出作品商用": "Dışa aktarılanların ticari kullanımı",
   "可以，永久有效": "Evet, süresiz",
   "无法载入气体录像 {file}": "{file} gaz kaydı yüklenemiyor",
-  "气体录像 {file} 的尺寸不对": "{file} gaz kaydının boyutu yanlış"
+  "气体录像 {file} 的尺寸不对": "{file} gaz kaydının boyutu yanlış",
+  "单独设置某个工作流": "Belirli bir iş akışını ayrı ayarla",
+  "选择工作流": "İş akışı seç",
+  "用哪种工作流来做": "Kullanılacak iş akışı",
+  "工作流没有读到": "İş akışları yüklenemedi",
+  "这个工坊没有可用的工作流": "Bu atölyede kullanılabilir iş akışı yok",
+  "这个版本的客户端没有它用的工作流（{workflow}），只能查看": "İstemcinin bu sürümünde kullanılan iş akışı ({workflow}) yok; yalnızca görüntülenebilir",
+  "它是用另一个版本的工作流做的，不能接着做，可以从头重建": "İş akışının başka bir sürümüyle yapıldı ve sürdürülemez; baştan oluşturabilirsiniz",
+  "这个工作流需要新版客户端，请先更新 AssetStudio": "Bu iş akışı istemcinin daha yeni bir sürümünü gerektiriyor. Önce AssetStudio'yu güncelleyin.",
+  "这个工作流还没有适配当前版本的客户端，暂时不能用": "Bu iş akışı istemcinin bu sürümüne henüz uyarlanmadı; şimdilik kullanılamaz.",
+  "付费": "Ücretli",
+  "需要更新客户端": "Güncelleme gerekli",
+  "付费工作流没有读到": "Ücretli iş akışları yüklenemedi",
+  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} boşaltıldı. Temizlenmeyenler ({n}): {details}"
 }

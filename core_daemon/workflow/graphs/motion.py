@@ -26,26 +26,34 @@ EVERY_STOPS = frozenset({"retarget", "audit", "pack"})
 
 
 def _spec(node_id: str, label: str, stage: str, *, saves: str, redo: str, next: str | None = None,
-          routes: tuple[str, ...] = ()) -> NodeSpec:
+          routes: tuple[str, ...] = (), reads: tuple[str, ...] = (), writes: tuple[str, ...] = ()) -> NodeSpec:
     return NodeSpec(
         id=node_id, label=label, stage=stage, fn=getattr(steps, node_id), saves=saves, redo=redo, next=next,
         routes=routes, review=getattr(steps, f"review_{node_id}", None), judge=getattr(steps, f"judge_{node_id}", None),
         apply=getattr(steps, f"apply_{node_id}", None), route=getattr(steps, f"route_{node_id}", None),
+        reads=reads, writes=writes,
     )
 
 
 NODES = (
-    _spec("source", tr("获取动作"), "rig", next="clean", saves=tr("动作片段"), redo=tr("这一步")),
+    _spec("source", tr("获取动作"), "rig", next="clean", saves=tr("动作片段"), redo=tr("这一步"),
+          writes=("motion",)),
     _spec("clean", tr("动捕清洗与锁足"), "rig", next="retarget", saves=tr("清洗后的动作与物理体检"),
-          redo=tr("重新执行动捕清洗与锁足")),
+          redo=tr("重新执行动捕清洗与锁足"),
+          reads=("motion",), writes=("cleaned",)),
     _spec("retarget", tr("动作重定向"), "rig", next="audit", saves=tr("套在角色身上的动作"),
-          redo=tr("按新的参数重新套一次")),
+          redo=tr("按新的参数重新套一次"),
+          reads=("motion", "cleaned"), writes=("rigged",)),
     _spec("audit", tr("12 帧多角度姿态审计"), "audit", next="pack", routes=("fix", "retarget"),
-          saves=tr("12 帧正面和侧面的图、体检报告"), redo=tr("返工后重新审计")),
+          saves=tr("12 帧正面和侧面的图、体检报告"), redo=tr("返工后重新审计"),
+          reads=("rigged",), writes=("audit",)),
     _spec("fix", tr("修正动作与骨架"), "audit", next="retarget", saves=tr("修改后的动作、修复后的角色"),
-          redo=tr("这一步")),
-    _spec("pack", tr("多片段烘焙入库"), "deliver", next="export", saves=tr("多片段动作合集"), redo=tr("这一步")),
-    _spec("export", tr("引擎包导出"), "deliver", saves=tr("FBX、GLB 或 BVH 动作包"), redo=tr("这一步")),
+          redo=tr("这一步"),
+          reads=("motion", "audit")),
+    _spec("pack", tr("多片段烘焙入库"), "deliver", next="export", saves=tr("多片段动作合集"), redo=tr("这一步"),
+          reads=("motion", "rigged"), writes=("packed",)),
+    _spec("export", tr("引擎包导出"), "deliver", saves=tr("FBX、GLB 或 BVH 动作包"), redo=tr("这一步"),
+          reads=("motion", "rigged"), writes=("exported",)),
 )
 
 
@@ -174,7 +182,10 @@ def digest(state: State) -> dict[str, Any]:
 
 
 DEFINITION = WorkflowDefinition(
+    id="motion.standard",
     domain=DOMAIN,
+    starts="action",
+    default=True,
     label=tr("动作"),
     graphs={"main": GraphSpec(name="main", state=MotionState, entry="source", nodes=NODES)},
     stages=STAGES,

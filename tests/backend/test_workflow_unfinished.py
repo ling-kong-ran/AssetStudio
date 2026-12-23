@@ -21,12 +21,12 @@ class State(TypedDict, total=False):
 @pytest.fixture(autouse=True)
 def _forget_mini():
     yield
-    registry.unregister("mini")
+    registry.unregister("mini.standard")
 
 
 def define(nodes: list[NodeSpec], every: tuple[str, ...] = ()) -> None:
     registry.register(WorkflowDefinition(
-        domain="mini", label="Mini", graphs={"main": GraphSpec("main", State, nodes[0].id, nodes)},
+        id="mini.standard", domain="mini", label="Mini", graphs={"main": GraphSpec("main", State, nodes[0].id, nodes)},
         stages=(StageSpec("s", "S"),), every_stops=frozenset(every), key_stops=frozenset(every),
     ))
 
@@ -62,7 +62,7 @@ def test_a_run_stopped_while_a_step_finishes_goes_on_with_the_next_step(rt, stop
 
     order = ["one", "two", "three"]
     define([step(n, ran, next=after, **({"fn": slow} if n == stopped_at else {})) for n, after in zip(order, ["two", "three", None])])
-    run_id = rt.start("mini", {})["run_id"]
+    run_id = rt.start("mini.standard", {})["run_id"]
     assert inside.wait(10)
     rt.cancel(run_id)
     go.set()
@@ -82,7 +82,7 @@ def test_a_failing_route_is_never_taken_for_the_end(rt):
         return "two"
 
     define([step("one", ran, apply=lambda s, d: {"note": "saved"}, route=route, routes=("two",)), step("two", ran)])
-    run_id = rt.start("mini", {})["run_id"]
+    run_id = rt.start("mini.standard", {})["run_id"]
     assert settled(rt, run_id) == "failed"
     broken[0] = False
     rt.recover(run_id)
@@ -96,7 +96,7 @@ def test_a_failing_route_is_never_taken_for_the_end(rt):
 def test_a_run_waiting_at_a_step_that_no_longer_exists_says_so(rt):
     ran: list[str] = []
     define([step("one", ran, next="look"), step("look", ran, review=lambda s: request(), next="bake"), step("bake", ran)], ("look",))
-    run_id = rt.start("mini", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("mini.standard", {}, policy={"mode": "every"})["run_id"]
     assert settled(rt, run_id) == "waiting_human"
     question = rt.records.pending_interrupts(run_id)[0]["interrupt_id"]
     define([step("one", ran, next="scene"), step("scene", ran, next="bake"), step("bake", ran)])
@@ -119,7 +119,7 @@ def test_an_answer_is_not_given_twice_when_the_step_fails_after_it(rt):
         return {"log": ["asked"]}
 
     define([NodeSpec("ask", "Ask", "s", fn=work)])
-    run_id = rt.start("mini", {})["run_id"]
+    run_id = rt.start("mini.standard", {})["run_id"]
 
     def answer(note):
         assert settled(rt, run_id) == "waiting_human"
@@ -143,7 +143,7 @@ def test_an_answer_the_state_does_not_allow_is_refused_and_the_question_stays_op
 
     ran: list[str] = []
     define([step("one", ran, review=lambda s: request(), validate_decision=check, next="two"), step("two", ran)], ("one",))
-    run_id = rt.start("mini", {}, policy={"mode": "every"})["run_id"]
+    run_id = rt.start("mini.standard", {}, policy={"mode": "every"})["run_id"]
     assert settled(rt, run_id) == "waiting_human"
     question = rt.records.pending_interrupts(run_id)[0]["interrupt_id"]
     with pytest.raises(Problem):

@@ -34,63 +34,90 @@ EVERY_STOPS = frozenset({"budget", "blueprint", "blockout", "highpoly"})
 
 def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str = "program", saves: str = "",
           redo: str = "", next: str | None = None, routes: tuple[str, ...] = (), hidden: bool = False,
-          fn: Callable | None = None, route: Callable | None = None) -> NodeSpec:
+          fn: Callable | None = None, route: Callable | None = None, reads: tuple[str, ...] = (),
+          writes: tuple[str, ...] = (), guided: bool = False) -> NodeSpec:
     """A node whose function and optional review, judge, apply and route sit in `module` under the usual names."""
     return NodeSpec(
         id=node_id, label=label, stage=stage, by=by, saves=saves, redo=redo, next=next, routes=routes, hidden=hidden,
         fn=fn or getattr(module, node_id),
         review=getattr(module, f"review_{node_id}", None), judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None), route=route or getattr(module, f"route_{node_id}", None),
-        validate_decision=getattr(module, f"validate_{node_id}", None),
+        validate_decision=getattr(module, f"validate_{node_id}", None), reads=reads, writes=writes, guided=guided,
     )
 
 
-def _delivery(node_id: str, label: str, saves: str, redo: str, next: str | None, routes: tuple[str, ...] = ()) -> NodeSpec:
-    return _node(deliver_steps, node_id, label, "delivery", saves=saves, redo=redo, next=next, routes=routes)
+def _delivery(node_id: str, label: str, saves: str, redo: str, next: str | None, routes: tuple[str, ...] = (),
+              reads: tuple[str, ...] = (), writes: tuple[str, ...] = ()) -> NodeSpec:
+    return _node(deliver_steps, node_id, label, "delivery", saves=saves, redo=redo, next=next, routes=routes,
+                 reads=reads, writes=writes)
 
 
 # ---------------------------------------------------------------- main graph
 
 MAIN_NODES = (
-    _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("split", "wait_parts", "arc"),
+    _node(plan, "intake", tr("入口分流"), "plan", next="split", routes=("wait_parts", "arc"),
           saves=tr("输入类型、原图"), redo=tr("这一步")),
     _node(plan, "split", tr("拆件规划"), "plan", by="ai", next="blockout", routes=("split",),
-          saves=tr("零件清单"), redo=tr("一次规划")),
+          saves=tr("零件清单"), redo=tr("一次规划"),
+          writes=("components", "order", "targetLength"), guided=True),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split",),
-          saves=tr("粗模、对比图"), redo=tr("这一步")),
-    _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract"),
+          saves=tr("粗模、对比图"), redo=tr("这一步"),
+          reads=("components", "order", "targetLength"), writes=("blockout",)),
+    _node(sheets, "wait_sheets", tr("等待四视图"), "sheets", hidden=True, next="contract",
+          reads=("components", "order"), writes=("sheets",)),
     _node(plan, "contract", tr("组件契约"), "high", next="wait_parts", saves=tr("高模尺寸、接口和运动轴心"),
-          redo=tr("这一步")),
-    _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="join"),
-    _node(assemble, "join", tr("装配"), "final", next="iface", saves=tr("整机模型"), redo=tr("这一步")),
-    _node(assemble, "iface", tr("接口与关节"), "final", next="render", saves=tr("接口报告"), redo=tr("这一步")),
-    _node(assemble, "render", tr("多角度渲染"), "final", next="highpoly", saves=tr("六个角度的图"), redo=tr("这一步")),
+          redo=tr("这一步"),
+          reads=("components", "order"), writes=("manifestPath",)),
+    _node(plan, "wait_parts", tr("等待各零件建成"), "high", hidden=True, next="join",
+          reads=("components", "order", "blockout", "sheets", "manifestPath"), writes=("built",)),
+    _node(assemble, "join", tr("装配"), "final", next="iface", saves=tr("整机模型"), redo=tr("这一步"),
+          reads=("components", "order", "built"), writes=("assembly",)),
+    _node(assemble, "iface", tr("接口与关节"), "final", next="render", saves=tr("接口报告"), redo=tr("这一步"),
+          reads=("components", "order", "built", "assembly"), writes=("interfaces",)),
+    _node(assemble, "render", tr("多角度渲染"), "final", next="highpoly", saves=tr("六个角度的图"), redo=tr("这一步"),
+          reads=("assembly",), writes=("renders",)),
     _node(assemble, "highpoly", tr("整机复核"), "final", by="ai", next="arc", routes=("wait_parts", "join"),
-          saves=tr("复核结论"), redo=tr("只重跑复核")),
-    _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget"),
+          saves=tr("复核结论"), redo=tr("只重跑复核"),
+          reads=("assembly", "interfaces", "renders"), writes=("verdict",), guided=True),
+    _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget",
+          reads=("assembly",), writes=("master",)),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
-          saves=tr("面数预算"), redo=tr("一次评估")),
-    _delivery("repair", tr("修复几何"), tr("修好的模型"), tr("这一步"), "retopo"),
-    _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv"),
-    _node(game_surface,"low_uv",tr("低模 UV 展开"),"delivery",saves=tr("材质与烘焙 UV"),redo=tr("这一步"),next="bake"),
-    _delivery("bake", tr("高低模烘焙"), tr("交付贴图"), tr("这一步"), "paint"),
-    _node(game_surface,"paint",tr("PBR 材质与贴图"),"delivery",saves=tr("游戏材质与纹理"),redo=tr("这一步"),next="lod"),
-    _delivery("lod", tr("生成 LOD"), tr("LOD 各级"), tr("这一步"), "collider"),
-    _delivery("collider", tr("碰撞体"), tr("碰撞体"), tr("这一步"), "qa"),
-    _delivery("qa", tr("交付体检"), tr("体检报告"), tr("这一步"), "pack", ("retopo",)),
-    _delivery("pack", tr("引擎打包"), tr("引擎包"), tr("这一步"), "engine"),
-    _delivery("engine", tr("引擎内验证"), tr("导入报告、截图"), tr("这一步"), None),
+          saves=tr("面数预算"), redo=tr("一次评估"),
+          reads=("components", "order"), writes=("budget",), guided=True),
+    _delivery("repair", tr("修复几何"), tr("修好的模型"), tr("这一步"), "retopo",
+          reads=("master",), writes=("repaired",)),
+    _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv",
+          reads=("master", "repaired", "budget"), writes=("low",)),
+    _node(game_surface,"low_uv",tr("低模 UV 展开"),"delivery",saves=tr("材质与烘焙 UV"),redo=tr("这一步"),next="bake",
+          reads=("master", "low"), writes=("lowUV",)),
+    _delivery("bake", tr("高低模烘焙"), tr("交付贴图"), tr("这一步"), "paint",
+          reads=("master", "low", "lowUV"), writes=("baked",)),
+    _node(game_surface,"paint",tr("PBR 材质与贴图"),"delivery",saves=tr("游戏材质与纹理"),redo=tr("这一步"),next="lod",
+          reads=("master", "low", "lowUV", "baked")),
+    _delivery("lod", tr("生成 LOD"), tr("LOD 各级"), tr("这一步"), "collider",
+          reads=("master", "low", "baked"), writes=("lods",)),
+    _delivery("collider", tr("碰撞体"), tr("碰撞体"), tr("这一步"), "qa",
+          reads=("master",), writes=("colliders",)),
+    _delivery("qa", tr("交付体检"), tr("体检报告"), tr("这一步"), "pack", ("retopo",),
+          reads=("master", "lods", "colliders"), writes=("qa",)),
+    _delivery("pack", tr("引擎打包"), tr("引擎包"), tr("这一步"), "engine",
+          reads=("master", "lods", "qa"), writes=("package",)),
+    _delivery("engine", tr("引擎内验证"), tr("导入报告、截图"), tr("这一步"), None,
+          reads=("package",), writes=("engine",)),
 )
 
 # ---------------------------------------------------------------- drawing child graph
 
 SHEET_NODES = (
     _node(sheets, "draw", tr("画四视图"), "sheets", by="ai", next="sheetcheck", routes=(END,),
-          saves=tr("每件的图和校验码"), redo=tr("正在画的那一张")),
+          saves=tr("每件的图和校验码"), redo=tr("正在画的那一张"),
+          writes=("sheet",)),
     _node(sheets, "sheetcheck", tr("图面检查"), "sheets", next="blueprint", routes=("draw",),
-          saves=tr("检查结果"), redo=tr("这一步")),
+          saves=tr("检查结果"), redo=tr("这一步"),
+          reads=("sheet",)),
     _node(sheets, "blueprint", tr("核对图纸"), "sheets", by="ai", routes=("draw",),
-          saves=tr("核对结论"), redo=tr("正在核对的那一件")),
+          saves=tr("核对结论"), redo=tr("正在核对的那一件"),
+          reads=("sheet",), guided=True),
 )
 
 # ---------------------------------------------------------------- part-building child graph
@@ -116,11 +143,15 @@ BUILD_NODES = tuple(
 
 MODULE_NODES = (
     _node(module_build, "module_shape", tr("模块精细建模"), "high", by="ai", next="module_maps",
-          redo=tr("这一步"), saves=tr("结构定义与部件网格")),
-    _node(module_build, "module_maps", tr("高模材质预览"), "high", next="module_check", redo=tr("这一步"), saves=tr("预览贴图、对照结果")),
-    _node(module_build, "module_check", tr("模块装配检查"), "high", next="module_review", redo=tr("这一步"), saves=tr("检查报告、渲染图")),
+          redo=tr("这一步"), saves=tr("结构定义与部件网格"),
+          writes=("drafts",), guided=True),
+    _node(module_build, "module_maps", tr("高模材质预览"), "high", next="module_check", redo=tr("这一步"), saves=tr("预览贴图、对照结果"),
+          reads=("drafts",)),
+    _node(module_build, "module_check", tr("模块装配检查"), "high", next="module_review", redo=tr("这一步"), saves=tr("检查报告、渲染图"),
+          reads=("drafts",), writes=("previews",)),
     _node(module_build, "module_review", tr("汇总模块检查"), "high", routes=("module_shape", END),
-          saves=tr("模块检查结果与待复核项"), redo=tr("这一步")),
+          saves=tr("模块检查结果与待复核项"), redo=tr("这一步"),
+          reads=("drafts", "previews"), guided=True),
 )
 
 # ---------------------------------------------------------------- input and digest
@@ -328,14 +359,23 @@ def _inactive_graphs(state: State) -> frozenset[str]:
 
 
 DEFINITION = WorkflowDefinition(
+    id="model_3d.standard",
     domain=DOMAIN,
+    starts="prompt",
+    default=True,
+    options={
+        "engines": "Delivery targets, any of generic, godot, unity, unreal (default generic).",
+        "platform": "pc or mobile (default pc).",
+    },
+    needs=(("agentCli",), ("blender",)),
     inactive_graphs=_inactive_graphs,
     label=tr("3D 建模"),
     graphs={
         "main": GraphSpec(name="main", state=Model3DState, entry="intake", nodes=MAIN_NODES),
         "sheet": GraphSpec(name="sheet", state=SheetState, entry="draw", nodes=SHEET_NODES, enter=sheets.enter_sheet,
-                           output=sheets.sheet_output, parent_node="wait_sheets"),
+                           enters=("sheetcheck",), output=sheets.sheet_output, parent_node="wait_sheets"),
         "build": GraphSpec(name="build", state=PartState, entry="choose", nodes=BUILD_NODES, enter=build.enter,
+                           enters=("uv", "mat", "maps"),
                            output=surface.part_output, parent_node="wait_parts"),
         "module": GraphSpec(name="module", state=module_build.ModuleState, entry="module_shape", nodes=MODULE_NODES,
                             output=module_build.module_output, parent_node="wait_parts"),

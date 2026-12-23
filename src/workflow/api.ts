@@ -2,6 +2,7 @@ import { apiBytes, apiJson, nativeStudio, post } from "../coreApi";
 import type {
   ChannelSettings,
   ModelSite,
+  PaidWorkflows,
   NodeOutput,
   ResumeDecision,
   WorkflowDefaults,
@@ -41,6 +42,9 @@ export type TestableChannel = "desktop_os" | "webhook";
 
 export const workflowApi = {
   definitions: () => apiJson<{ definitions: WorkflowDefinition[] }>("/workflow/definitions").then((r) => r.definitions),
+  /** One workflow by its id. A paid one is opened for it, which the daemon refuses without the entitlement. */
+  definition: (id: string) => apiJson<{ definition: WorkflowDefinition }>("/workflow/definitions/" + seg(id)).then((r) => r.definition),
+  paid: (refresh = false) => apiJson<PaidWorkflows>("/workflow/packs" + (refresh ? "?refresh=true" : "")),
   defaults: () => apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults").then((r) => r.defaults),
   saveDefaults: (body: Partial<WorkflowDefaults>) =>
     apiJson<{ defaults: WorkflowDefaults }>("/workflow/defaults", put(body)).then((r) => r.defaults),
@@ -63,8 +67,8 @@ export const workflowApi = {
   /** What the given steps produced, over the run and its parts. */
   outputs: (id: string, nodes: string[]) =>
     apiJson<{ outputs: Record<string, NodeOutput> }>("/workflow/runs/" + seg(id) + "/outputs?nodes=" + nodes.map(encodeURIComponent).join(",")).then((r) => r.outputs),
-  start: (domain: WorkflowDomain, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
-    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ domain, input, ...extra })).then((r) => r.run),
+  start: (workflow: string, input: StartInput, extra: { title?: string; policy?: Partial<WorkflowPolicy> } = {}) =>
+    apiJson<{ run: WorkflowRunDetail }>("/workflow/runs", post({ workflow, input, ...extra })).then((r) => r.run),
   resume: (id: string, decision: ResumeDecision) =>
     apiJson<{ run: WorkflowRunDetail }>("/workflow/runs/" + seg(id) + "/resume", post(decision)).then((r) => r.run),
   setPolicy: (id: string, policy: WorkflowPolicy) =>

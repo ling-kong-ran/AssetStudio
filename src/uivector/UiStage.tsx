@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { formatPercent, useT } from "../i18n";
 import { MenuButton } from "../shell/Menu";
+import { WorkflowSlot } from "../workflow/WorkflowLayer";
 import { NodeIcon } from "./UiDrawers";
 import { ARTBOARD_BACKDROPS, type QuickNodeType, type UiArtboard } from "./model";
 
@@ -154,6 +155,7 @@ export default function UiStage({
           <Download className="i" />{t("导出")}<ChevronDown className="i sm" />
         </MenuButton>
       </div>
+      <WorkflowSlot name="stepper" />
       <div className="stage-head sub uiv-tools" role="toolbar" aria-label={t("画布工具")}>
         <button type="button" className="ibtn" disabled={busy} title={t("空白画板")} aria-label={t("空白画板")} onClick={onAddArtboard}>
           <Plus className="i" />
@@ -268,6 +270,11 @@ export default function UiStage({
             ))}
           </div>
         )}
+        {/* A review over the canvas must not pan, zoom or deselect what is under it. */}
+        <div style={{ display: "contents" }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+          <WorkflowSlot name="overlay" />
+        </div>
       </div>
     </section>
   );

@@ -8,7 +8,7 @@ from typing import Any, Callable
 from ... import scenes
 from ...i18n import tr
 from ...store import Problem
-from .. import packs, registry
+from .. import registry
 from ..scene_steps import steps
 from ..scene_steps.steps import SceneState, VALID_TARGETS
 from ..types import GraphSpec, NodeSpec, StageSpec, State, WorkflowDefinition
@@ -30,7 +30,7 @@ _COMPOSE_SINGLE_KEYS = ("assetId", "audioId")
 # for them.
 _INPUT_FIELDS = frozenset({
     *_COMPOSE_LIST_KEYS, *_COMPOSE_SINGLE_KEYS, "name", "description", "target", "sceneId", "scene", "fps",
-    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "prompt", "imageBase64", packs.INPUT_KEY,
+    "durationFrames", "environment", "camera", "sampleFrames", "expectedCredits", "prompt", "imageBase64",
 })
 
 
@@ -48,6 +48,8 @@ def _node(
     hidden: bool = False,
     fn: Callable | None = None,
     route: Callable | None = None,
+    reads: tuple[str, ...] = (),
+    writes: tuple[str, ...] = (),
 ) -> NodeSpec:
     return NodeSpec(
         id=node_id,
@@ -64,6 +66,8 @@ def _node(
         judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None),
         route=route or getattr(module, f"route_{node_id}", None),
+        reads=reads,
+        writes=writes,
     )
 
 
@@ -76,6 +80,7 @@ MAIN_NODES = (
         next="sample",
         saves=tr("编排后的场景数据与存档编号"),
         redo=tr("重新编排并保存场景"),
+        writes=("scene", "sceneId"),
     ),
     _node(
         steps,
@@ -85,6 +90,7 @@ MAIN_NODES = (
         next="review",
         saves=tr("关键帧渲染图与抽检结果"),
         redo=tr("重新采样并渲染关键帧"),
+        reads=("scene", "sceneId"), writes=("frames",),
     ),
     _node(
         steps,
@@ -95,6 +101,7 @@ MAIN_NODES = (
         routes=("edit_frames",),
         saves=tr("抽帧审阅结论与批注记录"),
         redo=tr("重新审阅关键帧"),
+        reads=("frames",), writes=("passed",),
     ),
     _node(
         steps,
@@ -103,6 +110,7 @@ MAIN_NODES = (
         "review",
         next="sample",
         hidden=True,
+        reads=("scene", "sceneId"),
     ),
     _node(
         steps,
@@ -112,6 +120,7 @@ MAIN_NODES = (
         next=None,
         saves=tr("引擎场景包与时间线清单"),
         redo=tr("重新导出场景包"),
+        reads=("scene", "sceneId"), writes=("bundle",),
     ),
 )
 
@@ -329,7 +338,10 @@ def digest(state: State) -> dict[str, Any]:
 
 
 DEFINITION = WorkflowDefinition(
+    id="scene.standard",
     domain=DOMAIN,
+    starts="action",
+    default=True,
     label=tr("导演台场景"),
     graphs={
         "main": GraphSpec(name="main", state=SceneState, entry="compose", nodes=MAIN_NODES),

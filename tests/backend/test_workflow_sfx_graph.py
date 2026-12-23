@@ -71,11 +71,11 @@ def _wait_next_interrupt(rt: WorkflowRuntime, run_id: str, seen: set[str], timeo
 
 
 def test_definition_loads_through_registry_and_compiles():
-    registry.unregister("sfx")
+    registry.unregister("sfx.standard")
     sys.modules.pop("core_daemon.workflow.graphs.sfx", None)
     try:
         registry.load_builtin()
-        loaded = registry.get("sfx")
+        loaded = registry.get("sfx.standard")
         assert loaded.domain == "sfx"
         assert loaded.key_stops == frozenset({"audition"})
         assert loaded.every_stops == frozenset({"design", "audition", "master"})
@@ -301,7 +301,7 @@ def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(
         lambda prompt, **kw: {"soundClass": "swing", "material": "blade", "weight": "heavy"},
     )
     run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"prompt": "重剑破风挥砍", "name": "Greatsword Cleave", "seed": 11},
         policy={"mode": "auto"},
     )
@@ -333,7 +333,7 @@ def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(
 
     # Also verify OGG export through the full auto pipeline.
     ogg_run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "pickup", "material": "coin", "weight": "medium", "variations": 2, "format": "ogg", "seed": 5},
         policy={"mode": "auto"},
     )
@@ -351,7 +351,7 @@ def test_auto_mode_runs_to_completed_with_real_wav_and_ogg_outputs(
 
 def test_key_mode_stops_only_at_audition_and_honors_picked_variant(runtime: WorkflowRuntime):
     run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "impact", "material": "flesh", "weight": "heavy", "variations": 3, "seed": 17},
         policy={"mode": "key"},
     )
@@ -393,7 +393,7 @@ def test_key_mode_stops_only_at_audition_and_honors_picked_variant(runtime: Work
 
 def test_key_mode_revise_reruns_synthesize_and_caps_at_max_rework(runtime: WorkflowRuntime):
     run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "footstep", "material": "stone", "weight": "medium", "variations": 3, "seed": 23},
         policy={"mode": "key", "maxRework": 2},
     )
@@ -447,7 +447,7 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
     monkeypatch.setattr(sfx_judge, "available", lambda _store=None: (lambda cands, want: next(scores_by_call)))
 
     run_ok = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "impact", "material": "wood", "weight": "medium", "variations": 3, "seed": 31},
         policy={"mode": "auto", "maxRework": 2},
     )
@@ -456,7 +456,7 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
     assert _node_done_count(runtime, run_ok["run_id"], "synthesize") == 1
     assert done_ok["output"]["digest"]["passed"] is True
 
-    graph = runtime._graph("sfx", "main")
+    graph = runtime._graph({"workflow_id": "sfx.standard", "graph": "main"})
     state_ok = graph.get_state(runtime._config(run_ok["run_id"])).values
     assert state_ok["variants"][1]["scores"]["usable"] == 9.0
     assert state_ok["pickedId"] == state_ok["variants"][1]["id"]
@@ -470,7 +470,7 @@ def test_auto_mode_with_listening_judge_picks_best_and_reworks_when_below_bar(
         lambda _store=None: (lambda cands, want: [dict(low_score) for _ in cands]),
     )
     run_low = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "impact", "material": "wood", "weight": "medium", "variations": 3, "seed": 41},
         policy={"mode": "auto", "maxRework": 1},
     )
@@ -492,7 +492,7 @@ def test_auto_mode_reworks_when_technical_gate_fails_and_caps(
         lambda y, sr: {"pass": False, "seamLevelDb": 8.5, "innerLevelP95Db": 1.0},
     )
     run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "ambience", "material": "dungeon", "weight": "medium", "durationSec": 4.0, "variations": 2, "seed": 7},
         policy={"mode": "auto", "maxRework": 1},
     )
@@ -506,7 +506,7 @@ def test_auto_mode_reworks_when_technical_gate_fails_and_caps(
 
 def test_every_mode_stops_at_design_audition_master_and_applies_design_edits(runtime: WorkflowRuntime):
     run = runtime.start(
-        "sfx",
+        "sfx.standard",
         {"soundClass": "swing", "material": "blade", "weight": "medium", "variations": 3, "format": "wav", "seed": 9},
         policy={"mode": "every"},
     )

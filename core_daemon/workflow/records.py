@@ -23,6 +23,8 @@ _RUN_JSON_COLS: dict[str, str] = {
 _RUN_SCALAR_COLS: frozenset[str] = frozenset({
     "run_id",
     "project_id",
+    "workflow_id",
+    "workflow_version",
     "domain",
     "graph",
     "title",
@@ -53,6 +55,8 @@ _SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS workflow_runs(
       run_id TEXT PRIMARY KEY,
       project_id TEXT,
+      workflow_id TEXT NOT NULL,
+      workflow_version INTEGER NOT NULL,
       domain TEXT NOT NULL,
       graph TEXT NOT NULL DEFAULT 'main',
       title TEXT NOT NULL DEFAULT '',
@@ -207,6 +211,25 @@ _REQUIRED_SCHEMA_OBJECTS: frozenset[str] = frozenset({
 })
 
 
+# Before workflows had ids, a workshop had exactly one, and saved settings named the workshop. Those are the workflows
+# now called "<workshop>.standard", all at version 1.
+
+
+def _name_workflows(db: sqlite3.Connection) -> None:
+    """Give the runs and approval defaults of an older database the workflow they belong to."""
+    if "workflow_id" not in {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}:
+        db.execute("ALTER TABLE workflow_runs ADD COLUMN workflow_id TEXT NOT NULL DEFAULT ''")
+        db.execute("ALTER TABLE workflow_runs ADD COLUMN workflow_version INTEGER NOT NULL DEFAULT 1")
+    # Also rows an older version of the app added since: it does not fill the column.
+    db.execute("UPDATE workflow_runs SET workflow_id = domain || '.standard' WHERE workflow_id = ''")
+    row = db.execute("SELECT value_json FROM workflow_settings WHERE key='policy_defaults'").fetchone()
+    saved = _decode_json(row["value_json"]) if row else None
+    if isinstance(saved, dict) and "domains" in saved:
+        domains = saved.pop("domains")
+        saved["workflows"] = {f"{name}.standard": mode for name, mode in domains.items()} if isinstance(domains, dict) else {}
+        db.execute("UPDATE workflow_settings SET value_json=? WHERE key='policy_defaults'", (_encode_json(saved),))
+
+
 def _encode_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -292,13 +315,17 @@ class Records:
                             "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')"
                         ).fetchall()
                     }
-                    if _REQUIRED_SCHEMA_OBJECTS.issubset(existing):
+                    columns = {row["name"] for row in db.execute("PRAGMA table_info(workflow_runs)")}
+                    if _REQUIRED_SCHEMA_OBJECTS.issubset(existing) and "workflow_id" in columns and not db.execute(
+                        "SELECT 1 FROM workflow_runs WHERE workflow_id = '' LIMIT 1"
+                    ).fetchone():
                         return
         with closing(self.connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
         with self.write() as db:
             for stmt in _SCHEMA_STATEMENTS:
                 db.execute(stmt)
+            _name_workflows(db)
 
     # ------------------------------------------------------------------
     # Runs
@@ -314,6 +341,9 @@ class Records:
         run_id = values.get("run_id") or ("run_" + secrets.token_hex(8))
         values["run_id"] = run_id
         values.setdefault("domain", "")
+        for key in ("workflow_id", "workflow_version"):
+            if not values.get(key):
+                raise ValueError(f"a workflow run needs {key}")
         values.setdefault("graph", "main")
         values.setdefault("title", "")
         values.setdefault("status", "queued")
@@ -349,6 +379,7 @@ class Records:
         self,
         project: str | None = None,
         domain: str | None = None,
+        workflow: str | None = None,
         limit: int = 50,
         parents_only: bool = True,
     ) -> list[dict[str, Any]]:
@@ -360,6 +391,9 @@ class Records:
         if domain is not None:
             clauses.append("domain = ?")
             params.append(domain)
+        if workflow is not None:
+            clauses.append("workflow_id = ?")
+            params.append(workflow)
         if parents_only:
             clauses.append("parent_run_id IS NULL")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
@@ -377,7 +411,7 @@ class Records:
             rows = db.execute(
                 """SELECT run_id, root_run_id, component_id, title, project_id, updated_at,
                           json_extract(output_json, '$.digest') AS digest FROM workflow_runs
-                     WHERE domain = 'vfx' AND graph = 'main' AND status = 'completed'
+                     WHERE domain = 'vfx' AND status = 'completed'
                        AND (? IS NULL OR project_id = ?)
                        AND json_extract(output_json, '$.digest.passed') = 1
                        AND json_extract(output_json, '$.digest.file') IS NOT NULL

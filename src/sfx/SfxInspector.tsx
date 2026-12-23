@@ -6,6 +6,7 @@ import {
 import { formatFixed, formatNumber, tc, tcName, useT } from "../i18n";
 import { CheckRow, Prop, Section, Select } from "../shell/Plate";
 import NumField from "../shell/NumField";
+import WorkflowPicker from "../workflow/WorkflowPicker";
 import Knob from "./Knob";
 import { LayerGlyph } from "./LayerGlyph";
 import {
@@ -315,10 +316,13 @@ export default function SfxInspector({
           collapsed={sections.collapsed("takes")}
           onToggle={() => sections.toggle("takes")}
           actions={
-            <button type="button" className="btn btn-quiet has-icon" disabled={busy || !editable} onClick={onVariations}
-              title={t("同一请求换不同取材、音高、时间和电平，生成 4 个轮换变体")}>
-              <Dices className="i sm" />{t("生成 4 变体")}
-            </button>
+            <>
+              <WorkflowPicker domain="sfx" starts="action" disabled={busy || !editable} />
+              <button type="button" className="btn btn-quiet has-icon" disabled={busy || !editable} onClick={onVariations}
+                title={t("同一请求换不同取材、音高、时间和电平，生成 4 个轮换变体")}>
+                <Dices className="i sm" />{t("生成 4 变体")}
+              </button>
+            </>
           }
         >
           {variations.length === 0 ? (
