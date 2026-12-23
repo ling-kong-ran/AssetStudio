@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiJson } from "./coreApi";
+import { t } from "./i18n";
 
 /**
  * The definitions behind the effect format, as the daemon has them (core_daemon/vfx/schema.py). The forms of the
@@ -34,7 +35,22 @@ export type VfxFormat = {
   gases: string[];
   /** Engines with a player. */
   targets: string[];
+  /** Engines whose player has to be compiled, each with the version it comes compiled for, null when it does not. */
+  compiled: Record<string, string | null>;
 };
+
+/** Who can use the player of an engine as it comes, then what everyone else has to install first. The README of the package
+ * says the same (`compile_notes` in core_daemon/vfx/native.py). Empty for an engine whose player needs no compiling. */
+export function compileNotes(format: VfxFormat, target: string): string[] {
+  if (!(target in format.compiled)) return [];
+  const version = format.compiled[target];
+  return [
+    version
+      ? t("播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。", { version })
+      : t("播放器是 C++ 插件，首次打开工程时按提示编译。"),
+    t("编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。"),
+  ];
+}
 
 let loaded: Promise<VfxFormat> | undefined;
 export function loadVfxFormat(): Promise<VfxFormat> {

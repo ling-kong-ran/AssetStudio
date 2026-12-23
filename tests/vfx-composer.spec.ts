@@ -273,3 +273,35 @@ test("按参数模拟的气体：模拟时有提示，失败时说明原因并�
   await expect.poll(async () => (await placed(page)).layers[0].field.life).toBe(0.9);
   await expect.poll(() => asked.at(-1), { timeout: SLOW }).not.toBe(before);
 });
+
+test("导出 Unreal 包时说明谁不用编译、其他系统要先装什么，别的引擎不提", async ({ page }) => {
+  test.setTimeout(400_000);
+  let compiled: Record<string, string | null> = { unreal: "9.7" };
+  await page.route("**/production/vfx/format", async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), compiled } });
+  });
+  const ready = "已为 Windows 上的 Unreal Engine 9.7 编译好", tools = "Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链";
+  for (const said of [ready, "播放器是 C++ 插件，首次打开工程时按提示编译。"]) {
+    await openWorkshop(page);
+    await openDesign(page, "shield");
+    const section = page.locator(".vfx-editor .section", { has: page.getByText("导出", { exact: true }) });
+    const engine = section.getByRole("combobox", { name: "引擎资源包" });
+    if (!(await engine.isVisible())) await section.getByRole("button", { name: "导出", exact: true }).click();
+    await engine.selectOption("unity");
+    await expect(section).not.toContainText("编译");
+    await engine.selectOption("unreal");
+    await expect(section).toContainText(said);
+    await expect(section).toContainText(tools);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("note.png") });
+    // The quick export of the stage says it with the package.
+    await page.getByLabel("特效交付格式").selectOption("unreal");
+    const pack = page.waitForEvent("download", { timeout: SLOW });
+    await page.getByRole("button", { name: "下载引擎包", exact: true }).click();
+    await pack;
+    await expect(page.getByRole("status").filter({ hasText: said })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("toast.png") });
+    compiled = { unreal: null };
+  }
+});

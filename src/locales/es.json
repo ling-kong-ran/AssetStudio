@@ -5189,5 +5189,8 @@
   "付费": "De pago",
   "需要更新客户端": "Requiere actualización",
   "付费工作流没有读到": "No se pudieron cargar los flujos de trabajo de pago",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} liberados. Sin vaciar ({n}): {details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} liberados. Sin vaciar ({n}): {details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "El reproductor es un complemento de C++ ya compilado para Unreal Engine {version} en Windows: abre allí el proyecto y úsalo. En Mac, en Linux o con otra versión del motor, deja que el editor lo compile al abrir el proyecto por primera vez. Empaquetar el juego como programa independiente también requiere compilarlo.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "El reproductor es un complemento de C++: deja que el editor lo compile al abrir el proyecto por primera vez.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Instala antes las herramientas de compilación: las herramientas de C++ de Visual Studio en Windows, Xcode en Mac y la cadena de herramientas clang oficial de Unreal en Linux. Por ahora el complemento solo se ha probado en Windows."
 }

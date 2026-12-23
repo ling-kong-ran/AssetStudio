@@ -5189,5 +5189,8 @@
   "付费": "A pagamento",
   "需要更新客户端": "Aggiornamento richiesto",
   "付费工作流没有读到": "Impossibile caricare i workflow a pagamento",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "Liberati {size}. Non svuotati ({n}): {details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "Liberati {size}. Non svuotati ({n}): {details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Il lettore è un plugin C++ già compilato per Unreal Engine {version} su Windows: lì basta aprire il progetto. Su Mac, su Linux o con un’altra versione del motore, lascia che l’editor lo compili alla prima apertura del progetto. Anche per creare il pacchetto del gioco come programma autonomo serve la compilazione.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "Il lettore è un plugin C++: lascia che l’editor lo compili alla prima apertura del progetto.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Prima di compilare installa gli strumenti: gli strumenti C++ di Visual Studio su Windows, Xcode su Mac, la toolchain clang ufficiale di Unreal su Linux. Per ora il plugin è stato provato solo su Windows."
 }

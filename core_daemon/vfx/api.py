@@ -109,7 +109,7 @@ async def effect_format() -> dict[str, Any]:
 
     return {"version": schema.VERSION, "fps": schema.FPS, "maxLayers": schema.MAX_LAYERS, "maxFrames": schema.MAX_FRAMES, "maxPoints": schema.MAX_POINTS,
             "eases": schema.EASES, "design": schema.DESIGN, "phase": schema.PHASE, "point": schema.POINT, "layer": schema.COMMON, "kinds": schema.KINDS,
-            "gases": sorted(schema.gas_names()), "targets": list(native.TARGETS)}
+            "gases": sorted(schema.gas_names()), "targets": list(native.TARGETS), "compiled": native.compiled()}
 
 
 def as_pictures(rows) -> list:

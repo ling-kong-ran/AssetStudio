@@ -13,7 +13,7 @@ import {
   type VfxDesign, type VfxGraph, type VfxLayer,
 } from "./vfx";
 import { FormProvider, Fields, Num, TextInput, type FormContext } from "./vfxFields";
-import { useVfxFormat, type VfxFormat } from "./vfxFormat";
+import { compileNotes, useVfxFormat, type VfxFormat } from "./vfxFormat";
 import { fieldLabel, kindLabel, problemPlace, unitLabel } from "./vfxLabels";
 import { drawTexture, importTexture } from "./vfxTextures";
 import "./vfxComposer.css";
@@ -497,6 +497,7 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
           <Download className="i" />{cost ? t("资源包（{cost} 点）", { cost }) : t("资源包")}
         </button>
       </div>
+      {compileNotes(format, engine).map((text) => <p key={text} className="section-note">{text}</p>)}
       <PaidExportNotice target={`vfx_${engine}`} items={items} refreshKey={exported} onPreflight={setPreflight} />
       {notice && <p className={notice.bad ? "vfx-error" : "section-note"} role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
     </>

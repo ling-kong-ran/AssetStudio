@@ -4256,5 +4256,8 @@
   "付费": "付費",
   "需要更新客户端": "需要更新用戶端",
   "付费工作流没有读到": "未能讀取付費工作流程",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "已釋放 {size}，有 {n} 處沒有清理：{details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "已釋放 {size}，有 {n} 處沒有清理：{details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "播放器是 C++ 外掛，已為 Windows 上的 Unreal Engine {version} 編譯好，在那裡開啟專案就能用。在 Mac、Linux 或其他引擎版本上，首次開啟專案時按提示編譯；把遊戲打包成獨立程式時也要編譯。",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "播放器是 C++ 外掛，首次開啟專案時按提示編譯。",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "編譯前先裝好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具鏈。外掛目前只在 Windows 上測試過。"
 }

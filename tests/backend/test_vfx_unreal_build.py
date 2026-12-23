@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,7 @@ BINARIES = {f"{PLUGIN}/{unreal_build.BINARIES}/{name}" for name in unreal_build.
 def test_without_a_compiled_player_the_source_goes_out_and_the_readme_says_so(bridges):
     names, text = pack()
     assert not BINARIES & names and f"{PLUGIN}/AssetStudioVfx.uplugin" in names
+    assert native.compiled() == {"unreal": None}
     assert "首次打开工程时按提示编译" in text and "编译好" not in text
     needs_tools(text)
 
@@ -61,11 +63,21 @@ def needs_tools(text):
     assert all(name in text for name in ("Windows", "Visual Studio", "Mac", "Xcode", "Linux", "clang"))
 
 
+def test_the_player_of_the_repository_is_whole_and_names_no_folder():
+    folder = ROOT / "bridges" / unreal_build.BUILT
+    assert unreal_build.problem(ROOT / "bridges") is None
+    for name in unreal_build.FILES:
+        data = (folder / name).read_bytes()
+        for text in (data, data[::2], data[1::2]):  # plain and wide letters
+            assert not re.search(rb"[A-Za-z]:[\\/](Users|UE_|assetstudio)", text, re.IGNORECASE), name
+
+
 def test_a_compiled_player_goes_out_together_with_its_source(bridges):
     put(bridges)
     names, text = pack()
     assert BINARIES <= names and any(n.endswith("StudioEffect.cpp") for n in names)
     assert "已为 Windows 上的 Unreal Engine 9.7 编译好" in text
+    assert native.compiled() == {"unreal": "9.7"}
     needs_tools(text)
 
 
@@ -118,6 +130,14 @@ class TestScript:
         made = json.loads((out / unreal_build.RECORD).read_text())
         assert made["engine"] == "9.7" and made["source"] == unreal_build.fingerprint(ROOT / "bridges")
         assert set(made["files"]) == set(unreal_build.FILES) and not work.exists()
+
+    def test_the_places_of_the_build_are_taken_out(self, tmp_path):
+        engine, work = tmp_path / "engine", tmp_path / "work"
+        done, out, _ = self.run(tmp_path, library=f"a|{engine}/Engine/Source/Array.h|b|{str(work).upper()}/package/x.pdb|c")
+        assert done.returncode == 0, done.stderr
+        for name in unreal_build.FILES:
+            text = (out / name).read_text()
+            assert text == f"a|{'.' * len(str(engine))}/Engine/Source/Array.h|b|{'.' * len(str(work))}/package/x.pdb|c"
 
     @pytest.mark.parametrize("place", [r"D:\Users\someone\x.pdb", str(Path.home() / "x.pdb")])
     def test_refuses_a_library_that_names_a_folder_of_the_user(self, tmp_path, place):

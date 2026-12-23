@@ -15176,6 +15176,21 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": {
+    "text": "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
+    "params": [
+      "version"
+    ],
+    "files": [
+      "src/vfxFormat.ts"
+    ]
+  },
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": {
+    "text": "播放器是 C++ 插件，首次打开工程时按提示编译。",
+    "files": [
+      "src/vfxFormat.ts"
+    ]
+  },
   "播放场景": {
     "text": "播放场景",
     "files": [
@@ -22702,6 +22717,12 @@
     "text": "缓存",
     "files": [
       "src/settings/StoragePane.tsx"
+    ]
+  },
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": {
+    "text": "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。",
+    "files": [
+      "src/vfxFormat.ts"
     ]
   },
   "编辑": {

@@ -5336,5 +5336,8 @@
   "付费": "Płatne",
   "需要更新客户端": "Wymaga aktualizacji",
   "付费工作流没有读到": "Nie udało się wczytać płatnych przepływów pracy",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "Zwolniono {size}. Nie wyczyszczono ({n}): {details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "Zwolniono {size}. Nie wyczyszczono ({n}): {details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Odtwarzacz jest wtyczką C++ skompilowaną już dla Unreal Engine {version} w systemie Windows: tam wystarczy otworzyć projekt. Na Macu, w Linuksie lub z inną wersją silnika pozwól edytorowi skompilować go przy pierwszym otwarciu projektu. Spakowanie gry jako samodzielnego programu także wymaga kompilacji.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "Odtwarzacz jest wtyczką C++: pozwól edytorowi skompilować go przy pierwszym otwarciu projektu.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Przed kompilacją zainstaluj narzędzia: w systemie Windows narzędzia C++ z Visual Studio, na Macu Xcode, w Linuksie oficjalny zestaw narzędzi clang dla Unreala. Na razie wtyczka była testowana tylko w systemie Windows."
 }

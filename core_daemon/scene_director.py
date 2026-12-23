@@ -693,6 +693,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, root / path)
         warnings.append(tr("Unreal：关闭编辑器，把 Plugins/AssetStudioVfx 放进工程，重新打开后运行 {script}，再按 Play 播放。灯光只有一套基础配置。", script=script))
+        warnings += native.compile_notes()
         (root / "check_bundle.py").write_text(scene_runtime.CHECK_BUNDLE, encoding="utf-8")
         manifest["delivery"] = "unreal_scene_package"
     elif target == "blender":

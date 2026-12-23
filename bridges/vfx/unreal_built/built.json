@@ -1,0 +1,9 @@
+{
+  "engine": "5.8",
+  "source": "eafe1b9ec9871cd4e74cb440da4be83351d33019a8d669c5cca154e3f83e6b46",
+  "files": {
+    "UnrealEditor.modules": "856cd513b851bfa1b01759fe6e93b2303ecd2b31e0749372beec05120e11710a",
+    "UnrealEditor-AssetStudioVfx.dll": "d16553965f5457bebf535cb2afb6ad3d2f16128ac79f5a8ca3b7db40d5c92448",
+    "UnrealEditor-AssetStudioVfxEditor.dll": "a3d81c85029277e88aa7676fd6f9736b810a5d606a53658a900cc9a4387a0e45"
+  }
+}

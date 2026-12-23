@@ -5190,5 +5190,8 @@
   "付费": "Pago",
   "需要更新客户端": "Requer atualização",
   "付费工作流没有读到": "Não foi possível carregar os fluxos de trabalho pagos",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} liberados. Não limpos ({n}): {details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "{size} liberados. Não limpos ({n}): {details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "O reprodutor é um plugin C++ já compilado para o Unreal Engine {version} no Windows: abra o projeto nele e use. No Mac, no Linux ou com outra versão do motor, deixe o editor compilá-lo ao abrir o projeto pela primeira vez. Empacotar o jogo como programa independente também exige compilação.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "O reprodutor é um plugin C++: deixe o editor compilá-lo ao abrir o projeto pela primeira vez.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Instale antes as ferramentas de compilação: as ferramentas C++ do Visual Studio no Windows, o Xcode no Mac e o conjunto de ferramentas clang oficial do Unreal no Linux. Por enquanto, o plugin só foi testado no Windows."
 }

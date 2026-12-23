@@ -246,6 +246,8 @@ def test_export_by_scene_id_and_validation(sample):
             assert (base / "assemble_in_unreal.py").is_file() and (base / doc["vfxItems"][0]["scene"]).is_file()
             assert all((base / path).is_file() for path, _ in native.player("unreal"))
             assert any("assemble_in_unreal.py" in w and "Plugins/AssetStudioVfx" in w for w in data["warnings"])
+            # Whoever cannot use the compiled player reads it here, not only when the editor asks to compile.
+            assert all(note in data["warnings"] for note in native.compile_notes())
         elif target == "blender":
             assert doc["delivery"] == "blender_script"
             assert (base / "assemble_in_blender.py").is_file()

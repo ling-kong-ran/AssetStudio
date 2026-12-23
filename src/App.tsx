@@ -48,7 +48,7 @@ import { isPresetId } from "./vfxPresets";
 import { prepareCommand } from "./prepareCommand";
 import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./FinishedVfx";
 import { effectPicture } from "./effectThumb";
-import { useVfxFormat } from "./vfxFormat";
+import { compileNotes, useVfxFormat } from "./vfxFormat";
 import WorkflowLayer, { WorkflowSlot } from "./workflow/WorkflowLayer";
 import { toAttachmentPayloads } from "./agentAttachments";
 import { startStudioRun } from "./workflow/start";
@@ -650,7 +650,8 @@ export default function App() {
     setVfxPublishing(packageTarget);
     try {
       await downloadVfxPackage(selected, packageTarget);
-      notify(t("已生成当前特效的引擎资源包，安装方法见包内 README。"));
+      const [compiling] = vfxFormat ? compileNotes(vfxFormat, packageTarget) : [];
+      notify([t("已生成当前特效的引擎资源包，安装方法见包内 README。"), compiling].filter(Boolean).join(" "));
     } catch (error) {
       reportError(error instanceof Error ? error.message : t("资源包导出失败"));
     } finally {

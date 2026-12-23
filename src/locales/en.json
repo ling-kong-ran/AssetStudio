@@ -5149,5 +5149,8 @@
   "付费": "Paid",
   "需要更新客户端": "Update required",
   "付费工作流没有读到": "Paid workflows could not be loaded",
-  "已释放 {size}，有 {n} 处没有清理：{details}": "Freed {size}. Not cleared ({n}): {details}"
+  "已释放 {size}，有 {n} 处没有清理：{details}": "Freed {size}. Not cleared ({n}): {details}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "The player is a C++ plugin, already compiled for Unreal Engine {version} on Windows: open the project there and use it. On a Mac, on Linux or with another engine version, let the editor compile it when you first open the project. Packaging the game as a standalone program compiles it too.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "The player is a C++ plugin: let the editor compile it when you first open the project.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Install the tools for compiling first: the C++ tools of Visual Studio on Windows, Xcode on a Mac, Epic’s clang toolchain for Unreal on Linux. So far the plugin has only been tested on Windows."
 }

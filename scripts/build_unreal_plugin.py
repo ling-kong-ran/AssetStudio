@@ -8,11 +8,13 @@ Writes the two libraries, their module list and built.json to bridges/vfx/unreal
 change below bridges/vfx/unreal: exports leave out a compiled player that was made from another source.
 
 A library keeps the paths it was compiled from. The work therefore happens in a new folder next to the root of the engine's
-drive, and a library that still names a folder of the user is refused."""
+drive, the places of the engine and of that folder are taken out of the libraries, and a library that still names a folder
+of the user is refused."""
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -31,6 +33,16 @@ def personal(data):
     text = data.lower()
     places = {place for path in (Path.home(), ROOT) for place in (str(path), path.as_posix())} | {":\\Users\\", ":/Users/"}
     return sorted(p for p in places if any(p.lower().encode(code) in text for code in ("utf-8", "utf-16-le")))
+
+
+def forget(data, folders):
+    """A library without the places where it was compiled. They are only read in messages about errors, where dots of the same
+    length stand for them, so nothing in the file moves."""
+    for folder in sorted(map(str, folders), key=len, reverse=True):
+        for text in {folder.replace("/", "\\"), folder.replace("\\", "/")}:
+            for code in ("utf-8", "utf-16-le"):
+                data = re.sub(re.escape(text.encode(code)), ("." * len(text)).encode(code), data, flags=re.IGNORECASE)
+    return data
 
 
 def compile_player(engine, work):
@@ -70,7 +82,7 @@ def main():
     # Before the long part: a change while it runs has to show.
     source = unreal_build.fingerprint(BRIDGES)
     made = compile_player(args.engine.resolve(), work)
-    libraries = {name: (made / name).read_bytes() for name in unreal_build.FILES}
+    libraries = {name: forget((made / name).read_bytes(), (args.engine.resolve(), work.resolve())) for name in unreal_build.FILES}
     for name, data in libraries.items():
         places = personal(data)
         if places:

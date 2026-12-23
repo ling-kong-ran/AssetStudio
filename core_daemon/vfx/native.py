@@ -85,16 +85,29 @@ def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_P
     return out.getvalue()
 
 
+def compiled():
+    """The engines whose player has to be compiled, each with the version it comes compiled for, None when it does not."""
+    built = unreal_build.built(bridge_scripts())
+    return {"unreal": built["engine"] if built else None}
+
+
+def compile_notes():
+    """Who can use the Unreal player as it comes, and what everyone else has to do first. src/vfxFormat.ts says the same."""
+    version = compiled()["unreal"]
+    return [
+        tr("播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
+           version=version) if version else
+        tr("播放器是 C++ 插件，首次打开工程时按提示编译。"),
+        tr("编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。"),
+    ]
+
+
 def _install(target, entry):
     if target == "unity":
         return tr("Unity 2022.3 以上，内置渲染管线或 URP · 把压缩包解到工程根目录，把 {scene} 拖进场景。", scene=entry)
-    built = unreal_build.built(bridge_scripts())
     return "\n".join([
         tr("Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。"),
-        tr("播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
-           version=built["engine"]) if built else
-        tr("播放器是 C++ 插件，首次打开工程时按提示编译。"),
-        tr("编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。"),
+        *compile_notes(),
         tr("把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。", scene=entry, name="Studio Effect"),
     ])
 
