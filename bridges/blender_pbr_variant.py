@@ -423,7 +423,7 @@ def _run_blender_variant(config_path: str) -> None:
         "dimensions": [round(dims_out.x, 3), round(dims_out.y, 3), round(dims_out.z, 3)],
         "minZ": round(mn_out.z, 6),
     }
-    print("VARIANT_RESULT_JSON:" + json.dumps(result, ensure_ascii=False), flush=True)
+    print("ASTUDIO_RESULT " + json.dumps(result, ensure_ascii=False), flush=True)
 
 
 def main() -> None:

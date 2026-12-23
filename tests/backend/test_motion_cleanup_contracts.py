@@ -408,12 +408,7 @@ def test_motion_tools_audit_records_mp4_warning_instead_of_silent_none(tmp_path:
     store = Store(tmp_path / "store")
     clip = store.import_bytes(_engine_clip(), "clip.glb", source="motion", skeleton_standard="assetstudio_engine")
 
-    def _fake_blender(_store=None):
-        return "blender-fake"
-
-    def _fake_run(cmd, **_kwargs):
-        cfg_path = Path(cmd[-1])
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    def _fake_run(_source, cfg, **_kwargs):
         out_dir = Path(cfg["outDir"])
         out_dir.mkdir(parents=True, exist_ok=True)
         img = Image.new("RGB", (64, 64), (30, 30, 30))
@@ -437,17 +432,8 @@ def test_motion_tools_audit_records_mp4_warning_instead_of_silent_none(tmp_path:
             encoding="utf-8",
         )
 
-        class _Proc:
-            returncode = 0
-            stdout = ""
-            stderr = ""
-
-        return _Proc()
-
-    import subprocess as _sub
-
-    monkeypatch.setattr(motion_tools, "_find_blender_exe", _fake_blender)
-    monkeypatch.setattr(_sub, "run", _fake_run)
+    monkeypatch.setattr("core_daemon.blender.executable", lambda _store=None: Path("blender"))
+    monkeypatch.setattr("core_daemon.blender.run_source", _fake_run)
 
     # Inject a failing cv2.VideoWriter to prove MP4 failure is recorded in warnings & videoError
     import types, sys

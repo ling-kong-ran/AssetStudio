@@ -6579,4 +6579,3 @@ else:
     raise ValueError(f"Unsupported blender_session op: {OP}")
 
 META_PATH.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-print("BLENDER_SESSION_OK:", json.dumps({"op": OP, "meshCount": result.get("scene", {}).get("meshCount")}, ensure_ascii=False))

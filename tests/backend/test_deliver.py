@@ -80,16 +80,16 @@ def test_free_plan_default_formats_skip_engine_only(tmp_path: Path) -> None:
 @pytest.mark.skipif(not _HAS_BLENDER, reason="Blender executable not available")
 def test_deliver_fails_when_quadriflow_cannot_solve(monkeypatch, tmp_path: Path) -> None:
     """No silent switch to another remesher: if every Quadriflow attempt fails, deliver fails and says why."""
-    from core_daemon import deliver as deliver_mod
+    from core_daemon import blender
 
-    orig_script = deliver_mod._run_blender_script
+    real = blender.run
 
-    def _fail_quadriflow(script_name: str, *args, **kwargs):
-        if script_name == "blender_refine.py":
-            raise RuntimeError("Quadriflow failed to solve")
-        return orig_script(script_name, *args, **kwargs)
+    def _fail_quadriflow(script: Path, *args, **kwargs):
+        if script.name == "blender_refine.py":
+            raise blender.BlenderError("Quadriflow failed to solve")
+        return real(script, *args, **kwargs)
 
-    monkeypatch.setattr(deliver_mod, "_run_blender_script", _fail_quadriflow)
+    monkeypatch.setattr(blender, "run", _fail_quadriflow)
     store = Store(tmp_path / "data")
     _set_plan(store, "commercial")
     with pytest.raises(Problem) as exc:

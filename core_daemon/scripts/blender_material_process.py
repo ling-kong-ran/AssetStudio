@@ -80,7 +80,6 @@ def main() -> None:
     }
     meta_json.parent.mkdir(parents=True, exist_ok=True)
     meta_json.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print("MATERIAL_PROCESS_OK:", json.dumps({"bakeSeconds": meta["bakeSeconds"], "glbBytes": meta["glbBytes"]}))
 
 
 if __name__ == "__main__":

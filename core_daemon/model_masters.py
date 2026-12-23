@@ -157,7 +157,7 @@ def download(store, ident, tier):
         return _exchange(path, grant, ident)
     from .workflow.model3d import engineering
 
-    directory = tempfile.TemporaryDirectory(prefix="as-copy-", dir=store.stage)
+    directory = tempfile.TemporaryDirectory(prefix="as-copy-", dir=store.stage, ignore_cleanup_errors=True)
     try:
         result = engineering._run(
             store, Path(directory.name), {"project": str(path), "licence": grant.manifest_fields()}, lambda: None

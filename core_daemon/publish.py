@@ -13,7 +13,7 @@ import unicodedata
 from typing import Literal
 import uuid
 
-from . import motion_doc
+from . import blender, motion_doc
 from .i18n import tr
 from .store import Problem, Store, file_digest
 
@@ -53,12 +53,13 @@ def run(args, *, env=None, timeout=180):
 
 
 def blender_worker(source, output, report, ident, *, verify_fbx=False):
-    run([editor_path("blender"), "--background", "--factory-startup", "--disable-autoexec",
-         "--python-exit-code", "10", "--python", str(bridge_scripts()/"blender"/"import_glb.py"),
-         "--", str(source), str(output), str(report), ident, *(["--verify-fbx"] if verify_fbx else [])])
-    if not output.is_file() or not report.is_file():
-        raise Problem(502, tr("Blender 未生成可验证的资源回执"))
-    return json.loads(report.read_text(encoding="utf-8"))
+    try:
+        blender.run(bridge_scripts()/"blender"/"import_glb.py",
+                    [source, output, report, ident, *(["--verify-fbx"] if verify_fbx else [])],
+                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report], timeout=180)
+        return json.loads(report.read_text(encoding="utf-8"))
+    except blender.BlenderError as exc:
+        raise Problem(exc.status, exc.user_message, code=exc.code) from exc
 
 
 def copy_managed(source, destination):

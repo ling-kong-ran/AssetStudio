@@ -1,5 +1,4 @@
 import json
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -8,9 +7,10 @@ from fastapi import HTTPException
 from PIL import Image
 from pydantic import ValidationError
 
+from core_daemon import blender
 from core_daemon.face_retopo import _detect_views, detect_face_landmarks_for_glb
 from core_daemon.motion_edit import _load_glb, _read_accessor
-from core_daemon.production import ProductionError, RefineRequest, _build_refine_args, find_blender_executable
+from core_daemon.production import RefineRequest, _build_refine_args
 from bridges.blender_face_mask import _build_concentric_face_mask_mesh, _tps_warp, _untangle_uv
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,33 +71,40 @@ def test_real_landmarks_and_empty_view(tmp_path):
 
 
 def test_failed_render_records_reason(tmp_path):
-    result = detect_face_landmarks_for_glb(tmp_path/"missing.glb", tmp_path, blender_exe=tmp_path/"missing-exe")
-    assert not result["detected"] and result["reason"]
+    result = detect_face_landmarks_for_glb(tmp_path/"missing.glb", tmp_path)
+    assert not result["detected"] and "GLB file not found" in result["reason"]
+    assert json.loads((tmp_path/"face_guide.json").read_text()) == result
+
+
+def test_failed_blender_leaves_out_the_optional_face_guide(tmp_path, monkeypatch):
+    def fail(script, args, **_):
+        assert script.name == "blender_face_views.py" and args[2:] == ["Head", "Neck"]
+        raise blender.TimedOut("slow")
+
+    monkeypatch.setattr(blender, "run", fail)
+    result = detect_face_landmarks_for_glb(tmp_path/"model.glb", tmp_path, head_bone="Head", neck_bone="Neck")
+    assert not result["detected"] and "TimedOut" in result["reason"] and "slow" in result["reason"]
     assert json.loads((tmp_path/"face_guide.json").read_text()) == result
 
 
 @pytest.fixture(scope="module")
 def rigged_source(tmp_path_factory):
     tmp_path = tmp_path_factory.mktemp("quad_source")
-    try:
-        blender = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
-    command = [str(blender), "-b", "-t", "4", "--factory-startup", "--python-exit-code", "1", "-P"]
     source = tmp_path / "source.glb"
-    subprocess.run(command + [str(Path(__file__).with_name("blender_retopo_fixture.py")), "--", str(source)],
-                   check=True, capture_output=True, timeout=60)
-    return command, source
+    blender.run(Path(__file__).with_name("blender_retopo_fixture.py"), [source], cwd=tmp_path, what="fixture", timeout=60)
+    return source
 
 
+def _refine(source, output, params, timeout):
+    return blender.result(blender.run(ROOT/"bridges/blender_refine.py", [source, output, json.dumps(params)],
+                                      cwd=output.parent, what="refine", timeout=timeout))
+
+
+@pytest.mark.blender
 def test_quad_bake_and_animated_skin(tmp_path, rigged_source):
-    command, source = rigged_source
     output = tmp_path/"low.glb"
     params = dict(op="quad_retopo",targetFaces=500,bakeResolution=512,transferWeights=True)
-    proc = subprocess.run(command+[str(ROOT/"bridges/blender_refine.py"), "--", str(source), str(output),
-                                   json.dumps(params)], capture_output=True, encoding="utf8", errors="replace", timeout=240)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    report = json.loads(next(line[15:] for line in proc.stdout.splitlines() if line.startswith("ASTUDIO_RESULT ")))
+    report = _refine(rigged_source, output, params, 240)
     assert report["details"]["quad_ratio"] >= .85
     bq = report["details"]["bakeQuality"]
     assert bq["usedCage"] and bq["floatBuffer"] and bq["marginPx"] >= 8 and bq["errorPixelRatio"] < 0.05
@@ -133,11 +140,11 @@ def test_quad_bake_and_animated_skin(tmp_path, rigged_source):
             assert np.any((pixels[:,:,2]>185) & (pixels[:,:,1]<85))
 
 
+@pytest.mark.blender
 def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
     pytest.importorskip("mediapipe")
     import matplotlib
     from core_daemon.face_retopo import LANDMARKS
-    command,source = rigged_source
     Image.open(Path(matplotlib.get_data_path())/"sample_data"/"grace_hopper.jpg").resize((512,512)).save(
         tmp_path/"front_minus_y.png")
     guide = _detect_views(tmp_path, {"front_minus_y": {}})
@@ -153,10 +160,7 @@ def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
     path.write_text(json.dumps(guide))
     output = tmp_path/"face.glb"
     args = dict(op="quad_retopo",targetFaces=1800,faceRetopo=True,faceGuidePath=str(path),bakeMaps=False)
-    proc = subprocess.run(command+[str(ROOT/"bridges/blender_refine.py"),"--",str(source),str(output),
-                                   json.dumps(args)], capture_output=True,encoding="utf8",errors="replace",timeout=180)
-    assert proc.returncode == 0, proc.stdout+proc.stderr
-    report = json.loads(next(s[15:] for s in proc.stdout.splitlines() if s.startswith("ASTUDIO_RESULT ")))
+    report = _refine(rigged_source, output, args, 180)
     details = report["details"]
     assert details["face_retopo_applied"], report["limitations"]
     assert details["face_landmarks_hit"]==468 and details["face_quad_count"]>0
@@ -168,15 +172,11 @@ def test_visible_face_stitched_into_rigged_surface(tmp_path, rigged_source):
 
 
 
+@pytest.mark.blender
 @pytest.mark.parametrize("solver", ["forced", "native", "rollback"])
-def test_thin_branches_survive_quad_retopo(solver, rigged_source):
-    command, _ = rigged_source
+def test_thin_branches_survive_quad_retopo(tmp_path, solver):
     fixture = Path(__file__).with_name("blender_extremity_fixture.py")
-    proc = subprocess.run(command + [str(fixture), "--", solver], capture_output=True,
-                          encoding="utf8", errors="replace", timeout=180)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    result = json.loads(next(line.removeprefix("BRANCH_RESULT ") for line in proc.stdout.splitlines()
-                             if line.startswith("BRANCH_RESULT ")))
+    result = blender.result(blender.run(fixture, [solver], cwd=tmp_path, what="retopology", timeout=180))
     if solver == "rollback":
         assert result["extremity_patches_repaired"] == 0
         assert result["max_surface_miss_before"] == result["max_surface_miss_after"]

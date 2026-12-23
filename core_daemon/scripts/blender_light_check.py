@@ -810,7 +810,6 @@ def main() -> None:
         "renderSeconds": round(time.monotonic() - t0, 2),
     }
     (out_dir / "light_check.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("LIGHT_CHECK_OK:", json.dumps({"passed": report["passed"], "failures": failures, "seconds": report["renderSeconds"]}))
 
 
 if __name__ == "__main__":

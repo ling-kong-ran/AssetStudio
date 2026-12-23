@@ -415,13 +415,13 @@ def test_status_finds_a_run_by_id_alone_and_cancel_stops_it(entry) -> None:
 
 
 def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) -> None:
-    from core_daemon import production, vfx_model
+    from core_daemon import blender, vfx_model
 
     store = Store(tmp_path / "data")
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, *a, **k: (_ for _ in ()).throw(
         Problem(422, "no CLI", code="NO_AGENT_CLI")))
     monkeypatch.setattr(vfx_model, "active", lambda _store: {"model": "m-1"})
-    monkeypatch.setattr(production, "find_blender_executable", lambda _store=None: tmp_path / "blender")
+    monkeypatch.setattr(blender, "executable", lambda _store=None: tmp_path / "blender")
     checks = mcp_workflows.environment(store)
     assert checks["agentCli"] == {"ok": False, "detail": "no CLI"}
     assert checks["dialogueModel"] == {"ok": True, "detail": "m-1"}

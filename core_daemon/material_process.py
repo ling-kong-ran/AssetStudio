@@ -18,6 +18,9 @@ from typing import Any
 
 import numpy as np
 
+from . import blender
+from .i18n import tr
+
 SCRIPTS_DIR = Path(__file__).resolve().parent / "scripts"
 MATERIALS_JSON = Path(__file__).resolve().parent / "data" / "materials.json"
 GAME_BUDGETS_JSON = Path(__file__).resolve().parent / "data" / "game_budgets.json"
@@ -612,6 +615,7 @@ def run_part_concept_check(
     concept_camera_dir: list[float] | tuple[float, float, float] | None = None,
     cal_res: int = 320,
     timeout: float = 240.0,
+    store: Any = None,
 ) -> dict[str, Any]:
     """Render each part under calibrated neutral light from the concept's direction and check against crops."""
     glb = Path(glb_path).resolve()
@@ -624,14 +628,8 @@ def run_part_concept_check(
         "materialPlan": material_plan,
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else [0.0, -1.0, 0.0],
     }
-    _run_local_blender_script(
-        "blender_light_check.py",
-        [str(glb), str(out), json.dumps(opts, ensure_ascii=False)],
-        cwd=out,
-        timeout=timeout,
-    )
-    rep_path = out / "light_check.json"
-    lrep = json.loads(rep_path.read_text(encoding="utf-8")) if rep_path.is_file() else {}
+    render_lights(glb, out, opts, what=tr("单件检查"), timeout=timeout, store=store)
+    lrep = json.loads((out / "light_check.json").read_text(encoding="utf-8"))
     part_renders = lrep.get("partRenders") or {}
     c_paths = {
         k: (str(v.get("rgbPath") or "") if isinstance(v, dict) else str(v))
@@ -762,51 +760,19 @@ def measure_glb_texel_density(glb_path: str | Path) -> dict[str, Any]:
     }
 
 
-# Windows refuses a command line above 32767 characters, and a part with many materials has a longer recipe.
-MAX_ARGS_CHARS = 16_000
+def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, timeout: float, store: Any = None,
+                  cancel_event=None) -> None:
+    """Run `blender_light_check.py`, which writes its renders into `out`, and `light_check.json` unless it only renders."""
+    from .bake_backend import render_device
 
-
-def _run_local_blender_script(script_name: str, args: list[str], *, cwd: Path, timeout: float = 360.0,
-                              cancel_event=None) -> None:
-    """Execute one of our `core_daemon/scripts/*.py` bridges via the discovered Blender binary."""
-    import os
-    import subprocess
-    from .planner import run_subprocess_bounded
-    from .production import blender_env, find_blender_executable
-
-    override = os.environ.get("ASSET_STUDIO_BLENDER")
-    blender_bin = Path(override) if (override and Path(override).is_file()) else find_blender_executable()
-    script_path = SCRIPTS_DIR / script_name
-    if not script_path.is_file():
-        raise FileNotFoundError(f"Missing material script: {script_path}")
-    if script_name == "blender_light_check.py" and len(args) == 3:
-        from .bake_backend import render_device
-        opts = json.loads(args[2])
-        opts["renderDevice"] = render_device(Path(args[0]).stat().st_size,
-                                             resolution=int(opts.get("res", 512)), samples=int(opts.get("samples", 24)))
-        args = [*args[:2], json.dumps(opts, ensure_ascii=False)]
-    if sum(len(a) for a in args) > MAX_ARGS_CHARS:
-        args_file = Path(cwd) / f"{script_path.stem}_args.json"
-        args_file.write_text(json.dumps([str(script_path), *args], ensure_ascii=False), encoding="utf-8")
-        script_path, args = SCRIPTS_DIR / "blender_args_file.py", [str(args_file.resolve())]
-    cmd = [
-        str(blender_bin),
-        "--background",
-        "--factory-startup",
-        "--python-exit-code", "1",
-        "--python", str(script_path),
-        "--",
-        *args,
-    ]
-    with tempfile.TemporaryDirectory(dir=cwd, prefix="as-mat-") as scratch:
-        rc, out, err, timed_out = run_subprocess_bounded(
-            cmd, cwd=cwd, timeout=timeout, cancel_event=cancel_event, env=blender_env(scratch=Path(scratch))
-        )
-    if timed_out:
-        raise subprocess.TimeoutExpired(cmd, timeout)
-    if rc != 0:
-        tail = (err or out or b"").decode("utf-8", "replace")[-1200:]
-        raise RuntimeError(f"{script_name} failed (exit {rc}): {tail}")
+    device = render_device(glb.stat().st_size, resolution=int(options.get("res", 512)),
+                           samples=int(options.get("samples", 24)))
+    blender.run(
+        SCRIPTS_DIR / "blender_light_check.py",
+        [glb, out, json.dumps({**options, "renderDevice": device}, ensure_ascii=False)],
+        cwd=out, what=what, timeout=timeout, store=store, cancel_event=cancel_event,
+        writes=[out / ("concept_lit.png" if options["mode"] == "concept_preview" else "light_check.json")],
+    )
 
 
 def bake_glb_materials_for_delivery(
@@ -816,6 +782,7 @@ def bake_glb_materials_for_delivery(
     materials: dict[str, Any],
     budget: dict[str, Any] | None = None,
     timeout: float | None = None,
+    store: Any = None,
 ) -> dict[str, Any]:
     """Run Stages 1-4 at full delivery texel density on `in_glb` using explicit authored `materials`."""
     validated = validate_authored_materials(materials)
@@ -825,7 +792,7 @@ def bake_glb_materials_for_delivery(
     eff_budget = dict(budget or {"texelDensity": 1024, "texMax": 2048})
     eff_timeout = float(timeout) if timeout is not None else (900.0 if int(eff_budget.get("texMax") or 2048) >= 4096 else 360.0)
     t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="mat_deliver_", dir=out_path.parent) as td:
+    with tempfile.TemporaryDirectory(prefix="mat_deliver_", dir=out_path.parent, ignore_cleanup_errors=True) as td:
         meta_path = Path(td) / "material_meta.json"
         opts = {
             "budget": eff_budget,
@@ -835,13 +802,16 @@ def bake_glb_materials_for_delivery(
             "thicknessSamples": 4,
             "bevelSamples": 4,
         }
-        _run_local_blender_script(
-            "blender_material_process.py",
-            [str(in_path), str(out_path), str(meta_path), json.dumps(opts, ensure_ascii=False)],
+        blender.run(
+            SCRIPTS_DIR / "blender_material_process.py",
+            [in_path, out_path, meta_path, json.dumps(opts, ensure_ascii=False)],
             cwd=Path(td),
+            what=tr("烘焙贴图"),
+            writes=[out_path, meta_path],
             timeout=eff_timeout,
+            store=store,
         )
-        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
     sets = meta.get("textureSets") or []
     return {
         "path": str(out_path),
@@ -882,6 +852,7 @@ def run_light_check(
     inspected_surfaces=None,
     cancel_event=None,
     timeout: float = 360.0,
+    store: Any = None,
 ) -> dict[str, Any]:
     """Stage 6: Check under light — render under neutral studio & warm low sun, check untextured parts,
     UV seam continuity, and per-part authored colour CIE Delta E (< 10).
@@ -900,16 +871,8 @@ def run_light_check(
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else None,
         "conceptProjection": concept_projection,
     }
-    _run_local_blender_script(
-        "blender_light_check.py",
-        [str(glb), str(out), json.dumps(opts, ensure_ascii=False)],
-        cwd=out,
-        timeout=timeout,
-        **({"cancel_event": cancel_event} if cancel_event is not None else {}),
-    )
+    render_lights(glb, out, opts, what=tr("灯光渲染"), timeout=timeout, store=store, cancel_event=cancel_event)
     report_path = out / "light_check.json"
-    if not report_path.is_file():
-        raise RuntimeError(f"Light check did not produce {report_path}")
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
     if inspected_surfaces is not None:

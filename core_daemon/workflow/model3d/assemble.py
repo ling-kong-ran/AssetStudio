@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -676,7 +675,6 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
     cam = state.get("camera") or {}
     if cam.get("azimuthDeg") is not None:
         from ... import material_process
-        from ...production import ProductionError
 
         direction = blockout.part_camera_direction(cam, {})
         path = out / "concept_camera.png"
@@ -695,10 +693,9 @@ def render(state: dict[str, Any]) -> dict[str, Any]:
                     else:
                         if hint:
                             opts["studioKey"] = hint
-                material_process._run_local_blender_script(
-                    "blender_light_check.py", [str(assembly["glbPath"]), str(out), json.dumps(opts)],
-                    cwd=out, timeout=120)
-            except (RuntimeError, OSError, ProductionError, subprocess.TimeoutExpired) as exc:
+                material_process.render_lights(Path(assembly["glbPath"]), out, opts, what=tr("灯光渲染"), timeout=120,
+                                               store=ctx.store)
+            except (RuntimeError, OSError) as exc:
                 logger.warning("Assembly lighting incomplete: %s", str(exc)[:240])
                 paths["lightingWarning"] = f"Assembly lighting incomplete: {str(exc)[:240]}"
             # A late failure in the optional second view must not discard a

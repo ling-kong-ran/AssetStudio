@@ -11,20 +11,17 @@ from __future__ import annotations
 import json
 import math
 import struct
-import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from . import motion_library, motion_tools, scenes
+from . import blender, motion_library, scenes
 from .i18n import tr
 from .presets import library, store as preset_store
+from .publish import bridge_scripts
 from .store import Problem, Store
 
-
-_REPO_ROOT = Path(__file__).resolve().parent.parent
-_VARIANT_SCRIPT = _REPO_ROOT / "bridges" / "blender_pbr_variant.py"
 
 MODEL_GROUPS: tuple[str, ...] = ("建筑类", "植物类", "场景类", "武器类")
 
@@ -262,49 +259,15 @@ def is_default_variant_params(resolved: dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 # Headless Blender 5.2.2 PBR Variant Execution
 # ---------------------------------------------------------------------------
-def _invoke_pbr_variant_blender(
-    source_glb: Path,
-    out_glb: Path,
-    params: dict[str, Any],
-    *,
-    store: Store | None = None,
-    timeout: int = 180,
-) -> dict[str, Any]:
-    if not _VARIANT_SCRIPT.is_file():
-        raise RuntimeError(f"缺少 Blender PBR 变体编译脚本：{_VARIANT_SCRIPT}")
+def _invoke_pbr_variant_blender(source_glb: Path, out_glb: Path, params: dict[str, Any], *, store: Store) -> dict[str, Any]:
     if not source_glb.is_file():
         raise Problem(404, tr("找不到源 PBR 模型文件：{source_glb}", source_glb=source_glb))
-
-    blender = motion_tools._find_blender_exe(store)
-    stage_dir = store.stage if store is not None else None
-    with tempfile.TemporaryDirectory(prefix="as_pbrvar_", dir=stage_dir) as tmp_str:
-        cfg_path = Path(tmp_str) / "variant_cfg.json"
-        cfg_path.write_text(
-            json.dumps(
-                {
-                    "sourcePath": str(source_glb),
-                    "outPath": str(out_glb),
-                    "params": params,
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        proc = subprocess.run(
-            [blender, "--background", "--factory-startup", "--python", str(_VARIANT_SCRIPT), "--", str(cfg_path)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        if proc.returncode != 0:
-            tail = (proc.stderr or proc.stdout or "")[-900:]
-            raise RuntimeError(f"Blender PBR 参数变体编译失败: {tail}")
-
-        for line in reversed((proc.stdout or "").splitlines()):
-            if line.startswith("VARIANT_RESULT_JSON:"):
-                return json.loads(line[len("VARIANT_RESULT_JSON:") :])
-        raise RuntimeError(f"Blender 未返回 PBR 变体结果: {(proc.stdout or '')[-400:]}")
+    with tempfile.TemporaryDirectory(prefix="as_pbrvar_", dir=store.stage, ignore_cleanup_errors=True) as tmp:
+        config = Path(tmp) / "variant_cfg.json"
+        config.write_text(json.dumps({"sourcePath": str(source_glb), "outPath": str(out_glb), "params": params},
+                                     ensure_ascii=False), encoding="utf-8")
+        return blender.result(blender.run(bridge_scripts() / "blender_pbr_variant.py", [config], cwd=Path(tmp),
+                                          what=tr("PBR 变体生成"), writes=[out_glb], timeout=180, store=store))
 
 
 # ---------------------------------------------------------------------------
@@ -375,9 +338,7 @@ def generate_builtin_model(
         tmp = Path(tmp_str)
         out_glb = tmp / f"{preset_id}_variant.glb"
         with _source_file(preset, tmp) as src_glb:
-            stats = _invoke_pbr_variant_blender(src_glb, out_glb, merged, store=store, timeout=180)
-            if not out_glb.is_file():
-                raise RuntimeError(f"未能生成 PBR 参数变体 GLB：{preset_id}")
+            stats = _invoke_pbr_variant_blender(src_glb, out_glb, merged, store=store)
             archived = store.import_path(
                 out_glb,
                 source="builtin",
@@ -477,10 +438,7 @@ def generate_asset_variant(
         with store.open_asset_path(source_asset_id) as source_glb:
             if not source_glb.is_file() or source_glb.suffix.lower() != ".glb":
                 raise Problem(400, tr("仅支持对 GLB 3D 模型生成 PBR 参数变体：{source_asset_id}", source_asset_id=source_asset_id))
-            stats = _invoke_pbr_variant_blender(source_glb, out_glb, merged, store=store, timeout=180)
-        if not out_glb.is_file():
-            raise RuntimeError(f"未能生成资产 PBR 变体：{source_asset_id}")
-
+            stats = _invoke_pbr_variant_blender(source_glb, out_glb, merged, store=store)
         archived = store.import_path(
             out_glb,
             source="pbr_variant",

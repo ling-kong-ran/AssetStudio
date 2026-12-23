@@ -15,6 +15,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ... import (
+    blender,
     character_set,
     motion_doc,
     motion_edit,
@@ -25,8 +26,7 @@ from ... import (
     rig_linter,
 )
 from ...i18n import tr
-from ...production import ProductionError
-from ...store import Problem, file_digest
+from ...store import Problem, ProductionError, file_digest
 from .. import gates
 from ..types import InterruptRequest, ResumeDecision
 
@@ -610,7 +610,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         def repair() -> dict[str, Any]:
             try:
                 return rig_linter.repair_asset(store, state["modelId"], clean_skin_weights=True)["asset"]
-            except Problem:
+            except (Problem, ProductionError):
                 raise
             except Exception as exc:
                 raise ProductionError(tr("骨架蒙皮自动修复失败"), str(exc)) from exc
@@ -683,6 +683,8 @@ def export(state: dict[str, Any]) -> dict[str, Any]:
             skeleton_standard=asked.get("skeletonStandard", "source"), fps=int(asked.get("fps", 30)),
             root_motion_mode=asked.get("rootMotionMode", "in_place"), only_animation=bool(asked.get("onlyAnimation")),
             model_id=asked.get("modelId"), name=asked.get("name"), expected_credits=asked.get("expectedCredits"))
+    except blender.BlenderError as exc:
+        raise Problem(exc.status, exc.user_message, code=exc.code) from exc
     except ProductionError as exc:
         raise Problem(502, exc.user_message, code="MOTION_EXPORT_FAILED") from exc
     return {"exported": result}

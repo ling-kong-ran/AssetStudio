@@ -1,6 +1,5 @@
 """Surface regressions independent of the workflow harness and provider accounts."""
 import json
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,9 +7,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon import deliver
+from core_daemon import blender, deliver
 from core_daemon.motion_edit import _load_glb
-from core_daemon.production import ProductionError, find_blender_executable
 from core_daemon.scripts import studio_uv
 from core_daemon.workflow.model3d import surface
 
@@ -150,10 +148,6 @@ def test_domain_reference_masks_own_pixels_and_records_occlusion(tmp_path):
 
 @pytest.mark.blender
 def test_real_bake_retains_ice_and_metal_domains(tmp_path):
-    try:
-        blender = find_blender_executable()
-    except ProductionError:
-        pytest.skip("Blender not installed")
     script = tmp_path / "bake.py"
     bridge = Path(__file__).resolve().parents[2] / "bridges"
     script.write_text(f"import sys\nsys.path.insert(0, {str(bridge)!r})\n" + """
@@ -190,9 +184,7 @@ br._export_and_verify_glb(os.path.abspath("baked.glb"), 1, {})
 with open("quality.json", "w") as f:
     json.dump(quality, f)
 """, encoding="utf-8")
-    proc = subprocess.run([str(blender), "-b", "-t", "2", "--factory-startup", "--python-exit-code", "1",
-                           "--python", str(script)], cwd=tmp_path, capture_output=True, timeout=180)
-    assert proc.returncode == 0, (proc.stdout + proc.stderr).decode(errors="replace")[-2500:]
+    blender.run(script, [], cwd=tmp_path, what="bake", timeout=180)
     quality = json.loads((tmp_path / "quality.json").read_text())
     assert quality["retainedMaterialDomains"]
     assert quality["activeUVPixels"] > 10 and quality["projectionHitRatio"] >= 0.998

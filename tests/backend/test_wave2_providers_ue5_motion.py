@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import threading
 import time
@@ -17,7 +16,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 
-from core_daemon import motion_edit, motion_engine, providers
+from core_daemon import blender, motion_edit, motion_engine, providers
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.publish import _folder_name, bridge_scripts, editor_path
@@ -264,8 +263,7 @@ def test_mcp_generates_with_meshy_and_publishes_to_unreal(workspace, monkeypatch
 def skinned_model(tmp_path_factory):
     out = tmp_path_factory.mktemp("humanoid") / "performer.glb"
     script = Path(__file__).with_name("make_skeletal_fixture.py")
-    subprocess.run([editor_path("blender"), "--background", "--factory-startup", "--disable-autoexec",
-                    "--python-exit-code", "1", "--python", str(script), "--", str(out)], check=True, timeout=90)
+    blender.run(script, [out], cwd=out.parent, what="fixture", timeout=90)
     inspect_glb(out)
     return out
 

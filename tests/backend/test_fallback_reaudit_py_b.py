@@ -356,7 +356,7 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
     uv_dir.mkdir()
     src_glb = tmp_path / "bad.glb"
     src_glb.write_bytes(b"not a glb")
-    ctx = SimpleNamespace(new_dir=lambda: uv_dir, log=logs.append)
+    ctx = SimpleNamespace(new_dir=lambda: uv_dir, log=logs.append, store=None)
     token = gates.set_context(ctx)
     try:
         monkeypatch.setattr(surface, "_run_blender", lambda *a, **kw: "blender failed")
@@ -382,7 +382,7 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
         def frame(self, az, el, size=512):
             return fake_frame
 
-    ctx2 = SimpleNamespace(new_dir=lambda: rend_dir, log=logs2.append, check_cancelled=lambda: None)
+    ctx2 = SimpleNamespace(new_dir=lambda: rend_dir, log=logs2.append, check_cancelled=lambda: None, store=None)
     token2 = gates.set_context(ctx2)
     try:
         monkeypatch.setattr("core_daemon.inspection_rays.Inspector", _FakeInspector)
@@ -394,7 +394,7 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
         def _write_corrupt_lit(script, args, **kw):
             (rend_dir / "concept_lit.png").write_bytes(b"corrupt png bytes")
 
-        monkeypatch.setattr("core_daemon.material_process._run_local_blender_script", _write_corrupt_lit)
+        monkeypatch.setattr("core_daemon.blender.run", _write_corrupt_lit)
         res_render = assemble.render(
             {
                 "modulePlan": {"palette": {}},

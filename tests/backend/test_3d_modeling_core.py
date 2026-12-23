@@ -10,27 +10,18 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from core_daemon.production import ProductionError, find_blender_executable
+from core_daemon import blender
 from core_daemon.voxel_carving import carve_multiview_voxel_mesh
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BRIDGES_DIR = REPO_ROOT / "bridges"
 RUNNER_PATH = BRIDGES_DIR / "blender_session_runner.py"
-
-
-def _blender_cmd() -> list[str]:
-    try:
-        exe = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
-    return [str(exe), "-b", "-t", "4", "--factory-startup", "--python-exit-code", "1"]
 
 
 def _run_blender_expr(script_body: str, tmp_path: Path, timeout: int = 120) -> dict:
@@ -44,15 +35,7 @@ def _run_blender_expr(script_body: str, tmp_path: Path, timeout: int = 120) -> d
         "    json.dump(RESULT, _f, ensure_ascii=False)\n"
     )
     script_p.write_text(full_script, encoding="utf-8")
-    proc = subprocess.run(
-        _blender_cmd() + ["--python", str(script_p)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-    assert proc.returncode == 0, f"Blender failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    blender.run(script_p, [], cwd=tmp_path, what="check", timeout=timeout)
     return json.loads(out_p.read_text(encoding="utf-8"))
 
 
@@ -62,18 +45,11 @@ def _run_session(work_dir: Path, payload: dict, timeout: int = 120) -> dict:
     req_p = work_dir / "req.json"
     meta_p = work_dir / "meta.json"
     req_p.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-    proc = subprocess.run(
-        _blender_cmd() + ["--python", str(RUNNER_PATH), "--", str(blend_p), str(req_p), str(meta_p)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-    assert proc.returncode == 0, f"Session runner failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    blender.run(RUNNER_PATH, [blend_p, req_p, meta_p], cwd=work_dir, what="session", timeout=timeout)
     return json.loads(meta_p.read_text(encoding="utf-8"))
 
 
+@pytest.mark.blender
 def test_ship_hull_loft_special_case_removed(tmp_path: Path):
     """Single-axis ship hull loft special-case must be completely removed from runner & builtins."""
     runner_src = RUNNER_PATH.read_text(encoding="utf-8")
@@ -102,6 +78,7 @@ def test_ship_hull_loft_special_case_removed(tmp_path: Path):
     assert info["has_topo_audit"] is True
 
 
+@pytest.mark.blender
 def test_6view_voxel_carving_multi_branch_and_blender_import(tmp_path: Path):
     """6-view Voxel Space Carving builds a watertight all-quad multi-branch humanoid base mesh."""
     # Synthesize an asymmetric multi-branch humanoid volume (torso, head, 2 arms at different heights, 2 separated legs)
@@ -163,6 +140,7 @@ def test_6view_voxel_carving_multi_branch_and_blender_import(tmp_path: Path):
     assert vc["quads"] == res["quadCount"]
 
 
+@pytest.mark.blender
 def test_quad_fairing_and_flow_optimizer_in_blender(tmp_path: Path):
     """Tangential fairing + checkerboard equalization reduces jitter & skew while staying locked to surface."""
     script = """
@@ -237,6 +215,7 @@ RESULT = optimize_quad_topology(
     assert res["maxSurfaceDrift"] < 0.01, res
 
 
+@pytest.mark.blender
 def test_quad_kit_transitions_loops_poles_and_rollback(tmp_path: Path):
     """Verify QuadTransaction rollback, 3->1/2->1/4->2 transitions, concentric loops, and pole shift."""
     script = """
@@ -364,6 +343,7 @@ RESULT = {
     assert res["torusValidAfterShift"]["valid"] is True and res["torusValidAfterShift"]["tris"] == 0
 
 
+@pytest.mark.blender
 def test_topo_audit_diagnostics_and_6view_wireframe_sheet(tmp_path: Path):
     """Verify `op='topo_audit'` emits structured metrics and renders 6-view loop-colorized quad wireframe sheet."""
     init_script = tmp_path / "make_torso.py"

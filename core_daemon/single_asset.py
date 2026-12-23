@@ -794,6 +794,7 @@ def _preview(store, root, state, p, build):
                     mat_rep.get("materialPlan") or merged_materials,
                     part_crops,
                     directory / "material_check",
+                    store=store,
                 )
         if measured:
             checked["turnaround"] = compare(glb, root / "views", directory, root / "concept.png",
@@ -983,6 +984,7 @@ def _deliver(store, root, state, p):
             },
             materials=authored_mats,
             timeout=900.0 if delivery_tex_max >= 4096 else 360.0,
+            store=store,
         )
 
     highpoly_asset_id = row["sourceAsset"]

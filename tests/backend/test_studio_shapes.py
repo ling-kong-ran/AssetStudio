@@ -1,9 +1,7 @@
 """Rounded and tapered traces and traced tubes: pure numpy parts here, real builds in Blender."""
 
 import json
-import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -200,18 +198,15 @@ def _silhouette(xyz, tris, scale=4):
 
 @pytest.mark.blender
 def test_rounded_wedge_and_tube_builds(tmp_path):
-    from core_daemon.production import find_blender_executable
+    from core_daemon import blender
 
     for name in ("studio_forms.py", "studio_views.py"):
         shutil.copyfile(SCRIPTS / name, tmp_path / name)
     front = _views(tmp_path / "views.npz")
     (tmp_path / "controls.json").write_text(json.dumps({"_studio_views": str(tmp_path / "views.npz")}), "utf8")
     (tmp_path / "build.py").write_text(BUILD, "utf8")
-    result = subprocess.run([str(find_blender_executable()), "-b", "--factory-startup", "--python-exit-code", "1",
-                             "--python", str(tmp_path / "build.py")], cwd=tmp_path, capture_output=True,
-                            encoding="utf8", errors="replace", timeout=300, env={**os.environ})
-    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
-    report = json.loads(next(line for line in result.stdout.splitlines() if line.startswith("RESULT"))[6:])
+    output = blender.run(tmp_path / "build.py", [], cwd=tmp_path, what="build", timeout=300)
+    report = json.loads(next(line for line in output.splitlines() if line.startswith("RESULT"))[6:])
     # Plain traces are what they were before rounding and tubes existed.
     assert report["counts"] == {"Shield": [82, 123], "Ladder": [40, 64], "All": [122, 187], "Side": [8, 8]}
     parts = report["parts"]

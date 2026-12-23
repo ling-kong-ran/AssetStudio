@@ -1553,7 +1553,6 @@ def main() -> int:
 
     out_meta.parent.mkdir(parents=True, exist_ok=True)
     out_meta.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("BLENDER_DELIVER_OK:", json.dumps({"stage": stage, "ok": res.get("ok")}, ensure_ascii=False), flush=True)
     return 0
 
 

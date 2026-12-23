@@ -26,7 +26,7 @@ from typing import Any
 
 import numpy as np
 
-from core_daemon import agent_model_jobs, fidelity, fidelity_benchmark as fb
+from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
@@ -41,46 +41,36 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _extract_mesh_npz(blend_or_glb: Path, out_npz: Path, tmp_dir: Path) -> Path | None:
-    """Export triangulated world-space verts & faces from a .blend or .glb into `.npz` for `dense_mesh_metrics`."""
-    from core_daemon.production import find_blender_executable, run_subprocess_bounded
+_MESH_SCRIPT = """
+import json, sys
+import bpy, bmesh
+import numpy as np
 
-    expr = "\n".join([
-        "import bpy, bmesh, numpy as np, sys",
-        "src, dst = sys.argv[sys.argv.index('--')+1:][:2]",
-        "bpy.ops.wm.read_factory_settings(use_empty=True)",
-        "if src.lower().endswith('.blend'):",
-        "    bpy.ops.wm.open_mainfile(filepath=src)",
-        "else:",
-        "    bpy.ops.import_scene.gltf(filepath=src)",
-        "bpy.context.view_layer.update()",
-        "deps = bpy.context.evaluated_depsgraph_get()",
-        "vs, fs, off = [], [], 0",
-        "for o in [x for x in bpy.context.scene.objects if x.type=='MESH' and not x.hide_render]:",
-        "    eo = o.evaluated_get(deps); me = eo.to_mesh(); bm = bmesh.new(); bm.from_mesh(me)",
-        "    bm.transform(o.matrix_world); bmesh.ops.triangulate(bm, faces=list(bm.faces))",
-        "    bm.verts.ensure_lookup_table()",
-        "    vs.extend([(v.co.x, v.co.y, v.co.z) for v in bm.verts])",
-        "    fs.extend([(f.verts[0].index+off, f.verts[1].index+off, f.verts[2].index+off) for f in bm.faces])",
-        "    off += len(bm.verts); bm.free(); eo.to_mesh_clear()",
-        "np.savez_compressed(dst, verts=np.asarray(vs, dtype=np.float32), faces=np.asarray(fs, dtype=np.int32))",
-    ])
+cfg = json.load(open(sys.argv[sys.argv.index("--") + 1], encoding="utf-8"))
+bpy.ops.wm.read_factory_settings(use_empty=True)
+if cfg["source"].lower().endswith(".blend"):
+    bpy.ops.wm.open_mainfile(filepath=cfg["source"])
+else:
+    bpy.ops.import_scene.gltf(filepath=cfg["source"])
+bpy.context.view_layer.update()
+deps = bpy.context.evaluated_depsgraph_get()
+vs, fs, off = [], [], 0
+for o in [x for x in bpy.context.scene.objects if x.type == "MESH" and not x.hide_render]:
+    eo = o.evaluated_get(deps); me = eo.to_mesh(); bm = bmesh.new(); bm.from_mesh(me)
+    bm.transform(o.matrix_world); bmesh.ops.triangulate(bm, faces=list(bm.faces))
+    bm.verts.ensure_lookup_table()
+    vs.extend([(v.co.x, v.co.y, v.co.z) for v in bm.verts])
+    fs.extend([(f.verts[0].index + off, f.verts[1].index + off, f.verts[2].index + off) for f in bm.faces])
+    off += len(bm.verts); bm.free(); eo.to_mesh_clear()
+np.savez_compressed(cfg["out"], verts=np.asarray(vs, dtype=np.float32), faces=np.asarray(fs, dtype=np.int32))
+"""
+
+
+def _extract_mesh_npz(blend_or_glb: Path, out_npz: Path, tmp_dir: Path) -> Path:
+    """Export triangulated world-space verts & faces from a .blend or .glb into `.npz` for `dense_mesh_metrics`."""
     out_npz.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        str(find_blender_executable()),
-        "--background",
-        "--factory-startup",
-        "--python-exit-code",
-        "1",
-        "--python-expr",
-        expr,
-        "--",
-        str(blend_or_glb),
-        str(out_npz),
-    ]
-    rc, _, _, timed_out = run_subprocess_bounded(cmd, cwd=tmp_dir, stdin_bytes=None, timeout=120.0)
-    if timed_out or rc != 0 or not out_npz.is_file():
-        return None
+    blender.run_source(_MESH_SCRIPT, {"source": str(blend_or_glb), "out": str(out_npz)}, cwd=tmp_dir,
+                       what="Mesh export", writes=[out_npz], timeout=120)
     return out_npz
 
 
@@ -188,9 +178,10 @@ async def _call_mcp_tool(mcp, action: str, params: dict[str, Any]) -> dict[str, 
 def _compute_3d_error(gt_npz: str | None, cand_path: Path | None, work_dir: Path) -> dict[str, Any]:
     if not gt_npz or not Path(gt_npz).is_file() or cand_path is None or not cand_path.is_file():
         return {"chamfer3dPct": None, "fscore1Pct": None, "fscore2Pct": None}
-    cand_npz = _extract_mesh_npz(cand_path, work_dir / "cand_mesh.npz", work_dir)
-    if cand_npz is None:
-        return {"chamfer3dPct": None, "fscore1Pct": None, "fscore2Pct": None}
+    try:
+        cand_npz = _extract_mesh_npz(cand_path, work_dir / "cand_mesh.npz", work_dir)
+    except blender.BlenderError as exc:
+        return {"chamfer3dPct": None, "fscore1Pct": None, "fscore2Pct": None, "error3d": exc.user_message}
     m = fb.dense_mesh_metrics(gt_npz, cand_npz, n=30000)
     return {
         "chamfer3dPct": m.get("chamferPct"),

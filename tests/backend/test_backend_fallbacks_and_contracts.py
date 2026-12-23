@@ -14,6 +14,7 @@ import pytest
 from PIL import Image
 
 from core_daemon import (
+    blender,
     agent_model_jobs,
     agent_skills,
     ai_keys,
@@ -117,13 +118,13 @@ def test_mcp_blender_session_base_glb_spec_passes_forward_axis_unchanged(tmp_pat
     glb.write_bytes(sample_glb())
     recorded: list[dict[str, Any]] = []
 
-    def _fake_runner(script_name: str, args: list[str], **_kw):
+    def _fake_runner(script: Path, args: list, **_kw):
         req_p = Path(args[1])
         meta_p = Path(args[2])
         recorded.append(json.loads(req_p.read_text(encoding="utf-8")))
         meta_p.write_text(json.dumps({"ok": True, "meshCount": 1, "triangles": 12}), encoding="utf-8")
 
-    monkeypatch.setattr(production, "_run_blender_script", _fake_runner)
+    monkeypatch.setattr(blender, "run", _fake_runner)
 
     res = _call_mcp(
         mcp,

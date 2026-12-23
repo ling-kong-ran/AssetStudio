@@ -15,12 +15,12 @@
 | `model_3d(blender_session)` 的 `exec` | `params.script`、`params.script_path` | `mcp_compact._require_blender_script` |
 | `blender_session` 的 `init`、`auto_pipeline`、`auto_refine_loop`、`param_space`，以及 `reference_to_3d` | 同上，写入会话目录里的 `patch.py` 后交给会话运行器 | 写入前检查 |
 
-守护进程自己不执行 Agent 的 Python：`core_daemon` 里没有 `exec`、`eval`、`runpy` 之类的调用。其余 `--python` 启动 Blender 的地方运行的都是应用自带的脚本。Agent 传来的 `parameters` 只是以数据形式注入脚本的全局变量 `PARAMS`。
+守护进程自己不执行 Agent 的 Python：`core_daemon` 里没有 `exec`、`eval`、`runpy` 之类的调用。其余启动 Blender 的地方运行的都是应用自带的脚本。Agent 传来的 `parameters` 只是以数据形式注入脚本的全局变量 `PARAMS`。
 
-另外，所有经 `production._run_blender_script` 启动的 Blender：
+另外，所有后台 Blender 都由 `core_daemon/blender.py` 启动：
 
 - 加了 `--disable-autoexec`，不自动运行 .blend 里的脚本、驱动表达式；
-- 只拿到最小环境变量（`production.blender_env`）：系统路径、显示和显卡相关、字体、`BLENDER*`、`STUDIO_*`。API Key、令牌、服务商设置、代理、MCP 连接信息都不传入。
+- 只拿到最小环境变量（`blender.environment`）：系统路径、显示和显卡相关、字体、`BLENDER_USER_*`、`BLENDER_SYSTEM_*`、`BLENDER_OCIO`。API Key、令牌、服务商设置、代理、MCP 连接信息都不传入。
 
 ## 拒绝什么
 

@@ -2,15 +2,13 @@
 multi-clip packer. Presets are decrypted in memory by preset_store and never written to disk as presets."""
 from __future__ import annotations
 
-import json
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from . import motion_doc, motion_edit, motion_tools
+from . import blender, motion_doc, motion_edit
 from .i18n import tr
 from .presets import library, store as preset_store
 from .store import Problem, Store
@@ -191,7 +189,6 @@ bpy.ops.export_scene.gltf(
     export_animations=True,
     export_force_sampling=True,
 )
-print("MOCAP_IMPORT_OK", flush=True)
 """
 
 
@@ -230,24 +227,17 @@ def import_mocap_file(store: Store, src_path: Path, name: str | None = None) -> 
         )
         return {"ok": True, "asset": archived}
 
-    blender = motion_tools._find_blender_exe()
-    with tempfile.TemporaryDirectory(prefix="as_mocap_", dir=store.stage) as tmp_str:
-        tmp = Path(tmp_str)
-        script_path = tmp / "import_mocap.py"
-        cfg_path = tmp / "cfg.json"
-        out_glb = tmp / f"{src_path.stem}.glb"
-        script_path.write_text(_BLENDER_IMPORT_MOCAP_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(json.dumps({
-            "srcPath": str(src_path),
-            "outPath": str(out_glb),
-            "fps": 30,
-        }), encoding="utf-8")
-        proc = subprocess.run(
-            [blender, "--background", "--factory-startup", "--python", str(script_path), "--", str(cfg_path)],
-            capture_output=True, text=True, timeout=120, check=False,
+    with tempfile.TemporaryDirectory(prefix="as_mocap_", dir=store.stage, ignore_cleanup_errors=True) as tmp_str:
+        out_glb = Path(tmp_str) / f"{src_path.stem}.glb"
+        blender.run_source(
+            _BLENDER_IMPORT_MOCAP_SCRIPT,
+            {"srcPath": str(src_path), "outPath": str(out_glb), "fps": 30},
+            cwd=out_glb.parent,
+            what=tr("外部动捕导入"),
+            writes=[out_glb],
+            timeout=120,
+            store=store,
         )
-        if proc.returncode != 0 or not out_glb.is_file():
-            raise RuntimeError(tr("外部动捕导入失败: {tail}", tail=(proc.stderr or proc.stdout)[-600:]))
         out_name = (name or f"{src_path.stem}.glb")
         if not out_name.lower().endswith(".glb"):
             out_name += ".glb"

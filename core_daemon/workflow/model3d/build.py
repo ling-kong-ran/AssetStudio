@@ -15,11 +15,12 @@ from typing import Any
 
 import numpy as np
 
-from ... import agent_cli, provider_login
+from ... import agent_cli, blender, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
 from ...motion_edit import _dump_glb, _load_glb
+from ...publish import bridge_scripts
 from ...store import Problem
 from .. import gates
 from ..types import InterruptRequest, NodeSpec, ResumeDecision
@@ -399,14 +400,12 @@ def _run_session(ctx: Any, state: dict[str, Any], folder: Path, resume: Path | N
     files, baseline = _shape_inputs(state, folder)
     direct = _direct_script(state) if resume is None and not baseline else None
     if direct:
-        from ...production import _run_blender_script
         script, glb = folder / "build.py", folder / "output.glb"
         script.write_text(direct, encoding="utf-8")
         options = {"preserve_parts": True, "preserve_world_coords": True, "render_4view": False,
                    "bake_ao": False, "bake_pbr": False}
-        _run_blender_script("blender_mcp_runner.py",
-                            [str(script), str(glb), str(folder / "meta.json"), json.dumps(options)],
-                            cwd=folder, error_prefix="Blender", timeout=90.0)
+        blender.run(bridge_scripts() / "blender_mcp_runner.py", [script, glb, folder / "meta.json", json.dumps(options)],
+                    cwd=folder, what=tr("Blender AI 建模"), writes=[glb], timeout=90.0, store=ctx.store)
         result = {"glbPath": str(glb), "scriptPath": str(script), "dir": str(folder)}
     else:
         token = gates.set_context(_Session(ctx, folder))

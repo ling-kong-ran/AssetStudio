@@ -79,10 +79,9 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, vfx_model
+    from . import agent_cli, blender, vfx_model
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
-    from .production import ProductionError, find_blender_executable
 
     checks: dict[str, dict[str, Any]] = {}
     try:
@@ -100,8 +99,8 @@ def environment(store) -> dict[str, dict[str, Any]]:
     except Problem as exc:
         checks["imageChannel"] = {"ok": False, "detail": str(exc)}
     try:
-        checks["blender"] = {"ok": True, "detail": str(find_blender_executable(store))}
-    except ProductionError as exc:
+        checks["blender"] = {"ok": True, "detail": str(blender.executable(store))}
+    except blender.NotInstalled as exc:
         checks["blender"] = {"ok": False, "detail": str(exc)}
     window = store.workspace_window()
     checks["appWindow"] = {"ok": window["online"], "detail": "An AssetStudio window is open." if window["online"] else

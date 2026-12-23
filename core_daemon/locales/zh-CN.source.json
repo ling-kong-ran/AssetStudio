@@ -311,6 +311,7 @@
   "Blender AI 建模": {
     "text": "Blender AI 建模",
     "files": [
+      "core_daemon/workflow/model3d/build.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
@@ -342,16 +343,13 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "Blender 未生成可验证的资源回执": {
-    "text": "Blender 未生成可验证的资源回执",
+  "Blender 意外退出（{code}）": {
+    "text": "Blender 意外退出（{code}）",
+    "params": [
+      "code"
+    ],
     "files": [
-      "core_daemon/publish.py"
-    ]
-  },
-  "Blender 精修未生成有效的模型文件": {
-    "text": "Blender 精修未生成有效的模型文件",
-    "files": [
-      "core_daemon/production.py"
+      "core_daemon/blender.py"
     ]
   },
   "Blender 精修模型": {
@@ -366,6 +364,12 @@
       "core_daemon/production.py"
     ]
   },
+  "Blender 脚本没有返回可用的结果": {
+    "text": "Blender 脚本没有返回可用的结果",
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
   "Blender 资产交付({tag})": {
     "text": "Blender 资产交付({tag})",
     "params": [
@@ -375,13 +379,10 @@
       "core_daemon/deliver.py"
     ]
   },
-  "Blender 资产交付({tag})未生成回执文件": {
-    "text": "Blender 资产交付({tag})未生成回执文件",
-    "params": [
-      "tag"
-    ],
+  "Blender 资产转换": {
+    "text": "Blender 资产转换",
     "files": [
-      "core_daemon/deliver.py"
+      "core_daemon/publish.py"
     ]
   },
   "Claude 配置文件 {path} JSON 解析失败：{exc}": {
@@ -428,12 +429,6 @@
     "text": "FBX 回读文件与本轮体检记录不符，请重新运行交付体检",
     "files": [
       "core_daemon/workflow/model3d/fbx_artifact.py"
-    ]
-  },
-  "FBX 导出未生成有效文件": {
-    "text": "FBX 导出未生成有效文件",
-    "files": [
-      "core_daemon/motion_export.py"
     ]
   },
   "FBX、GLB 或 BVH 动作包": {
@@ -1198,6 +1193,12 @@
       "core_daemon/ai_keys.py"
     ]
   },
+  "PBR 变体生成": {
+    "text": "PBR 变体生成",
+    "files": [
+      "core_daemon/model_library.py"
+    ]
+  },
   "PBR 变体生成失败：{exc}": {
     "text": "PBR 变体生成失败：{exc}",
     "params": [
@@ -1338,12 +1339,6 @@
   },
   "UV 展开": {
     "text": "UV 展开",
-    "files": [
-      "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
-  "UV 展开失败": {
-    "text": "UV 展开失败",
     "files": [
       "core_daemon/workflow/model3d/surface.py"
     ]
@@ -1862,12 +1857,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "quad_retopo 未产出有效网格": {
-    "text": "quad_retopo 未产出有效网格",
-    "files": [
-      "core_daemon/deliver.py"
-    ]
-  },
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": {
     "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数",
     "files": [
@@ -2107,25 +2096,6 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "{error_prefix}失败，请检查参数或 Blender 环境": {
-    "text": "{error_prefix}失败，请检查参数或 Blender 环境",
-    "params": [
-      "error_prefix"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "{error_prefix}失败：{error}": {
-    "text": "{error_prefix}失败：{error}",
-    "params": [
-      "error",
-      "error_prefix"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "{error_prefix}未生成有效的 GLB 文件": {
     "text": "{error_prefix}未生成有效的 GLB 文件",
     "params": [
@@ -2137,15 +2107,6 @@
   },
   "{error_prefix}生成的 GLB 内容为空": {
     "text": "{error_prefix}生成的 GLB 内容为空",
-    "params": [
-      "error_prefix"
-    ],
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "{error_prefix}超时，请降低复杂度后重试": {
-    "text": "{error_prefix}超时，请降低复杂度后重试",
     "params": [
       "error_prefix"
     ],
@@ -3265,6 +3226,25 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{what}失败：{reason}": {
+    "text": "{what}失败：{reason}",
+    "params": [
+      "reason",
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
+  "{what}已取消": {
+    "text": "{what}已取消",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
   "{what}无法读取：{reason}": {
     "text": "{what}无法读取：{reason}",
     "params": [
@@ -3273,6 +3253,15 @@
     ],
     "files": [
       "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "{what}超时，请降低复杂度后重试": {
+    "text": "{what}超时，请降低复杂度后重试",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
     ]
   },
   "{where} 有不认识的字段：{fields}。可用字段：{allowed}。": {
@@ -4749,6 +4738,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "保存 Blender 工程": {
+    "text": "保存 Blender 工程",
+    "files": [
+      "core_daemon/workflow/model3d/engineering.py"
+    ]
+  },
   "保留草稿，结束本次制作": {
     "text": "保留草稿，结束本次制作",
     "files": [
@@ -5415,6 +5410,12 @@
       "core_daemon/planner.py"
     ]
   },
+  "动作审片": {
+    "text": "动作审片",
+    "files": [
+      "core_daemon/motion_tools.py"
+    ]
+  },
   "动作审片渲染失败: {exc}": {
     "text": "动作审片渲染失败: {exc}",
     "params": [
@@ -5582,15 +5583,6 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "动作近景审片渲染失败: {tail}": {
-    "text": "动作近景审片渲染失败: {tail}",
-    "params": [
-      "tail"
-    ],
-    "files": [
-      "core_daemon/motion_tools.py"
-    ]
-  },
   "动作重定向": {
     "text": "动作重定向",
     "files": [
@@ -5662,6 +5654,7 @@
   "单件检查": {
     "text": "单件检查",
     "files": [
+      "core_daemon/material_process.py",
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
@@ -6212,7 +6205,7 @@
   "启动 Blender 进程失败，请检查安装路径": {
     "text": "启动 Blender 进程失败，请检查安装路径",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/blender.py"
     ]
   },
   "启动 agent 失败": {
@@ -6832,19 +6825,16 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "外部动捕导入": {
+    "text": "外部动捕导入",
+    "files": [
+      "core_daemon/motion_library.py"
+    ]
+  },
   "外部动捕导入失败": {
     "text": "外部动捕导入失败",
     "files": [
       "core_daemon/production.py"
-    ]
-  },
-  "外部动捕导入失败: {tail}": {
-    "text": "外部动捕导入失败: {tail}",
-    "params": [
-      "tail"
-    ],
-    "files": [
-      "core_daemon/motion_library.py"
     ]
   },
   "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": {
@@ -7249,18 +7239,6 @@
   },
   "导出往返回执未覆盖全部目标引擎和格式": {
     "text": "导出往返回执未覆盖全部目标引擎和格式",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "导出往返核验失败": {
-    "text": "导出往返核验失败",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "导出往返核验超时": {
-    "text": "导出往返核验超时",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
@@ -10843,12 +10821,6 @@
       "core_daemon/planner.py"
     ]
   },
-  "未找到本地 Blender，请在顶部「运行环境」中前往官网下载或手动选择 blender.exe": {
-    "text": "未找到本地 Blender，请在顶部「运行环境」中前往官网下载或手动选择 blender.exe",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "未找到本地 {cli} 命令行，请确认已正确安装": {
     "text": "未找到本地 {cli} 命令行，请确认已正确安装",
     "params": [
@@ -10964,12 +10936,6 @@
     "text": "未检测到可用的 Tailscale 或局域网地址",
     "files": [
       "core_daemon/remote_mcp.py"
-    ]
-  },
-  "未检测到本地 Blender，请在顶部「运行环境」中下载或定位 blender.exe": {
-    "text": "未检测到本地 Blender，请在顶部「运行环境」中下载或定位 blender.exe",
-    "files": [
-      "core_daemon/motion_tools.py"
     ]
   },
   "未检测到本地 {name}，可在「运行环境」中免费下载或手动定位可执行文件": {
@@ -12351,6 +12317,15 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "没有生成文件 {name}": {
+    "text": "没有生成文件 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
   "没有画出四视图：{exc}。已把原图当作正视图，根据轮廓估计厚度。侧视和俯视仅供检查体积。": {
     "text": "没有画出四视图：{exc}。已把原图当作正视图，根据轮廓估计厚度。侧视和俯视仅供检查体积。",
     "params": [
@@ -12656,6 +12631,8 @@
   "灯光渲染": {
     "text": "灯光渲染",
     "files": [
+      "core_daemon/material_process.py",
+      "core_daemon/workflow/model3d/assemble.py",
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
@@ -12665,16 +12642,16 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "烘焙没有输出逐部件质量报告": {
-    "text": "烘焙没有输出逐部件质量报告",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
   "烘焙质量报告无效": {
     "text": "烘焙质量报告无效",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "烘焙贴图": {
+    "text": "烘焙贴图",
+    "files": [
+      "core_daemon/material_process.py"
     ]
   },
   "爆炸": {
@@ -14721,7 +14698,7 @@
       "script_name"
     ],
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/blender.py"
     ]
   },
   "缺少 UI 主题 themeId（可选：{allowed}）": {
@@ -14989,12 +14966,6 @@
     "text": "缺少高模母版文件，无法执行几何修复",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "网格体检未返回结构化结果": {
-    "text": "网格体检未返回结构化结果",
-    "files": [
-      "core_daemon/production.py"
     ]
   },
   "网格名称缺失或重复，无法一一匹配高低模": {
@@ -15805,6 +15776,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "解压压缩的 GLB": {
+    "text": "解压压缩的 GLB",
+    "files": [
+      "core_daemon/glb_codec.py"
+    ]
+  },
   "解压后没有找到可执行文件，安装包结构异常": {
     "text": "解压后没有找到可执行文件，安装包结构异常",
     "files": [
@@ -16280,12 +16257,6 @@
       "core_daemon/workflow/api.py"
     ]
   },
-  "请求的桥接脚本不在允许列表中": {
-    "text": "请求的桥接脚本不在允许列表中",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "请求被拒绝": {
     "text": "请求被拒绝",
     "files": [
@@ -16636,12 +16607,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "贴图生成失败": {
-    "text": "贴图生成失败",
-    "files": [
-      "core_daemon/workflow/model3d/surface.py"
-    ]
-  },
   "贴图被多个材质共用（{materials}），已统一修改一次": {
     "text": "贴图被多个材质共用（{materials}），已统一修改一次",
     "params": [
@@ -16772,10 +16737,9 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "转换 {ext} 模型失败：{detail}": {
-    "text": "转换 {ext} 模型失败：{detail}",
+  "转换 {ext} 模型": {
+    "text": "转换 {ext} 模型",
     "params": [
-      "detail",
       "ext"
     ],
     "files": [
@@ -16998,6 +16962,16 @@
     ],
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {
+    "text": "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}",
+    "params": [
+      "names",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/glb_codec.py"
     ]
   },
   "这个回调已经处理过了": {
@@ -17906,6 +17880,12 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
+  "面部视图": {
+    "text": "面部视图",
+    "files": [
+      "core_daemon/face_retopo.py"
+    ]
+  },
   "音效": {
     "text": "音效",
     "files": [
@@ -18179,6 +18159,12 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
+  "骨架蒙皮体检": {
+    "text": "骨架蒙皮体检",
+    "files": [
+      "core_daemon/rig_linter.py"
+    ]
+  },
   "骨架蒙皮体检失败: {exc}": {
     "text": "骨架蒙皮体检失败: {exc}",
     "params": [
@@ -18186,6 +18172,12 @@
     ],
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "骨架蒙皮修复": {
+    "text": "骨架蒙皮修复",
+    "files": [
+      "core_daemon/rig_linter.py"
     ]
   },
   "骨架蒙皮自动修复失败": {
@@ -18198,7 +18190,8 @@
   "高低模烘焙": {
     "text": "高低模烘焙",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "高低模部件不一致：{parts}": {
@@ -18214,18 +18207,6 @@
     "text": "高模",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "高模到低模贴图烘焙失败": {
-    "text": "高模到低模贴图烘焙失败",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "高模到低模贴图烘焙超时": {
-    "text": "高模到低模贴图烘焙超时",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "高模存成第一版母版": {

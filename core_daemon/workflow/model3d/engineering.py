@@ -10,7 +10,6 @@ from __future__ import annotations
 import copy
 import json
 import os
-import re
 import shutil
 import struct
 import tempfile
@@ -19,9 +18,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from ... import component_assembly, planner, production, solid_surfaces
+from ... import blender, component_assembly, solid_surfaces
+from ...i18n import tr
 from ...store import file_digest
 from . import assemble, master_source, material_source, module_lods
+
+_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "assetstudio_master.py"
 
 
 def _commit(root, path):
@@ -221,38 +223,15 @@ def _arrays(recipe, path, placements=None, layers=None):
 
 def _run(store, folder, scene, check, cancel=None):
     check()
-    bridge = Path(__file__).resolve().parents[2] / "scripts" / "assetstudio_master.py"
     path = folder / "project.json"
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
-    args = [
-        str(production.find_blender_executable(store)),
-        "--background",
-        "--factory-startup",
-        "--disable-autoexec",
-        "--python-exit-code",
-        "1",
-        "--python",
-        str(bridge),
-        "--",
-        str(path),
-        str(result),
-    ]
-    code, stdout, err, timed_out = planner.run_subprocess_bounded(
-        args, cwd=folder, env=production.blender_env(scratch=folder), timeout=360, cancel_event=cancel
-    )
-    check()
-    if code or timed_out or not result.is_file():
-        log = (stdout + err).decode(errors="replace")
-        raise production.ProductionError("Blender project creation failed", _failure_line(log) + "\n" + log[-2000:])
+    try:
+        blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result], timeout=360,
+                    store=store, cancel_event=cancel)
+    finally:
+        check()  # a step stopped meanwhile ends as stopped, not as a failed Blender
     return result
-
-
-def _failure_line(log):
-    """The exception line of a Python traceback, else the last line: the log starts with Blender's banner."""
-    lines = [line.strip() for line in log.splitlines() if line.strip()]
-    errors = [line for line in lines if re.match(r"[A-Za-z_][\w.]*(Error|Exception)\b.*:", line)]
-    return (errors or lines or ["no output"])[-1]
 
 
 def _scene(folder, assets, bundle, check, source=None):
@@ -310,7 +289,7 @@ def publish(store, root, source, bundle, check, cancel=None):
     root.mkdir(parents=True, exist_ok=True)
     # In particular Blender and libpng on Windows may still enforce MAX_PATH.
     # Keep 64-character source hashes out of the scratch directory prefix.
-    with tempfile.TemporaryDirectory(prefix="as-author-", dir=store.stage) as tmp:
+    with tempfile.TemporaryDirectory(prefix="as-author-", dir=store.stage, ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         assets = material_source.publish(folder, source, bundle["recipes"], check, ctx=SimpleNamespace(store=store))
         scene = _scene(folder, assets, bundle, check, source)
@@ -340,7 +319,7 @@ def imported(store, root, source, check, cancel=None):
     master_source._publish(root / "source" / exchange, source.read_bytes())
     marker = root / "source" / "import.json"
     if not marker.exists():
-        with tempfile.TemporaryDirectory(prefix="as-import-", dir=store.stage) as tmp:
+        with tempfile.TemporaryDirectory(prefix="as-import-", dir=store.stage, ignore_cleanup_errors=True) as tmp:
             staged = Path(tmp) / "input.glb"
             shutil.copyfile(source, staged)
             native = _run(store, Path(tmp), {"import": str(staged)}, check, cancel)

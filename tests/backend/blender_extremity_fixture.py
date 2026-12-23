@@ -66,7 +66,7 @@ def run():
         with patch.object(repair, '_stitch', side_effect=repair.CollarError('forced seam failure')) as stitch:
             details = repair.repair_eroded_extremities(obj, reference, target_budget=2600)
         assert stitch.called and original == geometry()
-        print('BRANCH_RESULT ' + json.dumps(details))
+        print('ASTUDIO_RESULT ' + json.dumps(details))
         return
     def truncated_field(obj, target, symmetry, sharp, voxel, cache=None):
         # Force the solver failure independent of changes to Blender's integer solver.
@@ -88,7 +88,7 @@ def run():
     branch_samples = [obj.matrix_world @ v.co for v in high.vertices if v.co.x > .165 or v.co.y < -.085]
     pairs = [(a,b) for a,b in tree.overlap(tree)
              if a<b and not set(mesh.faces[a].verts).intersection(mesh.faces[b].verts)]
-    print('BRANCH_RESULT '+json.dumps(dict(
+    print('ASTUDIO_RESULT '+json.dumps(dict(
         details=result, limitations=limitations, miss=max(tree.find_nearest(v)[3] for v in samples),
         branch_miss=max(tree.find_nearest(v)[3] for v in branch_samples),
         boundary=sum(e.is_boundary for e in mesh.edges), nonmanifold=sum(not e.is_manifold for e in mesh.edges),

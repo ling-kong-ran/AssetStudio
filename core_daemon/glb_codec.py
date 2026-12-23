@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import struct
-import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
+
+from . import blender
+from .i18n import tr
 
 GLB_MAGIC = 0x46546C67
 GLB_VERSION = 2
@@ -116,7 +118,6 @@ bpy.ops.export_scene.gltf(
     export_animations=True,
     export_force_sampling=True,
 )
-print("GLB_DECOMPRESS_OK", flush=True)
 """
 
 
@@ -265,52 +266,30 @@ def _try_native_draco(raw: bytes, extensions: list[str]) -> bytes | None:
     )
 
 
-def _decompress_via_blender(
-    raw: bytes,
-    *,
-    extensions: list[str],
-    store: Any = None,
-    blender_exe: str | None = None,
-) -> bytes:
-    exe = blender_exe
-    if not exe:
+def _decompress_via_blender(raw: bytes, *, extensions: list[str], store: Any = None) -> bytes:
+    names = ", ".join(extensions)
+    with tempfile.TemporaryDirectory(prefix="as_glb_decompress_", ignore_cleanup_errors=True) as tmp_str:
+        src_path = Path(tmp_str) / "input.glb"
+        out_path = Path(tmp_str) / "output.glb"
+        src_path.write_bytes(raw)
         try:
-            from . import motion_tools
-
-            exe = motion_tools._find_blender_exe(store)
-        except Exception as exc:
+            blender.run_source(
+                _BLENDER_DECOMPRESS_SCRIPT,
+                {"srcPath": str(src_path), "outPath": str(out_path)},
+                cwd=src_path.parent,
+                what=tr("解压压缩的 GLB"),
+                writes=[out_path],
+                timeout=120,
+                store=store,
+            )
+            out_bytes = out_path.read_bytes()
+        except blender.NotInstalled as exc:
             raise GlbCompressionError(
-                f"Compressed GLB requires decompression for {extensions}, "
-                f"but Blender executable is unavailable: {exc}",
+                tr("这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}", names=names, reason=exc.user_message),
                 extensions=extensions,
             ) from exc
-
-    with tempfile.TemporaryDirectory(prefix="as_glb_decompress_") as tmp_str:
-        tmp = Path(tmp_str)
-        src_path = tmp / "input.glb"
-        out_path = tmp / "output.glb"
-        script_path = tmp / "decompress.py"
-        cfg_path = tmp / "cfg.json"
-        src_path.write_bytes(raw)
-        script_path.write_text(_BLENDER_DECOMPRESS_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(
-            json.dumps({"srcPath": str(src_path), "outPath": str(out_path)}),
-            encoding="utf-8",
-        )
-        proc = subprocess.run(
-            [exe, "--background", "--factory-startup", "--python", str(script_path), "--", str(cfg_path)],
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-        if proc.returncode != 0 or not out_path.is_file():
-            tail = (proc.stderr or proc.stdout or "")[-600:]
-            raise GlbCompressionError(
-                f"Blender decompression failed for compressed GLB ({extensions}): {tail}",
-                extensions=extensions,
-            )
-        out_bytes = out_path.read_bytes()
+        except blender.BlenderError as exc:
+            raise GlbCompressionError(f"{exc.user_message} ({names})", extensions=extensions) from exc
 
     after = inspect_glb_compression(out_bytes)
     if after["compressed"]:
@@ -325,7 +304,6 @@ def decompress_glb_bytes(
     raw: bytes,
     *,
     store: Any = None,
-    blender_exe: str | None = None,
 ) -> tuple[bytes, dict[str, Any]]:
     """Decompress Draco/Meshopt GLB bytes into standard uncompressed GLB 2.0.
 
@@ -344,12 +322,7 @@ def decompress_glb_bytes(
             "extensions": extensions,
         }
 
-    decoded = _decompress_via_blender(
-        raw,
-        extensions=extensions,
-        store=store,
-        blender_exe=blender_exe,
-    )
+    decoded = _decompress_via_blender(raw, extensions=extensions, store=store)
     return decoded, {
         "decompressed": True,
         "decoder": "blender",

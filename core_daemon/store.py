@@ -47,6 +47,15 @@ class Problem(Exception):
         self.extra = dict(extra or {})
 
 
+class ProductionError(RuntimeError):
+    """A job step that failed: `user_message` is for the user, `detail` (its text for logs and agents) says why."""
+
+    def __init__(self, user_message: str, detail: str = "") -> None:
+        super().__init__(detail or user_message)
+        self.user_message = user_message
+        self.detail = detail
+
+
 def _inspect_glb_stream(src, size: int, *, authoring=False, document=False) -> dict:
     if size < 28 or size > (MAX_AUTHORING_BYTES if authoring else MAX_GLB_BYTES):
         raise Problem(422, tr("GLB 文件大小无效"))

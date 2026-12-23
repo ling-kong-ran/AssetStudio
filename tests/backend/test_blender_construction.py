@@ -2,21 +2,15 @@
 
 import json
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
-from core_daemon.production import ProductionError, find_blender_executable
+from core_daemon import blender
 
 
+@pytest.mark.blender
 def test_curved_patch_slotted_shell_and_survey(tmp_path):
-    try:
-        exe = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
-    if not exe:
-        pytest.skip("Blender unavailable")
     scripts = Path(__file__).resolve().parents[2] / "core_daemon/scripts"
     for helper in scripts.glob("studio_*.py"):
         shutil.copyfile(helper, tmp_path / helper.name)
@@ -126,23 +120,4 @@ assert abs(objs[0].location.x-2)<1e-6
 """,
         encoding="utf8",
     )
-    result = subprocess.run(
-        [
-            str(exe),
-            "-b",
-            "-t",
-            "2",
-            "--factory-startup",
-            "--python-exit-code",
-            "1",
-            "--python",
-            str(script),
-        ],
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        timeout=600,
-        encoding="utf8",
-        errors="replace",
-    )
-    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-600:]
+    blender.run(script, [], cwd=tmp_path, what="build", timeout=600)

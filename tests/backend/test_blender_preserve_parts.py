@@ -5,11 +5,10 @@ import json
 import math
 from pathlib import Path
 import struct
-import subprocess
 
 import pytest
 
-from core_daemon.production import ProductionError, find_blender_executable
+from core_daemon import blender
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNERS = ("blender_mcp_runner.py", "blender_session_runner.py")
@@ -45,12 +44,6 @@ def test_bridge_matches_packaged_runner(runner: str) -> None:
 
 
 def _run(tmp_path: Path, runner: str, model: str, **options) -> tuple[dict, dict]:
-    try:
-        blender = find_blender_executable()
-    except ProductionError as exc:
-        pytest.skip(str(exc))
-    if not blender:
-        pytest.skip("Blender unavailable")
     script, glb, meta = (tmp_path / name for name in ("model.py", "asset.glb", "meta.json"))
     script.write_text(model, encoding="utf8")
     options.update(render_4view=False, ao_resolution=512, ao_samples=12)
@@ -61,12 +54,7 @@ def _run(tmp_path: Path, runner: str, model: str, **options) -> tuple[dict, dict
         options.update(op="bake_export", script_path=str(script), out_glb=str(glb), tiles_dir=str(tmp_path))
         req.write_text(json.dumps(options), encoding="utf8")
         args = [tmp_path / "scene.blend", req, meta]
-    res = subprocess.run(
-        [str(blender), "-b", "-t", "4", "--factory-startup", "--python-exit-code", "1",
-         "--python", str(ROOT / "core_daemon/scripts" / runner), "--", *map(str, args)],
-        cwd=tmp_path, capture_output=True, timeout=150, encoding="utf8", errors="replace",
-    )
-    assert res.returncode == 0, res.stdout[-2400:] + res.stderr[-1000:]
+    blender.run(ROOT / "core_daemon/scripts" / runner, args, cwd=tmp_path, what="build", timeout=150)
     blob = glb.read_bytes()
     assert blob[:4] == b"glTF"
     length = struct.unpack_from("<I", blob, 12)[0]

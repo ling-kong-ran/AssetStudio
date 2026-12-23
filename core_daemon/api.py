@@ -20,6 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
 from . import mcp_workflows
+from .blender import BlenderError
 from .i18n import LocaleMiddleware, tr
 from .mcp_compact import MCP_CLIENT_INFO, MCP_TOOL_SCOPES, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
 from .remote_mcp import (
@@ -454,6 +455,11 @@ def create_app(
         extra = getattr(exc, "extra", None)
         if isinstance(extra, dict) and extra:
             body.update(extra)
+        return JSONResponse(status_code=exc.status, content=body)
+
+    @app.exception_handler(BlenderError)
+    async def handle_blender_error(request: Request, exc: BlenderError):
+        body = {"detail": exc.user_message, **({"code": exc.code} if exc.code else {})}
         return JSONResponse(status_code=exc.status, content=body)
 
     @app.exception_handler(RequestValidationError)

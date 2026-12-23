@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import tempfile
 import uuid
 from pathlib import Path
@@ -16,6 +15,7 @@ from typing import Any, Sequence
 
 from PIL import Image, ImageDraw
 
+from . import blender
 from .i18n import tr
 from .store import Problem, Store
 
@@ -167,17 +167,7 @@ meta = {
     "charHeight": round(h, 3),
 }
 (out_dir / "audit_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-print("AUDIT_RENDER_OK", flush=True)
 """
-
-
-def _find_blender_exe(store: Any = None) -> str:
-    from . import production
-
-    try:
-        return str(production.find_blender_executable(store))
-    except Exception as exc:
-        raise RuntimeError(str(exc) or tr("未检测到本地 Blender，请在顶部「运行环境」中下载或定位 blender.exe")) from exc
 
 
 def _stitch_contact_sheet(frame_paths: Sequence[Path], labels: Sequence[str], out_path: Path, cols: int = 4) -> Path:
@@ -273,11 +263,11 @@ def render_motion_audit(
     """Render close-up Front-3/4 + Side-Profile + optional hand-closeup sheets, MP4 video, and optional Rig Linter."""
     from . import motion_edit
 
-    blender = _find_blender_exe(store)
+    blender.executable(store)  # before the retargeting, which takes long and would be for nothing
     audit_root = store.root / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
     audit_root.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage) as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage, ignore_cleanup_errors=True) as tmp_str:
         tmp = Path(tmp_str)
         glb_path, eff_asset_id, eff_standard = resolve_audit_glb_with_rig(
             store, asset_id, tmp, mannequin=mannequin
@@ -300,39 +290,27 @@ def render_motion_audit(
                 nm = nodes[h_idx].get("name")
                 hand_bone_name = str(nm) if isinstance(nm, str) and nm else None
 
-        script_path = tmp / "audit.py"
-        cfg_path = tmp / "cfg.json"
         frames_dir = tmp / "frames"
-        script_path.write_text(_BLENDER_AUDIT_SCRIPT, encoding="utf-8")
-        cfg_path.write_text(
-            json.dumps(
-                {
-                    "glbPath": str(glb_path),
-                    "outDir": str(frames_dir),
-                    "numFrames": max(4, min(16, int(num_frames))),
-                    "makeMp4": bool(make_mp4),
-                    "includeHandCloseup": bool(include_hand_closeup),
-                    "handBoneName": hand_bone_name,
-                    "fps": int(fps),
-                    "frameWidth": 400,
-                    "frameHeight": 400,
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        proc = subprocess.run(
-            [blender, "--background", "--factory-startup", "--python", str(script_path), "--", str(cfg_path)],
-            capture_output=True,
-            text=True,
-            timeout=180,
-            check=False,
-        )
         meta_path = frames_dir / "audit_meta.json"
-        if proc.returncode != 0 or not meta_path.is_file():
-            tail = (proc.stderr or proc.stdout or "")[-600:]
-            raise RuntimeError(tr("动作近景审片渲染失败: {tail}", tail=tail))
-
+        blender.run_source(
+            _BLENDER_AUDIT_SCRIPT,
+            {
+                "glbPath": str(glb_path),
+                "outDir": str(frames_dir),
+                "numFrames": max(4, min(16, int(num_frames))),
+                "makeMp4": bool(make_mp4),
+                "includeHandCloseup": bool(include_hand_closeup),
+                "handBoneName": hand_bone_name,
+                "fps": int(fps),
+                "frameWidth": 400,
+                "frameHeight": 400,
+            },
+            cwd=tmp,
+            what=tr("动作审片"),
+            writes=[meta_path],
+            timeout=180,
+            store=store,
+        )
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         sheet_frames: list[int] = meta.get("sheetFrames", [])
         front_files = [frames_dir / f"front_{i:02d}_f{f:03d}.png" for i, f in enumerate(sheet_frames)]

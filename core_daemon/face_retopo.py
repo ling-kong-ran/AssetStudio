@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
+
+from .i18n import tr
 
 # Ordered contours, in the subject's anatomical left/right convention.
 LANDMARKS = {
@@ -112,7 +113,6 @@ def detect_face_landmarks_for_glb(
     glb_path: Path,
     work_dir: Path,
     *,
-    blender_exe: Path | None = None,
     head_bone: str | None = None,
     neck_bone: str | None = None,
     store: Any | None = None,
@@ -120,8 +120,8 @@ def detect_face_landmarks_for_glb(
     rig_profile: dict[str, Any] | None = None,
     skeleton_standard: str | None = None,
 ) -> dict[str, Any]:
-    from . import motion_edit
-    from .production import find_blender_executable, find_bridge_script
+    from . import blender, motion_edit
+    from .publish import bridge_scripts
     from .store import Problem
 
     work_dir = Path(work_dir).resolve()
@@ -148,17 +148,13 @@ def detect_face_landmarks_for_glb(
     try:
         if not eff_head:
             raise FileNotFoundError(f"GLB file not found: {glb_path}")
-        helper = find_bridge_script("blender_refine.py").with_name("blender_face_views.py")
-        cli_args = [str(Path(glb_path).resolve()), str(work_dir), eff_head]
+        args = [Path(glb_path).resolve(), work_dir, eff_head]
         if eff_neck:
-            cli_args.append(eff_neck)
-        proc = subprocess.run([str(blender_exe or find_blender_executable()), "--background",
-                               "--factory-startup", "--python-exit-code", "1", "--python", str(helper),
-                               "--", *cli_args],
-                              capture_output=True, timeout=150, cwd=work_dir)
-        if proc.returncode:
-            raise RuntimeError((proc.stderr or proc.stdout)[-700:].decode(errors="replace"))
-        cameras = json.loads((work_dir / "face_cameras.json").read_text(encoding="utf8"))
+            args.append(eff_neck)
+        views = work_dir / "face_cameras.json"
+        blender.run(bridge_scripts() / "blender_face_views.py", args, cwd=work_dir, what=tr("面部视图"), writes=[views],
+                    timeout=150, store=store)
+        cameras = json.loads(views.read_text(encoding="utf8"))
         guide = _detect_views(work_dir, cameras)
     except Problem:
         raise
