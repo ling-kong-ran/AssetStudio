@@ -3811,6 +3811,7 @@
       "value"
     ],
     "files": [
+      "core_daemon/scene_compose.py",
       "core_daemon/vfx/design.py",
       "core_daemon/vfx/item.py",
       "core_daemon/workflow/graphs/vfx.py"
@@ -6653,6 +6654,15 @@
     ],
     "files": [
       "core_daemon/motion_library.py"
+    ]
+  },
+  "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": {
+    "text": "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
     ]
   },
   "多 Clip 打包失败": {
@@ -12506,6 +12516,16 @@
     ],
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": {
+    "text": "特效「{name}」的气体在这台电脑上还不能播放。{reason}",
+    "params": [
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/scene_compose.py"
     ]
   },
   "特效「{v_name}」还没有选声音，已跳过。请在特效的「配音」里选择（sound）。": {

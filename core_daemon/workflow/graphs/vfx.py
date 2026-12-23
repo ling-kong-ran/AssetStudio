@@ -32,7 +32,8 @@ def _batch_next(state: State) -> dict[str, Any]:
     items = state["batchItems"][len(done):len(done) + (BESIDE if done else 1)]
     results = gates.wait_children([
         # `required`: a piece that failed stops the batch as failed, so that it goes on from there once the cause is put right.
-        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40], "required": True,
+        # One that a person gave up ends the batch with what is finished.
+        {"graph": "main", "key": f"piece{number:03d}", "title": item["prompt"][:40], "required": True, "abandonable": True,
          "input": {**item, "batchFirst": 0 if done else len(state["batchItems"])}} for number, item in enumerate(items, len(done) + 1)])
     return {"batchResults": [*done, *({
         "id": result["runId"], "passed": result.get("status") == "completed" and (result.get("output") or {}).get("passed") is True,

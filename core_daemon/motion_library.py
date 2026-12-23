@@ -24,10 +24,13 @@ from .store import Problem, Store
 # ---------------------------------------------------------------------------
 # 1. Motion presets
 # ---------------------------------------------------------------------------
+# What `meta` of a motion in the catalogue has to say.
+META_KEYS = ("category", "motionCategory", "skeletonStandard", "sourcePack", "sourceClip", "license", "defaultHandPoses", "loop", "duration")
+
+
 def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
     """What only a motion has in the list of finished assets (presets/library.py)."""
-    return library.fields(entry, "category", "motionCategory", "skeletonStandard", "sourcePack", "sourceClip", "license",
-                          "defaultHandPoses", "loop", "duration")
+    return library.fields(entry, *META_KEYS)
 
 
 def load_preset_glb_bytes(preset_id: str) -> bytes:

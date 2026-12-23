@@ -623,5 +623,12 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_without_paying_for_its_desig
         run = finished(run_id)
         assert planned == ["one", "two"] and len(drawn) == 2, run["error"]
         assert len(scenes.list_scenes(store)) == 1
+        # Going back to this step is a wish for other effects, whether the request is the same or a new one.
+        runtime.rollback(run_id, node_id="compose")
+        assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
+        params = runtime.records.run(run_id)["input"]["composeParams"]
+        runtime.rollback(run_id, node_id="compose", values={"composeParams": {**params, "items": [{"prompt": "three"}]}})
+        run = finished(run_id)
+        assert run["status"] == "completed" and planned[4:] == ["three"], run["error"]
     finally:
         runtime.close()

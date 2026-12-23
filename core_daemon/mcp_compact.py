@@ -1394,9 +1394,9 @@ def create_compact_mcp(
                 "LICENCE_EXPIRED": "Reconnect and sync the account licence in Settings.",
             }.get(exc.code or "", "Verify asset IDs and required parameters.")
             err_res = _err(tool_name, action, f"HTTP_{exc.status}", str(exc), recovery)
-            if exc.code:
+            if exc.code or exc.extra:
                 # The stable code of the failure (AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED, ...) with its data.
-                err_res["error"]["details"] = {"code": exc.code, **exc.extra}
+                err_res["error"]["details"] = {**({"code": exc.code} if exc.code else {}), **exc.extra}
             sref, sinlined, sjob = skill_tracker.attach(tool_name, action, err_res, cinfo)
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)

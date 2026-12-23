@@ -769,6 +769,11 @@ class WorkflowRuntime:
         if parent is not None:
             self._maybe_wake(parent)
 
+    def _required(self, spec: dict[str, Any], child: dict[str, Any]) -> bool:
+        """Whether the parent cannot go on without this child."""
+        given_up = spec.get("abandonable") and child["status"] == "cancelled" and self.records.given_up(child["run_id"])
+        return bool(spec.get("required")) and not given_up
+
     def _maybe_wake(self, parent: dict[str, Any]) -> None:
         """Resume a parent when every child it waits for has ended."""
         if parent["status"] != "waiting_children":
@@ -785,7 +790,7 @@ class WorkflowRuntime:
             child = self._waiting_child(parent, item, spec)
             if child is None or child["status"] not in TERMINAL_STATUSES:
                 return
-            if spec.get("required") and child["status"] != "completed":
+            if self._required(spec, child) and child["status"] != "completed":
                 failed.append(child)
             output = _json_field(child, "output", {}) or {}
             results.append({
@@ -953,7 +958,7 @@ class WorkflowRuntime:
                 if self._is_wait(item):
                     for spec in item.value["children"]:
                         child = self._waiting_child(run, item, spec)
-                        if child and (spec.get("required") or child["status"] not in ("failed", "cancelled")):
+                        if child and (self._required(spec, child) or child["status"] not in ("failed", "cancelled")):
                             pending[child["run_id"]] = child
         claimed = (run["status"] in statuses or self._stale(run)) and self._set(
             run["run_id"], "queued", expect=[run["status"]], error=None, finished_at=None)

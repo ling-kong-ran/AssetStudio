@@ -347,6 +347,8 @@ def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
     """What only a workflow has in the list of finished assets (presets/library.py). It is known by its asset id, and named
     in the language of the request. `fits` is what `steps_fit` says."""
     own = library.fields(entry, *META)
+    if wrong := [key for key in META if type(own[key]) is not (int if key in ("stepsVersion", "version") else str) or own[key] == ""]:
+        raise library.Unreadable(entry["id"], *wrong)
     registry.load_builtin()
     return {"id": entry["id"], "name": _text(entry, "name") or entry["id"], "description": _text(entry, "description"),
             **own, "fits": steps_fit(own["steps"], own["stepsVersion"])}

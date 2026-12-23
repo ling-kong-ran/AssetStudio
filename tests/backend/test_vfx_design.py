@@ -119,6 +119,34 @@ def test_a_design_that_does_not_compile_goes_back():
     assert design.plan(None, "x", invoke=model)["calls"] == 2
 
 
+def test_a_picture_that_could_not_be_ordered_goes_back():
+    from vfx_designs import textured
+
+    good = textured("lightning")["graph"]
+    good["textures"]["ramp"].pop("url")
+    layer = next(l for l in good["layers"] if (l.get("look") or {}).get("mask", {}).get("type") == "image")
+    unused = {**good, "textures": {**good["textures"], "spare": {"prompt": "a star"}}}
+    two = {**good, "layers": [*good["layers"], {**layer, "id": "other", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "grid": [2, 2]}}}]}
+    for broken, place in ((unused, "textures.spare"), (two, "textures.ramp")):
+        model = Model(answer(broken), answer(good))
+        assert design.plan(None, "x", invoke=model)["calls"] == 2 and place in model.questions[1]
+
+
+def test_the_names_a_game_uses_are_asked_for_and_checked():
+    held = fixture("held_lines")
+    named = copy.deepcopy(held)
+    named["design"]["markers"]["impact"] = {"phase": "on", "frame": 3}
+    renamed = json.loads(json.dumps(named).replace('"a"', '"tip"'))
+    model = Model(answer(held), answer(named), answer(renamed))
+    out = design.plan(None, "x", points=["tip", "b"], markers=["impact"], invoke=model)
+    assert out["graph"] == renamed and out["calls"] == 3
+    assert '"requiredPoints":["tip","b"]' in model.questions[0] and '"requiredMarkers":["impact"]' in model.questions[0]
+    assert "impact" in model.questions[1].split("# Correction")[1] and "tip" in model.questions[2].split("# Correction")[1].split("Your last answer:")[0]
+    plain = Model(answer(held))
+    design.plan(None, "x", invoke=plain)
+    assert "requiredPoints" not in plain.questions[0]
+
+
 def test_locked_parts_survive_any_answer():
     before = fixture("melee_slash")
     before["layers"][1]["locked"] = True

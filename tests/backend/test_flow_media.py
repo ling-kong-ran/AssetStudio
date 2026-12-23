@@ -358,6 +358,27 @@ def test_first_interactive_sign_in_keeps_channels_without_a_clip_ceiling(store, 
     assert "creditLimit" not in config.preferences(reopened).model_dump()
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_edge_is_used_where_there_is_no_chrome(platform, tmp_path, monkeypatch):
+    def install(name, command):
+        path = tmp_path / f"Applications/{name}.app/Contents/MacOS/{name}" if platform == "darwin" else tmp_path / command
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+        path.chmod(0o755)
+        return path
+
+    monkeypatch.setattr(browser.sys, "platform", platform)
+    monkeypatch.setattr(browser, "Path", lambda p="": tmp_path / str(p).lstrip("/") if str(p) == "/Applications" else Path(p))
+    browser.Path.home = lambda: tmp_path / "home"
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(browser.FlowError, match="browser_missing"):
+        browser._installed_browser()
+    edge = install("Microsoft Edge", "microsoft-edge")
+    assert browser._installed_browser() == ("msedge", edge)
+    chrome = install("Google Chrome", "google-chrome")
+    assert browser._installed_browser() == ("chrome", chrome)
+
+
 def test_manual_login_uses_native_browser_until_exit_and_keeps_same_profile(tmp_path, monkeypatch):
     from contextlib import contextmanager
     import os

@@ -112,6 +112,7 @@ class ChildSpec(TypedDict, total=False):
     title: str
     input: dict[str, Any]
     required: bool
+    abandonable: bool  # with `required`: a person who gives this child up settles it, and the parent goes on without it
     existingRunId: str
 
 

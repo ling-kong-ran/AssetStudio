@@ -2906,6 +2906,8 @@
   "特效「{id}」没有外部点 {point}，可用：{names}。": "\"{id}\" efektinde {point} dış noktası yok. Kullanılabilenler: {names}.",
   "特效「{id}」的外部点 {point} 关联的角色不存在。": "\"{id}\" efektinin {point} dış noktasına ait karakter yok.",
   "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": "\"{name}\" efektinin {points} dış noktaları bir karaktere bağlı değil; tasarımın önizlemesindeki gibi hareket eder.",
+  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "\"{name}\" efektinin gazı bu bilgisayarda henüz oynatılamıyor. {reason}",
+  "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Dış noktaların ve tetikleme noktalarının adları küçük harfle başlar ve yalnızca küçük harf, rakam ve alt çizgi içerir, en fazla 24 karakter: {names}",
   "joints 必须是关节名到 [x, y, z] 的对应表": "joints, eklem adlarını [x, y, z] ile eşlemelidir",
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": "Bir kol diğerinden çok daha uzun ölçüldü; bir şey tutuyor olabilir. Yerine diğer kolun yansıması kullanıldı, lütfen kontrol edin.",
   "关节 {name} 与 {parent} 重合": "{name} eklemi {parent} ile aynı yerde",

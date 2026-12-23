@@ -94,6 +94,21 @@ class _Cloud:
         return httpx.Response(self.status, json={"items": []})
 
 
+def test_a_list_during_which_the_session_ends_is_the_one_without_an_account(signed_out: Store, monkeypatch) -> None:
+    token, whole = ["ended"], preset_store.bundled("motion")["motion.walk_cycle"]["meta"]
+
+    class Cloud:
+        def get(self, path: str, **_: object) -> httpx.Response:
+            if path.startswith("/public"):
+                return httpx.Response(200, json={"items": [{"id": "motion.for_all", "slug": "for_all", "tier": "free", "i18n": {}, "meta": whole}]})
+            token[0] = None  # what a refused session does
+            return httpx.Response(401, json={})
+
+    monkeypatch.setattr(preset_store, "_client", Cloud)
+    monkeypatch.setattr(preset_store, "_token", lambda: token[0])
+    assert "for_all" in {row["id"] for row in library.listing("motion")["presets"]}
+
+
 def test_previewing_one_never_asks_the_cloud(signed_out: Store, monkeypatch) -> None:
     cloud = _Cloud(503)
     monkeypatch.setattr(preset_store, "_client", lambda: cloud)

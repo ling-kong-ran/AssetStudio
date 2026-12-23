@@ -379,13 +379,17 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
             reason = tr("Google Flow 已保存提交记录，恢复时只检查结果，不重复提交")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
+        problem = Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper())
+        problem.media_not_submitted = "intent" not in receipt.data
+        raise problem from exc
 
 
 def image(store: Store, prompt: str, *, size: str = "1024x1024", references=(), task=None) -> MediaResult:
     cfg = preferences(store)
     if not cfg.images:
-        raise Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
+        problem = Problem(422, tr("未启用 Google Flow 生图"), code="FLOW_DISABLED")
+        problem.media_not_submitted = True
+        raise problem
     match = re.fullmatch(r"([1-9]\d{1,3})x([1-9]\d{1,3})", size)
     w, h = (int(match[1]), int(match[2])) if match else (1024, 1024)
     options = ("1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "5:4", "4:5")

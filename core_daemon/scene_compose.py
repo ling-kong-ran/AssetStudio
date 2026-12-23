@@ -9,7 +9,7 @@ import uuid
 from contextlib import contextmanager
 from typing import Any
 
-from . import ai_keys, scene_director, scenes, sfx_engine, vfx_textures
+from . import ai_keys, planner, scene_director, scenes, sfx_engine, vfx_textures
 from .i18n import tr
 from .presets import library
 from .store import Problem, Store, inspect_glb_meta
@@ -190,36 +190,48 @@ def _undrawn(row) -> dict[str, str]:
     return {name: entry["prompt"] for name, entry in textures.items() if "url" not in entry and "textureId" not in entry}
 
 
-def _make(store, rows, keep):
-    """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
-    themselves. Neither a matching title nor an available preset authorizes substituting a design, and nothing takes the
-    place of what cannot be drawn or simulated here. `keep` is called after every part that was paid for."""
-    from .vfx import api as vfx_api, design, gas
+def _nothing_missing(store, rows, opened, target):
+    """Stops the request while nobody draws its pictures, or while this computer cannot simulate a gas that a picture is
+    paid beside or that goes into the bundle. Nothing takes the place of either."""
+    from .vfx import design, gas, native
 
-    begun = [row for row in rows if _in_words(row) or _undrawn(row)]
-    for row in begun:
+    count = sum(len(_undrawn(row)) for row in rows)
+    if count and not ai_keys.get_active_image_config(store):
+        raise vfx_textures.nobody_draws(count)
+    gas.check([name for row, found in zip(rows, opened) if found["graph"] is not None and (target in native.TARGETS or _undrawn(row))
+               for name in design.to_simulate(found["graph"])], again=True)
+
+
+def _make(store, rows, opened, target, keep):
+    """Has the effects described in words designed, and the textures drawn that are only described, both in the rows
+    themselves. Neither a matching title nor an available preset authorizes substituting a design. `keep` is called after
+    every part that was paid for."""
+    from .vfx import api as vfx_api, design
+
+    _nothing_missing(store, rows, opened, target)
+    for row, found in zip(rows, opened):
         if _in_words(row):
-            plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"))
+            points, markers = _names(row)
+            plan = vfx_api.planned(store, prompt=row["prompt"], category=row.get("category"), color=row.get("color"),
+                                   points=points, markers=markers)
             del row["prompt"]
             row.update(assetId="designed." + uuid.uuid4().hex, vfx=design.without_pictures(plan["graph"]),
-                       **{key: plan[key] for key in ("name", "category", "color") if row.get(key) is None})
+                       **{key: plan[key] for key in ("name", "category", "color") if not row.get(key)})
             keep()
-    # What stops the request does so before a picture is paid for.
-    todo = [(row, name, prompt) for row in begun for name, prompt in _undrawn(row).items()]
-    if todo and not ai_keys.get_active_image_config(store):
-        raise vfx_textures.nobody_draws(len(todo))
-    gas.check([name for row in begun for name in design.to_simulate(row["vfx"])], again=True)
-    for row, name, prompt in todo:
-        graph = row["vfx"]
+            found["graph"] = design.with_blanks(plan["graph"])
+    # Again, now that every design is known.
+    _nothing_missing(store, rows, opened, target)
+    todo = [(row, name, prompt, vfx_textures.grid_of(row["vfx"], name)) for row in rows for name, prompt in _undrawn(row).items()]
+    for row, name, prompt, grid in todo:
         try:
-            made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=vfx_textures.grid_of(graph, name))
+            made = vfx_textures.generate_vfx_texture(store, prompt=prompt, grid=grid)
         except Problem as exc:
             exc.extra = {**exc.extra, "texture": name}
             raise
         except Exception as exc:  # the connection to the provider was cut off, for one
             raise Problem(502, tr("贴图 {name} 没有画成：{reason}", name=name, reason=str(exc)[:200]), code="VFX_TEXTURE",
                           extra={"texture": name}) from exc
-        row["vfx"] = {**graph, "textures": {**graph["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}
+        row["vfx"] = {**row["vfx"], "textures": {**row["vfx"]["textures"], name: {"textureId": made["textureId"], "prompt": prompt}}}
         keep()
 
 
@@ -322,9 +334,39 @@ def _placed(row, opened, actors, fps):
     return item, notes
 
 
-def _effects(store, rows, actors, fps, keep):
+def _names(row) -> tuple[list[str], list[str]]:
+    """The points and the moments that a row expects of its design by name."""
+    marker = (row.get("triggerEvent") or {}).get("marker")
+    return [bound["point"] for bound in row.get("pointBindings") or ()], [marker] if marker is not None else []
+
+
+def _check_words(row) -> None:
+    """What can be said about an effect before it is designed."""
+    from .vfx import schema
+
+    try:
+        planner.validate_prompt(row["prompt"])
+        if row.get("color") is not None:
+            planner.validate_hex_color(row["color"])
+    except planner.PlannerValidationError as exc:
+        raise Problem(422, exc.user_message, code="VFX_INPUT") from exc
+    if row.get("category") not in (None, *planner.VFX_PRIMARY_CATEGORIES):
+        raise Problem(422, tr("不支持的特效类别 {value}，可用 {names}", value=row["category"], names="、".join(planner.VFX_PRIMARY_CATEGORIES)), code="VFX_INPUT")
+    points, markers = _names(row)
+    if wrong := [name for name in (*points, *markers) if not isinstance(name, str) or not schema.ID.fullmatch(name)]:
+        raise Problem(422, tr("外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}", names=", ".join(map(str, wrong))), code="VFX_INPUT")
+
+
+def _effects(store, rows, actors, fps, target, keep):
     """(items, notes) for effects given as a design, named by the id of a preset, or described in words (`prompt`)."""
-    from .vfx import api as vfx_api, design, item as vfx_item
+    from .vfx import api as vfx_api, design, gas, item as vfx_item
+
+    known = {actor["id"] for actor in actors}
+
+    def loose_points(item) -> list[str]:
+        """Checks an item as far as its design is known. Returns the points that nothing in the scene moves."""
+        graph = None if item["vfx"] is None else vfx_item.source(scenes.bake_item(item), item["id"])["graph"]
+        return scene_director.check_point_bindings(item, graph, known)
 
     # Whatever is wrong with a row stops the request before anything is paid for.
     opened = []
@@ -338,22 +380,28 @@ def _effects(store, rows, actors, fps, keep):
             if row.get("vfx") is not None:
                 graph = found["graph"]
                 found["graph"] = vfx_api.checked(design.with_blanks(graph) if isinstance(graph, dict) else graph)
+                for name in _undrawn(row):
+                    vfx_textures.grid_of(found["graph"], name)
         opened.append(found)
-        _placed(row, found, actors, fps)
-    _make(store, rows, keep)
+        loose_points(_placed(row, found, actors, fps)[0])
+        if _in_words(row):
+            _check_words(row)
+    _make(store, rows, opened, target, keep)
     items, notes = [], []
     for row, found in zip(rows, opened):
         item, said = _placed(row, _open(store, row) if row.get("vfx") is not None else found, actors, fps)
         items.append(item)
         notes.extend(said)
-    for item in items:
         if item.get("unavailable"):
             continue
-        source = vfx_item.source(scenes.bake_item(item), item["id"])
-        loose = scene_director.check_point_bindings(item, source["graph"], {a["id"] for a in actors})
-        if loose:
+        if loose := loose_points(item):
             notes.append({"assetId": item["assetId"], "status": "unbound", "code": "VFX_POINTS",
                           "message": scene_director.loose_points(item["name"], loose)})
+    # A gas that this computer cannot show does not make the design worse: it is placed, and said.
+    waiting = [item for item in items if item["vfx"] is not None and design.to_simulate(item["vfx"])]
+    if waiting and (problem := gas.obstacle(again=True)):
+        notes += [{"assetId": item["assetId"], "status": "unsimulated", "code": problem.code,
+                   "message": tr("特效「{name}」的气体在这台电脑上还不能播放。{reason}", name=item["name"], reason=str(problem))} for item in waiting]
     return items, notes
 
 
@@ -386,8 +434,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     title = _text(name or params.get("name") or tr("新建场景"), "name")[:80]
     length = _number(params.get("durationFrames", 180), "durationFrames", 1, 1000000, integer=True)
     fps = _number(params.get("fps", 30), "fps", 1, 240, integer=True)
-    if params.get("target"):
-        scene_director.export_target(params)
+    target = scene_director.export_target(params) if params.get("target") else None
     actors, radii = _actors(store, list(_rows(params, "actors", "assetIds", "assetId", "actor", length, asset_id)))
     audio = [_audio(store, row) for row in _rows(params, "audioClips", "audioIds", "audioId", "audio", length, audio_id)]
     try:
@@ -398,7 +445,7 @@ def compose_scene(store: Store, params: dict, *, name: str | None = None,
     rows = list(_rows(params, "items", "vfxIds", "assetId", "vfx", length))
     own = rows[:len(params.get("items", []))]  # without those `vfxIds` names
     with _handing_back(own):
-        items, notes = _effects(store, rows, actors, fps, lambda: keep(own) if keep else None)
+        items, notes = _effects(store, rows, actors, fps, target, lambda: keep(own) if keep else None)
         return _saved(store, params, title, actors, radii, items, notes, audio, look)
 
 

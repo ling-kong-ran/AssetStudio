@@ -143,6 +143,10 @@ def _drawn_design(*names, gas=None):
     return {**plan, "graph": graph}
 
 
+def bound(point, actor="hero"):
+    return {"point": point, "actorId": actor, "boneName": "Root"}
+
+
 @pytest.fixture
 def studio(library, monkeypatch):
     """A design model and an image provider that note what they were asked; `refused` prompts are not drawn."""
@@ -151,10 +155,11 @@ def studio(library, monkeypatch):
     from core_daemon import ai_keys
     from core_daemon.vfx import api as effects
 
-    seen = SimpleNamespace(store=library[0], designs={}, planned=[], drawn=[], refused={}, channel={"protocol": "openai"})
+    seen = SimpleNamespace(store=library[0], designs={}, planned=[], names=[], drawn=[], refused={}, channel={"protocol": "openai"})
 
-    def plan(store, *, prompt, category, color):
+    def plan(store, *, prompt, category, color, points, markers):
         seen.planned.append(prompt)
+        seen.names.append((points, markers))
         return {**seen.designs[prompt], **({"category": category} if category else {}), **({"color": color} if color else {})}
 
     def draw(store, prompt, refs=(), **_):
@@ -222,15 +227,82 @@ def test_what_is_wrong_with_a_request_stops_it_before_a_design_is_paid_for(studi
     row = {"prompt": "x"}
     hero = {"id": "hero", "assetId": model["id"], "events": [{"name": "hit", "frame": 3}]}
     mine = {"id": "mine", "assetId": "mine", "name": "Mine", "category": "战斗特效", "color": "#2ee6c5", "vfx": synthetic("shield")["graph"]}
+    two_layouts, unused = _drawn_design("ring")["graph"], {**synthetic("shield")["graph"], "textures": {"ring": {"prompt": "picture of ring"}}}
+    layer = next(x for x in two_layouts["layers"] if (x.get("look") or {}).get("mask", {}).get("type") == "image")
+    two_layouts["layers"].append({**layer, "id": "other", "look": {**layer["look"], "mask": {**layer["look"]["mask"], "grid": [2, 2]}}})
     for wrong in ({"items": [{**row, "quality": "ultra"}]}, {"items": [{**row, "socketBinding": {"actorId": "nobody"}}]},
                   {"items": [{**row, "triggerEvent": {"actorId": "hero", "eventName": "jump"}}], "actors": [hero]},
                   {"items": [row, {**mine, "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "unheard"}}], "actors": [hero]},
                   {"items": [row, {**mine, "vfx": {"version": 1}}]}, {"items": [row, {"scale": 2}]},
                   {"items": [row], "audioIds": ["missing"]}, {"items": [row], "camera": {"preset": "drone_unknown"}},
-                  {"items": [row], "environment": "dusk"}, {"items": [row], "target": "bad"}):
+                  {"items": [row], "environment": "dusk"}, {"items": [row], "target": "bad"},
+                  {"items": [{**row, "color": "red"}]}, {"items": [{**row, "color": ""}]}, {"items": [{**row, "category": "fancy"}]},
+                  {"items": [{"prompt": "\u0007"}]}, {"items": [{"prompt": "x" * 100_000}]}, {"items": [{**row, "pointBindings": [{"point": "a"}]}]},
+                  {"items": [{**row, "pointBindings": [bound("a", "nobody")]}]}, {"items": [{**row, "pointBindings": [bound("The Tip")]}], "actors": [hero]},
+                  {"items": [{**row, "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "Hit!"}}], "actors": [hero]},
+                  {"items": [row, {**mine, "color": "red"}]}, {"items": [row, {**mine, "category": "fancy"}]},
+                  {"items": [row, {**mine, "pointBindings": [bound("unheard")]}], "actors": [hero]},
+                  {"items": [row, {**mine, "vfx": two_layouts}]}, {"items": [row, {**mine, "vfx": unused}]}):
         with pytest.raises(Problem) as refused:
             compose_scene(studio.store, wrong)
         assert not studio.planned and "items" not in refused.value.extra, wrong
+
+
+def test_nothing_is_designed_while_a_design_that_is_there_already_cannot_be_finished(studio, monkeypatch, tmp_path):
+    from test_vfx_gas import STEAM
+
+    from core_daemon.vfx import gas
+
+    def mine(*args, **options):
+        plan = _drawn_design(*args, **options)
+        return {"assetId": "mine", **{key: plan[key] for key in ("name", "category", "color")}, "vfx": plan["graph"]}
+
+    monkeypatch.setattr(gas, "_folder", [])
+    gas.attach(tmp_path)
+    monkeypatch.setattr(gas, "obstacle", lambda again=False: Problem(503, "no adapter", code="VFX_GAS_NO_CARD"))
+    steam = mine("ring", gas=STEAM)
+    del steam["vfx"]["textures"]
+    steam["vfx"]["layers"] = [layer for layer in steam["vfx"]["layers"] if (layer.get("look") or {}).get("mask", {}).get("type") != "image"]
+    studio.designs = {"x": _drawn_design("star")}
+    for own, target, channel, code in ((mine("ring"), None, None, "IMAGE_GEN_NOT_CONFIGURED"), (mine("ring", gas=STEAM), None, {}, "VFX_GAS_NO_CARD"),
+                                       (steam, "godot", {}, "VFX_GAS_NO_CARD")):
+        studio.channel = channel if channel is None else {"protocol": "openai"}
+        with pytest.raises(Problem) as stopped:
+            compose_scene(studio.store, {"items": [{"prompt": "x"}, own], **({"target": target} if target else {})})
+        assert stopped.value.code == code and not studio.planned and not studio.drawn
+
+    # Without a picture to pay for and without a bundle the scene is made, and says what this computer cannot show.
+    for items in ([steam], [{**steam, "id": "again"}, {"prompt": "x"}]):
+        made = compose_scene(studio.store, {"items": items})
+        assert [(note["status"], note["code"]) for note in made["effects"]] == [("unsimulated", "VFX_GAS_NO_CARD")]
+        assert any(steam["name"] in text and "no adapter" in text for text in made["warnings"])
+
+
+def test_a_design_from_words_gets_the_names_the_scene_uses_and_a_name_of_its_own(studio, library):
+    hero = {"id": "hero", "assetId": library[1]["id"], "events": [{"name": "hit", "frame": 40}]}
+    held = json.loads((Path(__file__).parents[1] / "fixtures/vfx/held_lines.json").read_text(encoding="utf-8"))
+    held["graph"]["design"]["markers"]["impact"] = {"phase": "on", "frame": 12}
+    studio.designs = {"x": held}
+    made = compose_scene(studio.store, {"actors": [hero], "items": [{
+        "prompt": "x", "name": "", "pointBindings": [bound("a"), bound("b")], "triggerEvent": {"actorId": "hero", "eventName": "hit", "marker": "impact"}}]})
+    (item,) = scenes.get_scene(studio.store, made["sceneId"], reveal=True)["scene"]["items"]
+    assert studio.names == [(["a", "b"], ["impact"])]
+    assert item["name"] == held["name"] and item["startFrame"] == 28 and len(item["pointBindings"]) == 2
+
+
+@pytest.mark.parametrize("target, cause", [(None, Problem(502, "HTTP 500")), ("godot", OSError("disk full"))])
+def test_an_agent_gets_the_paid_effects_back_whatever_went_wrong(studio, monkeypatch, target, cause):
+    """Most errors of a provider have no code of their own."""
+    studio.designs = {"x": _drawn_design("ring")}
+    if target:
+        monkeypatch.setattr(scene_director, "export_scene_bundle", lambda *a: (_ for _ in ()).throw(cause))
+    else:
+        studio.refused["ring"] = cause
+    server = create_compact_mcp(studio.store)
+    answer = asyncio.run(server.call_tool("scene", {"action": "compose", "params": {"items": [{"prompt": "x"}], **({"target": target} if target else {})}}))
+    answer = answer[1] if isinstance(answer, tuple) else json.loads(answer[0].text)
+    (row,) = answer["error"]["details"]["items"]
+    assert not answer["ok"] and row["vfx"]["layers"] and ("textureId" in row["vfx"]["textures"]["ring"]) is bool(target)
 
 
 def test_a_failed_export_hands_the_paid_design_back(studio, monkeypatch):

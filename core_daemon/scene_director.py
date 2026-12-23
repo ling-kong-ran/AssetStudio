@@ -494,18 +494,20 @@ def check_binding(item: dict[str, Any], actor_ids) -> None:
 
 def check_point_bindings(item: dict[str, Any], graph: dict[str, Any], actor_ids) -> list[str]:
     """Bindings name a point of the design and an actor of the scene. Returns the points that nothing in the scene moves:
-    they move as the design's preview says."""
+    they move as the design's preview says. Without a `graph` the design is not known yet, and only the rest is checked."""
     from .vfx import item as vfx_item
 
     rows = item.get("pointBindings")
     rows = [] if rows is None else rows
     scenes.check_point_rows(rows, f"{item['id']}.pointBindings")
-    known = graph["design"].get("points", {})
+    known = graph["design"].get("points", {}) if graph is not None else None
     for row in rows:
-        if row["point"] not in known:
+        if known is not None and row["point"] not in known:
             raise Problem(422, tr("特效「{id}」没有外部点 {point}，可用：{names}。", id=item["id"], point=row["point"], names=", ".join(known) or "-"))
         if row["actorId"] not in actor_ids:
             raise Problem(422, tr("特效「{id}」的外部点 {point} 关联的角色不存在。", id=item["id"], point=row["point"]))
+    if graph is None:
+        return []
     bound = {row["point"] for row in rows}
     return [name for name in vfx_item.points(graph) if name not in bound]
 

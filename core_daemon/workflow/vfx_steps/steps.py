@@ -139,8 +139,11 @@ def _channel(state: dict[str, Any]) -> str:
     ctx = gates.context()
     if state["mediaChannel"] != "default":
         return state["mediaChannel"]
-    found = ctx.records.once_get(ctx.run_id, FOUND)
-    return found["value"] if found else media.image_route(ctx.store)
+    return _found(ctx) or media.image_route(ctx.store)
+
+
+def _found(ctx) -> str | None:
+    return (ctx.records.once_get(ctx.run_id, FOUND) or {}).get("value")
 
 
 def _lacking(state: dict[str, Any]) -> list[str]:
@@ -250,6 +253,7 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
     if todo and channel == "default":
         raise vfx_textures.nobody_draws(len(todo))
     gas.check(names, again=True)
+    fresh, sent = not _found(ctx), threading.Event()
     if todo:
         ctx.records.once_done(ctx.run_id, FOUND, channel)
     # A request that was cut off may have been billed. One question covers all of them, before anything is sent.
@@ -268,7 +272,13 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
         with turns:
             ctx.check_cancelled()
             ctx.log(tr("正在画贴图 {name}", name=name))
-            drawn = media.image(ctx, prompt, (), key, channel=channel)
+            try:
+                drawn = media.image(ctx, prompt, (), key, channel=channel)
+            except BaseException as exc:
+                if not media.unsent(exc):
+                    sent.set()
+                raise
+            sent.set()
         try:
             png, _, _ = vfx_textures.process_texture_bytes(Path(drawn["path"]).read_bytes())
         except Problem:
@@ -283,11 +293,17 @@ def assets(state: dict[str, Any]) -> dict[str, Any]:
             ctx.log(tr("正在模拟气体（第 {number} 种，共 {total} 种）", number=number, total=len(names)))
             gas.png(name)
 
-    _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
+    try:
+        _, *drawn = _side_by_side([simulate, *(lambda row=row: draw(*row) for row in todo)])
+    except BaseException:
+        if fresh and not sent.is_set():
+            ctx.records.once_done(ctx.run_id, FOUND, None)  # it made nothing: the next try may ask another one
+        raise
     for (name, _, _), kept in zip(todo, drawn):
         entries[name]["textureId"] = kept["textureId"]
         made[name] = {key: kept[key] for key in ("path", "textureId", "source", "prompt")}
-    return {"graph": graph, "textures": {name: made[name] for name in entries}, "mediaChannel": channel, "redraw": {}, "goto": ""}
+    return {"graph": graph, "textures": {name: made[name] for name in entries}, "mediaChannel": channel if todo else state["mediaChannel"],
+            "redraw": {}, "goto": ""}
 
 
 def review_textures(state: dict[str, Any]) -> InterruptRequest | None:

@@ -461,6 +461,36 @@ def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypa
     assert run["status"] == "completed" and len(paid) == 4 and {channel for channel, _ in paid} == {"image_channel"}, paid
 
 
+def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, monkeypatch):
+    from core_daemon import ai_keys
+
+    monkeypatch.undo()
+    world.__init__()
+    for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
+        monkeypatch.setattr(target, name, value)
+    world.graph, config, asked = textured(), [None], []
+
+    def draw(store, prompt, refs, **_):
+        asked.append(config[0]["protocol"])
+        if config[0]["protocol"] == "openai_image":
+            raise Problem(401, "wrong key")
+        return {"imageBytes": png(), "media": {"provider": "google_flow", "model": "m"}}
+
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: config[0])
+    monkeypatch.setattr(ai_keys, "generate_image_direct", lambda **_: draw(None, "", ()))
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", draw)
+    monkeypatch.setattr(media.agent_cli, "resolve_cli", lambda *a: ("other", "/unused"))
+    run_id = start(runtime)
+    assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
+    config[0] = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+    runtime.recover(run_id)
+    assert "wrong key" in wait(runtime, run_id)["error"] and asked == ["openai_image"]
+    config[0] = {"protocol": "google_flow"}
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id)
+    assert run["status"] == "completed" and asked == ["openai_image", "google_flow"] and len(world.questions) == 1, run["error"]
+
+
 def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
     world.graph, used = textured(), []
     draw = world.image
@@ -787,6 +817,35 @@ def test_a_batch_that_stopped_for_a_missing_channel_goes_on_from_there(runtime, 
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True], run["error"]
     assert len(world.questions) == 2 and len(world.drawn) == 2, "the first design was not paid for again"
+
+
+def test_a_piece_that_a_person_gives_up_ends_the_batch_with_what_is_finished(runtime, world):
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
+    run, _ = drive(runtime, run_id, lambda request: {"action": "abort"})
+    assert run["status"] == "completed", run["error"]
+    digest = run["output"]["digest"]
+    assert not digest["passed"] and [r["status"] for r in digest["batchResults"]] == ["cancelled"] and len(world.questions) == 1
+
+
+def test_a_piece_that_was_given_up_stays_so_when_the_one_beside_it_is_tried_again(runtime, world, monkeypatch):
+    model, broken = world.model, [True]
+
+    def request(config, instruction, **options):
+        if "third brief" in instruction and broken[0]:
+            raise planner.PlannerUnavailableError("gone")
+        return model(config, instruction, **options)
+
+    monkeypatch.setattr(vfx_model, "request", request)
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "key"})["run_id"]
+    pieces = lambda: {r["title"]: r for r in runtime.records.children(run_id)}
+    answers = lambda request: {"action": "abort" if pieces().get("second brief", {}).get("run_id") == request["runId"] else "approve"}
+    run, _ = drive(runtime, run_id, answers)
+    assert run["status"] == "failed" and {k: v["status"] for k, v in pieces().items()} == {
+        "first brief": "completed", "second brief": "cancelled", "third brief": "failed"}
+    broken[0] = False
+    runtime.recover(run_id)
+    run, _ = drive(runtime, run_id, answers)
+    assert run["status"] == "completed" and [r["status"] for r in run["output"]["digest"]["batchResults"]] == ["completed", "cancelled", "completed"]
 
 
 def test_a_batch_goes_on_only_after_its_first_piece_was_accepted(runtime, world):

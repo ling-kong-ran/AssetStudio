@@ -103,14 +103,16 @@ def _installed_browser() -> tuple[str, Path]:
                 if os.environ.get(k) and (exe := Path(os.environ[k]) / suffix).is_file():
                     return name, exe
     elif sys.platform == "darwin":
-        for base in (Path("/Applications"), Path.home() / "Applications"):
-            exe = base / "Google Chrome.app/Contents/MacOS/Google Chrome"
-            if exe.is_file():
-                return "chrome", exe
+        for channel, app in (("chrome", "Google Chrome"), ("msedge", "Microsoft Edge")):
+            for base in (Path("/Applications"), Path.home() / "Applications"):
+                exe = base / f"{app}.app/Contents/MacOS/{app}"
+                if exe.is_file():
+                    return channel, exe
     else:
-        for name in ("google-chrome", "google-chrome-stable"):
+        for channel, name in (("chrome", "google-chrome"), ("chrome", "google-chrome-stable"),
+                              ("msedge", "microsoft-edge"), ("msedge", "microsoft-edge-stable")):
             if exe := shutil.which(name):
-                return "chrome", Path(exe)
+                return channel, Path(exe)
     raise FlowError("browser_missing")
 
 

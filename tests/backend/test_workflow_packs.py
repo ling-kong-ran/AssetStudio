@@ -388,9 +388,9 @@ def client(tmp_path, monkeypatch, paid):
 def test_the_pickers_get_what_each_workflow_is_and_whether_it_can_be_used(client, paid):
     doc = glow()
     paid.rows = [entry(doc), entry(doc, "workflow.locked", access="plan", state="locked"), entry(doc, "workflow.broken", meta={"domain": "demo"}),
-                 entry(glow(stepsVersion=2), "workflow.newer")]
+                 entry(doc, "workflow.typed", meta={**packs.meta_of(doc), "stepsVersion": "1"}), entry(glow(stepsVersion=2), "workflow.newer")]
     out = client.get("/production/presets?family=workflow", headers=H).json()
-    assert out["skipped"] == 1
+    assert out["skipped"] == 2
     assert [(r["id"], r["domain"], r["starts"], r["access"], r["state"], r["fits"]) for r in out["presets"]] == [
         (GLOW, "demo", "prompt", "granted", "ready", "ok"), ("workflow.locked", "demo", "prompt", "plan", "locked", "ok"),
         ("workflow.newer", "demo", "prompt", "granted", "ready", "client_outdated")]

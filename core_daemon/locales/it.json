@@ -2996,6 +2996,8 @@
   "特效「{id}」没有外部点 {point}，可用：{names}。": "L’effetto “{id}” non ha il punto esterno {point}. Disponibili: {names}.",
   "特效「{id}」的外部点 {point} 关联的角色不存在。": "Il personaggio del punto esterno {point} dell’effetto “{id}” non esiste.",
   "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": "I punti esterni {points} dell’effetto “{name}” non sono collegati a un personaggio e si muovono come nell’anteprima del design.",
+  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "Il gas dell’effetto “{name}” non può ancora essere riprodotto su questo computer. {reason}",
+  "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "I nomi dei punti esterni e dei punti di attivazione iniziano con una lettera minuscola e usano solo minuscole, cifre e trattini bassi, al massimo 24 caratteri: {names}",
   "joints 必须是关节名到 [x, y, z] 的对应表": "joints deve associare i nomi delle articolazioni a [x, y, z]",
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": "Un braccio risulta molto più lungo dell'altro, come se tenesse qualcosa. È stato usato lo speculare dell'altro braccio: controlla.",
   "关节 {name} 与 {parent} 重合": "L'articolazione {name} coincide con {parent}",

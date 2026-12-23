@@ -20,6 +20,9 @@ from ..store import Problem
 from .references import GENERATED, clean_image
 
 
+RECEIPT = "codex-media:"  # before the task: noted when the request is sent
+
+
 def _error(reason):
     return Problem(503, tr("Codex 贴图尚未生成：{reason}", reason=reason), code="CODEX_VFX_IMAGE")
 
@@ -104,7 +107,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
         }
         # This receipt is bound to both this run and its content key. A daemon crash
         # must never cause an implicit second call, even if other jobs run in parallel.
-        receipt = "codex-media:" + task
+        receipt = RECEIPT + task
         recorded = ctx.records.once_get(ctx.run_id, receipt)
         if recorded:
             start = recorded["value"]["start"]

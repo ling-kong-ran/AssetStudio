@@ -73,10 +73,10 @@ def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -
         return {"presets": [], "skipped": 0}
     if bundled_only:
         entries = list(store.bundled(family).values())
-    elif store.signed_in():
-        entries = store.catalog(family, refresh=refresh)
     else:
-        entries = store.public_catalog(family, refresh=refresh)
+        entries = store.catalog(family, refresh=refresh) if store.signed_in() else []
+        if not store.signed_in():  # the cloud may have ended the session just now
+            entries = store.public_catalog(family, refresh=refresh)
     rows, skipped = [], 0
     for entry in entries:
         try:

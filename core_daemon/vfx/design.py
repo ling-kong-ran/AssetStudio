@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
 
-from .. import agent_cli, agent_skills, planner, vfx_model
+from .. import agent_cli, agent_skills, planner, vfx_model, vfx_textures
 from ..i18n import current_locale, tr
 from ..store import Problem
 from . import gas, measure
@@ -116,8 +116,12 @@ def missing_textures(graph) -> dict[str, str]:
     return {name: entry["prompt"] for name, entry in (graph.get("textures") or {}).items() if "url" not in entry}
 
 
-def _instruction(guidance, prompt, *, category, color, revision, previous, labels, filmed, brief, found, measured, view):
+def _instruction(guidance, prompt, *, category, color, points, markers, revision, previous, labels, filmed, brief, found, measured, view):
     job = {"request": prompt or None, "category": category, "mainColour": color, "pictures": labels}
+    if points:
+        job["requiredPoints"] = list(points)
+    if markers:
+        job["requiredMarkers"] = list(markers)
     if brief:
         job["projectBrief"] = brief
     if previous is not None:
@@ -144,6 +148,8 @@ def _instruction(guidance, prompt, *, category, color, revision, previous, label
            '"aim": metres above the ground at the centre of that part}, measured on people and objects in it, '
            if filmed else "") + '"graph": the design}',
         "A category or mainColour that is not null is fixed by the user.",
+        "requiredPoints and requiredMarkers are names the game refers to: design.points and design.markers must have them."
+        if points or markers else "",
         measure.HELP if measured else "",
         "" if prompt else "There is no request in words: design the effect that the pictures marked REFERENCE show.",
         "# Task",
@@ -164,7 +170,7 @@ def _view(view):
             if type(view[key]) not in (int, float) or not low <= view[key] <= high]
 
 
-def _answer(raw, previous, category, color, filmed):
+def _answer(raw, previous, category, color, points, markers, filmed):
     """The checked parts of an answer, and what is wrong with it."""
     fields = FIELDS | {"view"} if filmed else FIELDS
     if not isinstance(raw, dict) or set(raw) != fields:
@@ -192,7 +198,9 @@ def _answer(raw, previous, category, color, filmed):
         except SpecError as exc:
             wrong.append(exc)
     if not wrong:
-        wrong += _beats(raw["beats"], graph["design"]["phases"])
+        wrong += _beats(raw["beats"], graph["design"]["phases"]) + _to_draw(graph)
+        for key, wanted in (("points", points), ("markers", markers)):
+            wrong += [SpecError(f"design.{key}", f"需要名为 {name} 的一项") for name in wanted if name not in graph["design"].get(key, {})]
     if wrong:
         return None, wrong
     return dict(title=raw["title"].strip(), category=raw["category"], beats=raw["beats"], graph=graph, notes=notes, view=raw.get("view")), []
@@ -213,6 +221,17 @@ def _textures(graph, previous):
             entries[name] = copy.deepcopy(known[name])
         else:
             entries[name] = {"prompt": entry["prompt"].strip()}
+    return wrong
+
+
+def _to_draw(graph):
+    """A picture can only be ordered for a texture that layers use, all with one layout of frames."""
+    wrong = []
+    for name in missing_textures(graph):
+        try:
+            vfx_textures.grid_of(graph, name)
+        except Problem as exc:
+            wrong.append(SpecError(f"textures.{name}", str(exc)))
     return wrong
 
 
@@ -262,11 +281,12 @@ def _beats(beats, phases):
     return []
 
 
-def plan(store, prompt, *, category=None, color=None, revision="", previous=None, pictures=(), found=(), measured=(), view=None, filmed=False,
+def plan(store, prompt, *, category=None, color=None, points=(), markers=(), revision="", previous=None, pictures=(), found=(), measured=(), view=None, filmed=False,
          invoke=None, on_call=None):
     """`pictures` are references and views of the current state; with a reference the prompt may be empty. `filmed` asks how the reference video among the pictures was filmed. `found` are the problems the checks measured on the current state,
     `measured` rows of `measure.picture` for moments of the reference and of the current state,
-    `view` how the reference was filmed once that is known. `on_call` hears about every request to the model before it is sent."""
+    `view` how the reference was filmed once that is known. `points` and `markers` are names the design has to have.
+    `on_call` hears about every request to the model before it is sent."""
     from .. import projects
 
     vfx_model.require_model()
@@ -279,7 +299,7 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
     guidance, trace = guide(store)
     study = sheet(list(pictures))
     ask = invoke or (lambda text: vfx_model.request(config, text, timeout=TIMEOUT, study_png=study, store=store, max_tokens=TOKENS, model=vfx_model.design_model()))
-    text = _instruction(guidance, prompt, category=category, color=color, revision=revision, previous=previous,
+    text = _instruction(guidance, prompt, category=category, color=color, points=points, markers=markers, revision=revision, previous=previous,
                         labels=[p.label for p in pictures], filmed=filmed, found=found, measured=measured, view=view,
                         brief=projects.saved_settings(store)["brief"] if store is not None else "")
     question, wrong = text, []
@@ -287,7 +307,7 @@ def plan(store, prompt, *, category=None, color=None, revision="", previous=None
         if on_call:
             on_call(attempt)
         raw = ask(question)
-        result, wrong = _answer(raw, previous, category, color, filmed)
+        result, wrong = _answer(raw, previous, category, color, points, markers, filmed)
         if result:
             break
         question = "\n".join([text, "# Correction", "Your last answer broke the format. Return the whole object again with these places put right:",

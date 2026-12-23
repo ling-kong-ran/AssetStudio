@@ -40,6 +40,14 @@ def check_tags(meta: dict[str, Any], i18n: dict[str, dict[str, Any]]) -> None:
             raise ValueError(f"i18n['en'].tags must be English, found {text!r}")
 
 
+def check_listed(family: str, meta: dict[str, Any]) -> None:
+    """A model or a motion says everything that its row in the app's list needs: without it the app leaves the asset out."""
+    from . import library
+
+    if missing := [name for name in library.FAMILIES[family].load().META_KEYS if meta.get(name) is None]:
+        raise ValueError(f"{family} meta needs {', '.join(missing)}")
+
+
 def check_vfx_design(payload: bytes) -> dict[str, Any]:
     """A vfx payload is a design (JSON, or a zip with design.json and its pictures): it follows the format and
     compiles. Returns the design."""

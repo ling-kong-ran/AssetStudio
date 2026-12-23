@@ -2883,6 +2883,8 @@
   "特效「{id}」没有外部点 {point}，可用：{names}。": "Effect \"{id}\" has no outside point {point}. Available: {names}.",
   "特效「{id}」的外部点 {point} 关联的角色不存在。": "The character for outside point {point} of effect \"{id}\" does not exist.",
   "特效「{name}」的外部点 {points} 没有绑定到角色，按设计里的预览运动。": "Outside points {points} of effect \"{name}\" are not attached to a character. They move as in the design's preview.",
+  "特效「{name}」的气体在这台电脑上还不能播放。{reason}": "The gas of effect \"{name}\" cannot be played on this computer yet. {reason}",
+  "外部点和触发点的名称以小写字母开头，只用小写字母、数字和下划线，最多 24 个字符：{names}": "Names of outside points and trigger points start with a lower-case letter and use only lower-case letters, digits and underscores, at most 24 characters: {names}",
   "joints 必须是关节名到 [x, y, z] 的对应表": "joints must map joint names to [x, y, z]",
   "一只手量出来比另一只长得多，像是拿着东西，已改用另一侧手臂的镜像，请核对。": "One arm measures much longer than the other, as if it held something. The other arm was mirrored instead; please check.",
   "关节 {name} 与 {parent} 重合": "Joint {name} is in the same place as {parent}",

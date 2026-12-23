@@ -102,9 +102,12 @@ PBR_VARIANT_PARAM_SCHEMA: list[dict[str, Any]] = build_pbr_variant_schema()
 _DEFAULT_VARIANT_PARAMS: dict[str, Any] = {s["key"]: s["default"] for s in PBR_VARIANT_PARAM_SCHEMA}
 
 
+META_KEYS = ("group", "storeCategory", "credit", "dimensions")  # what `meta` of a model in the catalogue has to say
+
+
 def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
     """What only a model has in the list of finished assets (presets/library.py)."""
-    own = library.fields(entry, "group", "storeCategory", "credit", "dimensions")
+    own = library.fields(entry, *META_KEYS)
     return {
         **own,
         "category": own["group"],
