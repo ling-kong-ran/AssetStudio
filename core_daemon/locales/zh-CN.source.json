@@ -10912,6 +10912,7 @@
     "text": "未找到该建模任务",
     "files": [
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/component_parallel.py",
       "core_daemon/reference_jobs.py"
     ]
   },

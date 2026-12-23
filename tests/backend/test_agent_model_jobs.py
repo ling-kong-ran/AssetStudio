@@ -6,10 +6,12 @@ import base64
 import io
 import json
 import os
+import shutil
 import sys
 import textwrap
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -337,6 +339,60 @@ def test_delete_running_job_terminates_subprocess(tmp_path: Path, monkeypatch) -
     assert proc.poll() is not None  # subprocess was terminated
     assert not (store.root / "agent_model_jobs" / jid).exists()
     assert not list(store.stage.glob("deleted_job_*"))
+
+
+def _queued_job(store: Store) -> tuple[str, Path]:
+    job_id = f"am_{uuid.uuid4().hex[:12]}"
+    folder = agent_model_jobs._job_dir(store, job_id)
+    folder.mkdir(parents=True)
+    agent_model_jobs._write(store, {"id": job_id, "stage": "queued", "progress": 0, "input": {}, "createdAt": 1})
+    return job_id, folder
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_job_deleted_while_its_agent_ends_does_not_come_back(tmp_path: Path, monkeypatch, stopped: bool) -> None:
+    store = Store(tmp_path / "data")
+    job_id, folder = _queued_job(store)
+
+    def command(*args, **kw):
+        if stopped:
+            agent_model_jobs._CANCELLED.add(job_id)
+        return [sys.executable, "-c", ""], {}, None
+
+    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    read = agent_model_jobs._read_raw
+
+    def deleted_after_reading(store_, id_):
+        job = read(store_, id_)
+        if job and job["stage"] == "launching":
+            shutil.rmtree(folder)
+        return job
+
+    monkeypatch.setattr(agent_model_jobs, "_read_raw", deleted_after_reading)
+    result = agent_model_jobs.launch(store, job_id, cli_name="claude", cli_exe=sys.executable, timeout_s=30)
+    assert result == {"id": job_id, "stage": "cancelled"}
+    assert not folder.exists()
+
+
+def test_a_job_deleted_while_its_parts_are_modelled_does_not_come_back(tmp_path: Path, monkeypatch) -> None:
+    from core_daemon import component_parallel, component_parallel_assembly
+
+    store = Store(tmp_path / "data")
+    job_id, folder = _queued_job(store)
+    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda *a, **kw: ("claude", sys.executable))
+
+    def deleted_meanwhile(store_, *, job_dir, **kw):
+        shutil.rmtree(folder)
+        with pytest.raises(Problem) as gone:
+            component_parallel.save_parallel_state(job_dir, {"components": {}, "stage": "cancelled"})
+        assert gone.value.status == 404
+        return {"stage": "cancelled"}
+
+    monkeypatch.setattr(component_parallel_assembly, "execute_component_parallel_pipeline", deleted_meanwhile)
+    with pytest.raises(Problem) as gone:
+        agent_model_jobs.run_component_parallel_job(store, job_id, manifest_override={"components": []})
+    assert gone.value.status == 404 and not folder.exists()
+    assert job_id not in agent_model_jobs._LIVE
 
 
 @pytest.mark.parametrize("kind", ["agent job", "single asset"])

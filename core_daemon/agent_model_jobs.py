@@ -96,10 +96,12 @@ def _media_url(job_id: str, filename: str) -> str:
 
 
 def _write(store: Store, job: dict[str, Any]) -> dict[str, Any]:
+    """Save the job. Its folder is made once, by whoever starts it: a job deleted meanwhile must not come back."""
     job["updatedAt"] = round(time.time(), 3)
-    d = _job_dir(store, job["id"])
-    d.mkdir(parents=True, exist_ok=True)
-    shared_files.write_text(d / "job.json", json.dumps(job, ensure_ascii=False, indent=2))
+    try:
+        shared_files.write_text(_job_dir(store, job["id"]) / "job.json", json.dumps(job, ensure_ascii=False, indent=2))
+    except FileNotFoundError as exc:
+        raise Problem(404, tr("未找到该建模任务")) from exc
     return job
 
 
@@ -891,6 +893,10 @@ def launch(
                 cur["message"] = tr("agent 提前退出") if not timed_out else tr("agent 运行超时")
                 _write(store, cur)
             return _decorate_job(cur)
+        except Problem:
+            if _read_raw(store, job_id) is not None:
+                raise
+            return {"id": job_id, "stage": "cancelled"}  # deleted while its agent was being stopped
         finally:
             with _STATE_LOCK:
                 _LIVE.discard(job_id)
@@ -2121,7 +2127,9 @@ def run_component_parallel_job(
             build_cmd_fn=build_cmd_fn,
             name=raw.get("name"),
         )
-        cur = _read_raw(store, job_id) or raw
+        cur = _read_raw(store, job_id)
+        if cur is None:
+            raise Problem(404, tr("未找到该建模任务"))
         asm = state.get("assembly") or {}
         if state.get("stage") == "completed":
             cur.update(

@@ -82,23 +82,26 @@ def load_parallel_state(job_dir: Path) -> dict[str, Any] | None:
 
 
 def save_parallel_state(job_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
+    """Save the progress of the parts in the job's folder, which is not made anew: the job may have been deleted."""
     state["updatedAt"] = round(time.time(), 3)
     comps = list((state.get("components") or {}).values())
     state["runningCount"] = sum(1 for c in comps if c.get("state") in ("modeling", "checking", "retrying"))
     p = state_path(job_dir)
-    p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f"parallel_state.{uuid.uuid4().hex[:8]}.tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    # On Windows a progress reader that has the file open makes the replace fail for a moment.
-    for attempt in range(6):
-        try:
-            os.replace(tmp, p)
-            return state
-        except PermissionError:
-            if attempt == 5:
-                tmp.unlink(missing_ok=True)
-                raise
-            time.sleep(0.01 * (attempt + 1))
+    try:
+        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        # On Windows a progress reader that has the file open makes the replace fail for a moment.
+        for attempt in range(6):
+            try:
+                os.replace(tmp, p)
+                return state
+            except PermissionError:
+                if attempt == 5:
+                    tmp.unlink(missing_ok=True)
+                    raise
+                time.sleep(0.01 * (attempt + 1))
+    except FileNotFoundError as exc:
+        raise Problem(404, tr("未找到该建模任务")) from exc
 
 
 def init_parallel_state(
