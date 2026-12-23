@@ -599,27 +599,10 @@ button.ver:hover { background: var(--bg-hover); }
 .banner.error { --tone: var(--danger); --tone-soft: var(--danger-soft); }
 .banner .act { margin-left: auto; flex: none; }
 
-/* shared live workshop Agent session card */
-.wa-session { display: flex; flex-direction: column; border-radius: var(--r-control); background: var(--bg-sunken); box-shadow: 0 0 0 1px var(--line) inset; overflow: hidden; }
-.wa-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); min-height: var(--h-row); font-size: var(--fs-xs); }
-.wa-title { font-weight: var(--fw-semibold); color: var(--text-1); min-width: 0; }
-.wa-time { font-size: var(--fs-xs); flex: none; }
-.wa-feed { max-height: 180px; overflow-y: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); box-shadow: 0 1px 0 var(--line) inset; font-size: var(--fs-xs); line-height: var(--lh-tight); }
-.wa-ev { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--text-2); overflow-wrap: anywhere; }
-.wa-ev.is-thought { color: var(--text-3); }
-.wa-ev.is-tool { font-family: var(--font-mono); color: var(--text-2); }
-.wa-ev.is-message { color: var(--text-1); white-space: pre-wrap; }
-.wa-ev.is-error { color: var(--danger); }
-.wa-ev-text { flex: 1; min-width: 0; }
-.wa-ic { flex: none; margin-top: 2px; color: var(--text-3); }
-.wa-ic.is-ok { color: var(--success); }
-.wa-ic.is-bad { color: var(--danger); }
-
 /* shared unified workshop AI composer bar docked below every stage */
 .composer.wa-composer { flex-direction: column; align-items: stretch; gap: 0; height: auto; padding: 0 var(--sp-3); overflow: visible; }
-.composer.wa-composer.has-session { padding-top: var(--sp-3); }
+.composer.wa-composer.has-files { padding-top: var(--sp-3); }
 .composer.wa-composer.is-drag { box-shadow: 0 0 0 1px var(--accent) inset, var(--shadow-plate); }
-.composer.wa-composer > .wa-session { margin-bottom: var(--sp-2); }
 .wa-attach-tray { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); padding-bottom: var(--sp-2); min-width: 0; }
 .wa-attach-chip { max-width: 240px; height: 28px; gap: var(--sp-2); }
 .wa-attach-thumb { width: 32px; height: 20px; border-radius: var(--r-inner); object-fit: cover; flex: none; }

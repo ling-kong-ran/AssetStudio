@@ -7,11 +7,13 @@ import { boxesGlb } from "./fixtures/touchupGlb";
 
 const SLOW = 90_000;
 
-interface Def { id: string; domain: string; label: string; starts: "prompt" | "action"; default: boolean }
+interface Def { id: string; domain: string; label: string; starts: "prompt" | "edit" | "action"; default: boolean }
 const def = (id: string, label: string, starts: Def["starts"], isDefault: boolean): Def => ({ id, domain: id.split(".")[0], label, starts, default: isDefault });
 const STANDARD = [
   def("model_3d.standard", "3D 建模", "prompt", true), def("vfx.standard", "特效制作", "prompt", true),
   def("motion.standard", "动作审核", "action", true), def("sfx.standard", "音效试听", "action", true), def("scene.standard", "场景审阅", "action", true),
+  ...["motion", "sfx", "ui", "scene"].map((d) => def(d + ".make", "交给 Agent 做", "prompt", true)),
+  ...["model_3d", "vfx", "motion", "sfx", "ui"].map((d) => def(d + ".edit", "修改", "edit", true)),
 ];
 
 class Fake {
@@ -136,16 +138,11 @@ test("特效有两个工作流：选中的那个被启动，刷新后还是它�
 });
 
 for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "motion"], ["音效工坊", "音效 AI 指令栏", "sfx"], ["UI 矢量", "UI 矢量 AI 指令栏", "ui"], ["场景导演台", "场景导演 AI 指令栏", "scene"]] as const) {
-  test(`${tab}：输入框默认交给 Agent，也可以选一个工作流来做`, async ({ page }) => {
+  // What the request says besides its text: the stage tells which frame the playhead is at.
+  const about = domain === "scene" ? { context: { frame: expect.any(Number) } } : {};
+  test(`${tab}：输入框启动这个工坊默认的工作流，也可以选另一个`, async ({ page }) => {
     const id = domain + ".fresh";
     const fake = new Fake([...STANDARD, def(id, "从头做", "prompt", false)]);
-    const turns: unknown[] = [];
-    await page.route("**/__studio/api/production/agent/turns", (r) => {
-      if (r.request().method() !== "POST") return r.fallback();
-      turns.push(r.request().postDataJSON());
-      // Never on to the daemon: it would start the real agent CLI of whoever runs the tests.
-      return r.fulfill({ status: 500, json: { detail: "no agent in tests" } });
-    });
     // Nothing made earlier: a workshop takes up its newest work when the library arrives, and a request then edits that.
     await page.route("**/__studio/api/assets", (r) => r.fulfill({ json: { assets: [] } }));
     await page.route("**/__studio/api/production/sfx/library", (r) => r.fulfill({ json: { unreadable: [], items: [] } }));
@@ -159,7 +156,7 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     // An asset of an earlier test is taken up as soon as the library has loaded, which may be after the box is there.
     await expect(async () => {
       if (await loose.isVisible()) await loose.click();
-      await expect(pick(page)).toHaveValue("agent", { timeout: 1_000 });
+      await expect(pick(page)).toHaveValue(domain + ".make", { timeout: 1_000 });
     }).toPass({ timeout: SLOW });
     await pick(page).selectOption(id);
     // A refusal is shown and the text stays.
@@ -170,16 +167,19 @@ for (const [tab, name, domain] of [["动作工坊", "动作 AI 指令栏", "moti
     await expect(box).toHaveValue("做一个新的");
     fake.refuse = "";
     await box.press("Enter");
-    await expect.poll(() => fake.started).toEqual([{ workflow: id, title: "做一个新的", input: { prompt: "做一个新的", attachments: [] } }]);
+    await expect.poll(() => fake.started).toEqual([{ workflow: id, title: "做一个新的", input: { prompt: "做一个新的", attachments: [], ...about } }]);
     await expect(box).toHaveValue("");
     // The run is followed in its own workshop, on the same surface as everywhere else.
     await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
     if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/picker-${domain}.png` });
-    expect(turns).toEqual([]);
+    await pick(page).selectOption(domain + ".make");
+    await box.fill("再做一个");
+    await box.press("Enter");
+    await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual([id, domain + ".make"]);
   });
 }
 
-test("建模工坊：新建时可以选工作流，修改已打开的模型时不出现选择器", async ({ page }) => {
+test("建模工坊：新建和修改各选各的工作流", async ({ page }) => {
   await page.route("**/__studio/api/production/agent-model/capabilities", (r) => r.fulfill({ json: { available: true, activeCli: "codex" } }));
   // The workshop opens the newest model of the library, which is empty when no other test has run before.
   const made = await page.request.post("/__studio/api/assets?name=box.glb", {
@@ -187,11 +187,16 @@ test("建模工坊：新建时可以选工作流，修改已打开的模型时�
     headers: { "Content-Type": "model/gltf-binary", "X-Studio-Client": "workspace" },
   });
   expect(made.ok(), await made.text()).toBe(true);
-  const fake = new Fake([...STANDARD, def("model_3d.other", "另一种建模", "prompt", false)]);
+  const fake = new Fake([...STANDARD, def("model_3d.other", "另一种建模", "prompt", false), def("model_3d.tidy", "另一种修改", "edit", false)]);
   await open(page, fake, "3D 模型");
   const box = page.getByRole("textbox", { name: "向 3D 建模 Agent 发送新建或修改指令" });
   await expect(page.getByRole("button", { name: "圈选局部修改" })).toBeEnabled({ timeout: SLOW });
-  await expect(pick(page)).toHaveCount(0);
+  await expect(pick(page)).toHaveValue("model_3d.edit");
+  await box.fill("加粗把手");
+  await box.press("Enter");
+  await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual(["model_3d.edit"]);
+  expect((fake.started[0].input.context as { assetId?: string }).assetId).toBeTruthy();
+  await expect(box).toHaveValue("");
   // A pasted picture asks for a new model.
   await box.evaluate((el) => {
     const clipboardData = new DataTransfer();
@@ -201,7 +206,7 @@ test("建模工坊：新建时可以选工作流，修改已打开的模型时�
   await expect(pick(page)).toHaveValue("model_3d.standard");
   await pick(page).selectOption("model_3d.other");
   await page.getByRole("button", { name: "开始建模", exact: true }).click();
-  await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual(["model_3d.other"]);
+  await expect.poll(() => fake.started.map((s) => s.workflow)).toEqual(["model_3d.edit", "model_3d.other"]);
 });
 
 test("从头重建用的是那次运行的工作流，不是现在选的；客户端没有它时只能查看", async ({ page }) => {
@@ -228,7 +233,7 @@ test("审批设置里每个工作流一行，按工作流保存", async ({ page 
   await page.getByRole("button", { name: "审批与通知", exact: true }).click();
   const win = page.locator('.sw-window[data-pane="approvals"]');
   await expect(win.getByLabel("特效 · 特效制作 的审批方式")).toHaveCount(1);
-  await expect(win.getByLabel("动作 的审批方式")).toHaveCount(1);
+  for (const name of ["动作审核", "交给 Agent 做", "修改"]) await expect(win.getByLabel(`动作 · ${name} 的审批方式`)).toHaveCount(1);
   await win.getByLabel("特效 · 像素特效 的审批方式").selectOption("every");
   await win.getByRole("button", { name: "保存", exact: true }).click();
   await expect.poll(() => fake.saved).toMatchObject({ workflows: { "vfx.pixel": "every" } });

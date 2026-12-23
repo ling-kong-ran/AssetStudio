@@ -91,6 +91,8 @@ def main():
         require_cloud_dev_loopback(args.host)
         load_shell_secrets()
         _warn_if_non_loopback(args.host, args.port)
+        # The agents that workflow steps start connect back to this port (agent_cli.resolve_mcp_connection).
+        os.environ["ASSET_STUDIO_CORE_PORT"] = str(args.port)
         uvicorn.run(
             create_app(store, read_token(store.root), bind_host=args.host, bind_port=args.port),
             host=args.host,

@@ -318,6 +318,8 @@ def _plans_from_cloud(store: Store) -> str | None:
             metrics.get("activePaymentChannels") or [],
             metrics.get("creditPacks") if isinstance(metrics.get("creditPacks"), list) else None,
             metrics.get("hostedPrices") if isinstance(metrics.get("hostedPrices"), list) else None,
+            # A cloud from before the switch does not send it, and has not opened subscriptions.
+            subscription_open=metrics.get("subscriptionOpen") is True,
         )
     return None
 

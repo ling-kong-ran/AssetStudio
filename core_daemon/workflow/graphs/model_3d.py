@@ -35,14 +35,15 @@ EVERY_STOPS = frozenset({"budget", "blueprint", "blockout", "highpoly"})
 def _node(module: ModuleType, node_id: str, label: str, stage: str, *, by: str = "program", saves: str = "",
           redo: str = "", next: str | None = None, routes: tuple[str, ...] = (), hidden: bool = False,
           fn: Callable | None = None, route: Callable | None = None, reads: tuple[str, ...] = (),
-          writes: tuple[str, ...] = (), guided: bool = False) -> NodeSpec:
+          writes: tuple[str, ...] = (), skills: tuple[str, ...] = ()) -> NodeSpec:
     """A node whose function and optional review, judge, apply and route sit in `module` under the usual names."""
     return NodeSpec(
         id=node_id, label=label, stage=stage, by=by, saves=saves, redo=redo, next=next, routes=routes, hidden=hidden,
         fn=fn or getattr(module, node_id),
         review=getattr(module, f"review_{node_id}", None), judge=getattr(module, f"judge_{node_id}", None),
         apply=getattr(module, f"apply_{node_id}", None), route=route or getattr(module, f"route_{node_id}", None),
-        validate_decision=getattr(module, f"validate_{node_id}", None), reads=reads, writes=writes, guided=guided,
+        validate_decision=getattr(module, f"validate_{node_id}", None), reads=reads, writes=writes,
+        guided=bool(skills), skills=skills,
     )
 
 
@@ -59,7 +60,7 @@ MAIN_NODES = (
           saves=tr("输入类型、原图"), redo=tr("这一步")),
     _node(plan, "split", tr("拆件规划"), "plan", by="ai", next="blockout", routes=("split",),
           saves=tr("零件清单"), redo=tr("一次规划"),
-          writes=("components", "order", "targetLength"), guided=True),
+          writes=("components", "order", "targetLength"), skills=("assetstudio-part-sheets/workflow-nodes#split",)),
     _node(blockout, "blockout", tr("搭粗模"), "plan", next="wait_sheets", routes=("split",),
           saves=tr("粗模、对比图"), redo=tr("这一步"),
           reads=("components", "order", "targetLength"), writes=("blockout",)),
@@ -78,12 +79,12 @@ MAIN_NODES = (
           reads=("assembly",), writes=("renders",)),
     _node(assemble, "highpoly", tr("整机复核"), "final", by="ai", next="arc", routes=("wait_parts", "join"),
           saves=tr("复核结论"), redo=tr("只重跑复核"),
-          reads=("assembly", "interfaces", "renders"), writes=("verdict",), guided=True),
+          reads=("assembly", "interfaces", "renders"), writes=("verdict",), skills=("assetstudio-modeling/workflow-nodes#highpoly",)),
     _delivery("arc", tr("归档高模"), tr("高模存成第一版母版"), tr("这一步"), "budget",
           reads=("assembly",), writes=("master",)),
     _node(plan, "budget", tr("游戏低模面数评估"), "delivery", by="ai", next="repair", routes=("split", "wait_sheets"),
           saves=tr("面数预算"), redo=tr("一次评估"),
-          reads=("components", "order"), writes=("budget",), guided=True),
+          reads=("components", "order"), writes=("budget",), skills=("assetstudio-modeling/workflow-nodes#budget",)),
     _delivery("repair", tr("修复几何"), tr("修好的模型"), tr("这一步"), "retopo",
           reads=("master",), writes=("repaired",)),
     _delivery("retopo", tr("重拓扑"), tr("低模"), tr("这一步"), "low_uv",
@@ -117,7 +118,7 @@ SHEET_NODES = (
           reads=("sheet",)),
     _node(sheets, "blueprint", tr("核对图纸"), "sheets", by="ai", routes=("draw",),
           saves=tr("核对结论"), redo=tr("正在核对的那一件"),
-          reads=("sheet",), guided=True),
+          reads=("sheet",), skills=("assetstudio-part-sheets/workflow-nodes#blueprint",)),
 )
 
 # ---------------------------------------------------------------- part-building child graph
@@ -144,14 +145,14 @@ BUILD_NODES = tuple(
 MODULE_NODES = (
     _node(module_build, "module_shape", tr("模块精细建模"), "high", by="ai", next="module_maps",
           redo=tr("这一步"), saves=tr("结构定义与部件网格"),
-          writes=("drafts",), guided=True),
+          writes=("drafts",), skills=("assetstudio-modeling/workflow-nodes#module_shape",)),
     _node(module_build, "module_maps", tr("高模材质预览"), "high", next="module_check", redo=tr("这一步"), saves=tr("预览贴图、对照结果"),
           reads=("drafts",)),
     _node(module_build, "module_check", tr("模块装配检查"), "high", next="module_review", redo=tr("这一步"), saves=tr("检查报告、渲染图"),
           reads=("drafts",), writes=("previews",)),
-    _node(module_build, "module_review", tr("汇总模块检查"), "high", routes=("module_shape", END),
+    _node(module_build, "module_review", tr("汇总模块检查"), "high", by="ai", routes=("module_shape", END),
           saves=tr("模块检查结果与待复核项"), redo=tr("这一步"),
-          reads=("drafts", "previews"), guided=True),
+          reads=("drafts", "previews"), skills=("assetstudio-modeling/workflow-nodes#module_review",)),
 )
 
 # ---------------------------------------------------------------- input and digest

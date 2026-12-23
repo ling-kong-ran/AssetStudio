@@ -733,46 +733,24 @@ export default function EnvironmentPane({
           </div>
         </SettingsSection>
 
-        <SettingsSection title={t("内置组件")}>
-          <div className="sw-list">
-            <div className="sw-list-row">
-              <span className="sw-list-main">
-                <span>{t("MediaPipe 姿态动捕与五官识别")}</span>
-                {status?.videoMotion?.detail && (
-                  <span className="sw-list-meta">{status.videoMotion.detail}</span>
-                )}
-              </span>
-              <span className="sw-list-trail">
-                <span className="sw-status-inline">
-                  <span className={"dot " + (status?.videoMotion?.available === false ? "warn" : "ok")} aria-hidden="true" />
-                  <span className="dim">{status?.videoMotion?.available === false ? t("未就绪") : t("已内置")}</span>
+        {status?.videoMotion.available === false && (
+          <SettingsSection title={t("缺少的组件")}>
+            <div className="sw-list">
+              <div className="sw-list-row">
+                <span className="sw-list-main">
+                  <span>{t("视频动捕与人脸识别")}</span>
+                  <span className="sw-list-meta" title={status.videoMotion.detail}>{t("没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。")}</span>
                 </span>
-              </span>
-            </div>
-            <div className="sw-list-row">
-              <span className="sw-list-main">
-                <span>{t("OpenCV 视频编码")}</span>
-              </span>
-              <span className="sw-list-trail">
-                <span className="sw-status-inline">
-                  <span className="dot ok" aria-hidden="true" />
-                  <span className="dim">{t("已内置")}</span>
+                <span className="sw-list-trail">
+                  <span className="sw-status-inline">
+                    <span className="dot warn" aria-hidden="true" />
+                    <span className="dim">{t("未就绪")}</span>
+                  </span>
                 </span>
-              </span>
+              </div>
             </div>
-            <div className="sw-list-row">
-              <span className="sw-list-main">
-                <span>{t("内置 Tripo / Meshy 浏览器")}</span>
-              </span>
-              <span className="sw-list-trail">
-                <span className="sw-status-inline">
-                  <span className="dot ok" aria-hidden="true" />
-                  <span className="dim">{t("已内置")}</span>
-                </span>
-              </span>
-            </div>
-          </div>
-        </SettingsSection>
+          </SettingsSection>
+        )}
 
         {status && status.damagedRecords.length > 0 && (
           <SettingsSection title={t("已损坏的本地记录")}>

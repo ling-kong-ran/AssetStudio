@@ -195,7 +195,7 @@ def run_cli(
     if syntax_only:
         stage = "json_correction"
     elif stage:
-        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, stage, work_dir))
+        guidance = packs.for_current_node(agent_skills.workflow_guidance(store, *ctx.skills(), work_dir, ctx.log))
         if guidance:
             instruction = guidance + "\n\n" + instruction
         # Some CLIs can only see the prompt and images. Pass validated documents as

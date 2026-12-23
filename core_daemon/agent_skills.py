@@ -7,8 +7,9 @@ import logging
 from pathlib import Path
 import re
 import threading
-from typing import Any
+from typing import Any, Callable
 
+from .i18n import tr
 from .store import Problem
 
 MAX_INLINE_LINES = 60
@@ -184,47 +185,68 @@ def read_skill_layered(
     }
 
 
-_WORKFLOW_CHAPTERS = {
-    "assetstudio-part-sheets": ("split", "draw", "blueprint"),
-    "assetstudio-modeling": ("budget", "choose", "shape", "mat", "partreview", "highpoly", "review",
-                            "module_shape", "module_review"),
-}
 _GUIDANCE_LOCK = threading.Lock()
 
 
-def workflow_guidance(store: Any, stage: str, work_dir: Path) -> str:
-    """Pin both chapters together, then send only the current section to each worker."""
-    if not any(stage in stages for stages in _WORKFLOW_CHAPTERS.values()):
+def split_ref(ref: str) -> tuple[str, str, str]:
+    """("skill", "chapter", "section") of a reference a workflow step declares (`NodeSpec.skills`); a missing part is ""."""
+    path, hash_, section = ref.partition("#")
+    skill, slash, chapter = path.partition("/")
+    if (not _NAME_RE.fullmatch(skill) or (slash and not _NAME_RE.fullmatch(chapter)) or bool(hash_) != bool(section)
+            or (section and not chapter)):
+        raise ValueError(f"skill reference {ref!r} must be 'skill', 'skill/chapter' or 'skill/chapter#section'")
+    return skill, chapter, section
+
+
+def _section(text: str, section: str) -> str | None:
+    found = re.search(rf"(?ms)^## {re.escape(section)}[ \t]*\n(.+?)(?=^## |\Z)", text)
+    return found[1].strip() if found else None
+
+
+def _pinned_text(store: Any, ref: str) -> dict[str, Any]:
+    """The text a reference points at, in the version this store uses. An installed or locally changed version can lack
+    a newer chapter or section; the built-in one is used then, and the entry says so."""
+    skill, chapter, section = split_ref(ref)
+    problem: Problem | None = None
+    for source in (store, None):
+        try:
+            layer = read_skill_layered(skill, chapter, store=source, include_lessons=False)
+        except Problem as exc:
+            problem = exc
+            continue
+        body = _section(layer["baseContent"], section) if section else layer["baseContent"].strip()
+        if body:
+            return {**{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")},
+                    "sha256": hashlib.sha256(body.encode()).hexdigest(), "content": body, "delivery": "inline",
+                    **({"builtinInstead": True} if source is None and store is not None else {})}
+    raise problem or Problem(500, tr("技能章节里没有这一节：{ref}", ref=ref))
+
+
+def workflow_guidance(store: Any, refs: tuple[str, ...], every: tuple[str, ...], work_dir: Path,
+                      note: Callable[[str], None]) -> str:
+    """The skill text a step declares. The first step that asks pins the texts of all steps of its workflow (`every`)
+    together in the run's folder, so one run never mixes two versions of a skill. `note` is told what the run's page
+    should mention."""
+    wanted = [ref for ref in refs if split_ref(ref)[1]]
+    if not wanted:
         return ""
     base = (Path(store.root) / "workflow_runs").resolve()
     folder = work_dir.resolve()
     if not folder.is_relative_to(base) or len(folder.relative_to(base).parts) < 4:
-        return ""
+        raise ValueError(f"{work_dir} is not the folder of a workflow step")
     manifest = base / folder.relative_to(base).parts[0] / ".workflow-skills.json"
     with _GUIDANCE_LOCK:
-        if manifest.exists():
-            snapshot = json.loads(manifest.read_text(encoding="utf-8"))
-        else:
-            snapshot = {}
-            for skill, stages in _WORKFLOW_CHAPTERS.items():
-                try:
-                    layer = read_skill_layered(skill, "workflow-nodes", store=store, include_lessons=False)
-                except Problem:  # an older installed pack can lack the new chapter
-                    layer = read_skill_layered(skill, "workflow-nodes")
-                for node in stages:
-                    pattern = rf"(?ms)^## {node}[ \t]*\n(.+?)(?=^## |\Z)"
-                    match = re.search(pattern, layer["baseContent"])
-                    if match:
-                        body = match[1].strip()
-                        snapshot[node] = {
-                            **{k: layer[k] for k in ("canonical", "version", "source", "overrideUsed")},
-                            "sha256": hashlib.sha256(body.encode()).hexdigest(),
-                            "content": body, "delivery": "inline",
-                        }
+        snapshot = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+        missing = [ref for ref in dict.fromkeys((*every, *wanted)) if split_ref(ref)[1] and ref not in snapshot]
+        if missing:
+            snapshot.update({ref: _pinned_text(store, ref) for ref in missing})
+            for ref in missing:
+                if snapshot[ref].get("builtinInstead"):
+                    note(tr("技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节", ref=ref))
             temp = manifest.with_suffix(".tmp")
             temp.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
             temp.replace(manifest)
-    return snapshot.get(stage, {}).get("content", "")
+    return "\n\n".join(snapshot[ref]["content"] for ref in wanted)
 
 
 def read_skill(

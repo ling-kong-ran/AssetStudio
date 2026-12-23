@@ -8,8 +8,6 @@ import type { PaidWorkflow, PaidWorkflows, WorkflowDefinition, WorkflowDomain, W
 /** Buttons whose input only this one workflow takes (a finished effect graph, a high model to derive from) name it. */
 export const STANDARD_MODEL = "model_3d.standard";
 export const STANDARD_VFX = "vfx.standard";
-/** The value of "no workflow: the text goes to the agent", in workshops whose box works that way. */
-export const TO_AGENT = "agent";
 
 const CHOICE_EVENT = "assetstudio:workflow-choice";
 const choiceKey = (domain: WorkflowDomain, starts: WorkflowStarts) => `asset-studio.workflow.choice.${domain}.${starts}`;
@@ -74,10 +72,9 @@ function stored(domain: WorkflowDomain, starts: WorkflowStarts): string | null {
 }
 
 /** What the person picked for this workshop, else its default. A pick this app no longer has counts as none. */
-function choiceIn(offered: WorkflowOffer[], picked: string | null, agent: boolean): string | null {
-  if (agent && picked === TO_AGENT) return TO_AGENT;
+function choiceIn(offered: WorkflowOffer[], picked: string | null): string | null {
   if (offered.some((d) => d.id === picked)) return picked;
-  return agent ? TO_AGENT : offered.find((d) => d.default)?.id ?? null;
+  return offered.find((d) => d.default)?.id ?? null;
 }
 
 /** The workflow a make button starts: what the workshop's picker shows. Throws when the workshop has none, or when the
@@ -88,7 +85,7 @@ export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowSta
   // Only a pick that is not one of the app's own needs the catalogue.
   const paid = picked && !free.some((d) => d.id === picked) ? (await loadPaid()).presets : [];
   const offered = offersOf(free, paid, domain, starts);
-  const id = choiceIn(offered, picked, false);
+  const id = choiceIn(offered, picked);
   if (!id) throw new Error(t("这个工坊没有可用的工作流"));
   const own = offered.find((o) => o.id === id)?.paid;
   const block = own && paidBlock(own);
@@ -98,7 +95,7 @@ export async function chosenWorkflow(domain: WorkflowDomain, starts: WorkflowSta
 
 export interface WorkflowChoice {
   offered: WorkflowOffer[];
-  /** A workflow id, `TO_AGENT`, or null while the definitions are not there. */
+  /** A workflow id, or null while the definitions are not there. */
   chosen: string | null;
   /** Why the chosen one cannot be started now, or "". */
   blocked: string;
@@ -108,8 +105,7 @@ export interface WorkflowChoice {
   paidError: string;
 }
 
-/** `agent`: the box of this workshop goes to the agent unless a workflow is picked. No domain: nothing to choose. */
-export function useWorkflowChoice(domain: WorkflowDomain | undefined, starts: WorkflowStarts, agent = false): WorkflowChoice {
+export function useWorkflowChoice(domain: WorkflowDomain, starts: WorkflowStarts): WorkflowChoice {
   const [all, setAll] = useState<WorkflowDefinition[]>([]);
   const [paid, setPaid] = useState<PaidWorkflow[]>([]);
   const [error, setError] = useState("");
@@ -117,7 +113,6 @@ export function useWorkflowChoice(domain: WorkflowDomain | undefined, starts: Wo
   const [picked, setPicked] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!domain) return;
     let alive = true;
     void loadDefinitions()
       .then((got) => { if (alive) { setAll(got); setError(""); } })
@@ -139,16 +134,15 @@ export function useWorkflowChoice(domain: WorkflowDomain | undefined, starts: Wo
     };
   }, [domain, starts]);
 
-  const offered = useMemo(() => (domain ? offersOf(all, paid, domain, starts) : []), [all, paid, domain, starts]);
+  const offered = useMemo(() => offersOf(all, paid, domain, starts), [all, paid, domain, starts]);
   const choose = useCallback((id: string) => {
-    if (!domain) return;
     setPicked(id);
     try {
       localStorage.setItem(choiceKey(domain, starts), id);
       window.dispatchEvent(new Event(CHOICE_EVENT));
     } catch (err) { setError(messageOf(err)); }
   }, [domain, starts]);
-  const chosen = domain ? choiceIn(offered, picked, agent) : null;
+  const chosen = choiceIn(offered, picked);
   const own = offered.find((o) => o.id === chosen)?.paid;
   return { offered, chosen, blocked: (own && paidBlock(own)?.hint) || "", choose, error, paidError };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("审批设置从后端读取五个工坊，首屏只提供 Token 上限", async ({ page }) => {
+test("审批设置从后端读取每个工坊的工作流，首屏只提供 Token 上限", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 720 });
   await page.goto("/");
   await page.getByRole("button", { name: "设置", exact: true }).click();
@@ -8,7 +8,7 @@ test("审批设置从后端读取五个工坊，首屏只提供 Token 上限", a
   const panel = page.locator('.sw-window[data-pane="approvals"]');
   await expect(panel.getByLabel("Token 上限")).toBeInViewport();
   await expect(panel.getByLabel(/^(Tripo|Meshy) 上限$/)).toHaveCount(0);
-  for (const name of ["3D 模型", "动作", "特效", "音效", "导演台"]) {
+  for (const name of ["3D 模型 · 3D 建模", "3D 模型 · 修改模型", "动作 · 制作动作", "动作 · 动作体检与导出", "特效 · 制作特效", "音效 · 制作音效", "UI 矢量 · 设计界面", "导演台 · 编排场景"]) {
     await expect(panel.getByLabel(name + " 的审批方式", { exact: true })).toHaveCount(1);
   }
   if (process.env.WF_SHOTS) await page.screenshot({ path: `${process.env.WF_SHOTS}/token-setting.png` });

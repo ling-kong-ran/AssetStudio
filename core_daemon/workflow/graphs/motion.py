@@ -186,7 +186,7 @@ DEFINITION = WorkflowDefinition(
     domain=DOMAIN,
     starts="action",
     default=True,
-    label=tr("动作"),
+    label=tr("动作体检与导出"),
     graphs={"main": GraphSpec(name="main", state=MotionState, entry="source", nodes=NODES)},
     stages=STAGES,
     key_stops=KEY_STOPS,

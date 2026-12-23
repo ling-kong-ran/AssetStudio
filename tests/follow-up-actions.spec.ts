@@ -1,13 +1,13 @@
 import { test, type Page } from "@playwright/test";
-import { composer, expect, openDesign, openWorkshop, serveAgent, SLOW } from "./fixtures/vfxWorkshop";
+import { composer, expect, openDesign, openWorkshop, serveRuns, SLOW } from "./fixtures/vfxWorkshop";
 
 /* A request that fails, or lacks something, must leave the user able to go on. */
 
 
-test("一次会话查询失败只提示一次，任务照常跟到完成", async ({ page }) => {
-  const agent = await serveAgent(page);
+test("运行的查询失败两次，仍照常跟到完成", async ({ page }) => {
+  const runs = await serveRuns(page);
   let broken = 0;
-  await page.route("**/__studio/api/production/agent-cli/turns/turn-test", (r) => {
+  await page.route(/\/__studio\/api\/workflow\/runs\/run-test-1$/, (r) => {
     if (broken >= 2) return r.fallback();
     broken += 1;
     return r.fulfill({ status: 500, json: { detail: "磁盘忙" } });
@@ -17,12 +17,10 @@ test("一次会话查询失败只提示一次，任务照常跟到完成", async
   await expect(page.getByRole("button", { name: "选中轨道 测试护盾", exact: true })).toBeVisible();
   await composer(page).fill("调亮外圈层次");
   await composer(page).press("Enter");
-  await expect.poll(() => agent.asked.length).toBe(1);
-  await expect(page.getByText("磁盘忙").first()).toBeVisible();
-  await expect.poll(() => broken).toBe(2);
-  await expect(page.locator(".wa-session")).toContainText("执行中");
-  agent.finish("completed");
-  await expect(page.locator(".wa-session")).toContainText("已完成", { timeout: SLOW });
+  await expect.poll(() => runs.started.length).toBe(1);
+  await expect.poll(() => broken, { timeout: SLOW }).toBe(2);
+  runs.finish({ digest: { passed: true, itemId: "x", resultId: "x", summary: "外圈亮了", notices: ["外圈亮了"] } });
+  await expect(page.locator(".wa-composer")).toContainText("外圈亮了", { timeout: SLOW });
 });
 
 test("批注没有保存成功时，写好的文字留在输入框里", async ({ page }) => {

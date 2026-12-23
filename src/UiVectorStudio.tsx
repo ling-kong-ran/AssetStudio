@@ -20,8 +20,9 @@ import { formatPercent, tc, useT } from "./i18n";
 import { useUiDraft } from "./useUiDraft";
 import Rail, { type RailEntry } from "./shell/Rail";
 import { useSections } from "./shell/Plate";
-import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import WorkflowLayer from "./workflow/WorkflowLayer";
+import type { WorkflowRunDetail } from "./workflow/types";
 import { StatusSlot } from "./shell/StatusLine";
 import { useWorkshopLayout } from "./shell/useWorkshopLayout";
 import {
@@ -1115,39 +1116,23 @@ export default function UiVectorStudio({
   const soloIndex = soloAbId && doc ? doc.artboards.findIndex((a) => a.id === soloAbId) : -1;
   const totalNodes = doc ? doc.artboards.reduce((sum, ab) => sum + countTreeNodes(ab.root), 0) : 0;
 
-  const uiBeforeTurnRef = useRef<{ projectId: string | null; artboardIds: Set<string> }>({
-    projectId: null,
-    artboardIds: new Set(),
-  });
-
   useEffect(() => {
     const onUiChanged = () => void loadState(false);
     window.addEventListener("studio-ui-changed", onUiChanged);
     return () => window.removeEventListener("studio-ui-changed", onUiChanged);
   }, [loadState]);
 
-  const uiAgent = useWorkshopAgent({
-    scope: "ui",
-    onCompleted: async (turn) => {
-      const nextDoc = await loadState(false);
-      if (nextDoc && nextDoc.artboards.length > 0) {
-        const before = uiBeforeTurnRef.current;
-        const added = nextDoc.artboards.find((a) => !before.artboardIds.has(a.id));
-        if (added) {
-          setSelectedAbId(added.id);
-          setSelectedNodeId(added.root.id);
-          setTimeout(() => focusArtboard(added), 50);
-        } else if (before.projectId && nextDoc.projectId !== before.projectId) {
-          setSelectedAbId(nextDoc.artboards[0].id);
-          setSelectedNodeId(nextDoc.artboards[0].root.id);
-          setTimeout(() => fitCanvasToDocument(nextDoc), 50);
-        }
-      }
-      const firstLine = (turn.reply || "").replace(/[#*`]/g, "").split(/\r?\n/).find((l) => l.trim())?.trim() || "";
-      onNotice?.(firstLine ? firstLine.slice(0, 72) : t("UI 设计已更新"));
-    },
-    onError,
-  });
+  const showFinishedRun = async (run: WorkflowRunDetail) => {
+    const next = await loadState(false);
+    // Made in another document than the one that is open: leave the person where they are.
+    const made = next && next.projectId === run.digest?.projectId ? next.artboards.find((a) => a.id === run.digest?.artboardId) : undefined;
+    if (made && made.id !== selectedAbId) {
+      setSelectedAbId(made.id);
+      setSelectedNodeId(made.root.id);
+      setTimeout(() => focusArtboard(made), 50);
+    }
+    onNotice?.(runNotice(run, t("UI 设计已更新")));
+  };
 
   const railItems: RailEntry[] = [
     { id: "projects", icon: <FolderKanban className="i" />, label: t("界面稿"), tip: t("管理或切换多份界面稿"), active: drawer === "projects", drawer: true, onClick: () => toggleDrawer("projects") },
@@ -1295,7 +1280,7 @@ export default function UiVectorStudio({
           </section>
         )}
 
-        <WorkflowLayer domain="ui" onFinished={() => void loadState(false)}>
+        <WorkflowLayer domain="ui" onFinished={(run) => void showFinishedRun(run)}>
         <UiStage
           title={doc?.name ?? t("UI 矢量工坊")}
           meta={doc ? <>{doc.gameTag || t("游戏")} · {t("{n} 画板", { n: doc.artboards.length })} · <span className="num">Rev {doc.revision}</span></> : null}
@@ -1358,7 +1343,13 @@ export default function UiVectorStudio({
           prompt={aiPrompt}
           onPrompt={setAiPrompt}
           disabled={busy}
-          agent={uiAgent}
+          context={{ projectId: doc?.projectId }}
+          editContext={{
+            artboardId: selectedArtboard?.id,
+            artboardName: selectedArtboard?.name,
+            nodeId: selectedNodeId,
+            nodeName: selectedNode && !isSelectedRoot ? selectedNode.name || selectedNode.id : undefined,
+          }}
           activeTarget={
             selectedArtboard
               ? { key: selectedArtboard.id, label: selectedArtboard.name, title: selectedArtboard.name }
@@ -1389,27 +1380,6 @@ export default function UiVectorStudio({
               ],
             },
           ]}
-          onSubmit={(detached) => {
-            const text = aiPrompt.trim();
-            if ((!text && uiAgent.attachments.length === 0) || busy || uiAgent.busy) return;
-            setAiPrompt("");
-            uiBeforeTurnRef.current = {
-              projectId: doc?.projectId ?? null,
-              artboardIds: new Set((doc?.artboards ?? []).map((a) => a.id)),
-            };
-            void uiAgent.start(
-              text,
-              detached
-                ? { createNew: true, projectId: doc?.projectId }
-                : {
-                    projectId: doc?.projectId,
-                    artboardId: selectedArtboard?.id,
-                    artboardName: selectedArtboard?.name,
-                    nodeId: selectedNodeId || undefined,
-                    nodeName: selectedNode && !isSelectedRoot ? selectedNode.name || selectedNode.id : undefined,
-                  },
-            );
-          }}
         />
         </WorkflowLayer>
 

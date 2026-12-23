@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from . import damaged_files
+from . import damaged_files, turn_work
 from .i18n import tr
 from .store import Problem, Store
 
@@ -212,6 +212,7 @@ def _prune_persisted_completed(store: Store) -> None:
         shutil.rmtree(sub, ignore_errors=True)
         with _LIVE_TURNS_LOCK:
             _LIVE_TURNS.pop(tid, None)
+        turn_work.forget(store, tid)
 
 
 def _load_turn_from_disk_locked(store: Store, turn_id: str) -> dict[str, Any] | None:
@@ -271,6 +272,11 @@ def _sync_store_turns_locked(store: Store) -> list[dict[str, Any]]:
     return items
 
 
+# The kinds of `retrySpec` that can go on, and from which outcomes: the general assistant's turns, and those of a
+# workflow step (its run is continued, so there is nothing to repeat once the step is done).
+RETRYABLE_TURNS = {"global_assistant": ("completed", "failed", "cancelled"), "workflow": ("failed", "cancelled")}
+
+
 def create_live_turn(
     prompt: str,
     *,
@@ -281,11 +287,14 @@ def create_live_turn(
     meta: dict[str, Any] | None = None,
     retry_spec: dict[str, Any] | None = None,
     allocate_work_dir: bool = False,
+    turn_id: str | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[dict[str, Any], threading.Event]:
-    """Register a live streaming Agent turn (persisted on disk when `store` is given)."""
-    turn_id = f"turn_{uuid.uuid4().hex[:12]}"
+    """Register a live streaming Agent turn (persisted on disk when `store` is given). A workflow step gives its own
+    `turn_id`, by which it finds the turn again, and the `cancel_event` of its run, so stopping either stops both."""
+    turn_id = turn_id or f"turn_{uuid.uuid4().hex[:12]}"
     now = round(time.time(), 3)
-    cancel_ev = threading.Event()
+    cancel_ev = cancel_event or threading.Event()
     work_dir_str: str | None = None
     if store is not None and allocate_work_dir:
         wdir = _turn_dir(store, turn_id) / "work"
@@ -356,7 +365,7 @@ def _snapshot_turn(turn: dict[str, Any]) -> dict[str, Any]:
         "error": turn["error"],
         "resumeId": resume_id,
         "hasContext": bool(resume_id or has_work),
-        "canRetry": bool(turn["status"] != "running" and turn.get("retrySpec")),
+        "canRetry": turn["status"] in RETRYABLE_TURNS.get((turn.get("retrySpec") or {}).get("kind"), ()),
         "retryCount": int(turn.get("retryCount") or 0),
     }
 
@@ -540,6 +549,8 @@ def list_live_turns(
 def reopen_live_turn_for_retry(
     store: Store,
     turn_id: str,
+    *,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], threading.Event]:
     """Re-activate a failed or cancelled turn, preserving its `workDir` and `resumeId`."""
     tid = str(turn_id or "").strip()
@@ -553,7 +564,7 @@ def reopen_live_turn_for_retry(
         spec = turn.get("retrySpec")
         if not isinstance(spec, dict):
             raise Problem(422, tr("该历史会话缺少可重试参数，请重新发送指令"))
-        cancel_ev = threading.Event()
+        cancel_ev = cancel_event or threading.Event()
         turn["status"] = "running"
         turn["error"] = None
         turn["finishedAt"] = None
@@ -616,6 +627,7 @@ def delete_live_turn_record(store: Store, turn_id: str) -> bool:
     if tdir.exists():
         shutil.rmtree(tdir, ignore_errors=True)
         removed = True
+    turn_work.forget(store, tid)
     return removed
 
 
@@ -632,6 +644,7 @@ def clear_completed_turns(store: Store) -> int:
         tdir = store.root / "agent_turns" / tid
         if tdir.exists():
             shutil.rmtree(tdir, ignore_errors=True)
+        turn_work.forget(store, tid)
         removed += 1
     return removed
 
@@ -1546,8 +1559,9 @@ def _native_skill_dirs(root: Path) -> list[Path]:
     ]
 
 
-def install_native_skills(cli_name: str, work_dir: Path) -> Path | None:
-    """Copy the built-in skills into `work_dir` where `cli_name` discovers its own skills.
+def install_native_skills(cli_name: str, work_dir: Path, skills: tuple[str, ...] | None = None) -> Path | None:
+    """Copy the built-in skills into `work_dir` where `cli_name` discovers its own skills: all of them for the
+    general assistant, only those its step declares (`skills`) for a workflow.
 
     Returns the destination directory, or None when the CLI has no verified location or nothing
     was copied. Idempotent (a file is rewritten only when its bytes differ).
@@ -1562,7 +1576,13 @@ def install_native_skills(cli_name: str, work_dir: Path) -> Path | None:
         raise Problem(500, tr("内置技能目录不存在：{root}", root=root))
     dest_root = Path(work_dir) / rel
     copied = 0
-    for skill_dir in _native_skill_dirs(root):
+    dirs = _native_skill_dirs(root)
+    if skills is not None:
+        unknown = sorted(set(skills) - {d.name for d in dirs})
+        if unknown:
+            raise Problem(500, tr("没有这个内置技能：{names}", names="、".join(unknown)))
+        dirs = [d for d in dirs if d.name in skills]
+    for skill_dir in dirs:
         for src in sorted(skill_dir.rglob("*")):
             if not src.is_file() or src.is_symlink():
                 continue
@@ -1704,6 +1724,7 @@ def build_mcp_command(
     codex_model: str | None = None,
     workflow_stage: str | None = None,
     output_schema: dict[str, Any] | None = None,
+    skills: tuple[str, ...] | None = None,
 ) -> tuple[list[str], dict[str, str], Path | None]:
     """Build `(cmd, extra_env, temp_config_to_delete)` for an MCP-connected agent CLI run.
 
@@ -1715,7 +1736,7 @@ def build_mcp_command(
     if "run=app" in mcp_url:  # this run's own directory, so the daemon can keep it out of other jobs' files
         mcp_url += ("&" if "?" in mcp_url else "?") + "workdir=" + urllib.parse.quote(str(Path(work_dir).resolve()), safe="")
     if not workflow_stage:
-        install_native_skills(cli_name, work_dir)
+        install_native_skills(cli_name, work_dir, skills)
     instruction = f"{UNTRUSTED_CONTENT_NOTICE}\n\n{instruction}"
     auth_headers: dict[str, str] = {}
     if mcp_token:
@@ -2566,6 +2587,7 @@ def run_mcp_turn(
     resume_id_override: str | None = None,
     on_event: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
+    skills: tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Run one agentic turn via the user's selected local Agent CLI connected to AssetStudio MCP.
 
@@ -2573,6 +2595,7 @@ def run_mcp_turn(
       the MCP tools exposed by the AssetStudio server for this run.
     - Pass `session_id` for persistent multi-turn sessions (Global AI Assistant); omit for single-shot
       isolated runs (cleaned up immediately after exit unless `work_dir_override` is caller-managed).
+    - Pass `skills` to give the CLI only these skills instead of all of them.
     - Pass `turn_id` / `on_event` / `cancel_event` to stream live progress, persist `resumeId`, and support cancellation.
     """
     from . import planner
@@ -2673,6 +2696,7 @@ def run_mcp_turn(
             resume_id=resume_id,
             turn_id=turn_id,
             read_dirs=agent_read_dirs(store),
+            skills=skills,
         )
         stdin_bytes = None
         if cli_name == "codex":
@@ -2746,8 +2770,6 @@ def run_mcp_turn(
 # Unified scoped workshop Agent runner (shared across motion / vfx / sfx / ui / scene)
 # ---------------------------------------------------------------------------
 
-WORKSHOP_TURN_SCOPES: tuple[str, ...] = ("motion", "vfx", "sfx", "ui", "scene")
-
 _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
     "motion": (
         "You are operating in AssetStudio Motion Workshop (MCP scope=motion: motion, character_assembly, assets, studio_media, studio_info).\n"
@@ -2784,279 +2806,98 @@ _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
 }
 
 
-def _snapshot_scope_items(store: Store, scope: str) -> set[str]:
-    if scope == "sfx":
-        from . import sfx_engine
-
-        return {str(it.get("id") or "") for it in sfx_engine.list_audio(store) if it.get("id")}
-    return {a["id"] for a in store.list_assets()}
-
-
-def _detect_new_scope_item(store: Store, scope: str, before_ids: set[str]) -> str | None:
-    if scope == "sfx":
-        from . import sfx_engine
-
-        items = [it for it in sfx_engine.list_audio(store) if it.get("id") and str(it["id"]) not in before_ids]
-        items.sort(key=lambda it: float(it.get("createdAt") or 0.0), reverse=True)
-        return str(items[0]["id"]) if items else None
-    after = [a for a in store.list_assets() if a["id"] not in before_ids]
-    after.sort(key=lambda a: float(a.get("createdAt") or 0.0), reverse=True)
-    return after[0]["id"] if after else None
-
-
-def format_attachments_lines(store: Store, attachments: Any) -> list[str]:
-    """Validate and format staged agent attachments into prompt lines pointing to local files."""
-    if not isinstance(attachments, list) or not attachments:
+def attachment_files(store: Store, attachments: Any) -> list[tuple[str, str, Path]]:
+    """(name, kind, file) of the staged attachments that are there; anything outside the staging folders is left out."""
+    if not isinstance(attachments, list):
         return []
     roots = [(store.exports / "agent_attachments").resolve(), (store.root / "agent_attachments").resolve()]
-    items: list[str] = []
+    found = []
     for raw in attachments[:12]:
-        if not isinstance(raw, dict):
-            continue
-        raw_path = str(raw.get("path") or "").strip()
+        raw_path = str(raw.get("path") or "").strip() if isinstance(raw, dict) else ""
         if not raw_path:
             continue
         try:
             resolved = Path(raw_path).resolve()
         except (OSError, ValueError) as exc:
             raise Problem(422, tr("附件路径无效：{path}", path=raw_path)) from exc
-        if not any(resolved.is_relative_to(root) for root in roots):
-            continue
-        if not resolved.is_file():
-            continue
-        name = str(raw.get("name") or resolved.name).strip() or resolved.name
-        kind = str(raw.get("kind") or "file").strip() or "file"
-        items.append(f"  - {name} ({kind}): {resolved}")
-    if not items:
-        return []
-    return ["- Attached local files (inspect/read/import directly from disk):\n" + "\n".join(items)]
+        if resolved.is_file() and any(resolved.is_relative_to(root) for root in roots):
+            found.append((str(raw.get("name") or resolved.name).strip() or resolved.name,
+                          str(raw.get("kind") or "file").strip() or "file", resolved))
+    return found
 
 
-def _run_workshop_turn(
+def format_attachments_lines(store: Store, attachments: Any) -> list[str]:
+    """The prompt lines that point an agent at the staged attachments."""
+    items = [f"  - {name} ({kind}): {path}" for name, kind, path in attachment_files(store, attachments)]
+    return ["- Attached local files (inspect/read/import directly from disk):\n" + "\n".join(items)] if items else []
+
+
+def workshop_turn(
     store: Store,
     *,
     scope: str,
     prompt: str,
-    context: dict[str, Any] | None = None,
-    mcp_port: int | None = None,
+    turn_id: str,
+    context: dict[str, Any],
+    attachments: list[dict[str, Any]],
+    cancel_event: threading.Event,
+    work_dir: Path,
     cli: str | None = None,
-    timeout_s: float | None = None,
-    turn_id: str | None = None,
-    cancel_event: threading.Event | None = None,
-    work_dir_override: Path | None = None,
+    skills: tuple[str, ...] | None = None,
+    corrections: str = "",
     resume_id: str | None = None,
     is_retry: bool = False,
+    on_event: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    clean_scope = str(scope or "").strip().lower()
-    if clean_scope not in WORKSHOP_TURN_SCOPES:
-        raise Problem(422, tr("不支持的工坊作用域：{scope}", scope=clean_scope))
-    ctx = dict(context or {})
-    raw_attachments = ctx.pop("attachments", None)
-    att_lines = format_attachments_lines(store, raw_attachments)
-    clean_prompt = str(prompt or "").strip()
-    if not clean_prompt and not att_lines:
-        raise Problem(422, tr("请输入指令描述"))
-
-    before_ids = _snapshot_scope_items(store, clean_scope)
-
+    """The body of a workshop's agent step: one CLI session with that workshop's tools. What it made or changed is
+    recorded by the tools themselves (`turn_work`)."""
     from . import projects
 
-    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[clean_scope], *projects.agent_lines(store)]
+    lines = [_WORKSHOP_SCOPE_INSTRUCTIONS[scope], *projects.agent_lines(store)]
     if is_retry:
         lines.append("- Retry notice: previous run was interrupted; resume remaining work without repeating finished steps.")
-    ctx_bits = [f"{k}={v}" for k, v in ctx.items() if v is not None and str(v).strip() != ""]
+    ctx_bits = [f"{k}={v}" for k, v in context.items() if v is not None and str(v).strip() != ""]
     if ctx_bits:
         lines.append("- Active workspace context: " + ", ".join(ctx_bits))
-    if att_lines:
-        lines.extend(att_lines)
-    if ctx.get("createNew"):
+    lines.extend(format_attachments_lines(store, attachments))
+    if corrections:
+        lines.append("- Intent rule: the item named in the context is your previous result for this request. Correct it, do not start over:\n" + corrections)
+    elif context.get("createNew"):
         lines.append("- Explicit intent: CREATE A BRAND-NEW standalone item from scratch (do NOT modify or link to any existing active item).")
-    elif any(ctx.get(k) for k in ("assetId", "itemId", "artboardId")):
+    elif any(context.get(k) for k in ("assetId", "itemId", "artboardId")):
         lines.append("- Intent rule: auto-detect create vs modify from the user's request — create a NEW standalone item if the user describes a new/different subject; modify the active item only when the user asks to tweak/fix/refine it.")
-    lines.append(f"- User request: {clean_prompt or 'Inspect and process the attached file(s) using this workshop.'}")
+    lines.append(f"- User request: {prompt or 'Inspect and process the attached file(s) using this workshop.'}")
     lines.append("Execute directly via MCP tools and reply concisely in the user's language with the outcome and any new/updated ID.")
-
-    eff_timeout = float(
-        timeout_s
-        if timeout_s is not None
-        else float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (get_cli_settings(store)["timeoutMinutes"] * 60))
-    )
-    eff_timeout = max(30.0, eff_timeout)
-
     res = run_mcp_turn(
-        store,
-        "\n".join(lines),
-        timeout=eff_timeout,
-        mcp_port=mcp_port,
-        cli=cli,
-        scope=clean_scope,
-        work_dir_override=work_dir_override,
-        turn_id=turn_id,
-        resume_id_override=resume_id,
-        cancel_event=cancel_event,
+        store, "\n".join(lines), timeout=turn_timeout(store), cli=cli, scope=scope, work_dir_override=work_dir,
+        turn_id=turn_id, resume_id_override=resume_id, cancel_event=cancel_event, skills=skills, on_event=on_event,
     )
-
     # A handled MCP error is still a failed generation, even if the CLI
     # successfully explained it to the user. Preserve the same retryable turn.
-    if turn_id:
-        events = (get_live_turn(turn_id, store=store) or {}).get("events", [])
-        for outcome in _media_outcomes(events).values():
-            if not outcome["ok"]:
-                raise Problem(503, outcome.get("text") or tr("任务已中断"), code="MEDIA_INCOMPLETE")
-
-    new_item_id = _detect_new_scope_item(store, clean_scope, before_ids)
-    fallback_id = str(ctx.get("assetId") or ctx.get("itemId") or "").strip() or None
-    return {
-        "ok": True,
-        "scope": clean_scope,
-        "assetId": new_item_id or fallback_id,
-        "createdNewAsset": new_item_id is not None,
-        "cli": res["cli"],
-        "label": res["label"],
-        "reply": res["reply"],
-        "toolLogs": res["toolLogs"],
-    }
+    media = _media_outcomes((get_live_turn(turn_id, store=store) or {}).get("events", [])).values()
+    for outcome in media:
+        if not outcome["ok"]:
+            raise Problem(503, outcome.get("text") or tr("任务已中断"), code="MEDIA_INCOMPLETE")
+    return {"cli": res["cli"], "label": res["label"], "reply": res["reply"], "toolLogs": res["toolLogs"],
+            "media": len(media)}
 
 
-def _spawn_workshop_worker(
-    store: Store,
-    *,
-    turn_id: str,
-    cancel_ev: threading.Event,
-    work_dir: Path,
-    scope: str,
-    prompt: str,
-    context: dict[str, Any],
-    mcp_port: int | None,
-    cli_name: str | None,
-    timeout_s: float | None = None,
-    resume_id: str | None = None,
-    is_retry: bool = False,
-) -> None:
-    from . import projects
-    from .i18n import current_locale, use_locale
-
-    locale = current_locale()
-
-    def _worker() -> None:
-        with use_locale(locale):
-            try:
-                res = _run_workshop_turn(
-                    store,
-                    scope=scope,
-                    prompt=prompt,
-                    context=context,
-                    mcp_port=mcp_port,
-                    cli=cli_name,
-                    timeout_s=timeout_s,
-                    turn_id=turn_id,
-                    cancel_event=cancel_ev,
-                    work_dir_override=work_dir,
-                    resume_id=resume_id,
-                    is_retry=is_retry,
-                )
-                finish_live_turn(
-                    turn_id,
-                    status="completed",
-                    reply=res["reply"],
-                    tool_logs=res.get("toolLogs") or [],
-                    asset_id=res.get("assetId"),
-                    created_new_asset=bool(res.get("createdNewAsset")),
-                    result=res,
-                    cleanup_work_on_success=True,
-                )
-            except Problem as exc:
-                status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
-                append_turn_event(turn_id, "error" if status == "failed" else "status", str(exc))
-                finish_live_turn(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
-            except Exception as exc:
-                msg = str(exc) or tr("Agent 执行异常")
-                append_turn_event(turn_id, "error", msg)
-                finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
-
-    threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"workshop-turn-{turn_id}").start()
+def turn_timeout(store: Store) -> float:
+    return max(30.0, float(os.getenv("ASSET_STUDIO_AGENT_TIMEOUT_S") or (get_cli_settings(store)["timeoutMinutes"] * 60)))
 
 
-def start_workshop_turn(
-    store: Store,
-    *,
-    scope: str,
-    prompt: str,
-    context: dict[str, Any] | None = None,
-    mcp_port: int | None = None,
-    cli: str | None = None,
-    timeout_s: float | None = None,
-) -> dict[str, Any]:
-    """Start a unified scoped local-CLI MCP turn for any workshop (motion / vfx / sfx / ui / scene)."""
-    clean_scope = str(scope or "").strip().lower()
-    if clean_scope not in WORKSHOP_TURN_SCOPES:
-        raise Problem(422, tr("不支持的工坊作用域：{scope}", scope=clean_scope))
-    clean_prompt = str(prompt or "").strip()
-    ctx = {str(k): v for k, v in (context or {}).items() if v is not None}
-    has_attachments = bool(format_attachments_lines(store, ctx.get("attachments")))
-    if not clean_prompt and not has_attachments:
-        raise Problem(422, tr("请输入指令描述"))
-    display_prompt = clean_prompt or tr("处理已附加的文件")
-    cli_name, _cli_exe = resolve_cli(store, cli)
-    label = active_cli_label(store, cli_name)
-    retry_spec = {
-        "kind": "workshop",
-        "scope": clean_scope,
-        "prompt": clean_prompt,
-        "context": ctx,
-        "cli": cli_name,
-    }
-    snap, cancel_ev = create_live_turn(
-        display_prompt,
-        store=store,
-        scope=clean_scope,
-        cli=cli_name,
-        label=label,
-        meta=ctx,
-        retry_spec=retry_spec,
-        allocate_work_dir=True,
+def carry_out_turn(turn_id: str, cancel_ev: threading.Event, work: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """Run `work` as the body of a live turn and close the turn's record with its outcome. A failure is raised again."""
+    try:
+        res = work()
+    except Exception as exc:
+        stopped = cancel_ev.is_set() or (isinstance(exc, Problem) and exc.code == "TURN_CANCELLED")
+        text = str(exc) or tr("Agent 执行异常")
+        append_turn_event(turn_id, "status" if stopped else "error", text)
+        finish_live_turn(turn_id, status="cancelled" if stopped else "failed", error=text, cleanup_work_on_success=False)
+        raise
+    finish_live_turn(
+        turn_id, status="completed", reply=res["reply"], tool_logs=res.get("toolLogs") or [],
+        asset_id=res.get("assetId"), created_new_asset=bool(res.get("createdNewAsset")), result=res,
     )
-    turn_id = snap["id"]
-    work_dir = _turn_dir(store, turn_id) / "work"
-    work_dir.mkdir(parents=True, exist_ok=True)
-    _spawn_workshop_worker(
-        store,
-        turn_id=turn_id,
-        cancel_ev=cancel_ev,
-        work_dir=work_dir,
-        scope=clean_scope,
-        prompt=clean_prompt,
-        context=ctx,
-        mcp_port=mcp_port,
-        cli_name=cli_name,
-        timeout_s=timeout_s,
-    )
-    return snap
-
-
-def retry_workshop_turn(
-    store: Store,
-    *,
-    turn_id: str,
-    raw_ctx: dict[str, Any],
-    cancel_ev: threading.Event,
-    mcp_port: int | None = None,
-) -> None:
-    """Resume any failed/cancelled scoped workshop turn using preserved work_dir and CLI resumeId."""
-    spec = dict(raw_ctx.get("retrySpec") or {})
-    scope = str(spec.get("scope") or raw_ctx.get("scope") or "").strip().lower()
-    work_dir = Path(str(raw_ctx.get("workDir") or (_turn_dir(store, turn_id) / "work")))
-    work_dir.mkdir(parents=True, exist_ok=True)
-    _spawn_workshop_worker(
-        store,
-        turn_id=turn_id,
-        cancel_ev=cancel_ev,
-        work_dir=work_dir,
-        scope=scope,
-        prompt=str(spec.get("prompt") or raw_ctx.get("prompt") or ""),
-        context=dict(spec.get("context") or {}),
-        mcp_port=mcp_port,
-        cli_name=spec.get("cli") or raw_ctx.get("cli") or None,
-        resume_id=str(raw_ctx.get("resumeId") or "").strip() or None,
-        is_retry=True,
-    )
+    return res

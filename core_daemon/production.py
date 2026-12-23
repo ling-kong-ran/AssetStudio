@@ -11,6 +11,7 @@ import secrets
 import shutil
 import sys
 import tempfile
+import time
 import threading
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
@@ -3015,13 +3016,6 @@ async def studio_agent_turn_start_endpoint(body: StudioAgentChatRequest, request
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
-class WorkshopAgentTurnRequest(RequestBody):
-    scope: Literal["motion", "vfx", "sfx", "ui", "scene"]
-    prompt: str = Field(default="", max_length=4000)
-    context: dict[str, Any] = Field(default_factory=dict)
-    cli: str | None = Field(default=None, max_length=32)
-
-
 _MAX_AGENT_ATTACHMENT_MIB = 50
 _MAX_AGENT_VIDEO_MIB = 200  # a minute of screen recording
 _IMAGE_ATT_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".tga", ".tif", ".tiff", ".exr", ".hdr"}
@@ -3117,29 +3111,6 @@ async def upload_agent_attachment_endpoint(
     return {"ok": True, "attachment": _attachment_record(dest, raw_name, ext, count, mime)}
 
 
-@router.post("/production/agent-cli/turn")
-async def agent_cli_workshop_turn_start_endpoint(body: WorkshopAgentTurnRequest, request: Request) -> dict[str, Any]:
-    """Single unified entry point for all scoped workshop Agent turns (motion / vfx / sfx / ui / scene)."""
-    from . import agent_cli
-    from .api import _extract_port_from_host
-
-    store = _get_store(request)
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    try:
-        turn = await run_in_threadpool(
-            agent_cli.start_workshop_turn,
-            store,
-            scope=body.scope,
-            prompt=body.prompt,
-            context=body.context,
-            mcp_port=req_port,
-            cli=body.cli,
-        )
-        return {"ok": True, "turn": turn}
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
 @router.get("/production/agent-cli/turns")
 async def agent_cli_turn_list_endpoint(request: Request, scope: str | None = None, limit: int = 50) -> dict[str, Any]:
     from . import agent_cli
@@ -3166,50 +3137,68 @@ async def agent_cli_turn_get_endpoint(turn_id: str, request: Request) -> dict[st
     return {"ok": True, "turn": turn}
 
 
+def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
+    """Continue the workflow run a session belongs to. Its step goes on with this same session."""
+    from . import agent_cli
+    from .workflow import api as workflow_api
+    from .workflow.runtime import RECOVERABLE
+
+    svc = workflow_api.services(store)
+    record = svc.records.run(turn["meta"]["runId"])
+    if record is None:
+        raise Problem(409, tr("这次制作的记录已经删除，请重新发送指令"))
+    if record["status"] not in RECOVERABLE:
+        raise Problem(409, tr("这次制作正在进行或已经结束，不能重试"))
+    svc.runtime.recover(record["run_id"])
+    deadline = time.monotonic() + 5  # the step opens the session again; until then the record shows the old outcome
+    while time.monotonic() < deadline:
+        now = agent_cli.get_live_turn(turn["id"], store=store)
+        if now is None or now["retryCount"] != turn["retryCount"]:
+            return now or turn
+        time.sleep(0.1)
+    return turn
+
+
 @router.post("/production/agent-cli/turns/{turn_id}/retry")
 async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli, agent_model_jobs, studio_agent
+    from . import agent_cli, studio_agent
     from .api import _extract_port_from_host
 
     store = _get_store(request)
     req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
     try:
+        known = await run_in_threadpool(agent_cli.get_live_turn, turn_id, store=store)
+        if known is None:
+            raise Problem(404, tr("未找到该 Agent 会话记录"))
+        if known["meta"].get("runId"):
+            return {"ok": True, "turn": await run_in_threadpool(_continue_run_of_turn, store, known)}
+        if not known["canRetry"]:
+            raise Problem(409, tr("这条会话来自旧版本或仍在运行，不能重试，请重新发送指令"))
         turn, raw_ctx, cancel_ev = await run_in_threadpool(agent_cli.reopen_live_turn_for_retry, store, turn_id)
-        kind = str((raw_ctx.get("retrySpec") or {}).get("kind") or "")
-        if kind == "model_3d" or raw_ctx.get("scope") == "model_3d":
-            agent_model_jobs.retry_refine_turn(
-                store,
-                turn_id=turn_id,
-                raw_ctx=raw_ctx,
-                cancel_ev=cancel_ev,
-                mcp_port=req_port,
-            )
-        elif kind == "workshop" or raw_ctx.get("scope") in agent_cli.WORKSHOP_TURN_SCOPES:
-            agent_cli.retry_workshop_turn(
-                store,
-                turn_id=turn_id,
-                raw_ctx=raw_ctx,
-                cancel_ev=cancel_ev,
-                mcp_port=req_port,
-            )
-        else:
-            studio_agent.retry_studio_agent_turn(
-                store,
-                turn_id=turn_id,
-                raw_ctx=raw_ctx,
-                cancel_ev=cancel_ev,
-                mcp_port=req_port,
-            )
+        studio_agent.retry_studio_agent_turn(
+            store, turn_id=turn_id, raw_ctx=raw_ctx, cancel_ev=cancel_ev, mcp_port=req_port,
+        )
         return {"ok": True, "turn": turn}
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
+def _cancel_turn(store, turn_id: str) -> dict[str, Any] | None:
+    from . import agent_cli
+    from .workflow import api as workflow_api
+
+    known = agent_cli.get_live_turn(turn_id, store=store)
+    run_id = (known or {}).get("meta", {}).get("runId")
+    if run_id and known["status"] == "running":
+        svc = workflow_api.services(store)
+        if svc.records.run(run_id) is not None:
+            svc.runtime.cancel(run_id)
+    return agent_cli.cancel_live_turn(turn_id, store=store)
+
+
 @router.delete("/production/agent-cli/turns/{turn_id}")
 async def agent_cli_turn_cancel_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    turn = await run_in_threadpool(agent_cli.cancel_live_turn, turn_id, store=_get_store(request))
+    turn = await run_in_threadpool(_cancel_turn, _get_store(request), turn_id)
     if turn is None:
         raise HTTPException(status_code=404, detail=tr("未找到该 Agent 会话记录"))
     return {"ok": True, "turn": turn}
@@ -3219,8 +3208,12 @@ async def agent_cli_turn_cancel_endpoint(turn_id: str, request: Request) -> dict
 async def agent_cli_turn_delete_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
     from . import agent_cli
 
+    def delete(store) -> bool:
+        _cancel_turn(store, turn_id)  # a run whose session is deleted stops, instead of failing on the missing record
+        return agent_cli.delete_live_turn_record(store, turn_id)
+
     try:
-        removed = await run_in_threadpool(agent_cli.delete_live_turn_record, _get_store(request), turn_id)
+        removed = await run_in_threadpool(delete, _get_store(request))
     except Problem as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     return {"ok": True, "removed": removed}
@@ -3440,69 +3433,6 @@ class AgentCliSettingsRequest(RequestBody):
     allowUnrestricted: dict[str, bool] | None = None
     componentParallelMode: Literal["auto", "off"] | None = None
     componentParallelConcurrency: int | None = Field(default=None, ge=1, le=8)
-
-
-class AgentModelRefineRequest(RequestBody):
-    assetId: str | None = Field(default=None, max_length=128)
-    instruction: str = Field(default="", max_length=1200)
-    parts: list[str] = Field(default_factory=list)
-    snips: list[dict[str, Any]] = Field(default_factory=list)
-    referenceImageBase64: str | None = Field(default=None, max_length=35_000_000)
-    attachments: list[dict[str, Any]] = Field(default_factory=list)
-    jobId: str | None = Field(default=None, max_length=64)
-    cli: str | None = Field(default=None, max_length=32)
-    budget: dict[str, Any] | None = None
-
-
-@router.post("/production/agent-model/refine")
-async def agent_model_refine_endpoint(body: AgentModelRefineRequest, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
-    from .api import _extract_port_from_host
-
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    try:
-        return await run_in_threadpool(
-            agent_model_jobs.refine_model_with_cli,
-            _get_store(request),
-            asset_id=body.assetId,
-            instruction=body.instruction,
-            parts=body.parts,
-            snips=body.snips,
-            reference_image_base64=body.referenceImageBase64,
-            attachments=body.attachments,
-            job_id=body.jobId,
-            mcp_port=req_port,
-            cli=body.cli,
-            budget=body.budget,
-        )
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-
-
-@router.post("/production/agent-model/turn")
-async def agent_model_turn_start_endpoint(body: AgentModelRefineRequest, request: Request) -> dict[str, Any]:
-    from . import agent_model_jobs
-    from .api import _extract_port_from_host
-
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    try:
-        turn = await run_in_threadpool(
-            agent_model_jobs.start_refine_turn,
-            _get_store(request),
-            asset_id=body.assetId,
-            instruction=body.instruction,
-            parts=body.parts,
-            snips=body.snips,
-            reference_image_base64=body.referenceImageBase64,
-            attachments=body.attachments,
-            job_id=body.jobId,
-            mcp_port=req_port,
-            cli=body.cli,
-            budget=body.budget,
-        )
-        return {"ok": True, "turn": turn}
-    except Problem as exc:
-        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
 class AgentBudgetEstimateRequest(RequestBody):

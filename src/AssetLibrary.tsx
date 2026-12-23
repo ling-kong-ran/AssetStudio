@@ -3,9 +3,7 @@ import type { ReactNode } from "react";
 import { FinishedTile, useFinishedVfx, type FinishedEffect } from "./FinishedVfx";
 import {
   Boxes,
-  CloudDownload,
   Check,
-  Coins,
   Copy,
   FolderInput,
   Grip,
@@ -62,7 +60,6 @@ export default function AssetLibrary({
   customAssets = [],
   onOpenEffect,
   onOpenFinished,
-  onOpenCommercial,
   headerAction,
 }: {
   onAdd: (id: string) => void;
@@ -72,7 +69,6 @@ export default function AssetLibrary({
   customAssets?: Asset[];
   onOpenEffect: (effect: EffectSource) => void;
   onOpenFinished: (effect: FinishedEffect) => void;
-  onOpenCommercial?: () => void;
   headerAction?: ReactNode;
 }) {
   const t = useT();
@@ -114,7 +110,6 @@ export default function AssetLibrary({
   }
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("全部"); // i18n-ignore: filter key
-  const [tierFilter, setTierFilter] = useState<"all" | "free" | "paid">("all");
   const [unlockingId, setUnlockingId] = useState<string | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -213,21 +208,13 @@ export default function AssetLibrary({
     }
   }
 
-  const paidCount = useMemo(() => presets.filter((p) => p.tier !== "free" || presetYourPrice(p) > 0).length, [presets]);
-  const freeCount = allAssets.length - paidCount;
 
   const visible = useMemo(
     () =>
       allAssets.filter((asset: Asset) => {
         const assetTags = asset.tags ?? [];
-        const isPremium = isPaid(asset);
         const preset = byAsset.get(asset.id);
-        const tierOk =
-          tierFilter === "all" ||
-          (tierFilter === "free" && !isPremium) ||
-          (tierFilter === "paid" && isPremium);
         return (
-          tierOk &&
           (!activeCategory || asset.category === activeCategory) &&
           (!selectedTag || assetTags.includes(selectedTag)) &&
           (!search ||
@@ -235,7 +222,7 @@ export default function AssetLibrary({
               .some((text) => contentIncludes(text, search)))
         );
       }),
-    [allAssets, byAsset, activeCategory, selectedTag, search, tierFilter, t],
+    [allAssets, byAsset, activeCategory, selectedTag, search, t],
   );
 
   async function openSource(file: File) {
@@ -265,7 +252,7 @@ export default function AssetLibrary({
       {store?.loggedIn && store.online === false && (
         <p className="mo-status-line" role="status">
           <span className="dot" />
-          <span>{t("当前离线：仅已下载的免费预设可用，付费内容需要联网。")}</span>
+          <span>{t("当前离线，只能使用已下载到本机的素材。")}</span>
           <button type="button" className="btn btn-quiet" onClick={() => reload(true)}>{t("重试")}</button>
         </p>
       )}
@@ -323,36 +310,6 @@ export default function AssetLibrary({
                     : t("交互")}
             </button>
           ))}
-        </div>
-        <div className="as-vfx-tier-row" role="group" aria-label={t("特效授权筛选")}>
-          <button
-            type="button"
-            className={tierFilter === "free" ? "is-active" : ""}
-            onClick={() => setTierFilter(tierFilter === "free" ? "all" : "free")}
-          >
-            {t("免费")} {freeCount}
-          </button>
-          <button
-            type="button"
-            className={`is-paid-pill ${tierFilter === "paid" ? "is-active" : ""}`}
-            onClick={() => setTierFilter(tierFilter === "paid" ? "all" : "paid")}
-          >
-            <Coins size={10} /> {t("点数精品")} {paidCount}
-          </button>
-          {onOpenCommercial && (
-            <button type="button" className="vfx-store-link" onClick={onOpenCommercial}>
-              <CloudDownload size={12} /> {t("云素材")}
-            </button>
-          )}
-          {tierFilter !== "all" && (
-            <button
-              type="button"
-              onClick={() => setTierFilter("all")}
-              title={t("重置筛选")}
-            >
-              {t("重置")}
-            </button>
-          )}
         </div>
         {availableTags.length > 0 && (
           <div className="asset-tag-row" role="group" aria-label={t("特效标签筛选")}>
@@ -587,7 +544,6 @@ export default function AssetLibrary({
               type="button"
               onClick={() => {
                 setFilter("全部"); // i18n-ignore: filter key
-                setTierFilter("all");
                 setActiveTag(null);
                 setQuery("");
               }}

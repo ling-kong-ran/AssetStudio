@@ -77,13 +77,16 @@ def sheet(pictures: list[Picture], *, columns: int | None = None, across: int = 
     return data.getvalue()
 
 
+GUIDE = "assetstudio-vfx/design"  # the skill the design step declares (workflow/graphs/vfx.py)
+
+
 def guide(store):
     """The craft chapter, with the user's and the project's own version of it."""
     from .. import projects
     from ..workflow import packs
 
     chapter = agent_skills.read_skill_layered(
-        "assetstudio-vfx", "design", store=store, project_id=projects.current_project() if store is not None else None)
+        GUIDE, store=store, project_id=projects.current_project() if store is not None else None)
     content = packs.for_current_node(chapter["content"].strip())
     return content, {"chapters": [chapter["canonical"]], "versions": [chapter["version"]],
                      "digest": hashlib.sha256(content.encode()).hexdigest()}

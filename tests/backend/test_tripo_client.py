@@ -32,11 +32,11 @@ class _FakeTripo(BaseHTTPRequestHandler):
     def do_GET(self):
         st = self.state
         if self.path.startswith("/blob/"):
+            st["download_auth"] = self.headers.get("Authorization")  # first: the client may be done once it has the body
             self.send_response(200)
             self.send_header("Content-Length", str(len(GLB)))
             self.end_headers()
             self.wfile.write(GLB)
-            st["download_auth"] = self.headers.get("Authorization")
             return
         if self.headers.get("Authorization") != "Bearer tsk_test":
             return self._send(401, {"code": 1002, "message": "Authentication failed"})

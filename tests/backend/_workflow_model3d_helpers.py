@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable
 
-from core_daemon.workflow import gates
+from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import agent_step
 
 
@@ -45,6 +45,11 @@ class FakeCtx:
 
     def tool(self, name: str, text: str = "", ok: bool | None = None) -> None:
         pass
+
+    def skills(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        registry.load_builtin()
+        spec = registry.get(self.workflow_id).node(self.node_id)
+        return (spec.skills, spec.skills) if spec else ((), ())
 
     def doubt(self, doubt: dict[str, Any]) -> None:
         self.doubts.append(doubt)

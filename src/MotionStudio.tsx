@@ -22,8 +22,9 @@ import {
 import DopeSheet, { type ContactIntervalItem } from "./DopeSheet";
 import ModelViewer, { type ModelInfo } from "./ModelViewer";
 import MotionExportModal from "./MotionExportModal";
-import { useWorkshopAgent, WorkshopComposer } from "./WorkshopAgent";
+import { runNotice, WorkshopComposer } from "./WorkshopComposer";
 import WorkflowLayer from "./workflow/WorkflowLayer";
+import type { WorkflowRunDetail } from "./workflow/types";
 import { startStudioRun } from "./workflow/start";
 import { chosenWorkflow } from "./workflow/definitions";
 import type { GizmoTransformMode, MotionAnalysisTrajectories, PoseBoneOverride } from "./poseGizmo";
@@ -228,18 +229,13 @@ export default function MotionStudio({
     }
   }, [prompt, sequenceName, sequenceItems, sequenceLoop]);
 
-  const motionAgent = useWorkshopAgent({
-    scope: "motion",
-    onCompleted: async (turn) => {
-      await prod.refresh(turn.assetId || undefined);
-      if (turn.assetId) prod.setSelected(turn.assetId);
-      setPreviewReloadSeq((s) => s + 1);
-      window.dispatchEvent(new CustomEvent("studio-assets-changed"));
-      const firstLine = (turn.reply || "").replace(/[#*`]/g, "").split(/\r?\n/).find((l) => l.trim())?.trim() || "";
-      prod.setNotice(firstLine ? firstLine.slice(0, 72) : t("动作已更新"));
-    },
-    onError: (msg) => prod.setError(msg),
-  });
+  const showFinishedRun = async (run: WorkflowRunDetail) => {
+    await prod.refresh(run.assetId || undefined);
+    if (run.assetId) prod.setSelected(run.assetId);
+    setPreviewReloadSeq((s) => s + 1);
+    window.dispatchEvent(new CustomEvent("studio-assets-changed"));
+    prod.setNotice(runNotice(run, t("动作已更新")));
+  };
 
   useEffect(() => {
     if (!openPresetsReq) return;
@@ -1051,13 +1047,6 @@ export default function MotionStudio({
     ]);
   }
 
-  const promptText = prompt.trim();
-  const canGenerate = !prod.busy && !motionAgent.busy && !!promptText;
-  const engineLabel = motionAgent.activeCliLabel
-    ? t("当前 Agent：{cli}", { cli: motionAgent.activeCliLabel })
-    : aiEngines
-      ? tc(aiEngines.textToMotion.providers.find((p) => p.id === aiEngines.textToMotion.active)?.label) || t("本地动作库")
-      : null;
   const libraryHead = (
     <div className="mo-lib-head">
       <span className="t">{t("动作库")}</span>
@@ -1120,7 +1109,7 @@ export default function MotionStudio({
 
   return (
     <div className="dr mo-scope" style={{ display: "flex", flexDirection: "column" }}>
-      <WorkflowLayer domain="motion" onAsset={(id) => prod.setSelected(id)}>
+      <WorkflowLayer domain="motion" onAsset={(id) => prod.setSelected(id)} onFinished={(run) => void showFinishedRun(run)}>
       <div
         ref={shellRef}
         className="work motion mo-root"
@@ -1308,11 +1297,19 @@ export default function MotionStudio({
           workshop="motion"
           ariaLabel={t("动作 AI 指令栏")}
           placeholder={t("描述新建动作，或说明要修改当前动作哪里（如加快下砸、修复滑步）…")}
-          placeholderNew={t("描述要全新创建的动作（不影响当前动作），由 Agent 用 IK 编排并审片…")}
+          placeholderNew={t("描述要全新创建的动作（不影响当前动作）…")}
           prompt={prompt}
           onPrompt={setPrompt}
           disabled={prod.busy}
-          agent={motionAgent}
+          context={{ targetModelId: previewModelId }}
+          editContext={{
+            assetId: prod.selected,
+            assetName: selectedAsset ? motionTitle(selectedAsset.name) : undefined,
+            currentFrame,
+            currentTime: Number(displayTime.toFixed(3)),
+            totalFrames,
+            selectedBone: selectedBoneLabel,
+          }}
           activeTarget={
             selectedAsset
               ? {
@@ -1345,25 +1342,6 @@ export default function MotionStudio({
               items: QUICK_PROMPTS.map((q) => ({ label: QUICK_PROMPT_LABELS[q] ?? q, text: q })),
             },
           ]}
-          onSubmit={(detached) => {
-            const text = promptText;
-            if (!text && motionAgent.attachments.length === 0) return;
-            setPrompt("");
-            void motionAgent.start(
-              text,
-              detached
-                ? { createNew: true, targetModelId: previewModelId || undefined }
-                : {
-                    assetId: prod.selected || undefined,
-                    assetName: selectedAsset ? motionTitle(selectedAsset.name) : undefined,
-                    currentFrame,
-                    currentTime: Number(displayTime.toFixed(3)),
-                    totalFrames,
-                    selectedBone: selectedBoneLabel || undefined,
-                    targetModelId: previewModelId || undefined,
-                  },
-            );
-          }}
         />
 
         <MotionInspector

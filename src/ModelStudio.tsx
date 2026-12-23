@@ -40,21 +40,17 @@ import PartsDrawerBody from "./model/PartsDrawer";
 import ModelInspector, { ENGINE_LABELS, type InspectReport } from "./model/ModelInspector";
 import { useAutoRig } from "./model/AutoRig";
 import Composer from "./model/Composer";
-import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments, type AgentAttachmentPayload } from "./agentAttachments";
-import { cancelAgentTurn, fetchAgentTurn, listAgentTurns, parseAgentLogEvents, retryAgentTurn, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
+import { isRasterImageFile, toAttachmentPayloads, useAgentAttachments } from "./agentAttachments";
+import { parseAgentLogEvents, type AgentLiveTurn, type AgentTurnEvent } from "./agentTurn";
 import ModelStage from "./model/ModelStage";
 import type { TouchUpTarget } from "./workflow/touchup/api";
 import type { Tool as TouchUpTool } from "./workflow/touchup/viewer";
 
 import ConceptDraftList from "./model/ConceptDraftCard";
-import {
-  BudgetConfirmDialog,
-  getConfirmedBudget,
-  SnipLightbox,
-  type ModelingBudgetPayload,
-} from "./model/ModelDialogs";
+import { SnipLightbox } from "./model/ModelDialogs";
 import { useWorkflowSurface } from "./workflow/useWorkflowSurface";
 import { chosenWorkflow, STANDARD_MODEL } from "./workflow/definitions";
+import { runNotice } from "./WorkshopComposer";
 import "./model/model.css";
 
 // Refine and LOD tools of the removed topology/material drawer (commit 030d16f, M8). Their handlers below are
@@ -211,7 +207,6 @@ export default function ModelStudio({
       providerName?: string;
     };
   } | null>(null);
-  const [pendingBudgetConfirm, setPendingBudgetConfirm] = useState<{summary: string; instruction: string} | null>(null);
   const startingWorkflow = useRef(false);
   const quickRefInputRef = useRef<HTMLInputElement | null>(null);
   const quickPromptInputRef = useRef<HTMLInputElement | null>(null);
@@ -242,27 +237,13 @@ export default function ModelStudio({
   const [masterJobTick, setMasterJobTick] = useState(() => Date.now());
   const [dismissedMasterJobId, setDismissedMasterJobId] = useState<string | null>(null);
   const [masterJobWasRunningId, setMasterJobWasRunningId] = useState<string | null>(null);
-  const [vpRefining, setVpRefining] = useState(false);
-  const [liveTurn, setLiveTurn] = useState<AgentLiveTurn | null>(null);
   const [turnOpen, setTurnOpen] = useState(true);
-  const turnTimerRef = useRef<number | null>(null);
-  const handledTurnIdRef = useRef<string | null>(null);
-  const lastTurnPayloadRef = useRef<{
-    assetId: string | null;
-    instruction: string;
-    parts: string[];
-    snips: Array<{ label: string; imageDataUrl: string }>;
-    referenceImageBase64: string | null;
-    attachments?: AgentAttachmentPayload[];
-    jobId: string | null;
-    budget?: ModelingBudgetPayload | null;
-  } | null>(null);
   // Darkroom stage state
   const [inspection, setInspection] = useState<InspectionMode>("standard");
   const [hiddenParts, setHiddenParts] = useState<string[]>([]);
   const [viewRequest, setViewRequest] = useState<{ kind: "reset" | "focus"; part?: string | null; seq: number } | null>(null);
   const [showGrid, setShowGrid] = useState(true);
-  const [budgetCategory, setBudgetCategory] = useState<BudgetCategory>("medium_prop");
+  const budgetCategory: BudgetCategory = "medium_prop";
   const [chosenPlatform, setBudgetPlatform] = useState<"pc" | "mobile" | null>(null);
   const budgetPlatform = chosenPlatform ?? projectPlatform ?? "pc";
   const [deliveryDraft, setDeliveryDraft] = useState<{
@@ -349,211 +330,16 @@ export default function ModelStudio({
     lastPartAnchorRef.current = null;
   }, [prod.selected]);
 
-  const startPollingTurn = useCallback((tid: string) => {
-    if (turnTimerRef.current !== null) {
-      window.clearInterval(turnTimerRef.current);
-    }
-    const pollOnce = async () => {
-      try {
-        const latest = await fetchAgentTurn(tid);
-        setLiveTurn(latest);
-        if (latest.status !== "running") {
-          await finalizeLiveTurn(latest);
-        }
-      } catch (err) {
-        if (turnTimerRef.current !== null) {
-          window.clearInterval(turnTimerRef.current);
-          turnTimerRef.current = null;
-        }
-        setVpRefining(false);
-        prod.setError(messageOf(err));
-      }
-    };
-    turnTimerRef.current = window.setInterval(() => {
-      void pollOnce();
-    }, 500);
-  }, []);
-
+  // The history of agent sessions asks for a model.
   useEffect(() => {
-    let alive = true;
-    void listAgentTurns("model_3d", 1)
-      .then((turns) => {
-        if (!alive || turns.length === 0) return;
-        const latest = turns[0];
-        if (latest.status === "running" || latest.status === "failed" || latest.status === "cancelled") {
-          setLiveTurn(latest);
-          setTurnOpen(true);
-          if (latest.status === "running") {
-            handledTurnIdRef.current = null;
-            setVpRefining(true);
-            startPollingTurn(latest.id);
-          }
-        }
-      })
-      .catch((err) => {
-        if (alive) prod.setError(messageOf(err));
-      });
-    const onFocusTurn = (e: Event) => {
-      const detail = (e as CustomEvent<{ turn?: AgentLiveTurn; assetId?: string }>).detail;
-      if (detail?.assetId) {
-        prod.setSelected(detail.assetId);
-        void prod.refresh(detail.assetId);
-      }
-      if (detail?.turn && detail.turn.scope === "model_3d") {
-        setLiveTurn(detail.turn);
-        setTurnOpen(true);
-        if (detail.turn.status === "running") {
-          handledTurnIdRef.current = null;
-          setVpRefining(true);
-          startPollingTurn(detail.turn.id);
-        }
-      }
+    const onShow = (e: Event) => {
+      const id = (e as CustomEvent<{ assetId: string }>).detail.assetId;
+      prod.setSelected(id);
+      void prod.refresh(id);
     };
-    window.addEventListener("studio-agent-turn-focus", onFocusTurn);
-    return () => {
-      alive = false;
-      window.removeEventListener("studio-agent-turn-focus", onFocusTurn);
-      if (turnTimerRef.current !== null) {
-        window.clearInterval(turnTimerRef.current);
-        turnTimerRef.current = null;
-      }
-    };
-  }, [startPollingTurn]);
-
-  async function finalizeLiveTurn(doneTurn: AgentLiveTurn) {
-    if (handledTurnIdRef.current === doneTurn.id) return;
-    handledTurnIdRef.current = doneTurn.id;
-    if (turnTimerRef.current !== null) {
-      window.clearInterval(turnTimerRef.current);
-      turnTimerRef.current = null;
-    }
-    setVpRefining(false);
-    setLiveTurn(doneTurn);
-    if (doneTurn.status === "completed") {
-      if (doneTurn.assetId) {
-        await prod.refresh(doneTurn.assetId);
-        window.dispatchEvent(new CustomEvent("studio-assets-changed"));
-      }
-      const summary = (doneTurn.reply || "").replace(/\s+/g, " ").trim().slice(0, 120);
-      prod.setNotice(
-        summary
-          ? t("Agent 已完成（{agent}）：{summary}", { agent: doneTurn.label || "Agent", summary })
-          : t("Agent 已完成（{agent}）", { agent: doneTurn.label || "Agent" }),
-      );
-    } else if (doneTurn.status === "cancelled") {
-      prod.setNotice(t("已手动停止本次 Agent 执行"));
-    } else if (doneTurn.error) {
-      prod.setError(doneTurn.error);
-    }
-  }
-
-  async function handleCancelLiveTurn() {
-    if (!liveTurn || liveTurn.status !== "running") return;
-    try {
-      const updated = await cancelAgentTurn(liveTurn.id);
-      await finalizeLiveTurn(updated);
-    } catch (err) {
-      prod.setError(messageOf(err));
-    }
-  }
-
-  async function startModelTurnRequest(payload: {
-    assetId: string | null;
-    instruction: string;
-    parts: string[];
-    snips: Array<{ label: string; imageDataUrl: string }>;
-    referenceImageBase64: string | null;
-    attachments?: AgentAttachmentPayload[];
-    jobId: string | null;
-    budget?: ModelingBudgetPayload | null;
-  }) {
-    if (vpRefining || quickCreating) return;
-    lastTurnPayloadRef.current = payload;
-    setVpRefining(true);
-    prod.setError("");
-    prod.setNotice("");
-    try {
-      const res = await apiJson<{ ok: boolean; turn: AgentLiveTurn }>(
-        "/production/agent-model/turn",
-        jsonPost(payload),
-      );
-      const started = res.turn;
-      handledTurnIdRef.current = null;
-      setLiveTurn(started);
-      setTurnOpen(true);
-      setQuickPrompt("");
-      setQuickRefImage(null);
-      modelAttachments.clear();
-      setViewportSnips([]);
-      setViewportSelectedParts([]);
-      setClickPickMode(false);
-      lastPartAnchorRef.current = null;
-
-      if (started.status !== "running") {
-        await finalizeLiveTurn(started);
-        return;
-      }
-
-      startPollingTurn(started.id);
-    } catch (err) {
-      setVpRefining(false);
-      prod.setError(messageOf(err));
-    }
-  }
-
-  async function handleAgentInstruct(overrideText?: string, budget: ModelingBudgetPayload | null = null) {
-    const rawInstruction = (overrideText ?? quickPrompt).trim();
-    const attPayloads = toAttachmentPayloads(modelAttachments.attachments);
-    if ((!rawInstruction && viewportSnips.length === 0 && !quickRefImage && attPayloads.length === 0) || vpRefining || quickCreating) return;
-    await startModelTurnRequest({
-      assetId: prod.selected || null,
-      instruction: rawInstruction,
-      parts: viewportSelectedParts,
-      snips: viewportSnips.map((s) => ({ label: s.label, imageDataUrl: s.imageDataUrl })),
-      referenceImageBase64: quickRefImage?.dataUrl ?? null,
-      ...(attPayloads.length > 0 ? { attachments: attPayloads } : {}),
-      jobId: activeMasterJob?.id ?? null,
-      ...(budget ? { budget } : {}),
-    });
-  }
-
-  async function handleRetryLiveTurn() {
-    if (vpRefining || quickCreating) return;
-    if (liveTurn && liveTurn.canRetry !== false) {
-      setVpRefining(true);
-      prod.setError("");
-      prod.setNotice("");
-      try {
-        const restarted = await retryAgentTurn(liveTurn.id);
-        handledTurnIdRef.current = null;
-        setLiveTurn(restarted);
-        setTurnOpen(true);
-        if (restarted.status !== "running") {
-          await finalizeLiveTurn(restarted);
-        } else {
-          startPollingTurn(restarted.id);
-        }
-        return;
-      } catch (err) {
-        setVpRefining(false);
-        prod.setError(messageOf(err));
-        return;
-      }
-    }
-    const saved = lastTurnPayloadRef.current;
-    if (saved) {
-      await startModelTurnRequest(saved);
-    } else if (liveTurn?.prompt) {
-      await startModelTurnRequest({
-        assetId: prod.selected || null,
-        instruction: liveTurn.prompt,
-        parts: [],
-        snips: [],
-        referenceImageBase64: null,
-        jobId: activeMasterJob?.id ?? null,
-      });
-    }
-  }
+    window.addEventListener("studio-show-model", onShow);
+    return () => window.removeEventListener("studio-show-model", onShow);
+  }, [prod.refresh, prod.setSelected]);
 
   function handleQuickRefFile(file: File | null | undefined) {
     if (!file) return;
@@ -596,46 +382,31 @@ export default function ModelStudio({
     void modelAttachments.addFiles(files);
   }
 
-  // A library selection is automatic. Only explicit picks or annotations target the current model.
+  // A reference image without explicit picks or annotations describes another model, not a change of the selected one.
   const submitSingle = !!quickRefImage && !viewportSnips.length && !viewportSelectedParts.length;
+
+  const startsNew = submitSingle || !prod.selected;
 
   async function handleQuickCapsuleSubmit() {
     const txt = quickPrompt.trim();
     const hasQuickRef = Boolean(quickRefImage);
     const hasExtraFiles = modelAttachments.attachments.length > 0;
-    if ((!txt && !hasQuickRef && !hasExtraFiles && viewportSnips.length === 0) || quickCreating || vpRefining) return;
+    if ((!txt && !hasQuickRef && !hasExtraFiles && viewportSnips.length === 0) || quickCreating) return;
     if (surface.interceptSubmit()) return;
-    if (submitSingle || (!prod.selected && !viewportSnips.length && (txt || hasQuickRef || hasExtraFiles))) {
-      // Several models can be built at once: the new run is shown here, the others go on and stay in the task list.
-      if (agentCaps && !agentCaps.available) {
-        prod.setError(t("请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。"));
-        return;
-      }
-      if (startingWorkflow.current) return;
-      startingWorkflow.current = true;
-      setQuickCreating(true);
-      try {
-        await startWorkflowModel(txt);
-      } finally {
-        startingWorkflow.current = false;
-        setQuickCreating(false);
-      }
+    // Several models can be worked on at once: the new run is shown here, the others go on and stay in the task list.
+    if (agentCaps && !agentCaps.available) {
+      prod.setError(t("请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。"));
       return;
     }
-    // Editing an already-loaded model or sending attached files directly should run immediately.
-    if (prod.selected || hasExtraFiles) {
-      await handleAgentInstruct(txt, null);
-      return;
+    if (startingWorkflow.current) return;
+    startingWorkflow.current = true;
+    setQuickCreating(true);
+    try {
+      await (startsNew ? startWorkflowModel(txt) : startModelEdit(txt));
+    } finally {
+      startingWorkflow.current = false;
+      setQuickCreating(false);
     }
-    const cachedTurn = getConfirmedBudget(budgetPlatform, null, null, txt);
-    if (cachedTurn.hit) {
-      await handleAgentInstruct(txt, cachedTurn.budget);
-      return;
-    }
-    setPendingBudgetConfirm({
-      summary: txt || t("按视口红圈标注修改模型"),
-      instruction: txt,
-    });
   }
 
   async function handleEstimateInspectorBudget() {
@@ -975,6 +746,13 @@ export default function ModelStudio({
 
   const hasSnipOrPartSelection = viewportSnips.length > 0 || viewportSelectedParts.length > 0;
 
+  function clearViewportPicks() {
+    setViewportSnips([]);
+    setViewportSelectedParts([]);
+    setClickPickMode(false);
+    lastPartAnchorRef.current = null;
+  }
+
   const [touchUp, setTouchUp] = useState<{ target: TouchUpTarget; tool: TouchUpTool; part: string | null } | null>(null);
   const surface = useWorkflowSurface({
     onTouchUp: (r) => setTouchUp({ target: r.runId ? { kind: "run", runId: r.runId, assetId: r.assetId } : { kind: "asset", assetId: r.assetId }, tool: r.tool ?? "part", part: r.part ?? null }),
@@ -994,10 +772,12 @@ export default function ModelStudio({
       setViewRequest((r) => ({ kind: "focus", part, seq: (r?.seq ?? 0) + 1 }));
     },
     onClearSelection: () => {
-      setViewportSnips([]);
-      setViewportSelectedParts([]);
-      setClickPickMode(false);
+      clearViewportPicks();
       setQuickPrompt("");
+    },
+    onFinished: (done) => {
+      window.dispatchEvent(new CustomEvent("studio-assets-changed"));
+      prod.setNotice(runNotice(done, t("模型已完成")));
     },
   });
   // The active run may be unrelated to the asset selected in the library.
@@ -1043,10 +823,9 @@ export default function ModelStudio({
     surface.wf.clearError();
   }, [workflowError]);
 
-  /** A new model from a concept image or text goes through the workflow; edits of a loaded model keep the agent turn. */
+  /** A new model from a concept image or text. */
   async function startWorkflowModel(txt: string) {
     const image = quickRefImage?.dataUrl ?? null;
-    const cached = getConfirmedBudget(budgetPlatform, null, image, txt);
     const targets = engines.filter(target => ["godot", "unity", "unreal"].includes(target));
     let workflow: string;
     try {
@@ -1062,13 +841,40 @@ export default function ModelStudio({
       cli: agentCaps?.activeCli || undefined,
       imageBase64: image,
       attachments: toAttachmentPayloads(modelAttachments.attachments),
-      budget: cached.hit ? cached.budget : null,
+      budget: null,
       platform: budgetPlatform,
     }, txt.slice(0, 40) || quickRefImage?.name);
     if (started) {
       setQuickPrompt("");
       setQuickRefImage(null);
       modelAttachments.clear();
+    }
+  }
+
+  /** Change the selected model, at the picked parts and circled places if there are any. */
+  async function startModelEdit(txt: string) {
+    let workflow: string;
+    try {
+      workflow = await chosenWorkflow("model_3d", "edit");
+    } catch (err) {
+      prod.setError(messageOf(err));
+      return;
+    }
+    const started = await surface.wf.start(workflow, {
+      prompt: txt,
+      cli: agentCaps?.activeCli || undefined,
+      context: { assetId: prod.selected },
+      parts: viewportSelectedParts,
+      snips: viewportSnips.map((s) => ({ label: s.label, image: s.imageDataUrl })),
+      imageBase64: quickRefImage?.dataUrl ?? null,
+      attachments: toAttachmentPayloads(modelAttachments.attachments),
+      jobId: activeMasterJob?.id ?? null,
+    }, txt.slice(0, 40) || t("按视口红圈标注修改模型"));
+    if (started) {
+      setQuickPrompt("");
+      setQuickRefImage(null);
+      modelAttachments.clear();
+      clearViewportPicks();
     }
   }
 
@@ -1244,9 +1050,6 @@ export default function ModelStudio({
       prod.setError(messageOf(err));
     }
   }
-
-  const effectiveLiveTurn = liveTurn ?? masterJobLiveTurn;
-  const usingMasterJobTurn = !liveTurn && Boolean(masterJobLiveTurn);
 
   const railItems: RailEntry[] = [
     { id: "library", icon: <Library className="i" />, label: t("模型库"), tip: t("3D 模型库（带预览图：我的作品与内置资产库）"), active: leftDrawer === "library", drawer: true, onClick: () => toggleLeftDrawer("library") },
@@ -1505,11 +1308,9 @@ export default function ModelStudio({
           uploadingFiles={modelAttachments.uploading}
           onRemoveAttachment={modelAttachments.remove}
           onClearAttachments={modelAttachments.clear}
-          busy={quickCreating || vpRefining}
+          busy={quickCreating}
           submitLabel={
-            vpRefining
-              ? t("执行中…")
-              : quickCreating
+            quickCreating
                 ? t("启动中…")
                 : viewportSnips.length > 0
                   ? t("按图修改")
@@ -1521,9 +1322,9 @@ export default function ModelStudio({
           }
           submitTitle={submitSingle ? t("从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产") : undefined}
           onSubmit={() => void handleQuickCapsuleSubmit()}
-          startsNew={submitSingle || !prod.selected && !viewportSnips.length}
+          startsNew={startsNew}
           onOpenJobs={activeMasterJob ? () => setLeftDrawer("jobs") : undefined}
-          canSnip={!!bytes}
+          canSnip={!!prod.selected && !!bytes}
           onSnip={() => setTriggerSnipSeq((s) => s + 1)}
           pickMode={clickPickMode}
           onPickMode={() => setClickPickMode((v) => !v)}
@@ -1546,32 +1347,17 @@ export default function ModelStudio({
           }}
           top={surface.top}
           topState={surface.topState}
-          liveTurn={effectiveLiveTurn}
+          liveTurn={masterJobLiveTurn}
           turnOpen={turnOpen}
           onToggleTurn={() => setTurnOpen((v) => !v)}
           onCancelTurn={() => {
-            if (usingMasterJobTurn && activeMasterJob) {
-              void apiJson(`/production/agent-model/jobs/${encodeURIComponent(activeMasterJob.id)}/cancel`, { method: "POST" })
-                .then(() => window.dispatchEvent(new Event("studio-agent-model-updated")))
-                .catch((err) => prod.setError(messageOf(err)));
-              return;
-            }
-            void handleCancelLiveTurn();
+            if (!activeMasterJob) return;
+            void apiJson(`/production/agent-model/jobs/${encodeURIComponent(activeMasterJob.id)}/cancel`, { method: "POST" })
+              .then(() => window.dispatchEvent(new Event("studio-agent-model-updated")))
+              .catch((err) => prod.setError(messageOf(err)));
           }}
-          onRetryTurn={() => {
-            if (usingMasterJobTurn && activeMasterJob) {
-              void handleRetryMasterJob(activeMasterJob.id);
-              return;
-            }
-            void handleRetryLiveTurn();
-          }}
-          onDismissTurn={() => {
-            if (usingMasterJobTurn && activeMasterJob) {
-              setDismissedMasterJobId(activeMasterJob.id);
-              return;
-            }
-            setLiveTurn(null);
-          }}
+          onRetryTurn={() => { if (activeMasterJob) void handleRetryMasterJob(activeMasterJob.id); }}
+          onDismissTurn={() => { if (activeMasterJob) setDismissedMasterJobId(activeMasterJob.id); }}
         />
       )}
 
@@ -1686,32 +1472,6 @@ export default function ModelStudio({
       </StatusSlot>
 
     </div>
-      {pendingBudgetConfirm && (
-        <BudgetConfirmDialog
-          summary={pendingBudgetConfirm.summary}
-          prompt={pendingBudgetConfirm.instruction}
-          imageBase64={quickRefImage?.dataUrl ?? null}
-          assetId={prod.selected || null}
-          category={budgetCategory}
-          onCategory={setBudgetCategory}
-          platform={budgetPlatform}
-          onPlatform={setBudgetPlatform}
-          onCancel={() => setPendingBudgetConfirm(null)}
-          onConfirm={(budget) => {
-            const action = pendingBudgetConfirm;
-            setPendingBudgetConfirm(null);
-            editSpec(budget);
-            void handleAgentInstruct(action.instruction, budget);
-          }}
-          onConfirmUnlimited={() => {
-            const action = pendingBudgetConfirm;
-            setPendingBudgetConfirm(null);
-            editSpec({ maxTriangles: null });
-            void handleAgentInstruct(action.instruction, null);
-          }}
-        />
-      )}
-
       {snipLightboxUrl && <SnipLightbox url={snipLightboxUrl} onClose={() => setSnipLightboxUrl(null)} />}
     </div>
   );

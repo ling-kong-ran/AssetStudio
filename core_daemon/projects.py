@@ -15,6 +15,7 @@ import time
 from contextlib import closing, contextmanager
 from typing import Any, Iterator
 
+from . import turn_work
 from .i18n import tr
 from .store import Problem, Store, inspect_glb_meta
 
@@ -270,6 +271,7 @@ def record_item_in_tx(db, kind: str, item_id: str, project_id: str) -> None:
         "INSERT OR IGNORE INTO project_items(kind, itemId, projectId) VALUES(?,?,?)",
         (kind, str(item_id), project_id),
     )
+    turn_work.note_in_tx(db, kind, str(item_id))
 
 
 def record_item(store: Store, kind: str, item_id: str, project_id: str | None = None) -> str:

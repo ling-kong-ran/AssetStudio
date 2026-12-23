@@ -49,7 +49,7 @@ export interface ComposerProps {
   onSubmit: () => void;
   /** Agent part-splitting from the attached image (shown while an image is attached). */
   components?: { blocker: string; onStart: () => void };
-  /** Submitting starts a new model (a workflow run), it does not edit the shown one. */
+  /** Submitting starts a new model instead of a change of the shown one. */
   startsNew?: boolean;
   /** A job is running: shortcut to its drawer. */
   onOpenJobs?: () => void;
@@ -382,7 +382,7 @@ export default function Composer(p: ComposerProps) {
             <Layers className="i" />{t("Agent 拆件")}
           </button>
         )}
-        {p.startsNew && <WorkflowPicker domain="model_3d" starts="prompt" disabled={p.busy} />}
+        <WorkflowPicker domain="model_3d" starts={p.startsNew ? "prompt" : "edit"} disabled={p.busy} />
         <button type="submit" className="btn btn-secondary has-icon" title={p.submitTitle} disabled={!canSubmit}>
           {local ? <Sparkles className="i" /> : <Send className="i" />}
           {p.submitLabel}

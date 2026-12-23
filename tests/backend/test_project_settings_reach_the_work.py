@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,11 @@ def _project(store: Store, **settings) -> str:
     return projects.create_project(store, name="Harbour", settings=settings)["id"]
 
 
+def _sound_turn(store: Store) -> None:
+    agent_cli.workshop_turn(store, scope="sfx", prompt="a bell", turn_id="t", context={}, attachments=[],
+                            cancel_event=threading.Event(), work_dir=store.root)
+
+
 def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monkeypatch):
     sent: list[str] = []
 
@@ -35,7 +41,7 @@ def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monke
     monkeypatch.setattr(agent_cli, "run_mcp_turn", turn)
     harbour = _project(store, brief=BRIEF, targetEngine="unity", platform="vr")
     with projects.use_project(harbour):
-        agent_cli._run_workshop_turn(store, scope="sfx", prompt="a bell")
+        _sound_turn(store)
         chat = studio_agent._build_local_cli_assistant_prompt(store, "a bell", [], {})
         system = studio_agent._system_prompt(store, {})
     for text in (*sent, chat, system):
@@ -44,7 +50,7 @@ def test_agent_turns_carry_the_settings_of_their_own_project(store: Store, monke
 
     # Another project, and one with nothing filled in, stay as they were.
     with projects.use_project(_project(store)):
-        agent_cli._run_workshop_turn(store, scope="sfx", prompt="a bell")
+        _sound_turn(store)
         assert projects.agent_lines(store) == []
     assert BRIEF not in sent[1] and "Project settings" not in sent[1]
 

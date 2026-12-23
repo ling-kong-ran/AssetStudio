@@ -13,23 +13,24 @@
 | `records.py`、`checkpointer.py` | 运行记录与 LangGraph 检查点，都在 `workflows.db` |
 | `procs.py` | 记录节点启动的子进程，取消或重启时结束它们 |
 | `channels/` | 应用内、桌面通知和 Webhook |
+| `workshop_steps.py` | 各工坊共用的「Agent 制作」和「检查」节点，以及每个工坊自己的技能、检查项和输入 |
 | `packs.py` | 付费工作流：云端加密下发的步骤编排、提示词和默认输入，不含代码 |
 | `edits.py`、`shape.py`、`bend.py` | 手工微调 |
 
 ## 工坊和工作流
 
-所有工坊用同一套底座，每个工坊可以有任意多个工作流，互不影响，也可以同时运行。每个工作流是一个 `WorkflowDefinition`：
+所有工坊用同一套底座。每个工坊有自己的一类节点，工作流只负责把节点连起来。一个工坊可以有任意多个工作流，互不影响，也可以同时运行。输入框里的每个请求都会启动一个工作流，没有绕过底座直接找 Agent 的路径。每个工作流是一个 `WorkflowDefinition`：
 
 - `id`：稳定的编号，格式为 `工坊.名称`，例如 `model_3d.standard`。运行记录、审批设置、付费工作流都用它指代工作流，发布后不能改名。`workflow.` 开头的编号留给付费工作流。
 - `domain`：所属工坊。
-- `starts`：怎样启动。`prompt` 从输入框的描述开始；`action` 从工坊里已有的内容（动作、音效、场景）开始，同一工坊的这类工作流收同样的输入。
+- `starts`：怎样启动。`prompt` 从输入框的描述做新东西；`edit` 从输入框修改当前关联的那一个；`action` 从工坊里已有的内容（动作、音效、场景）开始，同一工坊的这类工作流收同样的输入。
 - `default`：没有指定工作流时用它。同一工坊、同一启动方式只能有一个，重复会在注册时报错。
 - `version`：从 1 开始。步骤改名或删除、状态或输入变得与旧运行不兼容时加 1。没跑完的旧版本运行不能接着做（`WORKFLOW_VERSION_CHANGED`），只能从头重建；用旧版步骤编排的付费工作流会显示暂不可用，要重新适配。
 - `summary`：一句话说明它和同工坊其他工作流的区别，显示在选择器里。
 
 启动用 `POST /workflow/runs`，字段是 `workflow`（编号）、`input`、`title`、`policy`，其他字段返回 422。运行记录同时存工坊和工作流编号，旧数据库打开时自动补上。
 
-界面从 `/workflow/definitions` 读工作流。同一位置有两个以上可选项时才出现选择器（`src/workflow/WorkflowPicker.tsx`），选择按工坊记住。UI 矢量工坊已接入同一底座，目前没有自带的工作流。
+界面从 `/workflow/definitions` 读工作流。同一位置有两个以上可选项时才出现选择器（`src/workflow/WorkflowPicker.tsx`），选择按工坊记住。
 
 默认审批方式可以按工作流单独设置，键是工作流编号。
 
@@ -67,11 +68,15 @@ python -m core_daemon.workflow.packs model_3d.standard
 - **动作**（`audit`）：获取动作 → 动捕清洗 → 重定向 → 12 帧审计 → 修正 → 烘焙入库 → 导出。
 - **音效**（`audition`）：分层设计 → 合成变体 → 试听挑版 → 母带 → 导出。
 - **场景**（`review`）：编排 → 抽帧 → 批注修改 → 导出。
+- **输入框里的制作和修改**（`check`）：Agent 制作 → 检查结果。编号是 `motion.make`、`motion.edit`、`sfx.make`、`sfx.edit`、`ui.make`、`ui.edit`、`scene.make`、`vfx.edit`、`model_3d.edit`，都定义在 `graphs/workshops.py`。新建模型和特效用上面的 `model_3d.standard`、`vfx.standard`。
+  - 「Agent 制作」是一次命令行 Agent 会话，用这个工坊的 MCP 工具工作。它做了什么由工具自己登记（`turn_work.py`），不从回复里猜，也不拿最新的资产顶替。中断后继续时接着同一次会话；回退重做会开新会话。
+  - 「检查」用工坊自己的检查：动作逐帧体检、音效质量检测、画板逐引擎试导出、场景和特效检查完整性、模型检查网格和尺寸。发现的问题带回给 Agent 修改，最多做返工上限那么多次。修改前就有的问题只写进说明，不算这次没通过。检查本身失败时按未通过处理。
+  - 场景和已放置的特效只存在于打开的窗口里，所以 `scene.make` 和 `vfx.edit` 要求窗口开着。
 
 ## 确认与恢复
 
 - 确认方式有四种：`auto`（默认，无人托管）、`key`（关键处）、`every`（每步）、`custom`（逐个节点）。每次到确认关时现读，运行中可以切换。
-- 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。详见 `gates.py` 开头的规则。
+- 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。`interrupt()` 靠抛异常暂停，外面不能有会吞掉它的 `try`。详见 `gates.py` 开头的规则。
 - 付费或耗时的外部调用用 `ctx.once` 记账。做完的直接取结果；做到一半进程没了就停下来问人，不自动重做。
 - 后端重启时，没跑完的运行标为 `interrupted`，进度保留，由用户决定是否继续。
 
@@ -98,6 +103,7 @@ python -m core_daemon.workflow.packs model_3d.standard
 1. 在 `graphs/` 里新建一个文件，用 `NodeSpec`、`GraphSpec` 和 `WorkflowDefinition` 定义节点、子图和关键停点，最后调用 `registry.register`。`graphs/` 下的文件启动时自动加载，已有的工作流不用改。
 2. 节点的实现放进对应的 `*_steps/` 或 `model3d/`。
 3. 每个节点写明 `reads`、`writes`（读写哪些状态字段）；会调用 `packs.for_current_node` 的节点写 `guided=True`；图的 `enter` 能返回的其他起点写进 `enters`。付费工作流靠这些信息检查自己的编排。漏写会让错误的编排通过检查。
-4. 前端通过 `/workflow/definitions` 取得工作流和节点，不需要另写一份清单。
-5. 回归检查见 `.github/workflows/workflow-review.yml`。
-6. 改动让旧运行或基于这些步骤的付费工作流不能用时，把 `version` 加 1。
+4. 会把技能交给 Agent 或模型的节点在 `skills` 里写明用哪些：整个技能写 `技能名`，一章写 `技能名/章节`，一节写 `技能名/章节#小节`。同一次运行里，技能文字在第一次用到时固定下来，中途修改技能不影响它。
+5. 前端通过 `/workflow/definitions` 取得工作流、节点和节点用的技能，不需要另写一份清单。
+6. 回归检查见 `.github/workflows/workflow-review.yml`。
+7. 改动让旧运行或基于这些步骤的付费工作流不能用时，把 `version` 加 1。

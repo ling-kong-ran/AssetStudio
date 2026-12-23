@@ -34,21 +34,6 @@ export interface AgentLiveTurn {
   retryCount?: number;
 }
 
-export type WorkshopAgentScope = "motion" | "vfx" | "sfx" | "ui" | "scene";
-
-export async function startWorkshopAgentTurn(payload: {
-  scope: WorkshopAgentScope;
-  prompt: string;
-  context?: Record<string, unknown>;
-  cli?: string;
-}): Promise<AgentLiveTurn> {
-  const res = await apiJson<{ ok: boolean; turn: AgentLiveTurn }>("/production/agent-cli/turn", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-  return res.turn;
-}
-
 export async function listAgentTurns(scope?: string, limit = 50): Promise<AgentLiveTurn[]> {
   const params = new URLSearchParams();
   if (scope) params.set("scope", scope);

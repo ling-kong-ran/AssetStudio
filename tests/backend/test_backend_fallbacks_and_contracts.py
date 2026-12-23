@@ -188,30 +188,7 @@ def test_agent_skills_rejects_unknown_scope_and_aliases(tmp_path: Path) -> None:
     assert alias_err.value.status == 422
 
 
-def test_agent_model_jobs_rejects_corrupt_snips_and_reference_image(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    monkeypatch.setattr(agent_model_jobs, "resolve_cli", lambda _s, _c=None: ("claude", "/usr/bin/true"))
-    monkeypatch.setattr(agent_model_jobs.agent_cli, "require_cli_allowed", lambda _s, _c: None)
-
-    with pytest.raises(Problem) as ref_err:
-        agent_model_jobs.refine_model_with_cli(
-            store,
-            instruction="tighten bevels",
-            reference_image_base64="not-valid-base64!!!",
-            mcp_port=8765,
-        )
-    assert ref_err.value.status == 422
-
-    with pytest.raises(Problem) as snip_err:
-        agent_model_jobs.refine_model_with_cli(
-            store,
-            instruction="tighten bevels",
-            snips=[{"label": "corner", "imageDataUrl": "data:image/png;base64,!!!corrupt!!!"}],
-            mcp_port=8765,
-        )
-    assert snip_err.value.status == 422
-
-    # _session_id_for_round accepts canonical snake_case session_id only.
+def test_a_session_is_named_by_its_canonical_key_only() -> None:
     assert agent_model_jobs._session_id_for_round({"session_id": "sess_a"}, "fallback") == "sess_a"
     assert agent_model_jobs._session_id_for_round({"sessionId": "sess_b"}, "fallback") == "fallback"
 

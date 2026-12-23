@@ -1296,7 +1296,7 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             route=route_mat,
             routes=("mat",),
             next="maps",
-            reads=("unwrapped",), writes=("materials",), guided=True,
+            reads=("unwrapped",), writes=("materials",), guided=True, skills=("assetstudio-modeling/workflow-nodes#mat",),
         ),
         NodeSpec(
             "maps",
@@ -1339,6 +1339,6 @@ def surface_nodes(stage: str) -> list[NodeSpec]:
             apply=apply_partreview,
             route=route_partreview,
             routes=("shape", "submit", "mat"),
-            reads=("checks",), writes=("review",), guided=True,
+            reads=("checks",), writes=("review",), guided=True, skills=("assetstudio-modeling/workflow-nodes#partreview",),
         ),
     ]

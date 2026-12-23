@@ -179,6 +179,54 @@
       "core_daemon/storage.py"
     ]
   },
+  "Agent 修改当前模型，再检查网格、贴图坐标和尺寸": {
+    "text": "Agent 修改当前模型，再检查网格、贴图坐标和尺寸",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 修改选中的动作，再逐帧体检": {
+    "text": "Agent 修改选中的动作，再逐帧体检",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 修改选中的特效，再检查方案是否完整": {
+    "text": "Agent 修改选中的特效，再检查方案是否完整",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 修改选中的画板，再检查能否导出到各引擎": {
+    "text": "Agent 修改选中的画板，再检查能否导出到各引擎",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 修改选中的音效，再检测响度和杂音": {
+    "text": "Agent 修改选中的音效，再检测响度和杂音",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 做出的内容和它的说明": {
+    "text": "Agent 做出的内容和它的说明",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 制作": {
+    "text": "Agent 制作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 在当前场景里安排角色、特效、声音和镜头，再检查能否导出": {
+    "text": "Agent 在当前场景里安排角色、特效、声音和镜头，再检查能否导出",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "Agent 已核对": {
     "text": "Agent 已核对",
     "files": [
@@ -197,14 +245,43 @@
   "Agent 执行异常": {
     "text": "Agent 执行异常",
     "files": [
-      "core_daemon/agent_cli.py",
-      "core_daemon/agent_model_jobs.py"
+      "core_daemon/agent_cli.py"
+    ]
+  },
+  "Agent 没有做出或改动任何内容": {
+    "text": "Agent 没有做出或改动任何内容",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "Agent 没有留下说明": {
+    "text": "Agent 没有留下说明",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "Agent 生图工具生成，遮挡面为推断。请逐件核对数量、方向、材质和细节": {
     "text": "Agent 生图工具生成，遮挡面为推断。请逐件核对数量、方向、材质和细节",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "Agent 用动作工坊的工具做一段新动作，再逐帧体检": {
+    "text": "Agent 用动作工坊的工具做一段新动作，再逐帧体检",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 用音效工坊的工具合成新音效，再检测响度和杂音": {
+    "text": "Agent 用音效工坊的工具合成新音效，再检测响度和杂音",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 设计新的画板，再检查能否导出到各引擎": {
+    "text": "Agent 设计新的画板，再检查能否导出到各引擎",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "AssetStudio · 分件模型导入\n\nModel 目录含三档 GLB、局部凸包点和 joints.json。各节点可独立变换，未绑定骨骼。\njoints.json 列出活动部件：hinge 限位转动，spin 不限圈数，slide 限位平移，fixed 随父件。\n坐标为静止姿态的 glTF 世界坐标（+Y 向上，右手系，米），角度为度，绕 axis 按右手定则为正。\nrange 为无碰撞范围，部件随 parent 一起运动。verified 为 false 表示未完成碰撞检查。\n请在编辑器里检查贴图、尺寸和碰撞。凸包可能遮住通孔。脚本不会自行运行。\nGodot 工程包会读取 joints.json，已用 Godot 4.7 无界面测试核对姿态、碰撞与 LOD。\n\nUnity 6000.3 · glTFast 6.21.0 · 已验证内置渲染管线、预制体和关节\n1. 安装 com.unity.cloud.gltfast 并启用 Physics 模块。\n2. 将 Unity/Assets/Editor/AssetStudioPrefab.cs 放入工程 Assets/Editor，\n   将 Unity/Assets/AssetStudio/AssetStudioJoint.cs 放入 Editor 以外的目录，仅需安装一次。\n3. 将整个 Model 文件夹复制到 Assets 下的新位置，可以重命名文件夹。保留内部文件名。\n4. 等待导入结束，右键模型文件夹，选择 AssetStudio → Build game prefab。\n   也可在 Editor 中调用 AssetStudioTools.AssetStudioPrefab.Build(\"Assets/Model\")。\n   生成的预制体含 LODGroup、分件轴心和凸碰撞。再次执行会创建新目录。\n5. 部件按 parent 挂到父件下，活动部件带 AssetStudioJoint 组件。在 Inspector 拖动 Value 或在代码中设置 Value，\n   编辑模式下即时更新。数值与 joints.json 一致，超出 range 会截断。组件已换算 glTFast 的 X 轴镜像。\n\nUnreal Engine 5.8 · 静态导入已验证 5.8.3 的 Interchange 与 Python Editor Script Plugin\n1. 启用上述插件。在 UE 编辑器的 Python 控制台运行下面一行，替换两个路径。\n   import runpy; runpy.run_path(r\"D:/Export/Unreal/import_parts.py\")[\"import_glb_as_blueprint\"](r\"D:/Export/Model/lod0.glb\", \"/Game/NewModel\")\n2. 也可在运行 PythonScript 命令前设置 PARTS_GLB 和 PARTS_DEST。目标必须是未使用的 /Game 子目录。\n3. 使用生成的 BP_Assembly。脚本保留局部轴心，将组件设为 Movable，关闭导入时的网格烘焙与 Nanite。\n   每次导入一档。请分别导入远景档或在 UE 中配置 LOD。碰撞由引擎生成，未使用 colliders.json。\n4. 脚本保留 GLB 层级和局部轴心。请按 joints.json 的轴、原点和范围在蓝图里驱动部件，将坐标换成 UE 厘米。\n   旧文件含结构化元数据时，脚本会在 SourceArt/AssetStudio 中保存一份可重新导入的副本。\n\n仅支持 AssetStudio 输出的纯平移网格层级。请先在开发工程内检查，再用于发布。\n": {
@@ -3188,6 +3265,16 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "{what}无法读取：{reason}": {
+    "text": "{what}无法读取：{reason}",
+    "params": [
+      "reason",
+      "what"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "{where} 有不认识的字段：{fields}。可用字段：{allowed}。": {
     "text": "{where} 有不认识的字段：{fields}。可用字段：{allowed}。",
     "params": [
@@ -3681,7 +3768,6 @@
       "scope"
     ],
     "files": [
-      "core_daemon/agent_cli.py",
       "core_daemon/media.py"
     ]
   },
@@ -3983,6 +4069,15 @@
     "text": "不要文字、水印、边框或界面元素",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "不认识的输入：{names}": {
+    "text": "不认识的输入：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "与参考对照": {
@@ -4668,6 +4763,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "修改动作": {
+    "text": "修改动作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "修改后的动作、修复后的角色": {
     "text": "修改后的动作、修复后的角色",
     "files": [
@@ -4680,6 +4781,18 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
+  "修改模型": {
+    "text": "修改模型",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "修改特效": {
+    "text": "修改特效",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "修改特效图层 {layer} 的 {field}": {
     "text": "修改特效图层 {layer} 的 {field}",
     "params": [
@@ -4688,6 +4801,18 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "修改界面": {
+    "text": "修改界面",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "修改音效": {
+    "text": "修改音效",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "修正动作与骨架": {
@@ -5208,6 +5333,30 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "制作": {
+    "text": "制作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "制作动作": {
+    "text": "制作动作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "制作特效": {
+    "text": "制作特效",
+    "files": [
+      "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "制作音效": {
+    "text": "制作音效",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "削波失真": {
     "text": "削波失真",
     "files": [
@@ -5220,10 +5369,16 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "动作": {
-    "text": "动作",
+  "动作体检与导出": {
+    "text": "动作体检与导出",
     "files": [
       "core_daemon/workflow/graphs/motion.py"
+    ]
+  },
+  "动作体检没有给出结论": {
+    "text": "动作体检没有给出结论",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "动作关键姿态数量超过上限（最多 {MAX_MOTION_POSES} 个）": {
@@ -5646,6 +5801,15 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "原来就有的问题：{what}": {
+    "text": "原来就有的问题：{what}",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "原模型里没有这些零件：{names}": {
     "text": "原模型里没有这些零件：{names}",
     "params": [
@@ -5671,6 +5835,12 @@
     "text": "参考四视图",
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "参考图": {
+    "text": "参考图",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "参考图不存在：{src_p}": {
@@ -5891,6 +6061,12 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
+  "只重新检查，不重新制作": {
+    "text": "只重新检查，不重新制作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "只重跑复核": {
@@ -6446,6 +6622,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "场景审阅与导出": {
+    "text": "场景审阅与导出",
+    "files": [
+      "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
   "场景对象 ID 重复：{id}": {
     "text": "场景对象 ID 重复：{id}",
     "params": [
@@ -6588,9 +6770,8 @@
   "处理已附加的文件": {
     "text": "处理已附加的文件",
     "files": [
-      "core_daemon/agent_cli.py",
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/studio_agent.py"
+      "core_daemon/studio_agent.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "复核发现缺少：{text}": {
@@ -7120,12 +7301,6 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
-  "导演台场景": {
-    "text": "导演台场景",
-    "files": [
-      "core_daemon/workflow/graphs/scene.py"
-    ]
-  },
   "射击": {
     "text": "射击",
     "files": [
@@ -7154,6 +7329,12 @@
     "plural": true,
     "files": [
       "core_daemon/scene_director.py"
+    ]
+  },
+  "就用这个": {
+    "text": "就用这个",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "就这样做": {
@@ -7205,6 +7386,18 @@
     "text": "局部修改需要选择要改的零件",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "局部截图": {
+    "text": "局部截图",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
+  "局部截图最多 4 张，每张都要有名称和图片": {
+    "text": "局部截图最多 4 张，每张都要有名称和图片",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "局部组件没有闭合": {
@@ -7979,6 +8172,12 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "开工前场景里已有的问题": {
+    "text": "开工前场景里已有的问题",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "引擎内导入验证未全部通过：{detail}": {
     "text": "引擎内导入验证未全部通过：{detail}",
     "params": [
@@ -8435,7 +8634,8 @@
       "what"
     ],
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "找不到上传的参考图": {
@@ -8604,6 +8804,12 @@
       "core_daemon/component_sheets.py"
     ]
   },
+  "找不到要修改的画板": {
+    "text": "找不到要修改的画板",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "找不到要导入的 GLB 文件": {
     "text": "找不到要导入的 GLB 文件",
     "files": [
@@ -8695,7 +8901,8 @@
       "names"
     ],
     "files": [
-      "core_daemon/workflow/sfx_steps/steps.py"
+      "core_daemon/workflow/sfx_steps/steps.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "技术缺陷": {
@@ -8704,10 +8911,28 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节": {
+    "text": "技能“{ref}”改用内置版本：本机安装或修改过的版本里没有这一节",
+    "params": [
+      "ref"
+    ],
+    "files": [
+      "core_daemon/agent_skills.py"
+    ]
+  },
   "技能名无效": {
     "text": "技能名无效",
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "技能章节里没有这一节：{ref}": {
+    "text": "技能章节里没有这一节：{ref}",
+    "params": [
+      "ref"
+    ],
+    "files": [
+      "core_daemon/agent_skills.py"
     ]
   },
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": {
@@ -8824,15 +9049,6 @@
       "core_daemon/production.py"
     ]
   },
-  "指定的建模脚本文件不存在：{path}": {
-    "text": "指定的建模脚本文件不存在：{path}",
-    "params": [
-      "path"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "按你的选择建造": {
     "text": "按你的选择建造",
     "files": [
@@ -8854,7 +9070,8 @@
   "按意见修改": {
     "text": "按意见修改",
     "files": [
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/workflow/vfx_steps/steps.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "按意见修改方案并重新预览": {
@@ -8915,12 +9132,6 @@
     "text": "按此方案合成",
     "files": [
       "core_daemon/workflow/sfx_steps/steps.py"
-    ]
-  },
-  "按视口红圈标注修改模型": {
-    "text": "按视口红圈标注修改模型",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "按部件保留命名节点，为活动部件设置独立轴心，导出后逐件验证。": {
@@ -9161,7 +9372,8 @@
       "core_daemon/workflow/motion_steps/steps.py",
       "core_daemon/workflow/scene_steps/steps.py",
       "core_daemon/workflow/sfx_steps/steps.py",
-      "core_daemon/workflow/vfx_steps/steps.py"
+      "core_daemon/workflow/vfx_steps/steps.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "放置 3D 模型 {name}": {
@@ -10360,6 +10572,17 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "有 {n} 个三角面，超过预算 {limit}": {
+    "text": "有 {n} 个三角面，超过预算 {limit}",
+    "params": [
+      "limit",
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV": {
     "text": "有 {n} 个材质贴图通道的 UV 无效，请重新展开 UV",
     "params": [
@@ -10409,6 +10632,12 @@
     "text": "有重复指令，请先修改",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
+    ]
+  },
+  "有附件已经不在了，请重新添加": {
+    "text": "有附件已经不在了，请重新添加",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "服务重启中断了建模，已保留视图。请核对后重新确认。": {
@@ -10651,12 +10880,6 @@
     "text": "未找到自定义的 Agent 可执行命令。请在「AI 渠道」检查自定义命令路径后重试。",
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "未找到要修改的 3D 模型资产": {
-    "text": "未找到要修改的 3D 模型资产",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "未找到角色动作集：{id}": {
@@ -11119,6 +11342,12 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
+  "查看现场": {
+    "text": "查看现场",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "查询参考集只需 job_id": {
     "text": "查询参考集只需 job_id",
     "files": [
@@ -11216,6 +11445,12 @@
       "core_daemon/workflow/channels/settings.py"
     ]
   },
+  "检查": {
+    "text": "检查",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "检查发现 {n} 处问题": {
     "text": "检查发现 {n} 处问题",
     "params": [
@@ -11224,6 +11459,12 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "检查报告": {
+    "text": "检查报告",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "检查报告、渲染图": {
@@ -11238,10 +11479,17 @@
       "core_daemon/delivery_audit.py"
     ]
   },
+  "检查没有发现问题": {
+    "text": "检查没有发现问题",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "检查结果": {
     "text": "检查结果",
     "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "检查通过": {
@@ -12122,6 +12370,15 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "没有说明要修改哪一个：缺少 {key}": {
+    "text": "没有说明要修改哪一个：缺少 {key}",
+    "params": [
+      "key"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "没有足够的跨视图几何证据分件，可尝试 auto 或补充正交视图": {
     "text": "没有足够的跨视图几何证据分件，可尝试 auto 或补充正交视图",
     "files": [
@@ -12139,6 +12396,15 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "没有这个内置技能：{names}": {
+    "text": "没有这个内置技能：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
     ]
   },
   "没有这个工作流：{workflow}": {
@@ -12227,6 +12493,15 @@
     "text": "没有需要应用的修改",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "没能检查结果：{reason}": {
+    "text": "没能检查结果：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "没问题，继续": {
@@ -12419,8 +12694,7 @@
     "text": "特效",
     "files": [
       "core_daemon/sfx_engine.py",
-      "core_daemon/vfx/item.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/vfx/item.py"
     ]
   },
   "特效 assetId": {
@@ -12919,6 +13193,17 @@
       "core_daemon/ui_vector.py"
     ]
   },
+  "画板“{name}”导出到 {engine} 失败：{reason}": {
+    "text": "画板“{name}”导出到 {engine} 失败：{reason}",
+    "params": [
+      "engine",
+      "name",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "画板名称无效": {
     "text": "画板名称无效",
     "files": [
@@ -13215,6 +13500,12 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "确认 Agent 的结果": {
+    "text": "确认 Agent 的结果",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "确认之后特效又有改动，请重新确认": {
     "text": "确认之后特效又有改动，请重新确认",
     "files": [
@@ -13460,16 +13751,6 @@
       "core_daemon/planner.py"
     ]
   },
-  "第 {index} 张局部截图无法解码：{exc}": {
-    "text": "第 {index} 张局部截图无法解码：{exc}",
-    "params": [
-      "exc",
-      "index"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "第 {index} 段动作既没有用途也没有名字，请至少填一项": {
     "text": "第 {index} 段动作既没有用途也没有名字，请至少填一项",
     "params": [
@@ -13556,7 +13837,8 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/workflow/motion_steps/steps.py"
+      "core_daemon/workflow/motion_steps/steps.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。": {
@@ -14303,7 +14585,8 @@
   "编排场景": {
     "text": "编排场景",
     "files": [
-      "core_daemon/workflow/graphs/scene.py"
+      "core_daemon/workflow/graphs/scene.py",
+      "core_daemon/workflow/graphs/workshops.py"
     ]
   },
   "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": {
@@ -15538,6 +15821,12 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
+  "设计界面": {
+    "text": "设计界面",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "评分 {score}": {
     "text": "评分 {score}",
     "params": [
@@ -15663,6 +15952,12 @@
     "text": "请交付本次组件参考集装配入库的模型",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "请从列出的结果里选一个": {
+    "text": "请从列出的结果里选一个",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "请使用任务最新的 componentSetId 作为 job_id": {
@@ -15806,6 +16101,12 @@
     "files": [
       "core_daemon/vfx/design.py",
       "core_daemon/workflow/vfx_steps/steps.py"
+    ]
+  },
+  "请写下要改什么": {
+    "text": "请写下要改什么",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "请写明哪里不对，方便 Agent 重画": {
@@ -16067,12 +16368,6 @@
       "core_daemon/skill_store.py"
     ]
   },
-  "请输入建模或修改指令，或先在视口圈选区域": {
-    "text": "请输入建模或修改指令，或先在视口圈选区域",
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "请输入指令内容": {
     "text": "请输入指令内容",
     "files": [
@@ -16082,8 +16377,8 @@
   "请输入指令描述": {
     "text": "请输入指令描述",
     "files": [
-      "core_daemon/agent_cli.py",
-      "core_daemon/media.py"
+      "core_daemon/media.py",
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "请输入该帧的修改指令。": {
@@ -16152,6 +16447,12 @@
     "text": "请选用重新生成独立特写或修订上版四视图中的一种方式",
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "读不到打开的工作区，请先打开 AssetStudio 窗口": {
+    "text": "读不到打开的工作区，请先打开 AssetStudio 窗口",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "读取失败：{exc}": {
@@ -16512,6 +16813,15 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "输入框附带的信息无效，可以有：{names}": {
+    "text": "输入框附带的信息无效，可以有：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "输入类型、原图": {
     "text": "输入类型、原图",
     "files": [
@@ -16631,6 +16941,7 @@
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/graphs/motion.py",
       "core_daemon/workflow/graphs/sfx.py",
+      "core_daemon/workflow/graphs/workshops.py",
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
@@ -16845,6 +17156,30 @@
       "core_daemon/workflow/model3d/assemble.py"
     ]
   },
+  "这条会话来自旧版本或仍在运行，不能重试，请重新发送指令": {
+    "text": "这条会话来自旧版本或仍在运行，不能重试，请重新发送指令",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "这次制作正在进行或已经结束，不能重试": {
+    "text": "这次制作正在进行或已经结束，不能重试",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "这次制作的记录已经删除，请重新发送指令": {
+    "text": "这次制作的记录已经删除，请重新发送指令",
+    "files": [
+      "core_daemon/production.py"
+    ]
+  },
+  "这段声音没有质量检测结果": {
+    "text": "这段声音没有质量检测结果",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "进入抽帧审阅": {
     "text": "进入抽帧审阅",
     "files": [
@@ -16933,6 +17268,12 @@
     "text": "选中的部位不属于任何零件，请在视口里重新选择要返工的件",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
+  "选中的零件无效": {
+    "text": "选中的零件无效",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "选建模方式": {
@@ -17219,6 +17560,12 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
+  "重新制作": {
+    "text": "重新制作",
+    "files": [
+      "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
   "重新合成这一轮变体": {
     "text": "重新合成这一轮变体",
     "files": [
@@ -17360,6 +17707,12 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "附件最多 12 个，每个都要有文件路径": {
+    "text": "附件最多 12 个，每个都要有文件路径",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
     ]
   },
   "附件超过 {limit} MiB 限制": {
@@ -17519,6 +17872,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "面数预算无效": {
+    "text": "面数预算无效",
+    "files": [
+      "core_daemon/workflow/workshop_steps.py"
+    ]
+  },
   "面数预算需要在 {low} 到 {high} 之间": {
     "text": "面数预算需要在 {low} 到 {high} 之间",
     "params": [
@@ -17549,12 +17908,6 @@
       "core_daemon/sfx_engine.py"
     ]
   },
-  "音效制作": {
-    "text": "音效制作",
-    "files": [
-      "core_daemon/workflow/graphs/sfx.py"
-    ]
-  },
   "音效包已导出": {
     "text": "音效包已导出",
     "files": [
@@ -17563,6 +17916,12 @@
   },
   "音效参数必须是对象": {
     "text": "音效参数必须是对象",
+    "files": [
+      "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "音效挑选与母带": {
+    "text": "音效挑选与母带",
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
     ]

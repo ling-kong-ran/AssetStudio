@@ -160,7 +160,7 @@ export default function ModelPresets({
       )}
       {offline && (
         <div className="chips" role="status">
-          <small>{t("当前离线：仅已下载的免费预设可用，付费内容需要联网。")}</small>
+          <small>{t("当前离线，只能使用已下载到本机的素材。")}</small>
           <button type="button" className="chip outline" onClick={() => reload(true)}>{t("重试")}</button>
         </div>
       )}

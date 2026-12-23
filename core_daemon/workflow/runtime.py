@@ -224,6 +224,13 @@ class RunCtx:
             policy["spendCap"][kind] = float(asked[kind]) if kind in asked else max(spent.get(kind, 0) * 2, current + 1)
         self.runtime._save_policy(self.root_run_id, policy)
 
+    def skills(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The skills declared by the current step, and by every step of the workflow."""
+        defn = registry.of_run(self.records.run(self.run_id))
+        spec = defn.node(self.node_id)
+        every = dict.fromkeys(ref for graph in defn.graphs.values() for node in graph.nodes for ref in node.skills)
+        return spec.skills if spec else (), tuple(every)
+
     def new_dir(self) -> Path:
         base = (
             Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id) / _safe_name(self.node_id or "_")

@@ -628,34 +628,6 @@
       "src/settings/EngineFoldersSection.tsx"
     ]
   },
-  "Agent 将先完成高精度造型建模，定型后再按以下评估预算执行重拓扑与法线/AO 烘焙。若 {sec} 秒内未操作，将自动按此预算开始。": {
-    "text": "Agent 将先完成高精度造型建模，定型后再按以下评估预算执行重拓扑与法线/AO 烘焙。若 {sec} 秒内未操作，将自动按此预算开始。",
-    "params": [
-      "sec"
-    ],
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
-  "Agent 已完成（{agent}）": {
-    "text": "Agent 已完成（{agent}）",
-    "params": [
-      "agent"
-    ],
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
-  "Agent 已完成（{agent}）：{summary}": {
-    "text": "Agent 已完成（{agent}）：{summary}",
-    "params": [
-      "agent",
-      "summary"
-    ],
-    "files": [
-      "src/ModelStudio.tsx"
-    ]
-  },
   "Agent 技能": {
     "text": "Agent 技能",
     "files": [
@@ -681,12 +653,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "Agent 正在根据你的需求评估合理的最终低模面数预算（先做高模，定型后再拓扑与法线/AO 烘焙）…": {
-    "text": "Agent 正在根据你的需求评估合理的最终低模面数预算（先做高模，定型后再拓扑与法线/AO 烘焙）…",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
   "Agent 补绘": {
     "text": "Agent 补绘",
     "files": [
@@ -697,12 +663,6 @@
     "text": "Agent 补绘 · 含推断",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "Agent 评估上限": {
-    "text": "Agent 评估上限",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "Agent 评估面数预算": {
@@ -717,8 +677,7 @@
       "reason"
     ],
     "files": [
-      "src/ModelStudio.tsx",
-      "src/model/ModelDialogs.tsx"
+      "src/ModelStudio.tsx"
     ]
   },
   "Agent 超时时间（分钟）": {
@@ -986,12 +945,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "MediaPipe 姿态动捕与五官识别": {
-    "text": "MediaPipe 姿态动捕与五官识别",
-    "files": [
-      "src/settings/EnvironmentPane.tsx"
-    ]
-  },
   "Meshy API (云端)": {
     "text": "Meshy API (云端)",
     "files": [
@@ -1026,12 +979,6 @@
     "text": "OpenAI 生图",
     "files": [
       "src/AiKeyModal.tsx"
-    ]
-  },
-  "OpenCV 视频编码": {
-    "text": "OpenCV 视频编码",
-    "files": [
-      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "PC / 主机": {
@@ -1202,6 +1149,7 @@
     "text": "UI 矢量工坊",
     "files": [
       "src/UiVectorStudio.tsx",
+      "src/settings/AgentHistoryPane.tsx",
       "src/uivector/UiInspector.tsx"
     ]
   },
@@ -2772,7 +2720,6 @@
     "text": "三角面",
     "files": [
       "src/Reference3DPanel.tsx",
-      "src/model/ModelDialogs.tsx",
       "src/model/ModelInspector.tsx"
     ]
   },
@@ -3323,12 +3270,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "云素材": {
-    "text": "云素材",
-    "files": [
-      "src/AssetLibrary.tsx"
-    ]
-  },
   "云絮": {
     "text": "云絮",
     "files": [
@@ -3450,8 +3391,7 @@
     "text": "交给 Agent",
     "files": [
       "src/ModelStudio.tsx",
-      "src/WorkshopAgent.tsx",
-      "src/workflow/WorkflowPicker.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "交给 Agent · {n} 条": {
@@ -3461,7 +3401,7 @@
     ],
     "plural": true,
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "产出": {
@@ -3488,12 +3428,6 @@
     "text": "仅保存帧批注",
     "files": [
       "src/director/DirectorStage.tsx"
-    ]
-  },
-  "仅做高模（不限面数）": {
-    "text": "仅做高模（不限面数）",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "仅发送技能版本号、交付结果、预览次数、检查与评审分数及错误代码；不含图片、文件名或你输入的任何文字。": {
@@ -4506,7 +4440,6 @@
     "text": "停止",
     "files": [
       "src/StudioAgentDrawer.tsx",
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/sfx/SfxStage.tsx",
@@ -4661,12 +4594,6 @@
     "text": "光影一致性",
     "files": [
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "免费": {
-    "text": "免费",
-    "files": [
-      "src/AssetLibrary.tsx"
     ]
   },
   "免费下载 Blender": {
@@ -4882,7 +4809,7 @@
   "共用附件，确认首件后其余同时制作": {
     "text": "共用附件，确认首件后其余同时制作",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "关": {
@@ -4950,11 +4877,9 @@
       "src/App.tsx",
       "src/ConceptReview.tsx",
       "src/MotionExportModal.tsx",
-      "src/WorkshopAgent.tsx",
       "src/director/DirectorPresetDrawers.tsx",
       "src/director/DirectorStage.tsx",
       "src/model/ConceptDraftCard.tsx",
-      "src/model/ModelDialogs.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/FlowChannel.tsx",
       "src/settings/SettingsWindow.tsx",
@@ -5086,7 +5011,7 @@
     "files": [
       "src/ModelStudio.tsx",
       "src/MotionStudio.tsx",
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/settings/shared.tsx"
     ]
   },
@@ -5186,12 +5111,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "内置 Tripo / Meshy 浏览器": {
-    "text": "内置 Tripo / Meshy 浏览器",
-    "files": [
-      "src/settings/EnvironmentPane.tsx"
-    ]
-  },
   "内置动作": {
     "text": "内置动作",
     "files": [
@@ -5208,12 +5127,6 @@
     "text": "内置矢量图标库",
     "files": [
       "src/uivector/UiDrawers.tsx"
-    ]
-  },
-  "内置组件": {
-    "text": "内置组件",
-    "files": [
-      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "内置资产库": {
@@ -6405,6 +6318,7 @@
     "text": "动作工坊",
     "files": [
       "src/App.tsx",
+      "src/settings/AgentHistoryPane.tsx",
       "src/shell/AppBar.tsx"
     ]
   },
@@ -6983,7 +6897,6 @@
       "src/SceneDialog.tsx",
       "src/model/AutoRig.tsx",
       "src/model/ConceptDraftCard.tsx",
-      "src/model/ModelDialogs.tsx",
       "src/settings/AccountPane.tsx",
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/EnvironmentPane.tsx",
@@ -7662,15 +7575,6 @@
     "text": "同心线",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "同意并开始 ({sec}s)": {
-    "text": "同意并开始 ({sec}s)",
-    "params": [
-      "sec"
-    ],
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "同意本次上传斜视图并使用 Tripo 额度": {
@@ -8598,6 +8502,7 @@
     "text": "场景导演台",
     "files": [
       "src/App.tsx",
+      "src/settings/AgentHistoryPane.tsx",
       "src/shell/AppBar.tsx"
     ]
   },
@@ -10292,7 +10197,6 @@
   "展开会话日志": {
     "text": "展开会话日志",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx"
     ]
   },
@@ -10725,7 +10629,6 @@
   "已停止": {
     "text": "已停止",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/workflow/WorkflowTasks.tsx"
@@ -10768,7 +10671,7 @@
       "name"
     ],
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "已关闭 MCP 直播条，可在 MCP 中心重新打开": {
@@ -10787,12 +10690,6 @@
     "text": "已关闭远程 MCP 接入，仅允许本机调用",
     "files": [
       "src/settings/McpPane.tsx"
-    ]
-  },
-  "已内置": {
-    "text": "已内置",
-    "files": [
-      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "已分享 {n} 条经验供官方审核": {
@@ -11267,7 +11164,6 @@
     "text": "已完成",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/workflow/WorkflowGraph.tsx",
@@ -11667,7 +11563,6 @@
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
-      "src/ModelStudio.tsx",
       "src/StudioAgentDrawer.tsx"
     ]
   },
@@ -13065,22 +12960,13 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "当前 Agent：{cli}": {
-    "text": "当前 Agent：{cli}",
-    "params": [
-      "cli"
-    ],
-    "files": [
-      "src/MotionStudio.tsx"
-    ]
-  },
   "当前为全新创建模式（不会修改现有项）；点击重新关联「{name}」": {
     "text": "当前为全新创建模式（不会修改现有项）；点击重新关联「{name}」",
     "params": [
       "name"
     ],
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "当前修订与预期修订不符。": {
@@ -13240,18 +13126,18 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
-  "当前离线，这个预设还没有下载到本机": {
-    "text": "当前离线，这个预设还没有下载到本机",
-    "files": [
-      "src/presets.tsx"
-    ]
-  },
-  "当前离线：仅已下载的免费预设可用，付费内容需要联网。": {
-    "text": "当前离线：仅已下载的免费预设可用，付费内容需要联网。",
+  "当前离线，只能使用已下载到本机的素材。": {
+    "text": "当前离线，只能使用已下载到本机的素材。",
     "files": [
       "src/AssetLibrary.tsx",
       "src/ModelPresets.tsx",
       "src/motion/MotionDrawer.tsx"
+    ]
+  },
+  "当前离线，这个预设还没有下载到本机": {
+    "text": "当前离线，这个预设还没有下载到本机",
+    "files": [
+      "src/presets.tsx"
     ]
   },
   "当前筛选下暂无 3D 模型，可直接在底部输入生成或导入本地模型。": {
@@ -13541,7 +13427,7 @@
   "快捷修改或新建示例": {
     "text": "快捷修改或新建示例",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "快捷创作与看图微调": {
@@ -13971,7 +13857,6 @@
   "执行中": {
     "text": "执行中",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx"
     ]
@@ -13979,8 +13864,6 @@
   "执行中…": {
     "text": "执行中…",
     "files": [
-      "src/ModelStudio.tsx",
-      "src/WorkshopAgent.tsx",
       "src/settings/McpPane.tsx"
     ]
   },
@@ -14005,7 +13888,6 @@
   "执行失败": {
     "text": "执行失败",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx"
     ]
@@ -14049,7 +13931,7 @@
   "批量新建": {
     "text": "批量新建",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "批量特效 · {n} 件": {
@@ -14059,7 +13941,7 @@
     ],
     "plural": true,
     "files": [
-      "src/App.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "批量管理": {
@@ -14893,8 +14775,8 @@
       "src/VfxComposer.tsx"
     ]
   },
-  "描述要全新创建的动作（不影响当前动作），由 Agent 用 IK 编排并审片…": {
-    "text": "描述要全新创建的动作（不影响当前动作），由 Agent 用 IK 编排并审片…",
+  "描述要全新创建的动作（不影响当前动作）…": {
+    "text": "描述要全新创建的动作（不影响当前动作）…",
     "files": [
       "src/MotionStudio.tsx"
     ]
@@ -14921,7 +14803,7 @@
     "text": "提交中",
     "files": [
       "src/FrameNotesDrawer.tsx",
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "提交中…": {
@@ -15318,7 +15200,6 @@
   "收起会话日志": {
     "text": "收起会话日志",
     "files": [
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx"
     ]
   },
@@ -15776,7 +15657,7 @@
   "新建": {
     "text": "新建",
     "files": [
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/uivector/UiDrawers.tsx"
     ]
   },
@@ -16920,12 +16801,6 @@
       "src/Reference3DPanel.tsx"
     ]
   },
-  "最终三角面上限": {
-    "text": "最终三角面上限",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
   "最近任务": {
     "text": "最近任务",
     "files": [
@@ -17063,7 +16938,7 @@
   "有重复指令，请先修改": {
     "text": "有重复指令，请先修改",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "服务状态": {
@@ -17344,12 +17219,6 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "未能获取预算评估结果，请重试或手动输入三角面上限。": {
-    "text": "未能获取预算评估结果，请重试或手动输入三角面上限。",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
   "未见": {
     "text": "未见",
     "files": [
@@ -17531,12 +17400,6 @@
       "src/Reference3DPanel.tsx"
     ]
   },
-  "本地动作库": {
-    "text": "本地动作库",
-    "files": [
-      "src/MotionStudio.tsx"
-    ]
-  },
   "本地服务已连接": {
     "text": "本地服务已连接",
     "files": [
@@ -17701,15 +17564,6 @@
     "text": "本机草稿无法读取，已打开初始场景。",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "本次任务：{text}": {
-    "text": "本次任务：{text}",
-    "params": [
-      "text"
-    ],
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "本次会话 {n} 次调用": {
@@ -18463,6 +18317,12 @@
       "src/commandBus.ts"
     ]
   },
+  "模型已完成": {
+    "text": "模型已完成",
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "模型库": {
     "text": "模型库",
     "files": [
@@ -18817,7 +18677,7 @@
     "text": "正在添加文件…",
     "files": [
       "src/StudioAgentDrawer.tsx",
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/model/Composer.tsx"
     ]
   },
@@ -18889,12 +18749,6 @@
     "text": "正在统计存储空间…",
     "files": [
       "src/settings/StoragePane.tsx"
-    ]
-  },
-  "正在评估面数…": {
-    "text": "正在评估面数…",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "正在识别关节…": {
@@ -19129,7 +18983,7 @@
   "每批最多 100 条": {
     "text": "每批最多 100 条",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "每月点数": {
@@ -19147,7 +19001,7 @@
   "每条最多 2000 字": {
     "text": "每条最多 2000 字",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "每次仅转动一个部件，每隔 {step}° 取样。轴向按 glTF 世界坐标。采样间隙仍可能穿插。": {
@@ -19187,13 +19041,13 @@
   "每行一个特效。确认首件后，其余同时制作。": {
     "text": "每行一个特效。确认首件后，其余同时制作。",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "每行一个特效，确认首件后其余同时制作": {
     "text": "每行一个特效，确认首件后其余同时制作",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "每轮评分趋势": {
@@ -19342,6 +19196,12 @@
     "text": "没有声音",
     "files": [
       "src/sfx/model.ts"
+    ]
+  },
+  "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。": {
+    "text": "没有找到 MediaPipe 组件，内置的视频动捕和人脸重新布线暂时不能用，其他功能不受影响。",
+    "files": [
+      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装或配置自定义命令后再试，也可直接在你的 Agent 中调用 AssetStudio MCP。": {
@@ -19844,7 +19704,7 @@
   "清空": {
     "text": "清空",
     "files": [
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/model/Composer.tsx"
     ]
   },
@@ -20249,12 +20109,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "点数精品": {
-    "text": "点数精品",
-    "files": [
-      "src/AssetLibrary.tsx"
-    ]
-  },
   "点模型上的一块，右边的平铺图会标出它。": {
     "text": "点模型上的一块，右边的平铺图会标出它。",
     "files": [
@@ -20454,12 +20308,6 @@
       "src/App.tsx"
     ]
   },
-  "特效制作没有开始": {
-    "text": "特效制作没有开始",
-    "files": [
-      "src/App.tsx"
-    ]
-  },
   "特效图层不存在。": {
     "text": "特效图层不存在。",
     "files": [
@@ -20482,6 +20330,7 @@
     "text": "特效工坊",
     "files": [
       "src/App.tsx",
+      "src/settings/AgentHistoryPane.tsx",
       "src/shell/AppBar.tsx"
     ]
   },
@@ -20495,12 +20344,6 @@
     "text": "特效开始时",
     "files": [
       "src/director/SoundFields.tsx"
-    ]
-  },
-  "特效授权筛选": {
-    "text": "特效授权筛选",
-    "files": [
-      "src/AssetLibrary.tsx"
     ]
   },
   "特效方案不完整，或不是当前版本的格式。": {
@@ -21264,7 +21107,6 @@
   "目标平台": {
     "text": "目标平台",
     "files": [
-      "src/model/ModelDialogs.tsx",
       "src/model/ModelInspector.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
@@ -21499,28 +21341,10 @@
       "src/settings/AccountPane.tsx"
     ]
   },
-  "确认并开始": {
-    "text": "确认并开始",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
   "确认建模视图": {
     "text": "确认建模视图",
     "files": [
       "src/Reference3DPanel.tsx"
-    ]
-  },
-  "确认建模预算与拓扑烘焙目标": {
-    "text": "确认建模预算与拓扑烘焙目标",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
-  "确认最终交付预算": {
-    "text": "确认最终交付预算",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "确认清理": {
@@ -21713,7 +21537,6 @@
   "移动端": {
     "text": "移动端",
     "files": [
-      "src/model/ModelDialogs.tsx",
       "src/model/ModelInspector.tsx",
       "src/settings/ProjectsPane.tsx"
     ]
@@ -21739,7 +21562,7 @@
   "移除": {
     "text": "移除",
     "files": [
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/director/DirectorInspector.tsx",
       "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx",
@@ -22582,6 +22405,12 @@
       "src/coreApi.ts"
     ]
   },
+  "绑定邮箱后可以自助重置密码。": {
+    "text": "绑定邮箱后可以自助重置密码。",
+    "files": [
+      "src/settings/AccountPane.tsx"
+    ]
+  },
   "绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。": {
     "text": "绑定邮箱后可以自助重置密码，首次绑定赠送 50 点。",
     "files": [
@@ -22843,6 +22672,12 @@
     ],
     "files": [
       "src/commandBus.ts"
+    ]
+  },
+  "缺少的组件": {
+    "text": "缺少的组件",
+    "files": [
+      "src/settings/EnvironmentPane.tsx"
     ]
   },
   "缺少贴图名称。": {
@@ -23624,6 +23459,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "视频动捕与人脸识别": {
+    "text": "视频动捕与人脸识别",
+    "files": [
+      "src/settings/EnvironmentPane.tsx"
+    ]
+  },
   "视频模型": {
     "text": "视频模型",
     "files": [
@@ -23813,7 +23654,7 @@
   "解除关联，改为全新创建": {
     "text": "解除关联，改为全新创建",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "解除骨骼绑定 ({bone})": {
@@ -24048,12 +23889,6 @@
     "text": "访问范围",
     "files": [
       "src/settings/McpPane.tsx"
-    ]
-  },
-  "评估中…": {
-    "text": "评估中…",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "评分 {score}": {
@@ -24301,12 +24136,6 @@
     "text": "请选择有效的 source.json 文件",
     "files": [
       "src/AssetLibrary.tsx"
-    ]
-  },
-  "请重试评估或手动输入最终三角面上限，也可以直接选择不限面数。": {
-    "text": "请重试评估或手动输入最终三角面上限，也可以直接选择不限面数。",
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "读不到特效格式，无法编辑：{reason}": {
@@ -26459,12 +26288,6 @@
       "src/settings/AccountPane.tsx"
     ]
   },
-  "重新评估面数预算": {
-    "text": "重新评估面数预算",
-    "files": [
-      "src/model/ModelDialogs.tsx"
-    ]
-  },
   "重画": {
     "text": "重画",
     "files": [
@@ -26492,7 +26315,6 @@
   "重置": {
     "text": "重置",
     "files": [
-      "src/AssetLibrary.tsx",
       "src/Inspector.tsx"
     ]
   },
@@ -26513,12 +26335,6 @@
     "files": [
       "src/director/DirectorPresetDrawers.tsx",
       "src/director/DirectorStage.tsx"
-    ]
-  },
-  "重置筛选": {
-    "text": "重置筛选",
-    "files": [
-      "src/AssetLibrary.tsx"
     ]
   },
   "重置裁切为全长 (0–{total}f)": {
@@ -26561,7 +26377,6 @@
       "src/ModelPresets.tsx",
       "src/StudioAgentDrawer.tsx",
       "src/Viewport.tsx",
-      "src/WorkshopAgent.tsx",
       "src/model/Composer.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/DropsPane.tsx",
@@ -26818,7 +26633,7 @@
   "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）": {
     "text": "附加图片、视频或文件（也可直接 Ctrl+V 粘贴或拖入输入框）",
     "files": [
-      "src/WorkshopAgent.tsx"
+      "src/WorkshopComposer.tsx"
     ]
   },
   "附加图片或文件（也可直接 Ctrl+V 粘贴或拖入窗口）": {
@@ -26837,7 +26652,7 @@
     "text": "附加文件",
     "files": [
       "src/StudioAgentDrawer.tsx",
-      "src/WorkshopAgent.tsx",
+      "src/WorkshopComposer.tsx",
       "src/model/Composer.tsx"
     ]
   },
@@ -27206,6 +27021,7 @@
     "text": "音效工坊",
     "files": [
       "src/App.tsx",
+      "src/settings/AgentHistoryPane.tsx",
       "src/shell/AppBar.tsx"
     ]
   },
@@ -27438,15 +27254,6 @@
     "text": "预演视角",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
-    ]
-  },
-  "预算评估失败：{error}": {
-    "text": "预算评估失败：{error}",
-    "params": [
-      "error"
-    ],
-    "files": [
-      "src/model/ModelDialogs.tsx"
     ]
   },
   "预览": {

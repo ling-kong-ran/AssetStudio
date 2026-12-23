@@ -22,7 +22,7 @@ from typing import Any
 import uuid
 import xml.sax.saxutils as xmlutils
 
-from . import damaged_files
+from . import damaged_files, turn_work
 from .i18n import tr
 from .store import Problem, Store
 
@@ -1419,8 +1419,8 @@ def save_document(
     with _UI_LOCK:
         idx = _read_index_locked(store)
         pid = str(doc.get("projectId") or idx["activeProjectId"] or f"ui_{uuid.uuid4().hex[:8]}")
-        if record_undo and _project_path(store, pid).is_file():
-            prev_doc = _load_project_locked(store, pid)
+        prev_doc = _load_project_locked(store, pid) if _project_path(store, pid).is_file() else {}
+        if record_undo and prev_doc:
             _push_undo_locked(store, pid, prev_doc)
         doc["projectId"] = pid
         doc.setdefault("gameTag", "")
@@ -1437,6 +1437,14 @@ def save_document(
     if is_new:
         from . import projects as studio_projects
         studio_projects.record_item(store, "ui_doc", pid)
+    before = {ab.get("id"): ab for ab in prev_doc.get("artboards") or []}
+    looks = [prev_doc.get(key) != saved.get(key) for key in ("tokens", "themeId")]
+    for board in saved.get("artboards") or []:
+        # A theme or token change shows on every artboard of the document.
+        if any(looks) or before.get(board.get("id")) != board:
+            turn_work.note(store, "ui_artboard", f"{pid}/{board.get('id')}")
+    if set(before) - {board.get("id") for board in saved.get("artboards") or []}:
+        turn_work.note(store, "workspace", "ui")  # taking an artboard away is work too, with nothing left to show for it
     return saved
 
 

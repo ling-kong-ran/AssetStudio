@@ -97,7 +97,7 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   await page.waitForSelector('.sw-window[data-pane="account"]');
 
   // Logged out: drops pane shows unauthenticated state, lets users browse public drops, and asks to log in to unlock.
-  await page.locator('[data-nav-pane="drops"]').click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "drops" } })));
   await expect(page.locator(".sw-pane")).toContainText("未登录");
   await expect(page.locator(".sw-pane")).toContainText("登录后解锁");
 
@@ -112,7 +112,7 @@ test("登录后设备列表立即可见，官方上新按模型/动作/特效分
   await expect(page.locator(".sw-devices")).toContainText("本机");
 
   // Drops pane: models, motions, effects in order; discounted price + base strikethrough + tooltip.
-  await page.locator('[data-nav-pane="drops"]').click();
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("studio-open-settings", { detail: { pane: "drops" } })));
   await expect(page.locator(".sw-sec .sw-sec-title")).toHaveText(["模型", "动作", "特效"]);
   // Only paid presets with a drop block are listed: the free effect and the paid effect without one are not.
   await expect(page.locator('[data-drop-group="vfx"] .sw-drop-row')).toHaveCount(1);

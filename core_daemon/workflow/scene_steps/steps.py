@@ -203,7 +203,7 @@ def compose(state: State) -> dict[str, Any]:
         # Export happens in the dedicated `export` node after keyframe review, not during compose.
         params.pop("target", None)
         # The effects that an earlier try of this very step paid for. After a rollback it is another one: that asks for new effects.
-        paid = "compose-items:" + gates._task_id()
+        paid = "compose-items:" + gates.task_id()
         if made := ctx.records.once_get(ctx.run_id, paid):
             params["items"] = made["value"]
         composed = scene_compose.compose_scene(
