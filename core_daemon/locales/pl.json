@@ -3083,8 +3083,6 @@
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "Efekt nie wymaga postprocessingu; obraz w warsztacie także nie ma poświaty ani korekcji barw.",
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "W projektach URP włącz w zasobie potoku cienie dodatkowych świateł (Additional Lights, Cast Shadows); dopiero wtedy światła efektu rzucają cienie.",
   "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。": "Unreal Engine 5.8 · zamknij edytor i rozpakuj archiwum do katalogu głównego projektu.",
-  "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "Odtwarzacz jest wtyczką C++: przy pierwszym otwarciu projektu zgódź się na proponowaną kompilację; wymaga ona narzędzi C++ z Visual Studio.",
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。": "Odtwarzacz jest wtyczką C++ skompilowaną już dla Unreal Engine {version} w systemie Windows: otwórz projekt i korzystaj. Przy innej wersji silnika lub podczas pakowania gry wtyczkę trzeba skompilować ponownie, do czego potrzebne są narzędzia C++ z Visual Studio.",
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "Przeciągnij {scene} do przeglądarki zawartości, a potem utworzony zasób na poziom; w grze odtwarzaj go komponentem {name}.",
   "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": "Ten efekt prowadzą punkty zewnętrzne: {points}. Przed odtworzeniem powiąż każdy z węzłem lub kością za pomocą {bind} albo podawaj jego położenie w każdej klatce przez {place}. Jeśli któregoś brakuje, efekt się nie odtworzy i zgłosi błąd.",
   "{where} 重复绑定了外部点 {point}。": "{where} wiąże punkt zewnętrzny {point} więcej niż raz.",
@@ -3172,5 +3170,8 @@
   "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "około {ms} ms na klatkę w 1080p na karcie klasy RTX 3060 (z odległości obrazów kontrolnych)",
   "「{name}」{ms} 毫秒": "„{name}” {ms} ms",
   "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Najcięższy moment to {seconds} s: {spent}, ponad połowa klatki przy 60 klatkach na sekundę. Najcięższe warstwy: {layers}. Niech mniej na siebie nachodzą, zmniejsz je albo obniż jakość odtwarzania w grze",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Klatki podglądu: {frames}; najwyżej wywołań rysowania: {calls}, objętości gazu: {volumes}. Najcięższy moment: {spent}"
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Klatki podglądu: {frames}; najwyżej wywołań rysowania: {calls}, objętości gazu: {volumes}. Najcięższy moment: {spent}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Odtwarzacz jest wtyczką C++ skompilowaną już dla Unreal Engine {version} w systemie Windows: tam wystarczy otworzyć projekt. Na Macu, w Linuksie lub z inną wersją silnika pozwól edytorowi skompilować go przy pierwszym otwarciu projektu. Spakowanie gry jako samodzielnego programu także wymaga kompilacji.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "Odtwarzacz jest wtyczką C++: pozwól edytorowi skompilować go przy pierwszym otwarciu projektu.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Przed kompilacją zainstaluj narzędzia: w systemie Windows narzędzia C++ z Visual Studio, na Macu Xcode, w Linuksie oficjalny zestaw narzędzi clang dla Unreala. Na razie wtyczka była testowana tylko w systemie Windows."
 }

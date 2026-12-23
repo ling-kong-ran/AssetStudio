@@ -2903,8 +2903,6 @@
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "Efekt için son işleme gerekmez; atölyedeki görüntüde de bloom veya renk düzenlemesi yoktur.",
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "URP projelerinde boru hattı varlığında ek ışık gölgelerini açın (Additional Lights, Cast Shadows); efektin ışıkları ancak o zaman gölge düşürür.",
   "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。": "Unreal Engine 5.8 · düzenleyiciyi kapatın ve arşivi projenin kök dizinine çıkarın.",
-  "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "Oynatıcı bir C++ eklentisidir: projeyi ilk açtığınızda önerilen derlemeyi kabul edin; bunun için Visual Studio’nun C++ araçları gerekir.",
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。": "Oynatıcı bir C++ eklentisidir ve Windows’ta Unreal Engine {version} için derlenmiş olarak gelir: projeyi açıp kullanın. Başka bir motor sürümünde veya oyunu paketlerken eklentinin yeniden derlenmesi gerekir; bunun için Visual Studio’nun C++ araçları gerekir.",
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "{scene} dosyasını içerik tarayıcısına, ardından oluşturulan varlığı bir seviyeye sürükleyin; oyunda {name} bileşeniyle oynatın.",
   "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": "Bu efekt dış noktalara bağlı: {points}. Oynatmadan önce {bind} ile her noktanın bir düğümü ya da kemiği izlemesini sağlayın veya {place} ile konumunu her karede verin. Biri eksikse efekt oynatılmaz ve hata bildirir.",
   "{where} 重复绑定了外部点 {point}。": "{where}, {point} dış noktasını birden fazla kez bağlıyor.",
@@ -2990,5 +2988,8 @@
   "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "RTX 3060 sınıfı bir kartta 1080p’de kare başına yaklaşık {ms} ms (kontrol görüntülerinin uzaklığından)",
   "「{name}」{ms} 毫秒": "“{name}” {ms} ms",
   "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "En ağır an {seconds}. saniye: {spent}, saniyede 60 karede bir karenin yarısından fazlası. En ağır katmanlar: {layers}. Bu katmanların daha az üst üste binmesini sağlayın, küçültün ya da oyunda oynatma kalitesini düşürün",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Önizleme karesi: {frames}; en çok çizim çağrısı: {calls}, gaz hacmi: {volumes}. En ağır an: {spent}"
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Önizleme karesi: {frames}; en çok çizim çağrısı: {calls}, gaz hacmi: {volumes}. En ağır an: {spent}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Oynatıcı bir C++ eklentisidir ve Windows’ta Unreal Engine {version} için derlenmiş olarak gelir: orada projeyi açıp kullanın. Mac’te, Linux’ta veya başka bir motor sürümünde, projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin. Oyunu bağımsız program olarak paketlemek de derleme gerektirir.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "Oynatıcı bir C++ eklentisidir: projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Derlemeden önce araçları kurun: Windows’ta Visual Studio’nun C++ araçları, Mac’te Xcode, Linux’ta Unreal’ın resmî clang araç zinciri. Eklenti şimdilik yalnızca Windows’ta test edildi."
 }

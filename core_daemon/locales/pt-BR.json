@@ -2993,8 +2993,6 @@
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "O efeito não precisa de pós-processamento; a imagem na oficina também não tem bloom nem correção de cor.",
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "Em projetos URP, ative as sombras das luzes adicionais no asset do pipeline (Additional Lights, Cast Shadows); só assim as luzes do efeito projetam sombras.",
   "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。": "Unreal Engine 5.8 · feche o editor e extraia o arquivo na raiz do projeto.",
-  "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "O reprodutor é um plugin C++: ao abrir o projeto pela primeira vez, aceite a compilação oferecida; ela requer as ferramentas C++ do Visual Studio.",
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。": "O reprodutor é um plugin C++ já compilado para o Unreal Engine {version} no Windows: abra o projeto e use-o. Com outra versão do motor, ou ao empacotar o jogo, o plugin precisa ser compilado de novo, o que requer as ferramentas C++ do Visual Studio.",
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "Arraste {scene} para o navegador de conteúdo e depois o asset criado para um nível; no jogo, reproduza-o com o componente {name}.",
   "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": "Este efeito é guiado por pontos externos: {points}. Antes de reproduzir, faça cada um seguir um nó ou osso com {bind}, ou informe a posição a cada quadro com {place}. Se faltar algum, o efeito não é reproduzido e mostra um erro.",
   "{where} 重复绑定了外部点 {point}。": "{where} vincula o ponto externo {point} mais de uma vez.",
@@ -3081,5 +3079,8 @@
   "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "cerca de {ms} ms por quadro em 1080p em uma placa da classe RTX 3060 (na distância das imagens de verificação)",
   "「{name}」{ms} 毫秒": "“{name}” {ms} ms",
   "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Mais pesado em {seconds} s: {spent}, mais da metade de um quadro a 60 quadros por segundo. As camadas mais pesadas: {layers}. Faça com que se sobreponham menos, diminua-as ou reduza a qualidade de reprodução no jogo",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Quadros da prévia: {frames}; no máximo, chamadas de desenho: {calls}, volumes de gás: {volumes}. Momento mais pesado: {spent}"
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Quadros da prévia: {frames}; no máximo, chamadas de desenho: {calls}, volumes de gás: {volumes}. Momento mais pesado: {spent}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "O reprodutor é um plugin C++ já compilado para o Unreal Engine {version} no Windows: abra o projeto nele e use. No Mac, no Linux ou com outra versão do motor, deixe o editor compilá-lo ao abrir o projeto pela primeira vez. Empacotar o jogo como programa independente também exige compilação.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "O reprodutor é um plugin C++: deixe o editor compilá-lo ao abrir o projeto pela primeira vez.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Instale antes as ferramentas de compilação: as ferramentas C++ do Visual Studio no Windows, o Xcode no Mac e o conjunto de ferramentas clang oficial do Unreal no Linux. Por enquanto, o plugin só foi testado no Windows."
 }

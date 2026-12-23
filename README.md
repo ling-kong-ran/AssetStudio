@@ -209,7 +209,7 @@ Add the following to your Agent's MCP config (`~/.claude.json`, `.mcp.json`, or 
 | :--- | :---: | :---: | :---: | :---: |
 | **Godot 4.3–4.7+** | ✅ `GLB` + ORM + `ALPHA_SCISSOR` / `cull_disabled` + Colliders + LODs | ✅ Multi-clip `GLB` + `Skeleton3D`; playable character with `AnimationTree` | ✅ `effect.tscn` + player (`play/fly_to/trigger_hit/cancel/attach_to`) | ✅ Runnable `project.godot` + `timeline.gd` |
 | **Unity 6 (URP/HDRP)** | ✅ `GLB`/`FBX` + `AssetStudioBridge.cs` + `materialMapping` | ✅ Humanoid / Generic `FBX`/`GLB`; playable character with `Animator Controller` | ✅ `.studioeffect` + player (`Play/FlyTo/TriggerHit/Cancel/AttachTo`); built-in pipeline and URP, not HDRP | ✅ `AssembleAssetStudioScene.cs` + `StudioSceneTimeline.cs` |
-| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `.studioeffect` + C++ plugin (`Play/FlyTo/TriggerHit/Cancel/AttachEffectTo`), compiled when the project opens | ✅ `assemble_in_unreal.py` builds a playable level |
+| **Unreal Engine 5.8** | ✅ `GLB`/`FBX` + Masked/TwoSided/Transmission metadata | ✅ UE5 Skeleton `FBX`/`GLB` | ✅ `.studioeffect` + C++ plugin (`Play/FlyTo/TriggerHit/Cancel/AttachEffectTo`), compiled when the project opens (needs the C++ tools of Visual Studio on Windows, Xcode on a Mac, Epic's clang toolchain on Linux; tested on Windows so far) | ✅ `assemble_in_unreal.py` builds a playable level |
 | **Blender 4.2 / 5.2** | ✅ `.blend` + `GLB` + `import_glb.py` | ✅ Rigging, `rig_linter`, Draco decode | — | ✅ `assemble_in_blender.py` |
 
 ---

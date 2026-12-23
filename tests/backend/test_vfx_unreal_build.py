@@ -52,14 +52,21 @@ BINARIES = {f"{PLUGIN}/{unreal_build.BINARIES}/{name}" for name in unreal_build.
 def test_without_a_compiled_player_the_source_goes_out_and_the_readme_says_so(bridges):
     names, text = pack()
     assert not BINARIES & names and f"{PLUGIN}/AssetStudioVfx.uplugin" in names
-    assert "首次打开工程时按提示编译" in text
+    assert "首次打开工程时按提示编译" in text and "编译好" not in text
+    needs_tools(text)
+
+
+def needs_tools(text):
+    """Whoever has to compile finds what to install, on every system the engine runs on."""
+    assert all(name in text for name in ("Windows", "Visual Studio", "Mac", "Xcode", "Linux", "clang"))
 
 
 def test_a_compiled_player_goes_out_together_with_its_source(bridges):
     put(bridges)
     names, text = pack()
     assert BINARIES <= names and any(n.endswith("StudioEffect.cpp") for n in names)
-    assert "Unreal Engine 9.7 编译好" in text and "首次打开" not in text
+    assert "已为 Windows 上的 Unreal Engine 9.7 编译好" in text
+    needs_tools(text)
 
 
 @pytest.mark.parametrize("name", ["Shaders/EffectSurface.ush", "Source/AssetStudioVfx/Private/StudioEffect.cpp"])

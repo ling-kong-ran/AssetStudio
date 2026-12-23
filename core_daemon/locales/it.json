@@ -2993,8 +2993,6 @@
   "特效不需要任何后期处理，工坊里的画面同样没有泛光和调色。": "L’effetto non richiede post-elaborazione; nemmeno l’immagine nel laboratorio ha bloom o correzione del colore.",
   "URP 工程要在管线资源里打开附加灯阴影（Additional Lights 的 Cast Shadows），特效自带的灯才会投下影子。": "Nei progetti URP attiva le ombre delle luci aggiuntive nell’asset della pipeline (Additional Lights, Cast Shadows); solo così le luci dell’effetto proiettano ombre.",
   "Unreal Engine 5.8 · 关闭编辑器，把压缩包解到工程根目录。": "Unreal Engine 5.8 · chiudi l’editor ed estrai l’archivio nella radice del progetto.",
-  "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": "Il lettore è un plugin C++: alla prima apertura del progetto accetta la compilazione proposta; servono gli strumenti C++ di Visual Studio.",
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。": "Il lettore è un plugin C++ già compilato per Unreal Engine {version} su Windows: apri il progetto e usalo. Con un’altra versione del motore, o per creare il pacchetto del gioco, il plugin va ricompilato; servono gli strumenti C++ di Visual Studio.",
   "把 {scene} 拖进内容浏览器，再把生成的资产拖进关卡；游戏里用 {name} 组件播放。": "Trascina {scene} nel browser dei contenuti, poi l’asset creato in un livello; nel gioco riproducilo con il componente {name}.",
   "这个特效由外部点带动：{points}。先用 {bind} 让每个点跟随节点或骨骼，或每帧用 {place} 给出位置，再播放；缺一个就不播放并报错。": "Questo effetto è guidato da punti esterni: {points}. Prima di riprodurlo, fai seguire a ciascuno un nodo o un osso con {bind}, oppure fornisci la posizione a ogni fotogramma con {place}. Se ne manca uno, l’effetto non parte e segnala un errore.",
   "{where} 重复绑定了外部点 {point}。": "{where} collega più volte il punto esterno {point}.",
@@ -3081,5 +3079,8 @@
   "1080p 下 RTX 3060 级显卡约需 {ms} 毫秒一帧（按检查画面的远近）": "circa {ms} ms per fotogramma a 1080p su una scheda di classe RTX 3060 (dalla distanza delle immagini di controllo)",
   "「{name}」{ms} 毫秒": "«{name}» {ms} ms",
   "第 {seconds} 秒最重：{spent}，超过 60 帧每秒时一帧时间的一半。最重的图层：{layers}。让这些图层少重叠一些、体积小一些，或在游戏里调低播放画质": "Il momento più pesante è a {seconds} s: {spent}, più di metà di un fotogramma a 60 fotogrammi al secondo. I livelli più pesanti: {layers}. Falli sovrapporre di meno, rendili più piccoli o abbassa la qualità di riproduzione nel gioco",
-  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Fotogrammi dell’anteprima: {frames}; al massimo, chiamate di disegno: {calls}, volumi di gas: {volumes}. Momento più pesante: {spent}"
+  "预览共 {frames} 帧，同时最多 {calls} 次绘制、{volumes} 团气体。最重的一刻：{spent}": "Fotogrammi dell’anteprima: {frames}; al massimo, chiamate di disegno: {calls}, volumi di gas: {volumes}. Momento più pesante: {spent}",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Il lettore è un plugin C++ già compilato per Unreal Engine {version} su Windows: lì basta aprire il progetto. Su Mac, su Linux o con un’altra versione del motore, lascia che l’editor lo compili alla prima apertura del progetto. Anche per creare il pacchetto del gioco come programma autonomo serve la compilazione.",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": "Il lettore è un plugin C++: lascia che l’editor lo compili alla prima apertura del progetto.",
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Prima di compilare installa gli strumenti: gli strumenti C++ di Visual Studio su Windows, Xcode su Mac, la toolchain clang ufficiale di Unreal su Linux. Per ora il plugin è stato provato solo su Windows."
 }

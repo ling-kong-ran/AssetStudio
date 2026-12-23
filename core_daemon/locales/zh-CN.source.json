@@ -9100,8 +9100,8 @@
       "core_daemon/sfx_classes.py"
     ]
   },
-  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。": {
-    "text": "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，打开工程就能用。换用其他引擎版本，或把游戏打包成独立程序时，要重新编译插件，需要装有 Visual Studio 的 C++ 工具。",
+  "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": {
+    "text": "播放器是 C++ 插件，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。",
     "params": [
       "version"
     ],
@@ -9109,8 +9109,8 @@
       "core_daemon/vfx/native.py"
     ]
   },
-  "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。": {
-    "text": "播放器是 C++ 插件，首次打开工程时按提示编译，需要装有 Visual Studio 的 C++ 工具。",
+  "播放器是 C++ 插件，首次打开工程时按提示编译。": {
+    "text": "播放器是 C++ 插件，首次打开工程时按提示编译。",
     "files": [
       "core_daemon/vfx/native.py"
     ]
@@ -14239,6 +14239,12 @@
     "text": "编排场景",
     "files": [
       "core_daemon/workflow/graphs/scene.py"
+    ]
+  },
+  "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": {
+    "text": "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。",
+    "files": [
+      "core_daemon/vfx/native.py"
     ]
   },
   "编辑关节姿态时必须提供 rotation 三维角度": {
