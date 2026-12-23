@@ -22,7 +22,7 @@ Read frame count, duration, FPS, and joint summary before trimming or blending.
    ```json
    motion(action="audit_quality", asset_id="<id>", params={"numFrames": 12, "makeMp4": true, "includeHandCloseup": true, "runLinter": true})
    ```
-2. Pack multiple clips onto one rig GLB:
+2. Pack multiple clips onto one rig GLB. For a character that is played in Godot or Unity, use `assetstudio-character-assembly`, where each clip gets a role:
    ```json
    motion(action="pack_clips", target_model_id="<rig_id>", name="Hero_AllClips", items=[{"assetId": "<idle_id>", "name": "Idle"}, {"assetId": "<run_id>", "name": "Run"}])
    ```

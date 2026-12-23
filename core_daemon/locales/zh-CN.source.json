@@ -746,6 +746,12 @@
       "core_daemon/publish.py"
     ]
   },
+  "Godot 没能生成角色的状态机": {
+    "text": "Godot 没能生成角色的状态机",
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "Google Flow · {model} · {size} · 1 × {credits} 点": {
     "text": "Google Flow · {model} · {size} · 1 × {credits} 点",
     "params": [
@@ -1313,6 +1319,15 @@
       "core_daemon/publish.py"
     ]
   },
+  "Unity 工程关闭了角色需要的内置模块：{names}。请在 Package Manager 的 Built-in 里启用后再交付": {
+    "text": "Unity 工程关闭了角色需要的内置模块：{names}。请在 Package Manager 的 Built-in 里启用后再交付",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "Unity 接收脚本已被修改": {
     "text": "Unity 接收脚本已被修改",
     "files": [
@@ -1338,6 +1353,12 @@
     "text": "Unity 未返回 Prefab 的 GUID",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次": {
+    "text": "Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次",
+    "files": [
+      "core_daemon/publish.py"
     ]
   },
   "Unity（URP/HDRP）：使用 OpenGL (+Y) 法线、MetallicSmoothness（RGB=金属度，A=光滑度）与独立 AO 贴图，导入时请保留原始切线。": {
@@ -3241,6 +3262,34 @@
       "core_daemon/vfx/item.py"
     ]
   },
+  "“{name}”不是朝模型正面走的，在引擎里角色会侧着或倒着移动": {
+    "text": "“{name}”不是朝模型正面走的，在引擎里角色会侧着或倒着移动",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "“{name}”自己会移动 {distance} 米，播完后角色会回到原来的位置；需要的话先在动作工坊把它改成原地": {
+    "text": "“{name}”自己会移动 {distance} 米，播完后角色会回到原来的位置；需要的话先在动作工坊把它改成原地",
+    "params": [
+      "distance",
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "“{name}”里双脚没有离地，在引擎里只会播放动作，角色不会跳起来": {
+    "text": "“{name}”里双脚没有离地，在引擎里只会播放动作，角色不会跳起来",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
   "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。": {
     "text": "「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
     "params": [
@@ -3953,15 +4002,6 @@
     "text": "云端 AI 动作大模型 API",
     "files": [
       "core_daemon/motion_t2m.py"
-    ]
-  },
-  "云端方案配置 perpetualAfterMonths 无效：{val}": {
-    "text": "云端方案配置 perpetualAfterMonths 无效：{val}",
-    "params": [
-      "val"
-    ],
-    "files": [
-      "core_daemon/commercial.py"
     ]
   },
   "云端暂时无法授权导出（HTTP {status}）": {
@@ -5359,6 +5399,12 @@
     "text": "动作重定向模块不可用",
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "动作集里缺少待机动作。角色停下来时要播放它，请把一段动作的用途设为待机": {
+    "text": "动作集里缺少待机动作。角色停下来时要播放它，请把一段动作的用途设为待机",
+    "files": [
+      "core_daemon/character_set.py"
     ]
   },
   "动作风格化": {
@@ -8834,40 +8880,23 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "授权：免费版非商业导出（non-commercial），仅限非商业使用；购买商业授权后重新导出可写入商业授权标记。": {
-    "text": "授权：免费版非商业导出（non-commercial），仅限非商业使用；购买商业授权后重新导出可写入商业授权标记。",
+  "授权：可用于商业项目，永久有效": {
+    "text": "授权：可用于商业项目，永久有效",
     "files": [
       "core_daemon/licence_mark.py"
     ]
   },
-  "授权：商业授权（commercial），可用于商业项目与发行。": {
-    "text": "授权：商业授权（commercial），可用于商业项目与发行。",
+  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": {
+    "text": "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效",
     "files": [
       "core_daemon/licence_mark.py"
     ]
   },
-  "授权：商业授权（有效期至 {date}）": {
-    "text": "授权：商业授权（有效期至 {date}）",
+  "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": {
+    "text": "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续",
     "params": [
       "date"
     ],
-    "files": [
-      "core_daemon/licence_mark.py"
-    ]
-  },
-  "授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）": {
-    "text": "授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）",
-    "params": [
-      "date",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/licence_mark.py"
-    ]
-  },
-  "授权：商业授权（永久）": {
-    "text": "授权：商业授权（永久）",
     "files": [
       "core_daemon/licence_mark.py"
     ]
@@ -9851,6 +9880,15 @@
       "core_daemon/projects.py"
     ]
   },
+  "无法读取 Unity 工程的 Packages/manifest.json：{detail}": {
+    "text": "无法读取 Unity 工程的 Packages/manifest.json：{detail}",
+    "params": [
+      "detail"
+    ],
+    "files": [
+      "core_daemon/publish.py"
+    ]
+  },
   "无法读取「{name}」的网格尺寸。": {
     "text": "无法读取「{name}」的网格尺寸。",
     "params": [
@@ -10281,6 +10319,15 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "有两段动作都叫 {name}，每个名字和用途只能用一次": {
+    "text": "有两段动作都叫 {name}，每个名字和用途只能用一次",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
   "有候选未通过生成或交付检查，详见逐轮记录。": {
     "text": "有候选未通过生成或交付检查，详见逐轮记录。",
     "files": [
@@ -10539,6 +10586,15 @@
     "text": "未找到要修改的 3D 模型资产",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "未找到角色动作集：{id}": {
+    "text": "未找到角色动作集：{id}",
+    "params": [
+      "id"
+    ],
+    "files": [
+      "core_daemon/assemblies.py"
     ]
   },
   "未找到该 Agent 会话记录": {
@@ -11400,6 +11456,15 @@
     "files": [
       "core_daemon/api.py",
       "core_daemon/store.py"
+    ]
+  },
+  "模型里“{name}”的动作用途记录无法识别，请重新合成角色动作集": {
+    "text": "模型里“{name}”的动作用途记录无法识别，请重新合成角色动作集",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
     ]
   },
   "模型里有被压成零厚度的部件，无法绑骨": {
@@ -13245,7 +13310,7 @@
       "index"
     ],
     "files": [
-      "core_daemon/motion_library.py"
+      "core_daemon/character_set.py"
     ]
   },
   "第 {index} 个动作资产": {
@@ -13283,6 +13348,85 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "第 {index} 段动作既没有用途也没有名字，请至少填一项": {
+    "text": "第 {index} 段动作既没有用途也没有名字，请至少填一项",
+    "params": [
+      "index"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作有不认识的字段 {names}，可用的字段：{allowed}": {
+    "text": "第 {index} 段动作有不认识的字段 {names}，可用的字段：{allowed}",
+    "params": [
+      "allowed",
+      "index",
+      "names"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的名字 {name} 不能用：只能有文字、数字、空格、下划线和短横，最多 20 个汉字或 60 个字母": {
+    "text": "第 {index} 段动作的名字 {name} 不能用：只能有文字、数字、空格、下划线和短横，最多 20 个汉字或 60 个字母",
+    "params": [
+      "index",
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的名字 {name} 已被状态机占用，请换一个": {
+    "text": "第 {index} 段动作的名字 {name} 已被状态机占用，请换一个",
+    "params": [
+      "index",
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的用途 {role} 无效，可选：{allowed}": {
+    "text": "第 {index} 段动作的用途 {role} 无效，可选：{allowed}",
+    "params": [
+      "allowed",
+      "index",
+      "role"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的用途是 {role}，片段名固定为 {role}，不要再填 name": {
+    "text": "第 {index} 段动作的用途是 {role}，片段名固定为 {role}，不要再填 name",
+    "params": [
+      "index",
+      "role"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的用途是“其他动作”，请给它起一个名字，引擎里用这个名字触发它": {
+    "text": "第 {index} 段动作的用途是“其他动作”，请给它起一个名字，引擎里用这个名字触发它",
+    "params": [
+      "index"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
+  "第 {index} 段动作的速度无效：只有走和跑能指定，单位米/秒，大于 0，最多 100": {
+    "text": "第 {index} 段动作的速度无效：只有走和跑能指定，单位米/秒，大于 0，最多 100",
+    "params": [
+      "index"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
     ]
   },
   "第 {n} 帧": {
@@ -15165,6 +15309,12 @@
       "core_daemon/scene_compose.py"
     ]
   },
+  "角色动作集的名称不能为空": {
+    "text": "角色动作集的名称不能为空",
+    "files": [
+      "core_daemon/assemblies.py"
+    ]
+  },
   "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入": {
     "text": "角色模型没有骨骼，还不能套用动作工坊的动作。人形角色可以在 3D 模型工坊的检查器里自动绑骨；其他体型请在 Blender 等软件里绑定骨骼和蒙皮，再把带骨骼的模型导入",
     "files": [
@@ -16134,6 +16284,16 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度": {
+    "text": "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度",
+    "params": [
+      "run",
+      "walk"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
+    ]
+  },
   "跳转到第 {f} 帧": {
     "text": "跳转到第 {f} 帧",
     "params": [
@@ -16962,6 +17122,15 @@
     "text": "重画部件需要提供修改意见",
     "files": [
       "core_daemon/workflow/model3d/sheets.py"
+    ]
+  },
+  "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": {
+    "text": "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/character_set.py"
     ]
   },
   "镜像共用 {id}": {

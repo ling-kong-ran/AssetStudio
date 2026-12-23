@@ -428,10 +428,10 @@ def test_export_fbx_via_blender_when_available(tmp_path: Path, monkeypatch):
     walk = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]
 
     with TestClient(create_app(store, TOKEN), headers=_headers()) as client:
-        # Free plan can export engine-grade FBX (no feature lock); carries non-commercial mark
+        # Free plan can export engine-grade FBX (no feature lock), and may use it commercially
         free = client.post("/production/motion/export", json={"motionIds": [walk["id"]], "format": "fbx"})
         assert free.status_code == 200, free.text
-        assert free.json()["licence"] == "non-commercial"
+        assert (free.json()["licence"], free.json()["licenceUntil"]) == ("commercial", "perpetual")
         # Commercial licence exports with commercial mark
         offline_licence(store, "commercial")
         exp_fbx = client.post(

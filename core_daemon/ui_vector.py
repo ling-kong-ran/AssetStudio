@@ -2396,11 +2396,9 @@ def export_ui(
     out_dir.mkdir()
     from . import commercial, licence_mark
 
-    lic = commercial.licence_info(store)
-    licence = lic["licence"]
-    licence_until = lic["licenceUntil"]
+    licence, licence_until = commercial.OWN_WORK["licence"], commercial.OWN_WORK["licenceUntil"]
     licence_fields = licence_mark.manifest_fields(licence, licence_until)
-    licence_line = licence_mark.report_line(licence, licence_until, perpetual_after_months=lic["perpetualAfterMonths"])
+    licence_line = licence_mark.report_line(licence, licence_until)
     bundle = {}
     if files:
         manifest = []

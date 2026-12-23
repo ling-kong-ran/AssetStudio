@@ -98,12 +98,6 @@ void UStudioEffectComponent::Play()
 		Show(); // takes a preview off the stage
 		return;
 	}
-	static bool bLicenceTold = false;
-	if (Effect->Header.Licence == TEXT("non-commercial") && !bLicenceTold)
-	{
-		bLicenceTold = true;
-		UE_LOG(LogStudioEffect, Log, TEXT("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use)."));
-	}
 	Enter(0, 0);
 	Remember(0);
 	Show();

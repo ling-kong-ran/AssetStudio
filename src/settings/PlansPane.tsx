@@ -175,41 +175,12 @@ export default function PlansPane({
           n: nextAllowanceAmount,
         })
       : null;
-  const perpetualTarget = typeof commercialPlan?.perpetualAfterMonths === "number"
-    ? commercialPlan.perpetualAfterMonths
-    : 12;
-  const paidMonths = Math.max(
-    0,
-    Number(status.commercialPaidMonths ?? status.cloud?.licence?.commercialPaidMonths ?? 0),
-  );
-  const isPerpetual = Boolean(
-    status.commercialPerpetual ??
-      status.cloud?.licence?.commercialPerpetual ??
-      (perpetualTarget > 0 && paidMonths >= perpetualTarget),
-  );
-
-  const headLicenceSummary = isCommercial
+  const licenceSummary = isCommercial
     ? (expiryText ? t("商业授权 · 有效期至 {date}", { date: expiryText }) : t("商业授权"))
-    : t("免费 · 仅限非商业");
-
-  const licenceSummary = !isCommercial
-    ? t("免费 · 仅限非商业")
-    : isPerpetual
-      ? (expiryText
-        ? t("商业授权 · 有效期至 {date} · 期间导出的资产永久可商用", { date: expiryText })
-        : t("商业授权 · 期间导出的资产永久可商用"))
-      : perpetualTarget > 0
-        ? (expiryText
-          ? t("商业授权 · 有效期至 {date} · 已付费 {m} / {n} 个月", {
-            date: expiryText,
-            m: paidMonths,
-            n: perpetualTarget,
-          })
-          : t("商业授权 · 已付费 {m} / {n} 个月", { m: paidMonths, n: perpetualTarget }))
-        : headLicenceSummary;
+    : t("免费版");
 
   const stateLine = [
-    headLicenceSummary,
+    licenceSummary,
     t("余额 {n} 点", { n: formatNumber(status.credits) }),
   ].join(" · ");
 
@@ -338,29 +309,10 @@ export default function PlansPane({
                 </thead>
                 <tbody>
                   <tr>
-                    <th scope="row">{t("商业使用")}</th>
+                    <th scope="row">{t("导出作品商用")}</th>
                     {plans.map((p) => (
-                      <td key={p.id} className={isCurrentPlan(p) ? "is-current" : undefined}>
-                        {p.commercial ? t("允许商用") : t("仅限非商业")}
-                      </td>
+                      <td key={p.id} className={isCurrentPlan(p) ? "is-current" : undefined}>{t("可以，永久有效")}</td>
                     ))}
-                  </tr>
-                  <tr>
-                    <th scope="row">{t("退订之后")}</th>
-                    {plans.map((p) => {
-                      const perp = typeof p.perpetualAfterMonths === "number" ? p.perpetualAfterMonths : (p.commercial ? 12 : 0);
-                      return (
-                        <td key={p.id} className={isCurrentPlan(p) ? "is-current" : undefined}>
-                          {!p.commercial ? (
-                            <span className="dim">—</span>
-                          ) : perp > 0 ? (
-                            t("订满 {n} 个月后，已导出资产永久可商用", { n: perp })
-                          ) : (
-                            t("商业使用权随订阅结束")
-                          )}
-                        </td>
-                      );
-                    })}
                   </tr>
                   <tr>
                     <th scope="row">{t("每月点数")}</th>

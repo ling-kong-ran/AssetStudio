@@ -263,6 +263,8 @@ def test_prepare_completes_and_refuses_input(store, assets, tmp_path):
         {"motionId": assets["motion"], "modelId": "nope"}, {"videoPath": str(tmp_path / "missing.mp4")},
         {"motionId": assets["motion"], "retarget": {"speedy": True}},
         {"motionId": assets["motion"], "clips": [{"name": "x"}]},
+        {"motionId": assets["motion"], "clips": [{"assetId": assets["motion"]}]},
+        {"motionId": assets["motion"], "clips": [{"assetId": assets["motion"], "role": "sprint"}]},
         {"motionId": assets["motion"], "export": {"format": "mp3"}},
     ):
         with pytest.raises(Problem) as err:
@@ -459,6 +461,14 @@ def test_extra_clips_are_packed_with_the_first_one(store, assets, blender):
     assert final["status"] == "completed", final.get("error")
     packed = packed_asset(store, final)
     assert packed["name"] == "set.glb" and clip_count(store, packed["id"]) == 2
+
+
+def test_a_clip_with_the_name_of_the_new_motion_does_not_stop_the_run(store, assets, blender):
+    name = store.asset(assets["motion"])["name"]
+    clips = [{"name": n, "assetId": assets["motion"]} for n in (name, Path(name).stem)]
+    final, _, _ = drive(store, {"motionId": assets["motion"], "modelId": assets["model"], "clips": clips}, {"mode": "auto"})
+    assert final["status"] == "completed", final.get("error")
+    assert clip_count(store, packed_asset(store, final)["id"]) == 3
 
 
 # ---------------------------------------------------------------- the other ways to get a clip

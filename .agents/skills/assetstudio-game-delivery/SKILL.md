@@ -52,7 +52,7 @@ assets(action="publish", asset_id="glb-9a12...", target="godot", project_path="/
 
 ## Decisions that go wrong most often
 - **Claiming engine verification from static scores**: `asset_deliver` / `build_game_asset` readiness checks are static bundle checks only; never claim an engine import succeeded unless the user or an actual engine run verified pivots, materials, and LODs inside that engine.
-- **Non-commercial exports on the Free plan**: every engine preset, format (`glb`/`fbx`/`obj`/`usd`/`blend`), and `assets(action="publish")` target works on both Free and Commercial plans. Exports made without a Commercial licence carry `asset.extras.assetstudio.licence = "non-commercial"` (and `"licence": "non-commercial"` in manifests); engine import scripts print a one-line notice without refusing. Re-exporting with an active Commercial licence writes `"commercial"` plus `licenceUntil` (`"perpetual"` once 12 paid months are reached, or the plan expiry `YYYY-MM-DD`).
+- **Telling users that exports need a paid plan**: every engine preset, format (`glb`/`fbx`/`obj`/`usd`/`blend`), and `assets(action="publish")` target works on every plan, and exports may be used commercially for good (`licence: "commercial"`, `licenceUntil: "perpetual"` in GLB extras and manifests). Only exports that contain paid cloud content record the subscription's end date (`YYYY-MM-DD`) instead.
 - **Omitting `ref_4view_path` in `blender_session(op="deliver")`**: disables `isoGuard` retopo quality protection (`retopo.isoGuard.ran=false`).
 - **Missing inventory keys in `asset_deliver` `review`**: every key in the preview's `inventory` must have a matching entry in `params.review`.
 

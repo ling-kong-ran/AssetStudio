@@ -51,8 +51,6 @@ func xyz(v: Array) -> Vector3:
 
 func _ready() -> void:
     timeline = JSON.parse_string(FileAccess.get_file_as_string("res://scene_timeline.json"))
-    if str(timeline.get("licence", "")) == "non-commercial":
-        print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
     fps = float(timeline.fps)
     duration = float(timeline.durationFrames) / fps
     var key := DirectionalLight3D.new()
@@ -238,8 +236,6 @@ import json
 
 base = Path(__file__).resolve().parent
 manifest = json.loads((base / "scene_timeline.json").read_text(encoding="utf-8"))
-if manifest.get("licence") == "non-commercial":
-    print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
 for role in ("actors", "audioClips"):
     for row in manifest[role]:
         path = base / row["bundlePath"]
@@ -259,8 +255,6 @@ from mathutils import Vector
 
 root = Path(__file__).resolve().parent
 data = json.loads((root / "scene_timeline.json").read_text(encoding="utf-8"))
-if data.get("licence") == "non-commercial":
-    print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
 scene = bpy.context.scene
 scene.render.fps = data["fps"]
 scene.render.fps_base = 1

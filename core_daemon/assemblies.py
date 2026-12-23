@@ -13,7 +13,8 @@ import time
 import uuid
 from typing import Any
 
-from . import motion_library
+from . import character_set, motion_library
+from .i18n import tr
 from .store import Problem, Store
 
 
@@ -62,7 +63,7 @@ def get_assembly(store: Store, assembly_id: str) -> dict[str, Any]:
         _ensure_schema(db)
         row = db.execute("SELECT * FROM character_assemblies WHERE id=?", (assembly_id,)).fetchone()
     if not row:
-        raise Problem(404, f"未找到角色装配包：{assembly_id}")
+        raise Problem(404, tr("未找到角色动作集：{id}", id=assembly_id))
     return _row_to_dict(row)
 
 
@@ -79,8 +80,9 @@ def save_assembly(
 ) -> dict[str, Any]:
     cleaned_name = name.strip()[:120]
     if not cleaned_name:
-        raise Problem(422, "角色装配包名称不能为空")
+        raise Problem(422, tr("角色动作集的名称不能为空"))
     store.asset(rig_asset_id)  # validate rig exists
+    character_set.check_clips(clips or [])
     now = time.time()
     aid = assembly_id or f"asm-{uuid.uuid4().hex[:10]}"
     spec = {
@@ -119,10 +121,26 @@ def delete_assembly(store: Store, assembly_id: str) -> dict[str, Any]:
         _ensure_schema(db)
         cur = db.execute("DELETE FROM character_assemblies WHERE id=?", (assembly_id,))
         if cur.rowcount == 0:
-            raise Problem(404, f"未找到角色装配包：{assembly_id}")
+            raise Problem(404, tr("未找到角色动作集：{id}", id=assembly_id))
     from . import projects
     projects.remove_item(store, "assembly", assembly_id)
     return {"ok": True, "deleted": assembly_id}
+
+
+def _bake_in_use(store: Store, assembly_id: str, asset_id: str) -> bool:
+    """Whether a baked character has to stay: another assembly or a scene uses it, or it stands in an engine project. The next
+    bake can only take its place there while it is known."""
+    if any(asset_id in (other["rigAssetId"], other["bakedAssetId"]) for other in list_assemblies(store) if other["id"] != assembly_id):
+        return True
+    from . import scenes
+    for summary in scenes.list_scenes(store):
+        actors = (scenes.get_scene(store, summary["id"]).get("scene") or {}).get("actors", [])
+        if any(actor.get("assetId") == asset_id for actor in actors):
+            return True
+    with closing(store.connect()) as db:
+        rows = db.execute("SELECT asset_id FROM publications WHERE receipt IS NOT NULL").fetchall()
+    # Keys are [project, engine, asset]; rows from before projects had their own are the bare asset id.
+    return any(asset_id in (json.loads(key) if key.startswith("[") else [key]) for key in (r["asset_id"] for r in rows))
 
 
 def bake_assembly(
@@ -135,7 +153,11 @@ def bake_assembly(
     asm = get_assembly(store, assembly_id)
     prev_baked = asm.get("bakedAssetId")
     current_id = asm["rigAssetId"]
-    intermediate_ids: list[str] = []
+    warnings: list[str] = []
+    with closing(store.connect()) as db:
+        # An assembly without clips has the rig itself as its bake.
+        had_one = prev_baked != current_id and db.execute("SELECT 1 FROM assets WHERE id=?", (prev_baked,)).fetchone() is not None
+    replace = had_one and replace_previous_bake and not _bake_in_use(store, assembly_id, prev_baked)
 
     # 1) Pack all animation clips onto the rig (single or multi-clip GLB)
     clips = asm.get("clips") or []
@@ -145,8 +167,11 @@ def bake_assembly(
             current_id,
             clips,
             name=f"{asm['name']}_anim.glb",
+            # A bake that stays is what this one is the next version of, so a delivery can take its place.
+            parent_id=prev_baked if had_one and not replace else None,
         )
         current_id = packed["asset"]["id"]
+        warnings = packed["warnings"]
 
     # Empty assembly guard: never mutate the source rig asset metadata when nothing was baked!
     if current_id == asm["rigAssetId"]:
@@ -172,25 +197,7 @@ def bake_assembly(
         baked_asset_id=final_asset["id"],
     )
 
-    # Reference-aware GC: NEVER delete an asset still referenced by ANY other assembly or saved scene!
-    protected_ids: set[str] = {final_asset["id"], asm["rigAssetId"]}
-    for other in list_assemblies(store):
-        if other["id"] != assembly_id:
-            if other.get("rigAssetId"):
-                protected_ids.add(other["rigAssetId"])
-            if other.get("bakedAssetId"):
-                protected_ids.add(other["bakedAssetId"])
-    from . import scenes as _scenes
-    for sc_sum in _scenes.list_scenes(store):
-        sc_full = _scenes.get_scene(store, sc_sum["id"])
-        for actor in (sc_full.get("scene") or {}).get("actors", []):
-            if actor.get("assetId"):
-                protected_ids.add(actor["assetId"])
-
-    cleanup = [i for i in intermediate_ids if i not in protected_ids]
-    if replace_previous_bake and prev_baked and prev_baked not in protected_ids:
-        cleanup.append(prev_baked)
-    if cleanup:
-        store.delete_assets(cleanup)
-
-    return {"ok": True, "assembly": updated_asm, "asset": final_asset, "cleanedIntermediates": len(cleanup)}
+    cleaned = 0
+    if replace and prev_baked != final_asset["id"]:
+        cleaned = len(store.delete_assets([prev_baked])["deleted"])
+    return {"ok": True, "assembly": updated_asm, "asset": final_asset, "cleanedIntermediates": cleaned, "warnings": warnings}

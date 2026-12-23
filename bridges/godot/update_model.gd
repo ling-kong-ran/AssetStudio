@@ -65,9 +65,9 @@ func same_clip(a: Animation, b: Animation) -> bool:
     return true
 
 func note_copies(root: Node, original: Node, model_path: String) -> Dictionary:
-    var noted := {"clips": 0, "copies": []}
+    var noted := {"clips": [], "copies": []}
     for player in players(original):
-        noted["clips"] += (player as AnimationPlayer).get_animation_list().size()
+        noted["clips"].append_array(Array((player as AnimationPlayer).get_animation_list()))
     for instance in instances(root, model_path):
         for node in players(original):
             var source := node as AnimationPlayer
@@ -94,7 +94,6 @@ func outline(root: Node, inside: Array[Node]) -> Dictionary:
 func refresh(root: Node, original: Node, args: PackedStringArray) -> int:
     var noted: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[3]))
     var manifest := _load_asset_manifest(args[1])
-    _check_licence_notice(args[1], manifest)
     var changed := false
     var kept := []
     for instance in instances(root, args[1]):
@@ -124,9 +123,13 @@ func refresh(root: Node, original: Node, args: PackedStringArray) -> int:
                     if not mine.has_animation(clip):
                         mine.add_animation(clip, theirs.get_animation(clip).duplicate())
                         changed = true
+            for clip in player.get_animation_list():
+                if not noted["clips"].has(clip) and loop_clip(player, clip, manifest):
+                    root.set_editable_instance(instance, true)
+                    changed = true
             var first := first_clip(player)
             # The same start as a first delivery, when the model had no clips before or the one that started is gone.
-            if first != "" and (noted["clips"] == 0 or (player.autoplay != "" and not player.has_animation(player.autoplay))):
+            if first != "" and (noted["clips"].is_empty() or (player.autoplay != "" and not player.has_animation(player.autoplay))):
                 root.set_editable_instance(instance, true)
                 configure_playback(player, first, manifest)
                 changed = true

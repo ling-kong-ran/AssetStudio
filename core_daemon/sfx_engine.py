@@ -539,8 +539,7 @@ def export_set(store: Store, audio_ids: list[str], base_name: str, fmt: str = "w
 
     if not audio_ids or len(audio_ids) > 16:
         raise Problem(422, tr("请选择 1 至 16 个音效"))
-    lic = commercial.licence_info(store)
-    fields = licence_mark.manifest_fields(lic["licence"], lic["licenceUntil"])
+    fields = licence_mark.manifest_fields(commercial.OWN_WORK["licence"], commercial.OWN_WORK["licenceUntil"])
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("manifest.json", json.dumps({"schemaVersion": 1, "target": "sfx", **fields}, indent=2))

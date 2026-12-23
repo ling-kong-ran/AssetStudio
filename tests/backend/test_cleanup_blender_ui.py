@@ -170,23 +170,9 @@ def test_studio_materials_rejects_unknown_blend_mode_and_missing_painted_image(t
         )
 
 
-def test_unreal_importers_propagate_corrupt_glb_and_licence_json(tmp_path: Path) -> None:
+def test_the_unreal_parts_importer_refuses_a_corrupt_glb(tmp_path: Path) -> None:
     import importlib.util
     import types
-
-    # Load bridges/unreal/import_asset.py with stubbed unreal module
-    fake_ue = types.SimpleNamespace(log=lambda *a, **k: None)
-    sys.modules.setdefault("unreal", fake_ue)
-    spec_a = importlib.util.spec_from_file_location("test_ue_import_asset", ROOT / "bridges" / "unreal" / "import_asset.py")
-    assert spec_a and spec_a.loader
-    mod_a = importlib.util.module_from_spec(spec_a)
-    spec_a.loader.exec_module(mod_a)
-
-    assert mod_a._read_glb_licence(tmp_path / "absent.glb") is None
-    corrupt = tmp_path / "corrupt.glb"
-    corrupt.write_bytes(b"BAD!")
-    with pytest.raises(ValueError, match="Incomplete GLB header"):
-        mod_a._read_glb_licence(corrupt)
 
     # Load bridges/unreal/import_parts.py with stubbed unreal module
     fake_ue_parts = types.SimpleNamespace(
@@ -211,12 +197,10 @@ def test_unreal_importers_propagate_corrupt_glb_and_licence_json(tmp_path: Path)
         else:
             sys.modules.pop("unreal", None)
 
-    with pytest.raises(ValueError):
-        mod_p.log_licence_notice(tmp_path / "m.glb", {"asset": {"extras": {"assetstudio": "{bad json"}}})
-
-    (tmp_path / "manifest.json").write_text("{bad json", encoding="utf-8")
-    with pytest.raises(ValueError):
-        mod_p.log_licence_notice(tmp_path / "m.glb", {"asset": {"extras": {}}})
+    corrupt = tmp_path / "corrupt.glb"
+    corrupt.write_bytes(b"BAD!")
+    with pytest.raises(ValueError, match="Incomplete GLB"):
+        mod_p._read_glb_json(corrupt)
 
 
 def test_blender_scripts_reject_invalid_modes_and_ops_with_real_blender(tmp_path: Path) -> None:

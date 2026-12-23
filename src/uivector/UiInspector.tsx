@@ -7,7 +7,6 @@ import { Prop, Section, Select } from "../shell/Plate";
 import NumField from "../shell/NumField";
 import { NodeIcon } from "./UiDrawers";
 import type { EngineFormat, UiArtboard, UiDocument, UiNode } from "./model";
-import { LicenceNoticeLine } from "../LicenceNoticeLine";
 
 type Sections = { collapsed: (id: string) => boolean; set: (id: string, collapsed: boolean) => void; toggle: (id: string) => void };
 type Patch = Record<string, unknown>;
@@ -326,7 +325,6 @@ export default function UiInspector({
               : t("导出 Godot 4 场景 (.tscn)")}
             {artboard ? ` · ${t("当前画板：{name}", { name: artboard.name })}` : ""}
           </p>
-          <LicenceNoticeLine />
         </Section>
       </div>
       <div className="plate-foot">

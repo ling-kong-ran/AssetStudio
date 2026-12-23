@@ -194,3 +194,21 @@ test("读不出的音效单独列出并能删除，其余音效照常显示", as
   expect(deleted).toEqual(["DELETE"]);
   await expect(drawer.locator(".sfx-lib-row")).toHaveCount(1);
 });
+
+test("带状态机的角色：说明去哪里试玩、哪些动作没接上、哪个引擎还没有状态机", async ({ page }) => {
+  await open(page, { targetEngine: "" });
+  await page.route(/\/__studio\/api\/assets\/[^/]+\/publish\/\w+/, (r) => {
+    const target = r.request().url().split("/").pop()!.split("?")[0];
+    return r.fulfill({ json: { assetId: "a", status: "succeeded", target, path: `/game/${target}/model`, projectPath: "/game", sha256: "0",
+      ...(target === "unreal" ? { withoutStateMachine: true } : { playScene: "play.tscn", unplacedClips: ["挥手"] }) } });
+  });
+  for (const name of ["Blender", "Godot", "Unity", "Unreal"]) {
+    const wanted = name === "Godot" || name === "Unreal";
+    if (((await pill(page, name).getAttribute("aria-pressed")) === "true") !== wanted) await pill(page, name).click();
+  }
+  await deliver(page).click();
+  const said = page.locator(".toast").first();
+  await expect(said).toContainText("打开 play.tscn 就能用键盘控制这个角色");
+  await expect(said).toContainText("请手动添加：挥手");
+  await expect(said).toContainText("Unreal 收到了全部动作，但还不会自动生成状态机");
+});

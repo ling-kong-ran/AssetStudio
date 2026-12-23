@@ -28,7 +28,7 @@ namespace AssetStudio.Editor
         [Serializable] class View { public float fov; public float[] position, target; }
         [Serializable] class Bundle
         {
-            public string sceneName, targetEngine, licence;
+            public string sceneName, targetEngine;
             public float fps, durationFrames;
             public View camera;
             public Row[] actors, vfxItems, audioClips;
@@ -51,8 +51,6 @@ namespace AssetStudio.Editor
             var bundle = JsonUtility.FromJson<Bundle>(File.ReadAllText(manifest));
             if (bundle.targetEngine != "unity") throw new InvalidDataException("AssetStudio: this bundle was exported for " + bundle.targetEngine + ", not for unity");
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            if (bundle.licence == "non-commercial")
-                Debug.Log("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var root = new GameObject(bundle.sceneName).transform;

@@ -6,7 +6,6 @@ import {
 import { formatFixed, formatNumber, tc, tcName, useT } from "../i18n";
 import { CheckRow, Prop, Section, Select } from "../shell/Plate";
 import NumField from "../shell/NumField";
-import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import Knob from "./Knob";
 import { LayerGlyph } from "./LayerGlyph";
 import {
@@ -361,7 +360,6 @@ export default function SfxInspector({
                   <FileArchive className="i sm" />{t("导出变体组")}
                 </button>
               </div>
-              <LicenceNoticeLine />
             </>
           )}
         </Section>

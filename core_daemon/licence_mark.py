@@ -1,11 +1,10 @@
-"""Non-commercial / commercial licence metadata for exported GLBs, engine packages, bundles and reports.
+"""Licence metadata for exported GLBs, engine packages, bundles and reports.
 
-Non-commercial is stated as data, never enforced by obstruction: nothing is blocked, watermarked or degraded.
-- GLB files carry `asset.extras.assetstudio.licence` = "non-commercial" | "commercial", plus
-  `asset.extras.assetstudio.licenceUntil` = "perpetual" | "YYYY-MM-DD" when commercial.
-- Engine packages and bundles carry `"licence"` (and `"licenceUntil"` when commercial) in their manifest.
-- Delivery reports and READMEs carry one quiet licence line.
-- Godot, Unity and Unreal import scripts print that notice once on import when `"non-commercial"`, never refusing.
+Exports may be used commercially on every plan: `commercial` and `perpetual`. With content from the paid cloud library the
+right lasts as long as the subscription.
+- GLB files carry `asset.extras.assetstudio.licence` = "commercial" and `licenceUntil` = "perpetual" | "YYYY-MM-DD".
+- Engine packages and bundles carry the same two fields in their manifest.
+- Delivery reports and READMEs carry one licence line.
 """
 from __future__ import annotations
 
@@ -19,26 +18,18 @@ from typing import Any
 from .i18n import tr
 
 LICENCE_COMMERCIAL = "commercial"
-LICENCE_NON_COMMERCIAL = "non-commercial"
 LICENCE_PERPETUAL = "perpetual"
 
-NON_COMMERCIAL_IMPORT_NOTICE = (
-    "AssetStudio: exported under a non-commercial licence "
-    "(non-commercial use only; re-export with a Commercial plan for commercial use)."
-)
+
+def check_licence(value: str) -> str:
+    if value != LICENCE_COMMERCIAL:
+        raise ValueError(f"Unknown licence mark {value!r}. Allowed: {LICENCE_COMMERCIAL}")
+    return value
 
 
-def normalize_licence(value: str | None) -> str:
-    return LICENCE_COMMERCIAL if str(value or "").strip().lower() == LICENCE_COMMERCIAL else LICENCE_NON_COMMERCIAL
-
-
-def normalize_licence_until(licence: str, licence_until: str | None = None) -> str | None:
-    if normalize_licence(licence) != LICENCE_COMMERCIAL:
-        return None
+def normalize_licence_until(licence_until: str | None) -> str | None:
     clean = str(licence_until or "").strip()
-    if not clean:
-        return None
-    return LICENCE_PERPETUAL if clean.lower() == LICENCE_PERPETUAL else clean
+    return clean or None
 
 
 def normalize_account_code(code: str | None) -> str | None:
@@ -52,8 +43,8 @@ def manifest_fields(
     *,
     account_code: str | None = None,
 ) -> dict[str, str]:
-    mark = normalize_licence(licence)
-    until = normalize_licence_until(mark, licence_until)
+    mark = check_licence(licence)
+    until = normalize_licence_until(licence_until)
     out = {"licence": mark}
     if until:
         out["licenceUntil"] = until
@@ -63,18 +54,14 @@ def manifest_fields(
     return out
 
 
-def report_line(licence: str, licence_until: str | None = None, *, perpetual_after_months: int = 12) -> str:
-    mark = normalize_licence(licence)
-    if mark == LICENCE_COMMERCIAL:
-        until = normalize_licence_until(mark, licence_until)
-        if until == LICENCE_PERPETUAL:
-            return tr("授权：商业授权（永久）")
-        if until:
-            if perpetual_after_months > 0:
-                return tr("授权：商业授权（有效期至 {date}，订满 {n} 个月后永久保留）", date=until, n=perpetual_after_months)
-            return tr("授权：商业授权（有效期至 {date}）", date=until)
-        return tr("授权：商业授权（commercial），可用于商业项目与发行。")
-    return tr("授权：免费版非商业导出（non-commercial），仅限非商业使用；购买商业授权后重新导出可写入商业授权标记。")
+def report_line(licence: str, licence_until: str | None = None) -> str:
+    check_licence(licence)
+    until = normalize_licence_until(licence_until)
+    if until == LICENCE_PERPETUAL:
+        return tr("授权：可用于商业项目，永久有效")
+    if until:
+        return tr("授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续", date=until)
+    return tr("授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效")
 
 
 def stamp_glb_bytes(
@@ -85,8 +72,8 @@ def stamp_glb_bytes(
     account_code: str | None = None,
 ) -> bytes:
     """Write `asset.extras.assetstudio.licence` (and `licenceUntil`, `accountCode` when present) into a glTF 2.0 GLB."""
-    mark = normalize_licence(licence)
-    until = normalize_licence_until(mark, licence_until)
+    mark = check_licence(licence)
+    until = normalize_licence_until(licence_until)
     acct = normalize_account_code(account_code)
     if len(data) < 20 or data[:4] != b"glTF":
         return data
@@ -166,8 +153,8 @@ def stamp_gltf_file(
     account_code: str | None = None,
 ) -> Path:
     """Stamp `asset.extras.assetstudio.licence` (and `licenceUntil`, `accountCode`) into a JSON .gltf file."""
-    mark = normalize_licence(licence)
-    until = normalize_licence_until(mark, licence_until)
+    mark = check_licence(licence)
+    until = normalize_licence_until(licence_until)
     acct = normalize_account_code(account_code)
     doc = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(doc, dict):

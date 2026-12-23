@@ -44,7 +44,6 @@ import SettingsWindow, {
 } from "./settings/SettingsWindow";
 import { BlenderMissingBanner } from "./settings/BlenderMissingBanner";
 import { isCommercialStatus, type CommercialStatus } from "./settings/commercialTypes";
-import { LicenceContext } from "./LicenceNoticeLine";
 import { isPresetId } from "./vfxPresets";
 import { prepareCommand } from "./prepareCommand";
 import { FINISHED_VFX_EVENT, readFinishedEffect, type FinishedEffect } from "./FinishedVfx";
@@ -81,6 +80,7 @@ import DocRow from "./shell/DocRow";
 import { StatusLine, StatusSlotContext, type StatusSlots } from "./shell/StatusLine";
 import "./shell/shell.css";
 import { nativeWorkflowOpen, requestWorkflowOpen, type WorkflowOpenDetail } from "./workflow/open";
+import { rememberSelection } from "./useProduction";
 import {
   STUDIO_DRAG_MIME,
   clearActiveStudioDrag,
@@ -1651,16 +1651,7 @@ export default function App() {
     </Suspense>
   );
 
-  const licenceCtx = useMemo(
-    () => ({
-      commercial: isCommercialStatus(commercialStatus),
-      openPlans: () => openSettingsPane("plans"),
-    }),
-    [commercialStatus, openSettingsPane],
-  );
-
   return (
-    <LicenceContext.Provider value={licenceCtx}>
     <div className="studio-shell">
       <AppBar
         onOpenWorkflowRun={(run) => openWorkflowRun({ runId: run.id, domain: run.domain })}
@@ -1851,6 +1842,10 @@ export default function App() {
                   <MotionStudio
                     key={workshopKey}
                     openPresetsReq={openMotionPresetsReq}
+                    onDeliver={(assetId) => {
+                      rememberSelection("model", assetId);
+                      openAssetTab("model");
+                    }}
                     onSendToScene={(assetId, name, role) => {
                       const id = sceneStudio.addActor({ assetId, name, role });
                       if (id) {
@@ -2754,6 +2749,5 @@ export default function App() {
       />
       <GlobalContextMenu />
     </div>
-    </LicenceContext.Provider>
   );
 }

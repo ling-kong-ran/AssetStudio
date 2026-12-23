@@ -273,34 +273,6 @@ button.primary {
 
 /* The top bar and status line are built from design/ui.css by src/shell/. */
 
-/* ---------- Quiet non-commercial licence notice in export & delivery panes ---------- */
-.as-licence-line {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  margin-top: var(--sp-2);
-  font-size: var(--fs-xs);
-  line-height: var(--lh-tight);
-  color: var(--text-3);
-}
-
-.as-licence-link {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.as-licence-link:hover {
-  color: var(--text-1);
-}
-
 /* ---------- Workspace entrance motion ---------- */
 @keyframes as-fade-in {
   from {

@@ -279,6 +279,12 @@ export interface PublishReceipt {
   missingParts?: string[];
   /** Materials, textures and clips the project had changed, left as they were. */
   keptAssets?: string[];
+  /** The scene to try a character with a state machine in, next to the model. */
+  playScene?: string;
+  /** Clips the state machine in the project has no place for any more, because the project changed it. */
+  unplacedClips?: string[];
+  /** The model has clips with a use, and this engine gets no state machine for them. */
+  withoutStateMachine?: boolean;
   mode?: string;
   fbxPath?: string;
   importScript?: string;

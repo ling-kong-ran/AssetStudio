@@ -446,5 +446,5 @@ ResourceSaver.save(packed, "{resource}")''')
 for name in player.get_animation_list():
     var clip = player.get_animation(name)
     print("SAW ", name, " ", snapped(clip.length, 0.1), " ", clip.loop_mode, " ", clip.get_track_count())''')
-    # The clip that starts is looped in the scene, as at the first delivery. The edited one kept its length and its track.
-    assert saw[0] == "Bounce true" and sorted(saw[1:]) == ["Bounce 4.0 1 1", "Shake 3.0 0 2", "Spin 1.0 0 1"]
+    # The clips marked as loops are looped in the scene, as at the first delivery. The edited one kept its length and its track.
+    assert saw[0] == "Bounce true" and sorted(saw[1:]) == ["Bounce 4.0 1 1", "Shake 3.0 1 2", "Spin 1.0 0 1"]

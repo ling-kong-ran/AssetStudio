@@ -19,11 +19,7 @@ namespace AssetStudioTools
     public static class AssetStudioPrefab
     {
         const string Menu = "Assets/AssetStudio/Build game prefab";
-        const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
         static readonly float[] Thresholds = { .25f, .10f, .001f };
-
-        [DataContract]
-        sealed class Manifest { [DataMember] public string licence = null; }
 
         [DataContract]
         sealed class Document
@@ -183,16 +179,6 @@ namespace AssetStudioTools
             folder = folder.Replace('\\','/').TrimEnd('/');
             Require(folder.StartsWith("Assets/") && !folder.Split('/').Contains("..")
                 && AssetDatabase.IsValidFolder(folder), "Select an asset folder inside Assets.");
-            string manifestPath = folder + "/manifest.json";
-            if (File.Exists(manifestPath))
-            {
-                using (var mIn = File.OpenRead(manifestPath))
-                {
-                    var manifest = (Manifest)new DataContractJsonSerializer(typeof(Manifest)).ReadObject(mIn);
-                    if (string.Equals(manifest?.licence, "non-commercial", StringComparison.OrdinalIgnoreCase))
-                        Debug.Log(NonCommercialNotice);
-                }
-            }
             Document doc;
             using (var input = File.OpenRead(folder + "/colliders.json"))
                 doc = (Document)new DataContractJsonSerializer(typeof(Document)).ReadObject(input);

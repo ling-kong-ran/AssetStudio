@@ -874,6 +874,11 @@ export default function ModelStudio({
             done.push(target === "unreal" ? t("新版本没有这些部件或动画，工程里的旧版保持原样：{names}", { names })
               : t("新版本没有这些部件或动画，工程里对它们的修改不再生效：{names}", { names }));
           }
+          if (res.playScene && !res.reused) done.push(t("打开 {scene} 就能用键盘控制这个角色", { scene: res.playScene }));
+          if (res.unplacedClips?.length) {
+            done.push(t("你改过工程里的状态机，这些动作没有自动接进去，请手动添加：{names}", { names: res.unplacedClips.join(", ") }));
+          }
+          if (res.withoutStateMachine) done.push(t("{engine} 收到了全部动作，但还不会自动生成状态机", { engine }));
           if (res.keptAssets?.length) {
             done.push(t("这些你在工程里改过，保留了你的版本：{names}", { names: res.keptAssets.join(", ") }));
           }

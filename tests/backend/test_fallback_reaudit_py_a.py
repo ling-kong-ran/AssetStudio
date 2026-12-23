@@ -204,21 +204,13 @@ def test_cloud_client_strict_secrets_build_and_logout_warning(tmp_path: Path, mo
     assert out.get("warnings")
 
 
-def test_commercial_corrupt_state_and_invalid_perpetual_months(tmp_path: Path):
+def test_commercial_corrupt_state(tmp_path: Path):
     from core_daemon import commercial
 
     store = Store(tmp_path / "data")
     (store.root / "commercial.json").write_text("{broken", encoding="utf-8")
     with pytest.raises(Problem) as exc_info:
         commercial._read_state(store)
-    assert exc_info.value.status == 500
-
-    (store.root / "commercial.json").write_text(
-        json.dumps({"cloudPlans": [{"id": "commercial", "perpetualAfterMonths": "invalid"}]}),
-        encoding="utf-8",
-    )
-    with pytest.raises(Problem) as exc_info:
-        commercial.commercial_perpetual_after_months(store)
     assert exc_info.value.status == 500
 
 

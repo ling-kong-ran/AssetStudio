@@ -8,36 +8,9 @@ import json
 import os
 from pathlib import Path
 import re
-import struct
 import tempfile
 
 import unreal
-
-
-NON_COMMERCIAL_NOTICE = (
-    "AssetStudio: exported under a non-commercial licence "
-    "(non-commercial use only; re-export with a Commercial plan for commercial use)."
-)
-
-
-def _read_glb_licence(path):
-    if not path.is_file():
-        return None
-    with path.open("rb") as stream:
-        header = stream.read(20)
-        if len(header) != 20:
-            raise ValueError(f"Incomplete GLB header: {path}")
-        magic, version, _total, size, kind = struct.unpack("<4sIII4s", header)
-        if magic != b"glTF" or version != 2 or kind != b"JSON" or size > 16 * 1024 * 1024:
-            raise ValueError(f"Invalid GLB JSON chunk header: {path}")
-        doc = json.loads(stream.read(size).decode("utf-8"))
-    return (((doc.get("asset") or {}).get("extras") or {}).get("assetstudio") or {}).get("licence")
-
-
-def log_licence_notice(bundle, manifest):
-    mark = manifest.get("licence") or _read_glb_licence(bundle / "model.glb")
-    if mark == "non-commercial":
-        unreal.log(NON_COMMERCIAL_NOTICE)
 
 
 def digest(path):
@@ -206,7 +179,6 @@ def import_bundle(source_format="fbx", update=None):
         raise ValueError("ASSETSTUDIO_UE_FORMAT must be fbx or glb")
     bundle = Path(os.environ.get("ASSETSTUDIO_UE_BUNDLE") or Path(__file__).resolve().parent)
     manifest = json.loads((bundle / "asset_manifest.json").read_text(encoding="utf-8"))
-    log_licence_notice(bundle, manifest)
     ident = manifest["assetId"]
     destination = manifest["destination"]
     # An update stays in the folder of the first version delivered.

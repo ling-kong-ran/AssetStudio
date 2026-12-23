@@ -277,16 +277,16 @@ def test_an_update_is_refused_where_it_cannot_be_done(crate):
 def test_a_licence_change_does_not_replace_what_the_project_refers_to(crate, monkeypatch):
     real = paid_export.authorize_export
 
-    def commercial(*a, **k):
+    def dated(*a, **k):
         auth = real(*a, **k)
         object.__setattr__(auth, "licence", "commercial")
-        object.__setattr__(auth, "licence_until", "perpetual")
+        object.__setattr__(auth, "licence_until", "2030-01-31")
         return auth
 
-    monkeypatch.setattr(paid_export, "authorize_export", commercial)
+    monkeypatch.setattr(paid_export, "authorize_export", dated)
     crate.conversion = b" again"
     done = _put(crate, crate.v1)
-    assert done["reused"] is False and done["licence"] == "commercial" and "replaced" not in done
+    assert done["reused"] is False and done["licenceUntil"] == "2030-01-31" and "replaced" not in done
     assert crate.prefab.read_text(encoding="utf-8") == "a light was added"
     assert "other import settings" in crate.fbx.with_name("model.fbx.meta").read_text(encoding="utf-8")
 

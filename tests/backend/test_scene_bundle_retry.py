@@ -48,12 +48,13 @@ def test_publish_does_not_rebuild_bundle_on_retry(tmp_path, monkeypatch, delays,
     assert len(attempts) == 1 + len(locks)
     assert len(set(attempts)) == 1
     assert delays == [0.05, 0.1, 0.2][:len(locks)]
-    assert result["licence"] == "non-commercial"
-    assert json.loads(Path(result["manifestPath"]).read_text(encoding="utf-8"))["licence"] == "non-commercial"
+    assert result["licence"] == "commercial"
+    assert json.loads(Path(result["manifestPath"]).read_text(encoding="utf-8"))["licenceUntil"] == "perpetual"
     assert_glb_matches_except_licence(
         Path(result["bundleDir"], "models/actor_1.glb").read_bytes(),
         src.read_bytes(),
-        "non-commercial",
+        "commercial",
+        "perpetual",
     )
     assert Path(result["projectPath"]).is_file() and Path(result["manifestPath"]).is_file()
     assert not list(store.stage.glob("scene_*"))

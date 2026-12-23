@@ -212,7 +212,8 @@ def test_export_by_scene_id_and_validation(sample):
         base = Path(data["bundleDir"])
         doc = json.loads(Path(data["manifestPath"]).read_text(encoding="utf-8"))
         assert doc["actors"][0]["clipName"] == "Run" and doc["camera"]["fov"] == 35
-        assert doc["licence"] == data["licence"] == "non-commercial"
+        assert doc["licence"] == data["licence"] == "commercial"
+        assert doc["licenceUntil"] == data["licenceUntil"] == "perpetual"
         source = store.asset_path(scene["actors"][0]["assetId"]).read_bytes()
         if target == "unreal":
             # Unreal names clips its own way, so only the one that plays comes along.
@@ -221,7 +222,7 @@ def test_export_by_scene_id_and_validation(sample):
             whole.gltf["animations"] = whole.gltf["animations"][1:]
             assert doc["actors"][0]["clipIndex"] == 0
             source = write_glb_bytes(whole)
-        assert_glb_matches_except_licence((base / doc["actors"][0]["bundlePath"]).read_bytes(), source, "non-commercial")
+        assert_glb_matches_except_licence((base / doc["actors"][0]["bundlePath"]).read_bytes(), source, "commercial", "perpetual")
         assert doc["durationFrames"] == 140 and doc["audioClips"][0]["startFrame"] == 35
         for key in ("actors", "audioClips"):
             assert (base / doc[key][0]["bundlePath"]).is_file()

@@ -25,7 +25,6 @@ import { FootstepFields, SoundFields } from "./SoundFields";
 import { useDirectorContext } from "./useDirector";
 import { classLabel, materialLabel } from "../sfx/model";
 import type { PointBinding, SceneItem } from "../types";
-import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import { PaidExportNotice, type PaidExportPreflight } from "../PaidExportNotice";
 
 function ObjHead({ icon, tone, title, sub }: { icon: ReactNode; tone: "motion" | "vfx" | "sfx"; title: string; sub: string }) {
@@ -571,7 +570,6 @@ function ExportTab() {
           refreshKey={preflightTick}
           onPreflight={setPreflight}
         />
-        <LicenceNoticeLine />
         {r && (
           <div className="banner success export-result">
             <PackageCheck className="i" aria-hidden />

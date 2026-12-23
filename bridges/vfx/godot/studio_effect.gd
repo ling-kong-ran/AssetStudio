@@ -64,14 +64,10 @@ var _sources := {}
 var _paths := {}
 # One entry for each outside place of the header: {past: [[age, place, way come so far]], step}
 var _ways: Array[Dictionary] = []
-static var _licence_told := false
 
 
 func _ready() -> void:
 	_build()
-	if data != null and data.licence == "non-commercial" and not _licence_told:
-		_licence_told = true
-		print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
 	if auto_play:
 		play()
 

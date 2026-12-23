@@ -223,8 +223,6 @@ def main():
         raise RuntimeError(f"This bundle was exported for {data['targetEngine']}, not for unreal")
     if not hasattr(unreal, "StudioScene"):
         raise RuntimeError("Close the editor, put Plugins/AssetStudioVfx of this bundle into the project, open it again and run this script once more.")
-    if data["licence"] == "non-commercial":
-        unreal.log("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
     name, fps = data["sceneName"], data["fps"]
     folder = f"/Game/AssetStudioScenes/{name}"
     path = f"{folder}/{name}"

@@ -290,7 +290,8 @@ def test_assemblies_gc_propagates_scene_read_failure_and_has_no_weapons(tmp_path
 
     store = Store(tmp_path / "store")
     rig = store.import_path(_skinned_engine_rig(tmp_path), source="local", skeleton_standard="assetstudio_engine")
-    saved = assemblies.save_assembly(store, name="HeroCard", rig_asset_id=rig["id"], clips=[])
+    baked = store.import_bytes(_engine_clip("old bake"), "old.glb")["id"]
+    saved = assemblies.save_assembly(store, name="HeroCard", rig_asset_id=rig["id"], clips=[], baked_asset_id=baked)
     assert "weapons" not in saved
 
     def _boom(_store):
@@ -299,6 +300,7 @@ def test_assemblies_gc_propagates_scene_read_failure_and_has_no_weapons(tmp_path
     monkeypatch.setattr(scenes, "list_scenes", _boom)
     with pytest.raises(RuntimeError, match="scene index unavailable"):
         assemblies.bake_assembly(store, saved["id"])
+    assert store.asset(baked)  # whether a scene uses it is not known, so it stays
 
 
 def test_model_library_variant_params_rejects_invalid_values():

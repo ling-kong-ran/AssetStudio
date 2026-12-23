@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Users,
   Video,
   X,
 } from "lucide-react";
@@ -62,6 +63,7 @@ import { fetchPreset, openPlansDialog, presetErrorText, presetName, promptAccoun
 import { ImportPane, TemplatePane, VideoPane, type MotionDrawerId } from "./motion/MotionDrawer";
 import MotionStage, { DisplayMenu, type CameraView } from "./motion/MotionStage";
 import MotionInspector, { type InspectorTab } from "./motion/MotionInspector";
+import CharacterSetPanel, { useCharacterSet } from "./motion/CharacterSet";
 import "./motion/motion.css";
 
 const DEFAULT_JOINTS = [
@@ -111,8 +113,11 @@ const monoNum = (text: string) => <span className="num">{text}</span>;
 
 export default function MotionStudio({
   onSendToScene: _onSendToScene,
+  onDeliver,
   openPresetsReq,
 }: {
+  /** Show a finished character where models are delivered to the engines. */
+  onDeliver?: (assetId: string) => void;
   onSendToScene?: (assetId: string, name: string, role: ActorRole) => void;
   openPresetsReq?: { seq: number; presetId?: string } | null;
 } = {}) {
@@ -797,6 +802,24 @@ export default function MotionStudio({
     );
   }
 
+  const characterSet = useCharacterSet(prod.allAssets, prod.setError);
+
+  function addToCharacterSet(asset: ProductionAsset) {
+    characterSet.add(asset);
+    setRightTab("set");
+    prod.setNotice(t("已加入动作集：{name}，请选择它的用途", { name: motionTitle(asset.name) }));
+  }
+
+  async function bakeCharacterSet() {
+    prod.setError("");
+    try {
+      const id = await characterSet.save();
+      await prod.start(t("合成角色"), `/production/assemblies/${encodeURIComponent(id)}/bake`, { method: "POST" });
+    } catch (err) {
+      prod.setError(messageOf(err));
+    }
+  }
+
   function addToSequence(asset: ProductionAsset) {
     setSequenceItems((prev) => [
       ...prev,
@@ -978,6 +1001,7 @@ export default function MotionStudio({
           onClick: () => dispatchSendAssetToScene({ kind: "motion", id: asset.id, name: title, role: "character" }, false),
         },
         { label: t("加入动作拼接队列"), icon: <Link2 size={13} />, onClick: () => addToSequence(asset) },
+        { label: t("加入角色动作集"), icon: <Users size={13} />, onClick: () => addToCharacterSet(asset) },
         ...(moveEntry ? [{ type: "divider" as const }, moveEntry] : []),
         { type: "divider" },
         {
@@ -1426,6 +1450,16 @@ export default function MotionStudio({
             onItemMenu: openSequenceMenu,
             onRun: handleRunSequence,
           }}
+          characterSet={
+            <CharacterSetPanel
+              set={characterSet}
+              library={prod.allAssets}
+              motions={motionAssets}
+              busy={prod.busy}
+              onBake={() => void bakeCharacterSet()}
+              onDeliver={onDeliver}
+            />
+          }
         />
 
         <section className="plate mo-desk" aria-label={t("关键帧时间轴")}>

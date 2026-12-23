@@ -182,7 +182,7 @@ def test_bundles_without_joints_keep_their_files(tmp_path):
         assert archive.namelist() == [*_FILES, "manifest.json", "lod0.glb", "lod1.glb", "lod2.glb", "colliders.json"]
         assert all(archive.read(name).decode() == text for name, text in _FILES.items() if name != "README.txt")
         assert archive.read("README.txt").decode().startswith(_FILES["README.txt"].rstrip("\n"))
-        assert json.loads(archive.read("manifest.json"))["licence"] == "non-commercial"
+        assert json.loads(archive.read("manifest.json")) | {"licence": "commercial", "licenceUntil": "perpetual"} == json.loads(archive.read("manifest.json"))
     assert bundle_engines(game, tmp_path / "plain.engines.zip")
     with ZipFile(tmp_path / "plain.engines.zip") as archive:
         assert "joints.json" not in str(archive.namelist()) and "AssetStudioJoint" not in str(archive.namelist())

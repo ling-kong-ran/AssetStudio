@@ -145,8 +145,8 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 
 ## 🎮 全引擎原生交付
 
-- **Godot 4.3–4.7+**：可运行 `project.godot`、`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点。
-- **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
+- **Godot 4.3–4.7+**：可运行 `project.godot`、`effect.tscn` + 编译后的特效数据与回放器（`play` / `fly_to` / `trigger_hit` / `cancel` / `attach_to`）、`ALPHA_SCISSOR` / `cull_disabled` 植被、骨骼挂点，以及带 `AnimationTree`、可直接操控的角色。
+- **Unity 6 (URP/HDRP)**：`GLB`/`FBX` + `AssetStudioBridge.cs`、Humanoid / Generic 动作、带 `Animator Controller` 且可直接操控的角色、`AssembleAssetStudioScene.cs` 与 `StudioSceneTimeline.cs`。特效：`.studioeffect` + 回放器（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachTo`），支持内置渲染管线和 URP，不支持 HDRP。
 - **Unreal Engine 5.8**：`GLB`/`FBX` 与材质元数据、UE5 骨架动作。场景：运行 `assemble_in_unreal.py` 自动搭好关卡（角色与动作、特效的骨骼挂点和外部点、声音、相机），按 Play 播放。特效：`.studioeffect` + C++ 插件（`Play` / `FlyTo` / `TriggerHit` / `Cancel` / `AttachEffectTo`），首次打开工程时编译，需要 Visual Studio 的 C++ 工具。
 - **Blender 4.2 / 5.2**：`.blend`、`GLB`、自动蒙皮体检与场景装配脚本。
 
@@ -170,4 +170,6 @@ AssetStudio 的 MCP 服务（`stdio` 与 `streamable-http`）通过 `workflow` �
 
 欢迎提交 Issue 与 PR！请先阅读 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [AGENTS.md](./AGENTS.md)。
 
-本项目基于 **Apache License 2.0** 协议开源，详见 [LICENSE](./LICENSE) 与 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+**软件本身**基于 **Apache License 2.0** 协议开源，详见 [LICENSE](./LICENSE) 与 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+
+**用它导出的作品**归你使用，免费版也可以永久用于商业项目，详见[授权说明](./docs/LICENCE_TERMS.md)。

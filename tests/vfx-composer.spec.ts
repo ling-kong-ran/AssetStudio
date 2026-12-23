@@ -66,7 +66,7 @@ test("要一个特效，改图层的数值和曲线，向引擎和导演台发�
 
   // Export: the editable source first, then the Godot package.
   await expect(page.getByLabel("特效交付格式")).toHaveValue("source");
-  await expect(page.getByText("免费版导出仅限非商业使用")).toBeVisible();
+  await expect(page.getByText("仅限非商业")).toHaveCount(0);
   const saved = page.waitForEvent("download");
   await page.getByRole("button", { name: "下载源文件", exact: true }).click();
   expect((await saved).suggestedFilename()).toMatch(/\.json$/);

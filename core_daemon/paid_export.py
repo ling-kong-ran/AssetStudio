@@ -5,8 +5,8 @@ Every export path in the daemon (single asset download, engine publish, game ass
 scene bundle, motion engine package, native VFX engine package, batch export, and MCP export actions)
 must pass through `authorize_export` before handing out bytes or writing an export package.
 
-Assets without any paid preset origin pass through without network access and keep the existing free/commercial
-behaviour untouched. Anything that contains a paid preset or is derived from one requires an online, active
+Assets without any paid preset origin pass through without network access and may be used commercially on every plan.
+Anything that contains a paid preset or is derived from one requires an online, active
 Commercial subscription and live authorization from the cloud.
 """
 from __future__ import annotations
@@ -29,7 +29,6 @@ class ExportAuthorization:
     paid_presets: tuple[dict[str, Any], ...]
     licence: str
     licence_until: str | None
-    perpetual_after_months: int
     account_code: str | None = None
     quota: dict[str, Any] | None = None
     overage_credits: int = 0
@@ -43,11 +42,7 @@ class ExportAuthorization:
         )
 
     def report_line(self) -> str:
-        return licence_mark.report_line(
-            self.licence,
-            self.licence_until,
-            perpetual_after_months=0 if self.contains_paid else self.perpetual_after_months,
-        )
+        return licence_mark.report_line(self.licence, self.licence_until)
 
     def apply_export_bytes(
         self,
@@ -281,7 +276,7 @@ def authorize_export(
 ) -> ExportAuthorization:
     """Single export gate for every export route in AssetStudio.
 
-    - Non-paid exports: returns local licence info immediately without contacting the cloud.
+    - Non-paid exports: free to use commercially, answered without contacting the cloud.
     - Paid exports: verifies online connectivity, active Commercial subscription, live cloud grant,
       monthly distinct-asset quota (charging overage credits with expected-price confirmation when
       over quota), and records the export on the cloud. Refuses with AUTH_REQUIRED, ONLINE_REQUIRED,
@@ -289,14 +284,12 @@ def authorize_export(
     """
     clean_target = str(target or "export").strip()[:64] or "export"
     paid_refs = collect_paid_presets(store, asset_ids=asset_ids, vfx_items=vfx_items, preset_ids=preset_ids)
-    lic = commercial.licence_info(store)
     if not paid_refs:
         return ExportAuthorization(
             contains_paid=False,
             paid_presets=(),
-            licence=lic["licence"],
-            licence_until=lic["licenceUntil"],
-            perpetual_after_months=lic["perpetualAfterMonths"],
+            licence=commercial.OWN_WORK["licence"],
+            licence_until=commercial.OWN_WORK["licenceUntil"],
             target=clean_target,
         )
 
@@ -323,14 +316,13 @@ def authorize_export(
     paid_until: str | None = (
         datetime.fromtimestamp(float(raw_exp), tz=timezone.utc).strftime("%Y-%m-%d")
         if raw_exp
-        else (None if lic["licenceUntil"] == licence_mark.LICENCE_PERPETUAL else lic["licenceUntil"])
+        else None
     )
     return ExportAuthorization(
         contains_paid=True,
         paid_presets=resolved,
         licence="commercial",
         licence_until=paid_until,
-        perpetual_after_months=0,
         account_code=cloud_res.get("accountCode"),
         quota=cloud_res.get("quota") if isinstance(cloud_res.get("quota"), dict) else None,
         overage_credits=int(cloud_res.get("cost") or 0),

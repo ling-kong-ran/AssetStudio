@@ -34,9 +34,9 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
         _external: bool,
         *,
         operation: dict | None = None,
-        licence: str = "non-commercial",
-        licence_until: str | None = None,
-        account_code: str | None = None,
+        licence: str,
+        licence_until: str | None,
+        account_code: str | None,
     ):
         # A model of the user's own carries no account code: that mark is for content from the paid library.
         assert account_code is None
@@ -49,8 +49,8 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
     publish_mod.publish(store, a["id"], "godot", str(proj), open_engine=False)
     publish_mod.publish(store, b["id"], "godot", str(proj), open_engine=False)
     assert seen_licences == [
-        ("non-commercial", None, "non-commercial"),
-        ("non-commercial", None, "non-commercial"),
+        ("commercial", "perpetual", "commercial"),
+        ("commercial", "perpetual", "commercial"),
     ]
 
     # Also verify a legacy bare-ID publication row is removed while a 2-element active lock stays untouched.

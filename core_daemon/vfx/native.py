@@ -16,7 +16,7 @@ import zipfile
 from PIL import Image
 
 from ..i18n import tr
-from ..licence_mark import manifest_fields, normalize_licence, report_line
+from ..licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
 from ..publish import bridge_scripts
 from ..store import Problem
 from . import gas as simulation, unreal_build
@@ -46,10 +46,9 @@ def check_target(target):
         raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)), code="VFX_TARGET")
 
 
-def package(item, target, *, licence="non-commercial", licence_until=None, account_code=None, perpetual_after_months=12) -> bytes:
+def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_PERPETUAL, account_code=None) -> bytes:
     """Zip to unpack into the root of a game project."""
     check_target(target)
-    mark = normalize_licence(licence)
     compiled = compile_design(item["graph"], color=item.get("color"))
     packed = compiled.pack()
     smoking = _smoking(item["graph"])
@@ -59,7 +58,7 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
     manifest = dict(schemaVersion=2, id=ident, name=name, target=target,
                     phases=[p["id"] for p in compiled.header["phases"]], markers=compiled.header["markers"],
                     points=[p["name"] for p in compiled.header["points"]],
-                    radius=compiled.header["radius"], **manifest_fields(mark, licence_until, account_code=account_code))
+                    radius=compiled.header["radius"], **manifest_fields(licence, licence_until, account_code=account_code))
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as files:
         files.writestr(f"{folder}/manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -67,16 +66,16 @@ def package(item, target, *, licence="non-commercial", licence_until=None, accou
         for path, source in player(target):
             files.write(source, path)
         if target == "godot":
-            _godot(files, folder, _node_name(name), packed, gases, mark, waits=bool(compiled.header["points"]))
+            _godot(files, folder, _node_name(name), packed, gases, licence, waits=bool(compiled.header["points"]))
             use = tr("Godot 4.4 以上 · 把压缩包解到项目根目录，实例化 {scene}。", scene=f"{folder}/effect.tscn")
         else:
             entry = f"{folder}/{_file_name(name)}.studioeffect"
-            files.writestr(entry, _listed(compiled, gases, name, mark))
+            files.writestr(entry, _listed(compiled, gases, name, licence))
             use = _install(target, entry)
         files.writestr(f"{folder}/README.txt", "\n".join([
             use,
             _usage(compiled.header, target),
-            report_line(mark, licence_until, perpetual_after_months=perpetual_after_months),
+            report_line(licence, licence_until),
             *compiled.header["notes"],
         ]) + "\n")
     return out.getvalue()

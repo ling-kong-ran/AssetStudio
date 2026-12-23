@@ -119,6 +119,9 @@
 .mo-seq-field { display: inline-flex; align-items: center; gap: var(--sp-3); }
 .mo-seq-field .k { font-size: var(--fs-xs); color: var(--text-3); white-space: nowrap; }
 .mo-seq-field .nf { width: 84px; }
+.mo-set-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding: 2px var(--sp-2) var(--sp-4); }
+.mo-set-fields > :only-child { grid-column: 1 / -1; }
+.mo-set-speed .u { font-size: var(--fs-xs); color: var(--text-3); }
 .mo-insp-foot { justify-content: space-between; }
 .mo-insp-foot > :only-child { margin-left: auto; }
 .mo-insp.is-strip .rail-item { width: 36px; min-height: 36px; padding: 0; }

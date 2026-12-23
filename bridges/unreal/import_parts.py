@@ -21,25 +21,6 @@ subobjects = ue.get_engine_subsystem(ue.SubobjectDataSubsystem)
 library = ue.SubobjectDataBlueprintFunctionLibrary
 ASSET_PIPELINE = "/Interchange/Pipelines/DefaultGLTFAssetsPipeline"
 GLTF_PIPELINE = "/Interchange/Pipelines/DefaultGLTFPipeline"
-NON_COMMERCIAL_NOTICE = (
-    "AssetStudio: exported under a non-commercial licence "
-    "(non-commercial use only; re-export with a Commercial plan for commercial use)."
-)
-
-
-def log_licence_notice(source, doc):
-    metadata = ((doc.get("asset") or {}).get("extras") or {}).get("assetstudio")
-    if isinstance(metadata, str):
-        metadata = json.loads(metadata)
-    mark = metadata.get("licence") if isinstance(metadata, dict) else None
-    if not mark:
-        manifest_path = source.parent / "manifest.json"
-        if manifest_path.is_file():
-            mark = json.loads(manifest_path.read_text(encoding="utf-8")).get("licence")
-    if mark == "non-commercial":
-        ue.log(NON_COMMERCIAL_NOTICE)
-
-
 def _tree(doc):
     """Yield parents before children. Keep translations relative to their real parent."""
     nodes = doc["nodes"]
@@ -120,7 +101,6 @@ def translations(source, paint=None, mesh_names=None, parents=None, *, doc=None)
     """Convert glTF Y-up metres into the frame used by UE Interchange."""
     if doc is None:
         doc, _ = _read_glb_json(source)
-    log_licence_notice(source, doc)
     if any("uri" in item for key in ("buffers", "images") for item in doc.get(key, [])):
         raise ValueError("Use an embedded, standalone GLB")
     parts = {}

@@ -144,11 +144,6 @@
       "core_daemon/ui_vector.UI_TEMPLATES.desc"
     ]
   },
-  "个人学习与非商业项目": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.description"
-    ]
-  },
   "中道具": {
     "sources": [
       "core_daemon/data/game_budgets.json categories.label"
@@ -174,6 +169,11 @@
       "src/library.ts"
     ]
   },
+  "付费云端内容与每月点数": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.description"
+    ]
+  },
   "免费使用": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.ctaLabel"
@@ -187,6 +187,11 @@
   "全部本地功能、自有 Agent 与 API Key": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.highlights"
+    ]
+  },
+  "全部本地功能，导出的作品可商用": {
+    "sources": [
+      "core_daemon/commercial.PRICING_PLANS.description"
     ]
   },
   "兼容标准 OpenAI 协议，可一键拉取账号下全部模型": {
@@ -264,11 +269,6 @@
       "core_daemon/commercial.PRICING_PLANS.name"
     ]
   },
-  "商业项目发布与持续创作": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.description"
-    ]
-  },
   "图像与四视图生成": {
     "sources": [
       "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
@@ -319,12 +319,7 @@
       "core_daemon/commercial.HOSTED_PRICES.name"
     ]
   },
-  "导出作品仅限非商业使用": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
-    ]
-  },
-  "导出作品可用于商业项目与发行销售": {
+  "导出的作品可永久用于商业项目": {
     "sources": [
       "core_daemon/commercial.PRICING_PLANS.highlights"
     ]
@@ -705,11 +700,6 @@
       "core_daemon/data/game_budgets.json categories.label"
     ]
   },
-  "订满 12 个月后，已导出资产永久可商用": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.highlights"
-    ]
-  },
   "赛博霓虹 · Cyber HUD": {
     "sources": [
       "core_daemon/ui_vector.UI_THEMES.name"
@@ -758,11 +748,6 @@
   "随身制作与配方台": {
     "sources": [
       "core_daemon/ui_vector.UI_TEMPLATES.name"
-    ]
-  },
-  "非商业": {
-    "sources": [
-      "core_daemon/commercial.PRICING_PLANS.badge"
     ]
   },
   "面": {

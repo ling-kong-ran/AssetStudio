@@ -13,7 +13,6 @@ import type { JointTryoutState } from "../JointTryout";
 import { jointKindLabel } from "../modelJoints";
 import type { EngineFolders } from "./deliveryPrefs";
 import { Prop, Section, Select } from "../shell/Plate";
-import { LicenceNoticeLine } from "../LicenceNoticeLine";
 import { AutoRigSection, type AutoRigState } from "./AutoRig";
 
 export const ENGINE_LABELS: Record<PublishTarget, string> = {
@@ -529,7 +528,6 @@ export default function ModelInspector({
                   </Prop>
                 );
               })}
-              <LicenceNoticeLine />
             </Section>
 
             <Section

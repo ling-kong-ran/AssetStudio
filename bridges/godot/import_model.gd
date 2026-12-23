@@ -30,51 +30,30 @@ func should_loop(clip_name: String, manifest: Dictionary) -> bool:
         return entry
     return false
 
-func configure_playback(player: AnimationPlayer, clip_name: String, manifest: Dictionary) -> void:
+func loop_clip(player: AnimationPlayer, clip_name: String, manifest: Dictionary) -> bool:
     var clip := player.get_animation(clip_name)
-    if clip.loop_mode == Animation.LOOP_NONE and should_loop(clip_name, manifest):
-        # Imported libraries are shared with the GLB. Save the loop override in the wrapper.
-        var library_name := player.find_animation_library(clip)
-        var library := player.get_animation_library(library_name).duplicate() as AnimationLibrary
-        var local_clip := clip.duplicate() as Animation
-        local_clip.loop_mode = Animation.LOOP_LINEAR
-        var key := clip_name.get_file()
-        library.remove_animation(key)
-        library.add_animation(key, local_clip)
-        player.remove_animation_library(library_name)
-        player.add_animation_library(library_name, library)
+    if clip.loop_mode != Animation.LOOP_NONE or not should_loop(clip_name, manifest):
+        return false
+    # Imported libraries are shared with the GLB. Save the loop override in the wrapper.
+    var library_name := player.find_animation_library(clip)
+    var library := player.get_animation_library(library_name).duplicate() as AnimationLibrary
+    var local_clip := clip.duplicate() as Animation
+    local_clip.loop_mode = Animation.LOOP_LINEAR
+    var key := clip_name.get_file()
+    library.remove_animation(key)
+    library.add_animation(key, local_clip)
+    player.remove_animation_library(library_name)
+    player.add_animation_library(library_name, library)
+    return true
+
+func configure_playback(player: AnimationPlayer, clip_name: String, manifest: Dictionary) -> void:
+    for other in player.get_animation_list():
+        loop_clip(player, other, manifest)
     player.autoplay = clip_name
-
-const NON_COMMERCIAL_NOTICE := "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use)."
-
-func _check_licence_notice(model_res_path: String, manifest: Dictionary) -> void:
-    if str(manifest.get("licence", "")) == "non-commercial":
-        print(NON_COMMERCIAL_NOTICE)
-        return
-    var f := FileAccess.open(model_res_path, FileAccess.READ)
-    if f == null or f.get_length() < 20:
-        return
-    var magic := f.get_buffer(4).get_string_from_ascii()
-    if magic != "glTF":
-        return
-    f.get_32()
-    f.get_32()
-    var chunk_len := f.get_32()
-    var chunk_type := f.get_buffer(4).get_string_from_ascii()
-    if chunk_type != "JSON" or chunk_len <= 0 or chunk_len > 16 * 1024 * 1024:
-        return
-    var doc = JSON.parse_string(f.get_buffer(chunk_len).get_string_from_utf8())
-    if doc is Dictionary:
-        var asset = doc.get("asset", {})
-        var extras = asset.get("extras", {}) if asset is Dictionary else {}
-        var studio = extras.get("assetstudio", {}) if extras is Dictionary else {}
-        if studio is Dictionary and str(studio.get("licence", "")) == "non-commercial":
-            print(NON_COMMERCIAL_NOTICE)
 
 func build_model() -> void:
     var args := OS.get_cmdline_user_args()
     var manifest := _load_asset_manifest(args[0])
-    _check_licence_notice(args[0], manifest)
     var model := ResourceLoader.load(args[0], "PackedScene") as PackedScene
     if model == null:
         quit(2)

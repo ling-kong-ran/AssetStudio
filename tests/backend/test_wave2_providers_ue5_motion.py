@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 import numpy as np
 import pytest
 
-from core_daemon import commercial, motion_edit, motion_engine, providers
+from core_daemon import motion_edit, motion_engine, providers
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.publish import _folder_name, bridge_scripts, editor_path
@@ -250,12 +250,13 @@ def test_mcp_generates_with_meshy_and_publishes_to_unreal(workspace, monkeypatch
     assert store.history(asset["id"])[0]["operation"]["previewTaskId"] == "preview-id"
     receipt = call("assets", action="publish", asset_id=asset["id"], target="unreal")
     assert receipt["mode"] == "ue5_bundle"
-    assert receipt["licence"] == "non-commercial"
+    assert receipt["licence"] == "commercial"
     assert file_digest(store.asset_path(asset["id"])) == asset["sha256"]
     assert_glb_matches_except_licence(
         Path(receipt["glbPath"]).read_bytes(),
         store.asset_path(asset["id"]).read_bytes(),
-        "non-commercial",
+        "commercial",
+        "perpetual",
     )
 
 
@@ -269,7 +270,7 @@ def skinned_model(tmp_path_factory):
     return out
 
 
-def test_free_plan_can_publish_to_unreal_with_non_commercial_mark(workspace, tmp_path):
+def test_free_plan_can_publish_to_unreal_for_commercial_use(workspace, tmp_path):
     store, client = workspace
     source = tmp_path / "free.glb"
     source.write_bytes(sample_glb())
@@ -277,10 +278,10 @@ def test_free_plan_can_publish_to_unreal_with_non_commercial_mark(workspace, tmp
     response = client.post(f"/assets/{asset['id']}/publish/unreal", json={"projectPath": str(tmp_path)})
     assert response.status_code == 200, response.text
     receipt = response.json()
-    assert receipt["licence"] == "non-commercial"
+    assert (receipt["licence"], receipt["licenceUntil"]) == ("commercial", "perpetual")
     bundle = tmp_path / "AssetStudioAssets" / _folder_name(asset["name"], asset["id"])
     manifest = json.loads((bundle / "asset_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["licence"] == "non-commercial"
+    assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
 
 
 @pytest.mark.blender
@@ -304,7 +305,7 @@ def test_publish_unreal_bundle_reuse_and_tamper(paid_workspace, skinned_model, t
         path = bundle / name
         assert Path(receipt[field]) == path
         assert manifest["files"][name] == receipt["files"][str(path)] == file_digest(path)
-    expected_until = commercial.licence_info(store)["licenceUntil"]
+    expected_until = "perpetual"
     assert manifest["licence"] == receipt["licence"] == "commercial"
     assert manifest["licenceUntil"] == receipt["licenceUntil"] == expected_until
     assert_glb_matches_except_licence(

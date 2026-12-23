@@ -15,6 +15,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ... import (
+    character_set,
     motion_doc,
     motion_edit,
     motion_library,
@@ -643,7 +644,13 @@ def pack(state: dict[str, Any]) -> dict[str, Any]:
         ctx.log(tr("没有指定角色，不做多片段打包"))
         return {"packed": None}
     motion = state["motion"]
-    specs = [{"name": motion["name"], "assetId": motion["assetId"]}, *(state.get("clips") or [])]
+    others = state.get("clips") or []
+    # The name of the new motion is not known when the others are chosen: number it if one of them has it.
+    taken, name, count = {c["name"].casefold() for c in character_set.check_clips(others)}, motion["name"], 1
+    while name.casefold() in taken:
+        count += 1
+        name = f"{motion['name']} {count}"
+    specs = [{"name": name, "assetId": motion["assetId"]}, *others]
 
     def make() -> dict[str, Any]:
         try:

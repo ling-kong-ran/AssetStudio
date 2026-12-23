@@ -33,7 +33,8 @@ def test_engine_ui_packages(tmp_path, template):
                 manifest = json.loads(manifest_raw.decode("utf-8"))
                 assert manifest["schemaVersion"] == 1
                 assert manifest["target"] == engine
-                assert manifest["licence"] == result["licence"] == "non-commercial"
+                assert manifest["licence"] == result["licence"] == "commercial"
+                assert manifest["licenceUntil"] == result["licenceUntil"] == "perpetual"
                 assert manifest["licenceNotice"] == result["licenceNotice"]
                 assert (Path(result["path"]).parent / "manifest.json").read_bytes() == manifest_raw
                 assert all(Path(f["path"]).parent == Path(result["path"]).parent for f in result["files"])

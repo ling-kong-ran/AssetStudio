@@ -1434,6 +1434,15 @@
       "src/model/ModelInspector.tsx"
     ]
   },
+  "{engine} 收到了全部动作，但还不会自动生成状态机": {
+    "text": "{engine} 收到了全部动作，但还不会自动生成状态机",
+    "params": [
+      "engine"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "{engine} 没有交付成功：{reason}": {
     "text": "{engine} 没有交付成功：{reason}",
     "params": [
@@ -3546,12 +3555,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "仅限非商业": {
-    "text": "仅限非商业",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "仍按 V{rev} 交付…": {
     "text": "仍按 V{rev} 交付…",
     "params": [
@@ -4005,6 +4008,15 @@
       "src/StudioAgentDrawer.tsx"
     ]
   },
+  "你改过工程里的状态机，这些动作没有自动接进去，请手动添加：{names}": {
+    "text": "你改过工程里的状态机，这些动作没有自动接进去，请手动添加：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "使用 {n} 次": {
     "text": "使用 {n} 次",
     "params": [
@@ -4379,6 +4391,12 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
+  "倒地": {
+    "text": "倒地",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "倒影、辉光和粒子减半，适合核显笔记本": {
     "text": "倒影、辉光和粒子减半，适合核显笔记本",
     "files": [
@@ -4527,12 +4545,6 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "允许商用": {
-    "text": "允许商用",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "允许局域网": {
     "text": "允许局域网",
     "files": [
@@ -4611,10 +4623,22 @@
       "src/workflow/StageApprovalBar.tsx"
     ]
   },
+  "先给角色起一个名字": {
+    "text": "先给角色起一个名字",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "先选一个听着最好的": {
     "text": "先选一个听着最好的",
     "files": [
       "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
+  "先选择一个绑好骨骼的模型": {
+    "text": "先选择一个绑好骨骼的模型",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "先选择骨架标准，它决定骨骼的名字": {
@@ -4641,12 +4665,6 @@
       "src/AssetLibrary.tsx"
     ]
   },
-  "免费 · 仅限非商业": {
-    "text": "免费 · 仅限非商业",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "免费下载 Blender": {
     "text": "免费下载 Blender",
     "files": [
@@ -4662,13 +4680,8 @@
   "免费版": {
     "text": "免费版",
     "files": [
+      "src/settings/PlansPane.tsx",
       "src/settings/commercialTypes.ts"
-    ]
-  },
-  "免费版导出仅限非商业使用": {
-    "text": "免费版导出仅限非商业使用",
-    "files": [
-      "src/LicenceNoticeLine.tsx"
     ]
   },
   "入场帧": {
@@ -5127,6 +5140,12 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
+  "其他动作": {
+    "text": "其他动作",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "其余 {n} 项不会重做": {
     "text": "其余 {n} 项不会重做",
     "params": [
@@ -5197,6 +5216,12 @@
     "files": [
       "src/sfx/SfxInspector.tsx",
       "src/sfx/model.ts"
+    ]
+  },
+  "再从下方菜单添加动作": {
+    "text": "再从下方菜单添加动作",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "再截一张": {
@@ -6228,6 +6253,12 @@
       "src/SfxStudio.tsx"
     ]
   },
+  "加入角色动作集": {
+    "text": "加入角色动作集",
+    "files": [
+      "src/MotionStudio.tsx"
+    ]
+  },
   "加在第 {frame} 帧": {
     "text": "加在第 {frame} 帧",
     "params": [
@@ -6353,6 +6384,12 @@
       "src/MotionStudio.tsx"
     ]
   },
+  "动作名字": {
+    "text": "动作名字",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "动作审核没有开始": {
     "text": "动作审核没有开始",
     "files": [
@@ -6423,6 +6460,13 @@
     "text": "动作角色",
     "files": [
       "src/director/DirectorAssets.tsx"
+    ]
+  },
+  "动作集": {
+    "text": "动作集",
+    "files": [
+      "src/motion/CharacterSet.tsx",
+      "src/motion/MotionInspector.tsx"
     ]
   },
   "动作预览": {
@@ -6629,6 +6673,12 @@
     "text": "原概念图",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "去交付": {
+    "text": "去交付",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "去填写": {
@@ -7041,6 +7091,12 @@
       "src/vfxLabels.ts"
     ]
   },
+  "受击": {
+    "text": "受击",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "受场景光照": {
     "text": "受场景光照",
     "files": [
@@ -7170,6 +7226,12 @@
       "src/MotionExportModal.tsx"
     ]
   },
+  "只打包，不参与切换": {
+    "text": "只打包，不参与切换",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "只擦掉手绘和导入的部分，露出原来的贴图。": {
     "text": "只擦掉手绘和导入的部分，露出原来的贴图。",
     "files": [
@@ -7262,6 +7324,12 @@
     "text": "可不填，默认用图片文件名",
     "files": [
       "src/Reference3DPanel.tsx"
+    ]
+  },
+  "可以，永久有效": {
+    "text": "可以，永久有效",
+    "files": [
+      "src/settings/PlansPane.tsx"
     ]
   },
   "可信视图的重合率低于 90%": {
@@ -7526,6 +7594,13 @@
       "src/sfx/model.ts"
     ]
   },
+  "合成角色": {
+    "text": "合成角色",
+    "files": [
+      "src/MotionStudio.tsx",
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "合格": {
     "text": "合格",
     "files": [
@@ -7618,6 +7693,7 @@
       "src/AssetLibraryPanel.tsx",
       "src/Reference3DPanel.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/motion/CharacterSet.tsx",
       "src/sfx/SfxDrawers.tsx",
       "src/uivector/UiDialogs.tsx",
       "src/uivector/UiDrawers.tsx",
@@ -7833,18 +7909,6 @@
       "src/ConceptReview.tsx"
     ]
   },
-  "商业使用": {
-    "text": "商业使用",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
-  "商业使用权随订阅结束": {
-    "text": "商业使用权随订阅结束",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "商业授权": {
     "text": "商业授权",
     "files": [
@@ -7854,49 +7918,11 @@
       "src/settings/commercialTypes.ts"
     ]
   },
-  "商业授权 · 已付费 {m} / {n} 个月": {
-    "text": "商业授权 · 已付费 {m} / {n} 个月",
-    "params": [
-      "m",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "商业授权 · 有效期至 {date}": {
     "text": "商业授权 · 有效期至 {date}",
     "params": [
       "date"
     ],
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
-  "商业授权 · 有效期至 {date} · 已付费 {m} / {n} 个月": {
-    "text": "商业授权 · 有效期至 {date} · 已付费 {m} / {n} 个月",
-    "params": [
-      "date",
-      "m",
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
-  "商业授权 · 有效期至 {date} · 期间导出的资产永久可商用": {
-    "text": "商业授权 · 有效期至 {date} · 期间导出的资产永久可商用",
-    "params": [
-      "date"
-    ],
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
-  "商业授权 · 期间导出的资产永久可商用": {
-    "text": "商业授权 · 期间导出的资产永久可商用",
     "files": [
       "src/settings/PlansPane.tsx"
     ]
@@ -9893,6 +9919,12 @@
       "src/App.tsx"
     ]
   },
+  "导出作品商用": {
+    "text": "导出作品商用",
+    "files": [
+      "src/settings/PlansPane.tsx"
+    ]
+  },
   "导出动作": {
     "text": "导出动作",
     "files": [
@@ -10862,6 +10894,12 @@
       "src/UiVectorStudio.tsx"
     ]
   },
+  "已删除的动作": {
+    "text": "已删除的动作",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "已删除自定义渠道「{name}」": {
     "text": "已删除自定义渠道「{name}」",
     "params": [
@@ -10911,6 +10949,15 @@
     ],
     "files": [
       "src/settings/ProjectsPane.tsx"
+    ]
+  },
+  "已加入动作集：{name}，请选择它的用途": {
+    "text": "已加入动作集：{name}，请选择它的用途",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/MotionStudio.tsx"
     ]
   },
   "已加入拼接序列：{name}": {
@@ -12881,6 +12928,12 @@
       "src/VfxComposer.tsx"
     ]
   },
+  "引擎里用这个名字触发它": {
+    "text": "引擎里用这个名字触发它",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "弧线": {
     "text": "弧线",
     "files": [
@@ -13020,6 +13073,12 @@
     ],
     "files": [
       "src/uivector/UiInspector.tsx"
+    ]
+  },
+  "当前动作集的改动还没有合成，切换后会丢失。继续吗？": {
+    "text": "当前动作集的改动还没有合成，切换后会丢失。继续吗？",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "当前在浏览器中运行：点上方按钮可打开官网手动导出 GLB；AI 自动驱动与持久化 Cookie 需在桌面客户端运行。": {
@@ -13267,6 +13326,12 @@
     ],
     "files": [
       "src/FrameNotesDrawer.tsx"
+    ]
+  },
+  "待机": {
+    "text": "待机",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "待核对": {
@@ -13745,6 +13810,15 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
+  "打开 {scene} 就能用键盘控制这个角色": {
+    "text": "打开 {scene} 就能用键盘控制这个角色",
+    "params": [
+      "scene"
+    ],
+    "files": [
+      "src/ModelStudio.tsx"
+    ]
+  },
   "打开内容浏览器添加 3D 角色、特效与音效": {
     "text": "打开内容浏览器添加 3D 角色、特效与音效",
     "files": [
@@ -13755,6 +13829,12 @@
     "text": "打开内容浏览器添加资产",
     "files": [
       "src/director/useDirector.tsx"
+    ]
+  },
+  "打开动作集": {
+    "text": "打开动作集",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "打开场景": {
@@ -14010,6 +14090,12 @@
     "text": "把修改直接写入当前动作",
     "files": [
       "src/DopeSheet.tsx"
+    ]
+  },
+  "把多段动作合成到一个角色上。交付到 Godot 或 Unity 后，打开 play 场景就能用键盘控制它。": {
+    "text": "把多段动作合成到一个角色上。交付到 Godot 或 Unity 后，打开 play 场景就能用键盘控制它。",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "把当前动作交给工作流：套到角色上、自动审片，在审片处停下给你看，通过后导出": {
@@ -15307,6 +15393,12 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
+  "攻击": {
+    "text": "攻击",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "放入 3D 舞台": {
     "text": "放入 3D 舞台",
     "files": [
@@ -15731,6 +15823,12 @@
     ],
     "files": [
       "src/ModelStudio.tsx"
+    ]
+  },
+  "新的动作集": {
+    "text": "新的动作集",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "新触发点的名称": {
@@ -16889,6 +16987,12 @@
       "src/sfx/model.ts"
     ]
   },
+  "有动作已从素材库删除，请移除它": {
+    "text": "有动作已从素材库删除，请移除它",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "有外部引用": {
     "text": "有外部引用",
     "files": [
@@ -17856,12 +17960,6 @@
     "text": "查看待确认的视图",
     "files": [
       "src/Reference3DPanel.tsx"
-    ]
-  },
-  "查看方案": {
-    "text": "查看方案",
-    "files": [
-      "src/LicenceNoticeLine.tsx"
     ]
   },
   "查看日志": {
@@ -19504,6 +19602,7 @@
   "添加": {
     "text": "添加",
     "files": [
+      "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },
@@ -19542,6 +19641,12 @@
     "text": "添加到当前特效预览",
     "files": [
       "src/AssetLibrary.tsx"
+    ]
+  },
+  "添加动作到动作集": {
+    "text": "添加动作到动作集",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "添加动作到拼接序列": {
@@ -20847,6 +20952,7 @@
   "用途": {
     "text": "用途",
     "files": [
+      "src/motion/CharacterSet.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -21009,6 +21115,12 @@
     "text": "留空保持现有密钥不变，或粘贴新密钥覆盖",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "留空时按脚步自动测量，让脚不打滑": {
+    "text": "留空时按脚步自动测量，让脚不打滑",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "疏密颗粒大小": {
@@ -21570,6 +21682,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "移动速度": {
+    "text": "移动速度",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "移动锚点": {
     "text": "移动锚点",
     "files": [
@@ -21581,6 +21699,7 @@
     "files": [
       "src/WorkshopAgent.tsx",
       "src/director/DirectorInspector.tsx",
+      "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx",
       "src/settings/AccountPane.tsx",
       "src/settings/EngineFoldersSection.tsx"
@@ -22907,6 +23026,7 @@
     "text": "自动",
     "files": [
       "src/AiKeyModal.tsx",
+      "src/motion/CharacterSet.tsx",
       "src/settings/FlowChannel.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
@@ -23473,7 +23593,8 @@
     "files": [
       "src/AssetLibraryPanel.tsx",
       "src/Inspector.tsx",
-      "src/director/useDirector.tsx"
+      "src/director/useDirector.tsx",
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "角色 ID 重复。": {
@@ -23538,6 +23659,12 @@
       "src/director/useDirector.tsx"
     ]
   },
+  "角色动作集": {
+    "text": "角色动作集",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "角色动画": {
     "text": "角色动画",
     "files": [
@@ -23548,6 +23675,12 @@
     "text": "角色原地循环播放（In-Place）",
     "files": [
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "角色名称": {
+    "text": "角色名称",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "角色成品动画": {
@@ -23704,16 +23837,6 @@
   },
   "订单号": {
     "text": "订单号",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
-  "订满 {n} 个月后，已导出资产永久可商用": {
-    "text": "订满 {n} 个月后，已导出资产永久可商用",
-    "params": [
-      "n"
-    ],
-    "plural": true,
     "files": [
       "src/settings/PlansPane.tsx"
     ]
@@ -24009,6 +24132,12 @@
       "src/ModelStudio.tsx"
     ]
   },
+  "请为每段动作选择用途": {
+    "text": "请为每段动作选择用途",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "请先为新渠道填写一个名称（如：DeepSeek 主力 / 自建服务）": {
     "text": "请先为新渠道填写一个名称（如：DeepSeek 主力 / 自建服务）",
     "files": [
@@ -24079,6 +24208,12 @@
     "text": "请整包解压到工程内同一目录，按钮事件由游戏逻辑绑定。",
     "files": [
       "src/uivector/UiDialogs.tsx"
+    ]
+  },
+  "请给其他动作起名字": {
+    "text": "请给其他动作起名字",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "请至少勾选一条经验": {
@@ -24274,12 +24409,6 @@
       "src/settings/PlansPane.tsx"
     ]
   },
-  "购买商业授权后重新导出，导出文件将写入商业授权标记。": {
-    "text": "购买商业授权后重新导出，导出文件将写入商业授权标记。",
-    "files": [
-      "src/LicenceNoticeLine.tsx"
-    ]
-  },
   "贴到最近的表面": {
     "text": "贴到最近的表面",
     "files": [
@@ -24410,6 +24539,12 @@
       "src/App.tsx"
     ]
   },
+  "走": {
+    "text": "走",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "走两步后挥手": {
     "text": "走两步后挥手",
     "files": [
@@ -24487,6 +24622,12 @@
     "text": "超时",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "跑": {
+    "text": "跑",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "跑过 {n} 次": {
@@ -24654,6 +24795,12 @@
     "text": "跳至首帧 (F000)",
     "files": [
       "src/director/DirectorTimeline.tsx"
+    ]
+  },
+  "跳跃": {
+    "text": "跳跃",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "跳转到 {frame}": {
@@ -25223,6 +25370,12 @@
       "src/workflow/ModelSites.tsx"
     ]
   },
+  "还缺一段待机动作，角色停下时要播放它": {
+    "text": "还缺一段待机动作，角色停下时要播放它",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "这一步没有改动数据": {
     "text": "这一步没有改动数据",
     "files": [
@@ -25516,12 +25669,6 @@
       "src/FrameNotesDrawer.tsx"
     ]
   },
-  "退订之后": {
-    "text": "退订之后",
-    "files": [
-      "src/settings/PlansPane.tsx"
-    ]
-  },
   "送入场景": {
     "text": "送入场景",
     "files": [
@@ -25681,6 +25828,12 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
+  "选择用途…": {
+    "text": "选择用途…",
+    "files": [
+      "src/motion/CharacterSet.tsx"
+    ]
+  },
   "选择目标角色模型": {
     "text": "选择目标角色模型",
     "files": [
@@ -25696,7 +25849,14 @@
   "选择角色…": {
     "text": "选择角色…",
     "files": [
+      "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx"
+    ]
+  },
+  "选择角色模型": {
+    "text": "选择角色模型",
+    "files": [
+      "src/motion/CharacterSet.tsx"
     ]
   },
   "选这个": {
@@ -27583,6 +27743,7 @@
   "＋ 添加动作…": {
     "text": "＋ 添加动作…",
     "files": [
+      "src/motion/CharacterSet.tsx",
       "src/motion/MotionInspector.tsx"
     ]
   },

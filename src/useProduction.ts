@@ -134,6 +134,10 @@ function persistJob(key:string,job:PendingJob|null) {
   try {if(job)sessionStorage.setItem(key,JSON.stringify(job));else sessionStorage.removeItem(key)} catch { /* Private storage can be unavailable. */ }
 }
 
+/** The asset a workshop shows when it opens next. */
+export function rememberSelection(mode: "model" | "motion", assetId: string) {
+  try { sessionStorage.setItem(projectDraftKey("asset-studio.selection." + mode), assetId); } catch { /* no storage */ }
+}
 const MODEL_CATEGORIES = new Set(["rigged_char", "character_anim", "weapon_prop", "scene_prop", "draft", "uncategorized"]);
 const MOTION_CATEGORIES = new Set(["motion_clip"]);
 

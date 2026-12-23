@@ -22,7 +22,7 @@ model_3d(action="blender_session", params={
   "ref_4view_path": "<4view.png>", "task_id": "<task_id>", "name": "<asset_name>"
 })
 ```
-- All engine presets (`generic`, `unreal`, `unity`, `godot`) and formats (`glb`, `fbx`, `obj`, `usd`, `blend`) are available on both Free and Commercial plans; exports carry `licence: "non-commercial"` or `"commercial"` (plus `licenceUntil`: `"perpetual"` or expiry date `YYYY-MM-DD` when commercial) in GLB extras and bundle manifests.
+- All engine presets (`generic`, `unreal`, `unity`, `godot`) and formats (`glb`, `fbx`, `obj`, `usd`, `blend`) are available on every plan, and exports may be used commercially: GLB extras and bundle manifests carry `licence: "commercial"` with `licenceUntil: "perpetual"`, or the subscription's end date `YYYY-MM-DD` when paid cloud content is inside.
 - Run `fit_iso_camera` first and pass `ref_4view_path` so automatic retopo runs `isoGuard` (up to 3 retries with +25% budget bump if `iso` drops > 1 point).
 - Every exported file is re-imported in a clean scene to verify triangles (±1%), dimensions (±0.5%), textures, and LOD count. If delivery fails, call `model_3d(action="task_fail")` with the real reason.
 

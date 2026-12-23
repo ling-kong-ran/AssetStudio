@@ -603,8 +603,7 @@ def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -
                 omitted.append({"id": item["id"], "name": effect["name"], "reason": "NO_PLAYER"})
                 continue
             packed = export_auth.apply_export_bytes(native.package(
-                effect, target, licence=licence, licence_until=licence_until, account_code=account_code,
-                perpetual_after_months=0 if export_auth.contains_paid else export_auth.perpetual_after_months), family="vfx")
+                effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
             with zipfile.ZipFile(io.BytesIO(packed)) as files:
                 files.extractall(root)
                 item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))

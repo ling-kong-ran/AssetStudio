@@ -567,10 +567,17 @@ def pack_clips_into_glb(
     clip_specs: list[dict[str, Any]],
     *,
     name: str | None = None,
+    parent_id: str | None = None,
 ) -> dict[str, Any]:
-    """Retarget and pack multiple named animation clips into a SINGLE multi-clip GLB (`animations[]`)."""
+    """Retarget and pack multiple named animation clips into a SINGLE multi-clip GLB (`animations[]`).
+
+    Clips with a `role` are made fit for a character in a game, see character_set.py. `parent_id` is the asset this one is a
+    new version of, when that is not the rig."""
+    from . import character_set
+
     if not clip_specs:
         raise Problem(422, tr("请至少提供一个要打包的动作片段"))
+    clip_specs = character_set.check_clips(clip_specs)
     rig_meta = store.asset(rig_asset_id)
     rig_bytes = store.read_asset_bytes(rig_asset_id)
     out_doc = motion_edit._load_glb(rig_bytes)
@@ -578,10 +585,12 @@ def pack_clips_into_glb(
 
     packed_names: list[str] = []
     clip_loops: dict[str, bool] = {}
+    states: list[dict[str, Any]] = []
+    warnings: list[str] = []
     origins: set[str] = set(store.origin_presets(rig_asset_id))
     with store.open_asset_path(rig_asset_id) as rig_path:
         for idx, spec in enumerate(clip_specs):
-            clip_name = str(spec.get("name") or f"Clip_{idx + 1}").strip()[:64]
+            clip_name, role = spec["name"], spec.get("role")
             raw_left = spec.get("leftHandPose")
             raw_right = spec.get("rightHandPose")
             left_hp = motion_edit.validate_hand_pose(raw_left, f"clips[{idx}].leftHandPose") if raw_left is not None else None
@@ -608,12 +617,10 @@ def pack_clips_into_glb(
                 src_p = motion_edit.GlbBytes(store.read_asset_bytes(source_asset_id), source_asset_id)
                 clip_loops.update({clip_name: loop for loop in motion_doc.inherited_loop(store, source_asset_id).values()})
             else:
-                raise Problem(
-                    422,
-                    tr("第 {index} 个动作片段必须提供 presetId 或 assetId", index=idx + 1),
-                    code="INVALID_CLIP_SPEC",
-                    extra={"index": idx},
-                )
+                raise AssertionError("check_clips asks for one of the two")
+            if role:
+                clip_loops[clip_name] = role in character_set.LOOPING
+                loop_frames = 6 if clip_loops[clip_name] else 0
             retargeted_bytes = motion_edit.retarget_motion(
                 src_p,
                 rig_path,
@@ -628,6 +635,11 @@ def pack_clips_into_glb(
                 source_skeleton_standard=source_skeleton_standard,
                 target_asset_id=rig_asset_id,
             )
+            state = None
+            if role:
+                retargeted_bytes, state, notes = character_set.fit_clip(retargeted_bytes, spec, store=store, rig_id=rig_asset_id)
+                states.append(state)
+                warnings += notes
             r_doc = motion_edit._load_glb(retargeted_bytes)
             if not r_doc.gltf.get("animations"):
                 raise Problem(
@@ -662,7 +674,10 @@ def pack_clips_into_glb(
                 "samplers": new_samplers,
                 "channels": new_channels,
             })
+            if state:
+                character_set.mark(out_doc.gltf["animations"][-1], state)
             packed_names.append(clip_name)
+    character_set.check_speeds(states)
 
     out_name = name or f"{Path(rig_meta['name']).stem}_multiclip.glb"
     if not out_name.lower().endswith(".glb"):
@@ -671,7 +686,7 @@ def pack_clips_into_glb(
         motion_edit._dump_glb(out_doc),
         out_name,
         source="motion",
-        parent_id=rig_asset_id,
+        parent_id=parent_id or rig_asset_id,
         operation={"kind": "pack_multiclip", "clips": packed_names, "clipLoops": clip_loops},
         category="character_anim",
         tags=["多Clip合集", "已重定向"],
@@ -679,4 +694,4 @@ def pack_clips_into_glb(
         skeleton_standard=rig_meta.get("skeletonStandard"),
     )
     motion_doc.copy_rig_profile(store, rig_asset_id, archived["id"])
-    return {"ok": True, "asset": archived, "clips": packed_names}
+    return {"ok": True, "asset": archived, "clips": packed_names, "warnings": warnings}

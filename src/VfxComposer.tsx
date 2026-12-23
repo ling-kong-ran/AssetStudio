@@ -3,7 +3,6 @@ import { ChevronRight, Copy, Download, Eye, EyeOff, Focus, ImagePlus, Lock, Lock
 import { apiBytes, post } from "./coreApi";
 import { rememberTextures } from "./draftTextures";
 import { useT } from "./i18n";
-import { LicenceNoticeLine } from "./LicenceNoticeLine";
 import { ENGINE_LABELS } from "./model/ModelInspector";
 import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
 import { checkDesign, type VfxProblem } from "./prepareCommand";
@@ -500,7 +499,6 @@ function ExportFields({ item, format }: { item: SceneItem & { vfx: VfxGraph }; f
       </div>
       <PaidExportNotice target={`vfx_${engine}`} items={items} refreshKey={exported} onPreflight={setPreflight} />
       {notice && <p className={notice.bad ? "vfx-error" : "section-note"} role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
-      <LicenceNoticeLine />
     </>
   );
 }

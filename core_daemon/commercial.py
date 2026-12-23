@@ -1,11 +1,10 @@
 """Desktop-First Commercialization Shell: the licence cache, entitlements and catalogue metrics.
 
 Pricing model:
-- Free (non-commercial use only): every local feature, BYOK API keys, own agent, MCP access,
-  and free cloud presets when signed in.
-- Commercial (monthly or yearly, one plan, no seats): right to use exported output commercially,
-  monthly credit allowance, plan-tier presets, and a discount on credit prices. Paid cloud assets
-  are only usable online while Commercial is active.
+- Exports may be used commercially on every plan, for good. Only content from the paid cloud library is tied to a subscription.
+- Free: every local feature, BYOK API keys, own agent, MCP access, and free cloud presets when signed in.
+- Commercial (monthly or yearly, one plan, no seats): monthly credit allowance, plan-tier presets, and a discount on
+  credit prices. Paid cloud assets are only usable online while Commercial is active.
 - Credits (for Commercial subscribers): unlock additional credit-priced paid cloud assets (remembered
   on the account across renewal, usable only while Commercial is active) and hosted services (/cloud/ai/*).
 """
@@ -15,7 +14,6 @@ import json
 import os
 import tempfile
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -29,10 +27,10 @@ PRICING_PLANS: tuple[dict[str, Any], ...] = (
         "id": "free",
         "name": "免费版",
         "nameEn": "Free",
-        "badge": "非商业",
-        "badgeEn": "Non-commercial",
-        "description": "个人学习与非商业项目",
-        "descriptionEn": "Learning, personal projects & non-commercial prototypes",
+        "badge": "",
+        "badgeEn": "",
+        "description": "全部本地功能，导出的作品可商用",
+        "descriptionEn": "Every local feature, exports may be used commercially",
         "commercial": False,
         "priceUsd": 0.0,
         "priceYearlyUsd": None,
@@ -56,17 +54,17 @@ PRICING_PLANS: tuple[dict[str, Any], ...] = (
         "features": [
             "全部本地功能、自有 Agent 与 API Key",
             "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）",
-            "导出作品仅限非商业使用",
+            "导出的作品可永久用于商业项目",
         ],
         "featuresEn": [
             "Every local feature, your own agent & API keys",
             "Free cloud presets when signed in (50 bonus credits on email bind, usable with Commercial)",
-            "Exports are for non-commercial use only",
+            "Exports may be used in commercial projects, for good",
         ],
         "highlights": [
             "全部本地功能、自有 Agent 与 API Key",
             "登录后使用免费云端预设（绑定邮箱送 50 点，开通商业授权后可用）",
-            "导出作品仅限非商业使用",
+            "导出的作品可永久用于商业项目",
         ],
         "sortOrder": 10,
     },
@@ -76,8 +74,8 @@ PRICING_PLANS: tuple[dict[str, Any], ...] = (
         "nameEn": "Commercial",
         "badge": "",
         "badgeEn": "",
-        "description": "商业项目发布与持续创作",
-        "descriptionEn": "Commercial use, monthly credits & plan presets",
+        "description": "付费云端内容与每月点数",
+        "descriptionEn": "Paid cloud content & monthly credits",
         "commercial": True,
         "priceUsd": 7.9,
         "priceYearlyUsd": 69.0,
@@ -99,20 +97,14 @@ PRICING_PLANS: tuple[dict[str, Any], ...] = (
         "ctaLabel": "开通商业授权",
         "ctaLabelEn": "Get Commercial",
         "features": [
-            "导出作品可用于商业项目与发行销售",
-            "订满 12 个月后，已导出资产永久可商用",
             "每月 150 点数额度，点数消费享 8 折",
             "联网使用方案专属云端预设与点数解锁内容",
         ],
         "featuresEn": [
-            "Commercial licence for everything you export and ship",
-            "Exports stay commercially licensed permanently after 12 paid months",
             "150 monthly credits & 20% off credit prices",
             "Online access to plan-tier presets and credit-unlocked paid content",
         ],
         "highlights": [
-            "导出作品可用于商业项目与发行销售",
-            "订满 12 个月后，已导出资产永久可商用",
             "每月 150 点数额度，点数消费享 8 折",
             "联网使用方案专属云端预设与点数解锁内容",
         ],
@@ -229,21 +221,6 @@ def compute_entitlements(plan: str, *, credit_discount: float | None = None) -> 
 _HIGH_WATER_STEP = 3600
 
 
-def commercial_perpetual_after_months(store: Store | None) -> int:
-    """Months of paid Commercial subscription needed for permanent commercial rights (0 = never)."""
-    if store is not None:
-        state = _read_state(store)
-        plans = state.get("cloudPlans") or []
-        plan = next((p for p in plans if isinstance(p, dict) and p.get("id") == "commercial"), None)
-        if plan is not None and "perpetualAfterMonths" in plan and plan["perpetualAfterMonths"] is not None:
-            try:
-                return max(0, int(plan["perpetualAfterMonths"]))
-            except (TypeError, ValueError) as exc:
-                raise Problem(500, tr("云端方案配置 perpetualAfterMonths 无效：{val}", val=plan["perpetualAfterMonths"])) from exc
-    default_plan = next((p for p in PRICING_PLANS if p.get("id") == "commercial"), None)
-    return max(0, int(default_plan.get("perpetualAfterMonths", 12))) if default_plan else 12
-
-
 def licence_state(store: Store) -> dict[str, Any]:
     """The stored licence checked offline: signature, device, notAfter, clock, commercial flag and paid months."""
     from . import cloud_client, licence_verify
@@ -295,27 +272,8 @@ def licence_state(store: Store) -> dict[str, Any]:
     }
 
 
-def licence_mark(store: Store | None) -> str:
-    """Return 'commercial' when this installation holds a verified commercial licence, else 'non-commercial'."""
-    if store is None:
-        return "non-commercial"
-    return "commercial" if licence_state(store)["commercial"] else "non-commercial"
-
-
-def licence_info(store: Store | None) -> dict[str, Any]:
-    """Export mark details: `licence`, `licenceUntil` ('perpetual' | 'YYYY-MM-DD' | None), and `perpetualAfterMonths`."""
-    perpetual_after = commercial_perpetual_after_months(store)
-    if store is None:
-        return {"licence": "non-commercial", "licenceUntil": None, "perpetualAfterMonths": perpetual_after}
-    lic = licence_state(store)
-    if not lic["commercial"]:
-        return {"licence": "non-commercial", "licenceUntil": None, "perpetualAfterMonths": perpetual_after}
-    if lic["commercialPerpetual"]:
-        until: str | None = "perpetual"
-    else:
-        ts = lic["planExpiresAt"] or (lic["payload"] or {}).get("notAfter")
-        until = datetime.fromtimestamp(float(ts), tz=timezone.utc).strftime("%Y-%m-%d") if ts else None
-    return {"licence": "commercial", "licenceUntil": until, "perpetualAfterMonths": perpetual_after}
+#: Mark of an export without paid cloud content: it may be used commercially on every plan, for good.
+OWN_WORK = {"licence": "commercial", "licenceUntil": "perpetual"}
 
 
 def entitlement_view(store: Store) -> dict[str, Any]:

@@ -158,28 +158,28 @@ def test_full_production_pipeline(preset_login):
         assert Path(pub_b.json()["path"]).is_file()
         print("PUBLISH BLENDER VERIFIED:", pub_b.json()["path"])
 
-        # Standalone scene export works on free plan and stamps non-commercial mark.
+        # Standalone scene export works on the free plan, and the result may be used commercially.
         from core_daemon import licence_mark
 
         bundle = call_mcp("scene", "compose", assetIds=[colored_id], target="godot")
         assert Path(bundle["projectPath"]).is_file()
         manifest = json.loads(Path(bundle["manifestPath"]).read_text(encoding="utf-8"))
-        assert manifest["licence"] == "non-commercial"
+        assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual")
         assert [actor["assetId"] for actor in manifest["actors"]] == [colored_id]
         for actor in manifest["actors"]:
             exported = Path(bundle["bundleDir"], actor["bundlePath"])
-            assert licence_mark.read_glb_licence(exported.read_bytes()) == "non-commercial"
+            assert licence_mark.read_glb_licence_until(exported.read_bytes()) == "perpetual"
         print("GODOT SCENE VERIFIED:", bundle["projectPath"])
 
-        # Direct engine publishing also works on free plan (and with commercial plan writes commercial mark).
+        # Direct engine publishing also works on the free plan, and a subscription changes nothing about it.
         if status_data["editors"]["godot"]["available"]:
             published_free = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
             assert published_free.status_code == 200, published_free.text
-            assert published_free.json()["licence"] == "non-commercial"
+            assert published_free.json()["licence"] == "commercial"
             offline_licence(store, "commercial")
             published = client.post(f"/assets/{colored_id}/publish/godot", json={}, headers=HEADERS)
             assert published.status_code == 200, published.text
-            assert published.json()["licence"] == "commercial"
+            assert published.json()["licence"] == "commercial" and published.json()["reused"] is True
             assert Path(published.json()["path"]).is_file()
 
         # 8. MCP server creation check

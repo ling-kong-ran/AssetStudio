@@ -5,7 +5,6 @@ import { jsonPost, messageOf, type ProductionAsset } from "./useProduction";
 import { formatNumber, useT } from "./i18n";
 import { CheckRow, Prop, Select } from "./shell/Plate";
 import { Seg } from "./motion/controls";
-import { LicenceNoticeLine } from "./LicenceNoticeLine";
 import { PaidExportNotice, type PaidExportPreflight } from "./PaidExportNotice";
 
 export interface MotionExportModalProps {
@@ -205,7 +204,6 @@ export default function MotionExportModal({
             refreshKey={preflightTick}
             onPreflight={setPreflight}
           />
-          <LicenceNoticeLine />
         </div>
 
         <div className="d-foot">

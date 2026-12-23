@@ -26,8 +26,6 @@ export interface CommercialStatus {
   };
   plan: string;
   commercial?: boolean;
-  commercialPaidMonths?: number;
-  commercialPerpetual?: boolean;
   planExpiresAt?: number | null;
   nextAllowanceAt?: number | null;
   nextAllowanceCredits?: number | null;
@@ -46,8 +44,6 @@ export interface CommercialStatus {
     licence: {
       valid: boolean;
       commercial?: boolean;
-      commercialPaidMonths?: number;
-      commercialPerpetual?: boolean;
       planExpiresAt?: number | null;
       problem: string | null;
       issuedAt?: number;
@@ -87,7 +83,6 @@ export interface CommercialStatus {
     creditsGranted?: number;
     planPresets?: boolean;
     creditDiscount?: number;
-    perpetualAfterMonths?: number;
     paidExportsPerMonth?: number;
     paidExportOverageCredits?: number;
     enabled?: boolean;

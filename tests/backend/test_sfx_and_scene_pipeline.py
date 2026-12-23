@@ -75,7 +75,7 @@ def test_sound_classes_synthesis_variations_files_and_export(tmp_path: Path, mon
     with zipfile.ZipFile(io.BytesIO(zipped.content)) as zf:
         assert sorted(zf.namelist()) == ["manifest.json", *[f"sword_heavy_0{i}.wav" for i in range(1, 5)]]
         manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
-        assert manifest == {"schemaVersion": 1, "target": "sfx", "licence": "non-commercial"}
+        assert manifest == {"schemaVersion": 1, "target": "sfx", "licence": "commercial", "licenceUntil": "perpetual"}
 
     empty_name = client.post(f"/production/sfx/{first['id']}/rename", headers=headers, json={"name": ""})
     assert empty_name.status_code == 422 and isinstance(empty_name.json()["detail"], str) and empty_name.json()["detail"]

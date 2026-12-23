@@ -10,6 +10,7 @@ import {
   PersonStanding,
   SlidersHorizontal,
   Trash2,
+  Users,
 } from "lucide-react";
 import { formatFixed, formatNumber, formatPercent, tc, useT } from "../i18n";
 import { CheckRow, Prop, Section, Select, useSections } from "../shell/Plate";
@@ -18,7 +19,7 @@ import type { ProductionAsset } from "../useProduction";
 import { NumberField, RangeRow, Seg } from "./controls";
 import { frameLabel, handPoseOptions, handPosePresets, motionTitle, type RigMapInfo, type SequenceEntry } from "./model";
 
-export type InspectorTab = "style" | "bind" | "sequence";
+export type InspectorTab = "style" | "bind" | "sequence" | "set";
 type RootMode = "in_place" | "root_motion";
 type BlendMask = "upper_body" | "right_arm" | "left_arm" | "full";
 
@@ -127,6 +128,7 @@ export default function MotionInspector({
   onSelectRevision,
   bind,
   sequence,
+  characterSet,
 }: {
   tab: InspectorTab;
   onTab: (tab: InspectorTab) => void;
@@ -143,6 +145,7 @@ export default function MotionInspector({
   onSelectRevision: (assetId: string) => void;
   bind: BindState;
   sequence: SequenceState;
+  characterSet: ReactNode;
 }) {
   const t = useT();
   const sections = useSections("motion", { blend: true, history: true });
@@ -153,6 +156,7 @@ export default function MotionInspector({
     { id: "style", label: t("调校"), icon: <SlidersHorizontal className="i" /> },
     { id: "bind", label: t("角色映射"), icon: <PersonStanding className="i" /> },
     { id: "sequence", label: t("拼接"), icon: <Link2 className="i" />, count: sequence.items.length || undefined },
+    { id: "set", label: t("动作集"), icon: <Users className="i" /> },
   ];
 
   if (strip) {
@@ -473,6 +477,8 @@ export default function MotionInspector({
           </div>
         </>
       )}
+
+      {tab === "set" && characterSet}
     </aside>
   );
 }

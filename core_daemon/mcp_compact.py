@@ -5419,7 +5419,7 @@ def create_compact_mcp(
         - Generate & import: list_presets (browse cloud CC0 motions), generate_preset (create clip from explicit preset_id), keyframe_build (build clip from explicit IK/FK poses at fps), import_mocap (import BVH/FBX/GLB mocap), extract_video (extract pose motion from video).
         - Rig a static humanoid: propose_rig (read joint positions from the shape of asset_id; params.front is the axis its face points to: +Z, -Z, +X or -X; saves nothing), bind_rig (save a skinned version; params.joints, params.skeletonStandard, params.front all required). Check every joint whose source is not "measured" and all warnings before binding. No fingers, faces, clothes or four-legged bodies.
         - Rig & retarget: retarget (52-bone retarget onto target_model_id), apply_hand_pose (solve left/right hand pose), get_rig_map/update_rig_map (inspect or save bone mapping), diagnose_rig/repair_rig (lint and fix skeleton issues), audit_quality (render audit frames/video + linter).
-        - Edit & pack: analyze (clip stats/duration), get_doc/commit_doc (read and bake keyframe curve doc), edit_joint (adjust single joint track), stylize (speed, amplitude, posture, root motion), mirror (flip left/right), trim_loop (trim and blend seamless loop), blend_layers (mask-blend overlay clip), sequence (chain clips with transitions), pack_clips (embed multiple clips on one rig GLB), export_pack (export engine motion package).
+        - Edit & pack: analyze (clip stats/duration), get_doc/commit_doc (read and bake keyframe curve doc), edit_joint (adjust single joint track), stylize (speed, amplitude, posture, root motion), mirror (flip left/right), trim_loop (trim and blend seamless loop), blend_layers (mask-blend overlay clip), sequence (chain clips with transitions), pack_clips (embed multiple clips on one rig GLB; items as clips of character_assembly), export_pack (export engine motion package).
         Skill: assetstudio-motion."""
         async def _run():
             p = dict(params or {})
@@ -5855,7 +5855,7 @@ def create_compact_mcp(
                 _check_params(p)
                 clip_specs = list(items or [])
                 if not clip_specs:
-                    raise Problem(422, "Provide items=[{assetId, name}, ...] to pack")
+                    raise Problem(422, "Provide items=[{assetId, name} or {assetId, role}, ...] to pack")
                 res = await asyncio.to_thread(motion_library.pack_clips_into_glb, store, rig_id, clip_specs, name=name)
                 return _ok("motion", action, res)
             if action == "export_pack":
@@ -6085,7 +6085,8 @@ def create_compact_mcp(
     ) -> dict[str, Any]:
         """Save and bake reusable Character Assemblies that combine a rigged character GLB and motion clips into one game-ready multi-clip GLB.
         Use once a character rig and its retargeted motion clips exist and you want a single packaged character asset. Do not use to author or retarget individual motion clips (use motion) or to stage multiple actors, audio, and cameras (use scene).
-        Actions: list (paginated saved assemblies), save (create or update an assembly from rig_asset_id, clips, and tags), delete (remove an assembly record), bake (compile the assembly into an archived multi-clip GLB).
+        Actions: list (paginated saved assemblies), save (create or update an assembly from rig_asset_id, clips, and tags), delete (remove an assembly record), bake (compile the assembly into an archived multi-clip GLB; tell the user its warnings).
+        clips: [{assetId or presetId, role, speed?}] with role idle (required) | walk | run | jump | attack | hit | death, or {assetId, role: "action", name} for any other one-off move. Publishing a baked character with roles to Godot or Unity also creates its state machine, a character scene/prefab and a playable test scene. Choose each role from what the clip shows, never from its name. {assetId, name} without role only packs the clip.
         Skill: assetstudio-character-assembly."""
         async def _run():
             from . import assemblies

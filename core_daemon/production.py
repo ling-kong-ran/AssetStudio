@@ -2493,7 +2493,8 @@ async def pack_clips_endpoint(body: MotionPackClipsRequest, request: Request) ->
     def _run() -> dict[str, Any]:
         from core_daemon import motion_library
         try:
-            return motion_library.pack_clips_into_glb(store, rig_id, body.clips, name=body.name)["asset"]
+            done = motion_library.pack_clips_into_glb(store, rig_id, body.clips, name=body.name)
+            return {**done["asset"], "warnings": done["warnings"]}
         except Problem:
             raise
         except Exception as exc:
@@ -2607,7 +2608,8 @@ async def bake_assembly_endpoint(assembly_id: str, request: Request) -> dict[str
     def _run() -> dict[str, Any]:
         from core_daemon import assemblies
         try:
-            return assemblies.bake_assembly(store, assembly_id)["asset"]
+            done = assemblies.bake_assembly(store, assembly_id)
+            return {**done["asset"], "warnings": done["warnings"]}
         except Problem:
             raise
         except Exception as exc:

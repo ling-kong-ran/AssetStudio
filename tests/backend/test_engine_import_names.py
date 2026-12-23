@@ -61,7 +61,7 @@ def test_ue_metadata_copy_preserves_licence_geometry_and_binary_chunks(bridge, t
     prepare = bridge["_interchange_source"]
     src = _write(tmp_path / "test.glb")
     doc, _ = read(src)
-    extras = {"assetstudio": {"licence": "non-commercial"}, "note": "材质",
+    extras = {"assetstudio": {"licence": "commercial"}, "note": "材质",
               "studioLayers": {"samples": 16}, "active": False, "test": [0, 1]}
     doc["asset"] = {"version": "2.0", "extras": extras}
     raw = json.dumps(doc).encode()
@@ -71,7 +71,6 @@ def test_ue_metadata_copy_preserves_licence_geometry_and_binary_chunks(bridge, t
     src.write_bytes(contents)
     parsed, size = read(src)
     bridge["translations"](src)
-    ue.log.assert_called_once_with(bridge["NON_COMMERCIAL_NOTICE"])
     result = prepare(src, parsed, size)
     assert prepare(src, parsed, size) != result
     assert src.read_bytes() == contents and doc == parsed
@@ -84,6 +83,4 @@ def test_ue_metadata_copy_preserves_licence_geometry_and_binary_chunks(bridge, t
         assert isinstance(value, str)
         assert (value if name == "note" else json.loads(value)) == extras[name]
     assert set(converted["asset"]["extras"]) == set(extras)
-    ue.log.reset_mock()
     bridge["translations"](result)
-    ue.log.assert_called_once_with(bridge["NON_COMMERCIAL_NOTICE"])

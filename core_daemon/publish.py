@@ -192,6 +192,12 @@ def _collect_clip_loop_metadata(source: Path, operation: dict | None = None) -> 
     return clips
 
 
+def _character_states(source: Path) -> list[dict]:
+    from . import character_set
+
+    return character_set.read_states(Path(source).read_bytes())
+
+
 def _collect_gltf_collider_names(source: Path) -> list[str]:
     """Read node names explicitly marked with extras.assetstudio_collider == true in a GLB."""
     doc = _read_glb_json(source)
@@ -290,7 +296,7 @@ def _embedded_images(glb: Path) -> set[str]:
     return {hashlib.sha256(raw[start + v.get("byteOffset", 0):][:v["byteLength"]]).hexdigest() for v in views}
 
 
-def export_godot(source, project, tmp, ident, folder, external, *, operation: dict | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def export_godot(source, project, tmp, ident, folder, external, *, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -322,17 +328,47 @@ def export_godot(source, project, tmp, ident, folder, external, *, operation: di
         if not report.is_file() or not candidate.is_file():
             raise Problem(502, tr("Godot 未确认场景可以加载"))
         info = json.loads(report.read_text(encoding="utf-8"))
-        copy_managed(candidate, scene)
+        made = [f for f in (scene, *(package / name for name in _GODOT_CHARACTER)) if not f.exists()]
+        try:
+            copy_managed(candidate, scene)
+            info.update(_godot_character(base, project, package, tmp, _character_states(source), []))
+        except BaseException:
+            for f in made:  # a scene without the rest of its character would look like a finished delivery
+                f.unlink(missing_ok=True)
+            raise
         return scene, info, [model, manifest, *_godot_textures(package)]
     finally:
         candidate.unlink(missing_ok=True)
+
+
+# Made once from the clips with a role, then the project's.
+_GODOT_CHARACTER = ("states.tres", "character.gd", "character.tscn", "play.tscn")
+
+
+def _godot_character(base: list[str], project: Path, package: Path, tmp: Path, states: list[dict], previous: list[dict]) -> dict:
+    """State machine, character and a scene to try it in, for a model whose clips have a role. On an update only the state
+    machine is touched, and only where it is as the version before left it."""
+    machine, script = package / "states.tres", package / "character.gd"
+    if not states or (previous and not machine.is_file()):  # the project removed it
+        return {}
+    if not previous and not script.exists():
+        copy_managed(bridge_scripts() / "godot" / "character.gd", script)
+    given, report = tmp / "states.json", tmp / "character.json"
+    given.write_text(json.dumps({"states": states, "previous": previous, "scenes": not previous}), encoding="utf-8")
+    run([*base, "--script", str(bridge_scripts()/"godot"/"build_character.gd"), "--",
+         "res://" + package.relative_to(project).as_posix(), str(given), str(report)])
+    if not report.is_file():
+        raise Problem(502, tr("Godot 没能生成角色的状态机"))
+    info = json.loads(report.read_text(encoding="utf-8"))
+    play = package / "play.tscn"
+    return {**({"playScene": play.name} if play.is_file() else {}), "unplacedClips": info["unplacedClips"]}
 
 
 def _godot_journal(scene: Path, project: Path) -> Path:
     return project / ".godot" / "assetstudio" / scene.parent.name  # Godot does not import from this folder
 
 
-def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, operation: dict | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered. The GLB and our manifest are replaced; the import settings and
     the wrapper scene stay the project's, except for the clips the scene holds as plain copies of the old GLB's. Textures
     that were painted over stay too; Godot would unpack the new ones over them."""
@@ -354,7 +390,7 @@ def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, o
     _put_back(project, journal)
     try:
         with _undo_on_failure(project, journal, [f for f in package.iterdir() if f.is_file()], package):
-            before = _read_glb_json(model)
+            before, had = _read_glb_json(model), _character_states(model)
             run([*base, "--editor", "--import"])  # the clips to compare with are those of the GLB there now
             script("before")
             # The new version's own are there already when an update was cut short after Godot had unpacked them.
@@ -383,11 +419,12 @@ def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, o
             staged.write_bytes(text.replace(mark.format(delivered["assetId"]).encode(), mark.format(ident).encode()))
             if file_digest(staged) != file_digest(scene):
                 _replace_file(staged, scene)
+            character = _godot_character(base, project, package, tmp, _character_states(source), had)
     finally:
         candidate.unlink(missing_ok=True)
     info = json.loads(report.read_text(encoding="utf-8"))
     info["keptAssets"] += [f.name for f in painted]
-    return scene, {**info, "updated": True, "missingParts": _left_out(before, _read_glb_json(model))}, [
+    return scene, {**info, **character, "updated": True, "missingParts": _left_out(before, _read_glb_json(model))}, [
         model, manifest, *(f for f in _godot_textures(package) if f not in painted)]
 
 
@@ -423,7 +460,9 @@ def _install_unity_receiver(project: Path) -> None:
                      "834f9e4037b5ac05cfff13079ce731bdfc75fc0dab143d2ab2ceecbb686e6501",
                      "503972fa696ceeed63380986d0e8e62abf754da051905c5a8c7d5d484df9bec9",
                      "3a1fb2b9a4f0629362966d6f68ee77b00ec13c859febee5ef391049debd9d33e",
-                     "03ed040933f96d811287ab271a900c7ec2aec0dd729c53b43a8782432ab46f39"}
+                     "03ed040933f96d811287ab271a900c7ec2aec0dd729c53b43a8782432ab46f39",
+                     "e1704fc1068a39454727f19076f94de7a90aee5afd88243d4a0ae74a717e2f66",
+                     "8784e372238f6794026b21da9837f443e13db513f37829182981eadd27b180b1"}
     if receiver.is_file() and file_digest(receiver) in legacy_hashes:
         updated = receiver.with_name("." + uuid.uuid4().hex + ".tmp")
         try:
@@ -468,13 +507,42 @@ def _unity_import(program: Path, project: Path, tmp: Path, payload: dict) -> dic
         job.unlink(missing_ok=True)
         receipt.unlink(missing_ok=True)
 
-def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx: Path | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+# Built-in packages the character script is compiled against.
+_UNITY_CHARACTER_MODULES = {"com.unity.modules.animation": "Animation", "com.unity.modules.physics": "Physics", "com.unity.modules.imgui": "IMGUI"}
+
+
+def _unity_character(project: Path, states: list[dict], previous: list[dict], *, external: bool) -> dict:
+    """What the receiver needs to make or extend the state machine of a model whose clips have a role."""
+    if not states:
+        return {}
+    manifest = project / "Packages" / "manifest.json"
+    # The lock file also has what other packages bring along; Unity writes it when it opens the project.
+    listed = [f for f in (project / "Packages" / "packages-lock.json", manifest) if f.is_file()]
+    try:
+        has = {name for f in listed for name in json.loads(f.read_text(encoding="utf-8-sig"))["dependencies"]}
+        missing = [name for name in _UNITY_CHARACTER_MODULES if name not in has]
+        if missing and not external:  # our own project, made without any
+            packages = json.loads(manifest.read_text(encoding="utf-8-sig"))
+            packages["dependencies"].update(dict.fromkeys(missing, "1.0.0"))
+            manifest.write_text(json.dumps(packages, indent=2), encoding="utf-8")
+            missing = []
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise Problem(422, tr("无法读取 Unity 工程的 Packages/manifest.json：{detail}", detail=exc)) from exc
+    if missing:
+        raise Problem(422, tr("Unity 工程关闭了角色需要的内置模块：{names}。请在 Package Manager 的 Built-in 里启用后再交付", names=", ".join(_UNITY_CHARACTER_MODULES[m] for m in missing)))
+    script = project / "Assets" / "AssetStudioAssets" / "AssetStudioCharacter.cs"
+    if not script.exists():  # an edited one is the project's
+        copy_managed(bridge_scripts() / "unity" / "AssetStudioCharacter.cs", script)
+    return {"states": states, "previous": previous}
+
+
+def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
-    mark = fields["licence"]
     program = Path(editor_path("unity"))
     settings = project / "ProjectSettings" / "ProjectVersion.txt"
+    states = _character_states(source)
     if not settings.exists():
         if external:
             raise Problem(422, tr("请选择含 ProjectSettings 的 Unity 工程根目录"))
@@ -485,6 +553,7 @@ def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx
         if not version[0].isdigit():
             version = run([str(program), "-version"], timeout=30).strip().splitlines()[-1]
         settings.write_text(f"m_EditorVersion: {version}\n",encoding="utf-8")
+    character = _unity_character(project, states, [], external=external)
     _install_unity_receiver(project)
     relative = Path("Assets") / "AssetStudioAssets" / folder
     fbx = project / relative / "model.fbx"
@@ -519,13 +588,20 @@ def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx
     )
     copy_managed(staged_manifest, manifest)
     payload: dict = {"model":(relative/"model.fbx").as_posix(),
-                     "existing" if unconfirmed else "prefab":(relative/"model.prefab").as_posix(),"licence":mark}
+                     "existing" if unconfirmed else "prefab":(relative/"model.prefab").as_posix()}
     if collider_names:
         payload["colliders"] = collider_names
+    payload.update(character)
     info = _unity_import(program, project, tmp, payload)
     if not prefab.is_file():
         raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=prefab.name))
+    _unity_character_made(states, info)
     return prefab, info, [fbx, fbx.with_suffix(".fbx.meta"), prefab.with_suffix(".prefab.meta"), manifest]
+
+
+def _unity_character_made(states: list[dict], info: dict) -> None:
+    if states and info.get("playScene") is None:
+        raise Problem(502, tr("Unity 里运行的还是旧的接收脚本，没有生成角色的状态机。请切到 Unity 窗口等脚本编译完，再交付一次"))
 
 
 def _part_paths(doc: dict) -> set[str]:
@@ -547,7 +623,7 @@ def _left_out(before: dict, after: dict) -> list[str]:
     return sorted(_part_paths(before) - _part_paths(after)) + sorted(had - has)
 
 
-def update_unity(source, project, tmp, ident, prefab: Path, *, previous: Path, delivered_fbx: Path | None = None, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def update_unity(source, project, tmp, ident, prefab: Path, external, *, previous: Path, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered. Only our own files are written; the .meta files and the prefab
     stay, so everything in the project that refers to the model keeps doing so. A failed import puts the old files back."""
     from .licence_mark import manifest_fields
@@ -566,10 +642,14 @@ def update_unity(source, project, tmp, ident, prefab: Path, *, previous: Path, d
     (fresh / manifest.name).write_text(json.dumps({"schemaVersion": 1, "assetId": ident, "target": "unity", **fields,
                                                    **({"colliders": colliders} if colliders else {})}, indent=2), encoding="utf-8")
     (fresh / "model.fbx.sha256").write_text(file_digest(fresh / fbx.name), encoding="ascii")
+    states = _character_states(source)
+    character = _unity_character(project, states, _character_states(previous), external=external)
     _install_unity_receiver(project)
     # The digest goes first: whatever interrupts this, the FBX in the project can be told from one the user changed.
     names = ("model.fbx.sha256", manifest.name, fbx.name)
-    for name in names:
+    # The project's own, which the receiver may extend for new clips.
+    extended = ("states.controller", "character.prefab", fbx.name + ".meta") if states else ()
+    for name in (*names, *extended):
         if (fbx.parent / name).is_file():
             shutil.copyfile(fbx.parent / name, kept / name)
 
@@ -589,13 +669,15 @@ def update_unity(source, project, tmp, ident, prefab: Path, *, previous: Path, d
     try:
         put(fresh, names)
         info = _unity_import(program, project, tmp, {
-            "model": path.removesuffix(".prefab") + ".fbx", "update": path, "licence": fields["licence"],
-            "colliders": [name for name in colliders if name not in had]})
+            "model": path.removesuffix(".prefab") + ".fbx", "update": path,
+            "colliders": [name for name in colliders if name not in had],
+            **character})
         if not info.get("updatedPrefab"):
             raise Problem(502, tr("Unity 未能载入 Prefab: {error}", error=prefab.name))
+        _unity_character_made(states, info)
     except (Problem, OSError) as exc:
         try:
-            put(kept, reversed(names))
+            put(kept, [*reversed(names), *extended])
         except OSError as undo:
             raise Problem(500, tr("更新没有完成，也没能恢复原来的模型文件，请检查 {path}：{detail}", path=str(fbx.parent), detail=f"{exc}; {undo}")) from exc
         if isinstance(exc, OSError):
@@ -621,7 +703,7 @@ def unreal_target(project):
         return descriptor, None, str(exc)
 
 
-def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -774,7 +856,7 @@ def _unreal_put_back(package: Path, root: Path, receipt: Path) -> None:
     _put_back(root, journal)
 
 
-def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered: same folder, same asset names, so levels and blueprints keep
     their references. Meshes the project changed keep its settings and get the new geometry; changed materials stay."""
     descriptor, editor, reason = unreal_target(project)
@@ -856,7 +938,7 @@ def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict
     return receipt, info, [*(package / n for n in names), *(_unreal_file(root, a["path"]) for a in result["assets"])]
 
 
-def export_unreal(source, project, tmp, ident, folder, external, *, licence: str = "non-commercial", licence_until: str | None = None, account_code: str | None = None):
+def export_unreal(source, project, tmp, ident, folder, external, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     descriptor, editor, reason = unreal_target(project)
     root = descriptor.parent if descriptor else project
     package = root / "AssetStudioAssets" / folder
@@ -1187,7 +1269,7 @@ def publish(
                          or not unreal_target(project)[1])):
                 reused_out = {
                     # What an earlier delivery changed is not what this one did.
-                    **{k: v for k, v in receipt.items() if k not in ("updated", "replaced", "missingParts", "keptAssets")},
+                    **{k: v for k, v in receipt.items() if k not in ("updated", "replaced", "missingParts", "keptAssets", "unplacedClips")},
                     "path": str(store.resolve(receipt["path"])),
                     "projectPath": str(store.resolve(receipt["projectPath"])),
                     **({"uproject": str(store.resolve(receipt["uproject"]))} if receipt.get("uproject") else {}),
@@ -1238,7 +1320,7 @@ def publish(
                 else:
                     previous = tmp / "previous.glb"
                     previous.write_bytes(store.read_asset_bytes(place[2], purpose="internal"))
-                    path, info, deps = update_unity(stamped_source, project, tmp, ident, place[1], previous=previous, delivered_fbx=delivered, **marks)
+                    path, info, deps = update_unity(stamped_source, project, tmp, ident, place[1], bool(project_path), previous=previous, delivered_fbx=delivered, **marks)
                 if place[2] != ident:
                     info["replaced"] = place[2]
             elif target == "godot":
@@ -1250,6 +1332,8 @@ def publish(
             receipt = {"assetId":ident,"status":"succeeded","target":target,**licence_fields,"licenceNotice":licence_line,
                        "path":str(path),"projectPath":str(project),"sha256":model["sha256"],"reused":False,
                        "files":{str(f):file_digest(f) for f in [path,*deps]},**info}
+            if target == "unreal" and _character_states(stamped_source):
+                receipt["withoutStateMachine"] = True
         with store.write() as db:
             if place is not None:
                 db.execute("DELETE FROM publications WHERE asset_id=?", (place[0],))

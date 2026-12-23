@@ -366,8 +366,7 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
     for target in state.get("engines") or []:
         ctx.check_cancelled()
         grant = paid_export.authorize_export(ctx.store, target=f"vfx_{target}", vfx_items=[item])
-        content = native.package(item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code,
-                                 perpetual_after_months=0 if grant.contains_paid else grant.perpetual_after_months)
+        content = native.package(item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code)
         out = folder / f"{stem}-{target}.zip"
         out.write_bytes(grant.apply_export_bytes(content, family="vfx"))
         packages.append({"target": target, "path": str(out)})

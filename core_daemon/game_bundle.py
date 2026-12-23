@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .i18n import SOURCE_LOCALE, tr, use_locale
-from .licence_mark import LICENCE_NON_COMMERCIAL, NON_COMMERCIAL_IMPORT_NOTICE, manifest_fields, normalize_licence, report_line
+from .licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
 
 
 def extract_material_features(gltf: dict) -> list[dict]:
@@ -383,11 +383,6 @@ func _part(index: int, state: GLTFState, instances: Dictionary) -> Node3D:
 
 func _ready():
     var folder: String = get_script().resource_path.get_base_dir()
-    var manifest_path := folder.path_join("manifest.json")
-    if FileAccess.file_exists(manifest_path):
-        var manifest = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
-        if manifest is Dictionary and str(manifest.get("licence", "")) == "non-commercial":
-            print("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).")
     var data = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("colliders.json")))
     if not data is Dictionary:
         push_error("Missing collider data")
@@ -812,10 +807,9 @@ _JOINT_FILES = {
 }
 
 
-def bundle_project(folder: Path, output: Path, *, licence: str = LICENCE_NON_COMMERCIAL, licence_until: str | None = None, account_code: str | None = None, perpetual_after_months: int = 12):
+def bundle_project(folder: Path, output: Path, *, licence: str = LICENCE_COMMERCIAL, licence_until: str | None = LICENCE_PERPETUAL, account_code: str | None = None):
     """Zip only the published files. Do not include absolute paths or input images."""
-    mark = normalize_licence(licence)
-    fields = manifest_fields(mark, licence_until, account_code=account_code)
+    fields = manifest_fields(licence, licence_until, account_code=account_code)
     jointed = (folder / "joints.json").is_file()
     mat_map = _safe_material_mapping(folder / "lod0.glb")
     manifest_text = json.dumps(
@@ -828,7 +822,7 @@ def bundle_project(folder: Path, output: Path, *, licence: str = LICENCE_NON_COM
         ensure_ascii=False,
         indent=2,
     )
-    readme_text = _readme(jointed).rstrip("\n") + "\n\n" + report_line(mark, licence_until, perpetual_after_months=perpetual_after_months) + "\n"
+    readme_text = _readme(jointed).rstrip("\n") + "\n\n" + report_line(licence, licence_until) + "\n"
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         files = {**(_JOINT_FILES if jointed else _FILES), "README.txt": readme_text, "manifest.json": manifest_text}
         for name, content in files.items():
@@ -912,16 +906,14 @@ FBX_GUIDE = (
 
 
 def bundle_engines(
-    folder: Path, output: Path, *, licence: str = LICENCE_NON_COMMERCIAL,
-    licence_until: str | None = None, account_code: str | None = None,
-    perpetual_after_months: int = 12, fbx: Path | None = None,
+    folder: Path, output: Path, *, licence: str = LICENCE_COMMERCIAL,
+    licence_until: str | None = LICENCE_PERPETUAL, account_code: str | None = None, fbx: Path | None = None,
     fbx_engine: str | None = None, fbx_sha256: str | None = None,
 ) -> bool:
     """Create a portable package without copying any user machine paths."""
     from .publish import bridge_scripts
 
-    mark = normalize_licence(licence)
-    fields = manifest_fields(mark, licence_until, account_code=account_code)
+    fields = manifest_fields(licence, licence_until, account_code=account_code)
     root = bridge_scripts()
     jointed = (folder / "joints.json").is_file()
     scripts = {
@@ -947,7 +939,7 @@ def bundle_engines(
         ensure_ascii=False,
         indent=2,
     )
-    readme_text = _engine_guide(jointed).rstrip("\n") + "\n\n" + report_line(mark, licence_until, perpetual_after_months=perpetual_after_months) + "\n"
+    readme_text = _engine_guide(jointed).rstrip("\n") + "\n\n" + report_line(licence, licence_until) + "\n"
     with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=4) as archive:
         if fbx is not None:
             from hashlib import sha256

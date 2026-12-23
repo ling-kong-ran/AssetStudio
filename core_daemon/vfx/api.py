@@ -190,8 +190,7 @@ async def engine_package(target: str, body: PackageBody, request: Request):
     grant = paid_export.authorize_export(request.app.state.store, target=f"vfx_{target}", vfx_items=[body.item],
                                          expected_credits=body.expectedCredits)
     content = await run_in_threadpool(
-        native.package, item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code,
-        perpetual_after_months=0 if grant.contains_paid else grant.perpetual_after_months)
+        native.package, item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code)
     return Response(grant.apply_export_bytes(content, family="vfx"), media_type="application/zip",
                     headers={"Content-Disposition": f'attachment; filename="AssetStudio-{target}.zip"'})
 

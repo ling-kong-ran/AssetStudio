@@ -113,12 +113,12 @@ def test_manifest_and_licence(target):
     readme = pack.read(next(n for n in pack.namelist() if n.endswith("README.txt"))).decode()
     entry = next(n for n in pack.namelist() if n.endswith(native.ENTRY[target]))
     assert native.CALLS[target]["fly"] in readme and entry in readme
-    # The player tells a project once that it holds a non-commercial export, so it has to know the licence.
-    for given, written in ((pack, "commercial"), (unpack("travelling_shot", target), "non-commercial")):
-        if target in ONE_FILE:
-            assert one_file(given)[0]["licence"] == written
-        else:
-            assert f'licence = "{written}"' in given.read(next(n for n in given.namelist() if n.endswith("effect.tres"))).decode()
+    if target in ONE_FILE:
+        assert one_file(pack)[0]["licence"] == "commercial"
+    else:
+        assert 'licence = "commercial"' in pack.read(next(n for n in pack.namelist() if n.endswith("effect.tres"))).decode()
+    with pytest.raises(ValueError, match="Allowed: commercial"):
+        unpack("travelling_shot", target, licence="free")
 
 
 @pytest.mark.parametrize("target", ONE_FILE)

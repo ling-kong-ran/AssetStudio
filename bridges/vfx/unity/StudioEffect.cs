@@ -88,7 +88,6 @@ namespace AssetStudio
         bool flying;
         Vector3 goal, goalNormal;
         float pace;
-        static bool licenceTold;
 
         // -------------------------------------------------------------------------------------- what a game calls
         public void Play()
@@ -103,11 +102,6 @@ namespace AssetStudio
             {
                 Show(); // takes a preview off the stage
                 return;
-            }
-            if (data.header.licence == "non-commercial" && !licenceTold)
-            {
-                licenceTold = true;
-                Debug.Log("AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).");
             }
             Enter(0, 0);
             Remember(0);

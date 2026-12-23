@@ -1,7 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
+using UnityEditor.Animations;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace AssetStudio
 {
@@ -9,10 +14,12 @@ namespace AssetStudio
     [InitializeOnLoad]
     public static class AssetBridge
     {
-        const string NonCommercialNotice = "AssetStudio: exported under a non-commercial licence (non-commercial use only; re-export with a Commercial plan for commercial use).";
         // `prefab` is a prefab to create. `existing` instead names one an unconfirmed delivery left behind, which is only checked:
         // the project may use or have edited it since. `update` names one whose FBX was replaced by a newer version of the model.
-        [Serializable] public class Job { public string model; public string prefab; public string existing; public string update; public string licence; public string[] colliders; }
+        [Serializable] public class Job { public string model; public string prefab; public string existing; public string update; public string[] colliders;
+            // Clips with a role, as in core_daemon/character_set.py read_states, and those of the version this one replaces.
+            public State[] states; public State[] previous; }
+        [Serializable] public class State { public string clip; public string role; public bool loop; public float duration; public float speed; public float takeoff; public float airtime; }
         internal static readonly System.Collections.Generic.HashSet<string> ImportedColliderNodes = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         [Serializable] public class Result {
             public string error; public string editorVersion;
@@ -21,6 +28,8 @@ namespace AssetStudio
             public bool existingPrefab;
             // The prefab stayed and follows the new FBX.
             public bool updatedPrefab;
+            // The scene to try the character in, and clips for which the project's state machine has no place.
+            public string playScene; public string[] unplacedClips;
         }
         static double nextScan;
         static string Inbox => Path.GetFullPath("Library/AssetStudioBridge");
@@ -62,6 +71,268 @@ namespace AssetStudio
                 if (!saved) throw new InvalidDataException("Prefab could not be saved");
             } finally { PrefabUtility.UnloadPrefabContents(contents); }
         }
+        const float Fade = 0.15f;
+        static readonly string[] Blended = { "idle", "walk", "run" };
+        static readonly string[] Interrupts = { "hit", "death" };
+        static bool Any(State[] states) { return states != null && states.Length > 0; }
+        static State Before(Job job, string clip) { return job.previous == null ? null : job.previous.FirstOrDefault(s => s.clip == clip); }
+        static Type CharacterType() {
+            return AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("AssetStudioCharacter")).FirstOrDefault(t => t != null && typeof(MonoBehaviour).IsAssignableFrom(t));
+        }
+
+        // Names the takes after their clips and loops those that loop. A clip the project renamed or cut stays as it is.
+        // Returns the clip each state plays.
+        static Dictionary<string, AnimationClip> ConfigureClips(Job job) {
+            var importer = (ModelImporter)AssetImporter.GetAtPath(job.model);
+            var takes = importer.defaultClipAnimations;
+            var rates = importer.importedTakeInfos.ToDictionary(t => t.name, t => t.sampleRate);
+            var list = new List<ModelImporterClipAnimation>(importer.clipAnimations.Length > 0 ? importer.clipAnimations : takes);
+            var names = new Dictionary<string, string>();
+            bool changed = false;
+            foreach (var state in job.states) {
+                // Blender names a take "<armature>|<clip>"; clip names have no bar in them.
+                var take = takes.SingleOrDefault(t => t.takeName.Substring(t.takeName.LastIndexOf('|') + 1) == state.clip);
+                if (take == null) throw new InvalidDataException("The FBX has no single take for " + state.clip);
+                if (!list.Any(c => c.takeName == take.takeName)) list.Add(take);
+                var before = Before(job, state.clip);
+                foreach (var clip in list.Where(c => c.takeName == take.takeName)) {
+                    if (before == null && clip.name == take.name) {
+                        clip.name = state.clip;
+                        clip.loopTime = state.loop;
+                        changed = true;
+                    } else if (before != null && (clip.firstFrame != take.firstFrame || clip.lastFrame != take.lastFrame)
+                               && Mathf.Abs((clip.lastFrame - clip.firstFrame) / rates[take.takeName] - before.duration) < 1.5f / rates[take.takeName]) {
+                        clip.firstFrame = take.firstFrame;  // it was the whole take, and still is
+                        clip.lastFrame = take.lastFrame;
+                        changed = true;
+                    }
+                    if (!names.ContainsKey(state.clip)) names[state.clip] = clip.name;
+                }
+            }
+            if (changed) {
+                importer.clipAnimations = list.ToArray();
+                importer.SaveAndReimport();
+            }
+            var clips = AssetDatabase.LoadAllAssetsAtPath(job.model).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).ToArray();
+            return names.ToDictionary(n => n.Key, n => clips.FirstOrDefault(c => c.name == n.Value) ?? throw new InvalidDataException("The FBX has no clip " + n.Value));
+        }
+
+        static AnimatorState Find(AnimatorStateMachine machine, string name) { return machine.states.Select(s => s.state).FirstOrDefault(s => s.name == name); }
+
+        static void Link(AnimatorState from, AnimatorState to, string trigger, AnimationClip ending) {
+            var link = from.AddTransition(to);
+            link.hasFixedDuration = true;
+            link.duration = Fade;
+            link.hasExitTime = trigger == null;
+            if (trigger != null) link.AddCondition(AnimatorConditionMode.If, 0, trigger);
+            else link.exitTime = Mathf.Max(0f, 1f - Fade / Mathf.Max(ending.length, Fade));
+        }
+
+        // Adds the clips the version before did not have. A speed changes when it still is what that version gave it.
+        static void ExtendMachine(AnimatorController controller, Job job, Dictionary<string, AnimationClip> clips, List<string> unplaced) {
+            var machine = controller.layers[0].stateMachine;
+            bool first = !Any(job.previous);
+            int row = 0;
+            foreach (var state in job.states) {
+                var before = Before(job, state.clip);
+                if (Array.IndexOf(Blended, state.role) >= 0) {
+                    BlendTree tree;
+                    if (first && Find(machine, "locomotion") == null) {
+                        if (!controller.parameters.Any(p => p.name == "speed")) controller.AddParameter("speed", AnimatorControllerParameterType.Float);
+                        machine.defaultState = controller.CreateBlendTreeInController("locomotion", out tree);
+                        tree.name = "locomotion";
+                        tree.blendParameter = "speed";
+                        tree.useAutomaticThresholds = false;
+                    }
+                    var locomotion = Find(machine, "locomotion");
+                    tree = locomotion == null ? null : locomotion.motion as BlendTree;
+                    if (tree == null) { if (before == null) unplaced.Add(state.clip); continue; }
+                    if (before == null) {
+                        tree.AddChild(clips[state.clip], state.speed);
+                        tree.children = tree.children.OrderBy(c => c.threshold).ToArray();
+                    } else if (before.speed != state.speed) {
+                        var children = tree.children;
+                        for (int i = 0; i < children.Length; i++)
+                            if (children[i].motion == clips[state.clip] && Mathf.Approximately(children[i].threshold, before.speed)) children[i].threshold = state.speed;
+                        tree.children = children.OrderBy(c => c.threshold).ToArray();
+                    }
+                    EditorUtility.SetDirty(tree);
+                    continue;
+                }
+                row++;
+                if (before != null) continue;
+                if (Find(machine, state.clip) != null || controller.parameters.Any(p => p.name == state.clip)) { unplaced.Add(state.clip); continue; }
+                controller.AddParameter(state.clip, AnimatorControllerParameterType.Trigger);
+                var others = machine.states.Select(s => s.state).ToArray();
+                var added = machine.AddState(state.clip, new Vector3(620, 60 * row - 60, 0));
+                added.motion = clips[state.clip];
+                foreach (var other in others) {
+                    if (other.name == "locomotion") {
+                        Link(other, added, state.clip, null);
+                        if (state.role != "death") Link(added, other, null, clips[state.clip]);
+                    } else if (Array.IndexOf(Interrupts, state.role) >= 0) {
+                        if (other.name != "death") Link(other, added, state.clip, null);
+                    } else if (Array.IndexOf(Interrupts, other.name) >= 0) Link(added, other, other.name, null);
+                }
+            }
+            EditorUtility.SetDirty(controller);
+        }
+
+        static void Set(SerializedObject target, string name, float value, float before, bool first) {
+            var field = target.FindProperty(name);
+            if (field != null && (first || Mathf.Approximately(field.floatValue, before))) field.floatValue = value;
+        }
+
+        // The numbers and move names the script needs. On an update those the project changed stay.
+        static void FillCharacter(Component character, Job job) {
+            var target = new SerializedObject(character);
+            bool first = !Any(job.previous);
+            Func<State[], string, Func<State, float>, float> read = (states, role, of) => states == null ? 0 : states.Where(s => s.role == role).Select(of).FirstOrDefault();
+            Set(target, "walkSpeed", read(job.states, "walk", s => s.speed), read(job.previous, "walk", s => s.speed), first);
+            Set(target, "runSpeed", read(job.states, "run", s => s.speed), read(job.previous, "run", s => s.speed), first);
+            Set(target, "takeoff", read(job.states, "jump", s => s.takeoff), read(job.previous, "jump", s => s.takeoff), first);
+            Set(target, "airtime", read(job.states, "jump", s => s.airtime), read(job.previous, "jump", s => s.airtime), first);
+            var actions = target.FindProperty("actions");
+            if (actions != null) {
+                foreach (var state in job.states.Where(s => Array.IndexOf(Blended, s.role) < 0 && Before(job, s.clip) == null)) {
+                    actions.InsertArrayElementAtIndex(actions.arraySize);
+                    actions.GetArrayElementAtIndex(actions.arraySize - 1).stringValue = state.clip;
+                }
+            }
+            target.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // Of the vertices as they stand. The bounds of a skinned renderer leave room for its animations.
+        static Bounds MeshBounds(GameObject root) {
+            var points = new List<Vector3>();
+            foreach (var part in root.GetComponentsInChildren<MeshFilter>(true))
+                if (part.sharedMesh != null) points.AddRange(part.sharedMesh.vertices.Select(part.transform.TransformPoint));
+            foreach (var skin in root.GetComponentsInChildren<SkinnedMeshRenderer>(true)) {
+                var baked = new Mesh();
+                skin.BakeMesh(baked, true);
+                points.AddRange(baked.vertices.Select(skin.transform.TransformPoint));
+                UnityEngine.Object.DestroyImmediate(baked);
+            }
+            if (points.Count == 0) throw new InvalidDataException("The model has no mesh");
+            var box = new Bounds(points[0], Vector3.zero);
+            foreach (var point in points) box.Encapsulate(point);
+            return box;
+        }
+
+        static void MakeCharacter(Job job, string folder, AnimatorController controller) {
+            var root = new GameObject("Character");
+            try {
+                var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(folder + "model.prefab"), root.transform);
+                var animator = model.GetComponentInChildren<Animator>();
+                if (animator == null) animator = model.AddComponent<Animator>();
+                animator.runtimeAnimatorController = controller;
+                animator.applyRootMotion = false;
+                var box = MeshBounds(model);
+                var body = root.AddComponent<CharacterController>();
+                body.height = Mathf.Max(box.size.y, 0.1f);
+                body.radius = body.height * 0.17f;
+                body.skinWidth = body.radius * 0.1f;
+                body.stepOffset = body.height * 0.15f;
+                body.center = new Vector3(0, box.min.y + body.height / 2f + body.skinWidth, 0);
+                FillCharacter(root.AddComponent(CharacterType()), job);
+                PrefabUtility.SaveAsPrefabAsset(root, folder + "character.prefab", out bool saved);
+                if (!saved) throw new InvalidDataException("character.prefab could not be saved");
+            } finally { UnityEngine.Object.DestroyImmediate(root); }
+        }
+
+        static void Block(Scene scene, string name, Vector3 size, Vector3 at, Color colour) {
+            var block = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            block.name = name;
+            block.transform.position = at;
+            block.transform.localScale = size;
+            var paint = block.GetComponent<Renderer>();
+            paint.sharedMaterial = new Material(paint.sharedMaterial) { name = name, color = colour };  // saved in the scene
+            SceneManager.MoveGameObjectToScene(block, scene);
+        }
+
+        // An untitled scene cannot stay open next to a new one.
+        static bool UntitledOpen() { return Enumerable.Range(0, SceneManager.sceneCount).Any(i => SceneManager.GetSceneAt(i).path == ""); }
+        static bool UntitledDirty() { return Enumerable.Range(0, SceneManager.sceneCount).Select(SceneManager.GetSceneAt).Any(s => s.path == "" && s.isDirty); }
+
+        static void MakeStage(string folder) {
+            bool alone = UntitledOpen();
+            var active = SceneManager.GetActiveScene();
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, alone ? NewSceneMode.Single : NewSceneMode.Additive);
+            try {
+                var character = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(folder + "character.prefab"), scene);
+                float tall = character.GetComponent<CharacterController>().height;
+                // Something to walk past and jump on, in the size of the character.
+                Block(scene, "Floor", new Vector3(40, 1, 40) * tall, new Vector3(0, -0.5f, 0) * tall, new Color(0.3f, 0.33f, 0.38f));
+                for (int i = 0; i < 6; i++) {
+                    int row = i / 2 + 1;
+                    Block(scene, "Step" + (i + 1), new Vector3(1, 0.12f * row, 1) * tall, new Vector3(i % 2 == 0 ? 1.6f : -1.6f, 0.06f * row, 1.5f * row) * tall, new Color(0.6f, 0.42f, 0.2f));
+                }
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.shadows = LightShadows.Soft;
+                sun.transform.rotation = Quaternion.Euler(50, -35, 0);
+                SceneManager.MoveGameObjectToScene(sun.gameObject, scene);
+                // The root does not turn, only the model does, so a camera below it follows without a script.
+                var camera = new GameObject("Main Camera").AddComponent<Camera>();
+                camera.tag = "MainCamera";
+                camera.transform.SetParent(character.transform, false);
+                camera.transform.localPosition = new Vector3(0, 1.5f, -2.6f) * tall;
+                camera.transform.localRotation = Quaternion.Euler(20, 0, 0);
+                camera.clearFlags = CameraClearFlags.SolidColor;
+                camera.backgroundColor = new Color(0.62f, 0.7f, 0.8f);
+                var shown = new SerializedObject(character.GetComponent(CharacterType()));
+                var keys = shown.FindProperty("showKeys");
+                if (keys != null) { keys.boolValue = true; shown.ApplyModifiedPropertiesWithoutUndo(); }
+                if (!EditorSceneManager.SaveScene(scene, folder + "play.unity")) throw new InvalidDataException("play.unity could not be saved");
+            } finally {
+                if (alone) EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+                else { SceneManager.SetActiveScene(active); EditorSceneManager.CloseScene(scene, true); }
+            }
+        }
+
+        // State machine, character and a scene to try it in. What a first delivery made is the project's from then on: an update
+        // only extends the state machine and the numbers on the character, and leaves out what the project removed.
+        static void BuildCharacter(Job job, Result result) {
+            string folder = job.model.Substring(0, job.model.Length - "model.fbx".Length);
+            string machine = folder + "states.controller", prefab = folder + "character.prefab", stage = folder + "play.unity";
+            bool first = !Any(job.previous);
+            var clips = ConfigureClips(job);
+            var unplaced = new List<string>();
+            var made = new List<string>();
+            try {
+                if (File.Exists(machine) ? !first : first) {
+                    if (first) made.Add(machine);
+                    var controller = first ? AnimatorController.CreateAnimatorControllerAtPath(machine) : AssetDatabase.LoadAssetAtPath<AnimatorController>(machine);
+                    if (controller == null) throw new InvalidDataException("Cannot load " + machine);
+                    ExtendMachine(controller, job, clips, unplaced);
+                    AssetDatabase.SaveAssets();
+                }
+                if (first && !File.Exists(prefab)) {
+                    made.Add(prefab);
+                    MakeCharacter(job, folder, AssetDatabase.LoadAssetAtPath<AnimatorController>(machine));
+                } else if (!first && File.Exists(prefab)) {
+                    var contents = PrefabUtility.LoadPrefabContents(prefab);
+                    try {
+                        var character = CharacterType() == null ? null : contents.GetComponentInChildren(CharacterType(), true);
+                        if (character != null) {
+                            FillCharacter(character, job);
+                            PrefabUtility.SaveAsPrefabAsset(contents, prefab, out bool saved);
+                            if (!saved) throw new InvalidDataException("character.prefab could not be saved");
+                        }
+                    } finally { PrefabUtility.UnloadPrefabContents(contents); }
+                }
+                if (first && !File.Exists(stage)) {
+                    made.Add(stage);
+                    MakeStage(folder);
+                }
+            } catch {
+                foreach (var path in made) AssetDatabase.DeleteAsset(path);
+                throw;
+            }
+            result.playScene = File.Exists(stage) ? "play.unity" : "";
+            result.unplacedClips = unplaced.ToArray();
+        }
+
         static void Process(string file) {
             string claimed = file + ".processing";
             try { File.Move(file, claimed); } catch (IOException) { return; }
@@ -69,14 +340,23 @@ namespace AssetStudio
             GameObject instance = null;
             try {
                 var job = JsonUtility.FromJson<Job>(File.ReadAllText(claimed));
-                if (string.Equals(job.licence, "non-commercial", StringComparison.OrdinalIgnoreCase))
-                    Debug.Log(NonCommercialNotice);
                 // Jobs may only write a prefab next to the managed FBX.
                 if (!System.Text.RegularExpressions.Regex.IsMatch(job.model ?? "", @"^Assets/AssetStudioAssets/(?!\.)[^/\\]+/model\.fbx$")
                     || job.model.Substring(0, job.model.Length - 9) + "model.prefab" != (job.prefab ?? "") + (job.existing ?? "") + (job.update ?? ""))
                     throw new InvalidDataException("Invalid managed model path");
                 result.existingPrefab = !string.IsNullOrEmpty(job.existing);
                 result.updatedPrefab = !string.IsNullOrEmpty(job.update);
+                if (Any(job.states) && !Any(job.previous)) {
+                    if (CharacterType() == null) {
+                        AssetDatabase.Refresh();
+                        if (EditorApplication.isCompiling) {  // the script came with this delivery; continue once it is loaded
+                            File.Move(claimed, file);
+                            return;
+                        }
+                        throw new InvalidDataException("AssetStudioCharacter.cs is not compiled. Check the Console for script errors");
+                    }
+                    if (UntitledDirty()) throw new InvalidOperationException("Save the open untitled scene first");
+                }
                 string prefabPath = result.updatedPrefab ? job.update : result.existingPrefab ? job.existing : job.prefab;
                 if (result.updatedPrefab) {
                     UpdatePrefab(job);
@@ -120,6 +400,7 @@ namespace AssetStudio
                     if (!saved) throw new InvalidDataException("Prefab could not be saved");
                     AssetDatabase.SaveAssets();
                 }
+                if (Any(job.states)) BuildCharacter(job, result);
                 var verified = AssetDatabase.LoadAssetAtPath<GameObject>(prefabPath);
                 if (verified == null) throw new InvalidDataException("Prefab could not be reloaded");
                 if (Array.IndexOf(AssetDatabase.GetDependencies(prefabPath), job.model) < 0)

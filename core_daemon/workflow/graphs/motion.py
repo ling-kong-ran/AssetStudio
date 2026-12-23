@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ... import character_set
 from ...i18n import tr
 from ...store import Problem
 from .. import registry
@@ -80,6 +81,10 @@ def _clean_clips(store: Any, raw: Any) -> list[dict[str, Any]]:
     for clip in raw:
         if clip.get("assetId"):
             _asset(store, clip["assetId"], tr("动作片段"))
+    try:
+        character_set.check_clips(raw)  # the packing step comes last, after the work that takes long
+    except Problem as exc:
+        raise _fail(str(exc)) from exc
     return [dict(c) for c in raw]
 
 
