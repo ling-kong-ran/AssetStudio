@@ -16,9 +16,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import commercial, licence_mark, preset_store
-from .i18n import tr
-from .store import Problem, Store
+from .. import commercial
+
+from . import licence_mark, store as preset_store
+from ..i18n import tr
+from ..store import Problem, Store
 
 
 @dataclass(frozen=True)
@@ -99,7 +101,7 @@ def collect_paid_presets(
 ) -> list[dict[str, Any]]:
     """Collect every paid cloud preset referenced by the given library assets, VFX items, or preset IDs.
     `vfx_items` are bake items (design in `graph`); scene items go through scenes.bake_item first."""
-    from .scenes import _item_paid_origin
+    from ..scenes import _item_paid_origin
 
     found: dict[str, dict[str, Any]] = {}
 
@@ -156,7 +158,7 @@ def _authorize_export_cloud(
     expected_credits: int | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    from . import skill_packages
+    from .. import skill_packages
 
     token = preset_store._token()
     if not token:
@@ -321,7 +323,7 @@ def preflight_export(
 ) -> dict[str, Any]:
     """Quiet pre-click check for export dialogs: reports whether an export contains paid assets and whether
     it will cost overage credits (returns cost=0 silently when inside quota or non-paid). `items` are scene items."""
-    from . import scenes
+    from .. import scenes
 
     all_assets = list(asset_ids)
     all_vfx = [scenes.bake_item(item) for item in items]

@@ -270,7 +270,8 @@ def call(store: Store, method: str, path: str, body: dict[str, Any] | None = Non
 
 def _forget_session(store: Store) -> None:
     """Logged out locally: drop the token and the cached account; keep the device key so this stays one device."""
-    from . import commercial, preset_store
+    from . import commercial
+    from .presets import store as preset_store
 
     with _LOCK:
         secrets_ = _secrets_for_saving(store)
@@ -282,7 +283,8 @@ def _forget_session(store: Store) -> None:
 
 def _accept(store: Store, result: dict[str, Any]) -> dict[str, Any]:
     """Store what login, register, password change or `me` returned."""
-    from . import commercial, preset_store
+    from . import commercial
+    from .presets import store as preset_store
 
     _pin_first_keys(store, result.get("licenceKeys"))
     with _LOCK:
@@ -395,7 +397,7 @@ def refresh(store: Store) -> dict[str, Any]:
         result = call(store, "GET", "/cloud/account/me")
     except Problem as exc:
         if exc.code == "CLOUD_UNREACHABLE" or exc.status >= 500:
-            from . import preset_store
+            from .presets import store as preset_store
 
             commercial.mark_offline(store, str(exc))
             preset_store.mark_offline()

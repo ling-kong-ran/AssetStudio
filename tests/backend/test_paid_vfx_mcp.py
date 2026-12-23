@@ -13,7 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from cloud_fixture import _serve, make_cloud, preset_account, seed_vfx_preset
-from core_daemon import api, preset_store, scenes, studio_agent, vfx_library
+from core_daemon import api, scenes, studio_agent, vfx_library
+from core_daemon.presets import store as preset_store
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.mcp_workflows import app_run_params
 from core_daemon.store import Store

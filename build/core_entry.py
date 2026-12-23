@@ -9,7 +9,8 @@ def check_studio_runtime():
     """Exercise packaged resources without opening a user library or a model process."""
     import numpy as np
     from scipy import ndimage, signal
-    from core_daemon import deliver, preset_crypto, scene_runtime
+    from core_daemon import deliver, scene_runtime
+    from core_daemon.presets import crypto as preset_crypto
     from core_daemon import sfx_master, ui_engine, ui_vector, vfx_library
     from core_daemon.vfx import native as vfx_native
     from core_daemon.api import create_app
@@ -50,7 +51,7 @@ def check_studio_runtime():
 
     if not scene_runtime.GODOT_SCRIPT:
         raise RuntimeError("Scene export failed")
-    from core_daemon import preset_store
+    from core_daemon.presets import store as preset_store
     shipped = {family.name: preset_store.bundled(family.name) for family in preset_store.BUNDLED.iterdir()}
     if not all(shipped.get(family) for family in ("motion", "vfx")):
         raise RuntimeError(f"Missing packaged presets: {preset_store.BUNDLED}")

@@ -415,7 +415,7 @@ def test_asset_joints_routes_mcp_action_and_presets(tmp_path, monkeypatch):
 
 def _offer_preset(monkeypatch, glb, declared, dimensions):
     """Puts a model in the catalogue as `test_chest` for the length of the test, the way the cloud describes one."""
-    from core_daemon import preset_store
+    from core_daemon.presets import store as preset_store
 
     entry = {"id": "model.test_chest", "slug": "test_chest", "family": "model", "tier": "free", "access": "granted",
              "state": "ready", "i18n": {"zh-CN": {"name": "Chest"}},

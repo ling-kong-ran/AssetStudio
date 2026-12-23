@@ -3087,5 +3087,7 @@
   "这个工作流还没有适配当前版本的客户端，暂时不能用": "Questo workflow non è ancora adattato a questa versione del client: per ora non si può usare.",
   "付费工作流的内容无效：{message}": "Contenuto del workflow a pagamento non valido: {message}",
   "{folder} 是指向别处的链接，没有清理": "{folder} è un collegamento a un’altra posizione e non è stata svuotata",
-  "{asset_id} 随软件附带，不用解锁": "{asset_id} è incluso nell’app e non va sbloccato"
+  "{asset_id} 随软件附带，不用解锁": "{asset_id} è incluso nell’app e non va sbloccato",
+  "没有 {value} 这类素材，可用 {names}": "Il tipo di risorsa {value} non esiste; valori possibili: {names}",
+  "素材 {id} 的信息不完整，缺少 {names}": "Le informazioni della risorsa {id} sono incomplete, manca: {names}"
 }

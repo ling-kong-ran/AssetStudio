@@ -2973,5 +2973,7 @@
   "这个工作流还没有适配当前版本的客户端，暂时不能用": "This workflow has not been updated for this version of the client yet and cannot be used for now.",
   "付费工作流的内容无效：{message}": "Invalid content in the paid workflow: {message}",
   "{folder} 是指向别处的链接，没有清理": "{folder} is a link to another location and was not cleared",
-  "{asset_id} 随软件附带，不用解锁": "{asset_id} ships with the app and needs no unlocking"
+  "{asset_id} 随软件附带，不用解锁": "{asset_id} ships with the app and needs no unlocking",
+  "没有 {value} 这类素材，可用 {names}": "There is no asset type {value}; use one of {names}",
+  "素材 {id} 的信息不完整，缺少 {names}": "The information for asset {id} is incomplete: {names} missing"
 }

@@ -11,9 +11,24 @@ import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon import (
-    agent_cli, agent_model_jobs, ai_keys, commercial, concept_drafts, damaged_files, editor_updates, editors,
-    engine_projects, preset_store, providers, reference_jobs, remote_mcp, shared_files, single_review, skill_store, ui_vector,
+    agent_cli,
+    agent_model_jobs,
+    ai_keys,
+    commercial,
+    concept_drafts,
+    damaged_files,
+    editor_updates,
+    editors,
+    engine_projects,
+    providers,
+    reference_jobs,
+    remote_mcp,
+    shared_files,
+    single_review,
+    skill_store,
+    ui_vector,
 )
+from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 

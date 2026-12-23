@@ -49,7 +49,7 @@ def main():
         except RuntimeError as exc:
             parser.exit(2, f"{exc}\n")
     store = Store(args.data_dir)
-    from . import preset_store
+    from .presets import store as preset_store
     from .vfx import gas
     preset_store.attach(store)
     gas.attach(store.root)

@@ -297,7 +297,7 @@ def _embedded_images(glb: Path) -> set[str]:
 
 
 def export_godot(source, project, tmp, ident, folder, external, *, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
-    from .licence_mark import manifest_fields
+    from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
     program = editor_path("godot")
@@ -372,7 +372,7 @@ def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, o
     """Put a model where another version of it was delivered. The GLB and our manifest are replaced; the import settings and
     the wrapper scene stay the project's, except for the clips the scene holds as plain copies of the old GLB's. Textures
     that were painted over stay too; Godot would unpack the new ones over them."""
-    from .licence_mark import manifest_fields
+    from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
     program = editor_path("godot")
@@ -537,7 +537,7 @@ def _unity_character(project: Path, states: list[dict], previous: list[dict], *,
 
 
 def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
-    from .licence_mark import manifest_fields
+    from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
     program = Path(editor_path("unity"))
@@ -626,7 +626,7 @@ def _left_out(before: dict, after: dict) -> list[str]:
 def update_unity(source, project, tmp, ident, prefab: Path, external, *, previous: Path, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered. Only our own files are written; the .meta files and the prefab
     stay, so everything in the project that refers to the model keeps doing so. A failed import puts the old files back."""
-    from .licence_mark import manifest_fields
+    from .presets.licence_mark import manifest_fields
 
     after, before = _read_glb_json(Path(source)), _read_glb_json(previous)
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -704,7 +704,7 @@ def unreal_target(project):
 
 
 def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
-    from .licence_mark import manifest_fields
+    from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
     destination = "/Game/AssetStudioAssets/" + folder
@@ -1207,7 +1207,7 @@ def publish(
                 tr("未检测到本机安装的 {engine}，无法直接导出并启动该引擎。请先安装或点击右上角「运行环境」指定 {engine} 路径。", engine=engine_names[target]),
                 code="EDITOR_NOT_FOUND",
             ) from exc
-    from . import paid_export
+    from .presets import paid_export
 
     model = store.asset(ident)
     export_auth = paid_export.authorize_export(

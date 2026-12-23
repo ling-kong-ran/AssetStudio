@@ -4,7 +4,7 @@ import { formatPercent, t, tagLabels, tl, useT, type ContentI18n } from "./i18n"
 import "./presets.css";
 
 /**
- * Server-delivered presets as the daemon reports them (core_daemon/preset_store.py): who may use a preset, whether it
+ * Server-delivered presets as the daemon reports them (core_daemon/presets/store.py): who may use a preset, whether it
  * is on this machine, and the small UI pieces that show it. Presets need a login.
  * Paid presets (`plan` and `credits`) require an active Commercial subscription and live online grant at each use.
  */

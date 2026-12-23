@@ -7,7 +7,7 @@ import json
 import time
 import uuid
 
-from . import preset_crypto, preset_store
+from .presets import crypto as preset_crypto, store as preset_store
 from .i18n import tr
 from .store import Problem, Store
 

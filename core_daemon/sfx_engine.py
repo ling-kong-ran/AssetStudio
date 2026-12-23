@@ -535,7 +535,8 @@ def export_audio(store: Store, audio_id: str, fmt: str = "wav") -> tuple[bytes, 
 
 def export_set(store: Store, audio_ids: list[str], base_name: str, fmt: str = "wav") -> bytes:
     """A variation set as a zip with round-robin names (stem_01, stem_02, ...)."""
-    from . import commercial, licence_mark
+    from . import commercial
+    from .presets import licence_mark
 
     if not audio_ids or len(audio_ids) > 16:
         raise Problem(422, tr("请选择 1 至 16 个音效"))

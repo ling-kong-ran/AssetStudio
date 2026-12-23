@@ -59,13 +59,11 @@ def harvest() -> None:
         ui_vector,
     )
 
-    # /production/models/presets and /production/motion/presets: only what still ships. Catalogue presets carry
-    # their own translations (asset i18n, docs/PRESET_DELIVERY.md); the UI shows them with the same fallback rules.
+    # Finished assets carry their own translations (asset i18n, docs/PRESET_DELIVERY.md); the UI shows them with the same
+    # fallback rules.
     # Model tags are matched and searched but never shown, so they are not listed.
     add("model_library.MODEL_GROUPS", list(model_library.MODEL_GROUPS))
     fields("model_library.PBR_VARIANT_PARAM_SCHEMA", model_library.PBR_VARIANT_PARAM_SCHEMA, "label", "unit")
-
-    # Finished VFX presets are cloud presets that carry their own translations (asset i18n).
 
     # UI kit templates and themes
     fields("ui_vector.UI_TEMPLATES", ui_vector.UI_TEMPLATES, "name", "category", "desc")

@@ -345,7 +345,7 @@ def build_game_asset(
         raise Problem(422, tr("resolution 需为 32 到 192 的整数"))
     from contextlib import ExitStack
 
-    from . import paid_export
+    from .presets import paid_export
 
     gate_asset_ids: list[str] = []
     if asset_id is not None:

@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import vfx_library
+from .. import vfx_library
 
 _HAN = re.compile(r"[㐀-鿿]")
 
@@ -54,7 +54,7 @@ def check_vfx_asset(payload: bytes, meta: dict[str, Any], i18n: dict[str, dict[s
     derived from the design must match; category and tags in range), Simplified Chinese and English name,
     description and tag text, and a thumbnail (`thumbnail=None` leaves the thumbnail unchecked: a draft that has not got
     one yet)."""
-    from .vfx.item import facts as facts_of
+    from ..vfx.item import facts as facts_of
 
     graph = check_vfx_design(payload)
     facts = facts_of(graph)
@@ -84,8 +84,8 @@ def check_workflow_pack(payload: bytes, meta: dict | None) -> dict:
     """A paid workflow (core_daemon/workflow/packs.py): its format, that its steps exist here and can run in that order,
     and that the catalogue entry's `meta` says the same as the payload. `meta` None: a draft without it yet. Returns
     the checked payload."""
-    from .store import Problem
-    from .workflow import packs, registry
+    from ..store import Problem
+    from ..workflow import packs, registry
 
     registry.load_builtin()
     try:

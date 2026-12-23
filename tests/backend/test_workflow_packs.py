@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, node_counts, rt, wait_for  # noqa: F401
-from core_daemon import asset_checks, i18n, preset_store
+from core_daemon import i18n
+from core_daemon.presets import asset_checks, store as preset_store
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import api as workflow_api, gates, packs, registry
@@ -388,14 +389,14 @@ def test_the_pickers_get_what_each_workflow_is_and_whether_it_can_be_used(client
     doc = glow()
     paid.rows = [entry(doc), entry(doc, "workflow.locked", access="plan", state="locked"), entry(doc, "workflow.broken", meta={"domain": "demo"}),
                  entry(glow(stepsVersion=2), "workflow.newer")]
-    out = client.get("/workflow/packs", headers=H).json()
-    assert out["enabled"] is True and out["skipped"] == 1
-    assert [(r["id"], r["domain"], r["starts"], r["access"], r["state"], r["fits"]) for r in out["workflows"]] == [
+    out = client.get("/production/presets?family=workflow", headers=H).json()
+    assert out["skipped"] == 1
+    assert [(r["id"], r["domain"], r["starts"], r["access"], r["state"], r["fits"]) for r in out["presets"]] == [
         (GLOW, "demo", "prompt", "granted", "ready", "ok"), ("workflow.locked", "demo", "prompt", "plan", "locked", "ok"),
         ("workflow.newer", "demo", "prompt", "granted", "ready", "client_outdated")]
-    assert (out["workflows"][0]["name"], out["workflows"][0]["description"]) == ("辉光", "发光的东西") and SECRET not in json.dumps(out)
+    assert (out["presets"][0]["name"], out["presets"][0]["description"]) == ("辉光", "发光的东西") and SECRET not in json.dumps(out)
     paid.signed_in = False
-    assert {r["access"] for r in client.get("/workflow/packs", headers=H).json()["workflows"]} == {"login"}
+    assert {r["access"] for r in client.get("/production/presets?family=workflow", headers=H).json()["presets"]} == {"login"}
     assert not paid.opened
     shape = client.get(f"/workflow/definitions/{GLOW}", headers=H).json()["definition"]
     assert shape["id"] == GLOW and [n["id"] for n in shape["nodes"]][:2] == ["grind", "plan"] and SECRET not in json.dumps(shape)
@@ -406,7 +407,8 @@ def test_the_pickers_get_what_each_workflow_is_and_whether_it_can_be_used(client
 def test_until_they_are_on_sale_the_app_has_none(client, paid, monkeypatch):
     monkeypatch.delenv("ASSET_STUDIO_PAID_WORKFLOWS")
     assert packs.ON_SALE is False
-    assert client.get("/workflow/packs", headers=H).json() == {"enabled": False, "workflows": [], "skipped": 0}
+    out = client.get("/production/presets?family=workflow", headers=H).json()
+    assert (out["presets"], out["skipped"]) == ([], 0)
     refused = client.post("/workflow/runs", headers=H, json={"workflow": GLOW, "input": {}})
     assert (refused.status_code, refused.json()["code"]) == (404, "WORKFLOW_UNKNOWN")
     assert client.get(f"/workflow/definitions/{GLOW}", headers=H).status_code == 404 and not paid.opened

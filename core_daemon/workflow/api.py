@@ -26,7 +26,7 @@ from ..i18n import tr
 from ..store import Problem
 from . import applied_edits
 from . import policy as policy_rules
-from . import packs, registry
+from . import registry
 from .channels import settings as channel_settings
 from .channels.base import ChannelError, HITLChannelBus, check_token
 from .channels.desktop_os import DesktopOSChannel
@@ -358,11 +358,6 @@ def create_router(store) -> APIRouter:
         from .vfx_steps.library import finished
 
         return finished(store, records, projects.resolve_read_project(store))
-
-    @router.get("/packs")
-    def list_packs(refresh: bool = False):
-        """The paid workflows the workshops' pickers offer, with what this account may do with each."""
-        return packs.offers(refresh=refresh)
 
     @router.get("/runs")
     def list_runs(domain: str | None = None, workflow: str | None = None, limit: int = 50):

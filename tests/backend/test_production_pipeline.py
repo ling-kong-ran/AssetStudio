@@ -17,6 +17,7 @@ from vfx_designs import synthetic
 from cloud_fixture import offline_licence
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import library
 from core_daemon.store import Store
 
 TOKEN = "test-token-for-asset-studio-0123456789"
@@ -159,7 +160,7 @@ def test_full_production_pipeline(preset_login):
         print("PUBLISH BLENDER VERIFIED:", pub_b.json()["path"])
 
         # Standalone scene export works on the free plan, and the result may be used commercially.
-        from core_daemon import licence_mark
+        from core_daemon.presets import licence_mark
 
         bundle = call_mcp("scene", "compose", assetIds=[colored_id], target="godot")
         assert Path(bundle["projectPath"]).is_file()
@@ -338,7 +339,7 @@ def test_new_general_ik_presets_and_text_routing(preset_login):
         "wave_greet",
         "jump_land",
     }
-    preset_ids = {p["id"] for p in motion_library.list_motion_presets()}
+    preset_ids = {p["id"] for p in library.rows("motion")}
     assert expected_new <= preset_ids
 
     for pid in sorted(expected_new):

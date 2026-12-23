@@ -237,7 +237,7 @@ def test_ik_solver_presets_blending_multiclip_and_assemblies(preset_login, tmp_p
     headers = {"Authorization": f"Bearer {token}"}
     client = TestClient(create_app(store, token))
 
-    presets_resp = client.get("/production/motion/presets", headers=headers)
+    presets_resp = client.get("/production/presets?family=motion", headers=headers)
     assert presets_resp.status_code == 200
     assert len(presets_resp.json()["presets"]) >= 5
 

@@ -436,6 +436,8 @@ def create_app(
     if importlib.util.find_spec("core_daemon.production") is not None:
         from .production import router
         app.include_router(router, dependencies=auth)
+    from .presets.api import router as presets_router
+    app.include_router(presets_router, dependencies=auth)
     from .vfx.api import router as effects_router
     app.include_router(effects_router, dependencies=auth)
     from .storage import router as storage_router
@@ -869,7 +871,7 @@ def create_app(
             data = store.read_asset_bytes(ident, purpose="viewport")
             return Response(content=data, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
         # A copy that leaves the library goes through the single export gate and carries licence & account marks.
-        from . import paid_export
+        from .presets import paid_export
 
         export_auth = paid_export.authorize_export(
             store,
@@ -895,7 +897,7 @@ def create_app(
             # Never serve content-derived thumbnails written to disk for paid assets.
             # Unmodified preset references use the public catalogue thumbnail from preset_store.
             if asset.get("storageMode") == "preset_ref" and asset.get("originPresets"):
-                from . import preset_store
+                from .presets import store as preset_store
                 data = preset_store.thumbnail(asset["originPresets"][0])
                 if data:
                     media = "image/png" if data[:4] == b"\x89PNG" else "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/webp"
@@ -1164,7 +1166,7 @@ def create_app(
     if cloud_mode:
         cloud_gateway.load_extension().mount(app, store)
     else:
-        from . import preset_store
+        from .presets import store as preset_store
         from .vfx import gas
         preset_store.attach(store)
         gas.attach(store.root)

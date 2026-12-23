@@ -122,7 +122,7 @@ def source(state: dict[str, Any]) -> dict[str, Any]:
         made = _once(ctx, f"source:{_digest_text(prompt, state.get('style'), provider, root_mode)}", _make_text)
         return {"motion": _asset(made, "text")}
     if kind == "preset":
-        from ... import preset_store
+        from ...presets import store as preset_store
 
         preset_store.check(f"motion.{state['presetId']}")
         made = _once(ctx, f"source:preset:{state['presetId']}", lambda: motion_library.generate_preset_motion(

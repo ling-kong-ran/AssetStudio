@@ -4,7 +4,9 @@ from pathlib import Path
 import struct
 import time
 
-from core_daemon import licence_mark, publish as publish_mod
+from core_daemon import publish as publish_mod
+
+from core_daemon.presets import licence_mark
 from core_daemon.store import Store
 
 

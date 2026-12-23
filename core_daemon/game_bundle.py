@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from .i18n import SOURCE_LOCALE, tr, use_locale
-from .licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
+from .presets.licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
 
 
 def extract_material_features(gltf: dict) -> list[dict]:

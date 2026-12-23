@@ -215,7 +215,7 @@ def test_commercial_corrupt_state(tmp_path: Path):
 
 
 def test_preset_store_corrupt_cache_and_is_paid_preset_propagation(tmp_path: Path, monkeypatch):
-    from core_daemon import preset_store
+    from core_daemon.presets import store as preset_store
 
     monkeypatch.setattr(preset_store, "_root", lambda: tmp_path)
     (tmp_path / "catalog.json").write_text("{broken", encoding="utf-8")
@@ -239,7 +239,8 @@ def test_preset_store_corrupt_cache_and_is_paid_preset_propagation(tmp_path: Pat
 
 
 def test_paid_export_quota_status_surfaces_http_and_offline_errors(tmp_path: Path, monkeypatch):
-    from core_daemon import commercial, paid_export, preset_store
+    from core_daemon import commercial
+    from core_daemon.presets import paid_export, store as preset_store
 
     store = Store(tmp_path / "data")
 
@@ -280,7 +281,7 @@ def test_paid_export_quota_status_surfaces_http_and_offline_errors(tmp_path: Pat
 
 def test_licence_mark_invalid_inputs_raise(tmp_path: Path):
     import struct
-    from core_daemon import licence_mark
+    from core_daemon.presets import licence_mark
 
     bad_json_chunk = b"{broken "
     bad_glb_bytes = struct.pack("<4sIII4s", b"glTF", 2, 20 + len(bad_json_chunk), len(bad_json_chunk), b"JSON") + bad_json_chunk
@@ -302,7 +303,8 @@ def test_licence_mark_invalid_inputs_raise(tmp_path: Path):
 # ---------------------------------------------------------------------------
 
 def test_api_propagates_preset_thumbnail_problem(tmp_path: Path, monkeypatch):
-    from core_daemon import api, preset_store
+    from core_daemon import api
+    from core_daemon.presets import store as preset_store
 
     store = Store(tmp_path / "data")
     monkeypatch.setattr(

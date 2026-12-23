@@ -2,7 +2,6 @@
 
   - Every model preset comes from the cloud catalogue through ``preset_store``: it needs a login, is cached encrypted,
     and is decrypted in memory when used. No model ships with the app.
-  - ``list_model_presets(group=None)``: the catalogue entries with access and download state.
   - ``generate_builtin_model(store, preset_id, params=None, name=None)``: default params import the preset as is;
     other params compile a PBR-preserving variant with Blender (on a private temporary copy, removed afterwards).
   - ``generate_asset_variant`` tweaks any GLB in the store; ``reset_and_seed_workspace`` resets a demo workspace.
@@ -18,8 +17,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator, Sequence
 
-from . import motion_library, motion_tools, preset_store, scenes
-from .i18n import display_tags, tr
+from . import motion_library, motion_tools, scenes
+from .i18n import tr
+from .presets import library, store as preset_store
 from .store import Problem, Store
 
 
@@ -102,41 +102,15 @@ PBR_VARIANT_PARAM_SCHEMA: list[dict[str, Any]] = build_pbr_variant_schema()
 _DEFAULT_VARIANT_PARAMS: dict[str, Any] = {s["key"]: s["default"] for s in PBR_VARIANT_PARAM_SCHEMA}
 
 
-def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """A catalogue entry in the shape this module and the UI use. `name` is the canonical Chinese name, stored on
-    imported assets; `i18n` carries the per-locale display text."""
-    meta = entry.get("meta") or {}
-    zh = (entry.get("i18n") or {}).get("zh-CN") or {}
-    name = str(zh.get("name") or entry["slug"])
-    group = str(meta.get("group") or "")
+def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    """What only a model has in the list of finished assets (presets/library.py)."""
+    own = library.fields(entry, "group", "storeCategory", "credit", "dimensions")
     return {
-        **({"joints": meta["joints"]} if meta.get("joints") else {}),
-        "id": entry["slug"],
-        "assetId": entry["id"],
-        "name": name,
-        "filename": f"{name}.glb",
-        "group": group,
-        "category": group,
-        "storeCategory": meta.get("storeCategory") or "scene_prop",
-        "tags": list(meta.get("tags") or []),
-        "description": str(zh.get("description") or ""),
-        "credit": str(meta.get("credit") or ""),
-        "dimensions": list(meta.get("dimensions") or []),
+        **own,
+        "category": own["group"],
+        **({"joints": entry["meta"]["joints"]} if entry["meta"].get("joints") else {}),
         "paramSchema": build_pbr_variant_schema(),
-        "i18n": entry.get("i18n") or {},
-        "tier": entry.get("tier", "free"),
-        "price": int(entry.get("price") or 0),
-        "yourPrice": int(entry["yourPrice"]) if entry.get("yourPrice") is not None else int(entry.get("price") or 0),
-        "access": entry.get("access", "granted"),
-        "state": entry.get("state", "ready"),
-        "unlocked": bool(entry.get("unlocked")),
-        "subscriptionRequired": bool(entry.get("subscriptionRequired")),
-        "subscriptionLapsed": bool(entry.get("subscriptionLapsed")),
-        "progress": entry.get("progress"),
-        "planFree": bool(entry.get("planFree")),
-        "drop": meta.get("drop"),
-        "thumb": bool(entry.get("thumbUrl")),
-        "plainSize": int(entry.get("plainSize") or 0),
+        "sizeBytes": int(entry.get("plainSize") or 0),
     }
 
 
@@ -191,30 +165,6 @@ def _inspect_glb_quick(glb: Path | bytes) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Catalog & Parameter Validation
 # ---------------------------------------------------------------------------
-def list_model_presets(group: str | None = None) -> list[dict[str, Any]]:
-    """The model catalogue (logged out: the read-only public catalogue marked login)."""
-    target = group.strip() if isinstance(group, str) and group.strip() and group.strip() != "all" else None
-    entries = list(preset_store.catalog("model"))
-    if not preset_store.signed_in():
-        seen = {e["id"] for e in entries}
-        entries.extend(e for e in preset_store.public_catalog("model") if e["id"] not in seen)
-    out: list[dict[str, Any]] = []
-    for entry in entries:
-        p = _preset_from_entry(entry)
-        if target and p["group"] != target:
-            continue
-        p["packedReady"] = p["state"] == "ready"
-        p["sizeBytes"] = p.pop("plainSize")
-        p["tagLabels"] = display_tags(p.get("i18n"), p["tags"])
-        out.append(p)
-    return out
-
-
-def get_model_preset(preset_id: str) -> dict[str, Any]:
-    """Raises AUTH_REQUIRED / OFFLINE_NOT_CACHED / PRESET_NOT_FOUND the way preset_store does."""
-    return _preset_from_entry(preset_store.get(f"model.{preset_id}"))
-
-
 @contextmanager
 def _source_file(preset: dict[str, Any], directory: Path) -> Iterator[Path]:
     """A file Blender can read: a private temporary copy of a catalogue preset."""
@@ -289,7 +239,7 @@ def resolve_pbr_variant_params(params: dict[str, Any] | None = None) -> dict[str
 
 def resolve_preset_params(preset_id: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Validate and resolve parameters for a built-in model preset."""
-    get_model_preset(preset_id)
+    library.get(f"model.{preset_id}")
     return resolve_pbr_variant_params(params)
 
 
@@ -376,9 +326,9 @@ def generate_builtin_model(
     name: str | None = None,
 ) -> dict[str, Any]:
     """Import a model preset into the library (from then on the user's asset) or compile a PBR-preserving variant."""
-    preset = get_model_preset(preset_id)
+    preset = library.get(f"model.{preset_id}")
     merged = resolve_pbr_variant_params(params)
-    out_name = (name or preset["filename"]).strip()
+    out_name = (name or f"{preset['name']}.glb").strip()
     if not out_name.lower().endswith(".glb"):
         out_name += ".glb"
     operation = {"presetId": preset_id, "credit": preset["credit"], "params": merged}
@@ -596,7 +546,7 @@ def reset_and_seed_workspace(
         freed_bytes = int(del_res.get("freedBytes") or 0)
 
     if seed_model_ids is None:
-        model_ids = [p["id"] for p in list_model_presets() if p["access"] == "granted" and not p.get("drop")]
+        model_ids = [p["id"] for p in library.rows("model") if p["access"] == "granted" and not p.get("drop")]
     else:
         model_ids = list(seed_model_ids)
     skipped: list[dict[str, Any]] = []

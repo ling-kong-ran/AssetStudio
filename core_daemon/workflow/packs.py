@@ -40,8 +40,10 @@ import os
 import threading
 from typing import Any
 
-from .. import i18n, preset_store
+from .. import i18n
+
 from ..i18n import tr
+from ..presets import library, store as preset_store
 from ..store import Problem
 from . import registry
 from .types import GraphSpec, NodeSpec, StageSpec, WorkflowDefinition
@@ -341,30 +343,13 @@ def may_continue(workflow: str, version: int) -> bool:
     return opened(workflow, version) is not None or any(e["id"] == workflow and (e.get("meta") or {}).get("version") == version for e in _entries())
 
 
-def offers(*, refresh: bool = False) -> dict[str, Any]:
-    """The paid workflows for the workshops' pickers: {"enabled", "workflows", "skipped"}. `fits` is what `steps_fit`
-    says; `skipped` counts catalogue entries whose `meta` this app cannot read."""
-    if not enabled():
-        return {"enabled": False, "workflows": [], "skipped": 0}
+def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    """What only a workflow has in the list of finished assets (presets/library.py). It is known by its asset id, and named
+    in the language of the request. `fits` is what `steps_fit` says."""
+    own = library.fields(entry, *META)
     registry.load_builtin()
-    entries = preset_store.catalog(FAMILY, refresh=refresh) if preset_store.signed_in() \
-        else preset_store.public_catalog(FAMILY, refresh=refresh)
-    rows, skipped = [], 0
-    for entry in entries:
-        meta = entry.get("meta")
-        if not isinstance(meta, dict) or not all(isinstance(meta.get(key), str) and meta[key] for key in META[:3]) \
-                or not all(type(meta.get(key)) is int for key in META[3:]):
-            skipped += 1
-            continue
-        rows.append({
-            "id": entry["id"], "assetId": entry["id"], "domain": meta["domain"], "starts": meta["starts"],
-            "version": meta["version"], "name": _text(entry, "name") or entry["id"],
-            "description": _text(entry, "description"), "i18n": entry.get("i18n") or {},
-            "fits": steps_fit(meta["steps"], meta["stepsVersion"]), "steps": meta["steps"],
-            **{key: entry.get(key) for key in ("tier", "price", "yourPrice", "planFree", "access", "state", "unlocked",
-                                               "subscriptionRequired", "subscriptionLapsed", "progress")},
-        })
-    return {"enabled": True, "workflows": rows, "skipped": skipped}
+    return {"id": entry["id"], "name": _text(entry, "name") or entry["id"], "description": _text(entry, "description"),
+            **own, "fits": steps_fit(own["steps"], own["stepsVersion"])}
 
 
 def _open(workflow: str) -> tuple[str, dict[str, Any]]:

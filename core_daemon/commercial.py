@@ -478,8 +478,6 @@ class CatalogueSource:
 
 def get_catalog_metrics(store: Store) -> dict[str, Any]:
     """Return dynamic catalog counts & download endpoints driven by backend libraries + admin/cloud catalog."""
-    from . import model_library, motion_library
-
     state = _read_state(store)
     admin_overrides = state.get("adminMetrics") if isinstance(state.get("adminMetrics"), dict) else {}
 
@@ -490,11 +488,9 @@ def get_catalog_metrics(store: Store) -> dict[str, Any]:
         motion_presets, model_presets = [None] * published.get("motion", 0), [None] * published.get("model", 0)
         catalogue_vfx = published.get("vfx", 0), paid.get("vfx", 0)
     else:
-        from . import vfx_library
+        from .presets import library
 
-        motion_presets = motion_library.list_motion_presets()
-        model_presets = model_library.list_model_presets()
-        vfx_rows = vfx_library.presets()
+        motion_presets, model_presets, vfx_rows = (library.rows(family) for family in ("motion", "model", "vfx"))
         catalogue_vfx = len(vfx_rows), sum(1 for r in vfx_rows if r["tier"] != "free")
     # Counts of the catalogue (cloud presets, drops included), overridable by the operator.
     base_vfx_free = catalogue_vfx[0] - catalogue_vfx[1]

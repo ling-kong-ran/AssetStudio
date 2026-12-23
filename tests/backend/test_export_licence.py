@@ -1,7 +1,9 @@
 """What an export says about its use: anybody's own work for any purpose and for good, paid cloud content while subscribed."""
 import pytest
 
-from core_daemon import commercial, licence_mark, paid_export
+from core_daemon import commercial
+
+from core_daemon.presets import licence_mark, paid_export
 from core_daemon.store import Store
 from glb_fixture import sample_glb
 

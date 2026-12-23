@@ -2996,5 +2996,7 @@
   "这个工作流还没有适配当前版本的客户端，暂时不能用": "Bu iş akışı istemcinin bu sürümüne henüz uyarlanmadı; şimdilik kullanılamaz.",
   "付费工作流的内容无效：{message}": "Ücretli iş akışının içeriği geçersiz: {message}",
   "{folder} 是指向别处的链接，没有清理": "{folder} başka bir konuma bağlantı olduğu için temizlenmedi",
-  "{asset_id} 随软件附带，不用解锁": "{asset_id} uygulamayla birlikte gelir, kilidini açmak gerekmez"
+  "{asset_id} 随软件附带，不用解锁": "{asset_id} uygulamayla birlikte gelir, kilidini açmak gerekmez",
+  "没有 {value} 这类素材，可用 {names}": "{value} diye bir varlık türü yok; kullanılabilir: {names}",
+  "素材 {id} 的信息不完整，缺少 {names}": "{id} varlığının bilgileri eksik: {names} yok"
 }

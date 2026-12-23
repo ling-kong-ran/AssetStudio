@@ -3,7 +3,6 @@ multi-clip packer. Presets are decrypted in memory by preset_store and never wri
 from __future__ import annotations
 
 import json
-import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,8 +10,9 @@ from typing import Any
 
 import numpy as np
 
-from . import motion_doc, motion_edit, motion_tools, preset_store
-from .i18n import display_tags, tr
+from . import motion_doc, motion_edit, motion_tools
+from .i18n import tr
+from .presets import library, store as preset_store
 from .store import Problem, Store
 
 
@@ -22,69 +22,12 @@ from .store import Problem, Store
 # unmigrated callers such as test_motion_upgrade.py)
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
-# 1. Motion presets: the cloud catalogue through preset_store
+# 1. Motion presets
 # ---------------------------------------------------------------------------
-def _preset_from_entry(entry: dict[str, Any]) -> dict[str, Any]:
-    """A catalogue entry in the shape callers use."""
-    meta = entry.get("meta") or {}
-    zh = (entry.get("i18n") or {}).get("zh-CN") or {}
-    raw_hp = meta.get("defaultHandPoses")
-    default_hand_poses = (
-        (str(raw_hp[0]), str(raw_hp[1]))
-        if isinstance(raw_hp, (list, tuple)) and len(raw_hp) == 2
-        else None
-    )
-    skel_std = str(meta.get("skeletonStandard") or "").strip() or None
-    mot_cat = str(meta.get("motionCategory") or "").strip() or None
-    return {
-        "id": entry["slug"],
-        "assetId": entry["id"],
-        "name": str(zh.get("name") or entry["slug"]),
-        "category": meta.get("category") or "motion_clip",
-        "motionCategory": mot_cat,
-        "skeletonStandard": skel_std,
-        "tags": list(meta.get("tags") or []),
-        "duration": round(float(meta.get("duration") or 0.0), 3),
-        "description": str(zh.get("description") or ""),
-        "sourcePack": meta.get("sourcePack"),
-        "sourceClip": meta.get("sourceClip") or entry["slug"],
-        "license": meta.get("license") or "CC0-1.0",
-        "defaultHandPoses": default_hand_poses,
-        "loop": bool(meta.get("loop", True)),
-        "i18n": entry.get("i18n") or {},
-        "tier": entry.get("tier", "free"),
-        "price": int(entry.get("price") or 0),
-        "yourPrice": int(entry["yourPrice"]) if entry.get("yourPrice") is not None else int(entry.get("price") or 0),
-        "access": entry.get("access", "granted"),
-        "state": entry.get("state", "ready"),
-        "unlocked": bool(entry.get("unlocked")),
-        "subscriptionRequired": bool(entry.get("subscriptionRequired")),
-        "subscriptionLapsed": bool(entry.get("subscriptionLapsed")),
-        "progress": entry.get("progress"),
-        "planFree": bool(entry.get("planFree")),
-        "drop": meta.get("drop"),
-        "thumb": bool(entry.get("thumbUrl")),
-        "bundled": bool(entry.get("bundled")),
-    }
-
-
-def motion_presets() -> dict[str, dict[str, Any]]:
-    """Catalogue motions by preset id (only the bundled ones when logged out)."""
-    return {p["id"]: p for p in map(_preset_from_entry, preset_store.catalog("motion"))}
-
-
-def get_motion_preset(preset_id: str) -> dict[str, Any]:
-    """Raises AUTH_REQUIRED / OFFLINE_NOT_CACHED / PRESET_NOT_FOUND the way preset_store does."""
-    return _preset_from_entry(preset_store.get(f"motion.{preset_id}"))
-
-
-def previewed_preset(preset_id: str) -> dict[str, Any]:
-    """What the viewport needs to know of a preset, signed in or not. One that ships with the app is read from the
-    installation and never asks the cloud. {} when the catalogue does not list it."""
-    ours = preset_store.bundled("motion").get(f"motion.{preset_id}")
-    if ours is not None:
-        return _preset_from_entry(ours)
-    return next((p for p in list_motion_presets() if p["id"] == preset_id), {})
+def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    """What only a motion has in the list of finished assets (presets/library.py)."""
+    return library.fields(entry, "category", "motionCategory", "skeletonStandard", "sourcePack", "sourceClip", "license",
+                          "defaultHandPoses", "loop", "duration")
 
 
 def load_preset_glb_bytes(preset_id: str) -> bytes:
@@ -94,35 +37,6 @@ def load_preset_glb_bytes(preset_id: str) -> bytes:
 def prepared_clip(preset_id: str) -> motion_edit.GlbBytes:
     """Return the catalogue clip bytes as stored."""
     return motion_edit.GlbBytes(load_preset_glb_bytes(preset_id), preset_id)
-
-
-def list_motion_presets(*, bundled_only: bool = False) -> list[dict[str, Any]]:
-    """`bundled_only`: the ones that ship with the app, read from the installation without asking the cloud."""
-    if bundled_only:
-        source = map(_preset_from_entry, preset_store.bundled("motion").values())
-    elif preset_store.signed_in():
-        source = motion_presets().values()
-    else:
-        source = map(_preset_from_entry, preset_store.public_catalog("motion"))
-    return [
-        {
-            "id": p["id"],
-            "name": p["name"],
-            "category": p["category"],
-            "motionCategory": p.get("motionCategory"),
-            "skeletonStandard": p.get("skeletonStandard"),
-            "tags": p["tags"],
-            "tagLabels": display_tags(p.get("i18n"), p["tags"]),
-            "duration": round(float(p["duration"]), 2),
-            "description": p["description"],
-            "sourceClip": p["sourceClip"],
-            "license": p["license"],
-            "defaultHandPoses": list(p["defaultHandPoses"]) if p.get("defaultHandPoses") else None,
-            "loop": bool(p["loop"]),
-            **{k: p[k] for k in ("assetId", "i18n", "tier", "price", "yourPrice", "access", "state", "unlocked", "subscriptionRequired", "subscriptionLapsed", "progress", "planFree", "drop", "thumb", "bundled")},
-        }
-        for p in source
-    ]
 
 
 def generate_preset_motion(
@@ -135,7 +49,7 @@ def generate_preset_motion(
     anti_clip: bool = True,
 ) -> dict[str, Any]:
     """Import a catalogue motion clip (optionally retargeted onto `target_model_id`) as the user's asset."""
-    preset = get_motion_preset(preset_id)
+    preset = library.get(f"motion.{preset_id}")
     cat_hp = preset.get("defaultHandPoses")
     eff_l = (
         motion_edit.validate_hand_pose(left_hand_pose, "left_hand_pose")
@@ -147,7 +61,7 @@ def generate_preset_motion(
         if right_hand_pose is not None
         else (motion_edit.validate_hand_pose(cat_hp[1], "defaultHandPoses[1]") if cat_hp else None)
     )
-    loop_frames = 6 if preset.get("loop", True) else 0
+    loop_frames = 6 if preset["loop"] else 0
     is_paid = preset_store.is_paid_tier(preset.get("tier"))
     origins = store.combined_origin_presets(target_model_id, extra=[preset["assetId"]] if is_paid else None)
     source = prepared_clip(preset_id)
@@ -611,7 +525,7 @@ def pack_clips_into_glb(
             source_asset_id: str | None = None
             source_skeleton_standard: str | None = None
             if spec.get("presetId"):
-                preset = get_motion_preset(str(spec["presetId"]))
+                preset = library.get(f"motion.{spec['presetId']}")
                 if preset_store.is_paid_tier(preset.get("tier")):
                     origins.add(preset["assetId"])
                 src_p = prepared_clip(preset["id"])
@@ -621,7 +535,7 @@ def pack_clips_into_glb(
                     left_hp = motion_edit.validate_hand_pose(cat_hp[0], f"clips[{idx}].defaultHandPoses[0]")
                 if raw_right is None and cat_hp:
                     right_hp = motion_edit.validate_hand_pose(cat_hp[1], f"clips[{idx}].defaultHandPoses[1]")
-                loop_frames = 6 if preset.get("loop", True) else 0
+                loop_frames = 6 if preset["loop"] else 0
                 clip_loops[clip_name] = bool(preset["loop"])
             elif spec.get("assetId"):
                 source_asset_id = str(spec["assetId"])

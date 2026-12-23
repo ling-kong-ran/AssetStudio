@@ -434,7 +434,7 @@ def export_motion_package(
 
     if model_id:
         store.check_asset_access(model_id)
-    from . import paid_export
+    from .presets import paid_export
 
     gate_assets = [mid for mid, _ in source_meta] + ([model_id] if model_id else [])
     export_auth = paid_export.authorize_export(

@@ -14,7 +14,9 @@ from typing import Any, Callable
 import pytest
 from PIL import Image
 
-from core_daemon import motion_edit, motion_engine, motion_tools, planner, preset_store
+from core_daemon import motion_edit, motion_engine, motion_tools, planner
+
+from core_daemon.presets import store as preset_store
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.graphs import motion as motion_graph

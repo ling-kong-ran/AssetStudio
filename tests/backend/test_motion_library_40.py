@@ -7,7 +7,8 @@ import numpy as np
 import pytest
 
 from cloud_fixture import SYNTHETIC_MOTION_DROPS, SYNTHETIC_MOTION_SPECS
-from core_daemon import cloud_client, motion_edit, motion_library, preset_store
+from core_daemon import cloud_client, motion_edit, motion_library
+from core_daemon.presets import library, store as preset_store
 from core_daemon.store import Problem, Store, inspect_glb
 
 pytestmark = pytest.mark.usefixtures("preset_login")
@@ -45,12 +46,10 @@ def _clip(preset_id: str, tmp_path) -> "Path":
 
 
 def test_synthetic_motion_presets_metadata_and_uniqueness():
-    everything = motion_library.motion_presets()
+    everything = {p["id"]: p for p in library.rows("motion")}
     presets = {pid: p for pid, p in everything.items() if not p["drop"]}
-    listed = [p for p in motion_library.list_motion_presets() if not p["drop"]]
 
     assert len(presets) == len(SYNTHETIC_MOTION_SPECS)
-    assert len(listed) == len(SYNTHETIC_MOTION_SPECS)
     drops = {pid: (p["tier"], p["price"], p["planFree"], p["drop"]["presetSlug"]) for pid, p in everything.items() if p["drop"]}
     assert drops == SYNTHETIC_MOTION_DROPS
     assert set(FREE_MOTION_PRESET_IDS) == {pid for pid, p in presets.items() if p["tier"] == "free"}

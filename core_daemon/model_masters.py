@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import paid_export
+from .presets import paid_export
 from .i18n import tr
 from .store import Problem, file_digest
 from .workflow.model3d import master_source, material_source

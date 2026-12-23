@@ -397,7 +397,7 @@ def _stem(source: Path | bytes) -> str:
 
 
 def _load_glb(path: Path | bytes, *, allow_decompress: bool = True) -> _GLBDocument:
-    # Catalogue presets arrive as decrypted bytes and are never written to disk (core_daemon/preset_store.py).
+    # Catalogue presets arrive as decrypted bytes and are never written to disk (core_daemon/presets/store.py).
     raw, path = (bytes(path), "<memory>") if isinstance(path, (bytes, bytearray, memoryview)) else (Path(path).read_bytes(), path)
     if len(raw) < 12:
         raise ValueError(f"Invalid GLB file (too short: {len(raw)} bytes): {path}")

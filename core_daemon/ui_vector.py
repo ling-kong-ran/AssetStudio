@@ -2394,7 +2394,8 @@ def export_ui(
     # Keep exports and sidecars from different projects and revisions separate.
     out_dir = out_dir / f"{Path(filename).stem}_{uuid.uuid4().hex[:10]}"
     out_dir.mkdir()
-    from . import commercial, licence_mark
+    from . import commercial
+    from .presets import licence_mark
 
     licence, licence_until = commercial.OWN_WORK["licence"], commercial.OWN_WORK["licenceUntil"]
     licence_fields = licence_mark.manifest_fields(licence, licence_until)

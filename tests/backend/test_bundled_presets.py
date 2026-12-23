@@ -9,8 +9,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import asset_checks, motion_library, paid_export, preset_store, vfx_library
+from core_daemon import motion_library, vfx_library
 from core_daemon.api import create_app
+from core_daemon.presets import asset_checks, library, paid_export, store as preset_store
 from core_daemon.store import Problem, Store
 
 TOKEN = "bundled-presets-token-0123456789abcdef"
@@ -42,7 +43,7 @@ def test_every_bundled_motion_is_free_public_domain_and_complete() -> None:
 def test_signed_out_and_offline_they_list_preview_and_join_the_library(signed_out: Store) -> None:
     headers = {"Authorization": f"Bearer {TOKEN}"}
     with TestClient(create_app(signed_out, TOKEN)) as api:
-        listed = {p["id"]: p for p in api.get("/production/motion/presets", headers=headers).json()["presets"]}
+        listed = {p["id"]: p for p in api.get("/production/presets?family=motion", headers=headers).json()["presets"]}
         assert listed and all(p["bundled"] and p["state"] == "ready" and p["access"] == "granted" for p in listed.values())
         for figure in ("female", "male"):
             shown = api.get(f"/production/motion/presets/run_cycle/preview?mannequin={figure}", headers=headers)
@@ -63,14 +64,18 @@ def test_everything_else_still_needs_an_account(signed_out: Store) -> None:
 
 
 def test_the_cloud_copy_of_a_bundled_motion_is_not_listed_twice(signed_out: Store, monkeypatch) -> None:
-    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "free", "i18n": {}, "meta": {"duration": 1.0}}
-             for slug in ("walk_cycle", "only_in_the_cloud")]
+    whole = preset_store.bundled("motion")["motion.walk_cycle"]["meta"]
+    cloud = [{"id": f"motion.{slug}", "slug": slug, "tier": "free", "i18n": {}, "meta": meta}
+             for slug, meta in (("walk_cycle", whole), ("only_in_the_cloud", whole), ("half_an_entry", {"duration": 1.0}))]
     monkeypatch.setattr(preset_store, "_fetch_public_catalog", lambda *a, **k: {"items": cloud})
     monkeypatch.setattr(preset_store, "_fetch_catalog", lambda *a, **k: {"items": cloud})
     for signed_in in (False, True):
         monkeypatch.setattr(preset_store, "_token", lambda: "t" if signed_in else None)
-        rows = {p["id"]: p for p in motion_library.list_motion_presets()}
-        assert len(rows) == len(motion_library.list_motion_presets()) == len(preset_store.bundled("motion")) + 1
+        found = library.listing("motion")
+        listed = found["presets"]
+        assert found["skipped"] == 1
+        rows = {p["id"]: p for p in listed}
+        assert len(rows) == len(listed) == len(preset_store.bundled("motion")) + 1
         assert rows["walk_cycle"]["bundled"] and not rows["only_in_the_cloud"]["bundled"]
 
 
@@ -93,7 +98,7 @@ def test_previewing_one_never_asks_the_cloud(signed_out: Store, monkeypatch) -> 
             shown = api.get(f"/production/motion/presets/{preset}/preview?mannequin=female",
                             headers={"Authorization": f"Bearer {TOKEN}"})
             assert shown.status_code == 200
-        listed = api.get("/production/motion/presets?bundledOnly=true", headers={"Authorization": f"Bearer {TOKEN}"}).json()
+        listed = api.get("/production/presets?family=motion&bundledOnly=true", headers={"Authorization": f"Bearer {TOKEN}"}).json()
         assert {p["assetId"] for p in listed["presets"]} == set(preset_store.bundled("motion"))
         assert api.post("/production/motion/preset", json={"presetId": "run_cycle"},
                         headers={"Authorization": f"Bearer {TOKEN}"}).status_code < 300
@@ -128,7 +133,7 @@ def test_an_effect_passes_what_a_cloud_preset_has_to_pass(slug):
 @pytest.mark.parametrize("slug", EFFECTS)
 def test_without_account_and_network_an_effect_is_listed_opened_placed_and_exported(signed_out, slug):
     web = TestClient(create_app(signed_out, TOKEN), headers={"Authorization": "Bearer " + TOKEN})
-    row = next(r for r in web.get("/production/vfx/presets").json()["presets"] if r["id"] == slug)
+    row = next(r for r in web.get("/production/presets?family=vfx").json()["presets"] if r["id"] == slug)
     assert (row["tier"], row["price"], row["access"], row["state"]) == ("free", 0, "granted", "ready")
     assert web.get(f"/production/presets/{row['assetId']}/thumbnail").content[:4] == b"\x89PNG"
     opened = web.get(f"/production/vfx/presets/{slug}/preview").json()

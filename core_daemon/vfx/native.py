@@ -17,7 +17,7 @@ import numpy as np
 from PIL import Image
 
 from ..i18n import tr
-from ..licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
+from ..presets.licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
 from ..publish import bridge_scripts
 from ..store import Problem
 from . import gas as simulation, unreal_build

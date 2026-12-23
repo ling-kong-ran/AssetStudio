@@ -1,0 +1,120 @@
+"""The finished assets as the app lists them, one shape of row for every kind."""
+from __future__ import annotations
+
+import importlib
+from dataclasses import dataclass
+from types import ModuleType
+from typing import Any
+
+from . import store
+from ..i18n import display_tags, tr
+from ..store import Problem
+
+
+@dataclass(frozen=True)
+class Family:
+    """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the module that says whether the kind is offered."""
+
+    module: str
+    switch: str | None = None
+
+    def load(self) -> ModuleType:
+        return importlib.import_module(self.module)
+
+
+FAMILIES = {
+    "model": Family("core_daemon.model_library"),
+    "motion": Family("core_daemon.motion_library"),
+    "vfx": Family("core_daemon.vfx_library"),
+    "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
+}
+
+
+class Unreadable(Problem):
+    """A catalogue entry without what this app needs of it. A list leaves it out and counts it."""
+
+    def __init__(self, asset_id: str, *missing: str) -> None:
+        super().__init__(502, tr("素材 {id} 的信息不完整，缺少 {names}", id=asset_id[:80], names="、".join(missing)),
+                         code="PRESET_UNREADABLE", extra={"assetId": asset_id})
+
+
+def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
+    """These fields of an entry's `meta`, every one of which it has to have."""
+    missing = [name for name in names if name not in entry["meta"]]
+    if missing:
+        raise Unreadable(entry["id"], *missing)
+    return {name: entry["meta"][name] for name in names}
+
+
+def row(entry: dict[str, Any]) -> dict[str, Any]:
+    """An entry of the store as every list shows it. `name` and `description` are the Chinese texts that are stored with
+    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's."""
+    meta, texts = entry.get("meta"), entry.get("i18n")
+    if not isinstance(meta, dict) or not isinstance(texts, dict):
+        raise Unreadable(entry["id"], "meta", "i18n")
+    zh, tags = texts.get("zh-CN") or {}, list(meta.get("tags") or [])
+    family = store.family_of(entry["id"])
+    return {
+        "id": entry["slug"], "assetId": entry["id"], "family": family, "name": zh.get("name") or entry["slug"],
+        "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
+        "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
+        **{key: entry.get(key) for key in ("tier", "price", "yourPrice", "planFree", "access", "state", "unlocked",
+                                       "subscriptionRequired", "subscriptionLapsed")},
+        "progress": entry.get("progress"),
+        **_family(family).load().own_fields(entry),
+    }
+
+
+def listing(family: str, *, refresh: bool = False, bundled_only: bool = False) -> dict[str, Any]:
+    """{"presets", "skipped"}: what ships with the app, then the account's catalogue, or signed out the public one.
+    `bundled_only` answers at once, without the cloud. `skipped` counts the entries this app cannot show."""
+    kind = _family(family)
+    if kind.switch and not getattr(kind.load(), kind.switch)():
+        return {"presets": [], "skipped": 0}
+    if bundled_only:
+        entries = list(store.bundled(family).values())
+    elif store.signed_in():
+        entries = store.catalog(family, refresh=refresh)
+    else:
+        entries = store.public_catalog(family, refresh=refresh)
+    rows, skipped = [], 0
+    for entry in entries:
+        try:
+            rows.append(row(entry))
+        except Unreadable:
+            skipped += 1
+    return {"presets": rows, "skipped": skipped}
+
+
+def rows(family: str) -> list[dict[str, Any]]:
+    return listing(family)["presets"]
+
+
+def get(asset_id: str) -> dict[str, Any]:
+    """One row, or the store's error (AUTH_REQUIRED, OFFLINE_NOT_CACHED, PRESET_NOT_FOUND)."""
+    return row(store.get(asset_id))
+
+
+def find(asset_id: str) -> dict[str, Any] | None:
+    """What the list says of one asset, signed in or not, None when it is not listed. The cloud is not asked for one that
+    ships with the app."""
+    family = store.family_of(asset_id)
+    ours = store.bundled(family).get(asset_id)
+    return row(ours) if ours else next((r for r in rows(family) if r["assetId"] == asset_id), None)
+
+
+def check(asset_id: str) -> dict[str, Any]:
+    """Its row when it can be used now, else the error a use would fail with, without downloading anything."""
+    return row(store.check(asset_id))
+
+
+def unlock(asset_id: str, expected: int | None = None) -> dict[str, Any]:
+    """Spends the credits; what the account service says about it, and the asset's row as it is now under `preset`."""
+    result = store.unlock(asset_id, expected=expected)
+    return {**{key: value for key, value in result.items() if key not in ("licence", "entry")}, "preset": row(result["entry"])}
+
+
+def _family(name: str) -> Family:
+    if name not in FAMILIES:
+        raise Problem(422, tr("没有 {value} 这类素材，可用 {names}", value=name[:40], names="、".join(FAMILIES)), code="PRESET_FAMILY")
+    return FAMILIES[name]

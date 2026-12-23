@@ -386,7 +386,7 @@ def apply_confirm(state: dict[str, Any], decision: ResumeDecision) -> dict[str, 
 # ---------------------------------------------------------------------------------------------------------- deliver
 def deliver(state: dict[str, Any]) -> dict[str, Any]:
     """The effect as a file the workshop and the scenes open, and the packages for the engines that were asked for."""
-    from ... import paid_export
+    from ...presets import paid_export
     from ...vfx import native
 
     if state["approved"] != version(state):

@@ -98,7 +98,8 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
-    from . import agent_cli, preset_store, vfx_model
+    from . import agent_cli, vfx_model
+    from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
     from .production import ProductionError, find_blender_executable
 
@@ -151,9 +152,9 @@ PAID_FIELDS = ("tier", "price", "yourPrice", "access", "state", "fits")
 
 def paid(*, refresh: bool = False) -> list[dict[str, Any]]:
     """The paid workflows an input box can start, as the catalogue lists them (never their content)."""
-    from .workflow import packs
+    from .presets import library
 
-    return [row for row in packs.offers(refresh=refresh)["workflows"] if row["starts"] == "prompt"]
+    return [row for row in library.listing("workflow", refresh=refresh)["presets"] if row["starts"] == "prompt"]
 
 
 def _paid_row(row: dict[str, Any], checks: dict[str, dict[str, Any]]) -> dict[str, Any]:

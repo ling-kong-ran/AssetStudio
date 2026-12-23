@@ -515,7 +515,7 @@ def loose_points(name: str, points: list[str]) -> str:
 
 
 def _assemble(store: Store, payload: dict, root: Path, target: str, name: str) -> tuple[dict, str]:
-    from . import paid_export
+    from .presets import paid_export
     from .publish import bridge_scripts
     from .vfx import item as vfx_item, native
 

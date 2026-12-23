@@ -20,6 +20,7 @@ except ImportError:
 
 from . import ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
 from .i18n import tr
+from .presets import library
 from .store import Problem, Store
 
 
@@ -224,10 +225,8 @@ def _system_prompt(store: Store, context: dict[str, Any]) -> str:
     vfx_brief = context.get("vfxCatalogBrief") or []
     vfx_str = ", ".join(f"{x.get('id')}({x.get('name')})" for x in vfx_brief[:65]) if isinstance(vfx_brief, list) else ""
     # Presets this account can use right now (the cloud catalogue; logged out none).
-    motion_brief = [f"{p['id']}({p['name']})" for p in motion_library.list_motion_presets() if p["access"] == "granted"]
-    from . import model_library
-
-    model_brief = [f"{m['id']}({m['name']})" for m in model_library.list_model_presets() if m["access"] == "granted"]
+    motion_brief = [f"{p['id']}({p['name']})" for p in library.rows("motion") if p["access"] == "granted"]
+    model_brief = [f"{m['id']}({m['name']})" for m in library.rows("model") if m["access"] == "granted"]
 
     return (
         "你是 AssetStudio 内置的全能 3D 游戏资产与演出 AI 助手。\n"
@@ -270,14 +269,12 @@ def _exec_tool(
             if scope in ("all", "motions"):
                 out["motionPresets"] = [
                     {"id": m["id"], "name": m["name"], "duration": m["duration"]}
-                    for m in motion_library.list_motion_presets()
+                    for m in library.rows("motion")
                 ]
             if scope in ("all", "models"):
-                from . import model_library
-
                 out["modelPresets"] = [
                     {"id": m["id"], "name": m["name"], "category": m["category"]}
-                    for m in model_library.list_model_presets()
+                    for m in library.rows("model")
                 ]
             tool_logs.append({"tool": name, "ok": True, "summary": tr("查询资产目录 ({scope})", scope=scope)})
             return out

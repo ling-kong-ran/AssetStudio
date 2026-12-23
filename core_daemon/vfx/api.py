@@ -195,7 +195,7 @@ async def open_source(body: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/production/vfx/native/{target}")
 async def engine_package(target: str, body: PackageBody, request: Request):
-    from .. import paid_export
+    from ..presets import paid_export
     from . import native
     from .item import source
 
@@ -249,19 +249,6 @@ def _gas(name: str) -> dict[str, Any]:
     if entry is None:
         raise Problem(404, tr("没有名为 {name} 的气体录像", name=name[:60]), code="VFX_GAS_UNKNOWN")
     return entry
-
-
-@router.get("/production/vfx/presets")
-def vfx_preset_list(refresh: bool = False) -> dict[str, Any]:
-    """The VFX library: the cloud catalogue of finished presets for this account, with what each one is now (state:
-    ready, download, downloading, locked, offline, online_required, expired, or login when nobody is signed in).
-    Public thumbnails come from /production/presets/{assetId}/thumbnail. Live 3D viewport preview is available through
-    /production/vfx/presets/{preset_id}/preview (short-lived signed cloud links, previewOnly), while /design and
-    export require a grant."""
-    from .. import preset_store, vfx_library
-    if refresh:
-        preset_store.invalidate_catalog()
-    return {"presets": vfx_library.presets(), "store": preset_store.status()}
 
 
 @router.get("/production/vfx/presets/{preset_id}/preview")

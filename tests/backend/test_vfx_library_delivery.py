@@ -18,7 +18,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from cloud_fixture import _serve, closed_url, make_cloud, preset_account, seed_vfx_preset
-from core_daemon import api, cloud_client, preset_store, vfx_library
+from core_daemon import api, cloud_client, vfx_library
+from core_daemon.presets import library, store as preset_store
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 from vfx_designs import planned, synthetic, textured
@@ -94,8 +95,8 @@ def stranger(tmp_path, monkeypatch) -> Store:
 
 
 def rows() -> dict[str, dict]:
-    """The cloud presets of the library. What ships with the app comes before them (test_presets_bundled.py)."""
-    return delivered(vfx_library.presets())
+    """The cloud presets of the library. What ships with the app comes before them (test_bundled_presets.py)."""
+    return delivered(library.rows("vfx"))
 
 
 def shipped() -> list[str]:
@@ -146,7 +147,7 @@ def test_the_list_gives_tag_text_in_the_interface_language_or_english_never_chin
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
 
     def labels(locale: str, slug: str) -> list[str]:
-        rows = web.get("/production/vfx/presets", headers={**HEADERS, "X-Studio-Locale": locale}).json()["presets"]
+        rows = web.get("/production/presets?family=vfx", headers={**HEADERS, "X-Studio-Locale": locale}).json()["presets"]
         row = next(r for r in rows if r["id"] == slug)
         assert row["tags"] == list(TAGS)  # the stable values are the same in every language
         return row["tagLabels"]
@@ -183,7 +184,7 @@ def test_display_tags_per_tag_fallback():
 
 def test_routes_of_the_library(client, designs):
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
-    body = web.get("/production/vfx/presets").json()
+    body = web.get("/production/presets?family=vfx").json()
     assert set(delivered(body["presets"])) == set(designs) and body["store"]["loggedIn"] is True
     thumb = web.get("/production/presets/vfx.free_shield/thumbnail")
     assert thumb.status_code == 200 and thumb.content[:4] == b"\x89PNG"
@@ -257,15 +258,15 @@ def test_signed_out_the_list_says_login_and_nothing_opens(client, designs):
     assert set(listed) == set(designs) and {r["state"] for r in listed.values()} == {"login"}
     assert listed["free_shield"]["name"] == "中文名 free_shield" and listed["free_shield"]["thumb"]
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
-    assert code(vfx_library.check_access, "free_shield") == "AUTH_REQUIRED"
+    assert code(library.check, "vfx.free_shield") == "AUTH_REQUIRED"
     assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"  # public, so the last account's picture stays
     web = TestClient(api.create_app(client, TOKEN), headers=HEADERS)
     assert web.get("/production/vfx/presets/free_shield/design").json()["code"] == "AUTH_REQUIRED"
-    assert {p["state"] for p in delivered(web.get("/production/vfx/presets").json()["presets"]).values()} == {"login"}
+    assert {p["state"] for p in delivered(web.get("/production/presets?family=vfx").json()["presets"]).values()} == {"login"}
 
 
 def test_an_installation_that_never_signed_in_lists_what_it_ships(stranger):
-    assert [r["id"] for r in vfx_library.presets()] == shipped()
+    assert [r["id"] for r in library.rows("vfx")] == shipped()
     assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
 
 
@@ -279,7 +280,7 @@ def test_never_signed_in_online_browses_public_catalog_but_cannot_open(vfx_cloud
         assert listed["free_shield"]["name"] == "中文名 free_shield" and listed["free_shield"]["thumb"]
         assert preset_store.thumbnail("vfx.free_shield")[:4] == b"\x89PNG"
         assert code(vfx_library.design, "free_shield") == "AUTH_REQUIRED"
-        assert code(vfx_library.check_access, "free_shield") == "AUTH_REQUIRED"
+        assert code(library.check, "vfx.free_shield") == "AUTH_REQUIRED"
     finally:
         _release()
 
@@ -292,7 +293,7 @@ def test_offline_a_downloaded_preset_opens_and_the_rest_say_so(client, designs, 
     assert code(vfx_library.design, "torch_camp") == "OFFLINE_NOT_CACHED"
     listed = rows()
     assert listed["free_shield"]["state"] == "ready" and listed["torch_camp"]["state"] == "offline"
-    assert code(vfx_library.check_access, "torch_camp") == "OFFLINE_NOT_CACHED"
+    assert code(library.check, "vfx.torch_camp") == "OFFLINE_NOT_CACHED"
 
 
 # ------------------------------------------------------------------------------------------------------ the MCP tool
@@ -575,7 +576,7 @@ def test_finished_effects_ship_only_as_bundled_assets():
     ("chinese_english_tags", "must be English"),
 ])
 def test_the_console_upload_refuses_what_the_seed_check_refuses(vfx_cloud, tmp_path, case, message):
-    """One implementation (core_daemon/asset_checks.py) behind both doors: the operator console's upload with publish
+    """One implementation (core_daemon/presets/asset_checks.py) behind both doors: the operator console's upload with publish
     runs the checks of the seed script, design, metadata, tag text and thumbnail."""
     graph = synthetic("shield")["graph"]
     meta = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"])
@@ -631,8 +632,9 @@ def test_an_effect_can_be_an_official_drop_like_a_model_or_a_motion(tmp_path):
     meta = vfx_library.meta_of(graph, category="战斗特效", tags=["测试"], drop=block)
     _, items = seed_cloud_assets.load_pack(good_pack(tmp_path / "a", graph, meta=meta), families=["vfx"])
     assert items[0]["meta"]["drop"] == block
-    assert vfx_library.describe({"id": "vfx.x", "slug": "x", "meta": items[0]["meta"], "i18n": items[0]["i18n"]})["drop"] == block
-    assert vfx_library.describe({"id": "vfx.x", "slug": "x", "meta": {}})["drop"] is None
+    listed = {"id": "vfx.x", "slug": "x", "i18n": items[0]["i18n"]}
+    assert library.row({**listed, "meta": items[0]["meta"]})["drop"] == block
+    assert library.row({**listed, "meta": {k: v for k, v in items[0]["meta"].items() if k != "drop"}})["drop"] is None
     for number, bad in enumerate(({"badge": "官方上新"}, {**block, "extra": "x"}, {**block, "version": ""},
                                   {**block, "author": "x" * 41}, "drop")):
         with pytest.raises(seed_cloud_assets.PackError, match="drop"):

@@ -428,7 +428,7 @@ def deliver_session(
     expected_credits: int | None = None,
 ) -> dict[str, Any]:
     """Run full M5 game-ready delivery on a Blender session (or direct GLB/blend `source_path`)."""
-    from . import paid_export
+    from .presets import paid_export
 
     budget = resolve_budget(category, platform)
 

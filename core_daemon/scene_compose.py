@@ -10,6 +10,7 @@ from typing import Any
 
 from . import scene_director, scenes, sfx_engine
 from .i18n import tr
+from .presets import library
 from .store import Problem, Store, inspect_glb_meta
 
 
@@ -203,7 +204,7 @@ def _effects(store, rows, actors, fps):
                 if exc.code == "PRESET_NOT_FOUND":
                     raise
                 unavailable = vfx_library.unavailable(aid, exc)
-                hint = next((r for r in vfx_library.presets() if r["assetId"] == unavailable["assetId"]), None) or {}
+                hint = library.find(unavailable["assetId"]) or {}
                 preset = {"name": hint.get("name") or aid, "color": hint.get("color"),
                           "category": hint.get("category") or row.get("category")}
                 paid_origin = unavailable["assetId"]
@@ -212,7 +213,7 @@ def _effects(store, rows, actors, fps):
                               "message": tr("「{id}」现在打不开（{reason}），场景里保留了这个特效的引用并标出原因，没有用别的特效代替。",
                                             id=aid, reason=unavailable["detail"])})
             else:
-                from . import preset_store
+                from .presets import store as preset_store
 
                 preset, graph = found["preset"], found["graph"]
                 # A paid preset's origin travels with the item (the scene store seals such designs).

@@ -100,7 +100,7 @@ def _release_preset_store():
     """The preset store serves one Store per process and `create_app` / `create_compact_mcp` bind it. Release it after
     every test, so the account of one test (its session token, remembered catalogue) never answers in the next."""
     yield
-    from core_daemon import preset_store
+    from core_daemon.presets import store as preset_store
 
     preset_store.configure(store=None, root=None, client=None, cache_limit=None, pinned=False)
 

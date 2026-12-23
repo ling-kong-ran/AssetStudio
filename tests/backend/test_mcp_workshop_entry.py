@@ -19,6 +19,7 @@ from PIL import Image
 from core_daemon import agent_cli, mcp_workflows
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
+from core_daemon.presets import library
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import packs, registry
 
@@ -269,7 +270,7 @@ def test_a_paid_workflow_is_one_more_workflow_of_its_workshop(entry, monkeypatch
     locked = {**row, "id": "workflow.smoke", "access": "plan", "state": "locked"}
     late = {**row, "id": "workflow.ice", "fits": "client_outdated"}
     byclick = {**row, "id": "workflow.click", "starts": "action"}
-    monkeypatch.setattr(packs, "offers", lambda refresh=False: {"enabled": True, "workflows": [row, locked, late, byclick], "skipped": 0})
+    monkeypatch.setattr(library, "listing", lambda family, refresh=False: {"presets": [row, locked, late, byclick], "skipped": 0})
     opened = []
     monkeypatch.setattr(packs, "definition", lambda workflow, *a, **k: opened.append(workflow) or dataclasses.replace(
         registry.find("vfx.standard"), id=workflow))

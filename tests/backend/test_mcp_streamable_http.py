@@ -8,7 +8,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_cli, preset_store
+from core_daemon import agent_cli
+
+from core_daemon.presets import store as preset_store
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import SCHEMA_VERSION, create_compact_mcp
 from core_daemon.store import Store

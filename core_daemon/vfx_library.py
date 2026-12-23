@@ -5,12 +5,12 @@ A preset is its design and nothing else. The payload of the asset is that design
     payload.json   the design, when it has no pictures
     payload.zip    design.json plus textures/<name>.png (the entry in `textures` has no `url` in design.json)
 
-`meta` carries what the program needs without downloading the payload: category, tags, main colour, phases, markers
-and the gas recordings the design plays. Names and descriptions are the asset's `i18n`.
+`meta` carries what the program needs without downloading the payload: category, tags, main colour, phases, markers and
+outside points. Names and descriptions are the asset's `i18n`.
 
-`pack_payload`, `parse_payload`, `meta_of` and `check_design` are shared by the content pack scripts and the client. `presets()`, `design()` and `describe()` are the client side: they list the catalogue with
-what each preset is for this account and fetch one design through preset_store (decrypted in memory, never written to
-disk as a preset). Once a design is placed in a scene it is the user's own scene data.
+`pack_payload`, `parse_payload`, `meta_of` and `check_design` are shared by the content pack scripts and the client.
+`design()` fetches one through the preset store (decrypted in memory, never written to disk as a preset). Once a design is
+placed in a scene it is the user's own scene data.
 """
 from __future__ import annotations
 
@@ -21,8 +21,8 @@ import json
 import zipfile
 from typing import Any
 
-from . import preset_store
-from .i18n import display_tags, tr
+from .i18n import tr
+from .presets import library, store as preset_store
 from .store import Problem
 from .vfx import item, schema
 from .vfx.compile import compile_design
@@ -104,64 +104,16 @@ def meta_of(graph: dict[str, Any], *, category: str, tags: list[str], drop: dict
 
 
 # ------------------------------------------------------------------------------------------------ the client side
-def _zh(entry: dict[str, Any]) -> dict[str, Any]:
-    return (entry.get("i18n") or {}).get("zh-CN") or {}
-
-
-def describe(entry: dict[str, Any]) -> dict[str, Any]:
-    """A catalogue entry as a library row. `name` and `description` are the canonical Chinese texts stored on the
-    scene item; `i18n` carries the per-language display text. `state` is what the preset store says (ready, download,
-    downloading, locked, offline), or login when nobody is signed in."""
-    meta = entry.get("meta") or {}
-    price = int(entry.get("price") or 0)
-    return {
-        "id": entry["slug"],
-        "assetId": entry["id"],
-        "name": str(_zh(entry).get("name") or entry["slug"]),
-        "description": str(_zh(entry).get("description") or ""),
-        "i18n": entry.get("i18n") or {},
-        "color": meta.get("color"),
-        "category": meta.get("category"),
-        "tags": list(meta.get("tags") or []),
-        "tagLabels": display_tags(entry.get("i18n"), list(meta.get("tags") or [])),
-        "phases": meta.get("phases"),
-        "markers": meta.get("markers"),
-        "points": meta.get("points"),
-        "drop": meta.get("drop"),
-        "tier": entry.get("tier", "free"),
-        "price": price,
-        "yourPrice": int(entry["yourPrice"]) if entry.get("yourPrice") is not None else price,
-        "planFree": bool(entry.get("planFree")),
-        "access": entry.get("access", "granted"),
-        "state": entry.get("state", "ready"),
-        "unlocked": bool(entry.get("unlocked")),
-        "subscriptionRequired": bool(entry.get("subscriptionRequired")),
-        "subscriptionLapsed": bool(entry.get("subscriptionLapsed")),
-        "progress": entry.get("progress"),
-        "thumb": bool(entry.get("thumbUrl")),
-    }
-
-
-def presets() -> list[dict[str, Any]]:
-    """The VFX library for this account: what ships with the app, then the cloud catalogue (the cached copy when offline). Signed out, the
-    public catalogue (falling back to the last cached copy), every preset marked `login`: names, descriptions and
-    thumbnails are public, and live 3D viewport preview is available via `preview_design` (read-only,
-    `previewOnly: True`) through short-lived signed cloud links, while `design()` and export require sign-in and
-    entitlement."""
-    entries = preset_store.catalog(FAMILY) if preset_store.signed_in() else preset_store.public_catalog(FAMILY)
-    return [describe(e) for e in entries]
-
-
-def get(preset_id: str) -> dict[str, Any]:
-    """One library row. Raises AUTH_REQUIRED, OFFLINE_NOT_CACHED or PRESET_NOT_FOUND the way preset_store does."""
-    return describe(preset_store.get(f"{FAMILY}.{preset_id}"))
+def own_fields(entry: dict[str, Any]) -> dict[str, Any]:
+    """What only an effect has in the list of finished assets (presets/library.py)."""
+    return library.fields(entry, "color", "category", "phases", "markers", "points")
 
 
 def design(preset_id: str) -> dict[str, Any]:
     """The preset ready to place in a scene: {preset, graph}. The design is fetched through the preset store, which
     checks the session, the licence and the entitlement, downloads it when needed and decrypts it in memory. The caller
     owns the result: a placed preset is the user's scene data, like an imported model."""
-    row = get(preset_id)
+    row = library.get(f"{FAMILY}.{preset_id}")
     data = preset_store.open(row["assetId"])
     try:
         graph = parse_payload(data)
@@ -181,7 +133,7 @@ def preview_design(preset_id: str) -> dict[str, Any]:
     except Problem as exc:
         if exc.code not in ("AUTH_REQUIRED", "NOT_ENTITLED", "LICENCE_EXPIRED"):
             raise
-    row = next((r for r in presets() if r["id"] == preset_id), None)
+    row = library.find(f"{FAMILY}.{preset_id}")
     if row is None:
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=f"{FAMILY}.{preset_id}"), code="PRESET_NOT_FOUND")
     data = preset_store.open_preview(row["assetId"])
@@ -190,11 +142,6 @@ def preview_design(preset_id: str) -> dict[str, Any]:
     except ValueError:
         raise Problem(502, tr("预览素材无效"), code="INTEGRITY_FAILED", extra={"assetId": row["assetId"]}) from None
     return {"preset": row, "graph": graph, "previewOnly": True}
-
-
-def check_access(preset_id: str) -> dict[str, Any]:
-    """The error a use of this preset would fail with now, if any (without downloading); else its row."""
-    return describe(preset_store.check(f"{FAMILY}.{preset_id}"))
 
 
 PRESET_FIELDS = ("name", "color", "category", "tags", "description")
@@ -216,7 +163,7 @@ def place_command(ref: str, *, x: float = 0.0, y: float = 0.0, z: float = 0.0) -
     Whatever the preset store raises (AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED, ...) is raised
     as it is: a preset someone asked for by name is never replaced by something else."""
     slug = ref.removeprefix(FAMILY + ".")
-    row = check_access(slug)
+    row = library.check(f"{FAMILY}.{slug}")
     fields = {k: row[k] for k in PRESET_FIELDS}
     if preset_store.is_paid_tier(row.get("tier")):
         return {"type": "item.add", "assetId": row["assetId"], "originPreset": row["assetId"], "preset": fields,

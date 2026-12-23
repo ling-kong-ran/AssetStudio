@@ -599,7 +599,8 @@ class Store:
                    operation=None, category: str | None = None, tags: list[str] | None = None,
                    origin_presets: Sequence[str] | None = None, *, _authoring=False,
                    skeleton_standard: str | None = None, motion_category: str | None = None):
-        from . import preset_store, projects
+        from . import projects
+        from .presets import store as preset_store
 
         inspect_glb_meta(temp, authoring=_authoring)
         digest = file_digest(temp)
@@ -697,7 +698,8 @@ class Store:
                      skeleton_standard: str | None = None, motion_category: str | None = None):
         """A GLB held in memory. Plain for free/local assets; encrypted in memory without touching disk in the clear
         when derived from a paid cloud preset."""
-        from . import preset_store, projects
+        from . import projects
+        from .presets import store as preset_store
 
         if len(data) > MAX_GLB_BYTES:
             raise Problem(413, tr("模型超过 128 MiB"))
@@ -961,7 +963,7 @@ class Store:
 
     def check_asset_access(self, ident: str) -> dict:
         """Verify an asset exists and, when derived from a paid cloud preset, currently holds a live cloud grant."""
-        from . import preset_store
+        from .presets import store as preset_store
 
         asset = self.asset(ident)
         mode = asset.get("storageMode") or "plain"
@@ -986,7 +988,7 @@ class Store:
     def read_asset_bytes(self, ident: str, *, purpose: str = "viewport") -> bytes:
         """Return the GLB bytes in memory. Plain assets read from disk; protected references and encrypted
         derivatives require a live grant through preset_store and are decrypted in memory only."""
-        from . import preset_store
+        from .presets import store as preset_store
 
         asset = self.asset(ident)
         mode = asset.get("storageMode") or "plain"

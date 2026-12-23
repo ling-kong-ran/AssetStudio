@@ -700,9 +700,7 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
     assert json.loads(tool_msg["content"])["ok"] is False
 
     # _system_prompt and list_catalog propagate model_library errors instead of swallowing them.
-    from core_daemon import model_library
-
-    monkeypatch.setattr(model_library, "list_model_presets", lambda: (_ for _ in ()).throw(RuntimeError("catalog down")))
+    monkeypatch.setattr(studio_agent.library, "rows", lambda _family: (_ for _ in ()).throw(RuntimeError("catalog down")))
     with pytest.raises(RuntimeError, match="catalog down"):
         studio_agent._system_prompt(store, {})
     cat_err = studio_agent._exec_tool(store, "list_catalog", {"scope": "models"}, {}, [], [])
@@ -721,7 +719,7 @@ def test_studio_agent_requires_config_and_explicit_tool_arguments(tmp_path: Path
         assert res["ok"] is False
 
     # Empty LLM choices/candidates raise Problem(502) instead of silently returning success.
-    monkeypatch.setattr(model_library, "list_model_presets", lambda: [])
+    monkeypatch.setattr(studio_agent.library, "rows", lambda _family: [])
     monkeypatch.setattr(studio_agent, "_http_post_json", lambda *_a, **_kw: {"choices": []})
     with pytest.raises(Problem) as exc_oai:
         studio_agent._run_openai_loop(store, {"baseUrl": "http://127.0.0.1:9999", "apiKey": "k", "model": "m"}, "hi", [], {}, [], [])

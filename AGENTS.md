@@ -32,6 +32,26 @@
   - 外部数据或本地记录里的坏条目，跳过并在结果里计数、说明。一条坏记录不得让整个列表、服务或应用启动失败，也不得挡住能修复它的操作。
 - 分页大小、超时、数值容差这类中性默认值可以保留，但要写在接口契约里。
 
+## 公共组件：先用，不够就扩展，不另写一套
+
+每个工坊都会遇到的事只有一份实现。动手前先在下表和代码里找；缺能力就加到公共组件里，让所有工坊都能用，不要在工坊里再写一份。发现已有两份时，合成一份。
+
+| 要做的事 | 用这个 |
+|---|---|
+| 成品素材：模型、动作、特效、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端 `src/presets/`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
+| 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
+| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
+| 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
+| 执行 Agent 写的 Blender 脚本 | 先过 `core_daemon/script_check.py` |
+| 云端请求和账号 | `core_daemon/cloud_client.py` |
+| 本地文件 | 会被同时读写的小文件用 `shared_files.py`，读不出的记录用 `damaged_files.py`，图片大小上限用 `image_limits.py`，占用和清理用 `storage.py` |
+| 项目归属、外部编辑器查找 | `core_daemon/projects.py`、`core_daemon/editors.py` |
+| 接口的请求体和报错 | `core_daemon/request_body.py` 的 `RequestBody`、`core_daemon/store.py` 的 `Problem`；前端请求走 `src/coreApi.ts` |
+| 文案和翻译 | `core_daemon/i18n.py` 的 `tr`、`src/i18n.ts` 的 `t`，做法见 `docs/I18N.md` |
+| 界面零件和样式 | `src/shell/`（面板、菜单、下拉、数值框）、`src/settings/shared.tsx`（设置页）、`src/workflow/ui.tsx` 与 `Popover.tsx`（弹窗、浮层）、`src/design/`（颜色、间距、按钮） |
+
+新增、改名或移动公共组件时，同一次提交里更新这张表。
+
 ## 修改方法
 
 1. 先定位通用能力缺口，说明去掉样例名称后还需要什么能力。若无法说明，先停下当前写法并重新分析。

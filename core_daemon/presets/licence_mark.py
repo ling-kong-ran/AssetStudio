@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .i18n import tr
+from ..i18n import tr
 
 LICENCE_COMMERCIAL = "commercial"
 LICENCE_PERPETUAL = "perpetual"

@@ -1975,7 +1975,7 @@
       "asset_id"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "{base_stem}_变体.glb": {
@@ -4049,7 +4049,7 @@
       "status"
     ],
     "files": [
-      "core_daemon/paid_export.py"
+      "core_daemon/presets/paid_export.py"
     ]
   },
   "云端暂时无法提供这个预设（HTTP {status}）": {
@@ -4058,7 +4058,7 @@
       "status"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "云端服务返回了无效数据": {
@@ -4316,7 +4316,7 @@
   "付费内容需要联网使用": {
     "text": "付费内容需要联网使用",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "付费工作流的内容无效：{message}": {
@@ -6131,13 +6131,13 @@
   "商业授权订阅已到期，续费后即可恢复使用": {
     "text": "商业授权订阅已到期，续费后即可恢复使用",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数": {
     "text": "商业授权订阅已到期，续费后即可恢复使用，无需再次消耗点数",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "四格复核": {
@@ -7317,13 +7317,13 @@
       "exc"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "已保存的授权载荷格式无效": {
     "text": "已保存的授权载荷格式无效",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "已保留草稿和检查意见，未入库": {
@@ -8155,7 +8155,7 @@
   "当前离线，这个预设还没有下载到本机": {
     "text": "当前离线，这个预设还没有下载到本机",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "当前系统没有官方便携包，已打开官方下载页": {
@@ -8934,13 +8934,13 @@
   "授权：可用于商业项目，永久有效": {
     "text": "授权：可用于商业项目，永久有效",
     "files": [
-      "core_daemon/licence_mark.py"
+      "core_daemon/presets/licence_mark.py"
     ]
   },
   "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": {
     "text": "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效",
     "files": [
-      "core_daemon/licence_mark.py"
+      "core_daemon/presets/licence_mark.py"
     ]
   },
   "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": {
@@ -8949,7 +8949,7 @@
       "date"
     ],
     "files": [
-      "core_daemon/licence_mark.py"
+      "core_daemon/presets/licence_mark.py"
     ]
   },
   "排队中…": {
@@ -9851,7 +9851,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/paid_export.py"
+      "core_daemon/presets/paid_export.py"
     ]
   },
   "无法获取官方校验和（{exc}），为安全起见已取消安装": {
@@ -10113,7 +10113,7 @@
       "name"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "无法连接云端更新服务，请稍后重试": {
@@ -11880,6 +11880,16 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "没有 {value} 这类素材，可用 {names}": {
+    "text": "没有 {value} 这类素材，可用 {names}",
+    "params": [
+      "names",
+      "value"
+    ],
+    "files": [
+      "core_daemon/presets/library.py"
+    ]
+  },
   "没有一个零件建成，无法装配": {
     "text": "没有一个零件建成，无法装配",
     "files": [
@@ -12077,7 +12087,7 @@
   "没有缩略图": {
     "text": "没有缩略图",
     "files": [
-      "core_daemon/production.py"
+      "core_daemon/presets/api.py"
     ]
   },
   "没有能打进引擎包的内容（特效现在都打不开），只保存了场景。": {
@@ -12132,7 +12142,7 @@
       "asset_id"
     ],
     "files": [
-      "core_daemon/preset_store.py",
+      "core_daemon/presets/store.py",
       "core_daemon/vfx_library.py"
     ]
   },
@@ -13662,6 +13672,16 @@
       "core_daemon/component_build.py"
     ]
   },
+  "素材 {id} 的信息不完整，缺少 {names}": {
+    "text": "素材 {id} 的信息不完整，缺少 {names}",
+    "params": [
+      "id",
+      "names"
+    ],
+    "files": [
+      "core_daemon/presets/library.py"
+    ]
+  },
   "紧凑度": {
     "text": "紧凑度",
     "files": [
@@ -14980,7 +15000,7 @@
       "status"
     ],
     "files": [
-      "core_daemon/paid_export.py"
+      "core_daemon/presets/paid_export.py"
     ]
   },
   "获取动作": {
@@ -15705,7 +15725,7 @@
   "请先解锁正式特效": {
     "text": "请先解锁正式特效",
     "files": [
-      "core_daemon/paid_export.py",
+      "core_daemon/presets/paid_export.py",
       "core_daemon/vfx/item.py"
     ]
   },
@@ -16119,7 +16139,7 @@
   "账号授权已失效，请联网登录后再试": {
     "text": "账号授权已失效，请联网登录后再试",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "账号服务返回了无效的数据": {
@@ -16720,7 +16740,7 @@
   "这个预设已下架": {
     "text": "这个预设已下架",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "这个预设需要 {price} 点解锁": {
@@ -16729,7 +16749,7 @@
       "price"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "这些零件没有建成：{names}": {
@@ -17377,7 +17397,7 @@
   "需要商业授权": {
     "text": "需要商业授权",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "需要商业授权（订阅后需 {price} 点解锁）": {
@@ -17386,7 +17406,7 @@
       "price"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "需要完整的 glTF 2.0 二进制 GLB": {
@@ -17625,7 +17645,7 @@
   "预览素材拉取失败": {
     "text": "预览素材拉取失败",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "预览素材无效": {
@@ -17664,7 +17684,7 @@
   "预设文件校验失败，已删除本地缓存，请重新下载": {
     "text": "预设文件校验失败，已删除本地缓存，请重新下载",
     "files": [
-      "core_daemon/preset_store.py",
+      "core_daemon/presets/store.py",
       "core_daemon/vfx_library.py"
     ]
   },
@@ -17675,13 +17695,13 @@
       "name"
     ],
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "预设需要登录账号后才能使用，登录后会自动下载": {
     "text": "预设需要登录账号后才能使用，登录后会自动下载",
     "files": [
-      "core_daemon/preset_store.py"
+      "core_daemon/presets/store.py"
     ]
   },
   "颜色": {

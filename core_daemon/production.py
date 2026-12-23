@@ -18,7 +18,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Optional, Sequence
 
-from fastapi import APIRouter, Body, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
@@ -2314,17 +2314,6 @@ async def delete_scene_endpoint(scene_id: str, request: Request) -> dict[str, An
 # ---------------------------------------------------------------------------
 # Pillars 1-5: Curated IK Presets, FBX/BVH Import, Blending, Multi-Clip, Rig Linter & Assemblies
 # ---------------------------------------------------------------------------
-@router.get("/production/motion/presets")
-def list_motion_presets_endpoint(refresh: bool = False, bundledOnly: bool = False) -> dict[str, Any]:
-    """`bundledOnly` lists the ones that ship with the app, at once: the full list may wait for the cloud."""
-    from core_daemon import motion_library, preset_store
-    if bundledOnly:
-        return {"presets": motion_library.list_motion_presets(bundled_only=True), "store": preset_store.status()}
-    if refresh:
-        preset_store.invalidate_catalog()
-    return {"presets": motion_library.list_motion_presets(), "store": preset_store.status()}
-
-
 @lru_cache(maxsize=24)
 def _preset_on_mannequin(
     raw: bytes, preset_id: str, mannequin_path: Path, left: Optional[str], right: Optional[str], anti_clip: bool,
@@ -2357,7 +2346,8 @@ async def preview_motion_preset_endpoint(
     antiClip: bool = Query(default=True),
 ) -> Response:
     """Retarget a cloud motion preset onto the explicitly selected mannequin in memory for 3D viewport preview."""
-    from core_daemon import motion_edit, motion_library, preset_store
+    from core_daemon import motion_edit
+    from core_daemon.presets import library, store as preset_store
 
     mannequin_path = find_mannequin_glb(mannequin)
     explicit_l = motion_edit.validate_hand_pose(leftHandPose, "leftHandPose") if leftHandPose is not None else None
@@ -2365,7 +2355,7 @@ async def preview_motion_preset_endpoint(
 
     def _build() -> bytes:
         raw = preset_store.open_preview(f"motion.{preset_id}")
-        meta = motion_library.previewed_preset(preset_id)
+        meta = library.find(f"motion.{preset_id}") or {}
         defaults = meta.get("defaultHandPoses")
         l_pose = (
             explicit_l
@@ -2385,7 +2375,8 @@ async def preview_motion_preset_endpoint(
 
 @router.post("/production/motion/preset")
 async def generate_motion_preset_endpoint(body: MotionPresetGenerateRequest, request: Request) -> dict[str, str]:
-    from core_daemon import motion_library, preset_store
+    from core_daemon import motion_library
+    from core_daemon.presets import store as preset_store
 
     store = _get_store(request)
     manager = _get_manager(request)
@@ -2404,39 +2395,6 @@ async def generate_motion_preset_endpoint(body: MotionPresetGenerateRequest, req
             raise ProductionError(tr("生成内置 IK 动作失败"), str(exc)) from exc
 
     return _submit_or_http(manager, "motion_preset", _run)
-
-
-# ---------------------------------------------------------------------------
-# Server-delivered presets (core_daemon/preset_store.py): state, download with progress, thumbnails, unlock
-# ---------------------------------------------------------------------------
-@router.get("/production/presets/status")
-def preset_store_status() -> dict[str, Any]:
-    from core_daemon import preset_store
-    return {**preset_store.status(), "progress": preset_store.progress()}
-
-
-@router.post("/production/presets/{asset_id}/download")
-def preset_download(asset_id: str) -> dict[str, Any]:
-    from core_daemon import preset_store
-    return {"ok": True, "progress": preset_store.start_download(asset_id)}
-
-
-@router.get("/production/presets/{asset_id}/thumbnail")
-def preset_thumbnail(asset_id: str) -> Response:
-    from core_daemon import preset_store
-    data = preset_store.thumbnail(asset_id)
-    if not data:
-        raise HTTPException(status_code=404, detail=tr("没有缩略图"))
-    media = "image/png" if data[:4] == b"\x89PNG" else "image/jpeg" if data[:3] == b"\xff\xd8\xff" else "image/webp"
-    return Response(content=data, media_type=media, headers={"Cache-Control": "max-age=3600"})
-
-
-@router.post("/production/presets/{asset_id}/unlock")
-def preset_unlock(asset_id: str, payload: dict[str, Any] | None = Body(default=None)) -> dict[str, Any]:
-    from core_daemon import preset_store
-    expected = payload.get("expectedCredits") if isinstance(payload, dict) else None
-    result = preset_store.unlock(asset_id, expected=int(expected) if expected is not None else None)
-    return {"ok": True, **{k: v for k, v in result.items() if k != "licence"}}
 
 
 @router.post("/production/motion/import-mocap")
@@ -3290,20 +3248,10 @@ async def commercial_metrics_get_endpoint(request: Request) -> dict[str, Any]:
     return await run_in_threadpool(commercial.get_catalog_metrics, _get_store(request))
 
 
-@router.get("/production/models/presets")
-async def list_model_presets_endpoint(refresh: bool = False) -> dict[str, Any]:
-    from . import model_library, preset_store
-
-    if refresh:
-        preset_store.invalidate_catalog()
-    presets = await run_in_threadpool(model_library.list_model_presets)
-    return {"presets": presets, "store": await run_in_threadpool(preset_store.status)}
-
-
 @router.get("/production/models/presets/{preset_id}/preview")
 async def preview_model_preset_endpoint(preset_id: str) -> Response:
     """Stream a cloud/bundled model preset GLB in memory for live 3D viewport preview without login."""
-    from . import preset_store
+    from .presets import store as preset_store
 
     glb_bytes = await run_in_threadpool(preset_store.open_preview, f"model.{preset_id}")
     return Response(content=glb_bytes, media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
@@ -3656,7 +3604,7 @@ class ExportPreflightRequest(RequestBody):
 
 @router.post("/production/export/preflight")
 async def export_preflight_endpoint(body: ExportPreflightRequest, request: Request) -> dict[str, Any]:
-    from . import paid_export
+    from .presets import paid_export
 
     for index, item in enumerate(body.items):
         scenes.check_fields(item, scenes.ITEM_FIELDS, f"items[{index}]")
@@ -3672,7 +3620,8 @@ async def export_preflight_endpoint(body: ExportPreflightRequest, request: Reque
 
 @router.post("/production/assets/{asset_id}/export")
 async def export_model_asset_endpoint(asset_id: str, body: AssetExportRequest, request: Request) -> dict[str, Any]:
-    from . import deliver, paid_export
+    from . import deliver
+    from .presets import paid_export
 
     store = _get_store(request)
     cid = _validate_asset_id(asset_id, tr("模型资产"))
@@ -3718,7 +3667,7 @@ async def export_model_asset_endpoint(asset_id: str, body: AssetExportRequest, r
 
 @router.post("/production/assets/batch-export")
 async def batch_export_assets_endpoint(body: AssetBatchExportRequest, request: Request) -> dict[str, Any]:
-    from . import paid_export
+    from .presets import paid_export
 
     store = _get_store(request)
     validated: list[tuple[str, dict[str, Any]]] = []

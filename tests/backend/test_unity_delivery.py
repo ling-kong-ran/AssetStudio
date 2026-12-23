@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 from glb_fixture import sample_glb
 
-from core_daemon import paid_export, publish
+from core_daemon import publish
+
+from core_daemon.presets import paid_export
 from core_daemon.store import Problem, Store
 
 

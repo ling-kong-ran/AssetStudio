@@ -34,11 +34,13 @@ from typing import Any, Callable, Iterator, Sequence
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from . import damaged_files, preset_crypto, shared_files
-from .i18n import tr
-from .store import Problem, Store, default_root
+from .. import damaged_files, shared_files
 
-BUNDLED = Path(__file__).resolve().parent / "presets" / "bundled"
+from . import crypto as preset_crypto
+from ..i18n import tr
+from ..store import Problem, Store, default_root
+
+BUNDLED = Path(__file__).resolve().parent / "bundled"
 CATALOG_TTL = 60.0
 RETRY_OFFLINE = 15.0
 DEFAULT_CACHE_LIMIT = 2 << 30
@@ -166,14 +168,14 @@ def _root() -> Path:
 
 
 def _token() -> str | None:
-    from . import cloud_client
+    from .. import cloud_client
 
     store = _store()
     return (cloud_client.session_token(store) or None) if store is not None else None
 
 
 def _device_id() -> str:
-    from . import cloud_client
+    from .. import cloud_client
 
     store = _store()
     return cloud_client.device_id(store) if store is not None else ""
@@ -182,7 +184,7 @@ def _device_id() -> str:
 def _device_private_key() -> bytes:
     from cryptography.hazmat.primitives import serialization
 
-    from . import cloud_client
+    from .. import cloud_client
 
     store = _store()
     key = cloud_client.device_private_key(store) if store is not None else None
@@ -193,7 +195,7 @@ def _device_private_key() -> bytes:
 
 def _signed_out() -> None:
     """The cloud refused the session: sign this installation out the way cloud_client does."""
-    from . import cloud_client
+    from .. import cloud_client
 
     clear_grants()
     store = _store()
@@ -204,7 +206,7 @@ def _signed_out() -> None:
 def _client() -> Any:
     if _cfg["client"] is not None:
         return _cfg["client"]
-    from . import cloud_client
+    from .. import cloud_client
 
     url = cloud_client.cloud_url()
     if not url:
@@ -343,7 +345,7 @@ def set_cache_limit(limit_bytes: int) -> dict[str, Any]:
 def licence() -> dict[str, Any]:
     """The verified licence payload of this device. AUTH_REQUIRED when logged out, LICENCE_EXPIRED (with the
     verifier's reason: format, unknown_key, signature, device, expired, clock, none) otherwise."""
-    from . import commercial
+    from .. import commercial
 
     if not _token():
         raise _auth_required()
@@ -375,7 +377,7 @@ def _licensed(lic: dict[str, Any], entry: dict[str, Any]) -> bool:
 
 def _local_plan_lapsed() -> bool:
     """True when this device's stored licence was Commercial and its subscription period has passed."""
-    from . import commercial
+    from .. import commercial
 
     store = _store()
     if store is None or not _token():
@@ -399,7 +401,7 @@ def _local_plan_lapsed() -> bool:
 # ---------------------------------------------------------------------------
 # Catalogue
 # ---------------------------------------------------------------------------
-def _family(asset_id: str) -> str:
+def family_of(asset_id: str) -> str:
     return asset_id.split(".", 1)[0]
 
 
@@ -567,7 +569,7 @@ def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
 
 def _bundled_file(asset_id: str, name: str) -> bytes | None:
     """The one file of a bundled preset called `name`, which may be a pattern; None when `asset_id` is not one."""
-    entry = bundled(_family(asset_id)).get(asset_id)
+    entry = bundled(family_of(asset_id)).get(asset_id)
     if entry is None:
         return None
     path, = (BUNDLED / entry["family"] / entry["slug"]).glob(name)
@@ -674,14 +676,14 @@ def remembered(family: str) -> list[dict[str, Any]]:
 
 
 def get(asset_id: str) -> dict[str, Any]:
-    ours = bundled(_family(asset_id)).get(asset_id)
+    ours = bundled(family_of(asset_id)).get(asset_id)
     if ours is not None:
         return ours
     if not _token():
         raise _auth_required()
-    entry = next((e for e in catalog(_family(asset_id)) if e["id"] == asset_id), None)
+    entry = next((e for e in catalog(family_of(asset_id)) if e["id"] == asset_id), None)
     if entry is None:
-        if _net["online"] is False and not _read("catalog.json", {}).get("families", {}).get(_family(asset_id)):
+        if _net["online"] is False and not _read("catalog.json", {}).get("families", {}).get(family_of(asset_id)):
             raise _offline(asset_id)
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
     return entry
@@ -767,7 +769,7 @@ def _grant(asset_id: str, token: str, *, version_id: str | None = None, entry: d
     if resp.status_code == 403:
         _drop_mem_grant(asset_id)
         with _lock:
-            _fetched.pop(_family(asset_id), None)
+            _fetched.pop(family_of(asset_id), None)
         body = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
         base = entry or {}
         raise _not_entitled({
@@ -785,7 +787,7 @@ def _grant(asset_id: str, token: str, *, version_id: str | None = None, entry: d
         # Withdrawn: the account had it, nobody gets it any more (scenes show it as taken down).
         _drop_mem_grant(asset_id)
         with _lock:
-            _fetched.pop(_family(asset_id), None)
+            _fetched.pop(family_of(asset_id), None)
         raise Problem(410, tr("这个预设已下架"), code="PRESET_WITHDRAWN", extra={"assetId": asset_id})
     if resp.status_code == 404:
         raise Problem(404, tr("没有这个预设：{asset_id}", asset_id=asset_id), code="PRESET_NOT_FOUND")
@@ -1093,7 +1095,7 @@ def open(asset_id: str, *, purpose: str = "viewport") -> bytes:  # noqa: A001 - 
             purpose=purpose,
             asset_id=asset_id,
             origin_presets=(asset_id,),
-            family=_family(asset_id),
+            family=family_of(asset_id),
         )
     return plain
 
@@ -1123,12 +1125,12 @@ def require_live_grant(
 
 def is_paid_preset(asset_id: str) -> bool:
     """True when `asset_id` is known (from catalogue or remembered cache) to be a non-free cloud preset."""
-    if not asset_id or asset_id in bundled(_family(asset_id)):
+    if not asset_id or asset_id in bundled(family_of(asset_id)):
         return False
     tiers = _catalog_tiers()
     if asset_id in tiers:
         return is_paid_tier(tiers[asset_id])
-    for item in remembered(_family(asset_id)):
+    for item in remembered(family_of(asset_id)):
         if item.get("id") == asset_id:
             return is_paid_tier(item.get("tier"))
     try:
@@ -1289,7 +1291,7 @@ def thumbnail(asset_id: str) -> bytes | None:
     except Problem as exc:
         if exc.code != "AUTH_REQUIRED":
             raise
-        fam = _family(asset_id)
+        fam = family_of(asset_id)
         entry = next((e for e in remembered(fam) if e["id"] == asset_id), None)
         if entry is None:
             entry = next((e for e in public_catalog(fam) if e["id"] == asset_id), None)
@@ -1317,9 +1319,9 @@ def thumbnail(asset_id: str) -> bytes | None:
 def unlock(asset_id: str, expected: int | None = None) -> dict[str, Any]:
     """Spends credits on a credit-priced preset through the account service (POST /cloud/account/unlock, which also
     returns the new licence), then refreshes the catalogue."""
-    from . import cloud_client
+    from .. import cloud_client
 
-    if asset_id in bundled(_family(asset_id)):
+    if asset_id in bundled(family_of(asset_id)):
         raise Problem(422, tr("{asset_id} 随软件附带，不用解锁", asset_id=asset_id), code="NOTHING_TO_UNLOCK")
     store = _store()
     if store is None or not _token():

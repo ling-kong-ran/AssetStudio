@@ -14,7 +14,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from cloud_fixture import SYNTHETIC_MODEL_CREDIT, SYNTHETIC_MODEL_DROPS, SYNTHETIC_MODEL_GROUPS
-from core_daemon import model_library, preset_store, scenes
+from core_daemon import model_library, scenes
+from core_daemon.presets import library, store as preset_store
 from core_daemon.store import Problem, Store, inspect_glb_meta
 
 
@@ -77,9 +78,9 @@ DROPS = {slug: price for slug, (price, _pf) in SYNTHETIC_MODEL_DROPS.items()}
 
 def test_logged_out_offline_has_no_model_presets(preset_logged_out, tmp_path: Path):
     """No model ships with the app: without a login and a cloud there is nothing, and using one asks for a login."""
-    assert model_library.list_model_presets() == []
+    assert library.rows("model") == []
     store = Store(tmp_path / "store")
-    for use in (lambda: model_library.get_model_preset("test_prop"),
+    for use in (lambda: library.get("model.test_prop"),
                 lambda: model_library.generate_builtin_model(store, "test_prop")):
         with pytest.raises(Problem) as err:
             use()
@@ -88,7 +89,7 @@ def test_logged_out_offline_has_no_model_presets(preset_logged_out, tmp_path: Pa
 
 
 def test_catalogue_metadata_and_schemas(preset_login):
-    presets = model_library.list_model_presets()
+    presets = library.rows("model")
     by_id = {p["id"]: p for p in presets}
     assert set(by_id) == {pid for ids in EXPECTED_PRESET_GROUPS.values() for pid in ids} | set(DROPS)
     for slug, price in DROPS.items():
@@ -98,16 +99,14 @@ def test_catalogue_metadata_and_schemas(preset_login):
         assert by_id[slug]["state"] == "locked" and by_id[slug]["drop"]["presetSlug"]
 
     for group, expected_ids in EXPECTED_PRESET_GROUPS.items():
-        group_items = model_library.list_model_presets(group=group)
-        assert {item["id"] for item in group_items if not item["drop"]} == expected_ids
+        assert {p["id"] for p in presets if p["group"] == group and not p["drop"]} == expected_ids
 
     for p in presets:
         assert p["name"]
-        assert p["filename"].endswith(".glb")
         assert p["category"] == p["group"]
         assert p["credit"] == SYNTHETIC_MODEL_CREDIT
         assert p["storeCategory"] in ("scene_prop", "weapon_prop")
-        assert p["packedReady"] is False and p["sizeBytes"] > 0  # nothing is downloaded yet
+        assert p["state"] != "ready" and p["sizeBytes"] > 0  # nothing is downloaded yet
         assert p["i18n"]["zh-CN"]["name"] == p["name"]
         assert p["i18n"]["en"]["name"]
         schema = p["paramSchema"]
@@ -153,12 +152,12 @@ def test_catalogue_metadata_and_schemas(preset_login):
     assert model_library.is_default_variant_params(model_library.resolve_preset_params("test_prop"))
 
     with pytest.raises(Problem):
-        model_library.get_model_preset("nonexistent_preset")
+        library.get("model.nonexistent_preset")
 
 
 def test_catalogue_glbs_open_as_grounded_pbr_models(preset_login, tmp_path: Path):
     """Every preset opens as a grounded, textured GLB without degenerate faces."""
-    presets = [p for p in model_library.list_model_presets() if not p["drop"] and p["access"] == "granted"]
+    presets = [p for p in library.rows("model") if not p["drop"] and p["access"] == "granted"]
     expected_count = sum(len(ids) for ids in EXPECTED_PRESET_GROUPS.values()) - 1  # plan_model_prop is locked for free user
     assert len(presets) == expected_count
 
@@ -334,7 +333,7 @@ def test_reset_and_seed_workspace_entitled_models(preset_login, tmp_path: Path):
     saved_scene = scenes.save_scene(store, name="旧测试场景", scene={"actors": [], "items": [], "audioClips": []})
     assert len(scenes.list_scenes(store)) == 1
 
-    entitled_models = [p for p in model_library.list_model_presets() if not p["drop"] and p["access"] == "granted"]
+    entitled_models = [p for p in library.rows("model") if not p["drop"] and p["access"] == "granted"]
     report = model_library.reset_and_seed_workspace(
         store,
         keep_demo_char_id=demo["id"],

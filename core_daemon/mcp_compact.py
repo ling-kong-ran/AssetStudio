@@ -30,6 +30,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import agent_skills, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
+from .presets import library
 from .store import Problem, Store
 
 
@@ -1232,7 +1233,7 @@ def create_compact_mcp(
     stateless_http: bool = False,
 ) -> FastMCP:
     """Create the compact MCP server (Streamable HTTP + stdio)."""
-    from . import preset_store
+    from .presets import store as preset_store
     from .vfx import gas
 
     # The vfx tool opens cloud presets through the preset store, which serves one store per process: this one (as
@@ -1582,7 +1583,7 @@ def create_compact_mcp(
     @server.resource("assetstudio://catalog/summary")
     def resource_catalog_summary() -> str:
         """Live summary counts across models, motions, VFX, SFX, and saved scenes."""
-        from . import assemblies, model_library, motion_library, projects
+        from . import assemblies, projects
 
         proj_state = projects.list_projects(store)
         active_proj = next((p for p in proj_state["projects"] if p["id"] == proj_state["activeProjectId"]), None)
@@ -1599,9 +1600,9 @@ def create_compact_mcp(
                 else None
             ),
             "archivedGlbAssets": len(store.list_assets()),
-            "builtinModelPresets": len(model_library.list_model_presets()),
-            "builtinMotionPresets": len(motion_library.list_motion_presets()),
-            "vfxPresets": len(vfx_library.presets()),
+            "builtinModelPresets": len(library.rows("model")),
+            "builtinMotionPresets": len(library.rows("motion")),
+            "vfxPresets": len(library.rows("vfx")),
             "sfxSoundClasses": len(sfx_engine.list_sound_classes()["classes"]),
             "archivedAudioClips": len(sfx_engine.list_audio(store)),
             "savedAssemblies": len(assemblies.list_assemblies(store)),
@@ -1667,7 +1668,7 @@ def create_compact_mcp(
         Skill: assetstudio-project-brief."""
         async def _run():
             if action == "overview":
-                from . import assemblies, model_library, motion_library, projects
+                from . import assemblies, projects
                 proj_state = projects.list_projects(store)
                 active_proj = next((p for p in proj_state["projects"] if p["id"] == proj_state["activeProjectId"]), None)
                 return _ok(
@@ -1705,9 +1706,9 @@ def create_compact_mcp(
                             "audio": len(sfx_engine.list_audio(store)),
                             "scenes": len(scenes.list_scenes(store)),
                             "assemblies": len(assemblies.list_assemblies(store)),
-                            "modelPresets": len(model_library.list_model_presets()),
-                            "motionPresets": len(motion_library.list_motion_presets()),
-                            "vfxPresets": len(vfx_library.presets()),
+                            "modelPresets": len(library.rows("model")),
+                            "motionPresets": len(library.rows("motion")),
+                            "vfxPresets": len(library.rows("vfx")),
                             "sfxSoundClasses": len(sfx_engine.list_sound_classes()["classes"]),
                             "uiTemplates": len(ui_vector.UI_TEMPLATES),
                         },
@@ -2162,8 +2163,12 @@ def create_compact_mcp(
                 return _ok("model_3d", action, result, next_hint=guide if result["stage"] != "completed" else
                            "Engine readiness scores describe static bundle checks only. Run an actual import and verify pivots, materials and LODs in each target engine before claiming engine verification.")
             if action == "list_presets":
-                from . import model_library
-                presets = model_library.list_model_presets(group=p.get("group"))
+                presets = library.rows("model")
+                if p.get("group"):
+                    from .model_library import MODEL_GROUPS
+                    if p["group"] not in MODEL_GROUPS:
+                        raise Problem(422, f"params.group: {p['group']!r} is not a group; one of {', '.join(MODEL_GROUPS)}")
+                    presets = [x for x in presets if x["group"] == p["group"]]
                 if detail == "summary":
                     presets = [
                         {"id": x.get("id"), "name": x.get("name"), "group": x.get("group"), "tags": (x.get("tags") or [])[:5],
@@ -5424,8 +5429,7 @@ def create_compact_mcp(
         async def _run():
             p = dict(params or {})
             if action == "list_presets":
-                from . import motion_library
-                presets = motion_library.list_motion_presets()
+                presets = library.rows("motion")
                 if category:
                     presets = [x for x in presets if str(x.get("category") or "").lower() == category.lower()]
                 return _ok("motion", action, _paginate([_summarize_motion_preset(x, detail) for x in presets], limit, offset))
@@ -6159,7 +6163,7 @@ def create_compact_mcp(
             if action == "list_presets":
                 # What ships with the app and the cloud catalogue, as the workshop library shows it: access (granted, plan,
                 # credits), state (ready, download, locked, offline, or login when nobody is signed in) and price.
-                all_rows = await asyncio.to_thread(vfx_library.presets)
+                all_rows = await asyncio.to_thread(library.rows, "vfx")
                 keys = ("id", "name", "category", "tags", "tagLabels", "phases", "markers", "points", "tier", "price", "yourPrice",
                         "planFree", "access", "state")
                 rows = [{k: r[k] for k in keys} for r in all_rows]
@@ -6250,12 +6254,10 @@ def create_compact_mcp(
                 return _command_envelope("vfx", action, await _change(
                     {"type": "item.update", "id": _require_str(item_id, "item_id"), "patch": patch}, wait_seconds))
             if action == "unlock_preset":
-                from . import preset_store
-                row = await asyncio.to_thread(vfx_library.get, _require_str(preset_id, "preset_id"))
                 expected = p.get("expectedCredits")
-                result = await asyncio.to_thread(preset_store.unlock, row["assetId"], int(expected) if expected is not None else None)
-                shown = {k: v for k, v in result.items() if k not in ("licence", "entry")}
-                return _ok("vfx", action, {**shown, "preset": vfx_library.describe(result["entry"])})
+                asset_id = f"{vfx_library.FAMILY}.{_require_str(preset_id, 'preset_id')}"
+                await asyncio.to_thread(library.get, asset_id)
+                return _ok("vfx", action, await asyncio.to_thread(library.unlock, asset_id, int(expected) if expected is not None else None))
             if action in ("generate_texture", "set_texture"):
                 if (item_id is None) != (texture is None):
                     raise Problem(422, "item_id and texture (its name in the design) belong together")
