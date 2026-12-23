@@ -259,15 +259,12 @@ def is_default_variant_params(resolved: dict[str, Any]) -> bool:
 def _invoke_pbr_variant_blender(source_glb: Path, out_glb: Path, params: dict[str, Any], *, store: Store) -> dict[str, Any]:
     if not source_glb.is_file():
         raise Problem(404, tr("找不到源 PBR 模型文件：{source_glb}", source_glb=source_glb))
-    what = tr("PBR 变体生成")
-    with tempfile.TemporaryDirectory(prefix="as_pbrvar_", dir=store.stage) as tmp:
+    with tempfile.TemporaryDirectory(prefix="as_pbrvar_", dir=store.stage, ignore_cleanup_errors=True) as tmp:
         config = Path(tmp) / "variant_cfg.json"
         config.write_text(json.dumps({"sourcePath": str(source_glb), "outPath": str(out_glb), "params": params},
                                      ensure_ascii=False), encoding="utf-8")
-        stats = blender.result(blender.run(bridge_scripts() / "blender_pbr_variant.py", [config], cwd=Path(tmp),
-                                           what=what, timeout=180, store=store))
-    blender.written(out_glb, what=what)
-    return stats
+        return blender.result(blender.run(bridge_scripts() / "blender_pbr_variant.py", [config], cwd=Path(tmp),
+                                          what=tr("PBR 变体生成"), writes=[out_glb], timeout=180, store=store))
 
 
 # ---------------------------------------------------------------------------

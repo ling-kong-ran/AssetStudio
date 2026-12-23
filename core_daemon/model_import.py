@@ -97,17 +97,16 @@ def convert_model_to_glb(src_path: Path, out_glb: Path, *, store: Store | Any = 
                 ext=ext or "(unknown)",
             ),
         )
-    what = tr("转换 {ext} 模型", ext=ext.upper())
     try:
         blender.run_source(
             _BLENDER_CONVERT_MODEL_SCRIPT,
             {"srcPath": str(src_path), "outPath": str(out_glb)},
             cwd=store.stage if store is not None else out_glb.parent,
-            what=what,
+            what=tr("转换 {ext} 模型", ext=ext.upper()),
+            writes=[out_glb],
             timeout=180,
             store=store,
         )
-        blender.written(out_glb, what=what)
     except blender.NotInstalled as exc:
         raise Problem(
             422,

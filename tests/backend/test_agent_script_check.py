@@ -189,13 +189,18 @@ def test_a_script_is_checked_by_every_entry_point(tmp_path: Path) -> None:
 def test_blender_gets_no_keys_tokens_or_provider_settings() -> None:
     base = {
         "PATH": "/usr/bin", "HOME": "/home/u", "LANG": "C.UTF-8", "LC_ALL": "C", "DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/u",
-        "LD_LIBRARY_PATH": "/opt/x", "CUDA_VISIBLE_DEVICES": "0", "BLENDER_USER_CONFIG": "/c", "STUDIO_PBR_BAKE": "0",
+        "LD_LIBRARY_PATH": "/opt/x", "CUDA_VISIBLE_DEVICES": "0", "BLENDER_USER_CONFIG": "/c",
+        "BLENDER_SYSTEM_SCRIPTS": "/s", "BLENDER_OCIO": "/o", "NVIDIA_VISIBLE_DEVICES": "all", "DRI_PRIME": "1",
+        "__EGL_VENDOR_LIBRARY_FILENAMES": "/e.json", "__EGL_VENDOR_LIBRARY_DIRS": "/e", "EGL_PLATFORM": "surfaceless",
+        "GALLIUM_DRIVER": "llvmpipe", "HSA_OVERRIDE_GFX_VERSION": "10.3.0",
         "SystemRoot": r"C:\Windows", "TEMP": r"C:\Temp",
         "ANTHROPIC_API_KEY": "a", "OPENAI_API_KEY": "b", "GEMINI_API_KEY": "c", "GH_TOKEN": "d", "AWS_SECRET_ACCESS_KEY": "e",
         "ASSETSTUDIO_MCP_TOKEN": "f", "ASSETSTUDIO_MCP_URL": "g", "ASSET_STUDIO_CORE_PORT": "4178", "HTTPS_PROXY": "http://u:p@h",
         "ANTHROPIC_BASE_URL": "h", "CLAUDE_CODE_USE_BEDROCK": "1", "TRIPO_API_KEY": "i", "SSH_AUTH_SOCK": "/s", "PYTHONPATH": "/evil",
-        "LD_PRELOAD": "/evil.so", "NODE_OPTIONS": "--x",
+        "LD_PRELOAD": "/evil.so", "NODE_OPTIONS": "--x", "NVIDIA_API_KEY": "j", "BLENDER_MCP_TOKEN": "k", "STUDIO_TOKEN": "l",
     }
     env = blender.environment(base)
     assert set(env) == {"PATH", "HOME", "LANG", "LC_ALL", "DISPLAY", "XDG_RUNTIME_DIR", "LD_LIBRARY_PATH", "CUDA_VISIBLE_DEVICES",
-                        "BLENDER_USER_CONFIG", "STUDIO_PBR_BAKE", "SystemRoot", "TEMP"}
+                        "BLENDER_USER_CONFIG", "SystemRoot", "TEMP", "BLENDER_SYSTEM_SCRIPTS",
+                        "BLENDER_OCIO", "NVIDIA_VISIBLE_DEVICES", "DRI_PRIME", "__EGL_VENDOR_LIBRARY_FILENAMES",
+                        "__EGL_VENDOR_LIBRARY_DIRS", "EGL_PLATFORM", "GALLIUM_DRIVER", "HSA_OVERRIDE_GFX_VERSION"}

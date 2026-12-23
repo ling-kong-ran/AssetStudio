@@ -224,18 +224,17 @@ def import_mocap_file(store: Store, src_path: Path, name: str | None = None) -> 
         )
         return {"ok": True, "asset": archived}
 
-    with tempfile.TemporaryDirectory(prefix="as_mocap_", dir=store.stage) as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="as_mocap_", dir=store.stage, ignore_cleanup_errors=True) as tmp_str:
         out_glb = Path(tmp_str) / f"{src_path.stem}.glb"
-        what = tr("外部动捕导入")
         blender.run_source(
             _BLENDER_IMPORT_MOCAP_SCRIPT,
             {"srcPath": str(src_path), "outPath": str(out_glb), "fps": 30},
             cwd=out_glb.parent,
-            what=what,
+            what=tr("外部动捕导入"),
+            writes=[out_glb],
             timeout=120,
             store=store,
         )
-        blender.written(out_glb, what=what)
         out_name = (name or f"{src_path.stem}.glb")
         if not out_name.lower().endswith(".glb"):
             out_name += ".glb"

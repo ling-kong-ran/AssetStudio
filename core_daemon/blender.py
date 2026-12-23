@@ -24,24 +24,31 @@ logger = logging.getLogger(__name__)
 
 TIMEOUT_SECONDS = float(os.environ.get("ASSET_STUDIO_BLENDER_TIMEOUT") or 300)
 RESULT_PREFIX = "ASTUDIO_RESULT "
+# Per stream, and up to twice as much between two cuts.
+KEPT_OUTPUT_BYTES = planner.MAX_SUBPROCESS_OUTPUT_BYTES
 # Windows refuses a command line above 32767 characters, and a part with many materials has a longer recipe.
 MAX_ARGS_CHARS = 16_000
 _ARGS_FILE_SCRIPT = Path(__file__).resolve().parent / "scripts" / "blender_args_file.py"
 _TRACEBACK = "Traceback (most recent call last):"
 _REASON_CHARS = 500
+_LOG_CHARS = 1000
 
 
 class BlenderError(ProductionError):
     """`user_message` names the action and the reason, `detail` is the reason followed by the end of Blender's log.
 
     `code` is what the script reported next to its error (see `result`), `status` the HTTP status of the kind.
+    `str()` gives `user_message`, because most callers pass that text on to the user; an agent gets `detail`.
     """
 
     status = 502
 
     def __init__(self, user_message: str, detail: str = "", *, code: str | None = None) -> None:
-        super().__init__(user_message, detail)
+        super().__init__(user_message, detail or user_message)
         self.code = code
+
+    def __str__(self) -> str:
+        return self.user_message
 
 
 class NotInstalled(BlenderError):
@@ -79,10 +86,12 @@ _ENV_EXACT = frozenset({
     "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA",
     "USERPROFILE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "NUMBER_OF_PROCESSORS",
     "PROCESSOR_ARCHITECTURE", "OS", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "SHELL", "TERM",
+    "BLENDER_OCIO", "DRI_PRIME", "NVIDIA_VISIBLE_DEVICES", "NVIDIA_DRIVER_CAPABILITIES",
 })
+# No prefix a key or token could start with, such as NVIDIA_API_KEY.
 _ENV_PREFIXES = (
-    "LC_", "BLENDER", "LIBGL_", "MESA_", "__GL", "__NV", "NVIDIA_", "CUDA_", "OPTIX_", "HIP_", "ROCM_", "VK_",
-    "SDL_", "FONTCONFIG_", "OCIO", "OMP_", "MKL_", "OPENBLAS_", "STUDIO_",
+    "LC_", "BLENDER_USER_", "BLENDER_SYSTEM_", "LIBGL_", "MESA_", "GALLIUM_", "EGL_", "__EGL_", "__GL", "__NV", "CUDA_",
+    "OPTIX_", "HIP_", "HSA_", "ROCM_", "VK_", "SDL_", "FONTCONFIG_", "OCIO", "OMP_", "MKL_", "OPENBLAS_",
 )
 
 
@@ -101,29 +110,41 @@ def environment(base: Mapping[str, str] | None = None, *, scratch: Path | None =
     return env
 
 
+class _End(bytearray):
+    """The end of a stream. The result comes last, and a script that prints in a loop must not fill the memory."""
+
+    def add(self, line: str) -> None:
+        self.extend(line.encode("utf-8"))
+        if len(self) > 2 * KEPT_OUTPUT_BYTES:
+            del self[:-KEPT_OUTPUT_BYTES]
+
+    def text(self) -> str:
+        return self.decode("utf-8", errors="replace")
+
+
 def run(
     script: Path,
     args: Sequence[str | Path],
     *,
     cwd: Path,
     what: str,
+    writes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
     cancel_event: threading.Event | None = None,
 ) -> str:
     """Run a script file in a background Blender and return what it printed; anything but success is a BlenderError.
 
-    `what` names the action in the user's words and starts every message. Blender's temporary files go into a scratch
-    folder inside `cwd`, which is removed afterwards. Only the caller knows which files the script had to write: it
-    checks them with `written`.
+    `what` names the action in the user's words and starts the message of a run that failed. `writes` are the files the
+    script has to leave: an operator that gives up leaves none and still ends without an error. Blender's temporary
+    files go into a scratch folder inside `cwd`, which is removed afterwards.
     """
     script = Path(script).absolute()
     if not script.is_file():
         raise BlenderError(tr("缺少 Blender 桥接脚本：{script_name}", script_name=script.name))
     program = executable(store)
     argv = [str(arg) for arg in args]
-    out: list[str] = []
-    err: list[str] = []
+    out, err = _End(), _End()
     # Windows can keep a file of the scene open for a moment after Blender is done; that must not hide the result.
     with tempfile.TemporaryDirectory(dir=Path(cwd).absolute(), prefix="as-b-", ignore_cleanup_errors=True) as folder:
         scratch = Path(folder)
@@ -134,29 +155,37 @@ def run(
         command = [str(program), "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
                    "--python", str(script), "--", *argv]
         try:
-            # Line by line: the output kept by the runner ends at a size limit, and the result comes last.
+            # The runner keeps the beginning of the output, `_End` its end.
             code, _, _, timed_out = planner.run_subprocess_bounded(
                 command, cwd=Path(cwd), timeout=timeout, env=environment(scratch=scratch), cancel_event=cancel_event,
-                on_stdout_line=out.append, on_stderr_line=err.append,
+                max_output_bytes=0, on_stdout_line=out.add, on_stderr_line=err.add,
             )
         except OSError as exc:
             raise NotInstalled(tr("启动 Blender 进程失败，请检查安装路径"), str(exc)) from exc
     # Blender's closing line says only that the script failed, and stands after the exception that says why.
-    output, errors = "".join(out), re.sub(r"(?m)^Error: script failed, file: .*$", "", "".join(err)).rstrip()
-    if timed_out:
-        raise TimedOut(tr("{what}超时，请降低复杂度后重试", what=what))
-    if code == 0:
+    output, errors = out.text(), re.sub(r"(?m)^Error: script failed, file: .*$", "", err.text()).rstrip()
+    missing = [path.name for path in writes if not path.is_file() or path.stat().st_size == 0]
+    if code == 0 and not timed_out and not missing:
         return output
     if cancel_event is not None and cancel_event.is_set():
         raise Cancelled(tr("{what}已取消", what=what))
-    reported = _reported(output) or {}
-    if isinstance(reported.get("error"), str):
-        reason, log = reported["error"], ""
+    log = f"{output[-_LOG_CHARS:]}\n{errors[-_LOG_CHARS:]}".strip()
+    if timed_out:
+        message = tr("{what}超时，请降低复杂度后重试", what=what)
+        error = TimedOut(message, f"{message}\n{log}".strip())
     else:
-        reason, log = _failure(code, errors), f"{output[-300:]}\n{errors[-1000:]}".strip()
-    logger.warning("Blender failed (%s, exit %s): %s\n%s", what, code, reason, log)
-    raise BlenderError(tr("{what}失败：{reason}", what=what, reason=reason), f"{reason}\n{log}".strip(),
-                       code=reported.get("code"))
+        reported = _reported(output) or {}
+        if isinstance(reported.get("error"), str):
+            reason, log = reported["error"], ""
+        elif code:
+            reason = _failure(code, errors)
+        else:
+            said = _last_line(errors)
+            reason = tr("没有生成文件 {name}", name=", ".join(missing)) + (f" ({said})" if said else "")
+        error = BlenderError(tr("{what}失败：{reason}", what=what, reason=reason), f"{reason}\n{log}".strip(),
+                             code=reported.get("code"))
+    logger.warning("Blender failed (%s, exit %s): %s", what, code, error.detail)
+    raise error
 
 
 def run_source(
@@ -165,6 +194,7 @@ def run_source(
     *,
     cwd: Path,
     what: str,
+    writes: Sequence[Path] = (),
     timeout: float = TIMEOUT_SECONDS,
     store: Any = None,
     cancel_event: threading.Event | None = None,
@@ -174,14 +204,8 @@ def run_source(
         script, config_file = Path(folder) / "script.py", Path(folder) / "config.json"
         script.write_text(source, encoding="utf-8")
         config_file.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
-        return run(script, [config_file], cwd=cwd, what=what, timeout=timeout, store=store, cancel_event=cancel_event)
-
-
-def written(path: Path, *, what: str) -> Path:
-    """`path` when the script wrote it. An operator that gives up leaves no file and no error behind."""
-    if not path.is_file() or path.stat().st_size == 0:
-        raise BlenderError(tr("{what}失败：{reason}", what=what, reason=tr("没有生成文件 {name}", name=path.name)))
-    return path
+        return run(script, [config_file], cwd=cwd, what=what, writes=writes, timeout=timeout, store=store,
+                   cancel_event=cancel_event)
 
 
 def result(output: str) -> dict[str, Any]:
@@ -207,15 +231,20 @@ def _reported(output: str) -> dict[str, Any] | None:
 
 def _failure(code: int, errors: str) -> str:
     """The reason, in one line or the few of a long message."""
+    said = _last_line(errors)
+    if code != 1:
+        # Not an end that Python chose: what was printed before, even a traceback, need not be the cause.
+        name = signal.Signals(-code).name if code < 0 and -code in set(signal.Signals) else code
+        return f"{tr('Blender 意外退出（{code}）', code=name)} {said}".strip()
     lines = errors.rpartition(_TRACEBACK)[2].splitlines() if _TRACEBACK in errors else []
     # The exception follows the indented frames and may run over several lines, up to Blender's blank line.
     start = next((at for at, line in enumerate(lines) if line and not line[0].isspace()), None)
     if start is not None:
         end = next((at for at in range(start, len(lines)) if not lines[at].strip()), len(lines))
         return "\n".join(lines[start:end])[:_REASON_CHARS]
+    return said or tr('Blender 意外退出（{code}）', code=code)
+
+
+def _last_line(errors: str) -> str:
     said = [line for line in errors.splitlines() if line.strip() and not line[0].isspace()]
-    last = said[-1][:_REASON_CHARS] if said else ""
-    if code == 1 and last:  # the exit code of a script that stopped itself, or that Python could not read
-        return last
-    name = signal.Signals(-code).name if code < 0 and -code in set(signal.Signals) else code
-    return f"{tr('Blender 意外退出（{code}）', code=name)} {last}".strip()
+    return said[-1][:_REASON_CHARS] if said else ""

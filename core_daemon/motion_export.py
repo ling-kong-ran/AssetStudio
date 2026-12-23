@@ -548,16 +548,15 @@ def export_motion_package(
                 ),
                 encoding="utf-8",
             )
-            what = tr("Blender FBX 导出")
             blender.run(
                 bridge_scripts() / "blender_export_fbx.py",
                 [cfg_path],
                 cwd=tmp_dir,
-                what=what,
+                what=tr("Blender FBX 导出"),
+                writes=[final_path],
                 timeout=180.0,
                 store=store,
             )
-            blender.written(final_path, what=what)
 
         return {
             "ok": True,

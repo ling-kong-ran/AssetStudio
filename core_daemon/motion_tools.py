@@ -267,7 +267,7 @@ def render_motion_audit(
     audit_root = store.root / "motion_audits" / f"{asset_id[:16]}-{uuid.uuid4().hex[:6]}"
     audit_root.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage) as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="as_audit_", dir=store.stage, ignore_cleanup_errors=True) as tmp_str:
         tmp = Path(tmp_str)
         glb_path, eff_asset_id, eff_standard = resolve_audit_glb_with_rig(
             store, asset_id, tmp, mannequin=mannequin
@@ -291,7 +291,7 @@ def render_motion_audit(
                 hand_bone_name = str(nm) if isinstance(nm, str) and nm else None
 
         frames_dir = tmp / "frames"
-        what = tr("动作审片")
+        meta_path = frames_dir / "audit_meta.json"
         blender.run_source(
             _BLENDER_AUDIT_SCRIPT,
             {
@@ -306,11 +306,11 @@ def render_motion_audit(
                 "frameHeight": 400,
             },
             cwd=tmp,
-            what=what,
+            what=tr("动作审片"),
+            writes=[meta_path],
             timeout=180,
             store=store,
         )
-        meta_path = blender.written(frames_dir / "audit_meta.json", what=what)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         sheet_frames: list[int] = meta.get("sheetFrames", [])
         front_files = [frames_dir / f"front_{i:02d}_f{f:03d}.png" for i, f in enumerate(sheet_frames)]

@@ -17,7 +17,6 @@ from core_daemon import (
     motion_library,
 )
 from core_daemon.api import create_app
-from core_daemon.editors import discover_editor
 from core_daemon.store import Store, inspect_glb
 from cloud_fixture import offline_licence
 
@@ -419,11 +418,8 @@ def test_export_endpoints_bvh_glb_security_and_replace_source(tmp_path: Path):
         assert walk_wave["id"] not in {a["id"] for a in store.list_assets()}
 
 
-def test_export_fbx_via_blender_when_available(tmp_path: Path, monkeypatch):
-    blender_info = discover_editor("blender", probe_version=False)
-    if not blender_info.get("available"):
-        pytest.skip("Blender executable not available on this machine")
-
+@pytest.mark.blender
+def test_export_fbx_via_blender(tmp_path: Path, monkeypatch):
     store = Store(tmp_path / "store")
     walk = motion_library.generate_preset_motion(store, "walk_cycle")["asset"]
 

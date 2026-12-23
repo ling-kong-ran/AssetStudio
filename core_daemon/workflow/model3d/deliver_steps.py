@@ -755,7 +755,6 @@ def _run_blender_high_to_low_bake(
 ) -> dict[str, Any]:
     """Bake high-poly materials/normals/AO onto low-poly mesh via `bridges/blender_refine.py`."""
     meta_path = work_dir / "bake_meta.json"
-    what = tr("高低模烘焙")
     blender.run_source(
         _HIGH_TO_LOW_BAKE_SCRIPT,
         {
@@ -768,13 +767,12 @@ def _run_blender_high_to_low_bake(
             "bridges": str(publish_mod.bridge_scripts()),
         },
         cwd=work_dir,
-        what=what,
+        what=tr("高低模烘焙"),
+        writes=[out_glb, meta_path],
         timeout=timeout,
         store=store,
         cancel_event=cancel_event,
     )
-    blender.written(out_glb, what=what)
-    blender.written(meta_path, what=what)
     report = json.loads(meta_path.read_text(encoding="utf-8"))
     if report.get("ok") is not True or not report.get("parts"):
         raise ProductionError(tr("烘焙质量报告无效"))
@@ -960,21 +958,20 @@ def _run_export_roundtrip_probe(
     work_dir.mkdir(parents=True, exist_ok=True)
     # Blend snapshots, unpacked maps and GLB reimports are probe-local. Only
     # the receipt and the exact FBX files used by fbx_artifact survive it.
-    with tempfile.TemporaryDirectory(dir=work_dir, prefix="rt-") as tmp:
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix="rt-", ignore_cleanup_errors=True) as tmp:
         scratch = Path(tmp).resolve()
         out_json = scratch / "roundtrip_probe.json"
-        what = tr("导出往返")
         blender.run_source(
             _ROUNDTRIP_PROBE_SCRIPT,
             {"source": str(glb_path), "out": str(out_json), "work": str(scratch), "pairs": pairs,
              "bridges": str(publish_mod.bridge_scripts())},
             cwd=scratch,
-            what=what,
+            what=tr("导出往返"),
+            writes=[out_json],
             timeout=timeout,
             store=store,
             cancel_event=cancel_event,
         )
-        blender.written(out_json, what=what)
         data = json.loads(out_json.read_text(encoding="utf-8"))
         rows = list(data.get("rows") or [])
         if data.get("ok") is not True or sorted([[r["engine"], r["format"]] for r in rows]) != sorted(pairs):
@@ -1835,11 +1832,10 @@ def retopo(state: Model3DState) -> dict[str, Any]:
                 [src_path, cand_glb, json.dumps(refine_args, ensure_ascii=False)],
                 cwd=out_dir,
                 what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
+                writes=[cand_glb],
                 timeout=240.0,
                 store=ctx.store,
             )
-            if not cand_glb.is_file():
-                raise RuntimeError("quad_retopo did not write output GLB")
             _verify_mesh_pair(reference, cand_glb)
             cand_stats = _measure_glb_mesh_stats(cand_glb)
             masks, _ = _silhouettes(cand_glb, anchors)

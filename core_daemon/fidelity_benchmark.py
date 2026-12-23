@@ -63,7 +63,7 @@ def run_blender(glb: Path, out_dir: Path, variants: list[dict[str, Any]], *, wid
     req_p, meta_p = out_dir / "bench_req.json", out_dir / "bench_meta.json"
     req_p.write_text(json.dumps(req, indent=2), encoding="utf-8")
     blender.run(bridge_scripts() / "blender_fidelity_bench.py", [req_p, meta_p], cwd=out_dir,
-                what=f"Blender benchmark of {glb.name}", timeout=timeout)
+                what=f"Blender benchmark of {glb.name}", writes=[meta_p], timeout=timeout)
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
     if not meta.get("ok"):
         raise RuntimeError(f"Blender benchmark error: {meta.get('error')}\n{meta.get('trace', '')}")

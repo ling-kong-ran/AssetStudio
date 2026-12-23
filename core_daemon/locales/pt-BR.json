@@ -268,7 +268,6 @@
   "params 必须是对象": "params deve ser um objeto",
   "patches 必须是非空数组。": "patches deve ser um array não vazio.",
   "placements 必须为放置列表": "placements deve ser uma lista de objetos de posicionamento",
-  "quad_retopo 未产出有效网格": "quad_retopo não produziu uma malha válida",
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": "radial_counts deve mapear vistas ortográficas para quantidades de matriz circular, com inteiros de 3 a 24.",
   "redraw_views 需搭配 correction，列出 1 到 3 个待重生的视角": "redraw_views requer correction e lista de 1 a 3 vistas para gerar novamente.",
   "remove 包含未知组件": "remove contém uma peça desconhecida.",
@@ -3086,5 +3085,6 @@
   "转换 {ext} 模型": "Conversão do modelo {ext}",
   "面部视图": "Vistas do rosto",
   "骨架蒙皮体检": "Verificação de esqueleto e skinning",
-  "骨架蒙皮修复": "Reparo de esqueleto e skinning"
+  "骨架蒙皮修复": "Reparo de esqueleto e skinning",
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": "Este GLB está comprimido ({names}). Descompactá-lo requer o Blender; um GLB sem compressão também serve. {reason}"
 }

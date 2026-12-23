@@ -1476,8 +1476,9 @@ def test_roundtrip_probe_stages_driver_and_rejects_partial_reply(tmp_path, monke
     status = "ok"
     stages = []
 
-    def fake_run(source, config, *, cwd, what, **kwargs):
+    def fake_run(source, config, *, cwd, what, writes, **kwargs):
         compile(source, "probe", "exec")
+        assert writes == [Path(config["out"])]
         assert config["pairs"] == [["unity", "fbx"], ["godot", "glb"]] and config["source"] == str(model)
         stage = Path(config["work"])
         stages.append(stage)
@@ -1490,8 +1491,9 @@ def test_roundtrip_probe_stages_driver_and_rejects_partial_reply(tmp_path, monke
         rows = [{"engine": e, "format": f} for e, f in config["pairs"]]
         if status == "timeout":
             raise blender.TimedOut(what)
-        if status != "missing":
-            Path(config["out"]).write_text(json.dumps({"ok": True, "rows": rows[:1] if status == "partial" else rows}))
+        if status == "missing":
+            raise blender.BlenderError(what)  # as `blender.run` answers when a file of `writes` is not there
+        Path(config["out"]).write_text(json.dumps({"ok": True, "rows": rows[:1] if status == "partial" else rows}))
         return ""
 
     monkeypatch.setattr(blender, "run_source", fake_run)

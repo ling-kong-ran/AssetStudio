@@ -260,7 +260,6 @@
   "params 必须是对象": "params 必須是物件",
   "patches 必须是非空数组。": "patches 必須是非空陣列。",
   "placements 必须为放置列表": "placements 必須為放置列表",
-  "quad_retopo 未产出有效网格": "quad_retopo 未產出有效網格",
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": "radial_counts 需為正交視角到環形陣列數量的對映，數量為 3 至 24 的整數",
   "redraw_views 需搭配 correction，列出 1 到 3 个待重生的视角": "redraw_views 需搭配 correction，列出 1 到 3 個待重生的視角",
   "remove 包含未知组件": "remove 包含未知元件",
@@ -2674,5 +2673,6 @@
   "转换 {ext} 模型": "轉換 {ext} 模型",
   "面部视图": "面部視圖",
   "骨架蒙皮体检": "骨架蒙皮體檢",
-  "骨架蒙皮修复": "骨架蒙皮修復"
+  "骨架蒙皮修复": "骨架蒙皮修復",
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": "這個 GLB 用了壓縮（{names}），解壓縮需要 Blender，也可以改用不壓縮的 GLB。{reason}"
 }

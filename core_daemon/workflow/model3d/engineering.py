@@ -226,12 +226,12 @@ def _run(store, folder, scene, check, cancel=None):
     path = folder / "project.json"
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
-    what = tr("保存 Blender 工程")
     try:
-        blender.run(_SCRIPT, [path, result], cwd=folder, what=what, timeout=360, store=store, cancel_event=cancel)
+        blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result], timeout=360,
+                    store=store, cancel_event=cancel)
     finally:
         check()  # a step stopped meanwhile ends as stopped, not as a failed Blender
-    return blender.written(result, what=what)
+    return result
 
 
 def _scene(folder, assets, bundle, check, source=None):

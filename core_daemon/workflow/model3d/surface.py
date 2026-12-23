@@ -134,14 +134,16 @@ def _atlas_size(state: dict[str, Any]) -> int:
     return _budget(state)["texMax"]
 
 
-def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, timeout: float) -> str | None:
+def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str, writes: list[Path],
+                 timeout: float) -> str | None:
     """None when the script ran, otherwise what went wrong (a missing Blender is not caught: nothing can run)."""
     try:
-        blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, timeout=timeout, store=ctx.store)
+        blender.run(material_process.SCRIPTS_DIR / script, args, cwd=cwd, what=what, writes=writes, timeout=timeout,
+                    store=ctx.store)
     except blender.NotInstalled:
         raise
     except blender.BlenderError as exc:
-        return str(exc)[-400:]
+        return exc.user_message
     return None
 
 
@@ -176,7 +178,7 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
     if retry:
         options["marginPx"] = max(8, options["atlasSize"] // 128)
     error = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
-                         what=tr("UV 展开"), timeout=UNWRAP_TIMEOUT)
+                         what=tr("UV 展开"), writes=[target, report], timeout=UNWRAP_TIMEOUT)
     if error:
         return {"unwrapped": {"error": error}}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
@@ -552,7 +554,7 @@ def _concept_check(state: dict[str, Any], glb: Path, recipe: dict[str, Any], out
         return gate
     except (RuntimeError, KeyError, ValueError, OSError) as exc:
         logger.warning("concept check failed: %s", exc)
-        return {"skipped": f"concept check failed: {str(exc)[-200:]}"}
+        return {"skipped": f"concept check failed: {exc}"}
 
 
 def _bake_budget(state: dict[str, Any]) -> dict[str, Any]:
@@ -578,13 +580,13 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
     target, meta = out / "textured.glb", out / "material_meta.json"
     options = {"budget": _bake_budget(state), "materials": recipe, "autoUnwrap": False}
     error = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
-                         what=tr("生成贴图"), timeout=BAKE_TIMEOUT)
+                         what=tr("生成贴图"), writes=[target, meta], timeout=BAKE_TIMEOUT)
     if error:
         return {"textured": {"error": error}}
     return {
         "textured": {
             "glbPath": str(target),
-            "meta": json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {},
+            "meta": json.loads(meta.read_text(encoding="utf-8")),
             "concept": _concept_check(state, target, recipe, out, ctx.store),
         }
     }

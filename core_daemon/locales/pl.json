@@ -270,7 +270,6 @@
   "params 必须是对象": "params musi być obiektem",
   "patches 必须是非空数组。": "patches musi być niepustą tablicą.",
   "placements 必须为放置列表": "placements musi być listą rozmieszczeń",
-  "quad_retopo 未产出有效网格": "quad_retopo nie wygenerowało prawidłowej siatki",
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": "radial_counts musi być mapowaniem widoków ortograficznych na liczbę elementów szyku kołowego (liczba całkowita od 3 do 24).",
   "redraw_views 需搭配 correction，列出 1 到 3 个待重生的视角": "redraw_views wymaga correction i listy od 1 do 3 widoków do ponownego wygenerowania.",
   "remove 包含未知组件": "remove zawiera nieznaną część.",
@@ -3177,5 +3176,6 @@
   "转换 {ext} 模型": "Konwersja modelu {ext}",
   "面部视图": "Widoki twarzy",
   "骨架蒙皮体检": "Kontrola szkieletu i skinningu",
-  "骨架蒙皮修复": "Naprawa szkieletu i skinningu"
+  "骨架蒙皮修复": "Naprawa szkieletu i skinningu",
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": "Ten plik GLB jest skompresowany ({names}). Rozpakowanie wymaga Blendera; można też użyć GLB bez kompresji. {reason}"
 }

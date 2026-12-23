@@ -1786,12 +1786,6 @@
       "core_daemon/component_sheets.py"
     ]
   },
-  "quad_retopo 未产出有效网格": {
-    "text": "quad_retopo 未产出有效网格",
-    "files": [
-      "core_daemon/deliver.py"
-    ]
-  },
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": {
     "text": "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数",
     "files": [
@@ -16612,6 +16606,16 @@
     ],
     "files": [
       "core_daemon/concept_drafts.py"
+    ]
+  },
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {
+    "text": "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}",
+    "params": [
+      "names",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/glb_codec.py"
     ]
   },
   "这个回调已经处理过了": {

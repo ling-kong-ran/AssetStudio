@@ -266,7 +266,6 @@
   "params 必须是对象": "params bir nesne olmalıdır",
   "patches 必须是非空数组。": "patches boş olmayan bir dizi olmalıdır.",
   "placements 必须为放置列表": "placements bir yerleşim listesi olmalıdır",
-  "quad_retopo 未产出有效网格": "quad_retopo geçerli bir mesh üretmedi",
   "radial_counts 需为正交视角到环形阵列数量的映射，数量为 3 至 24 的整数": "radial_counts dik görünümleri halka dizisi sayılarına eşlemelidir; sayılar 3 ile 24 arasında tam sayı olmalıdır.",
   "redraw_views 需搭配 correction，列出 1 到 3 个待重生的视角": "redraw_views, correction ile birlikte kullanılmalı ve yeniden oluşturulacak 1 ila 3 görünümü listelemelidir.",
   "remove 包含未知组件": "remove bilinmeyen bir parça içeriyor.",
@@ -2995,5 +2994,6 @@
   "转换 {ext} 模型": "{ext} modelini dönüştürme",
   "面部视图": "Yüz görünümleri",
   "骨架蒙皮体检": "İskelet ve skinning denetimi",
-  "骨架蒙皮修复": "İskelet ve skinning onarımı"
+  "骨架蒙皮修复": "İskelet ve skinning onarımı",
+  "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": "Bu GLB sıkıştırılmış ({names}). Açmak için Blender gerekir; sıkıştırılmamış bir GLB de kullanılabilir. {reason}"
 }

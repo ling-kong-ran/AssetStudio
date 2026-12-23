@@ -69,9 +69,9 @@ np.savez_compressed(cfg["out"], verts=np.asarray(vs, dtype=np.float32), faces=np
 def _extract_mesh_npz(blend_or_glb: Path, out_npz: Path, tmp_dir: Path) -> Path:
     """Export triangulated world-space verts & faces from a .blend or .glb into `.npz` for `dense_mesh_metrics`."""
     out_npz.parent.mkdir(parents=True, exist_ok=True)
-    what = "Mesh export"
-    blender.run_source(_MESH_SCRIPT, {"source": str(blend_or_glb), "out": str(out_npz)}, cwd=tmp_dir, what=what, timeout=120)
-    return blender.written(out_npz, what=what)
+    blender.run_source(_MESH_SCRIPT, {"source": str(blend_or_glb), "out": str(out_npz)}, cwd=tmp_dir,
+                       what="Mesh export", writes=[out_npz], timeout=120)
+    return out_npz
 
 
 def prepare_cases(out_dir: Path, case_filter: set[str] | None = None) -> tuple[list[dict[str, Any]], list[str]]:

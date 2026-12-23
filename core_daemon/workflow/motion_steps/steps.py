@@ -15,6 +15,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from ... import (
+    blender,
     character_set,
     motion_doc,
     motion_edit,
@@ -682,6 +683,8 @@ def export(state: dict[str, Any]) -> dict[str, Any]:
             skeleton_standard=asked.get("skeletonStandard", "source"), fps=int(asked.get("fps", 30)),
             root_motion_mode=asked.get("rootMotionMode", "in_place"), only_animation=bool(asked.get("onlyAnimation")),
             model_id=asked.get("modelId"), name=asked.get("name"), expected_credits=asked.get("expectedCredits"))
+    except blender.BlenderError as exc:
+        raise Problem(exc.status, exc.user_message, code=exc.code) from exc
     except ProductionError as exc:
         raise Problem(502, exc.user_message, code="MOTION_EXPORT_FAILED") from exc
     return {"exported": result}

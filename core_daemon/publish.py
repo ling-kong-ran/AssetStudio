@@ -53,13 +53,11 @@ def run(args, *, env=None, timeout=180):
 
 
 def blender_worker(source, output, report, ident, *, verify_fbx=False):
-    what = tr("Blender 资产转换")
     try:
         blender.run(bridge_scripts()/"blender"/"import_glb.py",
                     [source, output, report, ident, *(["--verify-fbx"] if verify_fbx else [])],
-                    cwd=report.parent, what=what, timeout=180)
-        blender.written(output, what=what)
-        return json.loads(blender.written(report, what=what).read_text(encoding="utf-8"))
+                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report], timeout=180)
+        return json.loads(report.read_text(encoding="utf-8"))
     except blender.BlenderError as exc:
         raise Problem(exc.status, exc.user_message, code=exc.code) from exc
 

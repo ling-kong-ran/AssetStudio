@@ -267,23 +267,29 @@ def _try_native_draco(raw: bytes, extensions: list[str]) -> bytes | None:
 
 
 def _decompress_via_blender(raw: bytes, *, extensions: list[str], store: Any = None) -> bytes:
-    with tempfile.TemporaryDirectory(prefix="as_glb_decompress_") as tmp_str:
+    names = ", ".join(extensions)
+    with tempfile.TemporaryDirectory(prefix="as_glb_decompress_", ignore_cleanup_errors=True) as tmp_str:
         src_path = Path(tmp_str) / "input.glb"
         out_path = Path(tmp_str) / "output.glb"
         src_path.write_bytes(raw)
-        what = tr("解压压缩的 GLB")
         try:
             blender.run_source(
                 _BLENDER_DECOMPRESS_SCRIPT,
                 {"srcPath": str(src_path), "outPath": str(out_path)},
                 cwd=src_path.parent,
-                what=what,
+                what=tr("解压压缩的 GLB"),
+                writes=[out_path],
                 timeout=120,
                 store=store,
             )
-            out_bytes = blender.written(out_path, what=what).read_bytes()
+            out_bytes = out_path.read_bytes()
+        except blender.NotInstalled as exc:
+            raise GlbCompressionError(
+                tr("这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}", names=names, reason=exc.user_message),
+                extensions=extensions,
+            ) from exc
         except blender.BlenderError as exc:
-            raise GlbCompressionError(f"{exc.user_message} ({', '.join(extensions)})", extensions=extensions) from exc
+            raise GlbCompressionError(f"{exc.user_message} ({names})", extensions=extensions) from exc
 
     after = inspect_glb_compression(out_bytes)
     if after["compressed"]:

@@ -30,6 +30,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import agent_skills, blender, frame_notes, mcp_workflows, scenes, sfx_engine, ui_vector, vfx_library, vfx_textures
+from .i18n import use_locale
 from .presets import library
 from .publish import bridge_scripts
 from .store import Problem, Store
@@ -1285,6 +1286,11 @@ def create_compact_mcp(
         folder = workflow_work_dir(store)
         return bool(folder and folder.parent.parent.name == "shape")
 
+    def _run_blender(script: str, args: list[Any], **options: Any) -> str:
+        """`blender.run` for an agent, which reads English whatever the language of the app."""
+        with use_locale("en"):
+            return blender.run(bridge_scripts() / script, args, store=store, **options)
+
     async def _dispatch(tool_name: str, action: str, fn, *, skill_ctx: dict[str, Any] | None = None) -> dict[str, Any]:
         t0 = time.monotonic()
         cinfo = MCP_CLIENT_INFO.get()
@@ -1463,11 +1469,13 @@ def create_compact_mcp(
             return err_res
         except Exception as exc:
             elapsed = (time.monotonic() - t0) * 1000.0
-            if tool_name == "model_3d" and action in ("asset_preview", "blender_build") and "Expected a unique ASCII node name:" in str(exc):
-                err_res = _err(tool_name, action, "INVALID_PART_NAME", str(exc),
+            # An agent corrects its script from Blender's log.
+            text = exc.detail if isinstance(exc, blender.BlenderError) else str(exc)
+            if tool_name == "model_3d" and action in ("asset_preview", "blender_build") and "Expected a unique ASCII node name:" in text:
+                err_res = _err(tool_name, action, "INVALID_PART_NAME", text,
                                "Use unique names matching [A-Za-z_][A-Za-z0-9_]* ignoring case. Replace minus signs, spaces and punctuation. Match inventory keys to the corrected names and retry the same job.")
             else:
-                err_res = _err(tool_name, action, "EXECUTION_ERROR", str(exc), "Check local service status via studio_info(action='status').")
+                err_res = _err(tool_name, action, "EXECUTION_ERROR", text, "Check local service status via studio_info(action='status').")
             sref, sinlined, sjob = skill_tracker.attach(tool_name, action, err_res, cinfo)
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
@@ -2462,15 +2470,15 @@ def create_compact_mcp(
                             "tiles_dir": str(tiles_dir),
                             "stage_args": stage_args,
                         }
-                        blender.run(
-                            bridge_scripts() / "blender_mcp_runner.py",
+                        _run_blender(
+                            "blender_mcp_runner.py",
                             [src_script, out_glb, out_meta, json.dumps(opts, ensure_ascii=False)],
                             cwd=tmp_dir,
                             what="Blender build",
+                            writes=[out_glb, out_meta],
                             timeout=240.0,
-                            store=store,
                         )
-                        meta = json.loads(out_meta.read_text(encoding="utf-8")) if out_meta.is_file() else {}
+                        meta = json.loads(out_meta.read_text(encoding="utf-8"))
                         if controls is not None:
                             from .single_asset import compact_textures
                             compact_textures(out_glb)
@@ -3339,13 +3347,13 @@ def create_compact_mcp(
 
                                 def _run_once(pl: dict[str, Any]) -> None:
                                     req_p.write_text(json.dumps(pl, ensure_ascii=False, indent=2), encoding="utf-8")
-                                    blender.run(
-                                        bridge_scripts() / "blender_session_runner.py",
+                                    _run_blender(
+                                        "blender_session_runner.py",
                                         [blend_p, req_p, meta_p],
                                         cwd=tmp_dir,
                                         what=f"Blender session ({tag})",
+                                        writes=[meta_p],
                                         timeout=max(10.0, float(timeout_s)),
-                                        store=store,
                                     )
 
                                 if _SAFE_RENDER["on"]:
@@ -3359,7 +3367,7 @@ def create_compact_mcp(
                                         raise
                                     _SAFE_RENDER["on"] = True
                                     _run_once({**payload, "safe_render": True})
-                                return json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+                                return json.loads(meta_p.read_text(encoding="utf-8"))
 
                             # -----------------------------------------------------------------
                             # silhouette_fit: per-vertex orthographic silhouette fit of the session scene to the
@@ -5236,15 +5244,15 @@ def create_compact_mcp(
                             "tiles_dir": str(tiles_dir),
                         }
                         manifest_p.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-                        blender.run(
-                            bridge_scripts() / "blender_assemble_runner.py",
+                        _run_blender(
+                            "blender_assemble_runner.py",
                             [manifest_p, out_glb, out_meta],
                             cwd=tmp_dir,
                             what="Assembly",
+                            writes=[out_glb, out_meta],
                             timeout=240.0,
-                            store=store,
                         )
-                        meta = json.loads(out_meta.read_text(encoding="utf-8")) if out_meta.is_file() else {}
+                        meta = json.loads(out_meta.read_text(encoding="utf-8"))
                         rec = _import_asset(
                             store,
                             out_glb,
@@ -5352,12 +5360,12 @@ def create_compact_mcp(
                     try:
                         out_path = tmp_dir / "output.glb"
                         bridge_args = _prepare_refine_payload(payload, source_path, tmp_dir, store=store, asset_id=aid)
-                        stdout = blender.run(
-                            bridge_scripts() / "blender_refine.py",
+                        stdout = _run_blender(
+                            "blender_refine.py",
                             [source_path, out_path, json.dumps(bridge_args, ensure_ascii=False)],
                             cwd=tmp_dir,
                             what="Refining",
-                            store=store,
+                            writes=[out_path],
                             **_refine_timeout(payload),
                         )
                         revision = {"kind": "refine", "parentId": aid, "params": payload, **_bake_revision_metadata(stdout)}

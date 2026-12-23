@@ -20,7 +20,7 @@
 另外，所有后台 Blender 都由 `core_daemon/blender.py` 启动：
 
 - 加了 `--disable-autoexec`，不自动运行 .blend 里的脚本、驱动表达式；
-- 只拿到最小环境变量（`blender.environment`）：系统路径、显示和显卡相关、字体、`BLENDER*`、`STUDIO_*`。API Key、令牌、服务商设置、代理、MCP 连接信息都不传入。
+- 只拿到最小环境变量（`blender.environment`）：系统路径、显示和显卡相关、字体、`BLENDER_USER_*`、`BLENDER_SYSTEM_*`、`BLENDER_OCIO`。API Key、令牌、服务商设置、代理、MCP 连接信息都不传入。
 
 ## 拒绝什么
 

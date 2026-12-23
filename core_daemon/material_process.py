@@ -629,8 +629,7 @@ def run_part_concept_check(
         "conceptCameraDir": list(concept_camera_dir) if concept_camera_dir else [0.0, -1.0, 0.0],
     }
     render_lights(glb, out, opts, what=tr("单件检查"), timeout=timeout, store=store)
-    rep_path = out / "light_check.json"
-    lrep = json.loads(rep_path.read_text(encoding="utf-8")) if rep_path.is_file() else {}
+    lrep = json.loads((out / "light_check.json").read_text(encoding="utf-8"))
     part_renders = lrep.get("partRenders") or {}
     c_paths = {
         k: (str(v.get("rgbPath") or "") if isinstance(v, dict) else str(v))
@@ -763,7 +762,7 @@ def measure_glb_texel_density(glb_path: str | Path) -> dict[str, Any]:
 
 def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, timeout: float, store: Any = None,
                   cancel_event=None) -> None:
-    """Run `blender_light_check.py`, which writes its renders and `light_check.json` into `out`."""
+    """Run `blender_light_check.py`, which writes its renders into `out`, and `light_check.json` unless it only renders."""
     from .bake_backend import render_device
 
     device = render_device(glb.stat().st_size, resolution=int(options.get("res", 512)),
@@ -772,6 +771,7 @@ def render_lights(glb: Path, out: Path, options: dict[str, Any], *, what: str, t
         SCRIPTS_DIR / "blender_light_check.py",
         [glb, out, json.dumps({**options, "renderDevice": device}, ensure_ascii=False)],
         cwd=out, what=what, timeout=timeout, store=store, cancel_event=cancel_event,
+        writes=[out / ("concept_lit.png" if options["mode"] == "concept_preview" else "light_check.json")],
     )
 
 
@@ -792,7 +792,7 @@ def bake_glb_materials_for_delivery(
     eff_budget = dict(budget or {"texelDensity": 1024, "texMax": 2048})
     eff_timeout = float(timeout) if timeout is not None else (900.0 if int(eff_budget.get("texMax") or 2048) >= 4096 else 360.0)
     t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="mat_deliver_", dir=out_path.parent) as td:
+    with tempfile.TemporaryDirectory(prefix="mat_deliver_", dir=out_path.parent, ignore_cleanup_errors=True) as td:
         meta_path = Path(td) / "material_meta.json"
         opts = {
             "budget": eff_budget,
@@ -807,10 +807,11 @@ def bake_glb_materials_for_delivery(
             [in_path, out_path, meta_path, json.dumps(opts, ensure_ascii=False)],
             cwd=Path(td),
             what=tr("烘焙贴图"),
+            writes=[out_path, meta_path],
             timeout=eff_timeout,
             store=store,
         )
-        meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
     sets = meta.get("textureSets") or []
     return {
         "path": str(out_path),
@@ -872,8 +873,6 @@ def run_light_check(
     }
     render_lights(glb, out, opts, what=tr("灯光渲染"), timeout=timeout, store=store, cancel_event=cancel_event)
     report_path = out / "light_check.json"
-    if not report_path.is_file():
-        raise RuntimeError(f"Light check did not produce {report_path}")
     report = json.loads(report_path.read_text(encoding="utf-8"))
 
     if inspected_surfaces is not None:

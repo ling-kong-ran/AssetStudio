@@ -337,16 +337,16 @@ def _run_deliver_bridge(store: Store, src_path: Path, spec: dict[str, Any], tmp_
     spec_p = tmp_dir / f"deliver_spec_{tag}.json"
     meta_p = tmp_dir / f"deliver_meta_{tag}.json"
     spec_p.write_text(json.dumps(spec, ensure_ascii=False, indent=2), encoding="utf-8")
-    what = tr("Blender 资产交付({tag})", tag=tag)
     blender.run(
         bridge_scripts() / "blender_deliver.py",
         [src_path, spec_p, meta_p],
         cwd=tmp_dir,
-        what=what,
+        what=tr("Blender 资产交付({tag})", tag=tag),
+        writes=[meta_p],
         timeout=timeout,
         store=store,
     )
-    return json.loads(blender.written(meta_p, what=what).read_text(encoding="utf-8"))
+    return json.loads(meta_p.read_text(encoding="utf-8"))
 
 
 def _score_iso_blend(
@@ -392,10 +392,11 @@ def _score_iso_blend(
         [blend_path, req_p, meta_p],
         cwd=tmp_dir,
         what=tr("重拓扑后评分({tag})", tag=tag),
+        writes=[meta_p],
         timeout=120.0,
         store=store,
     )
-    meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.is_file() else {}
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
     caps = meta.get("captures") or {}
     if not caps.get("iso"):
         raise RuntimeError(tr("斜视评分({tag})没有渲染出斜视图", tag=tag))
@@ -553,15 +554,13 @@ def deliver_session(
                         [preview_glb, cand_glb, json.dumps(refine_args, ensure_ascii=False)],
                         cwd=tmp_dir,
                         what=tr("四边面重拓扑(第{attempt}次)", attempt=attempt),
+                        writes=[cand_raw_blend],
                         timeout=480.0,
                         store=store,
                     )
-                    retopo_src = cand_raw_blend if cand_raw_blend.is_file() else cand_glb
-                    if not retopo_src.is_file():
-                        raise RuntimeError(tr("quad_retopo 未产出有效网格"))
                     cand_prep = _run_deliver_bridge(
                         store,
-                        retopo_src,
+                        cand_raw_blend,
                         {
                             "stage": "prepare",
                             "target_length": final_longest,

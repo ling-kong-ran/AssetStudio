@@ -556,7 +556,7 @@ def diagnose_asset(
 ) -> dict[str, Any]:
     """Run automated rig, skinning-bleed, grounding, kinematics, and weapon-clipping health check."""
     blender.executable(store)  # before the retargeting, which takes long and would be for nothing
-    with tempfile.TemporaryDirectory(prefix="assetstudio_lint_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="assetstudio_lint_", ignore_cleanup_errors=True) as tmp:
         tmp_dir = Path(tmp)
         glb_path, eff_asset_id, eff_standard = motion_tools.resolve_audit_glb_with_rig(
             store, asset_id, tmp_dir, mannequin=mannequin
@@ -593,10 +593,10 @@ def repair_asset(
 ) -> dict[str, Any]:
     """Repair explicit cross-region skinning weight bleeds (and optionally explicitly named unskinned meshes)."""
     src_meta = store.asset(asset_id)
-    with store.open_asset_path(asset_id) as glb_path, tempfile.TemporaryDirectory(prefix="assetstudio_repair_") as tmp:
+    with (store.open_asset_path(asset_id) as glb_path,
+          tempfile.TemporaryDirectory(prefix="assetstudio_repair_", ignore_cleanup_errors=True) as tmp):
         rig_sets = _resolve_rig_sets(store, asset_id, glb_path)
         out_path = Path(tmp) / "repaired.glb"
-        what = tr("骨架蒙皮修复")
         stats = blender.result(blender.run_source(
             _BLENDER_REPAIR_SCRIPT,
             {
@@ -607,11 +607,11 @@ def repair_asset(
                 "rigSets": rig_sets,
             },
             cwd=Path(tmp),
-            what=what,
+            what=tr("骨架蒙皮修复"),
+            writes=[out_path],
             timeout=120,
             store=store,
         ))
-        blender.written(out_path, what=what)
         stem = Path(src_meta["name"]).stem
         out_name = name or f"{stem}_repaired.glb"
         archived = store.import_path(

@@ -937,16 +937,15 @@ async def create_refine_job(id: str, body: RefineRequest, request: Request) -> d
                 output_glb_path = tmp_dir / "output.glb"
                 payload = _prepare_refine_payload(refine_args, source_path, tmp_dir, store=store, asset_id=asset_id)
                 json_arg_str = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-                what = tr("Blender 精修模型")
                 stdout = blender.run(
                     bridge_scripts() / "blender_refine.py",
                     [source_path, output_glb_path, json_arg_str],
                     cwd=tmp_dir,
-                    what=what,
+                    what=tr("Blender 精修模型"),
+                    writes=[output_glb_path],
                     store=store,
                     **_refine_timeout(refine_args),
                 )
-            blender.written(output_glb_path, what=what)
             if refine_args["op"] == "decimate" and "targetTriangles" in refine_args:
                 tris_k = refine_args["targetTriangles"]
                 tag_suffix = f"lod_{tris_k // 1000}k" if tris_k >= 1000 else f"lod_{tris_k}"
@@ -2056,10 +2055,7 @@ async def inspect_model_endpoint(id: str, request: Request) -> dict[str, Any]:
     store = _get_store(request)
     asset_id = _validate_asset_id(id, tr("模型资产"))
     _check_existing_asset(store, asset_id, tr("模型资产"))
-    try:
-        return await run_in_threadpool(inspect_model_asset, store, asset_id)
-    except ProductionError as exc:
-        raise HTTPException(status_code=502, detail=exc.user_message) from exc
+    return await run_in_threadpool(inspect_model_asset, store, asset_id)
 
 
 class SfxGenerateRequest(RequestBody):
@@ -2655,6 +2651,8 @@ async def export_motion_endpoint(body: MotionExportRequest, request: Request) ->
             name=body.name,
             expected_credits=body.expectedCredits,
         )
+    except blender.BlenderError:
+        raise
     except ProductionError as exc:
         raise HTTPException(status_code=502, detail=exc.user_message) from exc
     except ValueError as exc:

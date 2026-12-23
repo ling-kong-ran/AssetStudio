@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
+import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from blender_env import install_stand_in
 from fastapi.testclient import TestClient
+from glb_fixture import sample_glb
 
 from core_daemon import blender
 from core_daemon.api import create_app
-from core_daemon.mcp_compact import _looks_like_gpu_crash
+from core_daemon.mcp_compact import _looks_like_gpu_crash, create_compact_mcp
 from core_daemon.store import Problem, ProductionError, Store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,6 +45,16 @@ def _script(folder: Path, source: str) -> Path:
     path = folder / "script.py"
     path.write_text(source, encoding="utf-8")
     return path
+
+
+@pytest.fixture(params=["run", "run_source"])
+def start(request, job):
+    """Both ways to run a script, given its text."""
+    def start(source: str, **options) -> str:
+        if request.param == "run":
+            return blender.run(_script(job, source), [], cwd=job, what=WHAT, **options)
+        return blender.run_source(source, {}, cwd=job, what=WHAT, **options)
+    return start
 
 
 def _ends(pid: int) -> bool:
@@ -96,11 +111,34 @@ def test_a_script_held_as_text_gets_its_config_as_a_file(stand_in, job):
     assert not list(job.iterdir())
 
 
-def test_the_saved_path_of_the_library_is_used(stand_in, tmp_path, monkeypatch):
+def test_the_saved_path_of_the_library_is_used(stand_in, start, tmp_path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_BLENDER", str(tmp_path / "missing"))
+    with pytest.raises(blender.NotInstalled):
+        start("print('材质')")
     monkeypatch.delenv("ASSET_STUDIO_BLENDER")
     store = Store(tmp_path / "library")
     (store.root / "editors.json").write_text(json.dumps({"blender": str(stand_in)}), encoding="utf-8")
     assert blender.executable(store) == stand_in.resolve()
+    asked = []
+    lookup = blender.executable
+    monkeypatch.setattr(blender, "executable", lambda given=None: asked.append(given) or lookup(given))
+    assert "材质\n" in start("print('材质')", store=store)
+    assert asked == [store]
+
+
+def test_a_file_that_windows_still_holds_does_not_hide_the_result(stand_in, start, monkeypatch):
+    unlink = os.unlink
+
+    def held(path, **options):
+        if Path(path).name in ("held.tmp", "config.json"):
+            raise PermissionError(13, "used by another process", str(path))
+        unlink(path, **options)
+
+    monkeypatch.setattr(os, "unlink", held)
+    source = "import os, pathlib\npathlib.Path(os.environ['TEMP'], 'held.tmp').write_text('x')\n"
+    assert "材质\n" in start(source + "print('材质')")
+    with pytest.raises(blender.BlenderError, match="坏文件"):
+        start(source + "raise ValueError('坏文件')")
 
 
 # ------------------------------------------------------------ results
@@ -119,16 +157,30 @@ def test_a_result_after_much_output_is_not_cut_off(stand_in, job):
     assert blender.result(blender.run(script, [], cwd=job, what=WHAT)) == {"n": 1}
 
 
-def test_a_file_the_script_did_not_write_is_an_error(tmp_path):
-    out = tmp_path / "out.glb"
+def test_a_script_that_prints_in_a_loop_does_not_fill_the_memory(stand_in, start, monkeypatch):
+    monkeypatch.setattr(blender, "KEPT_OUTPUT_BYTES", 10_000)
+    seen = []
+    kept = blender._End.add
+    monkeypatch.setattr(blender._End, "add", lambda self, line: (kept(self, line), seen.append(len(self)))[0])
+    output = start("import sys\nfor n in range(20_000):\n    print('材质', n)\n    print('材质', n, file=sys.stderr)\n"
+                   "print('ASTUDIO_RESULT {\"n\": 1}')")
+    assert blender.result(output) == {"n": 1} and "材质 19999\n" in output
+    assert len(seen) > 40_000 and max(seen) <= 20_000
+
+
+def test_a_file_the_script_did_not_write_is_an_error_with_what_blender_said(stand_in, start, job, caplog):
+    out, meta = job / "out.glb", job / "meta.json"
+    write = f"import pathlib, sys\npathlib.Path({str(out)!r}).write_bytes(b'glTF')\n"
+    with pytest.raises(blender.BlenderError) as caught, caplog.at_level(logging.WARNING):
+        start(write + "print('材质 empty')\nprint('nothing to export', file=sys.stderr)", writes=[out, meta])
+    assert caught.value.user_message == "烘焙贴图失败：没有生成文件 meta.json (nothing to export)"
+    for text in (caught.value.detail, caplog.text):
+        assert "材质 empty" in text and "nothing to export" in text
+    meta.write_bytes(b"")
     with pytest.raises(blender.BlenderError) as caught:
-        blender.written(out, what=WHAT)
-    assert caught.value.user_message == "烘焙贴图失败：没有生成文件 out.glb"
-    out.write_bytes(b"")
-    with pytest.raises(blender.BlenderError):
-        blender.written(out, what=WHAT)
-    out.write_bytes(b"glTF")
-    assert blender.written(out, what=WHAT) == out
+        start(write, writes=[out, meta])
+    assert caught.value.user_message == "烘焙贴图失败：没有生成文件 meta.json"
+    assert "done\n" in start(write + f"pathlib.Path({str(meta)!r}).write_text('1')\nprint('done')", writes=[out, meta])
 
 
 # ------------------------------------------------------------ errors
@@ -149,8 +201,9 @@ def test_a_script_that_throws_is_an_error_with_its_message(stand_in, job, source
     exc = caught.value
     assert isinstance(exc, ProductionError) and type(exc) is blender.BlenderError and exc.code is None
     assert exc.user_message == f"烘焙贴图失败：{reason}"
-    # The text for logs and agents starts with the reason and ends with the end of the log.
-    assert str(exc) == exc.detail and exc.detail.startswith(reason) and exc.detail.rstrip().endswith(reason.splitlines()[-1])
+    # Most callers show `str(exc)`. The text for agents starts with the reason and ends with the end of the log.
+    assert str(exc) == exc.user_message
+    assert exc.detail.startswith(reason) and exc.detail.rstrip().endswith(reason.splitlines()[-1])
     assert "script failed, file" not in exc.detail
 
 
@@ -159,35 +212,40 @@ def test_a_reported_error_keeps_its_code(stand_in, job):
                           "print('ERROR [quad_retopo]: no quads', file=sys.stderr)\nsys.exit(1)")
     with pytest.raises(blender.BlenderError) as caught:
         blender.run(script, [], cwd=job, what=WHAT)
-    assert (caught.value.user_message, str(caught.value), caught.value.code) == \
+    assert (caught.value.user_message, caught.value.detail, caught.value.code) == \
         ("烘焙贴图失败：no quads", "no quads", "quad_solve_failed")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows has no signals")
-def test_a_crash_names_its_signal(stand_in, job):
+@pytest.mark.parametrize("before", ["", "import traceback\ntry:\n    {}['optional']\nexcept KeyError:\n    traceback.print_exc()\n"])
+def test_a_crash_names_its_signal(stand_in, job, before):
+    """Also after an exception that the script printed and got over."""
     with pytest.raises(blender.BlenderError) as caught:
-        blender.run(_script(job, "import os, signal\nos.kill(os.getpid(), signal.SIGSEGV)"), [], cwd=job, what=WHAT)
-    assert "SIGSEGV" in caught.value.user_message and _looks_like_gpu_crash(caught.value)
+        blender.run(_script(job, before + "import os, signal\nos.kill(os.getpid(), signal.SIGSEGV)"), [], cwd=job, what=WHAT)
+    assert caught.value.user_message.startswith("烘焙贴图失败：Blender 意外退出（SIGSEGV）")
+    assert _looks_like_gpu_crash(caught.value)
 
 
-def test_timeout_ends_blender_and_its_children(stand_in, job):
-    script = _script(job, "import pathlib, subprocess, sys, time\n"
-                          "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
-                          f"pathlib.Path({str(job / 'pid')!r}).write_text(str(child.pid))\ntime.sleep(60)")
+def test_timeout_ends_blender_and_its_children(stand_in, start, job, caplog):
+    source = ("import pathlib, subprocess, sys, time\n"
+              "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+              f"pathlib.Path({str(job / 'pid')!r}).write_text(str(child.pid))\nprint('材质 7 of 9', flush=True)\ntime.sleep(60)")
     began = time.monotonic()
-    with pytest.raises(blender.TimedOut) as caught:
-        blender.run(script, [], cwd=job, what=WHAT, timeout=3)
+    with pytest.raises(blender.TimedOut) as caught, caplog.at_level(logging.WARNING):
+        start(source, timeout=3)
     assert time.monotonic() - began < 20 and caught.value.status == 504
-    assert caught.value.user_message.startswith("烘焙贴图超时")
+    assert caught.value.user_message == "烘焙贴图超时，请降低复杂度后重试"
+    assert caught.value.detail.startswith(caught.value.user_message)
+    assert "材质 7 of 9" in caught.value.detail and "材质 7 of 9" in caplog.text
     assert _ends(int((job / "pid").read_text()))
 
 
-def test_cancel_ends_blender(stand_in, job):
+def test_cancel_ends_blender(stand_in, start):
     cancel = threading.Event()
     threading.Timer(1, cancel.set).start()
     began = time.monotonic()
     with pytest.raises(blender.Cancelled):
-        blender.run(_script(job, "import time\ntime.sleep(60)"), [], cwd=job, what=WHAT, cancel_event=cancel)
+        start("import time\ntime.sleep(60)", cancel_event=cancel)
     assert time.monotonic() - began < 20
 
 
@@ -226,17 +284,125 @@ def test_no_blender_and_no_script(tmp_path, monkeypatch):
         blender.run(tmp_path / "gone.py", [], cwd=tmp_path, what=WHAT)
 
 
-def test_an_endpoint_answers_with_the_users_message(tmp_path, monkeypatch):
-    from core_daemon import production, rig_linter
+@pytest.mark.parametrize("module, function, route, body", [
+    ("rig_linter", "diagnose_asset", "rig/diagnose/some-asset", None),
+    ("production", "inspect_model_asset", "inspect/some-asset", None),
+    ("motion_export", "export_motion_package", "motion/export", {"motionId": "some-asset", "format": "fbx"}),
+])
+def test_an_endpoint_answers_with_the_users_message(tmp_path, monkeypatch, module, function, route, body):
+    from core_daemon import production
 
-    def slow(*_args, **_kwargs):
-        raise blender.TimedOut("骨架蒙皮体检超时")
-
-    monkeypatch.setattr(rig_linter, "diagnose_asset", slow)
+    kinds = [(blender.TimedOut("太慢", "log"), (504, {"detail": "太慢"})),
+             (blender.NotInstalled("没有找到 Blender"), (503, {"detail": "没有找到 Blender", "code": "EDITOR_NOT_FOUND"})),
+             (blender.BlenderError("坏文件", "log"), (502, {"detail": "坏文件"}))]
     monkeypatch.setattr(production, "_check_existing_asset", lambda *a, **k: None)
     with TestClient(create_app(Store(tmp_path / "library"), "token")) as client:
-        answer = client.post("/production/rig/diagnose/some-asset", headers={"Authorization": "Bearer token"})
-    assert (answer.status_code, answer.json()) == (504, {"detail": "骨架蒙皮体检超时"})
+        for error, expected in kinds:
+            def fails(*_args, _error=error, **_kwargs):
+                raise _error
+
+            monkeypatch.setattr(f"core_daemon.{module}.{function}", fails)
+            answer = client.post(f"/production/{route}", json=body, headers={"Authorization": "Bearer token"})
+            assert (answer.status_code, answer.json()) == expected
+
+
+def test_the_export_step_keeps_the_kind(monkeypatch):
+    from core_daemon import motion_export
+    from core_daemon.workflow.motion_steps import steps
+
+    def fails(*_args, **_kwargs):
+        raise blender.NotInstalled("没有找到 Blender")
+
+    monkeypatch.setattr(motion_export, "export_motion_package", fails)
+    monkeypatch.setattr(steps, "_ctx", lambda: SimpleNamespace(store=None))
+    with pytest.raises(Problem) as caught:
+        steps.export({"export": {"format": "fbx"}, "motion": {"assetId": "a"}})
+    assert (caught.value.status, str(caught.value), caught.value.code) == (503, "没有找到 Blender", "EDITOR_NOT_FOUND")
+
+
+def test_a_compressed_model_without_blender_says_why_blender_is_needed(tmp_path, monkeypatch):
+    from core_daemon import glb_codec
+
+    monkeypatch.setenv("ASSET_STUDIO_BLENDER", str(tmp_path / "missing"))
+    with pytest.raises(glb_codec.GlbCompressionError, match="压缩（KHR_draco_mesh_compression）.*不压缩.*ASSET_STUDIO_BLENDER"):
+        glb_codec._decompress_via_blender(b"glTF", extensions=["KHR_draco_mesh_compression"])
+
+
+def test_a_step_shows_the_reason_without_the_log(stand_in, job):
+    from core_daemon.workflow.model3d import surface
+
+    error = surface._run_blender(SimpleNamespace(store=None), "blender_unwrap.py", [], cwd=job, what="UV 展开", writes=[], timeout=60)
+    assert error == "UV 展开失败：ModuleNotFoundError: No module named 'bpy'"
+
+
+@pytest.mark.parametrize("action, params, what", [
+    ("blender_build", {"name": "Crate", "category": "scene_prop", "script": "import bpy"}, "Blender build"),
+    ("blender_session", {"op": "init", "session_id": "crate", "script": "import bpy"}, "Blender session (init)"),
+    ("assemble_components", {"name": "Two", "category": "scene_prop", "components": [{"asset_id": "ID"}, {"asset_id": "ID"}]}, "Assembly"),
+    ("refine", {"asset_id": "ID", "operation": "decimate", "targetTriangles": 200}, "Refining"),
+])
+def test_an_agent_reads_english(stand_in, tmp_path, monkeypatch, action, params, what):
+    store = Store(tmp_path / "library")
+    model = tmp_path / "box.glb"
+    model.write_bytes(sample_glb())
+    ident = store.import_path(model, category="scene_prop")["id"]
+    params = json.loads(json.dumps(params).replace('"ID"', json.dumps(ident)))
+    top = {key: params.pop(key) for key in ("asset_id", "operation") if key in params}
+
+    def slow(*_args, on_stdout_line, **_kwargs):
+        on_stdout_line("part 7 of 9\n")
+        return -15, b"", b"", True
+
+    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", slow)
+    answer = asyncio.run(create_compact_mcp(store).call_tool("model_3d", {"action": action, "params": params, **top}))
+    answer = json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)
+    assert answer["ok"] is False
+    assert answer["error"]["message"] == f"{what} timed out. Reduce the complexity and try again.\npart 7 of 9"
+
+
+@pytest.mark.parametrize("site", ["decompress", "mocap", "variant", "audit", "diagnose", "repair", "materials", "round_trip"])
+@pytest.mark.parametrize("code, reason", [(1, "Blender 意外退出（1）"), (0, "没有生成文件|没有返回可用的结果")])
+def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, monkeypatch, site, code, reason):
+    """Blender's temporary folder lies in the folder of the job, and Windows may still hold a file of it."""
+    from core_daemon import glb_codec, material_process, model_library, motion_library, motion_tools, rig_linter
+    from core_daemon.workflow.model3d import deliver_steps
+
+    store = Store(tmp_path / "library")
+    model, clip = tmp_path / "box.glb", tmp_path / "walk.bvh"
+    model.write_bytes(sample_glb())
+    clip.write_text("HIERARCHY", encoding="utf-8")
+    ident = store.import_path(ROOT / "bridges/mannequins/female_mannequin.glb", skeleton_standard="assetstudio_mannequin")["id"]
+    held, unlink = [], os.unlink
+
+    def fails(*_args, env, **_kwargs):
+        held.append(Path(env["TEMP"], "held.tmp"))
+        held[0].write_text("x")
+        return code, b"", b"", False
+
+    def refuse(path, **options):
+        if Path(path).name == "held.tmp":
+            raise PermissionError(13, "used by another process", str(path))
+        unlink(path, **options)
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(blender, "executable", lambda store=None: Path("blender"))
+    monkeypatch.setattr(blender.planner, "run_subprocess_bounded", fails)
+    monkeypatch.setattr(os, "unlink", refuse)
+    layers = [{"type": "base", "mask": {"source": "all"}, "opacity": 1.0, "blend": "normal", "color": "#8a5a32",
+               "roughness": 0.6, "metallic": 0, "height_strength": 0.0}]
+    with pytest.raises((blender.BlenderError, glb_codec.GlbCompressionError), match=reason):
+        {
+            "decompress": lambda: glb_codec._decompress_via_blender(b"glTF", extensions=["draco"], store=store),
+            "mocap": lambda: motion_library.import_mocap_file(store, clip),
+            "variant": lambda: model_library._invoke_pbr_variant_blender(model, tmp_path / "out.glb", {}, store=store),
+            "audit": lambda: motion_tools.render_motion_audit(store, ident, include_hand_closeup=False),
+            "diagnose": lambda: rig_linter.diagnose_asset(store, ident),
+            "repair": lambda: rig_linter.repair_asset(store, ident),
+            "materials": lambda: material_process.bake_glb_materials_for_delivery(
+                model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}}, store=store),
+            "round_trip": lambda: deliver_steps._run_export_roundtrip_probe(model, tmp_path / "work", ["godot"], store=store),
+        }[site]()
+    assert held and held[0].exists()
 
 
 @pytest.mark.parametrize("error, imported, published", [
