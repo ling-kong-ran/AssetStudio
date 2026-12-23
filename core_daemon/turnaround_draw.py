@@ -1,24 +1,26 @@
 """Draw a turnaround sheet from one concept with the user's configured image channel.
 
 An agent with its own image tool draws the sheet itself and hands it over as sheet_path instead.
-Nothing here is a hosted 3D service and whatever is not set up is skipped.
+Nothing takes the place of the drawings: when nobody can draw them, the work stops here.
 """
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
+from uuid import uuid4
 
 from PIL import Image
 
-from .media import configured_image
+from . import ai_keys, media
+from .i18n import tr
 from .store import Problem
 
-PROVIDERS = ("channel",)
+# Refusals after which it is certain that no picture was made, besides those `media` marks itself.
+_NOT_MADE = frozenset({"MEDIA_SOURCE", "IMAGE_GEN_NOT_CONFIGURED", "FLOW_INPUT", "FLOW_DISABLED", "FLOW_GENERATION_FAILED"})
 
 
-def _valid(path, concept):
-    """A usable sheet exists, is an image and is not the input handed back."""
+def _usable(path, concept):
+    """The sheet is an image, large enough to measure and not the input handed back."""
     try:
         with Image.open(path) as image:
             image.verify()
@@ -30,60 +32,84 @@ def _valid(path, concept):
         return False
 
 
-def _channel(store, concept, text, out, *, size=None):
-    """Reference-conditioned image edit on the user's configured AI image channel."""
-    res = configured_image(store, text, [Path(concept)], size=size)
-    out.write_bytes(res["imageBytes"])
-
-
-def redraw_view(store, view_path, concept_path, view_name, out, *, background="pure white", size=None):
-    """Redraw a single accepted turnaround view crop at higher resolution with identical geometry."""
-    prompt = (
-        f"Redraw this exact {view_name} orthographic view of the object from the reference concept at higher resolution. "
-        "Same drawing, same layout, same silhouette, same proportions and colours, more crisp surface detail. "
-        f"Strict orthographic projection, flat even lighting, no shadows, solid {background} background, no text or borders."
-    )
-    refs = [Path(view_path)]
-    if concept_path and Path(concept_path).is_file():
-        refs.append(Path(concept_path))
-    res = configured_image(store, prompt, refs, size=size)
-    Path(out).write_bytes(res["imageBytes"])
-    return res
-
-
-def available(store):
-    """Providers that look usable right now, in the order auto would try them."""
-    from . import ai_keys
-
+def _channel(store):
     try:
-        return ["channel"] if ai_keys.is_image_generation_configured(store) else []
+        return ai_keys.get_active_image_config(store)
     except Problem as exc:
         if exc.code != "MEDIA_SOURCE":
             raise
-        return []  # the chosen channel is gone: capabilities() reports why, drawing raises
+        return None  # the chosen channel is gone
 
 
-def draw(store, concept, text, out, provider="auto"):
-    """Write a sheet to `out`. Returns {provider, seconds, tried}."""
-    if provider != "auto" and provider not in PROVIDERS:
-        raise Problem(422, "provider must be auto, " + ", ".join(PROVIDERS))
-    concept, out = Path(concept), Path(out)
-    tried = []
-    for name in PROVIDERS if provider == "auto" else (provider,):
-        started = time.monotonic()
-        try:
-            _channel(store, concept, text, out)
-            if not _valid(out, concept):
-                raise Problem(502, "the result is not a usable image")
-        except (Problem, OSError, KeyError, ValueError) as exc:
-            out.unlink(missing_ok=True)
-            tried.append({"provider": name, "error": str(getattr(exc, "detail", exc))[:300]})
-            continue
-        return {"provider": name, "seconds": round(time.monotonic() - started, 1), "tried": tried}
-    reasons = "; ".join(f"{row['provider']}: {row['error']}" for row in tried)
-    raise Problem(
-        422,
-        "No image model could draw the turnaround. Draw it with your own image tool from turnaround.prompt and pass "
-        f'sheet_path, or call asset_views(params={{"skip":true}}) to model straight from conceptPath on this job. Tried {reasons}',
-        extra={"tried": tried},
-    )
+def available(store) -> bool:
+    """Whether AssetStudio itself can draw right now."""
+    return _channel(store) is not None
+
+
+def nobody() -> str:
+    """What a person reads while nobody can draw the views: before a job starts, in its panel and in the error."""
+    return tr("没有可用的生图渠道。如果 Agent 自己也不能画图，建模会停在画四视图这一步：请在「AI 渠道」配置生图渠道，或把画好的四视图交给 Agent，然后继续。")
+
+
+def missing(store) -> str | None:
+    """`nobody()` when neither a channel nor the selected agent draws, so a person can be told in advance."""
+    try:
+        return nobody() if media.image_route(store) == "default" else None
+    except Problem as exc:
+        return nobody() if exc.code == "MEDIA_SOURCE" else str(exc)
+
+
+def require(store) -> dict:
+    """The configured image channel. Nothing takes its place."""
+    channel = _channel(store)
+    if channel is None:
+        raise Problem(422, nobody(), code="IMAGE_GEN_NOT_CONFIGURED")
+    return channel
+
+
+def unanswered(asked) -> str:
+    return tr("画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。",
+              reason=asked.get("reason") or tr("任务已中断"))
+
+
+def draw(store, concept, text, out, asked, record) -> str:
+    """Have the configured channel draw the sheet to `out`. Returns the channel's name.
+
+    `asked` is the request `record` kept last, or None. `record(asked, drawn)` keeps a request before it goes out and
+    None once its outcome is known; `drawn` says that a picture came back. A request without a known outcome may have been
+    paid for. Flow is asked for the same picture again and only looks for it. Any other channel would draw and charge
+    again, so that is up to a person: `asked["reason"]` says that they were told, and the caller drops `asked` when they agree.
+    """
+    channel = require(store)
+    flow = channel["protocol"] == "google_flow"
+
+    def undecided(reason):
+        kept = {**asked, "reason": reason[:300]}
+        record(kept, False)
+        return Problem(409, unanswered(kept), code="IMAGE_OUTCOME_UNKNOWN")
+
+    searching = asked is not None
+    if searching and not (flow and asked["channel"] == channel["id"]):
+        raise undecided(asked.get("reason") or tr("任务已中断"))
+    if not searching:
+        asked = {"channel": channel["id"], "task": uuid4().hex, "text": text}
+    record(asked, False)
+    try:
+        picture = media.configured_image(store, asked["text"], [Path(concept)], task=asked["task"])["imageBytes"]
+    except Exception as exc:
+        reason = str(exc) or type(exc).__name__
+        code = getattr(exc, "code", None)
+        if getattr(exc, "media_not_submitted", False) or code in _NOT_MADE:
+            record(None, False)
+        elif not flow:
+            raise undecided(reason) from exc
+        elif searching and code in ("FLOW_OUTCOME_UNKNOWN", "FLOW_RECEIPT_MISMATCH"):
+            raise undecided(tr("Google Flow 里没有找到这张图")) from exc
+        raise Problem(getattr(exc, "status", 502), tr("四视图没有画出来：{reason}", reason=reason[:300]),
+                      code=code, extra=getattr(exc, "extra", None)) from exc
+    Path(out).write_bytes(picture)
+    record(None, True)
+    if not _usable(out, concept):
+        Path(out).unlink()
+        raise Problem(502, tr("四视图没有画出来：{reason}", reason=tr("图像模型返回的图片不能用")))
+    return channel["name"]

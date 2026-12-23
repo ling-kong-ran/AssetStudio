@@ -1,4 +1,4 @@
-/* Self-contained Darkroom styles for ConceptDraftCard & ConceptUploadCheck.
+/* Self-contained Darkroom styles for ConceptDraftCard.
    Uses only design tokens from src/design/tokens.css (zero hex literals). */
 
 .cdc-list {
@@ -421,6 +421,14 @@
   outline-offset: 2px;
 }
 
+.cdc-warning {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-tight);
+  overflow-wrap: anywhere;
+}
+
 .cdc-error {
   margin: 0;
   color: var(--danger);
@@ -527,24 +535,4 @@
   border-radius: var(--r-plate);
   background: var(--bg-panel);
   box-shadow: var(--shadow-float);
-}
-
-/* Advisory check block inside existing reference uploads */
-.cdc-upload-check {
-  width: 100%;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border-radius: var(--r-control);
-  background: var(--bg-panel);
-  box-shadow: 0 0 0 1px var(--line) inset;
-  text-align: left;
-  color: var(--text-1);
-}
-
-.cdc-upload-check.is-compact {
-  padding: var(--sp-3) var(--sp-4);
-  gap: var(--sp-2);
 }

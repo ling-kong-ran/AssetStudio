@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from test_single_asset import _sheet
 
 from core_daemon import agent_cli, gltf_guard, single_asset
 from core_daemon.api import create_app
@@ -81,7 +82,8 @@ def test_a_workdir_that_is_not_a_job_directory_is_ignored(store: Store, tmp_path
 def test_script_path_of_a_run_cannot_name_another_jobs_script(store: Store, tmp_path: Path) -> None:
     mine, other = _jobs(store)
     Image.new("RGB", (64, 64), "white").save(tmp_path / "ref.png")
-    key = single_asset.create(store, {"reference": str(tmp_path / "ref.png"), "views": "off"})["id"]
+    key = single_asset.create(store, {"reference": str(tmp_path / "ref.png")})["id"]
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
     token = _as_run(mine)
     try:
         with pytest.raises(Problem) as err:
@@ -130,7 +132,7 @@ def test_over_http_the_workdir_in_the_url_decides(tmp_path: Path) -> None:
         sess = {**headers, "Mcp-Session-Id": init.headers["mcp-session-id"]}
         client.post(url, headers=sess, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
         resp = client.post(url, headers=sess, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-            "name": "model_3d", "arguments": {"action": "create_asset", "params": {"reference": str(reference), "views": "off"}}}})
+            "name": "model_3d", "arguments": {"action": "create_asset", "params": {"reference": str(reference)}}}})
         data = None
         for line in resp.text.splitlines():
             if line.startswith("data: "):

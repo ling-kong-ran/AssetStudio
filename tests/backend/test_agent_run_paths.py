@@ -52,7 +52,7 @@ def test_an_app_run_cannot_name_a_file_outside_its_folders(store: Store, tmp_pat
     token = _as_app_run()
     try:
         for tool, args in (
-            ("model_3d", {"action": "create_asset", "params": {"reference": str(outside), "views": "off"}}),
+            ("model_3d", {"action": "create_asset", "params": {"reference": str(outside)}}),
             ("model_3d", {"action": "concept_check", "params": {"image_path": str(outside)}}),
             ("model_3d", {"action": "asset_views", "job_id": "sa_" + "0" * 20, "params": {"sheet_path": str(outside)}}),
             ("model_3d", {"action": "asset_views", "job_id": "sa_" + "0" * 20, "params": {"images": {"front": str(outside)}}}),
@@ -78,13 +78,11 @@ def test_an_app_run_can_use_its_own_job_directory_and_the_app_folders(store: Sto
     mcp = create_compact_mcp(store)
     token = _as_app_run()
     try:
-        made = _call(mcp, "model_3d", action="create_asset", params={"reference": str(job), "views": "off"})
+        made = _call(mcp, "model_3d", action="create_asset", params={"reference": str(job)})
         assert made["ok"], made
         concept = made["data"]["conceptPath"]  # in the export folder: the agent passes tool output back in
         again = _call(mcp, "model_3d", action="concept_check", params={"image_path": concept})
         assert again["ok"], again
-        # "views" as a mode word is not a file.
-        assert _call(mcp, "model_3d", action="create_asset", params={"reference": str(job), "views": "auto"})["ok"]
     finally:
         MCP_CLIENT_INFO.reset(token)
 
@@ -92,7 +90,7 @@ def test_an_app_run_can_use_its_own_job_directory_and_the_app_folders(store: Sto
 def test_the_users_own_agent_is_not_confined(store: Store, tmp_path: Path) -> None:
     outside, _job = _images(store, tmp_path)
     mcp = create_compact_mcp(store)
-    made = _call(mcp, "model_3d", action="create_asset", params={"reference": str(outside), "views": "off"})
+    made = _call(mcp, "model_3d", action="create_asset", params={"reference": str(outside)})
     assert made["ok"], made
 
 
@@ -109,7 +107,7 @@ def test_over_http_only_the_marked_url_is_confined(tmp_path: Path) -> None:
         sess = {**headers, "Mcp-Session-Id": sid}
         client.post(url, headers=sess, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
         resp = client.post(url, headers=sess, json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
-            "name": "model_3d", "arguments": {"action": "create_asset", "params": {"reference": str(outside), "views": "off"}}}})
+            "name": "model_3d", "arguments": {"action": "create_asset", "params": {"reference": str(outside)}}}})
         text = resp.text
         data = None
         for line in text.splitlines():

@@ -78,7 +78,7 @@ def localize_reason(reason):
     usually Chinese); the panel shows the reasons it knows in the viewer's language."""
     known = {
         "离线模式，没有做模型评审": tr("离线模式，没有做模型评审"),
-        "没有配置对话模型，没有做模型评审": tr("没有配置对话模型，没有做模型评审"),
+        "没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行": tr("没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行"),
         "评审图渲染失败": tr("评审图渲染失败"),
         "对话模型没有返回结果，可能不支持识图、超时或网络不通": tr("对话模型没有返回结果，可能不支持识图、超时或网络不通"),
         "对话模型没有读对校验码或回复格式不对，未采用": tr("对话模型没有读对校验码或回复格式不对，未采用"),
@@ -89,7 +89,7 @@ def localize_reason(reason):
 
 
 def review(store, glb, concept):
-    """Never raises: a review that cannot run leaves delivery to the outline bar."""
+    """Never raises: a review that cannot run says why. It is not a pass, and the caller may ask again."""
     start = time.monotonic()
 
     def unavailable(reason):
@@ -106,7 +106,7 @@ def review(store, glb, concept):
         from . import agent_cli
         cli_caps = agent_cli.list_cli_capabilities(store)
         if not cli_caps.get("available"):
-            return unavailable(tr("没有配置对话模型或本地 Agent 命令行，没有做模型评审"))
+            return unavailable(tr("没有可用的评审模型。请在「AI 渠道」配置对话模型或本地 Agent 命令行"))
         cli_label = cli_caps.get("activeCliLabel") or cli_caps.get("activeCli")
     code = f"{secrets.randbelow(10**6):06d}"
     try:

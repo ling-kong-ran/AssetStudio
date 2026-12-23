@@ -224,4 +224,4 @@ def test_switching_between_flow_and_byok_channels_and_missing_provider_capabilit
     caps = agent_model_jobs.capabilities(store)
     assert caps["componentImageAvailable"] is False
     assert caps["componentImageError"]
-    assert turnaround_draw.available(store) == []
+    assert turnaround_draw.available(store) is False

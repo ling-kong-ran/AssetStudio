@@ -25,7 +25,7 @@ AssetStudio exposes 11 domain MCP tools (`core_daemon/mcp_compact.py`). Because 
      - `assetstudio-project-brief` — reading active project brief, runtime health, UI reviews
 
 3. **Reference Tables (looked up on demand or inlined on error)**
-   - `assetstudio-modeling/reference-kernel.md` — `studio_forms` functions, `Part` methods, `VIEWS`, `Survey`, `fair`, `finish` with signatures and one example each.
+   - `assetstudio-modeling/reference-kernel.md` — `studio_forms` functions, `Part` methods, `VIEWS`, `fair`, `finish` with signatures and one example each.
    - `assetstudio-modeling/reference-materials.md` — Standard Material Process layer types, mask sources, painted surface prep, and strict authoring schema.
    - `assetstudio-game-delivery/reference-budgets.md` — `game_budgets.json` triangle caps, LOD ratios, texel densities, quad ratios, and quality mode budgets.
    - `assetstudio-sfx/reference-sound-classes.md` — all 14 `sfx_classes.py` sound classes with lengths, loudness targets, mono/reverb/loop flags, and valid materials.

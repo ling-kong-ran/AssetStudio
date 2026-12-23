@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from links import link_folder
+from test_single_asset import _sheet
 from core_daemon import agent_cli, mcp_compact, single_asset
 from core_daemon.local_reconstruction import local_file
 from core_daemon.store import Problem, Store
@@ -44,7 +45,9 @@ def _single_job(store: Store, tmp_path: Path) -> str:
     from PIL import Image
 
     Image.new("RGB", (64, 64), "white").save(tmp_path / "ref.png")
-    return single_asset.create(store, {"reference": str(tmp_path / "ref.png"), "views": "off"})["id"]
+    key = single_asset.create(store, {"reference": str(tmp_path / "ref.png")})["id"]
+    single_asset.run(store, "asset_views", key, {"sheet_path": _sheet(tmp_path / "sheet.png")})
+    return key
 
 
 def test_asset_preview_reads_script_path_only_from_the_job_directory(store: Store, tmp_path: Path) -> None:

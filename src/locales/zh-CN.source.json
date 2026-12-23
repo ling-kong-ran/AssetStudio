@@ -993,18 +993,6 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "PNG / JPG / WebP · 主体完整，背景简洁": {
-    "text": "PNG / JPG / WebP · 主体完整，背景简洁",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "PNG / JPG / WebP，四个视图排成 2×2": {
-    "text": "PNG / JPG / WebP，四个视图排成 2×2",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "RPG 背包属性面板": {
     "text": "RPG 背包属性面板",
     "files": [
@@ -1041,34 +1029,9 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
-  "Tripo API": {
-    "text": "Tripo API",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 排队中": {
-    "text": "Tripo 排队中",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 生成": {
-    "text": "Tripo 生成",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 生成中": {
-    "text": "Tripo 生成中",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "Tripo 网页版": {
     "text": "Tripo 网页版",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/model/EngineDrawer.tsx"
     ]
   },
@@ -1076,30 +1039,6 @@
     "text": "Tripo 网页版 (AI 浏览器自动生成)",
     "files": [
       "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "Tripo 网页版生成": {
-    "text": "Tripo 网页版生成",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 网页版生成中": {
-    "text": "Tripo 网页版生成中",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 输入": {
-    "text": "Tripo 输入",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "Tripo 额度": {
-    "text": "Tripo 额度",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "Tripo3D 开放接口": {
@@ -1209,15 +1148,6 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
-  "V{rev} · 多角度对照": {
-    "text": "V{rev} · 多角度对照",
-    "params": [
-      "rev"
-    ],
-    "files": [
-      "src/ConceptReview.tsx"
-    ]
-  },
   "V{rev} · 活动姿态": {
     "text": "V{rev} · 活动姿态",
     "params": [
@@ -1302,16 +1232,6 @@
     ],
     "files": [
       "src/uivector/UiDrawers.tsx"
-    ]
-  },
-  "{col}{row}": {
-    "text": "{col}{row}",
-    "params": [
-      "col",
-      "row"
-    ],
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "{copied} / {total} 个文件": {
@@ -2686,40 +2606,9 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "三视图一致": {
-    "text": "三视图一致",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "三视图互相矛盾": {
-    "text": "三视图互相矛盾",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "三视图决定外形，斜视图用于复核。凹槽、遮挡面和细小结构仍需人工检查。": {
-    "text": "三视图决定外形，斜视图用于复核。凹槽、遮挡面和细小结构仍需人工检查。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "三视图几何": {
-    "text": "三视图几何",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "三视图略有出入": {
-    "text": "三视图略有出入",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "三角面": {
     "text": "三角面",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/model/ModelInspector.tsx"
     ]
   },
@@ -2792,12 +2681,6 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
-  "上传斜视图": {
-    "text": "上传斜视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "上传概念图": {
     "text": "上传概念图",
     "files": [
@@ -2865,12 +2748,6 @@
     "text": "上胸",
     "files": [
       "src/model/AutoRig.tsx"
-    ]
-  },
-  "上部": {
-    "text": "上部",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "下一帧": {
@@ -3025,12 +2902,6 @@
       "src/uivector/UiDialogs.tsx"
     ]
   },
-  "下载模型": {
-    "text": "下载模型",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "下载源文件": {
     "text": "下载源文件",
     "files": [
@@ -3044,12 +2915,6 @@
     ],
     "files": [
       "src/presets.tsx"
-    ]
-  },
-  "下部": {
-    "text": "下部",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "不加声音": {
@@ -3068,12 +2933,6 @@
     "text": "不合适…",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "不同轴心": {
-    "text": "不同轴心",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "不支持的属性或值：{key}": {
@@ -3155,13 +3014,6 @@
       "src/sfx/model.ts"
     ]
   },
-  "中|position": {
-    "text": "中",
-    "context": "position",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "中心副标题": {
     "text": "中心副标题",
     "files": [
@@ -3190,12 +3042,6 @@
     "text": "中远景 / 群怪",
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "中部": {
-    "text": "中部",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "为动作自动配齐拟音": {
@@ -3232,12 +3078,6 @@
     "text": "主波形示波器与频谱分析",
     "files": [
       "src/sfx/SfxStage.tsx"
-    ]
-  },
-  "主要差异": {
-    "text": "主要差异",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "主镜": {
@@ -3699,12 +3539,6 @@
       "src/settings/StoragePane.tsx"
     ]
   },
-  "以下视图根据单图推算。请核对背面、比例和遮挡处，原图不能独立验证这些细节。": {
-    "text": "以下视图根据单图推算。请核对背面、比例和遮挡处，原图不能独立验证这些细节。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "以下音效的记录无法读取，没有列出：": {
     "text": "以下音效的记录无法读取，没有列出：",
     "files": [
@@ -3718,12 +3552,6 @@
     ],
     "files": [
       "src/model/ModelInspector.tsx"
-    ]
-  },
-  "仰视": {
-    "text": "仰视",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "价格": {
@@ -4017,12 +3845,6 @@
     "text": "依次错开",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "侧视": {
-    "text": "侧视",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "侧面": {
@@ -4319,7 +4141,6 @@
     "text": "俯视",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/Reference3DPanel.tsx",
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
@@ -5092,12 +4913,6 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
-  "具有有效基础色贴图坐标的表面积占比": {
-    "text": "具有有效基础色贴图坐标的表面积占比",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "内容": {
     "text": "内容",
     "files": [
@@ -5220,12 +5035,6 @@
     "text": "减面重拓扑（按比例）",
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "几何": {
-    "text": "几何",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "几何平滑": {
@@ -5563,12 +5372,6 @@
       "src/uivector/UiInspector.tsx"
     ]
   },
-  "刚刚": {
-    "text": "刚刚",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "创作与资产导航": {
     "text": "创作与资产导航",
     "files": [
@@ -5643,7 +5446,6 @@
     "text": "删除",
     "files": [
       "src/Inspector.tsx",
-      "src/Reference3DPanel.tsx",
       "src/SceneDialog.tsx",
       "src/VfxComposer.tsx",
       "src/director/DirectorInspector.tsx",
@@ -6490,12 +6292,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "单张概念图": {
-    "text": "单张概念图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "单次 Agent 命令行最长运行时间（1–240 分钟）": {
     "text": "单次 Agent 命令行最长运行时间（1–240 分钟）",
     "files": [
@@ -6565,12 +6361,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "原图投影": {
-    "text": "原图投影",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "原图要求已变更，需复核　{list}": {
     "text": "原图要求已变更，需复核　{list}",
     "params": [
@@ -6594,22 +6384,10 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "原概念图": {
-    "text": "原概念图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "去交付": {
     "text": "去交付",
     "files": [
       "src/motion/CharacterSet.tsx"
-    ]
-  },
-  "去填写": {
-    "text": "去填写",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "去掉「{name}」": {
@@ -6681,30 +6459,6 @@
     ],
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "参考图可达上限": {
-    "text": "参考图可达上限",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "参考图建模": {
-    "text": "参考图建模",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "参考图自检": {
-    "text": "参考图自检",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "参考图超过 25 MB": {
-    "text": "参考图超过 25 MB",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "参考图（图生 3D 可选）": {
@@ -7222,12 +6976,6 @@
       "src/VfxComposer.tsx"
     ]
   },
-  "只衡量输入轮廓的自洽度，不计入验收。": {
-    "text": "只衡量输入轮廓的自洽度，不计入验收。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "只读历史记录。用整机原图新建任务，可让图像模型重新生成各件四视图。": {
     "text": "只读历史记录。用整机原图新建任务，可让图像模型重新生成各件四视图。",
     "files": [
@@ -7242,12 +6990,6 @@
     "plural": true,
     "files": [
       "src/workflow/StageApprovalBar.tsx"
-    ]
-  },
-  "可不填，默认用图片文件名": {
-    "text": "可不填，默认用图片文件名",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "可以，永久有效": {
@@ -7334,12 +7076,6 @@
       "src/director/model.ts"
     ]
   },
-  "可选": {
-    "text": "可选",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "可选依赖": {
     "text": "可选依赖",
     "files": [
@@ -7360,13 +7096,6 @@
     "text": "右",
     "files": [
       "src/DopeSheet.tsx"
-    ]
-  },
-  "右|position": {
-    "text": "右",
-    "context": "position",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "右手": {
@@ -7454,8 +7183,7 @@
     "text": "右视",
     "files": [
       "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx",
-      "src/Reference3DPanel.tsx"
+      "src/Master3DStudioPanel.tsx"
     ]
   },
   "右视图和顶视图的前后方向相反，已把右视图左右镜像。": {
@@ -7577,12 +7305,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "同意本次上传斜视图并使用 Tripo 额度": {
-    "text": "同意本次上传斜视图并使用 Tripo 额度",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "同时运行的组件建模进程上限（1–8，1 表示顺序执行）": {
     "text": "同时运行的组件建模进程上限（1–8，1 表示顺序执行）",
     "files": [
@@ -7606,7 +7328,6 @@
     "text": "名称",
     "files": [
       "src/AssetLibraryPanel.tsx",
-      "src/Reference3DPanel.tsx",
       "src/director/DirectorInspector.tsx",
       "src/motion/CharacterSet.tsx",
       "src/sfx/SfxDrawers.tsx",
@@ -7636,12 +7357,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "后视": {
-    "text": "后视",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "后面的结果会留在历史里，可以随时切回来。": {
     "text": "后面的结果会留在历史里，可以随时切回来。",
     "files": [
@@ -7652,12 +7367,6 @@
     "text": "向 3D 建模 Agent 发送新建或修改指令",
     "files": [
       "src/model/Composer.tsx"
-    ]
-  },
-  "向 Tripo 上传斜视图，消耗单独购买的 API 额度。": {
-    "text": "向 Tripo 上传斜视图，消耗单独购买的 API 额度。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "向上变淡": {
@@ -7977,12 +7686,6 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
-  "图像模型推算的视图": {
-    "text": "图像模型推算的视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "图像渠道": {
     "text": "图像渠道",
     "files": [
@@ -8004,7 +7707,6 @@
       "src/FinishedVfx.tsx",
       "src/Master3DStudioPanel.tsx",
       "src/McpReviewModal.tsx",
-      "src/Reference3DPanel.tsx",
       "src/model/ConceptDraftCard.tsx",
       "src/workflow/ui.tsx"
     ]
@@ -8070,12 +7772,6 @@
     "text": "图片暂不可用",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "图片超过 25 MB": {
-    "text": "图片超过 25 MB",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "圆": {
@@ -8303,18 +7999,6 @@
       "src/settings/StoragePane.tsx"
     ]
   },
-  "在本机生成 GLB 草模，图片不上传，无需 API 或点数。": {
-    "text": "在本机生成 GLB 草模，图片不上传，无需 API 或点数。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "在本机重建 GLB": {
-    "text": "在本机重建 GLB",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "在模型上点选关节并拖动到正确位置，确认后再绑定。粉色关节是按比例估计的，请重点核对。": {
     "text": "在模型上点选关节并拖动到正确位置，确认后再绑定。粉色关节是按比例估计的，请重点核对。",
     "files": [
@@ -8356,12 +8040,6 @@
     "text": "在视口查看模型",
     "files": [
       "src/settings/AgentHistoryPane.tsx"
-    ]
-  },
-  "在视窗中查看": {
-    "text": "在视窗中查看",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "在进度条和视口里提示": {
@@ -8916,12 +8594,6 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "复核": {
-    "text": "复核",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "复用描述": {
     "text": "复用描述",
     "files": [
@@ -8932,7 +8604,6 @@
     "text": "外观",
     "files": [
       "src/Inspector.tsx",
-      "src/Reference3DPanel.tsx",
       "src/vfxLabels.ts"
     ]
   },
@@ -9026,12 +8697,6 @@
     "text": "外部编辑 PNG",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "多出": {
-    "text": "多出",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "多段动作无缝拼接": {
@@ -9137,12 +8802,6 @@
     "text": "女性",
     "files": [
       "src/motion/MotionStage.tsx"
-    ]
-  },
-  "如果 Tripo 窗口要求登录或提示点击按钮，请在桌面版里操作": {
-    "text": "如果 Tripo 窗口要求登录或提示点击按钮，请在桌面版里操作",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "如果该账号绑定了邮箱，验证码已发送到绑定的邮箱": {
@@ -9531,12 +9190,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "对比图（参考 · 渲染 · 差异）": {
-    "text": "对比图（参考 · 渲染 · 差异）",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "对比改前": {
     "text": "对比改前",
     "files": [
@@ -9567,16 +9220,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "对称候选 · {n} 对": {
-    "text": "对称候选 · {n} 对",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "对象操作": {
     "text": "对象操作",
     "files": [
@@ -9590,12 +9233,6 @@
     ],
     "files": [
       "src/director/DirectorInspector.tsx"
-    ]
-  },
-  "对齐与评分": {
-    "text": "对齐与评分",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "对齐挥动": {
@@ -9906,12 +9543,6 @@
     "text": "导出文件",
     "files": [
       "src/SceneDialog.tsx"
-    ]
-  },
-  "导出模型的轮廓交并比 (IoU)": {
-    "text": "导出模型的轮廓交并比 (IoU)",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "导出此画板 SVG": {
@@ -10359,13 +9990,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "左|position": {
-    "text": "左",
-    "context": "position",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "左侧面板": {
     "text": "左侧面板",
     "files": [
@@ -10485,12 +10109,6 @@
       "src/model/AutoRig.tsx"
     ]
   },
-  "左视": {
-    "text": "左视",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "左锁骨": {
     "text": "左锁骨",
     "files": [
@@ -10508,12 +10126,6 @@
     "files": [
       "src/Viewport.tsx",
       "src/sceneActors.ts"
-    ]
-  },
-  "已下载": {
-    "text": "已下载",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "已下载预设": {
@@ -10661,8 +10273,7 @@
   "已入库": {
     "text": "已入库",
     "files": [
-      "src/AssetLibrary.tsx",
-      "src/Reference3DPanel.tsx"
+      "src/AssetLibrary.tsx"
     ]
   },
   "已关联「{name}」（Agent 会自动判断新建或修改；点 × 解除关联并强制全新创建）": {
@@ -11748,12 +11359,6 @@
       "src/AssetLibraryPanel.tsx"
     ]
   },
-  "已有四视图": {
-    "text": "已有四视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "已有更新的官方版本 v{ver}（你的本地修改未被覆盖，下方为差异对比）：": {
     "text": "已有更新的官方版本 v{ver}（你的本地修改未被覆盖，下方为差异对比）：",
     "params": [
@@ -11948,12 +11553,6 @@
       "src/VfxComposer.tsx"
     ]
   },
-  "已生成重画草稿，请过目确认": {
-    "text": "已生成重画草稿，请过目确认",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
-    ]
-  },
   "已用 {used} · 磁盘可用 {free}": {
     "text": "已用 {used} · 磁盘可用 {free}",
     "params": [
@@ -11977,7 +11576,6 @@
   "已用时": {
     "text": "已用时",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/workflow/ModelQuality.tsx"
     ]
   },
@@ -12635,12 +12233,6 @@
       "src/director/SoundFields.tsx"
     ]
   },
-  "建模": {
-    "text": "建模",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "建模中": {
     "text": "建模中",
     "files": [
@@ -12696,12 +12288,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "建模用": {
-    "text": "建模用",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "建模目标": {
     "text": "建模目标",
     "files": [
@@ -12712,12 +12298,6 @@
     "text": "建模迭代中",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "建模阶段的轮廓交并比": {
-    "text": "建模阶段的轮廓交并比",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "开": {
@@ -12815,12 +12395,6 @@
       "src/Timeline.tsx",
       "src/director/DirectorTimeline.tsx",
       "src/director/useDirector.tsx"
-    ]
-  },
-  "开始生成": {
-    "text": "开始生成",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "开始迁移": {
@@ -13297,7 +12871,6 @@
   "待确认": {
     "text": "待确认",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/workflow/WorkflowStepper.tsx"
     ]
   },
@@ -14158,12 +13731,6 @@
       "src/sfx/SfxDrawers.tsx"
     ]
   },
-  "拖入、粘贴或点击选择四视图": {
-    "text": "拖入、粘贴或点击选择四视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "拖入场景，或点击添加": {
     "text": "拖入场景，或点击添加",
     "files": [
@@ -14516,12 +14083,6 @@
       "src/director/DirectorAssets.tsx"
     ]
   },
-  "按网格表面积统计。推断区域含镜像和采样补色。材质参数为估算值。": {
-    "text": "按网格表面积统计。推断区域含镜像和采样补色。材质参数为估算值。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "按视口红圈标注修改模型": {
     "text": "按视口红圈标注修改模型",
     "files": [
@@ -14629,7 +14190,6 @@
     "text": "排队中",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/Reference3DPanel.tsx",
       "src/workflow/WorkflowProgress.tsx",
       "src/workflow/WorkflowTasks.tsx"
     ]
@@ -14692,18 +14252,6 @@
     "text": "推断复用",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "推断补全": {
-    "text": "推断补全",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "推算视图": {
-    "text": "推算视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "推荐": {
@@ -14804,12 +14352,6 @@
     "files": [
       "src/FrameNotesDrawer.tsx",
       "src/WorkshopComposer.tsx"
-    ]
-  },
-  "提交中…": {
-    "text": "提交中…",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。": {
@@ -14966,7 +14508,6 @@
     "files": [
       "src/DopeSheet.tsx",
       "src/ModelViewer.tsx",
-      "src/Reference3DPanel.tsx",
       "src/director/DirectorStage.tsx",
       "src/shell/DocRow.tsx",
       "src/uivector/UiStage.tsx",
@@ -15572,8 +15113,7 @@
   "斜视": {
     "text": "斜视",
     "files": [
-      "src/Master3DStudioPanel.tsx",
-      "src/Reference3DPanel.tsx"
+      "src/Master3DStudioPanel.tsx"
     ]
   },
   "斜视 {score}": {
@@ -15583,12 +15123,6 @@
     ],
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "斜视复核": {
-    "text": "斜视复核",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "斜视综合": {
@@ -16044,12 +15578,6 @@
       "src/model/ModelInspector.tsx"
     ]
   },
-  "无法读取图片": {
-    "text": "无法读取图片",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "无法读取或更新工程目录列表": {
     "text": "无法读取或更新工程目录列表",
     "files": [
@@ -16109,12 +15637,6 @@
     "text": "日落时积水的盐沼：实时倒影、微波涟漪、低角度长影",
     "files": [
       "src/director/model.ts"
-    ]
-  },
-  "旧任务": {
-    "text": "旧任务",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "旧版合成": {
@@ -16619,7 +16141,6 @@
   "更换": {
     "text": "更换",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/settings/AccountPane.tsx"
     ]
   },
@@ -16795,18 +16316,6 @@
       "src/settings/EnvironmentPane.tsx"
     ]
   },
-  "最终 GLB 检查": {
-    "text": "最终 GLB 检查",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "最近任务": {
-    "text": "最近任务",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "最近使用 {date}": {
     "text": "最近使用 {date}",
     "params": [
@@ -16826,18 +16335,6 @@
     "text": "最近结束",
     "files": [
       "src/workflow/WorkflowTasks.tsx"
-    ]
-  },
-  "最长边 (m)": {
-    "text": "最长边 (m)",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "最长边须大于 0.05 米且不超过 500 米": {
-    "text": "最长边须大于 0.05 米且不超过 500 米",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "月付": {
@@ -17219,18 +16716,6 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "未见": {
-    "text": "未见",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "未观测": {
-    "text": "未观测",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "未评分": {
     "text": "未评分",
     "files": [
@@ -17352,12 +16837,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "本任务没有四视图，直接按原图建模，其余视角都是推断。": {
-    "text": "本任务没有四视图，直接按原图建模，其余视角都是推断。",
-    "files": [
-      "src/ConceptReview.tsx"
-    ]
-  },
   "本地 Agent 命令行（全局助手与全模块共用）": {
     "text": "本地 Agent 命令行（全局助手与全模块共用）",
     "files": [
@@ -17394,12 +16873,6 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "本地分件放样": {
-    "text": "本地分件放样",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "本地服务已连接": {
     "text": "本地服务已连接",
     "files": [
@@ -17416,30 +16889,6 @@
     "text": "本地章节内容",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "本地草模已入库": {
-    "text": "本地草模已入库",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "本地轮廓交集": {
-    "text": "本地轮廓交集",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "本地轮廓推算": {
-    "text": "本地轮廓推算",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "本地重建": {
-    "text": "本地重建",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "本月付费导出额度已用完（已导出 {used} / {limit}），本次导出需消耗 {cost} 点。": {
@@ -17534,8 +16983,7 @@
   "本机离线": {
     "text": "本机离线",
     "files": [
-      "src/AiKeyModal.tsx",
-      "src/Reference3DPanel.tsx"
+      "src/AiKeyModal.tsx"
     ]
   },
   "本机离线推理（Ollama / LM Studio）": {
@@ -17665,12 +17113,6 @@
     "text": "材质与贴图",
     "files": [
       "src/workflow/ModelQuality.tsx"
-    ]
-  },
-  "材质贴图覆盖率": {
-    "text": "材质贴图覆盖率",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "条带": {
@@ -17829,28 +17271,10 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
-  "查看参考图与三视图自检": {
-    "text": "查看参考图与三视图自检",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "查看多视图预览": {
-    "text": "查看多视图预览",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "查看建模任务": {
     "text": "查看建模任务",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "查看待确认的视图": {
-    "text": "查看待确认的视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "查看方案": {
@@ -17979,12 +17403,6 @@
       "src/commandBus.ts"
     ]
   },
-  "根据概念图推算多视图，逐张确认或替换后再将模型入库。": {
-    "text": "根据概念图推算多视图，逐张确认或替换后再将模型入库。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "根版本": {
     "text": "根版本",
     "files": [
@@ -18037,12 +17455,6 @@
     ],
     "files": [
       "src/workflow/ModelSites.tsx"
-    ]
-  },
-  "检查三视图比例": {
-    "text": "检查三视图比例",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "检查中": {
@@ -18630,12 +18042,6 @@
       "src/settings/StoragePane.tsx"
     ]
   },
-  "正在本机处理已确认的视图": {
-    "text": "正在本机处理已确认的视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "正在校验文件数量、大小与 SQLite 数据库…": {
     "text": "正在校验文件数量、大小与 SQLite 数据库…",
     "files": [
@@ -18653,18 +18059,6 @@
     "files": [
       "src/settings/AgentSkillsPane.tsx",
       "src/settings/UpdatesPane.tsx"
-    ]
-  },
-  "正在检查概念图…": {
-    "text": "正在检查概念图…",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "正在检查渠道状态…": {
-    "text": "正在检查渠道状态…",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "正在检测本地服务…": {
@@ -18713,12 +18107,6 @@
     "text": "正在生成概念图…",
     "files": [
       "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "正在生成视图，可能需要几分钟。": {
-    "text": "正在生成视图，可能需要几分钟。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "正在生成音效…": {
@@ -18848,8 +18236,7 @@
     "text": "正视",
     "files": [
       "src/ConceptReview.tsx",
-      "src/Master3DStudioPanel.tsx",
-      "src/Reference3DPanel.tsx"
+      "src/Master3DStudioPanel.tsx"
     ]
   },
   "正面": {
@@ -19056,12 +18443,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "比例偏差": {
-    "text": "比例偏差",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "毛玻璃 Blur": {
     "text": "毛玻璃 Blur",
     "files": [
@@ -19156,17 +18537,8 @@
       "src/workflow/RecoverBar.tsx"
     ]
   },
-  "没有做模型评审：{reason}。这一版能否交付只看网格检查。": {
-    "text": "没有做模型评审：{reason}。这一版能否交付只看网格检查。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "src/ConceptReview.tsx"
-    ]
-  },
-  "没有做模型评审：{reason}。这一版能否交付只看轮廓。": {
-    "text": "没有做模型评审：{reason}。这一版能否交付只看轮廓。",
+  "没有做模型评审：{reason}": {
+    "text": "没有做模型评审：{reason}",
     "params": [
       "reason"
     ],
@@ -19226,12 +18598,6 @@
     "text": "没有账号？注册",
     "files": [
       "src/settings/AccountPane.tsx"
-    ]
-  },
-  "没有连上 AssetStudio 桌面版：网页版需要打开桌面版（在桌面版里登录 Tripo）": {
-    "text": "没有连上 AssetStudio 桌面版：网页版需要打开桌面版（在桌面版里登录 Tripo）",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "没有选择工程目录，交付到应用的导出文件夹": {
@@ -19299,7 +18665,6 @@
   "法线": {
     "text": "法线",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/model/ModelInspector.tsx"
     ]
   },
@@ -19841,12 +19206,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "渲染结果": {
-    "text": "渲染结果",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "游戏": {
     "text": "游戏",
     "files": [
@@ -19984,12 +19343,6 @@
     "text": "点一条亮线，选出要改的棱角。",
     "files": [
       "src/workflow/touchup/TouchUpStage.tsx"
-    ]
-  },
-  "点击、拖入或粘贴概念图": {
-    "text": "点击、拖入或粘贴概念图",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "点击上方登录按钮后自动持久化 Cookie（重启保留）": {
@@ -20659,16 +20012,9 @@
       "src/sfx/SfxInspector.tsx"
     ]
   },
-  "生成多视图预览": {
-    "text": "生成多视图预览",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "生成失败": {
     "text": "生成失败",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/director/foleyCues.ts",
       "src/model/EngineDrawer.tsx"
     ]
@@ -20695,12 +20041,6 @@
     "text": "生成新随机种子",
     "files": [
       "src/sfx/SfxInspector.tsx"
-    ]
-  },
-  "生成方式": {
-    "text": "生成方式",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "生成未完成。请让 Agent 检查失败原因，重新生成对应组件。": {
@@ -20768,12 +20108,6 @@
     "text": "用于生成动捕参考视频。按 Flow 当次报价使用积分，生成失败时不切换其他渠道。",
     "files": [
       "src/settings/FlowChannel.tsx"
-    ]
-  },
-  "用估计的相机角度比较投影轮廓。重叠比例不能代表实物还原率。": {
-    "text": "用估计的相机角度比较投影轮廓。重叠比例不能代表实物还原率。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "用哪种工作流来做": {
@@ -20850,12 +20184,6 @@
     "text": "由其他粒子触发",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "由单张概念图推算，未提供独立验收视图。": {
-    "text": "由单张概念图推算，未提供独立验收视图。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "由外部点带动": {
@@ -21341,12 +20669,6 @@
       "src/settings/AccountPane.tsx"
     ]
   },
-  "确认建模视图": {
-    "text": "确认建模视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "确认清理": {
     "text": "确认清理",
     "files": [
@@ -21357,12 +20679,6 @@
     "text": "确认清除",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "确认视图并本地建模": {
-    "text": "确认视图并本地建模",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "确认迁移资产库": {
@@ -21928,12 +21244,6 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
-  "等桌面版接手": {
-    "text": "等桌面版接手",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "筛选 Agent 会话": {
     "text": "筛选 Agent 会话",
     "files": [
@@ -22022,7 +21332,6 @@
   "粗糙度": {
     "text": "粗糙度",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/vfxLabels.ts"
     ]
   },
@@ -22500,28 +21809,6 @@
       "src/Inspector.tsx"
     ]
   },
-  "综合": {
-    "text": "综合",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "综合 · 未见视图": {
-    "text": "综合 · 未见视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "综合分只计模型没见过的视图（{held}）。建模所用的视图天然吻合，自洽度 {score}，不计入综合。": {
-    "text": "综合分只计模型没见过的视图（{held}）。建模所用的视图天然吻合，自洽度 {score}，不计入综合。",
-    "params": [
-      "held",
-      "score"
-    ],
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "综合评分": {
     "text": "综合评分",
     "files": [
@@ -22634,12 +21921,6 @@
       "src/AssetLibraryPanel.tsx"
     ]
   },
-  "缺失": {
-    "text": "缺失",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "缺少 Blender": {
     "text": "缺少 Blender",
     "files": [
@@ -22657,12 +21938,6 @@
     "text": "缺少实例列表。",
     "files": [
       "src/commandBus.ts"
-    ]
-  },
-  "缺少有效的斜视复核结果，请在视窗中检查外形。": {
-    "text": "缺少有效的斜视复核结果，请在视窗中检查外形。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "缺少特效类别，或类别不是 {names} 之一。": {
@@ -22706,28 +21981,10 @@
       "src/ModelStudio.tsx"
     ]
   },
-  "网格封闭": {
-    "text": "网格封闭",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
-  "网格未封闭": {
-    "text": "网格未封闭",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "网格细分": {
     "text": "网格细分",
     "files": [
       "src/ModelStudio.tsx"
-    ]
-  },
-  "网格节点": {
-    "text": "网格节点",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "网格距离检查未完成。": {
@@ -22773,12 +22030,6 @@
     "text": "翻滚速度",
     "files": [
       "src/vfxLabels.ts"
-    ]
-  },
-  "联网生成": {
-    "text": "联网生成",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "肉体": {
@@ -24070,12 +23321,6 @@
       "src/settings/FlowChannel.tsx"
     ]
   },
-  "请在引擎中验证各部件能否独立运动。": {
-    "text": "请在引擎中验证各部件能否独立运动。",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "请在新打开的系统浏览器里登录。看到 Flow 项目页后，关闭该专用窗口，工作室会自动验证登录状态。": {
     "text": "请在新打开的系统浏览器里登录。看到 Flow 项目页后，关闭该专用窗口，工作室会自动验证登录状态。",
     "files": [
@@ -24111,12 +23356,6 @@
     "files": [
       "src/model/AutoRig.tsx",
       "src/vfxFields.tsx"
-    ]
-  },
-  "请选择 PNG、JPG 或 WebP 图片": {
-    "text": "请选择 PNG、JPG 或 WebP 图片",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "请选择 glTF 2.0 二进制模型（.glb）": {
@@ -24302,7 +23541,6 @@
   "贴图": {
     "text": "贴图",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/VfxComposer.tsx",
       "src/vfxLabels.ts",
       "src/workflow/touchup/TouchUpStage.tsx"
@@ -24322,12 +23560,6 @@
     "text": "贴图平铺图，在这里画和在模型上画是同一张",
     "files": [
       "src/workflow/touchup/LayoutPane.tsx"
-    ]
-  },
-  "贴图覆盖率": {
-    "text": "贴图覆盖率",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "贴图需要内嵌的 PNG 图片。": {
@@ -24546,12 +23778,6 @@
     "text": "跨工坊拖拽入场区",
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "跨视图匹配的色块": {
-    "text": "跨视图匹配的色块",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "路径": {
@@ -24779,12 +24005,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "轮廓结构": {
-    "text": "轮廓结构",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "轮廓起伏": {
     "text": "轮廓起伏",
     "files": [
@@ -24976,12 +24196,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "达到上限的": {
-    "text": "达到上限的",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "达标": {
     "text": "达标",
     "files": [
@@ -25170,12 +24384,6 @@
       "src/workflow/ChannelSettings.tsx"
     ]
   },
-  "还没有任务": {
-    "text": "还没有任务",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "还没有修改。点一个零件，或在模型上画几笔。": {
     "text": "还没有修改。点一个零件，或在模型上画几笔。",
     "files": [
@@ -25234,12 +24442,6 @@
     "text": "还没有记住任何工程目录",
     "files": [
       "src/settings/EngineFoldersSection.tsx"
-    ]
-  },
-  "还没有配置 Tripo API Key": {
-    "text": "还没有配置 Tripo API Key",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "还没检查，用到时会先检查": {
@@ -25831,12 +25033,6 @@
       "src/Timeline.tsx"
     ]
   },
-  "逐视图": {
-    "text": "逐视图",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "通用兼容": {
     "text": "通用兼容",
     "files": [
@@ -25866,12 +25062,6 @@
     "text": "通过已配置的生图扩展逐件生成四视图，核对后分件建模",
     "files": [
       "src/model/Composer.tsx"
-    ]
-  },
-  "通过桌面版向 Tripo 上传斜视图，消耗网页账号额度。": {
-    "text": "通过桌面版向 Tripo 上传斜视图，消耗网页账号额度。",
-    "files": [
-      "src/Reference3DPanel.tsx"
     ]
   },
   "速度": {
@@ -25914,6 +25104,12 @@
     "params": [
       "bar"
     ],
+    "files": [
+      "src/ConceptReview.tsx"
+    ]
+  },
+  "造型没有经过独立检查，请自己对照原图确认。": {
+    "text": "造型没有经过独立检查，请自己对照原图确认。",
     "files": [
       "src/ConceptReview.tsx"
     ]
@@ -26200,12 +25396,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "重建网格与复核轮廓": {
-    "text": "重建网格与复核轮廓",
-    "files": [
-      "src/Reference3DPanel.tsx"
-    ]
-  },
   "重心": {
     "text": "重心",
     "files": [
@@ -26292,24 +25482,6 @@
     "text": "重画",
     "files": [
       "src/VfxComposer.tsx"
-    ]
-  },
-  "重画中…": {
-    "text": "重画中…",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "重画失败，请检查生图渠道配置": {
-    "text": "重画失败，请检查生图渠道配置",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
-    ]
-  },
-  "重画成干净的概念图": {
-    "text": "重画成干净的概念图",
-    "files": [
-      "src/model/ConceptDraftCard.tsx"
     ]
   },
   "重置": {
@@ -26421,7 +25593,6 @@
   "金属度": {
     "text": "金属度",
     "files": [
-      "src/Reference3DPanel.tsx",
       "src/vfxLabels.ts"
     ]
   },

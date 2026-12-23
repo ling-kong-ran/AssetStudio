@@ -32,6 +32,7 @@
 .concept-watch .cw-key b:first-child {color:var(--danger)}
 .concept-watch .cw-key b:last-child {color:var(--info)}
 .concept-watch details summary {cursor:pointer}
+.concept-watch [role=status] {color:var(--text-1);margin:0}
 .concept-watch [role=alert] {color:var(--danger,var(--danger));margin:0}
 .concept-watch :is(select,button,summary):focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 

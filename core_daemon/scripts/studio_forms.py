@@ -253,67 +253,6 @@ def _separate_overlays(objects):
     return len(lifted)
 
 
-
-class Survey:
-    """Orthographic construction frame. Pixels use source image coordinates."""
-    def __init__(self, azimuth, elevation, origin, ppm):
-        if ppm <= 0:
-            raise ValueError("Pixels per unit must be positive")
-        a, e = map(math.radians, (azimuth, elevation))
-        c, s = math.cos(a), math.sin(a)
-        self.axes = np.array([[c, s, 0.], [s*math.sin(e), -c*math.sin(e), -math.cos(e)]]) * ppm
-        self.origin = np.asarray(origin, float)
-
-    def project(self, point):
-        return tuple(self.origin + self.axes @ np.asarray(point))
-
-    def at(self, pixel, *, x=None, y=None, z=None):
-        fixed = [(k,v) for k,v in enumerate((x,y,z)) if v is not None]
-        if len(fixed) != 1:
-            raise ValueError("Fix one world coordinate to intersect a plane")
-        k, value = fixed[0]
-        free = [j for j in range(3) if j != k]
-        design = self.axes[:,free]
-        if np.linalg.cond(design) > 60:
-            raise ValueError("Plane too close to edge-on")
-        p = np.zeros(3)
-        p[k] = value
-        p[free] = np.linalg.solve(design, pixel-self.origin-self.axes[:,k]*value)
-        return Vector(p)
-
-    def disk(self, rim, facing=1):
-        """Observed ellipse -> hypothesized circle radius and axis (two possible tilts)."""
-        major, minor = rim["major"], rim["minor"]
-        if not 0 < minor <= major or facing not in (-1, 1):
-            raise ValueError("Expected a positive ellipse and a facing sign")
-        ppm = np.linalg.norm(self.axes[0])
-        right, down = self.axes / ppm
-        view = np.cross(down, right)
-        angle = math.radians(rim["angle"])
-        projected = -math.sin(angle)*right + math.cos(angle)*down
-        ratio = minor/major
-        return major/(2*ppm), Vector(view*ratio + facing*math.sqrt(1-ratio**2)*projected)
-
-    def pair(self, p, q, x=0.):
-        """Triangulate a symmetric pair on opposite sides of a common X plane."""
-        u = self.axes[:, 0]
-        if u@u < 1e-10:
-            raise ValueError("Symmetry axis points into the camera")
-        mid = self.at((np.asarray(p)+q)*.5, x=x)
-        d = np.subtract(q, p)
-        half = float(d@u/(u@u))*.5
-        return mid-X*half, mid+X*half, float(np.linalg.norm(d-u*2*half))
-
-    def span(self, p, q, axis=X):
-        """Projected separation along a unit world axis. Returns length and residual pixels."""
-        d = self.axes @ np.asarray(unit(axis))
-        observed = np.asarray(q)-p
-        if d@d < 1e-8:
-            raise ValueError("Axis points into view")
-        length = float(d@observed/(d@d))
-        return abs(length), float(np.linalg.norm(observed-d*length))
-
-
 def fair(rows, steps=3):
     """Shape-preserving interpolation for paths or corresponding section loops."""
     a = np.asarray(rows, dtype=float)

@@ -118,7 +118,7 @@ def test_create_and_list_all_kinds_across_projects(tmp_path: Path):
         a_asm = assemblies.save_assembly(store, name="Hero Rig A", rig_asset_id=a_asset["id"])
         a_note = frame_notes.create_note(store, frame=10, comment="Note A", scope="scene")
         png_a = _minimal_png(tmp_path / "concept_a.png")
-        a_sa = single_asset.create(store, {"reference": str(png_a), "views": "off"}, name="Concept A")
+        a_sa = single_asset.create(store, {"reference": str(png_a)}, name="Concept A")
         # reference_job created directly
         ref_b64 = base64.b64encode(png_a.read_bytes()).decode()
         r3d_dir = store.root / "reference3d_jobs" / "r3d_aaaaaaaaaaaa"
@@ -139,7 +139,7 @@ def test_create_and_list_all_kinds_across_projects(tmp_path: Path):
         b_asm = assemblies.save_assembly(store, name="Hero Rig B", rig_asset_id=b_asset["id"])
         b_note = frame_notes.create_note(store, frame=20, comment="Note B", scope="scene")
         png_b = _minimal_png(tmp_path / "concept_b.png", (60, 120, 220, 255))
-        b_sa = single_asset.create(store, {"reference": str(png_b), "views": "off"}, name="Concept B")
+        b_sa = single_asset.create(store, {"reference": str(png_b)}, name="Concept B")
         r3d_dir_b = store.root / "reference3d_jobs" / "r3d_bbbbbbbbbbbb"
         r3d_dir_b.mkdir(parents=True, exist_ok=True)
         (r3d_dir_b / "job.json").write_text(json.dumps({"id": "r3d_bbbbbbbbbbbb", "name": "Ref B", "stage": "done", "createdAt": time.time()}))

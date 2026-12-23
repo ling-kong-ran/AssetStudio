@@ -60,40 +60,29 @@ def test_gemini_image_size_tier_and_channel_fallback(monkeypatch, tmp_path):
         sizes.append(size)
         if size == "2048x2048":
             raise Problem(400, "invalid size")
-        return {"imageBytes": b"PNG"}
+        return {"imageBytes": picture}
 
-    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: {"protocol": "gemini_image", "baseUrl": "https://x"})
+    drawn = tmp_path / "drawn.png"
+    Image.new("RGB", (1024, 1024), "white").save(drawn)
+    picture = drawn.read_bytes()
+    Image.new("RGB", (64, 64), "white").save(tmp_path / "c.png")
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: {
+        "id": "mine", "name": "My images", "protocol": "gemini_image", "baseUrl": "https://x"})
     monkeypatch.setattr(ai_keys, "generate_conditioned_image", fake_gen)
     out = tmp_path / "sheet.png"
-    turnaround_draw._channel(None, tmp_path / "c.png", "prompt", out)
-    assert sizes == ["2048x2048", "1024x1024"] and out.read_bytes() == b"PNG"
+    assert turnaround_draw.draw(None, tmp_path / "c.png", "prompt", out, None, lambda asked, drawn: None) == "My images"
+    assert sizes == ["2048x2048", "1024x1024"] and out.read_bytes() == picture
 
 
-def test_turnaround_draw_has_no_local_provider(monkeypatch, tmp_path):
-    assert turnaround_draw.PROVIDERS == ("channel",)
-    assert not hasattr(turnaround_draw, "_local")
-
-    monkeypatch.setattr(ai_keys, "is_image_generation_configured", lambda _s: False)
-    assert turnaround_draw.available(None) == []
-
-    monkeypatch.setattr(ai_keys, "is_image_generation_configured", lambda _s: True)
-    assert turnaround_draw.available(None) == ["channel"]
-
-    with pytest.raises(Problem, match="provider must be auto, channel"):
-        turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png", provider="local")
-
-    monkeypatch.setattr(
-        ai_keys,
-        "generate_conditioned_image",
-        lambda *a, **kw: (_ for _ in ()).throw(Problem(422, "image channel not configured")),
-    )
+def test_nothing_draws_in_place_of_a_missing_image_channel(monkeypatch, tmp_path):
     monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: None)
-    with pytest.raises(Problem) as exc_info:
-        turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png")
-    msg = str(exc_info.value)
-    assert "Draw it with your own image tool" in msg
-    assert "sheet_path" in msg
-    assert exc_info.value.extra["tried"][0]["provider"] == "channel"
+    assert turnaround_draw.available(None) is False
+    kept = []
+    with pytest.raises(Problem) as missing:
+        turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png", None,
+                             lambda asked, drawn: kept.append(asked))
+    assert missing.value.status == 422 and missing.value.code == "IMAGE_GEN_NOT_CONFIGURED"
+    assert "「AI 渠道」" in str(missing.value) and kept == [] and not (tmp_path / "out.png").exists()
 
 
 def test_part_b_compact_textures_preserves_pbr_extensions_and_deduplicates(tmp_path):

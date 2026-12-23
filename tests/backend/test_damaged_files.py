@@ -82,6 +82,17 @@ def test_a_damaged_record_does_not_take_its_list_with_it(tmp_path, kind, content
     assert damaged_files.listed(store) == []
 
 
+def test_a_single_asset_record_with_missing_fields_is_skipped_and_reported(tmp_path):
+    store = Store(tmp_path)
+    key = "sa_" + "b" * 20
+    bad = store.exports / "single_assets" / key / "job.json"
+    _write(bad, {"id": key, "stage": "planning", "revisions": []})
+    stopped = time.time() - agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS - 30
+    os.utime(bad, (stopped, stopped))
+    assert single_review.recent(store) == [] and agent_model_jobs.list_jobs(store) == []
+    assert [row["path"] for row in damaged_files.listed(store)] == [str(bad)]
+
+
 def test_modelling_jobs_of_both_kinds_survive_a_damaged_one(tmp_path):
     store = Store(tmp_path)
     paths = [store.root / "agent_model_jobs" / "am_bbbbbbbbbbbb" / "job.json",

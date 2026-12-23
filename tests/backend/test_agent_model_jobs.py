@@ -934,7 +934,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
     sa_dir.mkdir(parents=True)
     Image.new("RGB", (64, 64), (30, 60, 90)).save(sa_dir / "concept.png")
     jf = sa_dir / "job.json"
-    jf.write_text(json.dumps({"id": sa_idle, "name": "StaleFortress", "stage": "planning", "revisions": []}), encoding="utf-8")
+    jf.write_text(json.dumps({"id": sa_idle, "name": "StaleFortress", "stage": "planning", "revisions": [], "turnaround": {"status": "needed"}}), encoding="utf-8")
     stale_ts = time.time() - (agent_model_jobs.MCP_IDLE_TIMEOUT_SECONDS + 30)
     os.utime(jf, (stale_ts, stale_ts))
 
@@ -954,7 +954,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
     sa_linked_dir.mkdir(parents=True)
     Image.new("RGB", (64, 64), (30, 60, 90)).save(sa_linked_dir / "concept.png")
     (sa_linked_dir / "job.json").write_text(
-        json.dumps({"id": sa_linked, "name": "LinkedFortress", "stage": "planning", "revisions": [], "turnId": turn_snap["id"]}),
+        json.dumps({"id": sa_linked, "name": "LinkedFortress", "stage": "planning", "revisions": [], "turnaround": {"status": "needed"}, "turnId": turn_snap["id"]}),
         encoding="utf-8",
     )
     assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "modeling"
@@ -1136,6 +1136,38 @@ def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, m
         assert env_out.get("ASSETSTUDIO_MCP_URL") == "http://127.0.0.1:4178/mcp?scope=motion"
 
 
+def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_stopped(tmp_path, monkeypatch):
+    store = Store(tmp_path / "data")
+    source = _sheet(_views(_shape()), tmp_path / "whole.png")
+    # The first agent has the parts drawn, then finds that something is missing and says so.
+    agent = tmp_path / "agent.py"
+    agent.write_text(textwrap.dedent(f"""\
+        import sys
+        from pathlib import Path
 
+        sys.path.insert(0, {str(Path(__file__).resolve().parents[2])!r})
+        from core_daemon import agent_model_jobs, component_sheets
+        from core_daemon.store import Store
 
+        store, task = Store(Path({str(store.root)!r})), sys.argv[1]
+        drawn = component_sheets.component_views(store, ref_image_path={str(source)!r}, target_length=2.0)
+        agent_model_jobs.attach_component_set(store, task, None, drawn["id"])
+        agent_model_jobs.task_fail(store, task, reason="Tripo is not logged in")
+        """), "utf8")
+    seen = []
 
+    def command(cli_name, cli_exe, instruction, directory, url, token):
+        task = Path(directory).name
+        seen.append(agent_model_jobs.task_get(store, task))
+        return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None
+
+    monkeypatch.setattr(agent_model_jobs, "_which_cli", lambda name: sys.executable if name == "claude" else None)
+    monkeypatch.setattr(agent_model_jobs, "_build_cli_command", command)
+    first = agent_model_jobs.start_job(store, ref_image_path=source, component_workflow=True, run_async=False)
+    assert first["stage"] == "failed" and first["error"] == "Tripo is not logged in"
+    drawn, = (store.exports / "component_views").glob("cs_*")
+    assert first["componentSetId"] == drawn.name and seen[0]["previousError"] is None
+    again = agent_model_jobs.retry_job(store, first["id"], run_async=False)
+    assert again["id"] != first["id"] and again["componentSetId"] == drawn.name
+    assert seen[1]["componentSetId"] == drawn.name and seen[1]["previousError"] == "Tripo is not logged in"
+    assert len(list((store.exports / "component_views").glob("cs_*"))) == 1

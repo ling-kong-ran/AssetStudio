@@ -41,36 +41,6 @@ the part that is clear, posesPath shows each joint at the end of its range. asse
 collide, and an articulated job needs at least one moving joint. To change only the joints, call
 asset_preview with params.joints alone: the same model is checked again without a build or a preview.
 """
-DIRECT_GUIDE = """No image model drew a turnaround, so the concept is the ONLY view and every depth is your inference.
-Say so in the inventory and the review. Expect side views to need correction once real references exist.
-
-Inspect conceptPath. Estimate its camera, then write a Blender Python script and call
-asset_preview(job_id, params={script_path, inventory:{PartName:"what is visible; what is inferred"}}).
-
-from studio_forms import Part, mat, finish, X, Y, Z, Survey, fair
-Metres, X right, Y rear, Z up, front camera on -Y, ground at Z=0.
-m = mat(slot_name, srgb_hex, metal=metallic, rough=roughness, glow=emission, transmission=amount, ior=ior)
-p = Part(part_id, pivot=pivot_xyz)                                 # unique ASCII name, one Part per moving piece
-  box(center,size,m,bevel=0|"auto",rotation=(rx,ry,rz)), cylinder(center,axis,radius,length,m,n=24,bevel=0),
-  turn(center,axis,[(offset,radius),...],m,n=24), pipe(points,radius,m,n=12), loft(rings,m),
-  shell(center,axis,profile,wall,m), patch(grid,thickness,m),
-  bore(center,axis,radius,length) and slot(center,axis,along,length,width,depth)
-  cut holes, mirror(newName) copies across X=0 with its own pivot, array(count,axis,center) repeats in place.
-finish()   # once, last
-Script limits: import only bpy, bmesh, mathutils, math, random, numpy and studio_forms. No open/eval/exec/getattr, no dunder attributes, no os/sys, no bpy.ops.wm/script/import_*/export_*, no handlers, drivers or text blocks. A script that breaks this is not run and the error names the line.
-Survey(azimuth, elevation, origin, ppm) is an orthographic stand-in for the concept camera: project(xyz) gives the
-pixel, at(pixel, z=...) the point on a plane, span(p, q, axis) a length. Use it to keep proportions tied to pixels.
-fair(rows) smooths a path or profile without overshoot.
-
-Model silhouette, thickness, openings and moving parts as real geometry. Surfaces only get the material colour.
-After each preview read check.sheetPath: the concept beside the model from five directions. Fix what differs in the
-matching direction first, then make the unseen sides plausible and connected. check.warnings reports floating or
-intersecting parts. check.review is an independent model's 1-10 scores and defects for two oblique renders,
-given on every preview that has no check.blockers: asset_deliver refuses a shape score below 6, so fix
-check.review.defects first.""" + JOINTS_GUIDE + """
-Deliver with asset_deliver(job_id, params={review:{PartName:"verified; still inferred"}}).
-"""
-
 START = (
     concept_guide.WORKFLOW_ADVICE
     + " Concept image rules: assetstudio://concept-guide.\n"
@@ -79,10 +49,9 @@ START = (
 - 3-view sheet: preserve the 3 existing views, draw only the missing 4th view matching them, and pass all 4 via params.images={front,side,back,top} (or a completed sheet_path).
 - Invalid/inconsistent 4-view sheet: regenerate a clean, consistent 4-view sheet via asset_views or your image tool.
 Pass params.size (longest dimension in metres) when you know the real size. Then follow the returned nextHint.
-Only when neither AssetStudio nor you have any image-generation tool/MCP: judge before modeling — if this asset can
-be built cleanly from conceptPath + procedural PBR alone, call model_3d(action="asset_views", job_id=...,
-params={"skip":true}) to switch THIS job to single-concept direct modeling (assetstudio://single-concept-direct);
-otherwise stop early and tell the user clearly what image capability or missing views are needed instead of wasting quota.
+Nothing is modelled without the drawings. If AssetStudio has no image channel and you have no image tool, stop and tell
+the user to set up an image channel in AI Channels or to give you four drawings of their own. The job stays at this step:
+once either exists, call asset_views again with the same job_id.
 """
 )
 
@@ -151,10 +120,11 @@ outline passes it. So check.review is a second, independent look: another model 
 script compares the concept with two oblique renders, scores shape, surface and clean from 1 to 10 and lists up to
 three defects. It costs the user a model call, so it runs only on a preview whose outlines agree with the
 drawings (check.turnaround.ready) and that has no check.blockers; until then check.review is absent and you work
-from the per-view differences and hints. asset_deliver refuses a revision that is not ready or whose review shape
-is below 6. Once check.review arrives, fix check.review.defects first: round what the object shows as round, give
-each part its own shape instead of a stand-in box or tube. When check.review.available is false (reason says why),
-only the outlines gate delivery, so judge the oblique renders against the concept yourself.
+from the per-view differences and hints. asset_deliver refuses a revision that is not ready, whose review shape
+is below 6 or that has no review. Once check.review arrives, fix check.review.defects first: round what the object
+shows as round, give each part its own shape instead of a stand-in box or tube. When check.review.available is false
+the review could not run (reason says why): asset_deliver runs it again for that revision, without a preview. If it
+still cannot run, stop and tell the user the reason. Your own look at the renders does not take its place.
 If the previews run out first, stop and tell the user what
 still fails: every revision stays in the job for them to inspect, and only they can accept one below a bar, in the
 desktop panel. check.warnings reports parts that float or intersect.
@@ -262,7 +232,8 @@ def _public(state):
     usage = state["usage"]
     # The independent review is the product's wait, not the agent's work: it does not spend the time budget.
     elapsed = round(
-        max(0, state.get("finishedAt", time.time()) - state["createdAt"] - usage.get("reviewSeconds", 0)), 2
+        max(0, state.get("finishedAt", time.time()) - state["createdAt"] - usage.get("reviewSeconds", 0)
+            - state.get("waitedSeconds", 0)), 2
     )
     left = max(0, round(state["timeBudget"] - elapsed))
     completed = state["stage"] == "completed"
@@ -288,6 +259,8 @@ def _public(state):
         next_step = "asset_preview"
     elif _motion_only(state, current) or (stuck and not deliverable):
         next_step = "declare_joints"
+    elif _unreviewed(state, current):
+        next_step = "review_and_deliver"
     elif not deliverable:
         next_step = "report_to_user" if spent else "asset_preview"
     elif left <= reserve or spent:
@@ -324,22 +297,24 @@ def _current(state, row):
 
 def not_reviewed_reason(check):
     """Why a revision has no review: the outlines do not agree with the drawings yet, or nothing else is known."""
-    if check.get("turnaround", {}).get("ready") is False:
+    if not check["turnaround"]["ready"]:
         return tr("轮廓还没有对上图纸，对上之后才做模型评审")
     return tr("这一版没有做模型评审")
 
 
 def _worth_reviewing(check):
     """The review costs the user a model call and up to a minute, so it only looks at a revision that could be
-    delivered: no failed mesh check and, when there are drawings, outlines that agree with them. Without
-    drawings (views off) there is no outline bar and the review is the only quality check."""
-    return not check["blockers"] and check.get("turnaround", {}).get("ready") is not False
+    delivered: no failed mesh check and outlines that agree with the drawings."""
+    return not check["blockers"] and check["turnaround"]["ready"]
+
+
+def _has_review(row):
+    return row["check"].get("review", {}).get("available", False)
 
 
 def _passes_review(row):
-    """A review that did not run leaves the revision to the outline bar."""
-    review = row["check"].get("review")
-    return not review or not review["available"] or review["pass"]
+    """A due review has run and found the shape good enough. One that is not due leaves the revision to the bar it missed."""
+    return not _worth_reviewing(row["check"]) or (_has_review(row) and row["check"]["review"]["pass"])
 
 
 def _moves(row):
@@ -348,10 +323,52 @@ def _moves(row):
 
 
 def _shaped(state, row):
-    """No failed mesh check, every trusted view of the current drawings matches when there are drawings,
-    and the independent review, when it ran, finds the shape good enough."""
-    return (not row["check"]["blockers"] and _current(state, row)
-            and row["check"].get("turnaround", {}).get("ready") is not False and _passes_review(row))
+    """No failed mesh check, every trusted view of the current drawings matches, and the independent review
+    finds the shape good enough."""
+    return _worth_reviewing(row["check"]) and _current(state, row) and _passes_review(row)
+
+
+def _unreviewed(state, row):
+    """Only the review is missing: it was due and could not run. It can run again without a preview."""
+    return (_worth_reviewing(row["check"]) and _current(state, row) and not _has_review(row) and _moves(row)
+            and row["check"].get("materialReport", {}).get("status") != "awaiting_authored_materials")
+
+
+def waiting_for(state, undrawn):
+    """What the job cannot go on without, in words for the person, or None. `undrawn()` says why nobody draws views here."""
+    from .model_critic import localize_reason
+
+    if state["stage"] == "completed":
+        return None
+    block = state["turnaround"]
+    if block["status"] != "ready":
+        return block.get("problem") or undrawn()
+    if state["revisions"] and _unreviewed(state, row := state["revisions"][state["selectedRevision"] - 1]):
+        return tr("第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
+                  revision=row["revision"], reason=localize_reason(row["check"]["review"]["reason"]))
+    return None
+
+
+def reopen(store, key):
+    """Take up a job whose agent stopped, on the person's request. Returns whether there is something to go on with:
+    a job that used up what it may spend has to start again."""
+    root = _folder(store, key)
+    with _editing(root) as state:
+        block = state["turnaround"]
+        drawing = block["status"] != "ready"
+        if state["stage"] == "completed" or (
+                state["usage"]["imageCalls"] >= state["maxImageCalls"] if drawing else
+                len(state["revisions"]) >= state["maxPreviews"]
+                and not any(_unreviewed(state, row) or _deliverable(state, row) for row in state["revisions"])):
+            return False
+        if (block.get("asked") or {}).get("reason"):
+            block["asked"] = None  # the person read that the sheet is drawn and charged again, and wants that
+        block.pop("problem", None)
+        state.pop("turnId", None)
+        # Waiting for the person is not work.
+        state["waitedSeconds"] = round(state.get("waitedSeconds", 0) + time.time() - (root / "job.json").stat().st_mtime, 2)
+        _save(root, state)
+        return True
 
 
 def _deliverable(state, row):
@@ -393,14 +410,14 @@ def brief(public):
             rows.append(row)
             continue
         check = row["check"]
-        compared = check.get("turnaround")
+        compared = check["turnaround"]
         rows.append({
             "revision": row["revision"],
             "sheet": row["sheet"],
             "triangles": check["triangles"],
             "blockers": check["blockers"],
             "buildSeconds": row["buildSeconds"],
-            "match": {view: v["match"] for view, v in compared["views"].items()} if compared else None,
+            "match": {view: v["match"] for view, v in compared["views"].items()},
             "reviewShape": check.get("review", {}).get("shape"),
         })
     return {**public, "revisions": rows}
@@ -438,12 +455,8 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
             "triangle_budget",
             "usage",
             "articulated",
-            "views",
         ),
     )
-    views = p.get("views", "auto")
-    if views not in ("auto", "off"):
-        raise Problem(422, "views must be auto (measured turnaround) or off (model straight from the concept)")
     mode = p.get("quality", "balanced")
     engine = p.get("engine", "all")
     if mode not in tuple(MODES) or engine not in ("all", "unity", "godot", "unreal"):
@@ -510,11 +523,8 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
     }
     from . import turnaround
 
-    if views == "off":
-        state["turnaround"] = {"status": "off"}
-    else:
-        key = turnaround.key_colour(concept)
-        state["turnaround"] = {"status": "needed", "background": key, "prompt": turnaround.prompt(key)}
+    key = turnaround.key_colour(concept)
+    state["turnaround"] = {"status": "needed", "background": key, "prompt": turnaround.prompt(key)}
     _save(root, state)
     from . import projects; projects.record_item(store, "single_asset", ident)
     return _public(state)
@@ -523,20 +533,19 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
 def _views(store, root, state, p):
     from . import turnaround, turnaround_draw
 
-    _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "skip", "provider", "notes", "size"))
-    sources = [k for k in ("sheet_path", "images", "generate", "swap_front_rear", "skip") if p.get(k)]
+    _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "notes", "size", "charge_again"))
+    sources = [k for k in ("sheet_path", "images", "generate", "swap_front_rear") if p.get(k)]
     if len(sources) != 1:
-        raise Problem(422, "Pass exactly one of sheet_path, images, generate:true, swap_front_rear:true or skip:true")
-    if p.get("skip"):
-        state["turnaround"] = {"status": "off", "source": "skipped_no_image_model"}
-        _save(root, state)
-        return
+        raise Problem(422, "Pass exactly one of sheet_path, images, generate:true or swap_front_rear:true")
+    if "charge_again" in p and (type(p["charge_again"]) is not bool or not p.get("generate")):
+        raise Problem(422, "charge_again is true or false and belongs to generate:true")
     notes = p.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 600:
         raise Problem(422, "notes is up to 600 characters of design guidance for the image model")
-    sheet, images, crops, source, drawn = None, None, None, "provided", None
+    sheet, images, crops, source = None, None, None, "provided"
     usage = state["usage"]
     block = state["turnaround"]
+    block.pop("problem", None)
     size = p.get("size", 1.0)
     if p.get("swap_front_rear"):
         if block["status"] != "ready":
@@ -547,29 +556,45 @@ def _views(store, root, state, p):
         source = block["source"]
         size = p.get("size", max(block["dimensions"].values()))
     elif p.get("generate"):
+        if p.get("charge_again"):
+            block["asked"] = None
         if usage["imageCalls"] >= state["maxImageCalls"]:
             raise Problem(409, "Image budget exhausted. Use the sheet you have or pass your own sheet_path.")
-        number = usage["imageCalls"] + 1
-        sheet = root / f"sheet-{number}.png"
-        usage["imageCalls"] = number
-        _save(root, state)
+        sheet = root / f"sheet-{usage['imageCalls'] + 1}.png"
+
+        def record(asked, drawn):
+            # Only a picture that came back counts: a refused request leaves the budget as it was.
+            block["asked"] = asked
+            usage["imageCalls"] += drawn
+            _save(root, state)
+
         start = time.monotonic()
         try:
-            drawn = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes),
-                                         sheet, p.get("provider", "auto"))
+            turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
+                                 block.get("asked"), record)
+            source = "generated_channel"
+        except Problem as exc:
+            if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown
+                block["problem"] = str(exc)
+            raise
         finally:
             usage["imageSeconds"] = round(usage["imageSeconds"] + time.monotonic() - start, 2)
             _save(root, state)
-        source = "generated_" + drawn["provider"]
     elif p.get("sheet_path"):
         sheet = local_file(p["sheet_path"], image=True)
     else:
         if not isinstance(p["images"], dict) or set(p["images"]) - set(turnaround.VIEWS):
             raise Problem(422, "images maps front, side, back, top to local files")
         images = {view: local_file(path, image=True) for view, path in p["images"].items()}
-    result = turnaround.ingest(root / "views", sheet=sheet, images=images, crops=crops,
-                               placeholders=block.get("placeholders", ()) if crops else (), size=size,
-                               concept=root / "concept.png")
+    try:
+        result = turnaround.ingest(root / "views", sheet=sheet, images=images, crops=crops,
+                                   placeholders=block.get("placeholders", ()) if crops else (), size=size,
+                                   concept=root / "concept.png")
+    except (Problem, ValueError, IndexError) as exc:
+        if p.get("generate"):
+            block["problem"] = tr("图像模型画出的四视图无法切分（{exc}）", exc=exc)
+            _save(root, state)
+        raise
     if crops:
         # The drawings are the ones turned before, read from the other end.
         before = block["consistency"].get("repairs", [])
@@ -580,9 +605,7 @@ def _views(store, root, state, p):
         **result,
         "status": "ready",
         "source": source,
-        # Another image model is one cure for drawings that disagree.
-        "otherProviders": block.get("otherProviders", []) if crops else
-        [name for name in turnaround_draw.available(store) if drawn and name != drawn["provider"]],
+        "asked": None,
         "sha256": file_digest(root / "views" / "views.npz"),
         "provenance": "Inferred views. They guide construction and texture, they are not observations.",
     }
@@ -664,9 +687,8 @@ def _redeclare(store, root, state, row, declared, spin_axes, specs):
 def _preview(store, root, state, p, build):
     from . import joints
     from .rotation_clearance import axes_for
-    from .turnaround_check import compare, contact
+    from .turnaround_check import compare
 
-    measured = state["turnaround"]["status"] == "ready"
     _keys(p, ("script", "script_path", "inventory", "parameters", "spin_axes", "joints", "revision", "materials"))
     previous = state["revisions"][state["selectedRevision"] - 1] if state["revisions"] else {}
     if "revision" in p:
@@ -723,7 +745,7 @@ def _preview(store, root, state, p, build):
     else:
         merged_materials = dict(previous.get("materials") or {})
     views = root / "views" / "views.npz"
-    if measured and file_digest(views) != state["turnaround"]["sha256"]:
+    if file_digest(views) != state["turnaround"]["sha256"]:
         raise Problem(409, "Turnaround views changed on disk. Start a new job.")
     signature = hashlib.sha256(script.encode()).hexdigest()
     kernel = (
@@ -763,7 +785,7 @@ def _preview(store, root, state, p, build):
     try:
         build_controls = {
             **controls,
-            "_studio_views": str(views) if measured else None,
+            "_studio_views": str(views),
             "_studio_preview": True,
             "_studio_material_report": str(mat_report_path),
             "_studio_crops_dir": str(crops_dir),
@@ -796,11 +818,8 @@ def _preview(store, root, state, p, build):
                     directory / "material_check",
                     store=store,
                 )
-        if measured:
-            checked["turnaround"] = compare(glb, root / "views", directory, root / "concept.png",
-                                            state["turnaround"]["consistency"].get("trusted", ("front", "side")))
-        else:
-            checked.update(contact(glb, directory, root / "concept.png"))
+        checked["turnaround"] = compare(glb, root / "views", directory, root / "concept.png",
+                                        state["turnaround"]["consistency"].get("trusted", ("front", "side")))
     finally:
         built = time.monotonic() - start
         usage["buildSeconds"] = round(usage["buildSeconds"] + built, 2)
@@ -812,9 +831,7 @@ def _preview(store, root, state, p, build):
         checked["joints"] = motion
         checked["warnings"] += motion["warnings"]
     if _worth_reviewing(checked):
-        from .model_critic import review
-        checked["review"] = review(store, glb, root / "concept.png")
-        usage["reviewSeconds"] = round(usage.get("reviewSeconds", 0) + checked["review"]["seconds"], 2)
+        _review(store, root, state, checked, glb)
     row = {
         "revision": revision,
         # Revisions belong to the drawings they were built from and checked against.
@@ -832,7 +849,7 @@ def _preview(store, root, state, p, build):
         "materials": merged_materials,
         "sourceAsset": result["asset"]["id"],
         "sha256": file_digest(glb),
-        "sheet": checked["turnaround"]["sheetPath"] if measured else checked["sheetPath"],
+        "sheet": checked["turnaround"]["sheetPath"],
         "check": checked,
     }
     usage["previews"] += 1
@@ -841,6 +858,13 @@ def _preview(store, root, state, p, build):
     state["stage"] = "review"
     _save(root, state)
     return row
+
+
+def _review(store, root, state, check, glb):
+    from .model_critic import review
+
+    check["review"] = review(store, glb, root / "concept.png")
+    state["usage"]["reviewSeconds"] = round(state["usage"].get("reviewSeconds", 0) + check["review"]["seconds"], 2)
 
 
 def _verify_revision(store, root, row):
@@ -884,9 +908,9 @@ def _deliver(store, root, state, p):
                if left > 0 else "No previews remain. Tell the user and stop: the revisions stay in the job."),
             extra={"previewsLeft": max(0, left), "readyRevisions": others},
         )
-    compared = row["check"].get("turnaround", {})
+    compared = row["check"]["turnaround"]
     accepted = state.get("accepted", {}).get("revision") == index
-    if compared.get("ready") is False and not accepted:
+    if not compared["ready"] and not accepted:
         from .turnaround_check import READY
 
         short = {view: compared["views"][view]["match"] for view in compared["trustedViews"]
@@ -901,20 +925,6 @@ def _deliver(store, root, state, p):
                     "job, and the user can accept one as it is in the desktop panel."),
             extra={"belowReady": short, "previewsLeft": max(0, left), "readyRevisions": others},
         )
-    critic = row["check"].get("review") or {"available": False, "reason": not_reviewed_reason(row["check"])}
-    if not _passes_review(row) and not accepted:
-        found = " ".join(f"{n}) {d}" for n, d in enumerate(critic["defects"], 1))
-        raise Problem(
-            409,
-            f"Revision {index} fails the independent review: shape {critic['shape']}/10, and delivery needs "
-            f"{critic['bar']}. " + (f"Defects: {found} " if found else "")
-            + (f"Revision {others[-1]} passes, deliver that one or keep correcting." if others
-               else stuck if stuck else f"Fix the defects and preview again, {left} previews remain." if left > 0
-               else "No previews remain. Tell the user what the review found and stop: the revisions stay in the "
-                    "job, and the user can accept one as it is in the desktop panel."),
-            extra={"review": {k: critic[k] for k in ("shape", "surface", "clean", "defects", "bar")},
-                   "previewsLeft": max(0, left), "readyRevisions": others},
-        )
     motion = row["check"].get("joints") or {}
     if motion.get("ready") is False and not accepted:
         raise Problem(
@@ -925,7 +935,6 @@ def _deliver(store, root, state, p):
             extra={"joints": {r["name"]: {k: r[k] for k in ("declaredRange", "range", "hits")}
                               for r in motion["joints"] if r.get("hits")}, "readyRevisions": others},
         )
-    _verify_revision(store, root, row)
     from . import deliver as _deliver_mod, material_process as _mat_proc
 
     if state.get("category"):
@@ -962,6 +971,36 @@ def _deliver(store, root, state, p):
                 "failedParts": mat_check.get("failedParts") or [],
                 "duplicateErrors": mat_check.get("duplicateErrors") or [],
             },
+        )
+
+    _verify_revision(store, root, row)
+    if _worth_reviewing(row["check"]) and not _has_review(row) and not accepted:
+        # It could not run when the revision was built. The revision is the same, so only the review is repeated.
+        _review(store, root, state, row["check"], store.asset_path(row["sourceAsset"]))
+        _save(root, state)
+    critic = row["check"].get("review") or {"available": False, "reason": not_reviewed_reason(row["check"])}
+    if not _passes_review(row) and not accepted and not critic["available"]:
+        raise Problem(
+            409,
+            f"Revision {index} has no independent review ({critic['reason']}), and delivery needs one. "
+            + (f"Revision {others[-1]} passes, deliver that one." if others
+               else "Stop and tell the user the reason. Once it is dealt with, call asset_deliver again: it repeats the "
+                    "review only, without a preview. The user can also deliver this revision as it is in the desktop panel."),
+            code="REVIEW_UNAVAILABLE",
+            extra={"review": critic, "previewsLeft": max(0, left), "readyRevisions": others},
+        )
+    if not _passes_review(row) and not accepted:
+        found = " ".join(f"{n}) {d}" for n, d in enumerate(critic["defects"], 1))
+        raise Problem(
+            409,
+            f"Revision {index} fails the independent review: shape {critic['shape']}/10, and delivery needs "
+            f"{critic['bar']}. " + (f"Defects: {found} " if found else "")
+            + (f"Revision {others[-1]} passes, deliver that one or keep correcting." if others
+               else stuck if stuck else f"Fix the defects and preview again, {left} previews remain." if left > 0
+               else "No previews remain. Tell the user what the review found and stop: the revisions stay in the "
+                    "job, and the user can accept one as it is in the desktop panel."),
+            extra={"review": {k: critic[k] for k in ("shape", "surface", "clean", "defects", "bar")},
+                   "previewsLeft": max(0, left), "readyRevisions": others},
         )
 
     start = time.monotonic()
@@ -1055,10 +1094,10 @@ def _deliver(store, root, state, p):
     result["modelReview"] = {k: v for k, v in critic.items() if k != "seconds"}
     if not critic["available"]:
         result["warnings"] = [*result.get("warnings", []), (
+            f"The independent review did not run ({critic['reason']}), and the user accepted this revision without it."
+            if _worth_reviewing(row["check"]) else
             "The independent review did not run because the outlines did not match the drawings, and the user "
-            "accepted this revision below the outline bar." if compared.get("ready") is False and "review" not in row["check"]
-            else "The independent review did not run, so this revision "
-                 f"was judged on the {'outline bar' if compared else 'mesh checks'} alone.")]
+            "accepted this revision below the outline bar.")]
     if exceeded:
         # A model that is already light cannot always be halved again. The asset is within
         # its budget, so it ships, and the far levels say how close they got.
@@ -1080,8 +1119,8 @@ def accept(store, key, revision):
 
     The outline bar only measures how closely the model follows its drawings and
     the review is one model's opinion, so the person looking at the model may
-    overrule either. The agent's own description of each part stands in for the
-    review it was not allowed to give.
+    overrule either, or judge the shape where the review could not run. The agent's
+    own description of each part stands in for the review it was not allowed to give.
     """
     from .turnaround_check import READY
 
@@ -1092,8 +1131,8 @@ def accept(store, key, revision):
         if type(revision) is not int or not 1 <= revision <= len(state["revisions"]):
             raise Problem(422, "Choose an inspected revision")
         row = state["revisions"][revision - 1]
-        compared = row["check"].get("turnaround", {})
-        below = [bar for bar, failed in (("outline", compared.get("ready") is False),
+        compared = row["check"]["turnaround"]
+        below = [bar for bar, failed in (("outline", not compared["ready"]),
                                          ("review", not _passes_review(row)), ("motion", not _moves(row))) if failed]
         if not below or not _current(state, row) or row["check"]["blockers"]:
             raise Problem(409, "Only a revision of the current drawings that passes every check except the "
@@ -1103,15 +1142,18 @@ def accept(store, key, revision):
             state["accepted"]["belowReady"] = {view: compared["views"][view]["match"] for view in
                                                compared["trustedViews"] if compared["views"][view]["match"] < READY}
         if "review" in below:
-            state["accepted"]["belowReview"] = {k: row["check"]["review"][k] for k in ("shape", "bar")}
+            state["accepted"]["belowReview"] = {k: row["check"]["review"][k] for k in
+                                                (("shape", "bar") if _has_review(row) else ("reason",))}
         if "motion" in below:
             # The package ships each joint's clear range and records the declared one beside it.
             state["accepted"]["belowMotion"] = {r["name"]: {k: r[k] for k in ("declaredRange", "range")}
                                                 for r in row["check"]["joints"]["joints"] if r.get("hits")}
-        bars = " and ".join(", ".join(f"the {bar} bar" for bar in below).rsplit(", ", 1))
+        missed = [f"the {bar} bar" for bar in below if bar != "review" or _has_review(row)]
+        how = " and ".join([*(["below " + " and ".join(", ".join(missed).rsplit(", ", 1))] if missed else []),
+                            *(["without an independent review"] if "review" in below and not _has_review(row) else [])])
         try:
             _deliver(store, root, state, {"revision": revision, "review": {
-                name: (f"Accepted by the user below {bars}, not reviewed by the agent. Built as: " + text)[:1000]
+                name: (f"Accepted by the user {how}, not reviewed by the agent. Built as: " + text)[:1000]
                 for name, text in row["inventory"].items()}})
         except Problem:
             # Nothing shipped, so nothing was accepted.
@@ -1119,7 +1161,8 @@ def accept(store, key, revision):
             raise
         # The time between the agent stopping and the user accepting is waiting, not work.
         state["finishedAt"] = (state["createdAt"] + state["revisions"][-1]["elapsedSeconds"]
-                               + state["usage"].get("reviewSeconds", 0) + state["usage"]["deliverySeconds"])
+                               + state["usage"].get("reviewSeconds", 0) + state.get("waitedSeconds", 0)
+                               + state["usage"]["deliverySeconds"])
         _save(root, state)
         return _public(state)
 
@@ -1146,12 +1189,10 @@ def run(store, action, key, params, build=None):
                 return _public(state)
             raise Problem(409, "A delivered job is immutable")
         if action == "asset_views":
-            if state["turnaround"]["status"] == "off":
-                raise Problem(409, "This job models straight from the concept. Start a new job for a turnaround.")
             _views(store, root, state, params)
         elif action == "asset_preview":
-            if state["turnaround"]["status"] == "needed":
-                raise Problem(409, "Call asset_views first, or start a job with views:\"off\" to model without drawings.")
+            if state["turnaround"]["status"] != "ready":
+                raise Problem(409, "Call asset_views first: nothing is modelled without the four drawings.")
             _preview(store, root, state, params, build)
         elif action == "asset_deliver":
             _deliver(store, root, state, params)

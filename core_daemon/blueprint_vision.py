@@ -25,6 +25,9 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .i18n import tr
+from .store import Problem
+
 
 def _largest_island_mask(mask: np.ndarray, min_area_frac: float = 0.008) -> np.ndarray:
     """Keep primary object island(s) connected to or near the dominant mass, stripping borders/text/shadows."""
@@ -2144,12 +2147,23 @@ def _call_codex_cli_critic(
             return None, f"codex_cli_error:{exc}"
 
 
+CRITIC_PROVIDERS = ("local_cv", "byok", "ollama", "claude", "codex", "auto")
+
+
+def checked_critic_provider(name: str | None) -> str:
+    """The reviewer that was asked for, local_cv when none was."""
+    name = name or "local_cv"
+    if name not in CRITIC_PROVIDERS:
+        raise Problem(422, tr("critic_provider 只接受：{allowed}", allowed=", ".join(CRITIC_PROVIDERS)))
+    return name
+
+
 def run_adversarial_critic_audit(
     microscope_sheet_path: str | Path,
     dual_diff_path: str | Path | None = None,
     *,
     critic_model: str | None = None,
-    critic_provider: str = "local_cv",
+    critic_provider: str | None = "local_cv",
     store: Any = None,
     dual_diff: dict[str, Any] | None = None,
     microscope: dict[str, Any] | None = None,
@@ -2161,7 +2175,8 @@ def run_adversarial_critic_audit(
     By default runs 100% locally in pure math/CV with ZERO LLM/GPT/cloud/Ollama dependency (<0.2s, never expires,
     100% deterministic): combines 4-view Silhouette IoU + Layer B Symmetric Oriented Edges + Layer F Blue/Green Rulers
     + Layer G 3D Surface-Tilt / Curvature NCC + Part-ID Attributed Hotspots + 3D Evaluated-Mesh BVH Interface Audit.
-    Optional external VLM providers (`byok`, `ollama`, `claude`, `codex`, `auto`) remain opt-in only.
+    External reviewers (`byok`, `ollama`, `claude`, `codex`, or `auto` for the first of them that answers) are opt-in only.
+    One that was asked for and gave no score is an error: the local maths does not answer in its place.
     """
     images = [p for p in (Path(microscope_sheet_path),) if p.is_file()]
     if dual_diff_path and Path(dual_diff_path).is_file():
@@ -2173,7 +2188,7 @@ def run_adversarial_critic_audit(
     dd_passed = bool(dual_diff.get("passed")) if isinstance(dual_diff, dict) else True
     hard_cv_passed = dd_passed and (local_score >= 99.0) and (len(local_p0_defects) == 0)
 
-    prov = (critic_provider or "local_cv").strip().lower() or "local_cv"
+    prov = checked_critic_provider(critic_provider)
     if prov == "auto":
         order = ["byok", "ollama", "claude", "codex"]
     elif prov == "local_cv":
@@ -2194,10 +2209,8 @@ def run_adversarial_critic_audit(
             hit, msg = _call_ollama_vlm_critic(images, critic_model=critic_model, timeout_sec=min(90.0, timeout_sec))
         elif tier == "claude":
             hit, msg = _call_claude_cli_critic(images, critic_model=critic_model, timeout_sec=timeout_sec)
-        elif tier == "codex":
-            hit, msg = _call_codex_cli_critic(images, critic_model=critic_model or "gpt-6.2-astra", timeout_sec=timeout_sec)
         else:
-            hit, msg = None, f"unknown_provider:{tier}"
+            hit, msg = _call_codex_cli_critic(images, critic_model=critic_model or "gpt-6.2-astra", timeout_sec=timeout_sec)
         provider_trace.append({"tier": tier, "status": msg[:200]})
         if hit is not None:
             try:
@@ -2231,7 +2244,14 @@ def run_adversarial_critic_audit(
             "providerTrace": provider_trace,
         }
 
-    # Tier 5: Deterministic Zero-API Local CV Critic (NEVER fails, NEVER expires!)
+    if order:
+        raise Problem(
+            502,
+            tr("指定的评审 {provider} 没有给出分数：{reason}", provider=prov,
+               reason="; ".join(f"{row['tier']}: {row['status']}" for row in provider_trace)),
+            code="CRITIC_NO_SCORE",
+            extra={"providerTrace": provider_trace},
+        )
     provider_trace.append({"tier": "local_cv", "status": "ok"})
     return {
         "criticMode": "local_cv_critic",

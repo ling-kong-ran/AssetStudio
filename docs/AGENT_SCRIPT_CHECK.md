@@ -89,4 +89,4 @@
 
 ## 给 Agent 的规则
 
-规则写在建模阶段 Agent 拿到的指引里（`single_asset.GUIDE` 和 `DIRECT_GUIDE`，以及 `assetstudio-modeling` 技能的 `geometry-and-forms.md`），一两句话，不进 MCP 工具描述，不占工具描述的 token 预算。
+规则写在建模阶段 Agent 拿到的指引里（`single_asset.GUIDE`，以及 `assetstudio-modeling` 技能的 `geometry-and-forms.md`），一两句话，不进 MCP 工具描述，不占工具描述的 token 预算。

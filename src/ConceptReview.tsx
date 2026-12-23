@@ -7,11 +7,11 @@ import "./conceptReview.css";
 type ViewName = "front" | "side" | "back" | "top";
 type Revision = {
   revision: number; asset: string; triangles: number; meshCount: number; buildSeconds: number | null;
-  views: Record<ViewName, {match: number; iou: number}> | null; meanMatch: number | null;
-  ready: boolean | null; stale: boolean; trusted: ViewName[];
+  views: Record<ViewName, {match: number; iou: number}>; meanMatch: number;
+  ready: boolean; stale: boolean; trusted: ViewName[];
   blockers: string[]; warnings: string[]; parts: string[];
   review: {available: boolean; reason: string | null; shape: number | null; surface: number | null;
-    clean: number | null; defects: string[] | null; pass: boolean | null; bar: number | null} | null;
+    clean: number | null; defects: string[] | null; pass: boolean | null; bar: number | null};
   mesh?: {
     rotation?: {status:string; stepDegrees:number; tested:number; total:number; axes: Record<string,string>;
       pairs:{nodes:string[]; kind:string; hits:number; peakPct:number; peakDegrees:number}[]} | null;
@@ -25,9 +25,9 @@ type Job = {
   remainingSeconds: number; overBudget: boolean; timeBudget: number; maxImageCalls: number;
   usage: {imageCalls: number; cacheHits: number}; selectedRevision: number | null; accepted: number | null;
   acceptedBelow: ("outline" | "review" | "motion")[];
-  maxPreviews: number; revisions: Revision[]; downloads: string[];
+  maxPreviews: number; revisions: Revision[]; downloads: string[]; waitingFor: string | null;
   turnaround: {
-    status: "needed" | "ready" | "off"; source: string | null;
+    status: "needed" | "ready"; source: string | null;
     dimensions: {width:number; depth:number; height:number} | null;
     consistency: {consistent:boolean; trusted:ViewName[]; repairs:string[]} | null;
   };
@@ -120,14 +120,18 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
   const base = "/mcp/concepts/" + job.id + "/";
   const v = job.revisions.find(r=>r.revision === (selection?.id === job.id ? selection.rev : job.selectedRevision));
   const done = job.stage==="completed";
-  const failsReview = (r: Revision) => !!r.review?.available && !r.review.pass;
+  const failsReview = (r: Revision) => r.review.available && !r.review.pass;
+  // A revision is only reviewed once its outlines match, so one that misses them is not waiting for a review.
+  const lacksReview = (r: Revision) => r.ready && !r.review.available && !r.blockers.length;
   const failsJoints = (r: Revision) => r.joints?.ready===false;
   const stuck = !done && job.revisions.length>=job.maxPreviews
-    && job.revisions.every(r=>r.ready===false || failsReview(r) || failsJoints(r) || r.stale || r.blockers.length>0);
+    && job.revisions.every(r=>!r.ready || failsReview(r) || failsJoints(r) || r.stale || r.blockers.length>0);
   const prev = v && job.revisions[v.revision-2];
-  const short = v?.views ? v.trusted.filter(name=>v.views![name].match<90) : [];
-  const acceptable = !!v && !done && !job.busy && (v.ready===false || failsReview(v) || failsJoints(v)) && !v.stale && !v.blockers.length;
-  const bars = {outline:t("可信视图的重合率低于 90%"), review:t("模型评审的造型分低于及格线"), motion:t("活动范围会碰撞")};
+  const short = v ? v.trusted.filter(name=>v.views[name].match<90) : [];
+  const acceptable = !!v && !done && !job.busy && (!v.ready || failsReview(v) || lacksReview(v) || failsJoints(v)) && !v.stale && !v.blockers.length;
+  const bars = {outline:t("可信视图的重合率低于 90%"),
+    review:v && lacksReview(v) ? t("没有做模型评审：{reason}", {reason: v.review.reason ?? ""}) : t("模型评审的造型分低于及格线"),
+    motion:t("活动范围会碰撞")};
   async function accept(revision:number) {
     setSending(true);
     try {
@@ -160,6 +164,7 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
       <span>{t("出图 {images}/{maxImages}　预览 {previews}/{maxPreviews}", {images: job.usage.imageCalls, maxImages: job.maxImageCalls, previews: job.revisions.length, maxPreviews: job.maxPreviews})}</span>
     </div>
     <progress aria-label={t("时间预算使用率")} max={job.timeBudget} value={Math.min(job.elapsedSeconds,job.timeBudget)}/>
+    {job.waitingFor && <p role="status">{job.waitingFor}</p>}
     {sheet.status==="ready" && sheet.dimensions && <details>
       <summary>{t("四视图 · {source} · {width} × {depth} × {height} 米", {source: sources[sheet.source||""] || t("已就绪"), width: formatFixed(sheet.dimensions.width, 2), depth: formatFixed(sheet.dimensions.depth, 2), height: formatFixed(sheet.dimensions.height, 2)})}</summary>
       <Media path={base+"rulers"} label={t("带标尺的四视图")}/>
@@ -170,7 +175,6 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
       {sheet.consistency?.repairs.includes("side_mirrored") && <small>{t("右视图和顶视图的前后方向相反，已把右视图左右镜像。")}</small>}
       {sheet.consistency?.repairs.includes("front_rear_swapped") && <small>{t("Agent 核对原图后调换了右视图和顶视图的前后方向。")}</small>}
     </details>}
-    {sheet.status==="off" && <small>{t("本任务没有四视图，直接按原图建模，其余视角都是推断。")}</small>}
     {v && <div className="cw-tabs">
       {job.revisions.map(r=><button type="button" key={r.revision} aria-pressed={v===r}
         onClick={()=>setSelection({id:job.id,rev:r.revision})}>{done && r.revision===job.selectedRevision ? t("V{rev} 交付", {rev: String(r.revision)}) : "V"+r.revision}</button>)}
@@ -178,35 +182,32 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
     </div>}
     <div className="cw-pair">
       <Media path={base+"concept"} label={t("唯一原图")}/>
-      {v && <Media path={base+"check?revision="+v.revision} label={v.views ? t("V{rev} · 逐视图比对", {rev: String(v.revision)}) : t("V{rev} · 多角度对照", {rev: String(v.revision)})}/>}
+      {v && <Media path={base+"check?revision="+v.revision} label={t("V{rev} · 逐视图比对", {rev: String(v.revision)})}/>}
     </div>
     {v && <>
-      {v.views && <>
-        <div className="cw-key"><b>{t("红色 · 缺失")}</b><b>{t("青色 · 多出")}</b></div>
-        <table><thead><tr><th>{t("视图")}</th><th>{t("重合率")}</th><th>{t("严格重叠")}</th></tr></thead>
-          <tbody>{(Object.keys(viewNames) as ViewName[]).map(name=><tr key={name}>
-            <td>{v.trusted.includes(name) ? viewNames[name] : t("{view}（图纸不一致，不作为目标）", {view: viewNames[name]})}</td>
-            <td>{formatPercent(v.views![name].match, 1)}</td><td>{formatPercent(v.views![name].iou, 1)}</td>
-          </tr>)}</tbody></table>
-        {!(done && job.accepted===v.revision) && <small>{v.stale ? t("这一版按更换前的四视图制作，不能交付。") : v.ready ? t("可信视图的重合率都已达到 90%。") : t("仍有可信视图的重合率低于 90%，这一版不能交付。")}</small>}
-        <small>{t("重合率忽略几个像素以内的偏移。它说明模型是否忠实于四视图，四视图本身是推断，不代表独立验收。")}</small>
-      </>}
-      {v.review && (v.review.available ? <div className="cw-review">
+      <div className="cw-key"><b>{t("红色 · 缺失")}</b><b>{t("青色 · 多出")}</b></div>
+      <table><thead><tr><th>{t("视图")}</th><th>{t("重合率")}</th><th>{t("严格重叠")}</th></tr></thead>
+        <tbody>{(Object.keys(viewNames) as ViewName[]).map(name=><tr key={name}>
+          <td>{v.trusted.includes(name) ? viewNames[name] : t("{view}（图纸不一致，不作为目标）", {view: viewNames[name]})}</td>
+          <td>{formatPercent(v.views[name].match, 1)}</td><td>{formatPercent(v.views[name].iou, 1)}</td>
+        </tr>)}</tbody></table>
+      {!(done && job.accepted===v.revision) && <small>{v.stale ? t("这一版按更换前的四视图制作，不能交付。") : v.ready ? t("可信视图的重合率都已达到 90%。") : t("仍有可信视图的重合率低于 90%，这一版不能交付。")}</small>}
+      <small>{t("重合率忽略几个像素以内的偏移。它说明模型是否忠实于四视图，四视图本身是推断，不代表独立验收。")}</small>
+      {v.review.available ? <div className="cw-review">
         <div><b>{t("模型评审")}</b>　{t("造型 {shape}　表面 {surface}　干净 {clean}（满分 10）", {shape: v.review.shape ?? "–", surface: v.review.surface ?? "–", clean: v.review.clean ?? "–"})}</div>
         {!!v.review.defects?.length && <ol>{v.review.defects.map(d=><li key={d}>{d}</li>)}</ol>}
         {!(done && job.accepted===v.revision) && <small>{v.review.pass
           ? t("造型分达到 {bar} 分。评审由另一个模型对照原图和两张斜视角渲染给出，可能看错。", {bar: v.review.bar ?? "–"})
           : t("造型分低于 {bar} 分，这一版不能交付。评审由另一个模型对照原图和两张斜视角渲染给出，可能看错。", {bar: v.review.bar ?? "–"})}</small>}
-      </div> : <small>{v.views
-        ? t("没有做模型评审：{reason}。这一版能否交付只看轮廓。", {reason: v.review.reason ?? ""})
-        : t("没有做模型评审：{reason}。这一版能否交付只看网格检查。", {reason: v.review.reason ?? ""})}</small>)}
+      </div> : <small>{t("没有做模型评审：{reason}", {reason: v.review.reason ?? ""})}</small>}
       {acceptable && <>
         <div className="cw-tabs"><button type="button" onClick={()=>confirm.current?.showModal()}>{t("仍按 V{rev} 交付…", {rev: String(v.revision)})}</button></div>
         <dialog ref={confirm} aria-label={t("确认交付未达标的版本")}>
           <header>{t("按 V{rev} 交付", {rev: String(v.revision)})}</header>
-          {v.ready===false && <p>{t("{views}，低于 90%。重合率只说明模型的轮廓是否贴合四视图，不代表造型好坏。", {views: formatList(short.map(name=>t("{view}图 {match}", {view: viewNames[name], match: formatPercent(v.views![name].match, 1)})))})}</p>}
+          {!v.ready && <p>{t("{views}，低于 90%。重合率只说明模型的轮廓是否贴合四视图，不代表造型好坏。", {views: formatList(short.map(name=>t("{view}图 {match}", {view: viewNames[name], match: formatPercent(v.views[name].match, 1)})))})}</p>}
           {failsJoints(v) && v.joints!.colliding.length>0 && <p>{t("{parts} 在声明的范围内会撞到其他部件。交付包只保留不碰撞的范围，并记录原来声明的范围。", {parts: formatList(v.joints!.colliding)})}</p>}
-          {failsReview(v) && <p>{t("模型评审的造型分 {shape}，低于 {bar} 分。评审是另一个模型的看法，可能看错，请自己对照原图确认。", {shape: v.review!.shape ?? "–", bar: v.review!.bar ?? "–"})}</p>}
+          {failsReview(v) && <p>{t("模型评审的造型分 {shape}，低于 {bar} 分。评审是另一个模型的看法，可能看错，请自己对照原图确认。", {shape: v.review.shape ?? "–", bar: v.review.bar ?? "–"})}</p>}
+          {lacksReview(v) && <p>{t("没有做模型评审：{reason}", {reason: v.review.reason ?? ""})}<br/>{t("造型没有经过独立检查，请自己对照原图确认。")}</p>}
           <p>{t("确认后按这一版生成交付包，任务随即结束，不能再修改。")}</p>
           <div className="cw-tabs">
             <button type="button" onClick={()=>confirm.current?.close()}>{t("取消")}</button>
@@ -252,7 +253,7 @@ export default function ConceptReview({visible,onSelect,onError,onHasJobs}:{
       </details>}
       {v.mesh && !["ready","single"].includes(v.mesh.status) && <small>{t("网格距离检查未完成。")}</small>}
       <div>{t("{meshes} 个网格　{triangles} 三角面", {meshes: v.meshCount, triangles: v.triangles})}{v.buildSeconds!=null ? "　"+t("构建 {seconds} 秒", {seconds: Math.round(v.buildSeconds)}) : ""}</div>
-      {prev?.meanMatch!=null && v.meanMatch!=null && <small>
+      {prev && <small>
         {t("对比 V{rev}　平均重合率 {delta} 个百分点　{faces} 面", {rev: String(prev.revision),
           delta: formatNumber(v.meanMatch-prev.meanMatch, {minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero"}),
           faces: formatNumber(v.triangles-prev.triangles, {signDisplay: "exceptZero"})})}

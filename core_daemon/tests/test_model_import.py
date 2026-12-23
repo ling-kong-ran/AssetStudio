@@ -105,20 +105,3 @@ def test_agent_attachment_staging_and_prompt_formatting(tmp_path: Path):
     att_path = Path(att["path"]).resolve()
     assert any(att_path.is_relative_to(r) for r in agent_cli.agent_read_dirs(store))
     assert any(att_path.is_relative_to(r) for r in agent_cli.agent_file_roots(store, assets=True))
-
-
-def test_single_asset_views_skip_switches_in_place_to_direct_mode(tmp_path: Path):
-    from PIL import Image
-    from core_daemon import single_asset
-
-    store = Store(tmp_path / "data")
-    img_path = tmp_path / "concept.png"
-    Image.new("RGB", (512, 512), (40, 80, 140)).save(img_path)
-
-    created = single_asset.create(store, {"reference": str(img_path), "quality": "balanced", "usage": "prop"}, "TestProp")
-    assert created["turnaround"]["status"] == "needed"
-
-    skipped = single_asset.run(store, "asset_views", created["id"], {"skip": True})
-    assert skipped["id"] == created["id"]
-    assert skipped["turnaround"]["status"] == "off"
-    assert skipped["suggestedStep"] == "asset_preview"

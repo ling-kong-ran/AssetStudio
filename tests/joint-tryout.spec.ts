@@ -242,15 +242,18 @@ test("导入的模型声明关节后可以试动：两扇门各绕自己的轴�
 test("单图任务的版本列出活动部件、碰撞部件和姿态图", async ({ page }) => {
   const image = readFileSync(join(process.cwd(), "public", "icon.png"));
   const revision = (n: number, joints: unknown) => ({
-    revision: n, asset: "rev" + n, triangles: 24000, meshCount: 6, buildSeconds: 41, views: null, meanMatch: null,
+    revision: n, asset: "rev" + n, triangles: 24000, meshCount: 6, buildSeconds: 41, meanMatch: 95,
+    views: Object.fromEntries(["front", "side", "back", "top"].map(view => [view, { match: 95, iou: 93 }])),
     ready: true, stale: false, trusted: ["front", "side"], blockers: [], warnings: [], parts: ["Body", "Lid"],
-    review: null, mesh: null, joints,
+    review: { available: true, reason: null, shape: 8, surface: 7, clean: 7, defects: [], pass: true, bar: 6 },
+    mesh: null, joints,
   });
   const job = {
     id: "job-1", name: "箱子", stage: "modeling", busy: false, elapsedSeconds: 300, remainingSeconds: 420,
     overBudget: false, timeBudget: 720, maxImageCalls: 6, usage: { imageCalls: 2, cacheHits: 0 }, selectedRevision: 2,
-    accepted: null, acceptedBelow: [], maxPreviews: 4, downloads: [],
-    turnaround: { status: "off", source: null, dimensions: null, consistency: null },
+    accepted: null, acceptedBelow: [], maxPreviews: 4, downloads: [], waitingFor: null,
+    turnaround: { status: "ready", source: "provided", dimensions: { width: 0.6, depth: 0.4, height: 0.5 },
+      consistency: { consistent: true, trusted: ["front", "side", "back", "top"], repairs: [] } },
     revisions: [
       revision(1, { ready: true, status: "ready", moving: 1, colliding: [] }),
       revision(2, { ready: false, status: "partial", moving: 3, colliding: ["Lid"] }),

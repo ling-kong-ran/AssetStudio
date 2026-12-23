@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import ai_keys, concept_drafts, concept_guide, projects, single_asset, vfx_model
+from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, projects, single_asset, vfx_model
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
@@ -263,6 +263,24 @@ def test_no_channel_configured_plain_guidance(tmp_path: Path, monkeypatch):
     assert "own image tool" in res["nextHint"]
 
 
+def test_a_draft_says_before_the_approval_that_nobody_draws_the_four_views(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    monkeypatch.setattr(agent_cli, "_which_cli", lambda name: None)
+    store = Store(tmp_path)
+    picture = tmp_path / "crate.png"
+    Image.new("RGB", (1024, 1024), "white").save(picture)
+    channel = {"value": None}
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda _s: channel["value"])
+    draft = concept_drafts.propose(store, description="crate", images=[str(picture)])
+    assert "四视图" in draft["viewsWarning"] and "「AI 渠道」" in draft["viewsWarning"]
+    channel["value"] = {"id": "mine", "name": "Mine", "protocol": "openai", "model": "m", "baseUrl": "", "apiKey": "k"}
+    assert concept_drafts.get_draft(store, draft["id"])["viewsWarning"] is None
+    channel["value"] = None
+    # The warning stops nobody: an agent with its own image tool can still draw them. The job repeats it.
+    approved = concept_drafts.approve(store, draft["id"], candidate_id=draft["candidates"][0]["id"])["draft"]
+    assert approved["viewsWarning"] is None and approved["singleAssetJobId"]
+
+
 def test_draft_lifecycle_mcp_cannot_approve_and_user_approval_starts_job(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
     store = Store(tmp_path)
@@ -441,7 +459,7 @@ def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, mon
     img_path = tmp_path / "shadow_upload.png"
     _ground_shadow_image(768).save(img_path)
 
-    job = single_asset.create(store, {"reference": str(img_path), "quality": "quick", "views": "off"}, name="ShadowProp")
+    job = single_asset.create(store, {"reference": str(img_path), "quality": "quick"}, name="ShadowProp")
     # Advisory check never blocks creation, and surfaces findings on the job.
     assert job["stage"] == "planning"
     ids = {f["ruleId"] for f in job["conceptCheck"]["findings"]}

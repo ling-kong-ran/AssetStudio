@@ -1,4 +1,6 @@
 from pathlib import Path
+
+import pytest
 from PIL import Image, ImageDraw
 
 from core_daemon.blueprint_vision import (
@@ -7,6 +9,7 @@ from core_daemon.blueprint_vision import (
     compute_dual_layer_diff,
     extract_visual_hull_polygons,
 )
+from core_daemon.store import Problem
 
 
 def _make_mock_4view(path: Path, shift_px: int = 0, tint=(180, 178, 182), add_seams: bool = True) -> Path:
@@ -150,9 +153,9 @@ def test_microscope_sheet_and_visual_hull_polygons(tmp_path: Path):
 
 
 def test_critic_audit_works_without_gpt_or_cloud_and_enforces_dual_gate(tmp_path: Path, monkeypatch):
-    """Prove AssetStudio's critic_audit NEVER breaks when GPT/Codex expires or offline:
-    1) Pure local_cv_critic produces quantitative score + structured P0/P1 defects;
-    2) Dual-gate fusion prevents any VLM from inflating a pass over CV/ruler failures.
+    """1) The default local_cv_critic needs no model and produces a score with structured P0/P1 defects;
+    2) A reviewer that was asked for and does not answer is an error, not another set of local numbers;
+    3) Dual-gate fusion prevents any VLM from inflating a pass over CV/ruler failures.
     """
     from core_daemon import blueprint_vision as bv
 
@@ -187,21 +190,22 @@ def test_critic_audit_works_without_gpt_or_cloud_and_enforces_dual_gate(tmp_path
     assert res_local["passed"] is False
     assert len(res_local["defects"]) >= 1
 
-    # 2. Simulate GPT/Codex expired + Ollama down + Claude down -> auto gracefully falls back to local_cv_critic
+    # 2. Nobody answers: the error says what each of them replied.
     monkeypatch.setattr(bv, "_call_byok_vlm_critic", lambda *a, **k: (None, "no_byok"))
     monkeypatch.setattr(bv, "_call_ollama_vlm_critic", lambda *a, **k: (None, "ollama_down"))
     monkeypatch.setattr(bv, "_call_claude_cli_critic", lambda *a, **k: (None, "claude_down"))
     monkeypatch.setattr(bv, "_call_codex_cli_critic", lambda *a, **k: (None, "codex_expired_401"))
-    res_fallback = bv.run_adversarial_critic_audit(
-        ms["microscopeSheetPath"],
-        dd["dualDiffSheetPath"],
-        critic_provider="auto",
-        dual_diff=dd,
-        microscope=ms,
-    )
-    assert res_fallback["criticMode"] == "local_cv_critic"
-    assert any(t["tier"] == "codex" and "expired" in t["status"] for t in res_fallback["providerTrace"])
-    assert res_fallback["criticScore"] == res_local["criticScore"]
+    for asked, tiers in (("auto", ["byok", "ollama", "claude", "codex"]), ("codex", ["codex"])):
+        with pytest.raises(Problem, match="codex_expired_401") as refused:
+            bv.run_adversarial_critic_audit(
+                ms["microscopeSheetPath"],
+                dd["dualDiffSheetPath"],
+                critic_provider=asked,
+                dual_diff=dd,
+                microscope=ms,
+            )
+        assert refused.value.status == 502 and refused.value.code == "CRITIC_NO_SCORE"
+        assert [row["tier"] for row in refused.value.extra["providerTrace"]] == tiers
 
     # 3. Dual-gate fusion: even if a mocked VLM hallucinates 99.5, CV failure clamps score & blocks pass!
     monkeypatch.setattr(
@@ -310,14 +314,14 @@ def test_build_autofit_ref_bundle_exports_compact_npz(tmp_path: Path):
 def test_review_p0_regressions_critic_default_iso_math_and_tiny_masks(tmp_path: Path, monkeypatch):
     """Verify clean-context review P0 fixes:
     1. Empty/None critic_provider stays strictly on zero-LLM 'local_cv' (never escapes to 'auto')!
-    2. Non-numeric VLM criticScore falls back cleanly to 'local_cv' without crashing!
+    2. A reviewer's non-numeric criticScore is no score, so the audit is an error.
     3. Exact ISO projection solver returns accurate azimuth for 3/4 tilted iso views (not 64 deg error)!
     4. Tiny 3x3 crops do not crash _foreground_mask!
     """
     import math
     from core_daemon import blueprint_vision as bv
 
-    # 1 & 2. critic_provider="" / None stays on local_cv; bad VLM score falls back cleanly
+    # 1 & 2. critic_provider="" / None stays on local_cv; a reply without a score is not replaced by local numbers
     called = []
     monkeypatch.setattr(bv, "_call_byok_vlm_critic", lambda *a, **k: (called.append("byok") or (None, "no")))
     dummy_img = tmp_path / "dummy.png"
@@ -331,8 +335,12 @@ def test_review_p0_regressions_critic_default_iso_math_and_tiny_masks(tmp_path: 
         "_call_byok_vlm_critic",
         lambda *a, **k: ({"criticMode": "byok_gemini", "criticModel": "x", "parsed": {"criticScore": None, "verdict": "bad"}}, "ok"),
     )
-    r_bad = bv.run_adversarial_critic_audit(dummy_img, critic_provider="byok", dual_diff={"overallScore": 80.0, "passed": False})
-    assert r_bad["criticMode"] == "local_cv_critic"
+    with pytest.raises(Problem, match="invalid_critic_score"):
+        bv.run_adversarial_critic_audit(dummy_img, critic_provider="byok", dual_diff={"overallScore": 80.0, "passed": False})
+    # An unknown name is refused and the allowed ones are listed.
+    with pytest.raises(Problem, match="local_cv, byok, ollama, claude, codex, auto") as unknown:
+        bv.run_adversarial_critic_audit(dummy_img, critic_provider="gemini")
+    assert unknown.value.status == 422
 
     # 3. Synthetic exact 3/4 ISO tilt: az=42 deg, el=28 deg -> screen slope alpha = atan(cot(42)*sin(28)) = 27.54 deg
     im = Image.new("RGB", (800, 600), (246, 248, 252))

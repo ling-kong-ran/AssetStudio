@@ -172,7 +172,7 @@ def _confine_run_paths(store, p: dict[str, Any]) -> None:
                 walk(item, field, allow_cli_images=allow_cli_images)
 
     for key in _PATH_PARAMS:
-        if key in p and not (key == "views" and not isinstance(p[key], dict)):  # views: "auto"/"off" is a mode, not a file
+        if key in p:
             walk(p[key], key, allow_cli_images=(key in _IMAGE_PATH_PARAMS))
     for picture in p.get("pictures") or []:
         if isinstance(picture, dict):
@@ -1425,7 +1425,7 @@ def create_compact_mcp(
                 "NOT_ENTITLED": "Active Commercial subscription required (plus one-time credit unlock if priced); check Plans & Credits.",
                 "OFFLINE_NOT_CACHED": "Connect to the internet to download this free preset.",
                 "LICENCE_EXPIRED": "Reconnect and sync the account licence in Settings.",
-            }.get(exc.code or "", "Verify asset IDs and required parameters.")
+            }.get(exc.code or "", None if exc.code else "Verify asset IDs and required parameters.")
             err_res = _err(tool_name, action, f"HTTP_{exc.status}", str(exc), recovery)
             if exc.code or exc.extra:
                 # The stable code of the failure (AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED, ...) with its data.
@@ -1554,11 +1554,11 @@ def create_compact_mcp(
             "Never treat colour clusters, a crop or splits of the whole mesh as finished component drawings.\n"
             "For a single indivisible concept use model_3d(action='concept_views', params={'ref_image_path':'C:/art/concept.png','material_plan':{'metallic':0.8,'roughness':0.4}}): "
             "metallic and roughness (0..1) are your reading of the concept's surface and are required. "
-            "An image model redraws the concept as front, right and top views (the views are its inference), or the views are estimated from the silhouette when none is available. "
+            "The configured image model redraws the concept as front, right and top views (the views are its inference). Without an image channel the call is refused: tell the user to set one up in AI Channels. "
             "Optional params.category (small_prop, medium_prop, large_prop, character, vehicle or architecture) with params.platform ('pc' or 'mobile') checks the result against that triangle budget. "
             "Poll concept_status with job_id=data.id. At review, show the user viewPaths, conceptWarnings, and measured parts. "
             "Only after user approval call concept_approve with job_id and optional params.replacements (view names to local paths). "
-            "The user can also approve in the app. Recheck status before approving. Completed jobs contain assetId and path.\n"
+            "A failed job is run again with concept_views and its job_id, once the cause in data.error is dealt with. Completed jobs contain assetId and path.\n"
             "Game package: model_3d(action='build_game_asset', params={'ref_4view_path':'C:/art/sheet.png','budget':8000,'max_passes':3}). "
             "Also accepts views or existing static GLB by asset_id/source_glb_path. Optional category, platform=pc|mobile for triangle budget. "
             "Automatic passes try geometric separation and per-component pivots. Inspect components and structure. Use method=part_hull to require separated solids from orthographic views. "
@@ -2010,11 +2010,6 @@ def create_compact_mcp(
         from .single_asset import GUIDE, START
         return START + "\n" + GUIDE
 
-    @server.resource("assetstudio://single-concept-direct")
-    def single_concept_direct_guide() -> str:
-        from .single_asset import DIRECT_GUIDE
-        return DIRECT_GUIDE
-
     @server.tool()
     async def model_3d(
         action: Literal[
@@ -2172,16 +2167,15 @@ def create_compact_mcp(
                     )
                 return _ok("model_3d", action, draft, next_hint=hint)
             if action == "create_asset":
-                from .single_asset import DIRECT_GUIDE, START, create
+                from .single_asset import START, create
                 cur_turn_id = str((MCP_CLIENT_INFO.get() or {}).get("turnId") or "").strip() or None
                 created = await asyncio.to_thread(create, store, p, name, turn_id=cur_turn_id)
-                return _ok("model_3d", action, created,
-                           next_hint=START if created["turnaround"]["status"] == "needed" else DIRECT_GUIDE)
+                return _ok("model_3d", action, created, next_hint=START)
             if action in ("asset_views", "asset_status", "asset_deliver"):
-                from .single_asset import DIRECT_GUIDE, GUIDE, START, brief, run
+                from .single_asset import GUIDE, START, brief, run
                 result = brief(await asyncio.to_thread(run, store, action, job_id, p))
-                status = result.get("turnaround", {}).get("status")
-                guide = GUIDE if status == "ready" else START if status == "needed" else DIRECT_GUIDE
+                status = result["turnaround"]["status"]
+                guide = GUIDE if status == "ready" else START
                 if action == "asset_views" and status == "ready":
                     sheet = result["turnaround"]["consistency"]
                     left_out = [view for view in ("back", "top") if view not in sheet["trusted"]]
@@ -2258,7 +2252,12 @@ def create_compact_mcp(
                 return _ok("model_3d", action, result, next_hint=hint)
             if action in {"concept_views", "concept_status", "concept_approve"}:
                 from . import reference_jobs
-                if action == "concept_views":
+                if action == "concept_views" and job_id:
+                    if set(p) - {"charge_again"} or type(p.get("charge_again", False)) is not bool:
+                        raise Problem(422, "concept_views with job_id runs a failed job again and accepts only charge_again (true or false)")
+                    job = await asyncio.to_thread(reference_jobs.rerun_concept, store, job_id,
+                                                  charge_again=p.get("charge_again", False), run_async=True)
+                elif action == "concept_views":
                     from .local_reconstruction import local_file
                     source = local_file(p.get("ref_image_path"), image=True)
                     if set(p) - {"ref_image_path", "target_length", "category", "platform", "material_plan"}:
@@ -2279,7 +2278,9 @@ def create_compact_mcp(
                 result = reference_jobs.public_job(job)
                 stage = result["stage"]
                 hint = {"review": "Show viewPaths and conceptWarnings to the user. Wait for review before concept_approve.",
-                        "failed": "Check data.error. No model was delivered.",
+                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. Once the cause is dealt with, "
+                                  "call concept_views with this job_id and no reference: it goes on with this job. With data.errorCode IMAGE_OUTCOME_UNKNOWN "
+                                  "the picture may already be charged: ask the user first, and pass params.charge_again:true only if they agree to pay again.",
                         "completed": "Use data.assetId in scene(compose) params.assetIds."}.get(
                             stage, "Poll concept_status with job_id=data.id.")
                 return _ok("model_3d", action, result, next_hint=hint)
@@ -2631,9 +2632,7 @@ def create_compact_mcp(
                                   + ("No previews remain. Tell the user what the review found, that every revision stays in the job, and that they can accept one as it is in the desktop panel. Then stop." if step == "report_to_user"
                                      else "An earlier revision passes both bars: deliver that one with asset_deliver(job_id,params={revision,review:{...}})." if step == "review_and_deliver"
                                      else "Then call asset_preview again."))
-                    if critic.get("available") is False:
-                        verdict = f" The independent review did not run ({critic['reason']}), so judge the oblique renders against the concept yourself before you deliver."
-                    elif critic.get("available"):
+                    if critic.get("available"):
                         narrow = critic["shape"] == critic["bar"]
                         verdict = (f" The independent review passes narrowly: shape {critic['shape']} against a bar of {critic['bar']}" if narrow
                                    else f" The independent review passes: shape {critic['shape']}, surface {critic['surface']}, clean {critic['clean']} of 10")
@@ -2643,28 +2642,27 @@ def create_compact_mcp(
                         verdict += "" if verdict.endswith(".") else "."
                     else:
                         verdict = ""
-                    if result["turnaround"]["status"] == "ready":
-                        compared = latest["check"]["turnaround"]
-                        # The review only runs once the outlines agree, so its defects arrive with a ready preview.
-                        also = (f" The independent review also scores shape {critic['shape']}/10, below {critic['bar']}: "
-                                + (_defects(critic) or "see check.review.")
-                                if failed else verdict if critic.get("available") else "")
-                        also += "." if also and not also.endswith(".") else ""
-                        if compared["ready"] and failed:
-                            hint = "The outlines match. " + failed + (" " + _budget(result) if step == "asset_preview" else "")
-                        elif compared["ready"]:
-                            hint = compared["verdict"] + verdict + " Fix what is wrong with another asset_preview, or " + deliver
-                        elif step == "report_to_user":
-                            hint = "No previews remain and no revision is ready, so nothing can be delivered. Tell the user which views still differ and where (check.turnaround.views and hints)" + (", what the review found" if failed else "") + ", that every revision stays in the job for them to inspect, and that they can accept one as it is in the desktop panel. Then stop." + also
-                        elif step == "review_and_deliver":
-                            hint = "This revision is not ready and asset_deliver refuses it." + also + " An earlier revision is ready: deliver that one with asset_deliver(job_id,params={revision,review:{PartName:'what you verified; what remains inferred'}})."
-                        else:
-                            hint = compared["verdict"] + " asset_deliver refuses this revision until it is ready. Read check.turnaround.sheetPath, correct the boxes in check.turnaround.hints (largest first), check.blockers and check.warnings, then call asset_preview again. If two drawings place the same part differently, replace the drawings with asset_views instead of chasing both." + also + (" There is no independent review yet: it runs once the outlines agree, so work from the per-view differences until then." if not critic else "") + " " + _budget(result)
-                        return _say(hint)
-                    if failed:
-                        return _say(failed + (" " + _budget(result) if step == "asset_preview" else ""))
-                    return _say("Read the latest revision's check.sheetPath and compare it with the concept." + verdict + " Fix check.blockers and check.warnings with another asset_preview, or " + deliver
-                                + (" " + _budget(result) if step == "asset_preview" else ""))
+                    compared = latest["check"]["turnaround"]
+                    # The review only runs once the outlines agree, so its defects arrive with a ready preview.
+                    also = (f" The independent review also scores shape {critic['shape']}/10, below {critic['bar']}: "
+                            + (_defects(critic) or "see check.review.")
+                            if failed else verdict if critic.get("available") else "")
+                    also += "." if also and not also.endswith(".") else ""
+                    if compared["ready"] and failed:
+                        hint = "The outlines match. " + failed + (" " + _budget(result) if step == "asset_preview" else "")
+                    elif compared["ready"] and critic and not critic["available"]:
+                        hint = (f"The outlines match, but the independent review could not run ({critic['reason']}), and nothing is delivered without it. "
+                                "Fix what you see is wrong with another asset_preview, or call asset_deliver(job_id,params={review:{PartName:'what you verified; what remains inferred'}}): it runs the review again without a preview. "
+                                "If the review still cannot run, stop and tell the user the reason. The job keeps this revision.")
+                    elif compared["ready"]:
+                        hint = compared["verdict"] + verdict + " Fix what is wrong with another asset_preview, or " + deliver
+                    elif step == "report_to_user":
+                        hint = "No previews remain and no revision is ready, so nothing can be delivered. Tell the user which views still differ and where (check.turnaround.views and hints)" + (", what the review found" if failed else "") + ", that every revision stays in the job for them to inspect, and that they can accept one as it is in the desktop panel. Then stop." + also
+                    elif step == "review_and_deliver":
+                        hint = "This revision is not ready and asset_deliver refuses it." + also + " An earlier revision is ready: deliver that one with asset_deliver(job_id,params={revision,review:{PartName:'what you verified; what remains inferred'}})."
+                    else:
+                        hint = compared["verdict"] + " asset_deliver refuses this revision until it is ready. Read check.turnaround.sheetPath, correct the boxes in check.turnaround.hints (largest first), check.blockers and check.warnings, then call asset_preview again. If two drawings place the same part differently, replace the drawings with asset_views instead of chasing both." + also + (" There is no independent review yet: it runs once the outlines agree, so work from the per-view differences until then." if not critic else "") + " " + _budget(result)
+                    return _say(hint)
                 res = await asyncio.to_thread(_do_blender_build)
                 return _ok(
                     "model_3d",
@@ -2850,6 +2848,7 @@ def create_compact_mcp(
                 from .blueprint_vision import (
                     build_autofit_ref_bundle,
                     build_microscope_audit_sheet,
+                    checked_critic_provider,
                     compute_dual_layer_diff,
                     estimate_reference_camera_angles,
                     estimate_reference_lighting,
@@ -2892,6 +2891,14 @@ def create_compact_mcp(
                 )
                 if op not in allowed_ops:
                     raise Problem(422, f"Unsupported blender_session op: {op} (expected {'|'.join(allowed_ops)})")
+                checked_critic_provider(p.get("critic_provider"))
+                enable_gpu_geo = _as_bool(p.get("enable_gpu_geometry"), False)
+                enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr"), False)
+                gpu_py: str | None = None
+                if op == "auto_refine_loop" and (enable_gpu_geo or enable_gpu_pbr):
+                    from .gpu_diff_opt import require_gpu_python
+
+                    gpu_py = await asyncio.to_thread(require_gpu_python)
                 raw_sid = str(p.get("session_id") or job_id or "default_session").strip()
                 sid = "".join(ch if (ch.isalnum() or ch in ("_", "-")) else "_" for ch in raw_sid)[:64] or "default_session"
                 if sid.upper() in _WIN_RESERVED_NAMES:
@@ -3185,12 +3192,11 @@ def create_compact_mcp(
                         bundle["microscope"] = micro_info
                         if _as_bool(p.get("use_vlm_critic"), True):
                             raw_cm = p.get("critic_model")
-                            raw_cp = p.get("critic_provider")
                             bundle["criticAudit"] = run_adversarial_critic_audit(
                                 micro_info["microscopeSheetPath"],
                                 dd["dualDiffSheetPath"],
                                 critic_model=str(raw_cm) if raw_cm else None,
-                                critic_provider=str(raw_cp) if raw_cp else "local_cv",
+                                critic_provider=p.get("critic_provider"),
                                 store=store,
                                 dual_diff=dd,
                                 microscope=micro_info,
@@ -4133,7 +4139,6 @@ def create_compact_mcp(
                             # -----------------------------------------------------------------
                             if op == "auto_refine_loop":
                                 import subprocess
-                                from .gpu_diff_opt import GPU_PYTHON_HINT, find_gpu_python
 
                                 if not ref_diff_img:
                                     raise Problem(422, "auto_refine_loop requires params.ref_4view_path")
@@ -4168,8 +4173,6 @@ def create_compact_mcp(
                                 vfit_iters = _as_int(p.get("vertex_fit_iters"), 240, "vertex_fit_iters", lo=40, hi=800)
                                 vfit_max_disp = _as_float(p.get("vertex_fit_max_disp"), 0.06, "vertex_fit_max_disp", lo=0.01, hi=0.2)
                                 max_rounds = _as_int(p.get("max_rounds"), 3, "max_rounds", lo=1, hi=6)
-                                enable_gpu_geo = _as_bool(p.get("enable_gpu_geometry"), True)
-                                enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr"), True)
                                 gpu_geo_steps = _as_int(p.get("gpu_geo_steps"), 120, "gpu_geo_steps", lo=40, hi=300)
                                 gpu_pbr_steps = _as_int(p.get("gpu_pbr_steps"), 280, "gpu_pbr_steps", lo=60, hi=600)
                                 gpu_tex_res = _as_int(p.get("gpu_tex_res"), 1024, "gpu_tex_res", lo=512, hi=2048)
@@ -4185,12 +4188,9 @@ def create_compact_mcp(
                                         raise Problem(504, f"auto_refine_loop exceeded total_timeout_s={total_budget:.0f}s before {label}")
                                     return min(cap_s, rem)
 
-                                gpu_py = find_gpu_python()
                                 repo_root = Path(__file__).resolve().parent.parent
 
                                 def _run_gpu_opt(mode_g: str, req_payload: dict[str, Any], tag_g: str) -> dict[str, Any]:
-                                    if not gpu_py:
-                                        return {"ok": False, "error": GPU_PYTHON_HINT}
                                     r_p = tmp_dir / f"gpu_req_{tag_g}.json"
                                     o_p = tmp_dir / f"gpu_out_{tag_g}.json"
                                     r_p.write_text(json.dumps(req_payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -4406,7 +4406,7 @@ def create_compact_mcp(
                                     round_progressed = False
 
                                     # Pass A: GPU Differentiable 4-View 3D Lattice Geometry (Round 1 when silhouette/rulers need work!)
-                                    if enable_gpu_geo and r_idx == 1 and gpu_py:
+                                    if enable_gpu_geo and r_idx == 1:
                                         pv_now = (best_audit.get("dualDiff") or {}).get("perView") or {}
                                         ortho_sil = [float((pv_now.get(k) or {}).get("silhouetteIoU") or 0.0) for k in ("top", "side", "front") if k in pv_now]
                                         iso_sil = float((pv_now.get("iso") or {}).get("silhouetteIoU") or 0.0)
@@ -4538,7 +4538,7 @@ def create_compact_mcp(
                                         break
 
                                     # Pass B: GPU Differentiable 4-View Cycles-in-the-Loop Inverse-PBR (`Albedo + Normal + Roughness + Metallic`)
-                                    if enable_gpu_pbr and gpu_py and (deadline_ts - time.monotonic()) >= 35.0:
+                                    if enable_gpu_pbr and (deadline_ts - time.monotonic()) >= 35.0:
                                         gbuf_npz = tmp_dir / f"r{r_idx}_gbuf.npz"
                                         init_alb_p = tmp_dir / f"r{r_idx}_init_alb.png"
                                         init_nrm_p = tmp_dir / f"r{r_idx}_init_nrm.png"
@@ -4629,7 +4629,6 @@ def create_compact_mcp(
                                     "op": "auto_refine_loop",
                                     "blendPath": str(blend_p),
                                     "gpuPython": gpu_py,
-                                    **({} if gpu_py else {"gpuNote": GPU_PYTHON_HINT}),
                                     "passThreshold": pass_thr,
                                     "reachedTarget": bool(_reached(best_audit)),
                                     "acceptMetric": accept_metric,
@@ -5210,6 +5209,11 @@ def create_compact_mcp(
                                     )
                                 )
                             return out_data
+                        except Problem:
+                            # A refine loop that stops halfway leaves the best state it scored, not the step it was judging.
+                            if (tmp_dir / "best_scene.blend").is_file():
+                                shutil.copy2(tmp_dir / "best_scene.blend", blend_p)
+                            raise
                         finally:
                             shutil.rmtree(tmp_dir, ignore_errors=True)
 

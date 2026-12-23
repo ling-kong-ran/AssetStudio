@@ -35,7 +35,6 @@
     "src/ModelViewer.tsx",
     "src/MotionExportModal.tsx",
     "src/MotionStudio.tsx",
-    "src/Reference3DPanel.tsx",
     "src/ModelPresets.tsx",
     "src/SceneDialog.tsx",
     "src/SceneDirectorStudio.tsx",
