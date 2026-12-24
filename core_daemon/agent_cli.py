@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.parse
 import uuid
 from pathlib import Path
@@ -1584,6 +1585,75 @@ CODEX_DISABLED_FEATURES: tuple[str, ...] = (
 )
 
 
+def codex_user_config() -> dict[str, Any]:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        return tomllib.loads((home / "config.toml").read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+
+
+def codex_connection(model: str | None) -> tuple[list[str], dict[str, str]]:
+    """Forward only model selection and the active provider's connection settings."""
+    config = codex_user_config()
+    model = model or config.get("model")
+    args: list[str] = []
+    env: dict[str, str] = {}
+    if model is not None:
+        if not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model):
+            raise ValueError("Invalid Codex model")
+        args.extend(["--model", model])
+    provider = config.get("model_provider")
+    if provider is None:
+        return args, env
+    if not isinstance(provider, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", provider):
+        raise ValueError("Invalid Codex model_provider")
+    args.extend(["-c", f'model_provider="{provider}"'])
+    providers = config.get("model_providers", {})
+    if not isinstance(providers, dict):
+        raise ValueError("Invalid Codex model_providers")
+    if provider not in providers:
+        # Let Codex resolve built-ins and report unknown provider IDs.
+        return args, env
+    entry = providers[provider]
+    if not isinstance(entry, dict):
+        raise ValueError("Invalid Codex provider definition")
+    url = entry.get("base_url")
+    # Overrides are command-line arguments, including on Windows .cmd launchers.
+    if not isinstance(url, str) or not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:_-]+(?:/[A-Za-z0-9._~/-]*)?", url):
+        raise ValueError("Expected a Codex base_url without credentials, query or fragment")
+    if not urllib.parse.urlsplit(url).hostname:
+        raise ValueError("Invalid Codex base_url")
+    if any(key in entry for key in ("auth", "http_headers", "env_http_headers", "query_params")):
+        raise ValueError("Codex provider commands, headers and query parameters are unsupported in isolated runs")
+    fields: dict[str, str | bool] = {"name": provider, "base_url": url}
+    if "wire_api" in entry:
+        if entry["wire_api"] != "responses":
+            raise ValueError("Expected Codex wire_api = responses")
+        fields["wire_api"] = entry["wire_api"]
+    for key in ("supports_websockets", "requires_openai_auth"):
+        if key in entry:
+            if not isinstance(entry[key], bool):
+                raise ValueError(f"Invalid Codex provider flag: {key}")
+            fields[key] = entry[key]
+    if "experimental_bearer_token" in entry:
+        token = entry["experimental_bearer_token"]
+        if not isinstance(token, str) or not token.strip() or "env_key" in entry:
+            raise ValueError("Expected one non-empty Codex provider credential")
+        # Pass the credential only through the child environment, never in argv or a job file.
+        fields["env_key"] = "ASSETSTUDIO_CODEX_PROVIDER_KEY"
+        env["ASSETSTUDIO_CODEX_PROVIDER_KEY"] = token
+    elif "env_key" in entry:
+        key = entry["env_key"]
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
+                or key.upper().startswith("ASSETSTUDIO_")):
+            raise ValueError("Invalid Codex provider env_key")
+        fields["env_key"] = key
+    for key, value in fields.items():
+        args.extend(["-c", f"model_providers.{provider}.{key}={json.dumps(value)}"])
+    return args, env
+
+
 # Keywords Codex's strict response format refuses (OpenAI structured outputs).
 _STRICT_UNSUPPORTED = frozenset({
     "allOf", "not", "if", "then", "else", "oneOf", "patternProperties", "unevaluatedProperties",
@@ -1838,7 +1908,8 @@ def build_mcp_command(
 
     if cli_name == "codex":
         # The sandbox confines writes to the job directory; the command tools, web search, hooks,
-        # plugins and connectors are switched off, and the user's config.toml is not read.
+        # plugins and connectors are switched off, and only connection settings are forwarded.
+        connection, provider_env = codex_connection(codex_model)
         disables = [a for f in CODEX_DISABLED_FEATURES for a in ("--disable", f)]
         use_mcp = not (workflow_stage and workflow_stage != "shape")
         schema_flags: list[str] = []
@@ -1846,7 +1917,7 @@ def build_mcp_command(
             schema_flags, instruction = codex_schema_flags(output_schema, instruction)
         cmd = wrap_executable(cli_exe, [
             "exec",
-            *(["--model", codex_model] if codex_model else []),
+            *connection,
             "--skip-git-repo-check",
             "--json",
             "--ephemeral",
@@ -1871,7 +1942,7 @@ def build_mcp_command(
             *schema_flags,
             instruction,
         ])
-        return cmd, common_env, None
+        return cmd, {**common_env, **provider_env}, None
 
     if cli_name == "gemini":
         cfg_dir = work_dir / ".gemini"
@@ -2099,9 +2170,12 @@ def build_print_command(
 
     if cli_name == "codex":
         # The image goes in with -i, so no tool is needed: command tools, web search, hooks and
-        # plugins are off and the user's config.toml is not read.
+        # plugins are off and only connection settings are forwarded.
+        # Single-turn callers can supply another CLI's default model (e.g. VFX planning).
+        connection, provider_env = codex_connection(None)
         args = [
             "exec",
+            *connection,
             "--skip-git-repo-check",
             "--json",
             "--ephemeral",
@@ -2126,9 +2200,9 @@ def build_print_command(
         # (common on Windows npm installs). Codex reads UTF-8 from stdin on "-".
         if Path(cli_exe).suffix.lower() in {".cmd", ".bat", ".ps1"} or len(effective_prompt) >= 6000:
             args.append("-")
-            return wrap_executable(cli_exe, args), effective_prompt.encode("utf-8"), {}, False
+            return wrap_executable(cli_exe, args), effective_prompt.encode("utf-8"), provider_env, False
         args.append(effective_prompt)
-        return wrap_executable(cli_exe, args), None, {}, False
+        return wrap_executable(cli_exe, args), None, provider_env, False
 
     if cli_name == "gemini":
         # Project settings in the temporary directory: no shell, no web, no MCP server (no server is called "none"). What would

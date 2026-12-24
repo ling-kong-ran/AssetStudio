@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
-import os
 import re
-import tomllib
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -186,11 +184,7 @@ def _decode_image(store: Any, raw: str) -> str:
 
 def _codex_model() -> str | None:
     """Read just the model name, leaving Codex plugins, hooks and tools disabled."""
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    config_path = home / "config.toml"
-    if not config_path.is_file():
-        return None
-    model = tomllib.loads(config_path.read_text(encoding="utf-8-sig")).get("model")
+    model = agent_cli.codex_user_config().get("model")
     return model if isinstance(model, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}", model) else None
 
 
