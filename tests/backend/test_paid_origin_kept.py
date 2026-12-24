@@ -330,7 +330,7 @@ def test_an_effect_sent_into_a_game_project_passes_the_gate_once(shop, store, we
     assert [(row["assetId"], row["target"]) for row in exports] == ([("vfx.paid_dome", "vfx_godot")] if paid else [])
     folder = Path(sent.json()["path"])
     manifest, source = (json.loads((folder / name).read_text(encoding="utf-8")) for name in ("manifest.json", "source.json"))
-    assert bool(manifest.get("accountCode")) == paid and (manifest["licenceUntil"] == "perpetual") == (not paid)
+    assert ("accountCode" in manifest) == paid and manifest["licenceUntil"] == "perpetual"
     assert source["graph"] == graph and source.get("originPreset") == (origin if paid else None)
     # What the project got was given out; beside it nothing of the design is left on this computer.
     marker = PAID if paid else FREE if origin else OWN

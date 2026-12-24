@@ -4990,6 +4990,12 @@
       "core_daemon/cloud_client.py"
     ]
   },
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": {
+    "text": "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试",
+    "files": [
+      "core_daemon/presets/paid_export.py"
+    ]
+  },
   "云端计算": {
     "text": "云端计算",
     "files": [
@@ -10578,21 +10584,6 @@
   },
   "授权：可用于商业项目，永久有效": {
     "text": "授权：可用于商业项目，永久有效",
-    "files": [
-      "core_daemon/presets/licence_mark.py"
-    ]
-  },
-  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": {
-    "text": "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效",
-    "files": [
-      "core_daemon/presets/licence_mark.py"
-    ]
-  },
-  "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": {
-    "text": "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续",
-    "params": [
-      "date"
-    ],
     "files": [
       "core_daemon/presets/licence_mark.py"
     ]

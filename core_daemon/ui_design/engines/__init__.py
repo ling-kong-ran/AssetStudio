@@ -77,10 +77,10 @@ def _from_system(font: str, letters: str) -> str:
     return tr("字体 {font} 里没有这些字：{letters}。游戏会用玩家系统里的字体显示，每台机器可能不一样；需要统一时，给文字样式换一个包含它们的字体。", font=font, letters=letters)
 
 
-def archive(made: Package, licence: str, licence_until: str | None) -> bytes:
+def archive(made: Package, *, account_code: str | None = None) -> bytes:
     """Zip to unpack into the root of a game project."""
     folder = engine(made.target).FOLDER.format(name=folder_name(made))
-    files = {f"{folder}/{path}": content for path, content in unpacked(made.target, "ui", made.ident, _whole(made, licence, licence_until)).items()}
+    files = {f"{folder}/{path}": content for path, content in unpacked(made.target, "ui", made.ident, _whole(made, account_code)).items()}
     if made.shared:
         files |= {f"{made.shared.folder}/{path}": content for path, content in unpacked(made.target, SHARED, made.shared.folder, made.shared.files).items()}
         files[f"{made.shared.folder}/{RECORD}"] = shared_record(made.shared, unpacked=True)
@@ -97,7 +97,7 @@ def send(store: Store, made: Package, project_path, grant, *, replaces: str | No
     if made.target == "unity":
         maker.check_project(Path(project_path))
     receipt = place(store, kind="ui", ident=made.ident, title=made.design.name, target=made.target, project_path=project_path,
-                    files=_whole(made, grant.licence, grant.licence_until), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else ())
+                    files=_whole(made, grant.account_code), grant=grant, replaces=replaces, shared=(made.shared,) if made.shared else ())
     return {**receipt, "notes": [*receipt["notes"], *made.notes]}
 
 
@@ -105,17 +105,17 @@ def folder_name(made: Package) -> str:
     return f"{file_name(made.design.name)}_{hashlib.sha256(made.ident.encode()).hexdigest()[:8]}"
 
 
-def _whole(made: Package, licence, licence_until) -> dict[str, bytes | Path]:
+def _whole(made: Package, account_code) -> dict[str, bytes | Path]:
     faces = {style.face.source: style.face for style in made.design.styles.values()}.values()
-    files = {**made.files, "README.md": _readme(made, faces, licence, licence_until),
+    files = {**made.files, "README.md": _readme(made, faces),
              "interface.json": json.dumps({"schemaVersion": 1, "id": made.ident, "name": made.design.name, "target": made.target, "screens": made.screens, "notes": made.notes,
-                                           **manifest_fields(licence, licence_until)}, ensure_ascii=False, indent=1).encode()}
+                                           **manifest_fields(account_code=account_code)}, ensure_ascii=False, indent=1).encode()}
     if any(face.source.parent == own_files.FONTS for face in faces):
         files["fonts/OFL.txt"] = own_files.FONTS / "OFL.txt"
     return files
 
 
-def _readme(made, faces, licence, licence_until) -> bytes:
+def _readme(made, faces) -> bytes:
     design = made.design
     blocks = [f"# {design.name}", *engine(made.target).usage(design)]
     names = [(node["code"], screen["nodes"].get(node["id"]), screen["path"]) for screen, one in zip(made.screens, design.screens) for node in _named(one.root)]
@@ -126,7 +126,7 @@ def _readme(made, faces, licence, licence_until) -> bytes:
     if faces:
         blocks += ["## " + tr("字体"), "\n".join(f"- {face.family} ({face.weight}): " + (face.licence.replace("\n", " ") or tr("字体文件里没有写授权")
                                                 if face.embeddable else tr("授权不允许随游戏分发，没有放进来；需要自己取得授权并安装")) for face in faces)]
-    return ("\n\n".join([*blocks, report_line(licence, licence_until)]) + "\n").encode()
+    return ("\n\n".join([*blocks, report_line()]) + "\n").encode()
 
 
 def _named(root):

@@ -1,9 +1,11 @@
 """Licence metadata for exported GLBs, engine packages, bundles and reports.
 
-Exports may be used commercially on every plan: `commercial` and `perpetual`. With content from the paid cloud library the
-right lasts as long as the subscription.
-- GLB files carry `asset.extras.assetstudio.licence` = "commercial" and `licenceUntil` = "perpetual" | "YYYY-MM-DD".
-- Engine packages and bundles carry the same two fields in their manifest.
+What somebody exports may be used for good, in any project, commercially: `licence` "commercial", `licenceUntil`
+"perpetual". What contains paid content says so too, for it could only be exported while the subscription was active, and
+carries the code of the account that exported it in addition (`accountCode`). That code is what tells it apart from own
+work, so an export of paid content without one is an error.
+- GLB files carry these fields in `asset.extras.assetstudio`.
+- Engine packages and bundles carry them in their manifest.
 - Delivery reports and READMEs carry one licence line.
 """
 from __future__ import annotations
@@ -17,98 +19,58 @@ from typing import Any
 
 from ..i18n import tr
 
-LICENCE_COMMERCIAL = "commercial"
-LICENCE_PERPETUAL = "perpetual"
+LICENCE = "commercial"
+LICENCE_UNTIL = "perpetual"
+FIELDS = ("licence", "licenceUntil", "accountCode")
 
 
-def check_licence(value: str) -> str:
-    if value != LICENCE_COMMERCIAL:
-        raise ValueError(f"Unknown licence mark {value!r}. Allowed: {LICENCE_COMMERCIAL}")
-    return value
+def manifest_fields(*, account_code: str | None = None) -> dict[str, str]:
+    """The mark of an export: of own work without a code, of paid content with the code of the account."""
+    fields = {"licence": LICENCE, "licenceUntil": LICENCE_UNTIL}
+    if account_code is None:
+        return fields
+    if not isinstance(account_code, str) or not account_code.strip():
+        raise ValueError(f"The account code of a paid export is empty: {account_code!r}")
+    return {**fields, "accountCode": account_code}
 
 
-def normalize_licence_until(licence_until: str | None) -> str | None:
-    clean = str(licence_until or "").strip()
-    return clean or None
+def marked(record: dict[str, Any]) -> dict[str, Any]:
+    """The mark a manifest or a delivery receipt carries, to compare with `manifest_fields`."""
+    return {key: record[key] for key in FIELDS if record.get(key) is not None}
 
 
-def normalize_account_code(code: str | None) -> str | None:
-    clean = str(code or "").strip()
-    return clean[:64] if clean else None
+def report_line() -> str:
+    return tr("授权：可用于商业项目，永久有效")
 
 
-def manifest_fields(
-    licence: str,
-    licence_until: str | None = None,
-    *,
-    account_code: str | None = None,
-) -> dict[str, str]:
-    mark = check_licence(licence)
-    until = normalize_licence_until(licence_until)
-    out = {"licence": mark}
-    if until:
-        out["licenceUntil"] = until
-    acct = normalize_account_code(account_code)
-    if acct:
-        out["accountCode"] = acct
-    return out
+def _stamp(doc: Any, account_code: str | None) -> None:
+    """Write the mark into a glTF document. A mark from an earlier export gives way."""
+    fields = manifest_fields(account_code=account_code)
+    if not isinstance(doc, dict):
+        raise ValueError("Invalid glTF document: expected JSON object")
+    place = doc
+    for key, empty in (("asset", {"version": "2.0"}), ("extras", {}), ("assetstudio", {})):
+        if not isinstance(place.get(key), dict):
+            place[key] = empty
+        place = place[key]
+    for key in FIELDS:
+        place.pop(key, None)
+    place.update(fields)
 
 
-def report_line(licence: str, licence_until: str | None = None) -> str:
-    check_licence(licence)
-    until = normalize_licence_until(licence_until)
-    if until == LICENCE_PERPETUAL:
-        return tr("授权：可用于商业项目，永久有效")
-    if until:
-        return tr("授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续", date=until)
-    return tr("授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效")
-
-
-def stamp_glb_bytes(
-    data: bytes,
-    licence: str,
-    licence_until: str | None = None,
-    *,
-    account_code: str | None = None,
-) -> bytes:
-    """Write `asset.extras.assetstudio.licence` (and `licenceUntil`, `accountCode` when present) into a glTF 2.0 GLB."""
-    mark = check_licence(licence)
-    until = normalize_licence_until(licence_until)
-    acct = normalize_account_code(account_code)
-    if len(data) < 20 or data[:4] != b"glTF":
-        return data
-    version, total_len, chunk_len, chunk_type = struct.unpack("<III4s", data[4:20])
-    if version != 2 or chunk_type != b"JSON" or 20 + chunk_len > len(data):
+def stamp_glb_bytes(data: bytes, *, account_code: str | None = None) -> bytes:
+    """Write the mark into a glTF 2.0 GLB. Other bytes cannot carry one: own work then goes out as it is, paid content
+    does not, for without the code of the account it would pass as own work."""
+    version, total_len, chunk_len, chunk_type = struct.unpack("<III4s", data[4:20]) if len(data) >= 20 else (0, 0, 0, b"")
+    if data[:4] != b"glTF" or version != 2 or chunk_type != b"JSON" or 20 + chunk_len > len(data):
+        if account_code is not None:
+            raise ValueError("Paid content can only be marked in a glTF 2.0 GLB")
         return data
     try:
         doc = json.loads(data[20 : 20 + chunk_len].decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f"Invalid GLB JSON chunk while stamping licence: {exc}") from exc
-    if not isinstance(doc, dict):
-        raise ValueError("Invalid GLB JSON chunk: expected JSON object")
-
-    asset = doc.get("asset")
-    if not isinstance(asset, dict):
-        asset = {"version": "2.0"}
-        doc["asset"] = asset
-    extras = asset.get("extras")
-    if not isinstance(extras, dict):
-        extras = {}
-        asset["extras"] = extras
-    ns = extras.get("assetstudio")
-    if not isinstance(ns, dict):
-        ns = {}
-        extras["assetstudio"] = ns
-    ns["licence"] = mark
-    if until:
-        ns["licenceUntil"] = until
-    else:
-        ns.pop("licenceUntil", None)
-    if acct:
-        ns["accountCode"] = acct
-    else:
-        ns.pop("accountCode", None)
-
+    _stamp(doc, account_code)
     json_bytes = json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
     pad = (-len(json_bytes)) % 4
     if pad:
@@ -130,56 +92,19 @@ def write_atomic_bytes(path: Path, data: bytes) -> Path:
     return path
 
 
-def stamp_glb_file(
-    path: Path,
-    licence: str,
-    licence_until: str | None = None,
-    *,
-    account_code: str | None = None,
-) -> Path:
-    """Atomically stamp `asset.extras.assetstudio.licence` (and `licenceUntil`, `accountCode`) into a GLB file."""
+def stamp_glb_file(path: Path, *, account_code: str | None = None) -> Path:
+    """Write the mark into a GLB file, atomically."""
     raw = path.read_bytes()
-    stamped = stamp_glb_bytes(raw, licence, licence_until, account_code=account_code)
+    stamped = stamp_glb_bytes(raw, account_code=account_code)
     if stamped == raw:
         return path
     return write_atomic_bytes(path, stamped)
 
 
-def stamp_gltf_file(
-    path: Path,
-    licence: str,
-    licence_until: str | None = None,
-    *,
-    account_code: str | None = None,
-) -> Path:
-    """Stamp `asset.extras.assetstudio.licence` (and `licenceUntil`, `accountCode`) into a JSON .gltf file."""
-    mark = check_licence(licence)
-    until = normalize_licence_until(licence_until)
-    acct = normalize_account_code(account_code)
+def stamp_gltf_file(path: Path, *, account_code: str | None = None) -> Path:
+    """Write the mark into a JSON .gltf file."""
     doc = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(doc, dict):
-        raise ValueError(f"Invalid glTF document in {path}: expected JSON object")
-    asset = doc.setdefault("asset", {"version": "2.0"})
-    if not isinstance(asset, dict):
-        asset = {"version": "2.0"}
-        doc["asset"] = asset
-    extras = asset.get("extras")
-    if not isinstance(extras, dict):
-        extras = {}
-        asset["extras"] = extras
-    ns = extras.get("assetstudio")
-    if not isinstance(ns, dict):
-        ns = {}
-        extras["assetstudio"] = ns
-    ns["licence"] = mark
-    if until:
-        ns["licenceUntil"] = until
-    else:
-        ns.pop("licenceUntil", None)
-    if acct:
-        ns["accountCode"] = acct
-    else:
-        ns.pop("accountCode", None)
+    _stamp(doc, account_code)
     path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 

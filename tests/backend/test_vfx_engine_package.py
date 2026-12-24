@@ -107,7 +107,7 @@ def test_engines_with_one_file_get_the_compiled_tables_unchanged(target):
 
 @pytest.mark.parametrize("target", native.TARGETS)
 def test_manifest_and_licence(target):
-    pack = unpack("travelling_shot", target, licence="commercial", licence_until="perpetual", account_code="A-1")
+    pack = unpack("travelling_shot", target, account_code="A-1")
     manifest = json.loads(pack.read(next(n for n in pack.namelist() if n.endswith("manifest.json"))))
     assert manifest["phases"] == ["cast", "flight", "impact"]
     assert (manifest["licence"], manifest["licenceUntil"], manifest["accountCode"]) == ("commercial", "perpetual", "A-1")
@@ -118,8 +118,8 @@ def test_manifest_and_licence(target):
         assert one_file(pack)[0]["licence"] == "commercial"
     else:
         assert 'licence = "commercial"' in pack.read(next(n for n in pack.namelist() if n.endswith("effect.tres"))).decode()
-    with pytest.raises(ValueError, match="Allowed: commercial"):
-        unpack("travelling_shot", target, licence="free")
+    with pytest.raises(ValueError, match="empty"):
+        unpack("travelling_shot", target, account_code="")
 
 
 @pytest.mark.parametrize("target", ONE_FILE)

@@ -426,9 +426,6 @@ def build_game_asset(
                 extra={"passes": passes},
             )
         source, game, refs, engine, result = chosen
-        licence = export_auth.licence
-        licence_until = export_auth.licence_until
-        account_code = export_auth.account_code
         licence_fields = export_auth.manifest_fields()
         licence_line = export_auth.report_line()
         master = folder / "master.glb"
@@ -475,12 +472,12 @@ def build_game_asset(
                     tr("LOD{level} 有 {n} 条复核提示，请查看 lods 中的 warnings。", level=level['level'], n=len(check['warnings']))
                 )
         shipped = _write_joints(game, joints, delivery, warnings)
-        bundle_project(game, folder / "godot.zip", licence=licence, licence_until=licence_until, account_code=account_code)
+        bundle_project(game, folder / "godot.zip", account_code=export_auth.account_code)
         from .lod_review import review_lods
         warnings.extend(review_lods(game, lods))
         engine_package = None
         if engine["editorCompatible"]:
-            if bundle_engines(game, folder / "engines.zip", licence=licence, licence_until=licence_until, account_code=account_code):
+            if bundle_engines(game, folder / "engines.zip", account_code=export_auth.account_code):
                 engine_package = "engines.zip"
             else:
                 warnings.append(tr("缺少 Unity 或 Unreal 导入脚本，未打包这两款引擎的装配工具。"))

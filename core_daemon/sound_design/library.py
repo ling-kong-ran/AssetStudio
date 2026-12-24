@@ -320,7 +320,6 @@ def encoded(store: Store, ident: str, kind: str) -> bytes:
 
 def packed(store: Store, idents: list[str], kind: str) -> bytes:
     """Entries as a zip of files named after them, with a manifest that says which of them loops."""
-    from .. import commercial
     from ..presets import licence_mark
 
     if not 1 <= len(idents) <= AT_ONCE:
@@ -335,6 +334,6 @@ def packed(store: Store, idents: list[str], kind: str) -> bytes:
             taken.add(name.lower())
             zipped.writestr(f"{name}.{kind}", encoded(store, ident, kind))
             rows.append({"file": f"{name}.{kind}", "id": ident, "name": entry["name"], "durationSec": entry["durationSec"], "loop": entry["loop"]})
-        licence = licence_mark.manifest_fields(commercial.OWN_WORK["licence"], commercial.OWN_WORK["licenceUntil"])
-        zipped.writestr("manifest.json", json.dumps({"schemaVersion": 1, "target": "sfx", **licence, "sounds": rows}, ensure_ascii=False, indent=2))
+        mark = licence_mark.manifest_fields()
+        zipped.writestr("manifest.json", json.dumps({"schemaVersion": 1, "target": "sfx", **mark, "sounds": rows}, ensure_ascii=False, indent=2))
     return out.getvalue()

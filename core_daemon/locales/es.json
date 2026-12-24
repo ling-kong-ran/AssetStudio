@@ -2610,8 +2610,6 @@
   "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度": "Correr ({run} m/s) no es más rápido que caminar ({walk} m/s), así que el motor no puede alternar por velocidad. Usa otro movimiento o indica la velocidad",
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "No se puede medir la velocidad de «{name}»: los pies no retroceden sobre el suelo. Usa otro movimiento o indica su velocidad en m/s",
   "授权：可用于商业项目，永久有效": "Licencia: puede usarse para siempre en proyectos comerciales",
-  "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": "Licencia: incluye contenido de pago en la nube. Puede usarse en proyectos comerciales hasta el {date} y se prolonga con la suscripción comercial",
-  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Licencia: incluye contenido de pago en la nube. Puede usarse en proyectos comerciales mientras la suscripción comercial esté activa",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Usa el renderizador Forward+ para que se vea igual que en el taller. El renderizador Compatibility suma la luz en colores de pantalla, por lo que el fuego y la luz se ven más rojos y duros.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "El gas de la capa «{name}» llega a los lados de su caja: el {share} % de las paredes laterales aún tiene gas, y se ven bordes rectos. Ensancha la caja, reduce la fuente o baja la velocidad hacia fuera",
   "对照参考再改一轮": "Comparar con la referencia y revisar otra vez",
@@ -3395,5 +3393,6 @@
   "originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供": "originPreset es el id del ajuste de pago del que procede el diseño de graph; envíalo junto con graph",
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "«{name}» es un recurso de pago o se hizo a partir de uno. Cada paso del flujo de modelado 3D deja archivos de modelo sin cifrar en el equipo, así que no puede empezar con este modelo. Expórtalo directamente o ajusta sus parámetros en el Taller de Modelos 3D.",
   "特效文件已损坏或被改动，无法打开": "El archivo del efecto está dañado o se modificó y no se puede abrir",
-  "特效的来源不能修改：{fields}": "No se puede cambiar de dónde procede un efecto: {fields}"
+  "特效的来源不能修改：{fields}": "No se puede cambiar de dónde procede un efecto: {fields}",
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "La nube no devolvió el código de cuenta que necesita una exportación de contenido de pago. No se exportó nada. Inténtalo de nuevo más tarde"
 }

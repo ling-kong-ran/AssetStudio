@@ -22,7 +22,7 @@ from PIL import Image
 from ..editors import discover_editor
 from ..engine_place import NAME, RECORD, Shared, bridge_scripts, check_ready, place, shared_record, unreal_import
 from ..i18n import tr
-from ..presets.licence_mark import LICENCE_COMMERCIAL, LICENCE_PERPETUAL, manifest_fields, report_line
+from ..presets.licence_mark import LICENCE, manifest_fields, report_line
 from ..store import Problem
 from . import gas as simulation, unreal_build
 from .compile import compile_design
@@ -51,13 +51,13 @@ def check_target(target):
         raise Problem(422, tr("不支持的引擎 {target}，可用 {names}", target=target, names="、".join(TARGETS)), code="VFX_TARGET")
 
 
-def package(item, target, *, licence=LICENCE_COMMERCIAL, licence_until=LICENCE_PERPETUAL, account_code=None) -> bytes:
+def package(item, target, *, account_code=None) -> bytes:
     """Zip to unpack into the root of a game project."""
     check_target(target)
     stem = "effect" if target == "godot" else _file_name(item["name"])
-    files, header, ident = _effect(item, target, stem, item["name"], licence, licence_until, account_code)
+    files, header, ident = _effect(item, target, stem, item["name"], account_code)
     folder, brought = f"{EFFECTS[target]}/{ident}", shared_player(target)
-    files["README.txt"] = _readme(_install(target, f"{folder}/{stem}{ENTRY[target]}"), header, target, licence, licence_until)
+    files["README.txt"] = _readme(_install(target, f"{folder}/{stem}{ENTRY[target]}"), header, target)
     return _zip({**{f"{folder}/{path}": content for path, content in files.items()},
                  **{f"{brought.folder}/{path}": content for path, content in brought.files.items()},
                  f"{brought.folder}/{RECORD}": shared_record(brought, unpacked=True)})
@@ -74,8 +74,8 @@ def check_can_send(store, target, project_path):
 def send(store, item, target, project_path, grant, *, ident, replaces=None) -> dict:
     """Puts an effect into a game project, or its new version where the last one is: `engine_place.place`."""
     # Unity ties what a scene changes on an effect to the name inside the file, so that one must not follow the title.
-    files, header, _ = _effect(item, target, "effect" if target == "godot" else NAME, "effect", grant.licence, grant.licence_until, grant.account_code)
-    files["README.txt"] = _readme(_open(target), header, target, grant.licence, grant.licence_until)
+    files, header, _ = _effect(item, target, "effect" if target == "godot" else NAME, "effect", grant.account_code)
+    files["README.txt"] = _readme(_open(target), header, target)
     # What marks paid content knows it as an archive.
     with zipfile.ZipFile(io.BytesIO(grant.apply_export_bytes(_zip(files), family="vfx"))) as marked:
         files = {path: marked.read(path) for path in marked.namelist()}
@@ -84,7 +84,7 @@ def send(store, item, target, project_path, grant, *, ident, replaces=None) -> d
                  import_with=unreal_import({NAME + ENTRY[target]: NAME}) if target == "unreal" else None)
 
 
-def _effect(item, target, stem, inside, licence, licence_until, account_code):
+def _effect(item, target, stem, inside, account_code):
     """The files of an effect by their paths below its folder, the header of its tables, and a name for its content.
     `stem` names the file a game uses, and `inside` what the importers of Unity and Unreal make of it."""
     compiled = compile_design(item["graph"], color=item["color"])
@@ -94,13 +94,13 @@ def _effect(item, target, stem, inside, licence, licence_until, account_code):
     ident = "fx_" + hashlib.sha256(packed).hexdigest()[:12]
     manifest = dict(schemaVersion=2, id=ident, name=name, target=target, phases=[p["id"] for p in header["phases"]], markers=header["markers"],
                     points=[p["name"] for p in header["points"]], radius=header["radius"],
-                    **manifest_fields(licence, licence_until, account_code=account_code))
+                    **manifest_fields(account_code=account_code))
     files = {"manifest.json": json.dumps(manifest, ensure_ascii=False, indent=2),
              "source.json": json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False)}
     if target == "godot":
-        files |= _godot(stem, _node_name(name), packed, gases, licence, waits=bool(header["points"]))
+        files |= _godot(stem, _node_name(name), packed, gases, waits=bool(header["points"]))
     else:
-        files[stem + ENTRY[target]] = _listed(compiled, gases, inside, licence)
+        files[stem + ENTRY[target]] = _listed(compiled, gases, inside)
     return files, header, ident
 
 
@@ -112,8 +112,8 @@ def _zip(files) -> bytes:
     return out.getvalue()
 
 
-def _readme(use, header, target, licence, licence_until):
-    return "\n".join([*use, _usage(header, target), report_line(licence, licence_until), *header["notes"]]) + "\n"
+def _readme(use, header, target):
+    return "\n".join([*use, _usage(header, target), report_line(), *header["notes"]]) + "\n"
 
 
 def shared_player(target) -> Shared:
@@ -264,9 +264,9 @@ def player(target):
     return [(f"{PLAYER[target]}/{path.relative_to(root).as_posix()}", path) for path in sorted(root.rglob("*")) if path.suffix in kinds]
 
 
-def _listed(compiled, gases, name, licence):
+def _listed(compiled, gases, name):
     """The compiled effect in one file, for engines that read JSON without dictionaries: its header lists what is named there."""
-    head, blocks, at = dict(compiled.header, name=name, licence=licence), [compiled.data], len(compiled.data)
+    head, blocks, at = dict(compiled.header, name=name, licence=LICENCE), [compiled.data], len(compiled.data)
 
     def block(data):
         nonlocal at
@@ -282,7 +282,7 @@ def _listed(compiled, gases, name, licence):
     return b"AVX2" + struct.pack("<I", len(raw)) + raw + b"".join(blocks)
 
 
-def _godot(stem, name, packed, gases, licence, waits):
+def _godot(stem, name, packed, gases, waits):
     """The scene and its data. `waits`: the game has to bind the outside places first, so the scene does not play by itself."""
     folder_of_player = PLAYER["godot"]
 
@@ -296,7 +296,7 @@ def _godot(stem, name, packed, gases, licence, waits):
         f"{stem}.tres": "\n".join([
             '[gd_resource type="Resource" script_class="StudioEffectData" load_steps=2 format=4]', "",
             f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect_data.gd" id="1"]', "",
-            "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(licence)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]),
+            "[resource]", 'script = ExtResource("1")', f"licence = {json.dumps(LICENCE)}", f"bytes = {raw(packed)}", f"gases = {{{recordings}}}", ""]),
         f"{stem}.tscn": "\n".join([
             "[gd_scene load_steps=3 format=3]", "",
             f'[ext_resource type="Script" path="res://{folder_of_player}/studio_effect.gd" id="1"]',

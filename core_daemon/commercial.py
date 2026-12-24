@@ -1,6 +1,6 @@
 """Desktop-First Commercialization Shell: the licence cache, entitlements and catalogue metrics.
 
-- Exports may be used commercially on every plan, for good. Only content from the paid cloud library is tied to a subscription.
+- What was exported may be used commercially, for good. A subscription is what opening, editing and exporting paid content takes.
 - Without a subscription: every local feature, the user's own API keys and agent, MCP access, and free cloud presets when signed in.
 - Paid cloud assets are only usable online while the subscription is active. Credits unlock single assets; an unlock is
   remembered on the account across renewal and counts only while the subscription is active.
@@ -174,10 +174,6 @@ def licence_state(store: Store) -> dict[str, Any]:
         "commercialPerpetual": is_perpetual,
         "planExpiresAt": plan_expires_at if is_commercial else None,
     }
-
-
-#: Mark of an export without paid cloud content: it may be used commercially on every plan, for good.
-OWN_WORK = {"licence": "commercial", "licenceUntil": "perpetual"}
 
 
 def entitlement_view(store: Store) -> dict[str, Any]:

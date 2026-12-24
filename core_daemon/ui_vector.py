@@ -412,7 +412,7 @@ def export_ui(store: Store, *, fmt: str, artboard_id: str | None = None, project
         if size or locale:
             raise Problem(422, tr("引擎资源包里有画板的所有尺寸和语言，不用选"), code="UI_EXPORT_FORMAT")
         made = engines.package(store, doc, fmt, board_id=artboard_id)
-        stem, notes, content = engines.folder_name(made), made.notes, engines.archive(made, grant.licence, grant.licence_until)
+        stem, notes, content = engines.folder_name(made), made.notes, engines.archive(made, account_code=grant.account_code)
     elif fmt == "json":
         if artboard_id or size or locale:
             raise Problem(422, tr("JSON 导出的是整份文档，不选画板、尺寸和语言"), code="UI_EXPORT_FORMAT")

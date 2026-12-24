@@ -140,7 +140,7 @@ def test_a_paid_design_is_checked_finished_and_packaged_without_a_clear_copy(sho
     with zipfile.ZipFile(path.with_name(run["output"]["digest"]["packages"][0])) as files:
         read = {name.rpartition("/")[2]: name for name in files.namelist()}
         manifest, source = (json.loads(files.read(read[name])) for name in ("manifest.json", "source.json"))
-    assert manifest["licence"] == "commercial" and manifest["licenceUntil"] != "perpetual" and manifest["accountCode"]
+    assert (manifest["licence"], manifest["licenceUntil"]) == ("commercial", "perpetual") and manifest["accountCode"].startswith("ac_")
     assert source["originPreset"] == "vfx.paid_dome"  # opened again, it is still the paid effect
 
 

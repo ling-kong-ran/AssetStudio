@@ -2555,8 +2555,6 @@
   "跑的速度（{run} 米/秒）没有比走（{walk} 米/秒）快，引擎没法按速度切换。请换一段动作，或直接填写速度": "Laufen ({run} m/s) ist nicht schneller als Gehen ({walk} m/s), die Engine kann daher nicht nach Tempo wechseln. Nimm eine andere Bewegung oder gib das Tempo an",
   "量不出“{name}”的移动速度：脚没有在地面上往后走。请换一段动作，或直接填写它的速度（米/秒）": "Das Tempo von „{name}“ lässt sich nicht messen: Die Füße bewegen sich nicht über den Boden nach hinten. Nimm eine andere Bewegung oder gib das Tempo in m/s an",
   "授权：可用于商业项目，永久有效": "Lizenz: unbefristet in kommerziellen Projekten nutzbar",
-  "授权：含付费云端内容，可用于商业项目，有效期至 {date}，随商业授权订阅延续": "Lizenz: enthält kostenpflichtige Cloud-Inhalte. In kommerziellen Projekten nutzbar bis {date}, verlängert sich mit dem kommerziellen Abo",
-  "授权：含付费云端内容，可用于商业项目，商业授权订阅期内有效": "Lizenz: enthält kostenpflichtige Cloud-Inhalte. In kommerziellen Projekten nutzbar, solange das kommerzielle Abo aktiv ist",
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": "Mit dem Forward+-Renderer sieht der Effekt aus wie in der Werkstatt. Der Compatibility-Renderer addiert Licht in Anzeigefarben, dadurch wirken Feuer und Licht röter und härter.",
   "图层「{name}」的气体顶到了盒子侧面，{share}% 的侧壁上还有气体，会看出直边。把盒子加宽，或缩小气源、减小向外的速度": "Das Gas der Ebene „{name}“ stößt an die Seiten seines Kastens: Auf {share} % der Seitenwände ist noch Gas, was als gerade Kante sichtbar wird. Kasten verbreitern, Quelle verkleinern oder die Geschwindigkeit nach außen senken",
   "对照参考再改一轮": "Mit der Referenz vergleichen und noch einmal überarbeiten",
@@ -3340,5 +3338,6 @@
   "originPreset 是付费预设的 id，说明 graph 里的方案来自哪个预设，要和 graph 一起提供": "originPreset ist die id des kostenpflichtigen Presets, aus dem der Entwurf in graph stammt; bitte zusammen mit graph senden",
   "「{name}」是付费素材或由付费素材做成，3D 建模工作流的每一步都会在电脑上留下未加密的模型文件，所以不能从它开始。可以直接导出它，或在模型工坊里调整它的参数。": "„{name}“ ist ein kostenpflichtiges Asset oder daraus entstanden. Jeder Schritt des 3D-Modellierungs-Workflows hinterlässt unverschlüsselte Modelldateien auf dem Computer, deshalb kann er nicht mit diesem Modell beginnen. Exportiere es direkt oder passe seine Parameter in der 3D-Modell-Werkstatt an.",
   "特效文件已损坏或被改动，无法打开": "Die Effektdatei ist beschädigt oder wurde verändert und kann nicht geöffnet werden",
-  "特效的来源不能修改：{fields}": "Die Herkunft eines Effekts kann nicht geändert werden: {fields}"
+  "特效的来源不能修改：{fields}": "Die Herkunft eines Effekts kann nicht geändert werden: {fields}",
+  "云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试": "Die Cloud hat den Kontocode nicht geliefert, den ein Export kostenpflichtiger Inhalte braucht. Es wurde nichts exportiert. Bitte später erneut versuchen"
 }

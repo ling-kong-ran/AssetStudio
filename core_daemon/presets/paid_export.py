@@ -5,14 +5,13 @@ Every export path in the daemon (single asset download, engine publish, game ass
 scene bundle, motion engine package, native VFX engine package, batch export, and MCP export actions)
 must pass through `authorize_export` before handing out bytes or writing an export package.
 
-Assets without any paid preset origin pass through without network access and may be used commercially on every plan.
-Anything that contains a paid preset or is derived from one requires an online, active
-Commercial subscription and live authorization from the cloud.
+Assets without any paid preset origin pass through without network access. Anything that contains a paid preset or is
+derived from one requires an online, active subscription and live authorization from the cloud. What was exported may be
+used for good either way; what contains paid content carries the code of the account that exported it.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -29,22 +28,21 @@ class ExportAuthorization:
 
     contains_paid: bool
     paid_presets: tuple[dict[str, Any], ...]
-    licence: str
-    licence_until: str | None
+    #: The mark of the account in an export with paid content, None for own work.
     account_code: str | None = None
     quota: dict[str, Any] | None = None
     overage_credits: int = 0
     target: str = ""
 
+    def __post_init__(self) -> None:
+        if self.contains_paid != bool(self.account_code):
+            raise ValueError("An export carries an account code if and only if it contains paid content")
+
     def manifest_fields(self) -> dict[str, str]:
-        return licence_mark.manifest_fields(
-            self.licence,
-            self.licence_until,
-            account_code=self.account_code if self.contains_paid else None,
-        )
+        return licence_mark.manifest_fields(account_code=self.account_code)
 
     def report_line(self) -> str:
-        return licence_mark.report_line(self.licence, self.licence_until)
+        return licence_mark.report_line()
 
     def apply_export_bytes(
         self,
@@ -69,12 +67,7 @@ class ExportAuthorization:
 
     def stamp_glb_bytes(self, data: bytes, *, asset_id: str = "", family: str = "model") -> bytes:
         payload = self.apply_export_bytes(data, asset_id=asset_id, family=family)
-        return licence_mark.stamp_glb_bytes(
-            payload,
-            self.licence,
-            self.licence_until,
-            account_code=self.account_code if self.contains_paid else None,
-        )
+        return licence_mark.stamp_glb_bytes(payload, account_code=self.account_code)
 
     def stamp_glb_file(self, path: Path, *, asset_id: str = "", family: str = "model") -> Path:
         raw = path.read_bytes()
@@ -84,12 +77,7 @@ class ExportAuthorization:
         return path
 
     def stamp_gltf_file(self, path: Path) -> Path:
-        return licence_mark.stamp_gltf_file(
-            path,
-            self.licence,
-            self.licence_until,
-            account_code=self.account_code if self.contains_paid else None,
-        )
+        return licence_mark.stamp_gltf_file(path, account_code=self.account_code)
 
 
 def collect_paid_presets(
@@ -271,8 +259,6 @@ def authorize_export(
         return ExportAuthorization(
             contains_paid=False,
             paid_presets=(),
-            licence=commercial.OWN_WORK["licence"],
-            licence_until=commercial.OWN_WORK["licenceUntil"],
             target=clean_target,
         )
 
@@ -290,23 +276,14 @@ def authorize_export(
         expected_credits=expected_credits,
         dry_run=dry_run,
     )
-    resolved = tuple(cloud_res.get("assets") or paid_refs)
-    # Paid library content is licensed only while the Commercial subscription is active: never `perpetual`.
-    raw_exp = cloud_res.get("planExpiresAt")
-    if not raw_exp and store is not None:
-        lic_state = commercial.licence_state(store)
-        raw_exp = lic_state.get("planExpiresAt") or (lic_state.get("payload") or {}).get("notAfter")
-    paid_until: str | None = (
-        datetime.fromtimestamp(float(raw_exp), tz=timezone.utc).strftime("%Y-%m-%d")
-        if raw_exp
-        else None
-    )
+    code = cloud_res.get("accountCode")
+    if not isinstance(code, str) or not code.strip():
+        # Without it the export would pass as own work.
+        raise Problem(502, tr("云端没有返回导出付费内容要用的账号代码，这次没有导出，请稍后再试"), code="CLOUD_ERROR")
     return ExportAuthorization(
         contains_paid=True,
-        paid_presets=resolved,
-        licence="commercial",
-        licence_until=paid_until,
-        account_code=cloud_res.get("accountCode"),
+        paid_presets=tuple(cloud_res.get("assets") or paid_refs),
+        account_code=code,
         quota=cloud_res.get("quota") if isinstance(cloud_res.get("quota"), dict) else None,
         overage_credits=int(cloud_res.get("cost") or 0),
         target=clean_target,

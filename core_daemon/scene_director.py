@@ -19,6 +19,7 @@ from . import planner, scenes, scene_runtime
 from .engine_place import write_file
 from .formats import group
 from .i18n import tr
+from .presets import licence_mark
 from .scene_design import camera, schema
 from .sound_design import deal, engines, library
 from .sound_design.cues import Moment, cues
@@ -529,9 +530,6 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, exp
         vfx_items=bake_items,
         expected_credits=expected_credits,
     )
-    licence = export_auth.licence
-    licence_until = export_auth.licence_until
-    account_code = export_auth.account_code
     licence_fields = export_auth.manifest_fields()
     licence_line = export_auth.report_line()
     # Unity only imports what lies in Assets, and one project may hold several scenes.
@@ -558,8 +556,7 @@ def _assemble(store: Store, scene: dict, root: Path, target: str, name: str, exp
         clip["bundlePath"] = waves[clip["audioId"]]
 
     for item, effect in zip(items, effects, strict=True):
-        packed = export_auth.apply_export_bytes(native.package(
-            effect, target, licence=licence, licence_until=licence_until, account_code=account_code), family="vfx")
+        packed = export_auth.apply_export_bytes(native.package(effect, target, account_code=export_auth.account_code), family="vfx")
         with zipfile.ZipFile(io.BytesIO(packed)) as files:
             files.extractall(root)
             item["scene"] = next(n for n in files.namelist() if n.endswith(native.ENTRY[target]))
@@ -672,9 +669,7 @@ def export_scene_bundle(store: Store, payload: dict[str, Any]) -> dict[str, Any]
             raise Problem(422, tr("场景数据无效，无法导出：{exc}", exc=exc)) from exc
         _publish_bundle(stage, destination)
     return {
-        "ok": True, "target": target, "sceneName": name, "licence": manifest["licence"],
-        **({"licenceUntil": manifest["licenceUntil"]} if manifest.get("licenceUntil") else {}),
-        **({"accountCode": manifest["accountCode"]} if manifest.get("accountCode") else {}),
+        "ok": True, "target": target, "sceneName": name, **licence_mark.marked(manifest),
         "licenceNotice": manifest["licenceNotice"], "bundleDir": str(destination),
         "bundlePath": str(destination), "manifestPath": str(destination / "scene_timeline.json"),
         "scriptPath": str(destination / script), "delivery": manifest["delivery"],
