@@ -225,7 +225,7 @@ def test_these_ways_of_writing_it_are_seen(source, package, used):
 
 @pytest.mark.parametrize(("source", "package", "used"), [
     ("from .ai import channels", "core_daemon", {"channels"}),
-    ("from ...ai.net import post_json", "core_daemon.workflow.model3d", {"net"}),
+    ("from ...ai.net import send", "core_daemon.workflow.model3d", {"net"}),
     ("import core_daemon.ai.chat", "core_daemon", {"chat"}),
     ("def f():\n    from .. import ai as shared\n    shared.channels.x()", "core_daemon.vfx", {"channels"}),
     ("from .. import ai_keys", "core_daemon.vfx", set()),
@@ -257,7 +257,7 @@ def neighbours(tmp_path, monkeypatch):
     ("import core_daemon.tool\ncore_daemon.tool.os.system('a')", "core_daemon", {"os.system"}, set()),
     ("from .tool import subprocess as s", "core_daemon", {"subprocess"}, set()),
     ("from . import deep\ndeep.runner.run(['a'])", "core_daemon", {"core_daemon.run_program"}, set()),
-    ("from . import tool\ntool.net.post_json('a')", "core_daemon", set(), {"net"}),
+    ("from . import tool\ntool.net.send('a')", "core_daemon", set(), {"net"}),
     ("from .ai import net\nnet.httpx.get('a')", "core_daemon", {"httpx"}, {"net"}),
     ("from . import ai, tool\nai.ask('a')\ntool.ask('a')\ntool.play()\ntool.request()", "core_daemon", set(), set()),
     ("from .deep.circle import again", "core_daemon", set(), set()),

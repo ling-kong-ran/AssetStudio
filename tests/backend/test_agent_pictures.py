@@ -122,11 +122,20 @@ def test_nothing_else_is_taken_for_the_picture(store, program, tmp_path, code, s
     assert err.value.code == agent_pictures.NOT_DRAWN
 
 
-@pytest.mark.parametrize("first", ["print(json.dumps({'type': 'result', 'is_error': True, 'result': 'API Error: 529 overloaded'})); sys.exit(1)",
-                                   "print(json.dumps({'type': 'result', 'subtype': 'success', 'result': json.dumps({'problem': 'the picture service answered 503 Service Unavailable'})})); sys.exit()"])
-def test_a_service_that_hiccups_is_asked_again(store, program, tmp_path, monkeypatch, first):
+@pytest.mark.parametrize("problem", ["The picture service answered 503 Service Unavailable.", "My plan allows 429 credits, a picture costs 500."])
+def test_a_program_that_says_itself_why_there_is_no_picture_has_answered(store, program, monkeypatch, problem):
+    """Whatever numbers and words its sentence has: it is for the person, and nobody searches it."""
+    monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
+    starts = program("claude", "", json.dumps({"problem": problem}))
+    with pytest.raises(Problem) as err:
+        media.configured_image(store, "a crate")
+    assert problem in str(err.value) and err.value.code == agent_pictures.NOT_DRAWN and len(starts()) == 1
+
+
+def test_a_service_that_hiccups_is_asked_again(store, program, tmp_path, monkeypatch):
     monkeypatch.setattr(net, "SHORT_PAUSES", (0.0, 0.0))
     once = tmp_path / "once"
+    first = "print(json.dumps({'type': 'result', 'is_error': True, 'result': 'API Error: 529 overloaded'})); sys.exit(1)"
     starts = program("claude", f"once = pathlib.Path({str(once)!r})\nif not once.exists():\n    once.touch(); {first}\n" + leaves(), '{"picture": "picture.png"}')
     assert media.configured_image(store, "a crate")["imageBytes"] == png() and len(starts()) == 2
 

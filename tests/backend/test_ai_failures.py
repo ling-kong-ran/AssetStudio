@@ -61,11 +61,11 @@ OUTCOMES = {
     "a session on a website":        (FAILED, FAILED, "good", "good", "good", FAILED, f"{FAILED} x7"),
     "a session that builds a model": (FAILED, FAILED, *("502 AGENT_NO_MODEL",) * 3, FAILED, f"{FAILED} x7"),
     "a 3D question":                 (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x7"),
-    "a question to a program":       (FAILED, FAILED, *("502 ANSWER_REFUSED x3",) * 3, FAILED, f"{FAILED} x3"),
+    "a question to a program":       (FAILED, FAILED, SILENT, *("502 ANSWER_REFUSED x3",) * 2, FAILED, f"{FAILED} x3"),
     "a picture of a program":        (*("502 AGENT_NO_PICTURE",) * 6, "502 AGENT_NO_PICTURE x7"),
     "an older 3D task":              ("failed",) * 7,  # it has succeeded only once the agent has reported a model
     "a part of an older 3D task":    ("failed", "failed", "good", "good", "good", "failed", "failed"),
-    "a critic":                      (*("502 CRITIC_NO_SCORE",) * 2, *("502 CRITIC_NO_SCORE x3",) * 3, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
+    "a critic":                      (*("502 CRITIC_NO_SCORE",) * 3, *("502 CRITIC_NO_SCORE x3",) * 2, "502 CRITIC_NO_SCORE", "502 CRITIC_NO_SCORE x3"),
 }
 LIMIT = 600.0  # where the caller says how long a program may take; the others keep their own
 
@@ -270,13 +270,15 @@ PROVIDER = {
 UNUSABLE, CUT_OFF, NO_SCORE = "503 CHANNEL_UNUSABLE", "502 ANSWER_CUT_OFF", "502 CRITIC_NO_SCORE"
 # (name of the way of asking, protocols that behave alike): what comes of each of the above
 PROVIDED = {
+    # What was cut off goes back like every answer that cannot be read, and one that is whole counts. A refusal without a word is the end.
     ("a question", ("openai", "anthropic", "gemini", "ollama")):
-        (*(f"{UNUSABLE} x3",) * 2, UNUSABLE, UNUSABLE, *(CUT_OFF,) * 3, UNUSABLE, *(f"{UNUSABLE} x3",) * 2),
+        (*(f"{UNUSABLE} x3",) * 2, UNUSABLE, UNUSABLE, "PlannerValidationError x3", "good", CUT_OFF, UNUSABLE, *(f"{UNUSABLE} x3",) * 2),
     ("the assistant", ("openai", "anthropic", "gemini", "ollama")):
         (*(UNUSABLE,) * 4, *(CUT_OFF,) * 3, *(UNUSABLE,) * 3),
     ("the assistant", ("responses",)):  # its refusal comes with words, and these are the reply
         (*(UNUSABLE,) * 4, CUT_OFF, CUT_OFF, "good", *(UNUSABLE,) * 3),
-    ("a critic", ("openai", "anthropic", "gemini")): (*(f"{NO_SCORE} x3",) * 2, *(NO_SCORE,) * 6, *(f"{NO_SCORE} x3",) * 2),
+    ("a critic", ("openai", "anthropic", "gemini")):
+        (*(f"{NO_SCORE} x3",) * 2, *(NO_SCORE,) * 2, f"{NO_SCORE} x3", "good", *(NO_SCORE,) * 2, *(f"{NO_SCORE} x3",) * 2),
     ("a picture", ("openai_image", "gemini_image", "mcp_image")):
         (f"{UNUSABLE} x3", f"{UNUSABLE} x3", "502", UNUSABLE, "502", "502", "400 IMAGE_REFUSED", "401", "429 x3", "502 IMAGE_REFUSED x3"),
     ("the list of models", ("openai", "anthropic", "gemini")): ("failed", "failed", "good", "failed", "good", "good", *("failed",) * 4),

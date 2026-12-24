@@ -133,7 +133,7 @@ def run_session(
         read_dirs=() if scope is None else agent_files.read_dirs(store),
         # One picture or video may take longer than the limit a program has of its own for a tool.
         tool_seconds=max(1, int(seconds)) if turn and mcp_scopes.makes_media(scope) else None)
-    feed = _Feed(ctx, turn, log, tools=scope != "website")
+    feed = _Feed(ctx, turn, log, tools=scope != "website", words=scope is not None)
     env = programs.build_isolated_env(extra=command.env, cli_name=name)
 
     def once(left: float) -> Ended:
@@ -164,6 +164,11 @@ def run_session(
     return Said(text, by, tools, events.extract_session_id(ended.printed), ended.complaint)
 
 
+def silent(text: str, said: Said) -> Problem:
+    """The error for a session that ended without a word, which `text` tells; the program may have written why to stderr."""
+    return Problem(502, text + (f"\n{said.complaint[-300:]}" if said.complaint else ""), code="AGENT_SILENT")
+
+
 def _documents(folder: Path) -> str:
     """The JSON files of a request as text, for a program that cannot open them. What a session answers or is told by us is none of them."""
     text = ""
@@ -176,10 +181,11 @@ def _documents(folder: Path) -> str:
 
 
 class _Feed:
-    """Passes on what a program says while it works. Both streams are read by a thread of their own."""
+    """Passes on what a program says while it works. Both streams are read by a thread of their own. `words`: whether what it says is
+    for the reader of the run; without tools it is the answer to a question, and that is for whoever asked."""
 
-    def __init__(self, ctx: Any, turn: str | None, log: Path | None, *, tools: bool):
-        self.ctx, self.turn, self.log, self.tools = ctx, turn, log, tools
+    def __init__(self, ctx: Any, turn: str | None, log: Path | None, *, tools: bool, words: bool):
+        self.ctx, self.turn, self.log, self.tools, self.words = ctx, turn, log, tools, words
         self._pieces: list[dict[str, Any]] = []
         self._told = ""
         self._writing = threading.Lock()
@@ -210,6 +216,8 @@ class _Feed:
             live_turns.set_resume_id(self.turn, name)
         for item in events.parse_stream_line(line):
             self._record(item)
+            if not self.words and item.get("kind") in ("message", "log"):  # a program that prints no events says it line by line
+                continue
             if self._pieces and not (item.get("append") and item.get("kind") == self._pieces[0].get("kind")):
                 self.flush()
             if item.get("append") or item.get("kind") == "message":
@@ -325,8 +333,7 @@ def run_agent(
     happened = (live_turns.get(turn, store=store) or {}).get("events", []) if turn else []
     # Not every program tells of the tools it uses, but ours write themselves into the record.
     if not said.text and not said.tools and not any(e["kind"] == "tool" and e["ts"] >= began for e in happened):
-        raise Problem(502, tr("本地 {label} 没有答复，也没有使用任何工具", label=said.by.label) + (f"\n{said.complaint[-300:]}" if said.complaint else ""),
-                      code="AGENT_SILENT")
+        raise silent(tr("本地 {label} 没有答复，也没有使用任何工具", label=said.by.label), said)
     # The agent may have explained a failed picture in words: it still is a failure, and the same turn can be tried again. One that
     # failed in an earlier try and was not ordered again is not wanted any more.
     media = _media_outcomes(happened).values() if orders_media else ()

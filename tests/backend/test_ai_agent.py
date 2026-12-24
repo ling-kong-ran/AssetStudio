@@ -138,10 +138,16 @@ def test_what_is_told_while_it_works(store, ready, place, tmp_path):  # noqa: F8
     assert {"talk-7", "low on disk"} == {words for words in ("talk-7", "low on disk") if words in log.read_text(encoding="utf-8")}
 
 
-def test_an_answer_in_json_is_not_shown(store, ready, place, tmp_path):  # noqa: F811
-    place.text, told = '{"lid": 1}', []
+@pytest.mark.parametrize("cli", ["claude", "codex", "gemini"])
+@pytest.mark.parametrize("answer", ['{"lid": 1}', 'Sure!\n```json\n{\n  "lid": 1\n}\n```'])
+def test_an_answer_to_a_question_is_not_shown(store, ready, place, tmp_path, cli, answer):  # noqa: F811
+    """It is for whoever asked, also with words around it, and also from a program that prints it line by line instead of as an event."""
+    place.text, told = answer, []
+    assert session(store, tmp_path / "work", scope=None, program=cli, ctx=Outside(store, say=told.append)).text == answer
+    assert not any(words in item["text"] for item in told for words in ("lid", "Sure", "```"))
+    place.answer = always(says(READ, LAST))
     session(store, tmp_path / "work", scope=None, ctx=Outside(store, say=told.append))
-    assert told and not any("lid" in item["text"] for item in told)
+    assert "Read" in [item.get("tool") for item in told], "what it does on the way is"
 
 
 def test_only_a_patient_caller_waits_for_the_service_of_a_program(store, ready, place, tmp_path, monkeypatch):  # noqa: F811

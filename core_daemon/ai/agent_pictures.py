@@ -57,9 +57,6 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
     def failed(why: str) -> Problem:
         return Problem(502, said(why), code=NOT_DRAWN)
 
-    def broken_off(why: str) -> Problem:
-        return net.Passing(502, said(why), code=NOT_DRAWN, reason=why) if events.passes(why) else failed(why)
-
     with tempfile.TemporaryDirectory(
         prefix="assetstudio_picture_", dir=agent_files.scratch_root(ctx.store), ignore_cleanup_errors=True,
     ) as temp:
@@ -83,11 +80,13 @@ def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: S
         if ended.late:
             raise net.TimeUp(504, said(tr("超过 {seconds} 秒没有画完", seconds=int(seconds))), code=NOT_DRAWN)
         if ended.failure is not None:
-            raise broken_off(ended.failure)
+            if events.passes(ended.failure):
+                raise net.Passing(502, said(ended.failure), code=NOT_DRAWN, reason=ended.failure)
+            raise failed(ended.failure)
         reply = events.extract_output_text(ended.printed)[0]
         answer = _answer(reply)
-        if problem := str(answer.get("problem") or "").strip():
-            raise broken_off(_short(problem))
+        if problem := str(answer.get("problem") or "").strip():  # its own words, whatever they mention: it was asked and has answered
+            raise failed(_short(problem))
         made, reason = _made(reply, answer, [folder, *_session_folders(ended.printed)], began)
         if made is None:
             raise failed(reason)

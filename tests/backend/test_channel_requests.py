@@ -492,6 +492,34 @@ def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
     assert not channels._keys_file(store).exists()
 
 
+@pytest.mark.parametrize("capability, protocol", [("image", "openai"), ("image", "ollama"), ("dialogue", "openai_image"), ("multimodal", "mcp_image")])
+def test_a_channel_cannot_be_saved_with_a_protocol_its_kind_does_not_speak(store, capability, protocol):
+    """It would be found out in the middle of a run."""
+    with pytest.raises(Problem) as refused:
+        channels.configure_ai_provider(store, "own", capability=capability, protocol=protocol, api_key="sk-test")
+    said = str(refused.value)
+    assert refused.value.status == 422 and protocol in said and said.endswith(f"{', '.join(channels.PROTOCOLS[capability])}）")
+    assert not channels._keys_file(store).exists()
+    # Neither by changing one of the two later.
+    fits = channels.PROTOCOLS[capability][0]
+    channels.configure_ai_provider(store, "own", capability=capability, protocol=fits, api_key="sk-test")
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", protocol=protocol)
+    with pytest.raises(Problem):
+        channels.configure_ai_provider(store, "own", capability="dialogue" if capability == "image" else "image")
+    [kept] = [p for p in channels.list_ai_providers(store)["providers"] if p["id"] == "own"]
+    assert (kept["capability"], kept["protocol"]) == (capability, fits)
+
+
+def test_a_channel_that_was_saved_with_a_protocol_that_does_not_fit_can_be_put_right(store):
+    channels.configure_ai_provider(store, "own", capability="image", protocol="openai_image", api_key="sk-test")
+    file = channels._keys_file(store)
+    file.write_text(file.read_text(encoding="utf-8").replace('"openai_image"', '"openai"'), encoding="utf-8")
+    channels.configure_ai_provider(store, "own", name="Pictures", enabled=False)
+    channels.configure_ai_provider(store, "own", protocol="openai_image", enabled=True)
+    assert channels.get_active_image_config(store)["protocol"] == "openai_image"
+
+
 def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store):
     add(store, "builtin", "vision_reviewer")
     chosen = add(store, "template", "deepseek")

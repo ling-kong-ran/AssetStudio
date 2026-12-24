@@ -35,7 +35,7 @@ def active(store):
 
 def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):
     """The old name of `ai.ask` for a question whose caller checks the answer: `config` is the channel, None for the agent program,
-    and `model` the one Antigravity takes."""
+    and `model` the one Antigravity takes. One that never gives a JSON object is a `PlannerValidationError`."""
     ctx = here(store)
     if config:
         asked = answer.Channel(ctx, config, [("", study_png)] if study_png else [], timeout, room=max_tokens)
@@ -44,5 +44,9 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
         asked = answer.Program(ctx, {"study.png": study_png} if study_png else {}, timeout, models={"antigravity": model} if model else None)
     try:
         return answer.settle(ctx, asked, instruction, dict)[0]
+    except Problem as exc:
+        if exc.code != "ANSWER_REFUSED":
+            raise
+        raise planner.PlannerValidationError(str(exc)) from exc
     finally:
         asked.close()

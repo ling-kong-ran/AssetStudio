@@ -316,7 +316,7 @@ def test_an_element_that_was_forgotten_and_a_broken_answer_go_back_to_the_model(
     nowhere["layout"]["screens"][0]["focus"] = "heading"
     model.give(postcards(), **{})
     model.answers |= {("layout", None): [nowhere, plan], ("draw", "cards"): [forgotten, drawn["cards"]], ("draw", "write"): [broken, {"root": None}, drawn["write"]],
-                      ("draw", "shelf"): [Unreadable("cut off", answer='{"root": {"id": "ro'), drawn["shelf"]]}
+                      ("draw", "shelf"): [Unreadable("cut off", "没有答完", answer='{"root": {"id": "ro'), drawn["shelf"]]}
     run, _ = drive(runtime, "ui.make", {"prompt": "x"})
     _, document = delivered(store, run)
     assert "layout.screens[0].focus" in model.of("layout", None)[1][1] and "screen.leave" in model.of("draw", "cards")[1][1]

@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
 
-from ai_stand_ins import WAIT_S, Cut, Work, good, in_turn, only_this_computer, place, png  # noqa: F401
+from ai_stand_ins import WAIT_S, Cut, Work, good, only_this_computer, place, png  # noqa: F401
 from core_daemon.ai import net
 from core_daemon.store import Problem
 from workflow_fixture import wait_for
@@ -124,7 +123,7 @@ def test_a_stopped_request_is_given_up_and_the_others_go_on(place):
 
 def test_a_stopped_download_is_given_up(place):
     ctx, held = Wanted(), place.hold()
-    waiting = Work(lambda: net.fetch_picture(place.at("own", "/one.png"), ctx))
+    waiting = Work(lambda: net.fetch_picture(ctx, place.at("own", "/one.png")))
     (call,) = held.wait(1)
     ctx.stop.set()
     assert waiting.result().code == "TURN_CANCELLED" and call.gone.wait(5)
@@ -291,10 +290,3 @@ def test_a_pause_ends_with_the_work(ctx):
     wait_for(lambda: ctx.lines, WAIT_S)
     ctx.stop.set()
     assert pause.result(seconds=3).code == "TURN_CANCELLED"
-
-
-def test_the_functions_of_the_closed_repository_keep_their_form(place):
-    place.answer = in_turn((401, {"error": f"{KEY}"}), None)
-    assert net.post_json(place.at("own", "/v1/chat/completions"), {"a": 1}, {"x-one": "1"}, timeout=5) == (401, {"error": KEY}, json.dumps({"error": KEY}))
-    status, body, text = net.get_json(place.at("own", "/v1/models"), {}, timeout=5)
-    assert status == 200 and body["data"] == [{"id": "model-a"}] and text.startswith("{")

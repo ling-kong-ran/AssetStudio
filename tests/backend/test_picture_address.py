@@ -13,7 +13,7 @@ from PIL import Image
 from ai_stand_ins import in_place_of_the_network
 from image_channel import step
 from core_daemon import concept_drafts, concept_guide, live_turns, media, turnaround_draw
-from core_daemon.ai import channels, image_channels, net
+from core_daemon.ai import Outside, channels, image_channels, net
 from core_daemon.store import Problem, Store
 
 
@@ -130,9 +130,9 @@ def test_an_address_that_is_refused_for_good_is_not_tried_again(store, network, 
 
 
 @pytest.mark.parametrize("address", ["file:///etc/passwd", "http://pictures.example.invalid:none/1.png"])
-def test_an_answer_that_is_no_address_is_an_error(network, address):
+def test_an_answer_that_is_no_address_is_an_error(store, network, address):
     with pytest.raises(Problem, match="没有下载下来"):
-        net.fetch_picture(address)
+        net.fetch_picture(Outside(store), address)
     assert not network.fetched
 
 

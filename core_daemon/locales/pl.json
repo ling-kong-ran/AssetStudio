@@ -3443,5 +3443,12 @@
   "有附件已经不在了，请重新添加": "Jednego z załączników już nie ma. Dodaj go ponownie",
   "由 {label} 来画图": "Obraz rysuje {label}",
   "超过 {seconds} 秒没有画完": "nie skończył w ciągu {seconds} s",
-  "只能给模型看图片，{name} 不是图片": "Modelowi można pokazać tylko obrazy, a {name} nim nie jest"
+  "只能给模型看图片，{name} 不是图片": "Modelowi można pokazać tylko obrazy, a {name} nim nie jest",
+  "规划服务返回为空，请重试": "Usługa planowania zwróciła pusty wynik. Spróbuj ponownie",
+  "规划结果顶层必须是 JSON 对象": "Poziom główny planu musi być obiektem JSON",
+  "规划结果包含多余的 JSON 内容": "Wynik planu zawiera nadmiarową zawartość JSON",
+  "规划结果不是有效的 JSON 对象：{said}": "Wynik planu nie jest prawidłowym obiektem JSON: {said}",
+  "规划结果不是有效的 JSON 对象（{reason}）": "Wynik planu nie jest prawidłowym obiektem JSON ({reason})",
+  "规划结果里的字段 {field} 写了两次": "Wynik planu zawiera pole {field} dwa razy",
+  "本地 {label} 没有答复": "Lokalny {label} nie odpowiedział"
 }

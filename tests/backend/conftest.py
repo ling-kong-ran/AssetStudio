@@ -103,11 +103,16 @@ def pytest_collection_modifyitems(config, items):
 
 
 @pytest.fixture(autouse=True)
-def _a_computer_that_can_simulate(monkeypatch):
-    """Whether gas can be simulated decides how far a design gets. The question starts a browser, so tests answer it."""
+def _a_computer_that_can_simulate():
+    """Whether gas can be simulated decides how far a design gets. The question starts a browser, so tests answer it.
+
+    Like the ones below it has a patch of its own. A fixture for every test that asks for `monkeypatch` sets that one up before the
+    others, so it is undone after them: what a test replaced a second time would then stay replaced in all tests that follow."""
     from core_daemon.vfx import gas
 
-    monkeypatch.setattr(gas, "_card", [""])
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gas, "_card", [""])
+        yield
 
 
 @pytest.fixture(autouse=True)

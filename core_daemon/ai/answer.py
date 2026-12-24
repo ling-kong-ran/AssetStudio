@@ -68,9 +68,9 @@ def ask(
         asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds)
     else:
         asked = Program(ctx, files, seconds, program=work.who(ctx).need("reviews").id if review else None, tools=agent)
-    before = [*([] if agent else [UNTRUSTED_CONTENT_NOTICE]), *([background] if background else [])]  # a session with tools has it anyway
+    before = _joined("" if agent else UNTRUSTED_CONTENT_NOTICE, background)  # a session with tools has the notice anyway
     try:
-        value, refused = settle(ctx, asked, instruction, check, schema, before="\n\n".join(before))
+        value, refused = settle(ctx, asked, instruction, check, schema, before=before)
     finally:
         asked.close()
     return Answer(value, asked.by, refused)
@@ -79,7 +79,7 @@ def ask(
 def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = {}, seconds: float = 600.0,
              models: Mapping[str, str] | None = None, room: int = chat.ROOM) -> dict[str, Any]:
     """The JSON object that whoever answers gives, unchecked and without sending anything back. One that cannot be read is `Unreadable`,
-    with the text in it.
+    with the text in it; no word at all is the error of whoever was asked.
 
     For a caller with a correction loop of its own, which has to see every answer (`designing.ask`). Everybody else takes `ask`.
     `models`: program -> the model this caller wants of it. `room`: tokens for the answer, where a provider wants to be told.
@@ -87,7 +87,7 @@ def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = 
     channel = channels.get_active_llm_config(ctx.store) if ctx.store is not None else None
     asked: Asked = Channel(ctx, channel, chat.contents(files.items()), seconds, room=room) if channel else Program(ctx, files, seconds, models=models)
     try:
-        return reading.read(asked.say(asked.framed(instruction), None, alone=False))
+        return reading.read(*asked.say(asked.framed(instruction), None, alone=False))
     finally:
         asked.close()
 
@@ -98,10 +98,10 @@ def ask_once(ctx: Any, instruction: str, *, files: Mapping[str, Path | bytes] = 
 class Asked(Protocol):
     by: Helper
 
-    def framed(self, instruction: str) -> str:
-        """The instruction with what this one has to be told besides."""
+    def framed(self, instruction: str, before: str = "") -> str:
+        """The instruction with what this one has to be told besides, and with `before` in front of it all."""
 
-    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> str:
+    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
         """Its answer. `alone`: the text needs neither the files nor anything else."""
 
     def close(self) -> None: ...
@@ -110,8 +110,7 @@ class Asked(Protocol):
 def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], schema: dict[str, Any] | None = None, *,
            before: str = "") -> tuple[T, int]:
     """(the value, how often an answer was sent back). `before` stands before the instruction and before that of a `Repair`."""
-    framed = lambda text: asked.framed(f"{before}\n\n{text}" if before else text)  # noqa: E731
-    question, problem, reply = framed(instruction), "", ""
+    question, problem, reply = asked.framed(instruction, before), "", ""
     refused: Problem | None = None  # what it comes to when no better answer follows
     slip: reading.Correction | None = None
     for attempt in range(1 + CORRECTIONS):
@@ -131,22 +130,22 @@ def settle(ctx: Any, asked: Asked, instruction: str, check: Callable[[Any], T], 
             raise refused from None  # the time that was left was only too short for another answer
         if slip:
             try:
-                data = slip.apply(reading.read(said))
+                data = slip.apply(reading.read(*said))
             except ValueError:  # no help, so the whole document is asked for again, for the reason it was refused for
                 slip = None
                 continue
-            slip, reply = None, json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-        else:
-            reply = said
+            slip, said = None, chat.Words(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        reply = said.text
         try:
-            return check(reading.read(reply)), attempt
+            return check(reading.read(*said)), attempt
         except ValueError as exc:
             problem = str(exc)[:2000]
-            refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=problem),
+            shown = exc.shown[:2000] if isinstance(exc, reading.Unreadable) else problem
+            refused = Problem(502, tr("AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}", n=attempt + 1, problem=shown),
                               code="ANSWER_REFUSED")
-            ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + CORRECTIONS, reason=problem))
+            ctx.log(tr("答案不能用（第 {n} 次，最多 {total} 次）：{reason}", n=attempt + 1, total=1 + CORRECTIONS, reason=shown))
             if isinstance(exc, Repair) and attempt < CORRECTIONS:
-                question, check, schema, problem = framed(exc.instruction), exc.check, None, ""
+                question, check, schema, problem = asked.framed(exc.instruction, before), exc.check, None, ""
             elif isinstance(exc, reading.Unreadable) and attempt == 0:
                 slip = reading.offer(exc)
     raise refused
@@ -173,6 +172,10 @@ class _Time:
 # ------------------------------------------------------------------------------------------------ who is asked
 
 
+def _joined(*parts: str) -> str:
+    return "\n\n".join(filter(None, parts))
+
+
 class Channel:
     """A dialogue model of a provider. `files` with a name are announced by it."""
 
@@ -181,10 +184,10 @@ class Channel:
         self._time = _Time(ctx, seconds)
         self.by = work.by_channel(channel)
 
-    def framed(self, instruction: str) -> str:
-        return instruction
+    def framed(self, instruction: str, before: str = "") -> str:
+        return _joined(before, instruction)
 
-    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> str:
+    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
         if schema is not None:
             text += "\n\nReply with one JSON object that fits this JSON Schema:\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         return chat.question(self._ctx, self._channel, text, () if alone else self._files, seconds=self._time.left(), room=self._room)
@@ -216,17 +219,17 @@ class Program:
             else:
                 shutil.copyfile(one, target)
 
-    def framed(self, instruction: str) -> str:
+    def framed(self, instruction: str, before: str = "") -> str:
         folder = self.folder.resolve()
         if self._tools:
-            return (f"{instruction}\n\nThe current folder is {folder}. Reply with one JSON object only. "
-                    "All references are provided. Do not probe file access or write result.json. "
-                    "For a generated image return the real saved path from the image tool.")
-        if self._names:
-            return f"{instruction}\n\nThese files belong to the request. They are in the current folder {folder}, or attached: {', '.join(self._names)}"
-        return instruction
+            return _joined(before, instruction, f"The current folder is {folder}. Reply with one JSON object only. "
+                                                "All references are provided. Do not probe file access or write result.json. "
+                                                "For a generated image return the real saved path from the image tool.")
+        # In front of the instruction, whose end may be an earlier answer that is quoted.
+        files = f"These files belong to the request. They are in the current folder {folder}, or attached: {', '.join(self._names)}"
+        return _joined(before, files if self._names else "", instruction)
 
-    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> str:
+    def say(self, text: str, schema: dict[str, Any] | None, *, alone: bool) -> chat.Words:
         folder = self.folder
         if alone:
             folder /= "syntax"
@@ -235,7 +238,9 @@ class Program:
             self._ctx, text, folder, scope="model_3d" if self._tools else None, seconds=self._time.left(), question=True, program=self._program,
             models=self._models, schema=schema, patient=True, native_skills=self._tools and not alone and not self._ctx.run_id)
         self.by = said.by
-        return said.text
+        if not said.text and not self._tools:  # like a channel that says nothing; with tools the task is asked for again
+            raise sessions.silent(tr("本地 {label} 没有答复", label=said.by.label), said)
+        return chat.Words(said.text)
 
     def close(self) -> None:
         if self._ctx.run_id is None:

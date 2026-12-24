@@ -12561,6 +12561,15 @@
       "core_daemon/ai/agent.py"
     ]
   },
+  "本地 {label} 没有答复": {
+    "text": "本地 {label} 没有答复",
+    "params": [
+      "label"
+    ],
+    "files": [
+      "core_daemon/ai/answer.py"
+    ]
+  },
   "本地 {label} 没有答复，也没有使用任何工具": {
     "text": "本地 {label} 没有答复，也没有使用任何工具",
     "params": [
@@ -13128,7 +13137,8 @@
       "reason"
     ],
     "files": [
-      "core_daemon/ai/chat.py"
+      "core_daemon/ai/chat.py",
+      "core_daemon/ai/reading.py"
     ]
   },
   "模型没能对照画面再改一次，保留改之前的样子：{reason}": {
@@ -17386,10 +17396,56 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "规划服务返回为空，请重试": {
+    "text": "规划服务返回为空，请重试",
+    "files": [
+      "core_daemon/ai/reading.py"
+    ]
+  },
   "规划界面结构": {
     "text": "规划界面结构",
     "files": [
       "core_daemon/workflow/graphs/ui.py"
+    ]
+  },
+  "规划结果不是有效的 JSON 对象（{reason}）": {
+    "text": "规划结果不是有效的 JSON 对象（{reason}）",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/reading.py",
+      "core_daemon/designing.py"
+    ]
+  },
+  "规划结果不是有效的 JSON 对象：{said}": {
+    "text": "规划结果不是有效的 JSON 对象：{said}",
+    "params": [
+      "said"
+    ],
+    "files": [
+      "core_daemon/ai/reading.py"
+    ]
+  },
+  "规划结果包含多余的 JSON 内容": {
+    "text": "规划结果包含多余的 JSON 内容",
+    "files": [
+      "core_daemon/ai/reading.py"
+    ]
+  },
+  "规划结果里的字段 {field} 写了两次": {
+    "text": "规划结果里的字段 {field} 写了两次",
+    "params": [
+      "field"
+    ],
+    "files": [
+      "core_daemon/ai/reading.py"
+    ]
+  },
+  "规划结果顶层必须是 JSON 对象": {
+    "text": "规划结果顶层必须是 JSON 对象",
+    "files": [
+      "core_daemon/ai/reading.py"
     ]
   },
   "视口截帧超过 8 MiB": {

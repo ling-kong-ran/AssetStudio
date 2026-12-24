@@ -29,7 +29,6 @@ SECONDS = 300.0  # for one picture. OpenAI names up to two minutes for a complex
 class Drawn:
     data: bytes = field(repr=False)
     model: str
-    media_type: str = "image/png"
 
 
 def request(
@@ -44,7 +43,7 @@ def request(
     references: Sequence[bytes] = (),
     seconds: float = SECONDS,
 ) -> Drawn:
-    """One picture, asked for once and at `size`. `references` are PNG files. `ctx` is None for a caller that never stops.
+    """One picture, asked for once and at `size`. `references` are PNG files.
 
     A provider that does not draw it answers with its own error, code IMAGE_REFUSED when the size may be the reason."""
     draw = {"openai_image": _openai, "gemini_image": _gemini, "mcp_image": _mcp}.get(protocol)
@@ -56,23 +55,6 @@ def request(
     if not model and protocol != "mcp_image":  # there it is the name of the tool, and the error lists those of the server
         raise Problem(422, tr("这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。"))
     return draw(ctx, address, key, model, prompt, size, references, seconds)
-
-
-def generate_image_direct(
-    *,
-    protocol: str,
-    base_url: str,
-    api_key: str,
-    model: str,
-    prompt: str,
-    size: str,
-    reference_images: list[str] | None = None,
-) -> dict[str, Any]:
-    """`request` for the gateway of the cloud, which has pictures as base64 text."""
-    made = request(None, protocol, base_url, api_key.strip(), model.strip(), prompt, size=size,
-                   references=[base64.b64decode(text.split(",", 1)[-1]) for text in reference_images or () if text])
-    return {"imageBase64": f"data:{made.media_type};base64,{base64.b64encode(made.data).decode('ascii')}",
-            "model": made.model, "protocol": protocol}
 
 
 def _refused(reply: net.Reply, text: str) -> Problem:
@@ -116,7 +98,7 @@ def _openai(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
     if first.get("b64_json"):
         return Drawn(_decoded(first["b64_json"]), model)
     if first.get("url"):
-        return Drawn(net.fetch_picture(str(first["url"]), ctx), model)
+        return Drawn(net.fetch_picture(ctx, str(first["url"])), model)
     raise Problem(502, tr("OpenAI 生图响应缺少 b64_json 或 url"))
 
 
@@ -138,7 +120,7 @@ def _gemini(ctx: Any, address: str, key: str, model: str, prompt: str, size: str
                 continue  # a sketch the model made on its way to the picture
             inline = part.get("inlineData") or part.get("inline_data") or {}  # relays written in Python answer with the second
             if inline.get("data"):
-                return Drawn(_decoded(inline["data"]), model, str(inline.get("mimeType") or inline.get("mime_type") or "image/png"))
+                return Drawn(_decoded(inline["data"]), model)
     raise Problem(502, tr("Gemini 生图接口未返回图像内容"))
 
 
@@ -171,11 +153,10 @@ def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, r
         try:
             answer = _with_server(ctx, address, key, draws, seconds)
         except Exception as exc:
-            if ctx is not None:
-                ctx.check_cancelled()  # it was stopped, and says so itself
+            ctx.check_cancelled()  # it was stopped, and says so itself
             raise _failed(exc, key, seconds) from None
     made = _picture_in(answer, key)
-    return Drawn(net.fetch_picture(made, ctx) if isinstance(made, str) else made, f"mcp:{model}")
+    return Drawn(net.fetch_picture(ctx, made) if isinstance(made, str) else made, f"mcp:{model}")
 
 
 def _failed(exc: Exception, key: str, seconds: float) -> Problem:

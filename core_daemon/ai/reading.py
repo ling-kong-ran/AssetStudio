@@ -11,22 +11,27 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+from ..i18n import tr
+
 _FENCED = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _LONGEST = 512_000
 
 
 class Unreadable(ValueError):
-    """No JSON object can be read. `slip` tells where it breaks, and is None when that is not the trouble. `answer`: all that was said."""
+    """No JSON object can be read. Its text is the reason for the model, `shown` the one for the person. `slip` tells where it breaks,
+    and is None when that is not the trouble. `answer`: all that was said."""
 
-    def __init__(self, reason: str, slip: json.JSONDecodeError | None = None, *, answer: str = ""):
+    def __init__(self, reason: str, shown: str, slip: json.JSONDecodeError | None = None, *, answer: str = ""):
         super().__init__(reason)
-        self.slip, self.answer = slip, answer
+        self.shown, self.slip, self.answer = shown, slip, answer
 
 
 def _unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("a field is there twice")
+    result: dict[str, Any] = {}
+    for name, value in pairs:
+        if name in result:  # which of the two was meant, only the model knows
+            raise Unreadable(f'the answer is not a JSON object: the field "{name[:80]}" is there twice', tr("规划结果里的字段 {field} 写了两次", field=name[:80]))
+        result[name] = value
     return result
 
 
@@ -37,49 +42,62 @@ def _no_constant(name: str) -> Any:
 _DECODER = json.JSONDecoder(object_pairs_hook=_unique_fields, parse_constant=_no_constant)
 
 
-def read(text: str) -> dict[str, Any]:
+def read(text: str, cut_off: str | None = None) -> dict[str, Any]:
+    """The object in `text`. `cut_off`: why the model stopped, when it did not say that it was done. An object that is whole counts all
+    the same; one that is not is never put right here, because nobody knows what was still to come."""
     try:
-        return _read(text)
+        return _read(text, put_right=cut_off is None)
     except Unreadable as exc:
         exc.answer = text
-        raise
+        if cut_off is None:
+            raise
+        raise Unreadable(f"the answer was not finished ({cut_off}): {exc}", "\n".join([
+            tr("模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。", reason=cut_off), exc.shown]), answer=text) from exc
 
 
-def _read(text: str) -> dict[str, Any]:
+def _read(text: str, *, put_right: bool) -> dict[str, Any]:
     text = text.lstrip("\ufeff").strip()
     if not text:
-        raise Unreadable("the answer is empty")
+        raise Unreadable("the answer is empty", tr("规划服务返回为空，请重试"))
     if fenced := _FENCED.match(text):
         text = fenced.group(1)
     try:
         found = _DECODER.decode(text)
     except (ValueError, RecursionError):
-        found = _among_words(text)
+        found = _among_words(text, put_right=put_right)
     if not isinstance(found, dict):
-        raise Unreadable("the answer is JSON, but not one object")
+        raise Unreadable("the answer is JSON, but not one object", tr("规划结果顶层必须是 JSON 对象"))
     return found
 
 
-def _among_words(text: str) -> Any:
+def _among_words(text: str, *, put_right: bool) -> Any:
     start = text.find("{")
     if start < 0:
-        raise Unreadable(f"the answer is not a JSON object: {text[:200]}")
+        raise Unreadable(f"the answer is not a JSON object: {text[:200]}", tr("规划结果不是有效的 JSON 对象：{said}", said=text[:200]))
     document = text[start:]
     try:
         found, end = _DECODER.raw_decode(document)
     except json.JSONDecodeError as broken:
-        document = document[:document.rfind("}") + 1]
-        # A document that breaks after its last close was cut off, and nobody makes up its end.
-        slip = json.JSONDecodeError(broken.msg, document, broken.pos) if broken.pos < len(document) else None
-        for put_right in (_separators_put_right, _close_put_right) if slip else ():
-            if (found := put_right(slip)) is not None:
+        close = document.rfind("}") + 1
+        document, rest = document[:close], document[close:].lstrip()
+        # A document that breaks after its last close, or goes on behind it, was cut off, and nobody makes up its end.
+        whole = broken.pos < len(document) and not rest.startswith((",", "]", "{"))
+        slip = json.JSONDecodeError(broken.msg, document, broken.pos) if whole and put_right else None
+        for tried in (_separators_put_right, _close_put_right) if slip else ():
+            if (found := tried(slip)) is not None:
                 return found
-        raise Unreadable(f"the answer is not a JSON object ({broken})", slip) from broken
+        raise Unreadable(f"the answer is not a JSON object ({broken})", _broken(broken), slip) from broken
+    except Unreadable:
+        raise
     except (ValueError, RecursionError) as exc:
-        raise Unreadable(f"the answer is not a JSON object ({exc})") from exc
+        raise Unreadable(f"the answer is not a JSON object ({exc})", _broken(exc)) from exc
     if document[end:].lstrip().startswith(("{", ",")):
-        raise Unreadable("the answer goes on after its JSON object has ended")
+        raise Unreadable("the answer goes on after its JSON object has ended", tr("规划结果包含多余的 JSON 内容"))
     return found
+
+
+def _broken(reason: Exception) -> str:
+    return tr("规划结果不是有效的 JSON 对象（{reason}）", reason=reason)
 
 
 # ------------------------------------------------------------------------------------------------ slips with only one reading

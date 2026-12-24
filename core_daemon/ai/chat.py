@@ -1,6 +1,7 @@
 """What a dialogue model is sent and what it says, in each protocol.
 
-`question` asks it one thing, `converse` lets it call our functions. An answer that was not finished is an error in both.
+`question` asks it one thing, `converse` lets it call our functions. A turn that was not finished is an error in a conversation, where
+half a call would be carried out; for a question whoever reads the answer decides (`reading.read`).
 """
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import base64
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
+from typing import Any, Callable, Iterable, Literal, Mapping, NamedTuple, Sequence
 from urllib.parse import urlsplit
 
 from ..i18n import tr
@@ -31,6 +32,13 @@ class Message:
     role: Literal["user", "assistant"]
     text: str
     pictures: tuple[Path | bytes, ...] = ()
+
+
+class Words(NamedTuple):
+    """An answer. `cut_off`: why the model stopped, when the provider does not say that it was done; for a program always None."""
+
+    text: str
+    cut_off: str | None = None
 
 
 @dataclass(frozen=True)
@@ -267,12 +275,9 @@ def _answer(ctx: Any, channel: Mapping[str, Any], protocol: _Protocol, said: lis
         raise reply.problem(503, unusable, "CHANNEL_UNUSABLE")
     _count(ctx, protocol, reply.body)
     try:
-        answer = protocol.read(reply.body)
+        return protocol.read(reply.body)
     except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise Problem(503, unusable, code="CHANNEL_UNUSABLE") from exc
-    if answer.end is not None:
-        raise Problem(502, tr("模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。", reason=answer.end), code="ANSWER_CUT_OFF")
-    return answer
 
 
 def _count(ctx: Any, protocol: _Protocol, body: Any) -> None:
@@ -287,16 +292,21 @@ def _nothing_said() -> Problem:
     return Problem(503, tr("LLM 返回结果为空"), code="CHANNEL_UNUSABLE")
 
 
-def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File] = (), *, seconds: float, room: int = ROOM) -> str:
+def _cut_off(reason: str) -> Problem:
+    return Problem(502, tr("模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。", reason=reason), code="ANSWER_CUT_OFF")
+
+
+def question(ctx: Any, channel: Mapping[str, Any], text: str, files: Sequence[File] = (), *, seconds: float, room: int = ROOM) -> Words:
     """What the model says to it. A service that is overloaded or breaks off is asked again (`net.patiently`)."""
     protocol = _protocol(channel, room=room)
     said = protocol.user(text, files)
 
-    def ask(left: float) -> str:
-        words = "".join(_answer(ctx, channel, protocol, said, timeout=left).texts)
+    def ask(left: float) -> Words:
+        answer = _answer(ctx, channel, protocol, said, timeout=left)
+        words = "".join(answer.texts)
         if not words.strip():
-            raise _nothing_said()
-        return words
+            raise _cut_off(answer.end) if answer.end is not None else _nothing_said()
+        return Words(words, answer.end)
 
     return net.patiently(ctx, channel["name"], seconds, ask)
 
@@ -317,6 +327,8 @@ def converse(ctx: Any, system: str, messages: Sequence[Message], tools: Sequence
     known, used = {tool.name: tool for tool in tools}, []
     for _ in range(ROUNDS):
         answer = _answer(ctx, channel, protocol, said, timeout=SPEAKS_S, connect=REACHED_S)
+        if answer.end is not None:
+            raise _cut_off(answer.end)
         if not answer.calls:
             text = "\n".join(text for text in answer.texts if text).strip()
             if not text and not used:

@@ -7,9 +7,10 @@ import pytest
 import ai_engines as engines
 from _workflow_model3d_helpers import run_context
 from ai_engines import runs, store  # noqa: F401
-from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, programs  # noqa: F401
+from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, png, programs  # noqa: F401
 from core_daemon import designing, planner
 from core_daemon.ai import reading
+from core_daemon.i18n import use_locale
 from core_daemon.formats import SpecError, check_fields, number, text
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
@@ -101,6 +102,62 @@ def test_only_the_loop_of_designing_sends_an_answer_back(store, place, model):
         designing.ask(store, "Draw a tide.", _checked, study=None)
     assert len(model()) == 1 + designing.CORRECTIONS
     assert all("Draw a tide." in call for call in model()) and ["# Correction" in call for call in model()] == [False, True, True]
+
+
+def _texts(call):
+    """All texts whoever designs has got: a channel gets the name of a picture as one of its own."""
+    if call.kind == "program":
+        return [call.stdin, *call.argv]
+    content = call.body["messages"][0]["content"]
+    return [content] if isinstance(content, str) else [part.get("text", "") for part in content]
+
+
+def _question(call):
+    return next(text for text in _texts(call) if "Draw a tide." in text)
+
+
+def test_a_correction_ends_with_the_answer_it_is_about(store, place, model):
+    """What the pictures are called and where they lie is said before, or it reads like a part of that answer."""
+    place.answer = in_turn('{"name": "Tide", "size":', GOOD)
+    assert designing.ask(store, f"{designing.LOOK}\nDraw a tide.", _checked, study=png())[1] == 2
+    first, second = model()
+    assert _question(first).endswith("Draw a tide.") and _question(second).endswith('Your last answer:\n{"name": "Tide", "size":')
+    for call in (first, second):
+        assert "study.png" in _texts(call) or 0 <= _question(call).find("study.png") < _question(call).index(designing.LOOK)
+
+
+def test_a_model_that_says_nothing_is_not_asked_for_a_correction(store, place, model):
+    place.answer = lambda _call: ""
+    with pytest.raises(Problem) as silent:
+        designing.ask(store, "Draw a tide.", _checked, study=None)
+    assert silent.value.code in ("AGENT_SILENT", "CHANNEL_UNUSABLE") and len(model()) == 1
+
+
+def test_the_model_and_the_person_are_told_why_each_in_their_words(store, place, model):
+    place.answer = lambda _call: "I would rather not."
+    with use_locale("en"), pytest.raises(planner.PlannerValidationError) as refused:
+        designing.ask(store, "Draw a tide.", _checked, study=None)
+    assert refused.value.user_message.endswith("The plan is not a valid JSON object: I would rather not.")
+    assert "the answer is not a JSON object" in _question(model()[1])
+
+
+@pytest.mark.parametrize("ended", ["length", "eos_token", None])
+def test_a_whole_design_counts_however_the_answer_ended_and_half_of_one_goes_back(store, place, programs, ended):
+    """Some services never say that a model was done."""
+    says = lambda text: {"choices": [{"finish_reason": ended, "message": {"role": "assistant", "content": text}}]}  # noqa: E731
+    engines.channel(store, "own", place.at("own", "/v1"))
+    place.answer = lambda _call: says(GOOD)
+    assert designing.ask(store, "Draw a tide.", _checked, study=None) == ({"name": "Tide", "size": 3}, 1)
+    half = '{"name": "Tide", "si'
+    place.answer = in_turn(says(half), GOOD)
+    assert designing.ask(store, "Draw a tide.", _checked, study=None) == ({"name": "Tide", "size": 3}, 2)
+    correction = place.of("chat")[-1].body["messages"][0]["content"]
+    assert f"not finished ({ended or 'finish_reason: null'})" in correction and correction.endswith(half)
+    place.calls.clear()
+    place.answer = lambda _call: says(half)
+    with pytest.raises(planner.PlannerValidationError) as cut:
+        designing.ask(store, "Draw a tide.", _checked, study=None)
+    assert "没有答完" in cut.value.user_message and len(place.of("chat")) == 1 + designing.CORRECTIONS
 
 
 def test_a_stopped_run_that_goes_on_asks_only_for_the_answer_that_did_not_come(runs, store, place, model):

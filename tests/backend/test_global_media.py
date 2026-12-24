@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from core_daemon import (
     agent_cli, agent_model_jobs, component_sheets, live_turns, media, run_program, turnaround_draw, vfx_textures,
 )
-from core_daemon.ai import channels, image_channels, net, programs
+from core_daemon.ai import Outside, channels, image_channels, net, programs
 from core_daemon.ai.flow import config, editor, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -252,6 +252,6 @@ def test_an_unknown_agent_or_picture_size_is_refused_before_anything_is_asked(st
     monkeypatch.setattr(net, "send", lambda *_a, **_k: pytest.fail("the size is checked before the request"))
     for size in ("bad_size", "abcxdef", "0x1024"):
         with pytest.raises(Problem) as err:
-            image_channels.generate_image_direct(protocol="gemini_image", base_url="https://generativelanguage.googleapis.com", api_key="fake-key",
-                                          model="gemini-2.5-flash-image", prompt="red lantern", size=size)
+            image_channels.request(Outside(store), "gemini_image", "https://generativelanguage.googleapis.com", "fake-key", "gemini-2.5-flash-image",
+                                   "red lantern", size=size)
         assert err.value.status == 422, size

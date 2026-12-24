@@ -153,11 +153,10 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
 
 
 def wait(ctx: Any, seconds: float) -> None:
-    """A pause that ends when the work is stopped. `ctx` is None for a request that belongs to no work."""
+    """A pause that ends when the work is stopped."""
     end = time.monotonic() + seconds
     while (left := end - time.monotonic()) > 0:
-        if ctx is not None:
-            ctx.check_cancelled()
+        ctx.check_cancelled()
         time.sleep(min(left, LOOKS_S))
 
 
@@ -196,30 +195,12 @@ def _exchange(ctx: Any, method: str, address: str, timeout: httpx.Timeout | floa
     return result[0]
 
 
-# ------------------------------------------------------------------------------------------------ requests that belong to no work
-
-
-def get_json(url: str, headers: dict[str, str], timeout: float = 15.0) -> tuple[int, Any, str]:
-    status, data = _exchange(None, "GET", url, timeout, headers=headers)
-    reply = Reply(status, data)
-    return status, reply.body, reply.said[:400]
-
-
-def post_json(
-    url: str,
-    body: dict[str, Any],
-    headers: dict[str, str],
-    timeout: float = 90.0,
-) -> tuple[int, Any, str]:
-    status, data = _exchange(None, "POST", url, timeout, json=body, headers=headers)
-    reply = Reply(status, data)
-    return status, reply.body, reply.said[:500]
-
+# ------------------------------------------------------------------------------------------------ a picture that lies at an address
 
 FETCH_PAUSES = (2.0, 6.0)  # before the second and the third try
 
 
-def fetch_picture(address: str, ctx: Any = None) -> bytes:
+def fetch_picture(ctx: Any, address: str) -> bytes:
     """The picture a provider made and answered with an address. An address that is refused for good is not tried again."""
     if not re.match(r"^https?://", address, re.I):
         raise _not_fetched(address[:80])

@@ -134,16 +134,17 @@ def channel(store) -> tuple[str, str]:
 
 
 def _readable(send: Callable[[str], Any]) -> Callable[[str], Any]:
-    """An answer that is not one JSON object comes as {"unreadable": its text, "why"}."""
+    """An answer that is not one JSON object comes as {"unreadable": its text, "why": for the model, "shown": for the person}."""
     def sent(question: str) -> Any:
         try:
             answer = send(question)
         except Unreadable as exc:
-            return {"unreadable": exc.answer.encode("utf-8", "replace").decode("utf-8"), "why": str(exc)}
+            return {name: said.encode("utf-8", "replace").decode("utf-8")
+                    for name, said in (("unreadable", exc.answer), ("why", str(exc)), ("shown", exc.shown))}
         try:
             json.dumps(answer, ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:  # half of a letter, or a number without end: neither can be kept
-            return {"unreadable": json.dumps(answer), "why": str(exc)}
+            return {"unreadable": json.dumps(answer), "why": str(exc), "shown": tr("规划结果不是有效的 JSON 对象（{reason}）", reason=exc)}
         return answer
 
     return sent
@@ -166,7 +167,7 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
         if on_call:
             on_call(attempt)
         raw = ctx.kept(f"{asked}:{attempt}", lambda: send(question)) if ctx else send(question)
-        broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why"}
+        broken = isinstance(raw, dict) and set(raw) == {"unreadable", "why", "shown"}
         result, wrong = (None, [SpecError("answer", f"不是一个完整的 JSON 对象：{raw['why']}")]) if broken else check(raw)
         if not wrong:
             return result, attempt + 1
@@ -175,7 +176,8 @@ def ask(store, text: str, check: Callable[[Any], tuple[Any, list]], *, study: by
     if ctx:
         pictures.refuse(ctx, asked)
     raise planner.PlannerValidationError(
-        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS, first=str(wrong[0])),
+        tr("模型给出的方案有 {n} 处不符合格式，已退回修改 {times} 次仍未改对：{first}", n=len(wrong), times=CORRECTIONS,
+           first=raw["shown"] if broken else str(wrong[0])),
         "; ".join(str(w) for w in wrong[:40]))
 
 

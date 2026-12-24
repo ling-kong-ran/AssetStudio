@@ -13,6 +13,7 @@ from core_daemon import agent_files
 from core_daemon.ai import Outside, agent, answer, channels, chat, net, programs, reading
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.ai.work import Helper
+from core_daemon.i18n import use_locale
 from core_daemon.store import Problem, Store
 from other_programs import installed
 
@@ -31,11 +32,15 @@ def channel(store, name="own", *, protocol="openai", capability="dialogue"):
                                    model=f"model-{name}", api_key="sk-test", enabled=True, set_active=True)
 
 
-def whole(text, end=None):
+DONE = object()
+
+
+def whole(text, end=DONE):
     """An answer for whichever protocol asked, with what each writes for a finished one."""
-    return {"choices": [{"finish_reason": end or "stop", "message": {"content": text}}],
-            "stop_reason": end or "end_turn", "content": [{"type": "text", "text": text}],
-            "candidates": [{"finishReason": end or "STOP", "content": {"parts": [{"text": text}]}}]}
+    why = lambda done: done if end is DONE else end  # noqa: E731
+    return {"choices": [{"finish_reason": why("stop"), "message": {"content": text}}],
+            "stop_reason": why("end_turn"), "content": [{"type": "text", "text": text}],
+            "candidates": [{"finishReason": why("STOP"), "content": {"parts": [{"text": text}]}}]}
 
 
 @pytest.fixture
@@ -175,6 +180,7 @@ def test_a_program_finds_the_files_in_a_folder_of_its_own(store, program):
     answer.ask(Outside(store), "compare", number, files={"concept.png": png(), "views/top.png": png()}, background="Know this.")
     [asked] = sessions
     assert asked["files"] == {"concept.png": png()} and "concept.png, views/top.png" in asked["text"]
+    assert asked["text"].index("Know this.") < asked["text"].index("concept.png") < asked["text"].index("compare")
     assert asked["text"].startswith(UNTRUSTED_CONTENT_NOTICE) and asked["native_skills"] is False
     assert not asked["folder"].exists(), "nobody keeps it"
     answer.ask(Outside(store), "compare", number, agent=True)
@@ -288,15 +294,63 @@ def test_a_slip_in_a_long_answer_is_a_small_question_without_the_pictures(store,
 
 
 @pytest.mark.parametrize("protocol, end", [
-    ("openai", "length"), ("openai", "content_filter"), ("ollama", "length"), ("anthropic", "max_tokens"), ("anthropic", "refusal"),
-    ("gemini", "MAX_TOKENS"), ("gemini", "SAFETY")])
-def test_an_answer_that_was_cut_off_is_never_used(store, provider, protocol, end):
-    """Not even when what is there reads like a whole one."""
+    ("openai", "length"), ("openai", "content_filter"), ("openai", "eos_token"), ("openai", None), ("ollama", "length"), ("anthropic", "max_tokens"),
+    ("anthropic", "refusal"), ("anthropic", None), ("gemini", "MAX_TOKENS"), ("gemini", "SAFETY"), ("gemini", None)])
+def test_an_answer_that_did_not_end_as_usual(store, provider, protocol, end):
+    """A whole object counts, whatever the provider calls the end: some never say that a model was done. Half of one goes back with
+    its text and with why it is only half, and so does one with a slip: nobody knows what was still to come."""
     channel(store, protocol=protocol)
     asked = provider(whole('{"n": 1}', end))
-    with pytest.raises(Problem, match=end) as cut:
+    assert answer.ask(Outside(store), "how many?", number).refused == 0 and len(asked) == 1
+    for half in ('{"n": 1, "why": "bec', '{"n": 1, "why": ["because"]]}'):
+        asked = provider(whole(half, end), '{"n": 2}')
+        found = answer.ask(Outside(store), "how many?", number)
+        again = words(asked[-1])[0]
+        assert (found.value, found.refused) == (2, 1) and half in again and f"not finished ({end or ''}" in again
+    before, log = len(asked), []
+    provider(*[whole(half, end)] * 3)
+    with pytest.raises(Problem, match=f"没有答完（.*{end or 'null'}") as cut:
+        answer.ask(Outside(store, say=log.append), "how many?", number)
+    assert cut.value.code == "ANSWER_REFUSED" and len(asked) == before + 3 and len(log) == 3
+    provider(whole("", end))
+    with pytest.raises(Problem, match=end or "null") as silent:
         answer.ask(Outside(store), "how many?", number)
-    assert (cut.value.status, cut.value.code) == (502, "ANSWER_CUT_OFF") and len(asked) == 1
+    assert silent.value.code == "ANSWER_CUT_OFF" and len(asked) == before + 4, "there is nothing to send back"
+
+
+def test_a_program_that_says_nothing_is_an_error_at_once_like_a_channel(store, provider, monkeypatch):
+    """The questions of the 3D run are asked again: they are work with tools, and a part of a model has few attempts."""
+    asked = []
+
+    def silent(ctx, text, folder, **options):
+        asked.append(options["scope"])
+        return agent.Said("", Helper("program", "claude", "Claude Code"), complaint="no output was produced")
+
+    monkeypatch.setattr(agent, "run_session", silent)
+    for ask in (lambda: answer.ask(Outside(store), "how many?", number), lambda: answer.ask_once(Outside(store), "how many?")):
+        with pytest.raises(Problem, match="Claude Code") as nothing:
+            ask()
+        assert (nothing.value.status, nothing.value.code) == (502, "AGENT_SILENT") and "no output was produced" in str(nothing.value)
+    assert asked == [None, None]
+    with pytest.raises(Problem) as nothing:
+        answer.ask(Outside(store), "how many?", number, agent=True)
+    assert nothing.value.code == "ANSWER_REFUSED" and asked[2:] == ["model_3d"] * 3
+
+
+@pytest.mark.parametrize("bad, person, model", [
+    ("I cannot help with that.", "The plan is not a valid JSON object: I cannot help with that.", "the answer is not a JSON object: I cannot help"),
+    ('{"n": 1 2}', "The plan is not a valid JSON object (Expecting", "the answer is not a JSON object (Expecting"),
+    ('{"n": 1, "n": 2}', "The plan has the field n twice", 'the answer is not a JSON object: the field "n" is there twice'),
+    ('{"n": 1} {"n": 2}', "The plan contains extra JSON content", "the answer goes on after its JSON object has ended"),
+    ("[1, 2]", "The top level of the plan must be a JSON object", "the answer is JSON, but not one object")])
+def test_the_person_reads_in_their_language_why_an_answer_cannot_be_used(store, provider, bad, person, model):
+    channel(store)
+    log = []
+    asked = provider(*[bad] * 3)
+    with use_locale("en"), pytest.raises(Problem) as refused:
+        answer.ask(Outside(store, say=log.append), "how many?", number)
+    assert person in str(refused.value) and len(log) == 3 and all(person in line["text"] for line in log)
+    assert f"was refused: {model}" in words(asked[1])[0]
 
 
 @pytest.mark.parametrize("bad, code", [(httpx.Response(429, text="slow down"), "CHANNEL_UNUSABLE"), (httpx.Response(503, text="busy"), "CHANNEL_UNUSABLE")])
@@ -379,7 +433,9 @@ def test_the_object_is_found_in_what_a_model_says(text):
 
 
 @pytest.mark.parametrize("text", ["", "I cannot help with that.", "[1, 2]", '{"a": [1, 2', '{"a": 1}{"b": 2}', '{"a": 1, "a": 2}', '{"a": NaN}',
-                                  '{"a": [1, 2}', '{"a": "x'])
+                                  '{"a": [1, 2}', '{"a": "x',
+                                  # A wrong or missing bracket, and then the answer broke off: what came next would be lost without a word.
+                                  '{"a": [{"x": 1}}, {"y": 2', '{"a": {"b": [{"x": 1}}, "c": 3, "d": [', '{"a": [[{"x": 1}}], [2'])
 def test_what_has_no_single_reading_is_not_made_up(text):
     with pytest.raises(reading.Unreadable):
         reading.read(text)

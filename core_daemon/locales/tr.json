@@ -3291,5 +3291,12 @@
   "有附件已经不在了，请重新添加": "Eklerden biri artık yok. Lütfen yeniden ekleyin",
   "由 {label} 来画图": "Görseli {label} çiziyor",
   "超过 {seconds} 秒没有画完": "{seconds} saniyede bitmedi",
-  "只能给模型看图片，{name} 不是图片": "Modele yalnızca görsel gösterilebilir; {name} bir görsel değil"
+  "只能给模型看图片，{name} 不是图片": "Modele yalnızca görsel gösterilebilir; {name} bir görsel değil",
+  "规划服务返回为空，请重试": "Planlama hizmeti boş yanıt döndürdü. Tekrar deneyin",
+  "规划结果顶层必须是 JSON 对象": "Plan sonucunun üst düzeyi bir JSON nesnesi olmalıdır",
+  "规划结果包含多余的 JSON 内容": "Plan sonucu fazladan JSON içeriği barındırıyor",
+  "规划结果不是有效的 JSON 对象：{said}": "Plan sonucu geçerli bir JSON nesnesi değil: {said}",
+  "规划结果不是有效的 JSON 对象（{reason}）": "Plan sonucu geçerli bir JSON nesnesi değil ({reason})",
+  "规划结果里的字段 {field} 写了两次": "Plan sonucunda {field} alanı iki kez yer alıyor",
+  "本地 {label} 没有答复": "Yerel {label} yanıt vermedi"
 }

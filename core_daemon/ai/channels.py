@@ -2,7 +2,7 @@
 
 They are grouped by what they are for, not by vendor: `dialogue` (the assistant, planning and scenes), `image` (pictures
 and four views), `multimodal` (looking at pictures, services for motion and sound). Channels can be added, changed and
-deleted, each with its protocol (`VALID_PROTOCOLS`). The keys are encrypted by `local_secrets`.
+deleted, each with its protocol (`PROTOCOLS`). The keys are encrypted by `local_secrets`.
 """
 from __future__ import annotations
 
@@ -39,8 +39,13 @@ CAPABILITY_GROUPS: tuple[dict[str, str], ...] = (
     },
 )
 
-VALID_CAPABILITIES = ("dialogue", "image", "multimodal")
-VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "openai_image", "gemini_image", "mcp_image")
+PROTOCOLS = {  # by what a channel is for
+    "dialogue": ("openai", "anthropic", "gemini", "ollama"),
+    "image": ("openai_image", "gemini_image", "mcp_image"),
+    "multimodal": ("openai", "anthropic", "gemini", "ollama"),
+}
+VALID_CAPABILITIES = tuple(PROTOCOLS)
+VALID_PROTOCOLS = tuple(dict.fromkeys(name for names in PROTOCOLS.values() for name in names))
 # What the person may set an image channel to draw at. Unset: `pictures.SIZE`.
 IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
@@ -554,6 +559,10 @@ def configure_ai_provider(
         entry["capability"] = capability
     if protocol:
         entry["protocol"] = protocol
+    if capability or protocol:
+        allowed = PROTOCOLS[entry.get("capability") or spec["capability"]]
+        if (spoken := entry.get("protocol") or spec["protocol"]) not in allowed:
+            raise Problem(422, tr("不支持的渠道协议：{protocol}（可选：{allowed}）", protocol=spoken, allowed=", ".join(allowed)))
 
     active_proto = str(entry.get("protocol") or spec["protocol"])
     requires_key = active_proto not in ("ollama", "mcp_image") and bool(spec.get("requiresKey", True))

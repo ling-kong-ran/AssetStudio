@@ -1,14 +1,18 @@
 """One question to a dialogue model behind an API key: what the provider answers to a refusal reaches the person."""
+import asyncio
 import json
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 from test_model_critic import model as critic_model  # noqa: F401  (fixture)
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import concept_guide, model_critic, vfx_model
-from core_daemon.ai import net
+from core_daemon import concept_guide, model_critic, planner, vfx_model
+from core_daemon.ai import channels, net
+from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 KEY = "sk-secret-0123456789"
@@ -55,7 +59,7 @@ def test_the_words_of_the_provider_are_passed_on_without_the_key(provider, proto
     assert "400" in str(refused.value) and "does not support image input" in str(refused.value)
     assert refused.value.status == 503 and KEY not in str(refused.value)
     provider(200, EMPTY[protocol])
-    with pytest.raises(Problem, match="not something I can help with|refusal|PROHIBITED_CONTENT"):
+    with pytest.raises((Problem, planner.PlannerValidationError), match="not something I can help with|refusal|PROHIBITED_CONTENT"):
         ask(protocol)
     provider(0, httpx.ConnectError("Name or service not known"))
     with pytest.raises(Problem, match="Name or service not known"):
@@ -69,3 +73,19 @@ def test_a_review_that_the_provider_refuses_says_why(provider, critic_model, mon
     assert review["available"] is False and "does not support image input" in review["reason"]
     found, vision = concept_guide._vision_check(Store(tmp_path / "library"), Image.new("RGB", (64, 64), "white"))
     assert found == [] and vision["reason"] == "request_failed" and "does not support image input" in vision["error"]
+
+
+def test_an_edit_of_a_scene_nobody_can_read_is_an_error_of_the_edit(provider, tmp_path):
+    """The model has had its corrections. The window gets 422 and an agent SCENE_EDIT_PLAN, with what the model said."""
+    store = Store(tmp_path / "library")
+    channels.configure_ai_provider(store, "own", capability="dialogue", protocol="openai", base_url=CHANNEL["baseUrl"], model="talker", api_key=KEY,
+                                   enabled=True, set_active=True)
+    provider(200, {"choices": [{"finish_reason": "stop", "message": {"content": "I would rather not."}}]})
+    with pytest.raises(planner.PlannerValidationError, match="I would rather not."):
+        planner.plan_scene_edit("softer", {"actors": []}, 0, store=store)
+    given = {"frames": 30, "fps": 30, "at": 0, "instruction": "softer", "actors": [], "items": [], "audioClips": []}
+    web = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
+    refused = web.post("/production/scene/ai-frame-edit", json=given)
+    assert refused.status_code == 422 and "I would rather not." in refused.text
+    told = asyncio.run(create_compact_mcp(store).call_tool("scene", {"action": "ai_frame_edit", "params": given}))
+    assert "SCENE_EDIT_PLAN" in str(told) and "I would rather not." in str(told)

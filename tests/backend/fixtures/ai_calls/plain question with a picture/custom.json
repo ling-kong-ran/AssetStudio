@@ -2,10 +2,10 @@
  "command": [
   "--ask",
   [
-   "Make a crate.",
-   "It is \"old\" & made of 100% oak.",
+   "These files belong to the request. They are in the current folder <folder>, or attached: study.png",
    "",
-   "These files belong to the request. They are in the current folder <folder>, or attached: study.png"
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
   ],
   "--tools",
   ""
@@ -27,10 +27,10 @@
  ],
  "files": {
   "instruction.txt": [
-   "Make a crate.",
-   "It is \"old\" & made of 100% oak.",
+   "These files belong to the request. They are in the current folder <folder>, or attached: study.png",
    "",
-   "These files belong to the request. They are in the current folder <folder>, or attached: study.png"
+   "Make a crate.",
+   "It is \"old\" & made of 100% oak."
   ],
   "study.png": "<picture 64x64>"
  },

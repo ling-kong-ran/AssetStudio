@@ -14,7 +14,7 @@ import pytest
 from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, studio_agent, vfx_model,
 )
-from core_daemon.ai import channels, image_channels, net, pictures, programs
+from core_daemon.ai import channels, net, pictures, programs
 from core_daemon.ai.work import Helper, Outside
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import api as workflow_api
@@ -114,11 +114,6 @@ def picture_of_a_program(text, name="a picture of a program", *, cli, references
 def ordered_picture(store, turn, text, *, scope="vfx") -> bytes:
     """The one an agent orders with the tool studio_media during its turn."""
     return Path(media.workshop(store, {"scope": scope, "turnId": turn}, "image", text)["path"]).read_bytes()
-
-
-def drawn_directly(text, *, protocol, address, key="sk-test-key", model="painter", size="2048x2048", references=None) -> str:
-    """What the closed repository calls."""
-    return image_channels.generate_image_direct(protocol=protocol, base_url=address, api_key=key, model=model, prompt=text, size=size, reference_images=references)["imageBase64"]
 
 
 def models_of(store, provider) -> dict[str, Any]:

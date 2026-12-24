@@ -349,7 +349,6 @@ def test_the_size_the_person_chose_for_a_channel(store, place, protocol, size):
 
 @pytest.mark.parametrize("protocol", [*CHATS, *PAINTERS])
 def test_the_list_of_models_of_a_channel(store, place, asked, protocol):
-    """The closed repository calls this one too."""
     address = place.at("own", {**CHATS, **PAINTERS}[protocol])
     engines.channel(store, "own", address, protocol=protocol, capability="image" if protocol in PAINTERS else "dialogue")
     found = engines.models_of(store, "own")
