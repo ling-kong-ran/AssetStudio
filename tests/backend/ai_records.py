@@ -36,7 +36,7 @@ AROUND = {
     "PWD": "/elsewhere", "INIT_CWD": "/elsewhere", "AGY_WORKSPACE": "/elsewhere", "AGY_PROJECT_ROOT": "/elsewhere",
     "CODEX_THREAD_ID": "outer", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE": "outer", "ASSET_STUDIO_DATA_DIR": "/elsewhere", "SOMETHING_ELSE": "1",
 }
-_NOT_SAID = {"host", "accept", "accept-encoding", "connection", "user-agent", "content-length", "mcp-session-id"}
+_NOT_SAID = {"host", "accept", "accept-encoding", "connection", "user-agent", "content-length", "mcp-session-id", "mcp-protocol-version"}
 
 
 def surroundings(monkeypatch) -> None:

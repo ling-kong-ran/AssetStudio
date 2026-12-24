@@ -3,8 +3,7 @@
  "address": "/painter/mcp",
  "headers": {
   "authorization": "Bearer <key>",
-  "content-type": "application/json",
-  "mcp-protocol-version": "2025-11-25"
+  "content-type": "application/json"
  },
  "body": {
   "method": "tools/call",
