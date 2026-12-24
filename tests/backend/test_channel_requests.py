@@ -35,6 +35,18 @@ OWN_KEY = "sk-local-channel-test-1234"
 SAMPLING = {"temperature", "top_p", "top_k"}
 
 
+@pytest.mark.parametrize("key", ["sk-secret\nabcdef", "sk-secret\u200babcdef", "密钥sk-secret"])
+def test_a_key_that_cannot_be_sent_is_refused_when_it_is_saved(tmp_path, key):
+    store = Store(tmp_path / "library")
+    add = lambda text: channels.configure_ai_provider(  # noqa: E731
+        store, "own", name="Own", protocol="openai", capability="dialogue", base_url="https://own.example.invalid", model="m", api_key=text)
+    with pytest.raises(Problem, match="请重新复制") as refused:
+        add(key)
+    assert refused.value.status == 422 and "secret" not in str(refused.value)
+    add(f" {OWN_KEY}\n")  # around it nothing matters
+    assert channels.get_active_llm_config(store)["apiKey"] == OWN_KEY
+
+
 def picture(side=64):
     out = io.BytesIO()
     Image.new("RGB", (side, side), "#5080a0").save(out, "PNG")

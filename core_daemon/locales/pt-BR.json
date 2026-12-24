@@ -21,6 +21,7 @@
   "AI 密钥配置文件格式无效": "O arquivo de configuração de chaves de IA tem formato inválido",
   "AI 建模任务 · {id}": "Tarefa de modelagem com IA · {id}",
   "AI 画面评审不可用：{reason}": "Revisão visual por IA indisponível: {reason}",
+  "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制": "A API Key contém uma quebra de linha ou outros caracteres que uma chave nunca tem. Copie-a novamente.",
   "API Key 长度无效": "O comprimento da API Key é inválido.",
   "Agent CLI 配置文件格式无效": "O arquivo de configuração do Agent CLI tem formato inválido",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "Configuração componentParallelConcurrency do Agent CLI inválida: {val}",

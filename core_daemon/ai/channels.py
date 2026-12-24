@@ -572,6 +572,8 @@ def configure_ai_provider(
         clean_key = api_key.strip()
         if len(clean_key) < 4 or len(clean_key) > 512:
             raise Problem(422, tr("API Key 长度无效"))
+        if not (clean_key.isascii() and clean_key.isprintable()):  # it could not be sent
+            raise Problem(422, tr("API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制"))
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
         entry.update(local_secrets.protect(clean_key))

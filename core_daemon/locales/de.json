@@ -21,6 +21,7 @@
   "AI 密钥配置文件格式无效": "Die AI-Schlüsselkonfigurationsdatei hat ein ungültiges Format",
   "AI 建模任务 · {id}": "KI-Modellierungsauftrag · {id}",
   "AI 画面评审不可用：{reason}": "KI-Bildprüfung nicht verfügbar: {reason}",
+  "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制": "Der API Key enthält einen Zeilenumbruch oder andere Zeichen, die in einem Schlüssel nicht vorkommen. Kopieren Sie ihn noch einmal.",
   "API Key 长度无效": "Die Länge des API Key ist ungültig.",
   "Agent CLI 配置文件格式无效": "Die Agent-CLI-Konfigurationsdatei hat ein ungültiges Format",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "Ungültige Agent-CLI-Einstellung componentParallelConcurrency: {val}",

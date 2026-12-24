@@ -21,6 +21,7 @@
   "AI 密钥配置文件格式无效": "AI 키 구성 파일 형식이 잘못되었습니다",
   "AI 建模任务 · {id}": "AI 모델링 작업 · {id}",
   "AI 画面评审不可用：{reason}": "AI 화면 평가를 사용할 수 없습니다: {reason}",
+  "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制": "API Key에 줄바꿈 등 키에 들어갈 수 없는 문자가 있습니다. 다시 복사하세요.",
   "API Key 长度无效": "API Key 길이가 유효하지 않습니다.",
   "Agent CLI 配置文件格式无效": "Agent CLI 구성 파일 형식이 잘못되었습니다",
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": "잘못된 Agent CLI 설정 componentParallelConcurrency: {val}",

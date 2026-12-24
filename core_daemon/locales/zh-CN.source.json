@@ -142,6 +142,12 @@
       "core_daemon/ai/answer.py"
     ]
   },
+  "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制": {
+    "text": "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制",
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
   "API Key 长度无效": {
     "text": "API Key 长度无效",
     "files": [

@@ -84,6 +84,12 @@ def test_shortened_words_do_not_keep_half_of_the_key(ctx, place):
     assert ask(ctx, place).said[:12] == "*** is refus"
 
 
+def test_a_key_that_an_error_quotes_with_its_line_break_is_not_shown_either(ctx, place):
+    with pytest.raises(Problem) as failed:
+        net.send(ctx, "GET", place.at("own"), key="sk-secret\nabcdef", headers={"Authorization": "Bearer sk-secret\nabcdef"}, timeout=5)
+    assert "***" in str(failed.value) and "secret" not in str(failed.value) and "abcdef" not in str(failed.value)
+
+
 def test_an_error_of_the_connection_does_not_quote_the_header(ctx, place):
     """A key that was pasted with a line break cannot be sent, and the reason names the whole header."""
     with pytest.raises(Problem) as refused:

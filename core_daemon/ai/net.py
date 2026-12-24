@@ -44,7 +44,9 @@ class TimeUp(Problem):
 def without_key(text: str, key: str | None) -> str:
     """The words of a provider or of an error, as they may be shown: some providers repeat the key they refuse, and an error of the
     connection can quote the header it stands in. Shorten a text afterwards, or half of the key stays."""
-    return text.replace(key, "***") if key else text
+    for one in {key, repr(key)[1:-1]} if key else ():  # a line break in a key is spelled out where an error quotes it
+        text = text.replace(one, "***")
+    return text
 
 
 @dataclass(frozen=True)
