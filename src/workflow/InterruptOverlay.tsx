@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Check, LogIn, Minimize2, RotateCcw, TriangleAlert, CircleCheck, ZoomIn } from "lucide-react";
+import { ChevronDown, Check, ExternalLink, LogIn, Minimize2, RotateCcw, TriangleAlert, CircleCheck, ZoomIn } from "lucide-react";
 import { useT } from "../i18n";
-import { openExternalUrl, openProvider } from "../coreApi";
+import { openExternalUrl, openProvider, SITES } from "../coreApi";
 import { DaemonImage, Modal, runFileUrl, useDaemonImage } from "./ui";
 import { GateBar, optionClass } from "./StageApprovalBar";
+import { messageOf } from "../useProduction";
 import type { InterruptItem, InterruptOption, InterruptRequest, ResumeDecision } from "./types";
 
 type Send = (decision: Omit<ResumeDecision, "interruptId">) => void;
@@ -289,19 +290,18 @@ function FieldRow({ f, value, onChange }: { f: FormField; value: unknown; onChan
 /** manual_action: something only the person can do (a login, a code). It does not cover the stage. */
 export function ManualActionBar({ request, more, busy, onSend }: { request: InterruptRequest; more: number; busy: boolean; onSend: Send }) {
   const t = useT();
-  const provider = request.data?.provider;
+  const site = SITES.find((s) => s.id === request.data?.provider);
   const url = str(request.data?.url);
-  const open = () => {
-    if (provider === "tripo" || provider === "meshy") void openProvider(provider);
-    else if (url) void openExternalUrl(url);
-  };
+  const [failed, setFailed] = useState("");
+  const open = (opened: Promise<unknown>) => { setFailed(""); opened.catch((err) => setFailed(messageOf(err))); };
   const approve = request.options.find((o) => o.action === "approve");
   return (
-    <GateBar title={request.title} sub={<>{request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}</>}>
+    <GateBar title={request.title} sub={<>{request.summary}{more > 0 && <> {t("还有 {n} 项在等你。", { n: more })}</>}{failed && <span role="alert">{"\n" + failed}</span>}</>}>
       {request.options.filter((o) => o !== approve).map((o) => (
         <button key={o.action + o.label} type="button" className={optionClass(o, false)} disabled={busy} onClick={() => onSend({ action: o.action })}>{o.label}</button>
       ))}
-      {(provider || url) && <button type="button" className="btn btn-secondary has-icon" onClick={open}><LogIn className="i" />{t("打开登录页")}</button>}
+      {site ? <button type="button" className="btn btn-secondary has-icon" onClick={() => open(openProvider(site.id))}><ExternalLink className="i" />{t("打开 {name}", { name: site.label })}</button>
+        : url && <button type="button" className="btn btn-secondary has-icon" onClick={() => open(openExternalUrl(url))}><LogIn className="i" />{t("打开登录页")}</button>}
       {approve && <button type="button" className="btn btn-primary has-icon" disabled={busy} onClick={() => onSend({ action: "approve" })}><Check className="i" />{approve.label}</button>}
     </GateBar>
   );

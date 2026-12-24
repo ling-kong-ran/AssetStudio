@@ -1,327 +1,104 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ExternalLink, ImagePlus, Sparkles, Square, X } from "lucide-react";
-import { t, useT } from "../i18n";
-import {
-  nativeStudio,
-  openProvider,
-  type AutomateProviderRequest,
-  type AutomationProgress,
-  type ProviderSessionStatus,
-} from "../coreApi";
+import { ExternalLink, ImagePlus, Sparkles, X } from "lucide-react";
+import { readDataUrl } from "../agentAttachments";
+import { useT } from "../i18n";
+import { nativeStudio, openProvider, SITES, type ProviderId, type ProviderSessionStatus } from "../coreApi";
 import { messageOf, type useProduction } from "../useProduction";
-import { CheckRow, PlateHead, Prop, Select } from "../shell/Plate";
+import { PlateHead, Prop, Select } from "../shell/Plate";
+import { clearSiteLogin } from "../workflow/api";
+import { startStudioRun } from "../workflow/start";
 
 type Production = ReturnType<typeof useProduction>;
-type GenProvider = AutomateProviderRequest["provider"];
+const nameOf = (site: ProviderId) => SITES.find((s) => s.id === site)!.label;
 
-const STAGE_LABELS: Record<string, string> = {
-  get starting() { return t("启动任务"); },
-  get launching() { return t("启动浏览器"); },
-  get opening() { return t("打开网页"); },
-  get checking_auth() { return t("检查登录状态"); },
-  get navigating() { return t("进入生成页面"); },
-  get awaiting_auth() { return t("等待登录"); },
-  get needs_attention() { return t("需要人工处理"); },
-  get preparing() { return t("选择生成模式"); },
-  get filling_prompt() { return t("填写提示词"); },
-  get uploading() { return t("上传参考图"); },
-  get uploading_image() { return t("上传参考图"); },
-  get submitting() { return t("提交生成任务"); },
-  get generating() { return t("AI 正在生成 3D"); },
-  get polling() { return t("等待生成完成"); },
-  get downloading() { return t("导出 GLB"); },
-  get exporting() { return t("导出 GLB"); },
-  get exporting_glb() { return t("导出 GLB 模型"); },
-  get capturing_download() { return t("捕获并入库 GLB"); },
-  get importing() { return t("归档入库"); },
-  get succeeded() { return t("生成完成"); },
-  get failed() { return t("生成失败"); },
-  get error() { return t("生成失败"); },
-  get cancelled() { return t("已取消"); },
-  get canceled() { return t("已取消"); },
-};
-
-export function stageLabel(stage: string): string {
-  return STAGE_LABELS[stage] ?? stage;
-}
-
-export function isTerminalStage(stage: string): boolean {
-  return (
-    stage === "succeeded" ||
-    stage === "failed" ||
-    stage === "error" ||
-    stage === "cancelled" ||
-    stage === "canceled"
-  );
-}
-
-function isAttentionStage(stage: string): boolean {
-  return stage === "awaiting_auth" || stage === "needs_attention";
-}
-
-/**
- * State of the advanced generation engines (the Tripo and Meshy websites). Lives in the
- * workshop, not the drawer, so a running browser automation keeps reporting while the drawer is closed.
- */
+/** What is filled in for a model from a website. Lives in the workshop, not the drawer, so it is still there when the
+ *  drawer is opened again. The run itself is shown where every workflow of the workshop is shown. */
 export function useEngineGenerate(prod: Production) {
+  const t = useT();
   const [prompt, setPrompt] = useState("");
-  const [genProvider, setGenProvider] = useState<GenProvider>("tripo");
+  const [site, setSite] = useState<ProviderId>(SITES[0].id);
   const [refImage, setRefImage] = useState<File | null>(null);
-  const [showWindow, setShowWindow] = useState(false);
-  const [automation, setAutomation] = useState<AutomationProgress | null>(null);
-  const [automateSubmitting, setAutomateSubmitting] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [sessionStatus, setSessionStatus] = useState<ProviderSessionStatus | null>(null);
-  const [clearingSession, setClearingSession] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [session, setSession] = useState<ProviderSessionStatus | null>(null);
+  const [clearing, setClearing] = useState(false);
   const refImageInputRef = useRef<HTMLInputElement | null>(null);
-  const handledCompletionRef = useRef<string>("");
-  const autoUnsubRef = useRef<(() => void) | null>(null);
-  const refreshRef = useRef(prod.refresh);
-  const setNoticeRef = useRef(prod.setNotice);
   const setErrorRef = useRef(prod.setError);
-  refreshRef.current = prod.refresh;
-  setNoticeRef.current = prod.setNotice;
   setErrorRef.current = prod.setError;
 
-  const handleAutomationSuccess = useCallback(
-    (
-      jobId: string,
-      targetProvider: "tripo" | "meshy",
-      asset?: { id: string; name: string; source: string },
-      fallbackMessage?: string,
-    ) => {
-      const key = `${jobId}:${asset?.id || "done"}`;
-      if (handledCompletionRef.current === key) return;
-      handledCompletionRef.current = key;
-      const label = targetProvider === "meshy" ? t("Meshy 网页版") : t("Tripo 网页版");
-      if (asset?.id) {
-        setNoticeRef.current(t("已通过 {label} 生成并入库：{name}", { label, name: asset.name }));
-        void refreshRef.current(asset.id);
-      } else {
-        setNoticeRef.current(fallbackMessage || t("{label} 生成完成", { label }));
-        void refreshRef.current();
-      }
-    },
-    [],
-  );
-
-  const applyAutomationEvent = useCallback(
-    (event: AutomationProgress) => {
-      setAutomation(event);
-      if (event.stage === "succeeded") {
-        setAutomateSubmitting(false);
-        setCancelling(false);
-        handleAutomationSuccess(event.jobId, event.provider, event.asset, event.message);
-      } else if (event.stage === "failed" || event.stage === "error") {
-        setAutomateSubmitting(false);
-        setCancelling(false);
-        setErrorRef.current(event.error || event.message || t("网页自动化生成失败"));
-      } else if (event.stage === "cancelled" || event.stage === "canceled") {
-        setAutomateSubmitting(false);
-        setCancelling(false);
-        setNoticeRef.current(event.message || t("已取消网页自动化任务"));
-      }
-    },
-    [handleAutomationSuccess],
-  );
-
-  const ensureAutomationSubscription = useCallback(() => {
-    if (autoUnsubRef.current) return;
-    const subscribe = nativeStudio()?.onAutomationProgress;
-    if (typeof subscribe === "function") {
-      autoUnsubRef.current = subscribe((event) => {
-        applyAutomationEvent(event);
-      });
-    }
-  }, [applyAutomationEvent]);
-
-  useEffect(() => {
-    let alive = true;
-    ensureAutomationSubscription();
-    nativeStudio()
-      ?.getAutomationState?.()
-      .then((state) => {
-        if (alive && state) {
-          setAutomation(state);
-        }
-      })
-      .catch((err) => {
-        if (alive) prod.setError(messageOf(err));
-      });
-    return () => {
-      alive = false;
-      autoUnsubRef.current?.();
-      autoUnsubRef.current = null;
-    };
-  }, [ensureAutomationSubscription]);
-
-  const automationActive = automateSubmitting || Boolean(automation && !isTerminalStage(automation.stage));
   // Only the desktop app can work on the websites; elsewhere the drawer says so and offers to open them.
-  const canGenerate = Boolean(nativeStudio()?.automateProvider && (prompt.trim() || refImage));
+  const canGenerate = Boolean(nativeStudio()?.openProvider && (prompt.trim() || refImage)) && !starting;
 
-  const refreshSessionStatus = useCallback((target: GenProvider) => {
-    const getter = nativeStudio()?.getProviderSession;
-    if (typeof getter !== "function") {
-      setSessionStatus(null);
-      return;
-    }
-    getter(target)
-      .then((info) => setSessionStatus(info))
-      .catch(() => setSessionStatus(null));
+  const refreshSession = useCallback((target: ProviderId) => {
+    nativeStudio()?.getProviderSession?.(target).then(setSession).catch((err) => { setSession(null); setErrorRef.current(messageOf(err)); });
   }, []);
 
   useEffect(() => {
-    refreshSessionStatus(genProvider);
-    const onFocus = () => refreshSessionStatus(genProvider);
+    refreshSession(site);
+    const onFocus = () => refreshSession(site);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [genProvider, automation?.stage, refreshSessionStatus]);
+  }, [site, refreshSession]);
 
-  async function handleClearProviderSession() {
-    const clearFn = nativeStudio()?.clearProviderSession;
-    if (typeof clearFn !== "function") return;
-    setClearingSession(true);
-    prod.setError("");
+  async function openSite() {
     try {
-      const updated = await clearFn(genProvider);
-      setSessionStatus(updated);
-      prod.setNotice(t("已清除 {provider} 本地登录 Cookie，下次使用需重新登录", { provider: genProvider === "meshy" ? "Meshy" : "Tripo" }));
+      await openProvider(site);
+      refreshSession(site);
     } catch (err) {
       prod.setError(messageOf(err));
-    } finally {
-      setClearingSession(false);
     }
   }
 
-  async function handleGenerate(e: React.FormEvent) {
-    e.preventDefault();
-    const native = nativeStudio();
-    if (!native?.automateProvider || !canGenerate) return; // the button is disabled then
-    const trimmedPrompt = prompt.trim();
-    const targetProvider = genProvider;
+  async function clearLogin() {
+    setClearing(true);
+    prod.setError("");
+    try {
+      setSession(await clearSiteLogin(site));
+      prod.setNotice(t("已清除 {provider} 的登录，下次使用要重新登录", { provider: nameOf(site) }));
+    } catch (err) {
+      prod.setError(messageOf(err));
+      refreshSession(site); // the sign-in may be gone and only the look at the website have failed
+    } finally {
+      setClearing(false);
+    }
+  }
 
-    ensureAutomationSubscription();
+  async function generate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!canGenerate) return; // the button is disabled then
     prod.setError("");
     prod.setNotice("");
-    setAutomateSubmitting(true);
-    setCancelling(false);
-    handledCompletionRef.current = "";
-    setAutomation({
-      jobId: "",
-      provider: targetProvider,
-      stage: "starting",
-      percent: null,
-      message: t("正在启动 {provider} 网页自动化…", { provider: targetProvider === "meshy" ? "Meshy" : "Tripo" }),
-    });
-
+    setStarting(true);
     try {
-      let imageBytes: ArrayBuffer | undefined;
-      let imageName: string | undefined;
-      if (refImage) {
-        imageBytes = await refImage.arrayBuffer();
-        imageName = refImage.name;
-      }
-      const req: AutomateProviderRequest = {
-        provider: targetProvider,
-        prompt: trimmedPrompt,
-        showWindow,
-        ...(imageBytes ? { imageBytes, imageName } : {}),
-      };
-      const res = await native.automateProvider(req);
-      if (res?.ok === false || (res?.error && !res?.asset)) {
-        const errMsg = res.error || t("网页自动化生成失败");
-        prod.setError(errMsg);
-        setAutomation((prev) =>
-          prev && isTerminalStage(prev.stage)
-            ? prev
-            : {
-                jobId: res?.jobId || prev?.jobId || "",
-                provider: targetProvider,
-                stage: "failed",
-                percent: prev?.percent ?? null,
-                message: errMsg,
-                error: errMsg,
-              },
-        );
-      } else if (res?.asset?.id) {
-        setAutomation((prev) => ({
-          jobId: res.jobId || prev?.jobId || "",
-          provider: targetProvider,
-          stage: "succeeded",
-          percent: 100,
-          message: prev?.stage === "succeeded" ? prev.message : t("已完成生成并入库：{name}", { name: res.asset!.name }),
-          asset: res.asset,
-        }));
-        handleAutomationSuccess(res.jobId || "", targetProvider, res.asset);
-      } else if (res?.jobId) {
-        setAutomation((prev) => (prev ? { ...prev, jobId: prev.jobId || res.jobId! } : prev));
-      }
-    } catch (err) {
-      const errMsg = messageOf(err);
-      prod.setError(errMsg);
-      setAutomation((prev) => ({
-        jobId: prev?.jobId || "",
-        provider: targetProvider,
-        stage: "failed",
-        percent: prev?.percent ?? null,
-        message: errMsg,
-        error: errMsg,
-      }));
-    } finally {
-      setAutomateSubmitting(false);
-    }
-  }
-
-  async function handleCancelAutomation() {
-    if (!automation) return;
-    const cancel = nativeStudio()?.cancelAutomation;
-    if (!cancel) return;
-    setCancelling(true);
-    try {
-      await cancel(automation.jobId);
-      setAutomation((prev) =>
-        prev && !isTerminalStage(prev.stage)
-          ? { ...prev, stage: "cancelled", message: t("已请求取消任务") }
-          : prev,
+      const said = prompt.trim();
+      await startStudioRun(
+        "model_3d.website",
+        { site, prompt: said, ...(refImage ? { imageBase64: await readDataUrl(refImage) } : {}) },
+        said.slice(0, 40) || refImage?.name,
       );
-      prod.setNotice(t("已取消网页自动化任务"));
     } catch (err) {
       prod.setError(messageOf(err));
     } finally {
-      setCancelling(false);
+      setStarting(false);
     }
   }
 
   return {
-    prod,
-    prompt, setPrompt, genProvider, setGenProvider, refImage, setRefImage, showWindow, setShowWindow,
-    automation, setAutomation, cancelling, sessionStatus, clearingSession,
-    refImageInputRef,
-    automationActive, canGenerate,
-    handleGenerate, handleCancelAutomation, handleClearProviderSession, refreshSessionStatus,
+    prod, prompt, setPrompt, site, setSite, refImage, setRefImage, refImageInputRef,
+    session, openSite, clearing, clearLogin, starting, canGenerate, generate,
   };
 }
 
-/** The 引擎 drawer: generation base, its options, the generate action and a running automation's progress. */
+/** The 引擎 drawer: a model from a website, made there by an agent with the person's own account. */
 export default function EngineDrawer({ engine, onClose }: { engine: ReturnType<typeof useEngineGenerate>; onClose: () => void }) {
   const t = useT();
   const e = engine;
-  const { prod, automation } = e;
+  const name = nameOf(e.site);
   return (
     <>
       <PlateHead title={t("高级生成引擎")} onClose={onClose} closeLabel={t("收起左侧面板")} />
-      <form className="drawer-body drawer-form" onSubmit={(ev) => void e.handleGenerate(ev)}>
+      <form className="drawer-body drawer-form" onSubmit={(ev) => void e.generate(ev)}>
         <Prop label={t("生成底座")}>
-          <Select
-            className="fill"
-            label={t("模型生成底座")}
-            value={e.genProvider}
-            onChange={(v) => e.setGenProvider(v as GenProvider)}
-            options={[
-              { value: "tripo", label: t("Tripo 网页版 (AI 浏览器自动生成)") },
-              { value: "meshy", label: t("Meshy 网页版 (AI 浏览器自动生成)") },
-            ]}
-          />
+          <Select className="fill" label={t("模型生成底座")} value={e.site} onChange={(v) => e.setSite(v as ProviderId)} options={SITES.map((s) => ({ value: s.id, label: s.label }))} />
         </Prop>
         <label className="input textarea">
           <textarea rows={3} aria-label={t("3D 模型描述")} placeholder={t("输入模型描述：外形、材质与风格")}
@@ -349,91 +126,29 @@ export default function EngineDrawer({ engine, onClose }: { engine: ReturnType<t
             </button>
           )}
         </div>
-        <CheckRow checked={e.showWindow} onChange={e.setShowWindow}>{t("显示浏览器自动操作过程")}</CheckRow>
         <div className="drawer-row">
           <button
             type="button"
             className="btn btn-secondary has-icon fill"
-            onClick={() => {
-              void openProvider(e.genProvider);
-              e.refreshSessionStatus(e.genProvider);
-            }}
+            onClick={() => void e.openSite()}
           >
             <ExternalLink className="i" />
-            {t("打开 {provider} 网页登录", { provider: e.genProvider === "meshy" ? "Meshy" : "Tripo" })}
+            {t("打开 {provider} 网页登录", { provider: name })}
           </button>
-          {e.sessionStatus?.hasSession && nativeStudio()?.clearProviderSession && (
-            <button
-              type="button"
-              className="btn btn-quiet"
-              disabled={e.clearingSession || e.automationActive}
-              onClick={() => void e.handleClearProviderSession()}
-            >
-              {e.clearingSession ? t("清除中…") : t("清除登录")}
+          {e.session?.hasSession && nativeStudio()?.clearProviderSession && (
+            <button type="button" className="btn btn-quiet" disabled={e.clearing} onClick={() => void e.clearLogin()}>
+              {e.clearing ? t("清除中…") : t("清除登录")}
             </button>
           )}
         </div>
-        {e.sessionStatus ? (
-          <div className="drawer-row drawer-note" title={e.sessionStatus.storageDir || e.sessionStatus.partition}>
-            <span className={"dot " + (e.sessionStatus.hasSession ? "ok" : "")} />
-            <span className="fill">
-              {e.sessionStatus.hasSession
-                ? t("Cookie 已持久化（重启保留 · {count} 项）", { count: e.sessionStatus.cookieCount })
-                : t("点击上方登录按钮后自动持久化 Cookie（重启保留）")}
-            </span>
-          </div>
-        ) : !nativeStudio()?.automateProvider ? (
-          <p className="drawer-note">
-            {t("当前在浏览器中运行：点上方按钮可打开官网手动导出 GLB；AI 自动驱动与持久化 Cookie 需在桌面客户端运行。")}
-          </p>
-        ) : null}
-        <button type="submit" className="btn btn-secondary has-icon block" disabled={prod.busy || e.automationActive || !e.canGenerate}>
-          <Sparkles className="i" />{t("生成 3D 模型")}
+        <p className="drawer-note">
+          {nativeStudio()?.openProvider
+            ? t("Agent 会用你在 {provider} 上的账号操作网页，做好后自动下载并入库。登录一次，重启后还在。", { provider: name })
+            : t("只有桌面版能让 Agent 操作网页。在这里可以点上方按钮打开官网，自己做好并下载 GLB，再从「导入」放进来。")}
+        </p>
+        <button type="submit" className="btn btn-secondary has-icon block" disabled={e.prod.busy || !e.canGenerate}>
+          <Sparkles className="i" />{e.starting ? t("正在开始…") : t("生成 3D 模型")}
         </button>
-
-        {automation && (
-          <div
-            role="status"
-            aria-label={t("网页自动化任务状态")}
-            aria-live="polite"
-            className={"drawer-card" + (isAttentionStage(automation.stage) ? " is-attention" : "")}
-          >
-            <div className="drawer-row">
-              {isAttentionStage(automation.stage) && <AlertTriangle className="i sm drawer-warn" />}
-              <span className="drawer-card-title">
-                {automation.provider === "meshy" ? "Meshy" : "Tripo"} · {stageLabel(automation.stage)}
-              </span>
-              <span className="spacer" />
-              {typeof automation.percent === "number" && Number.isFinite(automation.percent) && (
-                <span className="num drawer-note">{Math.max(0, Math.min(100, Math.round(automation.percent)))}%</span>
-              )}
-              {isTerminalStage(automation.stage) && (
-                <button type="button" className="ibtn cmp" aria-label={t("关闭自动化进度")} onClick={() => e.setAutomation(null)}>
-                  <X className="i sm" />
-                </button>
-              )}
-            </div>
-            {typeof automation.percent === "number" && Number.isFinite(automation.percent) && (
-              <div className="progress" aria-hidden="true">
-                <i style={{ width: `${Math.max(0, Math.min(100, automation.percent))}%` }} />
-              </div>
-            )}
-            <p className="drawer-note">{automation.message}</p>
-            {automation.error && automation.error !== automation.message && (
-              <p className="drawer-note drawer-error">{automation.error}</p>
-            )}
-            {(!isTerminalStage(automation.stage) || isAttentionStage(automation.stage)) && (
-              <div className="drawer-row">
-                <button type="button" className="btn btn-quiet has-icon" onClick={() => void openProvider(automation.provider)}>
-                  <ExternalLink className="i" />{t("查看浏览器窗口")}
-                </button>
-                <button type="button" className="btn btn-danger has-icon" disabled={e.cancelling} onClick={() => void e.handleCancelAutomation()}>
-                  <Square className="i sm" />{e.cancelling ? t("取消中…") : t("取消任务")}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
       </form>
     </>
   );

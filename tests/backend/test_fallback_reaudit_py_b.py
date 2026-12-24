@@ -327,7 +327,8 @@ def test_workflow_model3d_build_and_visible_review_and_placement_fit_and_surface
 ) -> None:
     # build.gather_facts propagates Problem from list_cli_capabilities
     store = Store(tmp_path)
-    fake_ctx = SimpleNamespace(store=store, cancel=None, records=None, root_run_id="r1")
+    records = SimpleNamespace(run=lambda run_id: {"input": {}})
+    fake_ctx = SimpleNamespace(store=store, cancel=None, records=records, root_run_id="r1", log=lambda _line: None)
     monkeypatch.setattr(
         "core_daemon.agent_cli.list_cli_capabilities",
         lambda s: (_ for _ in ()).throw(Problem(500, "cli config corrupt")),

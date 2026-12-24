@@ -218,7 +218,7 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-bar-main { flex: 1 1 260px; min-width: 0; }
 .wf-bar-title { display: flex; align-items: center; gap: var(--sp-4); font-weight: var(--fw-semibold); line-height: var(--lh-body); }
 .wf-bar-title .i.bad { color: var(--danger); }
-.wf-bar-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-2); margin-top: 1px; } .wf-bar-sub .num { color: var(--text-1); }
+.wf-bar-sub { font-size: var(--fs-sm); line-height: var(--lh-tight); color: var(--text-2); margin-top: 1px; white-space: pre-line; } .wf-bar-sub .num { color: var(--text-1); }
 .wf-bar-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); }
 .wf-evidence { display: flex; flex-wrap: wrap; gap: var(--sp-4); padding: 0 var(--sp-5) var(--sp-4); }
 .wf-evidence > button { position: relative; padding: 0; border-radius: var(--r-control); overflow: hidden; }

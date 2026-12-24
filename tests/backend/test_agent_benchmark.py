@@ -1,13 +1,11 @@
-"""Unit tests for M7: agent_benchmark report formatting, Row B on Tripo's website, and C/D include_skills wiring."""
+"""Unit tests for M7: agent_benchmark report formatting, Row B with a model made on Tripo's website, and C/D include_skills wiring."""
 from __future__ import annotations
 
 import json
 import sys
 import textwrap
-import threading
 from pathlib import Path
 
-import pytest
 
 from core_daemon import agent_model_jobs, blender
 from core_daemon.fidelity import load_construction_views
@@ -23,102 +21,51 @@ from joint_fixtures import chest  # noqa: E402
 from test_fidelity import _renders, _shape, _sheet, _views  # noqa: E402
 
 
-class Desktop:
-    """The provider worker of the desktop app: `answers[type]` is what it reports for a command."""
-
-    def __init__(self, store: Store, answers: dict):
-        self.store, self.answers, self.commands, self.stop = store, answers, [], threading.Event()
-        store.claim("desktop", consumer="provider")
-        self.thread = threading.Thread(target=self.run)
-
-    def run(self) -> None:
-        while not self.stop.wait(0.01):
-            if claim := self.store.claim("desktop", consumer="provider"):
-                self.commands.append(claim["command"])
-                self.store.ack(claim["id"], "desktop", claim["lease"], self.answers[claim["command"]["type"]])
-
-    def __enter__(self):
-        self.thread.start()
-        return self
-
-    def __exit__(self, *_):
-        self.stop.set()
-        self.thread.join(5)
-
-
-def test_row_b_says_why_it_did_not_run(tmp_path: Path) -> None:
+def test_row_b_says_which_picture_to_use_and_where_the_model_belongs(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
     case = {"id": "demo_studio", "refSheet": str(_sheet(_views(_shape()), tmp_path / "s.png"))}
-    alone = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-    assert (alone["row"], alone["status"]) == ("B", "未运行") and "桌面版没有连到基准测试的资料库" in alone["reason"]
-    assert store.claim("desktop", consumer="provider") is None, "nothing that costs credits waits in the queue"
-
-    with Desktop(store, {"provider.login": {"ok": True, "loggedIn": False}}) as desktop:
-        signed_out = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-    assert signed_out["status"] == "未运行" and "没有登录 Tripo" in signed_out["reason"]
-    assert [c["type"] for c in desktop.commands] == ["provider.login"]
+    row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    picture = tmp_path / "out" / "runs" / "B" / "demo_studio" / "tripo_input.png"
+    assert (row["row"], row["status"]) == ("B", "未运行") and picture.is_file()
+    assert str(picture) in row["reason"] and str(tmp_path / "out" / "site_models" / "demo_studio.glb") in row["reason"]
+    assert store.claim("desktop", consumer="provider") is None, "the benchmark orders nothing"
 
 
-def test_row_b_finds_out_about_the_sign_in_only_when_it_tries(tmp_path: Path) -> None:
-    store = Store(tmp_path / "data")
-    case = {"id": "demo", "refSheet": str(_sheet(_views(_shape()), tmp_path / "s.png"))}
-    refused = {"ok": False, "code": "LOGIN_REQUIRED", "error": "Tripo is not signed in", "submitted": False}
-    with Desktop(store, {"provider.login": {"ok": True, "loggedIn": None}, "provider.automate": refused}):
-        row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-    assert (row["status"], row["reason"]) == ("未运行", "Tripo is not signed in")
-
-
-def test_row_b_leaves_no_paid_task_behind_when_nobody_takes_it(tmp_path: Path, monkeypatch) -> None:
-    store = Store(tmp_path / "data")
-    picture = tmp_path / "p.png"
-    picture.write_bytes(b"x")
-    monkeypatch.setattr(agent_benchmark, "SITE_WAIT_S", 0.0)
-    with pytest.raises(RuntimeError, match="桌面版没有接任务"):
-        agent_benchmark._generate_on_site(store, picture)
-    assert store.claim("desktop", consumer="provider") is None
-
-
-def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
+def test_row_b_scores_the_model_a_person_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
     import numpy as np
     from PIL import Image
 
     store = Store(tmp_path / "data")
     sheet = _sheet(_views(_shape()), tmp_path / "s.png")
-    made = store.import_path(chest(tmp_path / "model.glb"), source="tripo")
-    answers = {"provider.login": {"ok": True, "loggedIn": True}, "provider.automate": {"ok": True, "asset": {"id": made["id"]}}}
+    (tmp_path / "out" / "site_models").mkdir(parents=True)
+    made = store.import_path(chest(tmp_path / "out" / "site_models" / "demo.glb"), source="tripo")
     renders = _renders(_views(_shape()), tmp_path / "r")
     captures = {**renders, "iso": renders["side"]}  # what _sheet draws in the iso panel
     aligned = tmp_path / "aligned.glb"
     aligned.write_bytes(sample_glb())
     requests = install_session_stand_in(monkeypatch, captures, aligned)
     case = {"id": "demo", "refSheet": str(sheet)}
-    with Desktop(store, answers) as desktop:
-        row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-        assert row["status"] == "ok" and row["passed"], row
-        assert row["isoOverall"] >= 90.0 and row["orthoGeometry"] >= 95.0 and row["ceiling"] >= 95.0
-        assert row["lod0Triangles"] == 1200
-        assert [Path(r["base_glb_spec"]["baseGlbPath"]) for r in requests] == [store.asset_path(made["id"])]
-        assert load_construction_views(store.root / "blender_sessions" / "bench_B_demo") == ["iso"]
-        assert sum(a["source"] == "tripo" for a in store.list_assets()) == 2, "the download and the aligned model"
-        # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
-        command = desktop.commands[-1]
-        assert (command["type"], command["provider"]) == ("provider.automate", "tripo")
-        panel = np.asarray(Image.open(command["imagePath"]).convert("RGB")).astype(int)
-        assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
-        assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
-        captures.update(_renders(_views(_shape(stretch_l=1.3)), tmp_path / "long"))
-        other = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-        assert other["status"] == "ok" and not other["passed"] and other["orthoGeometry"] < row["orthoGeometry"]
+    row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert row["status"] == "ok" and row["passed"], row
+    assert row["isoOverall"] >= 90.0 and row["orthoGeometry"] >= 95.0 and row["ceiling"] >= 95.0
+    assert row["lod0Triangles"] == 1200
+    assert [Path(r["base_glb_spec"]["baseGlbPath"]) for r in requests] == [store.asset_path(made["id"])]
+    assert load_construction_views(store.root / "blender_sessions" / "bench_B_demo") == ["iso"]
+    assert sum(a["source"] == "tripo" for a in store.list_assets()) == 2, "the download and the aligned model"
+    # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
+    panel = np.asarray(Image.open(tmp_path / "out" / "runs" / "B" / "demo" / "tripo_input.png").convert("RGB")).astype(int)
+    assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
+    assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
+    captures.update(_renders(_views(_shape(stretch_l=1.3)), tmp_path / "long"))
+    other = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert other["status"] == "ok" and not other["passed"] and other["orthoGeometry"] < row["orthoGeometry"]
 
-        def missing(*_args, **_options):
-            raise blender.NotInstalled("Blender is missing")
+    def missing(*_args, **_options):
+        raise blender.NotInstalled("Blender is missing")
 
-        monkeypatch.setattr(blender, "run", missing)
-        broken = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-        assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
-        answers["provider.automate"] = {"ok": False, "code": "GENERATION_FAILED", "error": "the website refused", "submitted": True}
-        failed = agent_benchmark.run_row_b(store, case, tmp_path / "out")
-        assert (failed["status"], failed["reason"]) == ("failed", "the website refused")
+    monkeypatch.setattr(blender, "run", missing)
+    broken = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
 
 
 def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, monkeypatch) -> None:

@@ -79,9 +79,9 @@ def test_stops_hidden_nodes_and_entries():
     assert DEFN.key_stops == {"blueprint", "highpoly"} and DEFN.key_stops <= ids
     assert DEFN.every_stops == {"budget", "blueprint", "blockout", "highpoly"}
     hidden = {s.id for _, s in all_specs() if s.hidden}
-    assert hidden == {"wait_sheets", "wait_parts", "choose", "ready", "picture", "submit", "collect"}
+    assert hidden == {"wait_sheets", "wait_parts", "choose", "ready", "picture", "website"}
     assert not hidden & (DEFN.key_stops | DEFN.every_stops)
-    assert [s.id for _, s in all_specs() if s.by == "paid"] == ["submit"]
+    assert [s.id for _, s in all_specs() if s.by == "paid"] == ["website"]
     assert {s.id for _, s in all_specs() if s.by == "ai"} >= {"budget", "split", "draw", "blueprint", "shape", "picture", "highpoly"}
 
 
@@ -104,8 +104,8 @@ def test_alternative_entries_and_return_routes():
     assert [build_entry({"start": st, **had}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
     part = {sp.id: sp for sp in DEFN.graphs["build"].nodes}
     assert part["choose"].route({"backend": "tripo"}) == "ready" and part["choose"].route({"backend": "blender"}) == "shape"
-    # Nothing is paid for before the website can take the task.
-    assert part["ready"].route({"backend": "tripo", "ready": True}) == "picture" and part["picture"].next == "submit"
+    # Nothing is drawn or paid for before the website can take the task.
+    assert part["ready"].route({"backend": "tripo", "ready": True}) == "picture" and part["picture"].next == "website"
 
 
 @pytest.fixture

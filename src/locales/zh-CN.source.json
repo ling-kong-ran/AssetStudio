@@ -496,12 +496,6 @@
       "src/settings/SettingsWindow.tsx"
     ]
   },
-  "AI 正在生成 3D": {
-    "text": "AI 正在生成 3D",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "AI 正在规划并直接操控工作区…": {
     "text": "AI 正在规划并直接操控工作区…",
     "files": [
@@ -603,6 +597,15 @@
       "src/director/DirectorTimeline.tsx"
     ]
   },
+  "Agent 会用你在 {provider} 上的账号操作网页，做好后自动下载并入库。登录一次，重启后还在。": {
+    "text": "Agent 会用你在 {provider} 上的账号操作网页，做好后自动下载并入库。登录一次，重启后还在。",
+    "params": [
+      "provider"
+    ],
+    "files": [
+      "src/model/EngineDrawer.tsx"
+    ]
+  },
   "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。": {
     "text": "Agent 会看到这一项；选 PC / 主机或移动端时，还会作为 3D 模型工坊默认的面数档位。",
     "files": [
@@ -645,6 +648,15 @@
     "text": "Agent 核对原图后调换了右视图和顶视图的前后方向。",
     "files": [
       "src/ConceptReview.tsx"
+    ]
+  },
+  "Agent 正在 {name} 上操作，点击查看": {
+    "text": "Agent 正在 {name} 上操作，点击查看",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/ProviderDock.tsx"
     ]
   },
   "Agent 补绘": {
@@ -746,7 +758,6 @@
       "count"
     ],
     "files": [
-      "src/model/EngineDrawer.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -939,18 +950,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "Meshy 网页版": {
-    "text": "Meshy 网页版",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "Meshy 网页版 (AI 浏览器自动生成)": {
-    "text": "Meshy 网页版 (AI 浏览器自动生成)",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "OpenAI 图像接口（/images/generations）": {
     "text": "OpenAI 图像接口（/images/generations）",
     "files": [
@@ -1009,18 +1008,6 @@
     ],
     "files": [
       "src/sfx/SfxInspector.tsx"
-    ]
-  },
-  "Tripo 网页版": {
-    "text": "Tripo 网页版",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "Tripo 网页版 (AI 浏览器自动生成)": {
-    "text": "Tripo 网页版 (AI 浏览器自动生成)",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "UI 套件名称": {
@@ -1384,15 +1371,6 @@
     ],
     "files": [
       "src/useProduction.ts"
-    ]
-  },
-  "{label} 生成完成": {
-    "text": "{label} 生成完成",
-    "params": [
-      "label"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "{label}四视图": {
@@ -2660,12 +2638,6 @@
     "text": "上传使用统计",
     "files": [
       "src/settings/AgentSkillsPane.tsx"
-    ]
-  },
-  "上传参考图": {
-    "text": "上传参考图",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "上传概念图": {
@@ -4853,12 +4825,6 @@
       "src/DopeSheet.tsx"
     ]
   },
-  "关闭自动化进度": {
-    "text": "关闭自动化进度",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "关闭资产库": {
     "text": "关闭资产库",
     "files": [
@@ -6650,18 +6616,6 @@
       "src/uivector/UiDrawers.tsx"
     ]
   },
-  "取消中…": {
-    "text": "取消中…",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "取消任务": {
-    "text": "取消任务",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "取消全选": {
     "text": "取消全选",
     "files": [
@@ -6870,7 +6824,8 @@
     "text": "只在桌面版可用",
     "files": [
       "src/workflow/ChannelSettings.tsx",
-      "src/workflow/ModelSites.tsx"
+      "src/workflow/ModelSites.tsx",
+      "src/workflow/api.ts"
     ]
   },
   "只在舞台上显示选中的特效，其他实例保留在场景里": {
@@ -6919,6 +6874,12 @@
     "text": "只有文字描述时先绘制白底四视图、概念图与参考素材",
     "files": [
       "src/AiKeyModal.tsx"
+    ]
+  },
+  "只有桌面版能让 Agent 操作网页。在这里可以点上方按钮打开官网，自己做好并下载 GLB，再从「导入」放进来。": {
+    "text": "只有桌面版能让 Agent 操作网页。在这里可以点上方按钮打开官网，自己做好并下载 GLB，再从「导入」放进来。",
+    "files": [
+      "src/model/EngineDrawer.tsx"
     ]
   },
   "只有绑定了邮箱的账号可以自助重置密码；没有绑定邮箱请联系客服。": {
@@ -7429,22 +7390,10 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "启动任务": {
-    "text": "启动任务",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "启动更新失败": {
     "text": "启动更新失败",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "启动浏览器": {
-    "text": "启动浏览器",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "吸管": {
@@ -8287,12 +8236,6 @@
     "text": "填写世界观、美术风格、比例基准或命名约定",
     "files": [
       "src/settings/ProjectsPane.tsx"
-    ]
-  },
-  "填写提示词": {
-    "text": "填写提示词",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "增强低频与冲击感": {
@@ -9379,18 +9322,6 @@
     "text": "导出 16-bit PCM WAV 文件",
     "files": [
       "src/sfx/SfxStage.tsx"
-    ]
-  },
-  "导出 GLB": {
-    "text": "导出 GLB",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "导出 GLB 模型": {
-    "text": "导出 GLB 模型",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "导出 Godot 4 场景 (.tscn)": {
@@ -10528,7 +10459,6 @@
     "text": "已取消",
     "files": [
       "src/Master3DStudioPanel.tsx",
-      "src/model/EngineDrawer.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -10536,12 +10466,6 @@
     "text": "已取消全部组件运行",
     "files": [
       "src/Master3DStudioPanel.tsx"
-    ]
-  },
-  "已取消网页自动化任务": {
-    "text": "已取消网页自动化任务",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "已同步全部画板 Design Tokens 主题": {
@@ -10788,15 +10712,6 @@
     "text": "已完成同步",
     "files": [
       "src/App.tsx"
-    ]
-  },
-  "已完成生成并入库：{name}": {
-    "text": "已完成生成并入库：{name}",
-    "params": [
-      "name"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "已导入 {engine}：{path}": {
@@ -11471,8 +11386,8 @@
       "src/settings/AgentSkillsPane.tsx"
     ]
   },
-  "已清除 {provider} 本地登录 Cookie，下次使用需重新登录": {
-    "text": "已清除 {provider} 本地登录 Cookie，下次使用需重新登录",
+  "已清除 {provider} 的登录，下次使用要重新登录": {
+    "text": "已清除 {provider} 的登录，下次使用要重新登录",
     "params": [
       "provider"
     ],
@@ -11674,12 +11589,6 @@
       "src/director/DirectorStage.tsx"
     ]
   },
-  "已请求取消任务": {
-    "text": "已请求取消任务",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "已调整起始帧至 F{frame}": {
     "text": "已调整起始帧至 F{frame}",
     "params": [
@@ -11783,16 +11692,6 @@
     ],
     "files": [
       "src/StudioAgentDrawer.tsx"
-    ]
-  },
-  "已通过 {label} 生成并入库：{name}": {
-    "text": "已通过 {label} 生成并入库：{name}",
-    "params": [
-      "label",
-      "name"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "已采纳": {
@@ -12485,12 +12384,6 @@
       "src/settings/ProjectsPane.tsx"
     ]
   },
-  "归档入库": {
-    "text": "归档入库",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "归档失败": {
     "text": "归档失败",
     "files": [
@@ -12559,12 +12452,6 @@
     "text": "当前动作集的改动还没有合成，切换后会丢失。继续吗？",
     "files": [
       "src/motion/CharacterSet.tsx"
-    ]
-  },
-  "当前在浏览器中运行：点上方按钮可打开官网手动导出 GLB；AI 自动驱动与持久化 Cookie 需在桌面客户端运行。": {
-    "text": "当前在浏览器中运行：点上方按钮可打开官网手动导出 GLB；AI 自动驱动与持久化 Cookie 需在桌面客户端运行。",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "当前套件的全部画板": {
@@ -13280,6 +13167,15 @@
       "src/workflow/InterruptOverlay.tsx"
     ]
   },
+  "打开 {name}": {
+    "text": "打开 {name}",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "src/workflow/InterruptOverlay.tsx"
+    ]
+  },
   "打开 {provider} 网页登录": {
     "text": "打开 {provider} 网页登录",
     "params": [
@@ -13377,7 +13273,6 @@
   "打开网页": {
     "text": "打开网页",
     "files": [
-      "src/model/EngineDrawer.tsx",
       "src/settings/EnvironmentPane.tsx"
     ]
   },
@@ -14128,12 +14023,6 @@
       "src/motion/MotionInspector.tsx"
     ]
   },
-  "捕获并入库 GLB": {
-    "text": "捕获并入库 GLB",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "换成图片": {
     "text": "换成图片",
     "files": [
@@ -14342,12 +14231,6 @@
     "text": "提交后将生成订单号和付款渠道，付款完成后点击「同步」刷新权益。",
     "files": [
       "src/settings/PlansPane.tsx"
-    ]
-  },
-  "提交生成任务": {
-    "text": "提交生成任务",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "提供的视图": {
@@ -15880,12 +15763,6 @@
       "src/director/useDirector.tsx"
     ]
   },
-  "显示浏览器自动操作过程": {
-    "text": "显示浏览器自动操作过程",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "显示移动锚点": {
     "text": "显示移动锚点",
     "files": [
@@ -17280,12 +17157,6 @@
       "src/Master3DStudioPanel.tsx"
     ]
   },
-  "查看浏览器窗口": {
-    "text": "查看浏览器窗口",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "查看第 {frame} 帧改后效果": {
     "text": "查看第 {frame} 帧改后效果",
     "params": [
@@ -17513,12 +17384,6 @@
     "text": "检查版本",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "检查登录状态": {
-    "text": "检查登录状态",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "检查问题": {
@@ -17946,15 +17811,6 @@
       "src/model/Composer.tsx"
     ]
   },
-  "正在启动 {provider} 网页自动化…": {
-    "text": "正在启动 {provider} 网页自动化…",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "正在回传给 MCP Agent…": {
     "text": "正在回传给 MCP Agent…",
     "files": [
@@ -17995,6 +17851,12 @@
     "text": "正在导出…",
     "files": [
       "src/MotionExportModal.tsx"
+    ]
+  },
+  "正在开始…": {
+    "text": "正在开始…",
+    "files": [
+      "src/model/EngineDrawer.tsx"
     ]
   },
   "正在打开工作区…": {
@@ -19339,12 +19201,6 @@
       "src/workflow/touchup/TouchUpStage.tsx"
     ]
   },
-  "点击上方登录按钮后自动持久化 Cookie（重启保留）": {
-    "text": "点击上方登录按钮后自动持久化 Cookie（重启保留）",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "点击放大全屏核对细节": {
     "text": "点击放大全屏核对细节",
     "files": [
@@ -20015,14 +19871,7 @@
   "生成失败": {
     "text": "生成失败",
     "files": [
-      "src/director/foleyCues.ts",
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "生成完成": {
-    "text": "生成完成",
-    "files": [
-      "src/model/EngineDrawer.tsx"
+      "src/director/foleyCues.ts"
     ]
   },
   "生成并试听": {
@@ -21214,18 +21063,6 @@
       "src/model/ConceptDraftCard.tsx"
     ]
   },
-  "等待生成完成": {
-    "text": "等待生成完成",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "等待登录": {
-    "text": "等待登录",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "等待登录窗口关闭": {
     "text": "等待登录窗口关闭",
     "files": [
@@ -21991,18 +21828,6 @@
     "text": "网页登录",
     "files": [
       "src/settings/EnvironmentPane.tsx"
-    ]
-  },
-  "网页自动化任务状态": {
-    "text": "网页自动化任务状态",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "网页自动化生成失败": {
-    "text": "网页自动化生成失败",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "翻滚": {
@@ -23264,8 +23089,8 @@
       "src/AiKeyModal.tsx"
     ]
   },
-  "请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。": {
-    "text": "请先安装或配置本地 Agent 命令行，也可在左侧「引擎」中使用 Tripo / Meshy 生成。",
+  "请先安装或配置本地 Agent 命令行。": {
+    "text": "请先安装或配置本地 Agent 命令行。",
     "files": [
       "src/ModelStudio.tsx"
     ]
@@ -24613,12 +24438,6 @@
       "src/shell/AppBar.tsx"
     ]
   },
-  "进入生成页面": {
-    "text": "进入生成页面",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "进度 {percent}": {
     "text": "进度 {percent}",
     "params": [
@@ -24906,12 +24725,6 @@
     "text": "选择模型后可在此查看版本历史。",
     "files": [
       "src/model/ModelInspector.tsx"
-    ]
-  },
-  "选择生成模式": {
-    "text": "选择生成模式",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "选择用途…": {
@@ -25943,12 +25756,6 @@
     ],
     "files": [
       "src/presets.tsx"
-    ]
-  },
-  "需要人工处理": {
-    "text": "需要人工处理",
-    "files": [
-      "src/model/EngineDrawer.tsx"
     ]
   },
   "需要你亲自操作（如登录）": {

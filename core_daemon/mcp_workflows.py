@@ -37,7 +37,7 @@ MAX_WAIT_SECONDS = 30.0
 FEED_LINES = 40
 
 # Each workshop's input box. The workflows a request can start come from the registry (`_flows`), with their own
-# options and needs: one that makes something new, or, with a target, one that changes it.
+# options and needs: those that make something new, or, with a target, those that change it.
 _ANY_FILES = {"max": 6, "kinds": "any"}
 WORKSHOPS: dict[str, dict[str, Any]] = {
     "model_3d": {"name": "3D models", "image": True, "attachments": _ANY_FILES},
@@ -111,13 +111,13 @@ def environment(store) -> dict[str, dict[str, Any]]:
     return checks
 
 
-def _flows(workshop: str, starts: str = "prompt") -> list[Any]:
-    """The workflows a request typed into this workshop's box can start, its default first: for something new
-    ("prompt") or to change what the request names ("edit")."""
+def _flows(workshop: str, *, target: bool = False) -> list[Any]:
+    """The workflows a request to this workshop can start, its default first: for something new, those of the input box
+    ("prompt") and of a form of its own ("form"); with a target, those that change what the request names ("edit")."""
     from .workflow import registry
 
     registry.load_builtin()
-    return registry.of(workshop, starts)
+    return [flow for starts in (("edit",) if target else ("prompt", "form")) for flow in registry.of(workshop, starts)]
 
 
 def missing(needs: tuple[tuple[str, ...], ...], checks: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -169,7 +169,7 @@ def listing(checks: dict[str, dict[str, Any]], paid_rows: list[dict[str, Any]] |
         bought = [row for row in paid_rows or [] if row["domain"] == key]
         accepts["workflow"] = "Optional id of one of this workshop's workflows; without it the default one runs."
         accepts["options"] = "The options of the workflow that runs, as listed under workflows."
-        edits = _flows(key, "edit")
+        edits = _flows(key, target=True)
         if edits:
             accepts["target"] = ("Optional: what to change instead of making something new. The resultId of a finished run"
                                  + (", or an asset id." if workshop_steps.WORKSHOPS[key].library else "."))
@@ -222,14 +222,13 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
     spec = WORKSHOPS.get(workshop)
     if spec is None:
         raise ValueError(f"unknown workshop: {workshop}")
-    starts = "prompt" if target is None else "edit"
-    flows = _flows(workshop, starts)
+    flows = _flows(workshop, target=target is not None)
     if workflow is None:
         flow = next((f for f in flows if f.default), None)
         if flow is None:
             raise ValueError(f"the {workshop} input box has nothing that takes a target")
     else:
-        bought = [row["id"] for row in paid() if row["domain"] == workshop] if starts == "prompt" else []
+        bought = [row["id"] for row in paid() if row["domain"] == workshop] if target is None else []
         if workflow in bought:
             flow = registry.get(workflow)  # opens it, or says why this account cannot
         else:

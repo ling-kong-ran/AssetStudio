@@ -1,4 +1,5 @@
-import { apiBytes, apiJson, nativeStudio, post } from "../coreApi";
+import { apiBytes, apiJson, nativeStudio, post, type ProviderSessionStatus } from "../coreApi";
+import { t } from "../i18n";
 import type {
   ChannelSettings,
   ModelSite,
@@ -94,6 +95,15 @@ export const workflowApi = {
 /** The daemon hands out image paths relative to its API; the authorised request loads them. */
 export function loadWorkflowFile(path: string): Promise<ArrayBuffer> {
   return apiBytes(path);
+}
+
+/** Forgets the sign-in at a website on this computer, and lets the workflows find out. Only the desktop app has one to forget. */
+export async function clearSiteLogin(site: ModelSite["id"]): Promise<ProviderSessionStatus> {
+  const clear = nativeStudio()?.clearProviderSession;
+  if (!clear) throw new Error(t("只在桌面版可用"));
+  const status = await clear(site);
+  await workflowApi.checkModelSite(site);
+  return status;
 }
 
 /** In the desktop shell the main process reports the window focus; a browser tab has to do it itself. */

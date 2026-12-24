@@ -1,0 +1,446 @@
+"""A model from a website: the sessions of the agent, what the person is asked, and what survives a restart.
+
+The websites and the agent program are stood in for (website_task_stand_in.py); runtime, records and library are real.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import threading
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from core_daemon import agent_cli, agent_skills, i18n, planner, provider_login, store as store_module, website_task
+from core_daemon.store import Problem
+from core_daemon.website_task import Outcome
+from core_daemon.workflow import gates, registry, website_steps
+from core_daemon.workflow.graphs import website
+from core_daemon.workflow.model3d import agent_step
+from core_daemon.workflow.runtime import WorkflowRuntime
+
+from joint_fixtures import box, chest, write_glb
+from website_task_stand_in import Websites, connect
+from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+
+WORKFLOW = "model_3d.website"
+
+
+@pytest.fixture
+def sites(rt, monkeypatch) -> Websites:
+    registry.load_builtin()
+    connect(rt.store)
+    return Websites(monkeypatch)
+
+
+@pytest.fixture
+def glb(tmp_path) -> Path:
+    return chest(tmp_path / "chest.glb")
+
+
+def picture() -> str:
+    buffer = io.BytesIO()
+    Image.new("RGB", (256, 192), (200, 30, 30)).save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def start(runtime, title: str = "铜铃", **over) -> str:
+    return runtime.start(WORKFLOW, {"site": "tripo", "prompt": "a bronze bell", **over}, title=title, policy={"mode": "auto"})["run_id"]
+
+
+def question(runtime, run_id: str) -> dict:
+    finish(runtime, run_id, "waiting_human")
+    (asked,) = runtime.detail(run_id)["interrupts"]
+    return asked
+
+
+def answer(runtime, run_id: str, action: str) -> None:
+    runtime.resume(run_id, {"interruptId": question(runtime, run_id)["interruptId"], "action": action}, "in_app")
+
+
+def logs(runtime, run_id: str) -> str:
+    return "\n".join(str(e["payload"].get("text") or "") for e in runtime.records.events(run_id) if e["kind"] == "log")
+
+
+def needs(what: str, reason: str):
+    return lambda visit: visit.finish(Outcome("needs_person", what=what, reason=reason))
+
+
+def nothing(_visit) -> None:
+    """The program ends without having said how it went."""
+
+
+# ------------------------------------------------------------------ the model
+
+
+def test_the_form_gets_a_model_and_what_the_agent_chose(rt, sites, glb) -> None:
+    sites.script = [lambda visit: visit.make(glb, "低面模型，不带贴图，页面标价 20 积分")]
+    run_id = start(rt, imageBase64=picture())
+    digest = finish(rt, run_id)["output"]["digest"]
+    (visit,), (told,) = sites.visits, sites.told
+    assert digest["assetId"] == sites.results[visit.task.id].asset_id and digest["passed"] is True
+    assert digest["summary"] == digest["reply"] == digest["notices"][0] == "低面模型，不带贴图，页面标价 20 积分"
+    task = visit.task
+    assert (task.site, task.description, task.good, task.label) == ("tripo", "a bronze bell", "", "铜铃")
+    assert Image.open(task.picture).size == (256, 192) and rt.detail(run_id)["inputPicture"]
+    assert told["timeout"] == website_task.SESSION_S
+    # The rules of the workflow first, then how the tool works, as the skill in effect on this computer says it.
+    skill = agent_skills.parse_frontmatter(agent_skills.files_in_effect(rt.store, website_steps.SKILL)["SKILL.md"].decode())[1]
+    assert visit.instruction == website_steps.INSTRUCTION.format(language="zh-CN") + "\n\n" + skill
+    # website_task writes the lines about what the agent does on the page; its own words come from the program.
+    said = logs(rt, run_id)
+    assert "The page is open." in said and not any(e["kind"] == "tool" for e in rt.records.events(run_id))
+
+
+def test_the_agent_writes_to_the_person_in_the_language_of_the_run(rt, sites, glb) -> None:
+    sites.script = [lambda visit: visit.make(glb)]
+    with i18n.use_locale("ja"):
+        run_id = start(rt)
+    finish(rt, run_id)
+    assert "in the language ja" in sites.told[0]["instruction"]
+
+
+@pytest.mark.parametrize("sent, text", [
+    ({"site": None}, "tripo, meshy"), ({"site": "unknown"}, "tripo, meshy"), ({"site": "Tripo"}, "tripo, meshy"),
+    ({"prompt": " "}, "参考图"), ({"picture": "x.png"}, "picture"), ({"attachments": [{"path": "a.png"}]}, "图片栏"),
+    ({"imageBase64": "data:image/png;base64,!!!"}, "参考图"), ({"referencePath": __file__}, "参考图"),
+])
+def test_what_the_form_cannot_have_is_refused_before_anything_starts(rt, sites, sent, text) -> None:
+    with pytest.raises(Problem, match=text) as refused:
+        start(rt, **sent)
+    assert refused.value.status == 422 and not sites.told and rt.records.runs(limit=5) == []
+
+
+def test_without_the_desktop_app_or_a_program_that_can_do_it_nothing_starts(rt, sites, monkeypatch) -> None:
+    def unfit(store, cli):
+        raise Problem(422, "Cursor 不能操作建模网站", code="AGENT_CLI_NOT_FOR_WEBSITES")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agent_cli, "website_cli", unfit)
+        with pytest.raises(Problem, match="Cursor 不能操作建模网站"):
+            start(rt)
+        # A run that is set to that program does not change with the settings, so it says that too.
+        assert "重新开始一次" in website_steps.hindrance(rt.store, "cursor")
+        assert "重新开始一次" not in website_steps.hindrance(rt.store)
+    store_module._PROVIDER_SEEN.pop(str(rt.store.root), None)
+    with pytest.raises(Problem, match="桌面版没有在线"):
+        start(rt)
+
+
+def test_its_own_stored_input_starts_it_again(rt, sites, glb) -> None:
+    sites.script = [lambda visit: visit.make(glb)] * 2
+    first = finish(rt, start(rt, imageBase64=picture(), attachments=[]))
+    again = finish(rt, rt.start(WORKFLOW, first["input"])["run_id"])
+    assert first["input"] == again["input"] and set(first["input"]) == {"site", "prompt", "referencePath"}
+    assert sites.visits[0].task.id != sites.visits[1].task.id, "another run wants another model"
+
+
+def test_doing_the_step_again_makes_another_model(rt, sites, glb, tmp_path) -> None:
+    other = write_glb(tmp_path / "other.glb", {"Block": (box((0, 0, 0), (1, 1, 1)), (0, 0, 0))})
+    sites.script = [lambda visit: visit.make(glb, "one"), lambda visit: visit.make(other, "two")]
+    run_id = start(rt)
+    first = finish(rt, run_id)["output"]["digest"]["assetId"]
+    rt.rollback(run_id, node_id="generate")
+    wait_for(lambda: len(sites.ended) == 2)
+    assert wait_for(lambda: finish(rt, run_id)["output"]["digest"]["assetId"] != first)
+
+
+# ------------------------------------------------------------------ questions
+
+
+@pytest.mark.parametrize("what, title, button", [
+    ("sign_in", "需要登录 Tripo", "已处理，继续"), ("human_check", "真人", "已处理，继续"),
+    ("payment", "拿不到模型", "已处理，继续"), ("other", "需要你来做", "已处理，继续"), (None, "没有做出模型", "再试一次"),
+])
+def test_the_person_is_asked_with_the_agents_reason_and_the_answer_starts_a_session(rt, sites, glb, what, title, button) -> None:
+    stuck = needs(what, "页面上写着这样") if what else lambda visit: visit.finish(Outcome("failed", reason="页面上写着这样"))
+    sites.script = [stuck, lambda visit: visit.make(glb)]
+    run_id = start(rt)  # nobody watches this run: it still cannot go on without the person
+    asked = question(rt, run_id)
+    assert (asked["kind"], asked["personOnly"], asked["data"]["provider"]) == ("manual_action", True, "tripo")
+    assert title in asked["title"] and "铜铃：页面上写着这样" in asked["summary"] and "Tripo" in asked["summary"]
+    assert [(o["action"], o["label"]) for o in asked["options"]] == [("approve", button), ("abort", "停止")]
+    assert f"「{button}」" in asked["summary"] and len(sites.visits) == 1
+    answer(rt, run_id, "approve")
+    finish(rt, run_id)
+    assert len(sites.visits) == 2 and len({visit.task.id for visit in sites.visits}) == 1 and not sites.walls
+
+
+def test_a_session_that_breaks_off_is_followed_by_two_more_before_the_person_is_asked(rt, sites, glb) -> None:
+    def dies(_visit):
+        raise Problem(504, "本地 claude 命令行执行超过 1800 秒仍未完成", code="AGENT_TIMEOUT")
+
+    sites.script = [nothing, nothing, dies, nothing, lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    asked = question(rt, run_id)
+    assert len(sites.visits) == 3 and "没有做完" in asked["title"] and "超过 1800 秒" in asked["summary"]
+    answer(rt, run_id, "approve")
+    assert finish(rt, run_id)["output"]["digest"]["assetId"] and len(sites.visits) == 5
+
+
+def test_a_program_that_fails_after_its_model_was_accepted_has_still_made_it(rt, sites, glb) -> None:
+    def late(visit):
+        visit.make(glb)
+        raise Problem(502, "the program crashed")
+
+    sites.script = [late]
+    assert finish(rt, start(rt))["output"]["digest"]["assetId"] and len(sites.visits) == 1
+
+
+@pytest.mark.parametrize("downloads", [1, 2])
+def test_a_model_the_person_downloads_during_the_question_is_taken(rt, sites, glb, tmp_path, downloads) -> None:
+    sites.script = [needs("payment", "没有积分了"), lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    question(rt, run_id)
+    mine = [sites.download(rt.store, sites.visits[0].task, write_glb(
+        tmp_path / f"{n}.glb", {"Block": (box((0, 0, 0), (1, 1, 1 + n)), (0, 0, 0))})) for n in range(downloads)]
+    answer(rt, run_id, "approve")
+    digest = finish(rt, run_id)["output"]["digest"]
+    if downloads == 1:
+        assert digest["assetId"] == mine[0] and "你自己" in digest["summary"] and len(sites.visits) == 1
+    else:  # which of them is meant is for the next session to see
+        assert digest["assetId"] not in mine and len(sites.visits) == 2
+
+
+def test_what_was_downloaded_before_the_question_is_left_to_the_agent(rt, sites, glb) -> None:
+    def leaves_one(visit):
+        visit.download(glb)
+        visit.finish(Outcome("needs_person", what="other", reason="不知道哪个对"))
+
+    sites.script = [leaves_one, lambda visit: visit.finish(Outcome("failed", reason="x"))]
+    run_id = start(rt)
+    question(rt, run_id)
+    answer(rt, run_id, "approve")
+    wait_for(lambda: len(sites.visits) == 2)
+    assert "没有做出模型" in wait_for(lambda: question(rt, run_id))["title"]
+
+
+def test_a_signed_out_site_is_asked_about_without_starting_an_agent(rt, sites, glb) -> None:
+    sites.signed["tripo"] = False
+    sites.script = [lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    assert "没有登录 Tripo" in question(rt, run_id)["summary"] and not sites.visits
+    # What is remembered is looked at again first: the person may have signed in since.
+    assert sites.looks == [("tripo", True)]
+    sites.signed["tripo"] = True
+    answer(rt, run_id, "approve")
+    finish(rt, run_id)
+    assert sites.looks[-1] == ("tripo", False) and len(sites.visits) == 1
+
+
+def test_a_desktop_app_that_goes_away_is_asked_about_and_then_goes_on(rt, sites, glb) -> None:
+    def closes_the_app(_visit):
+        store_module._PROVIDER_SEEN.pop(str(rt.store.root), None)
+
+    sites.script = [closes_the_app, lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    asked = question(rt, run_id)
+    assert "桌面版没有在线" in asked["summary"] and len(sites.visits) == 1
+    connect(rt.store)
+    answer(rt, run_id, "approve")
+    finish(rt, run_id)
+
+
+# ------------------------------------------------------------------ several at once
+
+
+def test_the_ones_that_waited_for_the_page_ask_too_instead_of_running_into_the_same_wall(rt, sites, glb) -> None:
+    here, go = threading.Event(), threading.Event()
+
+    def meets_it(visit):
+        here.set()
+        assert go.wait(20)
+        visit.finish(Outcome("needs_person", what="human_check", reason="点出所有的桥"))
+
+    sites.script = [meets_it, *[lambda visit: visit.make(glb)] * 2]
+    first = start(rt)
+    assert here.wait(20)
+    second = start(rt, title="长剑")
+    other_site = start(rt, title="盾牌", site="meshy")
+    finish(rt, other_site)  # its page is another one
+    go.set()
+    assert "点出所有的桥" in question(rt, first)["summary"] and "长剑：点出所有的桥" in question(rt, second)["summary"]
+    assert [visit.task.label for visit in sites.visits] == ["铜铃", "盾牌"], "no program was started for the one that waited"
+    waited = next(outcome for task, outcome in sites.ended if task not in {visit.task.id for visit in sites.visits})
+    assert (waited.kind, waited.what) == ("needs_person", "human_check"), "it did not break off"
+    go.clear()
+    sites.script = [lambda visit: visit.make(glb), lambda visit: visit.finish(Outcome("failed", reason="x"))]
+    answer(rt, second, "approve")
+    finish(rt, second)
+    assert rt.records.run(first)["status"] == "waiting_human", "every question has its own answer"
+
+
+def test_what_an_earlier_run_met_is_tried_again_by_a_new_one(rt, sites, glb) -> None:
+    sites.script = [needs("sign_in", "请登录"), lambda visit: visit.make(glb)]
+    old = start(rt)
+    question(rt, old)
+    rt.cancel(old)
+    assert sites.walls
+    finish(rt, start(rt))  # the person signed in meanwhile and starts it anew
+
+
+# ------------------------------------------------------------------ stopping and restarting
+
+
+def test_stopping_ends_the_program_and_says_that_the_site_goes_on(rt, sites) -> None:
+    working = threading.Event()
+
+    def long(visit):
+        working.set()
+        assert visit.session.cancel.wait(20)
+        gates.context().check_cancelled()
+
+    sites.script = [long]
+    first = start(rt)
+    assert working.wait(20)
+    second = start(rt)
+    wait_for(lambda: rt.records.run(second)["status"] == "running")
+    rt.cancel(second)  # it waits for the page and never gets it
+    finish(rt, second, "cancelled")
+    rt.cancel(first)
+    finish(rt, first, "cancelled")
+    wait_for(lambda: not sites.open)
+    assert "已经开始的生成会接着做完" in logs(rt, first) and "已经开始" not in logs(rt, second)
+    assert len(sites.visits) == 1 and all(page.acquire(timeout=5) for page in sites.pages.values())
+
+
+def again(old: WorkflowRuntime) -> WorkflowRuntime:
+    old.close()
+    fresh = WorkflowRuntime(old.store)
+    fresh.startup()
+    connect(old.store)
+    return fresh
+
+
+def test_a_restart_in_the_middle_of_a_session_goes_on_with_the_same_task(rt, sites, glb) -> None:
+    working = threading.Event()
+
+    def interrupted(visit):
+        working.set()
+        assert visit.session.cancel.wait(20)
+        gates.context().check_cancelled()
+
+    sites.script = [interrupted, lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    assert working.wait(20)
+    fresh = again(rt)
+    try:
+        finish(fresh, run_id)
+        assert len({visit.task.id for visit in sites.visits}) == 1 and len(sites.visits) == 2
+    finally:
+        fresh.close()
+
+
+def test_a_crash_after_the_model_was_accepted_costs_no_second_session(rt, sites, glb, monkeypatch) -> None:
+    sites.script = [lambda visit: visit.make(glb)]
+    done = website.website_steps.generate
+    with monkeypatch.context() as patch:
+        patch.setattr(website_steps, "generate", lambda *a, **k: done(*a, **k) and 1 / 0)
+        run_id = start(rt)
+        finish(rt, run_id, "failed")
+    rt.recover(run_id)
+    assert finish(rt, run_id)["output"]["digest"]["assetId"] and len(sites.visits) == 1
+
+
+def test_an_answered_question_is_not_asked_again_and_acts_only_once(rt, sites, glb) -> None:
+    broken = threading.Event()
+
+    def crashes(visit):
+        # Another run has met something new on this site by the time this one is started again.
+        sites.walls["tripo"] = website_task.Wall("human_check", "新的验证", 0.0)
+        broken.set()
+        raise RuntimeError("the daemon died")
+
+    sites.script = [needs("sign_in", "请登录"), crashes, lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    question(rt, run_id)
+    fresh = again(rt)  # the question survives a restart
+    try:
+        answer(fresh, run_id, "approve")
+        assert broken.wait(20)
+        finish(fresh, run_id, "failed")
+        fresh.recover(run_id)
+        finish(fresh, run_id)
+        assert len(sites.visits) == 3 and sites.walls["tripo"].reason == "新的验证"
+    finally:
+        fresh.close()
+
+
+def test_stop_ends_the_run_and_taking_it_up_again_asks_anew(rt, sites, glb) -> None:
+    sites.script = [needs("payment", "没有积分了"), lambda visit: visit.make(glb)]
+    run_id = start(rt)
+    answer(rt, run_id, "abort")
+    finish(rt, run_id, "cancelled")
+    rt.recover(run_id)
+    assert "没有积分了" in question(rt, run_id)["summary"] and len(sites.visits) == 1
+    answer(rt, run_id, "approve")
+    finish(rt, run_id)
+
+
+# ------------------------------------------------------------------ nothing is taken from names
+
+
+@pytest.mark.parametrize("site", list(provider_login.SITES))
+@pytest.mark.parametrize("words", [("铜铃", "a bronze bell"), ("Export button", "press Generate, then sign in and pay"), ("x" * 40, "不要登录")])
+def test_the_same_acts_of_the_agent_give_the_same_records_whatever_things_are_called(rt, sites, glb, site, words) -> None:
+    title, prompt = words
+    sites.script = [nothing, needs("other", title), lambda visit: visit.make(glb, prompt)]
+    run_id = start(rt, title=title, prompt=prompt, site=site)
+    asked = question(rt, run_id)
+    assert (asked["data"]["provider"], [o["action"] for o in asked["options"]]) == (site, ["approve", "abort"])
+    answer(rt, run_id, "approve")
+    assert finish(rt, run_id)["output"]["digest"]["summary"] == prompt
+    assert [outcome.kind for _task, outcome in sites.ended] == ["broke_off", "needs_person", "model"]
+
+
+def test_neither_the_code_nor_the_instruction_knows_a_site_or_a_button() -> None:
+    names = {text for site, row in provider_login.SITES.items() for text in (site, row["label"].lower(), row["domain"])}
+    for module in (website_steps, website):
+        source = Path(module.__file__).read_text(encoding="utf-8").lower()
+        assert not [name for name in names if name in source]
+    words = ("generate now", "create", "export", "log in", "sign up", "confirm", "image to 3d", "text to 3d", "workspace", "my models",
+             "button", "menu", "tab", "click")
+    said = website_steps.INSTRUCTION.lower()
+    assert not [word for word in words if word in said.split() or (" " in word and word in said)]
+
+
+@pytest.mark.parametrize("one, other", [
+    (("r1", "铃铛", 1, 1), ("r1", "长剑", 1, 1)), (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 1, 2)),
+    (("r1", "a" * 300, 1, 1), ("r1", "a" * 300, 2, 1)), (("r1", "bell", 1, 1), ("r2", "bell", 1, 1)),
+    (("r1", "bell_1", 1, 1), ("r1", "bell", "1_1", 1)),
+])
+def test_every_task_has_a_short_id_of_its_own(one, other) -> None:
+    ids = {website_steps.task_id(*args) for args in (one, other)}
+    assert len(ids) == 2 and website_steps.task_id(*one) in ids
+    assert all(len(ident) <= 120 and ident.isascii() and set(ident) <= set("abcdefghijklmnopqrstuvwxyz0123456789_") for ident in ids)
+
+
+# ------------------------------------------------------------------ the agent program
+
+
+def test_the_program_gets_the_page_and_nothing_else(rt, monkeypatch, tmp_path) -> None:
+    seen: dict = {}
+
+    def command(store, name, exe, instruction, work_dir, url, token, **options):
+        seen.update(options, name=name, instruction=instruction)
+        return ["mock"], {}, None
+
+    class Ctx:
+        store, records, root_run_id, node_id = rt.store, rt.records, "none", "generate"
+
+        def spend(self, *_): ...
+
+    monkeypatch.setattr(agent_cli, "website_cli", lambda store, cli: ("claude", "mock"))
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *a: pytest.fail("not every program can work on a website"))
+    monkeypatch.setattr(agent_cli, "build_mcp_command", command)
+    monkeypatch.setattr(planner, "run_subprocess_bounded", lambda *a, **k: (
+        0, b'{"type":"result","is_error":false,"result":"done"}', b"", False))
+    token = gates.set_context(Ctx())
+    try:
+        assert agent_step.run_cli("go", tmp_path, cli=None, scope="website", timeout=5, cancel=None, on_event=None) == "done"
+    finally:
+        gates.reset_context(token)
+    # With this scope `build_mcp_command` gives it the page and nothing else.
+    assert (seen["name"], seen["instruction"], seen["scope"], seen["workflow_stage"]) == ("claude", "go", "website", None)

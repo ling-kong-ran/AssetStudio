@@ -9,12 +9,14 @@ import {
   nativeStudio,
   openExternalUrl,
   openProvider,
+  SITES,
   startEditorUpdate,
   type EditorStatus,
   type EditorSupportState,
   type EditorUpdateJob,
   type EditorUpdateStatus,
   type ProductionStatus,
+  type ProviderId,
   type ProviderSessionStatus,
   type PublishTarget,
 } from "../coreApi";
@@ -27,6 +29,7 @@ import {
   SettingsSection,
   type NoticeTone,
 } from "./shared";
+import { clearSiteLogin } from "../workflow/api";
 
 const SOURCE_LABELS: Record<string, string> = {
   get saved() { return t("手动指定"); },
@@ -443,24 +446,17 @@ export default function EnvironmentPane({
   const [updates, setUpdates] = useState<Record<PublishTarget, EditorUpdateStatus> | null>(null);
   const [checking, setChecking] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  const [webSessions, setWebSessions] = useState<Record<"tripo" | "meshy", ProviderSessionStatus | null>>({
-    tripo: null,
-    meshy: null,
-  });
-  const [clearingWeb, setClearingWeb] = useState<"tripo" | "meshy" | null>(null);
-  const [confirmClearWeb, setConfirmClearWeb] = useState<"tripo" | "meshy" | null>(null);
+  const [webSessions, setWebSessions] = useState<Partial<Record<ProviderId, ProviderSessionStatus | null>>>({});
+  const [clearingWeb, setClearingWeb] = useState<ProviderId | null>(null);
+  const [confirmClearWeb, setConfirmClearWeb] = useState<ProviderId | null>(null);
 
   const refreshWebSessions = useCallback(async () => {
     const getSession = nativeStudio()?.getProviderSession;
     if (!getSession) {
-      setWebSessions({ tripo: null, meshy: null });
+      setWebSessions({});
       return;
     }
-    const [tripo, meshy] = await Promise.all([
-      getSession("tripo").catch(() => null),
-      getSession("meshy").catch(() => null),
-    ]);
-    setWebSessions({ tripo, meshy });
+    setWebSessions(Object.fromEntries(await Promise.all(SITES.map(async ({ id }) => [id, await getSession(id).catch(() => null)] as const))));
   }, []);
 
   useEffect(() => {
@@ -470,7 +466,7 @@ export default function EnvironmentPane({
     return () => window.removeEventListener("focus", onFocus);
   }, [refreshWebSessions]);
 
-  async function handleOpenWebLogin(kind: "tripo" | "meshy") {
+  async function handleOpenWebLogin(kind: ProviderId) {
     try {
       await openProvider(kind);
       void refreshWebSessions();
@@ -479,18 +475,17 @@ export default function EnvironmentPane({
     }
   }
 
-  async function handleClearWebSession(kind: "tripo" | "meshy", label: string) {
-    const clearFn = nativeStudio()?.clearProviderSession;
-    if (!clearFn) return;
+  async function handleClearWebSession(kind: ProviderId, label: string) {
     setClearingWeb(kind);
     setNotice(null);
     try {
-      const next = await clearFn(kind);
+      const next = await clearSiteLogin(kind);
       setWebSessions((prev) => ({ ...prev, [kind]: next }));
       setConfirmClearWeb(null);
       setNotice({ tone: "success", text: t("已清除 {provider} 网页登录状态", { provider: label }) });
     } catch (err) {
       setNotice({ tone: "error", text: err instanceof Error ? err.message : String(err) });
+      void refreshWebSessions(); // the sign-in may be gone and only the look at the website have failed
     } finally {
       setClearingWeb(null);
     }
@@ -657,12 +652,7 @@ export default function EnvironmentPane({
 
         <SettingsSection title={t("网页登录")}>
           <div className="sw-list">
-            {(
-              [
-                { kind: "tripo", label: "Tripo" },
-                { kind: "meshy", label: "Meshy" },
-              ] as const
-            ).map(({ kind, label }) => {
+            {SITES.map(({ id: kind, label }) => {
               const session = webSessions[kind];
               const isDesktop = Boolean(nativeStudio()?.getProviderSession);
               const canClear = Boolean(session?.hasSession && nativeStudio()?.clearProviderSession);
