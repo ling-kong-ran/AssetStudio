@@ -8,6 +8,7 @@ import re
 import threading
 import time
 from pathlib import Path
+from typing import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,10 +27,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def store(tmp_path, monkeypatch) -> Store:
+def store(tmp_path, monkeypatch) -> Iterator[Store]:
     monkeypatch.setattr(website_task, "POLL_S", 0.005)
     monkeypatch.setattr(website_task, "REPLY_S", 5.0)
-    return Store(tmp_path / "library")
+    yield Store(tmp_path / "library")
+    # The tests after this one run in the same process, and some wait until no session is open any more.
+    assert not website_task._opened and not any(website_task._queues.values()), "the test left a session behind"
 
 
 def task(ident: str = "run1_bell_1_1", site: str = "meshy", **changes) -> Task:
@@ -90,10 +93,14 @@ class Later(threading.Thread):
         return self.answer
 
 
-def restart(store: Store) -> Store:
-    """The daemon stopped without closing anything and starts again."""
+def dies() -> None:
+    """The daemon stops without closing anything."""
     website_task._opened.clear()
     website_task._queues.clear()
+
+
+def restart(store: Store) -> Store:
+    dies()
     again = Store(store.root)
     website_task.withdraw_leftovers(again)
     return again
@@ -130,6 +137,7 @@ def test_a_click_nobody_took_is_gone_after_a_restart(store):
     Later(agent.act, "click", view="v1", element=3)
     until(lambda: commands(store))
     store.submit("scene", {"type": "scene.new"})  # what the app window has to do is none of this
+    dies()
     again = Store(store.root)
     with TestClient(create_app(again, "tok")):
         assert again.claim("desktop", consumer="provider") is None
@@ -314,7 +322,11 @@ def test_closing_twice_changes_nothing(store):
         assert agent.close() == agent.close() == Outcome("failed", reason="no such model")
         with Agent(store, task("next")):
             agent.close()  # not the page of the next one
-            assert Later(Agent(store, task("third")).begin).is_alive()
+            third = Agent(store, task("third"))
+            turn = Later(third.begin)
+            until(lambda: third.log)  # it says that it waits
+            third.cancel.set()
+            assert turn.result().session is None
 
 
 # ---------------------------------------------------------------- one page per site

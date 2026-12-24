@@ -65,7 +65,11 @@ def close_saver(store) -> None:
     with _lock:
         cached = _savers.pop(Path(store.root).resolve(), None)
     if cached is not None:
-        cached[1].close()
+        saver, conn = cached
+        # A run whose step outlasted `WorkflowRuntime.close` may be saving just now. Closing the connection under a
+        # statement that runs crashes the process; whoever comes after this gets an error.
+        with saver.lock:
+            conn.close()
 
 
 def delete_thread(store, run_id: str) -> None:
