@@ -296,7 +296,6 @@ for (const kind of ["gallery_review", "viewport_review", "manual_action"] as con
     const asked = page.getByRole("alert").filter({ hasText: problem });
     await expect(asked).toBeVisible();
     await expect(asked.locator("..")).toContainText(d.run.interrupts[0].summary);
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${kind}.png` });
   });
 
 test("停在确认处时切到无人托管，确认层消失", async ({ page }) => {
@@ -502,7 +501,6 @@ test("产出里的声音和视频能播放，表格和其他文件列出名字",
   await expect(gallery.locator("audio")).toHaveAttribute("src", /^blob:/);
   await expect(gallery.locator("video")).toHaveAttribute("src", /^blob:/);
   for (const name of ["jump.wav", "walk.webm", "frames.csv", "body.glb"]) await expect(gallery.getByText(name, { exact: true })).toBeVisible();
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-files.png` });
 });
 
 test("高模定版条：选中部件并写意见后主按钮变成按批注返工", async ({ page }) => {
