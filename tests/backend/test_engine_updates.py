@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 from glb_fixture import sample_glb
 
-from core_daemon import publish
-from core_daemon.editors import discover_editor
+from core_daemon import blender, publish
+from core_daemon.editors import discover_editor, save_editor_override
 from core_daemon.store import Problem, Store
 
 
@@ -50,7 +50,7 @@ class Engine:
         self.store, self.project = Store(tmp_path / "library"), tmp_path / "my game"
         self.project.mkdir()
         self.calls, self.fails_at = [], 0
-        monkeypatch.setattr(publish, "editor_path", lambda kind, store=None: kind)
+        monkeypatch.setattr(publish, "editor_path", lambda kind, store: kind)
         monkeypatch.setattr(publish, "run", self.run)
 
     def run(self, args, *, env=None, timeout=180):
@@ -371,13 +371,80 @@ def test_a_named_unreal_project_gets_the_model_or_nothing(unreal, monkeypatch):
     assert str(empty) in str(unreal.refused(422, unreal.v2)) and not list(empty.iterdir())
     unreal.project = game
 
-    def missing(_kind, store=None):
+    def missing(_kind, store):
         raise Problem(503, "no editor", code="EDITOR_NOT_FOUND")
 
     monkeypatch.setattr(publish, "editor_path", missing)
     assert unreal.refused(503, unreal.v2).code == "EDITOR_NOT_FOUND"
     assert unreal.refused(503, unreal.v2, replaces=unreal.v1).code == "EDITOR_NOT_FOUND"
     assert _files(unreal.project) == before and unreal.calls == []
+
+
+PROJECT_FILES = {"blender": "notes.txt", "godot": "project.godot", "unity": "ProjectSettings/ProjectVersion.txt", "unreal": "Game.uproject"}
+
+
+def _new_delivery(target, tmp_path):
+    store, project = Store(tmp_path / "library"), tmp_path / "my game"
+    marker = project / PROJECT_FILES[target]
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    return store, store.import_bytes(sample_glb(), "crate.glb")["id"], project
+
+
+@pytest.mark.parametrize("target, runs", [
+    ("blender", ["blender"]), ("godot", ["godot"]), ("unity", ["blender", "unity"]), ("unreal", ["blender", "unreal"]),
+])
+def test_the_editors_chosen_in_the_app_are_the_ones_that_run(target, runs, tmp_path, monkeypatch):
+    """The choice is saved in the library of the daemon, which may lie where nothing else points to."""
+    monkeypatch.delenv("ASSET_STUDIO_DATA_DIR")
+    store, ident, project = _new_delivery(target, tmp_path)
+    chosen = {}
+    for kind in runs:
+        monkeypatch.delenv("ASSET_STUDIO_" + kind.upper(), raising=False)
+        chosen[kind] = tmp_path / "chosen" / kind
+        chosen[kind].parent.mkdir(exist_ok=True)
+        chosen[kind].write_text("", encoding="utf-8")
+        save_editor_override(store, kind, str(chosen[kind]))
+    ran = []
+
+    def convert(_script, args, **options):
+        ran.append(blender.executable(options.get("store")))
+        args[1].write_bytes(b"converted")
+        args[2].write_text(json.dumps({"objects": 1, "meshes": 1, "armatures": 0, "actions": 0, "materials": 1,
+                                       "fbx": {}, "editorVersion": "5"}), encoding="utf-8")
+
+    def engine(args, **_):
+        ran.append(Path(args[0]))
+        raise Problem(502, "far enough")
+
+    monkeypatch.setattr(blender, "run", convert)
+    monkeypatch.setattr(publish, "run", engine)
+    if target == "blender":
+        publish.publish(store, ident, target, project)
+    else:
+        with pytest.raises(Problem, match="far enough"):
+            publish.publish(store, ident, target, project)
+    assert ran == [chosen[kind] for kind in runs]
+
+
+@pytest.mark.parametrize("target, gone", [
+    ("blender", "blender"), ("godot", "godot"), ("unity", "unity"), ("unity", "blender"), ("unreal", "unreal"), ("unreal", "blender"),
+])
+def test_a_delivery_without_its_editor_is_refused_before_it_is_paid_for(target, gone, tmp_path, monkeypatch):
+    from core_daemon.presets import paid_export
+
+    def path(kind, store):
+        if kind == gone:
+            raise Problem(503, "no editor", code="EDITOR_NOT_FOUND")
+        return kind
+
+    store, ident, project = _new_delivery(target, tmp_path)
+    before = _files(project)
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: pytest.fail("paid"))
+    monkeypatch.setattr(publish, "editor_path", path)
+    with pytest.raises(Problem) as refused:
+        publish.publish(store, ident, target, project)
+    assert refused.value.code == "EDITOR_NOT_FOUND" and _files(project) == before
 
 
 def test_only_a_running_unreal_editor_counts_as_open(tmp_path):

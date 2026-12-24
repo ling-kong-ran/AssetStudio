@@ -29,7 +29,8 @@ def bridge_scripts():
     return Path(os.environ.get("ASSET_STUDIO_BRIDGES") or base / "bridges")
 
 
-def editor_path(kind, store=None):
+def editor_path(kind, store):
+    """Needs the store: the editor a person chose is saved in its library."""
     from .editors import resolve_editor_path
     return resolve_editor_path(kind, store=store)
 
@@ -52,11 +53,11 @@ def run(args, *, env=None, timeout=180):
     return output
 
 
-def blender_worker(source, output, report, ident, *, verify_fbx=False):
+def blender_worker(source, output, report, ident, *, store, verify_fbx=False):
     try:
         blender.run(bridge_scripts()/"blender"/"import_glb.py",
                     [source, output, report, ident, *(["--verify-fbx"] if verify_fbx else [])],
-                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report], timeout=180)
+                    cwd=report.parent, what=tr("Blender 资产转换"), writes=[output, report], timeout=180, store=store)
         return json.loads(report.read_text(encoding="utf-8"))
     except blender.BlenderError as exc:
         raise Problem(exc.status, exc.user_message, code=exc.code) from exc
@@ -127,7 +128,7 @@ def _folder_for(store: Store, target: str, project: Path, ident: str) -> str:
     return begun[0] if len(begun) == 1 else name
 
 
-def export_blender(source, project, tmp, ident, folder, *, delivered_blend: Path | None = None):
+def export_blender(source, project, tmp, ident, folder, *, store, delivered_blend: Path | None = None):
     project.mkdir(exist_ok=True, parents=True)
     target = project / (folder + ".blend")
     if target.exists():
@@ -136,7 +137,7 @@ def export_blender(source, project, tmp, ident, folder, *, delivered_blend: Path
         copy_managed(delivered_blend, target)
         return target, {"source": "deliver"}, []
     out = tmp / "model.blend"
-    info = blender_worker(source, out, tmp/"import.json", ident)
+    info = blender_worker(source, out, tmp/"import.json", ident, store=store)
     copy_managed(out, target)
     return target, info, []
 
@@ -297,11 +298,11 @@ def _embedded_images(glb: Path) -> set[str]:
     return {hashlib.sha256(raw[start + v.get("byteOffset", 0):][:v["byteLength"]]).hexdigest() for v in views}
 
 
-def export_godot(source, project, tmp, ident, folder, external, *, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def export_godot(source, project, tmp, ident, folder, external, *, store, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
-    program = editor_path("godot")
+    program = editor_path("godot", store)
     cfg = project / "project.godot"
     if not cfg.exists():
         if external:
@@ -369,14 +370,14 @@ def _godot_journal(scene: Path, project: Path) -> Path:
     return project / ".godot" / "assetstudio" / scene.parent.name  # Godot does not import from this folder
 
 
-def update_godot(source, project, tmp, ident, scene: Path, *, delivered: dict, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def update_godot(source, project, tmp, ident, scene: Path, *, store, delivered: dict, operation: dict | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered. The GLB and our manifest are replaced; the import settings and
     the wrapper scene stay the project's, except for the clips the scene holds as plain copies of the old GLB's. Textures
     that were painted over stay too; Godot would unpack the new ones over them."""
     from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
-    program = editor_path("godot")
+    program = editor_path("godot", store)
     model, manifest = scene.with_name("model.glb"), scene.with_name("asset_manifest.json")
     candidate = scene.with_name("build-" + uuid.uuid4().hex + ".tscn")
     state, report = tmp / "godot-before.json", tmp / "godot.json"
@@ -537,11 +538,11 @@ def _unity_character(project: Path, states: list[dict], previous: list[dict], *,
     return {"states": states, "previous": previous}
 
 
-def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def export_unity(source, project, tmp, ident, folder, external, *, store, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
-    program = Path(editor_path("unity"))
+    program = Path(editor_path("unity", store))
     settings = project / "ProjectSettings" / "ProjectVersion.txt"
     states = _character_states(source)
     if not settings.exists():
@@ -568,7 +569,7 @@ def export_unity(source, project, tmp, ident, folder, external, *, delivered_fbx
         if delivered_fbx is not None and delivered_fbx.is_file():
             copy_managed(delivered_fbx, fbx)
         else:
-            blender_worker(source, tmp/"model.fbx", tmp/"fbx.json", ident)
+            blender_worker(source, tmp/"model.fbx", tmp/"fbx.json", ident, store=store)
             copy_managed(tmp/"model.fbx", fbx)
     else:
         # Retrying after a failed editor import is allowed only with our known FBX.
@@ -624,21 +625,21 @@ def _left_out(before: dict, after: dict) -> list[str]:
     return sorted(_part_paths(before) - _part_paths(after)) + sorted(had - has)
 
 
-def update_unity(source, project, tmp, ident, prefab: Path, external, *, previous: Path, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def update_unity(source, project, tmp, ident, prefab: Path, external, *, store, previous: Path, delivered_fbx: Path | None = None, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered. Only our own files are written; the .meta files and the prefab
     stay, so everything in the project that refers to the model keeps doing so. A failed import puts the old files back."""
     from .presets.licence_mark import manifest_fields
 
     after, before = _read_glb_json(Path(source)), _read_glb_json(previous)
     fields = manifest_fields(licence, licence_until, account_code=account_code)
-    program = Path(editor_path("unity"))
+    program = Path(editor_path("unity", store))
     fbx, manifest = prefab.with_suffix(".fbx"), prefab.with_name("asset_manifest.json")
     fresh, kept = tmp / "fresh", tmp / "kept"
     fresh.mkdir(), kept.mkdir()
     if delivered_fbx is not None:
         shutil.copyfile(delivered_fbx, fresh / fbx.name)
     else:
-        blender_worker(source, fresh / fbx.name, tmp / "fbx.json", ident)
+        blender_worker(source, fresh / fbx.name, tmp / "fbx.json", ident, store=store)
     colliders, had = _collect_gltf_collider_names(Path(source)), _collect_gltf_collider_names(previous)
     (fresh / manifest.name).write_text(json.dumps({"schemaVersion": 1, "assetId": ident, "target": "unity", **fields,
                                                    **({"colliders": colliders} if colliders else {})}, indent=2), encoding="utf-8")
@@ -688,7 +689,7 @@ def update_unity(source, project, tmp, ident, prefab: Path, external, *, previou
         fbx, fbx.with_suffix(".fbx.meta"), prefab.with_suffix(".prefab.meta"), manifest]
 
 
-def unreal_target(project):
+def unreal_target(project, store):
     """The .uproject a delivery goes into and the editor that imports it. Both have to be there."""
     if project.is_file():
         descriptor = project
@@ -699,10 +700,10 @@ def unreal_target(project):
         if not projects:
             raise Problem(422, tr("{path} 里没有 .uproject 文件，请指定 Unreal 工程所在的文件夹", path=str(project)))
         descriptor = projects[0]
-    return descriptor, editor_path("unreal")
+    return descriptor, editor_path("unreal", store)
 
 
-def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def unreal_bundle(source, package, tmp, ident, folder, *, store, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     from .presets.licence_mark import manifest_fields
 
     fields = manifest_fields(licence, licence_until, account_code=account_code)
@@ -717,7 +718,7 @@ def unreal_bundle(source, package, tmp, ident, folder, *, licence: str = "commer
             staged.mkdir()
             shutil.copyfile(source, staged / names[0])
             conversion = blender_worker(staged / names[0], staged / names[1], tmp / "fbx.json",
-                                        ident, verify_fbx=True)
+                                        ident, store=store, verify_fbx=True)
             shutil.copyfile(script, staged / names[2])
             data = {
                 "schemaVersion": 1, "assetId": ident, "target": "unreal",
@@ -855,14 +856,14 @@ def _unreal_put_back(package: Path, root: Path, receipt: Path) -> None:
     _put_back(root, journal)
 
 
-def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def update_unreal(source, project, tmp, ident, package: Path, *, store, delivered: dict, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Put a model where another version of it was delivered: same folder, same asset names, so levels and blueprints keep
     their references. Meshes the project changed keep its settings and get the new geometry; changed materials stay."""
-    descriptor, editor = unreal_target(project)
+    descriptor, editor = unreal_target(project, store)
     root = descriptor.parent
     if _unreal_has_open(descriptor):
         raise Problem(409, tr("Unreal 编辑器正开着这个工程，请先保存并关闭它再更新"))
-    manifest, data = unreal_bundle(source, tmp / "bundle", tmp, ident, package.name, licence=licence, licence_until=licence_until, account_code=account_code)
+    manifest, data = unreal_bundle(source, tmp / "bundle", tmp, ident, package.name, store=store, licence=licence, licence_until=licence_until, account_code=account_code)
     journal = _unreal_journal(package, root)
     receipt = root / "Saved" / "AssetStudioAssets" / package.name / "import_receipt.json"
     _unreal_put_back(package, root, receipt)
@@ -935,14 +936,14 @@ def update_unreal(source, project, tmp, ident, package: Path, *, delivered: dict
     return receipt, info, [*(package / n for n in names), *(_unreal_file(root, a["path"]) for a in result["assets"])]
 
 
-def export_unreal(source, project, tmp, ident, folder, external, *, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
+def export_unreal(source, project, tmp, ident, folder, external, *, store, licence: str = "commercial", licence_until: str | None = "perpetual", account_code: str | None = None):
     """Import into the project the user named; without one the result is a bundle that is imported by hand."""
     root, descriptor, editor = project, None, None
     if external:
-        descriptor, editor = unreal_target(project)
+        descriptor, editor = unreal_target(project, store)
         root = descriptor.parent
     package = root / "AssetStudioAssets" / folder
-    manifest, data = unreal_bundle(source, package, tmp, ident, folder, licence=licence, licence_until=licence_until, account_code=account_code)
+    manifest, data = unreal_bundle(source, package, tmp, ident, folder, store=store, licence=licence, licence_until=licence_until, account_code=account_code)
     fbx, glb, script = [package / name for name in ("model.fbx", "model.glb", "import_to_ue5.py")]
     stats = ("objects", "meshes", "armatures", "actions", "materials", "editorVersion", "fbx")
     info = {k: data["conversion"][k] for k in stats}
@@ -959,9 +960,9 @@ def export_unreal(source, project, tmp, ident, folder, external, *, licence: str
     return receipt, info, [manifest, fbx, glb, script, *native_files]
 
 
-def _resolve_gui_executable(target: Literal["blender", "godot", "unity", "unreal"], store=None) -> str:
+def _resolve_gui_executable(target: Literal["blender", "godot", "unity", "unreal"], store) -> str:
     """Resolve the interactive GUI executable for the target game/3D engine."""
-    exe = editor_path(target, store=store)
+    exe = editor_path(target, store)
     p = Path(exe)
     if target == "blender" and os.name == "nt":
         # Prefer blender-launcher.exe next to blender.exe so Windows GUI opens cleanly without a console window
@@ -990,7 +991,7 @@ def launch_editor_gui(
     *,
     exported_path: Path,
     project_path: Path,
-    store=None,
+    store,
 ) -> dict:
     """Launch the corresponding desktop engine GUI visibly so the user immediately sees the exported asset."""
     exe = _resolve_gui_executable(target, store=store)
@@ -1172,6 +1173,20 @@ def _delivered_model(store: Store, target: str, receipt: dict) -> tuple[Path, bo
     return place, complete
 
 
+def _check_tools(store: Store, ident: str, target: str, project: Path, folder: Path, *, named: bool, replaces: str | None) -> None:
+    """What a delivery runs is installed. Looked at before anything is paid for it."""
+    if target == "unreal" and named:
+        unreal_target(project, store)
+    if replaces is None:
+        with closing(store.connect()) as db:
+            if ident in _receipts(db, store, folder, target):
+                return  # most likely in the project as it was left, and then nothing has to run
+    if target in ("godot", "unity"):
+        editor_path(target, store)
+    if target == "unreal" or target != "godot" and _delivered_file_for_target(store.operation(ident), target, store) is None:
+        editor_path("blender", store)
+
+
 def publish(
     store: Store,
     ident: str,
@@ -1208,11 +1223,10 @@ def publish(
                 code="EDITOR_NOT_FOUND",
             ) from exc
     project, descriptor, lock_project = _delivery_project(store, target, project_path)
-    if target == "unreal" and project_path:
-        unreal_target(project)  # an import that cannot be made is refused before anything is paid for it
+    model = store.asset(ident)
+    _check_tools(store, ident, target, project, lock_project, named=bool(project_path), replaces=replaces)
     from .presets import paid_export
 
-    model = store.asset(ident)
     export_auth = paid_export.authorize_export(
         store,
         target=f"publish_{target}",
@@ -1311,9 +1325,9 @@ def publish(
                 stamped_delivered.write_bytes(export_auth.stamp_glb_bytes(delivered.read_bytes(), asset_id=ident))
                 delivered = stamped_delivered
             if target == "blender":
-                path, info, deps = export_blender(stamped_source, project, tmp, ident, folder, delivered_blend=delivered)
+                path, info, deps = export_blender(stamped_source, project, tmp, ident, folder, store=store, delivered_blend=delivered)
             elif place is not None:
-                marks = {"licence": licence, "licence_until": licence_until, "account_code": account_code}
+                marks = {"store": store, "licence": licence, "licence_until": licence_until, "account_code": account_code}
                 if target == "godot":
                     path, info, deps = update_godot(delivered or stamped_source, project, tmp, ident, place[1], delivered=receipts[place[2]][1], operation=operation, **marks)
                 elif target == "unreal":
@@ -1325,11 +1339,11 @@ def publish(
                 if place[2] != ident:
                     info["replaced"] = place[2]
             elif target == "godot":
-                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, folder, bool(project_path), operation=operation, licence=licence, licence_until=licence_until, account_code=account_code)
+                path, info, deps = export_godot(delivered or stamped_source, project, tmp, ident, folder, bool(project_path), store=store, operation=operation, licence=licence, licence_until=licence_until, account_code=account_code)
             elif target == "unity":
-                path, info, deps = export_unity(stamped_source, project, tmp, ident, folder, bool(project_path), delivered_fbx=delivered, licence=licence, licence_until=licence_until, account_code=account_code)
+                path, info, deps = export_unity(stamped_source, project, tmp, ident, folder, bool(project_path), store=store, delivered_fbx=delivered, licence=licence, licence_until=licence_until, account_code=account_code)
             else:
-                path, info, deps = export_unreal(stamped_source, project, tmp, ident, folder, bool(project_path), licence=licence, licence_until=licence_until, account_code=account_code)
+                path, info, deps = export_unreal(stamped_source, project, tmp, ident, folder, bool(project_path), store=store, licence=licence, licence_until=licence_until, account_code=account_code)
             receipt = {"assetId":ident,"status":"succeeded","target":target,**licence_fields,"licenceNotice":licence_line,
                        "path":str(path),"projectPath":str(project),"sha256":model["sha256"],"reused":False,
                        "files":{str(f):file_digest(f) for f in [path,*deps]},**info}

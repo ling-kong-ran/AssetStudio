@@ -35,6 +35,7 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
         _folder: str,
         _external: bool,
         *,
+        store: Store,
         operation: dict | None = None,
         licence: str,
         licence_until: str | None,
@@ -48,6 +49,7 @@ def test_delete_assets_removes_json_keyed_and_bare_publications(tmp_path: Path, 
         return out, {"mode": "fake"}, []
 
     monkeypatch.setattr(publish_mod, "export_godot", _fake_export)
+    monkeypatch.setattr(publish_mod, "editor_path", lambda kind, store: kind)
     publish_mod.publish(store, a["id"], "godot", str(proj), open_engine=False)
     publish_mod.publish(store, b["id"], "godot", str(proj), open_engine=False)
     assert seen_licences == [

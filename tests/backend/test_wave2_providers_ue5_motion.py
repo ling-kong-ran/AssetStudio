@@ -347,7 +347,7 @@ def test_unreal_project_publish(paid_workspace, skinned_model, tmp_path, monkeyp
         offline = client.post(route, json={"projectPath": str(project)})
     assert offline.status_code == 503 and not (tmp_path / "AssetStudioAssets").exists()
     try:
-        editor_path("unreal")
+        editor_path("unreal", None)
     except Problem:
         pytest.skip("no Unreal editor on this machine")
     response = client.post(route, json={"projectPath": str(project)})
