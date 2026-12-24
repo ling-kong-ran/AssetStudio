@@ -3373,5 +3373,6 @@
   "超过 {seconds} 秒没有画完": "ce n'était pas fini après {seconds} secondes",
   "这个工作流的步骤不读取返工说明，只能原样重做": "Les étapes de ce workflow ne lisent pas les consignes de reprise. Elles ne peuvent être refaites qu’à l’identique.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "L’exécution en est à des étapes ultérieures. Arrêtez-la avant de refaire cette partie.",
-  "这个部分已经被后来的结果取代，不能再单独重做": "Cette partie a été remplacée par un résultat plus récent et ne peut plus être refaite séparément."
+  "这个部分已经被后来的结果取代，不能再单独重做": "Cette partie a été remplacée par un résultat plus récent et ne peut plus être refaite séparément.",
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "L’application s’est fermée {count} fois de suite avant que cette exécution ait terminé une étape. Elle n’a donc pas repris automatiquement cette fois-ci. Vous pouvez la reprendre vous-même."
 }

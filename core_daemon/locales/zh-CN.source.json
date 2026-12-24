@@ -9205,6 +9205,15 @@
       "core_daemon/component_parallel.py"
     ]
   },
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": {
+    "text": "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做",
+    "params": [
+      "count"
+    ],
+    "files": [
+      "core_daemon/workflow/runtime.py"
+    ]
+  },
   "应用抽帧修改": {
     "text": "应用抽帧修改",
     "files": [

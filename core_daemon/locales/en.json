@@ -3257,5 +3257,6 @@
   "超过 {seconds} 秒没有画完": "it was not finished after {seconds} seconds",
   "这个工作流的步骤不读取返工说明，只能原样重做": "The steps of this workflow do not read rework notes. They can only be run again as they are.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "The run is working on later steps. Stop it before redoing this part.",
-  "这个部分已经被后来的结果取代，不能再单独重做": "A later result has replaced this part, so it can no longer be redone on its own."
+  "这个部分已经被后来的结果取代，不能再单独重做": "A later result has replaced this part, so it can no longer be redone on its own.",
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "The app has closed {count} times in a row before this run finished a step, so it was not continued automatically this time. You can resume it yourself."
 }

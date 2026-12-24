@@ -43,6 +43,8 @@ from .types import (
 logger = logging.getLogger(__name__)
 
 RECURSION_LIMIT = 2000
+# So often an unattended run is taken up by itself at a start of the app, without a step having been finished in between.
+STARTS_IN_VAIN = 2
 RECOVERABLE = ("interrupted", "failed", "cancelled")
 NON_TERMINAL = ("queued", "running", "waiting_human", "waiting_children", "interrupted")
 _RECOVER = object()
@@ -1035,6 +1037,8 @@ class WorkflowRuntime:
             self._go_back(moves)
         # A parent waiting on interrupted parts must not resurrect a failed or cancelled sibling.
         self._recover_tree(run, ("interrupted",) if run["status"] == "waiting_children" else RECOVERABLE)
+        if root["status"] == "waiting_children" and root["error"]:  # why it had not been taken up at the start
+            self.records.update_run(root["run_id"], error=None)
         return self._need(run_id)
 
     def _recover_tree(self, run: dict[str, Any], statuses: tuple[str, ...] = RECOVERABLE) -> None:
@@ -1285,11 +1289,17 @@ class WorkflowRuntime:
         """Take up a run after a restart."""
         if run["status"] == "waiting_human":
             self._recheck_waiting(run)
-        if self._policy_of(run["run_id"])["mode"] == "auto":
+        if self._policy_of(run["run_id"])["mode"] != "auto":
+            self._wake_tree(run)
+        elif any(member["status"] == "interrupted" for member in self._latest_tree(run)) and (
+                times := self.records.starts_in_vain(run["run_id"])) > STARTS_IN_VAIN:
+            # It may be what ends the app. The person decides whether it is tried again.
+            with use_locale(run.get("locale")):
+                self.records.update_run(run["run_id"], error=tr(
+                    "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做", count=times))
+        else:
             # Only what the shutdown cut off; a run the person stopped or one that failed waits for 「恢复」.
             self._recover_tree(run, ("interrupted",))
-        else:
-            self._wake_tree(run)
 
     def _continue_paid(self, run_id: str) -> None:
         run = self._need(run_id)

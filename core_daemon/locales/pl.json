@@ -3449,5 +3449,6 @@
   "超过 {seconds} 秒没有画完": "nie skończył w ciągu {seconds} s",
   "这个工作流的步骤不读取返工说明，只能原样重做": "Kroki tego przepływu pracy nie czytają uwag do poprawek. Można je tylko powtórzyć bez zmian.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "Przebieg wykonuje już dalsze kroki. Zatrzymaj go, zanim powtórzysz tę część.",
-  "这个部分已经被后来的结果取代，不能再单独重做": "Późniejszy wynik zastąpił tę część, więc nie można jej już powtórzyć osobno."
+  "这个部分已经被后来的结果取代，不能再单独重做": "Późniejszy wynik zastąpił tę część, więc nie można jej już powtórzyć osobno.",
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "Aplikacja zamknęła się {count} razy z rzędu, zanim ten przebieg ukończył krok, dlatego tym razem nie został wznowiony automatycznie. Możesz wznowić go ręcznie."
 }

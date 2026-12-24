@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import dataclasses
+import threading
+import time
 
 import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
-from core_daemon.store import Problem
+from core_daemon.store import Problem, Store
 from core_daemon.workflow import registry
+from core_daemon.workflow.runtime import WorkflowRuntime
 
 
 def change(**graphs):
@@ -172,3 +175,59 @@ def test_values_that_would_lead_to_another_step_are_refused_and_nothing_has_chan
     rt.rollback(run_id, node_id="collect")
     finish(rt, run_id)
     assert fx.node_counts(counter)["collect"] == 2
+
+
+# ---------------------------------------------------------------- the start of the app
+
+
+@pytest.mark.parametrize("step", ["collect", "draw"])
+def test_a_run_the_app_never_survives_is_not_taken_up_for_ever(tmp_path, monkeypatch, counter, step):  # noqa: F811
+    """A step of the run itself, and one of its parts: the app ends each time it is at work. A run that is asked for by hand
+    gets one more try each time, and a step that is finished starts the count anew."""
+    monkeypatch.setenv("WF_COUNTER", str(counter))
+    monkeypatch.setenv("WF_PROVIDER", str(tmp_path / "provider.log"))
+    fx.register_demo()
+    entered, ends = threading.Event(), [True]
+
+    def never(_run_id):
+        entered.set()
+        if ends:
+            fx.gates.context().cancel.wait(30)
+            fx.gates.context().check_cancelled()
+
+    fx.hooks[step] = never
+    store = Store(tmp_path / "store")
+    runtimes = [WorkflowRuntime(store)]
+
+    def start_app():
+        runtimes[-1].close()
+        entered.clear()
+        runtimes.append(WorkflowRuntime(store))
+        runtimes[-1].startup()
+        return runtimes[-1]
+
+    try:
+        run_id = runtimes[0].start("demo.standard", {}, policy={"mode": "auto"})["run_id"]
+        assert entered.wait(30)
+        wait_for(lambda: step == "collect" or len(runtimes[0]._active) == 2)
+        for _ in range(2):
+            assert start_app() and entered.wait(30), "it goes on by itself"
+            time.sleep(0.3)
+        for _ in range(2):
+            app = start_app()
+            shown = app.detail(run_id)
+            assert shown["status"] == "interrupted" and shown["recoverable"] and "3" in shown["error"]
+            assert not app._active and not entered.is_set()
+        app.recover(run_id)
+        assert entered.wait(30) and app.detail(run_id)["error"] is None
+        time.sleep(0.3)
+        app = start_app()
+        assert app.detail(run_id)["status"] == "interrupted" and "4" in app.detail(run_id)["error"] and not entered.is_set()
+        ends.clear()
+        app.recover(run_id)
+        finish(app, run_id)
+        assert app.detail(run_id)["error"] is None and app.records.starts_in_vain(run_id) == 0
+    finally:
+        runtimes[-1].close()
+        registry.unregister("demo.standard")
+        fx.hooks.clear()

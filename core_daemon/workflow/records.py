@@ -723,6 +723,15 @@ class Records:
             ).fetchall()
         return cursor, [_decode_event(row) for row in rows]
 
+    def starts_in_vain(self, root_run_id: str) -> int:
+        """How often the app has found the same run of this tree cut off when it started, since a step was last finished."""
+        with closing(self.connect()) as db:
+            return db.execute(
+                "SELECT COALESCE(MAX(times), 0) FROM (SELECT COUNT(*) AS times FROM workflow_events "
+                "WHERE root_run_id=:root AND kind='run_status' AND json_extract(payload_json, '$.status')='interrupted' AND seq > "
+                "COALESCE((SELECT MAX(seq) FROM workflow_events WHERE root_run_id=:root AND kind='node_done'), 0) GROUP BY run_id)",
+                {"root": root_run_id}).fetchone()[0]
+
     # ------------------------------------------------------------------
     # Channel dispatches
     # ------------------------------------------------------------------

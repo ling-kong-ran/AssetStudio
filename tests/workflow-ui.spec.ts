@@ -340,6 +340,16 @@ test("中断后显示恢复条，接着做会请求恢复", async ({ page }) => 
   await expect.poll(() => lastCall(d, "/recover")).toBeTruthy();
 });
 
+test("应用几次在它做完一步之前退出后不再自动继续，恢复条写明原因", async ({ page }) => {
+  const why = "应用已经连续 3 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做";
+  const d = new Daemon("interrupted", "blueprint");
+  d.run.error = why;
+  await open(page, d);
+  const bar = page.getByRole("group", { name: "上次运行中断了，进度都在" });
+  await expect(bar).toContainText(why);
+  await expect(bar.getByRole("button", { name: "接着做" })).toBeEnabled();
+});
+
 test("停止后写出没有它也会接着进行的事", async ({ page }) => {
   const d = new Daemon("cancelled", "shape");
   d.run.error = "Meshy 上已经开始的生成会接着做完，可以在网站上找到。";

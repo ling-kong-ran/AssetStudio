@@ -3297,5 +3297,6 @@
   "超过 {seconds} 秒没有画完": "{seconds} saniyede bitmedi",
   "这个工作流的步骤不读取返工说明，只能原样重做": "Bu iş akışının adımları düzeltme notlarını okumaz. Yalnızca olduğu gibi yeniden çalıştırılabilirler.",
   "整个运行正在做后面的步骤，先停止它才能重做这个部分": "Çalıştırma sonraki adımlarda ilerliyor. Bu parçayı yeniden yapmak için önce onu durdurun.",
-  "这个部分已经被后来的结果取代，不能再单独重做": "Bu parçanın yerini daha sonraki bir sonuç aldı; artık tek başına yeniden yapılamaz."
+  "这个部分已经被后来的结果取代，不能再单独重做": "Bu parçanın yerini daha sonraki bir sonuç aldı; artık tek başına yeniden yapılamaz.",
+  "应用已经连续 {count} 次在它做完一步之前退出，所以这次没有自动继续。可以手动接着做": "Uygulama, bu çalıştırma bir adımı bitirmeden art arda {count} kez kapandı; bu yüzden bu sefer otomatik olarak devam ettirilmedi. Elle devam ettirebilirsiniz."
 }
