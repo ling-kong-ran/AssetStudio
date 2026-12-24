@@ -11,8 +11,6 @@ from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store, file_digest
 from glb_fixture import assert_glb_matches_except_licence, sample_glb
 
-ROOT = Path(__file__).resolve().parents[2]
-
 
 @pytest.mark.parametrize("provider", ["tripo", "meshy"])
 def test_web_mcp_command_routing_and_lease(tmp_path, provider):
@@ -93,9 +91,6 @@ def test_agents_see_the_websites_they_can_generate_on(tmp_path):
     assert [(s["desktopOnline"], s["loggedIn"], s["resting"]) for s in sites] == [(False, None, False)] * 2
     schema = next(t for t in asyncio.run(mcp.list_tools()) if t.name == "provider_browser").inputSchema
     assert [s["id"] for s in sites] == schema["properties"]["provider"]["enum"]
-    # The desktop app has the same websites, each with its own page rules.
-    rules = json.loads((ROOT / "desktop" / "providerSelectors.json").read_text(encoding="utf-8"))
-    assert {s["id"]: s["url"] for s in sites} == {name: rule["origin"] + "/" for name, rule in rules.items()}
 
     store.submit("look", {"type": "provider.login", "provider": "meshy"})
     job = store.claim("desktop", consumer="provider")

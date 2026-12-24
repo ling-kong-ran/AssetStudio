@@ -29,6 +29,7 @@ datas = [
     *bundled_datas,
     (str(root / "core_daemon" / "data" / "game_budgets.json"), "core_daemon/data"),
     (str(root / "core_daemon" / "data" / "materials.json"), "core_daemon/data"),
+    (str(root / "core_daemon" / "data" / "websites.json"), "core_daemon/data"),
     # Cloud URL and pinned licence key, written by scripts/write_cloud_client_config.py before a release build.
     *([(str(root / "core_daemon" / "data" / "cloud_public_key.json"), "core_daemon/data")] if (root / "core_daemon" / "data" / "cloud_public_key.json").is_file() else []),
     # Blender runs these as files (material_process.SCRIPTS_DIR, single_asset.FORMS), so they ship as data, all of them.

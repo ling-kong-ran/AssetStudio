@@ -3139,5 +3139,6 @@
   "对话模型没有返回结果：{err}": "Il modello di chat non ha restituito alcun risultato: {err}",
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Questo turno non è terminato: {reason}\nCiò che è già stato fatto resta. Invia «continua» per proseguire.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Categoria di canale non supportata: {capability} (consentite: {allowed})",
-  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Protocollo di canale non supportato: {protocol} (consentiti: {allowed})"
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Protocollo di canale non supportato: {protocol} (consentiti: {allowed})",
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": "{label} non può usare i siti web di modellazione. Nelle impostazioni della riga di comando dell'agente, in «Canali IA», scegli invece uno di questi: {names}"
 }

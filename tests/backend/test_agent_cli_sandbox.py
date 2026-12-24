@@ -316,3 +316,22 @@ def test_a_job_with_an_unswitched_cli_fails_with_the_reason(store: Store, tmp_pa
     result = agent_model_jobs.launch(store, job_id, cli_name="qwen", cli_exe="/bin/qwen")
     assert result["stage"] == "failed"
     assert "Qwen" in result["error"] and result.get("agent", {}).get("pid", 0) == 0
+
+
+def test_a_model_website_is_only_given_to_a_program_that_can_be_held_to_it(store: Store) -> None:
+    for name in agent_cli.WEBSITE_CLIS:
+        assert agent_cli.website_cli(store, name)[0] == name
+    # Switching on unrestricted runs does not help, so that is not what the person is told.
+    for allowed in (False, True):
+        agent_cli.save_cli_settings(store, allow_unrestricted={"cursor": allowed})
+        with pytest.raises(Problem) as err:
+            agent_cli.website_cli(store, "cursor")
+        assert err.value.code == "AGENT_CLI_NOT_FOR_WEBSITES"
+        assert all(name in str(err.value) for name in ("Cursor", "Claude Code", "Codex CLI", "Antigravity CLI"))
+    # The person's own choice is refused as well, although another program would do.
+    agent_cli.save_cli_settings(store, preferred_cli="gemini")
+    with pytest.raises(Problem, match="Gemini CLI"):
+        agent_cli.website_cli(store)
+    with pytest.raises(Problem) as err:
+        agent_cli.website_cli(store, "no_such_program")
+    assert err.value.code == "INVALID_AGENT_CLI"

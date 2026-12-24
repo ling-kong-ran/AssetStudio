@@ -11,14 +11,14 @@ import threading
 import time
 import uuid
 from contextlib import closing
+from pathlib import Path
 from typing import Any
 
 from .i18n import tr
 
-SITES = {
-    "tripo": {"label": "Tripo", "url": "https://studio.tripo3d.ai/"},
-    "meshy": {"label": "Meshy", "url": "https://app.meshy.ai/"},
-}
+# id -> {label, url, domain}. The only list of the websites: the desktop app and the interface read the same file.
+SITES: dict[str, dict[str, str]] = json.loads(
+    (Path(__file__).resolve().parent / "data" / "websites.json").read_text(encoding="utf-8"))
 # How long an answer counts. "Not signed in" is asked again soon: the user may be signing in at this moment.
 FRESH_S = {True: 900.0, False: 60.0}
 CLAIM_WAIT_S = 10.0

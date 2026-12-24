@@ -2735,5 +2735,6 @@
   "对话模型没有返回结果：{err}": "對話模型沒有傳回結果：{err}",
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "這一輪沒有做完：{reason}\n前面已經做好的部分會保留，傳送「繼續」可以接著做。",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "不支援的渠道類別：{capability}（可選：{allowed}）",
-  "不支持的渠道协议：{protocol}（可选：{allowed}）": "不支援的渠道協定：{protocol}（可選：{allowed}）"
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": "不支援的渠道協定：{protocol}（可選：{allowed}）",
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": "{label} 不能操作建模網站。請在「AI 渠道」的 Agent 命令列設定裡改用其中一個：{names}"
 }

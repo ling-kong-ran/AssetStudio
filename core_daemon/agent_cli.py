@@ -55,6 +55,9 @@ DEFAULT_TIMEOUT_MINUTES = 60
 # runs after the user opts in (settings key `allowUnrestricted`).
 UNRESTRICTED_CLIS: tuple[str, ...] = ("cursor", "opencode", "qwen", "custom")
 
+# The programs `build_mcp_command` can start with one tool, the page of a model website, and no files or commands.
+WEBSITE_CLIS: tuple[str, ...] = ("claude", "codex", "antigravity")
+
 
 
 # The reasons are user-facing, so each is a literal tr() call (the i18n scan reads these).
@@ -1368,6 +1371,21 @@ def resolve_cli(
         )
     require_cli_allowed(store, active)
     return str(active), str(clis[active]["path"])
+
+
+def website_cli(store: Store | None, requested: str | None = None) -> tuple[str, str]:
+    """`resolve_cli` for work on a model website: another program is refused, never replaced by one that would do."""
+    asked = str(requested or "").strip().lower()
+    chosen = asked if asked and asked != "auto" else list_cli_capabilities(store)["activeCli"]
+    # Before `resolve_cli`, which would send the person to a permission that does not help here.
+    if chosen in VALID_CLIS and chosen not in WEBSITE_CLIS:
+        raise Problem(
+            422,
+            tr("{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}",
+               label=active_cli_label(store, chosen), names=", ".join(CLI_SPEC_BY_ID[cli]["label"] for cli in WEBSITE_CLIS)),
+            code="AGENT_CLI_NOT_FOR_WEBSITES",
+        )
+    return resolve_cli(store, requested)
 
 
 def active_cli_label(store: Store | None, cli_name: str, *, which_fn: Callable[[str], str | None] | None = None) -> str:

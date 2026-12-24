@@ -3050,5 +3050,6 @@
   "对话模型没有返回结果：{err}": "Sohbet modeli sonuç döndürmedi: {err}",
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Bu tur tamamlanmadı: {reason}\nDaha önce yapılanlar korunur. Sürdürmek için “devam” yazıp gönderin.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Desteklenmeyen kanal kategorisi: {capability} (izin verilen: {allowed})",
-  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Desteklenmeyen kanal protokolü: {protocol} (izin verilen: {allowed})"
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Desteklenmeyen kanal protokolü: {protocol} (izin verilen: {allowed})",
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": "{label} modelleme sitelerini kullanamaz. \"Yapay zekâ kanalları\" altındaki ajan komut satırı ayarlarında bunun yerine şunlardan birini seçin: {names}"
 }

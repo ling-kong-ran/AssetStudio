@@ -2561,6 +2561,16 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": {
+    "text": "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}",
+    "params": [
+      "label",
+      "names"
+    ],
+    "files": [
+      "core_daemon/agent_cli.py"
+    ]
+  },
   "{label} 仍有问题：{issues}。这是你接受的一版。": {
     "text": "{label} 仍有问题：{issues}。这是你接受的一版。",
     "params": [

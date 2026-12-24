@@ -3027,5 +3027,6 @@
   "对话模型没有返回结果：{err}": "The chat model returned no result: {err}",
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "This turn is not finished: {reason}\nWhat was done before stays. Send “continue” to go on.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Unsupported channel category: {capability} (allowed: {allowed})",
-  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Unsupported channel protocol: {protocol} (allowed: {allowed})"
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Unsupported channel protocol: {protocol} (allowed: {allowed})",
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": "{label} cannot work on modeling websites. In the agent command-line settings under \"AI channels\", choose one of these instead: {names}"
 }

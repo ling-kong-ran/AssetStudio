@@ -109,7 +109,7 @@
     }
   },
   "meshy": {
-    "origin": "https://app.meshy.ai",
+    "origin": "https://www.meshy.ai",
     "workspaceLink": {
       "selectors": ["a[data-testid='workspace-link']", "a[href='/workspace']"],
       "keywords": ["3D Workspace", "Workspace", "3D 工作区", "3D工作区", "工作区", "3D 工作台"]

@@ -1,3 +1,4 @@
+import websites from "../core_daemon/data/websites.json" with { type: "json" };
 import { getLocale, t } from "./i18n";
 
 export interface UpdateState {
@@ -520,6 +521,6 @@ export async function openProvider(kind:"tripo"|"meshy"){
     await n.openProvider(kind);
     return;
   }
-  window.open(kind==="meshy"?"https://app.meshy.ai/":"https://studio.tripo3d.ai/","_blank","noopener,noreferrer");
+  window.open(websites[kind].url,"_blank","noopener,noreferrer");
 }
 export const post=(body:unknown):RequestInit=>({method:"POST",body:JSON.stringify(body)});

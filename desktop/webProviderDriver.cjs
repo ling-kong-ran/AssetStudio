@@ -9,7 +9,7 @@ const {pageAction} = require('./providerPage.cjs');
 const {attachProviderDebugger} = require('./providerDebugger.cjs');
 const {t} = require('./i18n.cjs');
 
-const origins = new Map([['tripo', 'https://studio.tripo3d.ai'], ['meshy', 'https://app.meshy.ai']]);
+const origins = new Map(Object.entries(require('../core_daemon/data/websites.json')).map(([id, {url}]) => [id, new URL(url).origin]));
 const pollMs = 350;
 const retryMs = 6000;
 // How long an image job looks for a description box before it goes on without one.

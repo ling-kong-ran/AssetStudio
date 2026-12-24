@@ -21,10 +21,9 @@ const root=path.join(__dirname,'..'), entry=path.join(root,'dist','index.html'),
 const winIcon=path.join(root,'build','icon.ico'), pngIcon=path.join(root,'build','icon.png');
 const appIcon=(process.platform==='win32' && fs.existsSync(winIcon)) ? winIcon : pngIcon;
 let main,updates,gateway,devCloud,driver,browserUse,commands,workflowNotifications,providerSessions,activeMoveCancel=null;
-const providers=new Map([
-  ['tripo',{name:'Tripo Studio',url:'https://studio.tripo3d.ai/',domain:'tripo3d.ai',partition:'persist:tripo-studio'}],
-  ['meshy',{name:'Meshy',url:'https://app.meshy.ai/',domain:'meshy.ai',partition:'persist:meshy-studio'}],
-]);
+// The daemon and the interface read the same list.
+const providers=new Map(Object.entries(require('../core_daemon/data/websites.json')).map(([id,{label,url,domain}])=>
+  [id,{name:label,url,domain,partition:`persist:${id}-studio`}]));
 const providerWindows=new Map();
 const dock=createProviderDock({windows:providerWindows,providers,
   busy:kind=>Boolean(driver?.getAutomationState().some(state=>state.provider===kind)),

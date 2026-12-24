@@ -3102,5 +3102,6 @@
   "对话模型没有返回结果：{err}": "Das Chat-Modell hat kein Ergebnis geliefert: {err}",
   "这一轮没有做完：{reason}\n前面已经做好的部分会保留，发送「继续」可以接着做。": "Dieser Durchgang ist nicht fertig: {reason}\nWas bereits erledigt ist, bleibt erhalten. Senden Sie „weiter“, um fortzufahren.",
   "不支持的渠道类别：{capability}（可选：{allowed}）": "Nicht unterstützte Kanalkategorie: {capability} (erlaubt: {allowed})",
-  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Nicht unterstütztes Kanalprotokoll: {protocol} (erlaubt: {allowed})"
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": "Nicht unterstütztes Kanalprotokoll: {protocol} (erlaubt: {allowed})",
+  "{label} 不能操作建模网站。请在「AI 渠道」的 Agent 命令行设置里改用其中一个：{names}": "{label} kann keine Modellierungs-Websites bedienen. Wählen Sie in den Agent-Befehlszeilen-Einstellungen unter „KI-Kanäle“ stattdessen eines davon: {names}"
 }
