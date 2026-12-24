@@ -408,7 +408,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
         "input": {"cli": "codex"}, "policy": {"mode": "auto"}, "history": [{"checkpointId": "c1"}],
     }
     svc.runtime.outputs["views"] = {"label": "四视图", "items": [
-        {"title": run_id, "files": [{"src": "views/sheet.png", "name": "sheet.png", "kind": "image", "key": "sheet"},
+        {"title": run_id, "files": [{"src": "views/sheet.png", "name": "sheet.png", "kind": "picture", "key": "sheet"},
                                     {"src": None, "name": "big.glb", "kind": "model", "key": "model"}],
          "values": {"views": 4}}]}
 
@@ -424,7 +424,7 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     assert items[0]["picture"] == str((folder / "review" / "front.png").resolve())
     assert items[1]["picture"] is None  # a path outside the run folder is never handed out
     assert d["outputs"] == [{"step": "四视图", "part": run_id, "values": {"views": 4}, "files": [
-        {"name": "sheet.png", "kind": "image", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
+        {"name": "sheet.png", "kind": "picture", "key": "sheet", "path": str((folder / "views" / "sheet.png").resolve())},
         {"name": "big.glb", "kind": "model", "key": "model", "path": None}]}]
     assert [line["text"] for line in d["feed"]] == ["started: 四视图", "画好了 4 张视图", "建模 failed: 轮廓不符", "手肘角度"]
     assert d["feed"][2]["failed"] is True

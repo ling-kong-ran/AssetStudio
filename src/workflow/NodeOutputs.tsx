@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, ChevronLeft, ChevronRight, Images, LayoutGrid } from "lucide-react";
+import { Box, ChevronLeft, ChevronRight, File, Images, LayoutGrid, Table } from "lucide-react";
 import { useT } from "../i18n";
 import { workflowApi } from "./api";
-import { DaemonImage, Modal, runFileUrl } from "./ui";
-import type { NodeOutput, NodeOutputItem } from "./types";
+import { DaemonImage, Modal, runFileUrl, useDaemonImageState } from "./ui";
+import type { NodeOutput, NodeOutputItem, OutputFile } from "./types";
 
 function scoreLabel(result: NonNullable<NodeOutputItem["evaluation"]>) {
   return `${result.technical}/30`;
@@ -29,7 +29,7 @@ export function useNodeOutputs(runId: string, nodes: string[], stamp: string) {
 
 function shotsOf(outputs: NodeOutput[]): Shot[] {
   return outputs.flatMap((o) => o.items.flatMap((it) => it.files
-    .filter((f) => f.kind === "image" && f.src)
+    .filter((f) => f.kind === "picture" && f.src)
     .map((f) => ({ src: f.src!, name: f.name, title: it.title, node: o.label }))));
 }
 
@@ -40,7 +40,14 @@ export function OutputStrip({ runId, nodeId, label, stamp }: { runId: string; no
   const [open, setOpen] = useState<number | null>(null);
   const out = data?.[nodeId];
   const shots = useMemo(() => (out ? shotsOf([out]) : []), [out]);
-  const models = out ? out.items.reduce((n, it) => n + it.files.filter((f) => f.kind === "model").length, 0) : 0;
+  const count = (...kinds: OutputFile["kind"][]) => out ? out.items.reduce((n, it) => n + it.files.filter((f) => kinds.includes(f.kind)).length, 0) : 0;
+  const counted = [
+    shots.length && t("{n} 张图", { n: String(shots.length) }),
+    count("model") && t("{n} 个模型", { n: String(count("model")) }),
+    count("sound") && t("{n} 段声音", { n: String(count("sound")) }),
+    count("video") && t("{n} 段视频", { n: String(count("video")) }),
+    count("table", "file") && t("{n} 个文件", { n: String(count("table", "file")) }),
+  ].filter(Boolean);
   return (
     <div className="wf-outs" aria-label={t("{name}的产出", { name: label })}>
       <span className="k">{t("产出")}</span>
@@ -58,9 +65,7 @@ export function OutputStrip({ runId, nodeId, label, stamp }: { runId: string; no
               ))}
             </div>
             <span className="dim num">
-              {shots.length > 0 && t("{n} 张图", { n: String(shots.length) })}
-              {models > 0 && (shots.length > 0 ? " · " : "") + t("{n} 个模型", { n: String(models) })}
-              {shots.length === 0 && models === 0 && t("{n} 份数据", { n: String(out.items.length) })}
+              {counted.length > 0 ? counted.join(" · ") : t("{n} 份数据", { n: String(out.items.length) })}
             </span>
             <button type="button" className="btn btn-quiet has-icon" onClick={() => setOpen(-1)}><LayoutGrid className="i" />{t("查看全部产出")}</button>
           </>
@@ -84,10 +89,27 @@ export function StageOutputs({ runId, nodes, title, stamp, onClose }: { runId: s
   return <OutputGallery runId={runId} outputs={nodes.map((n) => data[n]).filter(Boolean)} title={title} start={null} onClose={onClose} />;
 }
 
+/** A sound or a video of the run, to be played in place. */
+function Playable({ runId, file }: { runId: string; file: OutputFile }) {
+  const t = useT();
+  const { url, failed } = useDaemonImageState(runFileUrl(runId, file.src));
+  return (
+    <figure className="wf-out-play" title={file.key}>
+      {failed ? <span role="alert" className="bad">{t("这个文件读不出来")}</span>
+        : !url ? <span className="dim">{t("读取中…")}</span>
+        : file.kind === "sound" ? <audio controls src={url} aria-label={file.name} /> : <video controls src={url} aria-label={file.name} />}
+      <figcaption>{file.name}</figcaption>
+    </figure>
+  );
+}
+
+const NAMED = { model: Box, table: Table, file: File, sound: File, video: File, picture: File };
+
 function ItemCard({ runId, item, shots, onZoom }: { runId: string; item: NodeOutputItem; shots: Shot[]; onZoom: (i: number) => void }) {
   const t = useT();
-  const pics = item.files.filter((f) => f.kind === "image" && f.src);
-  const models = item.files.filter((f) => f.kind === "model");
+  const pics = item.files.filter((f) => f.kind === "picture" && f.src);
+  const played = item.files.filter((f) => (f.kind === "sound" || f.kind === "video") && f.src);
+  const named = item.files.filter((f) => !pics.includes(f) && !played.includes(f));
   const hasValues = Object.keys(item.values).length > 0;
   return (
     <article className="wf-out-item">
@@ -125,8 +147,9 @@ function ItemCard({ runId, item, shots, onZoom }: { runId: string; item: NodeOut
           })}
         </div>
       )}
-      {models.length > 0 && (
-        <div className="wf-out-models">{models.map((f) => <span key={f.key + f.name} className="tag outline" title={f.key}><Box className="i xs" />{f.name}</span>)}</div>
+      {played.map((f) => <Playable key={f.src! + f.key} runId={runId} file={f} />)}
+      {named.length > 0 && (
+        <div className="wf-out-files">{named.map((f) => { const Icon = NAMED[f.kind]; return <span key={f.key + f.name} className="tag outline" title={f.key}><Icon className="i xs" />{f.name}</span>; })}</div>
       )}
       {hasValues && (
         <details className="wf-out-data">
@@ -134,14 +157,14 @@ function ItemCard({ runId, item, shots, onZoom }: { runId: string; item: NodeOut
           <pre>{JSON.stringify(item.values, null, 2)}</pre>
         </details>
       )}
-      {pics.length === 0 && models.length === 0 && !hasValues && <p className="wf-outs-empty">{t("这一步没有改动数据")}</p>}
+      {item.files.length === 0 && !hasValues && <p className="wf-outs-empty">{t("这一步没有改动数据")}</p>}
     </article>
   );
 }
 
 /**
  * Everything the steps produced, part by part: pictures (click to look closer, arrows or ←/→ to go through all of
- * them), models by name, and the rest of the output as data.
+ * them), sounds and videos to play, other files by name, and the rest of the output as data.
  */
 export function OutputGallery({ runId, outputs, title, start, onClose }: { runId: string; outputs: NodeOutput[]; title: string; start: number | null; onClose: () => void }) {
   const t = useT();

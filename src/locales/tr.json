@@ -5176,5 +5176,9 @@
   "跳过": "Atla",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "AssetStudioVfx C++ eklentisini içerir; eklenti Windows’ta Unreal Engine {version} için derlenmiş olarak gelir: orada projeyi açıp kullanın. Mac’te, Linux’ta veya başka bir motor sürümünde, projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin. Oyunu bağımsız program olarak paketlemek de derleme gerektirir.",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "AssetStudioVfx C++ eklentisini içerir: projeyi ilk açışınızda düzenleyicinin onu derlemesine izin verin.",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "Başka bir panele sürüklemek için {key} basılı tutun, {esc} iptal eder"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "Başka bir panele sürüklemek için {key} basılı tutun, {esc} iptal eder",
+  "{n} 段声音": "{n} ses",
+  "{n} 段视频": "{n} video",
+  "{n} 个文件": "{n} dosya",
+  "这个文件读不出来": "Bu dosya okunamadı."
 }

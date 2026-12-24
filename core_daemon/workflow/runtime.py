@@ -1382,7 +1382,7 @@ class WorkflowRuntime:
 
     def node_outputs(self, run_id: str, node_ids: list[str]) -> dict[str, dict[str, Any]]:
         """What each step wrote the last time it finished, for the run and for every part that runs the step: the
-        state keys it changed (cut down for reading) and the pictures and models those point at."""
+        state keys it changed (cut down for reading) and the files those point at."""
         run = self._need(run_id)
         root_id = run["root_run_id"] or run_id
         defn = registry.of_run(run)

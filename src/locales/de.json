@@ -5305,5 +5305,9 @@
   "跳过": "Überspringen",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Enthält das C++-Plugin AssetStudioVfx, für Unreal Engine {version} unter Windows bereits kompiliert: Dort das Projekt öffnen und verwenden. Auf dem Mac, unter Linux oder mit einer anderen Engine-Version kompiliert es der Editor auf Nachfrage beim ersten Öffnen des Projekts. Auch beim Verpacken des Spiels als eigenständiges Programm wird kompiliert.",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "Enthält das C++-Plugin AssetStudioVfx: Lassen Sie es beim ersten Öffnen des Projekts vom Editor kompilieren.",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "Mit {key} in ein anderes Panel ziehen, {esc} bricht ab"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "Mit {key} in ein anderes Panel ziehen, {esc} bricht ab",
+  "{n} 段声音": "{n} Klänge",
+  "{n} 段视频": "{n} Videos",
+  "{n} 个文件": "{n} Dateien",
+  "这个文件读不出来": "Diese Datei konnte nicht gelesen werden."
 }

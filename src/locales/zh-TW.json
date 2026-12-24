@@ -4460,5 +4460,9 @@
   "跳过": "跳過",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "內含 C++ 外掛 AssetStudioVfx，已為 Windows 上的 Unreal Engine {version} 編譯好，在那裡開啟專案就能用。在 Mac、Linux 或其他引擎版本上，首次開啟專案時按提示編譯；把遊戲打包成獨立程式時也要編譯。",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "內含 C++ 外掛 AssetStudioVfx，首次開啟專案時按提示編譯。",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "按住 {key} 拖進別的面板，按 {esc} 取消"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "按住 {key} 拖進別的面板，按 {esc} 取消",
+  "{n} 段声音": "{n} 段聲音",
+  "{n} 段视频": "{n} 段影片",
+  "{n} 个文件": "{n} 個檔案",
+  "这个文件读不出来": "這個檔案讀不出來"
 }

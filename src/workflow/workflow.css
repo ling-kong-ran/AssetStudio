@@ -313,7 +313,10 @@ button.wf-sheet:hover .wf-zoom, button.wf-sheet:focus-visible .wf-zoom { opacity
 .wf-lightbox .wf-out-pic img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
 .wf-out-pic:hover { box-shadow: 0 0 0 1px var(--text-3); } .wf-out-pic:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .wf-out-cap { position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - 8px); padding: 0 var(--sp-2); border-radius: var(--r-inner); background: var(--stage-chip); color: var(--stage-text); font-size: var(--fs-xs); line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf-out-models { display: flex; flex-wrap: wrap; gap: var(--sp-2); } .wf-out-models .tag { gap: var(--sp-2); }
+.wf-out-files { display: flex; flex-wrap: wrap; gap: var(--sp-2); } .wf-out-files .tag { gap: var(--sp-2); }
+.wf-out-play { margin: 0; display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--text-2); }
+.wf-out-play audio, .wf-out-play video { width: 100%; border-radius: var(--r-control); } .wf-out-play video { background: var(--bg-sunken); }
+.wf-out-play figcaption { padding: 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wf-out-play .bad { color: var(--danger); }
 .wf-out-data summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); padding: 0 2px; }
 .wf-out-data pre { margin: var(--sp-3) 0 0; max-height: 220px; overflow: auto; padding: var(--sp-3); border-radius: var(--r-control); background: var(--bg-sunken); font-size: var(--fs-xs); line-height: 16px; color: var(--text-2); white-space: pre-wrap; word-break: break-word; }
 .wf-out-zoombar { display: flex; align-items: center; gap: var(--sp-3); padding: 0 0 var(--sp-4); font-size: var(--fs-sm); min-width: 0; } .wf-out-zoombar .trunc { min-width: 0; color: var(--text-2); }

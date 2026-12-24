@@ -5303,5 +5303,9 @@
   "跳过": "Salta",
   "内含 C++ 插件 AssetStudioVfx，已为 Windows 上的 Unreal Engine {version} 编译好，在那里打开工程就能用。在 Mac、Linux 或其他引擎版本上，首次打开工程时按提示编译；把游戏打包成独立程序时也要编译。": "Contiene il plugin C++ AssetStudioVfx, già compilato per Unreal Engine {version} su Windows: lì basta aprire il progetto. Su Mac, su Linux o con un’altra versione del motore, lascia che l’editor lo compili alla prima apertura del progetto. Anche per creare il pacchetto del gioco come programma autonomo serve la compilazione.",
   "内含 C++ 插件 AssetStudioVfx，首次打开工程时按提示编译。": "Contiene il plugin C++ AssetStudioVfx: lascia che l’editor lo compili alla prima apertura del progetto.",
-  "按住 {key} 拖进别的面板，按 {esc} 取消": "Tieni premuto {key} per trascinare in un altro pannello, {esc} annulla"
+  "按住 {key} 拖进别的面板，按 {esc} 取消": "Tieni premuto {key} per trascinare in un altro pannello, {esc} annulla",
+  "{n} 段声音": "{n} suoni",
+  "{n} 段视频": "{n} video",
+  "{n} 个文件": "{n} file",
+  "这个文件读不出来": "Impossibile leggere questo file."
 }
