@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -425,7 +426,7 @@ def _run_projections(entries, prototypes, project, check):
                     if active and sum(active.values()) + size > headroom:
                         continue
                     queue.remove(job)
-                    active[executor.submit(project, job)] = size
+                    active[executor.submit(copy_context().run, project, job)] = size
                 done, _ = wait(active, return_when=FIRST_COMPLETED, timeout=1)
                 for future in done:
                     active.pop(future)

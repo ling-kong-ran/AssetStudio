@@ -221,16 +221,11 @@ def _arrays(recipe, path, placements=None, layers=None):
     return {key: material_source.material_key(palette[key]) for key in names}, high - low
 
 
-def _run(store, folder, scene, check, cancel=None):
-    check()
+def _run(store, folder, scene):
     path = folder / "project.json"
     path.write_bytes(material_source._json(scene))
     result = folder / "project.blend"
-    try:
-        blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result], timeout=360,
-                    store=store, cancel_event=cancel)
-    finally:
-        check()  # a step stopped meanwhile ends as stopped, not as a failed Blender
+    blender.run(_SCRIPT, [path, result], cwd=folder, what=tr("保存 Blender 工程"), writes=[result], timeout=360, store=store)
     return result
 
 
@@ -284,7 +279,7 @@ def _scene(folder, assets, bundle, check, source=None):
     return scene
 
 
-def publish(store, root, source, bundle, check, cancel=None):
+def publish(store, root, source, bundle, check):
     """Only content-addressed, complete files survive successful publication."""
     root.mkdir(parents=True, exist_ok=True)
     # In particular Blender and libpng on Windows may still enforce MAX_PATH.
@@ -293,7 +288,7 @@ def publish(store, root, source, bundle, check, cancel=None):
         folder = Path(tmp)
         assets = material_source.publish(folder, source, bundle["recipes"], check, ctx=SimpleNamespace(store=store))
         scene = _scene(folder, assets, bundle, check, source)
-        native = _run(store, folder, scene, check, cancel)
+        native = _run(store, folder, scene)
         exchange = folder / "master.glb"
         spans = _exchange(folder / "source", assets, exchange, check, bundle.get("joints"))
         return {
@@ -304,7 +299,7 @@ def publish(store, root, source, bundle, check, cancel=None):
         }
 
 
-def imported(store, root, source, check, cancel=None):
+def imported(store, root, source):
     """Archive an existing mesh without pretending it has a parametric history."""
     from ...motion_edit import _load_glb
 
@@ -322,7 +317,7 @@ def imported(store, root, source, check, cancel=None):
         with tempfile.TemporaryDirectory(prefix="as-import-", dir=store.stage, ignore_cleanup_errors=True) as tmp:
             staged = Path(tmp) / "input.glb"
             shutil.copyfile(source, staged)
-            native = _run(store, Path(tmp), {"import": str(staged)}, check, cancel)
+            native = _run(store, Path(tmp), {"import": str(staged)})
             project = _commit(root, native)
         master_source._publish(marker, material_source._json({"file": exchange, "project": project}))
     bindings = json.loads(marker.read_bytes())

@@ -1,4 +1,5 @@
-"""Tracking of the child processes a workflow node starts, so that a cancel or a restart can end them.
+"""What the code below a workflow node needs to know of its run without being handed it: whether the run was stopped, its log, and
+where to record the child processes it starts, so that a cancel or a restart can end them.
 
 A process is identified by its pid AND its OS creation time, because pids are reused.
 """
@@ -28,15 +29,32 @@ class Binding:
     records: Any
     run_id: str
     node_id: Callable[[], str]
+    stop: threading.Event | None = None
+    log: Callable[[str], None] | None = None
 
 
 @contextlib.contextmanager
-def bind(records: Any, run_id: str, node_id: Callable[[], str]) -> Iterator[None]:
-    token = _binding.set(Binding(records, run_id, node_id))
+def bind(records: Any, run_id: str, node_id: Callable[[], str], *, stop: threading.Event | None = None,
+         log: Callable[[str], None] | None = None) -> Iterator[None]:
+    """Everything called in here belongs to the run `run_id`. A new thread does not, unless it is started with `copy_context()`."""
+    token = _binding.set(Binding(records, run_id, node_id, stop, log))
     try:
         yield
     finally:
         _binding.reset(token)
+
+
+def stop_event() -> threading.Event | None:
+    """Set once the run this is called for was stopped. None outside of a run."""
+    binding = _binding.get()
+    return binding.stop if binding else None
+
+
+def log(text: str) -> None:
+    """A line in the log of the run this is called for. Nothing outside of a run."""
+    binding = _binding.get()
+    if binding and binding.log:
+        binding.log(text)
 
 
 def creation_time(pid: int) -> float | None:

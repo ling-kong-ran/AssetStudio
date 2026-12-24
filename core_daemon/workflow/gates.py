@@ -33,8 +33,8 @@ from .types import (
 _context: contextvars.ContextVar[RunContext | None] = contextvars.ContextVar("workflow_run_context", default=None)
 
 
-class Aborted(Exception):
-    """A decision said `abort`: the run ends as cancelled."""
+class Aborted(Cancelled):
+    """A decision said `abort`: the person stopped the run with their answer."""
 
 
 class Unsure(Exception):
@@ -168,7 +168,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
             if spec.by in ("ai", "paid"):
                 _spend_gate(ctx, spec)
             update = _checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
-        except (Cancelled, Aborted, GraphBubbleUp):
+        except GraphBubbleUp:
             raise
         except Exception as exc:
             ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__}, spec.id)
@@ -187,7 +187,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         ctx.node_id = spec.id
         try:
             return decide(ctx, state)
-        except (Cancelled, Aborted, GraphBubbleUp):
+        except GraphBubbleUp:
             raise
         except Exception as exc:
             ctx.emit("node_error", {"message": str(exc)[:500], "type": type(exc).__name__, "gate": True}, spec.id)

@@ -339,7 +339,7 @@ class WorkflowRuntime:
                     del _instances[key]
         self._closing = True
         with self._lock:
-            for event in self._cancel.values():
+            for event in (*self._cancel.values(), *(step for steps in self._steps.values() for step in steps)):
                 event.set()
         procs.kill_run(set(self._roots) | set(self._roots.values()))
         with self._lock:
@@ -501,7 +501,7 @@ class WorkflowRuntime:
                 return
             try:
                 task()
-            except Exception:
+            except BaseException:  # the worker goes on with the next task whatever this one raised
                 logger.exception("workflow worker task failed")
 
     def _dispatch(self, run_id: str, payload: Any) -> None:
@@ -523,7 +523,7 @@ class WorkflowRuntime:
                 job = jobs.pop(0)
             try:
                 self._run_job(run_id, job)
-            except Exception as exc:
+            except BaseException as exc:  # else the run would count as being worked on for ever
                 logger.exception("workflow run %s crashed outside its node", run_id)
                 err_text = str(exc).strip() or type(exc).__name__
                 if self._set(run_id, "failed", expect=["running", "queued"], error=err_text[:500]):
@@ -549,7 +549,7 @@ class WorkflowRuntime:
         token = gates.set_context(ctx)
         try:
             with use_locale(run.get("locale")), projects.use_project(run.get("project_id")), procs.bind(
-                self.records, run_id, lambda: ctx.node_id
+                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log
             ):
                 payload = self._recovery_payload(graph, cfg, run) if job.payload is _RECOVER else job.payload
                 if payload is not _RECOVER_SETTLE:
@@ -558,7 +558,7 @@ class WorkflowRuntime:
                     ):
                         ctx.check_cancelled()
                 self._settle(run_id, graph, cfg)
-        except (Cancelled, gates.Aborted) as stop:
+        except Cancelled as stop:
             self._after_stop(run_id, closing=self._closing, note=str(stop))
         except Exception as exc:
             if cancel.is_set():
@@ -1066,7 +1066,7 @@ class WorkflowRuntime:
                 new_cfg = graph.update_state(target.config, values, as_node=as_node)
             else:
                 new_cfg = graph.update_state(target.config, None, as_node="__copy__")
-        except Exception:
+        except BaseException:
             self._set(run_id, run["status"], expect=["queued"], finished_at=run.get("finished_at"))
             self._maybe_wake(self._need(run_id))
             raise
@@ -1203,7 +1203,8 @@ class WorkflowRuntime:
 
     def run_step(self, run_id: str, node_id: str, action: Callable[[], Any]) -> Any:
         """Run one piece of node-style work (an AI call) for a run, outside its graph: `gates.context()` works inside,
-        files go below the run tree's folder, spend is recorded on the tree, cancelling the run stops it."""
+        files go below the run tree's folder, spend is recorded on the tree, cancelling the run stops it: a `Problem` for
+        the caller, who is no step."""
         run = self._need(run_id)
         cancel = threading.Event()
         with self._lock:
@@ -1213,9 +1214,11 @@ class WorkflowRuntime:
         token = gates.set_context(ctx)
         try:
             with use_locale(run.get("locale")), projects.use_project(run.get("project_id")), procs.bind(
-                self.records, run_id, lambda: ctx.node_id
+                self.records, run_id, lambda: ctx.node_id, stop=cancel, log=ctx.log
             ):
                 return action()
+        except Cancelled as stop:
+            raise Problem(409, str(stop) or tr("任务已取消"), code="TURN_CANCELLED") from stop
         finally:
             gates.reset_context(token)
             with self._lock:

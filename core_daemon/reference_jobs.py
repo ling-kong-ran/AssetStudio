@@ -21,6 +21,7 @@ from . import shared_files
 from .i18n import current_locale, tr, use_locale
 from .image_limits import MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store
+from .workflow.types import Cancelled
 
 _RUN_LOCK = threading.Lock()
 _JOB_ID_RE = re.compile(r"r3d_[a-f0-9]{12}")
@@ -295,3 +296,7 @@ def _run_locked(store: Store, job_id: str) -> None:
         except Exception as exc:  # whoever asks for the job reads the message; the job stays inspectable
             job.update(stage="failed", finishedAt=time.time(), error=str(exc), errorCode=getattr(exc, "code", None))
             _write(store, job)
+        except Cancelled as stop:  # of the run that asked for the job
+            job.update(stage="failed", finishedAt=time.time(), error=str(stop) or tr("任务已取消"), errorCode="TURN_CANCELLED")
+            _write(store, job)
+            raise

@@ -191,7 +191,6 @@ def _grind(state: dict) -> dict:
     seconds = float(os.environ.get("WF_SLOW_PROC", "0"))
     code, _, _, _ = run_program.run(
         [sys.executable, "-c", f"import time; time.sleep({seconds})"], cwd=ctx.new_dir(), timeout=seconds + 60,
-        cancel_event=ctx.cancel,
     )
     if code != 0:
         raise RuntimeError(f"grind process ended with {code}")

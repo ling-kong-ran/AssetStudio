@@ -345,7 +345,7 @@ def check(state: State) -> dict[str, Any]:
         old = state.get("before") or []
         if report["problems"] and report["checked"] and shop.library and target and target not in made["ids"]:
             old = shop.check(ctx, [target], {**state, "budget": None})["problems"]
-    except (Cancelled, GraphBubbleUp):
+    except GraphBubbleUp:
         raise
     except Exception as exc:  # no result is not a pass; the work itself stays
         return {"report": {"checked": False, "known": [], "items": [], "problems": [

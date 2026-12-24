@@ -58,7 +58,7 @@ def _built(folder, finishes):
 
 def _build(tmp_path, monkeypatch):
     # Only Blender's file writer is replaced. Exercise the actual glTF and map packers.
-    def native(store, folder, scene, check, cancel=None):
+    def native(store, folder, scene):
         assert folder.parent == store.stage
         assert len(scene["components"]["part"]["copies"]) == 2
         assert (folder / "part_0.npz").is_file()

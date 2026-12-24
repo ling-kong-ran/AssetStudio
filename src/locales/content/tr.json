@@ -117,7 +117,7 @@
   "付费云端内容与每月点数": "Ücretli bulut içeriği ve aylık kredi",
   "全部本地功能，导出的作品可商用": "Tüm yerel özellikler, dışa aktarılanlar ticari olarak kullanılabilir",
   "导出的作品可永久用于商业项目": "Dışa aktarılanlar ticari projelerde süresiz kullanılabilir",
-  "模型设计，程序求解身体": "Model tasarlar, program bedeni hesaplar",
   "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": "Herhangi bir görsel MCP sunucusu bağlayın: adrese sunucunun HTTP URL'sini (örneğin http://127.0.0.1:8188/mcp), model alanına araç adını yazın",
-  "自定义生图 MCP 扩展（HTTP）": "Özel görsel MCP uzantısı (HTTP)"
+  "自定义生图 MCP 扩展（HTTP）": "Özel görsel MCP uzantısı (HTTP)",
+  "模型设计，程序求解身体": "Model tasarlar, program bedeni hesaplar"
 }

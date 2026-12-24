@@ -462,7 +462,7 @@ def _saved(store, params, scene, effect_notes, target, leave_out, kept) -> dict:
         file.write(scenes.stored_scene_json(scene).encode())
     try:
         scenes.save_scene(store, scene_id=ident, name=scene["name"], scene=scene, description=str(params.get("description", "")))
-    except Exception:
+    except BaseException:
         path.unlink(missing_ok=True)
         raise
     kept["sceneId"] = ident

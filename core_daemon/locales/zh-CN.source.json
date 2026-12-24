@@ -3609,15 +3609,6 @@
       "core_daemon/blender.py"
     ]
   },
-  "{what}已取消": {
-    "text": "{what}已取消",
-    "params": [
-      "what"
-    ],
-    "files": [
-      "core_daemon/blender.py"
-    ]
-  },
   "{what}无法读取：{reason}": {
     "text": "{what}无法读取：{reason}",
     "params": [
@@ -3630,6 +3621,15 @@
   },
   "{what}超时，请降低复杂度后重试": {
     "text": "{what}超时，请降低复杂度后重试",
+    "params": [
+      "what"
+    ],
+    "files": [
+      "core_daemon/blender.py"
+    ]
+  },
+  "{what}：Blender 意外退出，再启动一次": {
+    "text": "{what}：Blender 意外退出，再启动一次",
     "params": [
       "what"
     ],
@@ -5275,8 +5275,12 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/live_turns.py",
       "core_daemon/media.py",
-      "core_daemon/studio_agent.py"
+      "core_daemon/production.py",
+      "core_daemon/reference_jobs.py",
+      "core_daemon/studio_agent.py",
+      "core_daemon/workflow/runtime.py"
     ]
   },
   "任务已更改，请获取最新版本": {

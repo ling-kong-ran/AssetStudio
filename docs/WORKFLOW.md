@@ -11,7 +11,7 @@
 | `gates.py` | 由 `GraphSpec` 建图，在每个节点后面加确认关 |
 | `policy.py` | 确认方式、返工次数和花费上限 |
 | `records.py`、`checkpointer.py` | 运行记录与 LangGraph 检查点，都在 `workflows.db` |
-| `procs.py` | 记录节点启动的子进程，取消或重启时结束它们 |
+| `procs.py` | 让节点调用到的代码知道自己属于哪个运行：运行停了没有、运行日志、记录启动的子进程，取消或重启时结束它们 |
 | `channels/` | 应用内、桌面通知和 Webhook |
 | `workshop_steps.py` | 各工坊共用的「Agent 制作」和「检查」节点，以及每个工坊自己的技能、检查项和输入 |
 | `packs.py` | 付费工作流：云端加密下发的步骤编排、提示词和默认输入，不含代码 |
@@ -107,6 +107,9 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 确认方式有四种：`auto`（默认，无人托管）、`key`（关键处）、`every`（每步）、`custom`（逐个节点）。每次到确认关时现读，运行中可以切换。
 - 节点里 `interrupt()` 之前的代码在恢复时会再执行一次，所以那之前不能有副作用。`interrupt()` 靠抛异常暂停，外面不能有会吞掉它的 `try`。详见 `gates.py` 开头的规则。
 - 耗时的调用用 `ctx.kept` 记下结果。做完的直接取结果；失败或做到一半进程没了就没有结果，运行继续时自动再做一次。`ctx.once` 只给能查出上次做成没有的步骤用。让图像模型画图用 `media.image`，由谁来画用 `workflow/pictures.py`。
+- 停止不是失败，也不是结果：它是 `Cancelled`，属于 `BaseException`，步骤里的 `except Exception` 接不到它，被停下的步骤不留结果，继续时重做。出错或停止时都要做的收尾写在 `finally` 或 `except BaseException` 里。
+- 用 `run_program.run` 或 `blender.run` 启动的程序随运行一起停：已经停止就不启动，正在运行就结束它，然后抛 `Cancelled`，步骤不用传停止信号。只有停下后还要先处理程序输出的调用方才传自己的 `cancel_event`。步骤自己开的线程要用 `copy_context().run` 启动，否则里面的程序不属于这个运行。
+- Blender 崩溃时，`blender.run` 自动再启动一次，并写进运行日志；超时、脚本报错和停止不重试。脚本直接修改的文件要列在 `changes` 里，没做成时恢复原样。
 - 运行停止后还有事在别处接着进行时（例如网站上已经开始的生成），步骤用 `raise Cancelled(说明)` 停下，说明记在运行的 `error` 里，界面写在“已停止”旁边。
 - 后端重启时，没跑完的运行标为 `interrupted`，进度保留。确认方式是 `auto` 的随后自己接着跑，其他方式的等用户点「接着做」。用户停下的和失败的运行不会自己接着跑。
 

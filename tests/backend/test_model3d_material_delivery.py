@@ -324,7 +324,7 @@ def test_a_move_that_makes_parts_collide_is_not_applied(cube):
 @pytest.fixture
 def two_prototypes(tmp_path, monkeypatch):
     """The state after the paint step for a master of two parts."""
-    def native(store, folder, scene, check, cancel=None):
+    def native(store, folder, scene):
         (folder / "source.blend").write_bytes(b"blend-stub")
         return folder / "source.blend"
 

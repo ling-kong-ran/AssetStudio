@@ -572,7 +572,7 @@ def build_game_asset(
                 ),
                 tags=["引擎交付"],
             )
-        except Exception:
+        except BaseException:
             shutil.rmtree(dest, ignore_errors=True)
             raise
         if joints:

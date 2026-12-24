@@ -18,10 +18,13 @@ from blender_env import install_stand_in
 from fastapi.testclient import TestClient
 from glb_fixture import sample_glb
 
-from core_daemon import blender, run_program
+from core_daemon import blender, mcp_compact, run_program
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import _looks_like_gpu_crash, create_compact_mcp
 from core_daemon.store import Problem, ProductionError, Store
+from core_daemon.workflow import procs
+from core_daemon.workflow.records import Records
+from core_daemon.workflow.types import Cancelled
 
 ROOT = Path(__file__).resolve().parents[2]
 WHAT = "烘焙贴图"
@@ -240,13 +243,131 @@ def test_timeout_ends_blender_and_its_children(stand_in, start, job, caplog):
     assert _ends(int((job / "pid").read_text()))
 
 
-def test_cancel_ends_blender(stand_in, start):
-    cancel = threading.Event()
-    threading.Timer(1, cancel.set).start()
-    began = time.monotonic()
-    with pytest.raises(blender.Cancelled):
-        start("import time\ntime.sleep(60)", cancel_event=cancel)
-    assert time.monotonic() - began < 20
+def test_a_stop_of_the_run_ends_blender(stand_in, start, job, tmp_path):
+    """Stopped like this Blender looks as if it had crashed, and must not be started again."""
+    stop, began = threading.Event(), time.monotonic()
+
+    def once_it_runs() -> None:
+        while not (job / "starts").exists() and time.monotonic() - began < 30:
+            time.sleep(0.05)
+        stop.set()
+
+    threading.Thread(target=once_it_runs).start()
+    with procs.bind(Records(Store(tmp_path / "library")), "run", lambda: "step", stop=stop), pytest.raises(Cancelled):
+        start(_COUNTED.format(folder=str(job)) + "import time\ntime.sleep(120)", timeout=100)
+    assert time.monotonic() - began < 60 and (job / "starts").read_text() in ("", "x")
+
+
+# ------------------------------------------------------------ a crash
+
+
+# How often a script ran is counted in a file, which outlives the process.
+_COUNTED = ("import os, pathlib, sys\nstarts = pathlib.Path({folder!r}, 'starts')\n"
+            "starts.write_text(starts.read_text() + 'x' if starts.exists() else 'x')\nfirst = starts.read_text() == 'x'\n")
+_CRASH = "os.abort()\n" if os.name != "nt" else "os._exit(11)\n"
+
+
+def _starts(folder: Path) -> int:
+    return len((folder / "starts").read_text())
+
+
+def test_a_crash_is_started_once_more(stand_in, start, job, tmp_path, caplog):
+    out, lines = job / "out.glb", []
+    source = _COUNTED.format(folder=str(job)) + f"out = pathlib.Path({str(out)!r})\nassert not out.exists()\n"
+    with procs.bind(Records(Store(tmp_path / "library")), "run", lambda: "step", log=lines.append), caplog.at_level(logging.WARNING):
+        assert "材质\n" in start(source + "out.write_text('half' if first else 'whole')\nif first:\n    " + _CRASH + "print('材质')", writes=[out])
+    assert _starts(job) == 2 and out.read_text() == "whole"
+    assert lines == ["烘焙贴图：Blender 意外退出，再启动一次"]
+    assert "Blender failed (烘焙贴图, exit" in caplog.text and "Starting Blender once more (烘焙贴图)" in caplog.text
+
+
+def test_a_crash_that_comes_again_is_the_error(stand_in, start, job):
+    with pytest.raises(blender.Crashed) as caught:
+        start(_COUNTED.format(folder=str(job)) + "print('start', len(starts.read_text()), flush=True)\n" + _CRASH)
+    assert _starts(job) == 2 and "start 2" in caught.value.detail and "start 1" not in caught.value.detail
+    assert caught.value.user_message.startswith("烘焙贴图失败：Blender 意外退出（") and caught.value.__context__ is None
+
+
+@pytest.mark.parametrize("then, options", [
+    ("raise ValueError('坏文件')", {}),
+    ("sys.exit(1)", {}),
+    ("print('ASTUDIO_RESULT {\"error\": \"no quads\"}', flush=True)\n" + _CRASH, {}),
+    ("import time\ntime.sleep(60)", {"timeout": 6}),
+    ("", {"writes": ["out.glb"]}),
+], ids=["exception", "exit code", "reported error", "time limit", "no file"])
+def test_only_a_crash_is_repeated(stand_in, start, job, then, options):
+    if "writes" in options:
+        options = {"writes": [job / name for name in options["writes"]]}
+    with pytest.raises(blender.BlenderError) as caught:
+        start(_COUNTED.format(folder=str(job)) + then, **options)
+    assert _starts(job) == 1 and not isinstance(caught.value, blender.Crashed)
+
+
+@pytest.mark.parametrize("code, posix, windows", [
+    (0, False, False), (1, False, False),  # done, an exception in the script
+    (3, False, True), (11, False, True),  # no script of ours ends like this; Blender's own handler does on Windows
+    (-11, True, True), (139, True, True),  # SIGSEGV, also behind a shell script that starts Blender
+    (0xC0000005, True, True),  # access violation
+])
+def test_what_counts_as_a_crash(code, posix, windows):
+    assert (blender._crashed(code, windows=False), blender._crashed(code, windows=True)) == (posix, windows)
+
+
+@pytest.mark.parametrize("ending", ["crash", "crash twice", "exception", "time limit", "done"])
+def test_a_file_changed_in_place_is_changed_once_or_not_at_all(stand_in, job, ending):
+    """A script that adds to a scene and crashes after saving it would add everything twice at its second start."""
+    scene, new = job / "scene.blend", job / "new.blend"
+    scene.write_text("base")
+    then = {"crash": "if first:\n    " + _CRASH, "crash twice": _CRASH, "exception": "raise ValueError('bad')",
+            "time limit": "import time\ntime.sleep(60)", "done": ""}[ending]
+    script = _script(job, _COUNTED.format(folder=str(job)) + f"for path in (r{str(scene)!r}, r{str(new)!r}):\n"
+                          "    with open(path, 'a') as file:\n        file.write('+part')\n" + then)
+    if ending in ("crash", "done"):
+        blender.run(script, [], cwd=job, what=WHAT, changes=[scene, new])
+        assert (scene.read_text(), new.read_text()) == ("base+part", "+part")
+    else:
+        with pytest.raises(blender.BlenderError):
+            blender.run(script, [], cwd=job, what=WHAT, changes=[scene, new], timeout=3 if ending == "time limit" else 30)
+        assert scene.read_text() == "base" and not new.exists()
+    assert {path.name for path in job.iterdir()} <= {"script.py", "starts", "scene.blend", "new.blend"}
+
+
+def test_an_agents_change_to_a_scene_is_made_once_when_blender_crashes(tmp_path, monkeypatch):
+    """The session scene is saved before the pictures of it are made, which is where Blender crashes."""
+    store, ends = Store(tmp_path / "library"), [0, -11, 0, -11, -11, 1]
+
+    def adds_a_part(command, **_options):
+        scene, _request, meta = map(Path, command[command.index("--") + 1:])
+        scene.write_text((scene.read_text() if scene.exists() else "") + "+part")
+        code = ends.pop(0)
+        if code == 0:
+            meta.write_text(json.dumps({"captures": {}, "scene": {}}), encoding="utf-8")
+        return code, b"", b"", False
+
+    monkeypatch.setattr(blender, "executable", lambda store=None: Path("blender"))
+    monkeypatch.setattr(run_program, "run", adds_a_part)
+    monkeypatch.setitem(mcp_compact._SAFE_RENDER, "on", False)
+    server = create_compact_mcp(store)
+
+    def ask(op):
+        params = {"op": op, "session_id": "crate", "script": "import bpy"}
+        answer = asyncio.run(server.call_tool("model_3d", {"action": "blender_session", "params": params}))
+        return json.loads((answer[0] if isinstance(answer, tuple) else answer)[0].text)
+
+    for op, parts, ok in (("init", 1, True), ("exec", 2, True), ("exec", 2, False)):
+        answer = ask(op)
+        assert answer["ok"] is ok, answer
+        ((scene,)) = store.root.rglob("scene.blend")
+        assert scene.read_text() == "+part" * parts
+    assert ends == []
+
+
+def test_a_leftover_file_is_not_taken_for_the_result(stand_in, start, job):
+    out = job / "out.glb"
+    out.write_text("from an earlier try")
+    with pytest.raises(blender.BlenderError, match="没有生成文件 out.glb"):
+        start("print('gave up')", writes=[out])
+    assert not out.exists()
 
 
 def test_a_program_that_outlives_blender_does_not_block(stand_in, job):
@@ -402,7 +523,7 @@ def test_a_run_without_a_result_is_an_error_even_when_a_file_is_held(tmp_path, m
             "repair": lambda: rig_linter.repair_asset(store, ident),
             "materials": lambda: material_process.bake_glb_materials_for_delivery(
                 model, tmp_path / "out.glb", materials={"Crate": {"layers": layers}}, store=store),
-            "project": lambda: engineering.imported(store, tmp_path / "masters", model, lambda: None),
+            "project": lambda: engineering.imported(store, tmp_path / "masters", model),
             "round_trip": lambda: deliver_steps._run_export_roundtrip_probe(model, tmp_path / "work", ["godot"], store=store),
         }[site]()
     assert held and held[0].exists()
@@ -460,6 +581,14 @@ def test_real_blender_takes_long_arguments_and_ends_at_the_limit(job):
     assert blender.result(blender.run(script, ["冰" * 60_000], cwd=job, what=WHAT)) == {"size": 60_000}
     with pytest.raises(blender.TimedOut):
         blender.run(script, ["wait"], cwd=job, what=WHAT, timeout=5)
+
+
+@pytest.mark.blender
+def test_real_blender_that_crashes_is_started_once_more(job):
+    out = job / "scene.blend"
+    crash = _COUNTED.format(folder=str(job)) + "import bpy, ctypes\nif first:\n    ctypes.string_at(0)\n"
+    blender.run_source(crash + f"bpy.ops.wm.save_as_mainfile(filepath={str(out)!r})", {}, cwd=job, what=WHAT, writes=[out])
+    assert _starts(job) == 2 and out.stat().st_size
 
 
 # ------------------------------------------------------------ one place

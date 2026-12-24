@@ -36,6 +36,7 @@ from .editor_versions import compare_versions, normalize_version, parse_version,
 from .editors import EDITOR_ORDER, EDITOR_SPECS, EditorKind
 from .i18n import current_locale, tr, use_locale
 from .store import Problem
+from .workflow.types import Cancelled
 
 LATEST_TTL_SECONDS = 12 * 3600
 HTTP_TIMEOUT_SECONDS = 8
@@ -576,10 +577,6 @@ def plan_install(kind: str, version: str, host: str | None = None, arch: str | N
 # Managed install (download -> verify -> safe extract -> atomic move -> point saved path at it)
 # ---------------------------------------------------------------------------------------------
 
-class _Cancelled(Exception):
-    pass
-
-
 def _within(root: Path, path: Path) -> bool:
     try:
         path.resolve().relative_to(root.resolve())
@@ -625,7 +622,7 @@ def extract_zip(archive: Path, dest: Path, progress: Callable[[float], None], ca
         done = 0
         for info in infos:
             if cancel.is_set():
-                raise _Cancelled()
+                raise Cancelled()
             target = _safe_member_path(dest, info.filename)
             mode = (info.external_attr >> 16) & 0xFFFF
             if info.is_dir():
@@ -658,7 +655,7 @@ def extract_tar(archive: Path, dest: Path, progress: Callable[[float], None], ca
     with open(archive, "rb") as raw, tarfile.open(fileobj=raw, mode="r:*") as tf:
         for member in tf:
             if cancel.is_set():
-                raise _Cancelled()
+                raise Cancelled()
             target = _safe_member_path(dest, member.name)
             if member.issym() or member.islnk():
                 _check_link(dest, target, member.linkname, from_root=member.islnk())
@@ -684,7 +681,7 @@ def extract_dmg(archive: Path, dest: Path, progress: Callable[[float], None], ca
             raise Problem(422, tr("dmg 中没有找到 .app"))
         for i, app in enumerate(apps):
             if cancel.is_set():
-                raise _Cancelled()
+                raise Cancelled()
             shutil.copytree(app, dest / app.name, symlinks=True)
             progress((i + 1) / len(apps))
     except subprocess.SubprocessError as exc:
@@ -714,7 +711,7 @@ def _hash_file(path: Path, algo: str, cancel: threading.Event) -> str:
             if not chunk:
                 break
             if cancel.is_set():
-                raise _Cancelled()
+                raise Cancelled()
             h.update(chunk)
     return h.hexdigest()
 
@@ -747,7 +744,7 @@ def download_file(url: str, dest: Path, progress: Callable[[int, int], None], ca
                 with open(part, mode) as fh:
                     while True:
                         if cancel.is_set():
-                            raise _Cancelled()
+                            raise Cancelled()
                         chunk = resp.read(DOWNLOAD_CHUNK)
                         if not chunk:
                             break
@@ -895,7 +892,7 @@ def _run_install(store: Any, job_id: str, kind: EditorKind, version: str, cancel
         warning = tr("环境变量 {env_var} 仍在生效并覆盖了这次安装，请移除后重启", env_var=env_var) if (os.environ.get(env_var) or "").strip() else None
         _set_job(job_id, state="done", percent=100.0, path=str(exe), message=tr("已安装 {version} 并设为当前使用的 {name}", version=version, name=EDITOR_SPECS[kind]['name']),
                  previousSavedPath=previous, warning=warning)
-    except _Cancelled:
+    except Cancelled:
         _set_job(job_id, state="cancelled", message=tr("已取消（已下载的部分会保留，下次可断点续传）"))
     except Problem as exc:
         _set_job(job_id, state="error", error=str(exc), message=str(exc))

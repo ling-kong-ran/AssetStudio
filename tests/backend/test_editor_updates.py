@@ -23,6 +23,7 @@ from core_daemon.api import create_app
 from core_daemon.editor_versions import compare_versions, normalize_version, parse_version, pick_newest, series_of, support_summary
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from core_daemon.workflow.types import Cancelled
 
 run_version_probe = editors._run_version_probe
 
@@ -472,7 +473,7 @@ def test_links_inside_and_the_executable_bit_survive(tmp_path, archive):
 def test_cancel_during_extraction(tmp_path):
     cancel = threading.Event()
     cancel.set()
-    with pytest.raises(eu._Cancelled):
+    with pytest.raises(Cancelled):
         _extract(_archive(tmp_path / "a.zip", [("a", b"1", FILE, 0o644)]), cancel)
 
 

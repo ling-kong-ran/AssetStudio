@@ -32,7 +32,7 @@ def once(job):
             if not result.done():
                 try:
                     result.set_result(job())
-                except Exception as exc:
+                except BaseException as exc:
                     result.set_exception(exc)
         return result.result()
 

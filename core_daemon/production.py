@@ -36,6 +36,7 @@ from .planner import (
 from .publish import bridge_scripts
 from .store import Problem, ProductionError, inspect_glb_meta
 from .request_body import RequestBody
+from .workflow.types import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -265,7 +266,7 @@ def _atomic_write_json(target: Path, payload: Mapping[str, Any]) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         shared_files.replace(tmp, target)
-    except Exception:
+    except BaseException:
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
@@ -618,6 +619,14 @@ class ProductionJobManager:
                         status="failed",
                         error=str(exc) if isinstance(exc, Problem) else exc.user_message,
                         errorCode=getattr(exc, "code", None),
+                        finishedAt=_utc_now_iso(),
+                    )
+                except Cancelled as stop:  # of the run that asked for the job
+                    self._update_record(
+                        job_id,
+                        status="failed",
+                        error=str(stop) or tr("任务已取消"),
+                        errorCode="TURN_CANCELLED",
                         finishedAt=_utc_now_iso(),
                     )
                 except Exception as exc:
@@ -1961,7 +1970,7 @@ async def import_mocap_endpoint(
                 if total > 128 * 1024 * 1024:
                     raise HTTPException(status_code=413, detail=tr("动捕文件超过 128 MiB"))
                 fh.write(chunk)
-    except Exception:
+    except BaseException:
         shutil.rmtree(tmp_dir, ignore_errors=True)
         raise
 

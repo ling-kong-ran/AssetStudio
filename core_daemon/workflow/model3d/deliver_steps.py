@@ -720,7 +720,6 @@ def _run_blender_high_to_low_bake(
     resolution: int,
     work_dir: Path,
     *,
-    cancel_event: Any = None,
     timeout: float = 360.0,
     placement_limits: dict[str, int] | None = None,
     store: Any = None,
@@ -743,7 +742,6 @@ def _run_blender_high_to_low_bake(
         writes=[out_glb, meta_path],
         timeout=timeout,
         store=store,
-        cancel_event=cancel_event,
     )
     report = json.loads(meta_path.read_text(encoding="utf-8"))
     if report.get("ok") is not True or not report.get("parts"):
@@ -914,7 +912,6 @@ def _run_export_roundtrip_probe(
     work_dir: Path,
     engines: list[str],
     *,
-    cancel_event: Any = None,
     timeout: float = 240.0,
     store: Any = None,
 ) -> list[dict[str, Any]]:
@@ -942,7 +939,6 @@ def _run_export_roundtrip_probe(
             writes=[out_json],
             timeout=timeout,
             store=store,
-            cancel_event=cancel_event,
         )
         data = json.loads(out_json.read_text(encoding="utf-8"))
         rows = list(data.get("rows") or [])
@@ -1482,8 +1478,7 @@ def arc(state: Model3DState) -> dict[str, Any]:
         raise master_source._failure()
     master_source.check_master(master)
     if not store.is_protected(master["assetId"]) and not (parent_candidate and store.is_protected(parent_candidate)):
-        master.update(master_source.archive(state,store,master_copy,sha,ctx.check_cancelled,
-                                             getattr(ctx,"cancel",None),version=version))
+        master.update(master_source.archive(state,store,master_copy,sha,ctx.check_cancelled,version=version))
     master_source.check_master(master)
     ctx.log(f"arc: archived v1 master {master['assetId']} ({sha[:12]})")
     return {
@@ -1836,7 +1831,6 @@ def retopo(state: Model3DState) -> dict[str, Any]:
             break
         except Exception as exc:
             attempts.append({"attempt": attempt, "targetFaces": cur_quads, "error": str(exc)[:300]})
-            ctx.check_cancelled()
             # A larger mesh cannot fix a solver timeout. Keep the validated
             # source available for inspection and fail the delivery gate.
             if isinstance(exc, blender.TimedOut):
@@ -1986,7 +1980,6 @@ def bake(state: Model3DState) -> dict[str, Any]:
         baked_glb,
         tex_size,
         out_dir,
-        cancel_event=ctx.cancel,
         placement_limits=_placement_texture_limits(state),
         store=ctx.store,
     )
@@ -2153,7 +2146,6 @@ def lod(state: Model3DState) -> dict[str, Any]:
         lod_quality=delivery_checks.levels(ctx,lod_paths,target_ratios,state=state,
                                           analytic=(state.get("low") or {}).get("method")=="analytic")
     except (OSError,ValueError,RuntimeError,KeyError,ArithmeticError) as exc:
-        ctx.check_cancelled()
         # QA retries an unavailable measurement and marks it as not run
         # if the observer still cannot inspect the complete chain.
         ctx.log(f"lod: visual inspection unavailable ({str(exc)[:180]})")
@@ -2445,7 +2437,7 @@ def _inspect_delivery(state,ctx,glb_path,submit):
     engines = [str(e).strip().lower() for e in (state.get("engines") or ["generic"]) if str(e).strip()]
     expected_engine = engines[0] if engines else "gltf"
     raw_joints = _collect_declared_joints(state, ctx.store)
-    probe=submit(lambda:_run_export_roundtrip_probe(glb_path,out_dir/"roundtrip",engines,cancel_event=ctx.cancel,store=ctx.store))
+    probe=submit(lambda:_run_export_roundtrip_probe(glb_path,out_dir/"roundtrip",engines,store=ctx.store))
 
     from .blockout import concept_projection, part_camera_direction
 
@@ -2461,7 +2453,6 @@ def _inspect_delivery(state,ctx,glb_path,submit):
             material_plan=_collect_material_plan(state) or None,
             mode="quick",
             inspected_surfaces=inspect,
-            cancel_event=ctx.cancel,
             store=ctx.store,
             **({"concept_camera_dir": direction} if direction else {}),
             **({"concept_projection": projection} if projection else {}),

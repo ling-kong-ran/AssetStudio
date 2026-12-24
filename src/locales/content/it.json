@@ -117,7 +117,7 @@
   "付费云端内容与每月点数": "Contenuti cloud a pagamento e crediti mensili",
   "全部本地功能，导出的作品可商用": "Tutte le funzioni locali, esportazioni utilizzabili commercialmente",
   "导出的作品可永久用于商业项目": "Le esportazioni si possono usare per sempre in progetti commerciali",
-  "模型设计，程序求解身体": "Il modello progetta, il programma calcola il corpo",
   "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": "Collega qualsiasi server MCP immagini: inserisci il suo URL HTTP (ad esempio http://127.0.0.1:8188/mcp) e il nome dello strumento in Modello",
-  "自定义生图 MCP 扩展（HTTP）": "Estensione MCP immagini personalizzata (HTTP)"
+  "自定义生图 MCP 扩展（HTTP）": "Estensione MCP immagini personalizzata (HTTP)",
+  "模型设计，程序求解身体": "Il modello progetta, il programma calcola il corpo"
 }
