@@ -5,9 +5,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from ... import character_set
+from ... import blender, character_set, motion_tools, production
 from ...i18n import tr
-from ...store import Problem
+from ...store import Problem, ProductionError
 from .. import registry
 from ..motion_steps import steps
 from ..motion_steps.state import MotionState
@@ -96,7 +96,7 @@ def _clean_clips(store: Any, raw: Any) -> list[dict[str, Any]]:
     return [dict(c) for c in raw]
 
 
-def _clean_export(raw: Any) -> dict[str, Any] | None:
+def _clean_export(store: Any, raw: Any) -> dict[str, Any] | None:
     from ... import motion_export
 
     if not raw:
@@ -107,7 +107,31 @@ def _clean_export(raw: Any) -> dict[str, Any] | None:
         raise _fail(tr("不支持的导出格式：{fmt}", fmt=str(raw.get("format"))))
     if str(raw.get("skeletonStandard", "source")).lower() not in motion_export.ALLOWED_SKELETON_STANDARDS:
         raise _fail(tr("不支持的骨骼命名标准：{standard}", standard=str(raw.get("skeletonStandard"))))
+    if raw.get("rootMotionMode", "in_place") not in motion_export.ROOT_MOTION_MODES:
+        raise _fail(tr("不支持的根运动模式：{mode}", mode=str(raw["rootMotionMode"])))
+    if type(raw.get("fps", 30)) is not int:
+        raise _fail(tr("导出参数无效"))
+    if raw.get("modelId"):
+        _asset(store, raw["modelId"], tr("目标角色资产"))
     return dict(raw)
+
+
+def _can_be_looked_at(store: Any, data: dict[str, Any], kind: str) -> None:
+    """What the audit needs, asked before the clip is made."""
+    try:
+        if data["mannequin"]:
+            production.find_mannequin_glb(data["mannequin"])
+        elif not data["modelId"]:
+            if kind != "motion":  # every other source makes bones alone
+                raise motion_tools.no_mannequin()
+            with store.open_asset_path(data["motionId"]) as clip:
+                if motion_tools.lacks_body(store.asset(data["motionId"]), clip):
+                    raise motion_tools.no_mannequin(assetId=data["motionId"])
+        blender.executable(store)
+    except blender.BlenderError as exc:
+        raise Problem(exc.status, exc.user_message, code=exc.code) from exc
+    except ProductionError as exc:
+        raise Problem(500, exc.user_message) from exc
 
 
 def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +193,8 @@ def prepare(store: Any, raw: dict[str, Any]) -> dict[str, Any]:
         raise _fail(tr("动捕清洗参数无效"))
     data["retarget"] = _clean_retarget(data.get("retarget"))
     data["clips"] = _clean_clips(store, data.get("clips"))
-    data["export"] = _clean_export(data.get("export"))
+    data["export"] = _clean_export(store, data.get("export"))
+    _can_be_looked_at(store, data, kind)
     data["source"] = kind
     data["name"] = str(data.get("name") or "").strip() or None
     return data

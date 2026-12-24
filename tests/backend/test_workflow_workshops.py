@@ -474,6 +474,7 @@ def test_every_workflow_takes_its_stored_input_again_and_checks_it_like_a_new_on
     from core_daemon.store import Store
 
     monkeypatch.setattr(website_steps, "hindrance", lambda _store: "")  # the desktop app and a signed-in agent
+    monkeypatch.setattr("core_daemon.blender.executable", lambda _store=None: Path("blender"))
 
     def stored(name: str) -> tuple[World, dict[str, Any]]:
         world = World(Store(tmp_path / name))

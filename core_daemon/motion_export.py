@@ -19,6 +19,7 @@ from .store import Problem, Store
 
 
 ALLOWED_EXPORT_FORMATS = frozenset({"bvh", "glb", "fbx"})
+ROOT_MOTION_MODES = ("in_place", "root_motion")
 ALLOWED_SKELETON_STANDARDS = frozenset({"source", "ue5", "unity", "mixamo"})
 _TOKEN_RE = re.compile(r"^[0-9a-f]{16,40}$")
 _EXPORT_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(fbx|glb|bvh)$")
@@ -134,7 +135,7 @@ def export_motion_bvh(
     fps_val = float(fps)
     if not math.isfinite(fps_val) or fps_val < 1.0 or fps_val > 240.0:
         raise ValueError(f"Invalid fps: {fps!r}")
-    if root_motion_mode not in ("in_place", "root_motion"):
+    if root_motion_mode not in ROOT_MOTION_MODES:
         raise ValueError(f"Unsupported root_motion_mode: {root_motion_mode!r}")
 
     rig_kwargs = {
@@ -417,7 +418,7 @@ def export_motion_package(
     clean_std = str(skeleton_standard or "source").strip().lower()
     if clean_std not in ALLOWED_SKELETON_STANDARDS:
         raise Problem(422, tr("不支持的骨骼命名标准：{standard}（可选：source / ue5 / unity / mixamo）", standard=skeleton_standard))
-    if root_motion_mode not in ("in_place", "root_motion"):
+    if root_motion_mode not in ROOT_MOTION_MODES:
         raise Problem(422, tr("不支持的根运动模式：{mode}", mode=root_motion_mode))
     fps_int = max(15, min(120, int(fps)))
     if not motion_ids:

@@ -350,11 +350,9 @@ def audit(state: dict[str, Any]) -> dict[str, Any]:
     ctx = _ctx()
     asset_id = state["rigged"]["assetId"]
     ctx.check_cancelled()
-    result = motion_tools.render_motion_audit(
-        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, run_linter=True, fps=30,
-        mannequin=state.get("mannequin"),
-    )
-    linter = result.get("linter") or {}
+    result = ctx.kept(f"audit:{gates.task_id()}", lambda: motion_tools.render_motion_audit(
+        ctx.store, asset_id, num_frames=AUDIT_FRAMES, make_mp4=True, include_hand_closeup=True, fps=30, mannequin=state.get("mannequin")))
+    linter = rig_linter.diagnose_asset(ctx.store, asset_id, fps=30, mannequin=state.get("mannequin"))
     items = _frame_items(result, ctx.new_dir(), linter)
     warnings = list(result.get("warnings") or [])
     video_error = result.get("videoError")
@@ -561,6 +559,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
         update["motion"] = _asset(res["record"], "clean")
         update["cleaned"] = res["report"]
         update["cleanedAgain"] = True
+        ctx.check_cancelled()
     if plan.get("edit"):
         motion = state["motion"]
         params = plan["edit"]
@@ -592,6 +591,7 @@ def fix(state: dict[str, Any]) -> dict[str, Any]:
 
         update["motion"] = _asset(ctx.kept(f"fix:edit:{round_no}:{_inputs(motion['assetId'], params)}", edit), "edit")
         update["cleanedAgain"] = False
+        ctx.check_cancelled()
     if plan.get("repair") and state.get("modelId"):
         def repair() -> dict[str, Any]:
             try:
