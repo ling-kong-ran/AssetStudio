@@ -17,7 +17,7 @@ from .store import Problem
 
 MIN_SHORT_SIDE = 1024
 WARN_SHORT_SIDE = 512
-VISION_TIMEOUT = 25
+VISION_TIMEOUT = 120  # the models think before they answer
 
 # Rules as data: id, how it is checked, English prompt clause & agent summary.
 # User-facing titles and reasons are localized dynamically via rules() so X-Studio-Locale applies per request.

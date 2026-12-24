@@ -1831,14 +1831,13 @@ def _call_byok_vlm_critic(
     import os
     from urllib import request as url_request
 
+    from . import ai_keys
+
     candidates: list[dict[str, str]] = []
     byok_config_err: str | None = None
     try:
-        from . import ai_keys
-
-        st = ai_keys.list_ai_providers(store)
-        raw_channels = list(st.get("channels") or [])
-        # Prioritize multimodal channels first, then dialogue channels (excluding text-only deepseek-chat if others exist)
+        raw_channels = ai_keys.list_ai_providers(store)["providers"]
+        # Multimodal channels first, then the dialogue ones.
         raw_channels.sort(key=lambda c: (0 if c.get("capability") == "multimodal" else 1, 0 if c.get("protocol") in ("gemini", "anthropic") else 1))
         for ch in raw_channels:
             if not ch.get("configured"):
@@ -1865,11 +1864,11 @@ def _call_byok_vlm_critic(
 
     # Also honor direct environment API keys (vendor-agnostic: Gemini -> Anthropic -> DashScope/Qwen-VL -> OpenRouter -> OpenAI)
     env_specs = [
-        ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", "gemini-2.5-pro"),
-        ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", "claude-sonnet-4-20250514"),
-        ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", "qwen2.5-vl-72b-instruct"),
-        ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", "anthropic/claude-3.7-sonnet"),
-        ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", "gpt-4o"),
+        ("env_gemini", "gemini", "https://generativelanguage.googleapis.com", os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "", ai_keys.DEFAULT_MODELS["gemini"]),
+        ("env_anthropic", "anthropic", "https://api.anthropic.com", os.getenv("ANTHROPIC_API_KEY") or "", ai_keys.DEFAULT_MODELS["anthropic"]),
+        ("env_dashscope", "openai", "https://dashscope.aliyuncs.com/compatible-mode/v1", os.getenv("DASHSCOPE_API_KEY") or "", ai_keys.DEFAULT_MODELS["dashscope"]),
+        ("env_openrouter", "openai", "https://openrouter.ai/api/v1", os.getenv("OPENROUTER_API_KEY") or "", ai_keys.DEFAULT_MODELS["openrouter"]),
+        ("env_openai", "openai", os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1", os.getenv("OPENAI_API_KEY") or "", ai_keys.DEFAULT_MODELS["openai"]),
     ]
     for cid, proto, base_url, api_key, def_model in env_specs:
         if api_key.strip():
@@ -1894,6 +1893,7 @@ def _call_byok_vlm_critic(
     opener = url_request.build_opener(url_request.ProxyHandler({"http": proxy, "https": proxy})) if proxy else url_request.build_opener()
     last_err = "no_candidate_succeeded"
 
+    # No `temperature` in any of them, and no `max_tokens` for OpenAI: models that think refuse these.
     for cand in candidates:
         proto = cand["protocol"]
         base_url = cand["baseUrl"]
@@ -1901,12 +1901,12 @@ def _call_byok_vlm_critic(
         api_key = cand["apiKey"]
         try:
             if proto == "gemini":
-                url = f"{base_url}/v1beta/models/{model}:generateContent?key={api_key}"
+                url = f"{base_url}/v1beta/models/{model}:generateContent"
                 parts: list[dict[str, Any]] = [{"text": _CRITIC_PROMPT}]
                 for b64 in b64_imgs:
                     parts.append({"inline_data": {"mime_type": "image/png", "data": b64}})
-                body = json.dumps({"contents": [{"parts": parts}], "generationConfig": {"temperature": 0.1}}).encode("utf-8")
-                req = url_request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+                body = json.dumps({"contents": [{"parts": parts}]}).encode("utf-8")
+                req = url_request.Request(url, data=body, headers={"Content-Type": "application/json", "x-goog-api-key": api_key}, method="POST")
                 with opener.open(req, timeout=timeout_sec) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 txt = "".join(
@@ -1922,8 +1922,7 @@ def _call_byok_vlm_critic(
                 content.append({"type": "text", "text": _CRITIC_PROMPT})
                 body = json.dumps({
                     "model": model,
-                    "max_tokens": 1800,
-                    "temperature": 0.1,
+                    "max_tokens": 16000,  # thinking counts too
                     "messages": [{"role": "user", "content": content}],
                 }).encode("utf-8")
                 req = url_request.Request(
@@ -1947,8 +1946,6 @@ def _call_byok_vlm_critic(
                     content_oai.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}})
                 body = json.dumps({
                     "model": model,
-                    "temperature": 0.1,
-                    "max_tokens": 1800,
                     "messages": [{"role": "user", "content": content_oai}],
                 }).encode("utf-8")
                 headers = {"Content-Type": "application/json"}

@@ -1,7 +1,8 @@
 """Built-in Studio AI Agent Orchestrator (BYOK-first, 100% Free & Unlimited).
 
 Supports:
-- OpenAI / OpenAI-compatible (DeepSeek, Qwen, OpenRouter, SiliconFlow)
+- OpenAI (/v1/responses)
+- OpenAI-compatible (/chat/completions: DeepSeek, Qwen, OpenRouter, SiliconFlow)
 - Anthropic Claude (/v1/messages)
 - Google Gemini (generateContent)
 - Local Ollama / LM Studio
@@ -505,9 +506,13 @@ def _exec_tool(
         return {"ok": False, "error": str(exc)}
 
 
+# Models think before they answer. OpenAI and Anthropic wait this long in their own clients.
+ANSWER_TIMEOUT = 600.0
+
+
 def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
     if httpx is not None:
-        with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+        with httpx.Client(timeout=httpx.Timeout(ANSWER_TIMEOUT, connect=20.0), follow_redirects=True) as client:
             r = client.post(url, headers=headers, json=payload)
             if r.status_code >= 400:
                 raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=r.status_code, body=r.text[:260]))
@@ -515,10 +520,50 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) 
     req_headers = {"Content-Type": "application/json", **headers}
     req = url_request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=req_headers, method="POST")
     try:
-        with url_request.urlopen(req, timeout=60.0) as resp:
+        with url_request.urlopen(req, timeout=ANSWER_TIMEOUT) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except url_error.HTTPError as exc:
         raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=exc.code, body=exc.read(260).decode('utf-8', errors='replace')))
+
+
+def _ask(cancel_event: Any, url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
+    answer = _http_post_json(url, headers, payload)
+    if cancel_event is not None and cancel_event.is_set():
+        raise Problem(409, tr("任务已取消"), code="TURN_CANCELLED")  # before a tool it asks for runs
+    return answer
+
+
+def _with_history(message: str, history: list[dict[str, Any]]) -> str:
+    """The request, after what was said before it. Earlier answers are told, not sent as turns of the model: providers
+    want such a turn back with the reasoning that belongs to it, and that is not kept."""
+    names = {"user": "User", "assistant": "Assistant"}
+    said = [f"{names[item['role']]}: {item['content']}" for item in history[-10:] if item.get("role") in names and item.get("content")]
+    return "\n".join(["Earlier in this conversation:", *said, "", "The user now says:", message]) if said else message
+
+
+def _called(store: Store, name: str, raw_args: Any, context: dict[str, Any], workspace_commands: list[dict[str, Any]],
+            tool_logs: list[dict[str, Any]]) -> str:
+    """The result of a tool whose arguments the model wrote as JSON text."""
+    try:
+        args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+    except ValueError as exc:
+        problem = f"Invalid JSON arguments for tool {name}: {exc}"
+    else:
+        if isinstance(args, dict):
+            return json.dumps(_exec_tool(store, name, args, context, workspace_commands, tool_logs), ensure_ascii=False)
+        problem = f"Tool {name} arguments must be a JSON object"
+    tool_logs.append({"tool": name, "ok": False, "summary": problem})
+    return json.dumps({"ok": False, "error": problem}, ensure_ascii=False)
+
+
+def _broken_off(reason: Any) -> Problem:
+    return Problem(502, tr("对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。", reason=reason))
+
+
+def _last_words(text: str, tool_logs: list[dict[str, Any]]) -> str:
+    if not text.strip() and not tool_logs:
+        raise Problem(502, tr("LLM 返回结果为空"))
+    return text.strip() or tr("已完成操作。")
 
 
 def _run_openai_loop(
@@ -530,6 +575,7 @@ def _run_openai_loop(
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
     pictures: Sequence[tuple[str, bytes]] = (),
+    cancel_event: Any = None,
 ) -> str:
     url = cfg["baseUrl"].rstrip("/") + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
@@ -537,78 +583,70 @@ def _run_openai_loop(
         {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
         for t in STUDIO_TOOLS
     ]
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt(store, context)}]
-    for item in history[-10:]:
-        role = item.get("role")
-        content = str(item.get("content") or "")
-        if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": ai_keys.user_content("openai", message, pictures)})
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": _system_prompt(store, context)},
+        {"role": "user", "content": ai_keys.user_content("openai", _with_history(message, history), pictures)},
+    ]
 
     for _ in range(4):
-        resp = _http_post_json(
-            url,
-            headers,
-            {"model": cfg["model"], "messages": messages, "tools": tools_spec, "tool_choice": "auto", "temperature": 0.35},
-        )
+        # No `temperature`: models that think refuse it or ignore it.
+        resp = _ask(cancel_event, url, headers, {"model": cfg["model"], "messages": messages, "tools": tools_spec, "tool_choice": "auto"})
         choices = resp.get("choices") or []
         if not choices:
             raise Problem(502, tr("LLM 返回结果为空"))
         msg = choices[0].get("message") or {}
         tool_calls = msg.get("tool_calls") or []
         if not tool_calls:
-            return str(msg.get("content") or tr("已完成操作。")).strip()
+            return _last_words(str(msg.get("content") or ""), tool_logs)
         messages.append(msg)
         for tc in tool_calls:
             fn = tc.get("function") or {}
             tname = str(fn.get("name") or "")
-            raw_args = fn.get("arguments")
-            if isinstance(raw_args, str):
-                try:
-                    parsed = json.loads(raw_args)
-                except ValueError as exc:
-                    err_msg = f"Invalid JSON arguments for tool {tname}: {exc}"
-                    tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
-                    messages.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": tc.get("id") or tname,
-                            "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
-                        }
-                    )
-                    continue
-            elif isinstance(raw_args, dict):
-                parsed = dict(raw_args)
-            else:
-                err_msg = f"Tool {tname} arguments must be a JSON object"
-                tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tc.get("id") or tname,
-                        "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
-                    }
-                )
-                continue
-            if not isinstance(parsed, dict):
-                err_msg = f"Tool {tname} arguments must decode to a JSON object"
-                tool_logs.append({"tool": tname, "ok": False, "summary": err_msg})
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tc.get("id") or tname,
-                        "content": json.dumps({"ok": False, "error": err_msg}, ensure_ascii=False),
-                    }
-                )
-                continue
-            res = _exec_tool(store, tname, parsed, context, workspace_commands, tool_logs)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.get("id") or tname,
-                    "content": json.dumps(res, ensure_ascii=False),
-                }
-            )
+            messages.append({
+                "role": "tool", "tool_call_id": tc.get("id") or tname,
+                "content": _called(store, tname, fn.get("arguments"), context, workspace_commands, tool_logs),
+            })
+    return tr("已执行完毕，请在 3D 视口查看效果。")
+
+
+def _run_responses_loop(
+    store: Store,
+    cfg: dict[str, Any],
+    message: str,
+    history: list[dict[str, Any]],
+    context: dict[str, Any],
+    workspace_commands: list[dict[str, Any]],
+    tool_logs: list[dict[str, Any]],
+    pictures: Sequence[tuple[str, bytes]] = (),
+    cancel_event: Any = None,
+) -> str:
+    """OpenAI itself: since GPT-5.4 its models think and call tools together only here, not in /chat/completions."""
+    url = cfg["baseUrl"].rstrip("/") + "/responses"
+    headers = {"Authorization": f"Bearer {cfg['apiKey']}"}
+    fixed = {
+        "model": cfg["model"],
+        "instructions": _system_prompt(store, context),
+        "tools": [{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["parameters"],
+                   "strict": False} for t in STUDIO_TOOLS],
+        "store": False,  # the conversation stays here: every request carries all of it, the model's reasoning included
+    }
+    items: list[dict[str, Any]] = [
+        {"role": "user", "content": ai_keys.user_content("responses", _with_history(message, history), pictures)}]
+
+    for _ in range(4):
+        resp = _ask(cancel_event, url, headers, {**fixed, "input": items})
+        if resp.get("status") != "completed":
+            why = resp.get("incomplete_details") or resp.get("error") or {}
+            raise _broken_off(why.get("reason") or why.get("message") or resp.get("status"))
+        output = resp.get("output") or []
+        calls = [item for item in output if item.get("type") == "function_call"]
+        if not calls:
+            return _last_words("".join(str(part.get("text") or part.get("refusal") or "") for item in output
+                                       if item.get("type") == "message" for part in item.get("content") or []), tool_logs)
+        items += output
+        items += [{"type": "function_call_output", "call_id": call["call_id"],
+                   "output": _called(store, str(call.get("name") or ""), call.get("arguments"), context, workspace_commands, tool_logs)}
+                  for call in calls]
     return tr("已执行完毕，请在 3D 视口查看效果。")
 
 
@@ -621,41 +659,31 @@ def _run_anthropic_loop(
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
     pictures: Sequence[tuple[str, bytes]] = (),
+    cancel_event: Any = None,
 ) -> str:
     url = cfg["baseUrl"].rstrip("/") + "/v1/messages"
     headers = {
         "x-api-key": cfg["apiKey"] or "",
         "anthropic-version": "2023-06-01",
     }
-    tools_spec = [
-        {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
-        for t in STUDIO_TOOLS
-    ]
-    messages: list[dict[str, Any]] = []
-    for item in history[-10:]:
-        role = item.get("role")
-        content = str(item.get("content") or "")
-        if role in ("user", "assistant") and content:
-            messages.append({"role": role, "content": content})
-    messages.append({"role": "user", "content": ai_keys.user_content("anthropic", message, pictures)})
+    # Made once: a thinking block that comes back with a changed system prompt or tool list is refused.
+    fixed = {
+        "model": cfg["model"],
+        "max_tokens": 16000,  # thinking counts too
+        "system": _system_prompt(store, context),
+        "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in STUDIO_TOOLS],
+    }
+    messages: list[dict[str, Any]] = [
+        {"role": "user", "content": ai_keys.user_content("anthropic", _with_history(message, history), pictures)}]
 
     for _ in range(4):
-        resp = _http_post_json(
-            url,
-            headers,
-            {
-                "model": cfg["model"],
-                "max_tokens": 1600,
-                "system": _system_prompt(store, context),
-                "tools": tools_spec,
-                "messages": messages,
-            },
-        )
+        resp = _ask(cancel_event, url, headers, {**fixed, "messages": messages})
+        if resp.get("stop_reason") in ("max_tokens", "refusal"):
+            raise _broken_off(resp["stop_reason"])  # a tool call in it may be cut off
         blocks = resp.get("content") or []
         tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
-        texts = [str(b.get("text") or "") for b in blocks if b.get("type") == "text"]
         if not tool_uses:
-            return "\n".join(t for t in texts if t).strip() or tr("已完成操作。")
+            return _last_words("\n".join(b["text"] for b in blocks if b.get("type") == "text" and b.get("text")), tool_logs)
         messages.append({"role": "assistant", "content": blocks})
         result_blocks = []
         for tu in tool_uses:
@@ -680,43 +708,35 @@ def _run_gemini_loop(
     workspace_commands: list[dict[str, Any]],
     tool_logs: list[dict[str, Any]],
     pictures: Sequence[tuple[str, bytes]] = (),
+    cancel_event: Any = None,
 ) -> str:
-    url = f"{cfg['baseUrl'].rstrip('/')}/v1beta/models/{cfg['model']}:generateContent?key={cfg['apiKey']}"
+    url = f"{cfg['baseUrl'].rstrip('/')}/v1beta/models/{cfg['model']}:generateContent"
+    headers = {"x-goog-api-key": cfg["apiKey"] or ""}
     declarations = [
         {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}
         for t in STUDIO_TOOLS
     ]
-    contents: list[dict[str, Any]] = []
-    for item in history[-10:]:
-        role = "model" if item.get("role") == "assistant" else "user"
-        content = str(item.get("content") or "")
-        if content:
-            contents.append({"role": role, "parts": [{"text": content}]})
-    contents.append({"role": "user", "parts": ai_keys.user_content("gemini", message, pictures)})
+    fixed = {
+        "systemInstruction": {"parts": [{"text": _system_prompt(store, context)}]},
+        "tools": [{"functionDeclarations": declarations}],
+    }
+    contents: list[dict[str, Any]] = [
+        {"role": "user", "parts": ai_keys.user_content("gemini", _with_history(message, history), pictures)}]
 
     for _ in range(4):
-        resp = _http_post_json(
-            url,
-            {},
-            {
-                "systemInstruction": {"parts": [{"text": _system_prompt(store, context)}]},
-                "contents": contents,
-                "tools": [{"functionDeclarations": declarations}],
-            },
-        )
+        resp = _ask(cancel_event, url, headers, {**fixed, "contents": contents})
         cands = resp.get("candidates") or []
         if not cands:
             raise Problem(502, tr("LLM 返回结果为空"))
         parts = (cands[0].get("content") or {}).get("parts") or []
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
-        texts = [str(p.get("text") or "") for p in parts if "text" in p]
         if not fn_calls:
-            return "\n".join(t for t in texts if t).strip() or tr("已完成操作。")
-        contents.append({"role": "model", "parts": parts})
+            return _last_words("\n".join(p["text"] for p in parts if p.get("text")), tool_logs)
+        contents.append({"role": "model", "parts": parts})  # unchanged: the thought signatures in it are checked
         fn_responses = []
         for fc in fn_calls:
             res = _exec_tool(store, str(fc.get("name") or ""), dict(fc.get("args") or {}), context, workspace_commands, tool_logs)
-            fn_responses.append({"functionResponse": {"name": fc.get("name"), "response": res}})
+            fn_responses.append({"functionResponse": {**({"id": fc["id"]} if fc.get("id") else {}), "name": fc.get("name"), "response": res}})
         contents.append({"role": "user", "parts": fn_responses})
     return tr("已执行完毕，请在 3D 视口查看效果。")
 
@@ -850,14 +870,17 @@ def run_studio_agent(
 
         agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    if protocol in ("openai", "ollama"):
-        reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+    if protocol == "openai" and ai_keys.is_openai(cfg["baseUrl"]):
+        converse = _run_responses_loop
+    elif protocol in ("openai", "ollama"):
+        converse = _run_openai_loop
     elif protocol == "anthropic":
-        reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+        converse = _run_anthropic_loop
     elif protocol == "gemini":
-        reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+        converse = _run_gemini_loop
     else:
         raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
+    reply = converse(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures, cancel_event)
 
     return {
         "ok": True,

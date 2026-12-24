@@ -4579,7 +4579,8 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
-      "core_daemon/media.py"
+      "core_daemon/media.py",
+      "core_daemon/studio_agent.py"
     ]
   },
   "任务已更改，请获取最新版本": {
@@ -7275,6 +7276,15 @@
     "params": [
       "model",
       "names"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
+  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": {
+    "text": "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。",
+    "params": [
+      "reason"
     ],
     "files": [
       "core_daemon/studio_agent.py"
@@ -17237,6 +17247,12 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": {
+    "text": "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。",
+    "files": [
+      "core_daemon/ai_keys.py"
     ]
   },
   "这个确认已经处理过了": {

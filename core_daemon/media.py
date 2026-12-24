@@ -303,13 +303,5 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
 
 
 def preferred_image_size(cfg):
-    """The size a channel draws at: what the person set, else the largest one its protocol is likely to honour."""
-    if cfg.get("imageSize"):
-        return cfg["imageSize"]
-    proto = str(cfg.get("protocol") or "").strip().lower()
-    base_url = str(cfg.get("baseUrl") or "").strip().lower()
-    if proto in ("google_flow", "gemini_image", "gemini", "mcp_image"):
-        return "2048x2048"
-    if proto in ("openai_image", "openai") and "api.openai.com" not in base_url:
-        return "2048x2048"
-    return "1024x1024"
+    """The size a channel draws at: what the person set, else the one the current models of every provider draw."""
+    return cfg.get("imageSize") or "2048x2048"

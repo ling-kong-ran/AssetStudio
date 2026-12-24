@@ -30,7 +30,7 @@ def active(store):
     return ai_keys.get_active_llm_config(store)
 
 
-def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=4096, model=None):
+def request(config, instruction, *, timeout, study_png=None, store=None, max_tokens=16000, model=None):  # thinking counts too
     if not config:
         if study_png is None:
             return planner._invoke_agy_json(
