@@ -326,10 +326,14 @@ def preflight_export(
     from .. import scenes
 
     def leaves(item: dict[str, Any]) -> dict[str, Any]:
-        # The export fetches the design behind a preview (scenes.open_effects), so this asks about that one.
-        preview = item.get("originPreset") and (item.get("previewOnly") or item.get("previewWatermarked"))
-        baked = scenes.bake_item(item)
-        return {key: baked[key] for key in ("id", "assetId", "originPreset") if key in baked} if preview else baked
+        # The export fetches the design behind a preview, or one that could not be opened before (scenes.open_effects), so
+        # this asks about that one. A free one has no origin then.
+        baked, origin = scenes.bake_item(item), item.get("originPreset")
+        preview = item.get("previewOnly") or item.get("previewWatermarked")
+        if not origin or not (preview or baked["graph"] is None and not item.get("vfxProtected")):
+            return baked
+        return {**{key: baked[key] for key in ("id", "assetId") if key in baked},
+                **({"originPreset": origin} if preset_store.is_paid_preset(origin) else {})}
 
     all_assets = list(asset_ids)
     all_vfx = [leaves(item) for item in items]

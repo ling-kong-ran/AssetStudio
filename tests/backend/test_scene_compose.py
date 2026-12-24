@@ -306,8 +306,17 @@ def _packed_graph(done):
     return json.loads((Path(done["bundleDir"], effect["scene"]).parent / "source.json").read_text(encoding="utf-8"))["graph"]
 
 
-def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(opened, library, authorized):
-    from core_daemon.presets import paid_export
+@pytest.fixture
+def sealing(monkeypatch):
+    """Stored copies of paid designs, without the cloud that keeps their keys."""
+    from core_daemon.presets import store as presets
+
+    monkeypatch.setattr(presets, "seal_derivative", lambda origins, plain, ident: (ident.encode() + plain[::-1], {origins[0]: "1"}))
+    monkeypatch.setattr(presets, "open_derivative", lambda origins, versions, blob, ident: blob.removeprefix(ident.encode())[::-1])
+
+
+def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(opened, library, authorized, monkeypatch):
+    from core_daemon.presets import paid_export, store as presets
 
     look = synthetic("lightning")
     rain = {"id": "rain", "name": "Rain", "assetId": "rain", "originPreset": "vfx.rain", "previewOnly": True,
@@ -323,22 +332,61 @@ def test_an_effect_placed_as_a_preview_is_exported_once_the_account_may_open_it(
     assert any("Rain" in text for text in done["warnings"])  # which looks different here, and that is said
     same = scene_director.export_scene_bundle(library[0], {**scene, "items": [{**rain, "vfx": synthetic("shield")["graph"]}]})
     assert not any("Rain" in text for text in same["warnings"])
-    # What the export dialog asks beforehand is about that design too.
-    authorized.clear()
-    paid_export.preflight_export(library[0], items=[rain])
-    assert authorized == [[{"id": "rain", "assetId": "rain", "originPreset": "vfx.rain"}]]
+    # What the export dialog asks beforehand is about that design too, and a free one is not asked about.
+    unopened = {**{key: rain[key] for key in rain if key != "previewOnly"}, "vfx": None, "unavailable": {"code": "AUTH_REQUIRED"}}
+    for paid in (True, False):
+        monkeypatch.setattr(presets, "is_paid_preset", lambda ident: paid and ident == "vfx.rain")
+        for row in (rain, unopened, {**rain, "assetId": "vfx.rain"}):
+            authorized.clear()
+            paid_export.preflight_export(library[0], items=[row])
+            (asked,) = authorized
+            assert [ref["assetId"] for ref in paid_export.collect_paid_presets(None, vfx_items=asked)] == (["vfx.rain"] if paid else [])
     # A preview that nobody can fetch the design of stays a preview.
     with pytest.raises(Problem) as stopped:
         scene_director.export_scene_bundle(library[0], {**scene, "items": [{key: rain[key] for key in rain if key != "originPreset"}]})
     assert (stopped.value.status, stopped.value.code) == (402, "NOT_ENTITLED") and "Rain" in str(stopped.value) and len(authorized) == 1
 
 
-def test_an_agent_changes_a_scene_without_losing_the_design_it_was_not_shown(opened, library, authorized, monkeypatch):
-    from core_daemon.mcp_compact import MCP_CLIENT_INFO
+@pytest.mark.parametrize("tier", ["free", "pro"])
+@pytest.mark.parametrize("shown", ["shield", "lightning", None])
+def test_a_scene_is_composed_from_effects_that_were_placed_as_a_preview(opened, library, authorized, sealing, monkeypatch, tier, shown):
+    """`shown`: the design of the preview in the row, changed or not; an agent is not shown it."""
+    from core_daemon import vfx_library
     from core_daemon.presets import store as presets
 
-    monkeypatch.setattr(presets, "seal_derivative", lambda origins, plain, ident: (ident.encode() + plain[::-1], {origins[0]: "1"}))
-    monkeypatch.setattr(presets, "open_derivative", lambda origins, versions, blob, ident: blob.removeprefix(ident.encode())[::-1])
+    fetch = vfx_library.design
+    monkeypatch.setattr(presets, "is_paid_preset", lambda ident: ident == "vfx.rain" and tier != "free")
+    monkeypatch.setattr(vfx_library, "design", lambda slug: (lambda found: {**found, "preset": {**found["preset"], "tier": tier}})(fetch(slug)))
+    store, look = library[0], synthetic("shield")
+    row = {"id": "rain", "name": "Rain", "assetId": "vfx.rain", "originPreset": "vfx.rain", "previewOnly": True, "x": 2,
+           **{key: look[key] for key in ("category", "color")}, **({"vfx": synthetic(shown)["graph"]} if shown else {"vfxWithheld": True})}
+    for sent in (row, {**row, "previewOnly": False, "previewWatermarked": True}):
+        done = compose_scene(store, {"items": [sent], "target": "godot"})
+        (item,) = scenes.get_scene(store, done["sceneId"], reveal=True)["scene"]["items"]
+        assert item["vfx"] == _packed_graph(done) == look["graph"] and item["x"] == 2
+        assert not {"previewOnly", "previewWatermarked", "vfxWithheld", "unavailable"} & item.keys()
+        assert item.get("originPreset") == (None if tier == "free" else "vfx.rain")
+        # What was changed on the preview is not in it, and that is said.
+        assert [note["status"] for note in done["effects"]] == ([] if shown == "shield" else ["replaced"])
+        assert any("Rain" in text for text in done["warnings"]) is (shown != "shield")
+    # Named by its id alone, the mark of a preview says nothing about it.
+    assert compose_scene(store, {"items": [{"assetId": "vfx.rain", "previewOnly": True}], "target": "godot"})["counts"]["vfx"] == 1
+    # As long as the account may not open it, the preview does not take its place.
+    opened.signed_in = False
+    kept = compose_scene(store, {"items": [row]})
+    (item,) = scenes.get_scene(store, kept["sceneId"], reveal=True)["scene"]["items"]
+    assert item["vfx"] is None and item["unavailable"]["code"] == "AUTH_REQUIRED" and kept["effects"][0]["status"] == "unavailable"
+    opened.signed_in = True
+    assert _packed_graph(scene_director.export_scene_bundle(store, {"sceneId": kept["sceneId"], "target": "godot"})) == look["graph"]
+    # A design in the row that is a preview of nothing the store has is not taken for a finished one.
+    with pytest.raises(Problem) as refused:
+        compose_scene(store, {"items": [{**row, "vfx": look["graph"], "originPreset": None}]})
+    assert refused.value.code == "NOT_ENTITLED"
+
+
+def test_an_agent_changes_a_scene_without_losing_the_design_it_was_not_shown(opened, library, authorized, sealing):
+    from core_daemon.mcp_compact import MCP_CLIENT_INFO
+
     store, model, _ = library
     look, own = synthetic("lightning"), synthetic("lightning")["graph"]
     own["layers"][0]["name"] = "changed by the user"
@@ -369,13 +417,23 @@ def test_an_agent_changes_a_scene_without_losing_the_design_it_was_not_shown(ope
             done = call("export_bundle", scene_id=saved, params={**params, "target": "godot"})
             assert done["ok"], done
             assert _packed_graph(done["data"]) == own
-        # Elsewhere the design is not known: refused before the export counts, with what to do.
+        # Elsewhere, and under another id, the design is not known: refused before anything is saved or counted, with what to
+        # do. The preset's own design does not take its place.
         authorized.clear()
-        other = call("save", name="Copy", params={"scene": scene})["data"]["scene"]["id"]
-        for request in ({"scene_id": other, "params": {"target": "godot"}}, {"name": "Yard", "params": {**scene, "target": "godot"}}):
-            refused = call("export_bundle", **request)
-            assert refused["error"]["details"]["code"] == "VFX_WITHHELD" and "Rain" in refused["error"]["message"]
-            assert "scene_id" in refused["error"]["message"] and not authorized
+        opened.asked.clear()
+        before, count = scenes.get_scene(store, saved, reveal=True), len(scenes.list_scenes(store))
+        copied = {**scene, "items": [*scene["items"], {**item, "id": "rain-2", "x": 3}]}
+        for action, request, ident in (
+            ("save", {"name": "Copy", "params": {"scene": scene}}, "rain"), ("save", {"scene_id": saved, "name": "Yard", "params": {"scene": copied}}, "rain-2"),
+            ("export_bundle", {"name": "Yard", "params": {**scene, "target": "godot"}}, "rain"),
+            ("export_bundle", {"scene_id": saved, "params": {"items": copied["items"], "target": "godot"}}, "rain-2"),
+            ("compose", {"name": "Night", "params": {"items": scene["items"], "target": "godot"}}, "rain"),
+            ("compose", {"name": "Night", "params": {"items": scene["items"]}}, "rain"),
+        ):
+            refused = call(action, **request)
+            assert not refused["ok"] and refused["error"]["details"]["code"] == "VFX_WITHHELD", action
+            assert all(word in refused["error"]["message"] for word in ("Rain", f" {ident} ", "scene_id")) and not authorized
+        assert scenes.get_scene(store, saved, reveal=True) == before and len(scenes.list_scenes(store)) == count and not opened.asked
     finally:
         MCP_CLIENT_INFO.reset(token)
 

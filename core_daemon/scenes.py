@@ -236,9 +236,7 @@ def open_effects(items: list[dict]) -> list[str]:
             elif item.get("vfx") is not None:
                 continue
             elif item.get(WITHHELD):
-                # It may differ from the design of the preset, so that one cannot stand in for it.
-                raise Problem(422, tr("付费特效的方案不会交给 Agent，这份场景数据里没有它。请用读出它的那个场景的 scene_id 保存和导出，或者在应用里打开原来的场景导出"),
-                              code="VFX_WITHHELD")
+                raise _withheld(item)
             elif not item.get("originPreset"):
                 continue  # nothing to fetch; the check of the effect says what is missing
             elif _is_sealed(item):
@@ -249,7 +247,11 @@ def open_effects(items: list[dict]) -> list[str]:
             closed.append((name, exc))
     if closed:
         raise vfx_library.closed(closed)
-    return [tr("这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。", names="、".join(replaced))] if replaced else []
+    return [replaced_previews(replaced)] if replaced else []
+
+
+def replaced_previews(names: list[str]) -> str:
+    return tr("这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。", names="、".join(names))
 
 
 WITHHELD = "vfxWithheld"
@@ -259,7 +261,7 @@ _DESIGN_FIELDS = ("vfx", "vfxProtected", "originPreset", "previewOnly", "preview
 
 def put_back_withheld(scene: dict, saved: dict) -> dict:
     """`scene` as an agent sends it, with the designs it was not shown (`vfxWithheld`) from `saved`, the scene it read them
-    in: an effect keeps its id. One that is not in there keeps its mark, and `open_effects` refuses it."""
+    in: an effect keeps its id. One that is not in there keeps its mark, and is refused (`refuse_withheld`, `open_effects`)."""
     items = scene.get("items")
     if not isinstance(items, list) or not isinstance(saved.get("items"), list):
         return scene
@@ -273,6 +275,21 @@ def put_back_withheld(scene: dict, saved: dict) -> dict:
                 **{key: found[key] for key in _DESIGN_FIELDS if key in found}}
 
     return {**scene, "items": [whole(item) for item in items]}
+
+
+def _withheld(item: dict) -> Problem:
+    # It may differ from the design of the preset, so that one cannot stand in for it.
+    return Problem(422, tr("付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作",
+                           id=item.get("id")), code="VFX_WITHHELD")
+
+
+def refuse_withheld(items) -> None:
+    """An error that names the effects whose design an agent was not shown and that is not here either."""
+    from . import vfx_library
+
+    rows = [item for item in items or () if item.get(WITHHELD) and item.get("vfx") is None]
+    if rows:
+        raise vfx_library.closed([(str(item.get("name") or item.get("id")), _withheld(item)) for item in rows])
 
 
 def called_from_mcp() -> bool:
@@ -425,6 +442,7 @@ def save_scene(
     ident = (scene_id or "").strip() or f"scene-{uuid.uuid4().hex[:10]}"
     if existing := _row(store, ident):
         scene = put_back_withheld(scene, json.loads(existing["scene_json"]))
+    refuse_withheld(scene.get("items"))
     encoded = stored_scene_json(scene)
     if len(encoded.encode("utf-8")) > MAX_SCENE_JSON_BYTES:
         raise Problem(413, tr("场景数据超过 16 MiB 上限"))

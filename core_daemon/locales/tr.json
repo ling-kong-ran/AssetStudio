@@ -3029,7 +3029,7 @@
   "保留真实位移（world）要用 GVHMR 动捕：{reason}。请用环境变量 {folder} 或 {command} 指定它的位置。": "Gerçek yolu (world) korumak için GVHMR hareket yakalama gerekir: {reason}. Yerini {folder} veya {command} ortam değişkeniyle belirtin.",
   "动捕结果里没有人物走过的路线，无法保留真实位移（world）。请检查 GVHMR 输出的 transl，或者换一种根位移模式（rootMotionMode）重新开始。": "Yakalama sonucunda kişinin izlediği yol yok, gerçek hareket (world) korunamıyor. GVHMR çıktısındaki transl değerini denetleyin veya başka bir kök hareket moduyla (rootMotionMode) yeniden başlayın.",
   "环境变量 {env} 里有不认识的音源：{names}。可用：{allowed}。": "{env} ortam değişkeninde bilinmeyen ses kaynakları var: {names}. İzin verilenler: {allowed}.",
-  "付费特效的方案不会交给 Agent，这份场景数据里没有它。请用读出它的那个场景的 scene_id 保存和导出，或者在应用里打开原来的场景导出": "Ücretli bir efektin tasarımı aracıya verilmez, bu yüzden bu sahne verisinde yoktur. Okunduğu sahnenin scene_id değeriyle kaydedip dışa aktarın veya uygulamada asıl sahneyi açıp oradan dışa aktarın",
+  "付费特效的方案不会交给 Agent，这份场景数据里 id 为 {id} 的特效没有方案。方案只能放回读出它的那个场景里 id 相同的特效：请用那个场景的 scene_id 和原来的 id 保存和导出，或者在应用里打开原来的场景操作": "Ücretli bir efektin tasarımı aracıya verilmez; bu sahne verisinde kimliği (id) {id} olan efektin tasarımı yoktur. Tasarım yalnızca okunduğu sahnedeki aynı id değerine sahip efekte geri konabilir: o sahnenin scene_id değeri ve özgün id ile kaydedip dışa aktarın veya uygulamada asıl sahneyi açıp orada çalışın",
   "这些特效放进场景时只是预览，现在换成了正式方案，在预览上做的修改不在里面：{names}。": "Bu efektler sahneye önizleme olarak yerleştirilmişti ve şimdi tam tasarımla değiştirildi. Önizlemede yapılan değişiklikler buna dahil değildir: {names}.",
   "它被环境变量 {env} 关掉了": "{env} ortam değişkeniyle kapatılmış",
   "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型": "geçerli sohbet modeli ses duyamıyor; Ayarlar'da Gemini protokollü bir model seçin",
