@@ -638,7 +638,6 @@
   "从内容浏览器添加模型、动作、特效或音效": "Modelle, Bewegungen, VFX oder SFX aus dem Inhaltsbrowser hinzufügen",
   "从内容浏览器添加角色，或从动作工坊拖入动作": "Charakter aus dem Inhaltsbrowser hinzufügen oder Bewegung aus dem Bewegungs-Studio hineinziehen",
   "从动作工坊选择动作，自动重定向到当前角色": "Bewegung aus dem Bewegungs-Studio wählen. Sie wird automatisch per Retargeting auf den aktuellen Charakter übertragen",
-  "从动作库选择或用文字编排。": "Aus der Bewegungsbibliothek wählen oder per Text beschreiben.",
   "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产": "Mit dem Referenzbild starten, High-Poly-Module parallel erstellen und nach der Montageprüfung Spielassets ableiten",
   "从场景移除模型": "Modell aus Szene entfernen",
   "从头试听 ({time})": "Von Anfang an vorhören ({time})",
@@ -694,7 +693,6 @@
     "other": "Guthaben {n} Credits"
   },
   "你": "Du",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作编排与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hallo! Ich bin der globale AssetStudio KI-Assistent für alle Studios: 3D-Modellierung & Teilezerlegung, Bewegung & Retargeting, VFX, SFX-Synthese, UI-Vektoren und Szenenregie.\n\nDirekt per MCP mit deinem lokalen Agent-CLI verbunden – oder nutze deinen eigenen API-Key in den KI-Kanälen.",
   "使用 {n} 次": {
     "one": "{n}-mal genutzt",
     "other": "{n}-mal genutzt"
@@ -2252,7 +2250,6 @@
   "文件有外部引用，请检查资源是否齐全。": "Die Datei enthält externe Referenzen. Prüfen, ob alle Ressourcen vorhanden sind.",
   "文件路径": "Dateipfad",
   "文字内容": "Textinhalt",
-  "文字编排": "Text",
   "文本": "Text",
   "斜视": "Iso",
   "斜视 {score}": "Schrägansicht {score}",
@@ -4372,7 +4369,6 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "{size} freigegeben. Nicht geleert ({n}): {details}",
   "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Installieren Sie vor dem Kompilieren die Werkzeuge: unter Windows die C++-Tools von Visual Studio, auf dem Mac Xcode, unter Linux die offizielle clang-Toolchain für Unreal. Getestet ist das Plugin bisher nur unter Windows.",
   "内置动作": "Integrierte Bewegungen",
-  "动作库还是空的。用文字编排一段动作，或从内置动作里添加。": "Ihre Bewegungsbibliothek ist noch leer. Beschreiben Sie eine Bewegung in Worten oder fügen Sie eine integrierte hinzu.",
   "当前离线，只能使用已下载到本机的素材。": "Offline: Nur bereits auf diesen Computer geladene Assets sind nutzbar.",
   "绑定邮箱后可以自助重置密码。": "Mit einer bestätigten E-Mail-Adresse können Sie Ihr Passwort selbst zurücksetzen.",
   "缺少的组件": "Fehlende Komponenten",
@@ -4397,6 +4393,9 @@
   "打开 {name}": "{name} öffnen",
   "正在开始…": "Wird gestartet…",
   "请先安装或配置本地 Agent 命令行。": "Bitte zuerst eine lokale Agent-CLI installieren oder konfigurieren.",
+  "从动作库选择，或用文字描述来生成。": "Aus der Bewegungsbibliothek wählen oder in Worten beschreiben und erzeugen.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Hallo! Ich bin der globale AssetStudio KI-Assistent für alle Studios: 3D-Modellierung & Teilezerlegung, Bewegung & Retargeting, VFX, SFX-Synthese, UI-Vektoren und Szenenregie.\n\nDirekt per MCP mit deinem lokalen Agent-CLI verbunden – oder nutze deinen eigenen API-Key in den KI-Kanälen.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Ihre Bewegungsbibliothek ist noch leer. Beschreiben Sie eine Bewegung in Worten, um sie zu erzeugen, oder fügen Sie eine integrierte hinzu.",
   "云端动作": "Cloud-Bewegungen",
   "云端动作没有读出来：{reason}": "Cloud-Bewegungen konnten nicht geladen werden: {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "Mit einer anderen Version des Workflows erstellt; die Eingabe passt nicht zu dieser Version. Fortsetzen und Neustart sind nicht möglich. Starte im Eingabefeld einen neuen Lauf",
