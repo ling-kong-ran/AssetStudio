@@ -124,6 +124,7 @@ def _item(root, raw, undrawn):
     item["turnaround"] = {
         "status": sheet["status"],
         "source": sheet.get("source"),
+        "warning": sheet.get("warning"),
         "dimensions": sheet.get("dimensions"),
         "consistency": {
             "consistent": sheet["consistency"]["consistent"],
@@ -180,9 +181,7 @@ def _item(root, raw, undrawn):
 
 
 def _not_run(check):
-    """A revision whose outlines miss the drawings is not reviewed yet: say so instead of showing nothing."""
-    if check["turnaround"]["ready"]:
-        return None
+    """A revision without a review says why."""
     return dict.fromkeys(("shape", "surface", "clean", "defects", "pass", "bar")) | {
         "available": False, "reason": not_reviewed_reason(check)}
 

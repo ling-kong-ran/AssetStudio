@@ -92,43 +92,112 @@ def test_an_unknown_reviewer_is_refused_before_any_work(tmp_path):
     assert not (store.root / "blender_sessions").exists()
 
 
+class _Studio:
+    """A session whose Blender and reviewer are fakes: every Blender run saves another scene and renders the same views."""
+
+    def __init__(self, monkeypatch, tmp_path, scores: int = 0):
+        from glb_fixture import sample_glb
+        from test_blueprint_vision import _make_mock_4view
+
+        from core_daemon import blender, blueprint_vision, silhouette_fit
+
+        self.store, self.asked, self.reviewed = Store(tmp_path / "data"), [], []
+        self.sheet = _make_mock_4view(tmp_path / "ref.png")
+        self.blend = self.store.root / "blender_sessions" / "s" / "scene.blend"
+
+        def run(script, args, **_):
+            scene, request, meta = map(Path, args)
+            job = json.loads(request.read_text("utf8"))
+            self.asked.append(job["op"])
+            scene.write_text(f"scene {len(self.asked)}")
+            if job["op"] == "export_diff_geo":
+                Path(job["out_mesh_npz"]).write_bytes(b"mesh")
+            if job.get("out_glb"):
+                Path(job["out_glb"]).write_bytes(sample_glb())
+            meta.write_text(json.dumps({"diffGeoExport": {"ok": True}, "captures": {
+                view: str(self.sheet) for view in ("top", "side", "front", "iso")}}), "utf8")
+
+        def fit(source, target, *a, **k):
+            Path(target).write_bytes(b"moved")
+            return {"ok": True, "meanIoUBefore": 50.0, "meanIoUAfter": 80.0}
+
+        def critic(*a, **k):
+            self.reviewed.append(self.blend.read_text())
+            if len(self.reviewed) > scores:
+                raise Problem(502, "no answer", code="CRITIC_NO_SCORE", extra={"providerTrace": [{"tier": "byok", "status": "down"}]})
+            return {"criticScore": 1.0, "defects": []}
+
+        monkeypatch.setattr(blender, "run", run)
+        monkeypatch.setattr(silhouette_fit, "fit_npz", fit)
+        monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
+
+    def call(self, op, **params):
+        return _session(self.store, {"op": op, "session_id": "s", "category": "scene_prop", "critic_provider": "byok",
+                                     "ref_4view_path": str(self.sheet), **params})
+
+
 def test_a_loop_stopped_by_its_reviewer_keeps_the_best_state(monkeypatch, tmp_path):
-    from test_blueprint_vision import _make_mock_4view
-
-    from core_daemon import blender, blueprint_vision, silhouette_fit
-
-    store = Store(tmp_path / "data")
-    sheet = _make_mock_4view(tmp_path / "ref.png")
-    blend = store.root / "blender_sessions" / "s" / "scene.blend"
-    reviewed, asked = [], []
-
-    def run(script, args, **_):
-        """Blender: every run saves another scene and renders the same views."""
-        scene, request, meta = map(Path, args)
-        job = json.loads(request.read_text("utf8"))
-        asked.append(job["op"])
-        scene.write_text(f"scene {len(asked)}")
-        if job["op"] == "export_diff_geo":
-            Path(job["out_mesh_npz"]).write_bytes(b"mesh")
-        meta.write_text(json.dumps({"diffGeoExport": {"ok": True}, "captures": {
-            view: str(sheet) for view in ("top", "side", "front", "iso")}}), "utf8")
-
-    def fit(source, target, *a, **k):
-        Path(target).write_bytes(b"moved")
-        return {"ok": True, "meanIoUBefore": 50.0, "meanIoUAfter": 80.0}
-
-    def critic(*a, **k):
-        reviewed.append(blend.read_text())
-        if len(reviewed) > 1:
-            raise Problem(502, "no answer", code="CRITIC_NO_SCORE", extra={"providerTrace": [{"tier": "byok", "status": "down"}]})
-        return {"criticScore": 1.0, "defects": []}
-
-    monkeypatch.setattr(blender, "run", run)
-    monkeypatch.setattr(silhouette_fit, "fit_npz", fit)
-    monkeypatch.setattr(blueprint_vision, "run_adversarial_critic_audit", critic)
-    out = _session(store, {"op": "auto_refine_loop", "session_id": "s", "category": "scene_prop", "critic_provider": "byok",
-                           "ref_4view_path": str(sheet), "script": "import bpy"})
+    studio = _Studio(monkeypatch, tmp_path, scores=1)
+    out = studio.call("auto_refine_loop", script="import bpy")
     # No GPU pass was asked for, so its missing Python stops nothing.
-    assert asked == ["init", "export_diff_geo", "apply_diff_geo"], out
-    assert not out["ok"] and out["error"]["details"]["providerTrace"] == [{"tier": "byok", "status": "down"}], out
-    assert reviewed == ["scene 1", "scene 3"] and blend.read_text() == "scene 1"
+    assert studio.asked == ["init", "export_diff_geo", "apply_diff_geo"], out
+    details = out["error"]["details"]
+    assert not out["ok"] and details["providerTrace"] == [{"tier": "byok", "status": "down"}], out
+    assert studio.reviewed == ["scene 1", "scene 3"] and studio.blend.read_text() == "scene 1"
+    assert details["blendPath"] == str(studio.blend) and [row["pass"] for row in details["roundHistory"]] == ["baseline"]
+    assert details["criticAudit"]["criticScore"] == 1.0 and "auto_refine_loop without script" in out["error"]["message"]
+
+
+@pytest.mark.parametrize("broken_from, kept, rounds", [(1, "scene 1", 0), (2, "scene 1", 1)])
+def test_a_loop_whose_fidelity_cannot_be_scored_stops(monkeypatch, tmp_path, broken_from, kept, rounds):
+    from core_daemon import fidelity
+
+    studio, real, asked = _Studio(monkeypatch, tmp_path, scores=99), fidelity.fidelity_report, []
+
+    def report(*a, **k):
+        asked.append(1)
+        if len(asked) >= broken_from:
+            raise ValueError("the sheet has no front view")
+        return real(*a, **k)
+
+    monkeypatch.setattr(fidelity, "fidelity_report", report)
+    out = studio.call("auto_refine_loop", script="import bpy")
+    # The older measure is only taken when the caller asks for it.
+    assert not out["ok"] and out["error"]["details"]["code"] == "FIDELITY_NO_SCORE", out
+    assert out["skill"]["name"].endswith("#FIDELITY_NO_SCORE")
+    assert "the sheet has no front view" in out["error"]["message"] and len(asked) == broken_from
+    assert studio.blend.read_text() == kept and len(out["error"]["details"]["roundHistory"]) == rounds
+    asked.clear()
+    assert studio.call("auto_refine_loop", accept_metric="legacy", max_rounds=1)["data"]["acceptMetric"] == "legacy"
+
+
+@pytest.mark.parametrize("op", ["exec", "bake_export"])
+def test_finished_work_is_kept_when_the_reviewer_gives_no_score(monkeypatch, tmp_path, op):
+    studio = _Studio(monkeypatch, tmp_path, scores=1)
+    assert studio.call("init", script="import bpy", run_critic=True)["ok"]
+    params = {"script": "import bpy"} if op == "exec" else {"name": "crate"}
+    out = studio.call(op, run_critic=True, shots=[{"preset": view, "name": view} for view in ("top", "side", "front", "iso")], **params)
+    details = out["error"]["details"]
+    assert not out["ok"] and details["code"] == "CRITIC_NO_SCORE" and "op 'critic_audit'" in out["error"]["message"], out
+    assert details["blendPath"] == str(studio.blend) and studio.blend.read_text() == "scene 2"
+    assert details["dualDiff"] and details["fidelity"] and len(details["captures"]) == 4 and "criticAudit" not in details
+    if op == "bake_export":
+        assert [row["id"] for row in studio.store.list_assets()] == [details["asset"]["id"]]
+    # Only the audit runs again, and the scene is not built a second time.
+    monkeypatch.setattr("core_daemon.blueprint_vision.run_adversarial_critic_audit", lambda *a, **k: {"criticScore": 88.0, "defects": []})
+    again = studio.call("critic_audit")
+    assert again["ok"] and again["data"]["criticAudit"]["criticScore"] == 88.0 and studio.asked[2:] == ["capture"]
+
+
+@pytest.mark.parametrize("scores", [0, 1])
+def test_a_pipeline_keeps_what_it_made_when_the_reviewer_gives_no_score(monkeypatch, tmp_path, scores):
+    studio = _Studio(monkeypatch, tmp_path, scores=scores)
+    out = studio.call("auto_pipeline", script="import bpy", bake_export=True, name="crate", auto_tone_calibrate=False)
+    details = out["error"]["details"]
+    assert not out["ok"] and details["code"] == "CRITIC_NO_SCORE" and studio.blend.is_file(), out
+    if scores:  # the last review: the model is baked and in the library already
+        assert details["asset"]["id"] == studio.store.list_assets()[0]["id"] and "op 'critic_audit'" in out["error"]["message"]
+    else:  # the review the next stage depends on
+        assert details["haltedAtStage"] == 2 and details["dualDiff"] and not studio.store.list_assets()
+        assert "auto_pipeline without script" in out["error"]["message"]
+        assert studio.asked == ["init", "capture"]

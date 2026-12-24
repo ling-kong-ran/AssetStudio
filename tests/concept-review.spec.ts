@@ -24,7 +24,7 @@ const job = (extra: object) => ({
   id: "job-1", name: "箱子", stage: "review", busy: false, elapsedSeconds: 300, remainingSeconds: 420,
   overBudget: false, timeBudget: 720, maxImageCalls: 2, usage: { imageCalls: 1, cacheHits: 0 }, selectedRevision: 1,
   accepted: null, acceptedBelow: [], maxPreviews: 4, downloads: [], waitingFor: null,
-  turnaround: { status: "ready", source: "provided", dimensions: { width: 0.6, depth: 0.4, height: 0.5 },
+  turnaround: { status: "ready", source: "provided", warning: null, dimensions: { width: 0.6, depth: 0.4, height: 0.5 },
     consistency: { consistent: true, trusted: ["front", "side", "back", "top"], repairs: [] } },
   revisions: [], ...extra,
 });
@@ -39,7 +39,7 @@ async function openJob(page: Page, read: () => object) {
 
 test("没有生图渠道时，单图任务说明停在四视图以及去哪里配置", async ({ page }) => {
   let state = job({ stage: "planning", selectedRevision: null, waitingFor: noChannel,
-    turnaround: { status: "needed", source: null, dimensions: null, consistency: null } });
+    turnaround: { status: "needed", source: null, warning: null, dimensions: null, consistency: null } });
   const watch = await openJob(page, () => state);
   await expect(watch.getByRole("status")).toHaveText(noChannel);
   await expect(watch).toContainText("等待四视图");
@@ -87,20 +87,66 @@ test("通过评审的版本没有额外提示，轮廓没对上的版本不说�
   await expect(dialog).not.toContainText("造型没有经过独立检查");
 });
 
-test("确认概念图之前就能看到没有生图渠道", async ({ page }) => {
-  const draft = (viewsWarning: string | null) => ({
-    id: "cd_1", description: "一个旧木箱", state: "waiting", createdAt: 1, updatedAt: 1, currentRound: 1, roundCandidateCount: 1,
-    maxCandidatesPerRound: 4, selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
-    channelAvailable: false, viewsWarning,
-    candidates: [{ id: "c1", source: "agent_tool", round: 1, check: { ok: true, findings: [] },
-      imageUrl: "/concept-drafts/cd_1/candidates/c1/image" }],
-  });
-  let warning: string | null = noChannel;
+test("轮廓对上了但网格没通过的版本，说明为什么还没有评审", async ({ page }) => {
+  const reason = "网格检查没有通过，通过之后才做模型评审";
+  const watch = await openJob(page, () => job({ revisions: [
+    { ...revision(1, 95, { ...missing, reason }), blockers: ["有 2 处网格没有闭合"] },
+  ] }));
+  await expect(watch).toContainText("没有做模型评审：" + reason);
+  await expect(watch.getByRole("alert")).toHaveText("有 2 处网格没有闭合");
+  await expect(watch.getByRole("status")).toHaveCount(0);
+  await expect(watch.getByRole("button", { name: /仍按 V1/ })).toHaveCount(0);
+});
+
+const candidate = (id: string) => ({ id, source: "agent_tool", round: 1, check: { ok: true, findings: [] },
+  imageUrl: `/concept-drafts/cd_1/candidates/${id}/image` });
+const draft = (extra: object) => ({
+  id: "cd_1", description: "一个旧木箱", state: "waiting", createdAt: 1, updatedAt: 1, currentRound: 1, roundCandidateCount: 1,
+  maxCandidatesPerRound: 4, selectedCandidateId: "c1", approvedCandidateId: null, singleAssetJobId: null, declineNote: "",
+  channelAvailable: true, viewsWarning: null, drawError: "", candidates: [candidate("c1")], ...extra,
+});
+
+async function openDraft(page: Page, read: () => object) {
   await page.route("**/__studio/api/assets", r => r.fulfill({ json: { assets: [] } }));
-  await page.route("**/__studio/api/concept-drafts", r => r.fulfill({ json: { drafts: [draft(warning)] } }));
+  await page.route("**/__studio/api/concept-drafts", r => r.fulfill({ json: { drafts: [read()] } }));
   await page.route("**/__studio/api/concept-drafts/cd_1/**", r => r.fulfill({ body: image, contentType: "image/png" }));
   await page.goto("/");
-  const card = page.getByRole("article", { name: "概念图草稿" }).first();
+  return page.getByRole("article", { name: "概念图草稿" }).first();
+}
+
+test("概念图没有画出来时，草稿说明原因，重试后继续", async ({ page }) => {
+  const lost = "画概念图的请求没有收到结果：连接超时。图可能已经画出并计费，重试后再画一次会再次计费。";
+  const refused = "概念图没有画出来：额度不足";
+  let state = draft({ drawError: lost, candidates: [], roundCandidateCount: 0, selectedCandidateId: null });
+  const card = await openDraft(page, () => state);
+  await expect(card.getByRole("alert")).toHaveText(lost);
+  await expect(card).not.toContainText("等待概念图");
+  await expect(card.getByRole("button", { name: "用这张建模" })).toHaveCount(0);
+  await shot(page, "6-draft-lost");
+  const sent: unknown[] = [];
+  await page.route("**/__studio/api/concept-drafts/cd_1/another", r => {
+    sent.push(r.request().postDataJSON());
+    if (sent.length === 1) {
+      state = { ...state, drawError: refused };
+      return r.fulfill({ status: 402, json: { detail: refused } });
+    }
+    state = draft({});
+    return r.fulfill({ json: { ok: true, draft: state } });
+  });
+  await card.getByRole("button", { name: "重试" }).click();
+  // The reason is on the card once, whether the answer or the next refresh brought it.
+  await expect(card.getByRole("alert")).toHaveText([refused]);
+  await card.getByRole("button", { name: "重试" }).click();
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "用这张建模" })).toBeEnabled();
+  await expect(card.getByRole("button", { name: "重试" })).toHaveCount(0);
+  // What the person read goes with the click: it is their consent to a second charge.
+  expect(sent).toEqual([{ shown: lost }, { shown: refused }]);
+});
+
+test("确认概念图之前就能看到没有生图渠道", async ({ page }) => {
+  let warning: string | null = noChannel;
+  const card = await openDraft(page, () => draft({ channelAvailable: false, viewsWarning: warning }));
   await expect(card.getByRole("status")).toHaveText(noChannel);
   await expect(card.getByRole("button", { name: "用这张建模" })).toBeEnabled();
   await shot(page, "5-draft");

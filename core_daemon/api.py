@@ -97,17 +97,7 @@ class ConceptDraftDeclineRequest(RequestBody):
 
 class ConceptDraftAnotherRequest(RequestBody):
     notes: str | None = Field(default=None, max_length=1000)
-
-
-class ConceptCheckRequest(RequestBody):
-    imageBase64: str = Field(min_length=16)
-
-
-class ConceptRedrawRequest(RequestBody):
-    imageBase64: str | None = Field(default=None)
-    sourceJobId: str | None = Field(default=None, max_length=40)
-    description: str = Field(default="", max_length=1000)
-    notes: str = Field(default="", max_length=1000)
+    shown: str = ""  # the draft's error on the screen: a person who read that a retry may be charged again agrees to it
 
 
 _LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$")
@@ -619,24 +609,6 @@ def create_app(
         from . import concept_guide
         return {"rules": concept_guide.rules()}
 
-    @app.post("/concept-drafts/check", dependencies=auth)
-    async def concept_drafts_check(body: ConceptCheckRequest):
-        from . import concept_drafts
-        return {"ok": True, "check": await run_in_threadpool(concept_drafts.check_upload, store, image_base64=body.imageBase64)}
-
-    @app.post("/concept-drafts/redraw", dependencies=auth)
-    async def concept_drafts_redraw(body: ConceptRedrawRequest):
-        from . import concept_drafts
-        draft = await run_in_threadpool(
-            concept_drafts.redraw_from_upload,
-            store,
-            image_base64=body.imageBase64,
-            source_job_id=body.sourceJobId,
-            description=body.description,
-            notes=body.notes,
-        )
-        return {"ok": True, "draft": draft}
-
     @app.get("/concept-drafts/{draft_id}", dependencies=auth)
     def concept_draft_get(draft_id: str):
         from . import concept_drafts
@@ -677,7 +649,7 @@ def create_app(
         """User-only route: request one additional candidate in the current round (max 4)."""
         from . import concept_drafts
         req = body or ConceptDraftAnotherRequest()
-        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes)
+        draft = await run_in_threadpool(concept_drafts.another, store, draft_id, notes=req.notes, shown=req.shown)
         return {"ok": True, "draft": draft}
 
     @app.post("/mcp/config", dependencies=auth)

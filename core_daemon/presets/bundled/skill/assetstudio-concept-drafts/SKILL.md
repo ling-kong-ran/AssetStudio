@@ -31,6 +31,7 @@ description: Use when the user describes a 3D model without a concept image or p
    model_3d(action="concept_draft", job_id="<cd_id>", operation="status")
    ```
    - `state == "waiting"`: stop and wait for the user to inspect in the desktop app.
+   - `data.drawError` is set: the image channel drew nothing, and the text says why. The draft shows it to the user with a button to try again. Tell the user and wait, or attach a picture from your own image tool. Never propose again for a picture that may already be charged: that call is refused.
    - `state == "declined"`: read `data.declineNote`, revise, and submit a new round with `concept_draft(job_id="<cd_id>", params={"notes": "...", "images": [...]})`.
    - `state == "approved"`: the product automatically creates `data.singleAssetJobId`. Continue with `model_3d(action="asset_status", job_id="<singleAssetJobId>")` and switch to `assetstudio-modeling`.
 

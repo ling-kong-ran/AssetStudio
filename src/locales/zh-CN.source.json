@@ -25551,6 +25551,7 @@
       "src/StudioAgentDrawer.tsx",
       "src/Viewport.tsx",
       "src/model/Composer.tsx",
+      "src/model/ConceptDraftCard.tsx",
       "src/settings/AgentHistoryPane.tsx",
       "src/settings/DropsPane.tsx",
       "src/workflow/RecoverBar.tsx",

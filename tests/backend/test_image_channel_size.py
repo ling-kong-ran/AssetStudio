@@ -115,7 +115,7 @@ def test_every_picture_is_asked_for_at_the_size_of_the_channel(store, provider, 
     media.image(ctx, "a crate", (), "plain")
     media.image(ctx, "a crate", (source,), "with a reference")
     vfx_textures.generate_vfx_texture(store, prompt="a crack")
-    turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", None, lambda asked, drawn: None)
+    turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", None, lambda asked, drawn: None, project="p")
     draft = concept_drafts.propose(store, description="a crate")
     concept_drafts.another(store, draft["id"])
     before = len(provider.sizes)
@@ -164,7 +164,7 @@ def test_a_smaller_picture_than_asked_for_is_kept_and_said_once(store, provider,
     assert len(provider.sizes) == 1 and said == [drawn["warning"]]
     assert "700 × 700" in said[0] and "2048 × 2048" in said[0] and "AI 模型与密钥" in said[0]
 
-    assert turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", None, lambda asked, drawn: None) == said[0]
+    assert turnaround_draw.draw(store, source, "four views", tmp_path / "sheet.png", None, lambda asked, drawn: None, project="p") == said[0]
     assert vfx_textures.generate_vfx_texture(store, prompt="a crack")["warning"] == said[0]
     found = concept_drafts.propose(store, description="a crate")["candidates"][0]["check"]
     assert not found["ok"] and found["findings"][0]["message"] == said[0]

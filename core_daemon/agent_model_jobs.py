@@ -704,26 +704,33 @@ def _single_instruction(store, job, directory):
             + extra)
 
 
-def _single_result(store, job):
+def _single_shortfall(store, state):
+    """Why a single-concept job delivered nothing, as a headline and what the person can do, or None."""
+    if reason := _waiting_for(store, state):
+        return tr("任务已中断"), reason
+    if stuck := state["jointsOnlyRevisions"]:
+        return (tr("活动部件的关节检查未通过，没有交付"),
+                tr("第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。", revision=stuck[-1]))
+    rows = [r["check"]["turnaround"] for r in state["revisions"] if r["revision"] not in state["staleRevisions"]]
+    if not rows or any(r["ready"] for r in rows):
+        return None
+    match, view = max(min((r["views"][v]["match"], v) for v in r["trustedViews"]) for r in rows)
+    name = {"front": tr("正视"), "side": tr("右视"), "back": tr("背视"), "top": tr("顶视")}[view]
+    return (tr("模型未达到交付标准，没有交付"),
+            tr("最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。", name=name, match=match))
+
+
+def _single_result(store, job, broke=None):
+    """Finish the task of a single-concept job from what the job holds. `broke`: the agent program itself failed, as a
+    headline and its own words. They come first, for what the job lacks may only follow from that."""
     from .single_asset import run
     state = run(store, "asset_status", job["singleAssetId"], {})
     if state["stage"] != "completed":
-        if reason := _waiting_for(store, state):
-            job.update(stage="failed", message=tr("任务已中断"), error=reason)
-            _write(store, job)
-            return True
-        if stuck := state.get("jointsOnlyRevisions"):
-            job.update(stage="failed", message=tr("活动部件的关节检查未通过，没有交付"),
-                       error=tr("第 {revision} 版只差关节：部件在声明范围内会撞到别的部件，或要求可动的任务没有声明活动关节。可以在单图进度面板里查看姿态图，确认后按无碰撞范围交付。", revision=stuck[-1]))
-            _write(store, job)
-            return True
-        rows = [r["check"]["turnaround"] for r in state["revisions"] if r["revision"] not in state["staleRevisions"]]
-        if not rows or any(r["ready"] for r in rows):
+        lacks = _single_shortfall(store, state)
+        if not (broke or lacks):
             return False
-        match, view = max(min((r["views"][v]["match"], v) for v in r["trustedViews"]) for r in rows)
-        name = {"front": tr("正视"), "side": tr("右视"), "back": tr("背视"), "top": tr("顶视")}[view]
-        job.update(stage="failed", message=tr("模型未达到交付标准，没有交付"),
-                   error=tr("最接近的一版{name}图重合率 {match}%，交付要求每个可信视图不低于 90%。各版模型保留在单图进度面板里，可以打开查看，也可以在那里确认按某一版交付。", name=name, match=match))
+        message = (broke or lacks)[0]
+        job.update(stage="failed", message=message, error="\n\n".join(text for _, text in filter(None, (broke, lacks))))
         _write(store, job)
         return True
     delivery = state["delivery"]
@@ -878,8 +885,15 @@ def launch(
                     _write(store, cur)
                 return _decorate_job(cur)
 
+            rc = proc.returncode if proc is not None else None
+            if timed_out:
+                ended = tr("agent 运行超时"), tr("agent 超时未完成（超过 {seconds} 秒）", seconds=int(round(eff_timeout)))
+            else:
+                ended = tr("agent 提前退出"), tr("agent 提前退出（退出码 {rc}）", rc=rc)
+            if tail := _tail_log(log_path, 40):
+                ended = ended[0], tr("{reason}\n--- 日志尾部 ---\n{tail}", reason=ended[1], tail=tail)
             if cur.get("singleAssetId") and cur.get("stage") == "launching":
-                if _single_result(store, cur):
+                if _single_result(store, cur, ended if timed_out or rc else None):
                     return _decorate_job(cur)
             if (
                 not timed_out
@@ -896,17 +910,8 @@ def launch(
                     component_timeout_s=eff_timeout,
                 )
             if cur.get("stage") not in ("completed", "failed", "cancelled"):
-                tail = _tail_log(log_path, 40)
-                if timed_out:
-                    reason = tr("agent 超时未完成（超过 {seconds} 秒）", seconds=int(round(eff_timeout)))
-                else:
-                    rc = proc.returncode if proc is not None else None
-                    reason = tr("agent 提前退出（退出码 {rc}）", rc=rc)
-                if tail:
-                    reason = tr("{reason}\n--- 日志尾部 ---\n{tail}", reason=reason, tail=tail)
                 cur["stage"] = "failed"
-                cur["error"] = reason
-                cur["message"] = tr("agent 提前退出") if not timed_out else tr("agent 运行超时")
+                cur["message"], cur["error"] = ended
                 _write(store, cur)
             return _decorate_job(cur)
         except Problem:
@@ -1211,8 +1216,10 @@ def start_job(
     )
 
 
-def _refuse_second_agent(store: Store, single_id: str) -> None:
-    """Two agents must not work on the same single-concept job."""
+def _take_up_again(store: Store, single_id: str, shown: str | None) -> None:
+    """A person retries a single-concept job after reading `shown`. Two agents must not work on the same one."""
+    from .single_asset import consent
+
     running = _is_single_asset_lock_live(_single_assets_root(store) / single_id)
     for f in _jobs_root(store).glob("am_*/job.json"):
         row = damaged_files.read(store, f)
@@ -1220,6 +1227,8 @@ def _refuse_second_agent(store: Store, single_id: str) -> None:
                                   and _reconcile(store, row)["stage"] in ACTIVE_STAGES)
     if running:
         raise Problem(409, tr("该建模任务仍在运行中"))
+    if shown:
+        consent(store, single_id, shown)
 
 
 def retry_job(
@@ -1241,7 +1250,7 @@ def retry_job(
             raise Problem(404, tr("未找到该建模任务"))
         if job["stage"] in ACTIVE_STAGES:
             raise Problem(409, tr("该建模任务仍在运行中"))
-        _refuse_second_agent(store, job_id)
+        _take_up_again(store, job_id, job["error"])
         raw_sa = json.loads(shared_files.read_text(jf))
         ref_path = sd / "concept.png"
         if not ref_path.is_file():
@@ -1269,7 +1278,7 @@ def retry_job(
     if single_id and not (_single_assets_root(store) / single_id / "job.json").is_file():
         single_id = None  # deleted: the job starts again
     if single_id:
-        _refuse_second_agent(store, single_id)
+        _take_up_again(store, single_id, job.get("error"))
     component_set = None
     if job.get("componentSetId") and job["stage"] != "completed":
         from .component_sheets import load_set

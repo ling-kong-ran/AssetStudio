@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -47,3 +48,17 @@ def write_text(path: Path, text: str) -> None:
         replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def lease(folder: Path) -> sqlite3.Connection | None:
+    """The folder, for whoever works on it: None while someone else has it, also in another process. Closing the
+    connection gives it back, and so does a crash."""
+    held = sqlite3.connect(folder / ".lease.sqlite", timeout=0, check_same_thread=False)
+    try:
+        held.execute("BEGIN IMMEDIATE")
+    except sqlite3.Error as exc:
+        held.close()
+        if getattr(exc, "sqlite_errorcode", None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            return None
+        raise
+    return held

@@ -30,7 +30,7 @@ type Job = {
     status: "needed" | "ready"; source: string | null;
     dimensions: {width:number; depth:number; height:number} | null;
     consistency: {consistent:boolean; trusted:ViewName[]; repairs:string[]} | null;
-    warning?: string | null;
+    warning: string | null;
   };
 };
 const viewNames: Record<ViewName,string> = {

@@ -7,16 +7,17 @@ Nothing takes the place of the drawings: when nobody can draw them, the work sto
 from __future__ import annotations
 
 from pathlib import Path
-from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, media
+from . import ai_keys, media, picture_request
 from .i18n import tr
 from .store import Problem
 
-# Refusals after which it is certain that no picture was made, besides those `media` marks itself.
-_NOT_MADE = frozenset({"MEDIA_SOURCE", "IMAGE_GEN_NOT_CONFIGURED", "FLOW_INPUT", "FLOW_DISABLED", "FLOW_GENERATION_FAILED"})
+
+def same_picture(a, b):
+    with Image.open(a) as first, Image.open(b) as second:
+        return first.size == second.size and first.convert("RGBA").tobytes() == second.convert("RGBA").tobytes()
 
 
 def _usable(path, concept):
@@ -24,10 +25,8 @@ def _usable(path, concept):
     try:
         with Image.open(path) as image:
             image.verify()
-        with Image.open(path) as image, Image.open(concept) as source:
-            if image.size == source.size and image.tobytes() == source.tobytes():
-                return False
-            return min(image.size) >= 512
+        with Image.open(path) as image:
+            return min(image.size) >= 512 and not same_picture(path, concept)
     except (OSError, ValueError, SyntaxError):
         return False
 
@@ -59,58 +58,29 @@ def missing(store) -> str | None:
         return nobody() if exc.code == "MEDIA_SOURCE" else str(exc)
 
 
-def require(store) -> dict:
-    """The configured image channel. Nothing takes its place."""
+def require(store, text=nobody) -> dict:
+    """The configured image channel. Nothing takes its place. `text` says what a person can do without one."""
     channel = _channel(store)
     if channel is None:
-        raise Problem(422, nobody(), code="IMAGE_GEN_NOT_CONFIGURED")
+        raise Problem(422, text(), code="IMAGE_GEN_NOT_CONFIGURED")
     return channel
 
 
-def unanswered(asked) -> str:
-    return tr("画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。",
-              reason=asked.get("reason") or tr("任务已中断"))
+def unanswered(reason) -> str:
+    return tr("画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。", reason=reason)
 
 
-def draw(store, concept, text, out, asked, record) -> str | None:
-    """Have the configured channel draw the sheet to `out`. Returns what a person should know about it: that it came out
-    smaller than asked for.
+def _failed(reason) -> str:
+    return tr("四视图没有画出来：{reason}", reason=reason)
 
-    `asked` is the request `record` kept last, or None. `record(asked, drawn)` keeps a request before it goes out and
-    None once its outcome is known; `drawn` says that a picture came back. A request without a known outcome may have been
-    paid for. Flow is asked for the same picture again and only looks for it. Any other channel would draw and charge
-    again, so that is up to a person: `asked["reason"]` says that they were told, and the caller drops `asked` when they agree.
-    """
+
+def draw(store, concept, text, out, asked, record, *, project) -> str | None:
+    """Have the configured channel draw the sheet to `out`, see `picture_request.draw`. Returns what a person should know
+    about it: that it came out smaller than asked for."""
     channel = require(store)
-    flow = channel["protocol"] == "google_flow"
-
-    def undecided(reason):
-        kept = {**asked, "reason": reason[:300]}
-        record(kept, False)
-        return Problem(409, unanswered(kept), code="IMAGE_OUTCOME_UNKNOWN")
-
-    searching = asked is not None
-    if searching and not (flow and asked["channel"] == channel["id"]):
-        raise undecided(asked.get("reason") or tr("任务已中断"))
-    if not searching:
-        asked = {"channel": channel["id"], "task": uuid4().hex, "text": text}
-    record(asked, False)
-    try:
-        drawn = media.configured_image(store, asked["text"], [Path(concept)], task=asked["task"])
-    except Exception as exc:
-        reason = str(exc) or type(exc).__name__
-        code = getattr(exc, "code", None)
-        if getattr(exc, "media_not_submitted", False) or code in _NOT_MADE:
-            record(None, False)
-        elif not flow:
-            raise undecided(reason) from exc
-        elif searching and code in ("FLOW_OUTCOME_UNKNOWN", "FLOW_RECEIPT_MISMATCH"):
-            raise undecided(tr("Google Flow 里没有找到这张图")) from exc
-        raise Problem(getattr(exc, "status", 502), tr("四视图没有画出来：{reason}", reason=reason[:300]),
-                      code=code, extra=getattr(exc, "extra", None)) from exc
-    Path(out).write_bytes(drawn["imageBytes"])
-    record(None, True)
+    drawn = picture_request.draw(store, channel, text, [concept], out, asked, record, project=project,
+                                 failed=_failed, unanswered=unanswered)
     if not _usable(out, concept):
         Path(out).unlink()
-        raise Problem(502, tr("四视图没有画出来：{reason}", reason=tr("图像模型返回的图片不能用")))
+        raise Problem(502, _failed(tr("图像模型返回的图片不能用")))
     return drawn.get("warning")

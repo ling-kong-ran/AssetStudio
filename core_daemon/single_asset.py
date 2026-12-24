@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 from PIL import Image
 
-from . import concept_guide, shared_files
+from . import concept_guide, picture_request, shared_files
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, file_digest
@@ -247,6 +247,7 @@ def _public(state):
     # One that fails only on its joints is fixed by declaring them again, which costs no preview.
     deliverable = any(_deliverable(state, row) for row in state["revisions"])
     stuck = [row["revision"] for row in state["revisions"] if _motion_only(state, row)]
+    unreviewed = _awaits_review(state)
     spent = len(state["revisions"]) >= state["maxPreviews"]
     # Reserve time for inspecting the selected preview, describing each part
     # and building engine packages. This is an advisory, never a delivery cutoff.
@@ -257,10 +258,12 @@ def _public(state):
         next_step = "asset_views"
     elif not current:
         next_step = "asset_preview"
-    elif _motion_only(state, current) or (stuck and not deliverable):
+    elif _motion_only(state, current):
         next_step = "declare_joints"
-    elif _unreviewed(state, current):
+    elif unreviewed:
         next_step = "review_and_deliver"
+    elif stuck and not deliverable:
+        next_step = "declare_joints"
     elif not deliverable:
         next_step = "report_to_user" if spent else "asset_preview"
     elif left <= reserve or spent:
@@ -280,6 +283,8 @@ def _public(state):
         "remainingSeconds": left,
         "suggestedStep": next_step,
         "jointsOnlyRevisions": stuck,
+        "awaitsReview": {"revision": unreviewed["revision"], "reason": unreviewed["check"]["review"]["reason"]}
+        if unreviewed else None,
         "staleRevisions": [row["revision"] for row in state["revisions"] if not _current(state, row)],
         "reviewReserveSeconds": reserve,
         "imageBudgetAvailable": not completed
@@ -296,9 +301,11 @@ def _current(state, row):
 
 
 def not_reviewed_reason(check):
-    """Why a revision has no review: the outlines do not agree with the drawings yet, or nothing else is known."""
+    """Why a revision has no review: what has to be right first is not, or nothing else is known."""
     if not check["turnaround"]["ready"]:
         return tr("轮廓还没有对上图纸，对上之后才做模型评审")
+    if check["blockers"]:
+        return tr("网格检查没有通过，通过之后才做模型评审")
     return tr("这一版没有做模型评审")
 
 
@@ -334,19 +341,65 @@ def _unreviewed(state, row):
             and row["check"].get("materialReport", {}).get("status") != "awaiting_authored_materials")
 
 
+def _awaits_review(state):
+    """The revision whose review the job waits for: the selected one, or the latest one when none can be delivered. None
+    when it waits for something else."""
+    rows = state["revisions"]
+    if not rows:
+        return None
+    current = rows[state["selectedRevision"] - 1]
+    if _unreviewed(state, current):
+        return current
+    if any(_deliverable(state, row) for row in rows):
+        return None
+    return next((row for row in reversed(rows) if _unreviewed(state, row)), None)
+
+
+def review_again(public):
+    """What an agent does about the revision that waits for its review, or nothing."""
+    if not (waits := public["awaitsReview"]):
+        return ""
+    index = waits["revision"]
+    return (f"Revision {index} matches the drawings and lacks only its independent review, which could not run ({waits['reason']}). "
+            f"asset_deliver(job_id, params={{revision:{index}, review:{{PartName:'what you verified; what remains inferred'}}}}) "
+            "runs the review again without a preview. If it still cannot run, stop and tell the user the reason.")
+
+
 def waiting_for(state, undrawn):
     """What the job cannot go on without, in words for the person, or None. `undrawn()` says why nobody draws views here."""
     from .model_critic import localize_reason
+    from .turnaround_draw import unanswered
 
     if state["stage"] == "completed":
         return None
     block = state["turnaround"]
+    if reason := (block.get("asked") or {}).get("reason"):
+        return unanswered(reason)  # retrying is the consent to pay again, so nothing else may hide it
     if block["status"] != "ready":
         return block.get("problem") or undrawn()
-    if state["revisions"] and _unreviewed(state, row := state["revisions"][state["selectedRevision"] - 1]):
+    if row := _awaits_review(state):
         return tr("第 {revision} 版还缺模型评审：{reason}。处理后重试会重新评审，不用重新建模；也可以对照原图确认后直接按这一版交付。",
                   revision=row["revision"], reason=localize_reason(row["check"]["review"]["reason"]))
     return None
+
+
+def _pay_again(block):
+    """The sheet of a lost request is drawn once more. The lost one may have been charged, so it counts with the next."""
+    picture_request.agreed(block)
+    block["lost"] = block.get("lost", 0) + 1
+
+
+def consent(store, key, shown):
+    """The person retries. If `shown`, what they read, says that a lost sheet is charged again, they agree to that."""
+    from .turnaround_draw import unanswered
+
+    root = _folder(store, key)
+    with _editing(root) as state:
+        block = state["turnaround"]
+        reason = (block.get("asked") or {}).get("reason")
+        if reason and unanswered(reason) in shown:
+            _pay_again(block)
+            _save(root, state)
 
 
 def reopen(store, key):
@@ -361,8 +414,6 @@ def reopen(store, key):
                 len(state["revisions"]) >= state["maxPreviews"]
                 and not any(_unreviewed(state, row) or _deliverable(state, row) for row in state["revisions"])):
             return False
-        if (block.get("asked") or {}).get("reason"):
-            block["asked"] = None  # the person read that the sheet is drawn and charged again, and wants that
         block.pop("problem", None)
         state.pop("turnId", None)
         # Waiting for the person is not work.
@@ -376,7 +427,9 @@ def _deliverable(state, row):
 
 
 def _motion_only(state, row):
-    return _shaped(state, row) and not _moves(row)
+    """Its joints can be declared again without a preview, whether or not its review could run."""
+    return (_worth_reviewing(row["check"]) and _current(state, row) and not _moves(row)
+            and (_passes_review(row) or not _has_review(row)))
 
 
 def _redeclare_hint(index):
@@ -530,8 +583,21 @@ def create(store, p, name=None, *, turn_id=None, draft_id=None):
     return _public(state)
 
 
+def _refuse_repeats(concept, images):
+    """Each view is its own drawing: neither the concept picture again nor the picture of another view."""
+    from .turnaround_draw import same_picture
+
+    seen = {"the concept picture": concept}
+    for view, path in images.items():
+        for name, other in seen.items():
+            if same_picture(path, other):
+                raise Problem(422, f"images.{view} is the same picture as {name}. Draw the {view} view from turnaround.prompt: "
+                                   "nothing is modelled without the four drawings.")
+        seen[f"images.{view}"] = path
+
+
 def _views(store, root, state, p):
-    from . import turnaround, turnaround_draw
+    from . import projects, turnaround, turnaround_draw
 
     _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "notes", "size", "charge_again"))
     sources = [k for k in ("sheet_path", "images", "generate", "swap_front_rear") if p.get(k)]
@@ -557,21 +623,24 @@ def _views(store, root, state, p):
         size = p.get("size", max(block["dimensions"].values()))
     elif p.get("generate"):
         if p.get("charge_again"):
-            block["asked"] = None
+            _pay_again(block)
         if usage["imageCalls"] >= state["maxImageCalls"]:
             raise Problem(409, "Image budget exhausted. Use the sheet you have or pass your own sheet_path.")
         sheet = root / f"sheet-{usage['imageCalls'] + 1}.png"
 
         def record(asked, drawn):
-            # Only a picture that came back counts: a refused request leaves the budget as it was.
+            # A refused request leaves the budget as it was. One that was lost counts when its repeat may be charged too.
             block["asked"] = asked
             usage["imageCalls"] += drawn
+            if drawn or asked and asked.get("reason"):
+                usage["imageCalls"] += block.pop("lost", 0)
             _save(root, state)
 
         start = time.monotonic()
         try:
             warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
-                                           block.get("asked"), record)
+                                           block.get("asked"), record,
+                                           project=projects.owner(store, "single_asset", state["id"]))
             source = "generated_channel"
         except Problem as exc:
             if exc.code != "IMAGE_GEN_NOT_CONFIGURED":  # that one is looked up whenever the job is shown
@@ -585,10 +654,13 @@ def _views(store, root, state, p):
     else:
         if not isinstance(p["images"], dict) or set(p["images"]) - set(turnaround.VIEWS):
             raise Problem(422, "images maps front, side, back, top to local files")
+        if lacking := [view for view in turnaround.VIEWS if not p["images"].get(view)]:
+            raise Problem(422, f"images needs all four views, missing: {', '.join(lacking)}. Draw them from turnaround.prompt: "
+                               "nothing is modelled without the four drawings.")
         images = {view: local_file(path, image=True) for view, path in p["images"].items()}
+        _refuse_repeats(root / "concept.png", images)
     try:
-        result = turnaround.ingest(root / "views", sheet=sheet, images=images, crops=crops,
-                                   placeholders=block.get("placeholders", ()) if crops else (), size=size,
+        result = turnaround.ingest(root / "views", sheet=sheet, images=images, crops=crops, size=size,
                                    concept=root / "concept.png")
     except (Problem, ValueError, IndexError) as exc:
         if p.get("generate"):
@@ -605,7 +677,6 @@ def _views(store, root, state, p):
         **result,
         "status": "ready",
         "source": source,
-        "asked": None,
         "warning": warning,
         "sha256": file_digest(root / "views" / "views.npz"),
         "provenance": "Inferred views. They guide construction and texture, they are not observations.",
@@ -900,6 +971,10 @@ def _deliver(store, root, state, p):
     fixable = [r["revision"] for r in state["revisions"] if _motion_only(state, r)]
     stuck = (f"Revision {fixable[-1]} fails only on its joints: declare them again, "
              + _redeclare_hint(fixable[-1]) + ".") if fixable else ""
+    waits = _awaits_review(state)
+    if waits and waits is not row:
+        stuck = (f"Revision {waits['revision']} matches the drawings and lacks only its independent review: call asset_deliver "
+                 f"with revision:{waits['revision']}, which runs the review again without a preview.")
     if not _current(state, row):
         raise Problem(
             409,

@@ -13,11 +13,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, projects, single_asset, vfx_model
+from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, media, projects, single_asset, vfx_model
 from core_daemon.api import create_app
 from core_daemon.i18n import use_locale
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
+from image_channel import channel, flow, turned_down
 
 
 def _png_bytes(im: Image.Image) -> bytes:
@@ -433,24 +434,134 @@ def test_candidate_cap_and_channel_generation_and_redraw(tmp_path: Path, monkeyp
     assert cap_exc.value.status == 409
     assert cap_exc.value.code == "CANDIDATE_LIMIT"
 
-    # Uploaded picture check + conditioned redraw route
+    # A picture of the user's is drawn anew from itself, and its text stays theirs: nothing is made up for it.
+    shadow = tmp_path / "shadow.png"
+    _ground_shadow_image(1024).save(shadow)
+    redrawn = concept_drafts.propose(store, redraw_from=str(shadow))
+    assert redrawn["state"] == "waiting" and len(redrawn["candidates"]) == 1 and redrawn["description"] == ""
+    assert redrawn["rounds"][-1]["action"] == "redraw" and calls["conditioned"] == 1
+
+
+def _picture(tmp_path: Path) -> Path:
+    path = tmp_path / "drawn.png"
+    _clean_image(1024).save(path)
+    return path
+
+
+def test_a_draft_whose_picture_was_refused_says_why_and_can_be_tried_again(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    picture = _picture(tmp_path)
+    asked = channel(monkeypatch, [picture, turned_down(Problem(402, "no credits left", code="MEDIA_QUOTA")),
+                                  turned_down(Problem(402, "still no credits")), picture])
+    with pytest.raises(Problem, match="no credits left") as refused:
+        concept_drafts.propose(store, description="crate", count=2)
+    assert refused.value.status == 402 and refused.value.code == "MEDIA_QUOTA"
+    draft = concept_drafts.get_draft(store, refused.value.extra["draftId"])
+    # The picture that did arrive is kept.
+    assert draft["state"] == "waiting" and [c["id"] for c in draft["candidates"]] == ["c1"]
+    assert draft["drawError"] == "概念图没有画出来：no credits left"
+    status = _call_mcp(create_compact_mcp(store), "model_3d", {"action": "concept_draft", "job_id": draft["id"], "operation": "status"})
+    assert "no credits left" in status["nextHint"] and "button to try again" in status["nextHint"]
+
+    concept_drafts.decline(store, draft["id"], note="wider")
+    with pytest.raises(Problem, match="still no credits"):
+        concept_drafts.another(store, draft["id"])
+    again = concept_drafts.another(store, draft["id"])
+    assert again["state"] == "waiting" and again["drawError"] == "" and [c["round"] for c in again["candidates"]] == [1, 2]
+    assert "wider" in asked[-1][1] and len(asked) == 4
+
+
+def test_a_lost_picture_is_only_paid_again_by_the_person_who_read_it(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    asked = channel(monkeypatch, [TimeoutError("no answer in time"), _picture(tmp_path)])
+    with pytest.raises(Problem, match="会再次计费") as lost:
+        concept_drafts.propose(store, description="crate")
+    assert lost.value.code == "IMAGE_OUTCOME_UNKNOWN"
+    ident = lost.value.extra["draftId"]
+    shown = concept_drafts.get_draft(store, ident)["drawError"]
+    assert "no answer in time" in shown and "会再次计费" in shown
+    # The agent never decides about it, and neither does a click on a screen that did not say so yet.
+    for call in (lambda: concept_drafts.propose(store, draft_id=ident), lambda: concept_drafts.another(store, ident)):
+        with pytest.raises(Problem) as refused:
+            call()
+        assert refused.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
+        assert concept_drafts.get_draft(store, ident)["state"] == "waiting"
     with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
         client.headers["Authorization"] = "Bearer tok"
-        shadow_uri = _data_uri(_ground_shadow_image(1024))
-        chk = client.post("/concept-drafts/check", json={"imageBase64": shadow_uri})
-        assert chk.status_code == 200
-        assert any(f["ruleId"] == "no_ground_shadow" for f in chk.json()["check"]["findings"])
+        drawn = client.post(f"/concept-drafts/{ident}/another", json={"shown": shown})
+    assert drawn.status_code == 200 and len(drawn.json()["draft"]["candidates"]) == 1 and len(asked) == 2
+    assert drawn.json()["draft"]["drawError"] == ""
 
-        rd = client.post("/concept-drafts/redraw", json={"imageBase64": shadow_uri, "description": "crate"})
-        assert rd.status_code == 200
-        assert rd.json()["draft"]["state"] == "waiting"
-        assert len(rd.json()["draft"]["candidates"]) == 1
-        assert calls["conditioned"] == 1
 
-        # Redraw without description keeps empty description instead of inventing placeholder prose.
-        rd_empty = client.post("/concept-drafts/redraw", json={"imageBase64": shadow_uri})
-        assert rd_empty.status_code == 200
-        assert rd_empty.json()["draft"]["description"] == ""
+def test_an_attached_picture_settles_a_lost_one(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    picture = _picture(tmp_path)
+    asked = channel(monkeypatch, [TimeoutError("no answer in time"), picture])
+    with pytest.raises(Problem) as lost:
+        concept_drafts.propose(store, description="crate")
+    draft = concept_drafts.propose(store, draft_id=lost.value.extra["draftId"], images=[str(picture)])
+    assert draft["drawError"] == "" and len(draft["candidates"]) == 1 and len(asked) == 1
+    assert len(concept_drafts.another(store, draft["id"])["candidates"]) == 2
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(tmp_path: Path, monkeypatch, sent):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    picture = _picture(tmp_path)
+    asked = channel(monkeypatch, [picture, picture])
+    draft = concept_drafts.propose(store, description="crate")
+    record = store.root / "concept_drafts" / draft["id"] / "draft.json"
+    request = {"channel": "mine", "project": "p", "task": "t", "text": "crate"}
+    state = json.loads(record.read_text("utf-8"))
+    record.write_text(json.dumps({**state, "state": "generating", "toDraw": 1, "asked": request if sent else None}), "utf-8")
+    [listed] = concept_drafts.list_drafts(store)
+    assert listed["state"] == "waiting" and "任务已中断" in listed["drawError"] and ("会再次计费" in listed["drawError"]) is sent
+    assert len(asked) == 1
+    assert len(concept_drafts.another(store, draft["id"], shown=listed["drawError"])["candidates"]) == 2
+
+
+def test_nobody_changes_a_draft_while_its_picture_is_drawn(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    picture = _picture(tmp_path)
+    channel(monkeypatch, [picture, picture])
+    draft = concept_drafts.propose(store, description="crate")
+    meanwhile, real = [], media.configured_image
+
+    def drawing(*args, **kwargs):
+        meanwhile.append(concept_drafts.get_draft(store, draft["id"])["state"])
+        for call in (lambda: concept_drafts.approve(store, draft["id"]), lambda: concept_drafts.decline(store, draft["id"], note="no"),
+                     lambda: concept_drafts.another(store, draft["id"])):
+            with pytest.raises(Problem, match="正在生成概念图") as busy:
+                call()
+            assert busy.value.status == 409
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(media, "configured_image", drawing)
+    assert len(concept_drafts.another(store, draft["id"])["candidates"]) == 2 and meanwhile == ["generating"]
+
+
+def test_a_flow_picture_is_looked_for_under_the_project_of_the_draft(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    seen = flow(monkeypatch, store, _picture(tmp_path))
+    seen.refuses = "model_unavailable"
+    mine, other = (projects.create_project(store, name=name)["id"] for name in "AB")
+    with projects.use_project(mine), pytest.raises(Problem) as stopped:
+        concept_drafts.propose(store, description="crate")
+    draft_id = stopped.value.extra["draftId"]
+    seen.refuses, seen.loses = None, "sign_in"
+    with projects.use_project(other), pytest.raises(Problem):
+        concept_drafts.another(store, draft_id)
+    kept = json.loads((store.root / "concept_drafts" / draft_id / "draft.json").read_text("utf8"))
+    assert kept["asked"]["project"] == mine
+    seen.loses = None
+    found = concept_drafts.another(store, draft_id)
+    assert len(found["candidates"]) == 1 and seen.submitted == 1
 
 
 def test_single_asset_create_attaches_advisory_concept_check(tmp_path: Path, monkeypatch):

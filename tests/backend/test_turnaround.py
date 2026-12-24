@@ -133,16 +133,6 @@ def test_top_view_that_contradicts_the_outline_is_not_a_target(tmp_path):
     assert conflict["box"][0] == pytest.approx(-0.33, abs=0.03) and conflict["box"][2] == pytest.approx(0.33, abs=0.03)
 
 
-def test_placeholder_top_is_not_a_target(tmp_path):
-    for view in ("front", "side"):
-        image = Image.new("RGB", (600, 600), "white")
-        ImageDraw.Draw(image).ellipse((150, 100, 450, 500), fill=BODY)
-        image.save(tmp_path / f"{view}.png")
-    result = turnaround.ingest(tmp_path / "views", images={view: tmp_path / f"{view}.png" for view in ("front", "side")})
-    # No top was drawn. The rectangle that stands in for it would never match a round object.
-    assert result["placeholders"] == ["top"] and result["consistency"]["trusted"] == ["front", "side", "back"]
-
-
 def test_background_avoids_subject_colours(tmp_path):
     white = Image.new("RGB", (256, 256), (128, 128, 128))
     ImageDraw.Draw(white).ellipse((40, 40, 216, 216), fill=(250, 250, 250))

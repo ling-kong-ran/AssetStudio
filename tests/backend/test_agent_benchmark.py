@@ -27,6 +27,40 @@ def test_row_b_reports_unrun_when_tripo_unconfigured(tmp_path: Path, monkeypatch
     assert "Tripo" in res["reason"]
 
 
+def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
+    import numpy as np
+    from PIL import Image
+
+    store = Store(tmp_path / "data")
+    sheet = _sheet(_views(_shape()), tmp_path / "s.png")
+    monkeypatch.setattr(tripo_client, "resolve_settings", lambda s: {"configured": True, "apiKey": "k", "baseUrl": "", "model": "m"})
+    seen: dict = {}
+
+    def generate(self, image_path, out_glb, **_):
+        seen["panel"] = np.asarray(Image.open(image_path).convert("RGB")).astype(int)
+        return {"glbPath": str(out_glb)}
+
+    async def tool(mcp, action, params):
+        seen.update(params, action=action)
+        return seen["answer"]
+
+    monkeypatch.setattr(tripo_client.TripoClient, "image_to_glb", generate)
+    monkeypatch.setattr(agent_benchmark, "_call_mcp_tool", tool)
+    seen["answer"] = {"ok": True, "data": {"baseImport": {"triangles": 1200}, "fidelity": {
+        "perView": {"iso": {"overall": 93.0}}, "orthoGeometryScore": 91.0, "reference": {"geometryCeiling": 98.0}}}}
+    row = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
+    assert row["status"] == "ok" and row["passed"] and (row["isoOverall"], row["orthoGeometry"], row["ceiling"]) == (93.0, 91.0, 98.0)
+    assert row["lod0Triangles"] == 1200
+    assert seen["action"] == "reference_to_3d" and seen["base_glb_path"].endswith("tripo.glb") and seen["construction_views"] == ["iso"]
+    # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
+    panel = seen["panel"]
+    assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
+    assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
+    seen["answer"] = {"ok": False, "error": {"message": "Blender is missing"}}
+    broken = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
+    assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
+
+
 def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, monkeypatch) -> None:
     store = Store(tmp_path / "data")
     sheet = _sheet(_views(_shape()), tmp_path / "s.png")

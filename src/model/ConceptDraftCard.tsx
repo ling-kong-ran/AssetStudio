@@ -22,7 +22,7 @@ export interface ConceptCheckResult {
 
 export interface ConceptCandidate {
   id: string;
-  source: "image_channel" | "agent_tool" | "user_upload";
+  source: "image_channel" | "agent_tool";
   round: number;
   createdAt?: number;
   model?: string | null;
@@ -49,6 +49,8 @@ export interface ConceptDraft {
   declineNote: string;
   channelAvailable: boolean;
   channelMessage?: string;
+  /** Why the picture that was asked for last is missing, empty when none is. */
+  drawError: string;
   /** Why the job would stop at the four views, for as long as the drawing is not approved. */
   viewsWarning: string | null;
   candidates: ConceptCandidate[];
@@ -434,7 +436,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/another`,
-        post({}),
+        post({ shown: draft.drawError }),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);
@@ -444,6 +446,7 @@ export function ConceptDraftCard({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("未能生成新的候选图"));
+      notifyConceptDraftsChanged();
     } finally {
       setBusyAction(null);
     }
@@ -587,7 +590,7 @@ export function ConceptDraftCard({
             {mainFailed ? t("图片暂不可用") : t("载入概念图…")}
           </div>
         )
-      ) : (
+      ) : !draft.drawError && (
         <p className="cdc-progress-line">
           {draft.channelMessage || t("等待概念图…")}
         </p>
@@ -614,7 +617,8 @@ export function ConceptDraftCard({
 
       {draft.viewsWarning && <p className="cdc-warning" role="status">{draft.viewsWarning}</p>}
 
-      {error && <p className="cdc-error" role="alert">{error}</p>}
+      {draft.drawError && <p className="cdc-error" role="alert">{draft.drawError}</p>}
+      {error && error !== draft.drawError && <p className="cdc-error" role="alert">{error}</p>}
 
       {declining ? (
         <form className="cdc-decline-form" onSubmit={(e) => void handleDeclineSubmit(e)}>
@@ -683,6 +687,17 @@ export function ConceptDraftCard({
                 {t("不合适…")}
               </button>
             </>
+          )}
+          {!activeCandidate && draft.drawError && (
+            <button
+              type="button"
+              className="cdc-btn cdc-btn-primary"
+              disabled={!canAnother}
+              title={draft.channelAvailable ? undefined : t("未配置生图渠道")}
+              onClick={() => void handleAnother()}
+            >
+              {busyAction === "another" ? t("生成中…") : t("重试")}
+            </button>
           )}
           <span className="cdc-spacer" />
           <ConceptRulesLink />
