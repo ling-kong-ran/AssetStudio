@@ -212,15 +212,16 @@ def without_choices(kind: Type) -> Type:
 
 _WORDS = {"string": "a text", "integer": "a whole number", "number": "a number", "boolean": "true or false", "array": "a list",
           "object": "an object", "null": "nothing", "any": "anything", "data": "data without files", "handed": "files"}
-_FORMAT = {"file": "a file", "packed": "a file of the package", "folder": "a folder of the package", "color": "a colour", "model-asset": "a model of the library",
-           "motion": "a motion of the library", "effect": "an effect of the library", "scene": "a scene of the library"}
+_FORMAT = {"file": "a file", "packed": "a file of the package", "folder": "a folder of the package", "color": "a colour",
+           "model-asset": "a model of the library", "motion": "a motion of the library", "effect": "an effect of the library",
+           "scene": "a scene of the library"}
 
 
 def called(kind: Type) -> str:
     if kind.kind == "handed" and kind.most == 1:
         text = f"a file ({' or '.join(kind.formats)})"
     elif kind.kind == "handed":
-        text = f"a file ({' or '.join(kind.formats)}) or a list of files" + (", or of entries with an id and one file each" if kind.entries else "")
+        text = f"a file ({' or '.join(kind.formats)}) or a list of files{', or of entries with an id and one file each' if kind.entries else ''}"
     elif kind.format:
         text = _FORMAT.get(kind.format, f"a {kind.format}")
     elif kind.enum is not None and len(kind.enum) <= 12:
@@ -424,7 +425,8 @@ def _misfit_text(have: Type, want: Type) -> str | None:
 
 def _misfit_handed(have: Type, want: Type) -> str | None:
     def one(kind: Type | None) -> bool:
-        return kind is not None and kind.kind in ("string", "any") and kind.format in (*want.formats, "packed") and (want.null or not kind.null)
+        return kind is not None and kind.kind in ("string", "any") and kind.format in (*want.formats, "packed") and \
+            (want.null or not kind.null)
 
     if one(have):
         return None
@@ -486,7 +488,8 @@ def _merged(a: Type, b: Type) -> Type | None:
             return None
         return Type("string", null)
     (low, high), (low2, high2) = _bounds(a), _bounds(b)
-    given: dict[str, Any] = {"least": None if None in (low, low2) else min(low, low2), "most": None if None in (high, high2) else max(high, high2)}
+    given: dict[str, Any] = {"least": None if None in (low, low2) else min(low, low2),
+                             "most": None if None in (high, high2) else max(high, high2)}
     if a.kind == "array":
         given["items"] = _merged(a.items, b.items) if a.items and b.items else a.items or b.items
         if given["items"] is None and a.items:

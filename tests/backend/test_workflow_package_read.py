@@ -323,6 +323,122 @@ def test_a_broken_package_is_refused_with_its_place(name):
     assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
 
 
+# ---------------------------------------------------------------- one thing written wrong: where, what, and what the place is told
+
+def put(doc, path, value):
+    """Steps and stages are found by their id, entries of other lists by their number."""
+    *way, last = path.split("/")
+    here = doc
+    for name in way:
+        if isinstance(here, list):
+            here = next((one for one in here if isinstance(one, dict) and one.get("id") == name), None) or here[int(name)]
+        else:
+            here = here[name]
+    here[int(last) if isinstance(here, list) else last] = value
+
+
+TEXT, PLAN, PLAN_AT = {"type": "string"}, "graphs/main/steps/plan/settings", f"{MAIN}.plan.settings"
+ANSWER, ANSWER_AT = f"{PLAN}/answer/properties/title", f"{PLAN_AT}.answer.properties.title"
+ORDER, ORDER_AT = "graphs/main/steps/order/settings/values", f"{MAIN}.order.settings.values"
+WAY, WAY_AT = "graphs/main/steps/order/next/0", f"{MAIN}.order.next[0]"
+NOTES = {"type": "array", "maxItems": 2, "unique": "key", "items": {"type": "object", "properties": {"key": TEXT, "note": TEXT, "more": TEXT}}}
+MISWRITTEN = [
+    # types
+    ("types", [], "types", "name of a type -> type"),
+    ("types/string", TEXT, "types.string", "a type is named with"),
+    (ANSWER, "string", ANSWER_AT, "an object with the key 'type'"),
+    (ANSWER, {"type": "text"}, f"{ANSWER_AT}.type", "one of array, boolean, entry, integer, number, object, remark, string"),
+    (ANSWER, {"type": ["string", "integer"]}, f"{ANSWER_AT}.type", "a list of one of them and 'null'"),
+    (ANSWER, {"type": "string", "maximum": 3}, ANSWER_AT, "string takes no maximum"),
+    (ANSWER, {"type": "string", "minLength": 9, "maxLength": 3}, ANSWER_AT, "minLength is above maxLength"),
+    (ANSWER, {"type": "string", "maxLength": -1}, f"{ANSWER_AT}.maxLength", "a whole number of 0 or more"),
+    (ANSWER, {"type": "number", "minimum": "1"}, f"{ANSWER_AT}.minimum", "must be a number"),
+    (ANSWER, {"type": "string", "format": "email"}, f"{ANSWER_AT}.format", "one of color, effect"),
+    (ANSWER, {"type": "string", "format": "file", "maxLength": 9}, ANSWER_AT, "has no enum and no length"),
+    (ANSWER, {"type": "string", "enum": {"of": "x"}}, f"{ANSWER_AT}.enum", "a list of values, or for a text"),
+    (ANSWER, {"type": "string", "enum": ["a", "a"]}, f"{ANSWER_AT}.enum", "different values of the type string"),
+    (ANSWER, {"type": "integer", "enum": [1, "a"]}, f"{ANSWER_AT}.enum", "different values of the type integer"),
+    (ANSWER, {"type": "object"}, f"{ANSWER_AT}.properties", "name of a field -> type"),
+    (ANSWER, {"type": "object", "properties": {"a b": TEXT}}, f"{ANSWER_AT}.properties.a b", "a field is named with"),
+    (ANSWER, {"type": "array", "items": TEXT, "unique": "id"}, f"{ANSWER_AT}.unique", "always a text"),
+    (f"{PLAN}/answer", TEXT, f"{PLAN_AT}.answer", "an object with \"properties\""),
+    # the form and what a person is asked
+    ("input", {}, "input", "1 to 40 fields"),
+    ("input/a b", {**TEXT, "label": LABEL}, "input.a b", "a field is named with"),
+    ("input/more", "string", "input.more", "a type with a label"),
+    ("input/expectedCredits", {"type": "integer", "label": LABEL}, "input.expectedCredits", "taken by the app"),
+    ("input/more", {"type": "string", "enum": F("plan.answer.title"), "label": LABEL}, "input.more", "write them down"),
+    ("input/binding/names", {"folded": LABEL}, "input.binding.names", "exactly the choices of \"enum\": folded, ring"),
+    ("input/entries/label/en", "", "input.entries.label.en", "a text of 1 to"),
+    ("graphs/main/steps/accept/settings/show/warning", "output.*", f"{MAIN}.accept.settings.show.warning", "names a field of the entries"),
+    ("graphs/main/steps/accept/settings/auto/picked", "1", f"{MAIN}.accept.settings.auto.picked", "nothing asks for it"),
+    # stages, graphs, steps, ways
+    ("kinds", [], "kinds", "name -> version"),
+    ("stages/result/id", "plan", "stages[2].id", "is there already"),
+    ("stages/result/id", "The End", "stages[2].id", "a name in small letters"),
+    ("graphs", {"other": {}}, "graphs", "an object with \"main\""),
+    ("graphs/cover/steps", {}, "graphs.cover.steps", "a list of steps"),
+    ("graphs/cover/steps/0", "front", "graphs.cover.steps[0]", "an object with id, kind"),
+    ("graphs/main/steps/plan/next", [], f"{MAIN}.plan.next", "or a list of 1 to"),
+    (f"{WAY}/say", {"text": "x"}, f"{WAY_AT}.say", "\"note\" (a text)"),
+    (f"{WAY}/say", {"note": {"file": "files/border.png"}}, f"{WAY_AT}.say.note", "named where it is used"),
+    ("outcome/values", {"from": "hand"}, "outcome.values", "for the places in \"summary\""),
+    # settings
+    ("graphs/main/steps/hand/settings/files", {}, f"{MAIN}.hand.settings.files", "a list of objects with"),
+    ("graphs/main/steps/parts/settings/parts", [], f"{MAIN}.parts.settings.parts", "name -> an object with"),
+    (f"{PLAN}/skills", [], f"{PLAN_AT}.skills", "a list, or be left out"),
+    ("graphs/main/steps/pages/settings/key", None, f"{MAIN}.pages.settings.key", "must be a text, it is null"),
+    ("graphs/main/steps/back_page/settings", {"graph": "cover", "input": {}, "failed": "stop"}, f"{MAIN}.back_page.settings.title", "is missing"),
+    ("graphs/main/steps/back_page/settings/key", "id", f"{MAIN}.back_page.settings.key", "belongs to \"each\""),
+    # values
+    (f"{ORDER}/a b", 1, f"{ORDER_AT}.a b", "a field is named with"),
+    (f"{ORDER}/paper", {"join": [["a", 1], F("back.items")], "by": "key"}, f"{ORDER_AT}.paper.join[0]", "have to be of one type"),
+    (f"{ORDER}/paper", {"cases": [{"use": 1}]}, f"{ORDER_AT}.paper.cases", "a list of 2 to"),
+    (f"{ORDER}/paper", {"cases": [{"use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0]", "\"when\" and \"use\""),
+    (f"{ORDER}/paper", {"cases": [{"when": GIVEN("input.paper"), "use": 1}, {"when": GIVEN("input.paper"), "use": 2}]}, f"{ORDER_AT}.paper.cases[1]", "only \"use\""),
+    (f"{ORDER}/paper", {"join": [F("back.items")], "by": "key"}, f"{ORDER_AT}.paper", "2 to 8 lists"),
+    (f"{ORDER}/paper", {"join": [F("back.items"), F("plan.answer.notes")], "by": "key"}, f"{ORDER_AT}.paper.join[1]", "the same fields"),
+    (f"{ORDER}/paper", {"cases": [{"when": {"value": F("input.references"), "is": "x"}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when.value", "cannot be compared"),
+    (f"{ORDER}/paper", {"cases": [{"when": {"value": F("input.request"), "atLeast": 1}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when.value", "atLeast: takes a number"),
+    (f"{ORDER}/paper", {"cases": [{"when": {"any": [GIVEN("input.paper")] * 70}, "use": 1}, {"use": 2}]}, f"{ORDER_AT}.paper.cases[0].when", "let a script answer it"),
+    (f"{PLAN}/instruction", {"fill": "prompts/plan.md", "values": []}, f"{PLAN_AT}.instruction", "{<place>: <value>}"),
+    (f"{PLAN}/files/chart", {"file": 7}, f"{PLAN_AT}.files.chart.file", "the path of a file or a folder"),
+]
+
+
+@pytest.mark.parametrize("path, value, place, text", MISWRITTEN, ids=lambda one: one if isinstance(one, str) and "/" in one else "")
+def test_what_is_written_wrong_is_told_with_its_place(path, value, place, text):
+    def change(doc, files):
+        step(doc, "plan")["settings"]["answer"]["properties"]["notes"] = NOTES
+        put(doc, path, value)
+
+    assert not [fault for fault in faults(lambda doc, files: put(doc, f"{PLAN}/answer/properties/notes", NOTES))]
+    found = faults(change)
+    assert any(fault.place == place and text in fault.text for fault in found), "\n".join(map(str, found)) or "accepted"
+
+
+def many(count, one):
+    return {f"n{n}": one for n in range(count)}
+
+
+def ways(count, tests, **way):
+    """So many ways out of one step, the last of them without a condition."""
+    return [*({"when": {"any": [GIVEN("input.stand")] * tests}, "to": "also", **way} for _ in range(count - 1)), {"to": "also"}]
+
+
+@pytest.mark.parametrize("change, place, text", [
+    (lambda doc, files: files.update({f"files/{n}.txt": b"x" for n in range(2100)}), "workflow.json", "at most 2,000 files"),
+    (lambda doc, files: files.update({"prompts/plan.md": b"x" * 1_100_000}), "prompts", "bytes together"),
+    (lambda doc, files: doc["graphs"].update(many(60, doc["graphs"]["cover"])), "graphs", "40 at most"),
+    (lambda doc, files: doc["graphs"]["cover"].update(steps=doc["graphs"]["cover"]["steps"] * 201), "graphs", "at most 200 steps"),
+    (lambda doc, files: [step(doc, name).update(next=ways(20, 60)) for name in ("keep", "build")], "graphs", "at most 2,000 comparisons"),
+    (lambda doc, files: [step(doc, name).update(next=ways(30, 1, times=5, then="hand")) for name in ("keep", "build")], "graphs.main", "steps in the worst case, at most 5,000"),
+])
+def test_what_is_too_much_is_told(change, place, text):
+    found = faults(change)
+    assert any(fault.place == place and text in re.sub("([25])000", r"\1,000", fault.text) for fault in found), "\n".join(map(str, found))
+
+
 # ---------------------------------------------------------------- the ways round the rules that an earlier reader let through
 
 def advice(doc):

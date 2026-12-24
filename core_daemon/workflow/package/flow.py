@@ -96,8 +96,9 @@ def in_order(graph: Graph, faults: Faults) -> list[str]:
                 open_.pop()
                 done[here] = None
             elif there in (names := [name for name, _ in open_]):
-                faults.add(graph.steps[here].place + ".next", f"this circle does not end: {' > '.join([*names[names.index(there):], there])}; one of "
-                                                              "its ways back needs \"times\", with a \"then\" that leads out of it")
+                circle = " > ".join([*names[names.index(there):], there])
+                faults.add(graph.steps[here].place + ".next", f"this circle does not end: {circle}; one of its ways back needs \"times\", "
+                                                              "with a \"then\" that leads out of it")
             else:
                 open_.append((there, iter(after[there])))
     return list(done)[::-1]

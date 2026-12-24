@@ -29,6 +29,7 @@ SHAPES = [
     {"type": "string"}, {"type": "string", "minLength": 1}, {"type": "string", "enum": ["a", "b"]}, {"type": "string", "enum": ["a", "b", "c"]},
     {"type": ["string", "null"]}, {"type": "string", "format": "color"}, {"type": "string", "format": "picture"}, {"type": "string", "format": "file"},
     {"type": ["string", "null"], "format": "picture"}, {"type": "string", "format": "model-asset"}, {"type": "integer"}, {"type": "integer", "minimum": 0, "maximum": 3},
+    {"type": "integer", "minimum": 0}, {"type": "integer", "maximum": 3}, {"type": "array", "items": {"type": "string"}, "minItems": 1},
     {"type": "integer", "enum": [1, 2]}, {"type": "number"}, {"type": "number", "minimum": 0}, {"type": "boolean"},
     {"type": "array", "items": {"type": "string"}}, {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 2},
     {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 3}}, {"type": "object", "properties": {"a": {"type": "string"}}},
@@ -181,6 +182,14 @@ def test_given_makes_a_field_certain_in_its_case_and_to_its_right():
     node, faults = form({"cases": [{"when": {"value": F("input.more"), "given": False}, "use": "none"}, {"use": F("input.more.note")}]})
     v.fit(node, t.TEXT, known(faults))
     assert not faults.found
+
+
+def test_entries_that_are_told_apart_by_a_field_need_one_each():
+    want = read_type({"type": "array", "unique": "key", "items": {"type": "object", "properties": {"key": {"type": "string"}}}})
+    for keys, good in ((["a", "b"], True), (["a", "a"], False), (["a", F("input.name")], False)):
+        node, faults = form([{"key": key} for key in keys])
+        v.fit(node, want, known(faults))
+        assert [str(fault) for fault in faults.found] == ([] if good else ["x: every entry needs a 'key' of its own, written here as a text"])
 
 
 def test_a_text_is_filled_once():

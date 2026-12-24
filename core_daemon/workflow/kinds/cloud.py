@@ -12,9 +12,7 @@ def _rules(written: Written) -> None:
     not be possible to collect all answers in a few runs."""
     sent = [node.path for node in v.nodes(written.nodes["values"]) if isinstance(node, v.Reference)] if written.has("values") else []
     for one in written.type("result").inside():
-        if one.format not in (None, "color"):
-            written.fault("result", f"an answer of our server holds numbers, colours and choices, not {t.called(one)}")
-        elif one.choices:
+        if one.choices:
             path = v.reference(one.choices)
             if not any(path[:len(known)] == known for known in sent):
                 written.fault("result", f"the choices {one.choices!r} have to be among the values that are sent")

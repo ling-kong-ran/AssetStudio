@@ -135,21 +135,22 @@ class _Builder:
         return GraphSpec(
             name=name, state=TypedDict(f"State_{name}", own, total=False), entry=chain[0],  # type: ignore[operator, misc]
             nodes=[*(dataclasses.replace(step, next=after) for step, after in zip(first, chain[1:])),
-                   NodeSpec(begin, begin, graph["steps"][0]["stage"], fn=self._begin(name), route=_on, routes=tuple(graph["entry"]), hidden=True),
+                   NodeSpec(begin, begin, graph["steps"][0]["stage"], fn=self._begin(name), route=_on, routes=tuple(graph["entry"]),
+                             hidden=True),
                    *(self._node(name, step) for step in graph["steps"])],
             output=None if name == "main" else lambda state: state["_result"],
             parent_node=runs[0][1] if len(runs) == 1 and runs[0][0] == "main" else None)
 
     def _node(self, graph: str, step: Mapping[str, Any]) -> NodeSpec:
         asks = step["stop"] is not None
+        refuse = self._ask(graph, step["id"], lambda question, step, decision: question.refuse(step, decision))
         return NodeSpec(
             step["id"], self._said(step["label"]), step["stage"], by=self.product.kinds[step["kind"]].by,
             fn=self._run(graph, step["id"]), apply=self._apply(graph, step["id"]),
             route=_on, routes=tuple(there or END for there in step["leads"]),
             review=self._review(graph, step) if asks else None,
             judge=self._ask(graph, step["id"], lambda question, step, _: question.auto(step)) if asks else None,
-            validate_decision=(lambda decision, state, ask=self._ask(graph, step["id"], lambda question, step, decision: question.refuse(step, decision)):
-                               ask(state, decision)) if asks else None)
+            validate_decision=(lambda decision, state: refuse(state, decision)) if asks else None)
 
     # ------------------------------------------------------------ what the nodes do
 
@@ -274,8 +275,8 @@ def _now(package: Package | None, graph: str, state: State, keys: Sequence[str] 
     def text(path: str) -> str:
         return package.files[path].decode("utf-8")  # type: ignore[union-attr]
 
-    return v.Now({"input": state["input"], "back": state.get("back", SILENCE), **{name: state[_key(name)] for name in steps if _key(name) in state}},
-                 text, lambda texts: f.said(texts, current_locale()))
+    results = {name: state[_key(name)] for name in steps if _key(name) in state}
+    return v.Now({"input": state["input"], "back": state.get("back", SILENCE), **results}, text, lambda texts: f.said(texts, current_locale()))
 
 
 # ---------------------------------------------------------------- one step

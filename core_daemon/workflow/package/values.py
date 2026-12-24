@@ -384,7 +384,8 @@ class Join(Node):
                 continue
             fields = kind.items.properties if kind.kind == "array" and not kind.null and kind.items and not kind.items.null else {}
             if self.by not in fields or any(misfit(one, TEXT) for one in fields.values()):
-                known.fault(node.place, f"must be a list of entries with the text {self.by!r} and only texts beside it, so that two entries "
+                known.fault(node.place, f"must be a list of entries with the text {self.by!r} and only texts beside it, "
+                                        "so that two entries "
                                         f"can become one; this is {t.called(kind)}")
                 return ANY
             if entry is not None and set(entry) != set(fields):
@@ -506,7 +507,8 @@ def fit(node: Node, want: Type, known: Known) -> None:
                 known.fault(node.place, f"every entry needs a {want.unique!r} of its own, written here as a text")
         kind: Type = t.listing(None, least=len(node.items), most=len(node.items))
         want = want.but(items=None, unique=None)
-    elif isinstance(node, Fields) and (want.kind == "data" or want.kind == "object" and (want.items or set(node.fields) == set(want.properties))):
+    elif isinstance(node, Fields) and (
+            want.kind == "data" or want.kind == "object" and (want.items or set(node.fields) == set(want.properties))):
         for name, one in node.fields.items():
             fit(one, want if want.kind == "data" else want.items or want.properties[name], known)
         return None
@@ -717,7 +719,8 @@ class Forms:
             return Several(place, tuple(self.value(one, f"{place}[{n}]", named) for n, one in enumerate(raw)))
         if not isinstance(raw, dict):
             if isinstance(raw, str) and len(raw) > LONGEST_TEXT:
-                self.faults.add(place, f"a text inside workflow.json has at most {LONGEST_TEXT} characters; put it into prompts/ and use \"fill\"")
+                self.faults.add(place, f"a text inside workflow.json has at most {LONGEST_TEXT} characters; "
+                                       "put it into prompts/ and use \"fill\"")
             return Plain(place, raw)
         form = next((name for name in FORMS if name in raw), None)
         if form is None or named and not (set(raw) == FORMS[form] and isinstance(raw[form], list if form in ("cases", "join") else str)):
@@ -799,8 +802,9 @@ class Forms:
             how = (words - {"value"}).pop()
             than, good = self._than(how, raw[how])
             if not good:
-                self.faults.add(f"{place}.{how}", {"given": "must be true or false", "in": "must be a list of texts, numbers, true or false",
-                                                  "is": "must be a text, a number, true or false; for nothing ask \"given\""}.get(how, "must be a number"))
+                self.faults.add(f"{place}.{how}", {
+                    "given": "must be true or false", "in": "must be a list of texts, numbers, true or false",
+                    "is": "must be a text, a number, true or false; for nothing ask \"given\""}.get(how, "must be a number"))
             self.asked.append(Test(self.reference(raw["value"], f"{place}.value"), how, than))
             return self.asked[-1]
         self.faults.add(place, f"a condition is {{\"value\": {{\"from\": ...}}}} with one of {listed(COMPARISONS)}; or all, any (lists of "

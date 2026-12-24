@@ -10,7 +10,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator, Mapping, Sequence, get_args
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence, get_args
 
 from ..kinds import KINDS
 from ..kinds.base import (
@@ -198,6 +198,10 @@ def _document(content: bytes | None, faults: Faults) -> dict[str, Any]:
         raise Refused(faults.found) from None
 
 
+def _named(steps: Iterable[Any]) -> list[dict[str, Any]]:
+    return [step for step in steps if isinstance(step, dict) and isinstance(step.get("id"), str)]
+
+
 class _Reader:
     def __init__(self, files: Mapping[str, bytes], product: Product):
         self.faults = Faults()
@@ -234,7 +238,8 @@ class _Reader:
             self.fault("domain", f"must be a workshop of the app: {listed(get_args(WorkflowDomain))}")
         prompt = raw.get("promptField")
         if not isinstance(prompt, str) or prompt not in form or t.misfit(form[prompt].type.but(null=False), t.TEXT):
-            self.fault("promptField", f"must name a field of \"input\" that is a text: the one the text box of the workshop fills; there are {listed(form)}")
+            self.fault("promptField", f"must name a field of \"input\" that is a text: the one the text box of the workshop fills; "
+                                      f"there are {listed(form)}")
         stages = self._stages(raw.get("stages"))
         self._graphs(raw.get("graphs"), form, {stage.id for stage in stages})
         outcome = self._outcome(raw.get("outcome"))
@@ -254,7 +259,8 @@ class _Reader:
         orders = {name: in_order(graph, self.faults) for name, graph in self.graphs.items()}
         for graph in self.graphs.values():
             if len(graph.steps) * graph.rounds() > MOST_STEPS:
-                self.fault(graph.place, f"can run {len(graph.steps) * graph.rounds()} steps in the worst case, at most {MOST_STEPS} are allowed")
+                self.fault(graph.place, f"can run {len(graph.steps) * graph.rounds()} steps in the worst case, "
+                                        f"at most {MOST_STEPS} are allowed")
         self.faults.stop()  # nor do the walks end without this
 
         flows = {name: self._flow(graph, orders[name]) for name, graph in self.graphs.items()}
@@ -331,7 +337,7 @@ class _Reader:
         names: Counter[str] = Counter()
         for graph in raw.values():
             steps = graph.get("steps") if isinstance(graph, dict) else None
-            names.update(step["id"] for step in (steps if isinstance(steps, list) else []) if isinstance(step, dict) and isinstance(step.get("id"), str))
+            names.update(step["id"] for step in _named(steps if isinstance(steps, list) else []))
         if sum(names.values()) > MOST_WRITTEN:
             self.fault("graphs", f"a package has at most {MOST_WRITTEN} steps, this one has {sum(names.values())}")
             self.faults.stop()
@@ -355,8 +361,8 @@ class _Reader:
         if not isinstance(steps, list) or not steps:
             self.fault(f"{place}.steps", "must be a list of steps")
             return
-        there = [step["id"] for step in steps if isinstance(step, dict) and isinstance(step.get("id"), str)]
-        self.people[name] = {step["id"] for step in steps if isinstance(step, dict) and isinstance(step.get("id"), str) and self._asks(step.get("kind"))}
+        there = [step["id"] for step in _named(steps)]
+        self.people[name] = {step["id"] for step in _named(steps) if self._asks(step.get("kind"))}
         found: dict[str, StepSpec] = {}
         for n, step in enumerate(steps):
             if one := self._step(step, f"{place}.steps[{n}]", name, there, names, stages):
@@ -393,14 +399,16 @@ class _Reader:
         if kind.delivers and graph != "main":
             self.fault(f"{place}.kind", f"{kind.name!r} stands only in \"main\"")
         written = self._settings(kind.settings, raw["settings"], f"{place}.settings", graph, kind.words, kind.rules)
-        return StepSpec(name, kind, raw["stage"] if isinstance(raw["stage"], str) else "", f.labels(raw["label"], f"{place}.label", self.faults),
-                        written, self._ways(raw["next"], f"{place}.next", there, graph), place)
+        label = f.labels(raw["label"], f"{place}.label", self.faults)
+        return StepSpec(name, kind, raw["stage"] if isinstance(raw["stage"], str) else "", label, written,
+                        self._ways(raw["next"], f"{place}.next", there, graph), place)
 
     def _ways(self, raw: Any, place: str, there: list[str], graph: str, entry: bool = False) -> tuple[Way, ...]:
         if raw is None or isinstance(raw, str):
             return (Way(place, None, self._target(raw, place, there, entry)),)
         if not isinstance(raw, list) or not 0 < len(raw) <= v.MOST_CASES:
-            self.fault(place, f"must be the id of a step{'' if entry else ', null for the end'}, or a list of 1 to {v.MOST_CASES} cases with {listed(WAY_KEYS)}")
+            self.fault(place, f"must be the id of a step{'' if entry else ', null for the end'}, or a list of 1 to {v.MOST_CASES} cases "
+                              f"with {listed(WAY_KEYS)}")
             return (Way(place, None, None),)
         found = []
         for n, one in enumerate(raw):
@@ -408,7 +416,8 @@ class _Reader:
             if not self._keys(one, {key: key == "to" for key in WAY_KEYS if not (entry and key in ("times", "then"))}, at):
                 continue
             if last == ("when" in one):
-                self.fault(at, "the last case has no \"when\", so that there is always a way on" if last else "only the last case has no \"when\"")
+                self.fault(at, "the last case has no \"when\", so that there is always a way on" if last else
+                           "only the last case has no \"when\"")
             if ("times" in one) != ("then" in one):
                 self.fault(at, "\"times\" and \"then\" stand together: how often this way is taken, and where it leads afterwards")
             elif "times" in one and (type(one["times"]) is not int or not 1 <= one["times"] <= MOST_ROUNDS):
@@ -463,7 +472,8 @@ class _Reader:
                 node = self._worked(takes.worked, raw, place)
                 for one in v.nodes(node):
                     if isinstance(one, v.Plain):
-                        self.fault(one.place, f"a text for a person that is written here needs {listed(f.LANGUAGES)}, and that only works for the whole setting")
+                        self.fault(one.place, f"a text for a person that is written here needs {listed(f.LANGUAGES)}, "
+                                              "and that only works for the whole setting")
                 return node
             label = v.Label(place, f.labels(raw, place, self.faults, takes.limit))
             return v.PerEntry(place, label) if takes.worked and takes.worked.per_entry else label
@@ -491,7 +501,8 @@ class _Reader:
     def _no_texts(self, node: v.Node) -> None:
         for one in v.nodes(node):
             if isinstance(one, v.Fill):
-                self.fault(one.place, "a text of the package cannot be filled in here: it would get into the records of the run. Hand on the values, and "
+                self.fault(one.place, "a text of the package cannot be filled in here: it would get into the records of the run. "
+                                            "Hand on the values, and "
                                       "fill it in where a model gets it")
 
     def _refers(self, takes: Refers, raw: Any, place: str, graph: str) -> v.Plain | None:
@@ -541,7 +552,8 @@ class _Reader:
                 self.fault(path, f"lies in none of the folders {', '.join(FOLDERS)}")
             for part in parts:
                 if not FILE_NAME.fullmatch(part) or part.split(".")[0].strip().upper() in RESERVED:
-                    self.fault(path, "a file or a folder is named with letters, digits, spaces and . _ ( ) + -, and not as Windows reserves it")
+                    self.fault(path, "a file or a folder is named with letters, digits, spaces and . _ ( ) + -, "
+                                     "and not as Windows reserves it")
                     break
             if known.setdefault(path.lower(), path) != path:
                 self.fault(path, f"differs from {known[path.lower()]!r} only in capital letters")
@@ -574,8 +586,9 @@ class _Reader:
             if good:
                 self.named.update([node.path] if node.path in self.files else self._below(node.path))
             else:
-                self.fault(node.place, f"there is no {node.path!r}; a value names a file or a folder below files/, or programs/<name>; there are "
-                                       f"{listed([path for path in self.files if path.startswith('files/')] + sorted({'/'.join(path.split('/')[:2]) for path in self._below('programs')}))}")
+                there = [*self._below("files"), *sorted({"/".join(path.split("/")[:2]) for path in self._below("programs")})]
+                self.fault(node.place, f"there is no {node.path!r}; a value names a file or a folder below files/, or programs/<name>; "
+                                       f"there are {listed(there)}")
         for name in sorted(programs):
             for platform in platforms:
                 if not self._below(f"programs/{name}/{platform}"):
@@ -583,7 +596,8 @@ class _Reader:
         found = {path: path.split("/")[2] if path.count("/") > 2 else "" for path in self._below("programs")}
         for path, platform in found.items():
             if platform not in platforms:
-                self.fault(path, f"a program lies in programs/<name>/<platform>/, for one of the \"platforms\" the package names: {listed(platforms)}")
+                self.fault(path, "a program lies in programs/<name>/<platform>/, for one of the \"platforms\" the package names: "
+                                 f"{listed(platforms)}")
         if platforms and not found:
             self.fault("platforms", "stands only in a package that has programs/")
         for fill in self.forms.fills:
@@ -616,7 +630,8 @@ class _Reader:
             return None
 
         if takes.what == "script":
-            path = path_of(raw, place, lambda path: path in self.files and SCRIPT.fullmatch(path) is not None, "scripts/<name>.py", self._below("scripts"))
+            path = path_of(raw, place, lambda path: path in self.files and SCRIPT.fullmatch(path) is not None, "scripts/<name>.py",
+                           self._below("scripts"))
             return v.File(place, path, False) if path else None
         if not isinstance(raw, list) or not raw:
             self.fault(place, "must be a list, or be left out")
@@ -664,11 +679,14 @@ class _Reader:
                 elif module in GUARDED:
                     used.add(module)
                     if module not in modules:
-                        self.fault(path, f"line {line}: {module} can reach the network, start programs or load native code; name it in \"modules\", so that the "
+                        self.fault(path, f"line {line}: {module} can reach the network, start programs or load native code; "
+                                         "name it in \"modules\", so that the "
                                          "person is told")
                 elif module not in FREE | ALSO[where]:
-                    self.fault(path, f"line {line}: {module} cannot be imported by a script that runs in {where}; allowed are the other files in scripts/, "
-                                     f"{', '.join(sorted(ALSO[where]))}, and of Python itself what does no harm; {listed(GUARDED)} have to be named in \"modules\"")
+                    self.fault(path, f"line {line}: {module} cannot be imported by a script that runs in {where}; "
+                                     "allowed are the other files in scripts/, "
+                                     f"{', '.join(sorted(ALSO[where]))}, and of Python itself what does no harm; "
+                                     f"{listed(GUARDED)} have to be named in \"modules\"")
         for module in sorted(set(modules) - used):
             self.fault("modules", f"no script imports {module}")
 
@@ -766,11 +784,12 @@ class _Reader:
         if wanted := step.kind.must_read(step.written):
             read = [path[1:] for path in (*graph.read(), *(self.outcome.read() if graph.name == "main" else ())) if path[0] == step.id]
             if not any(path[:len(one)] == one[:len(path)] for path in read for one in wanted):
-                self.fault(f"{step.place}.settings", f"something later has to read {' or '.join('.'.join((step.id, *one)) for one in wanted)}, or nobody "
-                                                     "learns of a failure")
+                names = " or ".join(".".join((step.id, *one)) for one in wanted)
+                self.fault(f"{step.place}.settings", f"something later has to read {names}, or nobody learns of a failure")
         if step.kind.silent(step.written):
             for asking in {one for child in _runs(step) for one in self._always_ask(child)}:
-                self.fault(f"{step.place}.settings", f"{asking.id!r} below it waits for a person in any case, so nobody can say that it never asks")
+                self.fault(f"{step.place}.settings", f"{asking.id!r} below it waits for a person in any case, "
+                                                     "so nobody can say that it never asks")
 
     def _always_ask(self, graph: str) -> Iterator[StepSpec]:
         for step in self.graphs[graph].steps.values():
@@ -796,8 +815,8 @@ class _Reader:
 
         steps, runs = longest("main")
         if steps > MOST_STEPS or runs > MOST_RUNS:
-            self.fault("graphs.main", f"the longest run has {steps} steps and {runs} child runs; allowed are {MOST_STEPS} and {MOST_RUNS}. Lists with a "
-                                      "smaller maxItems or fewer \"times\" make it shorter")
+            self.fault("graphs.main", f"the longest run has {steps} steps and {runs} child runs; allowed are {MOST_STEPS} and {MOST_RUNS}. "
+                                      "Lists with a smaller maxItems or fewer \"times\" make it shorter")
         return steps, runs
 
     # ------------------------------------------------------------ our server
@@ -881,5 +900,6 @@ def _uses(written: Written, clouds: set[str]) -> bool:
             return all(surely(case.use, inside) for case, inside in v.possible(node.cases, known))
         return any(surely(one, known) for one in node.inner())
 
-    return any(_uses(one, clouds) for name in written.nodes if isinstance(written.settings[name].takes, Group) for one in written.groups(name)) or \
+    groups = [one for name in written.nodes if isinstance(written.settings[name].takes, Group) for one in written.groups(name)]
+    return any(_uses(one, clouds) for one in groups) or \
         any(surely(node, written.known) for node in written.nodes.values() if isinstance(node, v.Node))

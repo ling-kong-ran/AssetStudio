@@ -145,7 +145,7 @@ def test_a_package_that_is_not_the_signed_one_is_refused():
 def test_the_graph_has_the_steps_ways_and_stops_of_the_package():
     kinds = fx.Acting()
     package = fx.read_sample(product=kinds.product)
-    defn = build.definition(public(package), id=ID, label="Guide", version=3, opened=lambda: package, product=kinds.product)
+    defn = build.definition(public(package), id=ID, label="Guide", version=3, opened=lambda: pytest.fail("opened"), product=kinds.product)
     doc, _ = fx.sample()
     assert (defn.id, defn.domain, defn.version, defn.starts) == (ID, "scene", 3, "prompt")
     assert [stage.id for stage in defn.stages] == [stage["id"] for stage in doc["stages"]]
@@ -165,6 +165,8 @@ def test_the_graph_has_the_steps_ways_and_stops_of_the_package():
     # One step runs `page`, two run `cover`.
     assert defn.graphs["page"].parent_node == "pages" and defn.graphs["cover"].parent_node is None
     assert ("blender",) in defn.needs
+    # The base catches what goes wrong here, so it only hands on what the last gate worked out.
+    assert defn.graphs["page"].output({"_result": {"score": 3}}) == {"score": 3} and defn.graphs["main"].output is None
 
 
 @pytest.mark.parametrize("kind", sorted(reader.APP.kinds))
@@ -308,8 +310,8 @@ def test_a_choice_has_to_be_one_that_is_there_now(guide):
 def test_a_package_that_may_not_be_opened_stops_the_run_where_it_is(guide):
     one = guide()
     one.start()
-    one.closed = "the subscription has ended"
-    with pytest.raises(Problem, match="subscription"):
+    one.closed = "it cannot be opened now"
+    with pytest.raises(Problem, match="cannot be opened"):
         one.rt.resume(one.run, AGREED, "in_app")
     one.closed = None
     one.answer(**AGREED)
@@ -319,7 +321,7 @@ def test_a_package_that_may_not_be_opened_stops_the_run_where_it_is(guide):
 def test_a_child_that_cannot_open_the_package_at_its_end_fails_and_goes_on_later(guide):
     """Its output is worked out in its last step. Later, nobody would notice that it is missing."""
     one = guide(look_at=lambda step: (setattr(one, "closed", one.wish), fx.GOOD["look_at"](step))[1])
-    one.wish = "the subscription has ended"
+    one.wish = "it cannot be opened now"
     one.start()
     one.rt.resume(one.run, AGREED, "in_app")
     wait_for(lambda: one.rt.records.run(one.run)["status"] == "failed")
@@ -378,14 +380,14 @@ def test_going_back_to_a_list_without_naming_an_entry_makes_all_again():
 def test_steps_of_the_loader_run_before_those_of_the_package(guide):
     seen = []
 
-    def pay(state):
+    def agree_on(state):
         seen.append(state["_terms"])
-        return {"_paid": "yes"}
+        return {"_agreed": "yes"}
 
-    before = build.Before([NodeSpec("pay", "pay", "plan", fn=pay, hidden=True)], {"_terms": dict, "_paid": str}, lambda store, given: {"_terms": {"most": given.pop("most")}})
+    before = build.Before([NodeSpec("terms", "terms", "plan", fn=agree_on, hidden=True)], {"_terms": dict, "_agreed": str}, lambda store, given: {"_terms": {"most": given.pop("most")}})
     one = guide(before=before)
     one.start(most=40)
-    assert seen == [{"most": 40}] and one.state()["_paid"] == "yes" and one.kinds.order() == ["plan", "order"]
+    assert seen == [{"most": 40}] and one.state()["_agreed"] == "yes" and one.kinds.order() == ["plan", "order"]
     assert "most" not in one.state()["input"]
 
 

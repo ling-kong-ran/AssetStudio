@@ -35,8 +35,7 @@ def front(package: Package) -> dict[str, Any]:
                    for name, graph in package.graphs.items()},
         "cloud": {"first": _first(main), "steps": {
             step.id: _sent(step) for graph in package.graphs.values() for step in graph.steps.values() if step.kind.on_server}},
-        "needs": [{"when": {path.removeprefix("input."): _choice(package.form[path.removeprefix("input.")].type, cell) for path, cell in world.items()},
-                   "needs": [list(group) for group in needs]} for world, needs in _by_choice(package, main)],
+        "needs": [{"when": _choices(package, world), "needs": [list(group) for group in needs]} for world, needs in _by_choice(package, main)],
         "outcome": package.outcome.raw,
     }
 
@@ -62,7 +61,8 @@ def _first(flow: Flow) -> list[str]:
 
 def _sent(step: StepSpec) -> dict[str, Any]:
     fields = step.written.nodes["values"].fields
-    return {"calculation": step.written.plain("calculation"), "most": step.written.plain("most"), "sends": dict(step.written.nodes["sends"].texts),
+    return {"calculation": step.written.plain("calculation"), "most": step.written.plain("most"),
+            "sends": dict(step.written.nodes["sends"].texts),
             "values": {name: sorted({".".join(path[:2]) if path[0] == "input" else path[0] for path in v.paths(v.nodes(node))})
                        for name, node in fields.items()}}
 
@@ -92,6 +92,11 @@ def _by_choice(package: Package, flow: Flow) -> list[tuple[World, Needs]]:
         if all(len(needs) == 1 for _, needs in without.values()):
             rows = [(world, needs.pop()) for world, needs in without.values()]
     return rows
+
+
+def _choices(package: Package, world: World) -> dict[str, Any]:
+    fields = {path.removeprefix("input."): cell for path, cell in world.items()}
+    return {name: _choice(package.form[name].type, cell) for name, cell in fields.items()}
 
 
 def _choice(kind: t.Type, cell: t.Type) -> dict[str, Any]:

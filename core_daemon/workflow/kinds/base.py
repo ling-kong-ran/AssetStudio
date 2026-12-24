@@ -285,7 +285,7 @@ class StepKind:
     must_read: Callable[[Written], Sequence[tuple[str, ...]]] = lambda written: ()
     # Questions of its child runs never reach a person.
     silent: Callable[[Written], bool] = lambda written: False
-    # Makes nothing worth keeping, so it may stand before the first cloud step, up to which the credits go back.
+    # Makes nothing worth keeping, so it may stand before the first cloud step.
     early: bool = False
     # Worked out on our server.
     on_server: bool = False

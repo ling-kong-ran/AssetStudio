@@ -1,7 +1,8 @@
 """A script of the package in a process of its own: `def run(values, files, out)`, which returns the declared result.
 
-`values` are plain, `files` are paths or lists of paths, None for a file that is missing, `out` is a folder. A file in the result is a path relative to `out`, or one
-of the files that were given. The lists below catch mistakes, not malice: a script may do what the person may do."""
+`values` are plain, `files` are paths or lists of paths, None for a file that is missing, `out` is a folder. A file in the result is a
+path relative to `out`, or one of the files that were given. The lists below catch mistakes, not malice: a script may do what the person
+may do."""
 
 from __future__ import annotations
 
