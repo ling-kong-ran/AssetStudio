@@ -15,21 +15,23 @@ from ..store import Problem
 class Family:
     """A kind of asset. `module` has `own_fields(entry)`, the fields only this kind has. `switch` names a function of the
     module that says whether the kind is offered. `cloud`: the cloud has assets of this kind too, else all of them ship
-    with the app. `thumb`: every asset of this kind has a picture."""
+    with the app. `thumb`: every asset of this kind has a picture. `preview`: it can be tried in a viewport, and for that
+    the cloud hands it to anybody, without a login and at full quality; of any other kind that would give the asset away."""
 
     module: str
     switch: str | None = None
     cloud: bool = True
     thumb: bool = True
+    preview: bool = False
 
     def load(self) -> ModuleType:
         return importlib.import_module(self.module)
 
 
 FAMILIES = {
-    "model": Family("core_daemon.model_library"),
-    "motion": Family("core_daemon.motion_library"),
-    "vfx": Family("core_daemon.vfx_library"),
+    "model": Family("core_daemon.model_library", preview=True),
+    "motion": Family("core_daemon.motion_library", preview=True),
+    "vfx": Family("core_daemon.vfx_library", preview=True),
     "workflow": Family("core_daemon.workflow.packs", switch="enabled"),
     "skill": Family("core_daemon.agent_skills", cloud=False, thumb=False),
 }
@@ -53,7 +55,8 @@ def fields(entry: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def row(entry: dict[str, Any]) -> dict[str, Any]:
     """An entry of the store as every list shows it. `name` and `description` are the Chinese texts that are stored with
-    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's."""
+    what a user makes of the asset; `i18n` has them in every language. `state` and `access` are the store's. `delisted`: it
+    is no longer offered to anybody else, this account keeps it because it may use it."""
     meta, texts = entry.get("meta"), entry.get("i18n")
     if not isinstance(meta, dict) or not isinstance(texts, dict):
         raise Unreadable(entry["id"], "meta", "i18n")
@@ -63,6 +66,7 @@ def row(entry: dict[str, Any]) -> dict[str, Any]:
         "id": entry["slug"], "assetId": entry["id"], "family": family, "name": zh.get("name") or entry["slug"],
         "description": zh.get("description") or "", "i18n": texts, "tags": tags, "tagLabels": display_tags(texts, tags),
         "drop": meta.get("drop"), "thumb": bool(entry.get("thumbUrl")), "bundled": bool(entry.get("bundled")),
+        "delisted": bool(entry.get("delisted")),
         **{key: entry.get(key) for key in ("tier", "price", "yourPrice", "planFree", "access", "state", "unlocked",
                                        "subscriptionRequired", "subscriptionLapsed")},
         "progress": entry.get("progress"),
