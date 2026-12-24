@@ -675,7 +675,6 @@
   "从内容浏览器添加模型、动作、特效或音效": "Ajouter des modèles, mouvements, VFX ou SFX depuis le navigateur de contenu",
   "从内容浏览器添加角色，或从动作工坊拖入动作": "Ajoutez un personnage depuis le navigateur de contenu ou glissez un mouvement depuis le Studio Mouvement",
   "从动作工坊选择动作，自动重定向到当前角色": "Choisissez un mouvement dans le Studio Mouvement ; il est automatiquement reciblé sur le personnage actuel",
-  "从动作库选择，或用文字描述来生成。": "Choisissez dans la bibliothèque de mouvements ou décrivez-le pour le générer.",
   "从参考图启动建模工作流，并行制作高模，装配复核后派生游戏资产": "Lancer la modélisation depuis l’image, créer les modules haute définition en parallèle, puis générer les ressources de jeu après validation de l’assemblage",
   "从场景移除模型": "Retirer le modèle de la scène",
   "从头跑到交付。AI 自己审核、自己返工，没把握的地方最后列给你": "Va jusqu'à la livraison. L'IA vérifie et reprend d'elle-même, puis liste à la fin les points à vérifier",
@@ -731,7 +730,6 @@
     "other": "Solde : {n} crédits"
   },
   "你": "Vous",
-  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Bonjour ! Je suis l'assistant IA global d'AssetStudio : modélisation 3D, animations et retargeting, VFX, synthèse SFX, vecteurs UI et mise en scène.\n\nConnecté à votre CLI d'agent local via MCP, ou configurable avec votre propre clé API dans Canaux IA.",
   "使用 {n} 次": {
     "one": "Utilisée {n} fois",
     "many": "Utilisée {n} fois",
@@ -4367,7 +4365,6 @@
   "已释放 {size}，有 {n} 处没有清理：{details}": "{size} libérés. Non vidés ({n}) : {details}",
   "编译前先装好工具：Windows 用 Visual Studio 的 C++ 工具，Mac 用 Xcode，Linux 用 Unreal 官方的 clang 工具链。插件目前只在 Windows 上测试过。": "Installez d’abord les outils de compilation : les outils C++ de Visual Studio sous Windows, Xcode sur Mac, la chaîne d’outils clang officielle d’Unreal sous Linux. Le plugin n’a pour l’instant été testé que sous Windows.",
   "内置动作": "Animations intégrées",
-  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Votre bibliothèque d’animations est vide. Décrivez une animation pour la générer ou ajoutez-en une parmi les animations intégrées.",
   "当前离线，只能使用已下载到本机的素材。": "Hors ligne : seules les ressources déjà téléchargées sur cet ordinateur sont utilisables.",
   "绑定邮箱后可以自助重置密码。": "Avec une adresse e-mail vérifiée, vous pouvez réinitialiser vous-même votre mot de passe.",
   "缺少的组件": "Composants manquants",
@@ -4392,6 +4389,9 @@
   "打开 {name}": "Ouvrir {name}",
   "正在开始…": "Démarrage…",
   "请先安装或配置本地 Agent 命令行。": "Installez ou configurez d'abord un Agent CLI local.",
+  "从动作库选择，或用文字描述来生成。": "Choisissez dans la bibliothèque de mouvements ou décrivez-le pour le générer.",
+  "你好！我是 AssetStudio 全局 AI 助手，可以跨工坊调用全部功能：3D 建模与拆件、动作生成与重定向、特效规划、音效合成、UI 矢量绘制以及场景导演。\n\n已自动打通本机 Agent 命令行（经 MCP 操控全功能），也可在「AI 渠道」中接入自有 API Key。": "Bonjour ! Je suis l'assistant IA global d'AssetStudio : modélisation 3D, animations et retargeting, VFX, synthèse SFX, vecteurs UI et mise en scène.\n\nConnecté à votre CLI d'agent local via MCP, ou configurable avec votre propre clé API dans Canaux IA.",
+  "动作库还是空的。用文字描述来生成动作，或从内置动作里添加。": "Votre bibliothèque d’animations est vide. Décrivez une animation pour la générer ou ajoutez-en une parmi les animations intégrées.",
   "云端动作": "Animations du cloud",
   "云端动作没有读出来：{reason}": "Impossible de charger les animations du cloud : {reason}",
   "它是用另一个版本的工作流做的，它的输入在这个版本里用不上，不能接着做，也不能从头重建。请在输入框里重新开始一次": "Fait avec une autre version du workflow, et son entrée ne convient pas à cette version : impossible de reprendre ou de recommencer. Lancez une nouvelle exécution depuis le champ de saisie",

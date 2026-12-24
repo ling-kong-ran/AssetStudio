@@ -1,0 +1,633 @@
+{
+  "format": 3,
+  "domain": "scene",
+  "promptField": "request",
+  "kinds": {"agent": 1, "ask": 1, "cloud": 1, "deliver": 1, "draw": 1, "person": 1, "run": 1, "script": 1, "tool": 1},
+  "operations": {"save_asset": 1},
+  "workflows": {"demo.voice": 4},
+  "platforms": ["windows-x64", "linux-x64"],
+  "modules": ["subprocess"],
+  "types": {
+    "entry": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "minLength": 1, "maxLength": 20},
+        "name": {"type": "string", "minLength": 1, "maxLength": 60},
+        "weight": {"type": "integer", "minimum": 1, "maximum": 100}
+      }
+    },
+    "remark": {"type": "object", "properties": {"key": {"type": "string", "maxLength": 20}, "note": {"type": "string", "maxLength": 300}}}
+  },
+  "input": {
+    "request": {"type": "string", "minLength": 1, "maxLength": 2000, "box": "text", "label": {"zh-CN": "这本图鉴讲什么", "en": "What the guide is about"}},
+    "references": {
+      "type": "array",
+      "items": {"type": "string", "format": "picture"},
+      "maxItems": 3,
+      "default": [],
+      "box": "pictures",
+      "label": {"zh-CN": "参考图", "en": "Reference pictures"}
+    },
+    "binding": {
+      "type": "string",
+      "enum": ["folded", "ring"],
+      "label": {"zh-CN": "装订方式", "en": "How it is bound"},
+      "names": {"folded": {"zh-CN": "折页", "en": "Folded"}, "ring": {"zh-CN": "活页", "en": "Ring binder"}}
+    },
+    "entries": {"type": "integer", "minimum": 1, "maximum": 4, "default": 2, "label": {"zh-CN": "条目数", "en": "Number of entries"}},
+    "paper": {
+      "type": ["string", "null"],
+      "format": "color",
+      "default": null,
+      "label": {"zh-CN": "纸张颜色（留空则由方案给出）", "en": "Colour of the paper (left empty, the plan proposes one)"}
+    },
+    "stand": {"type": ["string", "null"], "format": "model-asset", "default": null, "label": {"zh-CN": "摆放用的底座", "en": "A stand to put it on"}},
+    "spoken": {"type": "boolean", "label": {"zh-CN": "配朗读", "en": "Read aloud"}}
+  },
+  "stages": [
+    {"id": "plan", "label": {"zh-CN": "方案", "en": "Plan"}},
+    {"id": "pages", "label": {"zh-CN": "书页", "en": "Pages"}},
+    {"id": "result", "label": {"zh-CN": "成品", "en": "Result"}}
+  ],
+  "graphs": {
+    "main": {
+      "entry": [
+        {"when": {"value": {"from": "input.references"}, "given": true}, "to": "plan", "say": {"note": {"from": "input.request"}}},
+        {"to": "plan"}
+      ],
+      "steps": [
+        {
+          "id": "plan",
+          "kind": "ask",
+          "stage": "plan",
+          "label": {"zh-CN": "设计条目", "en": "Plan the entries"},
+          "settings": {
+            "instruction": {
+              "fill": "prompts/plan.md",
+              "values": {"request": {"from": "input.request"}, "entries": {"from": "input.entries"}, "change": {"from": "back.note"}}
+            },
+            "answer": {
+              "type": "object",
+              "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 60},
+                "paper": {"type": "string", "format": "color"},
+                "entries": {"type": "array", "items": {"type": "entry"}, "minItems": 1, "maxItems": 4, "unique": "id"}
+              }
+            },
+            "files": {"reference": {"from": "input.references"}, "chart": {"file": "files/tables/weights.json"}},
+            "skills": [{"file": "skills/plain-pages/SKILL.md"}, {"file": "skills/plain-pages/margins.md"}],
+            "check": {"file": "scripts/check_plan.py"},
+            "minutes": 5
+          },
+          "next": "order"
+        },
+        {
+          "id": "order",
+          "kind": "script",
+          "stage": "plan",
+          "label": {"zh-CN": "核对方案", "en": "Check the plan"},
+          "settings": {
+            "script": {"file": "scripts/order.py"},
+            "in": "python",
+            "minutes": 1,
+            "values": {
+              "entries": {"from": "plan.answer.entries"},
+              "paper": {
+                "cases": [
+                  {"when": {"value": {"from": "input.paper"}, "given": true}, "use": {"from": "input.paper"}},
+                  {"use": {"from": "plan.answer.paper"}}
+                ]
+              }
+            },
+            "files": {"weights": {"file": "files/tables"}},
+            "result": {
+              "type": "object",
+              "properties": {
+                "entries": {"type": "array", "items": {"type": "entry"}, "minItems": 1, "maxItems": 4, "unique": "id"},
+                "paper": {"type": "string", "format": "color"},
+                "faults": {"type": "string", "maxLength": 300},
+                "remarks": {"type": "array", "items": {"type": "remark"}, "maxItems": 6, "unique": "key"}
+              }
+            }
+          },
+          "next": [
+            {
+              "when": {"value": {"from": "order.faults"}, "given": true},
+              "to": "plan",
+              "times": 2,
+              "then": null,
+              "why": {"zh-CN": "三次方案都不成立", "en": "Three plans did not hold together"},
+              "say": {"note": {"from": "order.faults"}}
+            },
+            {"to": "agree"}
+          ]
+        },
+        {
+          "id": "agree",
+          "kind": "person",
+          "stage": "plan",
+          "label": {"zh-CN": "确认条目", "en": "Agree on the entries"},
+          "settings": {
+            "ask": "confirm",
+            "stop": "always",
+            "title": {"zh-CN": "就做这些条目吗", "en": "Are these the right entries?"},
+            "show": {"items": {"from": "order.entries"}, "key": "id", "label": "name"},
+            "fields": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "default": "Guide",
+                "label": {"zh-CN": "书名", "en": "Title"},
+                "box": "text"
+              },
+              "lead": {"type": "string", "enum": {"from": "order.entries.*.id"}, "label": {"zh-CN": "放在封面的条目", "en": "The entry on the cover"}}
+            }
+          },
+          "next": [
+            {
+              "when": {"value": {"from": "agree.action"}, "is": "again"},
+              "to": "plan",
+              "times": 1,
+              "then": null,
+              "why": {"zh-CN": "没有确认方案", "en": "The plan was not agreed on"},
+              "say": {"note": {"from": "agree.note"}}
+            },
+            {"to": "measure"}
+          ]
+        },
+        {
+          "id": "measure",
+          "kind": "cloud",
+          "stage": "plan",
+          "label": {"zh-CN": "计算版面", "en": "Work out the layout"},
+          "settings": {
+            "calculation": "layout-1",
+            "most": 30,
+            "values": {
+              "weights": {"from": "order.entries.*.weight"},
+              "paper": {"from": "order.paper"},
+              "binding": {"from": "input.binding"},
+              "ids": {"from": "order.entries.*.id"}
+            },
+            "sends": {"zh-CN": "每个条目的分量和编号、纸张颜色、装订方式", "en": "The weight and id of every entry, the colour of the paper, how it is bound"},
+            "result": {
+              "type": "object",
+              "properties": {
+                "margin": {"type": "number", "minimum": 0, "maximum": 0.3},
+                "ink": {"type": "string", "format": "color"},
+                "first": {"type": "string", "enum": {"from": "order.entries.*.id"}},
+                "grid": {"type": "string", "enum": ["one", "two"]}
+              }
+            }
+          },
+          "next": "title_read"
+        },
+        {
+          "id": "title_read",
+          "kind": "run",
+          "stage": "pages",
+          "label": {"zh-CN": "朗读书名", "en": "Read the title aloud"},
+          "settings": {
+            "workflow": "demo.voice",
+            "title": {"zh-CN": "书名", "en": "Title"},
+            "input": {"text": {"from": "agree.fields.title"}, "aloud": {"from": "input.spoken"}},
+            "failed": "stop",
+            "asks": "same"
+          },
+          "next": "looks"
+        },
+        {
+          "id": "looks",
+          "kind": "draw",
+          "stage": "pages",
+          "label": {"zh-CN": "画三种画风", "en": "Draw three looks"},
+          "settings": {
+            "prompt": {
+              "fill": "prompts/look.md",
+              "values": {"title": {"from": "agree.fields.title"}, "ink": {"from": "measure.ink"}, "change": {"from": "back.note"}}
+            },
+            "references": {"from": "input.references"},
+            "count": 3,
+            "shape": "wide"
+          },
+          "next": "look"
+        },
+        {
+          "id": "look",
+          "kind": "person",
+          "stage": "pages",
+          "label": {"zh-CN": "选画风", "en": "Choose the look"},
+          "settings": {
+            "ask": "pick",
+            "stop": "every",
+            "title": {"zh-CN": "所有书页都照哪一张画", "en": "Which one do all pages follow?"},
+            "show": {"items": {"from": "looks.pictures"}, "key": "id", "label": "id", "picture": "picture", "warning": "warning"},
+            "auto": {"action": "approve", "picked": "1"}
+          },
+          "next": [
+            {
+              "when": {"not": {"value": {"from": "look.action"}, "is": "approve"}},
+              "to": "looks",
+              "times": 2,
+              "then": null,
+              "why": {"zh-CN": "没有选定画风", "en": "No look was chosen"},
+              "say": {"note": {"from": "look.note"}}
+            },
+            {"to": "pages"}
+          ]
+        },
+        {
+          "id": "pages",
+          "kind": "run",
+          "stage": "pages",
+          "label": {"zh-CN": "制作书页", "en": "Make the pages"},
+          "settings": {
+            "graph": "page",
+            "each": {"from": "order.entries"},
+            "key": "id",
+            "again": {"from": "back.items"},
+            "first": "sample",
+            "failed": "go on",
+            "asks": "same",
+            "title": {"from": "item.name"},
+            "input": {
+              "id": {"from": "item.id"},
+              "name": {"from": "item.name"},
+              "look": {"from": "look.picked.picture"},
+              "ink": {"from": "measure.ink"},
+              "lead": {"from": "measure.first"},
+              "note": {"from": "note"},
+              "before": {"from": "before.picture"},
+              "nothing": null
+            }
+          },
+          "next": [{"when": {"value": {"from": "pages.left"}, "atLeast": 1}, "to": "sample"}, {"to": "parts"}]
+        },
+        {
+          "id": "sample",
+          "kind": "person",
+          "stage": "pages",
+          "label": {"zh-CN": "看第一页", "en": "Look at the first page"},
+          "settings": {
+            "ask": "accept",
+            "stop": "key",
+            "title": {"zh-CN": "其余书页照这样做吗", "en": "Make the other pages like this one?"},
+            "show": {"items": {"from": "pages.items"}, "key": "key", "label": "key", "picture": "output.picture", "warning": "error"},
+            "auto": {"action": "approve", "rejected": []}
+          },
+          "next": [
+            {
+              "when": {"value": {"from": "sample.action"}, "is": "again"},
+              "to": "pages",
+              "times": 2,
+              "then": null,
+              "why": {"zh-CN": "第一页没有通过", "en": "The first page was not accepted"},
+              "say": {"note": {"from": "sample.note"}, "items": {"from": "sample.rejected"}}
+            },
+            {"to": "pages", "times": 1, "then": "parts"}
+          ]
+        },
+        {
+          "id": "parts",
+          "kind": "run",
+          "stage": "pages",
+          "label": {"zh-CN": "制作封面和朗读", "en": "Make the cover and the reading"},
+          "settings": {
+            "parts": {
+              "cover": {
+                "graph": "cover",
+                "title": {"zh-CN": "封面", "en": "Cover"},
+                "input": {"title": {"from": "agree.fields.title"}, "look": {"from": "look.picked.picture"}, "ink": {"from": "measure.ink"}}
+              },
+              "voice": {
+                "workflow": "demo.voice",
+                "title": {"from": "plan.answer.title"},
+                "input": {
+                  "text": {"fill": "prompts/voice.md", "values": {"entries": {"from": "plan.answer.entries.*.name"}}},
+                  "aloud": {"from": "input.spoken"}
+                }
+              }
+            },
+            "again": {"from": "back.items"},
+            "failed": "stop",
+            "asks": "never"
+          },
+          "next": [{"when": {"value": {"from": "input.binding"}, "is": "folded"}, "to": "back_page"}, {"to": "arrange"}]
+        },
+        {
+          "id": "back_page",
+          "kind": "run",
+          "stage": "pages",
+          "label": {"zh-CN": "制作封底", "en": "Make the back"},
+          "settings": {
+            "graph": "cover",
+            "title": {"zh-CN": "封底", "en": "Back"},
+            "input": {"title": {"from": "agree.fields.title"}, "look": {"from": "parts.cover.output.picture"}, "ink": {"from": "measure.ink"}},
+            "failed": "stop"
+          },
+          "next": "arrange"
+        },
+        {
+          "id": "arrange",
+          "kind": "script",
+          "stage": "result",
+          "label": {"zh-CN": "排版", "en": "Lay out the pages"},
+          "settings": {
+            "script": {"file": "scripts/arrange.py"},
+            "in": "blender",
+            "minutes": 10,
+            "values": {
+              "margin": {"from": "measure.margin"},
+              "grid": {"from": "measure.grid"},
+              "binding": {"from": "input.binding"},
+              "failed": {"from": "pages.failed"}
+            },
+            "files": {
+              "pages": {"from": "pages.items.*.output.picture"},
+              "cover": {"from": "parts.cover.output.picture"},
+              "back": {
+                "cases": [{"when": {"value": {"from": "input.binding"}, "is": "folded"}, "use": {"from": "back_page.output.picture"}}, {"use": []}]
+              },
+              "press": {"file": "programs/press"}
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "sheet": {"type": "string", "format": "picture"},
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {"type": "string"},
+                      "name": {"type": "string"},
+                      "picture": {"type": "string", "format": "picture"},
+                      "remark": {"type": ["string", "null"]}
+                    }
+                  },
+                  "maxItems": 4,
+                  "unique": "id"
+                },
+                "table": {"type": "object", "properties": {"pages": {"type": "integer"}, "even": {"type": "boolean"}}},
+                "remarks": {"type": "array", "items": {"type": "remark"}, "maxItems": 6, "unique": "key"}
+              }
+            }
+          },
+          "next": "judge"
+        },
+        {
+          "id": "judge",
+          "kind": "ask",
+          "stage": "result",
+          "label": {"zh-CN": "检查书页", "en": "Judge the pages"},
+          "settings": {
+            "review": true,
+            "instruction": {
+              "cases": [
+                {
+                  "when": {"value": {"from": "input.binding"}, "in": ["folded"]},
+                  "use": {"fill": "prompts/judge_folded.md", "values": {"table": {"from": "arrange.table"}}}
+                },
+                {"use": {"fill": "prompts/judge.md", "values": {"title": {"from": "agree.fields.title"}}}}
+              ]
+            },
+            "files": {"page": {"from": "arrange.pages"}, "whole": [{"from": "arrange.sheet"}, {"from": "parts.cover.output.picture"}]},
+            "answer": {
+              "type": "object",
+              "properties": {
+                "score": {"type": "integer", "minimum": 0, "maximum": 10},
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"key": {"type": "string", "enum": {"from": "arrange.pages.*.id"}}, "note": {"type": "string", "maxLength": 300}}
+                  },
+                  "maxItems": 4,
+                  "unique": "key"
+                }
+              }
+            }
+          },
+          "next": "accept"
+        },
+        {
+          "id": "accept",
+          "kind": "person",
+          "stage": "result",
+          "label": {"zh-CN": "逐页确认", "en": "Accept the pages"},
+          "settings": {
+            "ask": "accept",
+            "stop": "key",
+            "title": {"zh-CN": "哪些页要重做", "en": "Which pages have to be made again?"},
+            "show": {
+              "items": {"from": "arrange.pages"},
+              "key": "id",
+              "label": "name",
+              "picture": "picture",
+              "warning": "remark",
+              "whole": [{"from": "arrange.sheet"}]
+            },
+            "fields": {"copies": {"type": "integer", "minimum": 1, "maximum": 9, "default": 1, "label": {"zh-CN": "印几份", "en": "How many copies"}}},
+            "auto": {
+              "action": {"cases": [{"when": {"value": {"from": "judge.answer.changes"}, "given": true}, "use": "again"}, {"use": "approve"}]},
+              "note": "",
+              "rejected": {"from": "judge.answer.changes"},
+              "fields": {"copies": 1}
+            }
+          },
+          "next": [
+            {
+              "when": {
+                "any": [
+                  {"value": {"from": "accept.action"}, "is": "again"},
+                  {"all": [{"value": {"from": "accept.by"}, "is": "auto"}, {"value": {"from": "judge.answer.score"}, "atMost": 3}]}
+                ]
+              },
+              "to": "pages",
+              "times": 2,
+              "then": "hand",
+              "say": {"items": {"join": [{"from": "accept.rejected"}, {"from": "arrange.remarks"}], "by": "key"}}
+            },
+            {"when": {"value": {"from": "input.stand"}, "given": true}, "to": "build"},
+            {"to": "hand"}
+          ]
+        },
+        {
+          "id": "build",
+          "kind": "agent",
+          "stage": "result",
+          "label": {"zh-CN": "制作立体书", "en": "Build the book as a model"},
+          "settings": {
+            "instruction": {"fill": "prompts/build.md", "values": {"title": {"from": "agree.fields.title"}, "note": {"from": "back.note"}}},
+            "scope": "model_3d",
+            "makes": {
+              "type": "object",
+              "properties": {"book": {"type": "string", "format": "model"}, "box": {"type": "string", "format": "model"}, "report": {"type": "string"}}
+            },
+            "files": {"sheet": {"from": "arrange.sheet"}, "stand": {"from": "input.stand"}},
+            "skills": [{"file": "skills/plain-pages"}],
+            "minutes": 60
+          },
+          "next": "keep"
+        },
+        {
+          "id": "keep",
+          "kind": "tool",
+          "stage": "result",
+          "label": {"zh-CN": "存进素材库", "en": "Keep the models"},
+          "settings": {
+            "operation": "save_asset",
+            "input": {"file": {"from": "build.book"}, "name": {"from": "agree.fields.title"}, "category": "scene_prop"}
+          },
+          "next": "also"
+        },
+        {
+          "id": "also",
+          "kind": "tool",
+          "stage": "result",
+          "label": {"zh-CN": "存进附带的盒子", "en": "Keep the box, too"},
+          "settings": {"operation": "save_asset", "input": [{"file": {"from": "build.box"}, "name": "Box", "category": "scene_prop"}]},
+          "next": "hand"
+        },
+        {
+          "id": "hand",
+          "kind": "deliver",
+          "stage": "result",
+          "label": {"zh-CN": "交付", "en": "Hand it over"},
+          "settings": {
+            "name": {"from": "agree.fields.title"},
+            "target": "files",
+            "files": [
+              {"name": "sheet.png", "file": {"from": "arrange.sheet"}},
+              {"name": "table.json", "data": {"from": "arrange.table"}},
+              {"name": "title.wav", "file": {"from": "title_read.output.sound"}},
+              {"name": "reading.wav", "file": {"from": "parts.voice.output.sound"}},
+              {
+                "each": {
+                  "cases": [
+                    {
+                      "when": {"value": {"from": "build"}, "given": true},
+                      "use": [{"name": "book.glb", "model": {"from": "build.book"}}, {"name": "box.glb", "model": {"from": "build.box"}}]
+                    },
+                    {"use": []}
+                  ]
+                },
+                "name": {"from": "item.name"},
+                "file": {"from": "item.model"}
+              },
+              {"each": {"from": "arrange.pages"}, "name": {"from": "item.id"}, "file": {"from": "item.picture"}}
+            ]
+          },
+          "next": null
+        }
+      ]
+    },
+    "page": {
+      "input": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "look": {"type": "string", "format": "picture"},
+        "ink": {"type": "string", "format": "color"},
+        "lead": {"type": "string"},
+        "note": {"type": "string"},
+        "before": {"type": ["string", "null"], "format": "picture"},
+        "nothing": {"type": ["string", "null"]}
+      },
+      "entry": "paint",
+      "steps": [
+        {
+          "id": "paint",
+          "kind": "draw",
+          "stage": "pages",
+          "label": {"zh-CN": "画插图", "en": "Draw the picture"},
+          "settings": {
+            "prompt": {
+              "fill": "prompts/page.md",
+              "values": {"name": {"from": "input.name"}, "wanted": {"from": "input.note"}, "seen": {"from": "back.note"}}
+            },
+            "references": {
+              "cases": [
+                {"when": {"value": {"from": "input.before"}, "given": true}, "use": [{"from": "input.look"}, {"from": "input.before"}]},
+                {"use": [{"from": "input.look"}, {"file": "files/border.png"}]}
+              ]
+            },
+            "clear": true
+          },
+          "next": "frame"
+        },
+        {
+          "id": "frame",
+          "kind": "script",
+          "stage": "pages",
+          "label": {"zh-CN": "加边框", "en": "Put a border around it"},
+          "settings": {
+            "script": {"file": "scripts/border.py"},
+            "in": "python",
+            "values": {"ink": {"from": "input.ink"}, "warning": {"from": "paint.warning"}},
+            "files": {"picture": {"from": "paint.picture"}},
+            "result": {"type": "object", "properties": {"picture": {"type": "string", "format": "picture"}}}
+          },
+          "next": "look_at"
+        },
+        {
+          "id": "look_at",
+          "kind": "ask",
+          "stage": "pages",
+          "label": {"zh-CN": "检查插图", "en": "Judge the picture"},
+          "settings": {
+            "review": true,
+            "instruction": {"fill": "prompts/judge_page.md", "values": {"name": {"from": "input.name"}}},
+            "files": {"picture": {"from": "frame.picture"}},
+            "answer": {
+              "type": "object",
+              "properties": {"score": {"type": "integer", "minimum": 0, "maximum": 10}, "change": {"type": "string", "maxLength": 300}}
+            }
+          },
+          "next": [
+            {
+              "when": {"not": {"value": {"from": "look_at.answer.score"}, "atLeast": 6}},
+              "to": "paint",
+              "times": 1,
+              "then": null,
+              "say": {"note": {"from": "look_at.answer.change"}}
+            },
+            {"to": null}
+          ]
+        }
+      ],
+      "output": {"picture": {"from": "frame.picture"}, "score": {"from": "look_at.answer.score"}}
+    },
+    "cover": {
+      "input": {"title": {"type": "string"}, "look": {"type": "string", "format": "picture"}, "ink": {"type": "string", "format": "color"}},
+      "entry": "front",
+      "steps": [
+        {
+          "id": "front",
+          "kind": "draw",
+          "stage": "pages",
+          "label": {"zh-CN": "画封面", "en": "Draw the cover"},
+          "settings": {
+            "prompt": {"fill": "prompts/cover.md", "values": {"title": {"from": "input.title"}, "ink": {"from": "input.ink"}}},
+            "references": [{"from": "input.look"}],
+            "shape": "tall"
+          },
+          "next": null
+        }
+      ],
+      "output": {"picture": {"from": "front.picture"}}
+    }
+  },
+  "outcome": {
+    "passed": {
+      "all": [
+        {"value": {"from": "hand"}, "given": true},
+        {"any": [{"value": {"from": "judge.answer.changes"}, "given": false}, {"value": {"from": "accept.by"}, "is": "person"}]}
+      ]
+    },
+    "reasons": {"from": "judge.answer.changes.*.note"},
+    "asset": {"from": "keep.asset"},
+    "summary": {"zh-CN": "{{title}}：{{pages}} 页", "en": "{{title}}: {{pages}} pages"},
+    "values": {"title": {"from": "agree.fields.title"}, "pages": {"from": "arrange.table.pages"}}
+  }
+}

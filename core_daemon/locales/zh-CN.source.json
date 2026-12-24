@@ -203,7 +203,8 @@
   "Agent 制作": {
     "text": "Agent 制作",
     "files": [
-      "core_daemon/workflow/graphs/workshops.py"
+      "core_daemon/workflow/graphs/workshops.py",
+      "core_daemon/workflow/kinds/agent.py"
     ]
   },
   "Agent 在当前场景里安排角色、特效、声音和镜头，再检查能否导出": {
@@ -286,6 +287,12 @@
     "text": "Agent 用工具镜像、裁剪、套用或导出选中的动作，再逐帧体检",
     "files": [
       "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 用应用的工具完成一项工作": {
+    "text": "Agent 用应用的工具完成一项工作",
+    "files": [
+      "core_daemon/workflow/kinds/agent.py"
     ]
   },
   "AssetStudio · 分件模型导入\n\nModel 目录含三档 GLB、局部凸包点和 joints.json。各节点可独立变换，未绑定骨骼。\njoints.json 列出活动部件：hinge 限位转动，spin 不限圈数，slide 限位平移，fixed 随父件。\n坐标为静止姿态的 glTF 世界坐标（+Y 向上，右手系，米），角度为度，绕 axis 按右手定则为正。\nrange 为无碰撞范围，部件随 parent 一起运动。verified 为 false 表示未完成碰撞检查。\n请在编辑器里检查贴图、尺寸和碰撞。凸包可能遮住通孔。脚本不会自行运行。\nGodot 工程包会读取 joints.json，已用 Godot 4.7 无界面测试核对姿态、碰撞与 LOD。\n\nUnity 6000.3 · glTFast 6.21.0 · 已验证内置渲染管线、预制体和关节\n1. 安装 com.unity.cloud.gltfast 并启用 Physics 模块。\n2. 将 Unity/Assets/Editor/AssetStudioPrefab.cs 放入工程 Assets/Editor，\n   将 Unity/Assets/AssetStudio/AssetStudioJoint.cs 放入 Editor 以外的目录，仅需安装一次。\n3. 将整个 Model 文件夹复制到 Assets 下的新位置，可以重命名文件夹。保留内部文件名。\n4. 等待导入结束，右键模型文件夹，选择 AssetStudio → Build game prefab。\n   也可在 Editor 中调用 AssetStudioTools.AssetStudioPrefab.Build(\"Assets/Model\")。\n   生成的预制体含 LODGroup、分件轴心和凸碰撞。再次执行会创建新目录。\n5. 部件按 parent 挂到父件下，活动部件带 AssetStudioJoint 组件。在 Inspector 拖动 Value 或在代码中设置 Value，\n   编辑模式下即时更新。数值与 joints.json 一致，超出 range 会截断。组件已换算 glTFast 的 X 轴镜像。\n\nUnreal Engine 5.8 · 静态导入已验证 5.8.3 的 Interchange 与 Python Editor Script Plugin\n1. 启用上述插件。在 UE 编辑器的 Python 控制台运行下面一行，替换两个路径。\n   import runpy; runpy.run_path(r\"D:/Export/Unreal/import_parts.py\")[\"import_glb_as_blueprint\"](r\"D:/Export/Model/lod0.glb\", \"/Game/NewModel\")\n2. 也可在运行 PythonScript 命令前设置 PARTS_GLB 和 PARTS_DEST。目标必须是未使用的 /Game 子目录。\n3. 使用生成的 BP_Assembly。脚本保留局部轴心，将组件设为 Movable，关闭导入时的网格烘焙与 Nanite。\n   每次导入一档。请分别导入远景档或在 UE 中配置 LOD。碰撞由引擎生成，未使用 colliders.json。\n4. 脚本保留 GLB 层级和局部轴心。请按 joints.json 的轴、原点和范围在蓝图里驱动部件，将坐标换成 UE 厘米。\n   旧文件含结构化元数据时，脚本会在 SourceArt/AssetStudio 中保存一份可重新导入的副本。\n\n仅支持 AssetStudio 输出的纯平移网格层级。请先在开发工程内检查，再用于发布。\n": {
@@ -4958,11 +4965,18 @@
       "core_daemon/cloud_client.py"
     ]
   },
+  "云端计算": {
+    "text": "云端计算",
+    "files": [
+      "core_daemon/workflow/kinds/cloud.py"
+    ]
+  },
   "交付": {
     "text": "交付",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
-      "core_daemon/workflow/graphs/vfx.py"
+      "core_daemon/workflow/graphs/vfx.py",
+      "core_daemon/workflow/kinds/deliver.py"
     ]
   },
   "交付体检": {
@@ -5731,6 +5745,12 @@
       "core_daemon/concept_guide.py"
     ]
   },
+  "停下来等人回答": {
+    "text": "停下来等人回答",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
+    ]
+  },
   "停止": {
     "text": "停止",
     "files": [
@@ -6152,6 +6172,12 @@
     "text": "分件未通过部件、轴心、拓扑或参考轮廓检查",
     "files": [
       "core_daemon/local_reconstruction.py"
+    ]
+  },
+  "分别制作": {
+    "text": "分别制作",
+    "files": [
+      "core_daemon/workflow/kinds/run.py"
     ]
   },
   "分层、分时刻的声音方案": {
@@ -7042,6 +7068,12 @@
       "core_daemon/ui_design/engines/abilities.py"
     ]
   },
+  "向模型提一个问题，回答按规定的格式给出": {
+    "text": "向模型提一个问题，回答按规定的格式给出",
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
+    ]
+  },
   "含 {n} 类重复实例组件（一次建模多处复用）": {
     "text": "含 {n} 类重复实例组件（一次建模多处复用）",
     "params": [
@@ -7485,11 +7517,23 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "在单独的进程里运行工作流自带的脚本": {
+    "text": "在单独的进程里运行工作流自带的脚本",
+    "files": [
+      "core_daemon/workflow/kinds/script.py"
+    ]
+  },
   "在建模网站上生成": {
     "text": "在建模网站上生成",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "在我们的服务器上计算，只发送这里列出的内容": {
+    "text": "在我们的服务器上计算，只发送这里列出的内容",
+    "files": [
+      "core_daemon/workflow/kinds/cloud.py"
     ]
   },
   "在相同视角检查几何比例和部件间隙，核对参考相机俯角。": {
@@ -8167,6 +8211,12 @@
     "text": "存在网格父子关系或蒙皮，需在引擎中验证联动。",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "存进素材库": {
+    "text": "存进素材库",
+    "files": [
+      "core_daemon/workflow/operations/__init__.py"
     ]
   },
   "它把参考图原样交了回来": {
@@ -9211,6 +9261,21 @@
       "core_daemon/workflow/graphs/scene.py"
     ]
   },
+  "应用操作": {
+    "text": "应用操作",
+    "files": [
+      "core_daemon/workflow/kinds/tool.py"
+    ]
+  },
+  "应用还执行不了这个工作流用到的步骤：{names}": {
+    "text": "应用还执行不了这个工作流用到的步骤：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/package/build.py"
+    ]
+  },
   "底部": {
     "text": "底部",
     "files": [
@@ -9796,6 +9861,12 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "执行应用自带的一项操作": {
+    "text": "执行应用自带的一项操作",
+    "files": [
+      "core_daemon/workflow/kinds/tool.py"
+    ]
+  },
   "批注内容须为 1 至 1000 个字符": {
     "text": "批注内容须为 1 至 1000 个字符",
     "files": [
@@ -10130,6 +10201,24 @@
       "core_daemon/vfx/native.py"
     ]
   },
+  "把做好的模型存成素材库里的素材": {
+    "text": "把做好的模型存成素材库里的素材",
+    "files": [
+      "core_daemon/workflow/operations/__init__.py"
+    ]
+  },
+  "把工作分成几个部分，能同时做的同时做": {
+    "text": "把工作分成几个部分，能同时做的同时做",
+    "files": [
+      "core_daemon/workflow/kinds/run.py"
+    ]
+  },
+  "把结果整理成一个文件夹和一个压缩包": {
+    "text": "把结果整理成一个文件夹和一个压缩包",
+    "files": [
+      "core_daemon/workflow/kinds/deliver.py"
+    ]
+  },
   "把鼠标移到“{name}”上": {
     "text": "把鼠标移到“{name}”上",
     "params": [
@@ -10399,6 +10488,12 @@
     "text": "按文字、图片或视频设计一段新动作，程序求解身体并检查",
     "files": [
       "core_daemon/workflow/graphs/motion_design.py"
+    ]
+  },
+  "按文字和参考图画图": {
+    "text": "按文字和参考图画图",
+    "files": [
+      "core_daemon/workflow/kinds/draw.py"
     ]
   },
   "按文字或参考图从零做一个模型：先拆件画图纸，再建高模、烘焙和检查，最后交付到引擎": {
@@ -10672,6 +10767,12 @@
     ],
     "files": [
       "core_daemon/planner.py"
+    ]
+  },
+  "提问": {
+    "text": "提问",
+    "files": [
+      "core_daemon/workflow/kinds/ask.py"
     ]
   },
   "提高上限并继续": {
@@ -13484,6 +13585,16 @@
       "core_daemon/component_steps.py"
     ]
   },
+  "步骤 {step} 的结果和声明的不一致：{reason}": {
+    "text": "步骤 {step} 的结果和声明的不一致：{reason}",
+    "params": [
+      "reason",
+      "step"
+    ],
+    "files": [
+      "core_daemon/workflow/package/build.py"
+    ]
+  },
   "步骤“{node}”出错：{error}": {
     "text": "步骤“{node}”出错：{error}",
     "params": [
@@ -14890,6 +15001,12 @@
       "core_daemon/workflow/model3d/sheets.py"
     ]
   },
+  "画图": {
+    "text": "画图",
+    "files": [
+      "core_daemon/workflow/kinds/draw.py"
+    ]
+  },
   "画板": {
     "text": "画板",
     "files": [
@@ -15323,6 +15440,12 @@
     "text": "短边至少 1024 像素",
     "files": [
       "core_daemon/concept_guide.py"
+    ]
+  },
+  "确认": {
+    "text": "确认",
+    "files": [
+      "core_daemon/workflow/kinds/person.py"
     ]
   },
   "确认 Agent 的结果": {
@@ -17215,6 +17338,15 @@
       "core_daemon/scene_director.py"
     ]
   },
+  "表单没有填对：{fields}": {
+    "text": "表单没有填对：{fields}",
+    "params": [
+      "fields"
+    ],
+    "files": [
+      "core_daemon/workflow/package/build.py"
+    ]
+  },
   "被停止了": {
     "text": "被停止了",
     "files": [
@@ -17596,6 +17728,12 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "计算": {
+    "text": "计算",
+    "files": [
+      "core_daemon/workflow/kinds/script.py"
     ]
   },
   "让模型对照画面再改一轮": {
@@ -18976,6 +19114,21 @@
       "core_daemon/ui_design/files.py"
     ]
   },
+  "这个工作流不支持这台电脑的系统：{platform}": {
+    "text": "这个工作流不支持这台电脑的系统：{platform}",
+    "params": [
+      "platform"
+    ],
+    "files": [
+      "core_daemon/workflow/package/build.py"
+    ]
+  },
+  "这个工作流正在按新版应用更新，稍后再来": {
+    "text": "这个工作流正在按新版应用更新，稍后再来",
+    "files": [
+      "core_daemon/workflow/package/build.py"
+    ]
+  },
   "这个工作流还没有适配当前版本的客户端，暂时不能用": {
     "text": "这个工作流还没有适配当前版本的客户端，暂时不能用",
     "files": [
@@ -18986,6 +19139,12 @@
     "text": "这个工作流需要新版客户端，请先更新 AssetStudio",
     "files": [
       "core_daemon/workflow/packs.py"
+    ]
+  },
+  "这个工作流需要更新版本的应用，请先更新": {
+    "text": "这个工作流需要更新版本的应用，请先更新",
+    "files": [
+      "core_daemon/workflow/package/build.py"
     ]
   },
   "这个工坊没有默认工作流：{domain}": {
@@ -19019,6 +19178,12 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "这个步骤不读取返工说明，不能带说明回退": {
+    "text": "这个步骤不读取返工说明，不能带说明回退",
+    "files": [
+      "core_daemon/workflow/package/build.py"
     ]
   },
   "这个渠道还没有启用或没有配置好": {
