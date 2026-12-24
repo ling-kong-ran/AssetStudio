@@ -10,6 +10,7 @@ import httpx
 import pytest
 from PIL import Image
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import ai_keys, concept_drafts, concept_guide, live_turns, media, turnaround_draw
 from core_daemon.ai import channels, net
 from core_daemon.store import Problem, Store
@@ -34,7 +35,6 @@ def store(tmp_path):
 def network(store, monkeypatch):
     """`drawn`: the pictures asked for. `host`: what the host of the pictures does, an exception, a status or None for the picture."""
     seen = SimpleNamespace(drawn=[], fetched=[], host=None)
-    real = httpx.Client
 
     def handle(request):
         if request.method == "POST":
@@ -46,7 +46,7 @@ def network(store, monkeypatch):
             raise host
         return httpx.Response(host or 200, content=b"" if host else DRAWN)
 
-    monkeypatch.setattr(httpx, "Client", lambda **options: real(transport=httpx.MockTransport(handle), **options))
+    in_place_of_the_network(monkeypatch, handle)
     monkeypatch.setattr(net, "FETCH_PAUSES", (0, 0))
     channel(store)
     return seen

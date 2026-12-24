@@ -3165,5 +3165,6 @@
   "用我下载的模型": "Utiliser le modèle que j'ai téléchargé",
   "用这个": "Utiliser celui-ci",
   "还没有收到你从 {site} 下载的 GLB 模型": "Aucun modèle GLB téléchargé depuis {site} n'est encore arrivé",
-  "都不是": "Aucun de ceux-ci"
+  "都不是": "Aucun de ceux-ci",
+  "{seconds} 秒内没有收到接口的答复": "L'API n'a pas répondu en {seconds} secondes"
 }

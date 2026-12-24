@@ -3077,5 +3077,6 @@
   "用我下载的模型": "İndirdiğim modeli kullan",
   "用这个": "Bunu kullan",
   "还没有收到你从 {site} 下载的 GLB 模型": "{site} üzerinden indirdiğiniz bir GLB modeli henüz gelmedi",
-  "都不是": "Hiçbiri"
+  "都不是": "Hiçbiri",
+  "{seconds} 秒内没有收到接口的答复": "API {seconds} saniye içinde yanıt vermedi"
 }

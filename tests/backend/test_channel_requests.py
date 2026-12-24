@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import blueprint_vision, media, model_critic, studio_agent, vfx_model
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
@@ -83,7 +84,6 @@ def add(store, kind, name):
 def provider(monkeypatch):
     """Answers what is posted with `answer(request, body)` and keeps it. A picture is fetched as DRAWN."""
     seen = SimpleNamespace(requests=[], bodies=[], answer=None)
-    real = httpx.Client
 
     def handle(request):
         if request.method == "GET":
@@ -94,7 +94,7 @@ def provider(monkeypatch):
         seen.bodies.append(body)
         return httpx.Response(200, json=seen.answer(request, body))
 
-    monkeypatch.setattr(httpx, "Client", lambda **options: real(transport=httpx.MockTransport(handle), **options))
+    in_place_of_the_network(monkeypatch, handle)
     return seen
 
 

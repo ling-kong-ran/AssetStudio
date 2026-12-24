@@ -2005,7 +2005,8 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/ai/agent.py"
+      "core_daemon/ai/agent.py",
+      "core_daemon/ai/net.py"
     ]
   },
   "{cls}：共 {total} 个变体，{ok} 个达到质量标准": {
@@ -3142,6 +3143,15 @@
     ],
     "files": [
       "core_daemon/component_sheets.py"
+    ]
+  },
+  "{seconds} 秒内没有收到接口的答复": {
+    "text": "{seconds} 秒内没有收到接口的答复",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/ai/net.py"
     ]
   },
   "{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。": {
@@ -10596,6 +10606,7 @@
     ],
     "files": [
       "core_daemon/ai/channels.py",
+      "core_daemon/ai/net.py",
       "core_daemon/vfx_model.py"
     ]
   },

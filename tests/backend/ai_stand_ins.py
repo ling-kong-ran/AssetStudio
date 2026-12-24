@@ -424,6 +424,13 @@ def place():
     here.close()
 
 
+def in_place_of_the_network(monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]) -> None:
+    """Every request made with httpx is answered here and never sent, for a test about the content of a request to a real address."""
+    for name in ("Client", "AsyncClient"):
+        real = getattr(httpx, name)
+        monkeypatch.setattr(httpx, name, lambda real=real, **options: real(**{**options, "transport": httpx.MockTransport(answer)}))
+
+
 class OutsideWorld(AssertionError):
     pass
 

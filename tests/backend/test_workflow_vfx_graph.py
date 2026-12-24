@@ -16,6 +16,7 @@ import httpx
 import pytest
 from PIL import Image
 
+from ai_stand_ins import in_place_of_the_network
 from core_daemon import media, planner, vfx_model
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, review, schema
@@ -531,8 +532,7 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
         fetched.append(str(request.url))
         return httpx.Response(status[0], content=png())
 
-    client = httpx.Client
-    monkeypatch.setattr(httpx, "Client", lambda **options: client(transport=httpx.MockTransport(answer), **options))
+    in_place_of_the_network(monkeypatch, answer)
     monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
         **OPENAI, "baseUrl": "https://relay.example.invalid/v1", "apiKey": "k", "id": "relay", "name": "Relay"})
     run_id = start(runtime)
