@@ -1,4 +1,4 @@
-"""An agent CLI whose service hiccups before it did anything is started again (ai/agent.py run_session)."""
+"""An agent CLI whose service hiccups before it changed anything is started again (ai/agent.py run_session)."""
 
 from __future__ import annotations
 
@@ -131,10 +131,9 @@ def test_other_failures_are_not_retried(rt, monkeypatch, counter, cli):
     assert len(starts) == 1
 
 
-def test_a_session_that_already_used_tools_is_not_started_again(rt, monkeypatch, counter, cli):
+def test_a_session_that_already_used_our_tools_is_not_started_again(rt, monkeypatch, counter, cli):
     outcomes, starts, work, install = cli
-    monkeypatch.setattr(events, "extract_output_text", lambda out: ("", ["called build_mesh"], "Bad Gateway"))
-    outcomes += [(1, b"tool output", BAD_GATEWAY)]
+    outcomes += [(1, b'{"event": "tool_call", "tool": "blender_build"}', BAD_GATEWAY)]
     with pytest.raises(Problem):
         _call(rt, _ready(rt, monkeypatch, counter, install), work)
     assert len(starts) == 1

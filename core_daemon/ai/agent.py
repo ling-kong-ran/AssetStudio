@@ -63,8 +63,8 @@ def run_session(
     `skills`: the skills it may open, () for none.
     `schema`: the JSON Schema of the answer. Only Codex can be held to it, so the text says what the answer has to look like and the
         caller checks it, whoever answers.
-    `patient`: a program that fails before it did anything, because its service hiccuped, is started again (`net.patiently`): in a
-        run every start has `seconds`, elsewhere they cover all of them.
+    `patient`: a program that fails because its service hiccuped is started again (`net.patiently`), for a question always, for work
+        as long as it has not used our tools: in a run every start has `seconds`, elsewhere they cover all of them.
     `resume`: the `session` of an earlier one to go on with, for a program that can.
     `turn`: the record a person follows (`live_turns`); it gets everything as it comes, `ctx` whole messages and tools.
     `done`: set when the work is accepted, so that a program which then does not exit is ended.
@@ -126,8 +126,8 @@ def run_session(
         text, tools, _error = events.extract_output_text(printed)
         if (failure := events.turn_failure(code, printed, complaint)) is not None:
             told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=failure)
-            # Only a start that did nothing is repeated: a session that already used tools may have changed things.
-            if not tools and events.passes(failure):
+            # A session that has used our tools may have changed things. A question has not.
+            if events.passes(failure) and (question or not events.called_us(printed)):
                 raise net.Passing(502, told, code="AGENT_FAILED", reason=failure)
             raise Problem(502, told, code="AGENT_FAILED")
         return printed, complaint, text, tools
@@ -304,12 +304,13 @@ def run_agent(
     if not said.text and not said.tools and not any(e["kind"] == "tool" and e["ts"] >= began for e in happened):
         raise Problem(502, tr("本地 {label} 没有答复，也没有使用任何工具", label=said.by.label) + (f"\n{said.complaint[-300:]}" if said.complaint else ""),
                       code="AGENT_SILENT")
-    # The agent may have explained a failed picture in words: it still is a failure, and the same turn can be tried again.
-    media = _media_outcomes(happened) if orders_media else {}
-    for outcome in media.values():
-        if not outcome["ok"]:
+    # The agent may have explained a failed picture in words: it still is a failure, and the same turn can be tried again. One that
+    # failed in an earlier try and was not ordered again is not wanted any more.
+    media = _media_outcomes(happened).values() if orders_media else ()
+    for outcome in media:
+        if not outcome["ok"] and outcome["ts"] >= began:
             raise Problem(503, outcome.get("reason") or outcome.get("text") or tr("任务已中断"), code="MEDIA_INCOMPLETE")
-    return Reply(said.text, said.by, said.tools, len(media))
+    return Reply(said.text, said.by, said.tools, sum(outcome["ok"] for outcome in media))
 
 
 def _media_outcomes(happened: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

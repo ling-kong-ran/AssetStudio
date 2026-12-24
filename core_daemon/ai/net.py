@@ -21,7 +21,7 @@ from ..store import Problem
 T = TypeVar("T")
 LOOKS_S = 0.2  # how often a wait looks whether the work is still wanted
 # A service that is overloaded or has broken off is asked again after these pauses (seconds), and so is an agent program whose service
-# hiccuped before it did anything. A run is patient on purpose, about 18 minutes: giving up costs a part of a model one of its few
+# hiccuped before it changed anything. A run is patient on purpose, about 18 minutes: giving up costs a part of a model one of its few
 # attempts although nothing was tried. Elsewhere somebody is waiting for the answer.
 PAUSES = (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
 SHORT_PAUSES = (5.0, 15.0)

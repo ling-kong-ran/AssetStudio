@@ -164,22 +164,38 @@ def test_a_model_that_was_finished_when_the_time_was_up_counts(asking, place, cl
     assert told(work.result(), len(place.of("program"))) == "good"
 
 
-USED_A_TOOL = {"claude": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]}},
-               "codex": {"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": "model_3d", "status": "completed"}},
-               "antigravity": {"event": "tool_call", "tool": "read_file"}}
+LOOKED = {"claude": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {}}]}},
+          "codex": {"type": "item.completed", "item": {"type": "file_change", "status": "completed"}},
+          "antigravity": {"event": "step_update", "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "view_file"}}}
+CALLED_US = {"claude": {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "mcp__assetstudio__model_3d", "input": {}}]}},
+             "codex": {"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": "model_3d", "status": "completed"}},
+             "antigravity": {"event": "step_update", "step_update": {"step_type": "tool", "state": "DONE", "tool_name": "call_mcp_tool"}}}
 
 
 @needs_programs
-@pytest.mark.parametrize("cli", USED_A_TOOL)
-def test_a_step_starts_a_program_again_only_when_it_has_done_nothing(asking, place, cli):
-    """And after these pauses, for as long as a service usually needs to come back."""
-    ask = asking(cli)("a 3D question")[1]
-    answers = iter([[["complain", "503 Service Unavailable"], ["exit", 1]], [["complain", "overloaded_error"], ["exit", 1]]])
-    place.answer = lambda call: next(answers, '{"parts": []}')
-    assert Work(ask).result() == {"parts": []} and len(place.of("program")) == 3
-    place.calls.clear()
-    place.answer = lambda call: [["say", json.dumps(USED_A_TOOL[cli])], ["complain", "503 Service Unavailable"], ["exit", 1]]
-    assert told(Work(ask).result(), len(place.of("program"))) == FAILED
+@pytest.mark.parametrize("cli", LOOKED)
+def test_a_step_starts_a_program_again_only_when_it_has_changed_nothing(asking, place, cli):
+    """A question changes nothing. A session that builds has changed something once it has used our tools; what it read or wrote in its
+    own folder does not count."""
+    asked = asking(cli)
+    question, builds = asked("a 3D question")[1], asked("a session that builds a model")[1]
+    ready = {"claude": {"type": "system", "subtype": "init", "session_id": "talk-1", "tools": ["Read", "mcp__assetstudio__model_3d"]},
+             "codex": {"type": "thread.started", "thread_id": "talk-1"}, "antigravity": {"event": "init", "conversation_id": "talk-1"}}[cli]
+
+    def hiccups(did, then):
+        lines = [["say", json.dumps(line)] for line in (ready, did)]
+        answers = iter([[*lines, ["complain", "503 Service Unavailable"], ["exit", 1]], [["complain", "overloaded_error"], ["exit", 1]]])
+        place.calls.clear()
+        place.answer = lambda call: next(answers, then)
+
+    model = [["leave", ["output.glb", "Z2xURg=="]], ["leave", ["build.py", "cGFzcw=="]], ["say", "done"]]
+    for did in (LOOKED[cli], CALLED_US[cli]):
+        hiccups(did, '{"parts": []}')
+        assert Work(question).result() == {"parts": []} and len(place.of("program")) == 3
+    hiccups(LOOKED[cli], model)
+    assert told(Work(builds).result(), len(place.of("program"))) == "good x3"
+    hiccups(CALLED_US[cli], model)
+    assert told(Work(builds).result(), len(place.of("program"))) == FAILED
 
 
 def test_the_pauses_before_a_program_or_a_provider_is_asked_again():

@@ -331,6 +331,15 @@ def turn_failure(exit_code: int, stdout_text: str, stderr_text: str = "") -> str
     return reason if not last or last in reason else f"{reason}\n{last}"
 
 
+# How Claude Code, Codex and Antigravity (in two ways) write that they call one of our tools. Inside a text the quotes are escaped.
+_CALLS_US = re.compile(r'"name":\s*"mcp__assetstudio__|"type":\s*"mcp_tool_call"|"call_mcp_tool"|"event":\s*"tool_call"')
+
+
+def called_us(stdout_text: str) -> bool:
+    """Whether the session used one of our tools. What a program does with its own stays in the folder of the session."""
+    return bool(_CALLS_US.search(stdout_text))
+
+
 def passes(failure: str) -> bool:
     """Whether what `turn_failure` found goes away by itself, because only the service of the program hiccuped."""
     return bool(_HICCUP.search(failure))

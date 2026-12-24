@@ -221,6 +221,30 @@ def test_a_picture_the_agent_ordered_and_did_not_get(store, ready, place):  # no
     assert work(store, turn=record, scope="all").text == "The bell stands.", "the assistant tells the person itself what went wrong"
 
 
+@pytest.mark.parametrize("before, again, media", [((False,), (), 0), ((True,), (), 1), ((False,), (True,), 1), ((True,), (False,), None)])
+def test_a_retry_answers_only_for_the_pictures_it_ordered(store, ready, place, before, again, media):  # noqa: F811
+    record = turn(store, retry_spec={"kind": "workflow"})
+
+    def ordered(outcomes, then):
+        def answer(_call):
+            for ok in outcomes:
+                live_turns.append_event(record, "tool", "studio_media · image", tool="studio_media.image", ok=ok, reason="" if ok else "no quota left")
+            return then
+        return answer
+
+    place.answer = ordered(before, says(LAST) if False in before else [["exit", 1]])
+    with pytest.raises(Problem):
+        work(store, turn=record)
+    live_turns.finish(record, status="failed", error="no")
+    live_turns.reopen(store, record)
+    place.answer = ordered(again, says(LAST))
+    if media is None:
+        with pytest.raises(Problem, match="no quota left"):
+            work(store, turn=record)
+    else:
+        assert work(store, turn=record).media == media
+
+
 def test_a_folder_of_its_own(store, runs, ready, place, tmp_path):  # noqa: F811
     work(store)
     kept = in_a_step(runs, lambda: work(store, ctx=engines.gates.context()))
