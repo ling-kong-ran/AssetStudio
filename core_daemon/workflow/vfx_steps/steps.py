@@ -398,19 +398,23 @@ def deliver(state: dict[str, Any]) -> dict[str, Any]:
 
     if state["approved"] != version(state):
         raise Problem(409, tr("确认之后特效又有改动，请重新确认"), code="WORKFLOW_BAD_INPUT")
-    ctx = gates.context()
-    folder = ctx.new_dir()
+    ctx, task = gates.context(), gates.task_id()
+    folder = Path(ctx.kept(f"deliver:{task}", lambda: str(ctx.new_dir())))  # all of it lies side by side, whichever try made it
     item = effects.source({**state["effect"], "graph": whole(state)})
     path = folder / "effect.json"
     path.write_text(json.dumps(item, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     stem, packages = re.sub(r"[^\w-]+", "_", item["name"]).strip("_") or "Effect", []
-    for target in state.get("engines") or []:
-        ctx.check_cancelled()
+
+    def pack(target: str) -> dict[str, str]:
         grant = paid_export.authorize_export(ctx.store, target=f"vfx_{target}", vfx_items=[item])
         content = native.package(item, target, licence=grant.licence, licence_until=grant.licence_until, account_code=grant.account_code)
         out = folder / f"{stem}-{target}.zip"
         out.write_bytes(grant.apply_export_bytes(content, family="vfx"))
-        packages.append({"target": target, "path": str(out)})
+        return {"target": target, "path": str(out)}
+
+    for target in state.get("engines") or []:
+        ctx.check_cancelled()
+        packages.append(ctx.kept(f"package:{task}:{target}", lambda target=target: pack(target)))
     return {"delivered": {"path": str(path), "file": path.relative_to(folder.parents[2]).as_posix(), "packages": packages}, "goto": ""}
 
 
