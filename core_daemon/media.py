@@ -132,16 +132,27 @@ def tell(ctx, task, warning, **where):
         ctx.mark("smaller:" + task)
 
 
+def made(ctx, task):
+    """The finished picture `task` as `image` gave it, whoever drew it; None when there is none."""
+    found = ctx.records.once_get(ctx.run_id, "global-image:" + task) or {}
+    return found["value"] if found.get("state") == "done" else None
+
+
 def image(ctx, prompt, refs, task, *, channel=None):
-    """Resolve once and keep the same request key on recovery. `warning` in the answer: see `configured_image`."""
+    """Resolve once and keep the same request key on recovery. In the answer, `channel` is who drew it; `warning`: see
+    `configured_image`."""
     from .flow_media.references import GENERATED, clean_image
 
+    if (finished := made(ctx, task)) is not None:
+        return finished  # also when the channel that drew it is not the one set up now
     store = ctx.store
     channel = channel or image_route(store)
     if channel == "codex_image":
         from .flow_media.codex import picture
         path = picture(ctx, prompt, tuple(refs), task)
-        return {"path": str(path), "media": {"model": "GPT Image", "provider": channel}}
+        result = {"path": str(path), "channel": channel, "media": {"model": "GPT Image", "provider": channel}}
+        ctx.records.once_done(ctx.run_id, "global-image:" + task, result)
+        return result
     if channel not in {"google_flow", "image_channel"}:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
 
@@ -151,11 +162,14 @@ def image(ctx, prompt, refs, task, *, channel=None):
         target.write_bytes(result["imageBytes"])
         sanitized = clean_image(store, target, **GENERATED)
         target.write_bytes(sanitized.read_bytes())
-        return {"path": str(target), "warning": result.get("warning"), "media": result.get("media") or {
+        return {"path": str(target), "channel": channel, "warning": result.get("warning"), "media": result.get("media") or {
             "provider": result["channelName"], "model": result["model"]}}
 
-    # Flow manages its own persistent receipt, including interrupted downloads.
-    return draw() if channel == "google_flow" else once(ctx, "global-image:" + task, draw)
+    if channel != "google_flow":
+        return once(ctx, "global-image:" + task, draw)
+    result = draw()  # Flow manages its own persistent receipt, including interrupted downloads
+    ctx.records.once_done(ctx.run_id, "global-image:" + task, result)
+    return result
 
 
 def asked(ctx, channel, task) -> bool:

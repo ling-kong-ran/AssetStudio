@@ -100,7 +100,8 @@ def test_alternative_entries_and_return_routes():
     sheet_entry = DEFN.graphs["sheet"].enter
     assert sheet_entry({"sheet": {"path": "a.png"}}) == "sheetcheck" and sheet_entry({}) == "draw"
     build_entry = DEFN.graphs["build"].enter
-    assert [build_entry({"start": st}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
+    had = {"previous": {"materials": {"body": []}}}
+    assert [build_entry({"start": st, **had}) for st in ("shape", "uv", "mat", "maps")] == ["choose", "uv", "mat", "maps"]
     part = {sp.id: sp for sp in DEFN.graphs["build"].nodes}
     assert part["choose"].route({"backend": "tripo"}) == "ready" and part["choose"].route({"backend": "blender"}) == "shape"
     # Nothing is paid for before the website can take the task.
@@ -431,6 +432,33 @@ def test_a_drawing_that_fails_stops_the_run_and_the_retry_pays_for_that_one_only
     assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 
+def test_the_first_step_run_again_draws_another_concept_and_the_retry_does_not(flow, tmp_path, monkeypatch):
+    import image_channel as fake
+
+    shots = []
+    for shade in (40, 80):
+        shots.append(tmp_path / f"{shade}.png")
+        Image.new("RGB", (300, 200), (shade, 0, 0)).save(shots[-1])
+    asked, given, broken = fake.channel(monkeypatch, shots), [], [True]
+
+    def intake(state):
+        update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
+        given.append(Image.open(update["conceptPath"]).getpixel((0, 0))[0])
+        if broken:
+            broken.clear()
+            raise Problem(500, "ended before the step was recorded")
+        return {"inputKind": "concept", "conceptPath": update["conceptPath"], "planRound": 0}
+
+    runtime, rid = flow(intake=intake)
+    assert _wait(runtime, rid, _settled)["status"] == "failed"
+    runtime.recover(rid)
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert given == [40, 40] and len(asked) == 1
+    runtime.rollback(rid, node_id="intake")
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert given == [40, 40, 80] and len(asked) == 2
+
+
 def test_nobody_to_draw_stops_the_run_before_the_first_sheet(flow, monkeypatch):
     from core_daemon import agent_cli, ai_keys
 
@@ -477,6 +505,68 @@ def test_a_part_that_waits_for_the_person_does_not_hold_up_the_others(flow):
     assert item["run_id"] == _parts(runtime, rid, "build")["wall"]["run_id"]
     runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "approve"}, "in_app")
     assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+
+
+def _question(runtime, rid):
+    _wait(runtime, rid, lambda run: runtime.records.pending_interrupts(rid))
+    (item,) = runtime.records.pending_interrupts(rid)
+    return item
+
+
+def _answer(runtime, item, action):
+    runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": action}, "in_app")
+
+
+def test_a_question_that_was_answered_with_stop_is_asked_again_by_the_retry(flow):
+    built = []
+
+    def shape(state):
+        cid = state["component"]["id"]
+        built.append(cid)
+        if cid == "wall":
+            gates.ask_person({"kind": "manual_action", "title": "offline", "summary": "", "items": [], "personOnly": True,
+                              "options": [{"action": "approve", "label": "ok"}, {"action": "abort", "label": "stop"}]})
+        return {"shape": {"glbPath": "part.glb"}, "attempt": 1}
+
+    runtime, rid = flow(shape=shape)
+    _wait(runtime, rid, lambda run: _parts(runtime, rid, "build").get("gate", {}).get("status") == "completed")
+    for _ in (1, 2):  # as often as the person stops
+        _answer(runtime, _question(runtime, rid), "abort")
+        assert _wait(runtime, rid, _settled)["status"] != "completed"
+        assert runtime.records.pending_interrupts(rid) == []
+        runtime.recover(rid)
+    item = _question(runtime, rid)
+    assert item["payload"]["title"] == "offline"
+    _answer(runtime, item, "approve")
+    assert _wait(runtime, rid, _settled)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert built.count("gate") == 1 and _parts(runtime, rid, "build")["gate"]["status"] == "completed"
+
+
+def test_a_drawing_that_was_cut_off_is_asked_about_again_after_a_stop(flow, monkeypatch):
+    from _workflow_model3d_helpers import fake_sheet_png
+    from core_daemon import ai_keys
+
+    drawn, silent = [], ["Wall"]
+
+    def generate(store, prompt, refs, **kwargs):
+        part = "Wall" if "Wall - " in prompt else "Gate"
+        drawn.append(part)
+        if part in silent:
+            silent.remove(part)
+            raise TimeoutError("no answer")
+        return {"imageBytes": fake_sheet_png([1.0, 1.0, 1.0]), "channelName": "fake", "model": "fake"}
+
+    monkeypatch.setattr(ai_keys, "generate_conditioned_image", generate)
+    runtime, rid = flow(draw=None)
+    assert _wait(runtime, rid, _settled)["status"] == "failed"
+    for action in ("abort", "approve"):
+        runtime.recover(rid)
+        item = _question(runtime, rid)
+        assert item["payload"]["title"] == "上次出图中断" and sorted(drawn) == ["Gate", "Wall"]
+        _answer(runtime, item, action)
+        _wait(runtime, rid, _settled)
+    assert runtime.records.run(rid)["status"] == "completed", runtime.records.run(rid)["error"]
+    assert sorted(drawn) == ["Gate", "Wall", "Wall"]
 
 
 def test_rerun_draw_uses_parent_sheet_checkpoint(store, concept):

@@ -9,7 +9,7 @@ import itertools
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from .. import media
+from .. import ai_keys, media
 from ..i18n import tr
 from ..store import Problem
 from . import gates
@@ -23,41 +23,50 @@ def not_configured(text: str) -> Problem:
     return Problem(422, text, code="IMAGE_GEN_NOT_CONFIGURED")
 
 
-def channel(ctx: Any, tasks: Sequence[str] = (), cli: str | None = None) -> str:
-    """Who draws now. Whoever may already have made one of these pictures stays: another one would draw, and charge for, that
-    picture again."""
-    found = (ctx.records.once_get(ctx.run_id, _CHANNEL) or {}).get("value")
-    if found and any(media.asked(ctx, found, task) for task in tasks):
-        return found
-    return media.image_route(ctx.store, cli=cli)
-
-
-def settled(ctx: Any, tasks: Sequence[str], who: Callable[[], str], nobody: Callable[[], Problem], cut_off: Callable[[int], str]) -> str:
-    """Who draws `tasks`, with nothing left open: stops when nobody can, and asks the person before a request that was cut off,
-    and may have been billed, is sent once more. One question covers all of them. `cut_off` words it for their number."""
-    drawer = who()
-    if drawer == NOBODY:
-        raise nobody()
-    unsure = [task for task in tasks if media.lost(ctx, drawer, task)]
-    for number in itertools.count() if unsure else ():
-        gates.ask_person({
+def settled(ctx: Any, tasks: Sequence[str], nobody: Problem, cut_off: Callable[[int], str], cli: str | None = None) -> str:
+    """Who draws `tasks`: the channel chosen now. Stops with `nobody` when there is none. A request that was cut off, or that
+    the channel asked before still has, may have been billed, so the person is asked before those pictures are asked for once
+    more. One question covers all of them; `cut_off` words it for their number. It comes again while another channel than the
+    chosen one has the request and the person wants to go on with it."""
+    tasks = [task for task in tasks if media.made(ctx, task) is None]
+    for number in itertools.count():
+        drawer = media.image_route(ctx.store, cli=cli)  # again after each answer: the person may have switched back
+        if not tasks:
+            return drawer
+        if drawer == NOBODY:
+            raise nobody
+        before = (ctx.records.once_get(ctx.run_id, _CHANNEL) or {}).get("value") or drawer
+        lost = [task for task in tasks if media.lost(ctx, before, task)]
+        kept = [task for task in tasks if before != drawer and task not in lost and media.asked(ctx, before, task)]
+        if not lost and not kept:
+            break
+        text = cut_off(len(lost) + len(kept))
+        options = [{"action": "approve", "label": tr("重新画"), "style": "primary"},
+                   {"action": "abort", "label": tr("停止"), "style": "danger"}]
+        if kept:
+            text += "\n" + tr("上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。",
+                              before=_name(ctx, before), now=_name(ctx, drawer))
+            options.insert(1, {"action": "retain", "label": tr("已换回，接着取"), "style": "secondary"})
+        answer = gates.ask_person({
             "kind": "form_confirm", "title": tr("上次出图中断"), "personOnly": True, "items": [], "assetId": None,
-            "summary": cut_off(len(unsure)),
-            "options": [{"action": "approve", "label": tr("重新画"), "style": "primary"},
-                        {"action": "abort", "label": tr("停止"), "style": "danger"}],
+            "summary": text, "options": options,
         })
         used = f"redraw:{gates.task_id()}:{number}"
-        if ctx.marked(used):
-            continue  # LangGraph gives this step its earlier answers again, and that one was about another request
+        # LangGraph gives this step its earlier answers again, and one that was used was about another request.
+        if answer["action"] == "retain" or ctx.marked(used):
+            continue
         ctx.mark(used)
-        for task in unsure:
-            media.forget(ctx, drawer, task)
-        drawer = who()  # those pictures tie the run to nobody any more
-        if drawer == NOBODY:
-            raise nobody()
+        for task in (*lost, *kept):
+            media.forget(ctx, before, task)
         break
     ctx.records.once_done(ctx.run_id, _CHANNEL, drawer)
     return drawer
+
+
+def _name(ctx: Any, drawer: str) -> str:
+    """What the settings call it."""
+    names = {"google_flow": "Google Flow", "codex_image": "Codex"}
+    return names[drawer] if drawer in names else ai_keys.get_active_image_config(ctx.store)["name"]
 
 
 def task_for(ctx: Any, name: str) -> str:

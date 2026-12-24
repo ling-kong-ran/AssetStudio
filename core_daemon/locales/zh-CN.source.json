@@ -2659,6 +2659,16 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "{label} 仍有问题：{issues}。这是你接受的一版。": {
+    "text": "{label} 仍有问题：{issues}。这是你接受的一版。",
+    "params": [
+      "issues",
+      "label"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/surface.py"
+    ]
+  },
   "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。": {
     "text": "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。",
     "params": [
@@ -2754,6 +2764,17 @@
   },
   "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
     "text": "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
+    "params": [
+      "label",
+      "provider",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。": {
+    "text": "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。",
     "params": [
       "label",
       "provider",
@@ -3633,6 +3654,16 @@
       "core_daemon/workflow/pictures.py"
     ]
   },
+  "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。": {
+    "text": "上次的请求还在 {before}，现在选的是 {now}。「重新画」改用 {now}；想接着取回原来的图，请在「AI 渠道」换回 {before}，再点「已换回，接着取」。",
+    "params": [
+      "before",
+      "now"
+    ],
+    "files": [
+      "core_daemon/workflow/pictures.py"
+    ]
+  },
   "上轮未完成 {n} 套，本轮未重试。": {
     "text": "上轮未完成 {n} 套，本轮未重试。",
     "params": [
@@ -4466,12 +4497,6 @@
     "text": "仅检查静态网格，未应用骨骼、变形或动画。",
     "files": [
       "core_daemon/delivery_audit.py"
-    ]
-  },
-  "仅生成了 Unreal 交换包，未收到原生资产导入回执": {
-    "text": "仅生成了 Unreal 交换包，未收到原生资产导入回执",
-    "files": [
-      "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
   "从 LOD{level} 起，部分纯色网格已移除材质未引用的 UV 和切线，保留法线、顶点色和材质分区。": {
@@ -7949,6 +7974,12 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/scene_steps/steps.py"
+    ]
+  },
+  "已换回，接着取": {
+    "text": "已换回，接着取",
+    "files": [
+      "core_daemon/workflow/pictures.py"
     ]
   },
   "已排队，等待启动 {cli_name} 命令行…": {
@@ -11663,6 +11694,12 @@
     "text": "概念图",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。": {
+    "text": "概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。",
+    "files": [
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "概念图主体描述不能为空": {
@@ -16167,7 +16204,8 @@
   "请使用有效的 PNG、JPEG、WebP 或 BMP 参考图": {
     "text": "请使用有效的 PNG、JPEG、WebP 或 BMP 参考图",
     "files": [
-      "core_daemon/flow_media/references.py"
+      "core_daemon/flow_media/references.py",
+      "core_daemon/workflow/model3d/plan.py"
     ]
   },
   "请先上传概念图": {

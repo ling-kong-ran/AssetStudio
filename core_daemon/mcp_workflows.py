@@ -260,6 +260,8 @@ def run(store, workshop: str, prompt: str | None, attachments: list[str] | None,
 # ------------------------------------------------------------------ runs, status, detail, cancel
 
 def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
+    from .workflow.channels.base import failed_parts
+
     summary = svc.runtime.summary(record)
     raw = summary["status"]
     state = "running" if raw in ("queued", "running", "waiting_children") else (
@@ -279,6 +281,8 @@ def _workflow_status(svc, record: dict[str, Any]) -> dict[str, Any]:
     if pending:
         out["waitingFor"] = [{"title": (p.get("payload") or {}).get("title") or "",
                               "summary": (p.get("payload") or {}).get("summary") or ""} for p in pending]
+    if state == "failed" and (parts := failed_parts(svc.records, record["run_id"])):
+        out["failedParts"] = parts
     if state == "interrupted":
         out["error"] = out["error"] or "The run was interrupted; it can be resumed in the AssetStudio app."
     return out

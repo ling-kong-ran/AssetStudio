@@ -4,14 +4,13 @@ runs the step again from its start."""
 from __future__ import annotations
 
 import ast
-import io
 from pathlib import Path
 
 import pytest
 from PIL import Image
 
 import core_daemon
-from core_daemon import concept_drafts
+from core_daemon import media
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import plan
 from core_daemon.workflow.types import NodeSpec
@@ -117,26 +116,20 @@ def test_the_search_finds_a_swallowed_pause(tmp_path, handler, caught):
 def test_an_answered_question_is_not_replaced_by_what_became_possible_meanwhile(rt, monkeypatch, tmp_path):
     """The person was asked for a picture because no image channel was set up. One that is set up before they answer must
     neither be billed for a picture nor win over the one they gave."""
-    drawn, ready = [], []
-
-    def channel(_store, prompt, **_):
-        if not ready:
-            return None
-        drawn.append(prompt)
-        return {"imageBytes": b"from the channel"}
-
-    monkeypatch.setattr(concept_drafts, "_generate_via_channel", channel)
+    routes = ["default"]
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    monkeypatch.setattr(media, "image", lambda *a, **k: pytest.fail("nobody asked for a drawn one"))
     given = tmp_path / "mine.png"
     Image.new("RGB", (8, 8), (1, 2, 3)).save(given)
     define(rt, [NodeSpec("ask", "Ask", "s", fn=lambda s: {
-        "got": Image.open(io.BytesIO(plan._concept_for_text(gates.context(), {"prompt": "a chair"}))).size[0]})], entry="ask")
+        "got": Image.open(plan._concept_for_text(gates.context(), {"prompt": "a chair"}, tmp_path)).size[0]})], entry="ask")
     run_id = rt.start("mini.standard", {}, policy={"mode": "every"})["run_id"]
     wait_for(lambda: pending(rt, run_id))
-    ready.append(True)
+    routes[0] = "image_channel"
     rt.resume(run_id, {"action": "approve", "formValues": {"conceptPath": str(given)}}, "in_app")
     finish(rt, run_id)
     state = rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values
-    assert state["got"] == 8 and drawn == []
+    assert state["got"] == 8
 
 
 def test_answering_is_only_true_for_the_execution_that_asked(rt):

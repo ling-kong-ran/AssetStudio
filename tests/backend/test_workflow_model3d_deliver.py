@@ -1695,24 +1695,26 @@ def test_pack_promotes_same_lod0_only_after_acceptance(tmp_path):
     assert [asset["id"] for asset in ctx.store.list_assets()] == [final["assetId"]]
 
 
-def test_exchange_bundle_does_not_verify_unreal_and_unmatched_targets_are_reported(tmp_path, monkeypatch):
+def test_the_reason_an_import_was_refused_for_is_told_with_the_run(tmp_path, monkeypatch):
     project = tmp_path / "game"
     project.mkdir()
     (project / "Game.uproject").write_text("{}")
     monkeypatch.setattr(publish_mod, "editor_path", lambda *a, **kw: "fake-editor")
     calls = []
 
-    def fake_publish(store, ident, target, **kw):
+    def refused(store, ident, target, **kw):
         calls.append(target)
-        return {"status": "succeeded", "assetId": ident, "target": target, "mode": "ue5_bundle"}
+        raise Problem(503, "the Unreal import plugin is not there")
 
-    monkeypatch.setattr(publish_mod, "publish", fake_publish)
+    monkeypatch.setattr(publish_mod, "publish", refused)
     state = {"engines": ["unreal", "godot"], "projectPath": str(project), "package": {"assetId": "sample"}}
-    with _with_ctx(FakeContext(tmp_path / "run")):
+    ctx = FakeContext(tmp_path / "run")
+    with _with_ctx(ctx):
         result = ds.engine(state)["engine"]
-        assert not result["verified"]
-        assert "交换包" in result["results"]["unreal"]["reason"]
-        assert not result["results"]["godot"]["verified"]
+        assert not result["verified"] and not result["results"]["godot"]["verified"]
+        assert "the Unreal import plugin is not there" in result["results"]["unreal"]["reason"]
+        (doubt,) = ctx.doubts
+        assert "the Unreal import plugin is not there" in doubt["what"] and doubt["nodeId"] == "engine"
         assert not ds.engine({**state, "passed": False})["engine"]["verified"]
     assert calls == ["unreal"]
 

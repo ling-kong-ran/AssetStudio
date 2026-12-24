@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+import image_channel
 from _workflow_model3d_helpers import FakeStore, answer, fortress_parts, install_cli, run_context
-from core_daemon import component_contracts, concept_drafts
-from core_daemon.store import Problem
+from core_daemon import ai_keys, component_contracts
+from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
 from core_daemon.workflow.model3d import agent_step, plan
 
@@ -468,7 +469,7 @@ def test_part_children_carry_contract_and_only_the_wanted_parts(store, tmp_path)
     state.update(rebuild=["wall"], buildFeedback={"wall": "door too small"}, buildFrom="mat")
     (spec,) = plan.part_children(state)
     assert spec["graph"] == "build" and spec["key"] == "wall"
-    assert spec["input"]["feedback"] == "door too small" and spec["input"]["start"] == "mat"
+    assert spec["input"]["request"] == "door too small" and spec["input"]["start"] == "mat"
     assert spec["input"]["contract"]["id"] == "wall" and spec["input"]["previous"] == {"assetId": "old"}
     assert "sourceSheetPath" not in spec["input"]["contract"]
 
@@ -484,30 +485,46 @@ def test_intake_saves_the_concept_and_routes_by_kind(store, tmp_path, concept):
     assert plan.route_intake({"inputKind": "model"}) == "arc"
 
 
-def test_text_without_image_makes_a_concept_with_the_image_channel(store, monkeypatch):
-    seen = []
-    from io import BytesIO
-
-    def channel(store_, prompt, **kwargs):
-        seen.append(prompt)
-        buf = BytesIO()
-        Image.new("RGB", (64, 64), (10, 20, 30)).save(buf, format="PNG")
-        return {"imageBytes": buf.getvalue(), "model": "fake"}
-
-    monkeypatch.setattr(concept_drafts, "_generate_via_channel", channel)
-    monkeypatch.setattr(plan.gates, "answering", lambda: False)  # only known inside a running graph
-    with run_context(store):
-        update = plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
-    assert update["inputKind"] == "text" and "ice fortress" in seen[0]
-    assert Image.open(update["conceptPath"]).size == (64, 64)
+TEXT = {"prompt": "an ice fortress", "assetType": "rigid_assembly"}
 
 
-def test_text_without_image_channel_fails_readably_when_unattended(store, monkeypatch):
-    monkeypatch.setattr(concept_drafts, "_generate_via_channel", lambda *a, **k: None)
-    monkeypatch.setattr(plan.gates, "answering", lambda: False)
-    with run_context(store, mode="auto"):
+@pytest.fixture
+def catalog(tmp_path, monkeypatch):
+    monkeypatch.setattr(gates, "task_id", lambda: "t")  # only known inside a running graph
+    return Store(tmp_path / "catalog")
+
+
+def nobody_draws(monkeypatch):
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: None)
+    monkeypatch.setattr(plan.media.agent_cli, "resolve_cli", lambda store, cli=None: (cli or "claude", "mock"))
+
+
+def test_text_without_image_makes_a_concept_with_the_image_channel(catalog, concept, monkeypatch):
+    seen = image_channel.channel(monkeypatch, [concept], warning="smaller than asked")
+    for _ in (1, 2):  # the process ended before the step was recorded: the picture is not paid for twice
+        with run_context(catalog, receipts=True) as ctx:
+            update = plan.intake(TEXT)
+        assert update["inputKind"] == "text" and Image.open(update["conceptPath"]).size == (300, 200)
+        assert len(seen) == 1 and "ice fortress" in seen[0][1]
+        assert [d["what"] for d in ctx.doubts] == (["smaller than asked"] if _ == 1 else [])
+
+
+def test_a_concept_request_without_an_answer_is_only_repeated_after_asking(catalog, concept, monkeypatch):
+    seen, asked = image_channel.channel(monkeypatch, [TimeoutError("late"), concept]), []
+    monkeypatch.setattr(gates, "ask_person", lambda request: asked.append(request) or {"action": "approve"})
+    with run_context(catalog, receipts=True):
+        with pytest.raises(TimeoutError):
+            plan.intake(TEXT)
+        assert not asked
+        assert Path(plan.intake(TEXT)["conceptPath"]).is_file()
+    assert len(seen) == 2 and [q["title"] for q in asked] == ["上次出图中断"] and "概念图" in asked[0]["summary"]
+
+
+def test_text_without_image_channel_fails_readably_when_unattended(catalog, monkeypatch):
+    nobody_draws(monkeypatch)
+    with run_context(catalog, mode="auto", receipts=True):
         with pytest.raises(Problem) as err:
-            plan.intake({"prompt": "an ice fortress", "assetType": "rigid_assembly"})
+            plan.intake(TEXT)
     assert err.value.code == "WORKFLOW_NO_CONCEPT" and "生图渠道" in str(err.value)
 
 
@@ -593,6 +610,60 @@ def test_a_worse_rework_is_no_improvement_and_its_faults_stay_visible(store, mon
         update = plan.wait_parts({"assetType": "rigid_assembly", "built": {"wall": GOOD},
                                   "components": {"wall": {"id": "wall"}}, "order": ["wall"]})
     assert update["built"] == {} and "the UVs overlap" in ctx.doubts[0]["what"]
+
+
+def test_the_change_a_person_asked_for_is_never_replaced_by_the_old_part(store, monkeypatch):
+    """It is delivered with its faults in sight, like a first build that ran out of reworks."""
+    from core_daemon.workflow.model3d import assemble
+
+    made = {"glbPath": "changed.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
+    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
+    monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: pytest.fail("a first build is not measured against an old one"))
+    edit = {"assetType": "rigid_assembly", "inputKind": "edit", "built": {"wall": GOOD}, "rebuild": ["wall"],
+            "components": {"wall": {"id": "wall"}}, "order": ["wall"], "buildFrom": "shape"}
+    with run_context(store) as ctx:
+        assert plan.wait_parts(edit)["built"] == {"wall": made} and not ctx.doubts
+        monkeypatch.undo()
+        children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
+        monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: {"ok": True, "conflicts": []})
+        assert plan.wait_parts({**edit, "reviewRound": 1})["built"] == {} and ctx.doubts, "a rework by the review has to be better"
+
+
+@pytest.mark.parametrize("kind", ["edit", "concept"])
+@pytest.mark.parametrize("asked_by", ["in_app", "autopilot"])
+def test_a_change_asked_for_at_the_review_of_the_model_is_never_replaced_either(store, monkeypatch, kind, asked_by):
+    from core_daemon.workflow.model3d import assemble
+
+    made = {"glbPath": "thick.glb", "attempts": 3, "checks": {"ok": False, "issues": ["the UVs overlap"]}}
+    monkeypatch.setattr(assemble, "dry_run_rework", lambda *a, **k: {"ok": True, "conflicts": []})
+    state = {"assetType": "rigid_assembly", "inputKind": kind, "built": {"wall": GOOD}, "order": ["wall"], "reviewRound": 1,
+             "components": {"wall": {"id": "wall"}}, "verdict": {"score": 8, "accept": True, "issues": [], "missing": []}}
+    state.update(assemble.apply_highpoly(state, {
+        "action": "revise", "selectedParts": ["wall"], "note": "make it twice as thick", "sourceChannel": asked_by}))
+    by_person = asked_by == "in_app"
+    assert [(s["required"], s["input"]["request"]) for s in plan.part_children(state)] == [(by_person, "make it twice as thick")]
+    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
+    with run_context(store) as ctx:
+        assert plan.wait_parts(state)["built"] == ({"wall": made} if by_person else {}) and bool(ctx.doubts) is not by_person
+    # The rework that the review itself asks for afterwards gives way again.
+    state["rebuild"] = []
+    state.update(assemble.apply_highpoly(state, {"action": "revise", "selectedParts": ["wall"], "note": "", "sourceChannel": "autopilot"}))
+    assert [s["required"] for s in plan.part_children(state)] == [False]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_a_version_a_person_accepted_is_used_whatever_the_checks_say(store, monkeypatch, conflict):
+    from core_daemon.workflow.model3d import assemble
+
+    found = [] if not conflict else [{"member": "wall"}]
+    monkeypatch.setattr(assemble, "dry_run_rework", lambda state, candidate_built=None, changed_ids=(): {
+        "ok": not (candidate_built and found and changed_ids), "conflicts": found if candidate_built else []})
+    made = {"glbPath": "taken.glb", "attempts": 2, "accepted": True, "checks": {"ok": conflict, "issues": ["thin"]}}
+    children_returning(monkeypatch, [{"key": "wall", "status": "completed", "output": made}])
+    with run_context(store):
+        update = plan.wait_parts({"assetType": "rigid_assembly", "built": {"wall": GOOD}, "rebuild": ["wall"], "reviewRound": 1,
+                                  "components": {"wall": {"id": "wall"}}, "order": ["wall"], "buildFrom": "shape"})
+    assert update["built"] == {"wall": made}
 
 
 # ---------------------------------------------------------------- the user's CLI reaches the children
@@ -793,20 +864,22 @@ def test_budget_card_has_a_field_list():
         "maxTriangles"] == 9000
 
 
-def test_asking_for_a_concept_image_is_a_path_field(store, monkeypatch):
-    monkeypatch.setattr(concept_drafts, "_generate_via_channel", lambda *a, **k: None)
-    asked = []
+def test_a_person_is_asked_for_a_concept_file_until_there_is_one(catalog, concept, tmp_path, monkeypatch):
+    nobody_draws(monkeypatch)
+    text = tmp_path / "notes.txt"
+    text.write_text("no picture")
+    asked, given = [], [None, str(tmp_path / "gone.png"), str(text), concept]
 
     def ask(request):
         asked.append(request)
-        raise RuntimeError("stop")
+        path = given.pop(0)
+        return {"action": "approve", **({"formValues": {"conceptPath": path}} if path else {})}
 
     monkeypatch.setattr(gates, "ask_person", ask)
-    monkeypatch.setattr(gates, "answering", lambda: False)
-    with run_context(store, mode="every"):
-        with pytest.raises(RuntimeError):
-            plan.intake({"prompt": "fort", "assetType": "rigid_assembly"})
+    with run_context(catalog, mode="every", receipts=True):
+        assert Image.open(plan.intake(TEXT)["conceptPath"]).size == (300, 200)
     assert asked[0]["data"]["fields"] == [{"id": "conceptPath", "label": "概念图文件", "type": "path", "value": ""}]
+    assert len(asked) == 4 and "gone.png" in asked[2]["summary"] and "PNG" in asked[3]["summary"]
 
 
 def test_split_card_carries_size_qty_warnings_and_the_concept(store, tmp_path):

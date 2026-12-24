@@ -123,6 +123,33 @@ def test_failed_child_does_not_fail_parent(rt):
     assert any(c["status"] == "failed" and "child b broke" in c["error"] for c in rt.detail(run_id)["children"])
 
 
+def test_only_the_parts_that_made_the_run_fail_are_named(rt, monkeypatch):
+    from core_daemon.workflow import gates
+    from core_daemon.workflow.channels.base import failed_parts
+
+    def breaks(text, only=""):
+        def hook(run_id):
+            if run_id.endswith(only):
+                raise RuntimeError(text)
+        return hook
+
+    fx.hooks.update(fin=breaks("a rework gave nothing", ":b"), assemble=breaks("the disk is full"))
+    optional = rt.start("demo.standard", {})["run_id"]
+    assert "the disk is full" in finish(rt, optional, "failed")["error"]
+    assert failed_parts(rt.records, optional) == [], "the run went on without that part"
+
+    wait = gates.wait_children
+    monkeypatch.setattr(gates, "wait_children", lambda jobs: wait([{**job, "required": True} for job in jobs]))
+    needed = rt.start("demo.standard", {})["run_id"]
+    finish(rt, needed, "failed")
+    ((part,), title) = failed_parts(rt.records, needed), rt.records.run(f"{needed}:part:b")["title"]
+    assert part["title"] == title and "a rework gave nothing" in part["error"]
+    fx.hooks.pop("fin")
+    rt.recover(needed)
+    wait_for(lambda: "the disk is full" in (rt.records.run(needed)["error"] or ""))
+    assert failed_parts(rt.records, needed) == []
+
+
 def test_login_child_waits_while_sibling_finishes_then_continues_at_once(rt):
     run_id = rt.start("demo.standard", {"login": True})["run_id"]
     wait_for(lambda: pending(rt, run_id) and {c["status"] for c in rt.detail(run_id)["children"]} ==

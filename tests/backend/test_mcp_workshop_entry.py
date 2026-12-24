@@ -405,6 +405,17 @@ def test_status_detail_shows_steps_parts_reviews_and_intermediate_files(entry, t
     assert "codex" not in text and "workflow.toon" not in text and "checkpoint" not in text.lower()
 
 
+def test_the_plain_status_of_a_failed_run_says_why_its_parts_failed(entry) -> None:
+    _store, svc, _checks, call = entry
+    svc.records.rows.update({
+        "model_3d-7": _row("model_3d-7", "model_3d", "failed", output={"failedParts": ["arm", "leg"]}),
+        "arm": _row("arm", "model_3d", "failed", error="轮廓不符"), "leg": _row("leg", "model_3d", "completed", error=None)})
+    answer = call(action="status", run_id="model_3d-7")["data"]
+    assert answer["failedParts"] == [{"title": "arm", "error": "轮廓不符"}]
+    svc.records.rows["model_3d-7"]["status"] = "running"
+    assert "failedParts" not in call(action="status", run_id="model_3d-7")["data"]
+
+
 def test_status_finds_a_run_by_id_alone_and_cancel_stops_it(entry) -> None:
     _store, svc, _checks, call = entry
     svc.records.rows["vfx-9"] = _row("vfx-9", "vfx", "running")

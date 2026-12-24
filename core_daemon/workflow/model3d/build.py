@@ -8,6 +8,7 @@ agent's after two poor results, changes who builds the part.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import logging
@@ -19,7 +20,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from ... import agent_cli, blender, component_sheets, provider_login
+from ... import agent_cli, blender, component_sheets, media, provider_login
 from ...component_contracts import isolated_contract_payload
 from ...delivery_audit import audit_delivery
 from ...i18n import tr
@@ -39,6 +40,7 @@ from .surface import (  # noqa: F401  (re-exported)
     approve_redo_abort,
     attempt_of,
     component_id,
+    earlier_picture,
     first_glb,
     glb_summary,
     judge_partcheck,
@@ -61,6 +63,7 @@ from .surface import (  # noqa: F401  (re-exported)
     surface_nodes,
     uv,
     validate_partcheck,
+    wishes,
 )
 
 logger = logging.getLogger(__name__)
@@ -118,7 +121,9 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     """What can build this part. A website counts when the user is signed in there, whichever of them it is."""
     store = ctx.store
     worker = store.provider_worker()
-    can_submit = bool(worker["online"] and _part_reference(state))
+    # The changed part needs a new picture, which somebody has to draw.
+    can_submit = bool(worker["online"] and (_part_reference(state) or (
+        earlier_picture(state) and media.image_route(store, cli=state.get("cli")) != pictures.NOBODY)))
     providers: dict[str, Any] = {}
     for provider in PROVIDERS:
         providers[provider] = {
@@ -334,8 +339,8 @@ def _shape_instruction(state: dict[str, Any], baseline: bool) -> str:
         lines.append(
             "- previous.glb (and previous_build.py) is an earlier version: improve it instead of starting over."
         )
-    if state.get("feedback"):
-        lines.append(f"REQUIRED FIXES:\n{state['feedback']}")
+    if required := wishes(state):
+        lines.append(f"REQUIRED FIXES:\n{required}")
     return "\n".join(lines)
 
 
@@ -362,7 +367,7 @@ def _direct_script(state: dict[str, Any]) -> str | None:
     """Only use unambiguous, explicitly classified primitives on the first pass."""
     comp, contract = state.get("component") or {}, state.get("contract") or {}
     kind = comp.get("primitive")
-    if (not (state.get("sheet") or {}).get("direct") or state.get("feedback") or state.get("previous")
+    if (not (state.get("sheet") or {}).get("direct") or wishes(state) or state.get("previous")
             or attempt_of(state) != 1 or comp.get("joint") or comp.get("embedIn") or comp.get("inferred")
             or kind not in {"box", "sphere", "cylinder"}):
         return None
@@ -528,9 +533,12 @@ def _switch(ctx: Any, state: dict[str, Any], tried: list[str], why: str, desktop
 def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str, spent: bool = False) -> ResumeDecision:
     """`spent`: a generation was started, so the website may have charged for it."""
     provider = provider_login.LABELS[state["backend"]]
-    ctx.records.once_done(ctx.run_id, key, why)  # the node runs again for the answer and must reach this question then
+    ctx.records.once_done(ctx.run_id, key, [why, spent])  # the node runs again for the answer and must reach this question then
     told = {"label": part_label(state), "why": why, "provider": provider}
-    if spent:
+    if spent and ctx.store.job(state["task"]["jobId"])["status"] != "failed":
+        summary = tr("{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」："
+                     "先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。", **told)
+    elif spent:
         summary = tr("{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。"
                      "请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。", **told)
     else:
@@ -571,7 +579,7 @@ def ready(state: dict[str, Any]) -> dict[str, Any]:
         key = f"login:{cid}:{attempt}:{len(tried)}:{number}"
         # A question that was asked before comes first again, so the recorded answers meet their questions.
         asked = ctx.records.once_get(ctx.run_id, key)
-        why = asked["value"] if asked else _not_ready(ctx, provider, number > 0)
+        why = asked["value"][0] if asked else _not_ready(ctx, provider, number > 0)
         if why is None:
             return {"ready": True}
         if _ask_manual(ctx, state, key, why).get("action") == "fallback":
@@ -585,25 +593,35 @@ def route_ready(state: dict[str, Any]) -> str:
 
 
 def _part_reference(state: dict[str, Any]) -> Path | None:
-    """The picture of this part alone. Only it may leave the modelling workflow, never the concept or a four-view sheet."""
-    source = state.get("singlePath") or (state.get("previous") or {}).get("singlePath")
-    return Path(source) if source and Path(source).is_file() else None
+    """The picture of this part alone, as it has to become. Only it may leave the modelling workflow, never the concept or a
+    four-view sheet."""
+    source = state.get("singlePath")
+    if source and Path(source).is_file():
+        return Path(source)
+    return None if wishes(state) else earlier_picture(state)
 
 
 def picture(state: dict[str, Any]) -> dict[str, Any]:
-    """Draws that picture. It is kept with the part, so that a later rework does not pay for it again."""
+    """Draws that picture. It is kept with the part: only a change is drawn anew, once for each."""
     ctx: Any = gates.context()
-    comp = state.get("component") or {}
+    comp, change, earlier = state.get("component") or {}, wishes(state), earlier_picture(state)
     refs = [Path(p) for p in (state.get("conceptPath"), comp.get("cropPath")) if p and Path(p).is_file()]
     if not refs:
         raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
     text = f"{part_label(state)} - {comp.get('description') or ''}. Details: {'; '.join(comp.get('details') or [])}."
     if len(refs) > 1:
         text += " The second reference is an enlarged crop of this part."
+    if change:
+        text += f"\nRequired change, which goes before the references: {change}"
+        if earlier:
+            refs.append(earlier)
+            text += "\nThe last reference is the picture of this part so far. Keep everything the change does not mention."
     nobody = pictures.not_configured(tr(
         "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
         provider=provider_login.LABELS[state["backend"]], label=part_label(state)))
-    drawn, task = sheets.ask_picture(ctx, state, f"single:{component_id(state)}",
+    # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
+    name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
+    drawn, task = sheets.ask_picture(ctx, state, name,
                                      component_sheets.sheet_prompt(text, isolate_only=True), refs, nobody)
     try:
         with Image.open(drawn) as image:
@@ -622,7 +640,8 @@ def _command(state: dict[str, Any], provider: str, unattended: bool) -> dict[str
     path = _part_reference(state)
     if path is None:
         raise Problem(422, tr("缺少独立的零件参考图"), code="WORKFLOW_PART_IMAGE_REQUIRED")
-    prompt = ". ".join(str(x) for x in (comp.get("label"), comp.get("description"), *(comp.get("details") or [])) if x)
+    # What has to change comes before the description: the website takes only so many characters.
+    prompt = ". ".join(str(x) for x in (comp.get("label"), wishes(state), comp.get("description"), *(comp.get("details") or [])) if x)
     command: dict[str, Any] = {
         "type": "provider.automate",
         "provider": provider,
@@ -683,10 +702,9 @@ def submit(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _wait_job(ctx: Any, job_id: str, given_up: str | None) -> tuple[dict[str, Any] | None, str, bool]:
+def _wait_job(ctx: Any, job_id: str) -> tuple[dict[str, Any] | None, str, bool]:
     """The desktop's result when it archived a model, else None, why not, and whether the website may have charged for it.
-    Cancelling withdraws a command that nobody has claimed; one the desktop already runs cannot be taken back.
-    `given_up`: why the wait ended when the person was asked; then this only looks whether the model came after all."""
+    Cancelling withdraws a command that nobody has claimed; one the desktop already runs cannot be taken back."""
     store = ctx.store
     start = _clock()
     claim_by, lost_at = start + CLAIM_WAIT_S, None
@@ -698,8 +716,6 @@ def _wait_job(ctx: Any, job_id: str, given_up: str | None) -> tuple[dict[str, An
         status, now = job["status"], _clock()
         if status == "succeeded":
             return job["result"] or {}, "", False
-        if given_up is not None:
-            return None, given_up, False
         if status == "failed":
             told = job.get("result") or {}
             return None, tr("任务失败：{reason}", reason=str(told.get("error") or "failed")[:200]), (
@@ -763,18 +779,24 @@ def _fetch_model(ctx: Any, state: dict[str, Any], result: dict[str, Any]) -> dic
 def collect(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
     job_id = state["task"]["jobId"]
-    key = f"collect:{component_id(state)}:{job_id}"
-    asked = ctx.records.once_get(ctx.run_id, key)
-    result, why, spent = _wait_job(ctx, job_id, asked["value"] if asked else None)
-    if result is not None:
-        try:
-            return {"shape": _fetch_model(ctx, state, result)}
-        except (Problem, ValueError, KeyError) as exc:
-            why, spent = str(exc)[:200], True
-    # Another task is only ever started by the person's answer.
-    if _ask_manual(ctx, state, key, why, spent).get("action") == "fallback":
-        return _switch(ctx, state, list(state.get("tried") or []), why, not ctx.store.provider_worker()["online"])
-    return {"task": None, "shape": {}}
+    for number in itertools.count():
+        key = f"collect:{component_id(state)}:{job_id}:{number}"
+        # A question that was asked before comes first again, so the recorded answers meet their questions.
+        asked = ctx.records.once_get(ctx.run_id, key)
+        if asked:
+            why, spent = asked["value"]
+        else:
+            result, why, spent = _wait_job(ctx, job_id)
+            if result is not None:
+                try:
+                    return {"shape": _fetch_model(ctx, state, result)}
+                except (Problem, ValueError, KeyError) as exc:
+                    why, spent = str(exc)[:200], True
+            # Another task is only ever started by the person's answer, and never while the desktop still runs this one.
+            if number and ctx.store.job(job_id)["status"] != "dispatched":
+                return {"task": None, "shape": {}}
+        if _ask_manual(ctx, state, key, why, spent).get("action") == "fallback":
+            return _switch(ctx, state, list(state.get("tried") or []), why, not ctx.store.provider_worker()["online"])
 
 
 def route_collect(state: dict[str, Any]) -> str:
@@ -787,7 +809,10 @@ def route_collect(state: dict[str, Any]) -> str:
 
 
 def enter(state: dict[str, Any]) -> str:
-    """First node of a build run: an edit that starts at uv / mat / maps skips the geometry."""
+    """First node of a build run: an edit that starts at uv / mat / maps skips the geometry. Without a recipe there is
+    nothing to bake maps from yet."""
+    if state.get("start") == "maps" and not (state.get("previous") or {}).get("materials"):
+        return "mat"
     return state["start"] if state.get("start") in ("uv", "mat", "maps") else "choose"
 
 

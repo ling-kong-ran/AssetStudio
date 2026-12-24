@@ -17,7 +17,7 @@ from pathlib import Path
 from .. import agent_cli
 from ..i18n import tr
 from ..store import Problem
-from .references import GENERATED, clean_image
+from .references import GENERATED, clean_image, pixels
 
 
 RECEIPT = "codex-media:"  # before the task: noted when the request is sent
@@ -36,13 +36,14 @@ def submitted(ctx, task: str) -> bool:
 
 
 def lost(ctx, task: str) -> bool:
-    """Whether Codex was asked for `task` in a session that no picture can be taken from, such as one that was stopped."""
+    """Whether Codex was asked for `task` in a session that no picture can be taken from: it was stopped, or its picture is
+    not there or cannot be opened."""
     recorded = _recorded(ctx, task)
     if not recorded:
         return False
     try:
-        _thread(_events(Path(recorded["journal"])))
-    except (OSError, Problem, TypeError, ValueError, KeyError, AttributeError):
+        pixels(_made(ctx, recorded))  # only looked at: keeping it can fail for reasons that lose nothing, such as a full disk
+    except Problem:
         return True
     return False
 
@@ -105,6 +106,34 @@ def _thread(events) -> str:
     return str(uuid.UUID(threads[0]))
 
 
+def _made(ctx, recorded: dict) -> Path:
+    """The picture of a session that ended. Only the one picture that this very session made counts."""
+    journal = Path(recorded["journal"])
+    if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
+        raise _error(tr("未收到生成完成事件"))
+    try:
+        thread = _thread(_events(journal))
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        raise _error(tr("未收到生成完成事件")) from exc
+    home = Path(agent_cli.build_isolated_env(cli_name="codex").get("CODEX_HOME") or Path.home() / ".codex")
+    parent = (home / "generated_images").resolve()
+    session = (parent / thread).resolve()
+    files = []
+    if session.is_dir() and session.parent == parent:
+        files = [
+            p
+            for p in session.iterdir()
+            if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")
+            and p.resolve().parent == session
+            and p.is_file()
+            and p.stat().st_mtime >= recorded["start"] - 2
+        ]
+    if len(files) != 1:
+        ctx.log(tr("本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材", n=len(files)))
+        raise _error(tr("未找到唯一的原始图像"))
+    return files[0]
+
+
 def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
 
     # Deliberately start with no thread, working files or project instructions.
@@ -150,12 +179,11 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
         receipt = RECEIPT + task
         recorded = _recorded(ctx, task)
         if recorded:
-            start = recorded["start"]
-            journal = Path(recorded["journal"])
             ctx.log(tr("正在从本次生图会话恢复贴图"))
         else:
             start = time.time()
             journal = ctx.new_dir() / f"session-{uuid.uuid4().hex}.jsonl"  # the folder may be that of an earlier try
+            recorded = {"start": start, "journal": str(journal)}
             ctx.log(tr("GPT Image · 正在生成独立的材质贴图"))
             with (
                 journal.open("xb") as log,
@@ -170,7 +198,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                 ) as proc,
             ):
                 # Before the prompt goes in: until then Codex has nothing to do.
-                ctx.records.once_done(ctx.run_id, receipt, {"start": start, "journal": str(journal)})
+                ctx.records.once_done(ctx.run_id, receipt, recorded)
                 try:
                     data = text.encode("utf-8")
                     while True:
@@ -190,29 +218,7 @@ def picture(ctx, prompt: str, references: tuple[Path, ...], task: str) -> Path:
                 forget(ctx, task)  # the next try may ask again
             if proc.returncode:
                 raise _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度"))
-        if not journal.is_file() or journal.stat().st_size > 16 * 1024 * 1024:
-            raise _error(tr("未收到生成完成事件"))
-        try:
-            thread = _thread(_events(journal))
-        except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            raise _error(tr("未收到生成完成事件")) from exc
-        home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
-        parent = (home / "generated_images").resolve()
-        session = (parent / thread).resolve()
-        files = []
-        if session.is_dir() and session.parent == parent:
-            files = [
-                p
-                for p in session.iterdir()
-                if p.suffix.lower() in (".png", ".webp", ".jpg", ".jpeg")
-                and p.resolve().parent == session
-                and p.is_file()
-                and p.stat().st_mtime >= start - 2
-            ]
-        if len(files) != 1:
-            ctx.log(tr("本次会话收到 {n} 个图像文件，已拒绝复用其他任务的素材", n=len(files)))
-            raise _error(tr("未找到唯一的原始图像"))
-        source = clean_image(ctx.store, files[0], **GENERATED)
+        source = clean_image(ctx.store, _made(ctx, recorded), **GENERATED)
         saved = ctx.new_dir() / "material.png"
         shutil.copyfile(source, saved)
         return saved

@@ -352,22 +352,6 @@ test("零件很多时运行进度的零件列表在面板里滚动，不压住�
   expect(last!.y + last!.height).toBeLessThanOrEqual(box!.y);
 });
 
-// While the parts' sheets are drawn the stage shows one card per part: a finished sheet as its picture, a part being
-// drawn shimmering over its crop of the concept, a queued one dimmed. It can be put away and brought back.
-test("建形任务结束但没有模型时标记失败并排除成功数", async ({ page }) => {
-  const d = new Daemon("waiting_children", "shape");
-  const child = { graph: "build", currentNode: null, currentLabel: null, error: null, updatedAt: 1 };
-  d.run.children = [
-    { ...child, id: "r1:build:a", componentId: "a", title: "部件甲", status: "completed", outputFailed: true },
-    { ...child, id: "r1:build:b", componentId: "b", title: "部件乙", status: "completed" },
-    { ...child, id: "r1:build:c", componentId: "c", title: "部件丙", status: "running" },
-  ];
-  await open(page, d);
-  const panel = page.getByRole("region", { name: "运行进度" });
-  await expect(panel).toContainText("1/3 个已完成");
-  await expect(panel.getByRole("listitem", { name: "部件甲 · 没成功" })).toHaveClass(/is-fail/);
-});
-
 test("有一件没做成而停下时，写出是哪一件、停在哪一步和原因", async ({ page }) => {
   const d = new Daemon("failed", "draw");
   d.run.error = "必要的任务没有完成（部件甲），重试时保留已完成的部分";
@@ -396,6 +380,8 @@ test("高模进度只统计正在执行的模块并展示工作流并发上限",
   await expect(panel).toContainText("运行中 2，并发上限 6");
 });
 
+// While the parts' sheets are drawn the stage shows one card per part: a finished sheet as its picture, a part being
+// drawn shimmering over its crop of the concept, a queued one dimmed. It can be put away and brought back.
 test("画四视图时舞台上每个零件一张卡片，画好的显示图，正在画的带生成动效", async ({ page }) => {
   const d = new Daemon("waiting_children", "shape");
   const part = (n: number, status: string, extra: Record<string, unknown>) => ({ id: `r1:sheet:p${n}`, graph: "sheet", componentId: `p${n}`, title: ["指挥塔", "城墙与角炮", "冰晶基座"][n], status, currentNode: status === "running" ? "draw" : null, currentLabel: status === "running" ? "画四视图" : null, error: null, updatedAt: 1, ...extra });

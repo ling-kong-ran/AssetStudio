@@ -70,7 +70,7 @@ class World:
         self.drawn.append((prompt, task, channel))
         target = ctx.new_dir() / "original.png"
         target.write_bytes(png(100 + len(self.drawn)))
-        return {"path": str(target), "media": {}}
+        return {"path": str(target), "channel": channel, "media": {}}
 
     def capture(self, compiled, folder, *, layers, beats, references, view, check_cancelled, log):
         self.captures.append(compiled)
@@ -434,8 +434,7 @@ def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textu
     assert "生图渠道" not in str(run["output"]["digest"]["notices"]), "what was put right is not reported any more"
 
 
-def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypatch, simulated):
-    """Receipts belong to a channel: another one would draw the finished pictures again."""
+def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, monkeypatch, simulated):
     world.graph, routes, paid = signs(3), ["default"], []
     monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
 
@@ -457,7 +456,8 @@ def test_a_channel_found_later_is_kept_once_it_was_paid(runtime, world, monkeypa
         routes[0] = route
         runtime.recover(run_id)
         run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and len(paid) == 4 and {channel for channel, _ in paid} == {"image_channel"}, paid
+    assert run["status"] == "completed" and [channel for channel, _ in paid] == ["image_channel"] * 3 + ["google_flow"], paid
+    assert paid[3][1] == paid[2][1] and len({sign for _, sign in paid}) == 3, "only the refused one was asked for again"
 
 
 OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
@@ -527,15 +527,39 @@ def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, world, m
     assert run["status"] == "completed" and [channel for _, _, channel in world.drawn] == ["image_channel", "google_flow"], run["error"]
 
 
-def test_a_run_keeps_the_channel_it_began_with(runtime, world, monkeypatch):
-    world.graph, used = textured(), []
-    draw = world.image
-    monkeypatch.setattr(media, "image", lambda *a, channel, **k: (used.append(channel), draw(*a, channel=channel, **k))[1])
-    run_id = start(runtime, "every")
-    pending(runtime, run_id)
-    monkeypatch.setattr(media, "image_route", lambda store, **_: "google_flow")
-    run, _ = drive(runtime, run_id)
-    assert run["status"] == "completed" and used == ["image_channel"], run["error"]
+@pytest.mark.parametrize("answer", ["approve", "abort"])
+def test_a_picture_that_another_channel_still_has_is_asked_about(runtime, world, monkeypatch, answer):
+    """Flow was asked and has not answered. Another channel would charge for the picture again."""
+    from core_daemon import ai_keys
+    from core_daemon.flow_media import provider
+
+    world.graph, routes, sent = textured(), ["google_flow"], []
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"name": "Mine"})
+    monkeypatch.setattr(provider, "submitted", lambda ctx, kind, task: any(channel == "google_flow" for channel, _ in sent))
+
+    def image(ctx, prompt, refs, task, *, channel):
+        sent.append((channel, task))
+        if len(sent) == 1:
+            raise Problem(504, "no answer yet")
+        return world.image(ctx, prompt, refs, task, channel=channel)
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = start(runtime)
+    assert wait(runtime, run_id, "failed")
+    routes[0] = "image_channel"
+    runtime.recover(run_id)
+    item = pending(runtime, run_id)
+    assert item["payload"]["title"] == "上次出图中断" and len(sent) == 1
+    assert "Google Flow" in item["payload"]["summary"] and "Mine" in item["payload"]["summary"]
+    runtime.resume(run_id, {"interruptId": item["interrupt_id"], "action": answer}, "in_app")
+    if answer == "abort":
+        assert wait(runtime, run_id, "cancelled") and len(sent) == 1
+        routes[0] = "google_flow"
+        runtime.recover(run_id)
+    run, questions = drive(runtime, run_id)
+    assert run["status"] == "completed" and not questions, run["error"]
+    assert sent[1] == (routes[0], sent[0][1]), "the same request goes on" if answer == "abort" else "the one set up now draws"
 
 
 def test_an_existing_design_is_used_as_it_is_until_a_change_is_asked(runtime, world):
@@ -653,7 +677,7 @@ def test_a_picture_that_cannot_be_used_is_drawn_anew_only_on_the_next_run_of_the
             requests.append(task)
             target = ctx.new_dir() / "original.png"
             target.write_bytes(pictures.pop(0))
-            return {"path": str(target), "media": {}}
+            return {"path": str(target), "channel": channel, "media": {}}
 
         return media.once(ctx, "global-image:" + task, draw)
 
@@ -902,6 +926,43 @@ def test_a_batch_that_stopped_for_a_missing_channel_goes_on_from_there(runtime, 
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True, True], run["error"]
     assert len(world.questions) == 2 and len(world.drawn) == 2, "the first design was not paid for again"
+
+
+def test_a_batch_collects_the_picture_of_the_first_channel_after_switching_back(runtime, world, monkeypatch):
+    """Flow has not answered yet, and another channel was chosen since. Nothing is given up, and nothing is paid for twice."""
+    from core_daemon import ai_keys
+    from core_daemon.flow_media import provider
+
+    world.graph, routes, sent = textured(), ["google_flow"], []
+    monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: {"name": "Mine"})
+    monkeypatch.setattr(provider, "submitted", lambda ctx, kind, task: (ctx.run_id, task, "google_flow") in sent)
+
+    def image(ctx, prompt, refs, task, *, channel):
+        sent.append((ctx.run_id, task, channel))
+        if len(sent) == 1:
+            raise Problem(504, "no answer yet")
+        return world.image(ctx, prompt, refs, task, channel=channel)
+
+    monkeypatch.setattr(media, "image", image)
+    run_id = runtime.start("vfx.standard", {"batch": ["first brief", "second brief", "third brief"]}, policy={"mode": "auto"})["run_id"]
+    assert wait(runtime, run_id)["status"] == "failed"
+    routes[0] = "image_channel"
+    runtime.recover(run_id)
+    seen, end = set(), time.monotonic() + 40
+    while len(seen) < 2 and time.monotonic() < end:
+        for item in runtime.records.pending_interrupts(run_id):
+            assert item["payload"]["title"] == "上次出图中断" and item["interrupt_id"] not in seen and len(sent) == 1
+            seen.add(item["interrupt_id"])
+            if len(seen) == 2:  # the first click came before the channel was changed: the question comes again
+                routes[0] = "google_flow"
+            runtime.resume(item["run_id"], {"interruptId": item["interrupt_id"], "action": "retain"}, "in_app")
+        time.sleep(0.03)
+    run, questions = drive(runtime, run_id)
+    assert run["status"] == "completed" and "上次出图中断" not in [q["title"] for q in questions], run["error"]
+    assert [r["passed"] for r in run["output"]["digest"]["batchResults"]] == [True] * 3
+    assert sent[1] == sent[0] and len(sent) == 4 and {channel for *_, channel in sent} == {"google_flow"}
+    assert len(world.questions) == 3, "no piece was designed again"
 
 
 def test_a_piece_that_a_person_gives_up_ends_the_batch_with_what_is_finished(runtime, world):

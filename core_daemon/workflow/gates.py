@@ -6,6 +6,7 @@ Rules the construction keeps (they come from how LangGraph re-runs a node after 
 - The n-th `interrupt()` call of a node receives the n-th answer. A call that depends on the current policy would shift
   the numbering, so a node remembers (`mark`) that it asked and asks again, whatever the policy says now. A node that
   only asks when something is missing checks `answering()` first: what was missing may be there by now.
+- A "stop" is used up by the stop (`_answer`). A run that is taken up again asks the question anew.
 - `interrupt()` stops a node by raising `GraphBubbleUp`. A `try` around it, or around a helper that asks, lets that pass.
 - LangGraph drops keys of an update that the state class does not declare, without a word. `_checked` refuses them.
 """
@@ -84,14 +85,26 @@ def _stamp(ctx: Any, request: dict[str, Any], origin: str) -> InterruptRequest:
     return request  # type: ignore[return-value]
 
 
+def _answer(ctx: Any, request: InterruptRequest, asked: str | None = None) -> ResumeDecision:
+    """What the person answered. "Stop" ends the run once: LangGraph hands it to the step again when the run is taken up
+    again, and then the question is asked anew. `asked`: the mark that made the gate ask, which goes with the stop."""
+    while True:
+        decision = interrupt(request)
+        if decision.get("action") != "abort":
+            return decision
+        stopped = f"stopped:{decision['interruptId']}"
+        if not ctx.marked(stopped):
+            ctx.mark(stopped)
+            if asked:
+                ctx.records.once_clear(ctx.run_id, asked)
+            raise Aborted()
+
+
 def ask_person(request: InterruptRequest) -> ResumeDecision:
     """Stop the run for a person from inside a node (e.g. a login is needed). Resumes with their decision."""
     ctx: Any = context()
     ctx.mark(f"inner:{task_id()}")
-    decision = interrupt(_stamp(ctx, dict(request), "node"))
-    if decision.get("action") == "abort":
-        raise Aborted()
-    return decision
+    return _answer(ctx, _stamp(ctx, dict(request), "node"))
 
 
 def answering() -> bool:
@@ -128,10 +141,7 @@ def _spend_gate(ctx: Any, spec: NodeSpec) -> None:
         ],
         "data": {"reason": "spend_cap", "kinds": list(kinds), "spent": ctx.spent()},
     }
-    decision = interrupt(_stamp(ctx, request, "cap"))
-    if decision.get("action") == "abort":
-        raise Aborted()
-    ctx.raise_cap(decision)
+    ctx.raise_cap(_answer(ctx, _stamp(ctx, request, "cap"), key))
 
 
 def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
@@ -178,12 +188,12 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         if request is not None and (stops or person_only or asked):
             if not asked:
                 ctx.mark(key)
-            decision = interrupt(_stamp(ctx, request, "gate"))
+            decision = _answer(ctx, _stamp(ctx, request, "gate"), key)
         else:
             decision = dict(spec.judge(state)) if spec.judge else {"action": "approve"}
             decision.setdefault("sourceChannel", "autopilot")
-        if decision.get("action") == "abort":
-            raise Aborted()
+            if decision.get("action") == "abort":
+                raise Aborted()
         return _checked(spec.apply(state, decision) if spec.apply else None, state_type, f"gate_{spec.id}")
 
     gate.__name__ = f"gate_{spec.id}"

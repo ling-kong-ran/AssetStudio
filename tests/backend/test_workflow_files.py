@@ -81,8 +81,6 @@ def test_a_part_shows_its_finished_sheet_and_until_then_its_crop_of_the_concept(
     assert part_pictures({}, {}, folder) == {"preview": None, "hint": None}
     renders = {"lit": _png(folder / "maps" / "lit.png"), "iso_color": crop}
     assert part_pictures(building, {"output": {"renders": renders}}, folder)["preview"] == "maps/lit.png"
-    failed = part_pictures(building, {"output": {"renders": renders, "failed": True}}, folder)
-    assert failed["outputFailed"] and failed["preview"] is None
 
 
 def test_files_in_a_step_output_are_found_with_where_they_sit(tmp_path: Path) -> None:

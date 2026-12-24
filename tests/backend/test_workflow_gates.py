@@ -75,6 +75,43 @@ def test_inner_interrupt_keeps_its_answer_when_the_cap_is_passed_meanwhile(rt):
     finish(rt, run_id)
 
 
+@pytest.mark.parametrize("where", ["inner", "gate", "cap"])
+def test_a_question_answered_with_stop_is_asked_again_when_the_run_is_taken_up(rt, where):
+    done = []
+
+    def before(state):
+        done.append("before")
+        gates.context().spend("tokens", 50)
+        return {}
+
+    def work(state):
+        done.append("work")
+        if where == "inner":
+            return {"got": gates.ask_person(request("second", personOnly=True)).get("note", "")}
+        return {}
+
+    nodes = [NodeSpec("before", "Before", "s", fn=before, next="work"),
+             NodeSpec("work", "Work", "s", by="ai", fn=work, review=lambda s: request() if where == "gate" else None,
+                      apply=lambda s, d: {"got": d.get("note", "")} if where == "gate" else {})]
+    define(rt, nodes, entry="before", every={"work"})
+    policy = {"mode": "every", "spendCap": {"tokens": 5}} if where == "cap" else {"mode": "every"}
+    run_id = rt.start("mini.standard", {}, policy=policy)["run_id"]
+    seen = []
+    for action in ("abort", "abort", "approve"):
+        wait_for(lambda: pending(rt, run_id))
+        (question,) = pending(rt, run_id)
+        seen.append(question["interruptId"])
+        rt.resume(run_id, {"action": action, "note": "yes", "interruptId": question["interruptId"]}, "in_app")
+        if action == "abort":
+            finish(rt, run_id, "cancelled")
+            assert not pending(rt, run_id)
+            rt.recover(run_id)
+    finish(rt, run_id)
+    assert len(set(seen)) == 3 and done.count("before") == 1
+    got = rt._graph({"workflow_id": "mini.standard", "graph": "main"}).get_state(rt._config(run_id)).values.get("got")
+    assert got == (None if where == "cap" else "yes")
+
+
 def test_raise_cap_is_idempotent_for_the_same_decision(rt):
     define(rt, [NodeSpec("only", "Only", "s")], entry="only")
     run = rt.start("mini.standard", {}, policy={"mode": "auto", "spendCap": {"tokens": 5}})

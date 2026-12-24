@@ -57,13 +57,24 @@ def first_glb(*sources: dict[str, Any] | None) -> Path | None:
 
 
 def _kept_shape(state: dict[str, Any]) -> dict[str, Any] | None:
-    """The earlier version, for a run that starts from its geometry. One that builds the geometry anew never passes the old
-    one off as its result."""
+    """The earlier version, for a run that starts from its geometry. It is a source, never the result of the run."""
     return state.get("previous") if _locked(state) else None
 
 
 def final_glb(state: dict[str, Any]) -> Path | None:
-    return first_glb(state.get("textured"), state.get("unwrapped"), state.get("shape"), _kept_shape(state))
+    return first_glb(state.get("textured"), state.get("unwrapped"), state.get("shape"))
+
+
+def wishes(state: dict[str, Any]) -> str:
+    """What the version to build has to change: what this build was started for, which a rework still has to meet, and what
+    was wrong with the last version."""
+    return "\n".join(dict.fromkeys(text for text in (state.get("request"), state.get("feedback")) if text))
+
+
+def earlier_picture(state: dict[str, Any]) -> Path | None:
+    """The picture of this part alone that an earlier version was built from."""
+    source = (state.get("best") or state.get("previous") or {}).get("singlePath")
+    return Path(source) if source and Path(source).is_file() else None
 
 
 def glb_summary(path: Path) -> dict[str, Any]:
@@ -153,6 +164,14 @@ def _run_blender(ctx: Any, script: str, args: list[Any], *, cwd: Path, what: str
     return None
 
 
+def _or_stop(state: dict[str, Any], failed: dict[str, str | None]) -> dict[str, str | None]:
+    """What a step leaves behind that could not do its work. An edit without new geometry has nothing else to show: when no
+    attempt is left the run stops here, and running it again does this step again."""
+    if final_glb(state) is None and not state.get("best") and attempt_of(state) > _max_rework():
+        raise Problem(502, str(failed["error"]), code=failed.get("code") or "WORKFLOW_PART_NOT_BUILT")
+    return failed
+
+
 def uv(state: dict[str, Any]) -> dict[str, Any]:
     ctx: Any = gates.context()
     source = first_glb(state.get("shape"), _kept_shape(state))
@@ -186,7 +205,7 @@ def uv(state: dict[str, Any]) -> dict[str, Any]:
     failed = _run_blender(ctx, "blender_unwrap.py", [source, target, report, json.dumps(options)], cwd=out,
                           what=tr("UV 展开"), writes=[target, report], timeout=UNWRAP_TIMEOUT)
     if failed:
-        return {"unwrapped": failed}
+        return {"unwrapped": _or_stop(state, failed)}
     return {"unwrapped": {"glbPath": str(target), "report": json.loads(report.read_text(encoding="utf-8"))}}
 
 
@@ -347,8 +366,8 @@ def _mat_instruction(state: dict[str, Any], parts: list[str]) -> str:
         faults = _review_faults(review)
         if feedback == _feedback(faults, ["shape"]):
             feedback = _feedback(faults, ["mat"])
-    if feedback:
-        lines.append(f"The last version was refused. Fix exactly this:\n{feedback}")
+    if required := wishes({**state, "feedback": feedback}):
+        lines.append(f"The last version was refused. Fix exactly this:\n{required}")
     return "\n".join(lines)
 
 
@@ -402,7 +421,7 @@ def mat(state: dict[str, Any]) -> dict[str, Any]:
             files[name] = Path(path)
     instruction = _mat_instruction(state, parts)
     prior = state.get("best") or state.get("previous") or {}
-    groups = _recipe_groups(parts, prior.get("materials")) if state.get("feedback") else []
+    groups = _recipe_groups(parts, prior.get("materials")) if wishes(state) else []
     if groups:
         palette = out / "palette.json"
         covered = {i for group in groups for i in group["indices"]}
@@ -588,7 +607,7 @@ def maps(state: dict[str, Any]) -> dict[str, Any]:
     failed = _run_blender(ctx, "blender_material_process.py", [source, target, meta, json.dumps(options)], cwd=out,
                           what=tr("生成贴图"), writes=[target, meta], timeout=BAKE_TIMEOUT)
     if failed:
-        return {"textured": failed}
+        return {"textured": _or_stop(state, failed)}
     return {
         "textured": {
             "glbPath": str(target),
@@ -858,16 +877,18 @@ def _rank(part: dict[str, Any]) -> tuple[bool, bool, bool, float, int]:
 
 
 def promote(best: dict[str, Any] | None, candidate: dict[str, Any], *, reviewed: bool = False) -> dict[str, Any]:
-    """The best scoring version on top; the others stay in `others` (at most 3) so that a later, worse
-    attempt can never throw away a better earlier one."""
+    """The version a person accepted last on top, else the best scoring one; the others stay in `others` (at most 3) so that
+    a later, worse attempt can never throw away a better earlier one."""
     pool = [{k: v for k, v in best.items() if k != "others"}, *best.get("others", [])] if best else []
+    if candidate.get("accepted"):
+        pool = [{**p, "accepted": False} for p in pool]
     pool = [p for p in pool if p.get("attempts") != candidate.get("attempts")] + [candidate]
     # Before inspection an unreviewed attempt deserves a look. After
     # inspection it cannot displace the very mesh that received the review.
     # Keep the other attempts for diagnostics and later manual comparison.
     def rank(part):
         assessed = (part.get("review") or {}).get("accept") is not None
-        return (assessed if reviewed else True, *_rank(part))
+        return (part.get("accepted") is True, assessed if reviewed else True, *_rank(part))
 
     pool.sort(key=rank, reverse=True)
     return {**pool[0], "others": pool[1:4]}
@@ -886,8 +907,12 @@ def candidate_part(state: dict[str, Any]) -> dict[str, Any] | None:
         "renders": state.get("renders") or {},
         "backend": state.get("backend"),
         "attempts": attempt_of(state),
-        "singlePath": state.get("singlePath") or (state.get("previous") or {}).get("singlePath"),
+        "singlePath": state.get("singlePath") or (str(picture) if (picture := earlier_picture(state)) else None),
     }
+
+
+def _by_person(decision: ResumeDecision, action: str) -> bool:
+    return decision.get("action") == action and decision.get("sourceChannel") != "autopilot"
 
 
 def _locked(state: dict[str, Any]) -> bool:
@@ -921,7 +946,7 @@ def _wipe(goto: str) -> dict[str, Any]:
         return {"unwrapped": {}, "textured": {}, "review": {}}
     if goto == "mat":
         return {"materials": None, "textured": {}, "review": {}}
-    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "task": None}
+    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "task": None, "singlePath": None}
 
 
 def prepare_rework(state: dict[str, Any], goto: str, feedback: str, marker_key: str) -> dict[str, Any]:
@@ -944,24 +969,40 @@ def judge_partcheck(state: dict[str, Any]) -> ResumeDecision:
     return {"action": "revise", "note": _feedback(checks["faults"], targets[:1]), "formValues": {"goto": targets[0]}}
 
 
-def _remaining_doubt(ctx: Any, state: dict[str, Any], texts: list[str], node: str) -> None:
+def _remaining_doubt(ctx: Any, state: dict[str, Any], best: dict[str, Any], texts: list[str], node: str) -> None:
+    label, issues = part_label(state), "；".join(texts)[:300]
     ctx.doubt(
         {
             "componentId": component_id(state),
             "tried": attempt_of(state),
             "nodeId": node,
-            "what": tr(
+            "what": tr("{label} 仍有问题：{issues}。这是你接受的一版。", label=label, issues=issues) if best.get("accepted") else tr(
                 "{label} 返工 {n} 次后仍有问题：{issues}。保留了得分最高的一版，请过目。",
-                label=part_label(state),
+                label=label,
                 n=attempt_of(state) - 1,
-                issues="；".join(texts)[:300],
+                issues=issues,
             ),
         }
     )
 
 
+def _goto(state: dict[str, Any], decision: ResumeDecision) -> str | None:
+    """The step a decision on the part check sends the part back to; None when the part is kept."""
+    if decision.get("action") not in ("revise", "fallback"):
+        return None
+    goto = (decision.get("formValues") or {}).get("goto")
+    if decision["action"] == "fallback":
+        goto = "choose"
+    elif goto is None:
+        goto = (_targets((state.get("checks") or {}).get("faults") or [], state) or [None])[0]
+    if goto not in ("shape", "uv", "mat", "choose") or (goto in ("shape", "choose") and _locked(state)):
+        return None
+    return goto
+
+
 def validate_partcheck(decision: ResumeDecision, state: dict[str, Any]) -> None:
-    if decision.get("action") == "approve" and not state.get("best") and final_glb(state) is None:
+    if (decision.get("action") != "abort" and _goto(state, decision) is None
+            and not state.get("best") and final_glb(state) is None):
         raise Problem(422, tr("这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止"), code="WORKFLOW_PART_NOT_BUILT")
 
 
@@ -971,20 +1012,19 @@ def apply_partcheck(state: dict[str, Any], decision: ResumeDecision) -> dict[str
     candidate = candidate_part(state)
     update: dict[str, Any] = {}
     if candidate is not None:
+        if _by_person(decision, "approve"):
+            candidate["accepted"] = True
         update["best"] = promote(state.get("best"), candidate)
-    goto = (decision.get("formValues") or {}).get("goto")
-    if decision.get("action") == "fallback":
-        goto = "choose"
-    elif decision.get("action") == "revise" and goto is None:
-        goto = (_targets(checks.get("faults") or [], state) or [None])[0]
-    if goto in ("shape", "choose") and _locked(state):
-        goto = None
-    if goto in ("shape", "uv", "mat", "choose") and decision.get("action") in ("revise", "fallback"):
+    goto = _goto(state, decision)
+    if goto is not None:
         note = decision.get("note") or _feedback(checks.get("faults") or [], [goto])
         return {**update, **prepare_rework(state, goto, note, "checks")}
-    validate_partcheck({"action": "approve"}, state)
+    validate_partcheck(decision, state)
+    best = update.get("best") or state.get("best") or {}
+    if best.get("accepted"):
+        checks = best["checks"]  # of the version that is used, and not of a rework after it
     if not checks.get("ok"):
-        _remaining_doubt(ctx, state, checks.get("issues") or [], "partcheck")
+        _remaining_doubt(ctx, state, best, checks.get("issues") or [], "partcheck")
     return update
 
 
@@ -1208,7 +1248,10 @@ def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[st
     ctx: Any = gates.context()
     review = state.get("review") or {}
     best = state["best"]
-    best = promote(best, {**{k: v for k, v in best.items() if k != "others"}, "review": review}, reviewed=True)
+    seen = {**{k: v for k, v in best.items() if k != "others"}, "review": review}
+    if _by_person(decision, "approve") or _by_person(decision, "revise"):
+        seen["accepted"] = decision["action"] == "approve"
+    best = promote(best, seen, reviewed=True)
     goto = (decision.get("formValues") or {}).get("goto")
     if decision.get("action") == "revise" and goto is None:
         goto = (_targets(_review_faults(review), state) or [None])[0]
@@ -1233,7 +1276,7 @@ def apply_partreview(state: dict[str, Any], decision: ResumeDecision) -> dict[st
             }
         )
     if not review.get("accept"):
-        _remaining_doubt(ctx, state, [r["text"] for r in _review_faults(review)], "partreview")
+        _remaining_doubt(ctx, state, best, [r["text"] for r in _review_faults(review)], "partreview")
     return {"best": {**best, "assetId": _import_asset(ctx, state, final)}, "review": {**review, "next": None}}
 
 

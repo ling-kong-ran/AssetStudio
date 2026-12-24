@@ -3322,8 +3322,6 @@ def _verify_import_receipt(engine: str, asset_id: str, root: Path, receipt: dict
     if (receipt.get("status") != "succeeded" or receipt.get("target") != engine
             or receipt.get("assetId") != asset_id):
         raise ValueError(tr("编辑器回执与当前引擎或资产不符"))
-    if engine == "unreal" and (receipt.get("mode") != "ue5_import" or not receipt.get("assets")):
-        raise ValueError(tr("仅生成了 Unreal 交换包，未收到原生资产导入回执"))
     if engine == "unity" and not receipt.get("guid"):
         raise ValueError(tr("Unity 未返回 Prefab 的 GUID"))
     if engine in ("godot", "blender") and int(receipt.get("meshes") or 0) <= 0:

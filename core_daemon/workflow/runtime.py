@@ -809,7 +809,8 @@ class WorkflowRuntime:
             # results of the failed dependencies once, with no partial join.
             names = "、".join(str(c["title"] or c["child_key"]) for c in failed)
             error = tr("必要的任务没有完成（{names}），重试时保留已完成的部分", names=names)
-            if self._set(parent["run_id"], "failed", expect=["waiting_children"], error=error):
+            if self._set(parent["run_id"], "failed", expect=["waiting_children"], error=error,
+                         output={"failedParts": [c["run_id"] for c in failed]}):  # for channels.base.failed_parts
                 fresh = self._need(parent["run_id"])
                 if fresh["parent_run_id"]:
                     self._child_finished(fresh)

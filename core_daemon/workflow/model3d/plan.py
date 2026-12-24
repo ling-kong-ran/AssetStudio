@@ -12,12 +12,12 @@ from typing import Any
 
 from PIL import Image
 
-from ... import blueprint_vision, component_assembly, component_contracts, concept_drafts, joints
+from ... import blueprint_vision, component_assembly, component_contracts, joints, media
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
 from ...store import Problem
-from .. import checkpointer, gates
+from .. import checkpointer, gates, pictures
 from ..types import ChildSpec, InterruptRequest, ResumeDecision, State
 from . import agent_step, blockout, module_plan
 
@@ -161,36 +161,49 @@ def kind_of(state: State) -> str:
     return "concept" if state.get("conceptPath") else "text"
 
 
-def _concept_for_text(ctx: Any, state: State) -> bytes:
+def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
     raw_prompt = str(state.get("prompt") or "").strip()
     if not raw_prompt:
         raise Problem(422, tr("文字生成概念图需要提供 prompt 描述"), code="WORKFLOW_BAD_INPUT")
-    if not gates.answering():
-        prompt = (
+    # Of this execution: running the step again is how the person gets another concept.
+    task, asked = f"concept:{gates.task_id()}", f"concept-file:{gates.task_id()}"
+    nobody = media.image_route(ctx.store, cli=state.get("cli")) == pictures.NOBODY and media.made(ctx, task) is None
+    # Once the person was asked for a file, that answer counts, also when somebody could draw by now.
+    if not ctx.marked(asked) and (ctx.unattended() or not nobody):
+        channel = pictures.settled(ctx, [task], Problem(
+            422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"), code="WORKFLOW_NO_CONCEPT",
+        ), lambda _: tr("概念图上次发出后没有收到结果，可能已经计费。重新画会再次计费。"), cli=state.get("cli"))
+        drawn = media.image(ctx, (
             f"Concept art of a game asset: {raw_prompt}. One object, three-quarter view "
             "from slightly above, the whole object in frame, plain light background, even lighting, no text."
-        )
-        made = concept_drafts._generate_via_channel(ctx.store, prompt)
-        if made is not None:
-            return made["imageBytes"]
-        if ctx.unattended():
-            raise Problem(
-                422, tr("没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。"),
-                code="WORKFLOW_NO_CONCEPT",
-            )
-    decision = gates.ask_person({
-        "kind": "form_confirm",
-        "title": tr("需要一张概念图"),
-        "summary": tr("没有配置生图渠道，请提供一张概念图的文件路径。"),
-        "items": [], "assetId": None, "expiresAt": None,
-        "options": [{"action": "approve", "label": tr("使用这张图"), "style": "primary"},
-                    {"action": "abort", "label": tr("停止"), "style": "danger"}],
-        "data": {"fields": [{"id": "conceptPath", "label": tr("概念图文件"), "type": "path", "value": ""}]},
-    })
-    path = Path(str((decision.get("formValues") or {}).get("conceptPath") or ""))
-    if not path.is_file():
-        raise Problem(422, tr("找不到这张概念图：{path}", path=str(path)), code="WORKFLOW_NO_CONCEPT")
-    return path.read_bytes()
+        ), [], task, channel=channel)
+        media.tell(ctx, task, drawn.get("warning"))
+        return save_concept(Path(drawn["path"]), folder)
+    ctx.mark(asked)
+    wrong = ""
+    while True:
+        try:
+            decision = gates.ask_person({
+                "kind": "form_confirm",
+                "title": tr("需要一张概念图"),
+                "summary": wrong + tr("没有配置生图渠道，请提供一张概念图的文件路径。"),
+                "items": [], "assetId": None, "expiresAt": None,
+                "options": [{"action": "approve", "label": tr("使用这张图"), "style": "primary"},
+                            {"action": "abort", "label": tr("停止"), "style": "danger"}],
+                "data": {"fields": [{"id": "conceptPath", "label": tr("概念图文件"), "type": "path", "value": ""}]},
+            })
+        except gates.Aborted:
+            ctx.records.once_clear(ctx.run_id, asked)  # somebody may be able to draw when the run is taken up again
+            raise
+        given = str((decision.get("formValues") or {}).get("conceptPath") or "").strip()
+        if not given:
+            continue  # an earlier answer of this step, to another question
+        try:
+            return save_concept(Path(given), folder)
+        except FileNotFoundError:
+            wrong = tr("找不到这张概念图：{path}", path=given) + "\n"
+        except (OSError, ValueError):
+            wrong = tr("请使用有效的 PNG、JPEG、WebP 或 BMP 参考图") + "\n"
 
 
 def _iso_quadrant(sheet: Path, folder: Path) -> Path:
@@ -225,7 +238,7 @@ def intake(state: State) -> dict[str, Any]:
     elif kind == "sheet":
         update["conceptPath"] = str(_iso_quadrant(Path(update["sheetPath"]), folder))
     elif kind == "text":
-        update["conceptPath"] = str(save_concept(_concept_for_text(ctx, state), folder))
+        update["conceptPath"] = str(_concept_for_text(ctx, state, folder))
     if kind == "edit":
         update.update(load_source(ctx, state, folder))
     if asset_type is None and kind in ("edit", "model"):
@@ -1499,6 +1512,13 @@ def _build_priority(spec: ChildSpec) -> tuple[bool, int, int]:
 # ---------------------------------------------------------------- hidden node: wait for the part builds
 
 
+def _asked_for(state: State) -> bool:
+    """Whether these builds are changes that a person wants, at the start of an edit or at the review of the whole model,
+    and not a rework by the review itself."""
+    review_round = state.get("reviewRound")
+    return state.get("personRound") == review_round if review_round else state.get("inputKind") == "edit"
+
+
 def part_children(state: State) -> list[ChildSpec]:
     components = state.get("components") or {}
     wanted = list(state.get("rebuild") or []) or list(state.get("order") or [])
@@ -1506,7 +1526,7 @@ def part_children(state: State) -> list[ChildSpec]:
     contracts = _part_contracts(state)
     asset_type = asset_type_of(state)
     review_round = int(state.get("reviewRound") or 0)
-    asked_for = state.get("inputKind") == "edit" and not review_round  # these changes are what the person started the run for
+    asked_for = _asked_for(state)
     for cid in wanted:
         comp = components.get(cid) or {"id": cid, "label": cid}
         contract = component_contracts.isolated_contract_payload(contracts[cid]) if cid in contracts else {}
@@ -1536,7 +1556,7 @@ def part_children(state: State) -> list[ChildSpec]:
                 "sheet": (state.get("sheets") or {}).get(cid) or {}, "conceptPath": state.get("conceptPath"),
                 "assetType": asset_type,
                 "platform": state.get("platform") or "pc",
-                "feedback": (state.get("buildFeedback") or {}).get(cid),
+                "request": (state.get("buildFeedback") or {}).get(cid),
                 "start": start_stage,
                 "previous": previous,
                 "assemblyRevision": review_round if state.get("rebuild") else 0,
@@ -1602,7 +1622,7 @@ def wait_parts(state: State) -> dict[str, Any]:
     before = state.get("built") or {}
     built: dict[str, Any] = {}
     combined_palette_patch: dict[str, Any] = {}
-    jobs = part_children(state)
+    jobs, asked_for = part_children(state), _asked_for(state)
     for result in module_plan.member_results(jobs, gates.wait_children(jobs)):
         cid = result["key"]
         output = result.get("output") or {}
@@ -1611,7 +1631,10 @@ def wait_parts(state: State) -> dict[str, Any]:
         prior = before.get(cid) or {}
         if result["status"] == "completed":
             checks = output.get("checks") or {}
-            if not (checks.get("ok") is False and (prior.get("checks") or {}).get("ok") and prior.get("glbPath")):
+            # What the person asked for or accepted stays, with its faults in sight, as in a first build. Only a rework by
+            # the review gives way to the version it was to improve.
+            if (asked_for or output.get("accepted") or checks.get("ok") is not False or not prior.get("glbPath")
+                    or not ((prior.get("checks") or {}).get("ok") or prior.get("accepted"))):
                 built[cid] = output
                 continue
             tried, reason = output.get("attempts", 1), "；".join(checks.get("issues") or [])
@@ -1623,10 +1646,10 @@ def wait_parts(state: State) -> dict[str, Any]:
                    "what": tr("这个零件重做失败，保留了上一版：{reason}", reason=reason[:300])})
 
     # Pre-commit dry-run check for reworked parts against unchanged siblings.
-    if state.get("rebuild") and before and built:
+    if state.get("rebuild") and before and built and not asked_for:
         from . import assemble
 
-        reworked = list(built)
+        reworked = [cid for cid, part in built.items() if not part.get("accepted")]
         if reworked:
             after_check = assemble.dry_run_rework(state, candidate_built=built, changed_ids=reworked)
             if not after_check["ok"]:

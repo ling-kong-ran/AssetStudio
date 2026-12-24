@@ -95,6 +95,7 @@ class Part(TypedDict, total=False):
     renders: dict[str, str]
     backend: Backend
     attempts: int
+    accepted: bool                   # a person took this very version: no other one takes its place
     singlePath: str | None           # the one picture of the part that a model website was given
 
 
@@ -136,6 +137,7 @@ class Model3DState(TypedDict, total=False):
     buildFromByPart: dict[str, str]
     buildFrom: str                   # first node of a rebuild: "shape", "mat" or "maps"
     reviewRound: int
+    personRound: int                 # the last review round in which a person asked for a change
     assembly: dict[str, Any]         # {"glbPath", "assetId", "owners", "triangles"}
     interfaces: dict[str, Any]
     renders: dict[str, str]
@@ -183,7 +185,8 @@ class PartState(TypedDict, total=False):
     assetType: AssetType
     platform: str
     cli: str | None
-    feedback: str | None
+    request: str | None              # what this build has to change: an edit, or what the review of the whole found
+    feedback: str | None             # what was wrong with the last version of this very run
     start: Literal["shape", "mat", "maps", "uv"]
     previous: Part | None
     assemblyRevision: int           # Parent review round, zero for first builds and standalone edits
