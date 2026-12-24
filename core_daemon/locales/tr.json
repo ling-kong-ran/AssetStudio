@@ -503,7 +503,6 @@
   "下载中断，可重试以断点续传：{exc}": "İndirme kesintiye uğradı. Kaldığı yerden devam etmek için yeniden deneyin: {exc}",
   "下载失败": "İndirme başarısız oldu.",
   "下载并安装到应用目录": "İndir ve uygulama klasörüne kur",
-  "下载生成图片失败（HTTP {status_code}）": "Oluşturulan görsel indirilemedi (HTTP {status_code}).",
   "下载组件母版": "Parça ana sürümünü indir",
   "下载被重定向到非官方来源，已中止": "İndirme resmi olmayan bir kaynağa yönlendirildiği için durduruldu.",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "Harici arabellek URI'si desteklenmiyor; önce GLB içine gömün",
@@ -3078,5 +3077,7 @@
   "碰撞体生成失败：{reason}": "Çarpıştırıcı oluşturulamadı: {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "Şu parçaların model dosyaları eksik, birleştirme yapılamıyor: {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Bu parça henüz oluşturulmadı, kabul edilecek bir model yok. Yeniden işlemeyi veya durdurmayı seçin",
-  "这个零件重做失败，保留了上一版：{reason}": "Bu parçanın yeniden yapımı başarısız oldu; önceki sürüm korundu: {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "Bu parçanın yeniden yapımı başarısız oldu; önceki sürüm korundu: {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "Görsel çizildi ama şu anda indirilemiyor ({reason}). Daha sonra yeniden deneyin: aynı görsel alınır, yeniden ücret alınmaz. Hiç gelmezse başka bir görsel kanalına geçip yeniden deneyin.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Görsel çizildi ama artık alınamıyor ({reason}). Yeniden çizmek tekrar ücretlendirilebilir"
 }

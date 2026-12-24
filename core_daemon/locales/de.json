@@ -510,7 +510,6 @@
   "下载中断，可重试以断点续传：{exc}": "Download unterbrochen. Zum Fortsetzen erneut versuchen: {exc}",
   "下载失败": "Download fehlgeschlagen.",
   "下载并安装到应用目录": "Herunterladen und im App-Ordner installieren",
-  "下载生成图片失败（HTTP {status_code}）": "Herunterladen des generierten Bilds fehlgeschlagen (HTTP {status_code}).",
   "下载组件母版": "Teil-Master herunterladen",
   "下载被重定向到非官方来源，已中止": "Download auf eine inoffizielle Quelle umgeleitet und abgebrochen.",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "Externe Puffer-URIs werden nicht unterstützt; bitte zuerst ins GLB einbetten",
@@ -3130,5 +3129,7 @@
   "碰撞体生成失败：{reason}": "Collider-Generierung fehlgeschlagen: {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "Die Modelldateien dieser Bauteile fehlen, daher ist kein Zusammenbau möglich: {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Dieses Bauteil ist noch nicht gebaut, es gibt kein Modell zum Annehmen. Wähle Überarbeiten oder Stopp",
-  "这个零件重做失败，保留了上一版：{reason}": "Neuerstellung dieses Teils fehlgeschlagen; vorherige Version beibehalten: {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "Neuerstellung dieses Teils fehlgeschlagen; vorherige Version beibehalten: {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "Das Bild ist gezeichnet, lässt sich aber gerade nicht herunterladen ({reason}). Versuchen Sie es später erneut: Es wird dasselbe Bild geholt und nichts noch einmal berechnet. Kommt es nie an, wechseln Sie den Bildkanal und versuchen Sie es erneut.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Das Bild wurde gezeichnet, lässt sich aber nicht mehr abrufen ({reason}). Ein erneutes Zeichnen wird möglicherweise noch einmal berechnet"
 }

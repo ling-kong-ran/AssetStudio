@@ -522,7 +522,6 @@
   "下载中断，可重试以断点续传：{exc}": "La descarga se interrumpió. Reintenta para reanudarla: {exc}",
   "下载失败": "Error de descarga.",
   "下载并安装到应用目录": "Descargar e instalar en la carpeta de la aplicación",
-  "下载生成图片失败（HTTP {status_code}）": "Error al descargar la imagen generada (HTTP {status_code}).",
   "下载组件母版": "Descargar maestro de la pieza",
   "下载被重定向到非官方来源，已中止": "La descarga se redirigió a una fuente no oficial y se detuvo.",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "No se admiten URI de búfer externos; incrústalos primero en el GLB",
@@ -3168,5 +3167,7 @@
   "碰撞体生成失败：{reason}": "Error al generar los colisionadores: {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "Faltan los archivos de modelo de estas piezas; no se puede ensamblar: {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Esta pieza aún no está creada, así que no hay ningún modelo que aceptar. Elige rehacer o detener",
-  "这个零件重做失败，保留了上一版：{reason}": "Error al rehacer esta pieza; se conservó la versión anterior: {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "Error al rehacer esta pieza; se conservó la versión anterior: {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "La imagen ya está dibujada, pero ahora no se puede descargar ({reason}). Reinténtalo más tarde: se recuperará la misma imagen y no se cobrará de nuevo. Si nunca llega, cambia de canal de imágenes y reinténtalo.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "La imagen se dibujó, pero ya no se puede recuperar ({reason}). Dibujarla otra vez puede cobrarse de nuevo"
 }

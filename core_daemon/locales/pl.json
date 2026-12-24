@@ -541,7 +541,6 @@
   "下载中断，可重试以断点续传：{exc}": "Pobieranie zostało przerwane. Ponów próbę, aby wznowić: {exc}",
   "下载失败": "Pobieranie nie powiodło się.",
   "下载并安装到应用目录": "Pobierz i zainstaluj w folderze aplikacji",
-  "下载生成图片失败（HTTP {status_code}）": "Nie udało się pobrać wygenerowanego obrazu (HTTP {status_code}).",
   "下载组件母版": "Pobierz wersję główną części",
   "下载被重定向到非官方来源，已中止": "Pobieranie przekierowano do nieoficjalnego źródła i zostało przerwane.",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "Zewnętrzne URI buforów nie są obsługiwane; najpierw osadź je w GLB",
@@ -3258,5 +3257,7 @@
   "碰撞体生成失败：{reason}": "Generowanie koliderów nie powiodło się: {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "Brakuje plików modeli tych części, nie można złożyć modelu: {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Ta część nie została jeszcze zbudowana, więc nie ma modelu do zaakceptowania. Wybierz poprawienie albo zatrzymanie",
-  "这个零件重做失败，保留了上一版：{reason}": "Ponowne wykonanie tej części nie powiodło się; zachowano poprzednią wersję: {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "Ponowne wykonanie tej części nie powiodło się; zachowano poprzednią wersję: {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "Obraz jest już narysowany, ale teraz nie można go pobrać ({reason}). Spróbuj ponownie później: zostanie pobrany ten sam obraz, bez ponownej opłaty. Jeśli nadal nie dociera, zmień kanał obrazów i spróbuj ponownie.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "Obraz został narysowany, ale nie można go już pobrać ({reason}). Ponowne rysowanie może oznaczać kolejną opłatę"
 }

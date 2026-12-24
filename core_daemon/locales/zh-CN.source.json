@@ -3676,15 +3676,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "下载生成图片失败（HTTP {status_code}）": {
-    "text": "下载生成图片失败（HTTP {status_code}）",
-    "params": [
-      "status_code"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "下载组件母版": {
     "text": "下载组件母版",
     "files": [
@@ -6585,6 +6576,24 @@
     "files": [
       "core_daemon/agent_model_jobs.py",
       "core_daemon/reference_jobs.py"
+    ]
+  },
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": {
+    "text": "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": {
+    "text": "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/media.py"
     ]
   },
   "图片短边为 {px} 像素，建议至少 1024 像素以保留更清晰的轮廓与材质细节。": {

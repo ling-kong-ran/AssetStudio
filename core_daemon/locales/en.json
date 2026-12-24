@@ -501,7 +501,6 @@
   "下载中断，可重试以断点续传：{exc}": "The download was interrupted. Retry to resume: {exc}",
   "下载失败": "Download failed.",
   "下载并安装到应用目录": "Download and install into the app folder",
-  "下载生成图片失败（HTTP {status_code}）": "Downloading the generated image failed (HTTP {status_code}).",
   "下载组件母版": "Download part master",
   "下载被重定向到非官方来源，已中止": "The download was redirected to an unofficial source and was stopped.",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "External buffer URIs are not supported; embed them in the GLB first",
@@ -3055,5 +3054,7 @@
   "碰撞体生成失败：{reason}": "Collider generation failed: {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "The model files of these parts are missing, so the model cannot be assembled: {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "This part has not been built yet, so there is no model to accept. Choose rework, or stop",
-  "这个零件重做失败，保留了上一版：{reason}": "Rebuilding this part failed; kept the previous version: {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "Rebuilding this part failed; kept the previous version: {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "The picture is drawn, but it cannot be downloaded right now ({reason}). Retry later: the same picture is fetched and nothing is charged again. If it never arrives, switch to another image channel and retry.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "The picture was drawn, but it can no longer be fetched ({reason}). Drawing it again may be charged again"
 }

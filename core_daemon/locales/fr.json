@@ -522,7 +522,6 @@
   "下载中断，可重试以断点续传：{exc}": "Téléchargement interrompu. Réessayez pour reprendre : {exc}",
   "下载失败": "Échec du téléchargement",
   "下载并安装到应用目录": "Télécharger et installer dans le dossier de l'application",
-  "下载生成图片失败（HTTP {status_code}）": "Échec du téléchargement de l'image générée (HTTP {status_code})",
   "下载组件母版": "Télécharger le master de pièce",
   "下载被重定向到非官方来源，已中止": "Téléchargement redirigé vers une source non officielle et interrompu",
   "不支持外部缓冲区 URI，请先嵌入 GLB": "URI de tampon externe non pris en charge ; intégrez-le d'abord dans le GLB",
@@ -3168,5 +3167,7 @@
   "碰撞体生成失败：{reason}": "Échec de la génération des colliders : {reason}",
   "缺少这些零件的模型文件，无法装配：{names}": "Les fichiers de modèle de ces pièces sont manquants, assemblage impossible : {names}",
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": "Cette pièce n'est pas encore construite : il n'y a aucun modèle à accepter. Choisissez de la reprendre ou d'arrêter",
-  "这个零件重做失败，保留了上一版：{reason}": "La reprise de cette pièce a échoué ; la version précédente a été conservée : {reason}"
+  "这个零件重做失败，保留了上一版：{reason}": "La reprise de cette pièce a échoué ; la version précédente a été conservée : {reason}",
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": "L'image est dessinée, mais impossible de la télécharger pour le moment ({reason}). Réessayez plus tard : la même image sera récupérée, sans nouvelle facturation. Si elle n'arrive jamais, changez de canal d'images et réessayez.",
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": "L'image a été dessinée, mais elle n'est plus récupérable ({reason}). La redessiner peut être facturé une seconde fois"
 }

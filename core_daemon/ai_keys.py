@@ -1172,7 +1172,7 @@ async def _mcp_image_session_call(
                     call_args["image"] = ref_paths[0]
 
             reply = await session.call_tool(selected_name, call_args)
-            return selected_name, _extract_mcp_image_b64(reply)
+            return selected_name, _extract_mcp_image(reply)
 
     if ep.lower().startswith("stdio:"):
         cmd, args = _parse_mcp_stdio(ep)
@@ -1192,7 +1192,8 @@ async def _mcp_image_session_call(
                 return await _interact(session)
 
 
-def _extract_mcp_image_b64(reply) -> str:
+def _extract_mcp_image(reply) -> dict[str, str]:
+    """The picture as `imageBase64`, or the `address` it lies at."""
     if getattr(reply, "isError", False):
         msg = ""
         for blk in getattr(reply, "content", None) or ():
@@ -1200,24 +1201,24 @@ def _extract_mcp_image_b64(reply) -> str:
                 msg += str(getattr(blk, "text", ""))
         raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=msg[:200] or "unknown"), code="IMAGE_REFUSED")
 
-    def _from_dict(obj: dict[str, Any]) -> str | None:
+    def _inline(b64: str) -> dict[str, str]:
+        return {"imageBase64": f"data:image/png;base64,{b64}"}
+
+    def _from_dict(obj: dict[str, Any]) -> dict[str, str] | None:
         for k in ("imageBase64", "image_base64", "b64_json", "image"):
             val = obj.get(k)
             if isinstance(val, str) and val.strip():
                 s = val.strip()
-                return s.split(",", 1)[1] if ("," in s and s.lower().startswith("data:")) else s
+                return _inline(s.split(",", 1)[1] if ("," in s and s.lower().startswith("data:")) else s)
         for k in ("path", "image_path", "file_path", "output_path", "imagePath", "filePath"):
             val = obj.get(k)
             if isinstance(val, str) and val.strip():
                 p = Path(val.strip())
                 if p.is_file():
-                    return base64.b64encode(p.read_bytes()).decode("ascii")
+                    return _inline(base64.b64encode(p.read_bytes()).decode("ascii"))
         url = obj.get("url")
-        if isinstance(url, str) and re.match(r"^https?://", url.strip(), re.I) and httpx is not None:
-            with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-                resp = client.get(url.strip())
-                if 200 <= resp.status_code < 300:
-                    return base64.b64encode(resp.content).decode("ascii")
+        if isinstance(url, str) and re.match(r"^https?://", url.strip(), re.I):
+            return {"address": url.strip()}
         for nested in ("data", "result"):
             sub = obj.get(nested)
             if isinstance(sub, dict):
@@ -1235,7 +1236,7 @@ def _extract_mcp_image_b64(reply) -> str:
     for blk in getattr(reply, "content", None) or ():
         btype = getattr(blk, "type", None)
         if btype == "image" and getattr(blk, "data", None):
-            return str(blk.data).strip()
+            return _inline(str(blk.data).strip())
         if btype == "text" and getattr(blk, "text", None):
             txt = str(blk.text).strip()
             try:
@@ -1247,7 +1248,7 @@ def _extract_mcp_image_b64(reply) -> str:
             except ValueError:
                 p = Path(txt)
                 if p.is_file():
-                    return base64.b64encode(p.read_bytes()).decode("ascii")
+                    return _inline(base64.b64encode(p.read_bytes()).decode("ascii"))
     raise Problem(502, tr("生图 MCP 响应中未找到有效图片数据"))
 
 
@@ -1264,7 +1265,7 @@ def _call_mcp_image_direct(
     size: str,
     reference_b64s: list[str] | None = None,
 ) -> dict[str, Any]:
-    selected_name, b64 = _run_coro_sync(
+    selected_name, drawn = _run_coro_sync(
         _mcp_image_session_call(
             endpoint,
             api_key,
@@ -1276,7 +1277,7 @@ def _call_mcp_image_direct(
         )
     )
     return {
-        "imageBase64": f"data:image/png;base64,{b64}",
+        **drawn,
         "model": f"mcp:{selected_name}",
         "protocol": "mcp_image",
     }
@@ -1314,6 +1315,31 @@ def _refused(status: int, text: str) -> Problem:
     return Problem(502 if status >= 500 else status, text, code="IMAGE_REFUSED" if status in (400, 422) or status >= 500 else None)
 
 
+FETCH_PAUSES = (2.0, 6.0)  # before the second and the third try
+
+
+def fetch_picture(address: str) -> bytes:
+    """The picture a provider made and answered with an address. `PICTURE_LOST`: the address is refused for good.
+    `PICTURE_WAITING`: the picture may still be there, so it can be fetched later."""
+    if not re.match(r"^https?://", address, re.I):
+        raise Problem(502, address[:80], code="PICTURE_LOST")
+    for pause in (*FETCH_PAUSES, None):
+        try:
+            with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+                answer = client.get(address)
+        except Exception as exc:
+            reason = str(exc) or type(exc).__name__
+        else:
+            if 200 <= answer.status_code < 300:
+                return answer.content
+            reason = f"HTTP {answer.status_code}"
+            if answer.status_code in (403, 404, 410):
+                raise Problem(502, reason, code="PICTURE_LOST")
+        if pause is not None:
+            time.sleep(pause)
+    raise Problem(502, reason[:200], code="PICTURE_WAITING")
+
+
 def generate_image_direct(
     *,
     protocol: str,
@@ -1327,7 +1353,8 @@ def generate_image_direct(
     """Execute a direct image-generation (or reference-conditioned edit) call via `openai_image`, `gemini_image`, or `mcp_image`.
 
     The picture is asked for at `size` once. A provider that does not draw it answers with its own error, code
-    IMAGE_REFUSED when the size may be the reason."""
+    IMAGE_REFUSED when the size may be the reason. One that answers with the `address` of the picture is told apart from
+    one that answers with the picture: it is made and may be billed, and `fetch_picture` gets it."""
     proto = str(protocol or "openai_image").strip().lower()
     url_base = str(base_url or "").strip().rstrip("/")
     key = str(api_key or "").strip()
@@ -1395,16 +1422,7 @@ def generate_image_direct(
         item = data_arr[0] if isinstance(data_arr[0], dict) else {}
         b64 = item.get("b64_json")
         if not b64 and item.get("url"):
-            img_url = str(item["url"])
-            if httpx is not None:
-                with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-                    ir = client.get(img_url)
-                    if not (200 <= ir.status_code < 300):
-                        raise Problem(502, tr("下载生成图片失败（HTTP {status_code}）", status_code=ir.status_code))
-                    b64 = base64.b64encode(ir.content).decode("ascii")
-            else:
-                with url_request.urlopen(img_url, timeout=60.0) as resp:
-                    b64 = base64.b64encode(resp.read()).decode("ascii")
+            return {"address": str(item["url"]), "model": mdl, "protocol": "openai_image"}
         if not b64:
             raise Problem(502, tr("OpenAI 生图响应缺少 b64_json 或 url"))
         return {"imageBase64": f"data:image/png;base64,{b64}", "model": mdl, "protocol": "openai_image"}
@@ -1505,7 +1523,7 @@ def generate_conditioned_image(
     b64 = data_uri.split(",", 1)[1] if "," in data_uri else data_uri
     return {
         "source": "byok",
-        "imageBytes": base64.b64decode(b64),
+        **({"address": res["address"]} if res.get("address") else {"imageBytes": base64.b64decode(b64)}),
         "model": str(res.get("model") or cfg.get("model") or "image-model"),
         "channelName": str(cfg.get("name") or cfg.get("id") or "BYOK"),
     }
