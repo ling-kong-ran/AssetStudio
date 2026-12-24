@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from core_daemon import agent_cli, agent_model_jobs, run_program
+from core_daemon import agent_cli, agent_model_jobs, live_turns, run_program
 from core_daemon.store import Problem, Store
 
 MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
@@ -69,11 +69,10 @@ def test_a_retry_is_told_of_media_by_what_was_made_not_by_the_events_of_the_tool
 
 
 def test_codex_workshop_turn_preserves_multiline_mcp_input(store, tmp_path, monkeypatch):
-
     task = '仅生成参考视频\n参数 "kind=video" & 目标 4s\n' + "长字串" * 3000
     monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_: ("codex", "codex.cmd"))
     monkeypatch.setattr(agent_cli, "resolve_mcp_connection", lambda *a, **kw: (MCP_URL, "tok"))
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *a, **kw: None)
+    monkeypatch.setattr(live_turns, "get", lambda *a, **kw: None)
     calls = []
 
     def capture(cmd, **opts):

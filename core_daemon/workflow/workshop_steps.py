@@ -16,7 +16,10 @@ from typing import Any, Callable, TypedDict
 
 from langgraph.errors import GraphBubbleUp
 
-from .. import agent_cli, agent_files, agent_model_jobs, delivery_audit, motion_tools, sfx_engine, turn_work, ui_vector
+from .. import (
+    agent_cli, agent_files, agent_model_jobs, delivery_audit, live_turns, motion_tools, sfx_engine, turn_work,
+    ui_vector,
+)
 from ..i18n import tr
 from ..store import Problem, inspect_glb_bytes_meta
 from ..vfx import api as vfx_api
@@ -294,15 +297,15 @@ def make(state: State) -> dict[str, Any]:
         context.pop("createNew", None)
         context["projectId"], _, context["artboardId"] = earlier.partition("/")
 
-    known = agent_cli.get_live_turn(turn_id, store=store)
+    known = live_turns.get(turn_id, store=store)
     if known and known["status"] == "completed":
         result = known["result"]
     else:
         if known:
-            _, raw, _ = agent_cli.reopen_live_turn_for_retry(store, turn_id, cancel_event=ctx.cancel)
+            _, raw, _ = live_turns.reopen(store, turn_id, cancel_event=ctx.cancel)
         else:
             cli, _ = agent_cli.resolve_cli(store, state.get("cli"))
-            agent_cli.create_live_turn(
+            live_turns.create(
                 state.get("prompt") or tr("处理已附加的文件"), store=store, scope=ctx.domain, cli=cli,
                 label=agent_cli.active_cli_label(store, cli), meta={**context, "runId": ctx.root_run_id},
                 retry_spec={"kind": "workflow", "runId": ctx.root_run_id, "cli": cli}, allocate_work_dir=True,
@@ -331,7 +334,7 @@ def make(state: State) -> dict[str, Any]:
                     "createdNewAsset": bool(made)}
 
         try:
-            result = agent_cli.carry_out_turn(turn_id, ctx.cancel, work)
+            result = live_turns.carry_out(turn_id, ctx.cancel, work)
         except Problem as exc:
             if ctx.cancel.is_set() or exc.code == "TURN_CANCELLED":
                 raise Cancelled() from exc

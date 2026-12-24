@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, agent_files, ai_keys, studio_agent
+from core_daemon import agent_cli, agent_files, ai_keys, live_turns, studio_agent
 from core_daemon.api import create_app
 from core_daemon.store import Problem, Store
 
@@ -128,7 +128,7 @@ def test_a_file_the_model_cannot_open_is_refused_before_the_first_request(store,
         said = client.post(path, json={"message": "build this", "context": {"attachments": files}})
         assert said.status_code == 422, (path, said.text)
         assert "notes.txt" in said.text and "hull.glb" in said.text and "box.png" not in said.text
-    assert not sent and not agent_cli.list_live_turns(store, scope="all")
+    assert not sent and not live_turns.list_turns(store, scope="all")
 
 
 @pytest.mark.parametrize("wrong", ["gone", "outside"])

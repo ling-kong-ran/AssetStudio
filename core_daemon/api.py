@@ -19,7 +19,7 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from . import mcp_workflows, turn_work
+from . import live_turns, mcp_workflows, turn_work
 from .blender import BlenderError
 from .i18n import LocaleMiddleware, tr
 from .mcp_compact import MCP_CLIENT_INFO, MCP_TOOL_SCOPES, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
@@ -201,9 +201,7 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
             client_name = ""
             client_version = ""
             if req_turn:
-                from . import agent_cli
-
-                t_snap = agent_cli.get_live_turn(req_turn)
+                t_snap = live_turns.get(req_turn)
                 if t_snap and t_snap.get("label"):
                     client_name = str(t_snap["label"])
 
@@ -301,7 +299,7 @@ def _tidy_agent_scratch(store: Store) -> None:
     try:
         from . import agent_cli, agent_files
 
-        agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders() | agent_cli.live_turn_folders())
+        agent_files.cleanup_legacy_temp_dirs(store, agent_cli.session_folders() | live_turns.work_folders())
         agent_files.sweep_stale_scratch_dirs(store, agent_cli.session_folders())
     except Exception:
         pass

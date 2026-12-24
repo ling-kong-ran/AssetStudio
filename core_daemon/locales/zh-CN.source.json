@@ -266,7 +266,7 @@
   "Agent 执行异常": {
     "text": "Agent 执行异常",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。": {
@@ -4693,7 +4693,7 @@
       "turn_id"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "会话记录没能写入磁盘（{exc}）。任务会继续，但重启应用后可能看不到这次会话。": {
@@ -4702,7 +4702,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "会话里对齐过的斜视相机（先做 fit_iso_camera）": {
@@ -7915,13 +7915,14 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/agent_cli.py",
+      "core_daemon/live_turns.py"
     ]
   },
   "已打开 Epic Games Launcher，请在「库 → 引擎版本」中更新 Unreal Engine": {
@@ -8325,7 +8326,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "开工前场景里已有的问题": {
@@ -10403,7 +10404,7 @@
       "turn_id"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "无法读取参考图（支持 PNG / JPG / WebP）": {
@@ -10846,7 +10847,7 @@
   "服务重启导致本次执行中断，已保留上下文，可点击重试继续": {
     "text": "服务重启导致本次执行中断，已保留上下文，可点击重试继续",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "服务重启，任务已中断，请重新发起": {
@@ -11073,7 +11074,7 @@
   "未找到该 Agent 会话记录": {
     "text": "未找到该 Agent 会话记录",
     "files": [
-      "core_daemon/agent_cli.py",
+      "core_daemon/live_turns.py",
       "core_daemon/production.py"
     ]
   },
@@ -16132,7 +16133,7 @@
   "该 Agent 会话正在运行中，请先停止或等待完成": {
     "text": "该 Agent 会话正在运行中，请先停止或等待完成",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "该任务正在处理，请稍后重试": {
@@ -16150,7 +16151,7 @@
   "该历史会话缺少可重试参数，请重新发送指令": {
     "text": "该历史会话缺少可重试参数，请重新发送指令",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/live_turns.py"
     ]
   },
   "该命令 ID 已用于其他输入": {

@@ -10,7 +10,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, ai_keys, concept_drafts, concept_guide, media, turnaround_draw
+from core_daemon import ai_keys, concept_drafts, concept_guide, live_turns, media, turnaround_draw
 from core_daemon.store import Problem, Store
 
 
@@ -67,8 +67,8 @@ def concept(tmp_path):
 def ask(request, store, concept, tmp_path, monkeypatch):
     """Every way a picture is asked for, as a function that asks for the same one each time."""
     monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
-    monkeypatch.setattr(agent_cli, "append_turn_event", lambda *_: None)
+    monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
+    monkeypatch.setattr(live_turns, "append_event", lambda *_: None)
 
     def views():
         sheet = tmp_path / "sheet.png"

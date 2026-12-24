@@ -30,8 +30,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import (
-    agent_skills, blender, frame_notes, mcp_workflows, provider_login, scenes, sfx_engine, turn_work, ui_vector, vfx_library,
-    vfx_textures,
+    agent_skills, blender, frame_notes, live_turns, mcp_workflows, provider_login, scenes, sfx_engine, turn_work,
+    ui_vector, vfx_library, vfx_textures,
 )
 from .i18n import use_locale
 from .presets import library
@@ -1363,9 +1363,7 @@ def create_compact_mcp(
             client_name=client_name,
         )
         if turn_id:
-            from . import agent_cli
-
-            agent_cli.append_turn_event(
+            live_turns.append_event(
                 turn_id,
                 "tool",
                 f"{tool_name} · {action} …",
@@ -1390,10 +1388,8 @@ def create_compact_mcp(
             asset_id = _extract_asset_id(tool_name, action, res)
             asset_name = _extract_asset_name(res)
             if turn_id:
-                from . import agent_cli
-
                 detail = f" ({asset_name or asset_id})" if (asset_name or asset_id) else (f" · {err_msg[:120]}" if err_msg else "")
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action}{detail}",
@@ -1437,9 +1433,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {str(exc)[:140]}",
@@ -1471,9 +1465,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {str(exc)[:140]}",
@@ -1511,9 +1503,7 @@ def create_compact_mcp(
             if sref:
                 telemetry.record_skill(sjob, sref, mode="delivered", inlined=sinlined, tool=tool_name, action=action)
             if turn_id:
-                from . import agent_cli
-
-                agent_cli.append_turn_event(
+                live_turns.append_event(
                     turn_id,
                     "tool",
                     f"{tool_name} · {action} · {reason[:140]}",

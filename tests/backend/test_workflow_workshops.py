@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, run_program, sfx_engine, skill_store, turn_work, ui_vector
+from core_daemon import agent_cli, live_turns, run_program, sfx_engine, skill_store, turn_work, ui_vector
 from core_daemon.api import create_app
 from core_daemon.store import Problem
 from core_daemon.workflow import api as workflow_api, registry, workshop_steps
@@ -95,7 +95,7 @@ def test_what_the_agent_made_is_the_result_whatever_else_appears_meanwhile(rt, a
     call = agent.calls[0]
     assert call["cli"] == "codex" and call["skills"] == workshop_steps.WORKSHOPS["sfx"].skills and call["scope"] == "sfx"
     assert "createNew=True" in call["instruction"] and "User request: 钟声" in call["instruction"]
-    turn = agent_cli.get_live_turn(call["turn_id"], store=rt.store)
+    turn = live_turns.get(call["turn_id"], store=rt.store)
     assert turn["status"] == "completed" and turn["meta"]["runId"] == run["run_id"] and turn["assetId"] == ids["mine"]
     assert turn["canRetry"] is False
 
@@ -161,7 +161,7 @@ def test_a_check_without_a_result_is_not_a_pass_and_costs_no_second_session(rt, 
 
 def test_continuing_goes_on_with_the_same_session(rt, agent) -> None:
     def breaks(_store, kw):
-        agent_cli.set_live_turn_resume_id(kw["turn_id"], "conv-7")
+        live_turns.set_resume_id(kw["turn_id"], "conv-7")
         (kw["work_dir_override"] / "half.txt").write_text("half")
         raise Problem(503, "断线了")
 
@@ -173,7 +173,7 @@ def test_continuing_goes_on_with_the_same_session(rt, agent) -> None:
     agent.sessions = [breaks, goes_on]
     run = rt.start("sfx.make", {"prompt": "x"})
     finish(rt, run["run_id"], "failed")
-    turn = agent_cli.get_live_turn(agent.calls[0]["turn_id"], store=rt.store)
+    turn = live_turns.get(agent.calls[0]["turn_id"], store=rt.store)
     assert turn["status"] == "failed" and turn["canRetry"] and "断线了" in turn["error"]
     rt.recover(run["run_id"])
     assert _digest(finish(rt, run["run_id"]))["passed"] is True
@@ -233,7 +233,7 @@ def test_stopping_the_run_stops_the_session(rt, agent) -> None:
     assert started.wait(20)
     rt.cancel(run["run_id"])
     assert finish(rt, run["run_id"], "cancelled")
-    wait_for(lambda: agent_cli.get_live_turn(agent.calls[0]["turn_id"], store=rt.store)["status"] == "cancelled")
+    wait_for(lambda: live_turns.get(agent.calls[0]["turn_id"], store=rt.store)["status"] == "cancelled")
 
 
 def test_a_person_can_pick_ask_for_changes_or_accept_what_the_check_dislikes(rt, agent) -> None:
@@ -410,9 +410,9 @@ def test_the_session_list_continues_and_stops_the_run_itself(tmp_path, agent) ->
         assert client.delete(f"/production/agent-cli/turns/{turn_id}").json()["turn"]["status"] == "cancelled"
         finish(runtime, run_id, "cancelled")
 
-        old, _ = agent_cli.create_live_turn("以前的", store=store, scope="motion", retry_spec={"kind": "workshop"})
-        agent_cli.finish_live_turn(old["id"], status="failed", error="x")
-        assert agent_cli.get_live_turn(old["id"], store=store)["canRetry"] is False
+        old, _ = live_turns.create("以前的", store=store, scope="motion", retry_spec={"kind": "workshop"})
+        live_turns.finish(old["id"], status="failed", error="x")
+        assert live_turns.get(old["id"], store=store)["canRetry"] is False
         assert client.post(f"/production/agent-cli/turns/{old['id']}/retry").status_code == 409
         assert client.delete(f"/production/agent-cli/turns/{turn_id}/record").json()["removed"] is True
     finally:
@@ -451,15 +451,15 @@ def test_a_real_command_line_session_streams_and_is_resumed(rt, tmp_path) -> Non
     run = rt.start("model_3d.edit", {"prompt": "x", "context": {"assetId": old["id"]},
                                      "snips": [{"label": "红圈1", "image": _picture()}]})
     finish(rt, run["run_id"], "failed", 60)
-    turn = agent_cli.list_live_turns(rt.store, scope="model_3d")[0]
+    turn = live_turns.list_turns(rt.store, scope="model_3d")[0]
     assert turn["status"] == "failed" and turn["resumeId"] == "conv_77" and turn["hasContext"]
-    with agent_cli._LIVE_TURNS_LOCK:
-        agent_cli._LIVE_TURNS.clear()
-        agent_cli._LIVE_TURN_CANCELS.clear()
+    with live_turns._LOCK:
+        live_turns._TURNS.clear()
+        live_turns._CANCELS.clear()
     rt.recover(run["run_id"])
     done = _digest(finish(rt, run["run_id"], timeout=60))
     assert done["assetId"] not in (None, old["id"])
-    turn = agent_cli.get_live_turn(turn["id"], store=rt.store)
+    turn = live_turns.get(turn["id"], store=rt.store)
     assert turn["status"] == "completed" and {"thought", "tool"} <= {e["kind"] for e in turn["events"]}
     folder = rt.store.root / "agent_turns" / turn["id"]
     assert not (folder / "work").exists() and (folder / "turn.json").is_file()

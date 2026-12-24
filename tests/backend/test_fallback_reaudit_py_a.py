@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core_daemon import agent_files, damaged_files, local_secrets, run_program
+from core_daemon import agent_files, damaged_files, live_turns, local_secrets, run_program
 from core_daemon.store import Problem, Store
 
 
@@ -29,10 +29,10 @@ def test_agent_cli_corrupt_turn_and_settings_and_attachment_raise(tmp_path: Path
     turn_dir = store.root / "agent_turns" / "turn_deadbeef01"
     turn_dir.mkdir(parents=True)
     (turn_dir / "turn.json").write_text("{corrupt", encoding="utf-8")
-    assert agent_cli.list_live_turns(store) == []
+    assert live_turns.list_turns(store) == []
     assert [row["path"] for row in damaged_files.listed(store)] == [str(turn_dir / "turn.json")]
     with pytest.raises(Problem) as exc_info:
-        agent_cli.get_live_turn("turn_deadbeef01", store=store)
+        live_turns.get("turn_deadbeef01", store=store)
     assert exc_info.value.status == 500
 
     # Corrupt agent_cli_settings.json raises Problem(500)

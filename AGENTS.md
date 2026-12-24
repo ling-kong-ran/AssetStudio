@@ -41,6 +41,7 @@
 | 成品素材：模型、动作、特效、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
 | 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
+| 用户能看到的 Agent 会话记录：创建、进度、结束、停止、重试、删除 | `core_daemon/live_turns.py`，步骤的正文交给 `carry_out` 执行 |
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
 | 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |

@@ -20,6 +20,7 @@ from core_daemon import (
     editor_updates,
     editors,
     engine_projects,
+    live_turns,
     remote_mcp,
     shared_files,
     single_review,
@@ -52,7 +53,7 @@ def _good_and_bad(store: Store, kind: str):
         _write(root / "turn_aaaaaaaaaaaa" / "turn.json", {
             "id": "turn_aaaaaaaaaaaa", "cli": "claude", "label": "Claude", "prompt": "a crate", "scope": "vfx", "status": "completed", "startedAt": now, "updatedAt": now, "finishedAt": now, "events": [],
             "reply": "", "toolLogs": [], "assetId": None, "createdNewAsset": False, "result": None, "error": None})
-        return lambda: agent_cli.list_live_turns(store), "turn_aaaaaaaaaaaa", root / "turn_bbbbbbbbbbbb" / "turn.json"
+        return lambda: live_turns.list_turns(store), "turn_aaaaaaaaaaaa", root / "turn_bbbbbbbbbbbb" / "turn.json"
     if kind == "single assets":
         root = store.exports / "single_assets"
         return lambda: single_review.recent(store), None, root / ("sa_" + "b" * 20) / "job.json"

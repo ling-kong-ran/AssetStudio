@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import blender, damaged_files, frame_notes, motion_doc, scenes, sfx_engine, shared_files
+from . import blender, damaged_files, frame_notes, live_turns, motion_doc, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -2915,25 +2915,19 @@ async def upload_agent_attachment_endpoint(
 
 @router.get("/production/agent-cli/turns")
 async def agent_cli_turn_list_endpoint(request: Request, scope: str | None = None, limit: int = 50) -> dict[str, Any]:
-    from . import agent_cli
-
-    turns = await run_in_threadpool(agent_cli.list_live_turns, _get_store(request), scope=scope, limit=limit)
+    turns = await run_in_threadpool(live_turns.list_turns, _get_store(request), scope=scope, limit=limit)
     return {"ok": True, "turns": turns}
 
 
 @router.delete("/production/agent-cli/turns")
 async def agent_cli_turn_clear_completed_endpoint(request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    removed = await run_in_threadpool(agent_cli.clear_completed_turns, _get_store(request))
+    removed = await run_in_threadpool(live_turns.clear_completed, _get_store(request))
     return {"ok": True, "removed": removed}
 
 
 @router.get("/production/agent-cli/turns/{turn_id}")
 async def agent_cli_turn_get_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
-    turn = await run_in_threadpool(agent_cli.get_live_turn, turn_id, store=_get_store(request))
+    turn = await run_in_threadpool(live_turns.get, turn_id, store=_get_store(request))
     if turn is None:
         raise HTTPException(status_code=404, detail=tr("未找到该 Agent 会话记录"))
     return {"ok": True, "turn": turn}
@@ -2941,7 +2935,6 @@ async def agent_cli_turn_get_endpoint(turn_id: str, request: Request) -> dict[st
 
 def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
     """Continue the workflow run a session belongs to. Its step goes on with this same session."""
-    from . import agent_cli
     from .workflow import api as workflow_api
     from .workflow.runtime import RECOVERABLE
 
@@ -2954,7 +2947,7 @@ def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
     svc.runtime.recover(record["run_id"])
     deadline = time.monotonic() + 5  # the step opens the session again; until then the record shows the old outcome
     while time.monotonic() < deadline:
-        now = agent_cli.get_live_turn(turn["id"], store=store)
+        now = live_turns.get(turn["id"], store=store)
         if now is None or now["retryCount"] != turn["retryCount"]:
             return now or turn
         time.sleep(0.1)
@@ -2963,20 +2956,20 @@ def _continue_run_of_turn(store, turn: dict[str, Any]) -> dict[str, Any]:
 
 @router.post("/production/agent-cli/turns/{turn_id}/retry")
 async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli, studio_agent
+    from . import studio_agent
     from .api import _extract_port_from_host
 
     store = _get_store(request)
     req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
     try:
-        known = await run_in_threadpool(agent_cli.get_live_turn, turn_id, store=store)
+        known = await run_in_threadpool(live_turns.get, turn_id, store=store)
         if known is None:
             raise Problem(404, tr("未找到该 Agent 会话记录"))
         if known["meta"].get("runId"):
             return {"ok": True, "turn": await run_in_threadpool(_continue_run_of_turn, store, known)}
         if not known["canRetry"]:
             raise Problem(409, tr("这条会话来自旧版本或仍在运行，不能重试，请重新发送指令"))
-        turn, raw_ctx, cancel_ev = await run_in_threadpool(agent_cli.reopen_live_turn_for_retry, store, turn_id)
+        turn, raw_ctx, cancel_ev = await run_in_threadpool(live_turns.reopen, store, turn_id)
         studio_agent.retry_studio_agent_turn(
             store, turn_id=turn_id, raw_ctx=raw_ctx, cancel_ev=cancel_ev, mcp_port=req_port,
         )
@@ -2986,16 +2979,15 @@ async def agent_cli_turn_retry_endpoint(turn_id: str, request: Request) -> dict[
 
 
 def _cancel_turn(store, turn_id: str) -> dict[str, Any] | None:
-    from . import agent_cli
     from .workflow import api as workflow_api
 
-    known = agent_cli.get_live_turn(turn_id, store=store)
+    known = live_turns.get(turn_id, store=store)
     run_id = (known or {}).get("meta", {}).get("runId")
     if run_id and known["status"] == "running":
         svc = workflow_api.services(store)
         if svc.records.run(run_id) is not None:
             svc.runtime.cancel(run_id)
-    return agent_cli.cancel_live_turn(turn_id, store=store)
+    return live_turns.cancel(turn_id, store=store)
 
 
 @router.delete("/production/agent-cli/turns/{turn_id}")
@@ -3008,11 +3000,9 @@ async def agent_cli_turn_cancel_endpoint(turn_id: str, request: Request) -> dict
 
 @router.delete("/production/agent-cli/turns/{turn_id}/record")
 async def agent_cli_turn_delete_endpoint(turn_id: str, request: Request) -> dict[str, Any]:
-    from . import agent_cli
-
     def delete(store) -> bool:
         _cancel_turn(store, turn_id)  # a run whose session is deleted stops, instead of failing on the missing record
-        return agent_cli.delete_live_turn_record(store, turn_id)
+        return live_turns.delete(store, turn_id)
 
     try:
         removed = await run_in_threadpool(delete, _get_store(request))

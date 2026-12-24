@@ -12,8 +12,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from core_daemon import (
-    agent_cli, agent_skills, image_limits, local_reconstruction, motion_doc, motion_edit, motion_library, production,
-    publish, reference_jobs, references, scene_runtime, scenes, sfx_engine, sfx_sources, skill_store, vfx_textures,
+    agent_cli, agent_skills, image_limits, live_turns, local_reconstruction, motion_doc, motion_edit, motion_library,
+    production, publish, reference_jobs, references, scene_runtime, scenes, sfx_engine, sfx_sources, skill_store,
+    vfx_textures,
 )
 from core_daemon.api import create_app
 from core_daemon.deliver import resolve_budget
@@ -270,7 +271,7 @@ def test_the_missing_parts_of_a_skill_are_named_down_to_the_section():
 
 def test_a_session_that_cannot_be_written_goes_on_and_says_so_once(tmp_path, monkeypatch):
     store = Store(tmp_path)
-    turn, _cancel = agent_cli.create_live_turn(scope="vfx", prompt="x", store=store)
+    turn, _cancel = live_turns.create(scope="vfx", prompt="x", store=store)
     real = agent_cli.os.replace
 
     def full(*_args):
@@ -278,12 +279,12 @@ def test_a_session_that_cannot_be_written_goes_on_and_says_so_once(tmp_path, mon
 
     monkeypatch.setattr(agent_cli.os, "replace", full)
     for text in ("one", "two"):
-        agent_cli.append_turn_event(turn["id"], "status", text)
-    events = [e["text"] for e in agent_cli.get_live_turn(turn["id"], store=store)["events"]]
+        live_turns.append_event(turn["id"], "status", text)
+    events = [e["text"] for e in live_turns.get(turn["id"], store=store)["events"]]
     assert "one" in events and "two" in events
     assert len([e for e in events if "No space left" in e]) == 1
     monkeypatch.setattr(agent_cli.os, "replace", real)
-    agent_cli.append_turn_event(turn["id"], "status", "three")
+    live_turns.append_event(turn["id"], "status", "three")
     saved = json.loads((store.root / "agent_turns" / turn["id"] / "turn.json").read_text(encoding="utf-8"))
     assert saved["events"][-1]["text"] == "three"
 

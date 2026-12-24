@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core_daemon import agent_cli, ai_keys, media, component_sheets, run_program
+from core_daemon import agent_cli, ai_keys, media, component_sheets, run_program, live_turns
 from core_daemon.flow_media import config, provider
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Store, Problem
@@ -23,7 +23,7 @@ def store(tmp_path):
 @pytest.mark.parametrize("scope", ["model_3d", "ui", "scene", "vfx", "motion"])
 def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scope):
     server = create_compact_mcp(store)
-    turn, _ = agent_cli.create_live_turn("media test", store=store, scope=scope, cli="codex")
+    turn, _ = live_turns.create("media test", store=store, scope=scope, cli="codex")
     records = Records(store)
     records.put_setting(config.KEY, config.Preferences().model_dump())
     records.put_setting(config.KEY + ".connected", True)
@@ -54,15 +54,15 @@ def test_every_workshop_reaches_the_same_providers_once(store, monkeypatch, scop
         assert calls[0][1] != calls[1][1]
     finally:
         MCP_CLIENT_INFO.reset(token)
-        agent_cli.cancel_live_turn(turn["id"])
+        live_turns.cancel(turn["id"])
 
 
 def test_a_call_that_was_cut_off_goes_on_and_a_finished_one_is_not_made_twice(store, monkeypatch):
     from core_daemon.flow_media import editor
 
-    monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
+    monkeypatch.setattr(live_turns, "get", lambda *_: {"status": "running", "scope": "motion", "retryCount": 0})
     events, calls = [], []
-    monkeypatch.setattr(agent_cli, "append_turn_event", lambda *args: events.append(args))
+    monkeypatch.setattr(live_turns, "append_event", lambda *args: events.append(args))
 
     def fetch(store, prompt, *, seconds, task):
         receipt = provider.Receipt(store, editor.MediaRequest("video", prompt, "veo-3.1-lite",
@@ -115,14 +115,14 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     told = []
     monkeypatch.setattr(run_program, "run", lambda cmd, *, stdin_bytes, **_: told.append(stdin_bytes.decode()) or (
         0, b'{"type":"item.completed","item":{"type":"agent_message","text":"ok"}}', b"", False))
-    turn, _ = agent_cli.create_live_turn("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
+    turn, _ = live_turns.create("two videos", store=store, scope="motion", cli="codex", retry_spec={"kind": "workflow"})
     caller = {"turnId": turn["id"], "scope": "motion"}
     made = media.workshop(store, caller, "video", "a jump, seen from the side ", seconds=4)
     with pytest.raises(Problem, match="outcome unknown"):
         media.workshop(store, caller, "video", " a kick\nwith \"both\" feet", seconds=8)
-    agent_cli.finish_live_turn(turn["id"], status="failed", error="the CLI ended")
-    agent_cli._LIVE_TURNS.clear()  # the app was started again in between
-    agent_cli.reopen_live_turn_for_retry(store, turn["id"])
+    live_turns.finish(turn["id"], status="failed", error="the CLI ended")
+    live_turns._TURNS.clear()  # the app was started again in between
+    live_turns.reopen(store, turn["id"])
     agent_cli.run_mcp_turn(store, "make them", timeout=30, cli="codex", scope="motion", turn_id=turn["id"], work_dir_override=tmp_path / "job")
     finished, waiting = [line for line in told[0].splitlines() if "studio_media" in line and line.startswith("- ")][:2]
     assert finished.startswith("- Finished") and made["path"] in finished and "a jump" in finished
@@ -131,13 +131,13 @@ def test_a_retried_turn_is_handed_what_the_first_session_made_and_what_it_still_
     assert call == {"kind": "video", "prompt": 'a kick\nwith "both" feet', "seconds": 8}
     media.workshop(store, caller, **call)
     assert found == [call["prompt"]] and len(submitted) == 2
-    assert [row["path"] is None for row in agent_cli.get_live_turn(turn["id"])["mediaCalls"]] == [False, False]
-    agent_cli.cancel_live_turn(turn["id"])
+    assert [row["path"] is None for row in live_turns.get(turn["id"])["mediaCalls"]] == [False, False]
+    live_turns.cancel(turn["id"])
 
 
 def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
     server = create_compact_mcp(store)
-    turn, _ = agent_cli.create_live_turn("test", store=store, scope="ui")
+    turn, _ = live_turns.create("test", store=store, scope="ui")
     for extra in ({"isRemote": True}, {"scope":"sfx"}, {"turnId":None}, {"scope":"all"}, {"scope":"scene"}):
         caller = {"turnId":turn["id"], "scope":"ui", **extra}
         token = MCP_CLIENT_INFO.set(caller)
@@ -149,7 +149,7 @@ def test_media_not_available_to_remote_cross_scope_or_unscoped_clients(store):
             assert err.value.status == 403
         finally:
             MCP_CLIENT_INFO.reset(token)
-    agent_cli.cancel_live_turn(turn["id"])
+    live_turns.cancel(turn["id"])
 
 
 def test_migration_and_automatic_login_do_not_change_explicit_choices(store):

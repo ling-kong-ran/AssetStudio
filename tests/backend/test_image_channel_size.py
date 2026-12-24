@@ -13,7 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, ai_keys, component_sheets, concept_drafts, concept_guide, media, turnaround_draw, vfx_textures
+from core_daemon import (
+    agent_cli, ai_keys, component_sheets, concept_drafts, concept_guide, live_turns, media, turnaround_draw,
+    vfx_textures,
+)
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -266,13 +269,13 @@ def workshop(store, monkeypatch, tmp_path):
     started = []
 
     def new_turn():
-        started.append(agent_cli.create_live_turn("draw", store=store, scope="vfx", cli="codex")[0])
+        started.append(live_turns.create("draw", store=store, scope="vfx", cli="codex")[0])
         return started[-1]
 
     yield SimpleNamespace(run=run, turn=new_turn, said=lambda turn: [
-        event["text"] for event in agent_cli.get_live_turn(turn["id"])["events"] if event["kind"] == "status"])
+        event["text"] for event in live_turns.get(turn["id"])["events"] if event["kind"] == "status"])
     for turn in started:
-        agent_cli.cancel_live_turn(turn["id"])
+        live_turns.cancel(turn["id"])
 
 
 def test_a_smaller_picture_is_told_to_the_agent_and_in_the_workshop(store, provider, workshop):

@@ -18,7 +18,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 
-from core_daemon import agent_cli, agent_model_jobs
+from core_daemon import agent_cli, agent_model_jobs, live_turns
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
@@ -949,7 +949,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
 
     # A single-asset job linked to a local CLI turn stays modeling while the turn is running,
     # and immediately reconciles to failed the moment the turn ends without completing the job.
-    turn_snap, _ = agent_cli.create_live_turn("build fortress", store=store, scope="model")
+    turn_snap, _ = live_turns.create("build fortress", store=store, scope="model")
     sa_linked = "sa_bbbbbbbbbbbbbbbbbbbb"
     sa_linked_dir = store.exports / "single_assets" / sa_linked
     sa_linked_dir.mkdir(parents=True)
@@ -960,7 +960,7 @@ def test_single_asset_and_agent_jobs_reconcile_idle_and_finished_turn(tmp_path: 
     )
     assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "modeling"
 
-    agent_cli.finish_live_turn(turn_snap["id"], status="failed", error="CLI timed out")
+    live_turns.finish(turn_snap["id"], status="failed", error="CLI timed out")
     assert agent_model_jobs.get_job(store, sa_linked)["stage"] == "failed"
 
     # Same immediate reconciliation for MCP-created am_* task_start jobs bound to a finished turn.

@@ -15,11 +15,11 @@ import pytest
 
 from links import link_folder
 from core_daemon import (
-    agent_cli,
     agent_model_jobs,
     component_build,
     component_sheets,
     editors,
+    live_turns,
     publish,
     reference_jobs,
     single_asset,
@@ -326,7 +326,7 @@ def test_agent_turn_retry_and_managed_editor_survive_move(tmp_path: Path):
     root_b = tmp_path / "turn_b"
     store_a = Store(root_a)
 
-    snap, _ev = agent_cli.create_live_turn(
+    snap, _ev = live_turns.create(
         "refine chair",
         store=store_a,
         scope="model_3d",
@@ -337,7 +337,7 @@ def test_agent_turn_retry_and_managed_editor_survive_move(tmp_path: Path):
     tid = snap["id"]
     work_a = root_a / "agent_turns" / tid / "work"
     (work_a / "draft.py").write_text("# draft", encoding="utf-8")
-    agent_cli.finish_live_turn(tid, status="failed", error="interrupted", cleanup_work_on_success=False)
+    live_turns.finish(tid, status="failed", error="interrupted", cleanup_work_on_success=False)
 
     # Also save a managed Blender path and an external Godot path in editors.json.
     managed_blender = root_a / "editors" / "blender" / "5.2.0" / "blender"
@@ -354,19 +354,19 @@ def test_agent_turn_retry_and_managed_editor_survive_move(tmp_path: Path):
     )
 
     # Clear in-memory turn cache to simulate daemon restart after library move.
-    with agent_cli._LIVE_TURNS_LOCK:
-        agent_cli._LIVE_TURNS.pop(tid, None)
+    with live_turns._LOCK:
+        live_turns._TURNS.pop(tid, None)
 
     store_b = _move_library(root_a, root_b)
 
-    # 1. Agent turn resolves workDir under root B and preserves hasContext + reopen_live_turn_for_retry.
-    loaded = agent_cli.get_live_turn(tid, store=store_b)
+    # 1. Agent turn resolves workDir under root B and preserves hasContext + live_turns.reopen.
+    loaded = live_turns.get(tid, store=store_b)
     assert loaded is not None
     assert loaded["hasContext"] is True
-    _reopened, raw_ctx, _cancel = agent_cli.reopen_live_turn_for_retry(store_b, tid)
+    _reopened, raw_ctx, _cancel = live_turns.reopen(store_b, tid)
     assert Path(raw_ctx["workDir"]) == root_b / "agent_turns" / tid / "work"
     assert (Path(raw_ctx["workDir"]) / "draft.py").is_file()
-    agent_cli.finish_live_turn(tid, status="cancelled", cleanup_work_on_success=False)
+    live_turns.finish(tid, status="cancelled", cleanup_work_on_success=False)
 
     # 2. Managed editor resolves under root B; external editor is untouched!
     saved_eds = editors.load_saved_editors(store_b)

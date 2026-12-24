@@ -27,7 +27,7 @@ from typing import Any, Callable
 
 from PIL import Image
 
-from . import agent_cli, agent_files, agent_skills, damaged_files, projects, shared_files
+from . import agent_cli, agent_files, agent_skills, damaged_files, live_turns, projects, shared_files
 from .agent_cli import (
     BUILTIN_CLI_IDS,
     BUILTIN_CLI_SPECS,
@@ -114,7 +114,7 @@ def _owning_turn_finished(store: Store, turn_id: Any) -> bool:
     tid = str(turn_id or "").strip()
     if not tid:
         return False
-    snap = agent_cli.get_live_turn(tid, store=store)
+    snap = live_turns.get(tid, store=store)
     if snap is None:
         return True
     return str(snap.get("status") or "") != "running"

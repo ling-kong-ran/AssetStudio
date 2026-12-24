@@ -22,7 +22,7 @@ except ImportError:
 
 from PIL import Image
 
-from . import agent_files, ai_keys, motion_edit, motion_library, sfx_classes, sfx_engine
+from . import agent_files, ai_keys, live_turns, motion_edit, motion_library, sfx_classes, sfx_engine
 from .i18n import tr
 from .presets import library
 from .references import clean_image
@@ -914,7 +914,7 @@ def run_studio_agent(
     lines_before, pictures_before, notes, unanswered = _attached_before(store, cfg, hist, ctx.get("attachments"))
     if turn_id:
         for note in notes:
-            agent_cli.append_turn_event(turn_id, "status", note)
+            live_turns.append_event(turn_id, "status", note)
     noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
 
     if cfg is None:
@@ -952,7 +952,7 @@ def run_studio_agent(
     att_lines += lines_before
     pictures += pictures_before
     if turn_id:
-        agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
+        live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
     if protocol == "openai" and ai_keys.is_openai(cfg["baseUrl"]):
         converse = _run_responses_loop
@@ -1001,7 +1001,6 @@ def _spawn_studio_agent_turn_worker(
     resume_id: str | None = None,
 ) -> None:
     import threading
-    from . import agent_cli
     from .i18n import current_locale, use_locale
 
     locale = current_locale()
@@ -1021,7 +1020,7 @@ def _spawn_studio_agent_turn_worker(
                     resume_id_override=resume_id,
                     cancel_event=cancel_ev,
                 )
-                agent_cli.finish_live_turn(
+                live_turns.finish(
                     turn_id,
                     status="completed",
                     reply=res["reply"],
@@ -1030,12 +1029,12 @@ def _spawn_studio_agent_turn_worker(
                 )
             except Problem as exc:
                 status = "cancelled" if exc.code == "TURN_CANCELLED" or cancel_ev.is_set() else "failed"
-                agent_cli.append_turn_event(turn_id, "error" if status == "failed" else "status", str(exc))
-                agent_cli.finish_live_turn(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
+                live_turns.append_event(turn_id, "error" if status == "failed" else "status", str(exc))
+                live_turns.finish(turn_id, status=status, error=str(exc), cleanup_work_on_success=False)
             except Exception as exc:
                 msg = str(exc) or tr("执行出错")
-                agent_cli.append_turn_event(turn_id, "error", msg)
-                agent_cli.finish_live_turn(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
+                live_turns.append_event(turn_id, "error", msg)
+                live_turns.finish(turn_id, status="failed", error=msg, cleanup_work_on_success=False)
 
     from . import projects
     threading.Thread(target=projects.copy_project_context(store).run, args=(_worker,), daemon=True, name=f"studio-agent-turn-{turn_id}").start()
@@ -1078,7 +1077,7 @@ def start_studio_agent_turn(
         "providerId": provider_id,
         "sessionId": session_id,
     }
-    turn_snapshot, cancel_ev = agent_cli.create_live_turn(
+    turn_snapshot, cancel_ev = live_turns.create(
         display_msg,
         store=store,
         scope="all",

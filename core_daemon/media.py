@@ -14,7 +14,7 @@ import threading
 
 from PIL import Image
 
-from . import agent_cli, ai_keys
+from . import agent_cli, ai_keys, live_turns
 from .i18n import tr
 from .store import Problem
 
@@ -165,11 +165,11 @@ class _Turn:
         return self.path
 
     def check_cancelled(self):
-        if (agent_cli.get_live_turn(self.turn_id) or {}).get("status") != "running":
+        if (live_turns.get(self.turn_id) or {}).get("status") != "running":
             raise Problem(409, tr("任务已取消"), code="MEDIA_STOPPED")
 
     def log(self, message):
-        agent_cli.append_turn_event(self.turn_id, "status", message)
+        live_turns.append_event(self.turn_id, "status", message)
 
 
 # Activity follows a single local tool call, independent of any graph context.
@@ -183,7 +183,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     from . import projects
     scope = caller.get("scope")
     tid = caller.get("turnId")
-    turn = agent_cli.get_live_turn(tid) if tid and not caller.get("isRemote") else None
+    turn = live_turns.get(tid) if tid and not caller.get("isRemote") else None
     if scope not in SCOPES or not turn or turn["scope"] != scope or turn["status"] != "running":
         raise Problem(403, tr("不支持的工坊作用域：{scope}", scope=scope), code="MEDIA_LOCAL_TURN")
     prompt = prompt.strip()
@@ -205,7 +205,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
             return previous["value"]
         call = {"kind": kind, "prompt": prompt, **({"seconds": seconds} if kind == "video" else {}),
                 **({"attachments": attachments} if attachments else {})}
-        agent_cli.note_media_call(tid, call)
+        live_turns.note_media_call(tid, call)
         token = active_turn.set(ctx)
         try:
             if kind == "video":
@@ -221,7 +221,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
                   "provider": details.get("provider"), "credits": details.get("credits"),
                   **({"warning": result["warning"]} if result.get("warning") else {})}
         ctx.records.once_done(ctx.run_id, "output", output)
-        agent_cli.note_media_call(tid, call, output["path"])
+        live_turns.note_media_call(tid, call, output["path"])
         return output
 
 
