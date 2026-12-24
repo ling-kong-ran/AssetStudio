@@ -175,6 +175,9 @@ JudgeFn = Callable[[State], ResumeDecision]
 ApplyFn = Callable[[State, ResumeDecision], Mapping[str, Any] | None]
 # Picks the next node after the confirmation; returning None means the default next node.
 RouteFn = Callable[[State], str | None]
+# What a person says when the run goes back to a step: (the state in front of the step, the newest state, the step,
+# {"note", "items": [{"key", "note"}]}) -> what is put into the state for it. Refuses with a 422 what the step cannot read.
+ReopenFn = Callable[[State, State, str, Mapping[str, Any]], Mapping[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -231,8 +234,10 @@ class GraphSpec:
     enters: tuple[str, ...] = ()
     # What a child run hands to its parent when it completes.
     output: Callable[[State], dict[str, Any]] | None = None
-    # Main-graph checkpoint that launches this stage's children.
+    # The step of the graph above that waits for the runs of this one.
     parent_node: str | None = None
+    # Takes what is said when the run goes back to one of the steps. Without it only the step can be named.
+    reopen: ReopenFn | None = None
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import importlib
 import io
 import json
@@ -615,8 +616,10 @@ def test_a_scene_that_stopped_for_a_picture_goes_on_with_the_designs_it_has(libr
         # Going back to this step is a wish for other effects, whether the request is the same or a new one.
         runtime.rollback(run_id, node_id="compose")
         assert finished(run_id)["status"] == "completed" and planned == ["one", "two"] * 2
-        params = runtime.records.run(run_id)["input"]["composeParams"]
-        runtime.rollback(run_id, node_id="compose", values={"composeParams": {**params, "items": [{"prompt": "three"}]}})
+        params, main = runtime.records.run(run_id)["input"]["composeParams"], DEFN.graphs["main"]
+        registry.register(dataclasses.replace(DEFN, graphs={**DEFN.graphs, "main": dataclasses.replace(
+            main, reopen=lambda before, latest, step, said: {"composeParams": {**params, "items": [{"prompt": said["note"]}]}})}))
+        runtime.rollback(run_id, node_id="compose", said={"note": "three", "items": []})
         run = finished(run_id)
         assert run["status"] == "completed" and planned[4:] == ["three"], run["error"]
     finally:

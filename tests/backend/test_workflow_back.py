@@ -8,6 +8,7 @@ import pytest
 
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
+from core_daemon.store import Problem
 from core_daemon.workflow import registry
 
 
@@ -101,3 +102,73 @@ def test_a_lasting_mark_survives_going_back(rt, answers):  # noqa: F811
     rt.rollback(run_id, node_id="plan")
     wait_for(lambda: seen and rt.records.run(run_id)["status"] == "waiting_human")
     assert seen == [[True, False]]
+
+
+# ---------------------------------------------------------------- going back with something said
+
+
+@pytest.fixture
+def listens(rt):  # noqa: F811
+    """`plan` and `collect` read a note. The calls of `reopen` are listed."""
+    asked = []
+
+    def reopen(before, latest, step, said):
+        asked.append((step, len(before.get("trail", [])), len(latest["trail"])))
+        if not said["note"]:
+            raise Problem(422, "say something")
+        return {"job": said["note"]}
+
+    def noted(name):
+        return lambda state: fx.bump(name) or {"trail": [f"{name} {state.get('job')}"]}
+
+    demo = fx.definition().graphs["main"]
+    change(main={"reopen": reopen, "nodes": [dataclasses.replace(node, fn=noted(node.id)) if node.id in ("plan", "collect")
+                                             else node for node in demo.nodes]})
+    return asked
+
+
+def test_a_step_reads_what_was_said_every_time_it_is_done_again(rt, counter, listens):  # noqa: F811
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    done = len(rt._graph(rt.records.run(run_id)).get_state(rt._config(run_id)).values["trail"])
+    for step, before in (("collect", 4), ("plan", 0)):
+        for time, note in enumerate(("darker", "brighter", None, "red"), 1):
+            rt.rollback(run_id, node_id=step, said=note and {"note": note, "items": []})
+            finish(rt, run_id)
+            # Without a word it is done like the last time.
+            assert f"{step} {note or 'brighter'}" in trail(rt, run_id), f"{step} was left out the {time}. time"
+        assert listens == [(step, before, done)] * 3
+        listens.clear()
+    assert fx.node_counts(counter)["collect"] == 9 and fx.node_counts(counter)["plan"] == 5
+
+
+def test_what_cannot_be_read_leaves_the_run_as_it_was(rt, counter, listens):  # noqa: F811
+    run_id = rt.start("demo.standard", {})["run_id"]
+    before = finish(rt, run_id)
+    events = rt.detail(run_id)["lastSeq"]
+    with pytest.raises(Problem, match="say something"):
+        rt.rollback(run_id, node_id="collect", said={"note": "", "items": []})
+    change(main={"reopen": None})
+    with pytest.raises(Problem) as deaf:
+        rt.rollback(run_id, node_id="collect", said={"note": "darker", "items": []})
+    assert (deaf.value.status, deaf.value.code) == (422, "WORKFLOW_SAID_UNREAD")
+    assert rt.records.run(run_id) == before and rt.detail(run_id)["lastSeq"] == events
+
+
+def test_values_that_would_lead_to_another_step_are_refused_and_nothing_has_changed(rt, counter):  # noqa: F811
+    """The step before chooses the next one again once the values are in the state."""
+    demo = fx.definition().graphs["main"]
+    change(main={"reopen": lambda before, latest, step, said: {"job": "elsewhere"}, "nodes": [
+        dataclasses.replace(node, route=lambda s: "deliver" if s["job"] == "elsewhere" else None, routes=("deliver",))
+        if node.id == "submit" else node for node in demo.nodes]})
+    run_id = rt.start("demo.standard", {})["run_id"]
+    finish(rt, run_id)
+    ran = fx.node_counts(counter)
+    with pytest.raises(RuntimeError, match="deliver"):
+        rt.rollback(run_id, node_id="collect", said={"note": "x", "items": []})
+    now = rt.records.run(run_id)
+    assert now["status"] == "completed" and now["output"]["digest"] and fx.node_counts(counter) == ran
+    assert [node["status"] for node in rt.detail(run_id)["nodes"]] == ["done"] * 8
+    rt.rollback(run_id, node_id="collect")
+    finish(rt, run_id)
+    assert fx.node_counts(counter)["collect"] == 2

@@ -362,20 +362,18 @@ def test_rollback_reruns_from_node_on(rt, counter, node):
     assert len(rt.detail(run_id)["children"]) == 2
 
 
-def test_rollback_with_values_and_busy_refusal(rt):
+def test_a_run_that_is_at_work_does_not_go_back(rt):
     entered, release = threading.Event(), threading.Event()
     run_id = rt.start("demo.standard", {})["run_id"]
     finish(rt, run_id)
     fx.hooks["collect"] = lambda r: (entered.set(), release.wait(20))
-    rt.rollback(run_id, node_id="collect", values={"job": "forced"})
+    rt.rollback(run_id, node_id="collect")
     assert entered.wait(20)
     with pytest.raises(Problem) as busy:
         rt.rollback(run_id, node_id="plan")
     assert busy.value.status == 409
     release.set()
     finish(rt, run_id)
-    graph = rt._graph({"workflow_id": "demo.standard", "graph": "main"})
-    assert graph.get_state(rt._config(run_id)).values["job"] == "forced"
 
 
 def test_rollback_claims_parent_before_cancelling_last_child(rt, counter):

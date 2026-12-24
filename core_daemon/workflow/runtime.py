@@ -34,7 +34,7 @@ from ..i18n import current_locale, tr, use_locale
 from ..store import Problem
 from . import files, gates, packs, procs, registry
 from . import policy as policy_rules
-from .checkpointer import close_saver, delete_thread, open_saver
+from .checkpointer import close_saver, delete_thread, drop_checkpoint, open_saver
 from .types import (
     LIVE_STATUSES, TERMINAL_STATUSES, Cancelled, Doubt, GraphSpec, WorkflowDefinition, WorkflowPolicy,
 )
@@ -1016,8 +1016,9 @@ class WorkflowRuntime:
     @_tree_control
     def rollback(
         self, run_id: str, *, node_id: str | None = None, checkpoint_id: str | None = None,
-        values: dict[str, Any] | None = None,
+        said: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """Go back to a step and go on from there. `said`: see `ReopenFn`."""
         run = self._need(run_id)
         self._need_fit(run)
         # An executor that has set a settled status only has bookkeeping left; it never writes the graph again.
@@ -1034,6 +1035,7 @@ class WorkflowRuntime:
                     break
         index = self._rollback_target(lineage, node_id, checkpoint_id)
         target = lineage[index]
+        values = self._reopened(run, lineage, index, said) if said is not None else None
         # Claim the parent BEFORE touching any child. A last-child completion can otherwise wake the
         # old timeline between cancelling the child and creating the fork, even during cancel() itself.
         if not self._set(run_id, "queued", expect=[run["status"]]):
@@ -1042,11 +1044,7 @@ class WorkflowRuntime:
             # A step that is done again must not get its old result. Before the way back is saved: a crash in between only
             # makes work anew, the other way round it would bring the old results back.
             self.records.once_forget(run_id, _iso_to_epoch(target.created_at))
-            if values:
-                as_node = lineage[index - 1].next[0] if index > 0 else "__start__"
-                new_cfg = graph.update_state(target.config, values, as_node=as_node)
-            else:
-                new_cfg = graph.update_state(target.config, None, as_node="__copy__")
+            new_cfg = self._fork(graph, lineage, index, values)
         except BaseException:
             self._set(run_id, run["status"], expect=["queued"], finished_at=run.get("finished_at"))
             self._maybe_wake(self._need(run_id))
@@ -1061,13 +1059,35 @@ class WorkflowRuntime:
         self._emit(run_id, "rollback", {
             "nodeId": target.next[0].removeprefix("gate_") if target.next else None,
             "checkpointId": target.config["configurable"]["checkpoint_id"],
-            "forkId": new_cfg["configurable"]["checkpoint_id"], "redo": nodes,
+            "forkId": new_cfg["configurable"]["checkpoint_id"], "redo": nodes, **({"said": said} if said else {}),
         })
         self.records.update_run(run_id, error=None, finished_at=None, current_node=None,
                                 output=None, final_asset_id=None)
         self.records.clear_outcome_dispatches(run_id)
         self._dispatch(run_id, None)
         return self._need(run_id)
+
+    def _reopened(self, run: dict[str, Any], lineage: list[Any], index: int, said: dict[str, Any]) -> dict[str, Any]:
+        """What was said, as values for the state of the step. The graph names the ones it reads."""
+        spec, target = self._graph_spec(run), lineage[index]
+        if spec.reopen is None or not target.next:
+            raise Problem(422, tr("这个工作流的步骤不读取返工说明，只能原样重做"), code="WORKFLOW_SAID_UNREAD")
+        step = target.next[0].removeprefix("gate_")
+        return gates.checked(spec.reopen(target.values, lineage[-1].values, step, said), spec.state, step)
+
+    def _fork(self, graph: Any, lineage: list[Any], index: int, values: dict[str, Any] | None) -> dict[str, Any]:
+        """A new end of the timeline in front of the same step as `lineage[index]`, with `values` put into the state."""
+        target = lineage[index]
+        if values is None:
+            return graph.update_state(target.config, None, as_node="__copy__")
+        # Values are put in as a result of the step before, in front of which earlier returns with values can stand.
+        while index and not self._stepped(lineage[index - 1], lineage[index]):
+            index -= 1
+        fork = graph.update_state(target.config, values, as_node=lineage[index - 1].next[0] if index else "__start__")
+        if (ahead := graph.get_state(fork).next) != target.next:  # that step chose anew what comes next
+            drop_checkpoint(self.store, fork["configurable"]["thread_id"], fork["configurable"]["checkpoint_id"])
+            raise RuntimeError(f"with these values the run goes on at {ahead}, not at {target.next}")
+        return fork
 
     @staticmethod
     def _rollback_target(lineage: list[Any], node_id: str | None, checkpoint_id: str | None) -> int:
@@ -1292,9 +1312,9 @@ class WorkflowRuntime:
 
     @staticmethod
     def _stepped(before: Any, after: Any) -> bool:
-        """Whether `after` holds the result of the step that was next in `before`. Values put into the state for going back
-        to a step leave the same step next."""
-        return after.metadata.get("source") != "update" or after.next != before.next
+        """Whether `after` holds the result of the step that was next in `before`. Otherwise the run went back to that step
+        with values, which leaves it next."""
+        return after.metadata["source"] == "loop" or after.next != before.next
 
     def _read_flow(self, run: dict[str, Any]) -> tuple[list[Any], dict[str, int], set[str]]:
         lineage = self._lineage(self._graph(run), self._config(run["run_id"]))

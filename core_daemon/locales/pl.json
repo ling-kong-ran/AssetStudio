@@ -3446,5 +3446,6 @@
   "接下来由 {label} 来做": "Dalej pracuje {label}",
   "有附件已经不在了，请重新添加": "Jednego z załączników już nie ma. Dodaj go ponownie",
   "由 {label} 来画图": "Obraz rysuje {label}",
-  "超过 {seconds} 秒没有画完": "nie skończył w ciągu {seconds} s"
+  "超过 {seconds} 秒没有画完": "nie skończył w ciągu {seconds} s",
+  "这个工作流的步骤不读取返工说明，只能原样重做": "Kroki tego przepływu pracy nie czytają uwag do poprawek. Można je tylko powtórzyć bez zmian."
 }

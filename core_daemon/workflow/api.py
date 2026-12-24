@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from .. import agent_cli, projects, provider_login
 from ..i18n import tr
+from ..request_body import RequestBody
 from ..store import Problem
 from . import applied_edits
 from . import policy as policy_rules
@@ -49,6 +50,24 @@ CALLBACK_FIELDS = ("action", "note", "itemDecisions", "formValues", "selectedPar
 TESTABLE = ("desktop_os", "webhook")
 JsonBody = Annotated[dict[str, Any], Body()]
 LAYER_NAME = re.compile(r"layer_[0-9a-f]{16}\.png")
+
+
+class SaidOfItem(RequestBody):
+    key: str
+    note: str = ""
+
+
+class Said(RequestBody):
+    """What a person wants different when a step is done again, about all of it and about single entries of its result."""
+
+    note: str = ""
+    items: list[SaidOfItem] = []
+
+
+class GoBack(RequestBody):
+    nodeId: str | None = None
+    checkpointId: str | None = None
+    said: Said | None = None
 
 
 class Services:
@@ -429,10 +448,9 @@ def create_router(store) -> APIRouter:
         return detail(run_id)
 
     @router.post("/runs/{run_id}/rollback")
-    def rollback(run_id: str, body: JsonBody):
-        data = _dict_body(body)
-        runtime.rollback(run_id, node_id=data.get("nodeId"), checkpoint_id=data.get("checkpointId"),
-                         values=data.get("values"))
+    def rollback(run_id: str, body: GoBack):
+        runtime.rollback(run_id, node_id=body.nodeId, checkpoint_id=body.checkpointId,
+                         said=body.said.model_dump() if body.said else None)
         return detail(run_id)
 
     @router.get("/runs/{run_id}/outputs")

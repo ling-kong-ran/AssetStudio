@@ -3254,5 +3254,6 @@
   "接下来由 {label} 来做": "{label} takes over from here",
   "有附件已经不在了，请重新添加": "An attachment is no longer there. Please add it again",
   "由 {label} 来画图": "{label} is drawing the picture",
-  "超过 {seconds} 秒没有画完": "it was not finished after {seconds} seconds"
+  "超过 {seconds} 秒没有画完": "it was not finished after {seconds} seconds",
+  "这个工作流的步骤不读取返工说明，只能原样重做": "The steps of this workflow do not read rework notes. They can only be run again as they are."
 }

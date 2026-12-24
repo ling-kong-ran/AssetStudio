@@ -188,6 +188,12 @@ def test_cancel_recover_rollback_over_http(env):
     assert out.status_code == 200
     run_to(env, run_id)
     assert env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "nope"}).status_code == 404
+    # The state of a step is not the caller's to write, and words go only to a workflow that reads them.
+    for refused in ({"values": {"job": "x"}}, {"said": {"text": "x"}}, {"said": {"note": "x", "items": [{"key": "a", "add": 1}]}}):
+        assert env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "collect", **refused}).status_code == 422
+    out = env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "collect", "said": {"note": "x"}})
+    assert (out.status_code, out.json()["code"]) == (422, "WORKFLOW_SAID_UNREAD")
+    assert env.svc.records.run(run_id)["status"] == "completed"
     entered, release = threading.Event(), threading.Event()
     fx.hooks["deliver"] = lambda r: (entered.set(), release.wait(20))
     env.client.post(f"/workflow/runs/{run_id}/rollback", headers=H, json={"nodeId": "deliver"})

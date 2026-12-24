@@ -3370,5 +3370,6 @@
   "接下来由 {label} 来做": "{label} prend la suite",
   "有附件已经不在了，请重新添加": "Une pièce jointe n'existe plus. Ajoutez-la de nouveau",
   "由 {label} 来画图": "{label} dessine l'image",
-  "超过 {seconds} 秒没有画完": "ce n'était pas fini après {seconds} secondes"
+  "超过 {seconds} 秒没有画完": "ce n'était pas fini après {seconds} secondes",
+  "这个工作流的步骤不读取返工说明，只能原样重做": "Les étapes de ce workflow ne lisent pas les consignes de reprise. Elles ne peuvent être refaites qu’à l’identique."
 }

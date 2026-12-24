@@ -10,7 +10,7 @@ Rules the construction keeps (they come from how LangGraph re-runs a node after 
 - An answer the step cannot use is used up too (`_wrap_gate`): the question is asked again and says why. That is remembered,
   so that the refused answer is not tried once more when the gate runs again with the next one.
 - `interrupt()` stops a node by raising `GraphBubbleUp`. A `try` around it, or around a helper that asks, lets that pass.
-- LangGraph drops keys of an update that the state class does not declare, without a word. `_checked` refuses them.
+- LangGraph drops keys of an update that the state class does not declare, without a word. `checked` refuses them.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ def task_id() -> str:
     return get_runtime().execution_info.task_id
 
 
-def _checked(update: Any, state: type, node: str) -> dict[str, Any]:
+def checked(update: Any, state: type, node: str) -> dict[str, Any]:
     unknown = sorted(set(update or {}) - set(get_type_hints(state)))
     if unknown:
         raise TypeError(f"step {node!r} returned {', '.join(unknown)}, which {state.__name__} does not declare")
@@ -170,7 +170,7 @@ def _wrap_node(spec: NodeSpec, state_type: type) -> Callable[[State], Any]:
         try:
             if spec.by in ("ai", "paid"):
                 _spend_gate(ctx, spec)
-            update = _checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
+            update = checked(spec.fn(state) if spec.fn else None, state_type, spec.id)
         except GraphBubbleUp:
             raise
         except Exception as exc:
@@ -225,7 +225,7 @@ def _wrap_gate(spec: NodeSpec, defn: WorkflowDefinition, state_type: type) -> Ca
         return apply(state, decision)
 
     def apply(state: State, decision: ResumeDecision) -> Any:
-        return _checked(spec.apply(state, decision) if spec.apply else None, state_type, f"gate_{spec.id}")
+        return checked(spec.apply(state, decision) if spec.apply else None, state_type, f"gate_{spec.id}")
 
     gate.__name__ = f"gate_{spec.id}"
     return gate

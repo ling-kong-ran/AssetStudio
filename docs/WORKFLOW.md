@@ -112,6 +112,8 @@ python -m core_daemon.workflow.packs model_3d.standard
 - 用 `run_program.run` 或 `blender.run` 启动的程序随运行一起停：已经停止就不启动，正在运行就结束它，然后抛 `Cancelled`，步骤不用传停止信号。只有停下后还要先处理程序输出的调用方才传自己的 `cancel_event`。步骤自己开的线程要用 `copy_context().run` 启动，否则里面的程序不属于这个运行。
 - Blender 崩溃时，`blender.run` 自动再启动一次，并写进运行日志；超时、脚本报错和停止不重试。脚本直接修改的文件要列在 `changes` 里，没做成时恢复原样。
 - 运行停止后还有事在别处接着进行时（例如网站上已经开始的生成），步骤用 `raise Cancelled(说明)` 停下，说明记在运行的 `error` 里，界面写在“已停止”旁边。
+- 人的回答用不上时（`apply` 以 422 拒绝），问题继续开着，请求的 `problem` 写明原因，步骤本身不重跑。`validate_decision` 仍然用来在收下回答之前就拒绝。自动作出的回答被拒绝时运行失败。切到无人托管后没能自动决定的，也在这个问题的 `problem` 里说明。
+- 回退可以带一句话：`POST /workflow/runs/{id}/rollback` 的 `said` 写 `note` 和逐项的 `items`（`key`、`note`），由图的 `GraphSpec.reopen` 转成这一步要读的状态。没有 `reopen` 的图只能指定步骤，带了 `said` 会被拒绝。
 - 后端重启时，没跑完的运行标为 `interrupted`，进度保留。确认方式是 `auto` 的随后自己接着跑，其他方式的等用户点「接着做」。用户停下的和失败的运行不会自己接着跑。
 
 ## 手工微调
