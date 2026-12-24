@@ -46,6 +46,7 @@
 | Agent 会话的文件：工作文件夹、能读和能指名的位置、用户的附件、交给工作流步骤的模型、清理没人用的文件夹 | `core_daemon/agent_files.py` |
 | 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
 | 从建模网站得到一个模型 | 工作流步骤用 `core_daemon/workflow/website_steps.py`：`generate` 开 Agent 会话、断了接着做、只有人能做的事才问人；`wait_ready` 在为它花别的钱之前先确认网站能用。Agent 在网页上能做什么、一次会话怎样开始和结束写在 `core_daemon/website_task.py`，桌面版执行这些操作的是 `desktop/providerView.cjs`，有没有登录问 `core_daemon/provider_login.py`。网站的名称和地址只写在 `core_daemon/data/websites.json`；代码、提示词和 Skill 不写任何网站的按钮、文字和路径 |
+| 写成数据的工作流（工作流包）：格式、检查、可以公开的部分、由它建图 | `core_daemon/workflow/package/` 的 `read`、`front`、`definition`。一种步骤是 `core_daemon/workflow/kinds/` 里的一个文件，现在只有声明，还不能执行。约定见 `docs/WORKFLOW.md` 的「工作流包」 |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 场景的布景：天空、灯、地面、背景、散布的模型和雾，做成各处共用的一个模型、一张天空图和一张灯表 | `core_daemon/scene_design/sets.py` 的 `build`；视图、出图和引擎包都用它的文件，不另做一份。天空和材质用的图片由 `scene_design/pictures.py` 保存 |

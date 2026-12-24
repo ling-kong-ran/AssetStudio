@@ -2,6 +2,7 @@
 to the open workspace. A real HTTP cloud on loopback, no model and no browser."""
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import time
@@ -12,7 +13,9 @@ import pytest
 
 from cloud_fixture import make_synthetic_model_glb, seed_presets
 from core_daemon import model_library, motion_library, planner, scenes, studio_agent, vfx_library, vfx_model
+from core_daemon.mcp_compact import MCP_CLIENT_INFO, create_compact_mcp
 from core_daemon.motion_design.rig import STANDARD
+from core_daemon.scene_design import camera
 from core_daemon.sound_design import library as sounds
 from core_daemon.store import Problem
 from core_daemon.workflow import registry
@@ -257,6 +260,22 @@ def test_a_shot_of_a_paid_effect_is_measured_even_where_the_package_goes_without
         run, asked = drive(runtime, run_id)
         found[origin] = [row["data"]["frameChecks"]["warnings"] for row in asked if "frameChecks" in row["data"]]
     assert found["vfx.paid_dome"] and found["vfx.paid_dome"] == found[None]
+
+
+def test_an_agent_that_checks_the_shots_of_a_saved_scene_gets_the_size_of_a_paid_effect_and_not_its_design(store, stage):
+    made = scene_with(paid_dome(), "vfx.paid_dome")
+    made["shots"] = [shot(subjects=["dome"])]
+    saved = scenes.save_scene(store, name="Dome", scene=made)
+    as_agent = MCP_CLIENT_INFO.set({"mcp": True})
+    try:
+        result = asyncio.run(create_compact_mcp(store).call_tool("scene", {"action": "check_shots", "scene_id": saved["id"]}))
+    finally:
+        MCP_CLIENT_INFO.reset(as_agent)
+    text = (result[0] if isinstance(result, tuple) else result)[0].text
+    answer = json.loads(text)
+    assert answer["ok"], answer
+    assert answer["data"]["boxes"]["dome"]["min"][1] < answer["data"]["boxes"]["dome"]["max"][1]
+    assert answer["data"]["findings"] == camera.bake(store, made)["findings"] and PAID not in text
 
 
 def test_a_note_on_a_frame_still_finds_the_moments_of_a_paid_effect(store, runtime, stage, monkeypatch):
