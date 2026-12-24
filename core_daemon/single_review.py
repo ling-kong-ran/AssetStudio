@@ -9,6 +9,7 @@ from pathlib import Path
 from .model_critic import localize_reason
 from .single_asset import _folder, _public, _read, not_reviewed_reason, waiting_for
 from . import damaged_files, turnaround_draw
+from .agent_model_jobs import _is_single_asset_lock_live
 from .store import Problem
 
 _DOWNLOADS = {
@@ -90,13 +91,13 @@ def recent(store, limit=10, *, project: str | None = None):
         if raw is None or raw.get("id") != root.name:
             continue
         try:
-            items.append(_item(root, raw, undrawn))
+            items.append(_item(store, root, raw, undrawn))
         except (KeyError, TypeError) as exc:  # not a record this version writes
             damaged_files.skipped(store, path, exc)
     return projects.filter_items(store, "single_asset", items, project=project)[: max(1, int(limit))]
 
 
-def _item(root, raw, undrawn):
+def _item(store, root, raw, undrawn):
     job = _public(raw)
     item = {
         k: job[k]
@@ -134,8 +135,8 @@ def _item(root, raw, undrawn):
         if sheet.get("consistency")
         else None,
     }
-    item["busy"] = (root / "active").exists()
-    item["waitingFor"] = None if item["busy"] else waiting_for(raw, undrawn)
+    item["busy"] = _is_single_asset_lock_live(root)
+    item["waitingFor"] = None if item["busy"] else waiting_for(store, raw, undrawn)
     item["downloads"] = [
         k
         for k, (key, _) in _DOWNLOADS.items()

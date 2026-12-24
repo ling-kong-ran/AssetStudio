@@ -504,7 +504,7 @@ def _choose_download(page, group, req):
     # Reconfirm identity after hover; Flow can replace the node or reorder the grid.
     card = _describe(group)
     if not card or not _eligible(card, req.kind, req):
-        raise FlowError("ambiguous_result")
+        raise FlowError("download_unavailable", retry=True)
     action = button(group, DOWNLOAD)
     if not action:
         more = button(group, MORE)

@@ -3057,5 +3057,11 @@
   "正在生成概念图，请等它完成": "Bir konsept görseli çiziliyor. Bitmesini bekleyin.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "Kullanılabilir görsel kanalı yok; bu yüzden konsept ön, sağ ve üst görünüm olarak çizilemiyor. AI Kanalları'nda bir görsel kanalı ayarlayın, ardından yeniden deneyin.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "Konsept görseli isteğine yanıt gelmedi: {reason}. Görsel çoktan çizilmiş ve ücretlendirilmiş olabilir; yeniden denemeden sonra bir kez daha çizilirse tekrar ücretlendirilir.",
-  "网格检查没有通过，通过之后才做模型评审": "Ağ (mesh) denetimi geçilemedi; model incelemesi denetim geçildikten sonra yapılır"
+  "网格检查没有通过，通过之后才做模型评审": "Ağ (mesh) denetimi geçilemedi; model incelemesi denetim geçildikten sonra yapılır",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "Ön, sağ ve üst görünüm isteğine yanıt gelmedi: {reason}. Görsel çoktan çizilmiş ve ücretlendirilmiş olabilir; bu görev onu yeniden çizmez. Yeni bir görev görseli yeniden çizer ve tekrar ücretlendirilir.",
+  "这张图还没有检查": "Bu görsel henüz denetlenmedi",
+  "离线模式": "Çevrimdışı mod",
+  "读取对话模型配置失败：{err}": "Sohbet modeli yapılandırması okunamadı: {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "Ayarlanmış bir sohbet modeli yok. AI Kanalları'nda görsel okuyabilen bir model ayarlayın",
+  "画面内容没有核对：{reason}": "Görselin içeriği denetlenmedi: {reason}"
 }

@@ -480,17 +480,19 @@ def test_a_lost_picture_is_only_paid_again_by_the_person_who_read_it(tmp_path: P
         concept_drafts.propose(store, description="crate")
     assert lost.value.code == "IMAGE_OUTCOME_UNKNOWN"
     ident = lost.value.extra["draftId"]
-    shown = concept_drafts.get_draft(store, ident)["drawError"]
-    assert "no answer in time" in shown and "会再次计费" in shown
+    with use_locale("de"):  # the language of the screen has nothing to do with it
+        shown = concept_drafts.get_draft(store, ident)
+    assert "no answer in time" in shown["drawError"] and shown["lostPicture"]
     # The agent never decides about it, and neither does a click on a screen that did not say so yet.
-    for call in (lambda: concept_drafts.propose(store, draft_id=ident), lambda: concept_drafts.another(store, ident)):
+    for call in (lambda: concept_drafts.propose(store, draft_id=ident), lambda: concept_drafts.another(store, ident),
+                 lambda: concept_drafts.another(store, ident, lost="an earlier request")):
         with pytest.raises(Problem) as refused:
             call()
         assert refused.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
         assert concept_drafts.get_draft(store, ident)["state"] == "waiting"
     with TestClient(create_app(store, "tok"), client=("127.0.0.1", 5000)) as client:
         client.headers["Authorization"] = "Bearer tok"
-        drawn = client.post(f"/concept-drafts/{ident}/another", json={"shown": shown})
+        drawn = client.post(f"/concept-drafts/{ident}/another", json={"lostPicture": shown["lostPicture"]})
     assert drawn.status_code == 200 and len(drawn.json()["draft"]["candidates"]) == 1 and len(asked) == 2
     assert drawn.json()["draft"]["drawError"] == ""
 
@@ -521,7 +523,82 @@ def test_a_draft_cut_off_while_it_was_drawn_does_not_stay_in_generating(tmp_path
     [listed] = concept_drafts.list_drafts(store)
     assert listed["state"] == "waiting" and "任务已中断" in listed["drawError"] and ("会再次计费" in listed["drawError"]) is sent
     assert len(asked) == 1
-    assert len(concept_drafts.another(store, draft["id"], shown=listed["drawError"])["candidates"]) == 2
+    assert len(concept_drafts.another(store, draft["id"], lost=listed["lostPicture"])["candidates"]) == 2
+
+
+def _late_draft(tmp_path, monkeypatch, note="make it round and red"):
+    """A draft whose first picture Flow still has, declined with `note`."""
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    seen = flow(monkeypatch, store, _picture(tmp_path))
+    seen.loses = "outcome_unknown"
+    with pytest.raises(Problem) as stopped:
+        concept_drafts.propose(store, description="crate")
+    ident = stopped.value.extra["draftId"]
+    concept_drafts.decline(store, ident, note=note)
+    return store, seen, ident
+
+
+def _kept(store, ident):
+    return json.loads((store.root / "concept_drafts" / ident / "draft.json").read_text("utf-8"))
+
+
+def test_a_late_picture_stays_with_its_round_and_the_new_round_is_drawn(tmp_path: Path, monkeypatch):
+    store, seen, ident = _late_draft(tmp_path, monkeypatch)
+    seen.loses = "download_unavailable"  # nothing new is ordered while the first one is still to be fetched
+    with pytest.raises(Problem, match="FLOW|download"):
+        concept_drafts.propose(store, draft_id=ident)
+    assert seen.submitted == 1 and _kept(store, ident)["declineNote"] == "make it round and red"
+    seen.loses = None
+    draft = concept_drafts.propose(store, draft_id=ident)
+    assert seen.submitted == 2 and draft["declineNote"] == "" and draft["roundCandidateCount"] == 1
+    late, new = _kept(store, ident)["candidates"]
+    assert (late["round"], new["round"]) == (1, 2) and draft["selectedCandidateId"] == new["id"]
+    assert "round and red" not in late["prompt"] and "round and red" in new["prompt"]
+    rounds = _kept(store, ident)["rounds"]
+    assert rounds[0]["candidateIds"] == [late["id"]] and rounds[-1]["candidateIds"] == [new["id"]]
+
+
+def test_a_late_picture_that_fills_the_round_stops_the_next_one_before_it_is_paid(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ASSET_STUDIO_PLANNER_MODE", "local")
+    store = Store(tmp_path / "data")
+    picture = _picture(tmp_path)
+    seen = flow(monkeypatch, store, picture)
+    ident = concept_drafts.propose(store, description="crate", images=[str(picture)] * 3)["id"]
+    seen.loses = "outcome_unknown"
+    with pytest.raises(Problem):
+        concept_drafts.another(store, ident)
+    seen.loses = None
+    with pytest.raises(Problem) as full:
+        concept_drafts.another(store, ident, notes="red")
+    draft = concept_drafts.get_draft(store, ident)
+    assert full.value.code == "CANDIDATE_LIMIT" and seen.submitted == 1
+    assert len(draft["candidates"]) == 4 and "4" in draft["drawError"]
+
+
+def test_a_check_that_did_not_look_at_the_picture_says_so(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    store = Store(tmp_path / "data")
+    monkeypatch.setattr(vfx_model, "active", lambda _st: None)
+    draft = concept_drafts.propose(store, description="crate", images=[str(_picture(tmp_path))])
+    [row] = draft["candidates"]
+    assert row["check"]["findings"] == [] and "没有配置对话模型" in row["check"]["unchecked"]
+
+    def answers(reply):
+        monkeypatch.setattr(vfx_model, "active", lambda _st: {"model": "vision-test"})
+        monkeypatch.setattr(vfx_model, "request", lambda *a, **k: reply(*a, **k))
+        return concept_guide.localize_check(concept_guide.check(_clean_image(1024), store=store))["unchecked"]
+
+    monkeypatch.setattr(concept_guide.secrets, "randbelow", lambda _n: 123456)
+    clean = {"proof": "123456", "text_or_watermark": False, "several_objects": False, "view_direction": "three_quarter_above",
+             "cropped": False, "heavy_shadow": False}
+    assert answers(lambda *a, **k: clean) is None
+    assert "校验码" in answers(lambda *a, **k: {**clean, "proof": "1"})
+    assert "没有返回结果" in answers(lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    # Every reason the check gives has its words, and no result at all is not a pass either.
+    assert "没有检查" in concept_guide.localize_check(None)["unchecked"]
+    for reason in ("skipped", "offline_or_no_store", "config_error"):
+        assert concept_guide.localize_check({"findings": [], "vision": {"used": False, "reason": reason}})["unchecked"]
 
 
 def test_nobody_changes_a_draft_while_its_picture_is_drawn(tmp_path: Path, monkeypatch):

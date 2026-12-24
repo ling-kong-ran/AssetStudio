@@ -17,7 +17,7 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
-from . import picture_request, shared_files
+from . import shared_files
 from .i18n import current_locale, tr, use_locale
 from .image_limits import MAX_PIXELS, MAX_SIDE
 from .store import Problem, Store
@@ -193,10 +193,8 @@ def start_concept(store: Store, *, source_path: Path, name: str | None = None, t
     return _launch(store, job, _claim(jd), run_async)
 
 
-def rerun_concept(store: Store, job_id: str, *, charge_again: bool = False, run_async: bool = False) -> dict[str, Any]:
-    """Go on with a failed concept job. Views it already has go back to review instead of being drawn again.
-
-    `charge_again`: a person read that the first request may have been paid for and agreed to a second drawing."""
+def rerun_concept(store: Store, job_id: str, *, run_async: bool = False) -> dict[str, Any]:
+    """Go on with a failed concept job. Views it already has go back to review instead of being drawn again."""
     from . import turnaround_draw
     from .concept_views import nobody, sheet_of
 
@@ -212,8 +210,6 @@ def rerun_concept(store: Store, job_id: str, *, charge_again: bool = False, run_
             _write(store, job)
             lease.close()
             return job
-        if charge_again:
-            picture_request.agreed(job)
         if not sheet_of(_job_dir(store, job_id)).is_file():
             turnaround_draw.require(store, nobody)
         job["stage"] = "preparing"

@@ -74,7 +74,7 @@ def _failed(reason) -> str:
     return tr("四视图没有画出来：{reason}", reason=reason)
 
 
-def draw(store, concept, text, out, asked, record, *, project) -> str | None:
+def draw(store, concept, text, out, asked, record, *, project, unanswered=unanswered) -> str | None:
     """Have the configured channel draw the sheet to `out`, see `picture_request.draw`. Returns what a person should know
     about it: that it came out smaller than asked for."""
     channel = require(store)

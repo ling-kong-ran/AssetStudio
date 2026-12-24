@@ -109,7 +109,7 @@ def test_every_picture_is_asked_for_at_the_size_of_the_channel(store, provider, 
     channel(store, image_size=size)
     source = tmp_path / "concept.png"
     Image.new("RGB", (300, 300), "white").save(source)
-    monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": []})
+    monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
     ctx, _ = turn(store, monkeypatch)
 
     media.image(ctx, "a crate", (), "plain")

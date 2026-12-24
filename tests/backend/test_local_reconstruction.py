@@ -237,8 +237,6 @@ def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeyp
                                                 "material_plan": MAT})["data"]["id"]
     failed = _settled(server, jid)
     assert failed["stage"] == "failed" and "no credit left" in failed["error"] and "viewPaths" not in failed
-    # Nothing was refused as undecided, so there is nothing to agree to.
-    assert not _call(server, "concept_views", job_id=jid, params={"charge_again": True})["ok"] and len(asked) == 1
     assert _call(server, "concept_views", job_id=jid)["ok"]
     job = _settled(server, jid)
     assert job["stage"] == "review" and job["id"] == jid and len(asked) == 2 and not job["error"]
@@ -246,19 +244,42 @@ def test_concept_views_that_fail_keep_the_reason_and_run_again(tmp_path, monkeyp
     assert not _call(server, "concept_views", job_id=jid)["ok"] and len(asked) == 2
 
 
-def test_concept_views_are_drawn_twice_only_when_a_person_agrees(tmp_path, monkeypatch):
+def test_a_concept_job_whose_picture_was_lost_ends_and_only_a_new_one_draws(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from test_mcp_workshop_entry import _rpc, _session
+
+    from core_daemon import agent_cli
+    from core_daemon.api import create_app
+
     store = Store(tmp_path / "catalog")
-    server = create_compact_mcp(store)
     asked = channel(monkeypatch, [TimeoutError("read timed out"), _asymmetric_sheet(tmp_path / "drawn.png")])
-    jid = _call(server, "concept_views", params={"ref_image_path": str(_concept(tmp_path / "concept.png")),
-                                                "material_plan": MAT})["data"]["id"]
-    for _ in range(2):
-        failed = _settled(server, jid)
-        assert failed["stage"] == "failed" and failed["errorCode"] == "IMAGE_OUTCOME_UNKNOWN" and "再次计费" in failed["error"]
-        assert _call(server, "concept_views", job_id=jid)["ok"]
-    assert _settled(server, jid)["stage"] == "failed" and len(asked) == 1
-    assert _call(server, "concept_views", job_id=jid, params={"charge_again": True})["ok"]
-    assert _settled(server, jid)["stage"] == "review" and len(asked) == 2
+    picture = {"ref_image_path": str(_concept(tmp_path / "input.png")), "material_plan": MAT}
+    monkeypatch.setattr(agent_cli, "confine_agent_file", lambda *a, **k: None)
+    url = agent_cli.resolve_mcp_connection(store, 4178, scope="model_3d")[0].replace("http://127.0.0.1:4178", "")
+    with TestClient(create_app(store, "tok"), base_url="http://127.0.0.1:4178") as client:
+        session = _session(client, url)
+
+        def call(action, **arguments):
+            out = _rpc(client, url, session, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "model_3d", "arguments": {"action": action, **arguments}}})
+            return json.loads(out["result"]["content"][0]["text"])
+
+        def ended(answer):
+            until = time.monotonic() + 30
+            while (shown := call("concept_status", job_id=answer["data"]["id"]))["data"]["stage"] == "preparing" and time.monotonic() < until:
+                time.sleep(.1)
+            return shown
+
+        first = call("concept_views", params=picture)
+        for _ in range(2):  # going on with this job never pays
+            shown = ended(first)
+            assert shown["data"]["errorCode"] == "IMAGE_OUTCOME_UNKNOWN" and len(asked) == 1
+            assert "read timed out" in shown["data"]["error"] and "新建任务会重新画，并再次计费" in shown["data"]["error"]
+            assert "ask the user first" in shown["nextHint"] and "charge_again" not in json.dumps(shown)
+            assert call("concept_views", job_id=first["data"]["id"])["ok"]
+        ended(first)
+        assert "takes no params" in call("concept_views", job_id=first["data"]["id"], params={"charge_again": True})["error"]["message"]
+        assert ended(call("concept_views", params=picture))["data"]["stage"] == "review" and len(asked) == 2
 
 
 def test_a_drawn_sheet_is_not_paid_for_again_after_a_later_step_failed(tmp_path, monkeypatch):

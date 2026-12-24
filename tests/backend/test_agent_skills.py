@@ -180,7 +180,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert d2["skill"]["inlined"] is True
 
 
-@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "REVIEW_UNAVAILABLE",
+@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "USER_ONLY_ACTION", "REVIEW_UNAVAILABLE",
                                   "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
 def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: str) -> None:
     tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
@@ -188,6 +188,7 @@ def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: st
     ref, inlined, _ = tracker.attach("model_3d", "asset_deliver", refused)
     assert ref == f"assetstudio-modeling/reference-errors#{code}" and inlined
     assert refused["skill"]["content"].startswith("## " + code) and "user" in refused["skill"]["content"]
+    assert "charge_again" not in refused["skill"]["content"]  # no call takes it
     # Without one the status still brings the general section.
     plain = {"ok": False, "error": {"code": "HTTP_409", "message": "x"}}
     assert tracker.attach("model_3d", "asset_deliver", plain)[0].endswith("#HTTP_409")

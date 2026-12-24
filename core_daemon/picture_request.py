@@ -2,7 +2,7 @@
 
 The job keeps the request until its outcome is known. A request without an answer may have been charged. Google Flow is asked
 for the same picture again and only looks for it. Any other channel would draw and charge again, so that is up to a person:
-`asked["reason"]` says that the job tells them, and the job drops the request when they agree.
+the job tells them why it is `undecided`, and drops the request when they agree.
 """
 
 from __future__ import annotations
@@ -26,17 +26,16 @@ def standing(store, asked) -> str | None:
         return outcome(store, "image", asked["task"])
 
 
-def agreed(job) -> None:
-    """A person agreed to pay for the picture of `job["asked"]` once more. That needs the refusal that told them, and each
-    refusal covers one request."""
-    if not (job.get("asked") or {}).get("reason"):
-        raise Problem(409, "charge_again answers a request that was refused with IMAGE_OUTCOME_UNKNOWN, and there is none. "
-                           "Repeat the call without it.")
-    job["asked"] = None
-
-
 def interrupted() -> str:
     return tr("任务已中断")
+
+
+def undecided(store, asked) -> str | None:
+    """Why it takes a person to go on after `asked`, the request a job kept, or None when it does not. A job that was cut off
+    while it waited for the answer has no reason with the request."""
+    if not asked:
+        return None
+    return asked.get("reason") or (interrupted() if standing(store, asked) == "lost" else None)
 
 
 def draw(store, channel, text, refs, out, asked, record, *, project, failed, unanswered) -> dict:

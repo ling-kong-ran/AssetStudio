@@ -18,6 +18,8 @@ export interface ConceptCheckResult {
   width?: number;
   height?: number;
   findings: ConceptFinding[];
+  /** What was not looked at and why. Without it no findings mean that the picture passed. */
+  unchecked: string | null;
 }
 
 export interface ConceptCandidate {
@@ -51,6 +53,8 @@ export interface ConceptDraft {
   channelMessage?: string;
   /** Why the picture that was asked for last is missing, empty when none is. */
   drawError: string;
+  /** The request that `drawError` says may be charged again: sent back when the person asks for another picture. */
+  lostPicture: string | null;
   /** Why the job would stop at the four views, for as long as the drawing is not approved. */
   viewsWarning: string | null;
   candidates: ConceptCandidate[];
@@ -346,9 +350,9 @@ function Lightbox({
   );
 }
 
-export function ConceptFindingsList({ findings }: { findings: ConceptFinding[] }) {
+export function ConceptFindingsList({ check: { findings, unchecked } }: { check: ConceptCheckResult }) {
   const t = useT();
-  if (!findings || findings.length === 0) {
+  if (findings.length === 0 && !unchecked) {
     return (
       <ul className="cdc-findings">
         <li className="cdc-finding">
@@ -366,6 +370,12 @@ export function ConceptFindingsList({ findings }: { findings: ConceptFinding[] }
           <span>{f.message}</span>
         </li>
       ))}
+      {unchecked && (
+        <li className="cdc-finding">
+          <span className="cdc-mark is-note" aria-hidden="true" />
+          <span>{unchecked}</span>
+        </li>
+      )}
     </ul>
   );
 }
@@ -436,7 +446,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/another`,
-        post({ shown: draft.drawError }),
+        post({ lostPicture: draft.lostPicture }),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);
@@ -613,7 +623,7 @@ export function ConceptDraftCard({
       {draft.description && <p className="cdc-desc">{draft.description}</p>}
       {draft.assumption && <p className="cdc-assumption">{draft.assumption}</p>}
 
-      {activeCandidate && <ConceptFindingsList findings={activeCandidate.check?.findings || []} />}
+      {activeCandidate && <ConceptFindingsList check={activeCandidate.check} />}
 
       {draft.viewsWarning && <p className="cdc-warning" role="status">{draft.viewsWarning}</p>}
 

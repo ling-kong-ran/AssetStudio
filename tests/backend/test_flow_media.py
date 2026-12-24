@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -50,6 +51,13 @@ def test_card_kind_survives_the_video_player_swap(tag, alt, expected):
 ])
 def test_downloads_choose_only_the_native_size(name, size, choose):
     assert editor._native_option(name, size) is choose
+
+
+def test_a_card_that_moves_away_under_the_pointer_is_looked_for_again(monkeypatch):
+    monkeypatch.setattr(editor, "_describe", lambda group: None)
+    with pytest.raises(browser.FlowError, match="download_unavailable") as moved:
+        editor._choose_download(None, SimpleNamespace(hover=lambda: None), REQ)
+    assert moved.value.retry
 
 
 def test_reference_thumbnails_need_positive_output_identity():
@@ -269,6 +277,22 @@ def test_rejects_changed_request_or_account(store, workflow, monkeypatch):
     with pytest.raises(browser.FlowError, match="request_changed"):
         provider.Receipt(store, other, "form0").read()
     assert provider.Receipt(store, other, "form1").read() == {}
+
+
+def test_a_submitted_picture_is_looked_for_with_the_settings_it_was_made_with(store, workflow, monkeypatch):
+    chosen = {"credits": 0, "model": "nano-banana-3", "aspect": "1:1", "resolution": "1K"}
+    provider.Receipt(store, REQ, "form0").set(status="collecting", project=PROJECT, intent=1, account="identity1", selection=chosen)
+    looked = []
+
+    def collect(page, expected, req, path, *a, **k):
+        looked.append((req.aspect, req.resolution))
+        shutil.copyfile(FIXTURE, path)
+
+    monkeypatch.setattr(editor, "collect", collect)
+    monkeypatch.setattr(browser, "session", lambda: contextlib.nullcontext(None))
+    now = replace(REQ, model="nano-banana-2.1", aspect="16:9", resolution="max")
+    made = provider.Receipt(store, now, "form0").execute()
+    assert looked == [("1:1", "1K")] and made.details["model"] == "nano-banana-3"
 
 
 @pytest.mark.parametrize("kind,credits", [("image", 1), ("video", 24), ("video", 1100)])

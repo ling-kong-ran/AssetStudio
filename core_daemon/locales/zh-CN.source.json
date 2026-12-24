@@ -4553,6 +4553,7 @@
     "files": [
       "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/concept_guide.py",
       "core_daemon/media.py",
       "core_daemon/picture_request.py"
     ]
@@ -7236,12 +7237,14 @@
   "对话模型没有读对校验码或回复格式不对，未采用": {
     "text": "对话模型没有读对校验码或回复格式不对，未采用",
     "files": [
+      "core_daemon/concept_guide.py",
       "core_daemon/model_critic.py"
     ]
   },
   "对话模型没有返回结果，可能不支持识图、超时或网络不通": {
     "text": "对话模型没有返回结果，可能不支持识图、超时或网络不通",
     "files": [
+      "core_daemon/concept_guide.py",
       "core_daemon/model_critic.py"
     ]
   },
@@ -12502,6 +12505,12 @@
       "core_daemon/game_asset.py"
     ]
   },
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": {
+    "text": "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "没有配置生图渠道，请提供一张概念图的文件路径。": {
     "text": "没有配置生图渠道，请提供一张概念图的文件路径。",
     "files": [
@@ -13290,6 +13299,15 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": {
+    "text": "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/concept_views.py"
+    ]
+  },
   "画笔不透明度必须在 0 到 1 之间": {
     "text": "画笔不透明度必须在 0 到 1 之间",
     "files": [
@@ -13346,6 +13364,15 @@
   },
   "画面中检测到多个分离物体，建议每张概念图只保留一个完整主体。": {
     "text": "画面中检测到多个分离物体，建议每张概念图只保留一个完整主体。",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面内容没有核对：{reason}": {
+    "text": "画面内容没有核对：{reason}",
+    "params": [
+      "reason"
+    ],
     "files": [
       "core_daemon/concept_guide.py"
     ]
@@ -13692,6 +13719,12 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "离线模式": {
+    "text": "离线模式",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "离线模式，没有做模型评审": {
@@ -16555,6 +16588,15 @@
       "core_daemon/model_critic.py"
     ]
   },
+  "读取对话模型配置失败：{err}": {
+    "text": "读取对话模型配置失败：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
   "账号授权已失效，请联网登录后再试": {
     "text": "账号授权已失效，请联网登录后再试",
     "files": [
@@ -17222,6 +17264,12 @@
     "text": "这处手工修改在新模型上找不到原来的位置，请重新确认",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
+  "这张图还没有检查": {
+    "text": "这张图还没有检查",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "这条会话来自旧版本或仍在运行，不能重试，请重新发送指令": {

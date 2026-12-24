@@ -34,7 +34,8 @@ def turned_down(exc):
 
 def flow(monkeypatch, store, picture):
     """Google Flow with its real receipts and a browser that never opens. `refuses` stops a request before it is submitted,
-    `signs_in` before Flow is reached at all, `loses` while its picture is looked for: each an error code of the driver.
+    `signs_in` before Flow is reached at all, `loses` while its picture is looked for: each an error code of the driver, or
+    an exception of the browser itself.
     `submitted` counts what was asked for."""
     from core_daemon.flow_media import browser, config, editor
     from core_daemon.workflow.records import Records
@@ -44,7 +45,7 @@ def flow(monkeypatch, store, picture):
 
     def stop(code):
         if code:
-            raise browser.FlowError(code)
+            raise code if isinstance(code, Exception) else browser.FlowError(code)
 
     def submit(_page, _project, mark):
         mark()
@@ -65,7 +66,7 @@ def flow(monkeypatch, store, picture):
     monkeypatch.setattr(editor, "open_project", lambda *_a, **_k: page)
     monkeypatch.setattr(editor, "media", lambda *_a: [])
     monkeypatch.setattr(editor, "prepare", lambda _page, req, _log: stop(seen.refuses) or {
-        "credits": 0, "model": req.model, "resolution": "1K"})
+        "credits": 0, "model": req.model, "aspect": req.aspect, "resolution": "1K", "seconds": req.seconds})
     monkeypatch.setattr(editor, "submit", submit)
     monkeypatch.setattr(editor, "collect", collect)
     return seen

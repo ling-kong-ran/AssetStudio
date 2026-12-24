@@ -32,6 +32,11 @@ def nobody():
     return tr("没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。")
 
 
+def unanswered(reason):
+    """What a person reads when the drawing request got no answer. Nobody retries these jobs in the app."""
+    return tr("画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。", reason=reason)
+
+
 def sheet_of(job_dir):
     """The picture the image model draws all views on."""
     return job_dir / "turnaround" / "sheet.png"
@@ -53,7 +58,7 @@ def _turnaround_views(store, src, job_dir, job, save):
 
         job["drawingWarning"] = turnaround_draw.draw(
             store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, job.get("asked"), record,
-            project=projects.owner(store, "reference_job", job["id"]))
+            project=projects.owner(store, "reference_job", job["id"]), unanswered=unanswered)
         save()
     try:
         result = turnaround.ingest(work, sheet=sheet)

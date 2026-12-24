@@ -365,16 +365,32 @@ def review_again(public):
             "runs the review again without a preview. If it still cannot run, stop and tell the user the reason.")
 
 
-def waiting_for(state, undrawn):
-    """What the job cannot go on without, in words for the person, or None. `undrawn()` says why nobody draws views here."""
-    from .model_critic import localize_reason
+def lost_sheet(store, state):
+    """The request for a sheet that may have been charged without an answer: its id and what the person reads, or None. The
+    retry of a person who read it agrees to pay for the next one."""
     from .turnaround_draw import unanswered
+
+    asked = state["turnaround"].get("asked")
+    if state["stage"] == "completed" or not (reason := picture_request.undecided(store, asked)):
+        return None
+    return asked["task"], unanswered(reason)
+
+
+def waiting_for(store, state, undrawn):
+    """What the person has to know before the job can go on, or None. `undrawn()` says why nobody draws views here."""
+    lost = lost_sheet(store, state)
+    if lost and state["turnaround"]["status"] != "ready":
+        return lost[1]  # that is why there are no drawings
+    return "\n\n".join(filter(None, (lacks(state, undrawn), lost and lost[1]))) or None
+
+
+def lacks(state, undrawn):
+    """What the job cannot go on without, apart from a decision about a lost sheet, or None."""
+    from .model_critic import localize_reason
 
     if state["stage"] == "completed":
         return None
     block = state["turnaround"]
-    if reason := (block.get("asked") or {}).get("reason"):
-        return unanswered(reason)  # retrying is the consent to pay again, so nothing else may hide it
     if block["status"] != "ready":
         return block.get("problem") or undrawn()
     if row := _awaits_review(state):
@@ -383,22 +399,19 @@ def waiting_for(state, undrawn):
     return None
 
 
-def _pay_again(block):
-    """The sheet of a lost request is drawn once more. The lost one may have been charged, so it counts with the next."""
-    picture_request.agreed(block)
+def _write_off(block):
+    """Nobody waits for the lost sheet any more. It may have been charged, so it counts with the next one."""
+    block["asked"] = None
     block["lost"] = block.get("lost", 0) + 1
 
 
-def consent(store, key, shown):
-    """The person retries. If `shown`, what they read, says that a lost sheet is charged again, they agree to that."""
-    from .turnaround_draw import unanswered
-
+def consent(store, key, lost):
+    """The person retries after reading that the sheet of the request `lost` is drawn, and charged, once more."""
     root = _folder(store, key)
     with _editing(root) as state:
         block = state["turnaround"]
-        reason = (block.get("asked") or {}).get("reason")
-        if reason and unanswered(reason) in shown:
-            _pay_again(block)
+        if (block.get("asked") or {}).get("task") == lost:
+            _write_off(block)
             _save(root, state)
 
 
@@ -599,16 +612,14 @@ def _refuse_repeats(concept, images):
 def _views(store, root, state, p):
     from . import projects, turnaround, turnaround_draw
 
-    _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "notes", "size", "charge_again"))
+    _keys(p, ("sheet_path", "images", "generate", "swap_front_rear", "notes", "size"))
     sources = [k for k in ("sheet_path", "images", "generate", "swap_front_rear") if p.get(k)]
     if len(sources) != 1:
         raise Problem(422, "Pass exactly one of sheet_path, images, generate:true or swap_front_rear:true")
-    if "charge_again" in p and (type(p["charge_again"]) is not bool or not p.get("generate")):
-        raise Problem(422, "charge_again is true or false and belongs to generate:true")
     notes = p.get("notes", "")
     if not isinstance(notes, str) or len(notes) > 600:
         raise Problem(422, "notes is up to 600 characters of design guidance for the image model")
-    sheet, images, crops, source, warning = None, None, None, "provided", None
+    sheet, images, crops, source, warning, late = None, None, None, "provided", None, False
     usage = state["usage"]
     block = state["turnaround"]
     block.pop("problem", None)
@@ -622,11 +633,13 @@ def _views(store, root, state, p):
         source, warning = block["source"], block.get("warning")
         size = p.get("size", max(block["dimensions"].values()))
     elif p.get("generate"):
-        if p.get("charge_again"):
-            _pay_again(block)
         if usage["imageCalls"] >= state["maxImageCalls"]:
             raise Problem(409, "Image budget exhausted. Use the sheet you have or pass your own sheet_path.")
         sheet = root / f"sheet-{usage['imageCalls'] + 1}.png"
+        text = turnaround.prompt(block["background"], notes)
+        asked = block.get("asked")
+        # Flow still has the sheet of an earlier call with other words. It is paid for, so it is fetched and registered first.
+        late = bool(asked) and asked["text"] != text and picture_request.standing(store, asked) == "open"
 
         def record(asked, drawn):
             # A refused request leaves the budget as it was. One that was lost counts when its repeat may be charged too.
@@ -638,8 +651,7 @@ def _views(store, root, state, p):
 
         start = time.monotonic()
         try:
-            warning = turnaround_draw.draw(store, root / "concept.png", turnaround.prompt(block["background"], notes), sheet,
-                                           block.get("asked"), record,
+            warning = turnaround_draw.draw(store, root / "concept.png", text, sheet, asked, record,
                                            project=projects.owner(store, "single_asset", state["id"]))
             source = "generated_channel"
         except Problem as exc:
@@ -672,6 +684,8 @@ def _views(store, root, state, p):
         before = block["consistency"].get("repairs", [])
         result["consistency"]["repairs"] = ([name for name in before if name != "front_rear_swapped"]
                                             if "front_rear_swapped" in before else [*before, "front_rear_swapped"])
+    if not crops and picture_request.undecided(store, block.get("asked")):
+        _write_off(block)  # there are new drawings, so nobody has to decide about the lost ones
     state["turnaround"] = {
         **block,
         **result,
@@ -682,6 +696,8 @@ def _views(store, root, state, p):
         "provenance": "Inferred views. They guide construction and texture, they are not observations.",
     }
     _save(root, state)
+    if late:
+        _views(store, root, state, p)  # now the sheet this call asks for
 
 
 def _structure(glb, inventory):
@@ -960,12 +976,6 @@ def _deliver(store, root, state, p):
     review = _descriptions(p.get("review"))
     if review.keys() != row["inventory"].keys():
         raise Problem(422, "Address every inventory entry in review")
-    if row["check"]["blockers"]:
-        raise Problem(
-            422,
-            "Correct the failed checks before delivery",
-            extra={"blockers": row["check"]["blockers"]},
-        )
     left = state["maxPreviews"] - len(state["revisions"])
     others = [r["revision"] for r in state["revisions"] if _deliverable(state, r)]
     fixable = [r["revision"] for r in state["revisions"] if _motion_only(state, r)]
@@ -975,6 +985,12 @@ def _deliver(store, root, state, p):
     if waits and waits is not row:
         stuck = (f"Revision {waits['revision']} matches the drawings and lacks only its independent review: call asset_deliver "
                  f"with revision:{waits['revision']}, which runs the review again without a preview.")
+    if row["check"]["blockers"]:
+        raise Problem(
+            422,
+            "Correct the failed checks before delivery." + (stuck and " " + stuck),
+            extra={"blockers": row["check"]["blockers"]},
+        )
     if not _current(state, row):
         raise Problem(
             409,

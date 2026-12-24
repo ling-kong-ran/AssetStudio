@@ -7,7 +7,6 @@ When something is missing (an account, a licence, a connection, a channel, a pro
 ## USER_ONLY_ACTION
 This decision belongs to the user, who makes it in the desktop app.
 - **Concept drafts**: do not pass `approve`, `decline`, or `another` via MCP. Wait for the user's decision in the desktop panel and poll `model_3d(action="concept_draft", job_id="<id>", operation="status")`.
-- **`charge_again`** in a run that AssetStudio started: report the error of the lost picture and stop. The user's own retry in the app has it drawn, and charged, once more.
 
 ## INVALID_PART_NAME
 `Part(name)` failed ASCII/uniqueness validation.
@@ -43,10 +42,9 @@ AssetStudio has no image channel, so it cannot draw. Nothing was drawn or charge
 
 ## IMAGE_OUTCOME_UNKNOWN
 A picture was asked for and no answer came back. It may exist and may have been charged, so the request is not sent again on its own.
-- **In a run that AssetStudio started**: report it and stop. The message is shown in the app, and the user's own retry there has the picture drawn once more. `charge_again` is refused in such a run.
-- **`concept_draft`**: stop as well, wherever you run. The draft shows the message with a button for the user.
-- **Otherwise**: tell the user, and ask whether to draw again at the risk of a second charge. Only if they agree, repeat the call with `params.charge_again: true` (`asset_views` with `generate: true`, or `concept_views` with `job_id`). It covers one request and is refused when nothing is waiting for that answer.
-- For `asset_views` they can also supply the drawings instead.
+- **`asset_views`**: report it and stop. The message is shown in the app, and the user's own retry there has the picture drawn, and charged, once more. No parameter does that. The job also goes on with drawings that you made with your own image tool or that the user supplies: pass them as `params.sheet_path` or `params.images`.
+- **`concept_draft`**: stop as well. The draft shows the message with a button for the user.
+- **`concept_views`**: this job does not draw the picture again. A new job from the same picture draws, and is charged, once more. Ask the user first, and start one only if they agree.
 
 ## REVIEW_UNAVAILABLE
 The independent review could not run, so this revision is not delivered. The model and the previews are kept.

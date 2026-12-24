@@ -3147,5 +3147,11 @@
   "正在生成概念图，请等它完成": "Se está dibujando una imagen conceptual. Espera a que termine.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "No hay ningún canal de imágenes disponible, así que no se puede dibujar el concepto en vista frontal, derecha y superior. Configura un canal de imágenes en Canales de IA y vuelve a intentarlo.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "No llegó respuesta para la imagen conceptual: {reason}. Es posible que ya se haya dibujado y cobrado; si tras reintentar se dibuja de nuevo, se cobrará otra vez.",
-  "网格检查没有通过，通过之后才做模型评审": "La comprobación de la malla no se superó; la revisión del modelo se hará cuando se supere"
+  "网格检查没有通过，通过之后才做模型评审": "La comprobación de la malla no se superó; la revisión del modelo se hará cuando se supere",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "No llegó respuesta para las vistas frontal, derecha y superior: {reason}. Es posible que la imagen ya se haya dibujado y cobrado; esta tarea no la vuelve a dibujar. Una tarea nueva la dibuja de nuevo y se cobra otra vez.",
+  "这张图还没有检查": "Esta imagen aún no se ha comprobado",
+  "离线模式": "Modo sin conexión",
+  "读取对话模型配置失败：{err}": "Error al leer la configuración del modelo de chat: {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "No hay ningún modelo de diálogo configurado. Configura en Canales de IA uno que pueda leer imágenes",
+  "画面内容没有核对：{reason}": "No se comprobó el contenido de la imagen: {reason}"
 }

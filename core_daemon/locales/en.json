@@ -3034,5 +3034,11 @@
   "正在生成概念图，请等它完成": "A concept picture is being drawn. Wait until it is finished.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "No image channel is available, so the concept cannot be drawn as front, right and top views. Set up an image channel in AI Channels, then retry.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "No answer came back for the concept picture: {reason}. It may have been drawn and charged already; drawing it again after a retry is charged again.",
-  "网格检查没有通过，通过之后才做模型评审": "The mesh check did not pass; the model review runs once it does"
+  "网格检查没有通过，通过之后才做模型评审": "The mesh check did not pass; the model review runs once it does",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "No answer came back for the front, right and top views: {reason}. The picture may have been drawn and charged already, and this job does not draw it again. A new job draws it again and is charged again.",
+  "这张图还没有检查": "This picture has not been checked yet",
+  "离线模式": "Offline mode",
+  "读取对话模型配置失败：{err}": "Failed to read the chat model configuration: {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "No dialogue model is set up. Set up one that can read images in AI Channels",
+  "画面内容没有核对：{reason}": "The content of the picture was not checked: {reason}"
 }

@@ -152,13 +152,6 @@ _PATH_PARAMS = (
 )
 
 
-def _refuse_own_consent(params: dict[str, Any]) -> None:
-    """An agent the app started has nobody to ask: paying for a lost picture again is up to the person's retry in the app."""
-    if params.get("charge_again") and mcp_workflows.is_app_run(MCP_CLIENT_INFO.get()):
-        raise Problem(403, "charge_again is the user's decision, and in a run that AssetStudio started they make it in the app. "
-                           "Report the error of the lost picture and stop.", code="USER_ONLY_ACTION")
-
-
 def _confine_run_paths(store, p: dict[str, Any]) -> None:
     if not (MCP_CLIENT_INFO.get() or {}).get("appRun"):
         return
@@ -2186,7 +2179,6 @@ def create_compact_mcp(
                 return _ok("model_3d", action, created, next_hint=START)
             if action in ("asset_views", "asset_status", "asset_deliver"):
                 from .single_asset import GUIDE, START, brief, review_again, run
-                _refuse_own_consent(p)
                 result = brief(await asyncio.to_thread(run, store, action, job_id, p))
                 status = result["turnaround"]["status"]
                 guide = (review_again(result) + " " + GUIDE).strip() if status == "ready" else START
@@ -2266,12 +2258,10 @@ def create_compact_mcp(
                 return _ok("model_3d", action, result, next_hint=hint)
             if action in {"concept_views", "concept_status", "concept_approve"}:
                 from . import reference_jobs
-                _refuse_own_consent(p)
                 if action == "concept_views" and job_id:
-                    if set(p) - {"charge_again"} or type(p.get("charge_again", False)) is not bool:
-                        raise Problem(422, "concept_views with job_id runs a failed job again and accepts only charge_again (true or false)")
-                    job = await asyncio.to_thread(reference_jobs.rerun_concept, store, job_id,
-                                                  charge_again=p.get("charge_again", False), run_async=True)
+                    if p:
+                        raise Problem(422, "concept_views with job_id runs a failed job again and takes no params")
+                    job = await asyncio.to_thread(reference_jobs.rerun_concept, store, job_id, run_async=True)
                 elif action == "concept_views":
                     from .local_reconstruction import local_file
                     source = local_file(p.get("ref_image_path"), image=True)
@@ -2292,11 +2282,10 @@ def create_compact_mcp(
                                                   _require_str(job_id, "job_id"), replacements=edits)
                 stage = job["stage"]
                 hint = {"review": "Show viewPaths and conceptWarnings to the user. Wait for review before concept_approve.",
-                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. Once the cause is dealt with, "
-                                  "call concept_views with this job_id and no reference: it goes on with this job. With data.errorCode IMAGE_OUTCOME_UNKNOWN "
-                                  "the picture may already be charged and data.error says so: only the user can have it drawn and charged again. In a run that "
-                                  "AssetStudio started, stop there: when they ask for it again, start a new job from the picture. Otherwise ask them, and pass "
-                                  "params.charge_again:true once they agree.",
+                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. With data.errorCode "
+                                  "IMAGE_OUTCOME_UNKNOWN the picture may already be charged, and this job does not draw it again. A new job draws, and is "
+                                  "charged, once more: ask the user first, and start one with concept_views and the picture only if they agree. After any other "
+                                  "error call concept_views with this job_id and no reference once the cause is dealt with: it goes on with this job.",
                         "completed": "Use data.assetId in scene(compose) params.assetIds."}.get(
                             stage, "Poll concept_status with job_id=data.id.")
                 return _ok("model_3d", action, job, next_hint=hint)
@@ -3093,6 +3082,7 @@ def create_compact_mcp(
                 _ceiling_cache: dict[str, dict[str, Any]] = {}
                 _sess_dir_ref = store.root / "blender_sessions" / sid
                 _iso_cam_file = _sess_dir_ref / "iso_camera.json"
+                _uncalibrated_base = _sess_dir_ref / "uncalibrated_base"  # there while the scene has a base model with its own tones
 
                 def _load_saved_iso_camera() -> dict[str, Any] | None:
                     if not _iso_cam_file.is_file():
@@ -3431,7 +3421,13 @@ def create_compact_mcp(
                                         raise
                                     _SAFE_RENDER["on"] = True
                                     _run_once({**payload, "safe_render": True})
-                                return json.loads(meta_p.read_text(encoding="utf-8"))
+                                ran = json.loads(meta_p.read_text(encoding="utf-8"))
+                                if payload.get("save_blend", True):
+                                    if ran.get("baseGlbImport"):
+                                        _uncalibrated_base.touch()
+                                    elif payload.get("op") == "init" or payload.get("clear_scene") or payload.get("native_pbr_spec"):
+                                        _uncalibrated_base.unlink(missing_ok=True)
+                                return ran
 
                             # -----------------------------------------------------------------
                             # silhouette_fit: per-vertex orthographic silhouette fit of the session scene to the
@@ -3918,7 +3914,7 @@ def create_compact_mcp(
                                 auto_tone = _as_bool(p.get("auto_tone_calibrate"), True)
                                 do_native_pbr_cal = _as_bool(
                                     p.get("native_tone_calibrate"),
-                                    bool(resolved_base_glb is not None),
+                                    resolved_base_glb is not None or _uncalibrated_base.is_file(),
                                 )
                                 native_pbr_spec: dict[str, Any] | None = None
                                 if do_native_pbr_cal and auto_tone:

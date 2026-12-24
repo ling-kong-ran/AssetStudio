@@ -101,7 +101,7 @@ class _Studio:
 
         from core_daemon import blender, blueprint_vision, silhouette_fit
 
-        self.store, self.asked, self.reviewed = Store(tmp_path / "data"), [], []
+        self.store, self.asked, self.reviewed, self.toned = Store(tmp_path / "data"), [], [], []
         self.sheet = _make_mock_4view(tmp_path / "ref.png")
         self.blend = self.store.root / "blender_sessions" / "s" / "scene.blend"
 
@@ -109,13 +109,16 @@ class _Studio:
             scene, request, meta = map(Path, args)
             job = json.loads(request.read_text("utf8"))
             self.asked.append(job["op"])
+            if "native_pbr_spec" in job:
+                self.toned.append(job["native_pbr_spec"])
             scene.write_text(f"scene {len(self.asked)}")
             if job["op"] == "export_diff_geo":
                 Path(job["out_mesh_npz"]).write_bytes(b"mesh")
             if job.get("out_glb"):
                 Path(job["out_glb"]).write_bytes(sample_glb())
             meta.write_text(json.dumps({"diffGeoExport": {"ok": True}, "captures": {
-                view: str(self.sheet) for view in ("top", "side", "front", "iso")}}), "utf8")
+                view: str(self.sheet) for view in ("top", "side", "front", "iso")},
+                **({"baseGlbImport": {"ok": True}} if job.get("base_glb_spec") else {})}), "utf8")
 
         def fit(source, target, *a, **k):
             Path(target).write_bytes(b"moved")
@@ -201,3 +204,25 @@ def test_a_pipeline_keeps_what_it_made_when_the_reviewer_gives_no_score(monkeypa
         assert details["haltedAtStage"] == 2 and details["dualDiff"] and not studio.store.list_assets()
         assert "auto_pipeline without script" in out["error"]["message"]
         assert studio.asked == ["init", "capture"]
+
+
+def test_a_pipeline_that_goes_on_still_corrects_the_tones_of_the_base_model(monkeypatch, tmp_path):
+    from glb_fixture import sample_glb
+
+    def studio(name, scores):
+        (tmp_path / name).mkdir()
+        return _Studio(monkeypatch, tmp_path / name, scores=scores)
+
+    base = tmp_path / "base.glb"
+    base.write_bytes(sample_glb())
+    start = {"base_glb_path": str(base), "target_length": 2.0}
+    whole = studio("whole", 99)
+    assert whole.call("auto_pipeline", **start)["ok"] and whole.toned[-1]["enabled"]
+    stopped = studio("stopped", 0)
+    assert stopped.call("auto_pipeline", **start)["error"]["details"]["haltedAtStage"] == 2 and not stopped.toned
+    monkeypatch.setattr("core_daemon.blueprint_vision.run_adversarial_critic_audit", lambda *a, **k: {"criticScore": 1.0, "defects": []})
+    assert stopped.call("auto_pipeline")["ok"] and stopped.toned == whole.toned
+    # The tones are corrected once, and only those of a base model.
+    stopped.toned.clear()
+    assert stopped.call("auto_pipeline")["ok"] and not any(stopped.toned)
+    assert studio("script", 99).call("auto_pipeline", script="import bpy")["ok"]

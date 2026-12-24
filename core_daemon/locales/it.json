@@ -3147,5 +3147,11 @@
   "正在生成概念图，请等它完成": "È in corso il disegno di un'immagine concettuale. Attendi che sia finito.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "Nessun canale immagini disponibile, quindi il concept non può essere disegnato nelle viste frontale, destra e dall'alto. Configura un canale immagini in Canali IA, poi riprova.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "Nessuna risposta per l'immagine concettuale: {reason}. Potrebbe essere già stata disegnata e addebitata; se dopo un nuovo tentativo viene ridisegnata, verrà addebitata di nuovo.",
-  "网格检查没有通过，通过之后才做模型评审": "Il controllo della mesh non è stato superato; la revisione del modello verrà eseguita quando lo sarà"
+  "网格检查没有通过，通过之后才做模型评审": "Il controllo della mesh non è stato superato; la revisione del modello verrà eseguita quando lo sarà",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "Nessuna risposta per le viste frontale, destra e dall'alto: {reason}. L'immagine potrebbe essere già stata disegnata e addebitata; questa attività non la ridisegna. Una nuova attività la ridisegna e viene addebitata di nuovo.",
+  "这张图还没有检查": "Questa immagine non è ancora stata controllata",
+  "离线模式": "Modalità offline",
+  "读取对话模型配置失败：{err}": "Impossibile leggere la configurazione del modello di chat: {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "Nessun modello di dialogo configurato. Configurane uno in grado di leggere le immagini in Canali IA",
+  "画面内容没有核对：{reason}": "Il contenuto dell'immagine non è stato controllato: {reason}"
 }

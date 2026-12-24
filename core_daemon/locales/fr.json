@@ -3147,5 +3147,11 @@
   "正在生成概念图，请等它完成": "Une image conceptuelle est en cours de dessin. Attendez qu'elle soit terminée.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "Aucun canal d'image disponible : le concept ne peut pas être dessiné en vues de face, de droite et de dessus. Configurez un canal d'image dans Canaux IA, puis réessayez.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "Aucune réponse pour l'image conceptuelle : {reason}. Elle a peut-être déjà été dessinée et facturée ; si un nouvel essai la redessine, elle sera facturée une seconde fois.",
-  "网格检查没有通过，通过之后才做模型评审": "Le contrôle du maillage a échoué ; la revue du modèle sera faite une fois qu'il sera réussi"
+  "网格检查没有通过，通过之后才做模型评审": "Le contrôle du maillage a échoué ; la revue du modèle sera faite une fois qu'il sera réussi",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "Aucune réponse pour les vues de face, de droite et de dessus : {reason}. L'image a peut-être déjà été dessinée et facturée ; cette tâche ne la redessine pas. Une nouvelle tâche la redessine et est facturée une nouvelle fois.",
+  "这张图还没有检查": "Cette image n'a pas encore été vérifiée",
+  "离线模式": "Mode hors ligne",
+  "读取对话模型配置失败：{err}": "Échec de la lecture de la configuration du modèle de discussion : {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "Aucun modèle de dialogue configuré. Configurez dans Canaux IA un modèle capable de lire les images",
+  "画面内容没有核对：{reason}": "Le contenu de l'image n'a pas été vérifié : {reason}"
 }

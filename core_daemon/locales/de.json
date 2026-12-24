@@ -3109,5 +3109,11 @@
   "正在生成概念图，请等它完成": "Gerade wird ein Konzeptbild gezeichnet. Bitte warten, bis es fertig ist.",
   "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": "Kein Bildkanal verfügbar, deshalb kann das Konzeptbild nicht als Front-, Rechts- und Draufsicht gezeichnet werden. Richte unter „KI-Kanäle“ einen Bildkanal ein und versuche es erneut.",
   "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": "Für das Konzeptbild kam keine Antwort: {reason}. Es wurde möglicherweise schon gezeichnet und berechnet; wird es nach einem neuen Versuch noch einmal gezeichnet, wird es erneut berechnet.",
-  "网格检查没有通过，通过之后才做模型评审": "Die Netzprüfung wurde nicht bestanden; das Modell-Review läuft erst danach"
+  "网格检查没有通过，通过之后才做模型评审": "Die Netzprüfung wurde nicht bestanden; das Modell-Review läuft erst danach",
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": "Für die Zeichnung von Front-, Rechts- und Draufsicht kam keine Antwort: {reason}. Das Bild wurde möglicherweise schon gezeichnet und berechnet; diese Aufgabe zeichnet es nicht noch einmal. Eine neue Aufgabe zeichnet neu und wird erneut berechnet.",
+  "这张图还没有检查": "Dieses Bild wurde noch nicht geprüft",
+  "离线模式": "Offlinemodus",
+  "读取对话模型配置失败：{err}": "Chat-Modellkonfiguration konnte nicht gelesen werden: {err}",
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": "Kein Dialogmodell eingerichtet. Richte unter „KI-Kanäle“ eines ein, das Bilder lesen kann",
+  "画面内容没有核对：{reason}": "Bildinhalt nicht geprüft: {reason}"
 }
