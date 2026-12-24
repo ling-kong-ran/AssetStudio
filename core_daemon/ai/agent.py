@@ -3,7 +3,6 @@ calls to have something done."""
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import threading
 import time
@@ -14,17 +13,8 @@ from typing import Any, Literal, Mapping, Sequence
 from .. import agent_files, live_turns, mcp_scopes, run_program
 from ..i18n import tr
 from ..store import Problem, Store
-from . import commands, events, programs
+from . import commands, events, net, programs
 from .work import Helper
-
-# A program that fails before it did anything, because its service hiccuped, is started again after these pauses (seconds).
-# Patient on purpose, about 18 minutes: giving up costs a part of a model one of its few attempts although nothing was tried.
-PAUSES = (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
-_HICCUP = re.compile(
-    r"bad gateway|service unavailable|gateway time-?out|too many requests|rate.?limit|overloaded|"
-    r"temporarily unavailable|econnreset|connection reset|eligibility check failed|\b(?:429|502|503|504)\b",
-    re.IGNORECASE,
-)
 
 
 @dataclass(frozen=True)
@@ -53,7 +43,7 @@ def run_session(
     models: Mapping[str, str] | None = None,
     skills: Sequence[str] | Literal["all"] = (),
     schema: dict[str, Any] | None = None,
-    pauses: Sequence[float] = (),
+    patient: bool = False,
     resume: str | None = None,
     turn: str | None = None,
     done: threading.Event | None = None,
@@ -67,13 +57,14 @@ def run_session(
         leaves one. Codex gets no tools of ours either then: it could not keep to a `schema` with them.
     `documents`: the JSON files in `folder` belong to the request, as always with a question. Codex cannot open a file: it gets
         them in its text. Pictures in `folder` are shown to it in every session.
-    `seconds`: for each start. Running into it is AGENT_TIMEOUT, and the program is not started again.
+    `seconds`: how long it may take. Running into it is AGENT_TIMEOUT, and the program is not started again.
     `program`: who is asked instead of `ctx.program` or the chosen one, such as another one than the builder for a review.
     `models`: program -> the model this caller wants of it. Without it a program takes the one of `programs.default_model`, or its own.
     `skills`: the skills it may open, () for none.
     `schema`: the JSON Schema of the answer. Only Codex can be held to it, so the text says what the answer has to look like and the
         caller checks it, whoever answers.
-    `pauses`: a program that fails before it did anything, because its service hiccuped, is started again after each of these.
+    `patient`: a program that fails before it did anything, because its service hiccuped, is started again (`net.patiently`): in a
+        run every start has `seconds`, elsewhere they cover all of them.
     `resume`: the `session` of an earlier one to go on with, for a program that can.
     `turn`: the record a person follows (`live_turns`); it gets everything as it comes, `ctx` whole messages and tools.
     `done`: set when the work is accepted, so that a program which then does not exit is ended.
@@ -111,36 +102,38 @@ def run_session(
         # One picture or video may take longer than the limit a program has of its own for a tool.
         tool_seconds=max(1, int(seconds)) if turn and mcp_scopes.makes_media(scope) else None)
     feed = _Feed(ctx, turn, log, tools=scope != "website")
-    try:
-        for pause in (*pauses, None):
-            try:
-                code, out, err, late = run_program.run(
-                    command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=seconds,
-                    env=programs.build_isolated_env(extra=command.env, cli_name=name), max_output_bytes=run_program.MAX_OUTPUT_BYTES,
-                    stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
-                    on_stdout_line=feed.stdout, on_stderr_line=feed.stderr)
-            except FileNotFoundError as exc:
-                raise Problem(503, tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=label), code="NO_AGENT_CLI") from exc
-            except OSError as exc:
-                raise Problem(502, tr("启动本地 Agent 命令行失败，请检查环境配置"), code="AGENT_FAILED") from exc
-            feed.flush()
-            printed, complaint = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace").strip()
-            if used := events.tokens(printed):  # a session that breaks off has used them too
-                ctx.spend("tokens", used)
-            if ctx.cancel.is_set():
-                ctx.check_cancelled()
-            if late:
-                raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(seconds)), code="AGENT_TIMEOUT")
-            text, tools, _error = events.extract_output_text(printed)
-            failure = events.turn_failure(code, printed, complaint)
-            if failure is None:
-                break
+
+    def start(left: float) -> tuple[str, str, str, list[dict[str, Any]]]:
+        """What it printed and complained of, and its last word and tools read from that."""
+        try:
+            code, out, err, late = run_program.run(
+                command.argv, cwd=folder, stdin_bytes=command.stdin, timeout=left,
+                env=programs.build_isolated_env(extra=command.env, cli_name=name), max_output_bytes=run_program.MAX_OUTPUT_BYTES,
+                stop_on_result_event=command.ends_with_answer, done_event=done, cancel_event=ctx.cancel,
+                on_stdout_line=feed.stdout, on_stderr_line=feed.stderr)
+        except FileNotFoundError as exc:
+            raise Problem(503, tr("未找到本地 {cli} 命令行，请确认已正确安装", cli=label), code="NO_AGENT_CLI") from exc
+        except OSError as exc:
+            raise Problem(502, tr("启动本地 Agent 命令行失败，请检查环境配置"), code="AGENT_FAILED") from exc
+        feed.flush()
+        printed, complaint = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace").strip()
+        if used := events.tokens(printed):  # a session that breaks off has used them too
+            ctx.spend("tokens", used)
+        if ctx.cancel.is_set():
+            ctx.check_cancelled()
+        if late:
+            raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=label, seconds=int(left)), code="AGENT_TIMEOUT")
+        text, tools, _error = events.extract_output_text(printed)
+        if (failure := events.turn_failure(code, printed, complaint)) is not None:
+            told = tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=failure)
             # Only a start that did nothing is repeated: a session that already used tools may have changed things.
-            if pause is None or tools or not _HICCUP.search(failure):
-                raise Problem(502, tr("本地 {label} 命令行执行失败：{detail}", label=label, detail=failure), code="AGENT_FAILED")
-            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=label, detail=failure[:120], seconds=int(pause)))
-            if ctx.cancel.wait(pause):
-                ctx.check_cancelled()
+            if not tools and events.passes(failure):
+                raise net.Passing(502, told, code="AGENT_FAILED", reason=failure)
+            raise Problem(502, told, code="AGENT_FAILED")
+        return printed, complaint, text, tools
+
+    try:
+        printed, complaint, text, tools = net.patiently(ctx, label, seconds, start) if patient else start(seconds)
     finally:
         if command.secret is not None:
             command.secret.unlink(missing_ok=True)
@@ -299,7 +292,7 @@ def run_agent(
     try:
         said = run_session(
             ctx, instruction, folder, scope=scope, skills=skills, program=program, turn=turn,
-            seconds=programs.turn_timeout(store) if minutes is None else minutes * 60, pauses=PAUSES if ctx.run_id else (),
+            seconds=programs.turn_timeout(store) if minutes is None else minutes * 60, patient=bool(ctx.run_id),
             resume=talk["resumeId"] if talk and not again else None)
     finally:
         if own and ctx.run_id is None:

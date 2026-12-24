@@ -11,7 +11,7 @@ import ai_engines as engines
 from ai_engines import in_a_step, runs, store  # noqa: F401
 from ai_stand_ins import WAIT_S, in_turn, needs_programs, only_this_computer, place, programs  # noqa: F401
 from core_daemon import live_turns
-from core_daemon.ai import agent
+from core_daemon.ai import agent, net
 from core_daemon.ai.commands import UNTRUSTED_CONTENT_NOTICE
 from core_daemon.ai.work import Outside
 from core_daemon.store import Problem
@@ -145,15 +145,19 @@ def test_an_answer_in_json_is_not_shown(store, ready, place, tmp_path):  # noqa:
     assert told and not any("lid" in item["text"] for item in told)
 
 
-def test_outside_a_run_a_hiccup_is_told_at_once(store, ready, place, tmp_path):  # noqa: F811
+def test_only_a_patient_caller_waits_for_the_service_of_a_program(store, ready, place, tmp_path, monkeypatch):  # noqa: F811
     place.answer = always([["complain", "503 Service Unavailable"], ["exit", 1]])
     with pytest.raises(Problem, match="503 Service Unavailable"):
         session(store, tmp_path / "work")
     assert len(place.of("program")) == 1
-    told = []
-    with pytest.raises(Problem):
-        session(store, tmp_path / "work", ctx=Outside(store, say=told.append), pauses=(0, 0))
+    told, limits, run = [], [], agent.run_program.run
+    monkeypatch.setattr(net, "SHORT_PAUSES", (1, 1))
+    monkeypatch.setattr(net, "wait", lambda ctx, seconds: None)
+    monkeypatch.setattr(agent.run_program, "run", lambda *a, **options: limits.append(options["timeout"]) or run(*a, **options))
+    with pytest.raises(Problem, match="503 Service Unavailable"):
+        session(store, tmp_path / "work", ctx=Outside(store, say=told.append), patient=True)
     assert len(place.of("program")) == 4 and sum("503 Service Unavailable" in item["text"] for item in told) == 2
+    assert limits[0] == 60 > limits[1] > limits[2], "all of them together have the time of one"
 
 
 # ------------------------------------------------------------------------------------------------ the work of a workshop

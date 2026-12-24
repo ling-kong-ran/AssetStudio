@@ -2009,7 +2009,6 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/ai/agent.py",
       "core_daemon/ai/net.py"
     ]
   },
@@ -3155,7 +3154,6 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/ai/image_channels.py",
       "core_daemon/ai/net.py"
     ]
   },
@@ -10623,7 +10621,6 @@
     ],
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/ai/image_channels.py",
       "core_daemon/ai/net.py"
     ]
   },

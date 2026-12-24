@@ -180,18 +180,15 @@ def _mcp(ctx: Any, address: str, key: str, model: str, prompt: str, size: str, r
 
 def _failed(exc: Exception, key: str, seconds: float) -> Problem:
     """The error of a session with the server as the errors of `net.send` are worded."""
-    said = net.without_key(str(exc), key) or type(exc).__name__
     if isinstance(exc, Problem):
         return exc
     if isinstance(exc, httpx.HTTPStatusError):
         reply = net.Reply(exc.response.status_code, exc.response.content, key)
         return _refused(reply, tr("生图 MCP 服务失败（HTTP {status}）：{detail}", status=reply.status, detail=reply.said[:180]))
-    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
-        return Problem(503, tr("{seconds} 秒内没有收到接口的答复", seconds=round(seconds)), code="CHANNEL_UNUSABLE")
-    if isinstance(exc, (httpx.HTTPError, httpx.InvalidURL)):
-        broke_off = isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)) and not isinstance(exc, httpx.ConnectError)
-        return (net.Passing if broke_off else Problem)(503, tr("无法连接接口：{exc}", exc=said), code="CHANNEL_UNUSABLE")
-    return Problem(502, tr("生图渠道出错（{reason}）", reason=said))  # it refuses in its protocol, or does not keep to it
+    if isinstance(exc, (httpx.HTTPError, httpx.InvalidURL, TimeoutError)):
+        return net.no_answer(exc, key, seconds)
+    # It refuses in its protocol, or does not keep to it.
+    return Problem(502, tr("生图渠道出错（{reason}）", reason=net.without_key(str(exc), key) or type(exc).__name__))
 
 
 def _with_server(ctx: Any, address: str, key: str, work: Callable[[Any], Awaitable[T]], seconds: float) -> T:

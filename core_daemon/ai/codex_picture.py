@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from . import commands, events, net, programs
-from .agent import _HICCUP
 from .. import run_program
 from ..i18n import tr
 from ..store import Problem
@@ -137,5 +136,5 @@ def picture(ctx: Any, prompt: str, references: Sequence[Path] = (), seconds: flo
     output, said = out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
     if why := events.turn_failure(ended, output, said):
         error = _error(tr("本机图像服务不可用，请检查 Codex CLI 登录和额度") + f"\n{why}")
-        raise net.Passing(error.status, str(error), code=error.code) if _HICCUP.search(why) else error
+        raise net.Passing(error.status, str(error), code=error.code, reason=why) if events.passes(why) else error
     return _made(ctx, output, Path(env.get("CODEX_HOME") or Path.home() / ".codex"), start).read_bytes()

@@ -14,7 +14,7 @@ import pytest
 from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, sfx_judge, studio_agent, vfx_model,
 )
-from core_daemon.ai import agent, channels, image_channels, net, pictures, programs
+from core_daemon.ai import channels, image_channels, net, pictures, programs
 from core_daemon.ai.work import Helper
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
 from core_daemon.workflow import gates, registry
@@ -121,8 +121,7 @@ def models_of(store, provider) -> dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------------ numbers an engine keeps to
 
-SESSION_PAUSES = (agent, "PAUSES")  # before another start of a program whose service has hiccuped
-REQUEST_PAUSES = ((net, "PAUSES"), (net, "SHORT_PAUSES"))  # before a provider that has hiccuped is asked again: in a run, elsewhere
+PAUSES = ((net, "PAUSES"), (net, "SHORT_PAUSES"))  # before a provider or a program that has hiccuped is asked again: in a run, elsewhere
 
 
 # ------------------------------------------------------------------------------------------------ settings, as the settings page makes them

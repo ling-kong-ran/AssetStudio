@@ -20,15 +20,21 @@ from ..store import Problem
 
 T = TypeVar("T")
 LOOKS_S = 0.2  # how often a wait looks whether the work is still wanted
-# A service that is overloaded or has broken off is asked again after these pauses (seconds). A run is patient on purpose: giving up
-# costs it more than the wait. Elsewhere somebody is waiting for the answer.
+# A service that is overloaded or has broken off is asked again after these pauses (seconds), and so is an agent program whose service
+# hiccuped before it did anything. A run is patient on purpose, about 18 minutes: giving up costs a part of a model one of its few
+# attempts although nothing was tried. Elsewhere somebody is waiting for the answer.
 PAUSES = (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
 SHORT_PAUSES = (5.0, 15.0)
 _PASSES = frozenset({429, 502, 503, 504, 529})
 
 
 class Passing(Problem):
-    """A failure that goes away by itself, so that asking again later helps."""
+    """A failure that goes away by itself, so that asking again later helps. `reason`: only the words of the service, for the line
+    that says why it takes longer."""
+
+    def __init__(self, status: int, text: str, *, code: str | None = None, reason: str = ""):
+        super().__init__(status, text, code=code)
+        self.reason = reason or text
 
 
 def without_key(text: str, key: str | None) -> str:
@@ -99,14 +105,18 @@ def send(
     content = {name: value for name, value in (("json", body), ("data", form), ("files", files)) if value is not None}
     try:
         status, data = _exchange(ctx, method, address, httpx.Timeout(timeout, connect=connect or timeout), headers=dict(headers or {}), **content)
-    except (httpx.ReadTimeout, httpx.WriteTimeout):
-        raise Problem(503, tr("{seconds} 秒内没有收到接口的答复", seconds=round(timeout)), code="CHANNEL_UNUSABLE") from None
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
-        broke_off = isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)) and not isinstance(exc, httpx.ConnectError)
-        # Not `from exc`: a log would show the original text with the key.
-        raise (Passing if broke_off else Problem)(
-            503, tr("无法连接接口：{exc}", exc=without_key(str(exc), key) or type(exc).__name__), code="CHANNEL_UNUSABLE") from None
+        raise no_answer(exc, key, timeout) from None  # not `from exc`: a log would show the original text with the key
     return Reply(status, data, key)
+
+
+def no_answer(exc: Exception, key: str, seconds: float) -> Problem:
+    """The error for a request that nothing came back for, `Passing` when the provider was there and broke off."""
+    if isinstance(exc, (httpx.ReadTimeout, httpx.WriteTimeout, TimeoutError)):
+        return Problem(503, tr("{seconds} 秒内没有收到接口的答复", seconds=round(seconds)), code="CHANNEL_UNUSABLE")
+    broke_off = isinstance(exc, (httpx.NetworkError, httpx.RemoteProtocolError)) and not isinstance(exc, httpx.ConnectError)
+    return (Passing if broke_off else Problem)(
+        503, tr("无法连接接口：{exc}", exc=without_key(str(exc), key) or type(exc).__name__), code="CHANNEL_UNUSABLE")
 
 
 def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) -> T:
@@ -121,7 +131,7 @@ def patiently(ctx: Any, name: str, seconds: float, ask: Callable[[float], T]) ->
         except Passing as exc:
             if pause is None or ends and time.monotonic() + pause >= ends:
                 raise
-            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=str(exc)[:120], seconds=int(pause)))
+            ctx.log(tr("{cli} 的服务暂时不可用（{detail}），{seconds} 秒后重试", cli=name, detail=exc.reason[:120], seconds=int(pause)))
             wait(ctx, pause)
         if ends:
             left = max(1.0, ends - time.monotonic())

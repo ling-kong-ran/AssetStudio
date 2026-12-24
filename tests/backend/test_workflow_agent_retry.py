@@ -7,7 +7,7 @@ import pytest
 import workflow_fixture as fx
 from workflow_fixture import counter, finish, rt  # noqa: F401  (fixtures)
 from core_daemon import run_program
-from core_daemon.ai import agent, commands, events
+from core_daemon.ai import commands, events, net
 from core_daemon.store import Problem
 from core_daemon.workflow.model3d import agent_step
 from other_programs import installed
@@ -28,7 +28,7 @@ def cli(monkeypatch, tmp_path):
 
     def install() -> None:
         """After the demo run finished: it starts a real process of its own."""
-        monkeypatch.setattr(agent, "PAUSES", (0.0, 0.0, 0.0))
+        monkeypatch.setattr(net, "PAUSES", (0.0, 0.0, 0.0))
         installed(monkeypatch, "antigravity")
         monkeypatch.setattr(commands, "build", lambda *a, **k: commands.Command(["agy"]))
         monkeypatch.setattr(run_program, "run", run)

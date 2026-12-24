@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,11 @@ from ..i18n import tr
 # What Antigravity says of a step.
 _FAILED = frozenset({"ERROR", "FAILED", "CANCELLED"})
 _ENDED = _FAILED | {"DONE", "COMPLETED"}
+_HICCUP = re.compile(
+    r"bad gateway|service unavailable|gateway time-?out|too many requests|rate.?limit|overloaded|"
+    r"temporarily unavailable|econnreset|connection reset|eligibility check failed|\b(?:429|502|503|504)\b",
+    re.IGNORECASE,
+)
 
 
 def _compact_tool_args(args_obj: Any) -> str:
@@ -323,6 +329,11 @@ def turn_failure(exit_code: int, stdout_text: str, stderr_text: str = "") -> str
             streaming = item["kind"] == "message"
     last = (said or reply).strip()[-300:]
     return reason if not last or last in reason else f"{reason}\n{last}"
+
+
+def passes(failure: str) -> bool:
+    """Whether what `turn_failure` found goes away by itself, because only the service of the program hiccuped."""
+    return bool(_HICCUP.search(failure))
 
 
 def extract_session_id(stdout_text: str) -> str | None:

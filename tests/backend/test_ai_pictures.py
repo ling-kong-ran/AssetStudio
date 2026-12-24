@@ -24,7 +24,7 @@ from workflow_fixture import wait_for
 
 @pytest.fixture(autouse=True)
 def no_pauses(monkeypatch):
-    for pauses in engines.REQUEST_PAUSES:
+    for pauses in engines.PAUSES:
         monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
 
 

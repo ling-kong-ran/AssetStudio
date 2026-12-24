@@ -11,7 +11,7 @@ from typing import Any, Callable, Generic, Iterable, Mapping, Protocol, Sequence
 from ..i18n import tr
 from ..store import Problem
 from . import agent as sessions
-from . import channels, chat, net, reading, work
+from . import channels, chat, reading, work
 from .commands import UNTRUSTED_CONTENT_NOTICE
 from .work import Helper, Outside
 
@@ -218,11 +218,9 @@ class Program:
         if alone:
             folder /= "syntax"
             folder.mkdir(exist_ok=True)
-        in_a_run = bool(self._ctx.run_id)
         said = sessions.run_session(
             self._ctx, text, folder, scope="model_3d" if self._tools else None, seconds=self._time.left(), question=True, program=self._program,
-            models=self._models, schema=schema, pauses=sessions.PAUSES if in_a_run else net.SHORT_PAUSES,
-            skills="all" if self._tools and not alone and not in_a_run else ())
+            models=self._models, schema=schema, patient=True, skills="all" if self._tools and not alone and not self._ctx.run_id else ())
         self.by = said.by
         return said.text
 

@@ -53,7 +53,7 @@ def run_cli(
     if on_the_model and (guidance := _guidance(ctx, work_dir)):
         instruction = f"{guidance}\n\n{instruction}"
     return agent.run_session(ctx, instruction, work_dir, scope=scope, seconds=timeout, documents=on_the_model, program=ctx.program or cli,
-                             models=_models(ctx), pauses=agent.PAUSES, done=done).text
+                             models=_models(ctx), patient=True, done=done).text
 
 
 def _stage_files(work_dir: Path, files: Mapping[str, Path]) -> None:

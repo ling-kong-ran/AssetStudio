@@ -105,7 +105,7 @@ def asking(store, runs, tmp_path, programs, monkeypatch):
         engines.programs_allowed(store, cli)
         return Asking(store, runs, tmp_path, found, cli)
 
-    for pauses in (engines.SESSION_PAUSES, *engines.REQUEST_PAUSES):
+    for pauses in engines.PAUSES:
         monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
     found = programs(*PROGRAMS)
     return made
@@ -182,9 +182,8 @@ def test_a_step_starts_a_program_again_only_when_it_has_done_nothing(asking, pla
     assert told(Work(ask).result(), len(place.of("program"))) == FAILED
 
 
-def test_the_pauses_before_a_program_is_started_again():
-    assert getattr(*engines.SESSION_PAUSES) == (5.0, 15.0, 40.0, 120.0, 300.0, 600.0)
-    assert [getattr(*pauses) for pauses in engines.REQUEST_PAUSES] == [(5.0, 15.0, 40.0, 120.0, 300.0, 600.0), (5.0, 15.0)], "outside a run somebody is waiting"
+def test_the_pauses_before_a_program_or_a_provider_is_asked_again():
+    assert [getattr(*pauses) for pauses in engines.PAUSES] == [(5.0, 15.0, 40.0, 120.0, 300.0, 600.0), (5.0, 15.0)], "outside a run somebody is waiting"
 
 
 # ------------------------------------------------------------------------------------------------ providers
@@ -253,7 +252,7 @@ ADDRESS = {"openai": "/v1", "openai_image": "/v1", "mcp_image": "/mcp"}
 def ask_provider(store, place, programs, tmp_path, only_this_computer, monkeypatch):
     """`ask(way, protocol)` sets up the channel and gives the function that asks it."""
     monkeypatch.setenv("ASSET_STUDIO_SFX_JUDGE", "model")
-    for pauses in engines.REQUEST_PAUSES:
+    for pauses in engines.PAUSES:
         monkeypatch.setattr(*pauses, (0,) * len(getattr(*pauses)))
     programs()
     (tmp_path / "given.png").write_bytes(png())
