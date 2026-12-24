@@ -74,10 +74,10 @@ class Page:
         elements = [{"n": n, "role": role, "name": name, "state": [], "value": None}
                     for n, (role, name) in enumerate(zip(ROLES, self.names), 1)]
         return {"view": f"v{self.count}", **self.page(), "text": " ".join(self.names), "elements": elements,
-                "screenshot": {"width": 64, "height": 40, "jpeg": JPEG}, **changes}
+                "cut": [], "screenshot": {"width": 64, "height": 40, "jpeg": JPEG}, **changes}
 
     def page(self) -> dict[str, Any]:
-        return {"url": self.url, "title": "Work", "downloading": 0, "filed": list(self.filed), "refused": []}
+        return {"url": self.url, "title": "Work", "unanswered": 0, "downloading": 0, "filed": list(self.filed), "refused": []}
 
     def refusal(self, command: dict[str, Any], code: str, **changes: Any) -> dict[str, Any]:
         sent = {"sent": False} if command["action"] in website_task.SENDS else {}

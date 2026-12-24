@@ -215,6 +215,15 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
+  "Agent 停了下来，最后说：{said}": {
+    "text": "Agent 停了下来，最后说：{said}",
+    "params": [
+      "said"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "Agent 停了下来，没有说明原因": {
     "text": "Agent 停了下来，没有说明原因",
     "files": [
@@ -2715,6 +2724,18 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "{label}：你从 {site} 下载了 {n} 个模型。": {
+    "text": "{label}：你从 {site} 下载了 {n} 个模型。",
+    "params": [
+      "label",
+      "n",
+      "site"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "{message} 检查框 {bbox}，单位为像素。": {
     "text": "{message} 检查框 {bbox}，单位为像素。",
     "params": [
@@ -2890,6 +2911,16 @@
     ],
     "files": [
       "core_daemon/workflow/graphs/sfx.py"
+    ]
+  },
+  "{name}（{time} 下载）": {
+    "text": "{name}（{time} 下载）",
+    "params": [
+      "name",
+      "time"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "{name}（高模）.glb": {
@@ -3142,6 +3173,15 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "{site} 上已经开始的生成会接着做完，可以在网站上找到。": {
+    "text": "{site} 上已经开始的生成会接着做完，可以在网站上找到。",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "{site} 上有一步需要你来做": {
@@ -4253,8 +4293,8 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "也可以自己在 {site} 的窗口里做好并下载一个 GLB，再点「{button}」，就用你下载的这个。": {
-    "text": "也可以自己在 {site} 的窗口里做好并下载一个 GLB，再点「{button}」，就用你下载的这个。",
+  "也可以自己在 {site} 的窗口里做好并下载一个 GLB，然后点「{button}」。": {
+    "text": "也可以自己在 {site} 的窗口里做好并下载一个 GLB，然后点「{button}」。",
     "params": [
       "button",
       "site"
@@ -4695,6 +4735,12 @@
     ],
     "files": [
       "core_daemon/production.py"
+    ]
+  },
+  "任务被停止了": {
+    "text": "任务被停止了",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "任务超时时间需在 1 至 240 分钟之间": {
@@ -6367,6 +6413,16 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}": {
+    "text": "命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}",
+    "params": [
+      "type",
+      "workflow"
+    ],
+    "files": [
+      "core_daemon/store.py"
+    ]
+  },
   "命令不是合法 JSON": {
     "text": "命令不是合法 JSON",
     "files": [
@@ -7750,15 +7806,6 @@
     "text": "已保留草稿和检查意见，未入库",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "已停止。{site} 上已经开始的生成会接着做完，可以在网站上找到": {
-    "text": "已停止。{site} 上已经开始的生成会接着做完，可以在网站上找到",
-    "params": [
-      "site"
-    ],
-    "files": [
-      "core_daemon/workflow/website_steps.py"
     ]
   },
   "已取消": {
@@ -11836,7 +11883,8 @@
   "模型": {
     "text": "模型",
     "files": [
-      "core_daemon/workflow/graphs/website.py"
+      "core_daemon/workflow/graphs/website.py",
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "模型.glb": {
@@ -12641,6 +12689,16 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "没有这个来源：{source}，可以是：{names}": {
+    "text": "没有这个来源：{source}，可以是：{names}",
+    "params": [
+      "names",
+      "source"
+    ],
+    "files": [
+      "core_daemon/provider_login.py"
+    ]
+  },
   "没有这个通知渠道": {
     "text": "没有这个通知渠道",
     "files": [
@@ -13432,10 +13490,28 @@
       "core_daemon/sfx_engine.py"
     ]
   },
+  "用哪一个模型": {
+    "text": "用哪一个模型",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "用建模网站生成": {
     "text": "用建模网站生成",
     "files": [
       "core_daemon/workflow/graphs/website.py"
+    ]
+  },
+  "用我下载的模型": {
+    "text": "用我下载的模型",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "用这个": {
+    "text": "用这个",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "用这个预算": {
@@ -17268,6 +17344,15 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "还没有收到你从 {site} 下载的 GLB 模型": {
+    "text": "还没有收到你从 {site} 下载的 GLB 模型",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "这一步": {
     "text": "这一步",
     "files": [
@@ -17873,6 +17958,12 @@
     "text": "部分组件需重新生成",
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "都不是": {
+    "text": "都不是",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "重": {

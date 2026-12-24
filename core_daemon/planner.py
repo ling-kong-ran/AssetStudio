@@ -220,6 +220,10 @@ class _End:
         return b"".join(self.pieces)[-self.limit:] if self.limit else b""
 
 
+# So long a program may still say a last word after `done_event`. What it used up is reported after that word.
+DONE_GRACE_S = 15.0
+
+
 def run_subprocess_bounded(
     cmd: Sequence[str],
     *,
@@ -229,11 +233,15 @@ def run_subprocess_bounded(
     env: Mapping[str, str] | None = None,
     max_output_bytes: int = MAX_SUBPROCESS_OUTPUT_BYTES,
     stop_on_result_event: bool = False,
+    done_event: threading.Event | None = None,
     on_stdout_line: Callable[[str], None] | None = None,
     on_stderr_line: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> tuple[int, bytes, bytes, bool]:
-    """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time."""
+    """Run a program: its exit code, the last `max_output_bytes` of each stream, and whether it ran out of time.
+
+    Once its work is done it gets a moment to exit by itself and is ended then, which is no failure (exit code 0). That it is done
+    says its output (`stop_on_result_event`), or `done_event`, which is set from outside while the program still has to round off."""
     popen_kwargs: dict[str, Any] = {
         "cwd": str(cwd),
         "stdin": subprocess.PIPE if stdin_bytes is not None else subprocess.DEVNULL,
@@ -345,23 +353,25 @@ def run_subprocess_bounded(
 
     deadline = time.monotonic() + max(1.0, float(timeout))
     timed_out = finished = False
+    ends_at: float | None = None
     try:
         while proc.poll() is None:
             if cancel_event is not None and cancel_event.is_set():
                 kill_process_tree(proc)
                 break
             now = time.monotonic()
+            if ends_at is None:
+                if result_seen.is_set():
+                    ends_at = min(deadline, now + 2.0)
+                elif done_event is not None and done_event.is_set():
+                    ends_at = min(deadline, now + DONE_GRACE_S)
+            if ends_at is not None and now >= ends_at:
+                finished = True
+                kill_process_tree(proc)
+                break
             if now >= deadline:
                 timed_out = True
                 kill_process_tree(proc)
-                break
-            if stop_on_result_event and result_seen.is_set():
-                grace_end = min(deadline, now + 2.0)
-                while proc.poll() is None and time.monotonic() < grace_end:
-                    time.sleep(0.05)
-                if proc.poll() is None:
-                    finished = True  # it answered and does not exit: ending it here is no failure of the turn
-                    kill_process_tree(proc)
                 break
             time.sleep(0.05)
     finally:

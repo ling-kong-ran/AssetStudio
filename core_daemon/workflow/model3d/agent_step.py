@@ -184,8 +184,10 @@ def run_cli(
     on_event: Callable[[dict[str, Any]], None] | None,
     syntax_only: bool = False,
     output_schema: dict[str, Any] | None = None,
+    done: threading.Event | None = None,
 ) -> str:
-    """Start the CLI in `work_dir` with the AssetStudio MCP and return its final text."""
+    """Start the CLI in `work_dir` with the AssetStudio MCP and return its final text. `done`: set when its work is accepted, so
+    that a program which then does not exit is ended."""
     ctx: Any = gates.context()
     store = ctx.store
     options = run_input(ctx)
@@ -257,6 +259,7 @@ def run_cli(
                 cmd, cwd=work_dir, stdin_bytes=stdin_bytes, timeout=timeout,
                 env=agent_cli.build_isolated_env(extra=extra_env, cli_name=cli_name),
                 max_output_bytes=planner.MAX_SUBPROCESS_OUTPUT_BYTES, on_stdout_line=stdout_line, cancel_event=cancel,
+                done_event=done,
             )
             flush()
             stdout = out.decode("utf-8", errors="replace")

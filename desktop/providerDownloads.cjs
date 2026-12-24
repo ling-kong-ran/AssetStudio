@@ -8,7 +8,8 @@ const maxDownloadBytes = 128 * 1024 * 1024;
 
 /**
  * Whatever a website hands over goes into the library when it is a GLB file. Only its content decides, not its name or
- * where it comes from. `owner(site)` is the task the downloads of the site belong to: {task, held, filed, refused, running}.
+ * where it comes from. `owner(site)` is the task that has the page of the site, {task, held, filed, refused, running}, or
+ * null: then the person downloads it, and the library is told only the site.
  */
 function createProviderDownloads({gateway, tempRoot, owner, onAsset}) {
   function attach(provider, partition) {

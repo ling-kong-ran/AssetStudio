@@ -214,7 +214,8 @@ async function setup(){
   gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),onSecretError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},beforeStart:devCloud?()=>devCloud.ready():undefined});
   updates=createUpdates({app,configDir:app.getPath('userData'),onChange:s=>main?.webContents.send('studio:update-state',s)});
   websites=createProviderViews({sites:providers,sessions:providerSessions,gateway,tempRoot:app.getPath('temp'),icon:appIcon,parent:()=>main,
-    send:(channel,value)=>{if(main && !main.isDestroyed())main.webContents.send(channel,value);}});
+    // While the window closes its page goes first, and the windows of the sites, which report that they close, before it.
+    send:(channel,value)=>{if(main && !main.isDestroyed() && !main.webContents.isDestroyed())main.webContents.send(channel,value);}});
   function handle(channel,fn){ipcMain.handle('studio:'+channel,(event,...args)=>{
     if(!main||event.sender!==main.webContents||event.senderFrame!==main.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(entry).href)throw Error(t('无效的工作区窗口'));
     return fn(...args);

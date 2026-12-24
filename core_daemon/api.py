@@ -785,12 +785,17 @@ def create_app(
 
     @app.post("/assets", dependencies=auth)
     async def upload(request: Request, name: str = Query(min_length=1, max_length=160),
-                     source: Literal["local", "tripo", "meshy", "mcp"] = "local",
+                     source: str = "local",
                      parentId: str | None = Query(default=None,max_length=128),
                      category: str | None = Query(default=None,max_length=40),
                      task: str = Query(default="",max_length=120)):
-        """`task`: the task on a model website the file was downloaded for (`website_task.Task.id`)."""
+        """`task`: the task on a model website the file was downloaded for (`website_task.Task.id`). A file from such a site
+        without a task is one the person downloaded."""
+        from . import provider_login, website_task
         from .model_import import CONVERTIBLE_MODEL_EXTS, convert_model_to_glb, is_glb_magic
+
+        provider_login.check_source(source)
+        maker = task or (website_task.by_hand(source) if source in provider_login.SITES else "")
 
         ext = Path(name).suffix.lower()
         count = 0
@@ -823,7 +828,7 @@ def create_app(
                 stem = Path(name).stem.strip() or "model"
                 ingest_name = f"{stem}.glb"
                 op = {"type": "import", "sourceFormat": ext.lstrip(".")}
-            with turn_work.use(task):
+            with turn_work.use(maker):
                 return await run_in_threadpool(store.add_staged, ingest_path, ingest_name, source, parentId, op, category)
         finally:
             path.unlink(missing_ok=True)

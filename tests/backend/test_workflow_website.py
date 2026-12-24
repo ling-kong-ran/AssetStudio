@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import io
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -22,7 +23,7 @@ from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.runtime import WorkflowRuntime
 
 from joint_fixtures import box, chest, write_glb
-from scripted_websites import Websites, download, websites  # noqa: F401  (fixture)
+from scripted_websites import Websites, fetch, websites  # noqa: F401  (fixture)
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
 WORKFLOW = "model_3d.website"
@@ -62,8 +63,12 @@ def question(runtime, run_id: str) -> dict:
     return asked
 
 
-def answer(runtime, run_id: str, action: str) -> None:
-    runtime.resume(run_id, {"interruptId": question(runtime, run_id)["interruptId"], "action": action}, "in_app")
+def answer(runtime, run_id: str, action: str, **more) -> None:
+    runtime.resume(run_id, {"interruptId": question(runtime, run_id)["interruptId"], "action": action, **more}, "in_app")
+
+
+def next_question(runtime, run_id: str, last: dict) -> dict:
+    return wait_for(lambda: next((asked for asked in runtime.detail(run_id)["interrupts"] if asked["interruptId"] != last["interruptId"]), None))
 
 
 def logs(runtime, run_id: str) -> str:
@@ -166,8 +171,10 @@ def test_the_person_is_asked_with_the_agents_reason_and_the_answer_starts_a_sess
     asked = question(rt, run_id)
     assert (asked["kind"], asked["personOnly"], asked["data"]["provider"]) == ("manual_action", True, "tripo")
     assert title in asked["title"] and "铜铃：页面上写着这样" in asked["summary"] and "Tripo" in asked["summary"]
-    assert [(o["action"], o["label"]) for o in asked["options"]] == [("approve", button), ("abort", "停止")]
-    assert f"「{button}」" in asked["summary"] and len(sites.visits) == 1
+    mine = [] if what in ("sign_in", "human_check") else [("retain", MINE)]  # with those the agent can go on afterwards
+    assert [(o["action"], o["label"]) for o in asked["options"]] == [("approve", button), *mine, ("abort", "停止")]
+    assert (MINE in asked["summary"]) == bool(mine)
+    assert (f"「{button}」" in asked["summary"]) == (what is not None) and len(sites.visits) == 1
     answer(rt, run_id, "approve")
     finish(rt, run_id)
     assert len(sites.visits) == 2 and len({visit.task.id for visit in sites.visits}) == 1 and website_task.wall(rt.store, "tripo") is None
@@ -185,6 +192,28 @@ def test_a_session_that_breaks_off_is_followed_by_two_more_before_the_person_is_
     assert finish(rt, run_id)["output"]["digest"]["assetId"] and len(sites.visits) == 5
 
 
+def test_the_last_words_of_an_agent_that_did_not_finish_reach_the_person_and_the_next_session(rt, sites, glb) -> None:
+    earlier = []
+
+    def dies(visit):
+        earlier.append(visit.act("task")["earlier"])
+        raise Problem(502, "the program crashed")
+
+    def silent(visit):
+        earlier.append(visit.act("task")["earlier"])
+
+    sites.script = [lambda _visit: "I looked around.\n\nThe list is empty.", dies, silent, lambda _visit: "x" * 1000]
+    run_id = start(rt)
+    asked = question(rt, run_id)
+    assert [[(row["kind"], row["reason"]) for row in rows] for rows in earlier] == [
+        [("broke_off", "Agent 停了下来，最后说：I looked around. The list is empty.")],
+        [("broke_off", "Agent 停了下来，最后说：I looked around. The list is empty."), ("broke_off", "the program crashed")]]
+    assert "没有说明原因" in asked["summary"], "only when it really said nothing"
+    sites.script *= 3
+    answer(rt, run_id, "approve")
+    assert "最后说：xxx" in next_question(rt, run_id, asked)["summary"]
+
+
 def test_a_program_that_fails_after_its_model_was_accepted_has_still_made_it(rt, sites, glb) -> None:
     def late(visit):
         visit.make(glb)
@@ -194,19 +223,76 @@ def test_a_program_that_fails_after_its_model_was_accepted_has_still_made_it(rt,
     assert finish(rt, start(rt))["output"]["digest"]["assetId"] and len(sites.visits) == 1
 
 
-@pytest.mark.parametrize("downloads", [1, 2])
-def test_a_model_the_person_downloads_during_the_question_is_taken(rt, sites, glb, tmp_path, downloads) -> None:
+MINE = "用我下载的模型"
+
+
+def test_the_person_can_say_that_the_model_they_downloaded_is_the_one(rt, sites, glb, other) -> None:
+    sites.script = [needs("payment", "没有积分了")]
+    run_id = start(rt)
+    asked = question(rt, run_id)
+    assert f"「{MINE}」" in asked["summary"]
+    answer(rt, run_id, "retain")  # too early: it says so and stays there
+    asked = next_question(rt, run_id, asked)
+    assert "还没有收到你从 Tripo 下载的 GLB 模型" in asked["summary"] and MINE in [o["label"] for o in asked["options"]]
+    fetch(rt.store, "meshy", other)  # from the other site
+    mine = fetch(rt.store, "tripo", glb)
+    answer(rt, run_id, "retain")
+    digest = finish(rt, run_id)["output"]["digest"]
+    assert digest["assetId"] == mine and "你自己" in digest["summary"] and len(sites.visits) == 1
+
+
+def test_the_person_picks_when_they_downloaded_several(rt, sites, glb, other) -> None:
+    sites.script = [needs("other", "不知道选哪个")]
+    run_id = start(rt)
+    first = question(rt, run_id)
+    mine = [fetch(rt.store, "tripo", glb), fetch(rt.store, "tripo", other)]
+    answer(rt, run_id, "retain")
+    which = next_question(rt, run_id, first)
+    (field,) = which["data"]["fields"]
+    assert which["kind"] == "form_confirm" and [o["id"] for o in field["options"]] == mine[::-1]
+    assert "chest.glb" in field["options"][1]["label"] and "铜铃" in which["summary"]
+    answer(rt, run_id, "retain")  # none of them: back to what was asked before
+    back = next_question(rt, run_id, which)
+    assert (back["kind"], back["title"], back["summary"]) == (first["kind"], first["title"], first["summary"])
+    answer(rt, run_id, "retain")
+    next_question(rt, run_id, back)
+    answer(rt, run_id, "approve", formValues={"model": mine[0]})
+    assert finish(rt, run_id)["output"]["digest"]["assetId"] == mine[0] and len(sites.visits) == 1
+
+
+def test_two_open_questions_get_the_models_the_person_names_for_them(rt, sites, glb, other) -> None:
+    sites.script = [needs("payment", "没有积分了"), lambda visit: visit.finish(Outcome("failed", reason="网站没做出来"))]
+    bell = start(rt)
+    question(rt, bell)
+    website_task.clear_wall(rt.store, "tripo")
+    gong = start(rt, title="铜锣")
+    asked = question(rt, gong)
+    for_bell, for_gong = fetch(rt.store, "tripo", glb), fetch(rt.store, "tripo", other)
+    answer(rt, gong, "retain")
+    next_question(rt, gong, asked)
+    answer(rt, gong, "approve", formValues={"model": for_gong})
+    assert finish(rt, gong)["output"]["digest"]["assetId"] == for_gong
+    answer(rt, bell, "retain")  # what is left is the other one
+    assert finish(rt, bell)["output"]["digest"]["assetId"] == for_bell and len(sites.visits) == 2
+
+
+def test_the_person_may_use_a_model_that_is_already_the_result_of_another_task(rt, sites, glb) -> None:
+    sites.script = [lambda visit: visit.make(glb), needs("payment", "没有积分了")]
+    made = finish(rt, start(rt))["output"]["digest"]["assetId"]
+    second = start(rt)
+    question(rt, second)
+    assert fetch(rt.store, "tripo", glb) == made
+    answer(rt, second, "retain")
+    assert finish(rt, second)["output"]["digest"]["assetId"] == made
+
+
+def test_what_the_person_downloads_does_not_decide_for_them(rt, sites, glb, other) -> None:
     sites.script = [needs("payment", "没有积分了"), lambda visit: visit.make(glb)]
     run_id = start(rt)
     question(rt, run_id)
-    mine = [download(rt.store, sites.visits[0].task, write_glb(
-        tmp_path / f"{n}.glb", {"Block": (box((0, 0, 0), (1, 1, 1 + n)), (0, 0, 0))})) for n in range(downloads)]
+    fetch(rt.store, "tripo", other)
     answer(rt, run_id, "approve")
-    digest = finish(rt, run_id)["output"]["digest"]
-    if downloads == 1:
-        assert digest["assetId"] == mine[0] and "你自己" in digest["summary"] and len(sites.visits) == 1
-    else:  # which of them is meant is for the next session to see
-        assert digest["assetId"] not in mine and len(sites.visits) == 2
+    assert finish(rt, run_id)["output"]["digest"]["assetId"] != rt.store.list_assets(query="other")[0]["id"] and len(sites.visits) == 2
 
 
 def test_what_was_downloaded_before_the_question_is_left_to_the_agent(rt, sites, glb) -> None:
@@ -306,7 +392,8 @@ def test_stopping_ends_the_program_and_says_that_the_site_goes_on(rt, sites) -> 
     rt.cancel(first)
     finish(rt, first, "cancelled")
     wait_for(lambda: not website_task._opened)
-    assert "已经开始的生成会接着做完" in logs(rt, first) and "已经开始" not in logs(rt, second)
+    # The run was stopped before its step noticed, so nobody reads its log any more: the bar of the stopped run says it.
+    assert "已经开始的生成会接着做完" in wait_for(lambda: rt.detail(first)["error"]) and rt.detail(second)["error"] is None
     assert len(sites.visits) == 1 and not any(website_task._queues.values()), "the page is free"
 
 
@@ -334,6 +421,27 @@ def test_a_restart_in_the_middle_of_a_session_goes_on_with_the_same_task(rt, sit
         assert len({visit.task.id for visit in sites.visits}) == 1 and len(sites.visits) == 2
     finally:
         fresh.close()
+
+
+def test_a_desktop_app_that_comes_a_little_later_than_the_daemon_is_waited_for(rt, websites, glb, monkeypatch) -> None:
+    """After a restart the runs go on at once, and the app has not asked for work yet."""
+    registry.load_builtin()
+    monkeypatch.setattr(website_steps, "PROVIDER_SEEN_WINDOW_S", 1.5)
+    ctx = type("Ctx", (), {"cancel": threading.Event()})
+    assert "桌面版没有在线" in website_steps.hindrance(rt.store), "whoever only asks how things are does not wait"
+    later = threading.Timer(0.4, lambda: websites.online(rt.store))
+    later.start()
+    assert website_steps.hindrance(rt.store, cancel=ctx.cancel) is None
+    later.join()
+
+
+def test_a_desktop_app_that_never_comes_is_waited_for_only_once(rt, websites, monkeypatch) -> None:
+    monkeypatch.setattr(website_steps, "PROVIDER_SEEN_WINDOW_S", 0.5)
+    began = time.monotonic()
+    assert "桌面版没有在线" in website_steps.hindrance(rt.store, cancel=threading.Event())
+    assert 0.4 < time.monotonic() - began
+    began = time.monotonic()
+    assert "桌面版没有在线" in website_steps.hindrance(rt.store, cancel=threading.Event()) and time.monotonic() - began < 0.4
 
 
 def test_a_crash_after_the_model_was_accepted_costs_no_second_session(rt, sites, glb, monkeypatch) -> None:
@@ -394,7 +502,7 @@ def test_the_same_acts_of_the_agent_give_the_same_records_whatever_things_are_ca
     sites.script = [nothing, needs("other", title), lambda visit: visit.make(glb, prompt)]
     run_id = start(rt, title=title, prompt=prompt, site=site)
     asked = question(rt, run_id)
-    assert (asked["data"]["provider"], [o["action"] for o in asked["options"]]) == (site, ["approve", "abort"])
+    assert (asked["data"]["provider"], [o["action"] for o in asked["options"]]) == (site, ["approve", "retain", "abort"])
     answer(rt, run_id, "approve")
     assert finish(rt, run_id)["output"]["digest"]["summary"] == prompt
     assert [outcome.kind for _task, outcome in sites.ended] == ["broke_off", "needs_person", "model"]

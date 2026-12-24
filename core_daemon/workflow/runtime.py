@@ -536,8 +536,8 @@ class WorkflowRuntime:
                     ):
                         ctx.check_cancelled()
                 self._settle(run_id, graph, cfg)
-        except (Cancelled, gates.Aborted):
-            self._after_stop(run_id, closing=self._closing)
+        except (Cancelled, gates.Aborted) as stop:
+            self._after_stop(run_id, closing=self._closing, note=str(stop))
         except Exception as exc:
             if cancel.is_set():
                 self._after_stop(run_id, closing=self._closing)
@@ -595,11 +595,13 @@ class WorkflowRuntime:
             for answer in (value if isinstance(value, list) else [value])
         )
 
-    def _after_stop(self, run_id: str, *, closing: bool) -> None:
+    def _after_stop(self, run_id: str, *, closing: bool, note: str = "") -> None:
         if closing:
             return
         self.records.cancel_interrupts(run_id)
         self._set(run_id, "cancelled", expect=["running"])
+        if note:  # `cancel` has set the status before the step noticed
+            self._set(run_id, "cancelled", expect=["cancelled"], error=note)
         run = self.records.run(run_id)
         if run and run["parent_run_id"]:
             self._child_finished(run)

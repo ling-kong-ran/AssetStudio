@@ -13,6 +13,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .i18n import tr
+from .store import Problem
 from .workflow.records import Records
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 # id -> {label, url, domain}. The only list of the websites: the desktop app and the interface read the same file.
 SITES: dict[str, dict[str, str]] = json.loads(
     (Path(__file__).resolve().parent / "data" / "websites.json").read_text(encoding="utf-8"))
+SOURCES = ("local", "mcp", *SITES)  # what a model that is brought into the library may name as its source
 # "Signed in" counts until a session finds otherwise. Anything else is asked again after this time: the user may have signed in.
 ASK_AGAIN_S = 600.0
 JUDGE_S = 60.0
@@ -43,6 +46,12 @@ def _state(store: Any, site: str) -> dict[str, Any]:
 def _change(store: Any, site: str, **changes: Any) -> None:
     with _changing:
         Records(store).put_setting(f"website_site:{site}", {**_state(store, site), **changes})
+
+
+def check_source(source: str) -> None:
+    """Problem for a source of an incoming model that is none of `SOURCES`."""
+    if source not in SOURCES:
+        raise Problem(422, tr("没有这个来源：{source}，可以是：{names}", source=source, names=", ".join(SOURCES)))
 
 
 def known(store: Any, site: str) -> tuple[bool | None, float]:

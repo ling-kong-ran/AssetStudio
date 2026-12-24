@@ -4,7 +4,7 @@ output, and the tool `provider_browser` over MCP. It acts by what the views show
     agent.py <folder> <arguments of the program>
 
 What it is told and what it does goes into <folder>/agent.jsonl. A file <folder>/linger makes it stop right after it has started a
-generation, so that a test can kill it there.
+generation, so that a test can kill it there. With <folder>/stay it does not exit after its last word.
 """
 
 from __future__ import annotations
@@ -161,5 +161,7 @@ if __name__ == "__main__":
     if "--mcp-config" in ARGUMENTS:
         asyncio.run(work())
         say("result", subtype="success", is_error=False, result="Done.")
+        if (FOLDER / "stay").exists():
+            time.sleep(600)
     else:
         judge(sys.stdin.read())

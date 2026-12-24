@@ -80,6 +80,7 @@ def visible(name: str, info: dict[str, Any] | None) -> bool:
 def environment(store) -> dict[str, dict[str, Any]]:
     """What the workshops depend on, each {ok, detail}, read from the same settings the app uses."""
     from . import agent_cli, blender, vfx_model
+    from .workflow import website_steps
     from .presets import store as preset_store
     from .component_sheets import resolve_image_backend
 
@@ -89,6 +90,8 @@ def environment(store) -> dict[str, dict[str, Any]]:
         checks["agentCli"] = {"ok": True, "detail": agent_cli.active_cli_label(store, name)}
     except Problem as exc:
         checks["agentCli"] = {"ok": False, "detail": str(exc)}
+    in_the_way = website_steps.hindrance(store)
+    checks["modelWebsites"] = {"ok": in_the_way is None, "detail": in_the_way or "An agent can work on the model websites."}
     model = vfx_model.active(store)
     checks["dialogueModel"] = {"ok": bool(model), "detail": model["model"] if model
                                else "No dialogue model is set up in AssetStudio's AI settings."}

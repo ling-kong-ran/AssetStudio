@@ -172,7 +172,7 @@ def test_a_website_that_keeps_failing_rests_until_it_works_again(store, monkeypa
 
 
 def test_the_editor_tab_never_gets_a_command_for_a_website(store):
-    store.submit("look", {"type": "provider.browser", "provider": "tripo", "action": "look"})
+    store.submit("look", {"type": "provider.browser", "provider": "tripo", "action": "look"}, provider=True)
     assert store.claim("tab", consumer="workspace") is None
     assert store.claim("desktop", consumer="provider")["id"] == "look"
     assert store_module.PROVIDER_COMMANDS == ("provider.browser",)

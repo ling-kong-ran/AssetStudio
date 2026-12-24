@@ -101,7 +101,7 @@ function createProviderViews({sites, sessions, gateway, tempRoot, icon, parent, 
     const view = new WebContentsView({webPreferences: {partition: site.partition, sandbox: true, contextIsolation: true,
       nodeIntegration: false, backgroundThrottling: false}});
     const wc = view.webContents;
-    const record = {window, view, children: new Set(), page: keepPainting(window, wc), checking: false,
+    const record = {window, wc, children: new Set(), page: keepPainting(window, wc), checking: false,
       ended: 'The window of the site was closed.'};
     windows.set(kind, record);
     dock.watch(kind, record);
@@ -111,18 +111,21 @@ function createProviderViews({sites, sessions, gateway, tempRoot, icon, parent, 
     window.on('resize', fit);
     guard(wc, kind, window, record.children);
 
-    // A page that did not load or has crashed cannot be used, and its window would only show a blank area: it is closed,
-    // and whoever needs the site next gets a new one.
+    // A page that did not load, has crashed or has closed itself cannot be used, and its window would only show a blank area:
+    // whoever needs the site from now on gets a new one.
     function lose(why) {
+      if (windows.get(kind) !== record) return;
       record.ended = why;
+      windows.delete(kind);
       setImmediate(() => { if (!window.isDestroyed()) window.destroy(); });
     }
     wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
       if (isMainFrame && code !== -3) lose(url + ' did not load: ' + description);  // -3: replaced by another address or a download
     });
     wc.on('render-process-gone', (_event, {reason: how}) => { if (how !== 'clean-exit') lose('The page crashed.'); });
+    wc.once('destroyed', () => lose('The page closed itself.'));
     window.on('closed', () => {
-      windows.delete(kind);
+      if (windows.get(kind) === record) windows.delete(kind);
       if (!wc.isDestroyed()) wc.close();
       sessions.flush(kind).catch(() => console.warn('Could not flush provider storage on close:', kind));
     });
@@ -142,7 +145,7 @@ function createProviderViews({sites, sessions, gateway, tempRoot, icon, parent, 
     dock.changed();
     const front = Array.from(record.children).at(-1);
     (front ?? record.window).focus();
-    (front?.webContents ?? record.view.webContents).focus();
+    (front?.webContents ?? record.wc).focus();
     return record.ready;
   }
 

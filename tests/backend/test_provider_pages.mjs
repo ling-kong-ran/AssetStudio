@@ -79,6 +79,54 @@ const PAGES = {
     `<dialog id=d>Question <button>The answer</button></dialog><script>d.showModal()</script>`),
   '/slow': plain('<h1>Ready to read</h1><button>Go on</button><img src=/never>'),
   '/never': null,
+  // Everything a script of the page cannot look into: a frame over a button, a field, a password.
+  '/closed': plain(`
+    <button style="position:absolute;left:20px;top:20px;width:160px;height:40px" onclick="hits.push('under')">Under a frame</button>
+    <bench-check style="position:absolute;left:20px;top:20px;width:160px;height:40px"></bench-check>
+    <bench-form style="position:absolute;left:20px;top:120px"></bench-form>
+    <script>
+      hits = [];
+      let check, form;
+      customElements.define('bench-check', class extends HTMLElement {
+        constructor() { super(); check = this.attachShadow({mode: 'closed'}); check.innerHTML = '<iframe src=/inside style="border:0;width:160px;height:40px"></iframe>'; }
+      });
+      customElements.define('bench-form', class extends HTMLElement {
+        constructor() { super(); form = this.attachShadow({mode: 'closed'}); form.innerHTML = '<input id=wish value=old style="width:200px"> <input id=word type=password style="width:200px"><p style="height:2000px"></p>'; }
+      });
+      const place = name => { const box = form.getElementById(name).getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2, innerWidth]; };
+      const held = () => [form.getElementById('wish').value, form.getElementById('word').value];
+      const intoFrame = () => { const frame = check.querySelector('iframe'); frame.focus(); frame.contentDocument.querySelector('button').focus(); };
+    </script>`),
+  '/closes': plain('<h1>Goes away</h1><button onclick="window.close()">Close</button><button onclick="window.open(\'/passing\')">Small window</button>'),
+  '/passing': plain('<h1>One moment</h1><script>setTimeout(() => window.close(), 700)</script>'),
+  // Example text that types itself, a button with a clock, a part that is built anew all the time, and one that is not the same any more.
+  '/restless': plain(`<textarea id=wish style="width:300px;height:60px"></textarea> <button id=clock onclick="hits.push('clock')"></button><div id=part></div>
+    <script>
+      hits = [];
+      let n = 0, pressed = false;
+      onmousedown = () => { pressed = true; };
+      onmouseup = () => { pressed = false; };
+      setInterval(() => {
+        n++;
+        wish.placeholder = 'An old teapot'.slice(0, n % 14) + '|';
+        clock.textContent = 'Link valid for ' + (900 - n);
+        if (pressed) return;  // nobody could click a button that is replaced in the middle of the click
+        part.innerHTML = '<p>Working, ' + n + ' %</p><button>Save</button> <select><option>OBJ<option>GLB</select> <input type=file style="display:none">';
+        part.querySelector('button').onclick = () => hits.push('save');
+        part.querySelector('select').onchange = event => hits.push(event.target.value);
+        part.querySelector('input').onchange = event => hits.push(event.target.files[0].name);
+      }, 100);
+    </script>`),
+  // The site answers after a while: once with something new, once with a word that does not stay.
+  '/patient': plain(`<button onclick="ask('Made')">Make</button><button onclick="ask('Too small, nothing was made')">Make small</button><button onclick="fetch('/never')">Ask in vain</button><p id=news>Balance 100</p>
+    <script>async function ask(word) { await fetch('/late'); news.textContent = word; if (word !== 'Made') setTimeout(() => { news.textContent = 'Balance 100'; }, 3500); }</script>`),
+  '/late': {html: '{}', seconds: 1.4},
+  '/pane': plain(`<h1>Terms</h1><div id=box style="position:absolute;left:700px;top:60px;width:300px;height:300px;overflow:auto">${'<p>Words to read.</p>'.repeat(40)}<button>Accept</button></div>`),
+  '/long': plain(`<p>${'The page behind says much. '.repeat(120)}</p>
+    <div style="position:absolute;left:200px;top:60px;width:420px;background:#fff;padding:20px">This piece costs 60 and the balance is 40. <button>Go on</button></div>
+    <div style="height:0">${Array.from({length: 150}, (_, i) => `<button style="width:20px;height:12px;padding:0;font-size:8px">${i}</button>`).join('')}<input aria-label="Last field"></div>`),
+  '/later': plain(`<p id=state>In the queue: 9</p><script>let n = 9; const timer = setInterval(() => { state.textContent = 'In the queue: ' + --n; }, 300);
+    setTimeout(() => { clearInterval(timer); state.textContent = 'Ready to save'; }, 2600);</script>`),
 };
 
 if (process.versions.electron) {
@@ -146,9 +194,10 @@ async function exercise(standIns) {
   const windowOf = kind => BrowserWindow.getAllWindows().find(win => win.getTitle().startsWith(sites.get(kind).name));
   const inPage = (kind, code) => windowOf(kind).contentView.children[0].webContents.executeJavaScript(code);
   /** The middle of something in the picture, as an agent that looks at the picture would name it. */
-  async function spot(kind, {screenshot}, selector) {
-    const [x, y, width] = await inPage(kind, `(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+  const spot = (kind, view, selector) => pointAt(kind, view, `(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
       return [b.left + b.width / 2, b.top + b.height / 2, innerWidth]; })()`);
+  async function pointAt(kind, {screenshot}, code) {
+    const [x, y, width] = await inPage(kind, code);
     return {x: Math.round(x * screenshot.width / width), y: Math.round(y * screenshot.width / width)};
   }
   async function waitFor(kind, task, view, until) {
@@ -166,6 +215,10 @@ async function exercise(standIns) {
     await signIn();
     await twoSites();
     await obstacles();
+    await outOfReach();
+    await restless();
+    await patience();
+    await goingAway();
     await downloads();
     await holding();
     shapes();
@@ -263,11 +316,11 @@ async function exercise(standIns) {
     assert.equal(list.sent, false);
     view = await done('meshy', task, 'click', {view: list.view, element: pick(list, 'option', 'GLB')});
     assert.equal(view.elements.find(el => el.name === w.format).value, 'GLB');
+    const saves = found => found.elements.filter(el => el.name === w.save);
+    const old = saves(view).length;
     view = await done('meshy', task, 'click', {view: view.view, element: pick(view, 'button', w.start)});
     assert.equal(audit.started.garden.length, before + 1);
     assert.deepEqual(audit.started.garden.at(-1), {text: 'うさぎの壺', picture: {name: 'run7_pot_1_1.png', bytes: [...picture]}});
-    const saves = found => found.elements.filter(el => el.name === w.save);
-    const old = saves(view).length;
     view = await waitFor('meshy', task, view, found => saves(found).length > old);
     view = await done('meshy', task, 'click', {view: view.view, element: saves(view)[0].n});
     view = await waitFor('meshy', task, view, found => found.filed.length);
@@ -415,6 +468,129 @@ async function exercise(standIns) {
     console.log('PASS: other addresses are fetched and never visited, new windows stay in the page, long and slow pages, crash');
   }
 
+  function goTo(task, url) { return done('tripo', task, 'go', {url: 'https://www.kiln.test' + url}); }
+
+  /** What lies in a closed shadow tree is in the picture only, and every place of an action can be a point of it. */
+  async function outOfReach() {
+    const task = 'reach';
+    let view = await goTo(task, '/closed');
+    const hits = () => inPage('tripo', 'hits');
+    const frame = await spot('tripo', view, 'bench-check');
+    for (const action of ['click', 'hover', 'scroll', 'type', 'upload']) {
+      view = await refused('COVERED', 'tripo', task, action, {view: view.view, ...frame,
+        ...(action === 'scroll' ? {direction: 'down'} : action === 'type' ? {text: 'x'} : action === 'upload' ? {file} : {})});
+    }
+    view = await refused('COVERED', 'tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Under a frame')});
+    await inPage('tripo', 'intoFrame()');
+    view = await refused('COVERED', 'tripo', task, 'press', {view: view.view, key: 'Enter'});
+    assert.ok(!view.elements.some(el => el.role === 'textbox'), 'the field is in the picture only');
+    const wish = await pointAt('tripo', view, 'place("wish")');
+    view = await done('tripo', task, 'type', {view: view.view, ...wish, text: 'a bell'});
+    assert.deepEqual(await inPage('tripo', 'held()'), ['a bell', ''], 'it replaces what was there');
+    view = await refused('PROTECTED_FIELD', 'tripo', task, 'type', {view: view.view, ...await pointAt('tripo', view, 'place("word")'), text: 'x'});
+    assert.equal(view.sent, true, 'the click went there');
+    view = await refused('WRONG_ELEMENT', 'tripo', task, 'type', {view: view.view, x: 900, y: 500, text: 'x'});
+    assert.deepEqual([await inPage('tripo', 'held()'), await hits()], [['a bell', ''], []]);
+    // The same points once the page has been scrolled.
+    view = await done('tripo', task, 'scroll', {direction: 'down', view: view.view, x: 900, y: 300});
+    assert.ok(await inPage('tripo', 'scrollY') > 100);
+    await inPage('tripo', 'scrollTo(0, 60)');
+    view = await done('tripo', task, 'look');
+    view = await done('tripo', task, 'type', {view: view.view, ...await pointAt('tripo', view, 'place("wish")'), text: 'a gong'});
+    assert.deepEqual(await inPage('tripo', 'held()'), ['a gong', '']);
+
+    view = await goTo(task, '/pane');
+    assert.deepEqual(view.elements, []);
+    view = await done('tripo', task, 'scroll', {direction: 'down', view: view.view, ...await spot('tripo', view, '#box')});
+    assert.ok(await inPage('tripo', 'box.scrollTop') > 100, 'the part under the point was scrolled');
+    for (let i = 0; i < 12 && !view.elements.length; i++) {
+      view = await done('tripo', task, 'scroll', {direction: 'down', view: view.view, ...await spot('tripo', view, '#box')});
+    }
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Accept')});
+
+    view = await goTo(task, '/long');
+    assert.deepEqual([...view.cut].sort(), ['elements', 'text']);
+    assert.ok(view.text.length <= 1800 && view.text.includes('This piece costs 60 and the balance is 40.'), view.text);
+    pick(view, 'textbox', 'Last field');
+    view = await goTo(task, '/bench2');
+    assert.deepEqual(view.cut, []);
+    await ask('tripo', task, 'release');
+    console.log('PASS: closed shadow trees, a point for every action, a part that scrolls, what is cut off');
+  }
+
+  async function restless() {
+    const task = 'restless';
+    let view = await goTo(task, '/restless');
+    const hits = () => inPage('tripo', 'hits');
+    view = await done('tripo', task, 'type', {view: view.view, element: pick(view, 'textbox', /^A?n?.*\|$/), text: 'a clock'});
+    assert.equal(await inPage('tripo', 'wish.value'), 'a clock');
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Save')});
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'option', 'GLB')});
+    view = await done('tripo', task, 'upload', {view: view.view, element: 1, file});
+    assert.deepEqual(await hits(), ['save', 'GLB', path.basename(file)], 'what replaced the element of the view was used');
+    await delay(150);
+    view = await refused('PAGE_CHANGED', 'tripo', task, 'click', {view: view.view, element: pick(view, 'button', /^Link valid/)});
+    assert.match(view.error, /point of the picture/);
+    view = await done('tripo', task, 'click', {view: view.view, ...await spot('tripo', view, '#clock')});
+    assert.equal((await hits()).at(-1), 'clock');
+    for (const more of [{}, {element: pick(view, 'button', 'Save')}, {element: pick(view, 'textbox', /\|$/)}]) {
+      const still = await ask('tripo', task, 'state', {view: view.view, seconds: 0.8, ...more});
+      assert.equal(still.changed, false, 'numbers, example texts and new copies of the same are no change: ' + JSON.stringify(more));
+    }
+    view = await goTo(task, '/later');
+    const began = Date.now();
+    let news = await ask('tripo', task, 'state', {view: view.view, seconds: 5});
+    assert.ok(news.changed && Date.now() - began < 4000, 'something else to read ends the waiting');
+    view = await done('tripo', task, 'look');
+    assert.equal(view.text, 'Ready to save');
+    await ask('tripo', task, 'release');
+    console.log('PASS: example text that types itself, clocks, parts that are built anew, waiting for something new');
+  }
+
+  async function patience() {
+    const task = 'patience';
+    let view = await goTo(task, '/patient');
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Make')});
+    assert.deepEqual([view.text.includes('Made'), view.unanswered], [true, 0], 'the answer of the site is in the view');
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Make small')});
+    assert.ok(view.text.includes('nothing was made'), 'a word that goes away again was seen');
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Ask in vain')});
+    assert.equal(view.unanswered, 1, 'it says that the site has not answered');
+    view = await done('tripo', task, 'look');
+    assert.equal(view.unanswered, 1, 'to look again changes nothing about that');
+    view = await done('tripo', task, 'click', {view: view.view, element: pick(view, 'button', 'Make')});
+    assert.equal(view.unanswered, 0, 'only the last action counts');
+    await ask('tripo', task, 'release');
+    console.log('PASS: the view after an action waits for the answer of the site');
+  }
+
+  /** A page that closes itself takes nothing with it but its own window. */
+  async function goingAway() {
+    let view = await goTo('leaves', '/closes');
+    const gone = await refused('NO_PAGE', 'tripo', 'leaves', 'click', {view: view.view, element: pick(view, 'button', 'Close')});
+    assert.deepEqual([gone.error, gone.sent], ['The page closed itself.', true]);
+    view = await done('tripo', 'leaves', 'look');
+    assert.equal(view.url, 'https://www.kiln.test/', 'the site is opened anew');
+    view = await goTo('leaves', '/closes');
+    const small = await ask('tripo', 'leaves', 'click', {view: view.view, element: pick(view, 'button', 'Small window')});
+    if (small.ok) await delay(900);  // it was looked at before it went away
+    else assert.equal(small.code, 'NO_PAGE');
+    assert.deepEqual(views.list(), [], 'no icon for a page that is gone');
+    await views.open('tripo');
+    assert.equal(windowOf('tripo').isVisible(), true, 'the person can open the site');
+    assert.equal((await done('tripo', 'leaves', 'look')).url, 'https://www.kiln.test/');
+    windowOf('tripo').contentView.children[0].webContents.close();
+    await delay(100);
+    assert.deepEqual(await ask('tripo', 'leaves', 'release'), {ok: true});
+    view = await done('tripo', 'follows', 'look');
+    windowOf('tripo').contentView.children[0].webContents.close();
+    await delay(6400);  // the hold runs out on a page that is gone
+    await done('tripo', 'another', 'look');
+    await ask('tripo', 'another', 'release');
+    assert.equal(windowOf('tripo'), undefined);
+    console.log('PASS: a page or a new window that closes itself leaves the site usable');
+  }
+
   async function downloads() {
     const task = 'last';
     let view = await done('tripo', task, 'go', {url: 'https://www.kiln.test/bench'});
@@ -423,12 +599,13 @@ async function exercise(standIns) {
     assert.equal(view.refused[0].reason, 'the download did not finish');
     await ask('tripo', task, 'release');
 
-    // The person fetches by hand what the task could not. It still counts for that task, and the person is told what is refused.
+    // The person fetches by hand what the task could not. The daemon learns only from which site: which question it answers is
+    // not known here. The person is told what is refused.
     const told = sent.length;
     await views.open('tripo');
     windowOf('tripo').contentView.children[0].webContents.downloadURL('https://files.depot.test/w1?name=' + encodeURIComponent('hand.bin'));
     for (let i = 0; i < 80 && !sent.slice(told).some(([channel]) => channel === 'studio:asset'); i++) await delay(100);
-    assert.deepEqual(Object.fromEntries(uploads.at(-1).searchParams), {source: 'tripo', name: 'hand.bin.glb', task});
+    assert.deepEqual(Object.fromEntries(uploads.at(-1).searchParams), {source: 'tripo', name: 'hand.bin.glb'});
     await inPage('tripo', 'location.href = "https://talk.elsewhere.test/room"');
     for (let i = 0; i < 80 && !sent.slice(told).some(([, value]) => value.error); i++) await delay(100);
     assert.equal(sent.find(([, value]) => value.error)[1].error, 'room.html is not a GLB model and was not added to the library');
@@ -440,7 +617,7 @@ async function exercise(standIns) {
     const closing = windowOf('tripo');
     closing.close();
     await once(closing, 'closed');
-    console.log('PASS: a failed download is reported, a download by hand counts for the last task');
+    console.log('PASS: a failed download is reported, a download by hand belongs to no task');
   }
 
   async function holding() {

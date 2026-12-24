@@ -62,3 +62,11 @@ def forget(store: Any, turn_id: str) -> None:
     with store.write() as db:
         db.execute(_SCHEMA)
         db.execute("DELETE FROM turn_work WHERE turnId=?", (turn_id,))
+
+
+def hand_over(store: Any, giver: str, taker: str, kind: str, item_id: str) -> None:
+    """Something that was made under one id is the work of another from now on."""
+    with store.write() as db:
+        db.execute(_SCHEMA)
+        db.execute("DELETE FROM turn_work WHERE turnId=? AND kind=? AND itemId=?", (giver, kind, item_id))
+        db.execute("INSERT OR REPLACE INTO turn_work(turnId, kind, itemId, at) VALUES(?,?,?,?)", (taker, kind, item_id, time.time()))

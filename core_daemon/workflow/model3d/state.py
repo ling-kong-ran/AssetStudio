@@ -9,7 +9,7 @@ from __future__ import annotations
 import operator
 from typing import Annotated, Any, Literal, TypedDict
 
-Backend = Literal["blender", "tripo", "meshy"]
+Backend = str  # "blender", or a site of `provider_login.SITES`
 AssetType = Literal["rigid_assembly", "organic_character", "cutout_foliage"]
 
 

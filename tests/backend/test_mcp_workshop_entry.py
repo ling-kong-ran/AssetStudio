@@ -81,7 +81,7 @@ def test_only_the_key_the_app_hands_out_opens_the_internal_tools(tmp_path: Path)
 
 
 ALL_READY = {name: {"ok": True, "detail": name} for name in
-             ("agentCli", "dialogueModel", "imageChannel", "blender", "appWindow", "signedIn")}
+             ("agentCli", "modelWebsites", "dialogueModel", "imageChannel", "blender", "appWindow", "signedIn")}
 
 
 class _Runtime:
@@ -196,6 +196,14 @@ def test_list_names_each_workshop_its_readiness_and_its_input_box(entry) -> None
     assert "target" not in rows["scene"]["accepts"]
     # Paid workflows are not on sale: nothing of them is listed.
     assert not any("paid" in f for row in rows.values() for f in row["workflows"])
+
+
+def test_the_workflow_for_websites_is_ready_only_when_an_agent_can_work_on_them(entry) -> None:
+    _store, _svc, checks, call = entry
+    checks["modelWebsites"] = {"ok": False, "detail": "The desktop app is not there."}
+    flows = {f["id"]: f for f in call(action="list")["data"]["workshops"][0]["workflows"]}
+    assert flows["model_3d.website"]["missing"] == [{"needs": "modelWebsites", "detail": "The desktop app is not there."}]
+    assert flows["model_3d.website"]["ready"] is False and flows["model_3d.standard"]["ready"] is True
 
 
 def test_a_workshop_that_is_not_ready_refuses_before_anything_starts(entry, tmp_path: Path) -> None:
@@ -463,11 +471,15 @@ def test_environment_reads_the_apps_own_settings(tmp_path: Path, monkeypatch) ->
     assert checks["agentCli"] == {"ok": False, "detail": "no CLI"}
     assert checks["dialogueModel"] == {"ok": True, "detail": "m-1"}
     assert checks["blender"]["ok"] is True and checks["appWindow"]["ok"] is False
+    assert checks["modelWebsites"]["ok"] is False and "在线" in checks["modelWebsites"]["detail"]
     store.claim("window-1")  # the app window's command receiver polls
     assert mcp_workflows.environment(store)["appWindow"]["ok"] is True
     assert store.provider_worker()["online"] is False  # the window is not the desktop provider worker
     assert [m["needs"] for m in mcp_workflows.missing(registry.default("vfx", "prompt").needs, checks)] == []
     assert [m["needs"] for m in mcp_workflows.missing(registry.default("motion", "prompt").needs, checks)] == ["agentCli"]
+    store.claim("desktop", consumer="provider")
+    # The app is there now, a program that can work on a website is not.
+    assert mcp_workflows.environment(store)["modelWebsites"] == {"ok": False, "detail": "no CLI"}
 
 
 def test_missing_attachment_is_reported(entry, tmp_path: Path) -> None:

@@ -18,7 +18,7 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
     mcp = create_compact_mcp(store)
     command = {"type": "provider.browser", "provider": provider, "task": "run1_bell_1_1", "action": "look"}
     job_id = "web_1"
-    store.submit(job_id, command)
+    store.submit(job_id, command, provider=True)
 
     def call(name, arguments):
         res = asyncio.run(mcp.call_tool(name, arguments))
@@ -34,7 +34,13 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
     token = "test-desktop-web-provider-queue"
     with TestClient(create_app(store, token), headers={"Authorization": f"Bearer {token}"}) as client:
         # The start of the daemon withdraws what an earlier one left; this command is of the running one.
-        store.submit(job_id, command)
+        store.submit(job_id, command, provider=True)
+        # Nobody else sends one: neither over HTTP nor with the tool for the workspace.
+        refused = client.post("/commands", json={"id": "outside", "command": command})
+        assert refused.status_code == 422 and "model_3d.website" in refused.json()["detail"]
+        envelope = asyncio.run(mcp.call_tool("studio_info", {"action": "workspace_command", "command": command}))
+        said = json.loads((envelope[0] if isinstance(envelope, tuple) else envelope)[0].text)
+        assert said["ok"] is False and "model_3d.website" in said["error"]["message"]
         store.submit("ordinary", {"type": "workspace.read"})
         # The window of the editor cannot take a command for a website.
         assert client.get("/commands/next?clientId=browser").json()["job"]["id"] == "ordinary"
