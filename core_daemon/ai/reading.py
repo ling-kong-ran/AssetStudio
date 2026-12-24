@@ -160,7 +160,8 @@ def _fitting_close(doc: str, pos: int) -> str | None:
 
 def _close_put_right(slip: json.JSONDecodeError) -> dict[str, Any] | None:
     """One close too many or too few that the parser only noticed later, at the next field. Closes are tried where a container ends
-    or begins nearby, not between two plain values: a row of numbers would be parted there. Two readings are none."""
+    or begins nearby and, for an object, before its next field; not between two values of a list: a row of numbers would be parted
+    there. Two readings are none: which fields still belong to an object that was not closed, nobody can tell from outside."""
     doc, pos = slip.doc, slip.pos
     if (not 0 < pos < len(doc) - 1 or len(doc) > 96_000
             or slip.msg not in ("Expecting ',' delimiter", "Expecting property name enclosed in double quotes")):
@@ -170,18 +171,24 @@ def _close_put_right(slip: json.JSONDecodeError) -> dict[str, Any] | None:
     except (ValueError, RecursionError):
         return None
     edits = set()
+    after = ""  # the punctuation behind the literal
     for start, end, literal in reversed(rows):
         if start < pos - 2048:
             break
-        gap = doc[start:end]
-        if not literal or start > pos or len(gap) > 48 or not any(char in gap for char in "[]{}"):
+        gap, field = doc[start:end], after.startswith(":")
+        after = gap.strip()
+        if not literal or start > pos or len(gap) > 48:
+            continue
+        if field and after == ",":
+            edits.add((start, start, "}"))
+        if not any(char in gap for char in "[]{}"):
             continue
         for i, char in enumerate(gap, start):
             if char in "]}":
                 edits.add((i, i + 1, ""))
             if char in "]},":
                 edits.update({(i, i, "]"), (i, i, "}")})
-        if len(edits) > 256:
+        if len(edits) > 512:
             return None
     readings: dict[str, dict[str, Any]] = {}
     for start, end, new in edits:

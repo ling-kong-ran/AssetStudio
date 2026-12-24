@@ -373,6 +373,16 @@ def test_a_bracket_lost_before_the_next_field_is_put_back_where_only_one_place_i
         reading.read('{"rows":[[1,2,3,4,"a":1}')
 
 
+@pytest.mark.parametrize("lost", [
+    '{"patches": [{"id": "crate", "position": {"x": 1, "y": 0, "z": 2, "scale": 3}, {"id": "lamp", "position": {"x": 0, "y": 1, "z": 0}, "scale": 1}]}',
+    '{"layers": [{"id": "spark", "size": {"from": 1, "to": 2, "delay": 5}, {"id": "smoke", "size": {"from": 1, "to": 3}, "delay": 9}]}',
+])
+def test_an_object_that_was_not_closed_is_not_ended_by_guess(lost):
+    """Whether `scale` belongs to the position or to the patch, only the model knows."""
+    with pytest.raises(reading.Unreadable):
+        reading.read(lost)
+
+
 def test_the_folder_of_a_question_is_gone_when_it_fails(store, program, monkeypatch):
     def fails(ctx, text, folder, **options):
         raise Problem(502, "the wheel came off", code="AGENT_FAILED")
