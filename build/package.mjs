@@ -107,7 +107,8 @@ export function freezeCore() {
     path.join(cache, "analysis"),
     "build/core.spec",
   ]);
-  run(core, ["--self-test"]);
+  // Exercise the bundled version file even when the developer uses an override.
+  run(core, ["--self-test"], buildEnv({ ASSET_STUDIO_APP_VERSION: "" }));
   writeFileSync(cloudMarker, JSON.stringify({ cloudUrl }));
 }
 

@@ -24,6 +24,7 @@ bundled_datas = [
     for asset in sorted(place.relative_to(bundled) for place in bundled.glob("*/*") if place.is_dir())
 ]
 datas = [
+    (str(root / "package.json"), "."),  # skill_packages.app_version() resolves it beside core_daemon.
     (str(root / "bridges"), "bridges"),
     (str(root / ".cache" / "vfx-render" / "review.js"), "public/vfx"),
     *bundled_datas,

@@ -16,6 +16,10 @@ def check_studio_runtime():
     from core_daemon.api import create_app
     from core_daemon.scripts.studio_materials import load_vocabulary
     from core_daemon.store import Store
+    from core_daemon import skill_packages
+
+    version = skill_packages.app_version()
+    skill_packages.parse_semver(version)
 
     vocabulary = load_vocabulary()
     if not vocabulary.get("layer_types") or not vocabulary.get("mask_sources"):
@@ -93,7 +97,7 @@ def check_studio_runtime():
         review_js = vfx_stage.script()
         if not review_js.is_file() or review_js.stat().st_size == 0:
             raise RuntimeError(f"Missing packaged VFX preview bundle: {review_js}")
-    return {"bundledPresets": sum(map(len, shipped.values())), "propBudget": budget["maxTriangles"],
+    return {"appVersion": version, "bundledPresets": sum(map(len, shipped.values())), "propBudget": budget["maxTriangles"],
             "playwright": sync_playwright.__name__}
 
 
