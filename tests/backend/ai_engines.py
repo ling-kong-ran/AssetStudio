@@ -15,8 +15,9 @@ from core_daemon import (
     agent_cli, agent_model_jobs, blueprint_vision, component_parallel, media, sfx_judge, studio_agent, vfx_model,
 )
 from core_daemon.ai import channels, image_channels, net, pictures, programs
-from core_daemon.ai.work import Helper
+from core_daemon.ai.work import Helper, Outside
 from core_daemon.store import Problem, Store  # noqa: F401 - Problem for the tests
+from core_daemon.workflow import api as workflow_api
 from core_daemon.workflow import gates, registry
 from core_daemon.workflow.model3d import agent_step
 from core_daemon.workflow.runtime import WorkflowRuntime
@@ -64,6 +65,15 @@ def part_of_old_job(store, text, folder, program, *, cli, cancel, limit=600.0) -
 def model_question(text, *, cli=None, files={}, schema=None, check=lambda answer: answer, limit=420.0) -> dict[str, Any]:
     """In a step of a run."""
     return agent_step.ask_json("question", text, cli=cli, files=files, output_schema=schema, check=check, timeout=limit)
+
+
+def edits_of_a_library_model(store, text, *, parts, materials) -> dict[str, Any]:
+    """Proposed for the model of a person who changes it by hand, so without a run."""
+    token = gates.set_context(Outside(store))
+    try:
+        return workflow_api._propose_edits({"text": text}, parts, materials)
+    finally:
+        gates.reset_context(token)
 
 
 def program_question(store, text, *, cli=None, model=None, picture=None, schema=None, limit=60.0) -> dict[str, Any]:

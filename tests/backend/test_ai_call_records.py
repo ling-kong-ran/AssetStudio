@@ -160,6 +160,16 @@ def leaves_a_model(call):
 
 
 @needs_programs
+@pytest.mark.parametrize("cli", ["claude", "codex", "antigravity"])
+def test_edits_proposed_for_a_model_of_the_library(store, here, place, cli):
+    """No step tells the program what to know, so it gets the skills, and Codex the tool to read them with."""
+    engines.programs_allowed(store, cli)
+    place.text = '{"ops": []}'
+    assert engines.edits_of_a_library_model(store, BRIEF, parts={"lid", "box"}, materials={"wood"}) == {"ops": []}
+    here(f"edits of a library model/{cli}")
+
+
+@needs_programs
 @every
 def test_a_session_that_builds_a_model(runs, here, place, cli, inputs):
     place.answer = leaves_a_model

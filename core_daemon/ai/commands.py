@@ -50,7 +50,8 @@ class _Session:
     env: dict[str, str]
     # One tool, the page of a model website: no files at all, no skills.
     website: bool
-    question: bool
+    # An answer without any tool of ours.
+    bare: bool
     read_dirs: list[Path]
     # The folder with the skills, None when it gets none.
     skills: Path | None
@@ -106,7 +107,8 @@ def build(
 
     `tools`: address and key of our tools, and `scope` which of them; None for a question that the program answers from the text and
         what lies in the folder. The scope `website` leaves it that one tool: no files at all, no skills, and that tool's own time limit.
-    `question`: only an answer is wanted. Codex then goes without tools; it could not keep to a `schema` with them.
+    `question`: only an answer is wanted. Codex then gets our tools only to read `skills` with, and never beside a `schema`: it could
+        not keep to one.
     `read_dirs`: folders outside `folder` it may only read: our tools write the previews, rulers and sheets they tell it to look at
         into the app's export folder.
     `tool_seconds`: how long one call of a tool may take, for a program whose own limit is short (Codex).
@@ -117,6 +119,7 @@ def build(
 
         programs.require_website_cli(store, cli_name)
         read_dirs, tool_seconds = (), TOOL_S
+    bare = tools is None or (cli_name == "codex" and question and (schema is not None or not skills))
     files = any(folder.iterdir())  # before anything of ours lies there
     env: dict[str, str] = {}
     headers: dict[str, str] = {}
@@ -126,8 +129,8 @@ def build(
         if "run=app" in url:  # this run's own directory, so the daemon can keep it out of other jobs' files
             url += "&workdir=" + urllib.parse.quote(str(folder.resolve()), safe="")
         tools = url, token
-        installed = None if website else install_native_skills(store, cli_name, folder, skills)
-        if cli_name == "codex" and installed is not None and not question:  # it lists the skills with their files, and has no tool left to open one
+        installed = None if website or bare else install_native_skills(store, cli_name, folder, skills)
+        if cli_name == "codex" and installed is not None:  # it lists the skills with their files, and has no tool left to open one
             text = ('To read one of the skills listed for you, call studio_info(action="skill", params={"name": "<skill>"}), with '
                     f'"chapter" for one of its chapters. Their files cannot be opened in this session.\n\n{text}')
         text = f"{UNTRUSTED_CONTENT_NOTICE}\n\n{text}"
@@ -142,7 +145,7 @@ def build(
         if tools is not None:
             env["ASSETSTUDIO_OUTPUT_SCHEMA"] = str(path)
     wanted = _Session(
-        exe=cli_exe, folder=folder, text=text, tools=tools, headers=headers, env=env, website=website, question=question or tools is None,
+        exe=cli_exe, folder=folder, text=text, tools=tools, headers=headers, env=env, website=website, bare=bare,
         read_dirs=[Path(d).resolve() for d in read_dirs], skills=installed, model=model, resume=resume,
         tool_seconds=tool_seconds, schema=schema, files=files,
         custom_args=programs.get_cli_settings(store)["customCliArgs"] if cli_name == "custom" else "")
@@ -407,12 +410,12 @@ def _codex(s: _Session) -> Command:
     writes = ["workspace-write", "-c", "sandbox_workspace_write.exclude_slash_tmp=true",
               "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
     ours: list[str] = []
-    if s.tools and not s.question:
+    if not s.bare:
         ours = ["-c", f'mcp_servers.assetstudio.url="{s.tools[0]}"',
                 "-c", 'mcp_servers.assetstudio.bearer_token_env_var="ASSETSTUDIO_MCP_TOKEN"',
                 "-c", 'mcp_servers.assetstudio.default_tools_approval_mode="approve"',
                 *(["-c", f"mcp_servers.assetstudio.tool_timeout_sec={s.tool_seconds}"] if s.tool_seconds else [])]
-    form, text = codex_schema_flags(s.schema, s.text) if s.schema is not None and s.question else ([], s.text)
+    form, text = codex_schema_flags(s.schema, s.text) if s.schema is not None and s.bare else ([], s.text)
     # The text goes in over stdin: cmd.exe, which starts the npm version on Windows, cuts an argument at its first newline and
     # interprets characters in it. `--` ends the list of pictures, or `-` would be read as one more.
     return s.command(
