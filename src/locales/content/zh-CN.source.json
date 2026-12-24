@@ -419,7 +419,7 @@
       "core_daemon/commercial.PRICING_PLANS.billing"
     ]
   },
-  "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名": {
+  "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": {
     "sources": [
       "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
     ]
@@ -655,7 +655,7 @@
       "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
     ]
   },
-  "自定义生图 MCP 扩展（HTTP / stdio）": {
+  "自定义生图 MCP 扩展（HTTP）": {
     "sources": [
       "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
     ]

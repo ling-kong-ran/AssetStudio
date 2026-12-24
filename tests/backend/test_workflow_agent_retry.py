@@ -104,6 +104,29 @@ def test_a_session_that_breaks_off_after_an_answer_has_failed(rt, monkeypatch, c
     assert "Bad Gateway" in str(err.value) and "half of the tower stands" in str(err.value) and len(starts) == 1
 
 
+def test_only_the_reason_of_the_failure_decides_about_another_start(rt, monkeypatch, counter, cli):
+    """What the session wrote earlier on can name a hiccup without having had one."""
+    outcomes, starts, work, install = cli
+    outcomes += [(1, b'{"event": "message", "text": "The sign on the tower reads 502 Bad Gateway."}\n'
+                     b'{"event": "message", "text": "Now the roof."}', b"error: usage limit reached")]
+    with pytest.raises(Problem) as err:
+        _call(rt, _ready(rt, monkeypatch, counter, install), work)
+    assert "usage limit reached" in str(err.value) and len(starts) == 1
+
+
+def test_a_session_that_breaks_off_counts_towards_the_limit_of_the_run(rt, monkeypatch, counter, cli):
+    outcomes, starts, work, install = cli
+    used = b'{"event": "message", "text": "half", "usage": {"input_tokens": 700, "output_tokens": 50}}'
+    outcomes += [(1, used, b"error: usage limit reached"), (0, used, b"")]
+    run_id = _ready(rt, monkeypatch, counter, install)
+    before = rt.records.spent(run_id).get("tokens", 0)
+    with pytest.raises(Problem):
+        _call(rt, run_id, work)
+    assert rt.records.spent(run_id)["tokens"] - before == 750
+    _call(rt, run_id, work)
+    assert rt.records.spent(run_id)["tokens"] - before == 1500, "each session once"
+
+
 def test_other_failures_are_not_retried(rt, monkeypatch, counter, cli):
     outcomes, starts, work, install = cli
     outcomes += [(2, b"", b"error: unknown flag --foo")]

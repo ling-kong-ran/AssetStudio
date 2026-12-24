@@ -505,12 +505,18 @@ def _exec_tool(
         return {"ok": False, "error": str(exc)}
 
 
+def _http_problem(code: int, body: str) -> Problem:
+    # The request itself was not taken, as by a model that reads no pictures. Not: no login, no credit, too busy.
+    return Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=code, body=body[:260]),
+                   code="LLM_REQUEST_REFUSED" if code in (400, 404, 413, 415, 422) else None)
+
+
 def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
     if httpx is not None:
         with httpx.Client(timeout=60.0, follow_redirects=True) as client:
             r = client.post(url, headers=headers, json=payload)
             if r.status_code >= 400:
-                raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=r.status_code, body=r.text[:260]))
+                raise _http_problem(r.status_code, r.text)
             return r.json()
     req_headers = {"Content-Type": "application/json", **headers}
     req = url_request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=req_headers, method="POST")
@@ -518,7 +524,7 @@ def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) 
         with url_request.urlopen(req, timeout=60.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except url_error.HTTPError as exc:
-        raise Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=exc.code, body=exc.read(260).decode('utf-8', errors='replace')))
+        raise _http_problem(exc.code, exc.read(260).decode("utf-8", errors="replace")) from exc
 
 
 def _run_openai_loop(
@@ -726,6 +732,7 @@ def _build_local_cli_assistant_prompt(
     message: str,
     history: list[dict[str, Any]],
     context: dict[str, Any],
+    earlier: Sequence[str] = (),
 ) -> str:
     from . import agent_cli, projects
 
@@ -746,6 +753,8 @@ def _build_local_cli_assistant_prompt(
     ]
     if recent:
         ctx_lines.append("Recent turns:\n" + "\n".join(recent))
+    if earlier:
+        ctx_lines.append("\n".join(earlier))
     ctx_lines.append(f"User request: {message or 'Inspect and process the attached file(s).'}")
     ctx_lines.append("Execute via AssetStudio MCP and reply concisely in the user's language.")
     return "\n\n".join(ctx_lines)
@@ -753,6 +762,17 @@ def _build_local_cli_assistant_prompt(
 
 # A photo as PNG is too large for some providers; above this it is sent as JPEG.
 _PNG_BYTES = 1_500_000
+
+
+def _picture(store: Store, path: Any) -> tuple[str, bytes]:
+    """(media type, bytes) as a provider takes them. Anything but a picture is a `Problem`."""
+    png = clean_image(store, path).read_bytes()
+    if len(png) <= _PNG_BYTES:
+        return "image/png", png
+    packed = io.BytesIO()
+    with Image.open(io.BytesIO(png)) as picture:
+        Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
+    return "image/jpeg", packed.getvalue()
 
 
 def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
@@ -765,17 +785,10 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
     lines, pictures, unseen = [], [], []
     for name, _kind, path in agent_cli.attachment_files(store, attachments):
         try:
-            png = clean_image(store, path).read_bytes()
+            pictures.append(_picture(store, path))
         except Problem:
             unseen.append(name)
             continue
-        if len(png) > _PNG_BYTES:
-            packed = io.BytesIO()
-            with Image.open(io.BytesIO(png)) as picture:
-                Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
-            pictures.append(("image/jpeg", packed.getvalue()))
-        else:
-            pictures.append(("image/png", png))
         lines.append(f"  - {name}: {path}")
     if unseen:
         raise Problem(422, tr(
@@ -784,6 +797,58 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
     if lines:
         lines.insert(0, "Attached pictures, shown to you in this order. Give a tool the path when it takes a picture:")
     return lines, pictures
+
+
+def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dict[str, Any]], attachments: Any
+                     ) -> tuple[list[str], list[tuple[str, bytes]], list[str], list[str]]:
+    """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
+    messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
+    newest first, as many as one message may have. Not those another model has answered to (`shownTo`): this one may take
+    no pictures and refuse everything said after them."""
+    from . import agent_cli
+
+    seen = {path for _name, _kind, path in agent_cli.attachment_files(store, attachments)}
+    room = agent_cli.MAX_ATTACHMENTS - len(seen)
+    lines: list[str] = []
+    pictures: list[tuple[str, bytes]] = []
+    many: list[str] = []
+    gone: list[str] = []
+    others: list[str] = []
+    unanswered: list[str] = []
+    for item in reversed(history[-10:]):
+        for name, _kind, path in agent_cli.attachment_files(store, item.get("attachments"), gone):
+            if path in seen:
+                continue
+            seen.add(path)
+            if cfg is not None:
+                shown_to = item.get("shownTo")
+                if shown_to and shown_to != {"id": cfg["id"], "model": cfg["model"]}:
+                    others.append(name)
+                    continue
+                if len(pictures) == room:
+                    many.append(name)
+                    continue
+                try:
+                    pictures.append(_picture(store, path))
+                except Problem:
+                    gone.append(name)
+                    continue
+                if not shown_to:
+                    unanswered.append(name)
+            lines.append(f"  - {name}: {path} (came with: {str(item.get('content') or '')[:120]!r})")
+    if lines:
+        lines.insert(0, "Files of earlier messages (inspect/read/import directly from disk):" if cfg is None else
+                     "Pictures of earlier messages, shown to you after any above and in this order:")
+    notes = []
+    if many:
+        notes.append(tr("一次最多给模型看 {n} 张图片，之前的 {names} 这一轮没有发送。需要的话请重新添加", n=agent_cli.MAX_ATTACHMENTS, names=", ".join(many)))
+    if gone:
+        notes.append(tr("之前的附件 {names} 打不开，这一轮没有发送。需要的话请重新添加", names=", ".join(dict.fromkeys(gone))))
+    if others:
+        notes.append(tr("之前的附件 {names} 是给别的模型看的，这一轮没有发送。要让「{model}」看，请重新添加", names=", ".join(others), model=cfg["model"]))
+    if notes:
+        lines.append("Files of earlier messages that you are not shown now: " + ", ".join(dict.fromkeys(many + gone + others)))
+    return lines, pictures, notes, unanswered
 
 
 def run_studio_agent(
@@ -812,11 +877,16 @@ def run_studio_agent(
     hist = history or []
     workspace_commands: list[dict[str, Any]] = []
     tool_logs: list[dict[str, Any]] = []
+    lines_before, pictures_before, notes, unanswered = _attached_before(store, cfg, hist, ctx.get("attachments"))
+    if turn_id:
+        for note in notes:
+            agent_cli.append_turn_event(turn_id, "status", note)
+    noted = [{"tool": "attachments", "ok": False, "summary": note} for note in notes]
 
     if cfg is None:
         cli_caps = agent_cli.list_cli_capabilities(store)
         if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
-            instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx)
+            instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx, lines_before)
             eff_timeout = max(60.0, float(agent_cli.get_cli_settings(store)["timeoutMinutes"]) * 60.0)
             res = agent_cli.run_mcp_turn(
                 store,
@@ -835,7 +905,7 @@ def run_studio_agent(
                 "provider": {"id": res["cli"], "name": res["label"], "model": res["cli"]},
                 "reply": res["reply"],
                 "workspaceCommands": [],
-                "toolLogs": res["toolLogs"],
+                "toolLogs": [*noted, *res["toolLogs"]],
             }
 
         raise Problem(
@@ -845,19 +915,27 @@ def run_studio_agent(
         )
 
     protocol = cfg["protocol"]
+    att_lines += lines_before
+    pictures += pictures_before
     if turn_id:
-        from . import agent_cli
-
         agent_cli.append_turn_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    if protocol in ("openai", "ollama"):
-        reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
-    elif protocol == "anthropic":
-        reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
-    elif protocol == "gemini":
-        reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
-    else:
-        raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
+    try:
+        if protocol in ("openai", "ollama"):
+            reply = _run_openai_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+        elif protocol == "anthropic":
+            reply = _run_anthropic_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+        elif protocol == "gemini":
+            reply = _run_gemini_loop(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures)
+        else:
+            raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
+    except Problem as exc:
+        if exc.code != "LLM_REQUEST_REFUSED" or not unanswered:
+            raise
+        # They may be why it was refused already the first time, and nobody can see that they went along again.
+        raise Problem(exc.status, f"{exc}\n" + tr(
+            "这次也带上了之前没有得到回答的图片 {names}。如果模型看不了图片，请换一个能看图片的模型，或清空对话后重新发送。",
+            names=", ".join(unanswered)), code=exc.code) from exc
 
     return {
         "ok": True,
@@ -865,7 +943,7 @@ def run_studio_agent(
         "provider": {"id": cfg["id"], "name": cfg["name"], "model": cfg["model"]},
         "reply": reply,
         "workspaceCommands": workspace_commands,
-        "toolLogs": tool_logs,
+        "toolLogs": [*noted, *tool_logs],
     }
 
 

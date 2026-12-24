@@ -3787,7 +3787,6 @@
   "自定义源定义不是列表。": "The custom source definitions are not a list.",
   "自定义源标识重复或无效。": "A custom source ID is duplicated or invalid.",
   "自定义特效源标识已存在。": "The custom VFX source ID already exists.",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Custom image MCP extension (HTTP / stdio)",
   "自定义角色…": "Custom character…",
   "自定义角色名称": "Custom character name",
   "自定义音效": "Custom sound effect",
@@ -5011,5 +5010,7 @@
   "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "No Unreal project was chosen, so only a UE5 exchange package was exported. Run its import_to_ue5.py inside your project to import it: {path}",
   "图片尺寸": "Image size",
   "没有做模型评审：{reason}": "No model review: {reason}",
-  "造型没有经过独立检查，请自己对照原图确认。": "Nobody else has checked the shape; compare it with the original yourself."
+  "造型没有经过独立检查，请自己对照原图确认。": "Nobody else has checked the shape; compare it with the original yourself.",
+  "自定义生图 MCP 扩展（HTTP）": "Custom image MCP extension (HTTP)",
+  "一次最多附加 {n} 个文件，没有加入：{names}": "At most {n} files can be attached at a time. Not added: {names}"
 }

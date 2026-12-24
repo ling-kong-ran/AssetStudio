@@ -3853,7 +3853,6 @@
   "自定义源定义不是列表。": "Die benutzerdefinierten Quelldefinitionen sind keine Liste.",
   "自定义源标识重复或无效。": "Eine benutzerdefinierte Quell-ID ist doppelt oder ungültig.",
   "自定义特效源标识已存在。": "Die benutzerdefinierte VFX-Quell-ID existiert bereits.",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Eigene Bild-MCP-Erweiterung (HTTP / stdio)",
   "自定义角色…": "Eigener Charakter…",
   "自定义角色名称": "Name des eigenen Charakters",
   "自定义音效": "Eigener Soundeffekt",
@@ -5086,5 +5085,7 @@
   "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Es wurde kein Unreal-Projekt gewählt, daher wurde nur ein UE5-Austauschpaket exportiert. Führe darin import_to_ue5.py in deinem Projekt aus, um es zu importieren: {path}",
   "图片尺寸": "Bildgröße",
   "没有做模型评审：{reason}": "Kein Modell-Review durchgeführt: {reason}",
-  "造型没有经过独立检查，请自己对照原图确认。": "Die Form wurde nicht unabhängig geprüft; bitte selbst mit dem Original vergleichen."
+  "造型没有经过独立检查，请自己对照原图确认。": "Die Form wurde nicht unabhängig geprüft; bitte selbst mit dem Original vergleichen.",
+  "自定义生图 MCP 扩展（HTTP）": "Eigene Bild-MCP-Erweiterung (HTTP)",
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Es können höchstens {n} Dateien auf einmal angehängt werden. Nicht hinzugefügt: {names}"
 }

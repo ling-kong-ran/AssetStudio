@@ -254,12 +254,14 @@ def run_cli(
                 max_output_bytes=planner.MAX_SUBPROCESS_OUTPUT_BYTES, on_stdout_line=stdout_line, cancel_event=cancel,
             )
             flush()
+            stdout = out.decode("utf-8", errors="replace")
+            if tokens := _tokens(stdout):  # a session that breaks off has used them too
+                ctx.spend("tokens", tokens)
             if cancel is not None and cancel.is_set():
                 ctx.check_cancelled()
             if timed_out:
                 raise Problem(504, tr("本地 {cli} 命令行执行超过 {seconds} 秒仍未完成", cli=cli_name,
                                       seconds=int(timeout)), code="AGENT_TIMEOUT")
-            stdout = out.decode("utf-8", errors="replace")
             reply, tools, _error = agent_cli.extract_output_text(stdout)
             detail = agent_cli.turn_failure(rc, stdout, err.decode("utf-8", errors="replace"))
             if detail is None:
@@ -276,9 +278,6 @@ def run_cli(
     finally:
         if temp_cfg is not None:
             temp_cfg.unlink(missing_ok=True)
-    tokens = _tokens(stdout)
-    if tokens:
-        ctx.spend("tokens", tokens)
     return reply
 
 

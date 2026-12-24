@@ -185,7 +185,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
     },
     {
         "templateId": "mcp_image_custom",
-        "label": "自定义生图 MCP 扩展（HTTP / stdio）",
+        "label": "自定义生图 MCP 扩展（HTTP）",
         "capability": "image",
         "protocol": "mcp_image",
         "baseUrl": "http://127.0.0.1:8188/mcp",
@@ -314,7 +314,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "defaultModel": "generate_image",
         "envKey": "MCP_IMAGE_TOKEN",
         "placeholder": "可选 Bearer Token（本地无需密钥）",
-        "hint": "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名",
+        "hint": "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名",
         "builtin": True,
     },
 )
@@ -1059,16 +1059,6 @@ def _run_coro_sync(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
-def _parse_mcp_stdio(endpoint: str) -> tuple[str, list[str]]:
-    import shlex
-
-    raw = endpoint[len("stdio:") :].strip()
-    parts = shlex.split(raw, posix=(os.name != "nt"))
-    if not parts:
-        raise Problem(422, tr("生图 MCP stdio 命令不能为空"))
-    return parts[0], parts[1:]
-
-
 async def _mcp_image_session_call(
     endpoint: str,
     api_key: str,
@@ -1080,13 +1070,12 @@ async def _mcp_image_session_call(
     reference_b64s: list[str] | None = None,
 ):
     import tempfile
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
+    from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client
 
     ep = str(endpoint or "").strip()
-    if not ep:
-        raise Problem(422, tr("生图 MCP 扩展缺少服务地址或 stdio 命令"))
+    if not re.match(r"^https?://", ep, re.I):
+        raise Problem(422, tr("生图 MCP 地址须以 http:// 或 https:// 开头"))
 
     async def _interact(session: ClientSession):
         await session.initialize()
@@ -1155,15 +1144,6 @@ async def _mcp_image_session_call(
             reply = await session.call_tool(selected_name, call_args)
             return selected_name, _extract_mcp_image_b64(reply)
 
-    if ep.lower().startswith("stdio:"):
-        cmd, args = _parse_mcp_stdio(ep)
-        params = StdioServerParameters(command=cmd, args=args, env={**os.environ, "PYTHONUTF8": "1"})
-        async with stdio_client(params) as (reader, writer):
-            async with ClientSession(reader, writer) as session:
-                return await _interact(session)
-
-    if not re.match(r"^https?://", ep, re.I):
-        raise Problem(422, tr("生图 MCP 地址须以 http://、https:// 或 stdio: 开头"))
     if httpx is None:
         raise Problem(500, tr("缺少 httpx，无法连接 HTTP MCP 服务"))
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}

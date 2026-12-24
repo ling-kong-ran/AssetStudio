@@ -3706,7 +3706,6 @@
   "自定义源定义不是列表。": "Özel kaynak tanımları bir liste değil.",
   "自定义源标识重复或无效。": "Özel kaynak kimliği yineleniyor veya geçersiz.",
   "自定义特效源标识已存在。": "Özel VFX kaynak kimliği zaten var.",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Özel görsel MCP uzantısı (HTTP / stdio)",
   "自定义角色…": "Özel karakter…",
   "自定义骨骼映射已保存：已对齐 {matched}/{total} 根核心骨骼": "Özel kemik eşlemesi kaydedildi: {matched}/{total} temel kemik eşleştirildi",
   "自定义：{name}": "Özel: {name}",
@@ -4906,5 +4905,7 @@
   "没有选 Unreal 工程，只导出了 UE5 交换包，要在工程里运行其中的 import_to_ue5.py 导入：{path}": "Unreal projesi seçilmedi, bu yüzden yalnızca bir UE5 değişim paketi dışa aktarıldı. İçe aktarmak için paketteki import_to_ue5.py dosyasını projenizde çalıştırın: {path}",
   "图片尺寸": "Görsel boyutu",
   "没有做模型评审：{reason}": "Model incelemesi yapılmadı: {reason}",
-  "造型没有经过独立检查，请自己对照原图确认。": "Biçim bağımsız bir denetimden geçmedi; özgün görselle kendiniz karşılaştırıp doğrulayın."
+  "造型没有经过独立检查，请自己对照原图确认。": "Biçim bağımsız bir denetimden geçmedi; özgün görselle kendiniz karşılaştırıp doğrulayın.",
+  "自定义生图 MCP 扩展（HTTP）": "Özel görsel MCP uzantısı (HTTP)",
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Bir seferde en çok {n} dosya eklenebilir. Eklenmeyenler: {names}"
 }

@@ -382,7 +382,9 @@ def generate(store: Store, req: editor.MediaRequest, task: str | None = None) ->
             reason = tr("Google Flow 已保存提交记录，恢复时只检查结果，不重复提交")
         else:
             reason = tr("Google Flow 尚未提交生成，保留当前工作进度")
-        raise Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper()) from exc
+        problem = Problem(503, f"{reason} ({exc.code})", code="FLOW_" + exc.code.upper())
+        problem.submitted = "intent" in receipt.data and receipt.data.get("reason") != "generation_failed"
+        raise problem from exc
 
 
 def image(store: Store, prompt: str, *, size: str, references=(), task=None) -> MediaResult:

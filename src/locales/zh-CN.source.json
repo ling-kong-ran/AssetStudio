@@ -2582,6 +2582,17 @@
       "src/MotionExportModal.tsx"
     ]
   },
+  "一次最多附加 {n} 个文件，没有加入：{names}": {
+    "text": "一次最多附加 {n} 个文件，没有加入：{names}",
+    "params": [
+      "n",
+      "names"
+    ],
+    "plural": true,
+    "files": [
+      "src/agentAttachments.ts"
+    ]
+  },
   "一点": {
     "text": "一点",
     "files": [
@@ -22309,8 +22320,8 @@
       "src/commandBus.ts"
     ]
   },
-  "自定义生图 MCP 扩展（HTTP / stdio）": {
-    "text": "自定义生图 MCP 扩展（HTTP / stdio）",
+  "自定义生图 MCP 扩展（HTTP）": {
+    "text": "自定义生图 MCP 扩展（HTTP）",
     "files": [
       "src/AiKeyModal.tsx"
     ]

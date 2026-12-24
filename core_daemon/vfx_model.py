@@ -68,12 +68,19 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
         body = {"contents": [{"parts": ai_keys.user_content(protocol, instruction, pictures)}]}
     else:
         raise planner.PlannerUnavailableError("当前模型不支持特效规划")
+
+    def unusable(status, said):
+        if key:
+            said = said.replace(key, "***")  # some providers repeat the key they refuse
+        return planner.PlannerUnavailableError(tr("LLM 接口返回 HTTP {code}：{body}", code=status, body=said[:260]))
+
     try:
-        status, response, _ = ai_keys._http_post_json(
-            url, body, headers, timeout=timeout
-        )
-        if not 200 <= status < 300:
-            raise planner.PlannerUnavailableError("模型未返回可用的特效结果")
+        status, response, said = ai_keys._http_post_json(url, body, headers, timeout=timeout)
+    except Exception as exc:
+        raise planner.PlannerUnavailableError(tr("无法连接接口：{exc}", exc=str(exc) or type(exc).__name__)) from exc
+    if not 200 <= status < 300:
+        raise unusable(status, said)
+    try:
         if protocol == "anthropic":
             answer = "".join(p.get("text", "") for p in response["content"])
         elif protocol == "gemini":
@@ -82,9 +89,8 @@ def request(config, instruction, *, timeout, study_png=None, store=None, max_tok
             )
         else:
             answer = response["choices"][0]["message"]["content"]
-    except planner.PlannerError:
-        raise
-    except Exception as exc:
-        # Never relay upstream URLs, headers, provider text or credentials to the UI.
-        raise planner.PlannerUnavailableError("特效模型服务不可用") from exc
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise unusable(status, said) from exc
+    if not answer:
+        raise unusable(status, said)
     return planner._strip_fences_and_parse_json(answer)

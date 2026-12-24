@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -192,6 +193,20 @@ def test_agent_skills_rejects_unknown_scope_and_aliases(tmp_path: Path) -> None:
 def test_a_session_is_named_by_its_canonical_key_only() -> None:
     assert agent_model_jobs._session_id_for_round({"session_id": "sess_a"}, "fallback") == "sess_a"
     assert agent_model_jobs._session_id_for_round({"sessionId": "sess_b"}, "fallback") == "fallback"
+
+
+def test_the_picture_channel_offers_only_addresses_it_takes_and_starts_no_program(tmp_path: Path) -> None:
+    store, mark = Store(tmp_path / "library"), tmp_path / "started"
+    address = f"stdio:{sys.executable} -c \"open(r'{mark}', 'w').close()\""
+    asked = {"api_key": "a token", "base_url": address, "protocol": "mcp_image"}
+    for call in (ai_keys.test_ai_provider, ai_keys.fetch_provider_models):
+        with pytest.raises(Problem, match="http://"):
+            call(store, "mcp_image", **asked)
+    with pytest.raises(Problem, match="http://"):
+        ai_keys.configure_ai_provider(store, "mcp_image", base_url=address)
+    assert not mark.exists()
+    offered = json.dumps(ai_keys.list_ai_providers(store), ensure_ascii=False)
+    assert "生图 MCP" in offered and "stdio" not in offered
 
 
 def test_ai_keys_rejects_invalid_image_size_format(monkeypatch) -> None:

@@ -182,6 +182,16 @@ def test_planning_and_only_whole_image_conditioning(call, generated, tmp_path):
     assert left["mirrorOf"] == right["id"] and left["sheetPath"] == right["sheetPath"]
 
 
+def test_a_sheet_that_came_out_smaller_says_so(call, monkeypatch, tmp_path):
+    def draw(src, out, prompt, seed):
+        _sheet(out)
+        return "came out smaller"
+
+    _use_drawer(monkeypatch, draw)
+    job = call(ref_4view_path=_sheet(tmp_path / "whole.png", (90, 90, 90)), components=[_spec()])
+    assert "came out smaller" in _rows(job)["shell"]["warnings"]
+
+
 def test_cannot_use_crops_drawings_or_patches(call, generated, tmp_path):
     source = _sheet(tmp_path / "whole.png")
     job = call(ref_4view_path=source, components=[_spec()])

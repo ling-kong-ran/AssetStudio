@@ -379,12 +379,14 @@ def append_turn_event(
     tool: str | None = None,
     ok: bool | None = None,
     append: bool = False,
+    reason: str = "",
 ) -> None:
-    """Append or coalesce a live event into an active Agent turn."""
+    """Append or coalesce a live event into an active Agent turn. `reason`: why a tool failed, whole; `text` is one row."""
     clean_text = _ANSI_RE.sub("", str(text or "")).replace("\r", "")
     if not clean_text or (not append and not clean_text.strip()):
         return
     now = round(time.time(), 3)
+    why = {"reason": reason} if reason else {}
     with _LIVE_TURNS_LOCK:
         turn = _LIVE_TURNS.get(turn_id)
         if turn is None:
@@ -395,9 +397,7 @@ def append_turn_event(
             for idx in range(len(events) - 1, -1, -1):
                 prev = events[idx]
                 if prev.get("kind") == "tool" and prev.get("tool") == tool and prev.get("ok") is None:
-                    prev["text"] = clean_text.strip()[:400]
-                    prev["ok"] = ok
-                    prev["ts"] = now
+                    prev.update({"text": clean_text.strip()[:400], "ok": ok, "ts": now, **why})
                     turn["updatedAt"] = now
                     _persist_turn_locked(turn)
                     return
@@ -419,6 +419,7 @@ def append_turn_event(
             "ts": now,
             "kind": kind,
             "text": trimmed,
+            **why,
         }
         if tool:
             ev["tool"] = tool
@@ -2826,8 +2827,9 @@ _WORKSHOP_SCOPE_INSTRUCTIONS: dict[str, str] = {
 MAX_ATTACHMENTS = 12
 
 
-def attachment_files(store: Store, attachments: Any) -> list[tuple[str, str, Path]]:
-    """(name, kind, file) of the staged attachments. One that is gone, or lies outside the staging folders, is refused."""
+def attachment_files(store: Store, attachments: Any, gone: list[str] | None = None) -> list[tuple[str, str, Path]]:
+    """(name, kind, file) of the staged attachments. One that is gone, or lies outside the staging folders, is refused,
+    or its name goes to `gone` when the caller gives one."""
     if attachments is None:
         return []
     if (not isinstance(attachments, list) or len(attachments) > MAX_ATTACHMENTS
@@ -2847,7 +2849,9 @@ def attachment_files(store: Store, attachments: Any) -> list[tuple[str, str, Pat
             found.append((name, str(row.get("kind") or "file"), resolved))
         else:
             missing.append(name)
-    if missing:
+    if gone is not None:
+        gone += missing
+    elif missing:
         raise Problem(422, tr("找不到附件 {names}。请移除后重新添加，再发送", names=", ".join(missing)), code="ATTACHMENTS")
     return found
 
@@ -2903,7 +2907,7 @@ def workshop_turn(
     media = _media_outcomes((get_live_turn(turn_id, store=store) or {}).get("events", [])).values()
     for outcome in media:
         if not outcome["ok"]:
-            raise Problem(503, outcome.get("text") or tr("任务已中断"), code="MEDIA_INCOMPLETE")
+            raise Problem(503, outcome.get("reason") or outcome.get("text") or tr("任务已中断"), code="MEDIA_INCOMPLETE")
     return {"cli": res["cli"], "label": res["label"], "reply": res["reply"], "toolLogs": res["toolLogs"],
             "media": len(media)}
 

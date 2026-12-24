@@ -20,6 +20,7 @@ import {
   toAttachmentPayloads,
   useAgentAttachments,
   type AgentAttachment,
+  type AgentAttachmentPayload,
 } from "./agentAttachments";
 import { cancelAgentTurn, fetchAgentTurn, formatTurnElapsed, retryAgentTurn, type AgentLiveTurn } from "./agentTurn";
 import { apiJson, errorCode, post } from "./coreApi";
@@ -39,6 +40,11 @@ export interface AgentChatMessage {
   content: string;
   /** shown instead of content (content is what the agent receives) */
   display?: string;
+  /** The turn that a message of the user started, and its files. */
+  turnId?: string;
+  attachments?: AgentAttachmentPayload[];
+  /** Who answered, if anybody did. The files go along with the history: a model behind an API key keeps nothing it has seen. */
+  shownTo?: { id: string; model: string };
   mode?: "byok_llm" | "local_cli";
   providerName?: string;
   toolLogs?: AgentToolLog[];
@@ -195,8 +201,9 @@ export default function StudioAgentDrawer({
           : `${res.provider.name} · ${res.provider.model}`
         : undefined;
 
+      const { provider } = res;
       setMessages((prev) => [
-        ...prev,
+        ...prev.map((m) => (provider && m.turnId === turn.id ? { ...m, shownTo: { id: provider.id, model: provider.model } } : m)),
         {
           id: `a-${Date.now()}`,
           role: "assistant",
@@ -331,8 +338,7 @@ export default function StudioAgentDrawer({
       content: text || t("处理已附加的文件"),
       display: displayText,
     };
-    const nextHist = [...messages, userMsg];
-    setMessages(nextHist);
+    setMessages([...messages, userMsg]);
     setBusy(true);
 
     try {
@@ -340,14 +346,16 @@ export default function StudioAgentDrawer({
       const payload = {
         message: text,
         sessionId: sessionIdRef.current,
-        history: nextHist
+        history: messages
           .filter((m) => m.id !== "welcome")
           .slice(-10)
-          .map((m) => ({ role: m.role, content: m.content })),
+          .map((m) => ({ role: m.role, content: m.content, attachments: m.attachments, shownTo: m.shownTo })),
         context: attPayloads.length > 0 ? { ...ctx, attachments: attPayloads } : ctx,
       };
       const started = await apiJson<{ ok: boolean; turn: AgentLiveTurn }>("/production/ai/agent/turn", post(payload));
       const turn = started.turn;
+      if (attPayloads.length > 0)
+        setMessages((prev) => prev.map((m) => (m.id === userMsg.id ? { ...m, turnId: turn.id, attachments: attPayloads } : m)));
       setActiveTurn(turn);
       if (turn.status !== "running") {
         finalizeDrawerTurn(turn);

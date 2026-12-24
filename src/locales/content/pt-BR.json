@@ -80,7 +80,6 @@
   "战术武器 & 建造双轮盘": "Rodas Táticas de Armas e Construção",
   "打回重做": "Devolver para refazer",
   "按月 / 按年": "Mensal / anual",
-  "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名": "Conecte qualquer servidor MCP de imagem: informe uma URL HTTP (http://.../mcp) ou comando local (stdio:python -m ...), e o nome da ferramenta em Modelo",
   "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」": "Compatível com qualquer canal no protocolo OpenAI. Após inserir a chave, clique em \"Obter lista de modelos\"",
   "整体尺寸": "Tamanho geral",
   "明暗亮度": "Brilho",
@@ -127,7 +126,6 @@
   "胸腔 (Chest)": "Peito",
   "脊柱 (Spine)": "Coluna (Spine)",
   "自定义生图 MCP 扩展": "Extensão MCP de imagens personalizada",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Extensão MCP de imagens personalizada (HTTP / stdio)",
   "色彩饱和度": "Saturação",
   "色相偏移": "Deslocamento de matiz",
   "表面风化置换强度": "Deslocamento de desgaste",
@@ -155,5 +153,7 @@
   "黑曜石暗底 + 圣金徽章描边 + 羊皮暖白高级史诗排版": "Fundo escuro obsidiana + contornos de emblema em ouro sagrado + tipografia épica em branco-pergaminho quente",
   "付费云端内容与每月点数": "Conteúdo pago na nuvem e créditos mensais",
   "全部本地功能，导出的作品可商用": "Todos os recursos locais; o que você exporta pode ter uso comercial",
-  "导出的作品可永久用于商业项目": "O que você exporta pode ser usado para sempre em projetos comerciais"
+  "导出的作品可永久用于商业项目": "O que você exporta pode ser usado para sempre em projetos comerciais",
+  "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": "Conecte qualquer servidor MCP de imagem: informe a URL HTTP dele (como http://127.0.0.1:8188/mcp) e o nome da ferramenta em Modelo",
+  "自定义生图 MCP 扩展（HTTP）": "Extensão MCP de imagens personalizada (HTTP)"
 }

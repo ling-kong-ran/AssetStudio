@@ -80,7 +80,6 @@
   "战术武器 & 建造双轮盘": "Tactical Weapon & Build Wheels",
   "打回重做": "Send back for rework",
   "按月 / 按年": "Monthly / yearly",
-  "接入任意文生图/图生图 MCP Server：地址填 HTTP URL（http://.../mcp）或本地命令（stdio:python -m ...），模型栏填工具名": "Connect any text/image-to-image MCP server: enter an HTTP URL (http://.../mcp) or local command (stdio:python -m ...), and put the tool name in Model",
   "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」": "Works with any OpenAI-protocol channel. After entering the key, click \"Fetch model list\"",
   "整体尺寸": "Overall size",
   "明暗亮度": "Brightness",
@@ -127,7 +126,6 @@
   "胸腔 (Chest)": "Chest",
   "脊柱 (Spine)": "Spine",
   "自定义生图 MCP 扩展": "Custom image MCP extension",
-  "自定义生图 MCP 扩展（HTTP / stdio）": "Custom image MCP extension (HTTP / stdio)",
   "色彩饱和度": "Saturation",
   "色相偏移": "Hue shift",
   "表面风化置换强度": "Weathering displacement",
@@ -155,5 +153,7 @@
   "黑曜石暗底 + 圣金徽章描边 + 羊皮暖白高级史诗排版": "Obsidian background + sacred gold emblem outlines + warm parchment-white epic typography",
   "付费云端内容与每月点数": "Paid cloud content & monthly credits",
   "全部本地功能，导出的作品可商用": "Every local feature, exports may be used commercially",
-  "导出的作品可永久用于商业项目": "Exports may be used in commercial projects, for good"
+  "导出的作品可永久用于商业项目": "Exports may be used in commercial projects, for good",
+  "接入任意文生图/图生图 MCP Server：地址填它的 HTTP URL（如 http://127.0.0.1:8188/mcp），模型栏填工具名": "Connect any text/image-to-image MCP server: enter its HTTP URL (such as http://127.0.0.1:8188/mcp), and put the tool name in Model",
+  "自定义生图 MCP 扩展（HTTP）": "Custom image MCP extension (HTTP)"
 }

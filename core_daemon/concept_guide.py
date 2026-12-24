@@ -746,11 +746,12 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
     try:
         png = _vision_sheet(pil_image, code)
         reply = vfx_model.request(config, _VISION_PROMPT, timeout=VISION_TIMEOUT, study_png=png, store=store)
-    except Exception:
+    except Exception as exc:
         return [], {
             "used": False,
             "model": config.get("model"),
             "reason": "request_failed",
+            "error": str(getattr(exc, "user_message", None) or exc),
             "seconds": round(time.monotonic() - start, 1),
         }
     parsed = _parse_vision_reply(reply, code)

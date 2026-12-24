@@ -138,42 +138,50 @@ export function useAgentAttachments(options?: { maxFiles?: number; onError?: (ms
   onErrorRef.current = options?.onError;
   const [attachments, setAttachments] = useState<AgentAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const kept = useRef<AgentAttachment[]>([]); // the list as it is now, for uploads that are still running
+  const running = useRef(0);
+  const keep = useCallback((files: AgentAttachment[]) => {
+    kept.current = files;
+    setAttachments(files);
+  }, []);
 
   const addFiles = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
+      running.current += 1;
       setUploading(true);
-      try {
-        const added: AgentAttachment[] = [];
-        for (const f of files.slice(0, maxFiles)) {
-          try {
-            added.push(await uploadAgentAttachment(f));
-          } catch (err) {
-            onErrorRef.current?.(err instanceof Error ? err.message : String(err));
-          }
+      const problems: string[] = [];
+      const left: string[] = [];
+      for (const f of files) {
+        try {
+          const added = kept.current.length < maxFiles ? await uploadAgentAttachment(f) : null;
+          // Asked again: files dropped meanwhile may have taken the last place.
+          if (added && kept.current.length < maxFiles) keep([...kept.current, added]);
+          else left.push(f.name || t("未命名文件"));
+        } catch (err) {
+          problems.push(err instanceof Error ? err.message : String(err));
         }
-        if (added.length > 0) {
-          setAttachments((prev) => [...prev, ...added].slice(-maxFiles));
-        }
-      } finally {
-        setUploading(false);
       }
+      running.current -= 1;
+      setUploading(running.current > 0);
+      if (left.length > 0) problems.push(t("一次最多附加 {n} 个文件，没有加入：{names}", { n: maxFiles, names: left.join(", ") }));
+      if (problems.length > 0) onErrorRef.current?.(problems.join("\n"));
     },
-    [maxFiles],
+    [keep, maxFiles],
   );
 
   const remove = useCallback((id: string) => {
-    setAttachments((prev) => prev.filter((a) => a.id !== id));
-  }, []);
+    keep(kept.current.filter((a) => a.id !== id));
+  }, [keep]);
 
   const clear = useCallback(() => {
-    setAttachments([]);
-  }, []);
+    keep([]);
+  }, [keep]);
 
   /** Puts files back that a request did not take, for the next try. */
   const restore = useCallback((files: AgentAttachment[]) => {
-    setAttachments((prev) => [...files, ...prev.filter((a) => !files.some((f) => f.id === a.id))]);
-  }, []);
+    keep([...files, ...kept.current.filter((a) => !files.some((f) => f.id === a.id))]);
+  }, [keep]);
 
   return { attachments, uploading, addFiles, remove, clear, restore };
 }

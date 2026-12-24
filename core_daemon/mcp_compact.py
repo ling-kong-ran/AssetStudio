@@ -1442,6 +1442,7 @@ def create_compact_mcp(
                     f"{tool_name} · {action} · {str(exc)[:140]}",
                     tool=f"{tool_name}.{action}",
                     ok=False,
+                    reason=str(exc),
                 )
             telemetry.finish(
                 call_id,

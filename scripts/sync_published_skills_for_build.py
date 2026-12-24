@@ -130,6 +130,10 @@ def sync_published_skills(
         )
         if manifest["skill"] != skill_id or int(manifest["version"]) != version:
             raise skill_packages.PackageError("MANIFEST_MISMATCH", f"Unexpected manifest for {skill_id} v{version}")
+        if lacking := agent_skills.lacking_parts(skill_id, {Path(name).stem: text for name, text in files.items()}):
+            # It would take the place of the repository's chapters, and the workflows of this app would stop without them.
+            raise skill_packages.PackageError(
+                "INCOMPLETE_SKILL", f"{skill_id} v{version} lacks {', '.join(lacking)}: publish a version with these parts before the build")
 
         target_dir = out_dir / skill_id
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -169,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
             app_version=args.app_version,
         )
     except skill_packages.PackageError as exc:
-        print(f"sync_published_skills: cryptographic verification failed ({exc.code}): {exc.message}", file=sys.stderr)
+        print(f"sync_published_skills: published skill refused ({exc.code}): {exc.message}", file=sys.stderr)
         return 1
     except (URLError, TimeoutError, ConnectionError) as exc:
         if require:
