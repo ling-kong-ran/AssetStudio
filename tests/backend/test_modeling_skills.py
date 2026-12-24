@@ -7,11 +7,13 @@ import re
 import sys
 from pathlib import Path
 
+from core_daemon import skill_store
 from core_daemon.agent_skills import skills_root
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _skill_versions import install_version  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 SKILLS_DIR = skills_root() / "assetstudio-modeling"
@@ -86,6 +88,23 @@ def test_task_get_and_studio_info_skill_delivery(tmp_path: Path) -> None:
     assert got_no_sk["ok"] is True
     assert got_no_sk["data"]["skillsIndex"] is None
     assert got_no_sk["data"]["firstSkill"] is None
+
+    # No path: a folder of the installation is one that the agent may not read, and its CLI lists the skills by itself.
+    assert "skillsDir" not in got["data"] and str(SKILLS_DIR) not in json.dumps(got)
+
+    # As they are in effect on this computer: what the user changed, in the version that is installed.
+    skill_store.save_override(store, "assetstudio-modeling", "read-and-split", "# My first step\n")
+    published = {p.name: p.read_text(encoding="utf-8") for p in SKILLS_DIR.glob("*.md")}
+    install_version(store, "assetstudio-modeling", 2, {**published, "INDEX.md": "# Index, v2\n"})
+    task_get = {"action": "task_get", "params": {"task_id": tid}}
+    got = asyncio.run(_call(mcp, "model_3d", task_get))["data"]
+    assert got["skillsIndex"] == "# Index, v2\n"
+    assert got["firstSkill"] == {"name": "read-and-split", "content": "# My first step\n"}
+    # A version may have neither; the task is claimed all the same.
+    install_version(store, "assetstudio-modeling", 3, {k: v for k, v in published.items() if k not in ("INDEX.md", "read-and-split.md")})
+    got = asyncio.run(_call(mcp, "model_3d", task_get))
+    assert got["ok"] is True and got["data"]["skillsIndex"] is None and got["data"]["firstSkill"] is None
+    skill_store.update_settings(store, {"withdrawnVersions": {"assetstudio-modeling": [2, 3]}})
 
     # studio_info(action="skill") fetches every skill and rejects missing / unsafe names
     for name in ("INDEX", *EXPECTED_SKILLS):

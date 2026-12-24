@@ -134,8 +134,8 @@ def test_fake_cli_completes_agent_modeling_job_and_cleans_mcp_config(tmp_path: P
 
     orig_build = agent_model_jobs._build_cli_command
 
-    def _patched_build(cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token):
-        cmd, extra, cfg = orig_build(cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token)
+    def _patched_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token):
+        cmd, extra, cfg = orig_build(store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token)
         assert cfg is not None and cfg.is_file()
         return [sys.executable, str(script), instruction], extra, cfg
 
@@ -168,7 +168,7 @@ def test_fake_cli_early_exit_marks_failed_with_log_tail(tmp_path: Path, monkeypa
     monkeypatch.setattr(
         agent_model_jobs,
         "_build_cli_command",
-        lambda cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
+        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
     )
 
     job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="崩溃测试", run_async=False)
@@ -318,7 +318,7 @@ def test_delete_running_job_terminates_subprocess(tmp_path: Path, monkeypatch) -
     monkeypatch.setattr(
         agent_model_jobs,
         "_build_cli_command",
-        lambda cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
+        lambda store, cli_name, cli_exe, instruction, job_dir, mcp_url, mcp_token: ([sys.executable, str(script), instruction], {}, None),
     )
 
     job = agent_model_jobs.start_job(store, ref_image_path=sheet_p, prompt="运行中删除测试", run_async=True)
@@ -556,7 +556,7 @@ def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypa
     jd = tmp_path / "job_agy"
     jd.mkdir()
     cmd, extra, cfg = agent_model_jobs._build_cli_command(
-        "antigravity", cli_exe, "build castle", jd, "http://127.0.0.1:4178/mcp", "tok-123"
+        store, "antigravity", cli_exe, "build castle", jd, "http://127.0.0.1:4178/mcp", "tok-123"
     )
     assert cfg is not None and cfg.name == "mcp_config.json" and cfg.parent.name == ".agents"
     data = json.loads(cfg.read_text(encoding="utf-8"))
@@ -570,7 +570,7 @@ def test_mainstream_clis_detection_and_command_builders(tmp_path: Path, monkeypa
         sub_dir = tmp_path / f"job_{cid}"
         sub_dir.mkdir()
         c_cmd, _c_env, c_cfg = agent_model_jobs._build_cli_command(
-            cid, f"/bin/{cid}", "build prop", sub_dir, "http://127.0.0.1:4178/mcp", "tok-xyz"
+            store, cid, f"/bin/{cid}", "build prop", sub_dir, "http://127.0.0.1:4178/mcp", "tok-xyz"
         )
         assert any("build prop" in arg for arg in c_cmd)
         assert c_cfg is not None and c_cfg.is_file()
@@ -609,6 +609,7 @@ def test_custom_cli_settings_and_execution(tmp_path: Path, monkeypatch) -> None:
     jd = tmp_path / "job_custom"
     jd.mkdir()
     cmd, extra, cfg = agent_model_jobs._build_cli_command(
+        store,
         "custom",
         sys.executable,
         "build lantern",
@@ -1124,6 +1125,7 @@ def test_unified_workshop_agent_turn_and_motion_keyframe_build(tmp_path: Path, m
     assert "motion · keyframe_build" in prefix
     for cli_id in ("antigravity", "claude", "codex", "gemini", "cursor", "opencode", "qwen", "copilot", "custom"):
         cmd, env_out, _cfg = agent_cli.build_mcp_command(
+            store,
             cli_id,
             cli_id,
             prefix + "finish motion",
@@ -1156,7 +1158,7 @@ def test_a_retried_component_job_keeps_its_drawings_and_knows_why_the_last_one_s
         """), "utf8")
     seen = []
 
-    def command(cli_name, cli_exe, instruction, directory, url, token):
+    def command(store, cli_name, cli_exe, instruction, directory, url, token):
         task = Path(directory).name
         seen.append(agent_model_jobs.task_get(store, task))
         return [sys.executable, *([str(agent), task] if len(seen) == 1 else ["-c", "pass"])], {}, None

@@ -17,12 +17,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import agent_cli, sfx_engine, turn_work, ui_vector
+from core_daemon import agent_cli, planner, sfx_engine, skill_store, turn_work, ui_vector
 from core_daemon.api import create_app
 from core_daemon.store import Problem
 from core_daemon.workflow import api as workflow_api, registry, workshop_steps
 from core_daemon.workflow.graphs import workshops as _workshops  # noqa: F401  (registers them)
 
+from _skill_versions import install_version
 from joint_fixtures import box, chest, write_glb
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
 
@@ -179,6 +180,34 @@ def test_continuing_goes_on_with_the_same_session(rt, agent) -> None:
     first, second = agent.calls
     assert second["turn_id"] == first["turn_id"] and second["resume_id_override"] == "conv-7"
     assert "Retry notice" in second["instruction"]
+
+
+def test_the_skills_of_a_step_are_the_ones_in_effect_when_its_session_starts(rt, monkeypatch) -> None:
+    """Only those the step declares, as the user changed them and as the owner published them; also when the step goes on
+    in the folder of a session that broke off."""
+    sound = "assetstudio-sfx"
+    published = {"SKILL.md": f"---\nname: {sound}\ndescription: Sounds.\n---\n\n# Sounds, v2\n", "layering-and-foley.md": "# Layers, v2\n"}
+    seen: list[dict[str, dict[str, str]]] = []
+
+    def session(cmd, *, cwd, **_):
+        seen.append({d.name: {f.name: f.read_text(encoding="utf-8") for f in d.iterdir()} for d in (Path(cwd) / ".agents" / "skills").iterdir()})
+        if len(seen) == 1:
+            return 1, b'{"type":"result","is_error":true,"result":"half-way"}', b"", False
+        return 0, b'{"type":"result","is_error":false,"result":"done"}', b"", False
+
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda _store, req=None, **_: (req or "codex", sys.executable))
+    monkeypatch.setattr(planner, "run_subprocess_bounded", session)
+    skill_store.save_override(rt.store, sound, "layering-and-foley", "# My layers\n")
+    run = rt.start("sfx.make", {"prompt": "x"})
+    finish(rt, run["run_id"], "failed")
+    install_version(rt.store, sound, 2, published)
+    skill_store.save_override(rt.store, sound, "layering-and-foley", "# My layers, again\n")
+    rt.recover(run["run_id"])
+    finish(rt, run["run_id"])
+    first, second = seen
+    assert set(first) == set(second) == set(registry.get("sfx.make").node("make").skills)
+    assert first[sound]["layering-and-foley.md"] == "# My layers\n" and "reference-sound-classes.md" in first[sound]
+    assert second[sound] == {**published, "layering-and-foley.md": "# My layers, again\n"}
 
 
 def test_going_back_to_the_step_opens_a_new_session(rt, agent) -> None:

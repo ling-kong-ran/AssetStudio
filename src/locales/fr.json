@@ -4153,7 +4153,6 @@
   "还没有修改。点一个零件，或在模型上画几笔。": "Aucune retouche pour le moment. Cliquez sur une pièce ou peignez sur le modèle.",
   "还没有做技术检查。": "Aucun contrôle technique pour l'instant.",
   "还没有可用的音源，已在 F{frame} 标出音效空位": "Aucune source sonore disponible ; un emplacement sonore a été marqué à F{frame}",
-  "现在没有能生成它的音源，可以导入 WAV 文件": "aucune source sonore ne peut le produire pour le moment ; vous pouvez importer un fichier WAV",
   "还没有声音：{reason}": "Pas encore de son : {reason}",
   "还没有工作流": "Aucun workflow pour l'instant",
   "还没有已保存的组合。可以在当前场景试放效果，再保存组合。": "Aucune combinaison enregistrée pour le moment. Testez des effets dans la scène actuelle, puis enregistrez une combinaison.",
@@ -4553,7 +4552,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "La force des pas doit être light, medium ou heavy.",
   "还没有可用的声音来源，暂时不能配音。": "Aucune source sonore n’est encore disponible, impossible d’ajouter des sons pour l’instant.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Ces fichiers sont illisibles, leurs enregistrements n’apparaissent donc pas dans les listes. Le reste n’est pas touché. Réparez ou supprimez les fichiers, puis cliquez sur « Détecter à nouveau ».",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "Les fichiers de ces paquets de mise à jour sont incomplets ou ont été modifiés. Ils sont désactivés et une version antérieure est utilisée. La recherche de mises à jour les téléchargera à nouveau.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Cette animation n’a pas encore de mappage des os : elle ne peut pas être appliquée à un personnage, et son centre de masse, ses trajectoires et ses contacts des pieds ne sont pas affichés. Choisissez d’abord le standard de squelette de l’animation elle-même, ou attribuez les os à la main.",
   "选齐后才会生效。": "Prend effet une fois tout choisi.",
   "配音": "Son",
@@ -5050,5 +5048,8 @@
   "没有做模型评审：{reason}": "Aucune revue du modèle : {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "La forme n'a pas été vérifiée de façon indépendante ; comparez-la vous-même avec l'image d'origine.",
   "自定义生图 MCP 扩展（HTTP）": "Extension MCP d'images personnalisée (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "Vous pouvez joindre au plus {n} fichiers à la fois. Non ajoutés : {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Vous pouvez joindre au plus {n} fichiers à la fois. Non ajoutés : {names}",
+  "本地修改已损坏": "Modification locale endommagée",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "Les fichiers de ces paquets de mise à jour sont incomplets, ont été modifiés, ou il y manque des chapitres dont cette version de l'application a besoin. Ils sont désactivés et une version antérieure est utilisée. La recherche de mises à jour téléchargera une version utilisable.",
+  "现在没有能生成它的音源，可以导入 WAV 文件": "aucune source sonore ne peut le produire pour le moment ; vous pouvez importer un fichier WAV"
 }

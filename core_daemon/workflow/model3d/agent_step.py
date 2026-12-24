@@ -209,7 +209,7 @@ def run_cli(
     elif output_schema is not None:
         stage = "json_output"
     cmd, extra_env, temp_cfg = agent_cli.build_mcp_command(
-        cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token,
+        store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token,
         custom_cli=settings, scope=scope, read_dirs=agent_cli.agent_read_dirs(store), codex_model=model,
         workflow_stage=stage or None,
         **({"output_schema": output_schema} if output_schema is not None else {}),

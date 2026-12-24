@@ -4153,7 +4153,6 @@
   "还没有修改。点一个零件，或在模型上画几笔。": "Ancora nessuna modifica. Clicca su una parte o dipingi sul modello.",
   "还没有做技术检查。": "Nessuna verifica tecnica effettuata.",
   "还没有可用的音源，已在 F{frame} 标出音效空位": "Nessuna sorgente audio disponibile; slot audio segnato a F{frame}",
-  "现在没有能生成它的音源，可以导入 WAV 文件": "al momento nessuna sorgente sonora può generarlo; puoi importare un file WAV",
   "还没有声音：{reason}": "Ancora nessun suono: {reason}",
   "还没有工作流": "Ancora nessun workflow",
   "还没有已保存的组合。可以在当前场景试放效果，再保存组合。": "Nessuna combinazione salvata. Prova gli effetti nella scena attuale, poi salva una combinazione.",
@@ -4553,7 +4552,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "La forza dei passi deve essere light, medium o heavy.",
   "还没有可用的声音来源，暂时不能配音。": "Non è ancora disponibile alcuna sorgente sonora, quindi per ora non si possono aggiungere suoni.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Questi file non sono leggibili, quindi i loro record non compaiono negli elenchi. Il resto non è interessato. Ripara o elimina i file, poi fai clic su \"Rileva di nuovo\".",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "I file di questi pacchetti sono incompleti o modificati. Sono disattivati ed è in uso una versione precedente. La verifica degli aggiornamenti li scarica di nuovo.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Questo movimento non ha ancora una mappatura delle ossa: non si può applicare a un personaggio e non si vedono centro di massa, traiettorie e appoggi dei piedi. Scegli prima lo standard dello scheletro del movimento stesso oppure assegna le ossa a mano.",
   "选齐后才会生效。": "Ha effetto quando tutto è stato scelto.",
   "配音": "Suono",
@@ -5050,5 +5048,8 @@
   "没有做模型评审：{reason}": "Nessuna revisione del modello: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "La forma non ha avuto un controllo indipendente; confrontala tu stesso con l'immagine originale.",
   "自定义生图 MCP 扩展（HTTP）": "Estensione MCP immagini personalizzata (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "Si possono allegare al massimo {n} file alla volta. Non aggiunti: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Si possono allegare al massimo {n} file alla volta. Non aggiunti: {names}",
+  "本地修改已损坏": "Modifica locale danneggiata",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "I file di questi pacchetti sono incompleti, modificati o privi di capitoli che servono a questa versione dell'app. Sono disattivati ed è in uso una versione precedente. La verifica degli aggiornamenti scarica una versione utilizzabile.",
+  "现在没有能生成它的音源，可以导入 WAV 文件": "al momento nessuna sorgente sonora può generarlo; puoi importare un file WAV"
 }

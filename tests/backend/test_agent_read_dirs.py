@@ -15,7 +15,7 @@ MCP_URL = "http://127.0.0.1:4178/mcp?scope=model_3d"
 def _build(cli: str, tmp_path: Path, read_dirs):
     work = tmp_path / "job"
     work.mkdir(parents=True, exist_ok=True)
-    return agent_cli.build_mcp_command(cli, f"/bin/{cli}", "x", work, MCP_URL, "tok", read_dirs=read_dirs)
+    return agent_cli.build_mcp_command(Store(tmp_path / "data"), cli, f"/bin/{cli}", "x", work, MCP_URL, "tok", read_dirs=read_dirs)
 
 
 def test_the_read_dir_is_the_export_folder(tmp_path: Path) -> None:
@@ -29,7 +29,9 @@ def test_claude_adds_the_folder_for_reading_only(tmp_path: Path, monkeypatch) ->
     cmd, _env, _cfg = _build("claude", tmp_path, [exports])
     assert cmd[cmd.index("--add-dir") + 1] == str(exports.resolve())
     allowed = cmd[cmd.index("--allowedTools") + 1 : cmd.index("--output-format")]
-    assert len(allowed) == 2 and allowed[1].startswith("Edit(") and "exports" not in allowed[1]  # writes stay in the job directory
+    edit, skills = allowed[1:]  # writes stay in the job directory; the other rule only reads the skills
+    assert edit.startswith("Edit(") and skills.startswith("Read(") and "/claude_skills_" in skills
+    assert "exports" not in edit + skills
 
 
 def test_antigravity_allows_reading_the_folder_not_writing(tmp_path: Path) -> None:

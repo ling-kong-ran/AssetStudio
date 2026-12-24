@@ -248,6 +248,16 @@
       "core_daemon/agent_cli.py"
     ]
   },
+  "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。": {
+    "text": "Agent 技能的设置文件 {path} 读不出来（{reason}）。请打开「设置 → Agent 技能」，点一次「检查更新」重新建立它，原文件会留在旁边。",
+    "params": [
+      "path",
+      "reason"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "Agent 没有做出或改动任何内容": {
     "text": "Agent 没有做出或改动任何内容",
     "files": [
@@ -1247,6 +1257,15 @@
     ],
     "files": [
       "core_daemon/deliver.py"
+    ]
+  },
+  "SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。": {
+    "text": "SKILL.md 要以两行 --- 之间的一段开头，里面有 name: {skill} 和 description: 加一句何时使用。Agent 靠这两行找到技能，缺了就不会用它。",
+    "params": [
+      "skill"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "Tripo 网页版生成失败": {
@@ -9157,6 +9176,17 @@
       "core_daemon/workflow/graphs/sfx.py"
     ]
   },
+  "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。": {
+    "text": "技能 {skill} 的章节「{chapter}」的本地修改读不出来（{reason}）。请在「设置 → Agent 技能」里把这一章恢复为官方版本，再重试。",
+    "params": [
+      "chapter",
+      "reason",
+      "skill"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。": {
     "text": "技能 {skill}（版本 {version}）里没有「{part}」，工作流缺了这段说明不能继续。请在「设置 → Agent 技能」里补回它，或把这一章恢复为官方版本，再重试。",
     "params": [
@@ -15157,6 +15187,15 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "缺少工作流要用的章节或小节：{parts}": {
+    "text": "缺少工作流要用的章节或小节：{parts}",
+    "params": [
+      "parts"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
+    ]
+  },
   "缺少已打包的 LOD0 资产": {
     "text": "缺少已打包的 LOD0 资产",
     "files": [
@@ -17500,6 +17539,15 @@
     "text": "这处手工修改在新模型上找不到原来的位置，请重新确认",
     "files": [
       "core_daemon/workflow/model3d/assemble.py"
+    ]
+  },
+  "这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。": {
+    "text": "这处本地修改的版本记录读不出来（{reason}），文字仍在使用。重新保存一次，或恢复官方版本，就能修好。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/skill_store.py"
     ]
   },
   "这条会话来自旧版本或仍在运行，不能重试，请重新发送指令": {

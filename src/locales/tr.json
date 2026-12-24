@@ -4015,7 +4015,6 @@
   "还没有修改。点一个零件，或在模型上画几笔。": "Henüz değişiklik yok. Bir parçaya tıklayın veya modelin üzerine birkaç fırça darbesi çizin.",
   "还没有做技术检查。": "Henüz teknik kontrol yapılmadı.",
   "还没有可用的音源，已在 F{frame} 标出音效空位": "Henüz kullanılabilir ses kaynağı yok; F{frame} konumunda ses yuvası işaretlendi",
-  "现在没有能生成它的音源，可以导入 WAV 文件": "şu anda bunu üretebilecek bir ses kaynağı yok; WAV dosyası içe aktarabilirsiniz",
   "还没有声音：{reason}": "Henüz ses yok: {reason}",
   "还没有工作流": "Henüz iş akışı yok",
   "还没有已保存的组合。可以在当前场景试放效果，再保存组合。": "Henüz kayıtlı kombinasyon yok. Mevcut sahnede efektleri deneyip ardından bir kombinasyon kaydedebilirsiniz.",
@@ -4412,7 +4411,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "Adım ağırlığı light, medium veya heavy olmalı.",
   "还没有可用的声音来源，暂时不能配音。": "Henüz kullanılabilir ses kaynağı yok, bu yüzden şimdilik ses eklenemiyor.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Bu dosyalar okunamıyor, bu yüzden kayıtları listelerde görünmüyor. Diğer içerikler etkilenmez. Dosyaları onarın veya silin, ardından \"Yeniden algıla\" düğmesine tıklayın.",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "Bu güncelleme paketlerinin dosyaları eksik veya değiştirilmiş. Devre dışı bırakıldılar ve önceki sürüm kullanılıyor. Güncellemeleri kontrol etmek onları yeniden indirir.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Bu hareketin henüz kemik eşlemesi yok; bu yüzden bir karaktere uygulanamaz ve kütle merkezi, yörüngeler ile ayak temasları gösterilmez. Önce hareketin kendi iskelet standardını seçin veya kemikleri elle atayın.",
   "选齐后才会生效。": "Hepsi seçilince geçerli olur.",
   "配音": "Ses",
@@ -4906,5 +4904,8 @@
   "没有做模型评审：{reason}": "Model incelemesi yapılmadı: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "Biçim bağımsız bir denetimden geçmedi; özgün görselle kendiniz karşılaştırıp doğrulayın.",
   "自定义生图 MCP 扩展（HTTP）": "Özel görsel MCP uzantısı (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "Bir seferde en çok {n} dosya eklenebilir. Eklenmeyenler: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Bir seferde en çok {n} dosya eklenebilir. Eklenmeyenler: {names}",
+  "本地修改已损坏": "Yerel düzenleme bozuk",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "Bu güncelleme paketlerinin dosyaları eksik, değiştirilmiş veya uygulamanın bu sürümünün ihtiyaç duyduğu bölümleri içermiyor. Devre dışı bırakıldılar ve önceki sürüm kullanılıyor. Güncellemeleri kontrol etmek kullanılabilir bir sürümü indirir.",
+  "现在没有能生成它的音源，可以导入 WAV 文件": "şu anda bunu üretebilecek bir ses kaynağı yok; WAV dosyası içe aktarabilirsiniz"
 }

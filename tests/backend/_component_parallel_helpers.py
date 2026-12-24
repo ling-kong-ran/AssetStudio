@@ -316,8 +316,8 @@ def patched_builder(fake_script: Path):
     """Run real `agent_cli.build_mcp_command` (workdir=, native skills, env) but swap the subprocess to fake_script."""
     orig = agent_cli.build_mcp_command
 
-    def _build(cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs):
-        _cmd, extra_env, cfg = orig(cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs)
+    def _build(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs):
+        _cmd, extra_env, cfg = orig(store, cli_name, cli_exe, instruction, work_dir, mcp_url, mcp_token, **kwargs)
         return [sys.executable, str(fake_script), instruction], extra_env, cfg
 
     return _build

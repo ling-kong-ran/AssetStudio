@@ -4293,7 +4293,6 @@
   "还没有修改。点一个零件，或在模型上画几笔。": "Brak zmian. Kliknij część albo pociągnij pędzlem po modelu.",
   "还没有做技术检查。": "Nie przeprowadzono jeszcze kontroli technicznej.",
   "还没有可用的音源，已在 F{frame} 标出音效空位": "Brak dostępnego źródła dźwięku; oznaczono slot dźwiękowy na F{frame}",
-  "现在没有能生成它的音源，可以导入 WAV 文件": "obecnie żadne źródło nie może go wygenerować; możesz zaimportować plik WAV",
   "还没有声音：{reason}": "Jeszcze brak dźwięku: {reason}",
   "还没有工作流": "Brak przepływów pracy",
   "还没有已保存的组合。可以在当前场景试放效果，再保存组合。": "Brak zapisanych kombinacji. Wypróbuj efekty w bieżącej scenie, a następnie zapisz kombinację.",
@@ -4696,7 +4695,6 @@
   "脚步轻重需要是 light、medium 或 heavy。": "Ciężar kroków musi mieć wartość light, medium lub heavy.",
   "还没有可用的声音来源，暂时不能配音。": "Nie ma jeszcze dostępnego źródła dźwięku, więc na razie nie można dodać dźwięków.",
   "这些文件无法读取，对应的记录没有出现在列表里，其他内容不受影响。修好或删除文件后点「重新检测」。": "Tych plików nie można odczytać, dlatego ich zapisów nie ma na listach. Reszta działa normalnie. Napraw lub usuń pliki, a potem kliknij „Wykryj ponownie”.",
-  "这些更新包的文件不完整或被改动过，已停用，正在使用较早的版本。检查更新会重新下载。": "Pliki tych pakietów są niekompletne lub zostały zmienione. Pakiety wyłączono i używana jest wcześniejsza wersja. Sprawdzenie aktualizacji pobierze je ponownie.",
   "这段动作还没有骨骼映射，所以不能套到角色上，也看不到重心、轨迹和落脚。请先为动作本身选择骨架标准，或手动指定骨骼。": "Ten ruch nie ma jeszcze mapowania kości, więc nie można go zastosować do postaci, a środek masy, trajektorie i kontakty stóp nie są widoczne. Najpierw wybierz standard szkieletu samego ruchu albo przypisz kości ręcznie.",
   "选齐后才会生效。": "Zadziała, gdy wszystko zostanie wybrane.",
   "配音": "Dźwięk",
@@ -5196,5 +5194,8 @@
   "没有做模型评审：{reason}": "Brak przeglądu modelu: {reason}",
   "造型没有经过独立检查，请自己对照原图确认。": "Kształt nie przeszedł niezależnej kontroli; porównaj go samodzielnie z oryginałem.",
   "自定义生图 MCP 扩展（HTTP）": "Własne rozszerzenie MCP obrazów (HTTP)",
-  "一次最多附加 {n} 个文件，没有加入：{names}": "Naraz można załączyć najwyżej {n} plików. Nie dodano: {names}"
+  "一次最多附加 {n} 个文件，没有加入：{names}": "Naraz można załączyć najwyżej {n} plików. Nie dodano: {names}",
+  "本地修改已损坏": "Lokalna edycja uszkodzona",
+  "这些更新包的文件不完整、被改动过，或缺少这一版软件要用的章节，已停用，正在使用较早的版本。检查更新会下载可用的版本。": "Pliki tych pakietów są niekompletne, zostały zmienione albo brakuje w nich rozdziałów potrzebnych tej wersji aplikacji. Pakiety wyłączono i używana jest wcześniejsza wersja. Sprawdzenie aktualizacji pobierze działającą wersję.",
+  "现在没有能生成它的音源，可以导入 WAV 文件": "obecnie żadne źródło nie może go wygenerować; możesz zaimportować plik WAV"
 }

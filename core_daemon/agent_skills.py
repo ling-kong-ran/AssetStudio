@@ -46,15 +46,17 @@ def local_state(store: Any, skill_id: str) -> dict[str, Any]:
 
     active = skill_store.resolve_official_skill(store, skill_id)
     changed = skill_store.list_overrides_for_skill(store, skill_id)
-    chapters = [
-        {
+    chapters = []
+    for chapter in ("SKILL", *_chapters(active["files"])):
+        own = changed.get(chapter) or {}
+        base = own.get("baseVersion")
+        chapters.append({
             "id": chapter,
             "modified": chapter in changed,
-            "overrideBaseVersion": changed[chapter]["baseVersion"] if chapter in changed else None,
-            "updateAvailable": chapter in changed and active["version"] > changed[chapter]["baseVersion"],
-        }
-        for chapter in ("SKILL", *_chapters(active["dir"]))
-    ]
+            "damaged": own.get("damaged") or "",  # what is wrong with the user's edit, to be shown
+            "overrideBaseVersion": base,
+            "updateAvailable": base is not None and active["version"] > base,
+        })
     return {
         "version": active["version"],
         "source": active["source"],
@@ -64,8 +66,8 @@ def local_state(store: Any, skill_id: str) -> dict[str, Any]:
     }
 
 
-def _chapters(folder: Path) -> list[str]:
-    return sorted(p.stem for p in folder.glob("*.md") if p.name not in ("SKILL.md", "INDEX.md"))
+def _chapters(files: list[str]) -> list[str]:
+    return sorted(Path(name).stem for name in files if name not in ("SKILL.md", "INDEX.md"))
 
 
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -87,21 +89,52 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 def list_skills(*, store: Any = None) -> list[dict[str, Any]]:
     """Every skill as agents are told about it: when to use it (the front matter's description), its chapters, and the
-    version in use and where that came from."""
+    version in use and where that came from. `damagedChapters` are those whose edit by the user is damaged, if there are any."""
     from . import skill_store
 
     out: list[dict[str, Any]] = []
     for entry in preset_store.bundled(FAMILY).values():
         active = skill_store.resolve_official_skill(store, entry["slug"])
-        meta, _ = parse_frontmatter((active["dir"] / "SKILL.md").read_text(encoding="utf-8"))
+        try:
+            text = _text_in_effect(store, active, "SKILL")[0]
+        except Problem:  # reading the skill says what is wrong; the list goes on with the official description
+            text = (active["dir"] / "SKILL.md").read_text(encoding="utf-8")
+        meta, _ = parse_frontmatter(text)
+        damaged = [chapter for chapter, own in skill_store.list_overrides_for_skill(store, entry["slug"]).items()
+                   if own["damaged"] and f"{chapter}.md" in active["files"]]
         out.append({
             "name": entry["slug"],
             "description": meta.get("description") or "",
-            "chapters": _chapters(active["dir"]),
+            "chapters": _chapters(active["files"]),
             "version": active["version"],
             "source": active["source"],
+            **({"damagedChapters": damaged} if damaged else {}),
         })
     return out
+
+
+def _text_in_effect(store: Any, active: dict[str, Any], chapter: str) -> tuple[str, bool]:
+    """A chapter of the version `active` (resolve_official_skill) as agents get it, and whether it is the user's own text."""
+    from . import skill_store
+
+    if active["unsure"] is not None:
+        raise active["unsure"]
+    own = skill_store.override_text(store, active["skill"], chapter)
+    if own is not None:
+        return own, True
+    return (active["dir"] / f"{chapter}.md").read_text(encoding="utf-8"), False
+
+
+def files_in_effect(store: Any, skill_id: str) -> dict[str, bytes]:
+    """A whole skill as it is in effect on this computer, by file name: the version `read_skill_layered` reads its chapters
+    from, with the chapters the user changed. An edit of a chapter that this version no longer has is left out, as there.
+    Lessons are not in it: tool answers bring them and record that they did."""
+    from . import skill_store
+
+    active = skill_store.resolve_official_skill(store, skill_id)
+    if active is None:
+        raise Problem(404, f"Skill not found: {skill_id!r}")
+    return {name: _text_in_effect(store, active, Path(name).stem)[0].encode("utf-8") for name in active["files"]}
 
 
 def _resolve_chapter_base(
@@ -115,15 +148,10 @@ def _resolve_chapter_base(
     from . import skill_store
 
     resolved = skill_store.resolve_official_skill(store, skill_id, current_app_version=current_app_version)
-    target = resolved["dir"] / f"{chapter_id}.md" if resolved is not None else None
-    if target is None or not target.is_file():
+    if resolved is None or f"{chapter_id}.md" not in resolved["files"]:
         raise Problem(404, f"Skill not found: {skill_id!r}/{chapter_id!r}")
-    official_ver, source = resolved["version"], resolved["source"]
-
-    ov = skill_store.get_override(store, skill_id, chapter_id)
-    if ov is not None:
-        return ov["content"], official_ver, source, True
-    return target.read_text(encoding="utf-8"), official_ver, source, False
+    text, override_used = _text_in_effect(store, resolved, chapter_id)
+    return text, resolved["version"], resolved["source"], override_used
 
 
 def read_skill_layered(
@@ -136,7 +164,8 @@ def read_skill_layered(
     record_lesson_delivery: bool = False,
     current_app_version: str | None = None,
 ) -> dict[str, Any]:
-    """Load a skill chapter across layers: local override -> verified official update -> bundled baseline, + lessons."""
+    """Load a skill chapter across layers: local override -> verified official update -> bundled baseline, + lessons.
+    `files_in_effect` gives a whole skill by the same rule."""
     from . import skill_store
 
     raw_name = str(name or "").strip()
@@ -168,7 +197,7 @@ def read_skill_layered(
             canon, chapter_id = f"{key}/{ch}", ch
         else:
             raise Problem(404, f"Skill not found: {name!r}/{chapter!r}")
-    elif not ch and _NAME_RE.fullmatch(key) and (skills_root() / "assetstudio-modeling" / f"{key}.md").is_file():
+    elif not ch and _NAME_RE.fullmatch(key):  # a chapter of the modelling skill by its own name
         canon, skill_id, chapter_id = key, "assetstudio-modeling", key
     else:
         raise Problem(404, f"Skill not found: {name!r}")

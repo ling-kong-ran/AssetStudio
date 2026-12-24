@@ -573,7 +573,8 @@ def _shipped(root: Path, family: str) -> dict[str, dict[str, Any]]:
 
 
 def bundled_files(asset_id: str) -> dict[str, bytes] | None:
-    """What a bundled preset is made of, by file name; None when `asset_id` is not one."""
+    """What a bundled preset is made of, by file name; None when `asset_id` is not one. Of a skill this is the original:
+    agents get agent_skills.files_in_effect."""
     entry = bundled(family_of(asset_id)).get(asset_id)
     if entry is None:
         return None
