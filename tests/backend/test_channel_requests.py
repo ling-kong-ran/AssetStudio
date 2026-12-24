@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from ai_stand_ins import in_place_of_the_network
-from core_daemon import blueprint_vision, media, model_critic, studio_agent, vfx_model
+from core_daemon import blueprint_vision, mcp_workflows, media, model_critic, studio_agent, vfx_model
 from core_daemon.ai import channels, chat
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
@@ -583,6 +583,64 @@ def test_a_vision_channel_that_is_switched_off_is_not_asked(store):
     assert channels.get_reviewer_config(store)["id"] == "vision_reviewer"
     channels.configure_ai_provider(store, "vision_reviewer", enabled=False)
     assert channels.get_reviewer_config(store)["id"] == "anthropic"
+
+
+def test_the_dialogue_channel_that_was_chosen_answers_or_nobody(store, monkeypatch):
+    """Another one that is set up does not take its place, and neither does an agent program."""
+    add(store, "earlier", "anthropic")
+    add(store, "earlier", "openai")  # chosen last
+    assert channels.get_active_llm_config(store)["id"] == "openai"
+    channels.configure_ai_provider(store, "openai", enabled=False)
+    with pytest.raises(Problem, match="已停用") as off:
+        channels.get_active_llm_config(store)
+    assert off.value.code == "CHANNEL_UNUSABLE"
+    detail = mcp_workflows.environment(store)["dialogueModel"]
+    assert not detail["ok"] and detail["detail"] == str(off.value)
+    channels.configure_ai_provider(store, "openai", enabled=True)
+    known = channels.get_decrypted_key
+
+    def unreadable(where, name):
+        if name == "openai":
+            raise Problem(500, "cannot read this key")
+        return known(where, name)
+
+    monkeypatch.setattr(channels, "get_decrypted_key", unreadable)
+    with pytest.raises(Problem, match="cannot read this key"):
+        channels.get_active_llm_config(store)
+    monkeypatch.undo()
+    file = channels._keys_file(store)
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    del saved["providers"]["openai"]
+    file.write_text(json.dumps({**saved, "activeLlm": "gone"}), encoding="utf-8")
+    with pytest.raises(Problem, match="已经不在了"):
+        channels.get_active_llm_config(store)
+
+
+def test_without_a_choice_the_first_dialogue_channel_that_is_on_answers(store):
+    assert channels.get_active_llm_config(store) is None
+    first, second = add(store, "earlier", "openai"), add(store, "earlier", "anthropic")
+    file = channels._keys_file(store)
+    file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "activeLlm": None}), encoding="utf-8")
+    found = [channels.get_active_llm_config(store)["id"]]
+    channels.configure_ai_provider(store, found[0], enabled=False)
+    file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "activeLlm": None}), encoding="utf-8")
+    found.append(channels.get_active_llm_config(store)["id"])
+    assert sorted(found) == sorted([first["id"], second["id"]])
+
+
+def test_a_vision_channel_whose_key_cannot_be_read_is_an_error(store, monkeypatch):
+    add(store, "earlier", "anthropic")
+    add(store, "builtin", "vision_reviewer")
+    known = channels.get_decrypted_key
+
+    def unreadable(where, name):
+        if name == "vision_reviewer":
+            raise Problem(500, "cannot read this key")
+        return known(where, name)
+
+    monkeypatch.setattr(channels, "get_decrypted_key", unreadable)
+    with pytest.raises(Problem, match="cannot read this key"):
+        channels.get_reviewer_config(store)
 
 
 def test_no_channel_starts_with_a_model_that_is_switched_off():

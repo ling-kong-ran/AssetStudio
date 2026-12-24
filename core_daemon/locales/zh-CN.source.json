@@ -17629,6 +17629,30 @@
       "core_daemon/workflow/sfx_steps/steps.py"
     ]
   },
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": {
+    "text": "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
+  "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": {
+    "text": "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
+  "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": {
+    "text": "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择",
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
   "选用的音效变体未达到质量标准（{detail}），请复核": {
     "text": "选用的音效变体未达到质量标准（{detail}），请复核",
     "params": [

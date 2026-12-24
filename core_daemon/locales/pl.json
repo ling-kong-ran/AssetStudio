@@ -3254,5 +3254,8 @@
   "用这个": "Użyj tego",
   "还没有收到你从 {site} 下载的 GLB 模型": "Nie dotarł jeszcze żaden model GLB pobrany przez Ciebie z {site}",
   "都不是": "Żaden z nich",
-  "{seconds} 秒内没有收到接口的答复": "Interfejs API nie odpowiedział w ciągu {seconds} s"
+  "{seconds} 秒内没有收到接口的答复": "Interfejs API nie odpowiedział w ciągu {seconds} s",
+  "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": "Wybrany kanał dialogowy już nie istnieje. Wybierz inny w Kanałach AI",
+  "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": "Wybrany kanał dialogowy „{name}” nie ma klucza. Wpisz go w Kanałach AI lub wybierz inny kanał",
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": "Wybrany kanał dialogowy „{name}” jest wyłączony. Włącz go w Kanałach AI lub wybierz inny kanał"
 }

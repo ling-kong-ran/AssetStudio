@@ -320,7 +320,7 @@ SHOWN = pytest.mark.xfail(strict=True, raises=KeyShown, reason="the refusal of a
 @pytest.mark.parametrize("way, protocol", [
     ("a question", "openai"), pytest.param("the assistant", "openai", marks=SHOWN), pytest.param("a critic", "openai", marks=SHOWN),
     pytest.param("a picture", "openai_image", marks=SHOWN), pytest.param("a picture", "gemini_image", marks=SHOWN),
-    pytest.param("the list of models", "openai", marks=SHOWN)])
+    ("the list of models", "openai")])
 def test_no_error_carries_the_key(ask_provider, place, way, protocol):
     place.answer = PROVIDER["refuses the key"]
     result = Work(ask_provider(way, protocol)).result()
