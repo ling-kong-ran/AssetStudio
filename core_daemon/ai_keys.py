@@ -4,10 +4,10 @@ Design principles:
 - Permanently 100% FREE & unlimited (zero paywall, zero usage cap, zero markup).
 - Organized by CAPABILITY SCENARIO (NOT raw vendor protocol names):
     1. `dialogue`   — 智能对话与导演引擎（驱动 AI 抽屉、场景编排与参数精修）
-    2. `model3d`    — 3D 资产生成引擎（Tripo3D / Meshy / 自定义 3D 生成接口）
+    2. `image`      — 图像与四视图生成（生图接口、生图 MCP）
     3. `multimodal` — 多模态与扩展服务（视觉识图、动作/音效外部 API）
 - Supports custom channels (add/edit/delete), protocol selector inside each channel
-  (`openai`, `anthropic`, `gemini`, `ollama`, `tripo`, `meshy`), Windows DPAPI local encryption,
+  (`VALID_PROTOCOLS`), Windows DPAPI local encryption,
   live latency test, AND one-click live remote model-list fetching (`fetch_provider_models`).
 """
 from __future__ import annotations
@@ -30,7 +30,6 @@ except ImportError:
     httpx = None
 
 from . import damaged_files
-from . import providers as legacy_providers
 from .i18n import tr
 from .store import Problem, Store, default_root
 
@@ -47,19 +46,14 @@ CAPABILITY_GROUPS: tuple[dict[str, str], ...] = (
         "desc": "只有文字描述时先绘制白底四视图、概念图与参考素材",
     },
     {
-        "id": "model3d",
-        "label": "3D 资产生成",
-        "desc": "直连文生/图生 3D 模型生成与绑骨贴图引擎",
-    },
-    {
         "id": "multimodal",
         "label": "视觉与多模态扩展",
         "desc": "视觉审图、外部动作生成或音频合成扩展接口",
     },
 )
 
-VALID_CAPABILITIES = ("dialogue", "image", "model3d", "multimodal")
-VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "tripo", "meshy", "openai_image", "gemini_image", "mcp_image")
+VALID_CAPABILITIES = ("dialogue", "image", "multimodal")
+VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "openai_image", "gemini_image", "mcp_image")
 # What the person may set an image channel to draw at. Unset: media.preferred_image_size decides.
 IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
@@ -78,8 +72,6 @@ DEFAULT_MODELS = {
     "ollama": "qwen2.5:14b",
     "openai_image": "gpt-image-2.6-sunburst",
     "gemini_image": "gemini-nano-banana-3",
-    "tripo": "v3.1-20260211",
-    "meshy": "latest",
 }
 
 CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
@@ -222,7 +214,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "name": "主对话渠道（兼容 DeepSeek / 通义 / 硅基 / OpenAI 接口）",
         "shortName": "主对话渠道",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.deepseek.com/v1",
@@ -237,7 +228,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "name": "本机离线对话（Ollama / LM Studio）",
         "shortName": "本机离线推理",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "ollama",
         "requiresKey": False,
         "defaultBaseUrl": "http://127.0.0.1:11434/v1",
@@ -248,41 +238,10 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "builtin": True,
     },
     {
-        "id": "tripo_api",
-        "name": "Tripo3D 建模 API",
-        "shortName": "Tripo3D API",
-        "capability": "model3d",
-        "kind": "3d",
-        "protocol": "tripo",
-        "requiresKey": True,
-        "defaultBaseUrl": "https://openapi.tripo3d.ai/v3",
-        "defaultModel": DEFAULT_MODELS["tripo"],
-        "envKey": "TRIPO_API_KEY",
-        "placeholder": "tsk_...",
-        "hint": "直连 Tripo3D 商用开放接口生成高精度 PBR 3D 模型",
-        "builtin": True,
-    },
-    {
-        "id": "meshy_api",
-        "name": "Meshy 3D 建模 API",
-        "shortName": "Meshy API",
-        "capability": "model3d",
-        "kind": "3d",
-        "protocol": "meshy",
-        "requiresKey": True,
-        "defaultBaseUrl": "https://api.meshy.ai/openapi/v2",
-        "defaultModel": DEFAULT_MODELS["meshy"],
-        "envKey": "MESHY_API_KEY",
-        "placeholder": "msy_...",
-        "hint": "同步给 3D 模型工坊的 Meshy 文本/图像生 3D 接口",
-        "builtin": True,
-    },
-    {
         "id": "vision_reviewer",
         "name": "视觉审图与多模态分析接口",
         "shortName": "视觉多模态",
         "capability": "multimodal",
-        "kind": "multimodal",
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://openrouter.ai/api/v1",
@@ -297,7 +256,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "name": "OpenAI 兼容生图渠道（/images/generations）",
         "shortName": "OpenAI 生图",
         "capability": "image",
-        "kind": "image",
         "protocol": "openai_image",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.openai.com/v1",
@@ -312,7 +270,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "name": "Google Gemini 生图渠道",
         "shortName": "Gemini 生图",
         "capability": "image",
-        "kind": "image",
         "protocol": "gemini_image",
         "requiresKey": True,
         "defaultBaseUrl": "https://generativelanguage.googleapis.com",
@@ -327,7 +284,6 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "name": "自定义生图 MCP 扩展",
         "shortName": "生图 MCP",
         "capability": "image",
-        "kind": "image",
         "protocol": "mcp_image",
         "requiresKey": False,
         "defaultBaseUrl": "",
@@ -345,7 +301,6 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "name": "OpenAI 官方渠道",
         "shortName": "OpenAI 渠道",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.openai.com/v1",
@@ -358,7 +313,6 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "name": "Anthropic 对话渠道",
         "shortName": "Anthropic 渠道",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "anthropic",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.anthropic.com",
@@ -371,7 +325,6 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "name": "Google Gemini 对话渠道",
         "shortName": "Gemini 渠道",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "gemini",
         "requiresKey": True,
         "defaultBaseUrl": "https://generativelanguage.googleapis.com",
@@ -384,7 +337,6 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "name": "本机离线对话（Ollama）",
         "shortName": "本机 Ollama",
         "capability": "dialogue",
-        "kind": "llm",
         "protocol": "ollama",
         "requiresKey": False,
         "defaultBaseUrl": "http://127.0.0.1:11434/v1",
@@ -485,13 +437,14 @@ def _resolve_spec(provider_id: str, entry: dict[str, Any] | None = None) -> dict
     if isinstance(entry, dict) and entry.get("custom"):
         cap = str(entry.get("capability") or "dialogue")
         proto = str(entry.get("protocol") or "openai")
+        if cap not in VALID_CAPABILITIES or proto not in VALID_PROTOCOLS:
+            return None  # saved for something this version does not do: left out like any other id it does not know
         name = str(entry.get("name") or provider_id)
         return {
             "id": provider_id,
             "name": name,
             "shortName": str(entry.get("shortName") or name)[:24],
             "capability": cap,
-            "kind": "llm" if cap == "dialogue" else ("3d" if cap == "model3d" else ("image" if cap == "image" else "multimodal")),
             "protocol": proto,
             "requiresKey": proto != "ollama",
             "defaultBaseUrl": str(entry.get("baseUrl") or "https://api.openai.com/v1"),
@@ -510,10 +463,6 @@ def get_decrypted_key(store: Store | None, provider_id: str) -> str | None:
     spec = _resolve_spec(provider_id, entry if isinstance(entry, dict) else None)
     if not spec:
         return None
-    if provider_id == "meshy_api":
-        legacy_k = legacy_providers._key(store)
-        if legacy_k:
-            return legacy_k
     env_name = spec.get("envKey") or ""
     if env_name:
         env_val = os.getenv(env_name, "").strip()
@@ -555,7 +504,6 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
                 "name": str(entry.get("name") or spec["name"]),
                 "shortName": str(entry.get("shortName") or entry.get("name") or spec["shortName"])[:24],
                 "capability": cap,
-                "kind": "llm" if cap == "dialogue" else ("3d" if cap == "model3d" else ("image" if cap == "image" else "multimodal")),
                 "protocol": protocol,
                 "requiresKey": requires_key,
                 "configured": configured,
@@ -623,6 +571,12 @@ def configure_ai_provider(
     """Every argument left None keeps what is saved; an empty `image_size` goes back to the default."""
     if image_size and image_size not in IMAGE_SIZES:
         raise Problem(422, tr("不支持的图片尺寸：{size}（可选：{allowed}）", size=image_size, allowed=", ".join(IMAGE_SIZES)))
+    if capability is not None and capability not in VALID_CAPABILITIES:
+        raise Problem(422, tr("不支持的渠道类别：{capability}（可选：{allowed}）", capability=capability,
+                              allowed=", ".join(VALID_CAPABILITIES)))
+    if protocol is not None and protocol not in VALID_PROTOCOLS:
+        raise Problem(422, tr("不支持的渠道协议：{protocol}（可选：{allowed}）", protocol=protocol,
+                              allowed=", ".join(VALID_PROTOCOLS)))
     raw = damaged_files.for_saving(store, _keys_file(store), lambda: _read_raw(store))
     provs = raw.setdefault("providers", {})
     existing_entry = provs.get(provider_id) if isinstance(provs.get(provider_id), dict) else {}
@@ -634,8 +588,8 @@ def configure_ai_provider(
         if not _SAFE_ID_RE.match(clean_pid):
             clean_pid = f"ch_{uuid.uuid4().hex[:8]}"
         provider_id = clean_pid
-        cap_val = capability if capability in VALID_CAPABILITIES else "dialogue"
-        proto_val = protocol if protocol in VALID_PROTOCOLS else ("openai_image" if cap_val == "image" else "openai")
+        cap_val = capability or "dialogue"
+        proto_val = protocol or ("openai_image" if cap_val == "image" else "openai")
         existing_entry = {
             "custom": True,
             "name": (name or tr("自定义接口渠道")).strip()[:48],
@@ -652,9 +606,9 @@ def configure_ai_provider(
     if name is not None and name.strip():
         entry["name"] = name.strip()[:48]
         entry["shortName"] = name.strip()[:24]
-    if capability in VALID_CAPABILITIES:
+    if capability:
         entry["capability"] = capability
-    if protocol in VALID_PROTOCOLS:
+    if protocol:
         entry["protocol"] = protocol
 
     active_proto = str(entry.get("protocol") or spec["protocol"])
@@ -664,8 +618,6 @@ def configure_ai_provider(
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
         entry["enabled"] = False
-        if provider_id == "meshy_api":
-            legacy_providers.configure_provider(store, "meshy_api", None)
     elif api_key is not None and api_key.strip():
         clean_key = api_key.strip()
         if len(clean_key) < 4 or len(clean_key) > 512:
@@ -674,8 +626,6 @@ def configure_ai_provider(
         entry.pop("apiKey", None)
         entry.update(_protect_secret(clean_key))
         entry["enabled"] = True
-        if provider_id == "meshy_api":
-            legacy_providers.configure_provider(store, "meshy_api", clean_key)
 
     if base_url is not None:
         clean_url = base_url.strip().rstrip("/")
@@ -837,21 +787,6 @@ def fetch_provider_models(
     url_base = str(base_url or (entry["baseUrl"] if entry else "")).strip().rstrip("/")
     key = (api_key or "").strip() or (get_decrypted_key(store, provider_id) if provider_id else None)
 
-    if proto in ("tripo", "meshy"):
-        presets = (
-            [DEFAULT_MODELS["tripo"], "v3.0-20250812"]  # v1.x / v2.x were retired on 2026-12-01
-            if proto == "tripo"
-            else [DEFAULT_MODELS["meshy"], "meshy-7.5", "meshy-7.1", "meshy-6-lite"]  # meshy-5 and older are retired
-        )
-        return {
-            "ok": True,
-            "providerId": provider_id,
-            "models": presets,
-            "count": len(presets),
-            "latencyMs": 1,
-            "message": tr("已加载 {n} 个官方 3D 建模引擎版本", n=len(presets)),
-        }
-
     if not url_base:
         raise Problem(422, tr("请先填写接口地址（Base URL）"))
     if proto != "ollama" and not key:
@@ -953,35 +888,9 @@ def test_ai_provider(
     base_url: str | None = None,
     protocol: str | None = None,
 ) -> dict[str, Any]:
-    listing = list_ai_providers(store)
-    entry = next((p for p in listing["providers"] if p["id"] == provider_id), None)
-    if not entry:
+    if not any(p["id"] == provider_id for p in list_ai_providers(store)["providers"]):
         raise Problem(404, tr("未找到该渠道配置"))
-    proto = str(protocol or entry["protocol"])
-    url_base = str(base_url or entry["baseUrl"]).strip().rstrip("/")
-    key = (api_key or "").strip() or get_decrypted_key(store, provider_id)
-
-    if proto in ("openai", "ollama", "anthropic", "gemini", "openai_image", "gemini_image", "mcp_image"):
-        return fetch_provider_models(store, provider_id, api_key=key, base_url=url_base, protocol=proto)
-
-    if not key:
-        return {"ok": False, "providerId": provider_id, "message": tr("尚未填写 API Key")}
-    t0 = time.monotonic()
-    try:
-        if proto == "tripo":
-            from .tripo_client import _normalize_base_url
-
-            status, _, snippet = _http_get_json(f"{_normalize_base_url(url_base)}/account/balance", {"Authorization": f"Bearer {key}"})
-        elif proto == "meshy":
-            status, _, snippet = _http_get_json(f"{url_base}/text-to-3d?page_size=1", {"Authorization": f"Bearer {key}"})
-        else:
-            return {"ok": False, "providerId": provider_id, "message": tr("不支持的协议：{proto}", proto=proto)}
-        ms = int((time.monotonic() - t0) * 1000)
-        if 200 <= status < 300:
-            return {"ok": True, "providerId": provider_id, "latencyMs": ms, "message": tr("连接成功（{ms} ms）", ms=ms)}
-        return {"ok": False, "providerId": provider_id, "latencyMs": ms, "message": tr("返回 HTTP {status}：{detail}", status=status, detail=snippet[:140])}
-    except Exception as exc:
-        return {"ok": False, "providerId": provider_id, "message": tr("网络无法连通：{exc}", exc=exc)}
+    return fetch_provider_models(store, provider_id, api_key=api_key, base_url=base_url, protocol=protocol)
 
 
 # ---------------------------------------------------------------------------

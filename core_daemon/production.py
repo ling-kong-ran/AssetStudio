@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import Field, StrictBool, StrictFloat, StrictInt
 from starlette.concurrency import run_in_threadpool
 
-from . import blender, damaged_files, frame_notes, motion_doc, providers, scenes, sfx_engine, shared_files
+from . import blender, damaged_files, frame_notes, motion_doc, scenes, sfx_engine, shared_files
 from .i18n import current_locale, tr, use_locale
 from .planner import (
     PlannerError,
@@ -87,13 +87,6 @@ _MANAGERS_LOCK = threading.Lock()
 
 class QueueFullError(ProductionError):
     pass
-
-
-class ModelPromptRequest(RequestBody):
-    prompt: str
-    provider: Literal["meshy_api"] = "meshy_api"
-    artStyle: Optional[str] = None
-    refine: bool = False
 
 
 class RefineRequest(RequestBody):
@@ -872,54 +865,6 @@ def _infer_video_ext(raw_name: str | None, content_type: str | None) -> str:
         if mime in CONTENT_TYPE_TO_EXT:
             return CONTENT_TYPE_TO_EXT[mime]
     return ".mp4"
-
-
-def generate_model_asset(store: Any, prompt: str, provider: str = "meshy_api",
-                         art_style: str | None = None, *, refine: bool = False,
-                         local_source: str = "model") -> dict[str, Any]:
-    prompt = validate_prompt(prompt)
-    if provider != "meshy_api":
-        raise Problem(422, tr("仅支持 Meshy API 生成；本地 3D 建模请使用 Agent 建模任务（/production/agent-model/start）。"))
-    tmp_dir = _make_stage_tempdir(store, "prod_model_")
-    try:
-        output_glb_path = tmp_dir / "output.glb"
-        operation: dict[str, Any] = {}
-        providers.generate_meshy_glb(store, prompt, art_style, output_glb_path,
-                                     refine=refine, provenance=operation)
-        return _import_asset(store, output_glb_path, source="meshy", parent_id=None,
-                             operation=operation, name=sanitize_name(prompt, tr("Meshy 模型")))
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
-
-
-@router.get("/production/providers")
-def read_providers(request: Request) -> dict[str, Any]:
-    return {"providers": providers.list_providers(_get_store(request))}
-
-
-@router.post("/production/providers/config")
-async def configure_provider_endpoint(request: Request) -> dict[str, Any]:
-    # FastAPI's default validation errors echo the submitted input, which may contain a key.
-    try:
-        body = await request.json()
-    except ValueError:
-        raise HTTPException(status_code=422, detail=tr("供应商配置必须为 JSON")) from None
-    if not isinstance(body, dict) or "apiKey" not in body:
-        raise HTTPException(status_code=422, detail=tr("请提供 provider 和 apiKey 字段"))
-    updated = await run_in_threadpool(providers.configure_provider, _get_store(request),
-                                      body.get("provider"), body["apiKey"])
-    return {"providers": updated}
-
-
-@router.post("/production/model")
-async def create_model_job(body: ModelPromptRequest, request: Request) -> dict[str, str]:
-    try:
-        prompt = validate_prompt(body.prompt)
-    except PlannerValidationError as exc:
-        raise HTTPException(status_code=400, detail=exc.user_message) from exc
-    store = _get_store(request)
-    return _submit_or_http(_get_manager(request), "model",
-                           lambda: generate_model_asset(store, prompt, body.provider, body.artStyle, refine=body.refine))
 
 
 @router.post("/production/refine/{id}")
@@ -1942,7 +1887,6 @@ def get_production_status(store: Any = None) -> dict[str, Any]:
         "editors": editors,
         "videoMotion": {"available": video_ok, "detail": video_detail},
         "faceRetopo": {"available": face_ok, "detail": video_detail if face_ok else tr("缺少 solutions.face_mesh")},
-        "providers": providers.list_providers(store, blender_available=editors["blender"]["available"]),
         "damagedRecords": damaged_files.listed(store) if store is not None else [],
     }
 

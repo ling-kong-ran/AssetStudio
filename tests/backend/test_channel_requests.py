@@ -3,27 +3,34 @@ what the provider documents (read on 2026-12-23).
 
 Nothing leaves this computer: the fake providers below answer in place of the network and refuse what the real ones refuse.
 """
+import asyncio
 import base64
 import email
 import io
 import json
+import os
+import stat
 import threading
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 from PIL import Image
 
-from core_daemon import ai_keys, blueprint_vision, media, model_critic, studio_agent, tripo_client, vfx_model
+from core_daemon import ai_keys, blueprint_vision, media, model_critic, studio_agent, vfx_model
+from core_daemon.api import create_app
+from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Problem, Store
 
 # Switched off, or with a date set, on the providers' pages of retired models.
 RETIRED = {
     "gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-4o", "gpt-4o-mini", "gemini-2.5-flash-image-preview", "gemini-2.5-flash",
     "gemini-2.5-pro", "claude-3-7-sonnet-latest", "claude-sonnet-4-20250514", "deepseek-chat", "deepseek-reasoner", "qwen-plus",
-    "qwen2.5-vl-72b-instruct", "glm-4-plus", "meshy-3-turbo", "meshy-4", "meshy-5", "meshy-6", "v2.5-20250123",
+    "qwen2.5-vl-72b-instruct", "glm-4-plus",
 }
+OWN_KEY = "sk-local-channel-test-1234"
 SAMPLING = {"temperature", "top_p", "top_k"}
 
 
@@ -400,25 +407,82 @@ def test_an_image_channel_without_a_model_says_so_and_sends_nothing(store, provi
     assert stopped.value.status == 422 and "没有填模型" in str(stopped.value) and not provider.requests
 
 
-# --- 3D, the reviewer with eyes, and the defaults themselves ----------------------------------------------------------
+# --- channels of other versions, the reviewer with eyes, and the defaults themselves ----------------------------------
 
-def test_tripo_is_asked_for_its_default_model(store, monkeypatch):
-    add(store, "builtin", "tripo_api")
-    settings = tripo_client.resolve_settings(store)
-    client = tripo_client.TripoClient(settings["apiKey"], settings["baseUrl"], settings["model"])
-    sent = []
-    monkeypatch.setattr(client, "_request", lambda method, path, body, **_: (sent.append((method, path, json.loads(body))), {"task_id": "t1"})[1])
-    client.create_image_task("file")
-    [(method, path, body)] = sent
-    assert (method, client.base_url + path) == ("POST", "https://openapi.tripo3d.ai/v3/generation/image-to-model")
-    assert body == {"input": "file", "model": "v3.1-20260211", "texture": True, "pbr": True, "texture_quality": "standard"}
+def test_a_channel_key_is_stored_for_its_owner_and_never_shown(store, monkeypatch):
+    client = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
+    monkeypatch.delenv("VISION_API_KEY", raising=False)
+
+    def channel(response):
+        assert response.status_code == 200, response.text
+        assert OWN_KEY not in response.text
+        return next(p for p in response.json()["providers"] if p["id"] == "vision_reviewer")
+
+    def configure(**fields):
+        return client.post("/production/ai/keys", json={"providerId": "vision_reviewer", **fields})
+
+    assert channel(client.get("/production/ai/keys"))["configured"] is False
+    configured = channel(configure(apiKey=OWN_KEY))
+    assert configured["configured"] and configured["maskedKey"] == "sk****1234"
+    config_path = store.root / "ai_keys.json"
+    if os.name == "nt":
+        assert OWN_KEY not in config_path.read_text(encoding="utf-8")
+    else:
+        assert stat.S_IMODE(config_path.stat().st_mode) == 0o600
+    bad_key = OWN_KEY * 40
+    invalid = configure(apiKey=bad_key)
+    assert invalid.status_code == 422 and OWN_KEY not in invalid.text
+    assert channel(client.get("/production/ai/keys")) == configured
+
+    mcp = create_compact_mcp(store)
+    result = asyncio.run(mcp.call_tool("studio_info", {"action": "ai_providers"}))
+    assert configured["maskedKey"] in str(result) and OWN_KEY not in str(result)
+
+    # A key in the environment comes before the stored one, and clearing the stored one leaves it.
+    monkeypatch.setenv("VISION_API_KEY", "sk-environment-override-5678")
+    assert channel(configure(clearKey=True))["maskedKey"] == "sk****5678"
+    monkeypatch.delenv("VISION_API_KEY")
+    assert channel(client.get("/production/ai/keys"))["configured"] is False
+    assert OWN_KEY not in config_path.read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("name", ["tripo_api", "meshy_api"])
-def test_the_listed_3d_models_start_with_the_default(store, name):
-    listed = ai_keys.fetch_provider_models(store, name)["models"]
-    spec = ai_keys._BUILTIN_BY_ID[name]
-    assert listed[0] == spec["defaultModel"] and not RETIRED & set(listed)
+def test_an_unknown_category_or_protocol_is_refused_and_nothing_is_saved(store):
+    for field, names in (("capability", ai_keys.VALID_CAPABILITIES), ("protocol", ai_keys.VALID_PROTOCOLS)):
+        with pytest.raises(Problem) as refused:
+            ai_keys.configure_ai_provider(store, "own", api_key="sk-test", **{field: "sculpture"})
+        assert refused.value.status == 422 and "sculpture" in str(refused.value) and all(name in str(refused.value) for name in names)
+    assert not ai_keys._keys_file(store).exists()
+
+
+def test_channels_saved_for_something_that_is_gone_leave_the_rest_working(store):
+    add(store, "builtin", "vision_reviewer")
+    chosen = add(store, "template", "deepseek")
+    file = ai_keys._keys_file(store)
+    saved = json.loads(file.read_text(encoding="utf-8"))
+    leftover = {"apiKey": "key-of-a-removed-service", "enabled": True, "baseUrl": "https://gone.example.invalid", "model": "m1"}
+    custom = {**leftover, "custom": True, "name": "Gone"}
+    saved["providers"] = {
+        "gone_api": leftover,
+        "own_category": {**custom, "capability": "sculpture", "protocol": "openai"},
+        "own_protocol": {**custom, "capability": "dialogue", "protocol": "chisel"},
+        **saved["providers"],
+    }
+    file.write_text(json.dumps(saved), encoding="utf-8")
+    listed = ai_keys.list_ai_providers(store)
+    assert not {"gone_api", "own_category", "own_protocol"} & {p["id"] for p in listed["providers"]}
+    assert {p["capability"] for p in listed["providers"]} == set(ai_keys.VALID_CAPABILITIES) == {g["id"] for g in listed["groups"]}
+    assert listed["activeLlm"] == chosen["id"] and "key-of-a-removed-service" not in json.dumps(listed)
+    assert ai_keys.get_active_llm_config(store)["apiKey"] == "sk-test"
+    assert ai_keys.get_reviewer_config(store)["id"] == "vision_reviewer"
+    assert ai_keys.get_active_image_config(store) is None
+    for gone in ("gone_api", "own_category", "own_protocol"):
+        assert ai_keys.get_decrypted_key(store, gone) is None
+        with pytest.raises(Problem) as missing:
+            ai_keys.test_ai_provider(store, gone)
+        assert missing.value.status == 404
+    # Saving another channel keeps what the file held.
+    ai_keys.configure_ai_provider(store, "openai_image", api_key="sk-image")
+    assert json.loads(file.read_text(encoding="utf-8"))["providers"]["gone_api"] == leftover
 
 
 @pytest.fixture

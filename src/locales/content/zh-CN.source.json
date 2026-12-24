@@ -4,11 +4,6 @@
       "core_daemon/commercial.HOSTED_PRICES.name"
     ]
   },
-  "3D 资产生成": {
-    "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.label"
-    ]
-  },
   "5 列 × 4 层科技蓝图树": {
     "sources": [
       "core_daemon/ui_vector.UI_TEMPLATES.name"
@@ -89,11 +84,6 @@
       "core_daemon/ui_vector.UI_TEMPLATES.category"
     ]
   },
-  "Meshy 3D 建模 API": {
-    "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
-    ]
-  },
   "OpenAI / 兼容接口": {
     "sources": [
       "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
@@ -127,11 +117,6 @@
   "OpenRouter 聚合": {
     "sources": [
       "core_daemon/ai_keys.CHANNEL_TEMPLATES.label"
-    ]
-  },
-  "Tripo3D 建模 API": {
-    "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.name"
     ]
   },
   "《末日生存》全套 4 联画板": {
@@ -257,11 +242,6 @@
   "右臂": {
     "sources": [
       "core_daemon/motion_edit.CORE_HUMANOID_SLOTS.group"
-    ]
-  },
-  "同步给 3D 模型工坊的 Meshy 文本/图像生 3D 接口": {
-    "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
     ]
   },
   "商业授权": {
@@ -603,16 +583,6 @@
   "目标游戏面数 LOD (0=原模)": {
     "sources": [
       "core_daemon/model_library.PBR_VARIANT_PARAM_SCHEMA.label"
-    ]
-  },
-  "直连 Tripo3D 商用开放接口生成高精度 PBR 3D 模型": {
-    "sources": [
-      "core_daemon/ai_keys.DEFAULT_CHANNELS.hint"
-    ]
-  },
-  "直连文生/图生 3D 模型生成与绑骨贴图引擎": {
-    "sources": [
-      "core_daemon/ai_keys.CAPABILITY_GROUPS.desc"
     ]
   },
   "硅基流动 SiliconFlow": {

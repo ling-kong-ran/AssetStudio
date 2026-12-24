@@ -165,7 +165,7 @@ async function inBackground(kind,work,{quiet=false}={}){
     if(!open && record && !record.window.isDestroyed() && !record.page.visible())record.window.close();
   }
 }
-function providerWindow(kind='tripo'){
+function providerWindow(kind){
   getProviderView(kind);
   showProviderWindow(kind);
   return providerWindows.get(kind).ready;
@@ -424,7 +424,6 @@ async function setup(){
     const res=await gateway.request(route,method,body?Buffer.from(body):undefined,contentType,undefined,undefined,locale,project);
     return {status:res.status,type:res.headers.get('content-type'),body:new Uint8Array(await res.arrayBuffer())};
   });
-  handle('tripo',()=>providerWindow());
   const textureEditor = require('./textureEditor.cjs').createTextureEditor({
     choose: async () => (await dialog.showSaveDialog(main, {
       defaultPath: 'texture.png', filters: [{name:'PNG',extensions:['png']}],

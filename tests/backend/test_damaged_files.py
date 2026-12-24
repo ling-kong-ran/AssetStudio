@@ -20,7 +20,6 @@ from core_daemon import (
     editor_updates,
     editors,
     engine_projects,
-    providers,
     remote_mcp,
     shared_files,
     single_review,
@@ -168,8 +167,6 @@ SETTINGS = {
                lambda s: skill_store.update_settings(s, {"telemetryEnabled": True})["telemetryEnabled"] is True),
     "AI keys": (lambda s: ai_keys._keys_file(s), lambda s: ai_keys._read_raw(s),
                 lambda s: bool(ai_keys.configure_ai_provider(s, "openai", api_key="sk-" + "a" * 40))),
-    "Meshy key": (lambda s: providers._config_file(s), lambda s: providers._config(s),
-                  lambda s: bool(providers.configure_provider(s, "meshy_api", None))),
     "editor versions": (lambda s: editor_updates._cache_path(s), lambda s: editor_updates.cached_latest(s),
                         lambda s: bool(editor_updates.check_latest(s, ["unreal"]))),
 }

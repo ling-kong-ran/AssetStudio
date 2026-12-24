@@ -32,7 +32,6 @@ from ..types import InterruptRequest, NodeSpec, ResumeDecision
 from . import agent_step, sheets
 from .surface import (  # noqa: F401  (re-exported)
     BACKENDS,
-    PROVIDERS,
     _max_rework,
     apply_mat,
     apply_partcheck,
@@ -125,7 +124,7 @@ def gather_facts(ctx: Any, state: dict[str, Any]) -> dict[str, Any]:
     can_submit = bool(worker["online"] and (_part_reference(state) or (
         earlier_picture(state) and media.image_route(store, cli=state.get("cli")) != pictures.NOBODY)))
     providers: dict[str, Any] = {}
-    for provider in PROVIDERS:
+    for provider in provider_login.SITES:
         providers[provider] = {
             "desktopOnline": bool(worker["online"]),
             "loggedIn": provider_login.check(store, provider, cancel=ctx.cancel) if can_submit else None,
@@ -208,7 +207,7 @@ def choose(state: dict[str, Any]) -> dict[str, Any]:
     elif current in BACKENDS and not choice.get("switch"):
         backend, by, reason = current, choice.get("by") or "agent", choice.get("reason") or ""
     else:
-        out = [provider_login.LABELS[p] for p, row in facts["providers"].items() if row["loggedIn"] is False]
+        out = [provider_login.SITES[p]["label"] for p, row in facts["providers"].items() if row["loggedIn"] is False]
         if out:
             ctx.log(tr("{names} 没有登录，这个零件不用它", names=" / ".join(out)))
         candidates = [b for b in facts["available"] if tried.count(b) < MAX_PER_BACKEND] or facts["available"]
@@ -494,7 +493,7 @@ def route_shape(state: dict[str, Any]) -> str | None:
 
 
 def _alternative(facts: dict[str, Any], failed: list[str], desktop_down: bool) -> str:
-    others = [b for b in facts["available"] if b not in failed and not (desktop_down and b in PROVIDERS)]
+    others = [b for b in facts["available"] if b not in failed and not (desktop_down and b in provider_login.SITES)]
     return next((b for b in others if b != "blender"), "blender")
 
 
@@ -532,7 +531,7 @@ def _switch(ctx: Any, state: dict[str, Any], tried: list[str], why: str, desktop
 
 def _ask_manual(ctx: Any, state: dict[str, Any], key: str, why: str, spent: bool = False) -> ResumeDecision:
     """`spent`: a generation was started, so the website may have charged for it."""
-    provider = provider_login.LABELS[state["backend"]]
+    provider = provider_login.SITES[state["backend"]]["label"]
     ctx.records.once_done(ctx.run_id, key, [why, spent])  # the node runs again for the answer and must reach this question then
     told = {"label": part_label(state), "why": why, "provider": provider}
     if spent and ctx.store.job(state["task"]["jobId"])["status"] != "failed":
@@ -566,7 +565,7 @@ def _not_ready(ctx: Any, provider: str, fresh: bool) -> str | None:
     if not ctx.store.provider_worker()["online"]:
         return tr("桌面版没有在线")
     if provider_login.check(ctx.store, provider, fresh=fresh, cancel=ctx.cancel) is False:
-        return tr("没有登录 {provider}", provider=provider_login.LABELS[provider])
+        return tr("没有登录 {provider}", provider=provider_login.SITES[provider]["label"])
     return None
 
 
@@ -618,7 +617,7 @@ def picture(state: dict[str, Any]) -> dict[str, Any]:
             text += "\nThe last reference is the picture of this part so far. Keep everything the change does not mention."
     nobody = pictures.not_configured(tr(
         "{provider} 建 {label} 需要一张只有这个零件的图。它要由图像模型来画，但没有可用的生图渠道。请在「AI 渠道」配置生图渠道后重试",
-        provider=provider_login.LABELS[state["backend"]], label=part_label(state)))
+        provider=provider_login.SITES[state["backend"]]["label"], label=part_label(state)))
     # With the attempt, because the check can find the same fault twice. A retry of this attempt gets its picture back.
     name = f"single:{component_id(state)}:{attempt_of(state)}:{hashlib.sha256(change.encode()).hexdigest()[:16]}"
     drawn, task = sheets.ask_picture(ctx, state, name,

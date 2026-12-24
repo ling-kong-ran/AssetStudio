@@ -419,10 +419,9 @@ def test_projects_corrupt_settings_and_ui_index_raise(tmp_path: Path):
     assert exc_info.value.status == 500
 
 
-def test_providers_no_swallowed_blender_lookup_and_publish_bad_glb_raises(tmp_path: Path):
-    from core_daemon import providers, publish
+def test_publish_bad_glb_raises(tmp_path: Path):
+    from core_daemon import publish
 
-    assert hasattr(providers, "list_providers")
     bad_glb = tmp_path / "corrupt.glb"
     bad_glb.write_bytes(b"NOTGLTF")
     with pytest.raises(Problem) as exc_info:

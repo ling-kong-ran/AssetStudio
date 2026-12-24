@@ -12,7 +12,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import ai_keys, blueprint_vision, media, providers
+from core_daemon import ai_keys, blueprint_vision, media
 from core_daemon.store import Problem, Store
 
 SERVER = '''
@@ -171,14 +171,3 @@ def test_a_model_that_is_named_but_sees_no_pictures_is_not_shown_any(ollama, ref
     shown = ollama(**{"writer__latest": ["completion"], "seer__latest": ["vision"]})
     found, why = blueprint_vision._call_ollama_vlm_critic([reference], critic_model="writer")
     assert found is None and why == "ollama_no_vision_model:writer:latest" and not shown
-
-
-def test_meshy_builds_with_the_model_of_the_settings(store, tmp_path, monkeypatch):
-    asked = []
-    monkeypatch.setenv("MESHY_API_KEY", "msy_test_key_0123456789")
-    monkeypatch.setattr(providers, "_run_task", lambda key, payload, deadline: (asked.append(payload), (payload["mode"], {}))[1])
-    monkeypatch.setattr(providers, "_download_glb", lambda task, output, deadline: None)
-    providers.generate_meshy_glb(store, "a crate", output_path=tmp_path / "a.glb")
-    ai_keys.configure_ai_provider(store, "meshy_api", model="meshy-7.1")
-    providers.generate_meshy_glb(store, "a crate", output_path=tmp_path / "b.glb", refine=True)
-    assert [(a["mode"], a.get("ai_model")) for a in asked] == [("preview", "latest"), ("preview", "meshy-7.1"), ("refine", None)]

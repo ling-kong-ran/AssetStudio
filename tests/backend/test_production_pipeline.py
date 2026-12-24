@@ -79,7 +79,7 @@ def test_full_production_pipeline(preset_login):
         print("STATUS:", status_data)
         assert status_data["editors"]["blender"]["available"] is True
 
-        # 2. Offline modeling uses the public Blender MCP tool. /production/model requires Meshy.
+        # 2. Offline modeling uses the public Blender MCP tool.
         build = call_mcp("model_3d", "blender_build", name="Pedestal", script=PEDESTAL_SCRIPT,
                          category="scene_prop",
                          preserve_parts=True, bake_ao=False, bake_pbr=False, render_4view=False)

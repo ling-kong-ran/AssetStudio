@@ -1,12 +1,15 @@
-"""Unit tests for M7: agent_benchmark report formatting, Row B unconfigured handling, and C/D include_skills wiring."""
+"""Unit tests for M7: agent_benchmark report formatting, Row B on Tripo's website, and C/D include_skills wiring."""
 from __future__ import annotations
 
 import json
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
-from core_daemon import agent_model_jobs, tripo_client
+import pytest
+
+from core_daemon import agent_model_jobs
 from core_daemon.store import Store
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
@@ -17,14 +20,59 @@ from joint_fixtures import chest  # noqa: E402
 from test_fidelity import _shape, _sheet, _views  # noqa: E402
 
 
-def test_row_b_reports_unrun_when_tripo_unconfigured(tmp_path: Path, monkeypatch) -> None:
+class Desktop:
+    """The provider worker of the desktop app: `answers[type]` is what it reports for a command."""
+
+    def __init__(self, store: Store, answers: dict):
+        self.store, self.answers, self.commands, self.stop = store, answers, [], threading.Event()
+        store.claim("desktop", consumer="provider")
+        self.thread = threading.Thread(target=self.run)
+
+    def run(self) -> None:
+        while not self.stop.wait(0.01):
+            if claim := self.store.claim("desktop", consumer="provider"):
+                self.commands.append(claim["command"])
+                self.store.ack(claim["id"], "desktop", claim["lease"], self.answers[claim["command"]["type"]])
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join(5)
+
+
+def test_row_b_says_why_it_did_not_run(tmp_path: Path) -> None:
     store = Store(tmp_path / "data")
-    monkeypatch.setattr(tripo_client, "resolve_settings", lambda s: {"configured": False, "apiKey": "", "baseUrl": "", "model": ""})
-    sheet = _sheet(_views(_shape()), tmp_path / "s.png")
-    res = agent_benchmark.run_row_b(store, {"id": "demo_studio", "refSheet": str(sheet)}, tmp_path / "out")
-    assert res["row"] == "B"
-    assert res["status"] == "未运行"
-    assert "Tripo" in res["reason"]
+    case = {"id": "demo_studio", "refSheet": str(_sheet(_views(_shape()), tmp_path / "s.png"))}
+    alone = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert (alone["row"], alone["status"]) == ("B", "未运行") and "桌面版没有连到基准测试的资料库" in alone["reason"]
+    assert store.claim("desktop", consumer="provider") is None, "nothing that costs credits waits in the queue"
+
+    with Desktop(store, {"provider.login": {"ok": True, "loggedIn": False}}) as desktop:
+        signed_out = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert signed_out["status"] == "未运行" and "没有登录 Tripo" in signed_out["reason"]
+    assert [c["type"] for c in desktop.commands] == ["provider.login"]
+
+
+def test_row_b_finds_out_about_the_sign_in_only_when_it_tries(tmp_path: Path) -> None:
+    store = Store(tmp_path / "data")
+    case = {"id": "demo", "refSheet": str(_sheet(_views(_shape()), tmp_path / "s.png"))}
+    refused = {"ok": False, "code": "LOGIN_REQUIRED", "error": "Tripo is not signed in", "submitted": False}
+    with Desktop(store, {"provider.login": {"ok": True, "loggedIn": None}, "provider.automate": refused}):
+        row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+    assert (row["status"], row["reason"]) == ("未运行", "Tripo is not signed in")
+
+
+def test_row_b_leaves_no_paid_task_behind_when_nobody_takes_it(tmp_path: Path, monkeypatch) -> None:
+    store = Store(tmp_path / "data")
+    picture = tmp_path / "p.png"
+    picture.write_bytes(b"x")
+    monkeypatch.setattr(agent_benchmark, "SITE_WAIT_S", 0.0)
+    with pytest.raises(RuntimeError, match="桌面版没有接任务"):
+        agent_benchmark._generate_on_site(store, picture)
+    assert store.claim("desktop", consumer="provider") is None
 
 
 def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, monkeypatch) -> None:
@@ -33,32 +81,36 @@ def test_row_b_scores_the_model_tripo_made_from_the_iso_panel(tmp_path: Path, mo
 
     store = Store(tmp_path / "data")
     sheet = _sheet(_views(_shape()), tmp_path / "s.png")
-    monkeypatch.setattr(tripo_client, "resolve_settings", lambda s: {"configured": True, "apiKey": "k", "baseUrl": "", "model": "m"})
+    made = store.import_path(chest(tmp_path / "model.glb"), source="tripo")
+    answers = {"provider.login": {"ok": True, "loggedIn": True}, "provider.automate": {"ok": True, "asset": {"id": made["id"]}}}
     seen: dict = {}
-
-    def generate(self, image_path, out_glb, **_):
-        seen["panel"] = np.asarray(Image.open(image_path).convert("RGB")).astype(int)
-        return {"glbPath": str(out_glb)}
 
     async def tool(mcp, action, params):
         seen.update(params, action=action)
         return seen["answer"]
 
-    monkeypatch.setattr(tripo_client.TripoClient, "image_to_glb", generate)
     monkeypatch.setattr(agent_benchmark, "_call_mcp_tool", tool)
     seen["answer"] = {"ok": True, "data": {"baseImport": {"triangles": 1200}, "fidelity": {
         "perView": {"iso": {"overall": 93.0}}, "orthoGeometryScore": 91.0, "reference": {"geometryCeiling": 98.0}}}}
-    row = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
-    assert row["status"] == "ok" and row["passed"] and (row["isoOverall"], row["orthoGeometry"], row["ceiling"]) == (93.0, 91.0, 98.0)
-    assert row["lod0Triangles"] == 1200
-    assert seen["action"] == "reference_to_3d" and seen["base_glb_path"].endswith("tripo.glb") and seen["construction_views"] == ["iso"]
-    # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
-    panel = seen["panel"]
-    assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
-    assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
-    seen["answer"] = {"ok": False, "error": {"message": "Blender is missing"}}
-    broken = agent_benchmark.run_row_b(store, {"id": "demo", "refSheet": str(sheet)}, tmp_path / "out")
-    assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
+    case = {"id": "demo", "refSheet": str(sheet)}
+    with Desktop(store, answers) as desktop:
+        row = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+        assert row["status"] == "ok" and row["passed"] and (row["isoOverall"], row["orthoGeometry"], row["ceiling"]) == (93.0, 91.0, 98.0)
+        assert row["lod0Triangles"] == 1200
+        assert seen["action"] == "reference_to_3d" and seen["construction_views"] == ["iso"]
+        assert Path(seen["base_glb_path"]) == store.asset_path(made["id"]) and seen["base_source"] == "tripo"
+        # Tripo gets the object on white: a shadow on the ground would be modelled as part of it.
+        command = desktop.commands[-1]
+        assert (command["type"], command["provider"]) == ("provider.automate", "tripo")
+        panel = np.asarray(Image.open(command["imagePath"]).convert("RGB")).astype(int)
+        assert min(panel.shape[:2]) >= 512 and min(panel[y, x].min() for y in (2, -3) for x in (2, -3)) >= 250
+        assert (np.abs(panel - 255).max(axis=2) > 40).mean() > 0.2, "the object fills the crop"
+        seen["answer"] = {"ok": False, "error": {"message": "Blender is missing"}}
+        broken = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+        assert broken["status"] == "failed" and "Blender is missing" in broken["reason"]
+        answers["provider.automate"] = {"ok": False, "code": "GENERATION_FAILED", "error": "the website refused", "submitted": True}
+        failed = agent_benchmark.run_row_b(store, case, tmp_path / "out")
+        assert (failed["status"], failed["reason"]) == ("failed", "the website refused")
 
 
 def test_rows_c_and_d_toggle_include_skills_and_write_report(tmp_path: Path, monkeypatch) -> None:

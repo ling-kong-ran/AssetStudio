@@ -1070,122 +1070,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "Meshy API Key 格式无效，请使用以 msy_ 开头的完整密钥": {
-    "text": "Meshy API Key 格式无效，请使用以 msy_ 开头的完整密钥",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy HTTP {status}：{reason}": {
-    "text": "Meshy HTTP {status}：{reason}",
-    "params": [
-      "reason",
-      "status"
-    ],
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 任务 {task_id} 已失败或取消（{status}）": {
-    "text": "Meshy 任务 {task_id} 已失败或取消（{status}）",
-    "params": [
-      "status",
-      "task_id"
-    ],
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 任务缺少 GLB 下载地址": {
-    "text": "Meshy 任务缺少 GLB 下载地址",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 任务超时": {
-    "text": "Meshy 任务超时",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 提示词不能为空": {
-    "text": "Meshy 提示词不能为空",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 提示词和风格描述合计最多 800 个字符": {
-    "text": "Meshy 提示词和风格描述合计最多 800 个字符",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 未返回有效任务 ID": {
-    "text": "Meshy 未返回有效任务 ID",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 模型": {
-    "text": "Meshy 模型",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "Meshy 网络请求失败或超时": {
-    "text": "Meshy 网络请求失败或超时",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 艺术风格必须为 1 至 80 个字符": {
-    "text": "Meshy 艺术风格必须为 1 至 80 个字符",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回了其他任务的数据": {
-    "text": "Meshy 返回了其他任务的数据",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回了无效 JSON": {
-    "text": "Meshy 返回了无效 JSON",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回了无效的 GLB 下载地址": {
-    "text": "Meshy 返回了无效的 GLB 下载地址",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回了无效的任务响应": {
-    "text": "Meshy 返回了无效的任务响应",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回了未知任务状态": {
-    "text": "Meshy 返回了未知任务状态",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 返回的数据超过大小限制": {
-    "text": "Meshy 返回的数据超过大小限制",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "Meshy 配置文件格式无效": {
-    "text": "Meshy 配置文件格式无效",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "Open project.godot in Godot 4 and run the main scene. Drag to orbit and scroll to change distance.\nFor a game, keep asset.tscn, asset.gd, colliders.json and all three GLBs together. Instance asset.tscn.\nThe script reads the raw .glb and .json files at runtime. Include these raw files when exporting a game.\nAutomatic LOD uses camera distance divided by the longest side. Override distance_in_lengths in the inspector\nor disable automatic_lod and call set_lod(0), set_lod(1) or set_lod(2).\nCollision shapes approximate each original mesh by one convex hull. Disable collisions for a custom body.\nFor other engines import lod0.glb, lod1.glb and lod2.glb separately. Collider points are node-local glTF\ncoordinates in metres, with world matrices in column-major order. Preserve the original pivots.\njoints.json lists the moving parts in glTF world coordinates (+Y up, metres, degrees, right-hand rule).\nOn load asset.gd parents each part under its joint parent and keeps its world pose. Call get_joint_names(),\nget_joint(name) for type, axis, origin and range, and set_joint(name, value) with degrees for hinge and spin\nor metres for slide. Values are clamped to range. Spin is unbounded. reset_joints() restores the modelled pose.\nLODs and collision shapes follow the parts. Jointed parts use AnimatableBody3D. set_joint overwrites the\nlocal transform of that part. The demo shows one slider per joint. Verified headless with Godot 4.7.\n": {
     "text": "Open project.godot in Godot 4 and run the main scene. Drag to orbit and scroll to change distance.\nFor a game, keep asset.tscn, asset.gd, colliders.json and all three GLBs together. Instance asset.tscn.\nThe script reads the raw .glb and .json files at runtime. Include these raw files when exporting a game.\nAutomatic LOD uses camera distance divided by the longest side. Override distance_in_lengths in the inspector\nor disable automatic_lod and call set_lod(0), set_lod(1) or set_lod(2).\nCollision shapes approximate each original mesh by one convex hull. Disable collisions for a custom body.\nFor other engines import lod0.glb, lod1.glb and lod2.glb separately. Collider points are node-local glTF\ncoordinates in metres, with world matrices in column-major order. Preserve the original pivots.\njoints.json lists the moving parts in glTF world coordinates (+Y up, metres, degrees, right-hand rule).\nOn load asset.gd parents each part under its joint parent and keeps its world pose. Call get_joint_names(),\nget_joint(name) for type, axis, origin and range, and set_joint(name, value) with degrees for hinge and spin\nor metres for slide. Values are clamped to range. Spin is unbounded. reset_joints() restores the modelled pose.\nLODs and collision shapes follow the parts. Jointed parts use AnimatableBody3D. set_joint overwrites the\nlocal transform of that part. The demo shows one slider per joint. Verified headless with Godot 4.7.\n",
     "files": [
@@ -3810,15 +3694,6 @@
       "core_daemon/workflow/graphs/motion.py"
     ]
   },
-  "不支持的协议：{proto}": {
-    "text": "不支持的协议：{proto}",
-    "params": [
-      "proto"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "不支持的压缩包格式：{name}": {
     "text": "不支持的压缩包格式：{name}",
     "params": [
@@ -4025,6 +3900,26 @@
     "files": [
       "core_daemon/api.py",
       "core_daemon/model_import.py"
+    ]
+  },
+  "不支持的渠道协议：{protocol}（可选：{allowed}）": {
+    "text": "不支持的渠道协议：{protocol}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "protocol"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
+    ]
+  },
+  "不支持的渠道类别：{capability}（可选：{allowed}）": {
+    "text": "不支持的渠道类别：{capability}（可选：{allowed}）",
+    "params": [
+      "allowed",
+      "capability"
+    ],
+    "files": [
+      "core_daemon/ai_keys.py"
     ]
   },
   "不支持的特效类别 {value}，可用 {names}": {
@@ -4505,12 +4400,6 @@
       "core_daemon/reference_jobs.py"
     ]
   },
-  "仅支持 Meshy API 生成；本地 3D 建模请使用 Agent 建模任务（/production/agent-model/start）。": {
-    "text": "仅支持 Meshy API 生成；本地 3D 建模请使用 Agent 建模任务（/production/agent-model/start）。",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "仅支持对 GLB 3D 模型生成 PBR 参数变体：{source_asset_id}": {
     "text": "仅支持对 GLB 3D 模型生成 PBR 参数变体：{source_asset_id}",
     "params": [
@@ -4607,7 +4496,6 @@
   "任务参数无效": {
     "text": "任务参数无效",
     "files": [
-      "core_daemon/providers.py",
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
     ]
@@ -4856,12 +4744,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "余额不足或套餐不支持 API": {
-    "text": "余额不足或套餐不支持 API",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": {
     "text": "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。",
     "files": [
@@ -4887,18 +4769,6 @@
     ],
     "files": [
       "core_daemon/storage.py"
-    ]
-  },
-  "供应商配置必须为 JSON": {
-    "text": "供应商配置必须为 JSON",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
-  "供应商配置文件格式无效": {
-    "text": "供应商配置文件格式无效",
-    "files": [
-      "core_daemon/providers.py"
     ]
   },
   "侧面、俯视与亮背景": {
@@ -6189,12 +6059,6 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "只有 Meshy API 支持配置密钥": {
-    "text": "只有 Meshy API 支持配置密钥",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "只有 {backend} 可用": {
     "text": "只有 {backend} 可用",
     "params": [
@@ -7328,12 +7192,6 @@
       "core_daemon/production.py"
     ]
   },
-  "密钥无效": {
-    "text": "密钥无效",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "对照参考再改一轮": {
     "text": "对照参考再改一轮",
     "files": [
@@ -7510,12 +7368,6 @@
     "text": "射击",
     "files": [
       "core_daemon/sfx_classes.py"
-    ]
-  },
-  "尚未填写 API Key": {
-    "text": "尚未填写 API Key",
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "尚未检查": {
@@ -7747,16 +7599,6 @@
     "text": "已保留草稿和检查意见，未入库",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "已加载 {n} 个官方 3D 建模引擎版本": {
-    "text": "已加载 {n} 个官方 3D 建模引擎版本",
-    "params": [
-      "n"
-    ],
-    "plural": true,
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "已取消": {
@@ -8569,12 +8411,6 @@
       "core_daemon/ai_keys.py"
     ]
   },
-  "当前用户无法解密本机 Meshy 密钥，请重新配置": {
-    "text": "当前用户无法解密本机 Meshy 密钥，请重新配置",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型": {
     "text": "当前的对话模型听不了声音，需要在设置里选用 Gemini 协议的模型",
     "files": [
@@ -9080,12 +8916,6 @@
     ],
     "files": [
       "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "找不到远端任务或文件": {
-    "text": "找不到远端任务或文件",
-    "files": [
-      "core_daemon/providers.py"
     ]
   },
   "找不到选中的候选图": {
@@ -10453,12 +10283,6 @@
     ],
     "files": [
       "core_daemon/agent_cli.py"
-    ]
-  },
-  "无法读取供应商配置文件": {
-    "text": "无法读取供应商配置文件",
-    "files": [
-      "core_daemon/providers.py"
     ]
   },
   "无法读取参考图（支持 PNG / JPG / WebP）": {
@@ -14210,15 +14034,6 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "等待 Meshy 任务 {task_id} 超时": {
-    "text": "等待 Meshy 任务 {task_id} 超时",
-    "params": [
-      "task_id"
-    ],
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "等待各零件建成": {
     "text": "等待各零件建成",
     "files": [
@@ -15359,15 +15174,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "网络无法连通：{exc}": {
-    "text": "网络无法连通：{exc}",
-    "params": [
-      "exc"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "翻滚": {
     "text": "翻滚",
     "files": [
@@ -16369,12 +16175,6 @@
       "core_daemon/workflow/api.py"
     ]
   },
-  "请先配置 Meshy API Key": {
-    "text": "请先配置 Meshy API Key",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
   "请写一句话描述要做什么，或者给一张概念图": {
     "text": "请写一句话描述要做什么，或者给一张概念图",
     "files": [
@@ -16503,12 +16303,6 @@
       "core_daemon/production.py"
     ]
   },
-  "请提供 provider 和 apiKey 字段": {
-    "text": "请提供 provider 和 apiKey 字段",
-    "files": [
-      "core_daemon/production.py"
-    ]
-  },
   "请提供 ref_image_path 单张概念图或 ref_4view_path 整机四视图": {
     "text": "请提供 ref_image_path 单张概念图或 ref_4view_path 整机四视图",
     "files": [
@@ -16576,18 +16370,6 @@
     "text": "请求未通过验证",
     "files": [
       "core_daemon/workflow/api.py"
-    ]
-  },
-  "请求被拒绝": {
-    "text": "请求被拒绝",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "请求频率超限": {
-    "text": "请求频率超限",
-    "files": [
-      "core_daemon/providers.py"
     ]
   },
   "请用 component_views 修订 {id} 的 center_y_up、size_y_up": {
@@ -17191,16 +16973,6 @@
       "core_daemon/workflow/runtime.py"
     ]
   },
-  "返回 HTTP {status}：{detail}": {
-    "text": "返回 HTTP {status}：{detail}",
-    "params": [
-      "detail",
-      "status"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "返回的评分不完整": {
     "text": "返回的评分不完整",
     "files": [
@@ -17581,21 +17353,6 @@
     "text": "远程 MCP 配置文件格式无效",
     "files": [
       "core_daemon/remote_mcp.py"
-    ]
-  },
-  "远端服务响应异常": {
-    "text": "远端服务响应异常",
-    "files": [
-      "core_daemon/providers.py"
-    ]
-  },
-  "连接成功（{ms} ms）": {
-    "text": "连接成功（{ms} ms）",
-    "params": [
-      "ms"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "适用情境只能是一句话，不能换行": {

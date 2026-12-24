@@ -12,7 +12,7 @@ from typing import Any
 
 from PIL import Image
 
-from ... import blueprint_vision, component_assembly, component_contracts, joints, media
+from ... import blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
@@ -45,7 +45,7 @@ def save_concept(source: Path | bytes, folder: Path, name: str = "concept.png") 
     return target
 
 
-BACKENDS = (("blender", tr("Blender AI 建模")), ("tripo", "Tripo"), ("meshy", "Meshy"))
+BACKENDS = (("blender", tr("Blender AI 建模")), *((site, row["label"]) for site, row in provider_login.SITES.items()))
 BACKEND_IDS = tuple(key for key, _ in BACKENDS)
 
 

@@ -1,12 +1,16 @@
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from core_daemon.api import create_app
 from core_daemon.mcp_compact import create_compact_mcp
-from core_daemon.store import Store
+from core_daemon.store import Store, file_digest
+from glb_fixture import assert_glb_matches_except_licence, sample_glb
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.mark.parametrize("provider", ["tripo", "meshy"])
@@ -57,11 +61,58 @@ def test_web_mcp_command_routing_and_lease(tmp_path, provider):
         assert client.post(status + "/renew", json=owner).status_code == 409
 
 
-def test_list_providers_advertises_web_capabilities(tmp_path):
-    mcp = create_compact_mcp(Store(tmp_path / "store"))
-    res = asyncio.run(mcp.call_tool("studio_info", {"action": "providers"}))
-    envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
-    assert envelope["ok"] is True, envelope
-    providers = envelope["data"]["providers"]
-    for capability in ("automation", "cookiePersistence"):
-        assert {p["id"] for p in providers if p.get(capability) is True} == {"tripo_web", "meshy_web"}
+def test_agents_see_the_websites_they_can_generate_on(tmp_path):
+    store = Store(tmp_path / "store")
+    mcp = create_compact_mcp(store)
+
+    def listed():
+        res = asyncio.run(mcp.call_tool("studio_info", {"action": "providers"}))
+        envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+        assert envelope["ok"] is True, envelope
+        assert "generate_web" in envelope["nextHint"]
+        return envelope["data"]["providers"]
+
+    sites = listed()
+    assert [(s["desktopOnline"], s["loggedIn"], s["resting"]) for s in sites] == [(False, None, False)] * 2
+    schema = next(t for t in asyncio.run(mcp.list_tools()) if t.name == "provider_browser").inputSchema
+    assert [s["id"] for s in sites] == schema["properties"]["provider"]["enum"]
+    # The desktop app has the same websites, each with its own page rules.
+    rules = json.loads((ROOT / "desktop" / "providerSelectors.json").read_text(encoding="utf-8"))
+    assert {s["id"]: s["url"] for s in sites} == {name: rule["origin"] + "/" for name, rule in rules.items()}
+
+    store.submit("look", {"type": "provider.login", "provider": "meshy"})
+    job = store.claim("desktop", consumer="provider")
+    store.ack("look", "desktop", job["lease"], {"ok": True, "loggedIn": True})
+    assert [(s["id"], s["desktopOnline"], s["loggedIn"]) for s in listed()] == [("tripo", True, None), ("meshy", True, True)]
+
+
+@pytest.mark.blender
+def test_a_model_from_a_website_is_published_to_unreal(tmp_path):
+    """The desktop app hands a download over like this (desktop/providerDownloads.cjs)."""
+    store = Store(tmp_path / "store")
+    client = TestClient(create_app(store, "token"), headers={"Authorization": "Bearer token"})
+    mcp = create_compact_mcp(store)
+
+    def call(tool, **args):
+        res = asyncio.run(mcp.call_tool(tool, args))
+        envelope = json.loads((res[0] if isinstance(res, tuple) else res)[0].text)
+        assert envelope["ok"] is True, envelope
+        return envelope["data"]
+
+    operation = {"kind": "meshy_web_auto", "provider": "meshy", "prompt": "A bronze bell", "automated": True}
+    saved = client.post("/assets", params={"source": "meshy", "name": "bell.glb", "operation": json.dumps(operation)},
+                        content=sample_glb(), headers={"Content-Type": "model/gltf-binary"})
+    assert saved.status_code == 200, saved.text
+    asset = saved.json()
+    assert asset["source"] == "meshy"
+    assert store.history(asset["id"])[0]["operation"] == operation
+    receipt = call("assets", action="publish", asset_id=asset["id"], target="unreal")
+    assert receipt["mode"] == "ue5_bundle"
+    assert receipt["licence"] == "commercial"
+    assert file_digest(store.asset_path(asset["id"])) == asset["sha256"]
+    assert_glb_matches_except_licence(
+        Path(receipt["glbPath"]).read_bytes(),
+        store.asset_path(asset["id"]).read_bytes(),
+        "commercial",
+        "perpetual",
+    )

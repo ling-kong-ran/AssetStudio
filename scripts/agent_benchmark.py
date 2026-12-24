@@ -2,7 +2,7 @@
 
 Compares four modeling rows on the same 4-view reference sheets:
   A: Overall voxel_carve (sdf_smooth_sigma=0) + direct held-out fidelity scoring
-  B: Tripo API single-image generation (only when Tripo key is configured)
+  B: Tripo single-image generation on its website, which the desktop app operates with the user's own login
   C: Local agent CLI modeling via M4 launcher WITHOUT modeling skills (include_skills=false)
   D: Local agent CLI modeling via M4 launcher WITH modeling skills (include_skills=true)
 
@@ -21,6 +21,7 @@ import os
 import socket
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +29,15 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb
+from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb, provider_login
 from core_daemon.mcp_compact import create_compact_mcp
 from core_daemon.store import Store
 
 REPO = Path(__file__).resolve().parent.parent
 AI_FIXTURES_DIR = REPO / "tests" / "fixtures" / "agent_benchmark"
 VALID_ROWS = ("A", "B", "C", "D")
+SITE = "tripo"
+SITE_WAIT_S = 900.0
 
 
 def _free_port() -> int:
@@ -321,29 +324,49 @@ def _iso_input(ref_sheet: str, out_path: Path) -> Path:
     return out_path
 
 
-def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """Row B: Tripo API (only when configured; otherwise honestly report 未运行)."""
-    from core_daemon import tripo_client
+def _generate_on_site(store: Store, picture: Path) -> dict[str, Any]:
+    """The desktop app's result for one picture (see desktop/main.cjs runProviderJob)."""
+    ident = f"bench_B_{uuid.uuid4().hex}"
+    store.submit(ident, {"type": "provider.automate", "provider": SITE, "prompt": "", "imagePath": str(picture.resolve())})
+    deadline = time.monotonic() + SITE_WAIT_S
+    while (job := store.job(ident))["status"] not in ("succeeded", "failed"):
+        if time.monotonic() > deadline:
+            # A generation spends the user's credits, so none stays in the queue for later.
+            taken = not store.withdraw(ident, "基准测试已停止等待")
+            raise RuntimeError(f"等待 {provider_login.SITES[SITE]['label']} 超时"
+                               + ("，网站上的任务可能还在进行" if taken else "，桌面版没有接任务"))
+        time.sleep(0.5)
+    return job["result"]
 
-    settings = tripo_client.resolve_settings(store)
-    if not settings.get("configured"):
-        return {
-            "case": case["id"],
-            "row": "B",
-            "status": "未运行",
-            "reason": "未配置 Tripo API Key",
-        }
+
+def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, Any]:
+    """Row B: Tripo's website, operated by the desktop app like for every other generation.
+
+    The desktop app only takes tasks from the library it has open, through the service it started itself. A benchmark in its
+    own process with its own library is therefore not reached by it, and the row says so."""
+    site = provider_login.SITES[SITE]["label"]
+
+    def not_run(reason: str) -> dict[str, Any]:
+        return {"case": case["id"], "row": "B", "status": "未运行", "reason": reason}
+
+    if not store.provider_worker()["online"]:
+        return not_run(f"桌面版没有连到基准测试的资料库：{site} 网页生成由桌面版在它自己打开的资料库里执行，单独运行的基准测试够不到它的任务队列")
+    if provider_login.check(store, SITE) is False:
+        return not_run(f"桌面版里没有登录 {site}")
     t0 = time.monotonic()
     work_dir = out_dir / "runs" / "B" / case["id"]
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        client = tripo_client.TripoClient(settings["apiKey"], settings["baseUrl"], settings["model"])
-        made = client.image_to_glb(_iso_input(case["refSheet"], work_dir / "tripo_input.png"), work_dir / "tripo.glb")
+        made = _generate_on_site(store, _iso_input(case["refSheet"], work_dir / "tripo_input.png"))
+        if made.get("code") == "LOGIN_REQUIRED" and made.get("submitted") is not True:
+            return not_run(made["error"])
+        if made.get("ok") is not True:
+            raise RuntimeError(made["error"])
         scored = asyncio.run(_call_mcp_tool(create_compact_mcp(store), "reference_to_3d", {
             "session_id": f"bench_B_{case['id']}",
             "ref_image_path": case["refSheet"],
-            "base_glb_path": made["glbPath"],
-            "base_source": "tripo",
+            "base_glb_path": str(store.asset_path(made["asset"]["id"])),
+            "base_source": SITE,
             "construction_views": ["iso"],
             "bake_export": False,
         }))

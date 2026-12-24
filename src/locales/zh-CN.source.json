@@ -218,12 +218,6 @@
       "src/director/DirectorInspector.tsx"
     ]
   },
-  "3D 资产生成": {
-    "text": "3D 资产生成",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
   "3–32 个字符：字母、数字、_ . -": {
     "text": "3–32 个字符：字母、数字、_ . -",
     "files": [
@@ -945,18 +939,6 @@
       "src/settings/McpPane.tsx"
     ]
   },
-  "Meshy API (云端)": {
-    "text": "Meshy API (云端)",
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "Meshy 开放接口": {
-    "text": "Meshy 开放接口",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
   "Meshy 网页版": {
     "text": "Meshy 网页版",
     "files": [
@@ -1039,12 +1021,6 @@
     "text": "Tripo 网页版 (AI 浏览器自动生成)",
     "files": [
       "src/model/EngineDrawer.tsx"
-    ]
-  },
-  "Tripo3D 开放接口": {
-    "text": "Tripo3D 开放接口",
-    "files": [
-      "src/AiKeyModal.tsx"
     ]
   },
   "UI 套件名称": {
@@ -20505,12 +20481,6 @@
       "src/vfxLabels.ts"
     ]
   },
-  "直连文生/图生 3D 模型生成与绑骨贴图引擎": {
-    "text": "直连文生/图生 3D 模型生成与绑骨贴图引擎",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
   "相对生成时的电平；起点在下方分层轨道上拖动。": {
     "text": "相对生成时的电平；起点在下方分层轨道上拖动。",
     "files": [
@@ -22035,15 +22005,6 @@
       "src/model/EngineDrawer.tsx"
     ]
   },
-  "网页自动化驱动需在桌面客户端中运行，或点击下方「打开 {provider} 网页版」手动导出 GLB": {
-    "text": "网页自动化驱动需在桌面客户端中运行，或点击下方「打开 {provider} 网页版」手动导出 GLB",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "src/model/EngineDrawer.tsx"
-    ]
-  },
   "翻滚": {
     "text": "翻滚",
     "files": [
@@ -22298,12 +22259,6 @@
   },
   "自定义 CLI": {
     "text": "自定义 CLI",
-    "files": [
-      "src/AiKeyModal.tsx"
-    ]
-  },
-  "自定义兼容接口": {
-    "text": "自定义兼容接口",
     "files": [
       "src/AiKeyModal.tsx"
     ]

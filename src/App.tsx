@@ -284,9 +284,6 @@ export default function App() {
   const [dialog, setDialog] = useState<"save" | "library" | "history" | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPane, setSettingsPane] = useState<SettingsPaneId>(() => readLastSettingsPane(false));
-  // Panels elsewhere (e.g. 4-view -> 3D needing a Tripo key) ask for the AI channel settings this way;
-  // detail.providerId opens the dialog on that channel
-  const [keysFocus, setKeysFocus] = useState<string | null>(null);
   const subscriptionOpenRef = useRef(false);
   const openSettingsPane = useCallback((pane?: SettingsPaneId) => {
     const target = pane ?? readLastSettingsPane(subscriptionOpenRef.current);
@@ -301,15 +298,6 @@ export default function App() {
     };
     window.addEventListener("studio-open-settings", onSettings);
     return () => window.removeEventListener("studio-open-settings", onSettings);
-  }, [openSettingsPane]);
-  useEffect(() => {
-    const open = (e: Event) => {
-      const pid = (e as CustomEvent<{ providerId?: string }>).detail?.providerId;
-      setKeysFocus(typeof pid === "string" ? pid : null);
-      openSettingsPane("ai");
-    };
-    window.addEventListener("studio-open-ai-keys", open);
-    return () => window.removeEventListener("studio-open-ai-keys", open);
   }, [openSettingsPane]);
   const presetAccessKey = useRef("");
   const [openModelPresetsSeq, setOpenModelPresetsSeq] = useState(0);
@@ -2595,10 +2583,7 @@ export default function App() {
           setSettingsPane(next);
           if (next === "env" && !envStatus) void refreshEnv();
         }}
-        onClose={() => {
-          setSettingsOpen(false);
-          setKeysFocus(null);
-        }}
+        onClose={() => setSettingsOpen(false)}
         commercialStatus={commercialStatus}
         onCommercialStatusChange={(s) => {
           setCommercialStatus(s);
@@ -2623,7 +2608,6 @@ export default function App() {
         mcpCalls={mcpCallCount}
         activeLlmLabel={activeLlmLabel ? tc(activeLlmLabel) : null}
         activeCliLabel={activeCliLabel}
-        keysFocusProviderId={keysFocus ?? undefined}
         onOpenAgentAsset={(assetId) => {
           setSettingsOpen(false);
           openAssetTab("model");

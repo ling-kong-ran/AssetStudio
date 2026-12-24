@@ -15,8 +15,10 @@ from typing import Any
 
 from .i18n import tr
 
-PROVIDERS = ("tripo", "meshy")
-LABELS = {"tripo": "Tripo", "meshy": "Meshy"}
+SITES = {
+    "tripo": {"label": "Tripo", "url": "https://studio.tripo3d.ai/"},
+    "meshy": {"label": "Meshy", "url": "https://app.meshy.ai/"},
+}
 # How long an answer counts. "Not signed in" is asked again soon: the user may be signing in at this moment.
 FRESH_S = {True: 900.0, False: 60.0}
 CLAIM_WAIT_S = 10.0
@@ -106,9 +108,9 @@ def _ask(store: Any, provider: str, cancel: threading.Event | None) -> bool | No
 
 
 def overview(store: Any) -> list[dict[str, Any]]:
-    """What the interface shows per website; only what is known, nothing is asked."""
+    """The websites and what is known about each, for the interface and for agents; nothing is asked."""
     online = bool(store.provider_worker()["online"])
     return [
-        {"id": p, "label": LABELS[p], "desktopOnline": online, "loggedIn": known(store, p)[0], "resting": resting(store, p)}
-        for p in PROVIDERS
+        {"id": p, **site, "desktopOnline": online, "loggedIn": known(store, p)[0], "resting": resting(store, p)}
+        for p, site in SITES.items()
     ]

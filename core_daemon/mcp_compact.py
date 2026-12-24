@@ -317,7 +317,6 @@ _ACTION_LABELS: dict[tuple[str, str], str] = {
     ("model_3d", "inspect"): "检测 3D 网格与材质结构",
     ("model_3d", "joints"): "声明并检查活动部件的关节",
     ("model_3d", "refine"): "Blender 精修 3D 网格与 PBR 材质",
-    ("model_3d", "generate_model"): "生成 3D 模型",
     ("model_3d", "blueprint_analyze"): "解析四视图蓝图曲线与语义锚点",
     ("model_3d", "reference_check"): "检查四视图参考图自洽性与几何上限",
     ("model_3d", "reference_parts"): "量测四视图参考图零件尺寸、主色与简化轮廓",
@@ -1574,7 +1573,7 @@ def create_compact_mcp(
             "creates a new scene and engine bundle without a viewport. Omit target for save only.\n\n"
             "1. `studio_info`: overview, status, editor_updates, providers, ai_providers, set_view, workspace_state, workspace_command, command_status\n"
             "2. `assets`: list (paginated), get, import_glb, history, tag, delete, publish (blender/godot/unity/unreal), deliveries (versions of a model already in a Godot/Unity/Unreal project)\n"
-            "3. `model_3d`: list_presets, generate_builtin, generate_variant, generate_model, inspect, refine, task_get/start/update/complete/fail, "
+            "3. `model_3d`: list_presets, generate_builtin, generate_variant, inspect, refine, task_get/start/update/complete/fail, "
             "blueprint_analyze, reference_check, fidelity_score, blender_session (op: init/exec/capture/voxel_carve/topo_optimize/topo_audit/silhouette_fit/auto_refine_loop/bake_export ...)\n"
             "   Model and motion presets come from the account's cloud catalogue. list_presets shows access "
             "(granted, plan, credits) and state; paid presets require Commercial subscription and online access. Unavailable presets fail with AUTH_REQUIRED, NOT_ENTITLED, ONLINE_REQUIRED, OFFLINE_NOT_CACHED or LICENCE_EXPIRED: tell the user, do not retry.\n"
@@ -1698,9 +1697,9 @@ def create_compact_mcp(
         params: dict[str, Any] | None = None,
         wait_seconds: float = 8.0,
     ) -> dict[str, Any]:
-        """Inspect studio runtime state, active project brief, configured providers, and built-in skills, or coordinate the live desktop UI.
+        """Inspect studio runtime state, active project brief, AI channels, and built-in skills, or coordinate the live desktop UI.
         Use at session start to read the project brief/target engine, check installed editors or AI channels, load skills, or show a user review card. Do not use to create or edit 3D, motion, VFX, SFX, UI, or scene assets; use their workshop tools instead.
-        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (3D web/API providers), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
+        Actions: overview (active project brief, projects, live asset counts), status (Blender/local runtime health), editor_updates (installed vs latest editor versions), providers (the Tripo/Meshy websites and whether the user is signed in), ai_providers (configured image/LLM channels), set_view (switch desktop tab/director mode), workspace_state (live UI state), workspace_command (raw UI command when no typed tool fits), command_status (poll command id), broadcast_progress (show live step in UI), request_review (open user approval card with images), review_status (poll user decision), skill (list all skills or read one skill/chapter by params.name), skill_lesson (record a short local lesson in params: skill, chapter, situation, lesson, optional job_id).
         Skill: assetstudio-project-brief."""
         async def _run():
             if action == "overview":
@@ -1779,8 +1778,10 @@ def create_compact_mcp(
                 saved = agent_skills.record_lesson_from_mcp(store, params, client_name=cname, activity_log=telemetry)
                 return _ok("studio_info", action, {"lesson": saved})
             if action == "providers":
-                from . import providers
-                return _ok("studio_info", action, {"providers": providers.list_providers(store)})
+                from . import provider_login
+                return _ok("studio_info", action, {"providers": provider_login.overview(store)},
+                           next_hint="Generate with provider_browser(action='generate_web', provider=id). Needs desktopOnline; "
+                                     "loggedIn null means not known yet.")
             if action == "ai_providers":
                 from . import ai_keys
                 return _ok("studio_info", action, ai_keys.list_ai_providers(store))
@@ -2031,7 +2032,6 @@ def create_compact_mcp(
             "list_presets",
             "generate_builtin",
             "generate_variant",
-            "generate_model",
             "blender_build",
             "blender_session",
             "blueprint_analyze",
@@ -2061,13 +2061,13 @@ def create_compact_mcp(
         limit: int = DEFAULT_PAGE_LIMIT,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Create, measure, articulate, refine, audit, and deliver 3D game assets locally in Blender or via configured 3D providers.
-        Use for concept checks/drafts, single-concept turnaround modeling, isolated component sheets, parametric modeling, rigid-part joints, and game-ready LOD/engine delivery. Do not use for skeletal character animation (use motion) or browser UI automation on Tripo/Meshy web pages (use provider_browser).
+        """Create, measure, articulate, refine, audit, and deliver 3D game assets locally in Blender.
+        Use for concept checks/drafts, single-concept turnaround modeling, isolated component sheets, parametric modeling, rigid-part joints, and game-ready LOD/engine delivery. Do not use for skeletal character animation (use motion) or for Tripo/Meshy generation (use provider_browser(action='generate_web')).
         Actions:
         - Concept: concept_draft (propose/poll user-approved concept images when none exists), concept_check (non-blocking quality check on a concept image).
         - Single-concept turnaround: create_asset (start job from one concept), asset_views (generate or ingest 4 orthographic drawings), asset_preview (build Blender script and score views/oblique/joints), asset_status (poll job and budget), asset_deliver (package and archive approved revision).
         - Part sheets & game package: component_views (plan, generate, and review isolated 2x2 sheets per assembly), build_game_asset (reconstruct/assemble LODs, colliders, engine bundles), reconstruct (offline 4-view/GLB mesh rebuild), delivery_audit (verify GLB parts, pivots, projections), assemble_components (modular Blender assembly).
-        - Catalog and provider actions include list_presets/generate_builtin/generate_variant (cloud catalog models), generate_model (Meshy/Tripo API).
+        - Catalog: list_presets/generate_builtin/generate_variant (cloud catalog models).
         - Blender & 4-view tasks: blender_build (one-shot Blender script), blender_session (stateful carving, outlines, loft, auto_pipeline, audit_diff, deliver), blueprint_analyze/reference_check/reference_parts/reference_outline/fidelity_score/reference_to_3d (4-view measurement and scoring), task_get/task_start/task_update/task_complete/task_fail (tracked modeling tasks), inspect/refine (mesh audit and Blender polish), concept_views/concept_status/concept_approve (redraw single concept into reviewable views).
         - Articulation: joints (declare/check hinge, spin, slide, or fixed joints in glTF +Y up; {} clears).
         Skills: assetstudio-modeling, assetstudio-concept-drafts, assetstudio-part-sheets, assetstudio-joints, assetstudio-game-delivery."""
@@ -2419,12 +2419,6 @@ def create_compact_mcp(
                 from . import model_library
                 aid = _require_str(asset_id, "asset_id")
                 res = await asyncio.to_thread(model_library.generate_asset_variant, store, aid, params=p, name=name)
-                return _ok("model_3d", action, res)
-            if action == "generate_model":
-                from .production import generate_model_asset
-                pr = _require_str(prompt, "prompt")
-                prov = str(p.get("provider", "meshy_api"))
-                res = await asyncio.to_thread(generate_model_asset, store, pr, provider=prov, local_source="mcp")
                 return _ok("model_3d", action, res)
             if action in ("blender_build", "asset_preview"):
                 from .agent_cli import hand_to_workflow, workflow_work_dir

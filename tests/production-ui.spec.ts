@@ -93,16 +93,16 @@ test("可切换 3D 模型工坊、动作工坊与引擎环境面板", async ({ p
   await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
   const providerSelect = page.getByLabel("模型生成底座");
   await expect(providerSelect).toBeVisible();
-  await expect(providerSelect).toHaveValue("meshy_api");
-  await providerSelect.selectOption("tripo_web");
-  await expect(page.getByRole("button", { name: "打开 Tripo 网页登录" })).toBeVisible();
-  await expect(providerSelect.locator('option[value="tripo_web"]')).toHaveText("Tripo 网页版 (AI 浏览器自动生成)");
-  await expect(providerSelect.locator('option[value="meshy_web"]')).toHaveText("Meshy 网页版 (AI 浏览器自动生成)");
-  await providerSelect.selectOption("meshy_web");
-  await expect(page.getByRole("button", { name: "打开 Meshy 网页登录" })).toBeVisible();
-  await providerSelect.selectOption("meshy_api");
-  await expect(page.getByRole("button", { name: "打开 Meshy 网页登录" })).toHaveCount(0);
-  await expect(page.getByLabel("3D 模型描述")).toBeVisible();
+  await expect(providerSelect).toHaveValue("tripo");
+  await expect(providerSelect.locator("option")).toHaveText(["Tripo 网页版 (AI 浏览器自动生成)", "Meshy 网页版 (AI 浏览器自动生成)"]);
+  // Only the desktop app can work on the websites: a browser says so, opens them, and offers no generation that must fail.
+  await page.getByLabel("3D 模型描述").fill("一只铜铃");
+  for (const [site, name] of [["tripo", "Tripo"], ["meshy", "Meshy"]]) {
+    await providerSelect.selectOption(site);
+    await expect(page.getByText("当前在浏览器中运行：点上方按钮可打开官网手动导出 GLB")).toBeVisible();
+    await expect(page.getByRole("button", { name: `打开 ${name} 网页登录` })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "生成 3D 模型", exact: true })).toBeDisabled();
+  }
 
   await page.getByRole("button", { name: "动作工坊", exact: true }).click();
   await expect(page.getByRole("region", { name: "关键帧时间轴" })).toBeVisible();
@@ -187,8 +187,7 @@ test("Tripo 网页版 AI 浏览器自动生成可调用桌面桥接并展示实�
 
   await page.getByRole("button", { name: /^引擎 · 高级生成底座/ }).click();
   const providerSelect = page.getByLabel("模型生成底座");
-  await expect(providerSelect).toHaveValue("tripo_web");
-  await providerSelect.selectOption("tripo_web");
+  await expect(providerSelect).toHaveValue("tripo");
   await expect(page.getByLabel("参考图（图生 3D 可选）")).toBeAttached();
   await expect(page.getByLabel("显示浏览器自动操作过程")).not.toBeChecked();
 
@@ -252,7 +251,7 @@ test("Tripo 网页版 AI 浏览器自动生成可调用桌面桥接并展示实�
       message: "自动化任务已取消",
     });
   });
-  await providerSelect.selectOption("meshy_web");
+  await providerSelect.selectOption("meshy");
   await expect(page.getByText("Cookie 已持久化（重启保留 · 4 项）")).toBeVisible();
   await page.getByRole("button", { name: "清除登录" }).click();
   await expect(page.getByText("点击上方登录按钮后自动持久化 Cookie（重启保留）")).toBeVisible();

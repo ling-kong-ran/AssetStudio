@@ -14,16 +14,6 @@ export interface UpdateState {
 
 export type PublishTarget = "blender" | "godot" | "unity" | "unreal";
 
-export interface ProviderEntry {
-  id: string;
-  name: string;
-  mode: string;
-  ready: boolean;
-  configured?: boolean;
-  maskedKey?: string | null;
-  requiresKey?: boolean;
-}
-
 export interface AutomationProgress {
   jobId: string;
   provider: "tripo" | "meshy";
@@ -127,7 +117,6 @@ export interface ProviderWindowState {
 
 export type NativeStudio = {
   request(r:{route:string;method:string;contentType:string;body?:ArrayBuffer;locale?:string;project?:string}):Promise<{status:number;type:string;body:Uint8Array}>;
-  tripo():Promise<void>;
   openProvider?: (kind: "tripo" | "meshy") => Promise<void>;
   getProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
   clearProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
@@ -326,12 +315,6 @@ export function clearStorageCache() {
     post({}),
   );
 }
-export function fetchProviders(){
-  return apiJson<{providers:ProviderEntry[]}>("/production/providers");
-}
-export function configureProvider(provider:string,apiKey:string|null){
-  return apiJson<{ok?:boolean;provider?:ProviderEntry;providers?:ProviderEntry[]}>("/production/providers/config",post({provider,apiKey}));
-}
 export interface AssetRevision {
   id: string;
   asset: string;
@@ -478,7 +461,6 @@ export interface ProductionStatus {
   editors: Record<PublishTarget, EditorStatus>;
   videoMotion: { available: boolean; detail: string };
   faceRetopo?: { available: boolean; detail: string };
-  providers: ProviderEntry[];
   /** Local records the lists had to leave out because the file cannot be read (core_daemon/damaged_files.py). */
   damagedRecords: Array<{ path: string; detail: string }>;
 }
@@ -538,11 +520,6 @@ export async function openProvider(kind:"tripo"|"meshy"){
     await n.openProvider(kind);
     return;
   }
-  if(kind==="tripo" && n?.tripo){
-    await n.tripo();
-    return;
-  }
   window.open(kind==="meshy"?"https://app.meshy.ai/":"https://studio.tripo3d.ai/","_blank","noopener,noreferrer");
 }
-export async function openTripo(){await openProvider("tripo");}
 export const post=(body:unknown):RequestInit=>({method:"POST",body:JSON.stringify(body)});

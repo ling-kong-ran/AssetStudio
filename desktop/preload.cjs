@@ -11,7 +11,6 @@ const onWorkflowOpen=fn=>{
 const automationState=()=>ipcRenderer.invoke('studio:automationState');
 contextBridge.exposeInMainWorld('assetStudio',{
   request:(request)=>ipcRenderer.invoke('studio:request',request),
-  tripo:()=>ipcRenderer.invoke('studio:tripo'),
   openProvider:kind=>ipcRenderer.invoke('studio:openProvider',kind),
   getProviderSession:kind=>ipcRenderer.invoke('studio:providerSession',kind),
   clearProviderSession:kind=>ipcRenderer.invoke('studio:clearProviderSession',kind),
