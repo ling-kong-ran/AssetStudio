@@ -21,8 +21,10 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 
+from .ai_keys import DEFAULT_MODELS
+
 DEFAULT_BASE_URL = "https://openapi.tripo3d.ai/v3"
-DEFAULT_MODEL = "v3.1-20260211"
+DEFAULT_MODEL = DEFAULT_MODELS["tripo"]
 PROVIDER_ID = "tripo_api"
 TERMINAL_STATUSES = ("success", "failed", "cancelled", "banned", "expired")
 MAX_GLB_BYTES = 300 * 1024 * 1024

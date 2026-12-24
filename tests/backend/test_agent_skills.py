@@ -180,8 +180,8 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert d2["skill"]["inlined"] is True
 
 
-@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "REVIEW_UNAVAILABLE",
-                                  "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
+@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "PICTURE_WAITING", "PICTURE_LOST",
+                                  "REVIEW_UNAVAILABLE", "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
 def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: str) -> None:
     tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
     refused = {"ok": False, "error": {"code": "HTTP_409", "message": "x", "details": {"code": code}}}

@@ -41,6 +41,7 @@ class FakeCtx:
         self.logs: list[str] = []
         self.spent_tokens = 0
         self._counter = 0
+        self.receipts = receipts
         if receipts:
             self.records = Records(store)
             self.once, self.mark, self.marked = (
@@ -62,6 +63,8 @@ class FakeCtx:
 
     def doubt(self, doubt: dict[str, Any]) -> None:
         self.doubts.append(doubt)
+        if self.receipts:
+            self.records.add_doubt(self.root_run_id, self.run_id, {**doubt, "nodeId": self.node_id})
 
     def mark(self, key: str) -> None:
         self.marks.add(key)

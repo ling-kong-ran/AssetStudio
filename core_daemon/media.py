@@ -66,7 +66,71 @@ def once(ctx, key, action):
     return ctx.once(key, guarded)
 
 
+def _receipt(store, task):
+    """Where the address of a picture is kept outside of a run."""
+    from .workflow.records import Records
+    return Records(store), "media-address", task
+
+
+def _content(prompt, refs):
+    asked = hashlib.sha256(prompt.encode())
+    for ref in refs:
+        asked.update(hashlib.sha256(Path(ref).read_bytes()).digest())
+    return asked.hexdigest()
+
+
+def _at(receipt):
+    """The picture that was made and is still to be downloaded, if there is one."""
+    records, run, key = receipt
+    return (records.once_get(run, key) or {}).get("value")
+
+
+def waiting(store, task) -> bool:
+    """Whether the picture `configured_image` was asked for as `task` is made and only has to be downloaded."""
+    return _at(_receipt(store, task)) is not None
+
+
+def _keep(receipt, made):
+    records, run, key = receipt
+    records.once_done(run, key, made)
+
+
+def _maker(cfg):
+    return [cfg["id"], cfg["baseUrl"], cfg["model"]]
+
+
+def _still_set(store, maker):
+    try:
+        cfg = ai_keys.get_active_image_config(store)
+    except Problem as exc:
+        if exc.code != "MEDIA_SOURCE":
+            raise
+        return False  # the chosen channel is gone
+    return cfg is not None and _maker(cfg) == maker
+
+
+def _fetched(store, receipt, made):
+    """The picture at the address its provider answered with. While the address may still work it stays in the receipt."""
+    try:
+        data = ai_keys.fetch_picture(made["address"])
+    except Problem as exc:
+        # Somebody who set up another channel is not held to an address that does not answer.
+        if exc.code == "PICTURE_WAITING" and _still_set(store, made["maker"]):
+            raise Problem(502, tr(
+                "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。",
+                reason=str(exc)), code=exc.code) from exc
+        _keep(receipt, None)
+        raise Problem(502, tr("图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费", reason=str(exc)),
+                      code="PICTURE_LOST") from exc
+    _keep(receipt, None)
+    result = {"source": "byok", "imageBytes": data, "model": made["model"], "channelName": made["channelName"]}
+    warning = _smaller(data, made["size"], False)
+    return {**result, "warning": warning} if warning else result
+
+
 def _undecided(reason):
+    if getattr(reason, "code", None) == "PICTURE_WAITING":
+        return str(reason)  # nothing is to be paid again: the same request fetches the picture
     # A connection that timed out may give no reason.
     return (str(reason) or tr("任务已中断")) + "\n" + tr("图片可能已经画出并计费，所以这一轮不会再画。要重新画，请发一条新消息，可能会再次计费。")
 
@@ -93,7 +157,7 @@ def _noted(records, run):
 
 def _in_its_turn(draw):
     """The same for the other tools of an agent that draw, such as a texture for an effect. A request with a `task` is left
-    alone: it has a receipt, and its owner asks the person."""
+    alone: it has a receipt, and its owner asks the person. A picture that only has to be downloaded can be asked for again."""
     @functools.wraps(draw)
     def guarded(store, prompt, refs=(), *, task=None, **options):
         from .mcp_compact import MCP_CLIENT_INFO
@@ -101,21 +165,26 @@ def _in_its_turn(draw):
         caller = MCP_CLIENT_INFO.get()
         if task or caller.get("isRemote") or not caller.get("turnId"):
             return draw(store, prompt, refs, task=task, **options)
-        records = Records(store)
+        records, content = Records(store), _content(prompt, refs)
         lock, run = _requests(caller, "image")
         with lock:
             saved = _noted(records, run)
-        if saved.get("pending"):
+        ours = saved.get("content") == content and _at(_receipt(store, content)) is not None
+        if saved.get("pending") and not ours:
             raise Problem(409, saved["said"], code="MEDIA_REQUEST_CHANGED")
         try:
-            return draw(store, prompt, refs, **options)
+            drawn = draw(store, prompt, refs, **options)
+            if ours:
+                with lock:
+                    records.once_done(run, "request", None)
+            return drawn
         except Exception as exc:
             if _made_nothing(exc):
                 raise
             said = _undecided(exc)
             with lock:
-                if not _noted(records, run).get("pending"):
-                    records.once_done(run, "request", {"pending": True, "said": said, "refs": None})
+                if ours or not _noted(records, run).get("pending"):
+                    records.once_done(run, "request", {"pending": True, "said": said, "refs": None, "content": content})
             raise Problem(getattr(exc, "status", 502), said, code=getattr(exc, "code", None),
                           extra=getattr(exc, "extra", None)) from exc
 
@@ -123,11 +192,16 @@ def _in_its_turn(draw):
 
 
 @_in_its_turn
-def configured_image(store, prompt, refs=(), *, task=None, expected=None):
+def configured_image(store, prompt, refs=(), *, task=None, expected=None, receipt=None):
     """One picture from the configured channel, for drawings, drafts and texture layers.
 
     It is asked for once, at the size the channel is set to. `warning` in the answer: the provider drew it smaller.
+    A provider may answer with an address. That is kept until the picture is here, in `receipt` (records, run, key) or else
+    under `task` or what is asked for: asking again then fetches it, whichever channel is set by now, and orders nothing.
     """
+    receipt = receipt or _receipt(store, task or _content(prompt, refs))
+    if made := _at(receipt):
+        return _fetched(store, receipt, made)
     cfg = ai_keys.get_active_image_config(store)
     if not cfg:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
@@ -144,7 +218,7 @@ def configured_image(store, prompt, refs=(), *, task=None, expected=None):
                 protocol=cfg["protocol"], base_url=cfg["baseUrl"], api_key=cfg["apiKey"],
                 model=cfg["model"], prompt=prompt, size=size)
             encoded = str(drawn.get("imageBase64") or "").split(",", 1)[-1]
-            result = {"source": "byok", "imageBytes": base64.b64decode(encoded),
+            result = {"source": "byok", "address": drawn.get("address"), "imageBytes": base64.b64decode(encoded),
                       "model": drawn.get("model") or cfg.get("model") or "",
                       "channelName": cfg.get("name") or cfg.get("id") or ""}
     except Exception as exc:
@@ -155,6 +229,11 @@ def configured_image(store, prompt, refs=(), *, task=None, expected=None):
         told = _about_size(exc, size)
         told.media_not_submitted = exc.media_not_submitted
         raise told from exc
+    if result.get("address"):
+        made = {"address": result["address"], "maker": _maker(cfg), "model": result["model"],
+                "channelName": result["channelName"], "size": size}
+        _keep(receipt, made)
+        return _fetched(store, receipt, made)
     warning = _smaller(result["imageBytes"], size, flow)
     return {**result, "warning": warning} if warning else result
 
@@ -216,9 +295,12 @@ def image(ctx, prompt, refs, task, *, channel=None):
         return result
     if channel not in {"google_flow", "image_channel"}:
         raise Problem(422, tr("不支持的贴图渠道"), code="MEDIA_SOURCE")
+    receipt = _address(ctx, task)
+    if _at(receipt):
+        ctx.records.once_clear(ctx.run_id, "global-image:" + task)  # what is left to do is known: fetch the picture
 
     def draw():
-        result = configured_image(store, prompt, refs, task=task, expected=channel)
+        result = configured_image(store, prompt, refs, task=task, expected=channel, receipt=receipt)
         target = ctx.new_dir() / "original.png"
         target.write_bytes(result["imageBytes"])
         sanitized = clean_image(store, target, **GENERATED)
@@ -233,6 +315,10 @@ def image(ctx, prompt, refs, task, *, channel=None):
     return result
 
 
+def _address(ctx, task):
+    return ctx.records, ctx.run_id, "global-image-address:" + task
+
+
 def asked(ctx, channel, task) -> bool:
     """Whether this channel was asked for the picture `task` and may have made it. A request that certainly made nothing
     does not count."""
@@ -242,16 +328,18 @@ def asked(ctx, channel, task) -> bool:
     if channel == "codex_image":
         from .flow_media.codex import submitted
         return submitted(ctx, task)
-    return ctx.records.once_get(ctx.run_id, "global-image:" + task) is not None
+    return ctx.records.once_get(ctx.run_id, "global-image:" + task) is not None or _at(_address(ctx, task)) is not None
 
 
 def lost(ctx, channel, task) -> bool:
     """Whether this channel was asked for the picture `task`, no picture can come of that any more, and it may have been
-    charged for. Only a person may have it drawn again (`forget`). Flow looks for its own unfinished pictures."""
+    charged for. Only a person may have it drawn again (`forget`). Flow looks for its own unfinished pictures, and a
+    picture that is still to be downloaded is fetched."""
     if channel == "codex_image":
         from .flow_media import codex
         return codex.lost(ctx, task)
-    return (ctx.records.once_get(ctx.run_id, "global-image:" + task) or {}).get("state") == "started"
+    return ((ctx.records.once_get(ctx.run_id, "global-image:" + task) or {}).get("state") == "started"
+            and _at(_address(ctx, task)) is None)
 
 
 def forget(ctx, channel, task) -> None:
@@ -260,6 +348,7 @@ def forget(ctx, channel, task) -> None:
         codex.forget(ctx, task)
     else:
         ctx.records.once_clear(ctx.run_id, "global-image:" + task)
+        _keep(_address(ctx, task), None)
 
 
 def video(store, prompt, *, seconds=6, task=None):
@@ -342,6 +431,8 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
             return saved["output"]
         route = "google_flow" if kind == "video" else image_route(store, cli=turn.get("cli"))
         if saved.get("pending"):
+            if kind == "image" and "key" in saved and _at(_address(_Turn(store, tid, saved["key"]), saved["key"])):
+                route = saved["route"]  # that picture only has to be fetched, whichever channel is chosen now
             if (saved["refs"] != ref_ids or saved["route"] != route
                     or (saved["key"] != key and attempt <= saved["attempt"])):
                 raise Problem(409, saved["said"], code="MEDIA_REQUEST_CHANGED")
@@ -390,13 +481,5 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
 
 
 def preferred_image_size(cfg):
-    """The size a channel draws at: what the person set, else the largest one its protocol is likely to honour."""
-    if cfg.get("imageSize"):
-        return cfg["imageSize"]
-    proto = str(cfg.get("protocol") or "").strip().lower()
-    base_url = str(cfg.get("baseUrl") or "").strip().lower()
-    if proto in ("google_flow", "gemini_image", "gemini", "mcp_image"):
-        return "2048x2048"
-    if proto in ("openai_image", "openai") and "api.openai.com" not in base_url:
-        return "2048x2048"
-    return "1024x1024"
+    """The size a channel draws at: what the person set, else the one the current models of every provider draw."""
+    return cfg.get("imageSize") or "2048x2048"

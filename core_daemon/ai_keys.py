@@ -22,6 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Sequence
 from urllib import error as url_error, request as url_request
+from urllib.parse import urlsplit
 
 try:
     import httpx
@@ -62,6 +63,25 @@ VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "tripo", "meshy", 
 # What the person may set an image channel to draw at. Unset: media.preferred_image_size decides.
 IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
+# The model a channel starts with, by service. Every id was read on the provider's own pages on 2026-12-23; providers
+# switch models off, so look there again before changing one.
+DEFAULT_MODELS = {
+    "deepseek": "deepseek-flash",
+    "siliconflow": "Qwen/Qwen2.5-72B-Instruct",
+    "dashscope": "qwen3.7-plus",
+    "zhipu": "glm-5.4",
+    "openrouter": "anthropic/claude-opus-5.6",
+    "openrouter_vision": "google/gemini-helium",
+    "openai": "gpt-6-luna",
+    "anthropic": "claude-opus-5-6",
+    "gemini": "gemini-helium",
+    "ollama": "qwen2.5:14b",
+    "openai_image": "gpt-image-2.6-sunburst",
+    "gemini_image": "gemini-nano-banana-3",
+    "tripo": "v3.1-20260211",
+    "meshy": "latest",
+}
+
 CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
     {
         "templateId": "deepseek",
@@ -69,7 +89,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://api.deepseek.com/v1",
-        "model": "deepseek-chat",
+        "model": DEFAULT_MODELS["deepseek"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -79,7 +99,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://api.siliconflow.cn/v1",
-        "model": "Qwen/Qwen2.5-72B-Instruct",
+        "model": DEFAULT_MODELS["siliconflow"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -89,7 +109,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-        "model": "qwen-plus",
+        "model": DEFAULT_MODELS["dashscope"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -99,7 +119,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://open.bigmodel.cn/api/paas/v4",
-        "model": "glm-4-plus",
+        "model": DEFAULT_MODELS["zhipu"],
         "requiresKey": True,
         "placeholder": "...",
     },
@@ -109,7 +129,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://openrouter.ai/api/v1",
-        "model": "anthropic/claude-3.7-sonnet",
+        "model": DEFAULT_MODELS["openrouter"],
         "requiresKey": True,
         "placeholder": "sk-or-...",
     },
@@ -119,7 +139,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "openai",
         "baseUrl": "https://api.openai.com/v1",
-        "model": "gpt-4o-mini",
+        "model": DEFAULT_MODELS["openai"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -129,7 +149,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "anthropic",
         "baseUrl": "https://api.anthropic.com",
-        "model": "claude-3-7-sonnet-latest",
+        "model": DEFAULT_MODELS["anthropic"],
         "requiresKey": True,
         "placeholder": "sk-ant-...",
     },
@@ -139,7 +159,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "gemini",
         "baseUrl": "https://generativelanguage.googleapis.com",
-        "model": "gemini-2.5-flash",
+        "model": DEFAULT_MODELS["gemini"],
         "requiresKey": True,
         "placeholder": "AIza...",
     },
@@ -149,7 +169,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "dialogue",
         "protocol": "ollama",
         "baseUrl": "http://127.0.0.1:11434/v1",
-        "model": "qwen2.5:14b",
+        "model": DEFAULT_MODELS["ollama"],
         "requiresKey": False,
         "placeholder": "本地无需密钥",
     },
@@ -159,7 +179,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "multimodal",
         "protocol": "openai",
         "baseUrl": "https://api.openai.com/v1",
-        "model": "gpt-4o",
+        "model": DEFAULT_MODELS["openai"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -169,7 +189,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "image",
         "protocol": "openai_image",
         "baseUrl": "https://api.openai.com/v1",
-        "model": "gpt-image-1",
+        "model": DEFAULT_MODELS["openai_image"],
         "requiresKey": True,
         "placeholder": "sk-...",
     },
@@ -179,7 +199,7 @@ CHANNEL_TEMPLATES: tuple[dict[str, Any], ...] = (
         "capability": "image",
         "protocol": "gemini_image",
         "baseUrl": "https://generativelanguage.googleapis.com",
-        "model": "gemini-2.5-flash-image-preview",
+        "model": DEFAULT_MODELS["gemini_image"],
         "requiresKey": True,
         "placeholder": "AIza...",
     },
@@ -206,7 +226,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.deepseek.com/v1",
-        "defaultModel": "deepseek-chat",
+        "defaultModel": DEFAULT_MODELS["deepseek"],
         "envKey": "OPENAI_COMPAT_API_KEY",
         "placeholder": "sk-...",
         "hint": "支持所有 OpenAI 协议渠道，填完 Key 可直接点「一键获取模型列表」",
@@ -221,7 +241,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "ollama",
         "requiresKey": False,
         "defaultBaseUrl": "http://127.0.0.1:11434/v1",
-        "defaultModel": "qwen2.5:14b",
+        "defaultModel": DEFAULT_MODELS["ollama"],
         "envKey": "",
         "placeholder": "本地服务无需密钥",
         "hint": "连接本机运行的离线模型，点击一键获取可自动扫描已拉取的本地模型",
@@ -236,7 +256,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "tripo",
         "requiresKey": True,
         "defaultBaseUrl": "https://openapi.tripo3d.ai/v3",
-        "defaultModel": "v3.1-20260211",
+        "defaultModel": DEFAULT_MODELS["tripo"],
         "envKey": "TRIPO_API_KEY",
         "placeholder": "tsk_...",
         "hint": "直连 Tripo3D 商用开放接口生成高精度 PBR 3D 模型",
@@ -251,7 +271,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "meshy",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.meshy.ai/openapi/v2",
-        "defaultModel": "meshy-4",
+        "defaultModel": DEFAULT_MODELS["meshy"],
         "envKey": "MESHY_API_KEY",
         "placeholder": "msy_...",
         "hint": "同步给 3D 模型工坊的 Meshy 文本/图像生 3D 接口",
@@ -266,7 +286,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://openrouter.ai/api/v1",
-        "defaultModel": "google/gemini-2.5-flash",
+        "defaultModel": DEFAULT_MODELS["openrouter_vision"],
         "envKey": "VISION_API_KEY",
         "placeholder": "sk-...",
         "hint": "用于 3D 截图质量审阅、参考图风格解析与多模态辅助",
@@ -281,7 +301,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "openai_image",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.openai.com/v1",
-        "defaultModel": "gpt-image-1",
+        "defaultModel": DEFAULT_MODELS["openai_image"],
         "envKey": "OPENAI_IMAGE_API_KEY",
         "placeholder": "sk-...",
         "hint": "用于文字生四视图、概念图与参考素材（支持 OpenAI 兼容图像接口）",
@@ -296,7 +316,7 @@ DEFAULT_CHANNELS: tuple[dict[str, Any], ...] = (
         "protocol": "gemini_image",
         "requiresKey": True,
         "defaultBaseUrl": "https://generativelanguage.googleapis.com",
-        "defaultModel": "gemini-2.5-flash-image-preview",
+        "defaultModel": DEFAULT_MODELS["gemini_image"],
         "envKey": "GEMINI_IMAGE_API_KEY",
         "placeholder": "AIza...",
         "hint": "Google AI Studio 原生图像生成接口，用于绘制白底四视图",
@@ -329,7 +349,7 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "protocol": "openai",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.openai.com/v1",
-        "defaultModel": "gpt-4o-mini",
+        "defaultModel": DEFAULT_MODELS["openai"],
         "envKey": "OPENAI_API_KEY",
         "placeholder": "sk-proj-...",
         "hint": "兼容标准 OpenAI 协议，可一键拉取账号下全部模型",
@@ -342,7 +362,7 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "protocol": "anthropic",
         "requiresKey": True,
         "defaultBaseUrl": "https://api.anthropic.com",
-        "defaultModel": "claude-3-7-sonnet-latest",
+        "defaultModel": DEFAULT_MODELS["anthropic"],
         "envKey": "ANTHROPIC_API_KEY",
         "placeholder": "sk-ant-...",
         "hint": "原生 Anthropic Messages 协议，支持多步工具调用",
@@ -355,7 +375,7 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "protocol": "gemini",
         "requiresKey": True,
         "defaultBaseUrl": "https://generativelanguage.googleapis.com",
-        "defaultModel": "gemini-2.5-flash",
+        "defaultModel": DEFAULT_MODELS["gemini"],
         "envKey": "GEMINI_API_KEY",
         "placeholder": "AIza...",
         "hint": "Google AI Studio 原生接口，支持一键拉取全部 Gemini 模型",
@@ -368,7 +388,7 @@ _LEGACY_META: dict[str, dict[str, Any]] = {
         "protocol": "ollama",
         "requiresKey": False,
         "defaultBaseUrl": "http://127.0.0.1:11434/v1",
-        "defaultModel": "qwen2.5:14b",
+        "defaultModel": DEFAULT_MODELS["ollama"],
         "envKey": "",
         "placeholder": "本地无需密钥",
         "hint": "连接本机 Ollama / LM Studio",
@@ -717,8 +737,17 @@ def get_active_llm_config(store: Store | None, provider_id: str | None = None) -
     chosen = next((p for p in candidates if p["id"] == chosen_id and p["configured"]), None)
     if chosen is None:
         chosen = next((p for p in candidates if p["configured"]), None)
-    if chosen is None:
-        return None
+    return _dialogue_config(store, chosen) if chosen else None
+
+
+def get_reviewer_config(store: Store | None) -> dict[str, Any] | None:
+    """Who looks at pictures for a review: the vision channel that is set up, or the active dialogue model without one."""
+    chosen = next((p for p in list_ai_providers(store)["providers"]
+                   if p["capability"] == "multimodal" and p["configured"] and p["enabled"]), None)
+    return _dialogue_config(store, chosen) if chosen else get_active_llm_config(store)
+
+
+def _dialogue_config(store: Store | None, chosen: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": chosen["id"],
         "name": chosen["shortName"],
@@ -810,9 +839,9 @@ def fetch_provider_models(
 
     if proto in ("tripo", "meshy"):
         presets = (
-            ["v3.1-20260211", "v3.0-20250812"]  # v1.x / v2.x were retired on 2026-12-01
+            [DEFAULT_MODELS["tripo"], "v3.0-20250812"]  # v1.x / v2.x were retired on 2026-12-01
             if proto == "tripo"
-            else ["meshy-5", "meshy-4", "meshy-3-turbo"]
+            else [DEFAULT_MODELS["meshy"], "meshy-7.5", "meshy-7.1", "meshy-6-lite"]  # meshy-5 and older are retired
         )
         return {
             "ok": True,
@@ -848,8 +877,7 @@ def fetch_provider_models(
             probe_url = f"{url_base}/v1/models" if not url_base.endswith("/v1") else f"{url_base}/models"
             status, payload, snippet = _http_get_json(probe_url, headers)
         elif proto in ("gemini", "gemini_image"):
-            probe_url = f"{url_base}/v1beta/models?key={key}"
-            status, payload, snippet = _http_get_json(probe_url, {})
+            status, payload, snippet = _http_get_json(f"{url_base}/v1beta/models", {"x-goog-api-key": key or ""})
         elif proto == "mcp_image":
             tools = _mcp_image_list_tools(url_base, key)
             latency_ms = int((time.monotonic() - t0) * 1000)
@@ -1142,7 +1170,7 @@ async def _mcp_image_session_call(
                     call_args["image"] = ref_paths[0]
 
             reply = await session.call_tool(selected_name, call_args)
-            return selected_name, _extract_mcp_image_b64(reply)
+            return selected_name, _extract_mcp_image(reply)
 
     if httpx is None:
         raise Problem(500, tr("缺少 httpx，无法连接 HTTP MCP 服务"))
@@ -1153,7 +1181,8 @@ async def _mcp_image_session_call(
                 return await _interact(session)
 
 
-def _extract_mcp_image_b64(reply) -> str:
+def _extract_mcp_image(reply) -> dict[str, str]:
+    """The picture as `imageBase64`, or the `address` it lies at."""
     if getattr(reply, "isError", False):
         msg = ""
         for blk in getattr(reply, "content", None) or ():
@@ -1161,24 +1190,24 @@ def _extract_mcp_image_b64(reply) -> str:
                 msg += str(getattr(blk, "text", ""))
         raise Problem(502, tr("生图 MCP 工具返回错误：{detail}", detail=msg[:200] or "unknown"), code="IMAGE_REFUSED")
 
-    def _from_dict(obj: dict[str, Any]) -> str | None:
+    def _inline(b64: str) -> dict[str, str]:
+        return {"imageBase64": f"data:image/png;base64,{b64}"}
+
+    def _from_dict(obj: dict[str, Any]) -> dict[str, str] | None:
         for k in ("imageBase64", "image_base64", "b64_json", "image"):
             val = obj.get(k)
             if isinstance(val, str) and val.strip():
                 s = val.strip()
-                return s.split(",", 1)[1] if ("," in s and s.lower().startswith("data:")) else s
+                return _inline(s.split(",", 1)[1] if ("," in s and s.lower().startswith("data:")) else s)
         for k in ("path", "image_path", "file_path", "output_path", "imagePath", "filePath"):
             val = obj.get(k)
             if isinstance(val, str) and val.strip():
                 p = Path(val.strip())
                 if p.is_file():
-                    return base64.b64encode(p.read_bytes()).decode("ascii")
+                    return _inline(base64.b64encode(p.read_bytes()).decode("ascii"))
         url = obj.get("url")
-        if isinstance(url, str) and re.match(r"^https?://", url.strip(), re.I) and httpx is not None:
-            with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-                resp = client.get(url.strip())
-                if 200 <= resp.status_code < 300:
-                    return base64.b64encode(resp.content).decode("ascii")
+        if isinstance(url, str) and re.match(r"^https?://", url.strip(), re.I):
+            return {"address": url.strip()}
         for nested in ("data", "result"):
             sub = obj.get(nested)
             if isinstance(sub, dict):
@@ -1196,7 +1225,7 @@ def _extract_mcp_image_b64(reply) -> str:
     for blk in getattr(reply, "content", None) or ():
         btype = getattr(blk, "type", None)
         if btype == "image" and getattr(blk, "data", None):
-            return str(blk.data).strip()
+            return _inline(str(blk.data).strip())
         if btype == "text" and getattr(blk, "text", None):
             txt = str(blk.text).strip()
             try:
@@ -1208,7 +1237,7 @@ def _extract_mcp_image_b64(reply) -> str:
             except ValueError:
                 p = Path(txt)
                 if p.is_file():
-                    return base64.b64encode(p.read_bytes()).decode("ascii")
+                    return _inline(base64.b64encode(p.read_bytes()).decode("ascii"))
     raise Problem(502, tr("生图 MCP 响应中未找到有效图片数据"))
 
 
@@ -1225,7 +1254,7 @@ def _call_mcp_image_direct(
     size: str,
     reference_b64s: list[str] | None = None,
 ) -> dict[str, Any]:
-    selected_name, b64 = _run_coro_sync(
+    selected_name, drawn = _run_coro_sync(
         _mcp_image_session_call(
             endpoint,
             api_key,
@@ -1237,10 +1266,16 @@ def _call_mcp_image_direct(
         )
     )
     return {
-        "imageBase64": f"data:image/png;base64,{b64}",
+        **drawn,
         "model": f"mcp:{selected_name}",
         "protocol": "mcp_image",
     }
+
+
+def is_openai(base_url: str) -> bool:
+    """OpenAI's own service, not one that only speaks its protocol."""
+    host = urlsplit(base_url).hostname or ""
+    return host == "api.openai.com" or host.endswith(".api.openai.com")
 
 
 def user_content(protocol: str, text: str, pictures: Sequence[tuple[str, bytes]] = ()) -> Any:
@@ -1249,6 +1284,9 @@ def user_content(protocol: str, text: str, pictures: Sequence[tuple[str, bytes]]
     if protocol == "anthropic":
         return [*({"type": "image", "source": {"type": "base64", "media_type": kind, "data": data}} for kind, data in encoded),
                 {"type": "text", "text": text}]
+    if protocol == "responses":
+        return [{"type": "input_text", "text": text},
+                *({"type": "input_image", "image_url": f"data:{kind};base64,{data}"} for kind, data in encoded)]
     if protocol == "gemini":
         return [{"text": text}, *({"inline_data": {"mime_type": kind, "data": data}} for kind, data in encoded)]
     if not encoded:
@@ -1257,9 +1295,38 @@ def user_content(protocol: str, text: str, pictures: Sequence[tuple[str, bytes]]
             *({"type": "image_url", "image_url": {"url": f"data:{kind};base64,{data}"}} for kind, data in encoded)]
 
 
+# One picture. OpenAI names up to two minutes for a complex one, and one that is given up on may still be billed.
+IMAGE_TIMEOUT = 300.0
+
+
 def _refused(status: int, text: str) -> Problem:
     """No login, no credit and a rate limit have nothing to do with the size asked for; the other answers may."""
     return Problem(502 if status >= 500 else status, text, code="IMAGE_REFUSED" if status in (400, 422) or status >= 500 else None)
+
+
+FETCH_PAUSES = (2.0, 6.0)  # before the second and the third try
+
+
+def fetch_picture(address: str) -> bytes:
+    """The picture a provider made and answered with an address. `PICTURE_LOST`: the address is refused for good.
+    `PICTURE_WAITING`: the picture may still be there, so it can be fetched later."""
+    if not re.match(r"^https?://", address, re.I):
+        raise Problem(502, address[:80], code="PICTURE_LOST")
+    for pause in (*FETCH_PAUSES, None):
+        try:
+            with httpx.Client(timeout=60.0, follow_redirects=True) as client:
+                answer = client.get(address)
+        except Exception as exc:
+            reason = str(exc) or type(exc).__name__
+        else:
+            if 200 <= answer.status_code < 300:
+                return answer.content
+            reason = f"HTTP {answer.status_code}"
+            if answer.status_code in (403, 404, 410):
+                raise Problem(502, reason, code="PICTURE_LOST")
+        if pause is not None:
+            time.sleep(pause)
+    raise Problem(502, reason[:200], code="PICTURE_WAITING")
 
 
 def generate_image_direct(
@@ -1275,13 +1342,16 @@ def generate_image_direct(
     """Execute a direct image-generation (or reference-conditioned edit) call via `openai_image`, `gemini_image`, or `mcp_image`.
 
     The picture is asked for at `size` once. A provider that does not draw it answers with its own error, code
-    IMAGE_REFUSED when the size may be the reason."""
+    IMAGE_REFUSED when the size may be the reason. One that answers with the `address` of the picture is told apart from
+    one that answers with the picture: it is made and may be billed, and `fetch_picture` gets it."""
     proto = str(protocol or "openai_image").strip().lower()
     url_base = str(base_url or "").strip().rstrip("/")
     key = str(api_key or "").strip()
     mdl = str(model or "").strip()
     if not url_base or (proto != "mcp_image" and not key):
         raise Problem(422, tr("生图渠道缺少接口地址或 API Key"))
+    if not mdl and proto != "mcp_image":
+        raise Problem(422, tr("这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。"))
 
     ref_b64s: list[str] = []
     for raw_ref in reference_images or ():
@@ -1311,11 +1381,11 @@ def generate_image_direct(
             field_name = "image" if len(ref_b64s) == 1 else "image[]"
             for idx, b64_item in enumerate(ref_b64s):
                 files.append((field_name, (f"ref_{idx}.png", base64.b64decode(b64_item), "image/png")))
-            with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+            with httpx.Client(timeout=IMAGE_TIMEOUT, follow_redirects=True) as client:
                 resp = client.post(
                     ep,
                     headers={"Authorization": f"Bearer {key}"},
-                    data={"model": mdl or "gpt-image-1", "prompt": prompt, "size": size, "n": "1"},
+                    data={"model": mdl, "prompt": prompt, "size": size, "n": "1"},
                     files=files,
                 )
             status = resp.status_code
@@ -1326,18 +1396,12 @@ def generate_image_direct(
                 parsed = None
         else:
             ep = url_base if url_base.endswith("/images/generations") else f"{url_base}/images/generations"
-            req_body: dict[str, Any] = {
-                "model": mdl or "gpt-image-1",
-                "prompt": prompt,
-                "n": 1,
-                "size": size,
-                "response_format": "b64_json",
-            }
+            # No `response_format`: OpenAI's current models refuse it. An answer with an address is read below.
             status, parsed, snippet = _http_post_json(
                 ep,
-                req_body,
+                {"model": mdl, "prompt": prompt, "n": 1, "size": size},
                 headers={"Authorization": f"Bearer {key}"},
-                timeout=120.0,
+                timeout=IMAGE_TIMEOUT,
             )
         if not (200 <= status < 300):
             raise _refused(status, tr("OpenAI 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
@@ -1347,23 +1411,13 @@ def generate_image_direct(
         item = data_arr[0] if isinstance(data_arr[0], dict) else {}
         b64 = item.get("b64_json")
         if not b64 and item.get("url"):
-            img_url = str(item["url"])
-            if httpx is not None:
-                with httpx.Client(timeout=60.0, follow_redirects=True) as client:
-                    ir = client.get(img_url)
-                    if not (200 <= ir.status_code < 300):
-                        raise Problem(502, tr("下载生成图片失败（HTTP {status_code}）", status_code=ir.status_code))
-                    b64 = base64.b64encode(ir.content).decode("ascii")
-            else:
-                with url_request.urlopen(img_url, timeout=60.0) as resp:
-                    b64 = base64.b64encode(resp.read()).decode("ascii")
+            return {"address": str(item["url"]), "model": mdl, "protocol": "openai_image"}
         if not b64:
             raise Problem(502, tr("OpenAI 生图响应缺少 b64_json 或 url"))
-        return {"imageBase64": f"data:image/png;base64,{b64}", "model": mdl or "gpt-image-1", "protocol": "openai_image"}
+        return {"imageBase64": f"data:image/png;base64,{b64}", "model": mdl, "protocol": "openai_image"}
 
     if proto in ("gemini_image", "gemini"):
-        mdl_name = mdl or "gemini-2.5-flash-image-preview"
-        ep = f"{url_base}/v1beta/models/{mdl_name}:generateContent?key={key}"
+        ep = f"{url_base}/v1beta/models/{mdl}:generateContent"
         parts_req: list[dict[str, Any]] = [
             {"inlineData": {"mimeType": "image/png", "data": b64_item}}
             for b64_item in ref_b64s
@@ -1389,7 +1443,7 @@ def generate_image_direct(
         if img_tier:
             gen_cfg["imageConfig"] = {"imageSize": img_tier}
         req_body = {"contents": [{"parts": parts_req}], "generationConfig": gen_cfg}
-        status, parsed, snippet = _http_post_json(ep, req_body, headers={}, timeout=180.0)
+        status, parsed, snippet = _http_post_json(ep, req_body, headers={"x-goog-api-key": key}, timeout=IMAGE_TIMEOUT)
         if not (200 <= status < 300):
             raise _refused(status, tr("Gemini 生图接口失败（HTTP {status}）：{detail}", status=status, detail=snippet[:180]))
         b64 = None
@@ -1398,7 +1452,9 @@ def generate_image_direct(
             for cand in parsed.get("candidates") or []:
                 parts = ((cand.get("content") or {}).get("parts") or []) if isinstance(cand, dict) else []
                 for pt in parts:
-                    inl = pt.get("inlineData") or pt.get("inline_data") if isinstance(pt, dict) else None
+                    if not isinstance(pt, dict) or pt.get("thought"):
+                        continue  # a sketch the model made on its way to the picture
+                    inl = pt.get("inlineData") or pt.get("inline_data")
                     if isinstance(inl, dict) and inl.get("data"):
                         b64 = str(inl["data"])
                         mime = str(inl.get("mimeType") or inl.get("mime_type") or "image/png")
@@ -1407,7 +1463,7 @@ def generate_image_direct(
                     break
         if not b64:
             raise Problem(502, tr("Gemini 生图接口未返回图像内容"))
-        return {"imageBase64": f"data:{mime};base64,{b64}", "model": mdl_name, "protocol": "gemini_image"}
+        return {"imageBase64": f"data:{mime};base64,{b64}", "model": mdl, "protocol": "gemini_image"}
 
     raise Problem(422, tr("不支持的生图协议：{proto}", proto=proto))
 
@@ -1456,7 +1512,7 @@ def generate_conditioned_image(
     b64 = data_uri.split(",", 1)[1] if "," in data_uri else data_uri
     return {
         "source": "byok",
-        "imageBytes": base64.b64decode(b64),
+        **({"address": res["address"]} if res.get("address") else {"imageBytes": base64.b64decode(b64)}),
         "model": str(res.get("model") or cfg.get("model") or "image-model"),
         "channelName": str(cfg.get("name") or cfg.get("id") or "BYOK"),
     }

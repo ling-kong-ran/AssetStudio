@@ -78,8 +78,9 @@ def draw(store, concept, text, out, asked, record) -> str | None:
 
     `asked` is the request `record` kept last, or None. `record(asked, drawn)` keeps a request before it goes out and
     None once its outcome is known; `drawn` says that a picture came back. A request without a known outcome may have been
-    paid for. Flow is asked for the same picture again and only looks for it. Any other channel would draw and charge
-    again, so that is up to a person: `asked["reason"]` says that they were told, and the caller drops `asked` when they agree.
+    paid for. Flow is asked for the same picture again and only looks for it, and one that is still to be downloaded is
+    fetched. Any other channel would draw and charge again, so that is up to a person: `asked["reason"]` says that they
+    were told, and the caller drops `asked` when they agree.
     """
     channel = require(store)
     flow = channel["protocol"] == "google_flow"
@@ -90,7 +91,7 @@ def draw(store, concept, text, out, asked, record) -> str | None:
         return Problem(409, unanswered(kept), code="IMAGE_OUTCOME_UNKNOWN")
 
     searching = asked is not None
-    if searching and not (flow and asked["channel"] == channel["id"]):
+    if searching and not media.waiting(store, asked["task"]) and not (flow and asked["channel"] == channel["id"]):
         raise undecided(asked.get("reason") or tr("任务已中断"))
     if not searching:
         asked = {"channel": channel["id"], "task": uuid4().hex, "text": text}
@@ -100,9 +101,11 @@ def draw(store, concept, text, out, asked, record) -> str | None:
     except Exception as exc:
         reason = str(exc) or type(exc).__name__
         code = getattr(exc, "code", None)
+        if code == "PICTURE_WAITING":
+            raise
         if getattr(exc, "media_not_submitted", False) or code in _NOT_MADE:
             record(None, False)
-        elif not flow:
+        elif not flow or code == "PICTURE_LOST":
             raise undecided(reason) from exc
         elif searching and code in ("FLOW_OUTCOME_UNKNOWN", "FLOW_RECEIPT_MISMATCH"):
             raise undecided(tr("Google Flow 里没有找到这张图")) from exc

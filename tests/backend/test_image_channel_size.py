@@ -303,9 +303,9 @@ def test_when_it_is_unknown_whether_a_picture_was_made_only_a_new_message_draws_
     async def tool(endpoint, key, action, *, size, **_):
         sizes.append(size)
         if size == "2048x2048":
-            ai_keys._extract_mcp_image_b64(SimpleNamespace(isError=True, content=[SimpleNamespace(
+            ai_keys._extract_mcp_image(SimpleNamespace(isError=True, content=[SimpleNamespace(
                 type="text", text=f"size {size} not allowed, use 1024x1024")]))
-        return "draw", picture(1024, 1024)
+        return "draw", {"imageBase64": picture(1024, 1024)}
 
     monkeypatch.setattr(ai_keys, "_mcp_image_session_call", tool)
     channel(store, "mcp_image")
@@ -322,15 +322,16 @@ def test_when_it_is_unknown_whether_a_picture_was_made_only_a_new_message_draws_
 
 @pytest.fixture
 def painter(monkeypatch):
-    """The picture tool of another MCP server. Notes what it is asked for; `fails`: it draws and then answers with an error."""
-    seen = SimpleNamespace(prompts=[], fails=True)
+    """The picture tool of another MCP server. Notes what it is asked for; `fails`: it draws and then answers with an error;
+    `address`: it answers with that instead of the picture."""
+    seen = SimpleNamespace(prompts=[], fails=True, address=None)
 
     async def tool(endpoint, key, action, *, prompt, size, **_):
         seen.prompts.append(prompt)
         if seen.fails:
-            ai_keys._extract_mcp_image_b64(SimpleNamespace(isError=True, content=[SimpleNamespace(
+            ai_keys._extract_mcp_image(SimpleNamespace(isError=True, content=[SimpleNamespace(
                 type="text", text="cut off after drawing")]))
-        return "draw", picture(2048, 2048)
+        return "draw", {"address": seen.address} if seen.address else {"imageBase64": picture(2048, 2048)}
 
     monkeypatch.setattr(ai_keys, "_mcp_image_session_call", tool)
     return seen
@@ -354,6 +355,51 @@ def test_after_a_picture_that_may_have_been_drawn_the_turn_draws_no_other_in_any
     assert len(painter.prompts) == 1 and all(refused(answer) for answer in answers), "going on with the turn is no new message"
     answers, failed = workshop.run(workshop.turn(), *asks)
     assert failed is None and all(answer["ok"] for answer in answers) and len(painter.prompts) == 3, "a new message is"
+
+
+@pytest.mark.parametrize("first, other", [("a crate", ("a crack",)), (("a crack",), "a crate"), ("a crate", "a wooden crate")])
+@pytest.mark.parametrize("found", [True, False])
+def test_a_picture_that_only_has_to_be_downloaded_is_fetched_by_the_same_turn(store, painter, workshop, monkeypatch, first, other, found):
+    """The same request brings it. Any other one still draws nothing, and says why."""
+    host = ["PICTURE_WAITING"] * 2 + ([None] if found else ["PICTURE_LOST"])
+
+    def fetch(address):
+        assert address == "https://pictures.example.invalid/1.png"
+        if code := host.pop(0):
+            raise Problem(502, "no route", code=code)
+        return base64.b64decode(picture(2048, 2048))
+
+    monkeypatch.setattr(ai_keys, "fetch_picture", fetch)
+    painter.fails, painter.address = False, "https://pictures.example.invalid/1.png"
+    channel(store, "mcp_image")
+    turn = workshop.turn()
+    (waits, blocked, again), _ = workshop.run(turn, first, other, first)
+    for answer in (waits, blocked, again):
+        assert "不会再次计费" in answer["error"]["message"] and "发一条新消息" not in answer["error"]["message"]
+    (here,), _ = workshop.run(turn, first)
+    painter.address = None
+    (after,), _ = workshop.run(turn, other)
+    assert here["ok"] == after["ok"] == found and len(painter.prompts) == (2 if found else 1), (here, after)
+    if not found:
+        assert all("取不回来了" in answer["error"]["message"] and "发一条新消息" in answer["error"]["message"] for answer in (here, after))
+
+
+def test_a_picture_that_waits_is_fetched_after_a_change_of_channel_too(store, painter, workshop, monkeypatch):
+    from core_daemon.flow_media import codex, config
+    from core_daemon.workflow.records import Records
+
+    host = [Problem(502, "no route", code="PICTURE_WAITING"), Problem(502, "no route", code="PICTURE_WAITING")]
+    monkeypatch.setattr(ai_keys, "fetch_picture", lambda address: (_ for _ in ()).throw(host.pop(0)))
+    monkeypatch.setattr(codex, "picture", lambda *_: pytest.fail("the turn may not draw again"))
+    painter.fails, painter.address = False, "https://pictures.example.invalid/1.png"
+    channel(store, "mcp_image")
+    turn = workshop.turn()
+    (waits,), _ = workshop.run(turn, "a crate")
+    assert "不会再次计费" in waits["error"]["message"]
+    Records(store).put_setting(config.KEY, config.Preferences(imageSource="agent").model_dump())
+    monkeypatch.setattr(agent_cli, "resolve_cli", lambda *_, **__: ("codex", "codex"))
+    (gone,), _ = workshop.run(turn, "a crate")
+    assert not host and "取不回来了" in gone["error"]["message"] and "发一条新消息" in gone["error"]["message"]
 
 
 def test_a_change_of_channel_does_not_open_the_turn_again(store, painter, workshop, monkeypatch):

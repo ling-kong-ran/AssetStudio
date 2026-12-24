@@ -3729,15 +3729,6 @@
       "core_daemon/editor_updates.py"
     ]
   },
-  "下载生成图片失败（HTTP {status_code}）": {
-    "text": "下载生成图片失败（HTTP {status_code}）",
-    "params": [
-      "status_code"
-    ],
-    "files": [
-      "core_daemon/ai_keys.py"
-    ]
-  },
   "下载组件母版": {
     "text": "下载组件母版",
     "files": [
@@ -4645,7 +4636,8 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
-      "core_daemon/media.py"
+      "core_daemon/media.py",
+      "core_daemon/studio_agent.py"
     ]
   },
   "任务已更改，请获取最新版本": {
@@ -6658,6 +6650,24 @@
       "core_daemon/reference_jobs.py"
     ]
   },
+  "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": {
+    "text": "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
+  "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。": {
+    "text": "图片已经画好，但现在下载不下来（{reason}）。请稍后重试：会取回同一张图，不会再次计费。一直取不回来时，请换一个生图渠道再重试。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/media.py"
+    ]
+  },
   "图片短边为 {px} 像素，建议至少 1024 像素以保留更清晰的轮廓与材质细节。": {
     "text": "图片短边为 {px} 像素，建议至少 1024 像素以保留更清晰的轮廓与材质细节。",
     "params": [
@@ -7352,6 +7362,15 @@
       "core_daemon/studio_agent.py"
     ]
   },
+  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": {
+    "text": "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "对话模型没有给出评审：{error}": {
     "text": "对话模型没有给出评审：{error}",
     "params": [
@@ -7991,12 +8010,6 @@
     "plural": true,
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
-    ]
-  },
-  "已执行完毕，请在 3D 视口查看效果。": {
-    "text": "已执行完毕，请在 3D 视口查看效果。",
-    "files": [
-      "core_daemon/studio_agent.py"
     ]
   },
   "已找到校验通过的安装包，跳过下载": {
@@ -17244,6 +17257,16 @@
       "core_daemon/concept_drafts.py"
     ]
   },
+  "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。": {
+    "text": "这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。",
+    "params": [
+      "n"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/studio_agent.py"
+    ]
+  },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {
     "text": "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}",
     "params": [
@@ -17323,6 +17346,12 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。": {
+    "text": "这个生图渠道没有填模型。请在「设置 → AI 模型与密钥」里给它填上模型，再重试。",
+    "files": [
+      "core_daemon/ai_keys.py"
     ]
   },
   "这个确认已经处理过了": {

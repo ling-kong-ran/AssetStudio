@@ -510,6 +510,54 @@ def test_a_channel_found_later_that_drew_nothing_can_be_changed(runtime, world, 
     assert ["上次出图中断" in q["title"] for q in questions].count(True) == unclear
 
 
+@pytest.mark.parametrize("then", ["the host answers", "the address is refused", "another channel"])
+def test_a_picture_that_was_made_and_not_downloaded_is_paid_once(runtime, world, monkeypatch, then):
+    """The channel answers with an address, and the host of the picture is out of reach."""
+    from core_daemon import ai_keys
+
+    monkeypatch.undo()
+    world.__init__()
+    monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
+    for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
+        monkeypatch.setattr(target, name, value)
+    world.graph, paid, fetched = textured(), [], []
+    channel = {**OPENAI, "id": "relay", "name": "Relay"}
+    host = [Problem(502, "no route", code="PICTURE_WAITING")]
+
+    def order(**_):
+        paid.append(channel["id"])
+        return {"address": f"https://pictures.example.invalid/{len(paid)}.png", "model": "m"} if channel["id"] == "relay" else {
+            "imageBase64": base64.b64encode(png()).decode(), "model": "m"}
+
+    def fetch(address):
+        fetched.append(address)
+        if host[0]:
+            raise host[0]
+        return png()
+
+    monkeypatch.setattr(ai_keys, "get_active_image_config", lambda store: dict(channel))
+    monkeypatch.setattr(ai_keys, "generate_image_direct", order)
+    monkeypatch.setattr(ai_keys, "fetch_picture", fetch)
+    run_id = start(runtime)
+    assert "不会再次计费" in wait(runtime, run_id)["error"] and paid == ["relay"]
+    if then == "the host answers":
+        host[0] = None
+    elif then == "the address is refused":
+        host[0] = Problem(502, "HTTP 404", code="PICTURE_LOST")
+    else:
+        channel["id"] = "other"
+    runtime.recover(run_id)
+    run, questions = drive(runtime, run_id)
+    if then != "the host answers":
+        assert run["status"] == "failed" and "取不回来" in run["error"] and paid == ["relay"] and not questions
+        host[0] = None
+        runtime.recover(run_id)
+        run, questions = drive(runtime, run_id)
+    assert run["status"] == "completed" and set(fetched[:2]) == {"https://pictures.example.invalid/1.png"}, run["error"]
+    asked = ["上次出图中断" in q["title"] for q in questions].count(True)
+    assert (len(paid), asked) == ((1, 0) if then == "the host answers" else (2, 1)), "a second order needs a person"
+
+
 def test_a_picture_is_drawn_again_by_whoever_is_set_up_by_then(runtime, world, monkeypatch):
     world.graph, routes = textured(), ["default"]
     monkeypatch.setattr(media, "image_route", lambda store, **_: routes[0])

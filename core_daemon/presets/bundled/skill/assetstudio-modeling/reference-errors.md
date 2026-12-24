@@ -46,6 +46,15 @@ A picture was asked for and no answer came back. It may exist and may have been 
 - Tell the user that, and ask whether to draw again at the risk of a second charge.
 - Only if they agree, repeat the call with `params.charge_again: true` (`asset_views` with `generate: true`, or `concept_views` with `job_id`). They can also supply the drawings instead.
 
+## PICTURE_WAITING
+The picture is drawn, but its file could not be downloaded. Its address is kept.
+- Repeat the same call later, with the same words and references: it fetches that picture and orders nothing.
+- If it keeps failing, tell the user. They can check the connection or set up another image channel.
+
+## PICTURE_LOST
+The picture was drawn and may have been charged, but its file can no longer be fetched.
+- Tell the user that, and ask whether to draw again at the risk of a second charge. Repeat the call only if they agree.
+
 ## REVIEW_UNAVAILABLE
 The independent review could not run, so this revision is not delivered. The model and the previews are kept.
 - Tell the user the reason in the message: a dialogue model in AI Channels or a local agent program is missing or did not answer.
