@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import threading
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -391,6 +392,48 @@ def test_a_fault_in_one_prototype_leaves_the_files_of_the_others_alone(two_proto
     for path, digest in ((uv["path"], uv["sha256"]), (uv["prototypeGlbPath"], uv["prototypeGlbSha256"]), (paint["glbPath"], before["paint"]["sha256"])):
         assert file_digest(Path(path)) == digest
     assert Path(state["baked"]["path"]).is_file()
+
+
+def test_parts_that_were_baked_stay_when_a_later_one_fails(two_prototypes, monkeypatch):
+    store, state = two_prototypes
+    before = state["baked"]["prototypes"]
+    low = {k: v for k, v in state["low"].items() if k != "changedPrototypes"}
+    state = {**{k: v for k, v in state.items() if k != "baked"}, "low": low}
+    baked, first_done, broken = [], threading.Event(), [True]
+    original = game_surface._projection
+    names = {row["sha256"]: cid for cid, row in state["lowUV"]["prototypes"].items()}
+
+    def projection(ctx, source, target, rec, row, *args):
+        cid = names[row["sha256"]]
+        baked.append(cid)
+        if cid == "part_b" and broken:
+            broken.pop()
+            assert first_done.wait(60)
+            raise MemoryError
+        return original(ctx, source, target, rec, row, *args)
+
+    def digest(path):
+        first_done.set()
+        return file_digest(path)
+
+    monkeypatch.setattr(game_surface, "_projection", projection)
+    monkeypatch.setattr(game_surface, "file_digest", digest)
+    monkeypatch.setattr(game_surface.os, "process_cpu_count", lambda: 8, raising=False)
+
+    def bake():
+        with run_context(store, receipts=True) as ctx:
+            ctx.node_id = "bake_again"
+            return game_surface.project(state, ctx, state["baked_from"])["baked"]["prototypes"]
+
+    state["baked_from"] = Path(state["repaired"]["path"]) if state.get("repaired") else Path(state["master"]["path"])
+    with pytest.raises(MemoryError):
+        bake()
+    assert sorted(baked) == ["part_a", "part_b"]
+    done = bake()
+    assert sorted(baked) == ["part_a", "part_b", "part_b"]
+    assert {cid: row["hashes"] for cid, row in done.items()} == {cid: row["hashes"] for cid, row in before.items()}
+    Path(done["part_a"]["maps"]["normal"]).unlink()
+    assert bake()["part_a"]["hashes"] == before["part_a"]["hashes"] and baked[-1] == "part_a"
 
 
 def test_intermediate_files_are_linked_when_possible_and_pruned_only_when_unused(tmp_path, monkeypatch):
