@@ -14,11 +14,9 @@ import threading
 
 from PIL import Image
 
-from . import agent_cli, ai_keys, live_turns
+from . import agent_cli, ai_keys, live_turns, mcp_scopes
 from .i18n import tr
 from .store import Problem
-
-SCOPES = frozenset({"model_3d", "motion", "vfx", "ui", "scene"})
 
 
 def image_route(store, *, allow_agent=True, cli=None):
@@ -184,7 +182,7 @@ def workshop(store, caller, kind, prompt, *, seconds=6, attachments=None):
     scope = caller.get("scope")
     tid = caller.get("turnId")
     turn = live_turns.get(tid) if tid and not caller.get("isRemote") else None
-    if scope not in SCOPES or not turn or turn["scope"] != scope or turn["status"] != "running":
+    if not mcp_scopes.makes_media(scope) or not turn or turn["scope"] != scope or turn["status"] != "running":
         raise Problem(403, tr("不支持的工坊作用域：{scope}", scope=scope), code="MEDIA_LOCAL_TURN")
     prompt = prompt.strip()
     if kind not in {"image", "video"} or not prompt or len(prompt) > 12000:

@@ -30,8 +30,8 @@ from mcp.server.transport_security import TransportSecuritySettings
 from PIL import Image
 
 from . import (
-    agent_skills, blender, frame_notes, live_turns, mcp_workflows, provider_login, scenes, sfx_engine, turn_work,
-    ui_vector, vfx_library, vfx_textures,
+    agent_skills, blender, frame_notes, live_turns, mcp_scopes, mcp_workflows, provider_login, scenes, sfx_engine,
+    turn_work, ui_vector, vfx_library, vfx_textures,
 )
 from .i18n import use_locale
 from .presets import library
@@ -246,18 +246,6 @@ def _sanitize_shots_list(raw_shots: Any) -> list[dict[str, Any]]:
     return out
 
 
-MCP_TOOL_SCOPES: dict[str, frozenset[str] | None] = {
-    "all": None,
-    "model_3d": frozenset({"model_3d", "assets", "studio_info"}),
-    "motion": frozenset({"motion", "character_assembly", "assets", "studio_info"}),
-    "vfx": frozenset({"vfx", "assets", "studio_info"}),
-    "sfx": frozenset({"sfx", "assets", "studio_info"}),
-    "ui": frozenset({"ui", "assets", "studio_info"}),
-    "scene": frozenset({"scene", "vfx", "assets", "studio_info"}),
-    "website": frozenset({"provider_browser"}),  # the text of a page comes from strangers, so its reader can do nothing else
-}
-
-
 # Commands of the app window that change the open workspace (src/commandBus.ts); the others only read, look or move.
 WORKSPACE_EDITS = frozenset({
     "scene.new", "scene.load", "scene.rename", "scene.restore", "scene.environment", "scene.camera",
@@ -273,13 +261,6 @@ def workspace_of(command: dict[str, Any]) -> str:
     kind = str(command["type"])
     staged = kind.startswith(("actor.", "audio.")) or kind in {"scene.load", "scene.environment", "scene.camera"}
     return "scene" if staged or command.get("target") == "scene" else "vfx"
-
-
-def allowed_tools_for_scope(scope: str | None) -> frozenset[str] | None:
-    key = str(scope or "all").strip().lower() or "all"
-    from .media import SCOPES
-    tools = MCP_TOOL_SCOPES.get(key)
-    return tools | {"studio_media"} if tools is not None and key in SCOPES else tools
 
 
 MCP_CLIENT_INFO: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar(
@@ -1340,7 +1321,7 @@ def create_compact_mcp(
             count_tool_call=True,
         )
         client_name = str(client_rec.get("name") or "")
-        allowed = allowed_tools_for_scope(req_scope)
+        allowed = mcp_scopes.allowed_tools(req_scope)
         if _shape_worker() and (tool_name, action) != ("model_3d", "blender_build"):
             return _err(tool_name, action, "TOOL_OUT_OF_SCOPE", "This step only builds the assigned part.")
         if allowed is not None and tool_name not in allowed:
@@ -7190,7 +7171,7 @@ def create_compact_mcp(
             tools = [item for item in tools if item.name != "studio_media"]
         if info.get("scope") != "website":
             tools = [item for item in tools if item.name != "provider_browser"]
-        allowed = allowed_tools_for_scope(info.get("scope"))
+        allowed = mcp_scopes.allowed_tools(info.get("scope"))
         if _shape_worker():
             if allowed is not None and "model_3d" not in allowed:
                 return []

@@ -23,7 +23,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-from . import agent_files, agent_skills, damaged_files, live_turns, run_program
+from . import agent_files, agent_skills, damaged_files, live_turns, mcp_scopes, run_program
 from .i18n import tr
 from .presets import store as preset_store
 from .store import Problem, Store
@@ -1847,7 +1847,7 @@ def run_mcp_turn(
 ) -> dict[str, Any]:
     """Run one agentic turn via the user's selected local Agent CLI connected to AssetStudio MCP.
 
-    - Pass `scope` (a key of `mcp_compact.MCP_TOOL_SCOPES`) to restrict
+    - Pass `scope` (a key of `mcp_scopes.SCOPES`) to restrict
       the MCP tools exposed by the AssetStudio server for this run.
     - Pass `session_id` for persistent multi-turn sessions (Global AI Assistant); omit for single-shot
       isolated runs (cleaned up immediately after exit unless `work_dir_override` is caller-managed).
@@ -1859,8 +1859,7 @@ def run_mcp_turn(
     if turn_id:
         live_turns.set_cli(turn_id, cli_name, label)
         live_turns.append_event(turn_id, "status", tr("已启动 {label}，正在连接 AssetStudio MCP…", label=label))
-    from .media import SCOPES
-    if turn_id and scope in SCOPES:
+    if turn_id and mcp_scopes.makes_media(scope):
         instruction = (
             "Use studio_media(kind='image' or 'video', prompt=...) when the user requests generated "
             "media for this workshop. Global settings select the provider. Use the returned path as "
@@ -1955,7 +1954,7 @@ def run_mcp_turn(
             skills=skills,
             # A single media job may take much longer than the CLI's default tool timeout.
             # Keep the outer turn deadline and cancellation.
-            tool_timeout=max(1, int(timeout)) if turn_id and scope in SCOPES else None,
+            tool_timeout=max(1, int(timeout)) if turn_id and mcp_scopes.makes_media(scope) else None,
         )
         stdin_bytes = None
         if cli_name == "codex":

@@ -19,10 +19,10 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
-from . import live_turns, mcp_workflows, turn_work
+from . import live_turns, mcp_scopes, mcp_workflows, turn_work
 from .blender import BlenderError
 from .i18n import LocaleMiddleware, tr
-from .mcp_compact import MCP_CLIENT_INFO, MCP_TOOL_SCOPES, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
+from .mcp_compact import MCP_CLIENT_INFO, McpActivityLog, SCHEMA_VERSION, create_compact_mcp
 from .remote_mcp import (
     REMOTE_MCP_RECHECK_SECONDS,
     RemoteMcpManager,
@@ -187,9 +187,9 @@ def build_mcp_streamable_asgi(compact_mcp, token: str, *, bind_host: str = "127.
                     resp = JSONResponse({"error": "Missing MCP Authorization token"}, status_code=401)
                     await resp(scope, receive, send)
                     return
-            if req_scope not in MCP_TOOL_SCOPES:
+            if req_scope not in mcp_scopes.SCOPES:
                 # Never the scope `all` instead: that has every tool.
-                resp = JSONResponse({"error": f"Unknown scope. Use one of: {', '.join(MCP_TOOL_SCOPES)}"}, status_code=400)
+                resp = JSONResponse({"error": f"Unknown scope. Use one of: {', '.join(mcp_scopes.SCOPES)}"}, status_code=400)
                 await resp(scope, receive, send)
                 return
 
