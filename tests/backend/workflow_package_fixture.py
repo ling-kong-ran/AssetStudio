@@ -110,6 +110,8 @@ class Acting:
             wanted = {name: part for name, part in settings["parts"].items() if part["graph"]}
             made.update(self._wait(step, [(name, part, {"note": "", "before": None}) for name, part in wanted.items()]))
             return {name: {"output": made[name], "error": None} for name in settings["parts"]}
+        if settings["workflow"]:
+            return {"output": self._one(step, settings, {}), "error": None}
         if settings["each"] is None:
             return {"output": self._wait(step, [("one", settings, {})])["one"], "error": None}
         named = {one["key"]: one["note"] for one in settings["again"]}
@@ -129,14 +131,14 @@ class Acting:
         return {"items": items, "failed": [], "left": len(open_) - len(now)}
 
     def _one(self, step: Step, part: dict[str, Any], words: dict[str, Any]) -> Any:
-        self.calls.append((f"{step.id}:{part['workflow']}", {"input": part["input"].value(**words)}))
+        self.calls.append((step.id, {"workflow": part["workflow"], "input": part["input"].value(**words)}))
         return made_up(VOICE.result)
 
     def _wait(self, step: Step, wanted: list[tuple[str, dict, dict]]) -> dict[str, Any]:
         if not wanted:
             return {}
         results = gates.wait_children([{
-            "graph": one["graph"], "key": f"{step.id}/{key}", "title": one["title"].value(**words), "input": {"input": one["input"].value(**words)}}
+            "graph": one["graph"], "required": True, "key": f"{step.id}/{key}", "title": one["title"].value(**words), "input": {"input": one["input"].value(**words)}}
             for key, one, words in wanted])
         self.calls.append((step.id, {"made": [key for key, _, _ in wanted]}))
         return {result["key"].partition("/")[2]: result["output"] for result in results}
@@ -151,7 +153,7 @@ def _request(step: Step) -> dict[str, Any]:
 def _auto(step: Step) -> dict[str, Any]:
     auto = step.settings["auto"]
     return {"action": "approve" if auto["action"] == "approve" else "revise", "note": auto["note"], "formValues": auto["fields"],
-            "selectedParts": [auto["picked"]] if auto["picked"] else [one["key"] for one in auto["rejected"]]}
+            "selectedParts": [auto["picked"]], "itemDecisions": {one["key"]: {"note": one["note"]} for one in auto["rejected"]}}
 
 
 def _refuse(step: Step, decision: dict[str, Any]) -> None:
@@ -160,11 +162,11 @@ def _refuse(step: Step, decision: dict[str, Any]) -> None:
 
 
 def _answered(step: Step, decision: dict[str, Any]) -> dict[str, Any]:
-    settings, approved, chosen = step.settings, decision["action"] == "approve", decision.get("selectedParts") or []
+    settings, approved = step.settings, decision["action"] == "approve"
     result = {"action": "approve" if approved else "again", "note": decision.get("note") or "", "by": "auto" if decision["sourceChannel"] == "autopilot" else "person",
-              "rejected": [] if approved or settings["ask"] == "pick" else [{"key": key, "note": decision.get("note") or ""} for key in chosen]}
+              "rejected": [] if approved else [{"key": key, "note": one["note"]} for key, one in decision.get("itemDecisions", {}).items()]}
     if settings["ask"] == "pick":
-        result["picked"] = next(one for one in settings["show"]["items"] if one[settings["show"]["key"]] == chosen[0]) if approved else None
+        result["picked"] = next(one for one in settings["show"]["items"] if one[settings["show"]["key"]] == decision["selectedParts"][0]) if approved else None
     if settings["fields"]:
         result["fields"] = decision["formValues"] if approved else None
     return result
