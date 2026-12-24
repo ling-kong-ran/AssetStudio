@@ -31,13 +31,11 @@ async function open(page: Page, settings: Record<string, string>, missing: strin
     localStorage.setItem("asset-studio.theme", "dark");
     localStorage.setItem("assetstudio.locale", "zh-CN");
   });
-  // The library is shared with the other specs: it may already hold a model. The workshop opens the newest one.
-  const headers = { "X-Studio-Client": "workspace" };
-  const { assets } = await (await page.request.get("/__studio/api/assets", { headers })).json() as { assets: unknown[] };
-  if (!assets.length) {
-    const made = await page.request.post("/__studio/api/assets?name=" + encodeURIComponent("测试模型.glb"), { headers, data: touchupGlb() });
-    expect(made.ok(), await made.text()).toBe(true);
-  }
+  // The library is shared with the other specs, which may leave files that are no models. The same file again adds nothing.
+  const made = await page.request.post("/__studio/api/assets?name=" + encodeURIComponent("测试模型.glb"), {
+    headers: { "X-Studio-Client": "workspace" }, data: touchupGlb(),
+  });
+  expect(made.ok(), await made.text()).toBe(true);
   await page.goto("/");
   await expect(deliver(page)).toBeEnabled({ timeout: 60_000 });
   return { sent, current };
