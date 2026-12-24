@@ -561,22 +561,29 @@ def review_design(state: State) -> InterruptRequest:
     }
 
 
+def _makeable(state: Mapping[str, Any]) -> tuple[str, str, str, dict[str, Any]]:
+    """The sound to make. One that no source can make is refused: checked before a question is closed (`validate_*`), so
+    that it stays open for another answer."""
+    cid, mat, wt = _resolve_class_spec(state)
+    params = sfx_layering.clamp_params(state.get("params"))
+    sfx_engine.check_sources(state.get("source"), cid, mat, wt, layers=state.get("layers"), params=params)
+    return cid, mat, wt, params
+
+
 def _changes(state: Mapping[str, Any], decision: ResumeDecision) -> dict[str, Any]:
-    """What an answer changes, with the plan it leads to. A sound that no source can make is refused: checked before the
-    question is closed (`validate_*`), so that it stays open for another answer."""
+    """What an answer changes, with the plan it leads to."""
     tweaks = _apply_form_tweaks(state, decision.get("formValues"))
     if not tweaks:
         return {}
     merged = {**state, **tweaks}
-    cid, mat, wt = _resolve_class_spec(merged)
-    params = sfx_layering.clamp_params(merged.get("params"))
-    sfx_engine.check_sources(merged.get("source"), cid, mat, wt, layers=merged.get("layers"), params=params)
+    cid, mat, wt, params = _makeable(merged)
     return {**tweaks, "plan": _build_plan(cid, mat, wt, params, int(merged.get("variations") or DEFAULT_VARIATIONS),
                                           str(merged.get("format") or "wav"))}
 
 
 def validate_design(decision: ResumeDecision, state: State) -> None:
-    _changes(state, decision)
+    if not _changes(state, decision):
+        _makeable(state)
 
 
 def judge_design(state: State) -> ResumeDecision:

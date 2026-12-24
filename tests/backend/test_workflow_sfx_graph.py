@@ -544,6 +544,24 @@ def test_a_named_source_that_cannot_make_the_sound_is_refused_at_the_start(runti
         assert err.value.status == 503 and err.value.code == "SFX_NO_SOURCE"
 
 
+def test_a_sound_that_no_source_can_make_does_not_start_a_run_that_cannot_end(runtime: WorkflowRuntime, monkeypatch: pytest.MonkeyPatch):
+    on_snow = {"soundClass": "footstep", "material": "snow", "weight": "medium"}
+    with pytest.raises(Problem) as err:
+        runtime.start("sfx.standard", {**on_snow, "variations": 1}, policy={"mode": "key"})
+    assert err.value.code == "SFX_NO_SOURCE"
+    # Planned by a model it can still be changed: approving the plan as it is does not close the question.
+    monkeypatch.setattr(planner, "plan_sound", lambda *a, **k: on_snow)
+    run_id = runtime.start("sfx.standard", {"prompt": "a step", "variations": 1, "seed": 3}, policy={"mode": "every"})["run_id"]
+    question = _wait_next_interrupt(runtime, run_id, set())
+    for values in ({}, {"formValues": {"variations": 1}}, {"formValues": {"variations": 2}}):
+        with pytest.raises(Problem) as err:
+            runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": "approve", **values}, "in_app")
+        assert err.value.code == "SFX_NO_SOURCE"
+        assert [item["interrupt_id"] for item in runtime.records.pending_interrupts(run_id)] == [question["interrupt_id"]]
+    runtime.resume(run_id, {"interruptId": question["interrupt_id"], "action": "approve", "formValues": {"material": "stone"}}, "in_app")
+    assert _wait_next_interrupt(runtime, run_id, {question["interrupt_id"]})["node_id"] == "audition"
+
+
 def test_a_change_that_no_source_can_follow_is_refused_and_the_question_stays_open(runtime: WorkflowRuntime):
     run_id = runtime.start("sfx.standard", {"soundClass": "footstep", "material": "stone", "weight": "medium", "variations": 1, "seed": 3},
                            policy={"mode": "every", "maxRework": 1})["run_id"]
