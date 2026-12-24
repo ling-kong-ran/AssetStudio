@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from PIL import Image
+from scipy import ndimage
 
 from core_daemon import agent_model_jobs, blender, fidelity, fidelity_benchmark as fb
 from core_daemon.mcp_compact import create_compact_mcp
@@ -295,9 +297,33 @@ def run_row_a(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
         }
 
 
+def _iso_input(ref_sheet: str, out_path: Path) -> Path:
+    """The sheet's iso panel as the image-to-3D input: cropped to the object, cast shadow and backdrop
+    replaced by white (a generator would otherwise model the floor shadow as geometry)."""
+    rgb, mask = fidelity.load_reference_views(ref_sheet)["iso"]
+    rgb = np.clip(np.asarray(rgb, dtype=np.float32), 0, 255)
+    mask = np.asarray(mask, dtype=bool)
+    if int(mask.sum()) < 64:
+        raise RuntimeError("the iso panel of the reference sheet is empty")
+    h, w = mask.shape
+    keep = ndimage.binary_dilation(mask, iterations=max(2, int(round(0.006 * max(h, w)))))
+    alpha = ndimage.gaussian_filter(keep.astype(np.float32), 1.2)[..., None]
+    img = rgb * alpha + 255.0 * (1.0 - alpha)
+    ys, xs = np.nonzero(keep)
+    pad = int(round(0.06 * max(xs.max() - xs.min(), ys.max() - ys.min())))
+    x0, x1 = max(0, xs.min() - pad), min(w, xs.max() + 1 + pad)
+    y0, y1 = max(0, ys.min() - pad), min(h, ys.max() + 1 + pad)
+    im = Image.fromarray(img[y0:y1, x0:x1].astype(np.uint8))
+    if min(im.size) < 512:  # Tripo needs >= 256 px; give it some margin
+        f = 512.0 / min(im.size)
+        im = im.resize((int(round(im.width * f)), int(round(im.height * f))), Image.LANCZOS)
+    im.save(out_path)
+    return out_path
+
+
 def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, Any]:
     """Row B: Tripo API (only when configured; otherwise honestly report 未运行)."""
-    from core_daemon import reference_jobs, tripo_client
+    from core_daemon import tripo_client
 
     settings = tripo_client.resolve_settings(store)
     if not settings.get("configured"):
@@ -308,21 +334,34 @@ def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
             "reason": "未配置 Tripo API Key",
         }
     t0 = time.monotonic()
-    import base64
-    b64 = base64.b64encode(Path(case["refSheet"]).read_bytes()).decode("ascii")
-    job = reference_jobs.start_job(store, image_base64=b64, name=f"bench_B_{case['id']}", method="tripo", run_async=False)
-    if job.get("stage") != "completed":
+    work_dir = out_dir / "runs" / "B" / case["id"]
+    work_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        client = tripo_client.TripoClient(settings["apiKey"], settings["baseUrl"], settings["model"])
+        made = client.image_to_glb(_iso_input(case["refSheet"], work_dir / "tripo_input.png"), work_dir / "tripo.glb")
+        scored = asyncio.run(_call_mcp_tool(create_compact_mcp(store), "reference_to_3d", {
+            "session_id": f"bench_B_{case['id']}",
+            "ref_image_path": case["refSheet"],
+            "base_glb_path": made["glbPath"],
+            "base_source": "tripo",
+            "construction_views": ["iso"],
+            "bake_export": False,
+        }))
+        if not scored.get("ok"):
+            raise RuntimeError(f"reference_to_3d failed: {scored}")
+        data = scored["data"]
+        fid = data["fidelity"]
+        iso_ov = float(fid["perView"]["iso"]["overall"])
+        ortho_geo = float(fid["orthoGeometryScore"])
+        ceil = float(fid["reference"]["geometryCeiling"])
+    except Exception as exc:
         return {
             "case": case["id"],
             "row": "B",
             "status": "failed",
-            "reason": str(job.get("error") or "Tripo 生成失败"),
+            "reason": str(exc),
             "elapsedSec": round(time.monotonic() - t0, 1),
         }
-    fid = job.get("fidelity") or {}
-    iso_ov = float(((fid.get("perView") or {}).get("iso") or {}).get("overall") or 0.0)
-    ortho_geo = float(fid.get("orthoGeometryScore") or 0.0)
-    ceil = float(((fid.get("reference") or {}).get("geometryCeiling")) or 0.0)
     return {
         "case": case["id"],
         "row": "B",
@@ -333,10 +372,11 @@ def run_row_b(store: Store, case: dict[str, Any], out_dir: Path) -> dict[str, An
         "passed": bool(iso_ov >= 90.0 and ortho_geo >= min(90.0, max(0.0, ceil - 2.0))),
         "rounds": 1,
         "elapsedSec": round(time.monotonic() - t0, 1),
-        "lod0Triangles": None,
+        "lod0Triangles": (data.get("baseImport") or {}).get("triangles"),
         "quadRatio": None,
         "chamfer3dPct": None,
-        "renders": {},
+        "renders": data.get("captures") or {},
+        "fidelitySheet": fid.get("sheetPath"),
     }
 
 

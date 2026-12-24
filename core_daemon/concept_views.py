@@ -27,18 +27,39 @@ def make_sheet(source_path, views, output_path):
     sheet.save(output_path)
 
 
-def _turnaround_views(store, src, job_dir, asked, record):
-    """Views an image model drew from the concept: their files, the channel, whether they agree with each other and what
-    was wrong with the picture."""
-    from . import turnaround, turnaround_draw
+def nobody():
+    """What a person reads when nobody can draw the views of a concept job."""
+    return tr("没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。")
 
-    work = job_dir / "turnaround"
+
+def unanswered(reason):
+    """What a person reads when the drawing request got no answer. Nobody retries these jobs in the app."""
+    return tr("画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。", reason=reason)
+
+
+def sheet_of(job_dir):
+    """The picture the image model draws all views on."""
+    return job_dir / "turnaround" / "sheet.png"
+
+
+def _turnaround_views(store, src, job_dir, job, save):
+    """Views an image model drew from the concept: their files and whether they agree with each other."""
+    from . import projects, turnaround, turnaround_draw
+
+    sheet = sheet_of(job_dir)
+    work = sheet.parent
     work.mkdir(exist_ok=True)
-    sheet = work / "sheet.png"
-    channel = turnaround_draw.require(store)["name"]
-    warning = None
     if not sheet.is_file():  # one that was drawn before a later step failed is not drawn again
-        warning = turnaround_draw.draw(store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, asked, record)
+        job["drawnBy"] = turnaround_draw.require(store, nobody)["name"]
+
+        def record(asked, _drawn):
+            job["asked"] = asked
+            save()
+
+        job["drawingWarning"] = turnaround_draw.draw(
+            store, src, turnaround.prompt(turnaround.key_colour(src)), sheet, job.get("asked"), record,
+            project=projects.owner(store, "reference_job", job["id"]), unanswered=unanswered)
+        save()
     try:
         result = turnaround.ingest(work, sheet=sheet)
     except (Problem, ValueError, IndexError) as exc:
@@ -51,22 +72,22 @@ def _turnaround_views(store, src, job_dir, asked, record):
         dest = job_dir / f"draft_{key}.png"
         shutil.copyfile(result["views"][view]["path"], dest)
         paths[key] = str(dest)
-    return paths, channel, result["consistency"]["consistent"], warning
+    return paths, result["consistency"]["consistent"]
 
 
-def prepare_concept(store, source_path: Path, job_dir: Path, *, record, asked=None, target_length=None) -> dict:
-    """`asked` and `record` keep the request for the drawings, see turnaround_draw.draw."""
+def prepare_concept(store, source_path: Path, job_dir: Path, job: dict, save, *, target_length=None) -> dict:
+    """`job` keeps the request for the drawings and who made them, `save` writes it down."""
     src = local_file(source_path, image=True)
     job_dir = job_dir.resolve()
     job_dir.mkdir(parents=True, exist_ok=True)
-    paths, channel, consistent, smaller = _turnaround_views(store, src, job_dir, asked, record)
-    warnings = [tr("正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。", provider=channel)]
-    if smaller:
-        warnings.append(smaller)
+    paths, consistent = _turnaround_views(store, src, job_dir, job, save)
+    warnings = [tr("正视、右视和俯视图由图像模型（{provider}）根据概念图重新绘制。背面和被遮挡的结构是模型的推断，不是观测结果，请逐张核对。", provider=job["drawnBy"])]
+    if job.get("drawingWarning"):
+        warnings.append(job["drawingWarning"])
     if not consistent:
         warnings.append(tr("这几张图之间的比例不一致，建议修改视图或重新生成。"))
     sheet = job_dir / "draft_sheet.png"
     make_sheet(src, paths, sheet)
     inputs = {k: load_view(paths[k], is_ref=True) for k in ("front", "right", "top")}
     regions = measure_parts(inputs, target_length=target_length or 1.0)
-    return {"views": paths, "sheetPath": str(sheet), "draftGlbPath": None, "warnings": warnings, "parts": regions["parts"]}
+    return {"views": paths, "sheetPath": str(sheet), "warnings": warnings, "parts": regions["parts"]}

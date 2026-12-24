@@ -230,15 +230,12 @@ def test_reference_concept_approve_survives_move(tmp_path: Path, monkeypatch: py
     job = {
         "id": job_id,
         "name": "crate",
-        "kind": "concept",
         "stage": "review",
-        "method": "local",
         "createdAt": time.time(),
         "sourcePath": str(src_img),
-        "referenceFile": sheet.name,
         "referencePath": str(sheet),
         "viewPaths": {"front": str(front), "right": str(right), "top": str(top)},
-        "params": {"targetLength": 1.0, "method": "local"},
+        "params": {"targetLength": 1.0},
     }
     (jd / "job.json").write_text(json.dumps(job), encoding="utf-8")
 

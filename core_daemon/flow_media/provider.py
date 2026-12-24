@@ -30,6 +30,9 @@ from .config import _write_login, preferences
 
 _browser_lock = threading.Lock()
 LIMITS = {"image": 96 * 1024 * 1024, "video": 120 * 1024 * 1024}
+# How a search of Flow ends that shows it does not have what was ordered. After any other error it may still have it.
+NOT_THERE = {"outcome_unknown", "ambiguous_result", "account_changed", "platform_restricted", "unexpected_resolution",
+             "unexpected_aspect", "unexpected_duration"}
 
 
 def _context(store):
@@ -116,10 +119,21 @@ def _key(ctx, kind: str, name: str) -> str:
                                    ctx.node_id if ctx else None, kind, name])
 
 
-def submitted(ctx, kind: str, task: str) -> bool:
-    """Whether the current step had Flow make `task`. What Flow itself reported as failed was not made."""
-    data = (ctx.records.once_get(ctx.run_id, _key(ctx, kind, task)) or {}).get("value") or {}
+def _made(data) -> bool:
+    """Whether Flow was told to generate. What Flow itself reported as failed was not made."""
     return "intent" in data and data.get("reason") != "generation_failed"
+
+
+def submitted(ctx, kind: str, task: str) -> bool:
+    """Whether the current step had Flow make `task`."""
+    return _made((ctx.records.once_get(ctx.run_id, _key(ctx, kind, task)) or {}).get("value") or {})
+
+
+def outcome(store: Store, kind: str, task: str) -> str | None:
+    """What became of `task`, asked for outside a workflow run and under the current project: None when nothing was made
+    of it, "open" while asking for it again finds it, "lost" when it was looked for and Flow does not have it."""
+    data = Records(store).get_setting(_key(None, kind, task), {})
+    return None if not _made(data) else "lost" if data.get("lost") else "open"
 
 
 class Receipt:
@@ -133,20 +147,15 @@ class Receipt:
         self.activity = ctx or active_turn.get()
         self.records = ctx.records if ctx else Records(store)
         self.req = req
-        identity = [
-            req.kind,
-            req.prompt,
-            req.aspect,
-            req.seconds,
-            req.model,
-            req.resolution,
-            [sha256(p.read_bytes()).hexdigest() for p in req.references],
-        ]
-        self.request_hash = _hash(identity)
+        # Model and format come from the settings. What a submitted request was made with is in its `selection`.
+        ordered = [req.kind, req.prompt, req.seconds, [sha256(p.read_bytes()).hexdigest() for p in req.references]]
+        self.request_hash = _hash(ordered)
         self.run = ctx.run_id if ctx else None
-        self.key = _key(ctx, req.kind, task or (self.request_hash if ctx else uuid4().hex))
+        self.key = _key(ctx, req.kind, task or (
+            _hash([ordered, req.model, req.aspect, req.resolution]) if ctx else uuid4().hex))
         self.home = store.root / "generated_media" / "google_flow" / self.key.split(":")[1]
         self.data: dict = {}
+        self.searched = False  # whether this attempt got as far as looking for the result
         self.output = self.home / ("source.mp4" if req.kind == "video" else "source.image")
 
     def read(self):
@@ -190,15 +199,14 @@ class Receipt:
 
     def run_browser(self, context):
         req, state = self.req, self.data
-        if req.resolution == "max" and (state.get("selection") or {}).get("resolution"):
-            # A resumed download uses the tier that was chosen and paid for, never a new choice.
-            req = replace(req, resolution=state["selection"]["resolution"])
+        self.searched = False
         self.check()
         home = browser.lobby(context, stop=getattr(self.ctx, "cancel", None))
         identity = browser.account_fingerprint(home)
         if not identity:
             raise FlowError("account_unverified")
         if state.get("account") and identity != state["account"]:
+            self.searched = True
             raise FlowError("account_changed")
         _write_login(self.records, "ready", identity)
         self.check()
@@ -247,16 +255,20 @@ class Receipt:
             editor.submit(page, expected, mark)
             self.set(status="collecting")
         else:
+            # The settings may have changed since: look for what was chosen and paid for.
+            chosen = state["selection"]
+            req = replace(req, aspect=chosen.get("aspect") or req.aspect, resolution=chosen.get("resolution") or req.resolution)
             self.log(tr("Google Flow 正在恢复下载，不会再次提交"))
         self.home.mkdir(exist_ok=True, parents=True)
         partial = self.home / ("pending.mp4" if req.kind == "video" else "pending.image")
+        self.searched = True
         editor.collect(page, expected, req, partial, self.check, timeout=720 if req.kind == "video" else 300)
         details = _verify(partial, req)
         self.check()
         if self.data.get("file") and self.data["file"]["sha256"] != details["sha256"]:
             raise FlowError("receipt_mismatch")
         partial.replace(self.output)
-        self.set(status="ready", file=details, reason=None)
+        self.set(status="ready", file=details, reason=None, lost=False)
         if not self.run:
             try:
                 prune_standalone_receipts(self.store)
@@ -279,6 +291,7 @@ class Receipt:
             # run: submit once more, in a new project. Every other outcome stays tied to its first submission.
             self.data = {"account": self.data.get("account")}
             self.set(status="resubmitting")
+        again = "intent" in self.data
         while not _browser_lock.acquire(timeout=0.5):
             self.check()
         try:
@@ -290,6 +303,7 @@ class Receipt:
                         return self.run_browser(context)
                 except FlowError as exc:
                     error = exc
+                    lost = again and self.searched and exc.code in NOT_THERE
                 except Exception as exc:
                     from playwright.sync_api import Error as BrowserError
 
@@ -311,6 +325,7 @@ class Receipt:
                         ("InvalidSelectorError", "selector"), ("Invalid regular expression", "pattern"), ("not editable", "read_only")
                     ) if phrase in str(exc)), "browser_error")
                     self.log(f"Flow · {location} · {reason}")
+                    lost = False
                     error = FlowError(
                         "outcome_unknown" if "intent" in self.data else "layout_unknown",
                         retry="intent" in self.data,
@@ -318,7 +333,7 @@ class Receipt:
                 if error.code == "login_required":
                     _write_login(self.records, error.code)
                 if "intent" in self.data:
-                    self.set(status="unresolved", reason=error.code)
+                    self.set(status="unresolved", reason=error.code, lost=lost)
                 if not error.retry or attempt or error.code == "profile_busy":
                     raise error
                 self.check()

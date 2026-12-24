@@ -449,17 +449,6 @@ def test_remote_mcp_corrupt_config_and_status_warnings(tmp_path: Path):
     assert len(st["warnings"]) >= 1
 
 
-def test_reference_jobs_corrupt_job_json_raises(tmp_path: Path):
-    from core_daemon import reference_jobs
-
-    store = Store(tmp_path / "data")
-    jdir = store.root / "reference3d_jobs" / "r3d_000000000001"
-    jdir.mkdir(parents=True)
-    (jdir / "job.json").write_text("{broken", encoding="utf-8")
-    assert reference_jobs.list_jobs(store) == []
-    assert [row["path"] for row in damaged_files.listed(store)] == [str(jdir / "job.json")]
-
-
 # ---------------------------------------------------------------------------
 # Group D: blueprint_vision, component_parallel, component_parallel_assembly,
 #          component_sheets, component_steps, concept_drafts, concept_guide,

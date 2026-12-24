@@ -185,9 +185,8 @@ def test_create_and_list_all_kinds_across_projects(tmp_path: Path):
     assert [x["id"] for x in client.get("/mcp/concepts", headers=hdr_b).json()["jobs"]] == [b_sa["id"]]
     assert {x["id"] for x in client.get("/mcp/concepts?project=all", headers=hdr_a).json()["jobs"]} == {a_sa["id"], b_sa["id"]}
 
-    assert [x["id"] for x in client.get("/production/reference3d/jobs", headers=hdr_a).json()["jobs"]] == ["r3d_aaaaaaaaaaaa"]
-    assert [x["id"] for x in client.get("/production/reference3d/jobs", headers=hdr_b).json()["jobs"]] == ["r3d_bbbbbbbbbbbb"]
-    assert {x["id"] for x in client.get("/production/reference3d/jobs", headers=hdr_all).json()["jobs"]} == {"r3d_aaaaaaaaaaaa", "r3d_bbbbbbbbbbbb"}
+    assert projects.owner(store, "reference_job", "r3d_aaaaaaaaaaaa") == proj_a
+    assert projects.owner(store, "reference_job", "r3d_bbbbbbbbbbbb") == proj_b
 
     am_a = {x["id"] for x in client.get("/production/agent-model/jobs", headers=hdr_a).json()["jobs"]}
     am_b = {x["id"] for x in client.get("/production/agent-model/jobs", headers=hdr_b).json()["jobs"]}

@@ -21,7 +21,6 @@ from core_daemon import (
     editors,
     engine_projects,
     providers,
-    reference_jobs,
     remote_mcp,
     shared_files,
     single_review,
@@ -49,11 +48,6 @@ def _good_and_bad(store: Store, kind: str):
         _write(root / "cd_aaaaaaaaaaaaaaaa" / "draft.json", {
             "id": "cd_aaaaaaaaaaaaaaaa", "name": "crate", "state": "waiting", "createdAt": now, "updatedAt": now, "versions": []})
         return lambda: concept_drafts.list_drafts(store), "cd_aaaaaaaaaaaaaaaa", root / "cd_bbbbbbbbbbbbbbbb" / "draft.json"
-    if kind == "reference jobs":
-        root = store.root / "reference3d_jobs"
-        _write(root / "r3d_aaaaaaaaaaaa" / "job.json", {
-            "id": "r3d_aaaaaaaaaaaa", "name": "crate", "stage": "completed", "createdAt": now, "params": {}, "method": "local"})
-        return lambda: reference_jobs.list_jobs(store), "r3d_aaaaaaaaaaaa", root / "r3d_bbbbbbbbbbbb" / "job.json"
     if kind == "agent turns":
         root = store.root / "agent_turns"
         _write(root / "turn_aaaaaaaaaaaa" / "turn.json", {
@@ -66,7 +60,7 @@ def _good_and_bad(store: Store, kind: str):
     raise KeyError(kind)
 
 
-@pytest.mark.parametrize("kind", ["concept drafts", "reference jobs", "agent turns", "single assets"])
+@pytest.mark.parametrize("kind", ["concept drafts", "agent turns", "single assets"])
 @pytest.mark.parametrize("content", ["{broken json", "[]"])
 def test_a_damaged_record_does_not_take_its_list_with_it(tmp_path, kind, content):
     store = Store(tmp_path)

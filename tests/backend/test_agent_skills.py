@@ -180,7 +180,7 @@ def test_stage_inline_delivery_once_per_job_and_session(tmp_path: Path, monkeypa
     assert d2["skill"]["inlined"] is True
 
 
-@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "PICTURE_WAITING", "PICTURE_LOST",
+@pytest.mark.parametrize("code", ["IMAGE_GEN_NOT_CONFIGURED", "IMAGE_OUTCOME_UNKNOWN", "PICTURE_WAITING", "PICTURE_LOST", "USER_ONLY_ACTION",
                                   "REVIEW_UNAVAILABLE", "CRITIC_NO_SCORE", "GPU_PYTHON_MISSING", "AUTH_REQUIRED"])
 def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: str) -> None:
     tracker = agent_skills.SkillDeliveryTracker(Store(tmp_path))
@@ -188,6 +188,7 @@ def test_the_stable_code_of_an_error_brings_its_section(tmp_path: Path, code: st
     ref, inlined, _ = tracker.attach("model_3d", "asset_deliver", refused)
     assert ref == f"assetstudio-modeling/reference-errors#{code}" and inlined
     assert refused["skill"]["content"].startswith("## " + code) and "user" in refused["skill"]["content"]
+    assert "charge_again" not in refused["skill"]["content"]  # no call takes it
     # Without one the status still brings the general section.
     plain = {"ok": False, "error": {"code": "HTTP_409", "message": "x"}}
     assert tracker.attach("model_3d", "asset_deliver", plain)[0].endswith("#HTTP_409")
@@ -323,3 +324,43 @@ def test_a_fault_while_choosing_a_skill_leaves_the_tool_result_alone(monkeypatch
     assert res["nextHint"] == "go on"
     assert "skill" not in res
     assert any("skill attachment failed" in w and "AttributeError" in w for w in res.get("warnings") or [])
+
+
+def test_a_ui_screenshot_needs_the_app(tmp_path):
+    """Without the app there is no picture, and the call says so; with it the picture is a file."""
+    import base64
+    import threading
+    import time
+
+    store = Store(tmp_path / "data")
+    server = create_compact_mcp(store)
+    assert _call(server, "ui", {"action": "create_project", "project_name": "HUD", "template_id": "combat_hud", "theme_id": "tactical_slate"})["ok"]
+    closed = _call(server, "ui", {"action": "capture", "wait_seconds": 0.1})
+    assert not closed["ok"] and closed["error"]["details"]["code"] == "UI_PAGE_NOT_OPEN"
+    assert "Open the app on the UI page" in closed["error"]["message"] and "export_format='svg'" in closed["error"]["message"]
+    # A window that opens later learns of the new document and does not take a screenshot nobody waits for.
+    assert store.claim("window")["command"]["type"] == "ui.sync" and store.claim("window") is None
+
+    def window(answer):
+        for _ in range(600):
+            job = store.claim("window")
+            if job:
+                assert job["command"]["type"] == "ui.capture"
+                store.ack(job["id"], "window", job["lease"], answer)
+                return
+            time.sleep(0.02)
+
+    def capture(answer):
+        app = threading.Thread(target=window, args=(answer,))
+        app.start()
+        out = _call(server, "ui", {"action": "capture", "wait_seconds": 10})
+        app.join()
+        return out
+
+    picture = b"\x89PNG picture"
+    taken = capture({"ok": True, "revision": "", "data": {
+        "ok": True, "artboardId": "ab", "width": 4, "height": 2, "dataUrl": "data:image/png;base64," + base64.b64encode(picture).decode()}})
+    assert taken["ok"] and taken["data"]["artboardId"] == "ab" and "dataUrl" not in json.dumps(taken)
+    assert Path(taken["data"]["screenshotPath"]).read_bytes() == picture
+    refused = capture({"ok": False, "revision": "", "error": "save your changes first"})
+    assert not refused["ok"] and "save your changes first" in refused["error"]["message"]

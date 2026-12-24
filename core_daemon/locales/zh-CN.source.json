@@ -907,7 +907,7 @@
   "Google Flow 里没有找到这张图": {
     "text": "Google Flow 里没有找到这张图",
     "files": [
-      "core_daemon/turnaround_draw.py"
+      "core_daemon/picture_request.py"
     ]
   },
   "HTTP {code}（{hostname}）": {
@@ -1266,18 +1266,6 @@
     ],
     "files": [
       "core_daemon/skill_store.py"
-    ]
-  },
-  "Tripo 网页版生成失败": {
-    "text": "Tripo 网页版生成失败",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "Tripo 网页版生成超时": {
-    "text": "Tripo 网页版生成超时",
-    "files": [
-      "core_daemon/reference_jobs.py"
     ]
   },
   "UE5 交换包不完整或内容已变更，请核对目标目录": {
@@ -4656,8 +4644,9 @@
     "files": [
       "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/concept_guide.py",
       "core_daemon/media.py",
-      "core_daemon/turnaround_draw.py"
+      "core_daemon/picture_request.py"
     ]
   },
   "任务已修订，请重新装配": {
@@ -6046,8 +6035,7 @@
   "参考图不是有效的 base64 图片": {
     "text": "参考图不是有效的 base64 图片",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "参考图太小：至少需要 128 像素": {
@@ -6061,12 +6049,6 @@
     "params": [
       "min_size"
     ],
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "参考图左上角的斜视图是空的，无法交给 Tripo 生成": {
-    "text": "参考图左上角的斜视图是空的，无法交给 Tripo 生成",
     "files": [
       "core_daemon/reference_jobs.py"
     ]
@@ -6086,17 +6068,10 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "参考图自检失败": {
-    "text": "参考图自检失败",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "参考图超过 25 MB": {
     "text": "参考图超过 25 MB",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "参考图过大：最多 {side} × {side} 像素": {
@@ -6526,27 +6501,6 @@
       "core_daemon/local_reconstruction.py"
     ]
   },
-  "四视图任务已不再等待": {
-    "text": "四视图任务已不再等待",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "四视图建模失败": {
-    "text": "四视图建模失败",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "四视图模型 {time}": {
-    "text": "四视图模型 {time}",
-    "params": [
-      "time"
-    ],
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "四视图没有画出来：{reason}": {
     "text": "四视图没有画出来：{reason}",
     "params": [
@@ -6637,6 +6591,7 @@
   "图像模型返回的图片不能用": {
     "text": "图像模型返回的图片不能用",
     "files": [
+      "core_daemon/concept_drafts.py",
       "core_daemon/turnaround_draw.py"
     ]
   },
@@ -6680,8 +6635,7 @@
   "图片尚未生成或不存在": {
     "text": "图片尚未生成或不存在",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "图片已经画好，但取不回来了（{reason}）。重新画可能会再次计费": {
@@ -7417,7 +7371,17 @@
   "对话模型没有读对校验码或回复格式不对，未采用": {
     "text": "对话模型没有读对校验码或回复格式不对，未采用",
     "files": [
+      "core_daemon/concept_guide.py",
       "core_daemon/model_critic.py"
+    ]
+  },
+  "对话模型没有返回结果：{err}": {
+    "text": "对话模型没有返回结果：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "对象「{id}」（{kind}）不支持字段「{field}」（可选：{allowed}）。": {
@@ -10058,8 +10022,7 @@
   "无效的媒体文件路径": {
     "text": "无效的媒体文件路径",
     "files": [
-      "core_daemon/agent_model_jobs.py",
-      "core_daemon/reference_jobs.py"
+      "core_daemon/agent_model_jobs.py"
     ]
   },
   "无效的审核操作：{action}": {
@@ -11265,12 +11228,6 @@
       "core_daemon/auto_rig.py"
     ]
   },
-  "未知的四视图建模方式": {
-    "text": "未知的四视图建模方式",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "未知的场景环境：{env}（可选：{allowed}）。": {
     "text": "未知的场景环境：{env}（可选：{allowed}）。",
     "params": [
@@ -11289,15 +11246,6 @@
     ],
     "files": [
       "core_daemon/auto_rig.py"
-    ]
-  },
-  "未知的生成方式：{method}": {
-    "text": "未知的生成方式：{method}",
-    "params": [
-      "method"
-    ],
-    "files": [
-      "core_daemon/reference_jobs.py"
     ]
   },
   "未知的相机预设：{preset}（可选：{allowed}）。": {
@@ -11394,26 +11342,8 @@
       "core_daemon/ai_keys.py"
     ]
   },
-  "未配置生图渠道，无法直接再来一张。": {
-    "text": "未配置生图渠道，无法直接再来一张。",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。": {
     "text": "未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "未配置生图渠道，无法重画概念图。": {
-    "text": "未配置生图渠道，无法重画概念图。",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "未配置生图渠道，无法重画概念图。请在「AI 渠道」配置生图接口，或让 Agent 用自带生图工具重画。": {
-    "text": "未配置生图渠道，无法重画概念图。请在「AI 渠道」配置生图接口，或让 Agent 用自带生图工具重画。",
     "files": [
       "core_daemon/concept_drafts.py"
     ]
@@ -11674,22 +11604,10 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
-  "桌面版在生成过程中断开了；如果 Tripo 网页上已经生成，模型可能已经进了模型库": {
-    "text": "桌面版在生成过程中断开了；如果 Tripo 网页上已经生成，模型可能已经进了模型库",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "桌面版报告完成，但没有返回模型": {
     "text": "桌面版报告完成，但没有返回模型",
     "files": [
       "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "桌面版报告生成完成，但没有返回模型": {
-    "text": "桌面版报告生成完成，但没有返回模型",
-    "files": [
-      "core_daemon/reference_jobs.py"
     ]
   },
   "桌面版没有在线": {
@@ -11817,22 +11735,19 @@
       "core_daemon/concept_guide.py"
     ]
   },
-  "概念图体积超出限制": {
-    "text": "概念图体积超出限制",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "概念图数据格式无效": {
-    "text": "概念图数据格式无效",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "概念图文件": {
     "text": "概念图文件",
     "files": [
       "core_daemon/workflow/model3d/plan.py"
+    ]
+  },
+  "概念图没有画出来：{reason}": {
+    "text": "概念图没有画出来：{reason}",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/concept_drafts.py"
     ]
   },
   "概念图的未见区域由本地推断，草稿投影不能作为独立实拍证据。": {
@@ -12203,6 +12118,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "正在生成概念图，请等它完成": {
+    "text": "正在生成概念图，请等它完成",
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
   "正在画的那一张": {
     "text": "正在画的那一张",
     "files": [
@@ -12515,6 +12436,12 @@
       "core_daemon/workflow/vfx_steps/steps.py"
     ]
   },
+  "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。": {
+    "text": "没有可用的生图渠道，无法把概念图画成正视、右视和俯视图。请在「AI 渠道」配置生图渠道，然后重试。",
+    "files": [
+      "core_daemon/concept_views.py"
+    ]
+  },
   "没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。": {
     "text": "没有可用的生图渠道，无法根据文字先画概念图。请在「AI 渠道」配置图像模型，或直接上传一张概念图。",
     "files": [
@@ -12717,18 +12644,6 @@
       "core_daemon/vfx_library.py"
     ]
   },
-  "没有连上 AssetStudio 桌面版：Tripo 网页版生成需要打开桌面版": {
-    "text": "没有连上 AssetStudio 桌面版：Tripo 网页版生成需要打开桌面版",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
-  "没有连上 AssetStudio 桌面版：Tripo 网页版生成需要打开桌面版（或者桌面版正在跑别的网页生成）": {
-    "text": "没有连上 AssetStudio 桌面版：Tripo 网页版生成需要打开桌面版（或者桌面版正在跑别的网页生成）",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "没有选定可进行母带处理的音效": {
     "text": "没有选定可进行母带处理的音效",
     "files": [
@@ -12742,6 +12657,12 @@
     ],
     "files": [
       "core_daemon/game_asset.py"
+    ]
+  },
+  "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型": {
+    "text": "没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "没有配置生图渠道，请提供一张概念图的文件路径。": {
@@ -13494,8 +13415,8 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。": {
-    "text": "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试会再画一次，并再次计费。",
+  "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": {
+    "text": "画四视图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。",
     "params": [
       "reason"
     ],
@@ -13539,6 +13460,24 @@
     "text": "画板名称无效",
     "files": [
       "core_daemon/ui_vector.py"
+    ]
+  },
+  "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。": {
+    "text": "画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/concept_drafts.py"
+    ]
+  },
+  "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。": {
+    "text": "画正视、右视和俯视图的请求没有收到结果：{reason}。图可能已经画出并计费，这个任务不会再画一次。新建任务会重新画，并再次计费。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/concept_views.py"
     ]
   },
   "画笔不透明度必须在 0 到 1 之间": {
@@ -13597,6 +13536,15 @@
   },
   "画面中检测到多个分离物体，建议每张概念图只保留一个完整主体。": {
     "text": "画面中检测到多个分离物体，建议每张概念图只保留一个完整主体。",
+    "files": [
+      "core_daemon/concept_guide.py"
+    ]
+  },
+  "画面内容没有核对：{reason}": {
+    "text": "画面内容没有核对：{reason}",
+    "params": [
+      "reason"
+    ],
     "files": [
       "core_daemon/concept_guide.py"
     ]
@@ -13943,6 +13891,12 @@
     ],
     "files": [
       "core_daemon/editor_updates.py"
+    ]
+  },
+  "离线模式": {
+    "text": "离线模式",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "离线模式，没有做模型评审": {
@@ -15260,12 +15214,6 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "缺少概念图文件": {
-    "text": "缺少概念图文件",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "缺少模型文件，无法生成碰撞体": {
     "text": "缺少模型文件，无法生成碰撞体",
     "files": [
@@ -15366,6 +15314,12 @@
     "text": "网格名称缺失或重复，无法一一匹配高低模",
     "files": [
       "core_daemon/workflow/model3d/deliver_steps.py"
+    ]
+  },
+  "网格检查没有通过，通过之后才做模型评审": {
+    "text": "网格检查没有通过，通过之后才做模型评审",
+    "files": [
+      "core_daemon/single_asset.py"
     ]
   },
   "网格检测到 {n} 条非流形边。": {
@@ -16344,12 +16298,6 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "请先上传概念图": {
-    "text": "请先上传概念图",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "请先使用 task_id 准备并复核组件图": {
     "text": "请先使用 task_id 准备并复核组件图",
     "files": [
@@ -16382,12 +16330,6 @@
   },
   "请先提供模型描述或参考图片": {
     "text": "请先提供模型描述或参考图片",
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "请先提供需要重画的原图": {
-    "text": "请先提供需要重画的原图",
     "files": [
       "core_daemon/concept_drafts.py"
     ]
@@ -16831,6 +16773,15 @@
     ],
     "files": [
       "core_daemon/model_critic.py"
+    ]
+  },
+  "读取对话模型配置失败：{err}": {
+    "text": "读取对话模型配置失败：{err}",
+    "params": [
+      "err"
+    ],
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "账号授权已失效，请联网登录后再试": {
@@ -17286,12 +17237,6 @@
       "core_daemon/concept_drafts.py"
     ]
   },
-  "还没有配置 Tripo API Key：请在「AI 渠道」里填写，或改用 Tripo 网页版": {
-    "text": "还没有配置 Tripo API Key：请在「AI 渠道」里填写，或改用 Tripo 网页版",
-    "files": [
-      "core_daemon/reference_jobs.py"
-    ]
-  },
   "这一步": {
     "text": "这一步",
     "files": [
@@ -17319,26 +17264,8 @@
       "core_daemon/single_asset.py"
     ]
   },
-  "这一轮最多保留 {max} 张候选图": {
-    "text": "这一轮最多保留 {max} 张候选图",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
   "这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。": {
     "text": "这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。",
-    "params": [
-      "max"
-    ],
-    "files": [
-      "core_daemon/concept_drafts.py"
-    ]
-  },
-  "这一轮最多生成 {max} 张候选图": {
-    "text": "这一轮最多生成 {max} 张候选图",
     "params": [
       "max"
     ],
@@ -17567,6 +17494,12 @@
     ],
     "files": [
       "core_daemon/skill_store.py"
+    ]
+  },
+  "这张图还没有检查": {
+    "text": "这张图还没有检查",
+    "files": [
+      "core_daemon/concept_guide.py"
     ]
   },
   "这条会话来自旧版本或仍在运行，不能重试，请重新发送指令": {

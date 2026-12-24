@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import base64
-import io
 import json
 import re
 import shutil
 import time
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from PIL import Image
 
-from . import ai_keys, concept_guide, damaged_files, media, projects, turnaround_draw
+from . import ai_keys, concept_guide, damaged_files, picture_request, projects, shared_files, turnaround_draw
 from .i18n import tr
 from .local_reconstruction import local_file
 from .store import Problem, Store
@@ -24,7 +23,6 @@ CANDIDATE_ID_RE = re.compile(r"^c[1-9][0-9]{0,2}$")
 DEFAULT_CANDIDATES = 1
 MAX_CANDIDATES_PER_ROUND = 4
 MAX_TOTAL_CANDIDATES = 16
-VALID_SOURCES = ("image_channel", "agent_tool", "user_upload")
 
 
 def _root(store: Store) -> Path:
@@ -51,39 +49,61 @@ def _read(folder: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _save_image_file(dest: Path, *, src_path: Path | None = None, raw_bytes: bytes | None = None) -> None:
-    if raw_bytes is not None:
-        with Image.open(io.BytesIO(raw_bytes)) as im:
-            im.load()
-            if im.format == "PNG":
-                dest.write_bytes(raw_bytes)
-            else:
-                im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB").save(dest, format="PNG")
-        return
-    if src_path is not None:
-        with Image.open(src_path) as im:
-            im.load()
-            if im.format == "PNG":
-                shutil.copyfile(src_path, dest)
-            else:
-                im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB").save(dest, format="PNG")
-        return
-    raise Problem(422, tr("缺少概念图文件"))
+def _failed(reason: str) -> str:
+    return tr("概念图没有画出来：{reason}", reason=reason)
 
 
-def _decode_base64_image(raw: str) -> bytes:
-    text = str(raw or "").strip()
-    if not text:
-        raise Problem(422, tr("请先上传概念图"))
-    if "," in text and text.lower().startswith("data:"):
-        text = text.split(",", 1)[1].strip()
-    try:
-        data = base64.b64decode(text, validate=False)
-    except Exception as exc:
-        raise Problem(422, tr("概念图数据格式无效")) from exc
-    if not data or len(data) > 25 * 1024 * 1024:
-        raise Problem(422, tr("概念图体积超出限制"))
-    return data
+def _unanswered(reason: str) -> str:
+    return tr("画概念图的请求没有收到结果：{reason}。图可能已经画出并计费，重试后再画一次会再次计费。", reason=reason)
+
+
+def _undecided(state: dict[str, Any]) -> bool:
+    """A request has no known outcome, and the person was told: another one is up to them."""
+    return bool((state.get("asked") or {}).get("reason"))
+
+
+def _settled(store: Store, folder: Path, state: dict[str, Any]) -> dict[str, Any]:
+    """The draft, for whoever holds its folder. One that still says it is being drawn was cut off: it says so and waits
+    for the person, like one whose picture was refused."""
+    if state["state"] != "generating":
+        return state
+    asked, reason = state.get("asked"), picture_request.interrupted()
+    if lost := picture_request.undecided(store, asked):
+        state["asked"] = {**asked, "reason": lost}
+    for row in state["candidates"]:
+        row["check"] = row["check"] or concept_guide.check(folder / row["file"], use_vision=False)
+    state.update(state="waiting", updatedAt=time.time(), drawError=_failed(reason) if state.get("toDraw", 1) else "")
+    _save(folder, state)
+    return state
+
+
+def _load(store: Store, folder: Path) -> dict[str, Any]:
+    state = _read(folder)
+    held = shared_files.lease(folder) if state["state"] == "generating" else None
+    if held is None:
+        return state
+    with closing(held):
+        return _settled(store, folder, _read(folder))
+
+
+@contextmanager
+def _working(store: Store, folder: Path):
+    """The draft, for whoever changes it. Nobody else does meanwhile, least of all while a picture is being paid for."""
+    _read(folder)
+    held = shared_files.lease(folder)
+    if held is None:
+        raise Problem(409, tr("正在生成概念图，请等它完成"))
+    with closing(held):
+        yield _settled(store, folder, _read(folder))
+
+
+def _as_png(source: Path, dest: Path) -> None:
+    with Image.open(source) as im:
+        im.load()
+        if im.format != "PNG":
+            im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB").save(dest, format="PNG")
+        elif source != dest:
+            shutil.copyfile(source, dest)
 
 
 def _channel_configured(store: Store) -> dict[str, Any] | None:
@@ -93,20 +113,6 @@ def _channel_configured(store: Store) -> dict[str, Any] | None:
     if cfg.get("protocol") not in ("mcp_image","google_flow") and not cfg.get("apiKey"):
         return None
     return cfg
-
-
-def _generate_via_channel(
-    store: Store,
-    prompt: str,
-    *,
-    reference_path: Path | None = None,
-) -> dict[str, Any] | None:
-    """Generate one picture via the user's configured image channel; never names a specific server or local model."""
-    cfg = _channel_configured(store)
-    if cfg is None:
-        return None
-    refs = [reference_path] if reference_path is not None else []
-    return media.configured_image(store, prompt, refs)
 
 
 def _checked(store: Store, picture: Path, drawn: dict[str, Any]) -> dict[str, Any]:
@@ -178,6 +184,9 @@ def _project_for_ui(store: Store, state: dict[str, Any], *, include_paths: bool 
         "prompt": state.get("prompt") or "",
         "candidates": cands_out,
         "rounds": list(state.get("rounds") or []),
+        # Why a picture is missing: the channel's reason, and whether another try may be charged again.
+        "drawError": _unanswered(state["asked"]["reason"]) if _undecided(state) else state.get("drawError") or "",
+        "lostPicture": state["asked"]["task"] if _undecided(state) else None,
         "channelAvailable": turnaround_draw.available(store),
         # Modelling starts with drawings of the approved picture: said before the approval, not after it.
         "viewsWarning": turnaround_draw.missing(store) if state["state"] != "approved" else None,
@@ -204,9 +213,7 @@ def candidate_image_path(store: Store, draft_id: str, candidate_id: str) -> tupl
 
 
 def get_draft(store: Store, draft_id: str, *, include_paths: bool = False) -> dict[str, Any]:
-    folder = _folder(store, draft_id)
-    state = _read(folder)
-    return _project_for_ui(store, state, include_paths=include_paths)
+    return _project_for_ui(store, _load(store, _folder(store, draft_id)), include_paths=include_paths)
 
 
 def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) -> list[dict[str, Any]]:
@@ -219,6 +226,8 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
             state = json.loads(jf.read_text(encoding="utf-8"))
             if not isinstance(state, dict) or state.get("id") != jf.parent.name:
                 raise ValueError(tr("概念草图记录 {name} 格式无效", name=jf.parent.name))
+            if state.get("state") == "generating":
+                state = _load(store, jf.parent)
         except FileNotFoundError:
             continue
         except (OSError, ValueError) as exc:
@@ -236,6 +245,115 @@ def list_drafts(store: Store, *, limit: int = 20, project: str | None = None) ->
     return out
 
 
+def _candidate(state: dict[str, Any], source: str, model: dict[str, Any], late: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A new candidate of the current round. `late`: the earlier request it answers, with the words of its own round."""
+    ident = _next_candidate_id(state)
+    entry, prompt = (state["rounds"][late["entry"]], late["text"]) if late else (state["rounds"][-1], state["prompt"])
+    return {"id": ident, "file": f"{ident}.png", "source": source, "round": entry["round"], "createdAt": time.time(),
+            "prompt": prompt, "model": model.get("model") or None, "channelName": model.get("channelName") or None, "check": None}
+
+
+def _add(state: dict[str, Any], candidate: dict[str, Any], late: dict[str, Any] | None = None) -> None:
+    state["candidates"].append(candidate)
+    state["rounds"][late["entry"] if late else -1]["candidateIds"].append(candidate["id"])
+    state.update(selectedCandidateId=candidate["id"], channelMessage=None, updatedAt=time.time())
+    if not late:
+        state["declineNote"] = ""
+
+
+def _need_room(state: dict[str, Any], round_num: int, count: int) -> None:
+    if len(_round_candidates(state, round_num)) + count > MAX_CANDIDATES_PER_ROUND:
+        raise Problem(409, tr("这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。", max=MAX_CANDIDATES_PER_ROUND), code="CANDIDATE_LIMIT")
+    if len(state["candidates"]) + count > MAX_TOTAL_CANDIDATES:
+        raise Problem(409, tr("草稿候选图数量已达上限，请新建草稿"), code="CANDIDATE_LIMIT")
+
+
+def _begin(store: Store, folder: Path, state: dict[str, Any], *, action: str, note: str, count: int) -> None:
+    """Room for `count` more pictures and what they show. A declined draft goes on in its next round."""
+    round_num = _current_round(state) + (state["state"] == "declined")
+    _need_room(state, round_num, count)
+    wanted = {"project_brief": concept_guide.active_project_brief(store), "notes": note or state["declineNote"] or state["notes"]}
+    if state["sourceImage"]:
+        seen = concept_guide.check(folder / state["sourceImage"], store=store, use_vision=False)
+        state["prompt"] = concept_guide.build_redraw_prompt(description=state["description"], findings=seen.get("findings"), **wanted)
+    else:
+        state["prompt"] = concept_guide.build_concept_prompt(state["description"], **wanted)
+    state["rounds"].append({"round": round_num, "at": time.time(), "action": action, "note": note, "candidateIds": []})
+
+
+def _draw(store: Store, folder: Path, state: dict[str, Any], channel: dict[str, Any], count: int) -> None:
+    """`count` candidates from the image channel, each kept as it arrives. Without a picture the draft waits for the person
+    and says why; a request whose outcome is unknown is never repeated by itself. A picture that Flow still has for other
+    words is paid for: it is fetched first and kept with the round that asked for it, and does not answer this one."""
+    refs = [folder / state["sourceImage"]] if state["sourceImage"] else []
+    project = projects.owner(store, "concept_draft", state["id"])
+
+    def record(asked: dict[str, Any] | None, _drawn: bool) -> None:
+        state.update(asked=asked and {"entry": len(state["rounds"]) - 1, **asked}, updatedAt=time.time())
+        _save(folder, state)
+
+    state.update(state="generating", drawError="", toDraw=count)
+    try:
+        while state["toDraw"]:
+            asked = state.get("asked")
+            late = asked if asked and asked["text"] != state["prompt"] and picture_request.standing(store, asked) == "open" else None
+            row = _candidate(state, "image_channel", {}, late)
+            picture = folder / row["file"]
+            drawn = picture_request.draw(store, channel, state["prompt"], refs, picture, asked, record,
+                                         project=project, failed=_failed, unanswered=_unanswered)
+            try:
+                _as_png(picture, picture)
+            except (OSError, ValueError, SyntaxError) as exc:
+                picture.unlink()
+                raise Problem(502, _failed(tr("图像模型返回的图片不能用"))) from exc
+            row.update(model=drawn.get("model") or None, channelName=drawn.get("channelName") or None)
+            _add(state, row, late)
+            if not late:
+                state["toDraw"] -= 1
+            _save(folder, state)
+            row["check"] = _checked(store, picture, drawn)
+            if late:
+                _need_room(state, _current_round(state), state["toDraw"])
+    except Exception as exc:
+        state["drawError"] = str(exc) or type(exc).__name__
+        if isinstance(exc, Problem):
+            raise Problem(exc.status, str(exc), code=exc.code, extra={**exc.extra, "draftId": state["id"]}) from exc
+        raise
+    finally:
+        state.update(state="waiting", updatedAt=time.time())
+        _save(folder, state)
+
+
+def _create(store: Store, *, redraw_from: str | None, source_job_id: str | None, turn_id: str | None) -> Path:
+    ident, now = "cd_" + uuid4().hex[:16], time.time()
+    source = local_file(redraw_from, image=True) if redraw_from else None
+    folder = _folder(store, ident)
+    folder.mkdir(parents=True, exist_ok=True)
+    if source:
+        _as_png(source, folder / "source.png")
+    _save(folder, {
+        "id": ident,
+        "description": "",
+        "assumption": "",
+        "notes": "",
+        "state": "waiting",
+        "createdAt": now,
+        "updatedAt": now,
+        "sourceImage": "source.png" if source else None,
+        "sourceJobId": source_job_id,
+        "candidates": [],
+        "selectedCandidateId": None,
+        "approvedCandidateId": None,
+        "singleAssetJobId": None,
+        "declineNote": "",
+        "prompt": "",
+        "rounds": [],
+        **({"turnId": str(turn_id).strip()} if str(turn_id or "").strip() else {}),
+    })
+    projects.record_item(store, "concept_draft", ident)
+    return folder
+
+
 def propose(
     store: Store,
     *,
@@ -247,7 +365,6 @@ def propose(
     draft_id: str | None = None,
     redraw_from: str | None = None,
     source_job_id: str | None = None,
-    source: str | None = None,
     turn_id: str | None = None,
 ) -> dict[str, Any]:
     """Create a concept draft or add candidates to an existing open draft. Never approves."""
@@ -257,295 +374,42 @@ def propose(
             tr("每次最多生成 {max} 张候选图（默认 1 张）", max=MAX_CANDIDATES_PER_ROUND),
             code="INVALID_CANDIDATE_COUNT",
         )
-    if images is not None:
-        if not isinstance(images, list) or len(images) > MAX_CANDIDATES_PER_ROUND:
-            raise Problem(
-                422,
-                tr("单次最多提交 {max} 张候选图", max=MAX_CANDIDATES_PER_ROUND),
-                code="INVALID_CANDIDATE_COUNT",
-            )
-    clean_desc = str(description or "").strip()[:1000]
-    clean_notes = str(notes or "").strip()[:1000]
-    clean_assumption = str(assumption or "").strip()[:400]
-    now = time.time()
+    if images is not None and (not isinstance(images, list) or len(images) > MAX_CANDIDATES_PER_ROUND):
+        raise Problem(
+            422,
+            tr("单次最多提交 {max} 张候选图", max=MAX_CANDIDATES_PER_ROUND),
+            code="INVALID_CANDIDATE_COUNT",
+        )
+    pictures = [local_file(raw, image=True) for raw in images or []]
+    given = {"description": str(description or "").strip()[:1000], "notes": str(notes or "").strip()[:1000],
+             "assumption": str(assumption or "").strip()[:400]}
+    if not draft_id and not given["description"] and not pictures and not redraw_from:
+        raise Problem(422, tr("请先提供模型描述或参考图片"))
+    channel = None if pictures else _channel_configured(store)
+    folder = _folder(store, draft_id) if draft_id else _create(store, redraw_from=redraw_from, source_job_id=source_job_id, turn_id=turn_id)
 
-    if draft_id:
-        folder = _folder(store, draft_id)
-        state = _read(folder)
+    with _working(store, folder) as state:
         if state["state"] == "approved":
             raise Problem(409, tr("该概念图草稿已确认并开始建模，请新建草稿"))
-        if clean_desc:
-            state["description"] = clean_desc
-        if clean_notes:
-            state["notes"] = clean_notes
-        if clean_assumption:
-            state["assumption"] = clean_assumption
-        cur_round = _current_round(state)
-        if state["state"] == "declined":
-            cur_round += 1
-        existing_in_round = len(_round_candidates(state, cur_round))
-    else:
-        if not clean_desc and not images and not redraw_from:
-            raise Problem(422, tr("请先提供模型描述或参考图片"))
-        ident = "cd_" + uuid4().hex[:16]
-        folder = _folder(store, ident)
-        folder.mkdir(parents=True, exist_ok=True)
-        cur_round = 1
-        existing_in_round = 0
-        state = {
-            "id": ident,
-            "description": clean_desc,
-            "assumption": clean_assumption,
-            "notes": clean_notes,
-            "state": "generating",
-            "createdAt": now,
-            "updatedAt": now,
-            "sourceImage": None,
-            "sourceJobId": source_job_id,
-            "candidates": [],
-            "selectedCandidateId": None,
-            "approvedCandidateId": None,
-            "singleAssetJobId": None,
-            "declineNote": "",
-            "prompt": "",
-            "rounds": [],
-            **({"turnId": str(turn_id).strip()} if str(turn_id or "").strip() else {}),
-        }
-        if redraw_from:
-            ref_path = local_file(redraw_from, image=True)
-            _save_image_file(folder / "source.png", src_path=ref_path)
-            state["sourceImage"] = "source.png"
-        _save(folder, state)
-        projects.record_item(store, "concept_draft", ident)
-
-    ref_file = (folder / state["sourceImage"]) if state.get("sourceImage") else None
-    brief = concept_guide.active_project_brief(store)
-    effective_notes = clean_notes or state.get("declineNote") or state.get("notes") or ""
-    if ref_file and ref_file.is_file():
-        ref_check = concept_guide.check(ref_file, store=store, use_vision=False)
-        prompt = concept_guide.build_redraw_prompt(
-            description=state["description"],
-            project_brief=brief,
-            notes=effective_notes,
-            findings=ref_check.get("findings"),
-        )
-    else:
-        prompt = concept_guide.build_concept_prompt(
-            state["description"],
-            project_brief=brief,
-            notes=effective_notes,
-        )
-    state["prompt"] = prompt
-
-    added_ids: list[str] = []
-    channel_msg: str | None = None
-
-    if images:
-        if existing_in_round + len(images) > MAX_CANDIDATES_PER_ROUND:
-            raise Problem(
-                409,
-                tr("这一轮最多保留 {max} 张候选图", max=MAX_CANDIDATES_PER_ROUND),
-                code="CANDIDATE_LIMIT",
-            )
-        if len(state["candidates"]) + len(images) > MAX_TOTAL_CANDIDATES:
-            raise Problem(409, tr("草稿候选图数量已达上限，请新建草稿"), code="CANDIDATE_LIMIT")
-        cand_source = source if source in VALID_SOURCES else "agent_tool"
-        for raw_img in images:
-            src_path = local_file(raw_img, image=True)
-            cid = _next_candidate_id(state)
-            fname = f"{cid}.png"
-            dest = folder / fname
-            _save_image_file(dest, src_path=src_path)
-            checked = concept_guide.check(dest, store=store)
-            state["candidates"].append(
-                {
-                    "id": cid,
-                    "file": fname,
-                    "source": cand_source,
-                    "round": cur_round,
-                    "createdAt": time.time(),
-                    "prompt": prompt,
-                    "model": None,
-                    "channelName": None,
-                    "check": checked,
-                }
-            )
-            added_ids.append(cid)
-    else:
-        if existing_in_round + count > MAX_CANDIDATES_PER_ROUND:
-            raise Problem(
-                409,
-                tr("这一轮最多生成 {max} 张候选图", max=MAX_CANDIDATES_PER_ROUND),
-                code="CANDIDATE_LIMIT",
-            )
-        if len(state["candidates"]) + count > MAX_TOTAL_CANDIDATES:
-            raise Problem(409, tr("草稿候选图数量已达上限，请新建草稿"), code="CANDIDATE_LIMIT")
-        cfg = _channel_configured(store)
-        if cfg is None:
-            channel_msg = tr("当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。")
+        state.update({key: value for key, value in given.items() if value})
+        _begin(store, folder, state, note=given["notes"], count=len(pictures) or count,
+               action="redraw" if state["sourceImage"] else "add_candidates" if draft_id else "propose")
+        if pictures:
+            for path in pictures:
+                row = _candidate(state, "agent_tool", {})
+                _as_png(path, folder / row["file"])
+                row["check"] = concept_guide.check(folder / row["file"], store=store)
+                _add(state, row)
+            state["drawError"] = ""
+            if _undecided(state):
+                state["asked"] = None  # there is a picture now, so nobody has to decide about the lost one
+        elif channel is None:
+            state["channelMessage"] = tr("当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。")
         else:
-            state["state"] = "generating"
-            state["updatedAt"] = time.time()
-            _save(folder, state)
-            for _ in range(count):
-                gen = _generate_via_channel(store, prompt, reference_path=ref_file)
-                if gen is None:
-                    channel_msg = tr("当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。")
-                    break
-                cid = _next_candidate_id(state)
-                fname = f"{cid}.png"
-                dest = folder / fname
-                _save_image_file(dest, raw_bytes=gen["imageBytes"])
-                checked = _checked(store, dest, gen)
-                state["candidates"].append(
-                    {
-                        "id": cid,
-                        "file": fname,
-                        "source": "image_channel",
-                        "round": cur_round,
-                        "createdAt": time.time(),
-                        "prompt": prompt,
-                        "model": gen.get("model") or None,
-                        "channelName": gen.get("channelName") or None,
-                        "check": checked,
-                    }
-                )
-                added_ids.append(cid)
-
-    if added_ids:
-        state["selectedCandidateId"] = added_ids[-1]
-        state["declineNote"] = ""
-        state["channelMessage"] = None
-    elif channel_msg:
-        state["channelMessage"] = channel_msg
-
-    state["state"] = "waiting"
-    state["updatedAt"] = time.time()
-    state["rounds"].append(
-        {
-            "round": cur_round,
-            "at": state["updatedAt"],
-            "action": "redraw" if ref_file else ("add_candidates" if draft_id else "propose"),
-            "note": clean_notes,
-            "candidateIds": added_ids,
-        }
-    )
-    _save(folder, state)
-    return _project_for_ui(store, state, include_paths=True)
-
-
-def redraw_from_upload(
-    store: Store,
-    *,
-    image_base64: str | None = None,
-    source_job_id: str | None = None,
-    description: str = "",
-    notes: str = "",
-) -> dict[str, Any]:
-    """Create a concept draft by redrawing an uploaded picture or an existing single-asset concept."""
-    cfg = _channel_configured(store)
-    if cfg is None:
-        raise Problem(
-            422,
-            tr("未配置生图渠道，无法重画概念图。请在「AI 渠道」配置生图接口，或让 Agent 用自带生图工具重画。"),
-            code="IMAGE_GEN_NOT_CONFIGURED",
-        )
-    ident = "cd_" + uuid4().hex[:16]
-    folder = _folder(store, ident)
-    folder.mkdir(parents=True, exist_ok=True)
-    src_dest = folder / "source.png"
-
-    clean_desc = str(description or "").strip()[:1000]
-    if source_job_id:
-        from . import single_asset
-
-        sa_root = single_asset._folder(store, source_job_id)
-        single_asset._read(sa_root)
-        _save_image_file(src_dest, src_path=sa_root / "concept.png")
-    elif image_base64:
-        raw = _decode_base64_image(image_base64)
-        _save_image_file(src_dest, raw_bytes=raw)
-    else:
-        shutil.rmtree(folder, ignore_errors=True)
-        raise Problem(422, tr("请先提供需要重画的原图"))
-
-    now = time.time()
-    src_check = concept_guide.check(src_dest, store=store, use_vision=False)
-    brief = concept_guide.active_project_brief(store)
-    prompt = concept_guide.build_redraw_prompt(
-        description=clean_desc,
-        project_brief=brief,
-        notes=notes,
-        findings=src_check.get("findings"),
-    )
-    state: dict[str, Any] = {
-        "id": ident,
-        "description": clean_desc,
-        "assumption": "",
-        "notes": str(notes or "").strip()[:1000],
-        "state": "generating",
-        "createdAt": now,
-        "updatedAt": now,
-        "sourceImage": "source.png",
-        "sourceJobId": source_job_id,
-        "candidates": [],
-        "selectedCandidateId": None,
-        "approvedCandidateId": None,
-        "singleAssetJobId": None,
-        "declineNote": "",
-        "prompt": prompt,
-        "rounds": [],
-    }
-    _save(folder, state)
-    projects.record_item(store, "concept_draft", ident)
-
-    gen = _generate_via_channel(store, prompt, reference_path=src_dest)
-    if gen is None:
-        raise Problem(
-            422,
-            tr("未配置生图渠道，无法重画概念图。"),
-            code="IMAGE_GEN_NOT_CONFIGURED",
-        )
-    cid = "c1"
-    fname = f"{cid}.png"
-    dest = folder / fname
-    _save_image_file(dest, raw_bytes=gen["imageBytes"])
-    checked = _checked(store, dest, gen)
-    state["candidates"].append(
-        {
-            "id": cid,
-            "file": fname,
-            "source": "image_channel",
-            "round": 1,
-            "createdAt": time.time(),
-            "prompt": prompt,
-            "model": gen.get("model") or None,
-            "channelName": gen.get("channelName") or None,
-            "check": checked,
-        }
-    )
-    state["selectedCandidateId"] = cid
-    state["state"] = "waiting"
-    state["updatedAt"] = time.time()
-    state["rounds"].append(
-        {
-            "round": 1,
-            "at": state["updatedAt"],
-            "action": "redraw",
-            "note": state["notes"],
-            "candidateIds": [cid],
-        }
-    )
-    _save(folder, state)
-    return _project_for_ui(store, state, include_paths=False)
-
-
-def check_upload(store: Store, *, image_base64: str) -> dict[str, Any]:
-    """Run advisory checks on an uploaded base64 image without persisting a draft."""
-    raw = _decode_base64_image(image_base64)
-    with Image.open(io.BytesIO(raw)) as im:
-        im.load()
-        return concept_guide.check(im, store=store, use_vision=False)
+            _draw(store, folder, state, channel, count)
+        state.update(state="waiting", updatedAt=time.time())
+        _save(folder, state)
+        return _project_for_ui(store, state, include_paths=True)
 
 
 # ---------------------------------------------------------------------------
@@ -566,168 +430,101 @@ def approve(
     from . import single_asset
 
     folder = _folder(store, draft_id)
-    state = _read(folder)
-    if state["state"] == "approved":
-        raise Problem(409, tr("该概念图草稿已经确认过了"))
-    candidates = state.get("candidates") or []
-    if not candidates:
-        raise Problem(409, tr("还没有可供确认的候选图"))
-    target_id = candidate_id or state.get("selectedCandidateId") or candidates[-1]["id"]
-    chosen = next((c for c in candidates if c["id"] == target_id), None)
-    if chosen is None:
-        raise Problem(422, tr("找不到选中的候选图"))
-    cand_path = folder / chosen["file"]
-    if not cand_path.is_file():
-        raise Problem(404, tr("候选图片文件不存在"))
+    with _working(store, folder) as state:
+        if state["state"] == "approved":
+            raise Problem(409, tr("该概念图草稿已经确认过了"))
+        candidates = state.get("candidates") or []
+        if not candidates:
+            raise Problem(409, tr("还没有可供确认的候选图"))
+        target_id = candidate_id or state.get("selectedCandidateId") or candidates[-1]["id"]
+        chosen = next((c for c in candidates if c["id"] == target_id), None)
+        if chosen is None:
+            raise Problem(422, tr("找不到选中的候选图"))
+        cand_path = folder / chosen["file"]
+        if not cand_path.is_file():
+            raise Problem(404, tr("候选图片文件不存在"))
 
-    resolved_usage = str(usage if usage is not None else (state.get("description") or "")).strip()[:500]
-    create_params: dict[str, Any] = {
-        "reference": str(cand_path),
-        "quality": quality,
-        "engine": engine,
-        "articulated": articulated,
-    }
-    if resolved_usage:
-        create_params["usage"] = resolved_usage
-    job = single_asset.create(
-        store,
-        create_params,
-        name=_short_name(state.get("description") or ""),
-        turn_id=state.get("turnId"),
-        draft_id=state["id"],
-    )
-    now = time.time()
-    state["state"] = "approved"
-    state["approvedCandidateId"] = chosen["id"]
-    state["selectedCandidateId"] = chosen["id"]
-    state["singleAssetJobId"] = job["id"]
-    state["updatedAt"] = now
-    state["rounds"].append(
-        {
-            "round": _current_round(state),
-            "at": now,
-            "action": "approve",
-            "note": chosen["id"],
-            "candidateIds": [chosen["id"]],
+        resolved_usage = str(usage if usage is not None else (state.get("description") or "")).strip()[:500]
+        create_params: dict[str, Any] = {
+            "reference": str(cand_path),
+            "quality": quality,
+            "engine": engine,
+            "articulated": articulated,
         }
-    )
-    _save(folder, state)
-    return {
-        "draft": _project_for_ui(store, state, include_paths=False),
-        "job": job,
-    }
+        if resolved_usage:
+            create_params["usage"] = resolved_usage
+        job = single_asset.create(
+            store,
+            create_params,
+            name=_short_name(state.get("description") or ""),
+            turn_id=state.get("turnId"),
+            draft_id=state["id"],
+        )
+        now = time.time()
+        state["state"] = "approved"
+        state["approvedCandidateId"] = chosen["id"]
+        state["selectedCandidateId"] = chosen["id"]
+        state["singleAssetJobId"] = job["id"]
+        state["updatedAt"] = now
+        state["rounds"].append(
+            {
+                "round": _current_round(state),
+                "at": now,
+                "action": "approve",
+                "note": chosen["id"],
+                "candidateIds": [chosen["id"]],
+            }
+        )
+        _save(folder, state)
+        return {
+            "draft": _project_for_ui(store, state, include_paths=False),
+            "job": job,
+        }
 
 
 def decline(store: Store, draft_id: str, *, note: str) -> dict[str, Any]:
     """User declines the current candidates with feedback; draft stays open for the agent's next round."""
     folder = _folder(store, draft_id)
-    state = _read(folder)
-    if state["state"] == "approved":
-        raise Problem(409, tr("已确认开始建模的草稿不能再退回"))
-    clean_note = str(note or "").strip()[:1000]
-    if not clean_note:
-        raise Problem(422, tr("请写明哪里不对，方便 Agent 重画"))
-    now = time.time()
-    state["state"] = "declined"
-    state["declineNote"] = clean_note
-    state["notes"] = clean_note
-    state["updatedAt"] = now
-    state["rounds"].append(
-        {
-            "round": _current_round(state),
-            "at": now,
-            "action": "decline",
-            "note": clean_note,
-            "candidateIds": [],
-        }
-    )
-    _save(folder, state)
-    return _project_for_ui(store, state, include_paths=False)
-
-
-def another(store: Store, draft_id: str, *, notes: str | None = None) -> dict[str, Any]:
-    """User asks for one more candidate in the current round (capped at 4 per round)."""
-    folder = _folder(store, draft_id)
-    state = _read(folder)
-    if state["state"] == "approved":
-        raise Problem(409, tr("已确认开始建模的草稿不能再追加候选图"))
-    cur_round = _current_round(state)
-    if state["state"] == "declined":
-        cur_round += 1
-    if len(_round_candidates(state, cur_round)) >= MAX_CANDIDATES_PER_ROUND:
-        raise Problem(
-            409,
-            tr("这一轮最多保留 {max} 张候选图，可以先确认或说明哪里不对。", max=MAX_CANDIDATES_PER_ROUND),
-            code="CANDIDATE_LIMIT",
+    with _working(store, folder) as state:
+        if state["state"] == "approved":
+            raise Problem(409, tr("已确认开始建模的草稿不能再退回"))
+        clean_note = str(note or "").strip()[:1000]
+        if not clean_note:
+            raise Problem(422, tr("请写明哪里不对，方便 Agent 重画"))
+        now = time.time()
+        state["state"] = "declined"
+        state["declineNote"] = clean_note
+        state["notes"] = clean_note
+        state["updatedAt"] = now
+        state["rounds"].append(
+            {
+                "round": _current_round(state),
+                "at": now,
+                "action": "decline",
+                "note": clean_note,
+                "candidateIds": [],
+            }
         )
-    if len(state.get("candidates") or []) >= MAX_TOTAL_CANDIDATES:
-        raise Problem(409, tr("草稿候选图数量已达上限，请新建草稿"), code="CANDIDATE_LIMIT")
-    cfg = _channel_configured(store)
-    if cfg is None:
+        _save(folder, state)
+        return _project_for_ui(store, state, include_paths=False)
+
+
+def another(store: Store, draft_id: str, *, notes: str | None = None, lost: str | None = None) -> dict[str, Any]:
+    """User asks for one more candidate in the current round (capped at 4 per round). `lost` is the `lostPicture` their screen
+    tells them about: they agree to pay for another one."""
+    channel = _channel_configured(store)
+    if channel is None:
         raise Problem(
             422,
             tr("未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。"),
             code="IMAGE_GEN_NOT_CONFIGURED",
         )
-
-    extra_notes = str(notes or "").strip()[:1000] or state.get("notes") or ""
-    ref_file = (folder / state["sourceImage"]) if state.get("sourceImage") else None
-    brief = concept_guide.active_project_brief(store)
-    if ref_file and ref_file.is_file():
-        prompt = concept_guide.build_redraw_prompt(
-            description=state.get("description") or "",
-            project_brief=brief,
-            notes=extra_notes,
-        )
-    else:
-        prompt = concept_guide.build_concept_prompt(
-            state.get("description") or "",
-            project_brief=brief,
-            notes=extra_notes,
-        )
-    state["prompt"] = prompt
-    state["state"] = "generating"
-    state["updatedAt"] = time.time()
-    _save(folder, state)
-
-    gen = _generate_via_channel(store, prompt, reference_path=ref_file)
-    if gen is None:
-        state["state"] = "waiting"
-        _save(folder, state)
-        raise Problem(422, tr("未配置生图渠道，无法直接再来一张。"), code="IMAGE_GEN_NOT_CONFIGURED")
-
-    cid = _next_candidate_id(state)
-    fname = f"{cid}.png"
-    dest = folder / fname
-    _save_image_file(dest, raw_bytes=gen["imageBytes"])
-    checked = _checked(store, dest, gen)
-    now = time.time()
-    state["candidates"].append(
-        {
-            "id": cid,
-            "file": fname,
-            "source": "image_channel",
-            "round": cur_round,
-            "createdAt": now,
-            "prompt": prompt,
-            "model": gen.get("model") or None,
-            "channelName": gen.get("channelName") or None,
-            "check": checked,
-        }
-    )
-    state["selectedCandidateId"] = cid
-    state["declineNote"] = ""
-    state["channelMessage"] = None
-    state["state"] = "waiting"
-    state["updatedAt"] = now
-    state["rounds"].append(
-        {
-            "round": cur_round,
-            "at": now,
-            "action": "another",
-            "note": extra_notes,
-            "candidateIds": [cid],
-        }
-    )
-    _save(folder, state)
-    return _project_for_ui(store, state, include_paths=False)
+    folder = _folder(store, draft_id)
+    with _working(store, folder) as state:
+        if state["state"] == "approved":
+            raise Problem(409, tr("已确认开始建模的草稿不能再追加候选图"))
+        _begin(store, folder, state, action="another", note=str(notes or "").strip()[:1000] or state["notes"], count=1)
+        if _undecided(state) and state["asked"]["task"] == lost:
+            state["asked"] = None
+        _draw(store, folder, state, channel, 1)
+        return _project_for_ui(store, state, include_paths=False)

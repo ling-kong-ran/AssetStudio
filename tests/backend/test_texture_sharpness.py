@@ -33,7 +33,7 @@ def test_nothing_draws_in_place_of_a_missing_image_channel(monkeypatch, tmp_path
     kept = []
     with pytest.raises(Problem) as missing:
         turnaround_draw.draw(None, tmp_path / "c.png", "prompt", tmp_path / "out.png", None,
-                             lambda asked, drawn: kept.append(asked))
+                             lambda asked, drawn: kept.append(asked), project="p")
     assert missing.value.status == 422 and missing.value.code == "IMAGE_GEN_NOT_CONFIGURED"
     assert "「AI 渠道」" in str(missing.value) and kept == [] and not (tmp_path / "out.png").exists()
 

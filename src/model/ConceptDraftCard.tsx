@@ -18,11 +18,13 @@ export interface ConceptCheckResult {
   width?: number;
   height?: number;
   findings: ConceptFinding[];
+  /** What was not looked at and why. Without it no findings mean that the picture passed. */
+  unchecked: string | null;
 }
 
 export interface ConceptCandidate {
   id: string;
-  source: "image_channel" | "agent_tool" | "user_upload";
+  source: "image_channel" | "agent_tool";
   round: number;
   createdAt?: number;
   model?: string | null;
@@ -49,6 +51,10 @@ export interface ConceptDraft {
   declineNote: string;
   channelAvailable: boolean;
   channelMessage?: string;
+  /** Why the picture that was asked for last is missing, empty when none is. */
+  drawError: string;
+  /** The request that `drawError` says may be charged again: sent back when the person asks for another picture. */
+  lostPicture: string | null;
   /** Why the job would stop at the four views, for as long as the drawing is not approved. */
   viewsWarning: string | null;
   candidates: ConceptCandidate[];
@@ -344,9 +350,9 @@ function Lightbox({
   );
 }
 
-export function ConceptFindingsList({ findings }: { findings: ConceptFinding[] }) {
+export function ConceptFindingsList({ check: { findings, unchecked } }: { check: ConceptCheckResult }) {
   const t = useT();
-  if (!findings || findings.length === 0) {
+  if (findings.length === 0 && !unchecked) {
     return (
       <ul className="cdc-findings">
         <li className="cdc-finding">
@@ -364,6 +370,12 @@ export function ConceptFindingsList({ findings }: { findings: ConceptFinding[] }
           <span>{f.message}</span>
         </li>
       ))}
+      {unchecked && (
+        <li className="cdc-finding">
+          <span className="cdc-mark is-note" aria-hidden="true" />
+          <span>{unchecked}</span>
+        </li>
+      )}
     </ul>
   );
 }
@@ -434,7 +446,7 @@ export function ConceptDraftCard({
     try {
       const res = await apiJson<{ ok: boolean; draft: ConceptDraft }>(
         `/concept-drafts/${encodeURIComponent(draft.id)}/another`,
-        post({}),
+        post({ lostPicture: draft.lostPicture }),
       );
       if (res?.draft) {
         onUpdated?.(res.draft);
@@ -444,6 +456,7 @@ export function ConceptDraftCard({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t("未能生成新的候选图"));
+      notifyConceptDraftsChanged();
     } finally {
       setBusyAction(null);
     }
@@ -587,7 +600,7 @@ export function ConceptDraftCard({
             {mainFailed ? t("图片暂不可用") : t("载入概念图…")}
           </div>
         )
-      ) : (
+      ) : !draft.drawError && (
         <p className="cdc-progress-line">
           {draft.channelMessage || t("等待概念图…")}
         </p>
@@ -610,11 +623,12 @@ export function ConceptDraftCard({
       {draft.description && <p className="cdc-desc">{draft.description}</p>}
       {draft.assumption && <p className="cdc-assumption">{draft.assumption}</p>}
 
-      {activeCandidate && <ConceptFindingsList findings={activeCandidate.check?.findings || []} />}
+      {activeCandidate && <ConceptFindingsList check={activeCandidate.check} />}
 
       {draft.viewsWarning && <p className="cdc-warning" role="status">{draft.viewsWarning}</p>}
 
-      {error && <p className="cdc-error" role="alert">{error}</p>}
+      {draft.drawError && <p className="cdc-error" role="alert">{draft.drawError}</p>}
+      {error && error !== draft.drawError && <p className="cdc-error" role="alert">{error}</p>}
 
       {declining ? (
         <form className="cdc-decline-form" onSubmit={(e) => void handleDeclineSubmit(e)}>
@@ -683,6 +697,17 @@ export function ConceptDraftCard({
                 {t("不合适…")}
               </button>
             </>
+          )}
+          {!activeCandidate && draft.drawError && (
+            <button
+              type="button"
+              className="cdc-btn cdc-btn-primary"
+              disabled={!canAnother}
+              title={draft.channelAvailable ? undefined : t("未配置生图渠道")}
+              onClick={() => void handleAnother()}
+            >
+              {busyAction === "another" ? t("生成中…") : t("重试")}
+            </button>
           )}
           <span className="cdc-spacer" />
           <ConceptRulesLink />

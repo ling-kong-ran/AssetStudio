@@ -2130,6 +2130,12 @@ def create_compact_mcp(
                             f"User declined the candidates with note: {draft['declineNote']!r}. "
                             f"Revise accordingly and call concept_draft(job_id='{did}', params={{notes:..., images:[...]}}) for the next round."
                         )
+                    elif draft["drawError"]:
+                        hint = (
+                            f"The picture is missing: {draft['drawError']} The desktop app shows this to the user with a button to try again. "
+                            "Tell the user and wait, or attach a picture from your own image tool with "
+                            f"concept_draft(job_id='{did}', params={{images:['/path/to/image.png']}})."
+                        )
                     elif not draft["candidates"] and not draft["channelAvailable"]:
                         hint = (
                             "No image channel is configured. Draw the concept picture yourself using data.prompt and "
@@ -2173,10 +2179,10 @@ def create_compact_mcp(
                 created = await asyncio.to_thread(create, store, p, name, turn_id=cur_turn_id)
                 return _ok("model_3d", action, created, next_hint=START)
             if action in ("asset_views", "asset_status", "asset_deliver"):
-                from .single_asset import GUIDE, START, brief, run
+                from .single_asset import GUIDE, START, brief, review_again, run
                 result = brief(await asyncio.to_thread(run, store, action, job_id, p))
                 status = result["turnaround"]["status"]
-                guide = GUIDE if status == "ready" else START
+                guide = (review_again(result) + " " + GUIDE).strip() if status == "ready" else START
                 if action == "asset_views" and status == "ready":
                     sheet = result["turnaround"]["consistency"]
                     left_out = [view for view in ("back", "top") if view not in sheet["trusted"]]
@@ -2186,7 +2192,7 @@ def create_compact_mcp(
                     if "side_mirrored" in sheet["repairs"]:
                         lead += "The side drawing faced the other way from the top drawing and was mirrored. Before modelling, compare turnaround.rulersPath with conceptPath: the object's front belongs at the left of the side view and the bottom of the top view. If both show it at the other end, call asset_views(job_id, params={swap_front_rear:true}). "
                     if left_out:
-                        lead += f"Not modelling targets, because they contradict front and side or were not drawn: {', '.join(left_out)}. "
+                        lead += f"Not modelling targets, because they contradict front and side: {', '.join(left_out)}. "
                     if result["staleRevisions"]:
                         lead += "The drawings changed, so the revisions built from the earlier ones (staleRevisions) cannot be delivered. Call asset_preview to build from the new drawings: without a script it rebuilds the selected revision. "
                     guide = lead + guide
@@ -2254,10 +2260,9 @@ def create_compact_mcp(
             if action in {"concept_views", "concept_status", "concept_approve"}:
                 from . import reference_jobs
                 if action == "concept_views" and job_id:
-                    if set(p) - {"charge_again"} or type(p.get("charge_again", False)) is not bool:
-                        raise Problem(422, "concept_views with job_id runs a failed job again and accepts only charge_again (true or false)")
-                    job = await asyncio.to_thread(reference_jobs.rerun_concept, store, job_id,
-                                                  charge_again=p.get("charge_again", False), run_async=True)
+                    if p:
+                        raise Problem(422, "concept_views with job_id runs a failed job again and takes no params")
+                    job = await asyncio.to_thread(reference_jobs.rerun_concept, store, job_id, run_async=True)
                 elif action == "concept_views":
                     from .local_reconstruction import local_file
                     source = local_file(p.get("ref_image_path"), image=True)
@@ -2276,15 +2281,15 @@ def create_compact_mcp(
                     edits = {k: _validate_local_file(v, f"replacements.{k}") for k, v in replacements.items()}
                     job = await asyncio.to_thread(reference_jobs.approve_concept, store,
                                                   _require_str(job_id, "job_id"), replacements=edits)
-                result = reference_jobs.public_job(job)
-                stage = result["stage"]
+                stage = job["stage"]
                 hint = {"review": "Show viewPaths and conceptWarnings to the user. Wait for review before concept_approve.",
-                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. Once the cause is dealt with, "
-                                  "call concept_views with this job_id and no reference: it goes on with this job. With data.errorCode IMAGE_OUTCOME_UNKNOWN "
-                                  "the picture may already be charged: ask the user first, and pass params.charge_again:true only if they agree to pay again.",
+                        "failed": "Tell the user data.error. No model was delivered, and nothing stands in for the drawings. With data.errorCode "
+                                  "IMAGE_OUTCOME_UNKNOWN the picture may already be charged, and this job does not draw it again. A new job draws, and is "
+                                  "charged, once more: ask the user first, and start one with concept_views and the picture only if they agree. After any other "
+                                  "error call concept_views with this job_id and no reference once the cause is dealt with: it goes on with this job.",
                         "completed": "Use data.assetId in scene(compose) params.assetIds."}.get(
                             stage, "Poll concept_status with job_id=data.id.")
-                return _ok("model_3d", action, result, next_hint=hint)
+                return _ok("model_3d", action, job, next_hint=hint)
             if action == "build_game_asset":
                 from .game_asset import build_game_asset
                 unknown = set(p) - {"ref_4view_path", "source_glb_path", "views", "target_length", "resolution",
@@ -2591,7 +2596,7 @@ def create_compact_mcp(
                         shutil.rmtree(tmp_dir, ignore_errors=True)
 
                 if action == "asset_preview":
-                    from .single_asset import brief, run
+                    from .single_asset import brief, review_again, run
 
                     def build(code, controls, title):
                         nonlocal script_code, out_name
@@ -2631,6 +2636,7 @@ def create_compact_mcp(
                         failed = (f"The independent review scores shape {critic['shape']}/10, below {critic['bar']}, so asset_deliver refuses this revision. "
                                   + (f"Fix these first: {found} " if found else "Compare the oblique renders with the concept part by part. ")
                                   + ("No previews remain. Tell the user what the review found, that every revision stays in the job, and that they can accept one as it is in the desktop panel. Then stop." if step == "report_to_user"
+                                     else review_again(result) if result["awaitsReview"]
                                      else "An earlier revision passes both bars: deliver that one with asset_deliver(job_id,params={revision,review:{...}})." if step == "review_and_deliver"
                                      else "Then call asset_preview again."))
                     if critic.get("available"):
@@ -2655,8 +2661,10 @@ def create_compact_mcp(
                         hint = (f"The outlines match, but the independent review could not run ({critic['reason']}), and nothing is delivered without it. "
                                 "Fix what you see is wrong with another asset_preview, or call asset_deliver(job_id,params={review:{PartName:'what you verified; what remains inferred'}}): it runs the review again without a preview. "
                                 "If the review still cannot run, stop and tell the user the reason. The job keeps this revision.")
-                    elif compared["ready"]:
+                    elif compared["ready"] and not latest["check"]["blockers"]:
                         hint = compared["verdict"] + verdict + " Fix what is wrong with another asset_preview, or " + deliver
+                    elif step == "review_and_deliver" and result["awaitsReview"]:
+                        hint = "This revision is not ready and asset_deliver refuses it." + also + " " + review_again(result)
                     elif step == "report_to_user":
                         hint = "No previews remain and no revision is ready, so nothing can be delivered. Tell the user which views still differ and where (check.turnaround.views and hints)" + (", what the review found" if failed else "") + ", that every revision stays in the job for them to inspect, and that they can accept one as it is in the desktop panel. Then stop." + also
                     elif step == "review_and_deliver":
@@ -3075,6 +3083,7 @@ def create_compact_mcp(
                 _ceiling_cache: dict[str, dict[str, Any]] = {}
                 _sess_dir_ref = store.root / "blender_sessions" / sid
                 _iso_cam_file = _sess_dir_ref / "iso_camera.json"
+                _uncalibrated_base = _sess_dir_ref / "uncalibrated_base"  # there while the scene has a base model with its own tones
 
                 def _load_saved_iso_camera() -> dict[str, Any] | None:
                     if not _iso_cam_file.is_file():
@@ -3142,6 +3151,14 @@ def create_compact_mcp(
 
                     return _amj_score.record_server_score(_sess_dir_ref, rep)
 
+                unscored: list[Problem] = []  # the reviewer that was named answered without a score
+                only_the_audit = "Everything else is done and kept, see the details. Repeat only the audit: op 'critic_audit'."
+
+                def _kept(cause: Problem, done: dict[str, Any], again: str) -> Problem:
+                    """The error of an audit that failed, carrying the work that was done all the same."""
+                    return Problem(cause.status, f"{cause} {again}", code=cause.code, extra={
+                        **cause.extra, **done, **({"warnings": [*(done.get("warnings") or []), *session_warnings]} if session_warnings else {})})
+
                 def _run_cv_audit_bundle(
                     std_map: dict[str, str],
                     ref_img_p: str,
@@ -3193,16 +3210,21 @@ def create_compact_mcp(
                         bundle["microscope"] = micro_info
                         if _as_bool(p.get("use_vlm_critic"), True):
                             raw_cm = p.get("critic_model")
-                            bundle["criticAudit"] = run_adversarial_critic_audit(
-                                micro_info["microscopeSheetPath"],
-                                dd["dualDiffSheetPath"],
-                                critic_model=str(raw_cm) if raw_cm else None,
-                                critic_provider=p.get("critic_provider"),
-                                store=store,
-                                dual_diff=dd,
-                                microscope=micro_info,
-                                interface_audit=iface_audit,
-                            )
+                            try:
+                                bundle["criticAudit"] = run_adversarial_critic_audit(
+                                    micro_info["microscopeSheetPath"],
+                                    dd["dualDiffSheetPath"],
+                                    critic_model=str(raw_cm) if raw_cm else None,
+                                    critic_provider=p.get("critic_provider"),
+                                    store=store,
+                                    dual_diff=dd,
+                                    microscope=micro_info,
+                                    interface_audit=iface_audit,
+                                )
+                            except Problem as exc:
+                                if exc.code != "CRITIC_NO_SCORE":
+                                    raise
+                                unscored.append(exc)  # raised by the operation, once its other results are saved
                     return bundle
 
                 def _import_baked_export(meta: dict[str, Any], out_glb_p: Path, cap_dir: Path, ts_tag_v: str, ref_4view_v: Any, ref_views_v: Any) -> dict[str, Any]:
@@ -3400,7 +3422,13 @@ def create_compact_mcp(
                                         raise
                                     _SAFE_RENDER["on"] = True
                                     _run_once({**payload, "safe_render": True})
-                                return json.loads(meta_p.read_text(encoding="utf-8"))
+                                ran = json.loads(meta_p.read_text(encoding="utf-8"))
+                                if payload.get("save_blend", True):
+                                    if ran.get("baseGlbImport"):
+                                        _uncalibrated_base.touch()
+                                    elif payload.get("op") == "init" or payload.get("clear_scene") or payload.get("native_pbr_spec"):
+                                        _uncalibrated_base.unlink(missing_ok=True)
+                                return ran
 
                             # -----------------------------------------------------------------
                             # silhouette_fit: per-vertex orthographic silhouette fit of the session scene to the
@@ -3830,6 +3858,9 @@ def create_compact_mcp(
                                     run_critic=True,
                                     runner_meta=s2_meta,
                                 )
+                                if unscored:
+                                    raise _kept(unscored[0], {**pipe_out, "haltedAtStage": 2, "scene": s2_meta.get("scene"), "captures": s2_caps, **s2_audit},
+                                                "The geometry is kept in the session. When the reviewer answers again, call auto_pipeline without script and base model: it goes on from this scene.")
                                 s2_dd = s2_audit.get("dualDiff") or {}
                                 s2_cr = s2_audit.get("criticAudit") or {}
                                 s2_viols = list(s2_dd.get("contractViolations") or [])
@@ -3884,7 +3915,7 @@ def create_compact_mcp(
                                 auto_tone = _as_bool(p.get("auto_tone_calibrate"), True)
                                 do_native_pbr_cal = _as_bool(
                                     p.get("native_tone_calibrate"),
-                                    bool(resolved_base_glb is not None),
+                                    resolved_base_glb is not None or _uncalibrated_base.is_file(),
                                 )
                                 native_pbr_spec: dict[str, Any] | None = None
                                 if do_native_pbr_cal and auto_tone:
@@ -4128,6 +4159,8 @@ def create_compact_mcp(
                                             p.get("ref_views"),
                                         )
                                     )
+                                if unscored:
+                                    raise _kept(unscored[0], pipe_out, only_the_audit)
                                 return pipe_out
 
                             # -----------------------------------------------------------------
@@ -4165,7 +4198,7 @@ def create_compact_mcp(
                                 p_space_l = dict(raw_ps_l) if isinstance(raw_ps_l, dict) else {}
                                 pass_thr = _as_float(p.get("pass_threshold"), 99.0, "pass_threshold", lo=50.0, hi=100.0)
                                 # accept_metric: "fidelity" (split geometry/appearance/structure score, core_daemon.fidelity) or
-                                # "legacy" (dual-diff + local CV critic). See docs/FIDELITY.md for why fidelity is the default.
+                                # "legacy" (dual-diff + local CV critic).
                                 accept_metric = str(p.get("accept_metric") or "fidelity").strip().lower()
                                 if accept_metric not in ("fidelity", "legacy"):
                                     raise Problem(422, "params.accept_metric must be 'fidelity' or 'legacy'")
@@ -4219,17 +4252,25 @@ def create_compact_mcp(
                                     f_rep = aud.get("fidelity") if isinstance(aud.get("fidelity"), dict) else {}
                                     return {} if f_rep.get("error") else f_rep
 
+                                def _require_scores(aud: dict[str, Any]) -> None:
+                                    """Without the scores that were asked for the loop stops: another measure does not decide in their place."""
+                                    cause = unscored[0] if unscored else None
+                                    if cause is None and accept_metric == "fidelity" and _fid_of(aud).get("overallScore") is None:
+                                        reason = (aud.get("fidelity") or {}).get("error") or "no views were rendered"
+                                        cause = Problem(422, f"The fidelity score of this scene cannot be computed: {reason}.", code="FIDELITY_NO_SCORE")
+                                    if cause is not None:
+                                        raise _kept(cause, {"sessionId": sid, "op": op, "blendPath": str(blend_p), "roundHistory": round_history,
+                                                            "captures": best_caps, "scene": best_scene, **best_audit},
+                                                    "The best scene so far is kept in the session. With the cause removed, call auto_refine_loop without script and base model: it goes on from this scene.")
+
                                 def _score_tuple(aud: dict[str, Any]) -> tuple[float, float, float, int]:
                                     dd_s = float((aud.get("dualDiff") or {}).get("overallScore") or 0.0)
                                     cv_s = float((aud.get("criticAudit") or {}).get("criticScore") or 0.0)
                                     viol_n = len((aud.get("dualDiff") or {}).get("contractViolations") or [])
                                     comp = round(0.50 * dd_s + 0.50 * cv_s, 3)
                                     if accept_metric == "fidelity":
-                                        # legacy ruler violations do not gate the fidelity metric; an audit whose fidelity
-                                        # failed scores 0 so it can never replace a scored state (no mixed scales)
-                                        f_rep = _fid_of(aud)
-                                        f_overall = f_rep.get("overallScore")
-                                        return (round(float(f_overall), 3) if f_overall is not None else 0.0), dd_s, cv_s, 0
+                                        # legacy ruler violations do not gate the fidelity metric
+                                        return round(float(aud["fidelity"]["overallScore"]), 3), dd_s, cv_s, 0
                                     return comp, dd_s, cv_s, viol_n
 
                                 def _reached(aud: dict[str, Any]) -> bool:
@@ -4335,19 +4376,16 @@ def create_compact_mcp(
 
                                 r0_caps = _persist_captures(m0.get("captures") or {}, cap_dir, f"{ts_tag}_r0base")
                                 r0_audit = _run_cv_audit_bundle(_extract_std_map(r0_caps), ref_img_str, cap_dir, f"{ts_tag}_r0base", quads_arg, run_critic=True, runner_meta=m0)
-                                metric_fallback = None
-                                if accept_metric == "fidelity" and _fid_of(r0_audit).get("overallScore") is None:
-                                    # fidelity could not score the baseline (e.g. reference masks unreadable): use legacy for this run
-                                    metric_fallback = str((r0_audit.get("fidelity") or {}).get("error") or "fidelity unavailable")
-                                    accept_metric = "legacy"
-                                best_comp, best_dd, best_cv, best_viol = _score_tuple(r0_audit)
+                                round_history: list[dict[str, Any]] = []
                                 best_caps = r0_caps
                                 best_audit = r0_audit
                                 best_scene = m0.get("scene")
+                                _require_scores(r0_audit)
+                                best_comp, best_dd, best_cv, best_viol = _score_tuple(r0_audit)
                                 best_blend_ckpt = tmp_dir / "best_scene.blend"
                                 shutil.copy2(blend_p, best_blend_ckpt)
 
-                                round_history: list[dict[str, Any]] = [
+                                round_history.append(
                                     {
                                         "round": 0,
                                         "pass": "baseline",
@@ -4359,7 +4397,7 @@ def create_compact_mcp(
                                         "fidelityGeometry": _fid_of(r0_audit).get("geometryScore"),
                                         "fidelityOverall": _fid_of(r0_audit).get("overallScore"),
                                     }
-                                ]
+                                )
                                 loop_warnings: list[str] = []
 
                                 def _accept_or_rollback(
@@ -4370,6 +4408,7 @@ def create_compact_mcp(
                                     extra_log: dict[str, Any],
                                 ) -> bool:
                                     nonlocal best_comp, best_dd, best_cv, best_viol, best_caps, best_audit, best_scene
+                                    _require_scores(cand_audit)
                                     c_comp, c_dd, c_cv, c_viol = _score_tuple(cand_audit)
                                     improved = (c_comp > best_comp + 0.15) or (c_viol < best_viol and c_comp >= best_comp - 0.8)
                                     rec_entry = {
@@ -4633,7 +4672,6 @@ def create_compact_mcp(
                                     "passThreshold": pass_thr,
                                     "reachedTarget": bool(_reached(best_audit)),
                                     "acceptMetric": accept_metric,
-                                    "acceptMetricFallback": metric_fallback,
                                     "fidelityPassThreshold": fid_pass,
                                     "cameraAngleEstimate": cam_angles,
                                     "studioLightingEstimate": studio_lighting,
@@ -5209,6 +5247,8 @@ def create_compact_mcp(
                                         p.get("ref_views"),
                                     )
                                 )
+                            if unscored:
+                                raise _kept(unscored[0], out_data, only_the_audit)
                             return out_data
                         except Problem:
                             # A refine loop that stops halfway leaves the best state it scored, not the step it was judging.
@@ -7047,31 +7087,26 @@ def create_compact_mcp(
                 if artboard_id:
                     cmd["artboardId"] = artboard_id
                 job = await _run_command(cmd, wait_seconds=wait_seconds)
-                if job["status"] == "succeeded" and isinstance(job.get("result"), dict):
-                    result = dict(job["result"])
-                    data_url = result.pop("dataUrl", None)
-                    if isinstance(data_url, str) and "," in data_url:
-                        def _save_png():
-                            folder = store.root / "ui_captures"
-                            folder.mkdir(parents=True, exist_ok=True)
-                            raw = base64.b64decode(data_url.split(",", 1)[1])
-                            out = folder / f"ui-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.png"
-                            out.write_bytes(raw)
-                            return str(out)
-                        result["screenshotPath"] = await asyncio.to_thread(_save_png)
-                    return _ok("ui", action, result)
-                # Headless fallback: export clean SVG so AI can still inspect exact vector layout
-                svg_exp = await asyncio.to_thread(ui_vector.export_ui, store, fmt="svg", artboard_id=artboard_id, project_id=project_id)
-                return _ok(
-                    "ui",
-                    action,
-                    {
-                        "mode": "svg_fallback",
-                        "svgPath": svg_exp["path"],
-                        "bytes": svg_exp["bytes"],
-                        "note": "Desktop UI tab was not open for live PNG rasterization; exported clean SVG to svgPath.",
-                    },
-                )
+                # Taken back, so a window that opens later does not run a screenshot nobody waits for.
+                if store.withdraw(job["id"], "nobody waits for this screenshot any more"):
+                    raise Problem(503, "The screenshot is taken by the AssetStudio app, and no window of it answered. Open the app on the UI page and repeat the call. "
+                                       "The vector file needs no app: ui(action='export', export_format='svg').", code="UI_PAGE_NOT_OPEN")
+                answer = job.get("result") or {}
+                if job["status"] != "succeeded":
+                    raise Problem(502, f"The AssetStudio app took no screenshot: {answer.get('error') or 'it has not answered yet, repeat the call with a larger wait_seconds'}", code="UI_CAPTURE_FAILED")
+                shot = dict(answer.get("data") or {})
+                data_url = shot.pop("dataUrl", None)
+                if not isinstance(data_url, str) or "," not in data_url:
+                    raise Problem(502, "The AssetStudio app answered without a picture", code="UI_CAPTURE_FAILED")
+
+                def _save_png():
+                    folder = store.root / "ui_captures"
+                    folder.mkdir(parents=True, exist_ok=True)
+                    out = folder / f"ui-{int(time.time() * 1000)}-{uuid.uuid4().hex[:6]}.png"
+                    out.write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
+                    return str(out)
+
+                return _ok("ui", action, {**shot, "screenshotPath": await asyncio.to_thread(_save_png)})
             if action == "export":
                 exp = await asyncio.to_thread(ui_vector.export_ui, store, fmt=export_format, artboard_id=artboard_id, project_id=project_id)
                 preview = exp["content"] if detail == "full" else exp["content"][:1800]

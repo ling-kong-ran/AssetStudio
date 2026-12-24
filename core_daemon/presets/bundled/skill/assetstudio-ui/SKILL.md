@@ -25,7 +25,7 @@ description: Use when creating, styling, batch-editing, capturing, or exporting 
    - Update tokens and nodes in one atomic batch with `ui(action="batch_design", operations=[...])`.
    - Step history cleanly with `ui(action="undo")` and `ui(action="redo")`.
 4. **Capture and export**:
-   - Render a preview PNG: `ui(action="capture", artboard_id="ab_inventory")` and inspect it visually.
+   - Render a preview PNG: `ui(action="capture", artboard_id="ab_inventory")` and inspect it visually. The app takes it, so it has to be open; when it is not, the call is an error, and `ui(action="export", export_format="svg")` still writes the vector file.
    - Export to engine format: `ui(action="export", export_format="godot", artboard_id="ab_inventory")` (`svg`, `ue5`, `unity`, `godot`, `json`).
 
 ## Complete worked example

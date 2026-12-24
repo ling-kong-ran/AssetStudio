@@ -66,19 +66,21 @@ def concept(tmp_path):
 @pytest.fixture(params=["a step", "a step with a reference", "a workshop", "four views", "a concept draft", "a caller without a receipt"])
 def ask(request, store, concept, tmp_path, monkeypatch):
     """Every way a picture is asked for, as a function that asks for the same one each time."""
-    monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": []})
+    monkeypatch.setattr(concept_guide, "check", lambda *a, **k: {"ok": True, "findings": [], "vision": {"used": True}})
     monkeypatch.setattr(agent_cli, "get_live_turn", lambda *_: {"status": "running", "scope": "vfx", "retryCount": 0})
     monkeypatch.setattr(agent_cli, "append_turn_event", lambda *_: None)
     kept = [None]
 
     def views():
         sheet = tmp_path / "sheet.png"
-        turnaround_draw.draw(store, concept, "four views", sheet, kept[0], lambda asked, drawn: kept.__setitem__(0, asked))
+        turnaround_draw.draw(store, concept, "four views", sheet, kept[0], lambda asked, drawn: kept.__setitem__(0, asked), project=None)
         return sheet.read_bytes()
 
     def draft():
-        made = concept_drafts._generate_via_channel(store, "a crate", reference_path=concept)
-        return made["imageBytes"]
+        """The agent proposes one, and the person has it tried again."""
+        known = concept_drafts.list_drafts(store)
+        made = concept_drafts.another(store, known[0]["id"]) if known else concept_drafts.propose(store, description="a crate", count=1)
+        return concept_drafts.candidate_image_path(store, made["id"], made["candidates"][-1]["id"])[0].read_bytes()
 
     def step(*refs):
         with open(media.image(media._Turn(store, "turn", "digest"), "a crate", refs, "one")["path"], "rb") as made:
@@ -132,7 +134,8 @@ def test_a_picture_whose_address_is_refused_for_good_is_left_to_the_person(store
     kept = [None]
     for _ in range(2):
         with pytest.raises(Problem, match="再次计费") as unknown:
-            turnaround_draw.draw(store, concept, "four views", tmp_path / "sheet.png", kept[0], lambda asked, drawn: kept.__setitem__(0, asked))
+            turnaround_draw.draw(store, concept, "four views", tmp_path / "sheet.png", kept[0], lambda asked, drawn: kept.__setitem__(0, asked),
+                                 project=None)
         assert unknown.value.code == "IMAGE_OUTCOME_UNKNOWN" and len(network.paid) == 2
 
 

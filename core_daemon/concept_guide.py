@@ -314,12 +314,29 @@ def localize_finding(finding: dict[str, Any]) -> dict[str, Any]:
 
 
 def localize_check(check_result: dict[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(check_result, dict):
-        return {"ok": True, "findings": []}
+    """The check of a draft's picture as the person reads it. `unchecked` says what was not looked at and why: no findings are
+    only a pass without it."""
+    if check_result is None:
+        return {"ok": False, "findings": [], "unchecked": tr("这张图还没有检查")}
     return {
         **check_result,
         "findings": [localize_finding(f) for f in (check_result.get("findings") or [])],
+        "unchecked": _not_looked_at(check_result["vision"]),
     }
+
+
+def _not_looked_at(vision: dict[str, Any]) -> str | None:
+    if vision["used"]:
+        return None
+    reason = {
+        "skipped": tr("任务已中断"),  # a draft only leaves it out when it was cut off
+        "offline_or_no_store": tr("离线模式"),
+        "config_error": tr("读取对话模型配置失败：{err}", err=vision.get("error")),
+        "no_vision_model": tr("没有配置对话模型。请在「AI 渠道」配置一个能识图的对话模型"),
+        "request_failed": tr("对话模型没有返回结果：{err}", err=vision.get("error")),
+        "invalid_reply": tr("对话模型没有读对校验码或回复格式不对，未采用"),
+    }[vision["reason"]]
+    return tr("画面内容没有核对：{reason}", reason=reason)
 
 
 def _measure(pil_image: Image.Image) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -751,7 +768,7 @@ def _vision_check(store: Any, pil_image: Image.Image) -> tuple[list[dict[str, An
             "used": False,
             "model": config.get("model"),
             "reason": "request_failed",
-            "error": str(getattr(exc, "user_message", None) or exc),
+            "error": str(getattr(exc, "user_message", None) or exc) or type(exc).__name__,
             "seconds": round(time.monotonic() - start, 1),
         }
     parsed = _parse_vision_reply(reply, code)

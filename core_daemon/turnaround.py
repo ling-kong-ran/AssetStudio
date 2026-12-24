@@ -469,42 +469,27 @@ def palette_agreement(concept_path, crops):
     return float(np.minimum(subject, drawn).sum())
 
 
-def ingest(out_dir, *, sheet=None, images=None, crops=None, placeholders=(), size=1.0, concept=None):
+def ingest(out_dir, *, sheet=None, images=None, crops=None, size=1.0, concept=None):
     """Store registered views, masks and ruler sheet. Returns public metadata.
 
-    The drawings come from one sheet, from separate images, or as crops that
-    were registered before together with the names of their placeholder views.
+    The drawings come from one sheet, from one image for each view, or as crops
+    that were registered before.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if type(size) not in (int, float) or not 0.01 <= size <= 100:
         raise Problem(422, "size is the longest dimension in metres, 0.01..100")
-    made_up = list(placeholders)
     if sheet is not None:
         with Image.open(sheet) as image:
             if min(image.size) < 512:
                 raise Problem(422, "The turnaround sheet must be at least 512 px on its short side")
             crops = split(np.asarray(image.convert("RGBA")))
     elif crops is None:
-        missing = [view for view in ("front", "side") if view not in (images or {})]
-        if missing:
-            raise Problem(422, "Provide sheet_path, or at least front and side images")
-        crops = {view: _single(path) for view, path in images.items() if view in VIEWS}
-        # A missing back or top falls back to what symmetry allows.
-        if "back" not in crops:
-            rgb, mask = crops["front"]
-            crops["back"] = (rgb[:, ::-1].copy(), mask[:, ::-1].copy())
-        if "top" not in crops:
-            fw, sw = crops["front"][1].shape[1], crops["side"][1].shape[1]
-            scale = crops["front"][1].shape[0] / crops["side"][1].shape[0]
-            shape = (max(2, round(sw * scale)), fw)
-            crops["top"] = (np.full((*shape, 3), 128, np.uint8), np.ones(shape, bool))
-            # A placeholder rectangle keeps the frame complete. It is no outline to match.
-            made_up.append("top")
-    turned = None if "top" in made_up else facing(crops)
+        crops = {view: _single(images[view]) for view in VIEWS}
+    turned = facing(crops)
     crops = turned or crops
     dims, extents, consistency = register(crops, float(size))
-    trusted, percent, conflicts = agreement(crops, extents, [view for view in consistency["trusted"] if view not in made_up])
+    trusted, percent, conflicts = agreement(crops, extents, consistency["trusted"])
     consistency.update(
         trusted=trusted, consistent=len(trusted) == len(VIEWS), agreement=percent, conflicts=conflicts,
         repairs=["side_mirrored"] if turned else [],
@@ -559,7 +544,6 @@ def ingest(out_dir, *, sheet=None, images=None, crops=None, placeholders=(), siz
         "dimensions": dims,
         "views": meta,
         "sourcePixelsPerMetre": round(float(np.mean(view_ppms)), 1) if view_ppms else None,
-        "placeholders": made_up,
         "consistency": consistency,
         "rulersPath": str(out_dir / "rulers.png"),
         "dataPath": str(out_dir / "views.npz"),

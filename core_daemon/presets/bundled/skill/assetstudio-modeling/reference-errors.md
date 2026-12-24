@@ -5,9 +5,8 @@ Each section below is matched by error code (or sub-case) and inlined automatica
 When something is missing (an account, a licence, a connection, a channel, a program), stop at that step and tell the user what is missing and where to add it. Keep the finished work. Make or use something else in its place only if the user asks for that.
 
 ## USER_ONLY_ACTION
-Only the user in the desktop app may approve, decline, or request another concept draft.
-- Do not pass `approve`, `decline`, or `another` via MCP.
-- Wait for the user's decision in the desktop panel and poll `model_3d(action="concept_draft", job_id="<id>", operation="status")`.
+This decision belongs to the user, who makes it in the desktop app.
+- **Concept drafts**: do not pass `approve`, `decline`, or `another` via MCP. Wait for the user's decision in the desktop panel and poll `model_3d(action="concept_draft", job_id="<id>", operation="status")`.
 
 ## INVALID_PART_NAME
 `Part(name)` failed ASCII/uniqueness validation.
@@ -36,15 +35,16 @@ The local licence token has expired.
 - Stop retrying and ask the user to refresh their sign-in / licence in the desktop app.
 
 ## IMAGE_GEN_NOT_CONFIGURED
-AssetStudio has no image channel, so it cannot draw. Nothing was drawn or charged, and the job stays at this step.
-- If you have an image tool of your own, draw the picture with it from the prompt in the result and hand the file over.
-- Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply the drawings themselves. Once either exists, repeat the same call with the same `job_id`.
+AssetStudio has no image channel, so it cannot draw. Nothing was drawn or charged.
+- **`asset_views`**: the job stays at this step. If you have an image tool of your own, draw the sheet from `turnaround.prompt` with `conceptPath` attached and pass it as `params.sheet_path`. Otherwise stop and tell the user to set up an image channel in AI Channels, or to supply four drawings. Once either exists, call `asset_views` again with the same `job_id`.
+- **`concept_views`**: this action only takes a channel, not drawings from you or the user. Stop and tell the user to set one up in AI Channels, then make the same call again: with the `job_id` for a job that failed, otherwise with the picture.
 - Do not go on without the drawings and do not make them from crops, outlines or renders.
 
 ## IMAGE_OUTCOME_UNKNOWN
 A picture was asked for and no answer came back. It may exist and may have been charged, so the request is not sent again on its own.
-- Tell the user that, and ask whether to draw again at the risk of a second charge.
-- Only if they agree, repeat the call with `params.charge_again: true` (`asset_views` with `generate: true`, or `concept_views` with `job_id`). They can also supply the drawings instead.
+- **`asset_views`**: report it and stop. The message is shown in the app, and the user's own retry there has the picture drawn, and charged, once more. No parameter does that. The job also goes on with drawings that you made with your own image tool or that the user supplies: pass them as `params.sheet_path` or `params.images`.
+- **`concept_draft`**: stop as well. The draft shows the message with a button for the user.
+- **`concept_views`**: this job does not draw the picture again. A new job from the same picture draws, and is charged, once more. Ask the user first, and start one only if they agree.
 
 ## PICTURE_WAITING
 The picture is drawn, but its file could not be downloaded. Its address is kept.
@@ -53,7 +53,8 @@ The picture is drawn, but its file could not be downloaded. Its address is kept.
 
 ## PICTURE_LOST
 The picture was drawn and may have been charged, but its file can no longer be fetched.
-- Tell the user that, and ask whether to draw again at the risk of a second charge. Repeat the call only if they agree.
+- Tell the user that, and ask whether to draw again at the risk of a second charge.
+- In a turn that the app started, no other picture is drawn until the user sends a new message. Elsewhere, repeat the call only if they agree.
 
 ## REVIEW_UNAVAILABLE
 The independent review could not run, so this revision is not delivered. The model and the previews are kept.
@@ -63,7 +64,12 @@ The independent review could not run, so this revision is not delivered. The mod
 
 ## CRITIC_NO_SCORE
 The reviewer named in `params.critic_provider` gave no score. `error.details.providerTrace` says what each one answered.
-- Tell the user the reason and repeat the audit once it is dealt with. Name another reviewer only if the user wants that.
+- What was built is kept: the scene in the session, and in `error.details` the captures, `dualDiff`, `fidelity` and, after an export, `asset`. The message names the one call that is left to make. Do not build again.
+- Tell the user the reason and make that call once it is dealt with. Name another reviewer only if the user wants that.
+
+## FIDELITY_NO_SCORE
+`auto_refine_loop` compares scenes by their fidelity score, and this one cannot be computed. The loop stopped with the best scene so far in the session.
+- The message says why. Most often the four-view sheet cannot be split: check it with `reference_check`, correct the sheet or `params.quadrants`, then call `auto_refine_loop` again without a script.
 
 ## GPU_PYTHON_MISSING
 `enable_gpu_geometry` or `enable_gpu_pbr` was asked for, and no Python with PyTorch was found. Nothing was started.

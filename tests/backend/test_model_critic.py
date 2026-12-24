@@ -92,10 +92,11 @@ def test_unavailable_without_a_model_offline_or_a_render(model, monkeypatch, tmp
 def test_the_not_yet_reviewed_reason_is_known_and_distinct_from_no_model():
     from core_daemon import single_asset
 
-    waiting = single_asset.not_reviewed_reason({"turnaround": {"ready": False}})
+    waiting = single_asset.not_reviewed_reason({"turnaround": {"ready": False}, "blockers": []})
     assert "轮廓还没有对上图纸" in waiting and model_critic.localize_reason(waiting) == waiting
+    assert "网格检查没有通过" in single_asset.not_reviewed_reason({"turnaround": {"ready": True}, "blockers": ["Open edges"]})
     # Anything else that left a revision without a review keeps the general text.
-    assert single_asset.not_reviewed_reason({"turnaround": {"ready": True}}) == "这一版没有做模型评审"
+    assert single_asset.not_reviewed_reason({"turnaround": {"ready": True}, "blockers": []}) == "这一版没有做模型评审"
     assert "没有可用的评审模型" not in waiting
 
 
