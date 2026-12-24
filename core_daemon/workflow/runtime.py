@@ -171,6 +171,12 @@ class RunCtx:
     def records(self):
         return self.runtime.records
 
+    @property
+    def program(self) -> str | None:
+        """Every child, continuation and review keeps to the program the run was started with."""
+        named = (self.records.run(self.root_run_id).get("input") or {}).get("cli")
+        return None if named == "auto" else named or None
+
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
             raise Cancelled()
