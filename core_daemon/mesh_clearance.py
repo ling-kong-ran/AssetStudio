@@ -10,6 +10,7 @@ from itertools import combinations
 
 import numpy as np
 
+from .workflow import procs
 
 _inspection = ContextVar("mesh_inspection", default=None)
 
@@ -386,6 +387,7 @@ def measure(
     for lower, i, j in sorted(candidates):
         if lower > max(extent * 0.025, nearest[i], nearest[j]):
             continue
+        procs.check_stop()
         if time.monotonic() - started >= seconds:
             status = "partial"
             break

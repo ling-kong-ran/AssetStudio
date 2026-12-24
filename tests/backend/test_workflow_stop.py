@@ -10,12 +10,18 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import workflow_fixture as fx
 from glb_fixture import sample_glb
+from stage_quality_helpers import write_glb_parts
 from workflow_fixture import counter, finish, rt, wait_for  # noqa: F401  (fixtures)
-from core_daemon import bake_backend, engine_place, live_turns, production, reference_jobs, run_program, scene_compose, scenes, shared_files
+from core_daemon import (
+    bake_backend, collider_decomp, engine_lods, engine_place, joints, live_turns, mesh_clearance, production, reference_jobs, run_program,
+    scene_compose, scenes, shared_files,
+)
+from core_daemon.quality_render import load_scene
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import procs
 from core_daemon.workflow.model3d import delivery_checks, game_surface
@@ -328,3 +334,58 @@ def test_clean_up_that_hands_the_failure_on_also_runs_on_a_stop():
                     and node.type.id == "Exception" and any(isinstance(line, ast.Raise) and line.exc is None for line in node.body)):
                 found.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}")
     assert found == []
+
+
+# ---------------------------------------------------------------- long calculations
+
+
+def ring(tmp_path):
+    """A ring needs many cuts to be covered by convex pieces."""
+    around, across = np.meshgrid(np.arange(40), np.arange(12), indexing="ij")
+    a, b = around * np.pi / 20, across * np.pi / 6
+    points = np.stack([(1 + 0.3 * np.cos(b)) * np.cos(a), (1 + 0.3 * np.cos(b)) * np.sin(a), 0.3 * np.sin(b)], -1).reshape(-1, 3)
+    at = lambda i, j: (i % 40) * 12 + j % 12  # noqa: E731
+    corners = [at(around, across), at(around + 1, across), at(around + 1, across + 1), at(around, across + 1)]
+    faces = np.concatenate([np.stack([corners[i] for i in half], -1).reshape(-1, 3) for half in ((0, 1, 2), (0, 2, 3))])
+    return points, faces
+
+
+def colliders(tmp_path):
+    points, faces = ring(tmp_path)
+    collider_decomp.build_model_colliders([{"nodeIndex": 0, "name": "Ring", "localPoints": points, "faces": faces, "worldMatrix": np.eye(4)}])
+
+
+def parts(tmp_path):
+    points, faces = ring(tmp_path)
+    return write_glb_parts(tmp_path / "ring.glb", [
+        {"name": name, "positions": (points + [0, 0, up]).astype(np.float32), "faces": faces.astype(np.uint32)}
+        for name, up in (("Base", 0.0), ("Lid", 0.7))])
+
+
+def lods(tmp_path):
+    engine_lods.build_engine_lods(parts(tmp_path), tmp_path / "lods", budget=900, include_colliders=False)
+
+
+def clearance(tmp_path):
+    owners: list[str] = []
+    mesh_clearance.measure(load_scene(parts(tmp_path), owners=owners)[0], owners)
+
+
+def motion(tmp_path):
+    spec = {"Lid": {"type": "hinge", "axis": [0, 1, 0], "origin": [0, 0, 0.4], "range": [0, 90], "parent": "Base"}}
+    joints.check(parts(tmp_path), joints.declare(spec, {"Base", "Lid"}))
+
+
+@pytest.mark.parametrize("calculate, looks", [(colliders, 20), (lods, 3), (clearance, 1), (motion, 3)])
+def test_a_long_calculation_ends_with_its_run(tmp_path, calculate, looks):
+    calculate(tmp_path)  # on its own nothing stops it
+    seen = []
+
+    class Stop(threading.Event):
+        def is_set(self):
+            seen.append(1)
+            return len(seen) >= looks
+
+    with procs.bind(None, "run", lambda: "node", stop=Stop()), pytest.raises(Cancelled):
+        calculate(tmp_path)
+    assert len(seen) == looks

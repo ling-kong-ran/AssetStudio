@@ -27,6 +27,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull, HalfspaceIntersection, QhullError
 
 from .stage_quality import load_stage_thresholds
+from .workflow import procs
 
 _DOP26_DIRS = np.array([d for d in product((-1, 0, 1), repeat=3) if any(d)], dtype=np.float64)
 _DOP26_DIRS /= np.linalg.norm(_DOP26_DIRS, axis=1, keepdims=True)
@@ -534,6 +535,7 @@ def _best_plane_split(
                 offsets.append(off)
 
         for off in offsets:
+            procs.check_stop()
             left, right = _clip_triangles_by_plane(pts, faces, normal, off)
             if left is None or right is None:
                 continue
@@ -620,10 +622,12 @@ def _cluster_rigid(pieces,maximum,max_vertices,max_faces):
         cost=added+.03*vol+.06*span**2*dist
         heapq.heappush(queue,(float(cost),i,j))
     for i in rows:
+        procs.check_stop()
         for j in range(i):
             consider(j,i)
     next_key=len(rows)
     while len(rows)>maximum and queue:
+        procs.check_stop()
         _,i,j=heapq.heappop(queue)
         if i not in rows or j not in rows:
             continue
@@ -690,6 +694,7 @@ def build_model_colliders(
     active_pieces: list[dict[str, Any]] = []
 
     for pinfo in parts_info:
+        procs.check_stop()
         local_pts = np.asarray(pinfo["localPoints"], dtype=np.float64)
         faces = np.asarray(pinfo["faces"], dtype=np.int64)
         world = np.asarray(pinfo["worldMatrix"], dtype=np.float64)
@@ -770,6 +775,7 @@ def build_model_colliders(
     # Iteratively decompose the highest-empty-volume piece until overshoot <= limit or piece budget reached
     max_iters = max(0, max_pieces - len(active_pieces)) + 16
     for _ in range(max_iters):
+        procs.check_stop()
         if overshoot <= max_overshoot:
             break
         remaining_budget = max_pieces - len(active_pieces)

@@ -22,6 +22,7 @@ from .motion_edit import _dump_glb, _get_buffer_bytes, _load_glb, _read_accessor
 from .multiview_glb import _GLB
 from .i18n import tr
 from .store import Problem
+from .workflow import procs
 
 
 def _hull(points):
@@ -238,6 +239,7 @@ class _Mesh:
         return u, v, inv, src, dst, inc, ordered, graph
 
     def _step(self, target, min_cos):
+        procs.check_stop()
         u, v, inv, src, dst, inc, ordered, graph = self._candidates()
         if not len(ordered):
             # Neither a different normal threshold nor a smaller face budget

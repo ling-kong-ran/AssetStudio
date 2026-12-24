@@ -13,6 +13,8 @@ from itertools import combinations
 import numpy as np
 from scipy.spatial import ConvexHull, HalfspaceIntersection, QhullError
 
+from .workflow import procs
+
 
 def witnesses(pieces):
     samples = []
@@ -133,6 +135,7 @@ def _partitions(parts, probes, span, skin, budget):
     def measure(ids):
         if len(ids) == 1:
             return 0.0, volumes[ids[0]]
+        procs.check_stop()
         points = np.vstack([extreme(ids[:-1]), support[ids[-1]]])
         sub = blocked(ids)
         sub = sub[((sub > points.min(0)) & (sub < points.max(0))).all(1)]
@@ -273,6 +276,7 @@ def fit_frame(pieces, limits, visual, volume, span, solids):
             result = list(moving)
             max_gap = 0.0
             for ids, blocked in layout:
+                procs.check_stop()
                 members = [parts[i] for i in ids]
                 if len(ids) == 1:
                     result.append(members[0])

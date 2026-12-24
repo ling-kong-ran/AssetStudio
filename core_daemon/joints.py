@@ -10,6 +10,7 @@ import numpy as np
 
 from .stage_quality import load_stage_thresholds
 from .store import Problem
+from .workflow import procs
 
 TYPES = ("hinge", "spin", "slide", "fixed")
 _JOINT_CFG = load_stage_thresholds("joints")
@@ -289,6 +290,7 @@ def _volumes(record, pairs, bodies, deadline):
             out = {}
             bounds={}
             for m, o in pairs:
+                procs.check_stop()
                 if time.monotonic() >= deadline:
                     raise _Unknown("time_budget")
                 if m not in bounds:
@@ -345,6 +347,7 @@ def _surfaces(record, pairs, bodies, deadline):
             out = {o: 0 for _, o in pairs}
             bounds={}
             for m, o in pairs:
+                procs.check_stop()
                 if time.monotonic() >= deadline:
                     raise _Unknown("time_budget")
                 if m not in bounds:
