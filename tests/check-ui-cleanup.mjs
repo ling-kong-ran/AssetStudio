@@ -1,5 +1,6 @@
 // node --experimental-transform-types --import ./tests/ts-resolve.mjs --test tests/check-ui-cleanup.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { collapseAssetLineages } from "../src/useProduction.ts";
 import { isAnimatedModel, normalizeEnvironmentId, parseEnvironmentId } from "../src/director/model.ts";
@@ -78,24 +79,69 @@ test("isAnimatedModel uses explicit category or skin/animation counts, never nam
   );
 });
 
-test("desktop providerBrowserUse rejects missing action instead of silently defaulting to snapshot", async () => {
+test("the desktop app refuses a website command that lacks something or says too much, and opens no window for it", async () => {
   const { createRequire } = await import("node:module");
   const require = createRequire(import.meta.url);
-  const { createProviderBrowserUse } = require("../desktop/providerBrowserUse.cjs");
-  const bu = createProviderBrowserUse({
-    getProviderView: async () => { throw new Error("should not reach view"); },
-    showProviderWindow: () => {},
-    allowed: () => true,
-    providers: new Map([["tripo", { domain: "tripo3d.ai" }]]),
+  const { createProviderBrowserUse, flaw } = require("../desktop/providerBrowserUse.cjs");
+  const sites = new Map([["tripo", { url: "https://a.test/", domain: "a.test" }], ["meshy", { url: "https://b.test/", domain: "b.test" }]]);
+  const { execute } = createProviderBrowserUse({
+    sites, windows: new Map(), openPage: () => { throw new Error("no window may open"); }, onSite: () => true, hasCookies: async () => false,
   });
-  await assert.rejects(
-    () => bu.execute({ provider: "tripo" }),
-    (err) => err && err.code === "INVALID_ACTION",
-  );
-  await assert.rejects(
-    () => bu.execute({ action: "open" }),
-    (err) => err && err.code === "INVALID_PROVIDER",
-  );
+  const base = { type: "provider.browser", provider: "tripo", task: "t", view: "v", element: 1 };
+  for (const command of [
+    undefined, {}, { ...base, action: undefined }, { ...base, action: "open" }, { ...base, action: "constructor" }, { ...base, provider: "other", action: "click" },
+    { ...base, type: "provider.automate", action: "click" }, { ...base, task: undefined, action: "click" }, { ...base, task: "", action: "click" },
+    { ...base, action: "look" }, { ...base, action: "click", x: 1, y: 1 }, { ...base, action: "click", element: undefined },
+    { ...base, action: "click", element: 0 }, { ...base, action: "click", element: "1" }, { ...base, action: "click", file: "/etc/passwd" },
+    { type: base.type, provider: "tripo", task: "t", action: "click", view: "v", x: 1 },
+    { type: base.type, provider: "tripo", task: "t", action: "scroll", direction: "down", element: 1 },
+    { type: base.type, provider: "tripo", task: "t", action: "go", url: "/workspace" },
+    { type: base.type, provider: "tripo", task: "t", action: "state", view: "v", seconds: 60 },
+  ]) {
+    const reply = await execute(command);
+    assert.deepEqual([reply.ok, reply.code], [false, "BAD_COMMAND"], JSON.stringify(command));
+    assert.equal(reply.sent, command?.action === "click" ? false : undefined);
+  }
+  // Every example of the contract with the daemon is a command the desktop app knows.
+  const contract = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
+  for (const { command, reply } of [...contract.commands, ...contract.refusals]) {
+    assert.equal(flaw(command, sites) === null, reply.code !== "BAD_COMMAND", JSON.stringify(command));
+  }
+});
+
+test("a fault in the desktop app reaches the daemon in the shape of the contract, once", async () => {
+  const { createRequire } = await import("node:module");
+  const { startProviderCommands } = createRequire(import.meta.url)("../desktop/providerCommands.cjs");
+  const { faults: [{ command, reply }] } = JSON.parse(fs.readFileSync(new URL("./backend/fixtures/website_contract.json", import.meta.url), "utf8"));
+  const received = [];
+  let jobs = [{ id: "one", lease: "l", command }], commands;
+  const body = await new Promise((resolve) => {
+    commands = startProviderCommands({
+      available: () => true,
+      run: async (given) => { received.push(given); throw Object.assign(new TypeError(reply.error), { code: "ENOENT" }); },
+      gateway: { request: async (route, method, sent) => {
+        if (route.endsWith("/complete")) resolve(JSON.parse(sent));
+        return Response.json({ job: jobs.shift() ?? null });
+      } },
+    });
+  });
+  commands.stop();
+  assert.deepEqual([received, body.result], [[command], reply]);
+});
+
+test("the desktop app knows no website: what it needs of one comes from the table of the sites", () => {
+  const sites = JSON.parse(fs.readFileSync(new URL("../core_daemon/data/websites.json", import.meta.url), "utf8"));
+  const folder = new URL("../desktop/", import.meta.url);
+  const files = fs.readdirSync(folder).filter((name) => name.endsWith(".cjs"));
+  assert.ok(files.includes("providerView.cjs") && files.includes("pageTools.cjs"));
+  for (const name of files) {
+    const text = fs.readFileSync(new URL(name, folder), "utf8").toLowerCase();
+    for (const [id, { label, url, domain }] of Object.entries(sites)) {
+      for (const word of [id, label, new URL(url).host, domain, domain.split(".")[0]]) {
+        assert.ok(!text.includes(word.toLowerCase()), `${name} names ${word}`);
+      }
+    }
+  }
 });
 
 test("desktop updates rejects invalid ASSET_STUDIO_UPDATE_URL instead of silently falling back", async () => {
@@ -117,7 +163,7 @@ test("desktop i18n loads valid locales and throws if catalog is corrupt", async 
   const require = createRequire(import.meta.url);
   const i18n = require("../desktop/i18n.cjs");
   i18n.setLocale("en");
-  assert.equal(typeof i18n.t("供应商窗口已关闭"), "string");
+  assert.equal(i18n.t("模型导入失败"), "Could not import the model");
 });
 
 test("projects store records error and rolls back selection on failed activate", async () => {

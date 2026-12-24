@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {createRequire} from 'node:module';
 
-const {createProviderDock} = createRequire(import.meta.url)('../../desktop/providerDock.cjs');
+const require = createRequire(import.meta.url);
+const {createProviderDock} = require('../../desktop/providerDock.cjs');
+const contract = require('./fixtures/website_contract.json');
 
 class Window extends EventEmitter {
   visible = false;
@@ -18,39 +20,34 @@ class Window extends EventEmitter {
   }
 }
 
-const windows = new Map(), sent = [], alerts = [];
+const windows = new Map(), sent = [];
 let working = true;
-const dock = createProviderDock({windows, providers: new Map([['tripo', {name: 'Tripo'}]]), busy: () => working,
-  send: list => sent.push(list), alert: (...args) => alerts.push(args)});
+const dock = createProviderDock({windows, providers: new Map([['tripo', {name: 'Tripo'}]]), busy: () => working, send: list => sent.push(list)});
 const window = new Window();
 windows.set('tripo', {window, page: {visible: () => window.visible}});
 dock.watch('tripo', {window});
 
-dock.note({provider: 'tripo', stage: 'generating', message: 'm', percent: 40});
-assert.deepEqual(sent.at(-1), [{provider: 'tripo', name: 'Tripo', visible: false, stage: 'generating', message: 'm', percent: 40}]);
-assert.equal(window.visible, false);
-
-dock.note({provider: 'tripo', stage: 'awaiting_auth', message: 'sign in'});
-dock.note({provider: 'tripo', stage: 'awaiting_auth', message: 'sign in'});
-assert.deepEqual(alerts, [['tripo', 'sign in']], 'the user is told once, and the window stays hidden');
-assert.equal(window.visible, false);
-
+dock.changed();
+assert.deepEqual(sent.at(-1), [{provider: 'tripo', name: 'Tripo', visible: false, working: true}]);
+assert.deepEqual(Object.keys(sent.at(-1)[0]), Object.keys(contract.windows[0]), 'as the interface expects it');
 window.show();
 assert.equal(sent.at(-1)[0].visible, true);
 window.emit('minimize');
 assert.equal(window.visible, false, 'minimising puts it back into the corner');
 window.show();
 window.close();
-assert.deepEqual([window.gone, window.visible], [false, false], 'closing the window of a running job only hides it');
+assert.deepEqual([window.gone, window.visible], [false, false], 'closing the window of a page a task has only hides it');
 
-dock.note({provider: 'tripo', stage: 'succeeded'});
-assert.equal(sent.at(-1)[0].stage, null);
+working = false;
+dock.changed();
+assert.equal(sent.at(-1)[0].working, false);
 windows.get('tripo').checking = true;
 assert.deepEqual(dock.list(), [], 'a sign-in check shows no icon');
 windows.get('tripo').checking = false;
 
+working = true;
 dock.leave(true);
 window.close();
-assert.equal(window.gone, true, 'a running job does not hold the app open');
+assert.equal(window.gone, true, 'a task does not hold the app open');
 assert.deepEqual(sent.at(-1), []);
 console.log('PASS: model websites stay in the corner until the user opens them');

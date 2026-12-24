@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Kiln</title>
+<style>
+  body { margin: 0; background: #17151b; color: #e9e2d8; font: 15px sans-serif; height: 1500px }
+  header { position: fixed; z-index: 2; top: 0; left: 0; right: 0; height: 48px; background: #26212c; padding: 14px 20px; box-sizing: border-box }
+  header b { float: right }
+  aside { position: absolute; top: 70px; left: 20px; width: 300px }
+  main { position: absolute; top: 70px; left: 350px; width: 760px }
+  .drop { height: 110px; border: 2px dashed #665; cursor: pointer; padding: 20px; box-sizing: border-box; overflow: hidden }
+  textarea { width: 290px; height: 90px; margin: 12px 0 }
+  .kind { display: inline-block; width: 120px; padding: 8px; border: 1px solid #665; cursor: pointer }
+  .kind[aria-checked=true] { background: #7a4a2a }
+  aside button { width: 296px; height: 44px; margin-top: 14px }
+  canvas { display: block; background: #302a37 }
+  .tools { visibility: hidden; display: flex; gap: 10px; margin-top: 10px; height: 40px }
+  .tool { width: 40px; height: 40px; background: #453c50; position: relative; cursor: pointer }
+  .tool svg { display: block; margin: 8px }
+  .menu { display: none; position: absolute; left: 0; bottom: 40px; width: 130px; background: #5b4f69 }
+  .tool:hover .menu { display: block }
+  .menu div { padding: 9px 12px; cursor: pointer }
+</style>
+<header><span id="title"></span><b id="left"></b></header>
+<aside>
+  <div class="drop"><svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="#a87"/></svg><p id="drop"></p></div>
+  <textarea></textarea>
+  <div role="radiogroup"><div class="kind" role="radio" aria-checked="true" id="raw"></div> <div class="kind" role="radio" aria-checked="false" id="glazed"></div></div>
+  <button id="start" disabled></button>
+</aside>
+<main>
+  <canvas width="760" height="380"></canvas>
+  <p id="news">&nbsp;</p>
+  <div class="tools">
+    <div class="tool"><svg width="24" height="24"><path d="M3 12h18" stroke="#fff" stroke-width="3"/></svg></div>
+    <div class="tool"><svg width="24" height="24"><rect x="5" y="5" width="14" height="14" fill="#fff"/></svg></div>
+    <div class="tool"><svg width="24" height="24"><path d="M12 3v14M6 11l6 6 6-6" stroke="#fff" stroke-width="3" fill="none"/></svg>
+      <div class="menu"><div>FBX</div><div>GLB</div><div id="bundle"></div></div></div>
+  </div>
+</main>
+<dialog><p id="ask"></p><button id="yes"></button> <button id="no"></button></dialog>
+<script>
+  const $ = selector => document.querySelector(selector);
+  document.title = WORDS.title;
+  for (const id of ['title', 'drop', 'raw', 'glazed', 'ask', 'yes', 'no', 'bundle']) $('#' + id).textContent = WORDS[id];
+  $('#left').textContent = '140 ' + WORDS.left;
+  $('textarea').placeholder = WORDS.tell;
+  $('#start').textContent = WORDS.start;
+  let picture = null, work = null;
+  const check = () => { $('#start').disabled = !picture && !$('textarea').value.trim(); };
+  $('textarea').addEventListener('input', check);
+  $('.drop').addEventListener('click', () => {
+    const field = document.createElement('input');  // never part of the page
+    field.type = 'file';
+    field.accept = 'image/*';
+    field.addEventListener('change', async () => {
+      picture = {name: field.files[0].name, bytes: [...new Uint8Array(await field.files[0].arrayBuffer())]};
+      $('#drop').textContent = picture.name;
+      check();
+    });
+    field.click();
+  });
+  for (const kind of document.querySelectorAll('.kind')) kind.addEventListener('click', () => {
+    for (const other of document.querySelectorAll('.kind')) other.setAttribute('aria-checked', other === kind);
+  });
+  $('#start').addEventListener('click', () => $('dialog').showModal());
+  $('#no').addEventListener('click', () => $('dialog').close());
+  $('#yes').addEventListener('click', async () => {
+    $('dialog').close();
+    const kind = document.querySelector('.kind[aria-checked=true]').id;
+    await fetch('/api/works', {method: 'POST', body: JSON.stringify({text: $('textarea').value, picture, kind})});
+    follow();
+  });
+  async function follow() {
+    [work] = await (await fetch('/api/works')).json();
+    if (!work) return;
+    const ready = work.done >= 100;
+    $('#news').textContent = ready ? WORDS.done : WORDS.busy + ' ' + work.done + ' %';
+    $('.tools').style.visibility = ready ? 'visible' : 'hidden';
+    if (!ready) setTimeout(follow, 150);
+  }
+  const items = document.querySelectorAll('.menu div');
+  items[1].addEventListener('click', () => { location.href = 'https://' + FILES + '/' + work.id; });
+  items[2].addEventListener('click', () => { location.href = '/bundle/' + work.id; });
+  follow();
+</script>

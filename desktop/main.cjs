@@ -1,206 +1,25 @@
 const fs=require('node:fs');
 const path=require('node:path');
-const {randomUUID}=require('node:crypto');
 const {pathToFileURL}=require('node:url');
-const {app,BrowserWindow,WebContentsView,Menu,ipcMain,dialog,session,shell,safeStorage,nativeTheme,Notification}=require('electron');
+const {app,BrowserWindow,Menu,ipcMain,dialog,shell,safeStorage,nativeTheme,Notification}=require('electron');
 const i18n=require('./i18n.cjs');
 const {t}=i18n;
 const {createGateway,CORE_EXE}=require('./service.cjs');
 const library=require('./library.cjs');
 const libraryUi=require('./library-ui.cjs');
 const {createUpdates}=require('./updates.cjs');
-const {createWebProviderDriver}=require('./webProviderDriver.cjs');
-const {createProviderBrowserUse}=require('./providerBrowserUse.cjs');
-const {createProviderDownloads}=require('./providerDownloads.cjs');
-const {createProviderSessions,isProviderCookieDomain}=require('./providerSession.cjs');
+const {createProviderViews}=require('./providerView.cjs');
+const {createProviderSessions}=require('./providerSession.cjs');
 const {startProviderCommands}=require('./providerCommands.cjs');
-const {createProviderDock}=require('./providerDock.cjs');
-const {drawCovered,keepPainting}=require('./hiddenPage.cjs');
+const {drawCovered}=require('./hiddenPage.cjs');
 const {startWorkflowNotifications}=require('./workflowNotifications.cjs');
 const root=path.join(__dirname,'..'), entry=path.join(root,'dist','index.html'), libraryWindowEntry=path.join(__dirname,'library-window.html');
 const winIcon=path.join(root,'build','icon.ico'), pngIcon=path.join(root,'build','icon.png');
 const appIcon=(process.platform==='win32' && fs.existsSync(winIcon)) ? winIcon : pngIcon;
-let main,updates,gateway,devCloud,driver,browserUse,commands,workflowNotifications,providerSessions,activeMoveCancel=null;
+let main,updates,gateway,devCloud,websites,commands,workflowNotifications,providerSessions,activeMoveCancel=null;
 // The daemon and the interface read the same list.
 const providers=new Map(Object.entries(require('../core_daemon/data/websites.json')).map(([id,{label,url,domain}])=>
   [id,{name:label,url,domain,partition:`persist:${id}-studio`}]));
-const providerWindows=new Map();
-const dock=createProviderDock({windows:providerWindows,providers,
-  busy:kind=>Boolean(driver?.getAutomationState().some(state=>state.provider===kind)),
-  send:list=>{if(main && !main.isDestroyed())main.webContents.send('studio:provider-windows',list);},
-  alert:askForHelp});
-const oauthHosts=new Set(['accounts.google.com','appleid.apple.com','discord.com','github.com','login.microsoftonline.com','login.live.com']);
-const modelCdnPattern=/(?:^|\.)(?:tripo3d\.ai|tripo3d\.com|tripo3d\.cn|meshy\.ai|amazonaws\.com|cloudfront\.net|r2\.cloudflarestorage\.com|storage\.googleapis\.com|aliyuncs\.com)$/i;
-function isModelDownloadUrl(raw){
-  try {
-    const url=new URL(raw);
-    if(url.protocol==='blob:')return true;
-    if(url.protocol!=='https:' || url.username || url.password || url.port)return false;
-    const text=(url.pathname+'?'+url.search).toLowerCase();
-    const looksLikeModel=/\.(?:glb|gltf|fbx|obj|zip)(?:[?&#]|$)/.test(text) || /content-disposition=attachment/i.test(text);
-    return looksLikeModel && modelCdnPattern.test(url.hostname);
-  }catch{return false;}
-}
-function allowed(raw,domain){
-  try {
-    const url=new URL(raw);
-    return url.protocol==='https:' && !url.username && !url.password && !url.port &&
-      (url.hostname===domain || url.hostname.endsWith('.'+domain) || oauthHosts.has(url.hostname));
-  }catch{return false;}
-}
-function guardProviderNavigation(wc,kind,parent,authPopups,loginRoutes){
-  const config=providers.get(kind);
-  const guard=event=>{if(!allowed(event.url,config.domain) && !isModelDownloadUrl(event.url))event.preventDefault();};
-  wc.on('will-navigate',guard);
-  wc.on('will-redirect',guard);
-  // A provider callback can store tokens in localStorage without changing a
-  // cookie. Include committed provider navigations in the same debounced flush.
-  function onCommit(raw){
-    if(URL.canParse(raw) && isProviderCookieDomain(new URL(raw).hostname,config.domain))providerSessions.scheduleFlush(kind);
-  }
-  wc.on('did-navigate',(_event,url)=>onCommit(url));
-  wc.on('did-navigate-in-page',(_event,url,isMainFrame)=>{if(isMainFrame)onCommit(url);});
-  wc.setWindowOpenHandler(({url})=>{
-    if(isModelDownloadUrl(url)){
-      wc.downloadURL(url);
-      return {action:'deny'};
-    }
-    if(!allowed(url,config.domain))return {action:'deny'};
-    return {action:'allow',overrideBrowserWindowOptions:{parent,webPreferences:{
-      partition:config.partition,sandbox:true,contextIsolation:true,nodeIntegration:false,
-    }}};
-  });
-  wc.on('did-create-window',(child,details)=>{
-    // Some OAuth popups signal completion to their opener and close without
-    // navigating it. Observe only navigation metadata and the close event.
-    const markAuth=raw=>{
-      if(!URL.canParse(raw))return;
-      const url=new URL(raw);
-      if(authPopups.has(parent) || oauthHosts.has(url.hostname) || loginRoutes.some(rule=>rule.test(url.href))){
-        authPopups.add(child);
-      }
-    };
-    markAuth(details.url);
-    const childContents=child.webContents;
-    childContents.on('will-navigate',event=>markAuth(event.url));
-    childContents.on('will-redirect',event=>markAuth(event.url));
-    childContents.on('did-start-navigation',event=>{if(event.isMainFrame)markAuth(event.url);});
-    child.once('closed',()=>{
-      if(authPopups.delete(child))providerSessions.scheduleFlush(kind);
-    });
-    guardProviderNavigation(childContents,kind,child,authPopups,loginRoutes);
-  });
-}
-function providerTitle(config){return t('{name} · 导出 GLB 后自动加入资产库',{name:config.name});}
-function getProviderView(kind){
-  const config=providers.get(kind);
-  if(!config)throw Error(t('未知模型供应商'));
-  const existing=providerWindows.get(kind);
-  if(existing && !existing.window.isDestroyed())return existing.view;
-  const title=providerTitle(config);
-  const provider=new BrowserWindow({parent:main || undefined,show:false,skipTaskbar:true,title,icon:appIcon,width:1220,height:840,backgroundColor:'#121515',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
-  const view=new WebContentsView({webPreferences:{partition:config.partition,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false}});
-  const authPopups=new Set();
-  const loginRoutes=require('./providerSelectors.json')[kind].authWall.urlPatterns.map(pattern=>new RegExp(pattern,'i'));
-  view.hasAuthPopup=()=>authPopups.size>0;
-  const record={window:provider,view,title,authPopups,page:keepPainting(provider,view.webContents)};
-  providerWindows.set(kind,record);
-  dock.watch(kind,record);
-  const wc=view.webContents;
-  provider.contentView.addChildView(view);
-  function fit(){const [width,height]=provider.getContentSize();view.setBounds({x:0,y:0,width,height});}
-  fit();provider.on('resize',fit);
-  guardProviderNavigation(wc,kind,provider,authPopups,loginRoutes);
-  provider.on('closed',()=>{
-    if(providerWindows.get(kind)===record)providerWindows.delete(kind);
-    if(!wc.isDestroyed()) wc.close();
-    providerSessions.flush(kind).catch(()=>console.warn('Could not flush provider storage on close:',kind));
-  });
-  record.ready=wc.loadURL(config.url);
-  // Automation observes navigation on its own deadline, including view closure.
-  record.ready.catch(error=>{
-    if(error.code!=='ERR_ABORTED' && !provider.isDestroyed())provider.close();
-  });
-  return view;
-}
-function showProviderWindow(kind){
-  const record=providerWindows.get(kind);
-  if(!record || record.window.isDestroyed())throw Error(t('供应商窗口已关闭'));
-  record.page.restore();
-  if(record.window.isMinimized())record.window.restore();
-  record.window.show();
-  dock.changed();
-  const loginWindow=Array.from(record.authPopups).at(-1);
-  const target=loginWindow || record.window;
-  if(loginWindow){
-    if(loginWindow.isMinimized())loginWindow.restore();
-    loginWindow.show();
-  }
-  target.focus();
-  (loginWindow?.webContents || record.view.webContents).focus();
-}
-let helpNotice=null;
-// The icon in the workspace shows it too; the notification is for a user who is in another program.
-function askForHelp(kind,message){
-  if(!main || main.isDestroyed() || main.isFocused() || !Notification.isSupported())return;
-  helpNotice=new Notification({title:providers.get(kind).name,body:message || '',icon:appIcon});
-  helpNotice.on('click',()=>{void providerWindow(kind).catch((err)=>{dialog.showErrorBox(providers.get(kind).name,err instanceof Error?err.message:String(err));});});
-  helpNotice.show();
-}
-// Automation works in the background: only a user who asked to watch gets the window, anyone else the icon.
-function automationWindow(kind,{asked=false}={}){
-  if(asked)showProviderWindow(kind);
-  else dock.changed();
-}
-// A window that was opened only for this piece of work is closed again, unless the user is looking at it.
-async function inBackground(kind,work,{quiet=false}={}){
-  const open=providerWindows.has(kind);
-  try{
-    if(!open && quiet){getProviderView(kind);providerWindows.get(kind).checking=true;}
-    return await work();
-  }finally{
-    const record=providerWindows.get(kind);
-    if(record)record.checking=false;
-    if(!open && record && !record.window.isDestroyed() && !record.page.visible())record.window.close();
-  }
-}
-function providerWindow(kind){
-  getProviderView(kind);
-  showProviderWindow(kind);
-  return providerWindows.get(kind).ready;
-}
-function progress(event){
-  const record=providerWindows.get(event.provider);
-  if(record && !record.window.isDestroyed()){
-    const attention=event.stage==='awaiting_auth' || event.stage==='needs_attention';
-    record.window.setTitle(attention ? providers.get(event.provider).name+' · '+event.message : record.title);
-  }
-  dock.note(event);
-  main?.webContents.send('studio:automation-progress',event);
-}
-const checkProviderLogin=provider=>inBackground(provider,async()=>({provider,...await driver.checkLogin(provider)}),{quiet:true});
-// Tasks of agents and workflows never open a window, whatever they ask for.
-const runProviderCommand=(command,jobId)=>runProviderJob({...command,showWindow:false},jobId);
-async function runProviderJob(options,jobId=randomUUID()){
-  try{
-    if(!options || typeof options!=='object' || Array.isArray(options))throw Error(t('任务参数无效'));
-    if(options.type==='provider.browser'){
-      return await browserUse.execute(options);
-    }
-    if(options.type==='provider.login')return await checkProviderLogin(options.provider);
-    let {provider,prompt,imageName,imageBytes,imagePath,showWindow,timeoutMs,loginWaitMs}=options;
-    if(!imageBytes && typeof imagePath==='string' && imagePath.trim()){
-      const resolved=path.resolve(imagePath.trim());
-      imageBytes=await fs.promises.readFile(resolved);
-      imageName=imageName || path.basename(resolved);
-    }
-    if(!providers.has(provider))throw Error(t('未知模型供应商'));
-    const {asset}=await inBackground(provider,()=>driver.runAutomation({jobId,provider,prompt,imageName,imageBytes,showWindow,timeoutMs,loginWaitMs}));
-    return {ok:true,jobId,asset};
-  }catch(error){
-    return {ok:false,jobId,code:error.code || 'AUTOMATION_FAILED',error:error.message,submitted:error.submitted===true};
-  }
-}
 // The account session token and device key, encrypted by the operating system (DPAPI, Keychain, libsecret).
 // Without a real OS store (Linux basic_text) the daemon keeps them in an owner-only file instead.
 function sealedAccountSecrets(dir){
@@ -357,9 +176,6 @@ async function collectRunningTasks(){
   }
   const payload=await res.json();
   if(Array.isArray(payload?.activeTasks))tasks.push(...payload.activeTasks);
-  for(const st of driver?.getAutomationState() || []){
-    tasks.push({kind:'provider_command',id:st.jobId,label:t('供应商自动化 · {name}',{name:providers.get(st.provider)?.name || st.provider})});
-  }
   return tasks;
 }
 async function setup(){
@@ -371,12 +187,7 @@ async function setup(){
     onDamaged:file=>{damagedLocale=file;}});
   if(damagedLocale)dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),t('语言设置文件已损坏，本次使用系统语言，可在设置里重新选择。文件：{file}',{file:damagedLocale}));
   // The renderer reports its language with its requests (service.cjs); window titles follow it.
-  i18n.onLocaleChange(()=>{
-    for(const [kind,record] of providerWindows){
-      record.title=providerTitle(providers.get(kind));
-      if(!record.window.isDestroyed())record.window.setTitle(record.title);
-    }
-  });
+  i18n.onLocaleChange(()=>websites?.retitle());
   let selectedLibraryDir=null;
   const useLauncher=app.isPackaged || process.env.ASSET_STUDIO_FORCE_LAUNCHER==='1';
   if(useLauncher){
@@ -402,19 +213,8 @@ async function setup(){
   }
   gateway=createGateway({root,resources:app.isPackaged?process.resourcesPath:null,dataDir:selectedLibraryDir,secrets:sealedAccountSecrets(configDir),onSecretError:(err)=>{dialog.showErrorBox(t('AssetStudio · AI 游戏资产工作区'),err instanceof Error?err.message:String(err));},beforeStart:devCloud?()=>devCloud.ready():undefined});
   updates=createUpdates({app,configDir:app.getPath('userData'),onChange:s=>main?.webContents.send('studio:update-state',s)});
-  browserUse=createProviderBrowserUse({getProviderView,showProviderWindow:automationWindow,allowed,providers,
-    capture:wc=>Array.from(providerWindows.values()).find(record=>record.view.webContents===wc)?.page.capture() ?? null});
-  const downloads=createProviderDownloads({gateway,tempRoot:app.getPath('temp'),
-    onAsset:detail=>{browserUse?.recordAsset(detail);main?.webContents.send('studio:asset',detail);},
-    onDownload:info=>{browserUse?.recordDownload(info);}});
-  for(const [kind,config] of providers){
-    const ps=session.fromPartition(config.partition);
-    ps.setPermissionCheckHandler(()=>false);
-    ps.setPermissionRequestHandler((_wc,_permission,reply)=>reply(false));
-    downloads.attach(kind,ps,()=>providerWindows.get(kind)?.view.webContents);
-  }
-  driver=createWebProviderDriver({getProviderView,showProviderWindow:automationWindow,
-    registerDownloadCapture:downloads.registerDownloadCapture,gateway,onProgress:progress});
+  websites=createProviderViews({sites:providers,sessions:providerSessions,gateway,tempRoot:app.getPath('temp'),icon:appIcon,parent:()=>main,
+    send:(channel,value)=>{if(main && !main.isDestroyed())main.webContents.send(channel,value);}});
   function handle(channel,fn){ipcMain.handle('studio:'+channel,(event,...args)=>{
     if(!main||event.sender!==main.webContents||event.senderFrame!==main.webContents.mainFrame||event.senderFrame.url!==pathToFileURL(entry).href)throw Error(t('无效的工作区窗口'));
     return fn(...args);
@@ -434,13 +234,10 @@ async function setup(){
   handle('texture:accept', (id,stamp) => textureEditor.accept(id,stamp));
   handle('texture:stop', id => textureEditor.stop(id));
   app.on('window-all-closed', () => textureEditor.clear());
-  handle('openProvider',kind=>providerWindow(kind));
+  handle('openProvider',kind=>websites.open(kind));
   handle('providerSession',kind=>providerSessions.getStatus(kind));
   handle('clearProviderSession',kind=>providerSessions.clear(kind));
-  handle('automateProvider',options=>runProviderJob(options));
-  handle('cancelAutomation',jobId=>driver.cancelAutomation(jobId));
-  handle('automationState',()=>driver.getAutomationState());
-  handle('providerWindows',()=>dock.list());
+  handle('providerWindows',()=>websites.list());
   handle('project',async target=>{if(!['blender','godot','unity','unreal'].includes(target))throw Error(t('请选择目标引擎'));
     const result=await dialog.showOpenDialog(main,{title:t('选择 {target} 工程目录',{target}),properties:['openDirectory']});return result.canceled?null:result.filePaths[0];});
   handle('editorExe',async target=>{if(!['blender','godot','unity','unreal'].includes(target))throw Error(t('请选择外部软件'));
@@ -514,7 +311,7 @@ async function setup(){
         startDaemon:async(nextDir)=>{
           gateway.setDataDir(nextDir);
           await gateway.ensureStarted();
-          commands=startProviderCommands({gateway,run:runProviderCommand,available:()=>Boolean(main)&&!driver.getAutomationState().length});
+          commands=startCommands();
           workflowNotifications=startWorkflowNotifs();
         },
         onProgress:(event)=>{
@@ -532,8 +329,7 @@ async function setup(){
   handle('update',async(action,url)=>{if(action==='state')return updates.getState();if(action==='configure')return updates.configure(url);
     if(action==='check')return updates.check();if(action==='install')return updates.install();throw Error(t('未知更新操作'));});
   openStudio();
-  commands=startProviderCommands({gateway,run:runProviderCommand,
-    available:()=>Boolean(main) && !driver.getAutomationState().length});
+  commands=startCommands();
   workflowNotifications=startWorkflowNotifs();
 }
 function openWorkflowRun(target){
@@ -553,6 +349,7 @@ function openWorkflowRun(target){
   }
   send(main);
 }
+function startCommands(){return startProviderCommands({gateway,run:websites.run,available:()=>Boolean(main)});}
 function startWorkflowNotifs(){
   return startWorkflowNotifications({
     gateway,
@@ -567,8 +364,8 @@ function openStudio(){
   main=new BrowserWindow({title:t('AssetStudio · AI 游戏资产工作区'),icon:appIcon,width:1520,height:960,minWidth:840,minHeight:600,backgroundColor:'#101518',
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true}});
   main.webContents.setWindowOpenHandler(()=>({action:'deny'}));main.webContents.on('will-navigate',event=>event.preventDefault());
-  dock.leave(false);
-  main.on('close',()=>dock.leave(true));
+  websites.leave(false);
+  main.on('close',()=>websites.leave(true));
   main.on('closed',()=>{main=null;});main.loadFile(entry);
   workflowNotifications?.syncWindow?.();
 }
@@ -583,10 +380,9 @@ app.whenReady().then(setup).catch(err=>{
 });
 app.on('activate',()=>{if(gateway&&!main)openStudio();});
 app.once('before-quit',()=>{
-  dock.leave(true);
+  websites?.leave(true);
   commands?.stop();
   workflowNotifications?.stop();
-  for(const state of driver?.getAutomationState() || [])driver.cancelAutomation(state.jobId);
   updates?.dispose();
   gateway?.close();
   devCloud?.close();

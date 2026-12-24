@@ -2,8 +2,8 @@
 
 const {randomUUID} = require('node:crypto');
 
-// The desktop worker claims only provider jobs. It keeps the lease while the
-// user signs in and retries the receipt without replaying a billable action.
+// The desktop worker claims only provider jobs. It keeps the lease while a
+// command runs and retries the receipt without running the command again.
 function startProviderCommands({gateway, run, available}) {
   const clientId = randomUUID();
   let stopped = false, timer, heartbeat, receipt;
@@ -37,9 +37,9 @@ function startProviderCommands({gateway, run, available}) {
           }, 15000);
           let result;
           try {
-            result = {ok: true, ...await run(job.command, job.id)};
+            result = {ok: true, ...await run(job.command)};
           } catch (error) {
-            result = {ok: false, jobId: job.id, code: error.code || 'AUTOMATION_FAILED', error: error.message};
+            result = {ok: false, code: 'AUTOMATION_FAILED', error: error.message};
           }
           receipt = {path, body: {...owner, result}};
         }
