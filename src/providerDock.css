@@ -4,7 +4,7 @@
   display: grid; place-items: center; color: var(--text-1); background: var(--bg-raised); box-shadow: 0 0 0 1px var(--line-strong);
 }
 .provider-dock-item b { position: relative; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-md); font-weight: var(--fw-semibold); background: var(--bg-raised); }
-.provider-dock-item.is-working { background: conic-gradient(var(--accent) var(--done), var(--bg-sunken) 0); }
+.provider-dock-item.is-working { background: var(--accent); }
 .provider-dock-item.is-attention { background: var(--warning); }
 .provider-dock-item.is-attention::after { content: ""; position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 2px var(--bg-raised); }
 .provider-dock-item:hover b { background: var(--bg-hover); }

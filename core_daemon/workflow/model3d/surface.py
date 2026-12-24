@@ -945,7 +945,7 @@ def _wipe(goto: str) -> dict[str, Any]:
         return {"unwrapped": {}, "textured": {}, "review": {}}
     if goto == "mat":
         return {"materials": None, "textured": {}, "review": {}}
-    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "task": None, "singlePath": None}
+    return {"shape": {}, "unwrapped": {}, "materials": None, "textured": {}, "review": {}, "singlePath": None}
 
 
 def prepare_rework(state: dict[str, Any], goto: str, feedback: str, marker_key: str) -> dict[str, Any]:

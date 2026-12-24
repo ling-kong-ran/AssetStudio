@@ -380,10 +380,14 @@ test("顶栏 Agent 切换器、缺 Blender 提示、网页登录与 Agent 会话
   await expect(envDialog).toBeVisible();
   const tripoRow = envDialog.locator('[data-web-provider="tripo"]');
   await expect(tripoRow).toContainText("Cookie 已持久化（重启保留 · 5 项）");
+  const looks: string[] = [];
+  await page.route("**/__studio/api/workflow/providers/*/check", (r) => { looks.push(r.request().url()); return r.fulfill({ json: { providers: [] } }); });
   await tripoRow.getByRole("button", { name: "清除登录" }).click();
   await expect(tripoRow.locator(".sw-confirm")).toContainText("Tripo");
   await tripoRow.locator(".sw-confirm").getByRole("button", { name: "确认清除" }).click();
   await expect(tripoRow).toContainText("未登录");
+  // The workflows learn that nobody is signed in there any more.
+  expect(looks.map((url) => new URL(url).pathname.replace("/__studio/api", ""))).toEqual(["/workflow/providers/tripo/check"]);
 
   // 3. Agent 会话历史 pane -> filter, open detail with back row, retry, delete with in-row confirm.
   await envDialog.locator('[data-nav-pane="agent_history"]').click();

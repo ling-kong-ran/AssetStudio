@@ -215,6 +215,12 @@
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
+  "Agent 停了下来，没有说明原因": {
+    "text": "Agent 停了下来，没有说明原因",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "Agent 制作": {
     "text": "Agent 制作",
     "files": [
@@ -225,6 +231,12 @@
     "text": "Agent 在当前场景里安排角色、特效、声音和镜头，再检查能否导出",
     "files": [
       "core_daemon/workflow/graphs/workshops.py"
+    ]
+  },
+  "Agent 在桌面版里用你在建模网站上的账号生成一个模型": {
+    "text": "Agent 在桌面版里用你在建模网站上的账号生成一个模型",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "Agent 已核对": {
@@ -240,6 +252,15 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "Agent 开始在 {site} 上操作": {
+    "text": "Agent 开始在 {site} 上操作",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "Agent 执行异常": {
@@ -2581,13 +2602,23 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。": {
-    "text": "{label} 原定用 {provider} 建，但 {why}，改用了 {other}，请过目效果。",
+  "{label} 原定用 {provider} 建，后来按你的选择改用了 Blender，请过目效果。原因：{why}": {
+    "text": "{label} 原定用 {provider} 建，后来按你的选择改用了 Blender，请过目效果。原因：{why}",
     "params": [
       "label",
-      "other",
       "provider",
       "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "{label} 在 {provider} 上建好了：{reason}": {
+    "text": "{label} 在 {provider} 上建好了：{reason}",
+    "params": [
+      "label",
+      "provider",
+      "reason"
     ],
     "files": [
       "core_daemon/workflow/model3d/build.py"
@@ -2674,37 +2705,14 @@
       "core_daemon/scene_director.py"
     ]
   },
-  "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
-    "text": "{label}：{why}。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
+  "{label}：{why}": {
+    "text": "{label}：{why}",
     "params": [
       "label",
-      "provider",
       "why"
     ],
     "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。": {
-    "text": "{label}：{why}。这次生成可能已经扣了 {provider} 的积分。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」：先取这次的结果，还没做完就继续等，确实取不到才重新生成、再扣一次。",
-    "params": [
-      "label",
-      "provider",
-      "why"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。": {
-    "text": "{label}：{why}。这次生成可能已经扣了 {provider} 的积分，重试会重新生成，再扣一次。请打开 AssetStudio 桌面版并登录 {provider}，然后点「已处理」。",
-    "params": [
-      "label",
-      "provider",
-      "why"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "{message} 检查框 {bbox}，单位为像素。": {
@@ -3099,17 +3107,6 @@
       "core_daemon/workflow/model3d/build.py"
     ]
   },
-  "{provider} 暂时用不了（{why}），改用 {other} 建造": {
-    "text": "{provider} 暂时用不了（{why}），改用 {other} 建造",
-    "params": [
-      "other",
-      "provider",
-      "why"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
   "{reason}\n--- 日志尾部 ---\n{tail}": {
     "text": "{reason}\n--- 日志尾部 ---\n{tail}",
     "params": [
@@ -3145,6 +3142,33 @@
     ],
     "files": [
       "core_daemon/vfx/native.py"
+    ]
+  },
+  "{site} 上有一步需要你来做": {
+    "text": "{site} 上有一步需要你来做",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "{site} 没有做出模型": {
+    "text": "{site} 没有做出模型",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "{site} 要确认操作的是真人": {
+    "text": "{site} 要确认操作的是真人",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "{stem}_AI风格化.glb": {
@@ -3373,6 +3397,15 @@
     "files": [
       "core_daemon/scenes.py",
       "core_daemon/vfx/item.py"
+    ]
+  },
+  "{why}。已经开始的运行不会换，改好后要重新开始一次": {
+    "text": "{why}。已经开始的运行不会换，改好后要重新开始一次",
+    "params": [
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "“{name}”不是朝模型正面走的，在引擎里角色会侧着或倒着移动": {
@@ -4119,6 +4152,7 @@
       "names"
     ],
     "files": [
+      "core_daemon/workflow/graphs/website.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -4192,6 +4226,16 @@
     ],
     "files": [
       "core_daemon/studio_agent.py"
+    ]
+  },
+  "也可以自己在 {site} 的窗口里做好并下载一个 GLB，再点「{button}」，就用你下载的这个。": {
+    "text": "也可以自己在 {site} 的窗口里做好并下载一个 GLB，再点「{button}」，就用你下载的这个。",
+    "params": [
+      "button",
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "云端 AI 动作大模型 API": {
@@ -4452,16 +4496,30 @@
       "core_daemon/engine_lods.py"
     ]
   },
+  "从 {site} 下载的模型不能用": {
+    "text": "从 {site} 下载的模型不能用",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "从 {site} 下载的模型不能用：{why}": {
+    "text": "从 {site} 下载的模型不能用：{why}",
+    "params": [
+      "site",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "从已保存的脚本接着做": {
     "text": "从已保存的脚本接着做",
     "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "从已保存的脚本接着做；已提交的任务凭编号取结果": {
-    "text": "从已保存的脚本接着做；已提交的任务凭编号取结果",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
   "付费内容需要联网使用": {
@@ -4508,21 +4566,6 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/plan.py"
-    ]
-  },
-  "任务号": {
-    "text": "任务号",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "任务失败：{reason}": {
-    "text": "任务失败：{reason}",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
     ]
   },
   "任务尚未准备组件图": {
@@ -4754,6 +4797,12 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
+  "你自己在网站上做的模型": {
+    "text": "你自己在网站上做的模型",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。": {
     "text": "使用 Forward+ 渲染器，画面和工坊一致。兼容（Compatibility）渲染器在显示色彩里叠加光，火和光会更红、更硬。",
     "files": [
@@ -4976,12 +5025,12 @@
     "text": "停止",
     "files": [
       "core_daemon/workflow/gates.py",
-      "core_daemon/workflow/model3d/build.py",
       "core_daemon/workflow/model3d/deliver_steps.py",
       "core_daemon/workflow/model3d/plan.py",
       "core_daemon/workflow/model3d/surface.py",
       "core_daemon/workflow/pictures.py",
-      "core_daemon/workflow/scene_steps/steps.py"
+      "core_daemon/workflow/scene_steps/steps.py",
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "入口分流": {
@@ -5267,6 +5316,12 @@
       "core_daemon/ai_keys.py"
     ]
   },
+  "再试一次": {
+    "text": "再试一次",
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "写材质": {
     "text": "写材质",
     "files": [
@@ -5392,6 +5447,7 @@
   "制作": {
     "text": "制作",
     "files": [
+      "core_daemon/workflow/graphs/website.py",
       "core_daemon/workflow/graphs/workshops.py"
     ]
   },
@@ -5900,6 +5956,7 @@
   "参考图": {
     "text": "参考图",
     "files": [
+      "core_daemon/workflow/graphs/website.py",
       "core_daemon/workflow/workshop_steps.py"
     ]
   },
@@ -6617,10 +6674,42 @@
       "core_daemon/editor_updates.py"
     ]
   },
+  "在 {site} 上的操作没有做完": {
+    "text": "在 {site} 上的操作没有做完",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "在 {site} 上的操作没有做完：{why}": {
+    "text": "在 {site} 上的操作没有做完：{why}",
+    "params": [
+      "site",
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
+  "在建模网站上生成": {
+    "text": "在建模网站上生成",
+    "files": [
+      "core_daemon/workflow/graphs/model_3d.py",
+      "core_daemon/workflow/model3d/build.py"
+    ]
+  },
   "在相同视角检查几何比例和部件间隙，核对参考相机俯角。": {
     "text": "在相同视角检查几何比例和部件间隙，核对参考相机俯角。",
     "files": [
       "core_daemon/delivery_audit.py"
+    ]
+  },
+  "在网站上生成": {
+    "text": "在网站上生成",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "在骨骼中找不到 {joint}；可用骨骼：{bones}": {
@@ -7480,12 +7569,6 @@
       "core_daemon/workflow/model3d/surface.py"
     ]
   },
-  "工作流已取消，任务不再执行": {
-    "text": "工作流已取消，任务不再执行",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
   "工作流已经更新，不再有步骤“{node}”，请回退到更早的步骤": {
     "text": "工作流已经更新，不再有步骤“{node}”，请回退到更早的步骤",
     "params": [
@@ -7611,6 +7694,15 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
+  "已停止。{site} 上已经开始的生成会接着做完，可以在网站上找到": {
+    "text": "已停止。{site} 上已经开始的生成会接着做完，可以在网站上找到",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "已取消": {
     "text": "已取消",
     "files": [
@@ -7662,10 +7754,10 @@
       "core_daemon/component_contracts.py"
     ]
   },
-  "已处理，重试": {
-    "text": "已处理，重试",
+  "已处理，继续": {
+    "text": "已处理，继续",
     "files": [
-      "core_daemon/workflow/model3d/build.py"
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "已安排 {n} 个拟音点": {
@@ -8209,6 +8301,12 @@
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
+    ]
+  },
+  "建模网站只收一张图片，请放进图片栏，不要当附件": {
+    "text": "建模网站只收一张图片，请放进图片栏，不要当附件",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "建议上限 {n} 面（{reason}）": {
@@ -9371,18 +9469,6 @@
       "core_daemon/production.py"
     ]
   },
-  "提交在线建模": {
-    "text": "提交在线建模",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
-  "提交生成": {
-    "text": "提交生成",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
   "提示词不能为空": {
     "text": "提示词不能为空",
     "files": [
@@ -9450,8 +9536,8 @@
       "core_daemon/workflow/bend.py"
     ]
   },
-  "改用别的方式建": {
-    "text": "改用别的方式建",
+  "改用 Blender 建": {
+    "text": "改用 Blender 建",
     "files": [
       "core_daemon/workflow/model3d/build.py"
     ]
@@ -11428,32 +11514,13 @@
   "桌面版一直没有接这个任务": {
     "text": "桌面版一直没有接这个任务",
     "files": [
-      "core_daemon/provider_login.py",
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "桌面版在生成过程中断开了": {
-    "text": "桌面版在生成过程中断开了",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "桌面版报告完成，但没有返回模型": {
-    "text": "桌面版报告完成，但没有返回模型",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
+      "core_daemon/provider_login.py"
     ]
   },
   "桌面版没有在线": {
     "text": "桌面版没有在线",
     "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "桌面版没有接任务": {
-    "text": "桌面版没有接任务",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "桌面通知开关必须为布尔值": {
@@ -11658,6 +11725,12 @@
     "text": "模块装配检查",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
+    ]
+  },
+  "模型": {
+    "text": "模型",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "模型.glb": {
@@ -12401,7 +12474,7 @@
       "provider"
     ],
     "files": [
-      "core_daemon/workflow/model3d/build.py"
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "没有缩略图": {
@@ -13016,6 +13089,24 @@
       "core_daemon/component_inspection.py"
     ]
   },
+  "现在不能在建模网站上生成：{why}": {
+    "text": "现在不能在建模网站上生成：{why}",
+    "params": [
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
+    ]
+  },
+  "现在不能操作 {site}": {
+    "text": "现在不能操作 {site}",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "现在没有可用的音源，可以导入 WAV 文件。": {
     "text": "现在没有可用的音源，可以导入 WAV 文件。",
     "files": [
@@ -13218,6 +13309,12 @@
     ],
     "files": [
       "core_daemon/sfx_engine.py"
+    ]
+  },
+  "用建模网站生成": {
+    "text": "用建模网站生成",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "用这个预算": {
@@ -14038,12 +14135,6 @@
       "core_daemon/workflow/model3d/deliver_steps.py"
     ]
   },
-  "等在线建模结果": {
-    "text": "等在线建模结果",
-    "files": [
-      "core_daemon/workflow/graphs/model_3d.py"
-    ]
-  },
   "等待各零件建成": {
     "text": "等待各零件建成",
     "files": [
@@ -14060,18 +14151,6 @@
     "text": "等待本件完成",
     "files": [
       "core_daemon/workflow/graphs/vfx.py"
-    ]
-  },
-  "等待生成结果": {
-    "text": "等待生成结果",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
-  "等待超时": {
-    "text": "等待超时",
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
     ]
   },
   "简化丢失了材质图元": {
@@ -15220,8 +15299,8 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
-  "脚本、网格、在线建模任务的编号": {
-    "text": "脚本、网格、在线建模任务的编号",
+  "脚本、网格": {
+    "text": "脚本、网格",
     "files": [
       "core_daemon/workflow/graphs/model_3d.py"
     ]
@@ -16185,6 +16264,12 @@
       "core_daemon/workflow/api.py"
     ]
   },
+  "请写一句话描述要做什么，或者给一张参考图": {
+    "text": "请写一句话描述要做什么，或者给一张参考图",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
+    ]
+  },
   "请写一句话描述要做什么，或者给一张概念图": {
     "text": "请写一句话描述要做什么，或者给一张概念图",
     "files": [
@@ -16289,6 +16374,16 @@
       "core_daemon/store.py"
     ]
   },
+  "请打开 {site} 的窗口处理，然后点「{button}」。": {
+    "text": "请打开 {site} 的窗口处理，然后点「{button}」。",
+    "params": [
+      "button",
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "请打开每件 inspectionPath，对照生成图检查彩色与白模，再提交 deliverables.componentReviews": {
     "text": "请打开每件 inspectionPath，对照生成图检查彩色与白模，再提交 deliverables.componentReviews",
     "files": [
@@ -16389,6 +16484,15 @@
     ],
     "files": [
       "core_daemon/component_build.py"
+    ]
+  },
+  "请用 site 写明在哪个建模网站上生成，可以是：{names}": {
+    "text": "请用 site 写明在哪个建模网站上生成，可以是：{names}",
+    "params": [
+      "names"
+    ],
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
     ]
   },
   "请看一下拆件清单有没有漏": {
@@ -17084,6 +17188,15 @@
       "core_daemon/glb_codec.py"
     ]
   },
+  "这个 {site} 账号现在拿不到模型": {
+    "text": "这个 {site} 账号现在拿不到模型",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
+    ]
+  },
   "这个回调已经处理过了": {
     "text": "这个回调已经处理过了",
     "files": [
@@ -17184,6 +17297,15 @@
     "text": "这个运行还没有装好的模型",
     "files": [
       "core_daemon/workflow/api.py"
+    ]
+  },
+  "这个零件不用建模网站：{why}": {
+    "text": "这个零件不用建模网站：{why}",
+    "params": [
+      "why"
+    ],
+    "files": [
+      "core_daemon/workflow/model3d/build.py"
     ]
   },
   "这个零件还没有建成，没有可以接受的模型。请选择返工，或者停止": {
@@ -17745,6 +17867,12 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
+  "重新生成一个": {
+    "text": "重新生成一个",
+    "files": [
+      "core_daemon/workflow/graphs/website.py"
+    ]
+  },
   "重新生成的结果与已退回图片完全相同，请修改描述或种子": {
     "text": "重新生成的结果与已退回图片完全相同，请修改描述或种子",
     "files": [
@@ -17910,15 +18038,6 @@
       "core_daemon/workflow/model3d/plan.py"
     ]
   },
-  "需要你在桌面版里处理 {provider}": {
-    "text": "需要你在桌面版里处理 {provider}",
-    "params": [
-      "provider"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/build.py"
-    ]
-  },
   "需要内嵌二进制缓冲区的 GLB": {
     "text": "需要内嵌二进制缓冲区的 GLB",
     "files": [
@@ -17956,6 +18075,15 @@
     "text": "需要有效的 glTF 2.0 二进制 GLB",
     "files": [
       "core_daemon/workflow/edits.py"
+    ]
+  },
+  "需要登录 {site}": {
+    "text": "需要登录 {site}",
+    "params": [
+      "site"
+    ],
+    "files": [
+      "core_daemon/workflow/website_steps.py"
     ]
   },
   "需要至少两个相互垂直的正交视角。单张概念图请使用 concept_views": {

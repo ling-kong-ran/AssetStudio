@@ -46,32 +46,32 @@ test("供应商窗口收在左下角，点击才展开", async ({ page }, info) 
         openProvider: async (kind: string) => { opened.push(kind); },
         onAsset: () => () => {},
         providerWindows: {
-          getState: async () => [{ provider: "tripo", name: "Tripo Studio", visible: false, stage: "generating", message: "正在生成", percent: 40 }],
+          getState: async () => [{ provider: "tripo", name: "Tripo", visible: false, working: true }],
           onChange: (fn: (list: unknown[]) => void) => { listeners.add(fn); return () => listeners.delete(fn); },
         },
       },
     });
   });
   const emit = (state: Record<string, unknown>) => page.evaluate((s) => {
-    (window as unknown as { __dock: { emit(list: unknown[]): void } }).__dock.emit([{ provider: "tripo", name: "Tripo Studio", percent: null, message: null, stage: null, visible: false, ...s }]);
+    (window as unknown as { __dock: { emit(list: unknown[]): void } }).__dock.emit([{ provider: "tripo", name: "Tripo", visible: false, working: false, ...s }]);
   }, state);
   await page.goto("/");
   const dock = page.getByRole("group", { name: "在线建模网站" });
   const item = dock.getByRole("button");
-  await expect(item).toHaveAccessibleName("Tripo Studio · 正在生成");
+  await expect(item).toHaveAccessibleName("Agent 正在 Tripo 上操作，点击查看");
+  await expect(item).toHaveClass(/is-working/);
   const box = (await item.boundingBox())!, size = page.viewportSize()!;
   expect(box.x).toBeLessThan(60);
   expect(box.y).toBeGreaterThan(size.height * 0.7);
   await page.screenshot({ path: info.outputPath("dock.png") });
 
-  await emit({ stage: "awaiting_auth", message: "请登录" });
-  await expect(item).toHaveClass(/is-attention/);
   await item.hover();
-  await page.screenshot({ path: info.outputPath("dock-attention.png") });
+  await page.screenshot({ path: info.outputPath("dock-tip.png") });
   await item.click();
   expect(await page.evaluate(() => (window as unknown as { __dock: { opened: string[] } }).__dock.opened)).toEqual(["tripo"]);
   await emit({ visible: true });
   await expect(dock).toBeHidden();
   await emit({});
-  await expect(item).toHaveAccessibleName("Tripo Studio 已收起，点击展开");
+  await expect(item).toHaveAccessibleName("Tripo 已收起，点击展开");
+  await expect(item).not.toHaveClass(/is-working/);
 });

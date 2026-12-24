@@ -98,11 +98,12 @@ export function extractFilesFromTransfer(dt: DataTransfer | null | undefined): F
   return out;
 }
 
-function readAsDataUrl(file: File): Promise<string | undefined> {
-  return new Promise((resolve) => {
+/** A file as a data URL. Rejects when it cannot be read. */
+export function readDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : undefined);
-    reader.onerror = () => resolve(undefined);
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
 }
@@ -123,7 +124,7 @@ export async function uploadAgentAttachment(file: File): Promise<AgentAttachment
       },
     ),
     video ? videoPreview(file)
-      : isRasterImageFile(file) && file.size <= 12 * 1024 * 1024 ? readAsDataUrl(file).then((previewUrl) => ({ previewUrl })) : {},
+      : isRasterImageFile(file) && file.size <= 12 * 1024 * 1024 ? readDataUrl(file).then((previewUrl) => ({ previewUrl }), () => ({})) : {}, // only the small picture on the chip
   ]);
   return { ...res.attachment, ...preview };
 }

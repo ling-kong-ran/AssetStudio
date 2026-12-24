@@ -676,6 +676,75 @@ test("设置里能看到哪家建模网站登录了，登录后检查一下就�
   expect(lastCall(d, "/providers/meshy/check")?.method).toBe("POST");
 });
 
+test("引擎面板把描述、图片和网站交给工作流；轮到你时能打开网站，处理完接着做", async ({ page }) => {
+  const d = new Daemon("running", "shape");
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    let hasSession = true;
+    const session = (provider: string) => ({ provider, persistent: true, partition: "", cookieCount: 3, hasSession });
+    Object.assign(window, {
+      __sites: { opened },
+      assetStudio: {
+        onAsset: () => () => {},
+        openProvider: async (site: string) => { opened.push(site); if (opened.length === 1) throw new Error("窗口没有打开"); },
+        getProviderSession: async (site: string) => session(site),
+        clearProviderSession: async (site: string) => { hasSession = false; return session(site); },
+      },
+    });
+  });
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/workflow/runs?*", (r) => lastCall(d, "/runs") ? d.handle(r) : r.fulfill({ json: { runs: [] } }));
+  });
+  await page.getByRole("button", { name: /^引擎 · / }).click();
+  const generate = page.getByRole("button", { name: "生成 3D 模型", exact: true });
+  await expect(generate).toBeDisabled();
+  await page.getByLabel("模型生成底座").selectOption("meshy");
+  await page.getByRole("button", { name: "清除登录" }).click();
+  // The workflows learn that nobody is signed in there any more.
+  await expect.poll(() => lastCall(d, "/providers/meshy/check")?.method).toBe("POST");
+  await expect(page.getByRole("button", { name: "清除登录" })).toHaveCount(0);
+  await page.getByLabel("3D 模型描述").fill("一只铜铃");
+  await page.getByLabel("参考图（图生 3D 可选）").setInputFiles({ name: "bell.png", mimeType: "image/png", buffer: PNG });
+  await generate.click();
+  await expect.poll(() => lastCall(d, "/runs")?.body).toEqual({
+    workflow: "model_3d.website", title: "一只铜铃",
+    input: { site: "meshy", prompt: "一只铜铃", imageBase64: "data:image/png;base64," + PNG.toString("base64") },
+  });
+  expect(d.calls.filter((c) => c.path === "/workflow/runs")).toHaveLength(1);
+  // The run is shown like every other one, and the form can be used again at once.
+  await expect(page.getByRole("list", { name: "工作流进度" })).toBeVisible();
+  await expect(generate).toBeEnabled();
+
+  d.run = d.build("waiting_human", "shape", [interrupt("manual_action", {
+    nodeId: "shape", title: "需要登录 Meshy", summary: "一只铜铃：没有登录 Meshy\n请打开 Meshy 的窗口处理，然后点「已处理，继续」。",
+    options: [{ action: "approve", label: "已处理，继续", style: "primary" }, { action: "abort", label: "停止", style: "danger" }],
+    data: { provider: "meshy", componentId: "" },
+  })]);
+  d.push("interrupt", {}, "shape");
+  await expect(page.getByText("需要登录 Meshy")).toBeVisible();
+  await page.getByRole("button", { name: "打开 Meshy", exact: true }).click();
+  const asked = page.getByRole("group", { name: "需要登录 Meshy" });
+  await expect(asked.getByRole("alert")).toHaveText(/窗口没有打开/);
+  await page.getByRole("button", { name: "打开 Meshy", exact: true }).click();
+  await expect(asked.getByRole("alert")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __sites: { opened: string[] } }).__sites.opened)).toEqual(["meshy", "meshy"]);
+  await page.getByRole("button", { name: "已处理，继续" }).click();
+  await expect.poll(() => lastCall(d, "/resume")?.body).toMatchObject({ interruptId: "i1", action: "approve" });
+});
+
+test("工作流不收的输入，引擎面板写出原因，填的内容还在", async ({ page }) => {
+  const d = new Daemon("completed", null);
+  await page.addInitScript(() => { Object.assign(window, { assetStudio: { onAsset: () => () => {}, openProvider: async () => {} } }); });
+  await open(page, d, async (p) => {
+    await p.route("**/__studio/api/workflow/runs", (r) => r.fulfill({ status: 422, json: { detail: "现在不能在建模网站上生成：桌面版没有在线" } }));
+  });
+  await page.getByRole("button", { name: /^引擎 · / }).click();
+  await page.getByLabel("3D 模型描述").fill("一只铜铃");
+  await page.getByRole("button", { name: "生成 3D 模型", exact: true }).click();
+  await expect(page.getByText("现在不能在建模网站上生成：桌面版没有在线").first()).toBeVisible();
+  await expect(page.getByLabel("3D 模型描述")).toHaveValue("一只铜铃");
+});
+
 test("守护进程中断后自动重连，事件不丢不重", async ({ page }) => {
   const d = new Daemon("running", "shape");
   await open(page, d);

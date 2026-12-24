@@ -253,7 +253,7 @@ WORKSHOPS: dict[str, Workshop] = {
         edits=frozenset({"itemId", "itemName", "frame", "layerId"}), target="itemId"),
     "model_3d": Workshop(
         skills=("assetstudio-modeling", "assetstudio-concept-drafts", "assetstudio-part-sheets", "assetstudio-joints",
-                "assetstudio-character-assembly", "assetstudio-game-delivery", "provider-browser-3d", *_COMMON),
+                "assetstudio-character-assembly", "assetstudio-game-delivery", *_COMMON),
         made=lambda store, turn: _models(store, turn, "mesh_count"), check=_check_model, review="viewport_review",
         edits=frozenset({"assetId"}), target="assetId", library=True),
 }

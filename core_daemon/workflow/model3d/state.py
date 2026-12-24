@@ -193,9 +193,8 @@ class PartState(TypedDict, total=False):
 
     backend: Backend
     tried: list[str]
-    ready: bool                      # the chosen model website was found able to take a task
+    ready: bool                      # an agent can start on the chosen model website
     singlePath: str | None           # the one picture of the part that it is given
-    task: dict[str, Any] | None      # {"provider", "jobId"} of a submitted Tripo / Meshy task
     shape: dict[str, Any]            # {"glbPath", "scriptPath", "triangles", "parts"}
     unwrapped: dict[str, Any]
     materials: dict[str, Any] | None

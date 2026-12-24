@@ -167,6 +167,12 @@ def _tokens(stdout: str) -> int:
     return best
 
 
+def run_input(ctx: Any) -> dict[str, Any]:
+    """What the run was started with. Every child, recovery and fresh review keeps to the program chosen there."""
+    root = ctx.records.run(ctx.root_run_id) if getattr(ctx, "root_run_id", None) else None
+    return (root or {}).get("input") or {}
+
+
 def run_cli(
     instruction: str,
     work_dir: Path,
@@ -182,10 +188,9 @@ def run_cli(
     """Start the CLI in `work_dir` with the AssetStudio MCP and return its final text."""
     ctx: Any = gates.context()
     store = ctx.store
-    # Every child, recovery and fresh review must respect the original run's explicit selection.
-    root = ctx.records.run(ctx.root_run_id) if getattr(ctx, "root_run_id", None) else None
-    options = (root or {}).get("input") or {}
-    cli_name, cli_exe = agent_cli.resolve_cli(store, options.get("cli") or cli)
+    options = run_input(ctx)
+    choose = agent_cli.website_cli if scope == "website" else agent_cli.resolve_cli  # not every program can work on a website
+    cli_name, cli_exe = choose(store, options.get("cli") or cli)
     model = options.get("cliModel") if cli_name == "codex" else None
     if model:
         ctx.log(f"Codex CLI · {model}")

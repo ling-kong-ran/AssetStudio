@@ -15,26 +15,12 @@ export interface UpdateState {
 
 export type PublishTarget = "blender" | "godot" | "unity" | "unreal";
 
-export interface AutomationProgress {
-  jobId: string;
-  provider: "tripo" | "meshy";
-  stage: string;
-  percent?: number | null;
-  message: string;
-  asset?: { id: string; name: string; source: string };
-  error?: string;
-}
-
-export interface AutomateProviderRequest {
-  provider: "tripo" | "meshy";
-  prompt: string;
-  imageBytes?: ArrayBuffer;
-  imageName?: string;
-  showWindow?: boolean;
-}
+export type ProviderId = keyof typeof websites;
+/** The model websites, from the one table of them. */
+export const SITES = Object.entries(websites).map(([id, site]) => ({ id: id as ProviderId, label: site.label }));
 
 export interface ProviderSessionStatus {
-  provider: "tripo" | "meshy";
+  provider: ProviderId;
   persistent: boolean;
   partition: string;
   cookieCount: number;
@@ -106,21 +92,19 @@ export interface StorageMoveResult {
   activeTasks?: StorageTask[];
 }
 
-/** A model website that is open in the desktop app, usually hidden while automation works in it. */
+/** A model website that is open in the desktop app. `working`: an agent has its page now. */
 export interface ProviderWindowState {
-  provider: "tripo" | "meshy";
+  provider: ProviderId;
   name: string;
   visible: boolean;
-  stage: string | null;
-  message: string | null;
-  percent: number | null;
+  working: boolean;
 }
 
 export type NativeStudio = {
   request(r:{route:string;method:string;contentType:string;body?:ArrayBuffer;locale?:string;project?:string}):Promise<{status:number;type:string;body:Uint8Array}>;
-  openProvider?: (kind: "tripo" | "meshy") => Promise<void>;
-  getProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
-  clearProviderSession?: (kind: "tripo" | "meshy") => Promise<ProviderSessionStatus>;
+  openProvider?: (kind: ProviderId) => Promise<void>;
+  getProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
+  clearProviderSession?: (kind: ProviderId) => Promise<ProviderSessionStatus>;
   chooseProject(target:string):Promise<string|null>;
   chooseEditorExe?:(target:PublishTarget)=>Promise<string|null>;
   openExternal?:(url:string)=>Promise<{ok:boolean}>;
@@ -132,10 +116,6 @@ export type NativeStudio = {
     stop(id: string): Promise<void>;
   };
   onAsset(fn:(event:{error?:string})=>void):()=>void;
-  automateProvider?: (req: AutomateProviderRequest) => Promise<{ jobId?: string; ok?: boolean; asset?: { id: string; name: string; source: string }; error?: string }>;
-  cancelAutomation?: (jobId: string) => Promise<void>;
-  getAutomationState?: () => Promise<AutomationProgress | null>;
-  onAutomationProgress?: (fn: (event: AutomationProgress) => void) => () => void;
   storage?: {
     chooseFolder(): Promise<StorageChooseResult>;
     openFolder(): Promise<{ ok: boolean }>;
@@ -515,7 +495,7 @@ export async function openExternalUrl(url: string) {
 }
 
 export async function chooseProject(target:string){return nativeStudio()?.chooseProject(target)??null;}
-export async function openProvider(kind:"tripo"|"meshy"){
+export async function openProvider(kind:ProviderId){
   const n=nativeStudio();
   if(n?.openProvider){
     await n.openProvider(kind);
