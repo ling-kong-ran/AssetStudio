@@ -40,8 +40,8 @@
 |---|---|
 | 成品素材：模型、动作、特效、工作流、技能，免费和付费都算。清单、状态、价格、登录、解锁、下载、缩略图、导出限制 | 后端 `core_daemon/presets/`，前端取清单、解锁、下载和状态文案在 `src/presets.tsx`，接口 `/production/presets`。工坊只保留自己这类素材特有的字段（`own_fields`）和摆放、预览方式。随软件附带的素材都在 `core_daemon/presets/bundled/<类别>/<编号>/`。新增一类素材是在 `library.FAMILIES` 加一行 |
 | 多步骤的生成：排队、等人确认、并行、取消、恢复、进度、子进程 | 工作流底座 `core_daemon/workflow/` 和 `src/workflow/`，约定见 `docs/WORKFLOW.md`。新流程是一个 `WorkflowDefinition` 加它的步骤 |
-| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频）、`picture_request.py`（工作流以外、用户跟着看的任务出一张图：记住请求，结果不明时不会自己再付一次） |
-| 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、上次中断时问人、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
+| 调用命令行 Agent、模型和生图 | `core_daemon/agent_cli.py`（各家 CLI）、`ai_keys.py`（模型与密钥）、`media.py`（图片和视频） |
+| 工作流步骤里让图像模型画图：由谁来画、没有渠道时停下、画出来不能用时重画 | `core_daemon/workflow/pictures.py` |
 | 技能的正文 | `core_daemon/agent_skills.py`：一章用 `read_skill_layered`，整个技能用 `files_in_effect`，得到的都是本机当前生效的版本（云端更新和用户改过的章节）。不直接读随软件附带的原版 |
 | 特效的格式、校验、编译和播放 | `core_daemon/vfx/`，格式只在 `vfx/schema.py` 声明一次 |
 | 后台运行 Blender | `core_daemon/blender.py`：`run` 执行脚本，`run_source` 执行代码里的脚本文本，`writes` 列出脚本必须写出的文件，没写出就报错，`result` 取脚本报告的结果；不自己拼命令行，也不自己找 Blender |
