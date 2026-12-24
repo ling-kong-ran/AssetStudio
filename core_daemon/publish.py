@@ -13,7 +13,7 @@ import unicodedata
 from typing import Literal
 import uuid
 
-from . import blender, motion_doc
+from . import blender, commercial, motion_doc
 from .i18n import tr
 from .store import Problem, Store, file_digest
 
@@ -1179,8 +1179,12 @@ def _check_tools(store: Store, ident: str, target: str, project: Path, folder: P
         unreal_target(project, store)
     if replaces is None:
         with closing(store.connect()) as db:
-            if ident in _receipts(db, store, folder, target):
-                return  # most likely in the project as it was left, and then nothing has to run
+            _, receipt = _receipts(db, store, folder, target).get(ident, ("", None))
+        # In the project as it was left, and then nothing has to run. What holds paid content is delivered again once the
+        # licence has another date.
+        if (receipt and receipt.get("licenceUntil") == commercial.OWN_WORK["licenceUntil"]
+                and all(store.resolve(path).is_file() for path in receipt["files"])):
+            return
     if target in ("godot", "unity"):
         editor_path(target, store)
     if target == "unreal" or target != "godot" and _delivered_file_for_target(store.operation(ident), target, store) is None:

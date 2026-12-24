@@ -447,6 +447,34 @@ def test_a_delivery_without_its_editor_is_refused_before_it_is_paid_for(target, 
     assert refused.value.code == "EDITOR_NOT_FOUND" and _files(project) == before
 
 
+@pytest.mark.parametrize("until, lost, refused", [
+    ("perpetual", False, False), ("perpetual", True, True), ("2027-01-31", False, True), (None, False, True),
+])
+def test_a_model_delivered_before_needs_its_editor_only_when_it_may_have_to_run(godot, monkeypatch, until, lost, refused):
+    """Paid content is delivered again after every renewal, and nothing is paid for that while its editor is missing."""
+    import dataclasses
+
+    from core_daemon.presets import paid_export
+
+    free, paid = paid_export.authorize_export(None, target="x"), []
+    monkeypatch.setattr(paid_export, "authorize_export", lambda *a, **k: (paid.append(1), dataclasses.replace(
+        free, contains_paid=until != "perpetual", licence_until=until))[1])
+    ident = godot.add("lamp.glb", _glb({"A": b"1"}))
+    delivered = godot.put(ident)
+    if lost:
+        next(Path(path) for path in delivered["files"] if path.endswith(".glb")).unlink()
+
+    def missing(_kind, store):
+        raise Problem(503, "no editor", code="EDITOR_NOT_FOUND")
+
+    monkeypatch.setattr(publish, "editor_path", missing)
+    paid.clear()
+    if refused:
+        assert godot.refused(503, ident).code == "EDITOR_NOT_FOUND" and not paid
+    else:
+        assert godot.put(ident)["reused"] and godot.calls == []
+
+
 def test_only_a_running_unreal_editor_counts_as_open(tmp_path):
     descriptor = tmp_path / "Game.uproject"
     assert publish._unreal_has_open(descriptor) is False
