@@ -74,6 +74,31 @@ def require_gpu_python() -> str:
     return python
 
 
+def run_gpu_opt(python: str, mode: str, request: dict[str, Any], tag: str, *, folder: Path, timeout: float) -> dict[str, Any]:
+    """Run a mode of this module in the Python that has PyTorch. Its answer, or `ok` False and why there is none."""
+    request_file, answer_file = folder / f"gpu_req_{tag}.json", folder / f"gpu_out_{tag}.json"
+    request_file.write_text(json.dumps(request, ensure_ascii=False, indent=2), encoding="utf-8")
+    proc = subprocess.run(
+        [python, "-m", "core_daemon.gpu_diff_opt", mode, str(request_file), str(answer_file)],
+        cwd=str(Path(__file__).resolve().parent.parent),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if answer_file.is_file():
+        try:
+            answer = json.loads(answer_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return {
+                "ok": False,
+                "error": f"gpu_diff_opt({mode}) produced unreadable/corrupt JSON ({exc}); exit={proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}",
+            }
+        if not isinstance(answer, dict):
+            return {"ok": False, "error": f"gpu_diff_opt({mode}) output JSON was not an object"}
+        return answer
+    return {"ok": False, "error": f"gpu_diff_opt({mode}) exit={proc.returncode}: {(proc.stderr or proc.stdout)[-400:]}"}
+
+
 def _split_4view_quadrants(ref_path: str, quadrants: dict[str, list[int]] | None = None) -> dict[str, np.ndarray]:
     """Split a 4-view reference sheet into tight RGB uint8 crops per view (`iso, top, front, side`)."""
     with Image.open(ref_path) as im:

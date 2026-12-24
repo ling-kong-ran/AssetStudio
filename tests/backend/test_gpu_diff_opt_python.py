@@ -71,6 +71,23 @@ def test_a_configured_python_without_pytorch_does_not_count(monkeypatch, tmp_pat
     assert gpu_diff_opt.require_gpu_python() == str(bare)
 
 
+@pytest.mark.parametrize("does, answer", [
+    ("cp \"$4\" \"$5\"", {"ok": True, "steps": 3}),
+    ("echo '[1]' > \"$5\"", "output JSON was not an object"),
+    ("echo '{' > \"$5\"; exit 1", "unreadable/corrupt JSON"),
+    ("echo 'no card' >&2; exit 3", "exit=3: no card"),
+])
+def test_an_optimizer_run_gives_its_answer_or_says_why_there_is_none(tmp_path, does, answer):
+    python = tmp_path / "python"
+    python.write_text(f'#!/bin/sh\n[ "$2 $3" = "core_daemon.gpu_diff_opt geometry" ] || exit 9\n{does}\n')
+    python.chmod(0o755)
+    out = gpu_diff_opt.run_gpu_opt(str(python), "geometry", {"ok": True, "steps": 3}, "r1_geo", folder=tmp_path, timeout=20)
+    if isinstance(answer, dict):
+        assert out == answer
+    else:
+        assert out["ok"] is False and answer in out["error"]
+
+
 @pytest.mark.parametrize("asked", ["enable_gpu_geometry", "enable_gpu_pbr"])
 def test_a_gpu_pass_that_cannot_run_is_refused_before_any_work(monkeypatch, tmp_path, asked):
     store = Store(tmp_path / "data")

@@ -2871,7 +2871,7 @@ def create_compact_mcp(
                 enable_gpu_pbr = _as_bool(p.get("enable_gpu_pbr"), False)
                 gpu_py: str | None = None
                 if op == "auto_refine_loop" and (enable_gpu_geo or enable_gpu_pbr):
-                    from .gpu_diff_opt import require_gpu_python
+                    from .gpu_diff_opt import require_gpu_python, run_gpu_opt
 
                     gpu_py = await asyncio.to_thread(require_gpu_python)
                 raw_sid = str(p.get("session_id") or job_id or "default_session").strip()
@@ -4138,8 +4138,6 @@ def create_compact_mcp(
                             #               monotonic rollback until >= pass_threshold & 0 violations or converged!
                             # -----------------------------------------------------------------
                             if op == "auto_refine_loop":
-                                import subprocess
-
                                 if not ref_diff_img:
                                     raise Problem(422, "auto_refine_loop requires params.ref_4view_path")
                                 ref_img_str = str(ref_diff_img)
@@ -4187,32 +4185,6 @@ def create_compact_mcp(
                                     if rem < 15.0:
                                         raise Problem(504, f"auto_refine_loop exceeded total_timeout_s={total_budget:.0f}s before {label}")
                                     return min(cap_s, rem)
-
-                                repo_root = Path(__file__).resolve().parent.parent
-
-                                def _run_gpu_opt(mode_g: str, req_payload: dict[str, Any], tag_g: str) -> dict[str, Any]:
-                                    r_p = tmp_dir / f"gpu_req_{tag_g}.json"
-                                    o_p = tmp_dir / f"gpu_out_{tag_g}.json"
-                                    r_p.write_text(json.dumps(req_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-                                    proc = subprocess.run(
-                                        [gpu_py, "-m", "core_daemon.gpu_diff_opt", mode_g, str(r_p), str(o_p)],
-                                        cwd=str(repo_root),
-                                        capture_output=True,
-                                        text=True,
-                                        timeout=max(20.0, _loop_timeout(180.0, f"gpu_{mode_g}")),
-                                    )
-                                    if o_p.is_file():
-                                        try:
-                                            parsed_out = json.loads(o_p.read_text(encoding="utf-8"))
-                                        except (OSError, ValueError) as exc:
-                                            return {
-                                                "ok": False,
-                                                "error": f"gpu_diff_opt({mode_g}) produced unreadable/corrupt JSON ({exc}); exit={proc.returncode}: {(proc.stderr or proc.stdout)[-300:]}",
-                                            }
-                                        if not isinstance(parsed_out, dict):
-                                            return {"ok": False, "error": f"gpu_diff_opt({mode_g}) output JSON was not an object"}
-                                        return parsed_out
-                                    return {"ok": False, "error": f"gpu_diff_opt({mode_g}) exit={proc.returncode}: {(proc.stderr or proc.stdout)[-400:]}"}
 
                                 def _fid_of(aud: dict[str, Any]) -> dict[str, Any]:
                                     f_rep = aud.get("fidelity") if isinstance(aud.get("fidelity"), dict) else {}
@@ -4426,7 +4398,8 @@ def create_compact_mcp(
                                             )
                                             eg_info = eg_meta.get("diffGeoExport") or {}
                                             if eg_info.get("ok") and mesh_npz.is_file():
-                                                g_opt = _run_gpu_opt(
+                                                g_opt = run_gpu_opt(
+                                                    gpu_py,
                                                     "geometry",
                                                     {
                                                         "mesh_npz": str(mesh_npz),
@@ -4439,6 +4412,7 @@ def create_compact_mcp(
                                                         "max_disp_ratio": _as_float(p.get("gpu_geo_max_disp"), 0.036, "gpu_geo_max_disp", lo=0.015, hi=0.06),
                                                     },
                                                     f"r{r_idx}_geo",
+                                                    folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_geometry")),
                                                 )
                                                 if g_opt.get("ok") and verts_out_npz.is_file():
                                                     ag_meta = _invoke_runner(
@@ -4569,7 +4543,8 @@ def create_compact_mcp(
                                                 shutil.copy2(blend_p, best_blend_ckpt)
                                             last_uv_layer = gb_info.get("uvLayer") or last_uv_layer
                                             pbr_out_dir = tmp_dir / f"r{r_idx}_opt_pbr"
-                                            pbr_opt = _run_gpu_opt(
+                                            pbr_opt = run_gpu_opt(
+                                                gpu_py,
                                                 "inverse_pbr",
                                                 {
                                                     "gbuf_npz": str(gbuf_npz),
@@ -4586,6 +4561,7 @@ def create_compact_mcp(
                                                     "residual_mode": (r_idx > 1),
                                                 },
                                                 f"r{r_idx}_pbr",
+                                                folder=tmp_dir, timeout=max(20.0, _loop_timeout(180.0, "gpu_inverse_pbr")),
                                             )
                                             if pbr_opt.get("ok") and isinstance(pbr_opt.get("maps"), dict):
                                                 ap_meta = _invoke_runner(
