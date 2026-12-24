@@ -244,10 +244,12 @@ def test_selected_cli_avoids_probing_unrelated_tools_but_rechecks_availability(s
     assert agent_cli.resolve_cli(store, "claude")[0] == "claude"
     assert probes == ["claude"]
     installed.remove("codex")
+    for asked in (None, "auto", "codex"):  # the person chose it, so nobody takes its place
+        with pytest.raises(Problem, match="Codex CLI") as err:
+            agent_cli.resolve_cli(store, asked)
+        assert err.value.code == "NO_AGENT_CLI"
+    agent_cli.save_cli_settings(store, preferred_cli="auto")
     assert agent_cli.resolve_cli(store)[0] == "claude"
-    with pytest.raises(Problem) as err:
-        agent_cli.resolve_cli(store, "codex")
-    assert err.value.code == "NO_AGENT_CLI"
 
 
 def test_restricted_cli_needs_no_opt_in(store: Store) -> None:

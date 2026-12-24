@@ -291,8 +291,8 @@ def list_cli_capabilities(store: Store | None) -> dict[str, Any]:
 
     pref = settings["preferredCli"]
     active: str | None = None
-    if pref != "auto" and clis[pref]["installed"]:
-        active = pref
+    if pref != "auto":  # the one the person chose, or none: no other takes its place
+        active = pref if clis[pref]["installed"] else None
     else:
         # Automatic choice: the first installed CLI that may run; when none may, the first
         # installed one, so starting a job names the opt-in instead of saying nothing is installed.
@@ -319,14 +319,14 @@ def resolve_cli(store: Store | None, requested: str | None = None) -> tuple[str,
     An unrestricted CLI the user has not switched on is refused (code='AGENT_CLI_UNRESTRICTED').
     """
     req = str(requested or "").strip().lower()
-    if req == "auto":
-        req = ""
-    # For a known installed preference, avoid searching the entire PATH for unrelated programs on every start.
+    if req in ("", "auto"):
+        chosen = get_cli_settings(store)["preferredCli"]
+        req = "" if chosen == "auto" else chosen
+    # With a program the person has chosen, avoid searching the entire PATH for unrelated ones on every start.
     # Installation and permission are looked at each time.
-    selected = req or get_cli_settings(store)["preferredCli"]
-    if selected in PROGRAMS and (path := _find(PROGRAMS[selected])[1]):
-        require_cli_allowed(store, selected)
-        return selected, path
+    if req in PROGRAMS and (path := _find(PROGRAMS[req])[1]):
+        require_cli_allowed(store, req)
+        return req, path
     caps = list_cli_capabilities(store)
     clis = caps["clis"]
     if req and req not in clis:

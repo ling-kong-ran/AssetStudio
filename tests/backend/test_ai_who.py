@@ -51,6 +51,11 @@ def test_the_program_the_person_named_or_an_error(store, monkeypatch):  # noqa: 
     assert who(Outside(store, program="cursor")).missing["agent"].code == "AGENT_CLI_UNRESTRICTED"
     agent_cli.save_cli_settings(store, preferred_cli="gemini")
     assert who(Outside(store)).agent == GEMINI
+    installed(monkeypatch, "claude")
+    found, listed = who(Outside(store)), agent_cli.list_cli_capabilities(store)
+    assert found.agent is found.answers is None and "Gemini CLI" in str(found.missing["agent"])
+    assert (listed["available"], listed["activeCli"], listed["preferredCli"]) == (False, None, "gemini")
+    assert who(Outside(store, program="claude")).agent == CLAUDE
 
 
 def test_a_dialogue_channel_answers_and_reviews_until_there_is_one_for_pictures(store, monkeypatch):  # noqa: F811
