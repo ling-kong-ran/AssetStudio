@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import base64
 import io
 
 import pytest
 from PIL import Image
 
 from _workflow_model3d_helpers import run_context
-from core_daemon import media
-from core_daemon.ai import agent_pictures, channels, image_channels
+from core_daemon.ai import agent_pictures, channels, image_channels, programs
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates, pictures
 
@@ -44,24 +42,24 @@ def studio(monkeypatch, agent_draws):
             failure, it.fails = it.fails, None
             raise failure
 
-    def generate(**_):
+    def request(*_, **__):
         asked(it.channel)
-        return {"imageBase64": base64.b64encode(png(200)).decode()}
+        return image_channels.Drawn(png(200), "m")
 
-    def session(store, prompt, references, **_):
+    def session(ctx, by, prompt, references):
         asked("the agent")
-        return {"source": "agent", "imageBytes": png(100), "model": "mine", "channelName": "mine"}
+        return png(100)
 
     def resolve(*_):
         if not it.agent:
             raise Problem(422, "nothing is installed", code="NO_AGENT_CLI")
-        return "mine", "/unused"
+        return "claude", "/unused"
 
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: it.channel and {
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: it.channel and {
         "id": "mine", "name": it.channel, "protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"})
-    monkeypatch.setattr(image_channels, "generate_image_direct", generate)
+    monkeypatch.setattr(image_channels, "request", request)
     monkeypatch.setattr(agent_pictures, "picture", session)
-    monkeypatch.setattr(media.agent_cli, "resolve_cli", resolve)
+    monkeypatch.setattr(programs, "resolve_cli", resolve)
     monkeypatch.setattr(gates, "ask_person", lambda question: pytest.fail("nobody is asked about a picture that is missing"))
     return it
 

@@ -116,7 +116,7 @@ def review(store, glb, concept):
     try:
         reply = vfx_model.request(config, PROMPT, timeout=TIMEOUT, study_png=png.getvalue(), store=store)
     except Exception as exc:
-        return unavailable(tr("对话模型没有给出评审：{error}", error=getattr(exc, "user_message", None) or str(exc) or type(exc).__name__))
+        return unavailable(tr("对话模型没有给出评审：{error}", error=str(exc) or type(exc).__name__))
     scores = _parse(reply, code)
     if scores is None:
         return unavailable(tr("对话模型没有读对校验码或回复格式不对，未采用"))

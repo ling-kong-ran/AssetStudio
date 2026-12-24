@@ -1,0 +1,11 @@
+{
+ "method": "GET",
+ "address": "/own/v1beta/models",
+ "headers": {
+  "x-goog-api-key": "<key>"
+ },
+ "limit": {
+  "connect": 15.0,
+  "read": 15.0
+ }
+}

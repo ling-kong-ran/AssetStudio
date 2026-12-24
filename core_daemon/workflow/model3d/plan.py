@@ -13,7 +13,6 @@ from typing import Any
 from PIL import Image
 
 from ... import blueprint_vision, component_assembly, component_contracts, joints, media, provider_login
-from ...ai import agent_pictures
 from ...delivery_audit import _instances
 from ...i18n import current_locale, tr
 from ...motion_edit import _load_glb
@@ -181,7 +180,7 @@ def _concept_for_text(ctx: Any, state: State, folder: Path) -> Path:
                 "from slightly above, the whole object in frame, plain light background, even lighting, no text."
             ), [], task)
         except Problem as exc:
-            if exc.code != agent_pictures.NOT_DRAWN or ctx.unattended():
+            if exc.code != "AGENT_NO_PICTURE" or ctx.unattended():
                 raise
             why = str(exc) + "\n" + tr("也可以提供一张概念图的文件路径。")
         else:

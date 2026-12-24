@@ -14,7 +14,8 @@ import ui_answers
 import ui_documents
 from PIL import Image
 
-from core_daemon import planner, ui_vector, vfx_model
+from core_daemon import designing, ui_vector
+from core_daemon.ai import Unreadable
 from core_daemon.references import workshop_pictures
 from core_daemon.store import Problem, Store
 from core_daemon.ui_design import design, files, layout, make, schema
@@ -77,7 +78,7 @@ class Model:
         self.answers = {("layout", None): [plan], **{("draw", name): [answer] for name, answer in drawn.items()}, **more}
         return self
 
-    def __call__(self, config, instruction, **options):
+    def __call__(self, ctx, instruction, **options):
         job = json.loads(instruction[instruction.index("# Task"):].split("\n# Correction")[0].splitlines()[-1])
         if instruction.startswith("Decide"):
             kind = ("layout", None)
@@ -87,7 +88,7 @@ class Model:
             kind = ("look" if job["change"] in (design.LOOK, design.LOOK_AT_CHANGE) else "change", job["currentDocument"]["artboards"][0]["id"])
         with self._lock:
             self.asked.append((kind, job, instruction))
-            self.sheets.append(options["study_png"])
+            self.sheets.append(options["files"].get("study.png"))
             answers = self.answers.get(kind) or [KEEP]
             answer = answers.pop(0) if len(answers) > 1 else answers[0]
         if hook := self.hooks.get(kind):
@@ -112,7 +113,7 @@ def store(tmp_path):
 def model(monkeypatch):
     fake = Model()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "request", fake)
+    monkeypatch.setattr(designing, "ask_once", fake)
     return fake
 
 
@@ -315,7 +316,7 @@ def test_an_element_that_was_forgotten_and_a_broken_answer_go_back_to_the_model(
     nowhere["layout"]["screens"][0]["focus"] = "heading"
     model.give(postcards(), **{})
     model.answers |= {("layout", None): [nowhere, plan], ("draw", "cards"): [forgotten, drawn["cards"]], ("draw", "write"): [broken, {"root": None}, drawn["write"]],
-                      ("draw", "shelf"): [planner.UnreadableAnswer("cut off", '{"root": {"id": "ro'), drawn["shelf"]]}
+                      ("draw", "shelf"): [Unreadable("cut off", answer='{"root": {"id": "ro'), drawn["shelf"]]}
     run, _ = drive(runtime, "ui.make", {"prompt": "x"})
     _, document = delivered(store, run)
     assert "layout.screens[0].focus" in model.of("layout", None)[1][1] and "screen.leave" in model.of("draw", "cards")[1][1]

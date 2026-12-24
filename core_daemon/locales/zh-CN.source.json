@@ -125,16 +125,21 @@
       "core_daemon/storage.py"
     ]
   },
-  "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}": {
-    "text": "AI 连续 {n} 次给出无法使用的答案，已停止（{name}）。最后的问题：{problem}",
+  "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}": {
+    "text": "AI 连续 {n} 次给出无法使用的答案，已停止。最后的问题：{problem}",
     "params": [
       "n",
-      "name",
       "problem"
     ],
     "plural": true,
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/answer.py"
+    ]
+  },
+  "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制": {
+    "text": "API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制",
+    "files": [
+      "core_daemon/ai/channels.py"
     ]
   },
   "API Key 长度无效": {
@@ -146,7 +151,7 @@
   "Agent CLI 配置文件格式无效": {
     "text": "Agent CLI 配置文件格式无效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "Agent CLI 配置项 componentParallelConcurrency 无效：{val}": {
@@ -155,7 +160,7 @@
       "val"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "Agent 会话 · {label}": {
@@ -396,7 +401,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "Claude 配置文件 {path} 格式无效": {
@@ -405,7 +410,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "Epic 没有公开、可靠的版本查询接口（GitHub 仓库需账号授权，文档站为动态页面且不含补丁号），请在 Epic Games Launcher 的「库 → 引擎版本」中查看并更新": {
@@ -435,13 +440,13 @@
   "Flow 已进入图片模式": {
     "text": "Flow 已进入图片模式",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "Flow 已进入视频模式": {
     "text": "Flow 已进入视频模式",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "GLB 三角形引用了不存在的顶点": {
@@ -872,13 +877,19 @@
       "size"
     ],
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
+    ]
+  },
+  "Google Flow 一次只能处理一个请求，正在排队": {
+    "text": "Google Flow 一次只能处理一个请求，正在排队",
+    "files": [
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 尚未提交生成，保留当前工作进度": {
     "text": "Google Flow 尚未提交生成，保留当前工作进度",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 已下载并校验 {width} × {height} 的原始素材": {
@@ -888,25 +899,25 @@
       "width"
     ],
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 提示词或参考图数量无效": {
     "text": "Google Flow 提示词或参考图数量无效",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 收到了请求，但没有取到结果": {
     "text": "Google Flow 收到了请求，但没有取到结果",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 明确表示生成失败": {
     "text": "Google Flow 明确表示生成失败",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "Google Flow 画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给它换一个图像模型。": {
@@ -916,7 +927,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "HTTP {code}（{hostname}）": {
@@ -942,14 +953,13 @@
       "code"
     ],
     "files": [
-      "core_daemon/studio_agent.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "LLM 返回结果为空": {
     "text": "LLM 返回结果为空",
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "LOD 三角面预算需要正整数": {
@@ -2032,11 +2042,10 @@
       "core_daemon/model_library.py"
     ]
   },
-  "{cli_name} 已启动（PID {pid}），等待领取任务…": {
-    "text": "{cli_name} 已启动（PID {pid}），等待领取任务…",
+  "{cli_name} 已启动，等待领取任务…": {
+    "text": "{cli_name} 已启动，等待领取任务…",
     "params": [
-      "cli_name",
-      "pid"
+      "cli_name"
     ],
     "files": [
       "core_daemon/agent_model_jobs.py"
@@ -2050,7 +2059,7 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/net.py"
     ]
   },
   "{engine} 没有特效播放器，包里放不下这些特效：{names}。特效可以导出到 {targets}。": {
@@ -2652,7 +2661,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "{label} 仍有问题：{issues}。这是你接受的一版。": {
@@ -2694,7 +2703,7 @@
       "reason"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "{label} 没有画出图片：{reason}": {
@@ -3444,6 +3453,15 @@
     "files": [
       "core_daemon/workflow/motion_steps/design_steps.py",
       "core_daemon/workflow/sfx_steps/steps.py"
+    ]
+  },
+  "{seconds} 秒内没有收到接口的答复": {
+    "text": "{seconds} 秒内没有收到接口的答复",
+    "params": [
+      "seconds"
+    ],
+    "files": [
+      "core_daemon/ai/net.py"
     ]
   },
   "{shake} 返回这一刻的震屏位移（米）和倾斜（度），参数是摄像机的位置，是否使用由游戏决定。": {
@@ -4268,7 +4286,7 @@
       "cli_name"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "不支持的 agent 命令行：{requested}（可选：{allowed}）": {
@@ -4278,7 +4296,7 @@
       "requested"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "不支持的分类：{raw}（可选：{categories}）": {
@@ -4491,7 +4509,7 @@
       "protocol"
     ],
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "不支持的模型格式 {ext}，支持 GLB / GLTF / FBX / OBJ / STL / PLY / USD / USDZ / DAE / BLEND": {
@@ -4537,9 +4555,10 @@
       "core_daemon/workflow/graphs/vfx.py"
     ]
   },
-  "不支持的生图协议：{proto}": {
-    "text": "不支持的生图协议：{proto}",
+  "不支持的生图协议：{proto}（可选：{allowed}）": {
+    "text": "不支持的生图协议：{proto}（可选：{allowed}）",
     "params": [
+      "allowed",
       "proto"
     ],
     "files": [
@@ -4627,7 +4646,7 @@
     "text": "不支持的贴图渠道",
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/flow_media/config.py",
+      "core_daemon/ai/flow/config.py",
       "core_daemon/media.py"
     ]
   },
@@ -5259,8 +5278,8 @@
   "任务已中断": {
     "text": "任务已中断",
     "files": [
-      "core_daemon/agent_cli.py",
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/ai/agent.py",
       "core_daemon/concept_drafts.py",
       "core_daemon/concept_guide.py"
     ]
@@ -5275,11 +5294,10 @@
     "text": "任务已取消",
     "files": [
       "core_daemon/agent_model_jobs.py",
+      "core_daemon/ai/work.py",
       "core_daemon/live_turns.py",
-      "core_daemon/media.py",
       "core_daemon/production.py",
       "core_daemon/reference_jobs.py",
-      "core_daemon/studio_agent.py",
       "core_daemon/workflow/runtime.py"
     ]
   },
@@ -5360,7 +5378,7 @@
   "任务超时时间需在 1 至 240 分钟之间": {
     "text": "任务超时时间需在 1 至 240 分钟之间",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "仿制工具需要提供 cloneOffsetUv": {
@@ -5400,7 +5418,7 @@
   "会话已初始化，Agent 开始分析任务…": {
     "text": "会话已初始化，Agent 开始分析任务…",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/events.py"
     ]
   },
   "会话记录格式无效：{turn_id}": {
@@ -6052,7 +6070,7 @@
       "root"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/skill_files.py"
     ]
   },
   "内置默认渠道不可删除，可使用「清除密钥」重置": {
@@ -6872,6 +6890,15 @@
       "core_daemon/ui_design/schema.py"
     ]
   },
+  "只能给模型看图片，{name} 不是图片": {
+    "text": "只能给模型看图片，{name} 不是图片",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "只能重新开始整个运行": {
     "text": "只能重新开始整个运行",
     "files": [
@@ -7064,26 +7091,16 @@
       "core_daemon/agent_model_jobs.py"
     ]
   },
-  "启动 {cli_name} 命令行失败（未找到可执行文件）：{exc}": {
-    "text": "启动 {cli_name} 命令行失败（未找到可执行文件）：{exc}",
-    "params": [
-      "cli_name",
-      "exc"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
-    ]
-  },
   "启动本地 Agent 命令行失败，请检查环境配置": {
     "text": "启动本地 Agent 命令行失败，请检查环境配置",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "启用自定义 Agent 命令行前请先填写可执行命令": {
     "text": "启用自定义 Agent 命令行前请先填写可执行命令",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "命令 {type} 不能直接发送。要在建模网站上生成模型，请启动工作流 {workflow}": {
@@ -7326,6 +7343,8 @@
   "图像模型返回的图片不能用": {
     "text": "图像模型返回的图片不能用",
     "files": [
+      "core_daemon/ai/image_channels.py",
+      "core_daemon/ai/pictures.py",
       "core_daemon/concept_drafts.py",
       "core_daemon/turnaround_draw.py"
     ]
@@ -8353,15 +8372,6 @@
       "core_daemon/studio_agent.py"
     ]
   },
-  "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。": {
-    "text": "对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。",
-    "params": [
-      "reason"
-    ],
-    "files": [
-      "core_daemon/studio_agent.py"
-    ]
-  },
   "对话模型没有给出评审：{error}": {
     "text": "对话模型没有给出评审：{error}",
     "params": [
@@ -8754,7 +8764,7 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "已启动声音设计任务：{name}": {
@@ -8913,7 +8923,6 @@
   "已手动停止本次 Agent 执行": {
     "text": "已手动停止本次 Agent 执行",
     "files": [
-      "core_daemon/agent_cli.py",
       "core_daemon/live_turns.py"
     ]
   },
@@ -8926,7 +8935,7 @@
   "已打开 Flow 编辑器，正在核对模型与报价": {
     "text": "已打开 Flow 编辑器，正在核对模型与报价",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "已打开 Unreal Engine 官方下载页": {
@@ -8996,7 +9005,7 @@
   "已核对单份输出与尺寸": {
     "text": "已核对单份输出与尺寸",
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "已生成 {n} 块凸包碰撞体。": {
@@ -9111,7 +9120,7 @@
   "已连接 Google Flow，正在准备专用项目": {
     "text": "已连接 Google Flow，正在准备专用项目",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "已退回 · 需要重新生成": {
@@ -9126,7 +9135,7 @@
       "model"
     ],
     "files": [
-      "core_daemon/flow_media/editor.py"
+      "core_daemon/ai/flow/editor.py"
     ]
   },
   "已通过 {label} 执行完毕，请在工作区查看效果。": {
@@ -9491,12 +9500,6 @@
     "text": "当前未配置生图渠道。请由 Agent 用自带的生图工具按提示词出图并附给草稿，或请用户直接上传概念图。",
     "files": [
       "core_daemon/concept_drafts.py"
-    ]
-  },
-  "当前模型不能用来做设计，请在设置里换一个": {
-    "text": "当前模型不能用来做设计，请在设置里换一个",
-    "files": [
-      "core_daemon/vfx_model.py"
     ]
   },
   "当前没有可用的 UI 工程，请先创建 UI 工程": {
@@ -10930,6 +10933,7 @@
   "文字设计需要已连接的模型，请检查 Agent 设置": {
     "text": "文字设计需要已连接的模型，请检查 Agent 设置",
     "files": [
+      "core_daemon/ai/work.py",
       "core_daemon/vfx_model.py"
     ]
   },
@@ -11099,13 +11103,13 @@
   "无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行": {
     "text": "无人值守时只能用 --force 整体放行，无法限定只读写任务目录、也无法禁止命令执行",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无人值守时只能用 -y 整体放行，文档没有说明如何单独限制命令执行和目录": {
     "text": "无人值守时只能用 -y 整体放行，文档没有说明如何单独限制命令执行和目录",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无损导入不支持重建方法": {
@@ -11139,7 +11143,7 @@
       "preferred_cli"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无效的{label} ID": {
@@ -11200,8 +11204,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/ai/image_channels.py",
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "无效的媒体文件路径": {
@@ -11376,6 +11379,16 @@
       "core_daemon/publish.py"
     ]
   },
+  "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": {
+    "text": "无法判断生图 MCP 的工具「{name}」用哪一项接收画面描述（它的输入项：{fields}）。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
+    "params": [
+      "fields",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
   "无法取得智能体预算估算：{exc}": {
     "text": "无法取得智能体预算估算：{exc}",
     "params": [
@@ -11531,7 +11544,7 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "无法读取 Claude 配置文件 {path}：{exc}": {
@@ -11541,7 +11554,7 @@
       "path"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/commands.py"
     ]
   },
   "无法读取 GLB 元数据：{name}": {
@@ -11761,7 +11774,7 @@
     ],
     "files": [
       "core_daemon/ai/channels.py",
-      "core_daemon/vfx_model.py"
+      "core_daemon/ai/net.py"
     ]
   },
   "无法连接账号服务，请检查网络后重试": {
@@ -11782,7 +11795,7 @@
   "无限制运行的开关格式无效": {
     "text": "无限制运行的开关格式无效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "旧场景的布景「{name}」已经没有了，换成了中性的影棚。": {
@@ -12124,6 +12137,7 @@
   "服务重启导致本次执行中断，已保留上下文，可点击重试继续": {
     "text": "服务重启导致本次执行中断，已保留上下文，可点击重试继续",
     "files": [
+      "core_daemon/ai/work.py",
       "core_daemon/live_turns.py"
     ]
   },
@@ -12148,13 +12162,14 @@
   "未启用 Google Flow 生图": {
     "text": "未启用 Google Flow 生图",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "未启用 Google Flow 视频": {
     "text": "未启用 Google Flow 视频",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py",
+      "core_daemon/ai/work.py"
     ]
   },
   "未命名场景": {
@@ -12223,7 +12238,7 @@
       "req"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未找到建模任务：{task_id}": {
@@ -12278,7 +12293,7 @@
       "cli"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "未找到源资产：{source_asset_id}": {
@@ -12312,7 +12327,7 @@
   "未找到自定义的 Agent 可执行命令。请在「AI 渠道」检查自定义命令路径后重试。": {
     "text": "未找到自定义的 Agent 可执行命令。请在「AI 渠道」检查自定义命令路径后重试。",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "未找到角色动作集：{id}": {
@@ -12496,7 +12511,7 @@
   "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。": {
     "text": "未配置生图渠道。请在「AI 渠道」→「图像与四视图生成」填写 API Key 或配置生图 MCP 扩展。",
     "files": [
-      "core_daemon/ai/image_channels.py"
+      "core_daemon/ai/work.py"
     ]
   },
   "未配置生图渠道，无法直接再来一张。请在「AI 渠道」配置生图接口，或让 Agent 重新出图。": {
@@ -12526,16 +12541,6 @@
       "core_daemon/motion_t2m.py"
     ]
   },
-  "本地 {cli} 命令行执行失败：{detail}": {
-    "text": "本地 {cli} 命令行执行失败：{detail}",
-    "params": [
-      "cli",
-      "detail"
-    ],
-    "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
-    ]
-  },
   "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成": {
     "text": "本地 {cli} 命令行执行超过 {seconds} 秒仍未完成",
     "params": [
@@ -12543,7 +12548,7 @@
       "seconds"
     ],
     "files": [
-      "core_daemon/workflow/model3d/agent_step.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "本地 {label} 命令行执行失败：{detail}": {
@@ -12553,27 +12558,16 @@
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py",
-      "core_daemon/component_parallel.py"
+      "core_daemon/ai/agent.py"
     ]
   },
-  "本地 {label} 命令行执行超时，请稍后重试": {
-    "text": "本地 {label} 命令行执行超时，请稍后重试",
+  "本地 {label} 没有答复，也没有使用任何工具": {
+    "text": "本地 {label} 没有答复，也没有使用任何工具",
     "params": [
       "label"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
-    ]
-  },
-  "本地 {label} 未产生有效输出：{detail}": {
-    "text": "本地 {label} 未产生有效输出：{detail}",
-    "params": [
-      "detail",
-      "label"
-    ],
-    "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/agent.py"
     ]
   },
   "本地创作者": {
@@ -12650,7 +12644,7 @@
   "权限默认全部放行，无人值守时遇到需确认的操作如何处理没有文档说明，无法保证限制生效": {
     "text": "权限默认全部放行，无人值守时遇到需确认的操作如何处理没有文档说明，无法保证限制生效",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "材质与烘焙 UV": {
@@ -13128,6 +13122,15 @@
       "core_daemon/auto_rig_shape.py"
     ]
   },
+  "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。": {
+    "text": "模型没有答完（{reason}）。可以换个说法，或把要求拆成几步，再试一次。",
+    "params": [
+      "reason"
+    ],
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "模型没能对照画面再改一次，保留改之前的样子：{reason}": {
     "text": "模型没能对照画面再改一次，保留改之前的样子：{reason}",
     "params": [
@@ -13248,22 +13251,13 @@
   "正在 Google Flow 里找上次提交的结果": {
     "text": "正在 Google Flow 里找上次提交的结果",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "正在下载…": {
     "text": "正在下载…",
     "files": [
       "core_daemon/editor_updates.py"
-    ]
-  },
-  "正在启动本地 {cli_name} 命令行…": {
-    "text": "正在启动本地 {cli_name} 命令行…",
-    "params": [
-      "cli_name"
-    ],
-    "files": [
-      "core_daemon/agent_model_jobs.py"
     ]
   },
   "正在复核组件四视图": {
@@ -13297,7 +13291,7 @@
   "正在打开已保存的 Flow 项目": {
     "text": "正在打开已保存的 Flow 项目",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "正在按参考和需求设计方案": {
@@ -13790,6 +13784,7 @@
   "没有找到 Edge 或 Chrome，请先安装其中一个": {
     "text": "没有找到 Edge 或 Chrome，请先安装其中一个",
     "files": [
+      "core_daemon/ai/flow/provider.py",
       "core_daemon/vfx/gas.py"
     ]
   },
@@ -13815,7 +13810,7 @@
   "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装后或配置自定义命令再试，也可直接在你的 Agent 中调用 AssetStudio MCP。": {
     "text": "没有找到已安装的本地 Agent 命令行（支持 Antigravity / Claude Code / Codex / Gemini / Cursor / OpenCode / Qwen / Copilot 或自定义 CLI）。安装后或配置自定义命令再试，也可直接在你的 Agent 中调用 AssetStudio MCP。",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "没有找到明显变细的脖子，脖子和头的关节是按比例估计的，请核对。": {
@@ -14632,13 +14627,13 @@
   "生图 MCP 响应中未找到有效图片数据": {
     "text": "生图 MCP 响应中未找到有效图片数据",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 地址须以 http:// 或 https:// 开头": {
     "text": "生图 MCP 地址须以 http:// 或 https:// 开头",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 工具返回错误：{detail}": {
@@ -14647,13 +14642,23 @@
       "detail"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 服务失败（HTTP {status}）：{detail}": {
+    "text": "生图 MCP 服务失败（HTTP {status}）：{detail}",
+    "params": [
+      "detail",
+      "status"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 服务未暴露任何可用工具": {
     "text": "生图 MCP 服务未暴露任何可用工具",
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 服务里没有叫「{name}」的工具。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成其中一个：{names}": {
@@ -14663,7 +14668,7 @@
       "names"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图 MCP 的工具「{name}」不收参考图，这张图要照着参考图画。请换一个收参考图的工具，或换一个生图渠道。": {
@@ -14672,7 +14677,26 @@
       "name"
     ],
     "files": [
-      "core_daemon/ai_keys.py"
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。": {
+    "text": "生图 MCP 的工具「{name}」还要求填写 {fields}，这里没有可以填的内容。请在「设置 → AI 模型与密钥」里把这个渠道的模型换成别的工具。",
+    "params": [
+      "fields",
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
+    ]
+  },
+  "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}": {
+    "text": "生图 MCP 返回了多个地址，无法判断哪一个是画好的图片：{addresses}",
+    "params": [
+      "addresses"
+    ],
+    "files": [
+      "core_daemon/ai/image_channels.py"
     ]
   },
   "生图渠道出错（{reason}）": {
@@ -14681,7 +14705,8 @@
       "reason"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/image_channels.py",
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道没有画出 {size} 的图片。如果它画不了这个尺寸，请在「设置 → AI 模型与密钥」里给这个渠道选它支持的图片尺寸，再重试。渠道的答复：{reason}": {
@@ -14691,7 +14716,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道画出的图片是 {got}，比要求的 {size} 小，细节会少一些。可以在「设置 → AI 模型与密钥」里给这个渠道换模型，或改它的图片尺寸。": {
@@ -14701,7 +14726,7 @@
       "size"
     ],
     "files": [
-      "core_daemon/media.py"
+      "core_daemon/ai/pictures.py"
     ]
   },
   "生图渠道缺少接口地址或 API Key": {
@@ -15667,6 +15692,18 @@
       "core_daemon/website_task.py"
     ]
   },
+  "答案不能用（第 {n} 次，最多 {total} 次）：{reason}": {
+    "text": "答案不能用（第 {n} 次，最多 {total} 次）：{reason}",
+    "params": [
+      "n",
+      "reason",
+      "total"
+    ],
+    "plural": true,
+    "files": [
+      "core_daemon/ai/answer.py"
+    ]
+  },
   "简化丢失了材质图元": {
     "text": "简化丢失了材质图元",
     "files": [
@@ -16103,7 +16140,7 @@
   "组件并行并发数需在 1 至 8 之间": {
     "text": "组件并行并发数需在 1 至 8 之间",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "组件并行建模失败": {
@@ -16121,7 +16158,7 @@
   "组件并行建模模式仅支持 auto 或 off": {
     "text": "组件并行建模模式仅支持 auto 或 off",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "组件建模失败": {
@@ -16493,18 +16530,6 @@
     "text": "缺少 glTF 2.0 资产描述",
     "files": [
       "core_daemon/store.py"
-    ]
-  },
-  "缺少 httpx，无法执行参考图生图请求": {
-    "text": "缺少 httpx，无法执行参考图生图请求",
-    "files": [
-      "core_daemon/ai/image_channels.py"
-    ]
-  },
-  "缺少 httpx，无法连接 HTTP MCP 服务": {
-    "text": "缺少 httpx，无法连接 HTTP MCP 服务",
-    "files": [
-      "core_daemon/ai_keys.py"
     ]
   },
   "缺少 solutions.face_mesh": {
@@ -17019,13 +17044,13 @@
   "自定义 Agent": {
     "text": "自定义 Agent",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 参数不能包含换行符": {
     "text": "自定义 Agent 参数不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 参数格式无效（引号未闭合）：{exc}": {
@@ -17034,25 +17059,25 @@
       "exc"
     ],
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 名称不能包含换行符": {
     "text": "自定义 Agent 名称不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义 Agent 命令不能包含换行符": {
     "text": "自定义 Agent 命令不能包含换行符",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义命令行的行为无法预知，始终按无限制处理": {
     "text": "自定义命令行的行为无法预知，始终按无限制处理",
     "files": [
-      "core_daemon/agent_cli.py"
+      "core_daemon/ai/programs.py"
     ]
   },
   "自定义接口渠道": {
@@ -17361,58 +17386,10 @@
       "core_daemon/workflow/graphs/model_3d.py"
     ]
   },
-  "规划服务响应超时，请稍后重试": {
-    "text": "规划服务响应超时，请稍后重试",
-    "files": [
-      "core_daemon/agent_cli.py"
-    ]
-  },
-  "规划服务未返回有效文本内容": {
-    "text": "规划服务未返回有效文本内容",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划服务未返回有效结果": {
-    "text": "规划服务未返回有效结果",
-    "files": [
-      "core_daemon/agent_cli.py"
-    ]
-  },
-  "规划服务返回为空，请重试": {
-    "text": "规划服务返回为空，请重试",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
   "规划界面结构": {
     "text": "规划界面结构",
     "files": [
       "core_daemon/workflow/graphs/ui.py"
-    ]
-  },
-  "规划结果 JSON 解析失败，请重试": {
-    "text": "规划结果 JSON 解析失败，请重试",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果不是有效的 JSON 对象": {
-    "text": "规划结果不是有效的 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果包含多余的 JSON 内容": {
-    "text": "规划结果包含多余的 JSON 内容",
-    "files": [
-      "core_daemon/planner.py"
-    ]
-  },
-  "规划结果顶层必须是 JSON 对象": {
-    "text": "规划结果顶层必须是 JSON 对象",
-    "files": [
-      "core_daemon/planner.py"
     ]
   },
   "视口截帧超过 8 MiB": {
@@ -17522,7 +17499,7 @@
   "视频时长仅支持 4、6 或 8 秒": {
     "text": "视频时长仅支持 4、6 或 8 秒",
     "files": [
-      "core_daemon/flow_media/provider.py",
+      "core_daemon/ai/flow/provider.py",
       "core_daemon/media.py",
       "core_daemon/workflow/graphs/motion.py"
     ]
@@ -17944,7 +17921,7 @@
   "请在「设置 → AI 模型与密钥」连接 Google Flow": {
     "text": "请在「设置 → AI 模型与密钥」连接 Google Flow",
     "files": [
-      "core_daemon/flow_media/provider.py"
+      "core_daemon/ai/flow/provider.py"
     ]
   },
   "请在图像生成后单独提交复核": {
@@ -18858,6 +18835,12 @@
       "core_daemon/workflow/website_steps.py"
     ]
   },
+  "还没有设置对话渠道，请在「AI 渠道」里添加": {
+    "text": "还没有设置对话渠道，请在「AI 渠道」里添加",
+    "files": [
+      "core_daemon/ai/chat.py"
+    ]
+  },
   "还缺图片：{shows}": {
     "text": "还缺图片：{shows}",
     "params": [
@@ -18936,7 +18919,7 @@
     ],
     "plural": true,
     "files": [
-      "core_daemon/studio_agent.py"
+      "core_daemon/ai/chat.py"
     ]
   },
   "这个 GLB 用了压缩（{names}），解压需要 Blender，也可以改用不压缩的 GLB。{reason}": {
@@ -19369,6 +19352,30 @@
     "files": [
       "core_daemon/workflow/graphs/model_3d.py",
       "core_daemon/workflow/model3d/build.py"
+    ]
+  },
+  "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个": {
+    "text": "选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
+  "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个": {
+    "text": "选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个",
+    "params": [
+      "name"
+    ],
+    "files": [
+      "core_daemon/ai/channels.py"
+    ]
+  },
+  "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择": {
+    "text": "选用的对话渠道已经不在了，请在「AI 渠道」里重新选择",
+    "files": [
+      "core_daemon/ai/channels.py"
     ]
   },
   "逐件检查外形与内部结构。轮廓相似仍可能缺少细节。切到白模后若开孔、凹槽或凸起消失，请排查是否仅靠贴图表现。": {

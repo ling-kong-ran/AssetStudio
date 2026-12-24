@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from core_daemon import agent_cli, agent_model_jobs, live_turns, planner, studio_agent
+from core_daemon import agent_cli, agent_model_jobs, live_turns, studio_agent
 from core_daemon.ai import channels
 from core_daemon.sound_design import make
 from core_daemon.store import Problem, Store
@@ -499,7 +499,7 @@ def test_unified_agent_cli_powers_planner_and_global_assistant(store: Store, tmp
         else:
             print(json.dumps({"name": "cli_jump", "fps": 30}))
         """)
-    assert planner._invoke_agy_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
+    assert agent_cli.invoke_json("plan a jump", store=store, timeout=15.0)["name"] == "cli_jump"
 
     monkeypatch.setattr(agent_cli, "is_local_mcp_reachable", lambda mcp_port=None, timeout=0.25: True)
     res = studio_agent.run_studio_agent(store, message="帮我添加一个火焰特效并生成跳跃动作",

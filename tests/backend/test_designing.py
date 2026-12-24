@@ -6,6 +6,7 @@ import pytest
 
 from _workflow_model3d_helpers import run_context
 from core_daemon import designing, planner
+from core_daemon.ai import reading
 from core_daemon.formats import SpecError, check_fields, number, text
 from core_daemon.store import Problem, Store
 from core_daemon.workflow import gates
@@ -27,7 +28,7 @@ def test_an_answer_that_cannot_be_read_goes_back_to_the_model_with_what_it_said(
     def model(question):
         question.encode("utf-8")  # as every channel does
         asked.append(question)
-        return planner._strip_fences_and_parse_json(answers.pop(0))
+        return reading.read(answers.pop(0))
 
     assert designing.ask(None, "Draw a tide.", _checked, study=None, invoke=model) == ({"name": "Tide", "size": 3}, 2)
     assert asked[1].startswith("Draw a tide.\n# Correction") and answer[:15] in asked[1]

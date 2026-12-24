@@ -16,7 +16,10 @@ from PIL import Image
 from _workflow_model3d_helpers import FakeStore, even_light, install_cli, run_context, same_after_export
 from stage_quality_helpers import box_part, make_checker_png, write_glb_parts
 
-from core_daemon import agent_cli, finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+import other_programs
+from core_daemon import finish_layers, game_bundle, rig_linter, solid_bake, solid_model, solid_surfaces, stage_quality
+from core_daemon.ai import Repair, agent, commands
+from core_daemon.ai.work import Helper
 from core_daemon.motion_edit import _load_glb
 from core_daemon.store import Problem, Store, file_digest
 from core_daemon.workflow.graphs import model_3d
@@ -217,28 +220,29 @@ CLOSED = {"type": "object", "required": ["buildFrom"], "additionalProperties": F
           "properties": {"buildFrom": {"type": "string", "enum": ["shape", "mat", "maps"]}}}
 
 
-@pytest.mark.parametrize("cli, stage, schema, enforced", [
-    pytest.param("codex", "split", CLOSED, True, id="codex"),
-    pytest.param("codex", "shape", CLOSED, False, id="codex-with-tools"),
-    pytest.param("claude", "split", CLOSED, False, id="another-cli"),
+@pytest.mark.parametrize("cli, question, schema, enforced", [
+    pytest.param("codex", True, CLOSED, True, id="codex"),
+    pytest.param("codex", False, CLOSED, False, id="codex-with-tools"),
+    pytest.param("claude", True, CLOSED, False, id="another-cli"),
     # Maps with names chosen by the model are open, which the strict mode of codex refuses.
-    pytest.param("codex", "split", plan.MODULE_SPLIT_SCHEMA, False, id="open-module-split"),
-    pytest.param("codex", "split", plan.MODULE_SECOND_LOOK_SCHEMA, False, id="open-second-look"),
-    pytest.param("codex", "split", plan.PLACEMENT_CORRECTION_SCHEMA, False, id="open-placement-correction"),
+    pytest.param("codex", True, plan.MODULE_SPLIT_SCHEMA, False, id="open-module-split"),
+    pytest.param("codex", True, plan.MODULE_SECOND_LOOK_SCHEMA, False, id="open-second-look"),
+    pytest.param("codex", True, plan.PLACEMENT_CORRECTION_SCHEMA, False, id="open-placement-correction"),
 ])
-def test_only_codex_without_tools_enforces_a_closed_schema(tmp_path, cli, stage, schema, enforced):
+def test_only_codex_without_tools_enforces_a_closed_schema(tmp_path, cli, question, schema, enforced):
     work = tmp_path / "work"
-    command, env, _ = agent_cli.build_mcp_command(
-        FakeStore(tmp_path), cli, f"/bin/{cli}", "plan it", work, "http://127.0.0.1:4178/mcp", "tok", workflow_stage=stage, output_schema=schema)
+    work.mkdir()
+    made = commands.build(FakeStore(tmp_path), cli, f"/bin/{cli}", "plan it", work, tools=(other_programs.MCP_URL, "tok"), question=question, schema=schema)
+    command = made.argv
     assert ("--output-schema" in command) is enforced
-    assert env["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work / "schema.json")
+    assert made.env["ASSETSTUDIO_OUTPUT_SCHEMA"] == str(work / "schema.json")
     assert json.loads((work / "schema.json").read_text(encoding="utf-8")) == schema
-    if cli == "codex" and stage == "split":
+    if cli == "codex" and question:
         assert command[command.index("--output-last-message") + 1] == "result.json"
         if enforced:
             assert command[command.index("--output-schema") + 1] == "schema.json"
         else:
-            assert json.dumps(schema, ensure_ascii=False, separators=(",", ":")) in command[-1]
+            assert json.dumps(schema, ensure_ascii=False, separators=(",", ":")) in made.stdin.decode()
 
 
 def test_codex_strict_mode_needs_every_object_closed_and_every_field_required():
@@ -247,27 +251,24 @@ def test_codex_strict_mode_needs_every_object_closed_and_every_field_required():
         return {"type": "object", "required": list(required), "additionalProperties": False, "properties": {
             "a": {"type": "array", **({"items": items} if items else {})}, "b": {"anyOf": [{"type": "null"}, inner]}}}
 
-    assert agent_cli.codex_strict_schema(schema())
+    assert commands.codex_strict_schema(schema())
     for name, wrong in {"open map": schema(closed=False), "array of anything": schema(items=None), "optional": schema(required=["a"])}.items():
-        assert not agent_cli.codex_strict_schema(wrong), name
+        assert not commands.codex_strict_schema(wrong), name
 
 
 def test_a_repair_of_an_answer_is_not_bound_to_the_schema_of_the_first(tmp_path, monkeypatch):
     seen = []
 
-    def run_cli(instruction, work_dir, *, output_schema=None, **kwargs):
-        seen.append(output_schema)
-        if len(seen) == 1:
-            return '{"bad": 1}'
-        (work_dir / "result.json").write_text('{"buildFrom": "mat"}', encoding="utf-8")
-        return "ignored prose"
+    def session(ctx, instruction, work_dir, *, schema=None, **kwargs):
+        seen.append(schema)
+        return agent.Said('{"bad": 1}' if len(seen) == 1 else '{"buildFrom": "mat"}', Helper("program", "claude", "Claude Code"))
 
     def check(raw):
         if raw.get("bad"):
-            raise agent_step.RepairAnswer("fix", "repair now", plan._check_build_from)
+            raise Repair("fix", "repair now", plan._check_build_from)
         return plan._check_build_from(raw)
 
-    monkeypatch.setattr(agent_step, "run_cli", run_cli)
+    monkeypatch.setattr(agent, "run_session", session)
     with run_context(FakeStore(tmp_path)):
         assert agent_step.ask_json("build_from", "pick", check=check, output_schema=CLOSED) == {"buildFrom": "mat"}
     assert seen == [CLOSED, None]

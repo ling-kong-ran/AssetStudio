@@ -1,0 +1,11 @@
+{
+ "method": "GET",
+ "address": "/own/v1/models",
+ "headers": {
+  "authorization": "Bearer <key>"
+ },
+ "limit": {
+  "connect": 15.0,
+  "read": 15.0
+ }
+}

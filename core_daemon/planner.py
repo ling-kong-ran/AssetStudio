@@ -5,12 +5,12 @@ import math
 import os
 import re
 from typing import Any, Mapping, Sequence
+
 from .i18n import tr
 
 DEFAULT_PLANNER_TIMEOUT = 120.0
 MAX_PROMPT_LENGTH = 2000
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-FENCE_RE = re.compile(r"^```(?:json|JSON)?\s*\r?\n(.*?)\r?\n?```\s*$", re.DOTALL)
 CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -22,18 +22,6 @@ class PlannerValidationError(ValueError):
         super().__init__(detail or user_message)
         self.user_message = user_message
         self.detail = detail
-
-
-class UnreadableAnswer(PlannerValidationError):
-    """The model answered, but not with one JSON object. `answer` is what it said."""
-
-    def __init__(self, user_message: str, answer: str, detail: str = "") -> None:
-        super().__init__(user_message, detail)
-        self.answer = answer
-
-
-def _reject_non_finite(token: str) -> Any:
-    raise ValueError(f"Non-finite JSON constant not allowed: {token}")
 
 
 def _is_real_number(value: Any) -> bool:
@@ -98,61 +86,6 @@ def sanitize_name(value: Any, fallback: str, max_len: int = 60) -> str:
     if not cleaned:
         return fallback[:max_len]
     return cleaned[:max_len]
-
-
-def _strip_fences_and_parse_json(raw_text: str, *, object_pairs_hook=None) -> dict[str, Any]:
-    if not isinstance(raw_text, str):
-        raise PlannerValidationError(tr("规划服务未返回有效文本内容"))
-    text = raw_text.lstrip("\ufeff").strip()
-    if not text:
-        raise PlannerValidationError(tr("规划服务返回为空，请重试"))
-
-    match = FENCE_RE.match(text)
-    if match:
-        text = match.group(1).strip()
-    elif text.startswith("```"):  # handle single-line or slightly malformed outer fences
-        lines = text.splitlines()
-        if len(lines) >= 2 and lines[-1].strip() == "```":
-            text = "\n".join(lines[1:-1]).strip()
-
-    decoder = json.JSONDecoder(parse_constant=_reject_non_finite, object_pairs_hook=object_pairs_hook)
-    try:
-        parsed = decoder.decode(text)
-    except Exception:
-        start = text.find("{")
-        if start < 0:
-            raise UnreadableAnswer(tr("规划结果不是有效的 JSON 对象"), raw_text)
-        try:
-            parsed, end_idx = decoder.raw_decode(text, start)
-        except Exception as exc:
-            raise UnreadableAnswer(tr("规划结果 JSON 解析失败，请重试"), raw_text, str(exc)) from exc
-        trailing = text[end_idx:].strip()
-        if trailing and trailing.startswith("{"):
-            raise UnreadableAnswer(tr("规划结果包含多余的 JSON 内容"), raw_text)
-
-    if not isinstance(parsed, dict):
-        raise UnreadableAnswer(tr("规划结果顶层必须是 JSON 对象"), raw_text)
-    return parsed
-
-
-def _invoke_agy_json(
-    prompt_text: str,
-    *,
-    timeout: float = DEFAULT_PLANNER_TIMEOUT,
-    model: str | None = None,
-    study_png: bytes | None = None,
-    store: Any = None,
-) -> dict[str, Any]:
-    """Single-turn JSON invocation routed through the unified local Agent CLI runtime."""
-    from . import agent_cli
-
-    return agent_cli.invoke_json(
-        prompt_text,
-        store=store,
-        timeout=timeout,
-        model=model,
-        study_png=study_png,
-    )
 
 
 VFX_PRIMARY_CATEGORIES: tuple[str, ...] = ("战斗特效", "环境特效", "交互特效")

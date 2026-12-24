@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import copy
 import io
 import json
@@ -15,7 +14,8 @@ import httpx
 import pytest
 from PIL import Image
 
-from core_daemon import media, planner, vfx_model
+from ai_stand_ins import in_place_of_the_network
+from core_daemon import designing, media, planner
 from core_daemon.store import Problem, Store
 from core_daemon.vfx import gas, review, schema
 from core_daemon.workflow import registry
@@ -59,9 +59,9 @@ class World:
         self.graph, self.questions, self.sheets = fixture(), [], []
         self.drawn, self.captures, self.views, self.blocked, self.issues = [], [], [], False, []
 
-    def model(self, config, instruction, **options):
+    def model(self, ctx, instruction, **options):
         self.questions.append(instruction)
-        self.sheets.append(options["study_png"])
+        self.sheets.append(options["files"].get("study.png"))
         phase = self.graph["design"]["phases"][0]["id"]
         filmed = {"view": FILMED} if '"view": {"part"' in instruction else {}
         return {**filmed, "title": "Title", "category": CATEGORY, "graph": copy.deepcopy(self.graph),
@@ -99,7 +99,7 @@ def store(tmp_path):
 def world(monkeypatch):
     fake = World()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    monkeypatch.setattr(vfx_model, "request", fake.model)
+    monkeypatch.setattr(designing, "ask_once", fake.model)
     monkeypatch.setattr(media, "image", fake.image)
     monkeypatch.setattr(media, "image_route", lambda store, **_: "image_channel")
     monkeypatch.setattr(review, "capture", fake.capture)
@@ -361,7 +361,7 @@ def test_without_an_image_channel_the_design_is_the_same_and_waits_for_its_textu
     asked = pending(runtime, start(runtime, "every"))
     assert "生图渠道" in asked["payload"]["summary"]
     routes[0] = "image_channel"
-    monkeypatch.setattr(vfx_model, "request", lambda *a, **k: pytest.fail("the design is there already"))
+    monkeypatch.setattr(designing, "ask_once", lambda *a, **k: pytest.fail("the design is there already"))
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.drawn) == 1, run["error"]
@@ -393,24 +393,25 @@ def test_finished_pictures_stay_when_another_channel_goes_on(runtime, world, mon
     assert not questions
 
 
-OPENAI = {"protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+OPENAI = {"id": "mine", "name": "p", "protocol": "openai_image", "baseUrl": "", "apiKey": "", "model": "m"}
+FLOW = {**OPENAI, "id": "google_flow", "protocol": "google_flow"}
 
 
 @pytest.mark.parametrize("first, then, wrong", [
-    (OPENAI, {"protocol": "google_flow"}, Problem(401, "wrong key")),
-    (OPENAI, {"protocol": "google_flow"}, Problem(502, "no answer")),
+    (OPENAI, FLOW, Problem(401, "wrong key")),
+    (OPENAI, FLOW, Problem(502, "no answer")),
     (OPENAI, OPENAI, Problem(502, "no answer")),
-    ({"protocol": "google_flow"}, OPENAI, Cancelled()),
+    (FLOW, OPENAI, Cancelled()),
     ("agent", OPENAI, Problem(502, "not signed in")),
     ("agent", "agent", Cancelled()),  # stopped while the agent was drawing
 ])
 def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_then(runtime, world, monkeypatch, first, then, wrong):
-    from core_daemon.ai import agent_pictures, channels, image_channels
+    from core_daemon.ai import agent_pictures, channels, pictures, work
 
     monkeypatch.undo()
     world.__init__()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
+    for target, name, value in ((designing, "ask_once", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
         monkeypatch.setattr(target, name, value)
     world.graph, channel, asked = textured(), [None], []
 
@@ -418,13 +419,18 @@ def test_a_channel_found_later_that_drew_nothing_is_followed_by_the_one_set_up_t
         asked.append(channel[0])
         if len(asked) == 1:
             raise wrong
-        return {"source": "byok", "imageBytes": png(), "imageBase64": base64.b64encode(png()).decode(), "media": {"provider": "p", "model": "m"}}
+        return png()
 
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: channel[0] if isinstance(channel[0], dict) else None)
-    for name in ("generate_image_direct", "generate_conditioned_image"):
-        monkeypatch.setattr(image_channels, name, draw)
-    monkeypatch.setattr(agent_pictures, "picture", lambda *_, **__: draw() | {"source": "agent", "model": "mine", "channelName": "mine"})
-    monkeypatch.setattr(media, "_an_agent", lambda store, cli: channel[0] == "agent")
+    def program(ctx):
+        if channel[0] != "agent":
+            raise Problem(422, "nothing is installed", code="NO_AGENT_CLI")
+        return work.Helper("program", "claude", "mine")
+
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: channel[0] if isinstance(channel[0], dict) else None)
+    monkeypatch.setattr(pictures, "from_channel", lambda ctx, by, *_: pictures.Raw(
+        draw(), work.Helper("channel", by["id"], by["name"], by["model"]), {"provider": "p", "model": "m"}))
+    monkeypatch.setattr(agent_pictures, "picture", draw)
+    monkeypatch.setattr(work, "drawing_program", program)
     run_id = start(runtime)
     assert "生图渠道" in wait(runtime, run_id)["error"] and not asked
     channel[0] = first
@@ -444,7 +450,7 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
     monkeypatch.undo()
     world.__init__()
     monkeypatch.delenv("ASSET_STUDIO_PLANNER_MODE", raising=False)
-    for target, name, value in ((vfx_model, "request", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
+    for target, name, value in ((designing, "ask_once", world.model), (review, "capture", world.capture), (gas, "obstacle", lambda again=False: None)):
         monkeypatch.setattr(target, name, value)
     world.graph, drawn, fetched, status = textured(), [], [], [404]
 
@@ -455,9 +461,8 @@ def test_a_picture_that_was_made_and_not_downloaded_stops_the_run_and_is_drawn_a
         fetched.append(str(request.url))
         return httpx.Response(status[0], content=png())
 
-    client = httpx.Client
-    monkeypatch.setattr(httpx, "Client", lambda **options: client(transport=httpx.MockTransport(answer), **options))
-    monkeypatch.setattr(channels, "get_active_image_config", lambda store: {
+    in_place_of_the_network(monkeypatch, answer)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda store, *_: {
         **OPENAI, "baseUrl": "https://relay.example.invalid/v1", "apiKey": "k", "id": "relay", "name": "Relay"})
     run_id = start(runtime)
     run = wait(runtime, run_id)
@@ -573,18 +578,21 @@ def test_a_texture_request_that_was_cut_off_is_sent_again_without_a_question(run
 
 
 def test_a_texture_cut_off_by_a_restart_of_the_app_is_drawn_when_the_run_goes_on_by_itself(runtime, world, monkeypatch):
+    from core_daemon.ai import channels, pictures
+
     world.graph, asked, began, over = textured(), [], threading.Event(), threading.Event()
 
-    def draw(store, prompt, refs=(), *, task=None, cli=None, ctx=None):
+    def draw(ctx, channel, prompt, references, task):
         asked.append(task)
         if len(asked) == 1:
             began.set()
             over.wait(60)  # the app ends here; this process only lets go of the thread after the test
             raise Cancelled()
-        return {"source": "byok", "imageBytes": png(), "model": "m", "channelName": "p"}
+        return pictures.Raw(png(), pictures.Helper("channel", "mine", "p"), {})
 
     monkeypatch.setattr(media, "image", DRAW)
-    monkeypatch.setattr(media, "configured_image", draw)
+    monkeypatch.setattr(channels, "get_active_image_config", lambda *_: OPENAI)
+    monkeypatch.setattr(pictures, "from_channel", draw)
     run_id = start(runtime)
     assert began.wait(20)
     restarted = WorkflowRuntime(runtime.store)
@@ -767,7 +775,7 @@ def test_without_a_graphics_card_the_run_stops_before_it_pays_and_goes_on_once_t
     kept = state_of(runtime, run_id)["graph"]
     assert any((layer.get("field") or {}).get("type") == "simulated" for layer in kept["layers"]), "nothing took the place of the gas"
     found[0] = ""
-    monkeypatch.setattr(vfx_model, "request", lambda *a, **k: pytest.fail("the design is there already"))
+    monkeypatch.setattr(designing, "ask_once", lambda *a, **k: pytest.fail("the design is there already"))
     runtime.recover(run_id)
     run, _ = drive(runtime, run_id)
     assert run["status"] == "completed" and len(world.drawn) == 2 and len(simulated) == 1, run["error"]
@@ -825,13 +833,13 @@ def test_a_smaller_texture_is_named_once_and_again_after_going_back(runtime, wor
 def test_runs_beside_each_other_keep_apart_and_one_that_fails_stops_no_other(runtime, world, monkeypatch):
     meet, model = threading.Barrier(2), world.model
 
-    def request(config, instruction, **options):
+    def request(ctx, instruction, **options):
         if "broken brief" in instruction:
             raise Problem(503, "gone")
         meet.wait(20)  # opens only when both designs are being made
-        return {**model(config, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
+        return {**model(ctx, instruction, **options), "title": "First" if "one brief" in instruction else "Second"}
 
-    monkeypatch.setattr(vfx_model, "request", request)
+    monkeypatch.setattr(designing, "ask_once", request)
     bad, *ids = [runtime.start("vfx.standard", {"prompt": text}, policy={"mode": "auto"})["run_id"]
                  for text in ("broken brief", "one brief", "another brief")]
     assert wait(runtime, bad)["status"] == "failed"

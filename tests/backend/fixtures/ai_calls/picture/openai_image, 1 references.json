@@ -1,0 +1,42 @@
+{
+ "method": "POST",
+ "address": "/painter/v1/images/edits",
+ "headers": {
+  "authorization": "Bearer <key>",
+  "content-type": "multipart/form-data"
+ },
+ "body": [
+  [
+   "model",
+   "",
+   "draw"
+  ],
+  [
+   "prompt",
+   "",
+   [
+    "Make a crate.",
+    "It is \"old\" & made of 100% oak."
+   ]
+  ],
+  [
+   "size",
+   "",
+   "2048x2048"
+  ],
+  [
+   "n",
+   "",
+   "1"
+  ],
+  [
+   "image",
+   "ref_0.png",
+   "<picture 32x32>"
+  ]
+ ],
+ "limit": {
+  "connect": 300.0,
+  "read": 300.0
+ }
+}

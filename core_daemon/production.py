@@ -3018,11 +3018,9 @@ async def agent_model_cancel_endpoint(job_id: str, request: Request) -> dict[str
 @router.post("/production/agent-model/jobs/{job_id}/retry")
 async def agent_model_retry_endpoint(job_id: str, request: Request) -> dict[str, Any]:
     from . import agent_model_jobs, projects
-    from .api import _extract_port_from_host
 
     store = _get_store(request)
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
-    job = await run_in_threadpool(agent_model_jobs.retry_job, store, job_id, mcp_port=req_port)
+    job = await run_in_threadpool(agent_model_jobs.retry_job, store, job_id)
     if job and job.get("id"):
         projects.record_item(store, "model_job", str(job["id"]))
     return {"ok": True, "job": job}
@@ -3033,17 +3031,15 @@ async def agent_model_resume_endpoint(job_id: str, request: Request) -> dict[str
     import threading
 
     from . import agent_model_jobs, projects
-    from .api import _extract_port_from_host
     from .i18n import current_locale, use_locale
 
     store = _get_store(request)
-    req_port = request.url.port or _extract_port_from_host(request.headers.get("host") or "")
     locale = current_locale()
 
     def _run() -> None:
         with use_locale(locale):
             try:
-                agent_model_jobs.run_component_parallel_job(store, job_id, mcp_port=req_port, resume=True)
+                agent_model_jobs.run_component_parallel_job(store, job_id, resume=True)
             except Exception as exc:
                 logger.exception("Failed to resume component parallel job %s", job_id)
                 try:

@@ -12,18 +12,12 @@ from __future__ import annotations
 
 import io
 import json
-from typing import Any, Sequence
-from urllib import error as url_error, request as url_request
-
-try:
-    import httpx
-except ImportError:
-    httpx = None
+from typing import Any, Callable, Sequence
 
 from PIL import Image
 
 from . import agent_files, live_turns, motion_edit, motion_library
-from .ai import channels, chat
+from .ai import Message, Outside, Tool, channels, converse
 from .i18n import tr
 from .presets import library
 from .references import clean_image
@@ -487,263 +481,12 @@ def _exec_tool(
         return {"ok": False, "error": str(exc)}
 
 
-# Models think before they answer. OpenAI and Anthropic wait this long in their own clients.
-ANSWER_TIMEOUT = 600.0
+def _tools(store: Store, context: dict[str, Any], workspace_commands: list[dict[str, Any]], tool_logs: list[dict[str, Any]]) -> list[Tool]:
+    """The tools of the assistant for one turn. What they did lands in the two lists."""
+    def use(name: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        return lambda args: _exec_tool(store, name, args, context, workspace_commands, tool_logs)
 
-
-def _http_problem(code: int, body: str) -> Problem:
-    # The request itself was not taken, as by a model that reads no pictures. Not: no login, no credit, too busy.
-    return Problem(502, tr("LLM 接口返回 HTTP {code}：{body}", code=code, body=body[:260]),
-                   code="LLM_REQUEST_REFUSED" if code in (400, 404, 413, 415, 422) else None)
-
-
-def _http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
-    if httpx is not None:
-        with httpx.Client(timeout=httpx.Timeout(ANSWER_TIMEOUT, connect=20.0), follow_redirects=True) as client:
-            r = client.post(url, headers=headers, json=payload)
-            if r.status_code >= 400:
-                raise _http_problem(r.status_code, r.text)
-            return r.json()
-    req_headers = {"Content-Type": "application/json", **headers}
-    req = url_request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=req_headers, method="POST")
-    try:
-        with url_request.urlopen(req, timeout=ANSWER_TIMEOUT) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except url_error.HTTPError as exc:
-        raise _http_problem(exc.code, exc.read(260).decode("utf-8", errors="replace")) from exc
-
-
-def _ask(cancel_event: Any, url: str, headers: dict[str, str], payload: dict[str, Any]) -> dict[str, Any]:
-    answer = _http_post_json(url, headers, payload)
-    if cancel_event is not None and cancel_event.is_set():
-        raise Problem(409, tr("任务已取消"), code="TURN_CANCELLED")  # before a tool it asks for runs
-    return answer
-
-
-def _with_history(message: str, history: list[dict[str, Any]]) -> str:
-    """The request, after what was said before it. Earlier answers are told, not sent as turns of the model: providers
-    want such a turn back with the reasoning that belongs to it, and that is not kept."""
-    names = {"user": "User", "assistant": "Assistant"}
-    said = [f"{names[item['role']]}: {item['content']}" for item in history[-10:] if item.get("role") in names and item.get("content")]
-    return "\n".join(["Earlier in this conversation:", *said, "", "The user now says:", message]) if said else message
-
-
-def _called(store: Store, name: str, raw_args: Any, context: dict[str, Any], workspace_commands: list[dict[str, Any]],
-            tool_logs: list[dict[str, Any]]) -> str:
-    """The result of a tool whose arguments the model wrote as JSON text."""
-    try:
-        args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
-    except ValueError as exc:
-        problem = f"Invalid JSON arguments for tool {name}: {exc}"
-    else:
-        if isinstance(args, dict):
-            return json.dumps(_exec_tool(store, name, args, context, workspace_commands, tool_logs), ensure_ascii=False)
-        problem = f"Tool {name} arguments must be a JSON object"
-    tool_logs.append({"tool": name, "ok": False, "summary": problem})
-    return json.dumps({"ok": False, "error": problem}, ensure_ascii=False)
-
-
-def _broken_off(reason: Any) -> Problem:
-    return Problem(502, tr("对话模型没有答完（{reason}），这一轮到此为止。可以换个说法，或把要求拆成几步，再发一次。", reason=reason))
-
-
-# How an answer ends when the model has said all of it, or waits for the tools it asks for. SiliconFlow also writes `eos`.
-_WHOLE = {"finish_reason": ("stop", "tool_calls", "eos"), "stop_reason": ("end_turn", "tool_use"), "finishReason": ("STOP",)}
-
-
-def _whole(answer: dict[str, Any], field: str) -> None:
-    """Any other end, or none given, means that something is missing. A tool call in the answer may be cut off too."""
-    if answer.get(field) not in _WHOLE[field]:
-        raise _broken_off(answer.get(field) or f"{field}: null")
-
-
-_ROUNDS = 4  # how often a model may ask for tools in one turn
-
-
-def _out_of_rounds() -> str:
-    return tr("这一轮调用工具的次数用完了（最多 {n} 次），要求还没有做完。已经做好的部分会保留，发送「继续」可以接着做。", n=_ROUNDS)
-
-
-def _last_words(text: str, tool_logs: list[dict[str, Any]]) -> str:
-    if not text.strip() and not tool_logs:
-        raise Problem(502, tr("LLM 返回结果为空"))
-    return text.strip() or tr("已完成操作。")
-
-
-def _run_openai_loop(
-    store: Store,
-    cfg: dict[str, Any],
-    message: str,
-    history: list[dict[str, Any]],
-    context: dict[str, Any],
-    workspace_commands: list[dict[str, Any]],
-    tool_logs: list[dict[str, Any]],
-    pictures: Sequence[tuple[str, bytes]] = (),
-    cancel_event: Any = None,
-) -> str:
-    url = cfg["baseUrl"].rstrip("/") + "/chat/completions"
-    headers = {"Authorization": f"Bearer {cfg['apiKey']}"} if cfg.get("apiKey") else {}
-    tools_spec = [
-        {"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}}
-        for t in STUDIO_TOOLS
-    ]
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": _system_prompt(store, context)},
-        {"role": "user", "content": chat.user_content("openai", _with_history(message, history), pictures)},
-    ]
-
-    for _ in range(_ROUNDS):
-        # No `temperature`: models that think refuse it or ignore it.
-        resp = _ask(cancel_event, url, headers, {"model": cfg["model"], "messages": messages, "tools": tools_spec, "tool_choice": "auto"})
-        choices = resp.get("choices") or []
-        if not choices:
-            raise Problem(502, tr("LLM 返回结果为空"))
-        _whole(choices[0], "finish_reason")
-        msg = choices[0].get("message") or {}
-        tool_calls = msg.get("tool_calls") or []
-        if not tool_calls:
-            return _last_words(str(msg.get("content") or ""), tool_logs)
-        messages.append(msg)
-        for tc in tool_calls:
-            fn = tc.get("function") or {}
-            tname = str(fn.get("name") or "")
-            messages.append({
-                "role": "tool", "tool_call_id": tc.get("id") or tname,
-                "content": _called(store, tname, fn.get("arguments"), context, workspace_commands, tool_logs),
-            })
-    return _out_of_rounds()
-
-
-def _run_responses_loop(
-    store: Store,
-    cfg: dict[str, Any],
-    message: str,
-    history: list[dict[str, Any]],
-    context: dict[str, Any],
-    workspace_commands: list[dict[str, Any]],
-    tool_logs: list[dict[str, Any]],
-    pictures: Sequence[tuple[str, bytes]] = (),
-    cancel_event: Any = None,
-) -> str:
-    """OpenAI itself: since GPT-5.4 its models think and call tools together only here, not in /chat/completions."""
-    url = cfg["baseUrl"].rstrip("/") + "/responses"
-    headers = {"Authorization": f"Bearer {cfg['apiKey']}"}
-    fixed = {
-        "model": cfg["model"],
-        "instructions": _system_prompt(store, context),
-        "tools": [{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["parameters"],
-                   "strict": False} for t in STUDIO_TOOLS],
-        "store": False,  # the conversation stays here: every request carries all of it, the model's reasoning included
-    }
-    items: list[dict[str, Any]] = [
-        {"role": "user", "content": chat.user_content("responses", _with_history(message, history), pictures)}]
-
-    for _ in range(_ROUNDS):
-        resp = _ask(cancel_event, url, headers, {**fixed, "input": items})
-        if resp.get("status") != "completed":
-            why = resp.get("incomplete_details") or resp.get("error") or {}
-            raise _broken_off(why.get("reason") or why.get("message") or resp.get("status"))
-        output = resp.get("output") or []
-        calls = [item for item in output if item.get("type") == "function_call"]
-        if not calls:
-            return _last_words("".join(str(part.get("text") or part.get("refusal") or "") for item in output
-                                       if item.get("type") == "message" for part in item.get("content") or []), tool_logs)
-        items += output
-        items += [{"type": "function_call_output", "call_id": call["call_id"],
-                   "output": _called(store, str(call.get("name") or ""), call.get("arguments"), context, workspace_commands, tool_logs)}
-                  for call in calls]
-    return _out_of_rounds()
-
-
-def _run_anthropic_loop(
-    store: Store,
-    cfg: dict[str, Any],
-    message: str,
-    history: list[dict[str, Any]],
-    context: dict[str, Any],
-    workspace_commands: list[dict[str, Any]],
-    tool_logs: list[dict[str, Any]],
-    pictures: Sequence[tuple[str, bytes]] = (),
-    cancel_event: Any = None,
-) -> str:
-    url = cfg["baseUrl"].rstrip("/") + "/v1/messages"
-    headers = {
-        "x-api-key": cfg["apiKey"] or "",
-        "anthropic-version": "2023-06-01",
-    }
-    # Made once: a thinking block that comes back with a changed system prompt or tool list is refused.
-    fixed = {
-        "model": cfg["model"],
-        "max_tokens": 16000,  # thinking counts too
-        "system": _system_prompt(store, context),
-        "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in STUDIO_TOOLS],
-    }
-    messages: list[dict[str, Any]] = [
-        {"role": "user", "content": chat.user_content("anthropic", _with_history(message, history), pictures)}]
-
-    for _ in range(_ROUNDS):
-        resp = _ask(cancel_event, url, headers, {**fixed, "messages": messages})
-        _whole(resp, "stop_reason")
-        blocks = resp.get("content") or []
-        tool_uses = [b for b in blocks if b.get("type") == "tool_use"]
-        if not tool_uses:
-            return _last_words("\n".join(b["text"] for b in blocks if b.get("type") == "text" and b.get("text")), tool_logs)
-        messages.append({"role": "assistant", "content": blocks})
-        result_blocks = []
-        for tu in tool_uses:
-            res = _exec_tool(store, str(tu.get("name") or ""), dict(tu.get("input") or {}), context, workspace_commands, tool_logs)
-            result_blocks.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": tu.get("id"),
-                    "content": json.dumps(res, ensure_ascii=False),
-                }
-            )
-        messages.append({"role": "user", "content": result_blocks})
-    return _out_of_rounds()
-
-
-def _run_gemini_loop(
-    store: Store,
-    cfg: dict[str, Any],
-    message: str,
-    history: list[dict[str, Any]],
-    context: dict[str, Any],
-    workspace_commands: list[dict[str, Any]],
-    tool_logs: list[dict[str, Any]],
-    pictures: Sequence[tuple[str, bytes]] = (),
-    cancel_event: Any = None,
-) -> str:
-    url = f"{cfg['baseUrl'].rstrip('/')}/v1beta/models/{cfg['model']}:generateContent"
-    headers = {"x-goog-api-key": cfg["apiKey"] or ""}
-    declarations = [
-        {"name": t["name"], "description": t["description"], "parameters": t["parameters"]}
-        for t in STUDIO_TOOLS
-    ]
-    fixed = {
-        "systemInstruction": {"parts": [{"text": _system_prompt(store, context)}]},
-        "tools": [{"functionDeclarations": declarations}],
-    }
-    contents: list[dict[str, Any]] = [
-        {"role": "user", "parts": chat.user_content("gemini", _with_history(message, history), pictures)}]
-
-    for _ in range(_ROUNDS):
-        resp = _ask(cancel_event, url, headers, {**fixed, "contents": contents})
-        cands = resp.get("candidates") or []
-        if not cands:
-            raise Problem(502, tr("LLM 返回结果为空"))
-        _whole(cands[0], "finishReason")
-        parts = (cands[0].get("content") or {}).get("parts") or []
-        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
-        if not fn_calls:
-            return _last_words("\n".join(p["text"] for p in parts if p.get("text")), tool_logs)
-        contents.append({"role": "model", "parts": parts})  # unchanged: the thought signatures in it are checked
-        fn_responses = []
-        for fc in fn_calls:
-            res = _exec_tool(store, str(fc.get("name") or ""), dict(fc.get("args") or {}), context, workspace_commands, tool_logs)
-            fn_responses.append({"functionResponse": {**({"id": fc["id"]} if fc.get("id") else {}), "name": fc.get("name"), "response": res}})
-        contents.append({"role": "user", "parts": fn_responses})
-    return _out_of_rounds()
+    return [Tool(t["name"], t["description"], t["parameters"], use(t["name"])) for t in STUDIO_TOOLS]
 
 
 def _build_local_cli_assistant_prompt(
@@ -783,18 +526,18 @@ def _build_local_cli_assistant_prompt(
 _PNG_BYTES = 1_500_000
 
 
-def _picture(store: Store, path: Any) -> tuple[str, bytes]:
-    """(media type, bytes) as a provider takes them. Anything but a picture is a `Problem`."""
+def _picture(store: Store, path: Any) -> bytes:
+    """The picture as a provider takes it. Anything but a picture is a `Problem`."""
     png = clean_image(store, path).read_bytes()
     if len(png) <= _PNG_BYTES:
-        return "image/png", png
+        return png
     packed = io.BytesIO()
     with Image.open(io.BytesIO(png)) as picture:
         Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("RGB").save(packed, "JPEG", quality=92)
-    return "image/jpeg", packed.getvalue()
+    return packed.getvalue()
 
 
-def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[tuple[str, bytes]]]:
+def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tuple[list[str], list[bytes]]:
     """(prompt lines, pictures) for the attachments. A local agent opens the files itself. A model behind an API key is
     shown the pictures; its lines still name the paths, for tools that take one. It can open nothing else."""
     if cfg is None:
@@ -817,7 +560,7 @@ def _attached(store: Store, cfg: dict[str, Any] | None, attachments: Any) -> tup
 
 
 def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dict[str, Any]], attachments: Any
-                     ) -> tuple[list[str], list[tuple[str, bytes]], list[str], list[str]]:
+                     ) -> tuple[list[str], list[bytes], list[str], list[str]]:
     """(prompt lines, pictures, what to tell the person, pictures no model has answered to) for the files of earlier
     messages. A local agent gets the paths. A provider keeps nothing, so every request carries the pictures again: the
     newest first, as many as one message may have. Not those another model has answered to (`shownTo`): this one may take
@@ -825,7 +568,7 @@ def _attached_before(store: Store, cfg: dict[str, Any] | None, history: list[dic
     seen = {path for _name, _kind, path in agent_files.attachment_files(store, attachments)}
     room = agent_files.MAX_ATTACHMENTS - len(seen)
     lines: list[str] = []
-    pictures: list[tuple[str, bytes]] = []
+    pictures: list[bytes] = []
     many: list[str] = []
     gone: list[str] = []
     others: list[str] = []
@@ -876,7 +619,6 @@ def run_studio_agent(
     mcp_port: int | None = None,
     session_id: str | None = None,
     turn_id: str | None = None,
-    resume_id_override: str | None = None,
     cancel_event: Any = None,
 ) -> dict[str, Any]:
     from . import agent_cli
@@ -902,16 +644,13 @@ def run_studio_agent(
         cli_caps = agent_cli.list_cli_capabilities(store)
         if mcp_port is not None and cli_caps.get("available") and agent_cli.is_local_mcp_reachable(mcp_port=mcp_port):
             instruction = _build_local_cli_assistant_prompt(store, clean_msg, hist, ctx, lines_before)
-            eff_timeout = max(60.0, float(agent_cli.get_cli_settings(store)["timeoutMinutes"]) * 60.0)
             res = agent_cli.run_mcp_turn(
                 store,
                 instruction,
-                timeout=eff_timeout,
-                mcp_port=mcp_port,
+                timeout=agent_cli.turn_timeout(store),
                 scope="all",
                 session_id=session_id,
                 turn_id=turn_id,
-                resume_id_override=resume_id_override,
                 cancel_event=cancel_event,
             )
             return {
@@ -929,24 +668,23 @@ def run_studio_agent(
             code="AGENT_NOT_CONFIGURED",
         )
 
-    protocol = cfg["protocol"]
     att_lines += lines_before
     pictures += pictures_before
     if turn_id:
         live_turns.append_event(turn_id, "status", tr("正在通过 {name} 规划与调用工具…", name=cfg["name"]))
     llm_msg = f"{effective_msg}\n\n" + "\n".join(att_lines) if att_lines else effective_msg
-    if protocol == "openai" and chat.is_openai(cfg["baseUrl"]):
-        converse = _run_responses_loop
-    elif protocol in ("openai", "ollama"):
-        converse = _run_openai_loop
-    elif protocol == "anthropic":
-        converse = _run_anthropic_loop
-    elif protocol == "gemini":
-        converse = _run_gemini_loop
-    else:
-        raise Problem(422, tr("不支持的模型协议：{protocol}", protocol=protocol))
+    said = [Message(item["role"], str(item["content"])) for item in hist if item.get("role") in ("user", "assistant") and item.get("content")]
+
+    def not_run(line: dict[str, Any]) -> None:
+        """A call the model got wrong; what the tools did, they write down themselves."""
+        if line["kind"] == "tool":
+            tool_logs.append({"tool": line["tool"], "ok": line["ok"], "summary": line["text"]})
+
+    work = Outside(store, say=not_run, **({"stopped": cancel_event.is_set} if cancel_event else {}))
     try:
-        reply = converse(store, cfg, llm_msg, hist, ctx, workspace_commands, tool_logs, pictures, cancel_event)
+        answer = converse(work, _system_prompt(store, ctx), [*said, Message("user", llm_msg, tuple(pictures))],
+                          _tools(store, ctx, workspace_commands, tool_logs), channel=cfg)
+        reply = answer.text or tr("已完成操作。")
     except Problem as exc:
         if exc.code == "LLM_REQUEST_REFUSED" and unanswered:
             # They may be why it was refused already the first time, and nobody can see that they went along again.
@@ -979,7 +717,6 @@ def _spawn_studio_agent_turn_worker(
     provider_id: str | None,
     mcp_port: int | None,
     session_id: str | None,
-    resume_id: str | None = None,
 ) -> None:
     import threading
     from .i18n import current_locale, use_locale
@@ -998,7 +735,6 @@ def _spawn_studio_agent_turn_worker(
                     mcp_port=mcp_port,
                     session_id=session_id,
                     turn_id=turn_id,
-                    resume_id_override=resume_id,
                     cancel_event=cancel_ev,
                 )
                 live_turns.finish(
@@ -1102,5 +838,4 @@ def retry_studio_agent_turn(
         provider_id=spec.get("providerId"),
         mcp_port=mcp_port,
         session_id=spec.get("sessionId"),
-        resume_id=raw_ctx.get("resumeId"),
     )

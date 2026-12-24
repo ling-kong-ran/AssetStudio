@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 
 from ... import component_assembly, solid_surfaces, stage_quality
+from ...ai import Repair
 from ...solid_surfaces import export_glb
 from .. import gates
 from . import agent_step, assemble, module_lods, plan, surface
@@ -598,7 +599,7 @@ def _validate_answer(raw, state, active, previous):
             "Use the exact decimal indices shown. No whole members or unrelated changes. "
             + compact({"problems": failures, "finishes": list(effective_palette)})
         )
-        raise agent_step.RepairAnswer(str(failures)[:500], task, restore)
+        raise Repair(str(failures)[:500], task, restore)
     return output
 
 

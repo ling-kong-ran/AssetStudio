@@ -1,0 +1,24 @@
+{
+ "method": "POST",
+ "address": "/own/v1/chat/completions",
+ "headers": {
+  "authorization": "Bearer <key>",
+  "content-type": "application/json"
+ },
+ "body": {
+  "model": "model-a",
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     "Make a crate.",
+     "It is \"old\" & made of 100% oak."
+    ]
+   }
+  ]
+ },
+ "limit": {
+  "connect": 60.0,
+  "read": 60.0
+ }
+}

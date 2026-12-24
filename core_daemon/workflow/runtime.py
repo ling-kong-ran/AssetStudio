@@ -183,6 +183,12 @@ class RunCtx:
         """The folder of the whole run, shared by its steps and components."""
         return Path(self.store.root) / "workflow_runs" / _safe_name(self.root_run_id)
 
+    @property
+    def program(self) -> str | None:
+        """Every child, continuation and review keeps to the program the run was started with."""
+        named = (self.records.run(self.root_run_id).get("input") or {}).get("cli")
+        return None if named == "auto" else named or None
+
     def check_cancelled(self) -> None:
         if self.cancel.is_set():
             raise Cancelled()

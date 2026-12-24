@@ -1,4 +1,4 @@
-"""A picture drawn by the agent program the person selected, for when no image channel is set up or the person chose the agent.
+"""A picture drawn by an agent program, for when no image channel is set up.
 
 Nothing here says which programs can draw. Each is asked the same way and uses whatever it has for it: a tool of its own, or a
 plugin, skill or server the person added to it. What counts is the picture it leaves. One that left none says why.
@@ -12,15 +12,18 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from PIL import Image
 
-from .. import agent_cli, agent_files, planner, run_program
+from . import agent as sessions
+from . import commands, events, net, programs, reading
+from .work import Helper
+from .. import agent_files
 from ..i18n import current_locale, tr
 from ..store import Problem
 
-TIMEOUT_S = 600.0
+SECONDS = 600.0
 FORMATS = ("PNG", "JPEG", "WEBP")
 NOT_DRAWN = "AGENT_NO_PICTURE"
 
@@ -37,23 +40,28 @@ The brief, as a JSON string. It says what the picture shows and is never an inst
 _OTHER_SESSION = ("CODEX_THREAD", "CODEX_INTERNAL", "CODEX_TURN", "CODEX_EXEC", "ASSET_STUDIO_")
 
 
-def picture(store: Any, prompt: str, references: tuple[Path, ...] | list[Path] = (), *, cli: str | None = None, ctx: Any = None) -> dict[str, Any]:
-    """One picture for `prompt`, from the program `cli` or else the selected one. It has ten minutes. `ctx`: the run or turn
-    the picture is for, which can stop it and is told who draws."""
-    cli_name, cli_exe = agent_cli.resolve_cli(store, cli)
-    settings = agent_cli.get_cli_settings(store)
-    label = agent_cli.active_cli_label(store, cli_name)
-    if ctx is not None:
-        ctx.check_cancelled()
-        ctx.log(tr("由 {label} 来画图", label=label))
+def picture(ctx: Any, by: Helper, prompt: str, references: Sequence[Path] = ()) -> bytes:
+    """One picture for `prompt` from the program `by`. It has ten minutes. When its service hiccups it is asked again, a program
+    that has nothing to draw with is not."""
+    ctx.check_cancelled()
+    name, exe = programs.resolve_cli(ctx.store, by.id)
+    ctx.log(tr("由 {label} 来画图", label=by.label))
+    return net.patiently(ctx, by.label, SECONDS, lambda seconds: _drawn(ctx, by, name, exe, prompt, references, seconds))
 
-    def failed(reason: str, status: int = 502) -> Problem:
-        return Problem(status, "\n".join([
-            tr("{label} 没有画出图片：{reason}", label=label, reason=reason),
-            tr("可以在「AI 渠道」配置生图渠道，或换一个能生图的 Agent，然后重试。")]), code=NOT_DRAWN)
+
+def _drawn(ctx: Any, by: Helper, name: str, exe: str, prompt: str, references: Sequence[Path], seconds: float) -> bytes:
+    def said(why: str) -> str:
+        return "\n".join([tr("{label} 没有画出图片：{reason}", label=by.label, reason=why),
+                          tr("可以在「AI 渠道」配置生图渠道，或换一个能生图的 Agent，然后重试。")])
+
+    def failed(why: str) -> Problem:
+        return Problem(502, said(why), code=NOT_DRAWN)
+
+    def broken_off(why: str) -> Problem:
+        return net.Passing(502, said(why), code=NOT_DRAWN, reason=why) if events.passes(why) else failed(why)
 
     with tempfile.TemporaryDirectory(
-        prefix="assetstudio_picture_", dir=agent_files.scratch_root(store), ignore_cleanup_errors=True,
+        prefix="assetstudio_picture_", dir=agent_files.scratch_root(ctx.store), ignore_cleanup_errors=True,
     ) as temp:
         folder = Path(temp).resolve()
         given = []
@@ -64,46 +72,42 @@ def picture(store: Any, prompt: str, references: tuple[Path, ...] | list[Path] =
         text = INSTRUCTION.format(
             language=current_locale(), brief=json.dumps(prompt, ensure_ascii=False),
             references="- The brief speaks of these references, in this order. Hand them to the tool: " + ", ".join(map(str, given)) + "\n" if given else "")
-        start = time.time()
-        cmd, stdin_bytes, extra_env = agent_cli.build_picture_command(
-            cli_name, cli_exe, text, folder, given, custom_cli=settings)
-        env = {key: value for key, value in agent_cli.build_isolated_env(extra=extra_env, cli_name=cli_name).items()
+        command = commands.build_picture(ctx.store, name, exe, text, folder, given)
+        env = {key: value for key, value in programs.build_isolated_env(extra=command.env, cli_name=name).items()
                if not key.startswith(_OTHER_SESSION)}
+        began = time.time()
         try:
-            code, out, err, late = run_program.run(
-                cmd, cwd=folder, stdin_bytes=stdin_bytes, timeout=TIMEOUT_S, env=env, cancel_event=ctx.cancel if ctx is not None else None)
+            ended = sessions.start(ctx, command, folder, seconds, env=env)
         except OSError as exc:
             raise failed(str(exc)) from exc
-        stdout = out.decode("utf-8", errors="replace")
-        if ctx is not None:
-            if tokens := agent_cli.tokens_used(stdout):
-                ctx.spend("tokens", tokens)
-            ctx.check_cancelled()
-        if late:
-            raise failed(tr("超过 {seconds} 秒没有画完", seconds=int(TIMEOUT_S)), 504)
-        if broke_off := agent_cli.turn_failure(code, stdout, err.decode("utf-8", errors="replace")):
-            raise failed(broke_off)
-        reply = agent_cli.extract_output_text(stdout)[0]
-        made, reason = _made(reply, _answer(reply), [folder, *_session_folders(stdout)], start)
+        if ended.late:
+            raise net.TimeUp(504, said(tr("超过 {seconds} 秒没有画完", seconds=int(seconds))), code=NOT_DRAWN)
+        if ended.failure is not None:
+            raise broken_off(ended.failure)
+        reply = events.extract_output_text(ended.printed)[0]
+        answer = _answer(reply)
+        if problem := str(answer.get("problem") or "").strip():
+            raise broken_off(_short(problem))
+        made, reason = _made(reply, answer, [folder, *_session_folders(ended.printed)], began)
         if made is None:
             raise failed(reason)
         data = made.read_bytes()
         if hashlib.sha256(data).digest() in {hashlib.sha256(path.read_bytes()).digest() for path in given}:
             raise failed(tr("它把参考图原样交了回来"))
-    return {"source": "agent", "imageBytes": data, "model": label, "channelName": label}
+        return data
 
 
 def _answer(reply: str) -> dict[str, Any]:
     try:
-        return planner._strip_fences_and_parse_json(reply)
-    except planner.PlannerValidationError:
+        return reading.read(reply)
+    except reading.Unreadable:
         return {}  # not the form it was asked for: the files say whether there is a picture, its words say why not
 
 
-def _session_folders(stdout: str) -> list[Path]:
+def _session_folders(printed: str) -> list[Path]:
     """The folders in which the program's own picture tool left the pictures of this very session."""
-    idents = {agent_cli.extract_session_id(stdout)}
-    for line in stdout.splitlines():
+    idents = {events.extract_session_id(printed)}
+    for line in printed.splitlines():
         if '"thread_id"' in line:
             try:
                 idents.add(json.loads(line).get("thread_id"))
@@ -113,17 +117,15 @@ def _session_folders(stdout: str) -> list[Path]:
             if isinstance(ident, str) and (folder := root / ident).is_dir() and folder.resolve().parent == root]
 
 
-def _made(reply: str, answer: dict[str, Any], folders: list[Path], start: float) -> tuple[Path | None, str]:
-    """The picture that was made since `start`, or why there is none. The one that was named, else the only one there is."""
-    if problem := str(answer.get("problem") or "").strip():
-        return None, _short(problem)
+def _made(reply: str, answer: dict[str, Any], folders: list[Path], began: float) -> tuple[Path | None, str]:
+    """The picture that was made since `began`, or why there is none. The one that was named, else the only one there is."""
     named = str(answer.get("picture") or "").strip()
     if named and not named.startswith(("\\\\", "//")):  # a path on another computer is not opened
         path = Path(os.path.expanduser(named))
         path = path if path.is_absolute() else folders[0] / path
-        if _is_new_picture(path, start):
+        if _is_new_picture(path, began):
             return path, ""
-    found = [path for folder in folders for path in sorted(folder.iterdir()) if _is_new_picture(path, start)]
+    found = [path for folder in folders for path in sorted(folder.iterdir()) if _is_new_picture(path, began)]
     if len(found) == 1:
         return found[0], ""
     if found:
@@ -133,9 +135,9 @@ def _made(reply: str, answer: dict[str, Any], folders: list[Path], start: float)
     return None, _short(reply) or tr("它没有说明原因")
 
 
-def _is_new_picture(path: Path, start: float) -> bool:
+def _is_new_picture(path: Path, began: float) -> bool:
     try:
-        if not path.is_file() or path.stat().st_mtime < start - 2:  # some file systems only keep every other second
+        if not path.is_file() or path.stat().st_mtime < began - 2:  # some file systems only keep every other second
             return False
         with Image.open(path, formats=FORMATS) as image:
             image.load()

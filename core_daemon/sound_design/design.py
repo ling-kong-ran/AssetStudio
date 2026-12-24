@@ -73,7 +73,7 @@ def plan(store, prompt: str, *, previous: dict | None = None, change: str = "", 
                         heard=heard, found=found, brief=designing.brief(store))
     result, calls = designing.ask(store, text, lambda raw: _answer(raw, known, looking), study=designing.sheet(list(pictures)),
                                   invoke=invoke, on_call=on_call)
-    _, cli, model = designing.channel(store)
+    cli, model = designing.channel(store)
     notices = [tr("方案退回修改了 {n} 次才符合格式", n=calls - 1)] if calls > 1 else []
     out = {"skill": trace, "notices": notices, "calls": calls, "planner": cli, "model": model, "kept": result is KEEP}
     return out if result is KEEP else {

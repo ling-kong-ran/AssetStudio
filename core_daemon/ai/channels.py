@@ -41,7 +41,7 @@ CAPABILITY_GROUPS: tuple[dict[str, str], ...] = (
 
 VALID_CAPABILITIES = ("dialogue", "image", "multimodal")
 VALID_PROTOCOLS = ("openai", "anthropic", "gemini", "ollama", "openai_image", "gemini_image", "mcp_image")
-# What the person may set an image channel to draw at. Unset: media.preferred_image_size decides.
+# What the person may set an image channel to draw at. Unset: `pictures.SIZE`.
 IMAGE_SIZES = ("1024x1024", "2048x2048", "4096x4096")
 
 # The model a channel starts with, by service. Every id was read on the provider's own pages on 2026-12-23; providers
@@ -482,7 +482,7 @@ def list_ai_providers(store: Store | None) -> dict[str, Any]:
 
     if not active_llm:
         for item in items:
-            if item["capability"] == "dialogue" and item["configured"]:
+            if item["capability"] == "dialogue" and item["configured"] and item["enabled"]:
                 active_llm = item["id"]
                 item["isActive"] = True
                 break
@@ -567,6 +567,8 @@ def configure_ai_provider(
         clean_key = api_key.strip()
         if len(clean_key) < 4 or len(clean_key) > 512:
             raise Problem(422, tr("API Key 长度无效"))
+        if not (clean_key.isascii() and clean_key.isprintable()):  # it could not be sent
+            raise Problem(422, tr("API Key 里有换行、中文或其他密钥里不会有的字符，请重新复制"))
         entry.pop("protectedKey", None)
         entry.pop("apiKey", None)
         entry.update(local_secrets.protect(clean_key))
@@ -620,29 +622,38 @@ def delete_ai_provider(store: Store, provider_id: str) -> dict[str, Any]:
     if raw.get("activeLlm") == provider_id:
         raw["activeLlm"] = None
     _write_raw(store, raw)
-    from ..flow_media.config import forget_image_source
+    from .flow.config import forget_image_source
     forget_image_source(store, provider_id)
     return list_ai_providers(store)
 
 
 def get_active_llm_config(store: Store | None, provider_id: str | None = None) -> dict[str, Any] | None:
+    """The dialogue channel the person chose, or the first one that is set up when none was chosen; None when there is none.
+    One that was chosen and cannot be used is an error: nobody else answers in its place."""
     listing = list_ai_providers(store)
-    chosen_id = provider_id or listing.get("activeLlm")
-    candidates = [p for p in listing["providers"] if p["capability"] == "dialogue"]
-    chosen = next((p for p in candidates if p["id"] == chosen_id and p["configured"]), None)
+    chosen_id = provider_id or listing["activeLlm"]
+    if not chosen_id:
+        return None
+    chosen = next((p for p in listing["providers"] if p["capability"] == "dialogue" and p["id"] == chosen_id), None)
     if chosen is None:
-        chosen = next((p for p in candidates if p["configured"]), None)
-    return _dialogue_config(store, chosen) if chosen else None
+        raise Problem(503, tr("选用的对话渠道已经不在了，请在「AI 渠道」里重新选择"), code="CHANNEL_UNUSABLE")
+    return _dialogue_config(store, chosen)
 
 
 def get_reviewer_config(store: Store | None) -> dict[str, Any] | None:
     """Who looks at pictures for a review: the vision channel that is set up, or the active dialogue model without one."""
     chosen = next((p for p in list_ai_providers(store)["providers"]
-                   if p["capability"] == "multimodal" and p["configured"] and p["enabled"]), None)
+                   if p["capability"] == "multimodal" and p["enabled"] and (p["configured"] or p.get("keyError"))), None)
     return _dialogue_config(store, chosen) if chosen else get_active_llm_config(store)
 
 
 def _dialogue_config(store: Store | None, chosen: dict[str, Any]) -> dict[str, Any]:
+    if chosen.get("keyError"):
+        raise Problem(503, chosen["keyError"], code="CHANNEL_UNUSABLE")
+    if chosen["requiresKey"] and not chosen["configured"]:
+        raise Problem(503, tr("选用的对话渠道「{name}」没有密钥，请在「AI 渠道」里填写，或者换一个", name=chosen["shortName"]), code="CHANNEL_UNUSABLE")
+    if not chosen["enabled"]:
+        raise Problem(503, tr("选用的对话渠道「{name}」已停用，请在「AI 渠道」里启用它，或者换一个", name=chosen["shortName"]), code="CHANNEL_UNUSABLE")
     return {
         "id": chosen["id"],
         "name": chosen["shortName"],
@@ -714,31 +725,35 @@ def fetch_provider_models(
     if proto != "ollama" and not key:
         raise Problem(422, tr("请先填写 API Key 再一键获取模型列表"))
 
+    def listed(address: str, headers: dict[str, str]) -> tuple[int, Any, str]:
+        reply = net.send(None, "GET", address, key=key or "", headers=headers, timeout=15.0)
+        return reply.status, reply.body, reply.said
+
     t0 = time.monotonic()
     try:
         if proto in ("openai", "openai_image"):
             probe_url = url_base if url_base.endswith("/models") else f"{url_base}/models"
             headers = {"Authorization": f"Bearer {key}"} if key else {}
-            status, payload, snippet = net.get_json(probe_url, headers)
+            status, payload, said = listed(probe_url, headers)
         elif proto == "ollama":
             headers = {"Authorization": f"Bearer {key}"} if key else {}
             # Try OpenAI-compatible /v1/models first, then native Ollama /api/tags
             probe_url = f"{url_base}/models" if url_base.endswith("/v1") else f"{url_base}/v1/models"
-            status, payload, snippet = net.get_json(probe_url, headers)
+            status, payload, said = listed(probe_url, headers)
             models = _extract_models_from_payload("ollama", payload) if 200 <= status < 300 else []
             if not models:
                 native_root = url_base[:-3] if url_base.endswith("/v1") else url_base
-                status, payload, snippet = net.get_json(f"{native_root}/api/tags", headers)
+                status, payload, said = listed(f"{native_root}/api/tags", headers)
         elif proto == "anthropic":
             headers = {"x-api-key": key or "", "anthropic-version": "2023-06-01"}
             probe_url = f"{url_base}/v1/models" if not url_base.endswith("/v1") else f"{url_base}/models"
-            status, payload, snippet = net.get_json(probe_url, headers)
+            status, payload, said = listed(probe_url, headers)
         elif proto in ("gemini", "gemini_image"):
-            status, payload, snippet = net.get_json(f"{url_base}/v1beta/models", {"x-goog-api-key": key or ""})
+            status, payload, said = listed(f"{url_base}/v1beta/models", {"x-goog-api-key": key or ""})
         elif proto == "mcp_image":
-            from ..ai_keys import _mcp_image_list_tools
+            from .image_channels import tool_names
 
-            tools = _mcp_image_list_tools(url_base, key)
+            tools = tool_names(url_base, key or "")
             latency_ms = int((time.monotonic() - t0) * 1000)
             cache_warning: str | None = None
             if provider_id and entry is not None and tools:
@@ -759,16 +774,16 @@ def fetch_provider_models(
             }
         else:
             raise Problem(422, tr("暂不支持协议 {proto} 拉取模型列表", proto=proto))
-    except Problem:
-        raise
     except Exception as exc:
+        if isinstance(exc, Problem) and exc.code != "CHANNEL_UNUSABLE":
+            raise
         return {
             "ok": False,
             "providerId": provider_id,
             "models": [],
             "count": 0,
             "latencyMs": int((time.monotonic() - t0) * 1000),
-            "message": tr("无法连接接口：{exc}", exc=exc),
+            "message": str(exc) if isinstance(exc, Problem) else tr("无法连接接口：{exc}", exc=net.without_key(str(exc), key)),
         }
 
     latency_ms = int((time.monotonic() - t0) * 1000)
@@ -779,7 +794,7 @@ def fetch_provider_models(
             "models": [],
             "count": 0,
             "latencyMs": latency_ms,
-            "message": tr("拉取失败（HTTP {status}）：{detail}", status=status, detail=snippet[:160]),
+            "message": tr("拉取失败（HTTP {status}）：{detail}", status=status, detail=said[:160]),
         }
 
     extract_proto = "openai" if proto == "openai_image" else ("gemini" if proto == "gemini_image" else proto)
@@ -819,7 +834,7 @@ def test_ai_provider(
 
 def get_active_image_config(store: Store | None, provider_id: str | None = None) -> dict[str, Any] | None:
     if provider_id in (None, "google_flow"):
-        from ..flow_media.config import preferences
+        from .flow.config import preferences
         flow = preferences(store)
         if flow.images:
             return {"id":"google_flow","name":"Google Flow","protocol":"google_flow","model":flow.imageModel,

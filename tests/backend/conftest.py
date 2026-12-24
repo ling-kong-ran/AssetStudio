@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -110,16 +111,35 @@ def _a_computer_that_can_simulate(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_agent_program_of_this_computer():
+    """The agent programs of whoever runs the tests are never started: a stand-in that sits in the wrong place would otherwise ask a
+    real model with their account. They are still seen as installed, but nothing can be started where they are said to lie. The
+    stand-ins a test puts on PATH work."""
+    from core_daemon.ai import programs
+
+    names = [name for program in programs.PROGRAMS.values() for name in program.binaries]
+    theirs = {path for name in names if (path := shutil.which(name))}
+    look = programs._which_cli
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(programs, "_which_cli", lambda name: f"/never/started/{name}" if (path := look(name)) in theirs else path)
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _no_agent_draws():
     """Without an image channel the installed agent program is asked for pictures. That would use the account of whoever runs
     the tests, so here there is none; a test that brings its own asks for `agent_draws`. It has a patch of its own, so that a
     test that takes back its patches does not take back this one."""
-    from core_daemon import media
+    from core_daemon.ai import work
+    from core_daemon.store import Problem
 
-    looked_up = media._an_agent
+    def none(ctx):
+        raise Problem(422, "no agent program here", code="NO_AGENT_CLI")
+
+    looked_up = work.drawing_program
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(media, "_an_agent", lambda store, cli: False)
-        yield lambda: patch.setattr(media, "_an_agent", looked_up)
+        patch.setattr(work, "drawing_program", none)
+        yield lambda: patch.setattr(work, "drawing_program", looked_up)
 
 
 @pytest.fixture
